@@ -1,12 +1,15 @@
 import { test, expect, type Page } from '@playwright/test';
 import { API_URL, getAuthHeaders } from './helpers';
 
-// Icons, not emojis, on the node page's tabs and its sub-pages (Live, Shell, Screen, Terminal), like
-// Fleet updates and the dashboard: emojis looked different on every system and clashed with the theme.
+// Icons, not emojis, on the node page's tabs and its sub-pages (Live, Shell, Screen, Terminal), and the
+// Windows logo in the fleet tree and the nodes grid, like Fleet updates and the dashboard: emojis looked
+// different on every system and clashed with the theme.
 
+// the layout's <main> (it holds the fleet tree too); some pages have a <main> of their own inside it.
+// The Linux penguin stays on purpose (OS mark in the fleet tree and the nodes grid).
 async function noEmoji(page: Page) {
-  const text = await page.locator('main').innerText();
-  expect(text.match(/\p{Extended_Pictographic}/gu) ?? []).toEqual([]);
+  const text = await page.locator('main').first().innerText();
+  expect((text.match(/\p{Extended_Pictographic}/gu) ?? []).filter((e) => e !== '🐧')).toEqual([]);
 }
 
 test('Node page: tabs and sub-pages use icons instead of emojis', async ({ page, request }) => {
@@ -55,5 +58,12 @@ test('Node page: tabs and sub-pages use icons instead of emojis', async ({ page,
   }
   await page.goto(`/nodes/${hostname}/terminal`, { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { name: 'Remote terminal' })).toBeVisible();
+  await noEmoji(page);
+
+  // fleet tree (OS families) and the nodes grid: OS logos
+  await page.goto(`/nodes?q=${hostname}`, { waitUntil: 'domcontentloaded' });
+  await expect(page.locator('nav [data-os="linux"]').first()).toBeVisible();
+  const grid = page.getByRole('button', { name: /grid/i });
+  if (await grid.count()) await grid.first().click();
   await noEmoji(page);
 });

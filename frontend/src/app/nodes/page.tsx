@@ -8,6 +8,7 @@ import { LoadingSpinner } from "@/components/ui-components";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { AlertCircle, AlertTriangle, Check, X, Clock, Monitor, LayoutGrid, List, Plus, Server, FolderTree, Tag as TagIcon } from "lucide-react";
 import { INLINE_ICON, ColorDot } from "@/components/ui/inline-icon";
+import { OsIcon } from "@/components/ui/os-icon";
 import { OnboardingDialog } from "@/components/onboarding-dialog";
 import { StandardPage } from "@/components/ui/StandardPage";
 import { NodeRemovalStatus } from "@/components/node-removal";
@@ -435,7 +436,6 @@ export default function NodesPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {filteredNodes.map((node) => {
               const healthColor = node.health_status === "critical" ? "border-l-red-500" : node.health_status === "warning" ? "border-l-yellow-500" : "border-l-green-500";
-              const osIcon = node.os_name?.toLowerCase().includes("windows") ? "🪟" : node.os_name?.toLowerCase().includes("linux") ? "🐧" : "🖥️";
               return (
                 <div
                   key={node.id}
@@ -444,7 +444,7 @@ export default function NodesPage() {
                 >
                   <div className="flex items-start justify-between mb-2">
                     <div className="flex items-center gap-2">
-                      <span className="text-lg">{osIcon}</span>
+                      <OsIcon os={node.os_name} className="size-5" />
                       <span className="font-semibold text-zinc-100">{node.hostname}</span>
                     </div>
                     <span className={`w-2.5 h-2.5 rounded-full mt-1 ${STATUS_DOT[node.status] ?? STATUS_DOT.offline}`} title={t(STATUS_LABEL[node.status] ?? STATUS_LABEL.offline)} />
