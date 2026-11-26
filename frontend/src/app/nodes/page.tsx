@@ -6,7 +6,8 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { LoadingSpinner } from "@/components/ui-components";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { Check, X, Clock, Monitor, LayoutGrid, List, Plus, Server, FolderTree, Tag as TagIcon } from "lucide-react";
+import { AlertCircle, AlertTriangle, Check, X, Clock, Monitor, LayoutGrid, List, Plus, Server, FolderTree, Tag as TagIcon } from "lucide-react";
+import { INLINE_ICON, ColorDot } from "@/components/ui/inline-icon";
 import { OnboardingDialog } from "@/components/onboarding-dialog";
 import { StandardPage } from "@/components/ui/StandardPage";
 import { NodeRemovalStatus } from "@/components/node-removal";
@@ -83,10 +84,10 @@ function HealthBadge({ status, count }: { status?: string; count?: number }) {
     critical: 'bg-red-500/20 text-red-400 border-red-500/50'
   };
   
-  const icons = { warning: '⚠️', critical: '🔴' };
+  const icons = { warning: <AlertTriangle className="size-3" aria-hidden="true" />, critical: <ColorDot className="bg-red-500" /> };
   
   return (
-    <span className={`ml-2 px-2 py-0.5 text-xs rounded border ${colors[status as keyof typeof colors] || ''}`}>
+    <span className={`ml-2 inline-flex items-center gap-1 px-2 py-0.5 text-xs rounded border ${colors[status as keyof typeof colors] || ''}`}>
       {icons[status as keyof typeof icons]} {count || 1}
     </span>
   );
@@ -415,7 +416,7 @@ export default function NodesPage() {
                   : 'bg-zinc-900 border-zinc-700 text-zinc-400 hover:border-red-500'
               }`}
             >
-              🔴 {t("nodes.onlyProblems", { count: issueCount })}
+              <AlertCircle className={INLINE_ICON} aria-hidden="true" />{t("nodes.onlyProblems", { count: issueCount })}
             </button>
           )}
         </div>

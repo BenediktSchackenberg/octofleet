@@ -1,5 +1,7 @@
 "use client";
 import { useI18n } from "@/lib/i18n-context";
+import { AlertTriangle, BarChart3, Bot, Cog, Loader2, Monitor, Network, Pause, Play, Radio, RefreshCw, ScrollText, Square, TrendingUp } from "lucide-react";
+import { INLINE_ICON, ColorDot } from "@/components/ui/inline-icon";
 import { useTabParam } from "@/hooks/useTabParam";
 import { apiClient } from "@/lib/api-client";
 
@@ -276,12 +278,14 @@ export default function LiveViewPage() {
       <div className="max-w-7xl mx-auto">
 <div className="flex items-center justify-between mb-6">
           <div className="flex items-center gap-4">
-            <h1 className="text-3xl font-bold">🔴 {t("nodeTools.livePage.title")}</h1>
+            <h1 className="text-3xl font-bold"><Radio className="mr-2 inline size-7 align-text-bottom text-red-500" aria-hidden="true" />{t("nodeTools.livePage.title")}</h1>
             <Badge 
               variant={connected ? "default" : connecting ? "outline" : "destructive"} 
               className={connected ? "bg-green-500" : connecting ? "border-yellow-500 text-yellow-500" : ""}
             >
-              {connected ? `● ${t("nodeTools.connected")}` : connecting ? `◐ ${t("nodeTools.connecting")}` : `○ ${t("nodeTools.disconnected")}`}
+              {connected ? <><ColorDot className="bg-white" />{t("nodeTools.connected")}</>
+                : connecting ? <><Loader2 className="animate-spin" aria-hidden="true" />{t("nodeTools.connecting")}</>
+                : <><ColorDot className="border border-current bg-transparent" />{t("nodeTools.disconnected")}</>}
             </Badge>
             {lastHeartbeat > 0 && (
               <span className="text-sm text-muted-foreground">
@@ -291,7 +295,7 @@ export default function LiveViewPage() {
           </div>
           <div className="flex gap-2">
             <Button variant={paused ? "default" : "outline"} onClick={togglePause}>
-              {paused ? `▶ ${t("nodeTools.resume")}` : `⏸ ${t("nodeTools.pause")}`}
+              {paused ? <><Play aria-hidden="true" />{t("nodeTools.resume")}</> : <><Pause aria-hidden="true" />{t("nodeTools.pause")}</>}
             </Button>
             <Link href={`/nodes/${nodeId}`}>
               <Button variant="outline">← {t("nodeTools.backToNode")}</Button>
@@ -302,7 +306,7 @@ export default function LiveViewPage() {
         {error && (
           <div className="mb-4 p-4 bg-red-500/10 border border-red-500 rounded-lg text-red-500 flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <span>⚠️ {error}</span>
+              <span><AlertTriangle className={INLINE_ICON} aria-hidden="true" />{error}</span>
               {reconnectCount > 0 && (
                 <Badge variant="outline" className="text-red-500 border-red-500">
                   {t("nodeTools.livePage.retry", { count: reconnectCount })}
@@ -310,14 +314,14 @@ export default function LiveViewPage() {
               )}
             </div>
             <Button variant="outline" size="sm" onClick={manualReconnect} className="border-red-500 text-red-500">
-              🔄 {t("nodeTools.livePage.reconnectNow")}
+              <RefreshCw aria-hidden="true" />{t("nodeTools.livePage.reconnectNow")}
             </Button>
           </div>
         )}
 
         {connecting && !connected && !error && (
           <div className="mb-4 p-4 bg-yellow-500/10 border border-yellow-500 rounded-lg text-yellow-500">
-            ⏳ {t("nodeTools.livePage.connectingStream")}
+            <Loader2 className="mr-1.5 inline size-4 animate-spin align-text-bottom" aria-hidden="true" />{t("nodeTools.livePage.connectingStream")}
           </div>
         )}
 
@@ -333,13 +337,13 @@ export default function LiveViewPage() {
                   : 'border-transparent text-muted-foreground hover:text-foreground'
               }`}
             >
-              {tab === 'overview' && `📊 ${t("nodeTools.tabs.overview")}`}
-              {tab === 'logs' && `📜 ${t("nodeTools.tabs.logs", { count: logs.length })}`}
-              {tab === 'processes' && `⚙️ ${t("nodeTools.tabs.processes", { count: processes.length })}`}
-              {tab === 'performance' && `📈 ${t("nodeTools.tabs.performance")}`}
-              {tab === 'network' && `🌐 ${t("nodeTools.tabs.network", { count: network.length })}`}
-              {tab === 'agentLogs' && `🤖 ${t("nodeTools.tabs.agent", { count: agentLogs.length })}`}
-              {tab === 'screen' && `🖥️ ${t("nodeTools.tabs.screen")}`}
+              {tab === 'overview' && <><BarChart3 className={INLINE_ICON} aria-hidden="true" />{t("nodeTools.tabs.overview")}</>}
+              {tab === 'logs' && <><ScrollText className={INLINE_ICON} aria-hidden="true" />{t("nodeTools.tabs.logs", { count: logs.length })}</>}
+              {tab === 'processes' && <><Cog className={INLINE_ICON} aria-hidden="true" />{t("nodeTools.tabs.processes", { count: processes.length })}</>}
+              {tab === 'performance' && <><TrendingUp className={INLINE_ICON} aria-hidden="true" />{t("nodeTools.tabs.performance")}</>}
+              {tab === 'network' && <><Network className={INLINE_ICON} aria-hidden="true" />{t("nodeTools.tabs.network", { count: network.length })}</>}
+              {tab === 'agentLogs' && <><Bot className={INLINE_ICON} aria-hidden="true" />{t("nodeTools.tabs.agent", { count: agentLogs.length })}</>}
+              {tab === 'screen' && <><Monitor className={INLINE_ICON} aria-hidden="true" />{t("nodeTools.tabs.screen")}</>}
             </button>
           ))}
         </div>
@@ -408,7 +412,7 @@ export default function LiveViewPage() {
             <div className="grid gap-4 md:grid-cols-2">
               <Card>
                 <CardHeader>
-                  <CardTitle className="text-lg">📜 {t("nodeTools.livePage.recentLogs")}</CardTitle>
+                  <CardTitle className="text-lg"><ScrollText className={INLINE_ICON} aria-hidden="true" />{t("nodeTools.livePage.recentLogs")}</CardTitle>
                 </CardHeader>
                 <CardContent className="max-h-[200px] overflow-y-auto">
                   {logs.slice(-5).map(log => (
@@ -428,7 +432,7 @@ export default function LiveViewPage() {
 
               <Card>
                 <CardHeader>
-                  <CardTitle className="text-lg">⚙️ {t("nodeTools.topProcesses")}</CardTitle>
+                  <CardTitle className="text-lg"><Cog className={INLINE_ICON} aria-hidden="true" />{t("nodeTools.topProcesses")}</CardTitle>
                 </CardHeader>
                 <CardContent className="max-h-[200px] overflow-y-auto">
                   {processes.slice(0, 5).map((proc, i) => (
@@ -451,7 +455,7 @@ export default function LiveViewPage() {
           <Card>
             <CardHeader>
               <div className="flex items-center justify-between">
-                <CardTitle>📜 {t("nodeTools.livePage.eventLogs")}</CardTitle>
+                <CardTitle><ScrollText className={INLINE_ICON} aria-hidden="true" />{t("nodeTools.livePage.eventLogs")}</CardTitle>
                 <div className="flex gap-2">
                   <Input 
                     placeholder={t("nodeTools.filterLogs")}
@@ -496,7 +500,7 @@ export default function LiveViewPage() {
         {activeTab === 'processes' && (
           <Card>
             <CardHeader>
-              <CardTitle>⚙️ {t("nodeTools.runningProcesses")}</CardTitle>
+              <CardTitle><Cog className={INLINE_ICON} aria-hidden="true" />{t("nodeTools.runningProcesses")}</CardTitle>
               <CardDescription>{t("nodeTools.livePage.topByCpu", { count: processes.length })}</CardDescription>
             </CardHeader>
             <CardContent>
@@ -547,7 +551,7 @@ export default function LiveViewPage() {
         {activeTab === 'network' && (
           <Card>
             <CardHeader>
-              <CardTitle>🌐 {t("nodeTools.networkInterfaces")}</CardTitle>
+              <CardTitle><Network className={INLINE_ICON} aria-hidden="true" />{t("nodeTools.networkInterfaces")}</CardTitle>
               <CardDescription>
                 {network.length > 0 ? t("nodeTools.livePage.interfaces", { count: network.length }) : t("nodeTools.waitingForData")}
               </CardDescription>
@@ -561,7 +565,8 @@ export default function LiveViewPage() {
                         <div className="flex items-center justify-between">
                           <CardTitle className="text-lg">{iface.name}</CardTitle>
                           <Badge variant={iface.linkUp ? "default" : "destructive"} className={iface.linkUp ? "bg-green-500" : ""}>
-                            {iface.linkUp ? `🟢 ${t("nodeTools.linkUp")}` : `🔴 ${t("nodeTools.linkDown")}`}
+                            {iface.linkUp ? <><ColorDot className="bg-white" />{t("nodeTools.linkUp")}</>
+                              : <><ColorDot className="bg-white" />{t("nodeTools.linkDown")}</>}
                           </Badge>
                         </div>
                         <CardDescription className="text-xs truncate">{iface.description}</CardDescription>
@@ -610,7 +615,7 @@ export default function LiveViewPage() {
             <CardHeader>
               <div className="flex items-center justify-between">
                 <div>
-                  <CardTitle>🤖 {t("nodeTools.livePage.agentServiceLogs")}</CardTitle>
+                  <CardTitle><Bot className={INLINE_ICON} aria-hidden="true" />{t("nodeTools.livePage.agentServiceLogs")}</CardTitle>
                   <CardDescription>{t("nodeTools.livePage.agentServiceLogsDescription")}</CardDescription>
                 </div>
                 <span className="text-sm text-muted-foreground">{t("nodeTools.livePage.entries", { count: agentLogs.length })}</span>
@@ -654,7 +659,7 @@ export default function LiveViewPage() {
             <CardHeader>
               <div className="flex items-center justify-between">
                 <div>
-                  <CardTitle>🖥️ {t("nodeTools.livePage.remoteScreen")}</CardTitle>
+                  <CardTitle><Monitor className={INLINE_ICON} aria-hidden="true" />{t("nodeTools.livePage.remoteScreen")}</CardTitle>
                   <CardDescription>{t("nodeTools.livePage.remoteScreenDescription")}</CardDescription>
                 </div>
                 <div className="flex items-center gap-4">
@@ -723,7 +728,7 @@ export default function LiveViewPage() {
                     }}
                     variant={screenActive ? 'destructive' : 'default'}
                   >
-                    {screenActive ? `⏹️ ${t("nodeTools.stop")}` : `▶️ ${t("nodeTools.startViewing")}`}
+                    {screenActive ? <><Square aria-hidden="true" />{t("nodeTools.stop")}</> : <><Play aria-hidden="true" />{t("nodeTools.startViewing")}</>}
                   </Button>
                 </div>
               </div>
@@ -759,7 +764,7 @@ export default function LiveViewPage() {
                 )}
               </div>
               <div className="mt-4 text-sm text-muted-foreground">
-                <p>⚠️ {t("nodeTools.livePage.screenMirroringRequires")}</p>
+                <p><AlertTriangle className={INLINE_ICON} aria-hidden="true" />{t("nodeTools.livePage.screenMirroringRequires")}</p>
                 <ul className="list-disc list-inside ml-2">
                   <li><strong>Windows:</strong> {t("nodeTools.livePage.screenRequiresWindows")}</li>{/* i18n-ignore */}
                   <li><strong>Linux:</strong> {t("nodeTools.livePage.screenRequiresLinux")}</li>{/* i18n-ignore */}
@@ -882,7 +887,7 @@ function PerformanceChart({ nodeId }: { nodeId: string }) {
     <Card>
       <CardHeader>
         <div className="flex items-center justify-between">
-          <CardTitle>📈 {t("nodeTools.livePage.performanceHistory")}</CardTitle>
+          <CardTitle><TrendingUp className={INLINE_ICON} aria-hidden="true" />{t("nodeTools.livePage.performanceHistory")}</CardTitle>
           <div className="flex gap-2">
             <select 
               value={hours} 
@@ -906,7 +911,7 @@ function PerformanceChart({ nodeId }: { nodeId: string }) {
               <option value="1h">{t("nodeTools.livePage.oneHour")}</option>
             </select>
             <Button variant="outline" size="sm" onClick={fetchHistory}>
-              🔄 {t("common.refresh")}
+              <RefreshCw aria-hidden="true" />{t("common.refresh")}
             </Button>
           </div>
         </div>

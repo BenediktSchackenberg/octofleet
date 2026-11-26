@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Download, Loader2, Search } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -148,13 +149,14 @@ export function UpdateActions({ os, nodeUuid, updateCount, packageManager, selec
     <div className="flex flex-wrap gap-2">
       <Button variant="outline" size="sm" disabled={!nodeUuid || running !== null}
         title={t(os === "windows" ? "nodes.updates.searchHintWindows" : "nodes.updates.searchHint")} onClick={() => run("scan")}>
-        {running === "scan" ? `⏳ ${t("nodes.updates.searching")}` : `🔍 ${t("nodes.updates.search")}`}
+        {running === "scan" ? <><Loader2 className="animate-spin" aria-hidden="true" />{t("nodes.updates.searching")}</>
+          : <><Search aria-hidden="true" />{t("nodes.updates.search")}</>}
       </Button>
       <Button variant="outline" size="sm" disabled={!nodeUuid || running !== null || updateCount === 0}
         onClick={() => setConfirming([...selected])}>
-        {running === "install" ? `⏳ ${t("nodes.updates.installing")}`
-          : selected.length ? `⬇️ ${t("nodes.updates.installSelected", { count: selected.length })}`
-          : `⬇️ ${t("nodes.updates.install")}`}
+        {running === "install" ? <><Loader2 className="animate-spin" aria-hidden="true" />{t("nodes.updates.installing")}</>
+          : <><Download aria-hidden="true" />{selected.length ? t("nodes.updates.installSelected", { count: selected.length })
+            : t("nodes.updates.install")}</>}
       </Button>
       <Dialog open={confirming !== null} onOpenChange={(open) => { if (!open) setConfirming(null); }}>
         <DialogContent>

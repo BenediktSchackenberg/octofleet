@@ -1,6 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { Cog } from "lucide-react";
+import { INLINE_ICON } from "@/components/ui/inline-icon";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -101,7 +103,7 @@ export function NodeServices({ windows, linux }: { windows: unknown; linux: unkn
     // Shown, not hidden: an empty tab could be mistaken for a node without services
     return (
       <Card>
-        <CardHeader><CardTitle>⚙️ {t("nodeServices.title")}</CardTitle></CardHeader>
+        <CardHeader><CardTitle><Cog className={INLINE_ICON} aria-hidden="true" />{t("nodeServices.title")}</CardTitle></CardHeader>
         <CardContent><p className="text-muted-foreground">{t("nodeServices.notCollected")}</p></CardContent>
       </Card>
     );
@@ -120,7 +122,7 @@ export function NodeServices({ windows, linux }: { windows: unknown; linux: unkn
   return (
     <Card>
       <CardHeader>
-        <CardTitle>⚙️ {t("nodeServices.titleCount", { count: services.length })}</CardTitle>
+        <CardTitle><Cog className={INLINE_ICON} aria-hidden="true" />{t("nodeServices.titleCount", { count: services.length })}</CardTitle>
         <CardDescription>
           {t("nodeServices.summary", { running: count("running"), stopped: count("stopped"), failed: count("failed") })}
         </CardDescription>
