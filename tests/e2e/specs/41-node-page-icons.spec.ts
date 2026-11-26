@@ -24,8 +24,13 @@ test('Node page: tabs and sub-pages use icons instead of emojis', async ({ page,
   } })).ok()).toBeTruthy();
   await page.addInitScript(() => localStorage.setItem('locale', 'en'));
 
-  // Updates tab: search and install buttons
+  // Updates tab: search and install buttons; every tab of the page has its icon
   await page.goto(`/nodes/${hostname}?tab=updates`, { waitUntil: 'domcontentloaded' });
+  const tabs = page.getByRole('tablist').first().getByRole('tab');  // the page's tabs, not a tab's own
+  await expect(tabs.first()).toBeVisible();
+  const tabCount = await tabs.count();
+  expect(tabCount).toBeGreaterThanOrEqual(14);
+  for (let i = 0; i < tabCount; i++) await expect(tabs.nth(i).locator('svg')).toHaveCount(1);
   const search = page.getByRole('button', { name: 'Search for updates' });
   await expect(search).toBeVisible();
   await expect(search.locator('svg')).toHaveCount(1);

@@ -26,6 +26,7 @@ import {
   Activity, Bookmark, BrickWall, CalendarClock, ClipboardList, Cookie, Cpu, Crown, Globe, Gpu, HardDrive, HeartPulse,
   History, KeyRound, LoaderCircle, Lock, LockKeyhole, MemoryStick, Monitor, Puzzle, ScrollText, Shield, ShieldCheck,
   SquareChevronRight, SquareTerminal, Stethoscope, TriangleAlert, User, UserCheck,
+  Cog, Download, LayoutDashboard, Network, Package,
 } from "lucide-react";
 import { useFleetTree } from "@/components/fleet/FleetTree";
 import { lastNodesList, scopeFromSearch, scopeLabel } from "@/lib/fleet-scope";
@@ -470,14 +471,14 @@ export default function NodeDetailPage() {
         {/* Quick Links - Cross-Module Deep Links */}
         <QuickLinksBar nodeId={nodeId} />
 
-        {/* Main Tabs */}
+        {/* Main Tabs - each with its icon (as on the page's sub-pages and the dashboard) */}
         <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
           <TabsList className="flex flex-wrap gap-1">
-            <TabsTrigger value="overview">{t("nodeDetail.tabs.overview")}</TabsTrigger>
+            <TabsTrigger value="overview"><LayoutDashboard aria-hidden="true" />{t("nodeDetail.tabs.overview")}</TabsTrigger>
             <TabsTrigger value="performance"><Activity aria-hidden="true" />{t("nodeDetail.tabs.performance")}</TabsTrigger>
-            <TabsTrigger value="hardware">{t("nodes.hardware")}</TabsTrigger>
-            <TabsTrigger value="software">{t("nodes.software")} ({software.length})</TabsTrigger>
-            <TabsTrigger value="services">{t("nodeServices.tab")}</TabsTrigger>
+            <TabsTrigger value="hardware"><Cpu aria-hidden="true" />{t("nodes.hardware")}</TabsTrigger>
+            <TabsTrigger value="software"><Package aria-hidden="true" />{t("nodes.software")} ({software.length})</TabsTrigger>
+            <TabsTrigger value="services"><Cog aria-hidden="true" />{t("nodeServices.tab")}</TabsTrigger>
             <TabsTrigger value="updates"
               // dark: too - the tab's own dark-mode text colors would win otherwise
               className={updatesTabState === "failed"
@@ -488,14 +489,14 @@ export default function NodeDetailPage() {
               title={updatesTabState === "failed" ? t("nodeDetail.updatesTab.failed")
                 : updatesTabState === "pending" ? t("patchScan.updates", { count: pendingUpdates }) : undefined}>
               {/* the pending updates on both systems (Windows: not the installed ones and the history) */}
-              {t("nodeDetail.tabs.updates")} ({pendingUpdates})
+              <Download aria-hidden="true" />{t("nodeDetail.tabs.updates")} ({pendingUpdates})
             </TabsTrigger>
-            <TabsTrigger value="network">{t("nodes.network")}</TabsTrigger>
-            <TabsTrigger value="security">{t("nodes.security")}</TabsTrigger>
-            <TabsTrigger value="vulnerabilities">{t("nodes.vulnerabilities.tab", { count: vulnerabilityCount ?? "…" })}</TabsTrigger>
-            <TabsTrigger value="browser">{t("nodeDetail.tabs.browser")}</TabsTrigger>
-            <TabsTrigger value="events">{t("nodes.events")} ({events.length})</TabsTrigger>
-            <TabsTrigger value="history">{t("nodeDetail.tabs.timeline")}</TabsTrigger>
+            <TabsTrigger value="network"><Network aria-hidden="true" />{t("nodes.network")}</TabsTrigger>
+            <TabsTrigger value="security"><Shield aria-hidden="true" />{t("nodes.security")}</TabsTrigger>
+            <TabsTrigger value="vulnerabilities"><Bug aria-hidden="true" />{t("nodes.vulnerabilities.tab", { count: vulnerabilityCount ?? "…" })}</TabsTrigger>
+            <TabsTrigger value="browser"><Globe aria-hidden="true" />{t("nodeDetail.tabs.browser")}</TabsTrigger>
+            <TabsTrigger value="events"><ScrollText aria-hidden="true" />{t("nodes.events")} ({events.length})</TabsTrigger>
+            <TabsTrigger value="history"><History aria-hidden="true" />{t("nodeDetail.tabs.timeline")}</TabsTrigger>
             <TabsTrigger value="monitoring"><HeartPulse aria-hidden="true" />{t("nodeDetail.tabs.monitoring")}</TabsTrigger>
           </TabsList>
 
