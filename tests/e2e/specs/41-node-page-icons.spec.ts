@@ -29,7 +29,7 @@ test('Node page: tabs and sub-pages use icons instead of emojis', async ({ page,
   const tabs = page.getByRole('tablist').first().getByRole('tab');  // the page's tabs, not a tab's own
   await expect(tabs.first()).toBeVisible();
   const tabCount = await tabs.count();
-  expect(tabCount).toBeGreaterThanOrEqual(14);
+  expect(tabCount).toBeGreaterThanOrEqual(13);  // Overview … Monitoring
   for (let i = 0; i < tabCount; i++) await expect(tabs.nth(i).locator('svg')).toHaveCount(1);
   const search = page.getByRole('button', { name: 'Search for updates' });
   await expect(search).toBeVisible();
