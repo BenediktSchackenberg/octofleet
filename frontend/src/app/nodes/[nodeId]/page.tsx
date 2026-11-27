@@ -473,7 +473,9 @@ export default function NodeDetailPage() {
 
         {/* Main Tabs - each with its icon (as on the page's sub-pages and the dashboard) */}
         <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
-          <TabsList className="flex flex-wrap gap-1">
+          {/* 13 tabs wrap on narrower screens: the list grows with its lines (not the fixed h-9) and the
+              tabs keep their width instead of stretching across a wrapped line (flex-1) */}
+          <TabsList className="flex flex-wrap justify-start gap-1 group-data-[orientation=horizontal]/tabs:h-auto [&>[data-slot=tabs-trigger]]:flex-none">
             <TabsTrigger value="overview"><LayoutDashboard aria-hidden="true" />{t("nodeDetail.tabs.overview")}</TabsTrigger>
             <TabsTrigger value="performance"><Activity aria-hidden="true" />{t("nodeDetail.tabs.performance")}</TabsTrigger>
             <TabsTrigger value="hardware"><Cpu aria-hidden="true" />{t("nodes.hardware")}</TabsTrigger>
