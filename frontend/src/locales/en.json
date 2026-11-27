@@ -1266,7 +1266,17 @@
     "moreActions": "More actions",
     "softwareSearch": "Search by name, version or publisher",
     "softwareNoMatch": "No software matches the search.",
-    "sensorsConfigure": "Configure in Security → Profiles"
+    "sensorsConfigure": "Configure in Security → Profiles",
+    "groups": {
+      "os": "Operating system",
+      "firmware": "Firmware",
+      "source": "Source",
+      "virtualization": "Virtualization",
+      "identification": "Identification",
+      "activity": "Activity"
+    },
+    "disk": "Disk",
+    "volumeFree": "{free} GB free of {total} GB"
   },
   "navGroups": {
     "fleet": "Fleet",

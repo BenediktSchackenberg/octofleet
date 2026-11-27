@@ -363,6 +363,30 @@ function ActionsMenu({ nodeId, node, canRemove, onChanged, onNodeChanged }: {
   );
 }
 
+/** A group of facts on one topic (processor, memory, one network adapter, ...): a small title over its
+ *  rows, read top to bottom; left out when it has no values */
+function FactGroup({ title, items }: { title: string; items: [label: string, value: React.ReactNode][] }) {
+  if (!items.some(([, value]) => value !== null && value !== undefined && value !== "" && value !== false)) return null;
+  return (
+    <div className="min-w-0">
+      <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">{title}</h3>
+      <Facts items={items} />
+    </div>
+  );
+}
+
+/** Groups side by side on wide screens, one under another otherwise */
+function FactGroups({ children }: { children: React.ReactNode }) {
+  return <div className="grid gap-x-10 gap-y-4 xl:grid-cols-2">{children}</div>;
+}
+
+/** A link speed in Mbit/s as people read it: 20000 -> "20 Gbit/s", 100 -> "100 Mbit/s" */
+function formatLinkSpeed(mbps: number | null | undefined): string | null {
+  if (!mbps || mbps <= 0) return null;
+  if (mbps >= 1000) return `${Number((mbps / 1000).toFixed(1))} Gbit/s`; // i18n-ignore
+  return `${mbps} Mbit/s`; // i18n-ignore
+}
+
 /** A section of a tab: its title (and an optional link on the right) over a hairline */
 function Section({ id, title, icon: Icon, action, children }: {
   id?: string; title: string; icon?: LucideIcon; action?: React.ReactNode; children: React.ReactNode;
@@ -380,12 +404,13 @@ function Section({ id, title, icon: Icon, action, children }: {
   );
 }
 
-/** Facts as label-value rows, two columns from xl on; the value follows its label (a fixed label
- *  column), rows without a value are left out */
-function Facts({ items }: { items: [label: string, value: React.ReactNode][] }) {
+/** Facts as label-value rows (one column; `columns={2}` from xl on); the value follows its label (a fixed
+ *  label column), rows without a value are left out */
+function Facts({ items, columns = 1 }: { items: [label: string, value: React.ReactNode][]; columns?: 1 | 2 }) {
   const rows = items.filter(([, value]) => value !== null && value !== undefined && value !== "" && value !== false);
+  if (rows.length === 0) return null;
   return (
-    <dl className="grid border-t xl:grid-cols-2 xl:gap-x-10">
+    <dl className={`grid border-t ${columns === 2 ? "xl:grid-cols-2 xl:gap-x-10" : ""}`}>
       {rows.map(([label, value], i) => (
         <div key={`${label}-${i}`} className="grid grid-cols-[9.5rem_minmax(0,1fr)] items-baseline gap-x-3 border-b py-1.5 text-sm">
           <dt className="truncate text-muted-foreground" title={label}>{label}</dt>
@@ -647,92 +672,103 @@ export default function NodeDetailPage() {
           {/* Overview Tab */}
           <TabsContent value="overview" className="space-y-6">
             <Section title={t("nodeDetail.systemInfo")}>
-              <Facts items={[
-                [t("nodes.os"), [sysData.osName || node?.os_name, sysData.osVersion || node?.os_version].filter(Boolean).join(" ") || null],
-                [t("nodeDetail.version"), (sysData.osBuild || node?.os_build)
-                  ? (/windows/i.test(sysData.osName || node?.os_name || "")
-                    ? t("nodes.osBuild", { build: sysData.osBuild || node?.os_build || "" })
-                    : t("nodes.kernel", { kernel: sysData.osBuild || node?.os_build || "" }))
-                  : null],
-                [t("nodes.uptime"), sysData.uptimeFormatted || null],
-                // Linux agents report the boot time in UTC, Windows agents the node's local time (both without offset)
-                [t("nodeDetail.lastBoot"), sysData.lastBootTime
-                  ? formatDateTime(isLinuxNode && !/(Z|[+-]\d\d:?\d\d)$/i.test(sysData.lastBootTime) ? `${sysData.lastBootTime}Z` : sysData.lastBootTime)
-                  : null],
-                [t("nodeDetail.mainboard"), hwData.mainboard?.product ? `${hwData.mainboard.manufacturer} ${hwData.mainboard.product}` : null],
-                // Windows reports the BIOS version as smbiosVersion (WMI SMBIOSBIOSVersion); older Linux agents put the SMBIOS spec version there, the BIOS version is in version
-                [t("nodeDetail.biosVersion"), (linuxData ? hwData.bios?.version : hwData.bios?.smbiosVersion) || hwData.bios?.name || null],
-                [t("nodeDetail.biosDate"), hwData.bios?.releaseDate || null],
-                [t("nodeDetail.bootMode"), hwData.bios?.isUefi === undefined ? null : hwData.bios.isUefi ? "UEFI" : "Legacy BIOS"], // i18n-ignore
-                ["Secure Boot", hwData.bios?.secureBootState || null], // i18n-ignore
-                ["System UUID", hwData.bios?.uuid ? <span className="font-mono text-xs">{hwData.bios.uuid}</span> : null], // i18n-ignore
-              ]} />
+              <FactGroups>
+                <FactGroup title={t("nodeDetail.groups.os")} items={[
+                  [t("nodes.os"), [sysData.osName || node?.os_name, sysData.osVersion || node?.os_version].filter(Boolean).join(" ") || null],
+                  [t("nodeDetail.version"), (sysData.osBuild || node?.os_build)
+                    ? (/windows/i.test(sysData.osName || node?.os_name || "")
+                      ? t("nodes.osBuild", { build: sysData.osBuild || node?.os_build || "" })
+                      : t("nodes.kernel", { kernel: sysData.osBuild || node?.os_build || "" }))
+                    : null],
+                  [t("nodes.uptime"), sysData.uptimeFormatted || null],
+                  // Linux agents report the boot time in UTC, Windows agents the node's local time (both without offset)
+                  [t("nodeDetail.lastBoot"), sysData.lastBootTime
+                    ? formatDateTime(isLinuxNode && !/(Z|[+-]\d\d:?\d\d)$/i.test(sysData.lastBootTime) ? `${sysData.lastBootTime}Z` : sysData.lastBootTime)
+                    : null],
+                ]} />
+                <FactGroup title={t("nodeDetail.groups.firmware")} items={[
+                  [t("nodeDetail.mainboard"), hwData.mainboard?.product ? `${hwData.mainboard.manufacturer} ${hwData.mainboard.product}` : null],
+                  // Windows reports the BIOS version as smbiosVersion (WMI SMBIOSBIOSVersion); older Linux agents put the SMBIOS spec version there, the BIOS version is in version
+                  [t("nodeDetail.biosVersion"), (linuxData ? hwData.bios?.version : hwData.bios?.smbiosVersion) || hwData.bios?.name || null],
+                  [t("nodeDetail.biosDate"), hwData.bios?.releaseDate || null],
+                  [t("nodeDetail.bootMode"), hwData.bios?.isUefi === undefined ? null : hwData.bios.isUefi ? "UEFI" : "Legacy BIOS"], // i18n-ignore
+                  ["Secure Boot", hwData.bios?.secureBootState || null], // i18n-ignore
+                  ["System UUID", hwData.bios?.uuid ? <span className="font-mono text-xs">{hwData.bios.uuid}</span> : null], // i18n-ignore
+                ]} />
+              </FactGroups>
             </Section>
 
-            {/* Hardware (was a tab with cards): processor, memory, graphics, disks, volumes, disk health */}
+            {/* Hardware (was a tab with cards), grouped: processor, memory, graphics, disks, volumes, disk health */}
             <Section id="hardware" title={t("nodes.hardware")} icon={Cpu}>
-              <Facts items={[
-                [t("nodeDetail.processor"), hwData.cpu?.name || node?.cpuName || null],
-                [t("nodeDetail.cores"), hwData.cpu?.cores?.toString() || null],
-                [t("nodeDetail.threads"), hwData.cpu?.logicalProcessors?.toString() || null],
-                [t("nodeDetail.maxClock"), hwData.cpu?.maxClockSpeedMHz ? `${hwData.cpu.maxClockSpeedMHz} MHz` : null],
-                ["L2 Cache", hwData.cpu?.l2CacheKB ? `${(hwData.cpu.l2CacheKB / 1024).toFixed(0)} MB` : null], // i18n-ignore
-                ["L3 Cache", hwData.cpu?.l3CacheKB ? `${(hwData.cpu.l3CacheKB / 1024).toFixed(0)} MB` : null], // i18n-ignore
-                [t("nodeDetail.architecture"), hwData.cpu?.architecture || null],
-                ["Socket", hwText(hwData.cpu?.socketDesignation) || null], // i18n-ignore
-                [t("nodes.memory"), (ramData.totalGB || node?.totalMemoryGb)
-                  ? [t("nodeDetail.totalGb", { value: (ramData.totalGB || node?.totalMemoryGb || 0).toFixed(1) }),
-                     hwData.virtualization?.isVirtual
-                       ? t("nodeDetail.memoryAssigned", { hypervisor: hwData.virtualization.hypervisor || t("nodeDetail.virtualMachine") })
-                       : (hwNumber(ramData.usableGB) && hwNumber(ramData.usableGB) !== ramData.totalGB
-                         ? t("nodeDetail.memoryUsable", { value: (hwNumber(ramData.usableGB) as number).toFixed(1) }) : null),
-                    ].filter(Boolean).join(" · ")
-                  : null],
-                // a virtual machine's "modules" are how the hypervisor presents its memory: no slots, type or speed
-                ...(hwData.virtualization?.isVirtual ? [] : (ramData.modules ?? []).map((mod: any): [string, React.ReactNode] => [
-                  `${t("nodeDetail.slot")} ${mod.deviceLocator || mod.bankLabel || ""}`.trim(),
-                  [`${mod.capacityGB} GB`, hwText(mod.memoryType), hwNumber(mod.speedMHz) ? `${mod.speedMHz} MHz` : null].filter(Boolean).join(" · "), // i18n-ignore
-                ])),
-                ...gpuList.map((gpu: any): [string, React.ReactNode] => [
-                  t("nodeDetail.gpu"),
-                  [gpu.name, gpu.videoMemoryGB ? `${gpu.videoMemoryGB} GB VRAM` : null, // i18n-ignore
-                   [gpu.driverName, gpu.driverVersion].filter(Boolean).join(" ") || null,
-                   gpu.currentResolution ? `${gpu.currentResolution}${hwNumber(gpu.refreshRate, 1) ? ` @ ${gpu.refreshRate} Hz` : ""}` : null, // i18n-ignore
-                  ].filter(Boolean).join(" · "),
-                ]),
-                ...(hwData.disks?.physical ?? []).map((disk: any, i: number): [string, React.ReactNode] => [
-                  `${t("nodeDetail.disks")} ${i + 1}`,
+              <FactGroups>
+                <FactGroup title={t("nodeDetail.processor")} items={[
+                  [t("common.name"), hwData.cpu?.name || node?.cpuName || null],
+                  [t("nodeDetail.cores"), hwData.cpu?.cores?.toString() || null],
+                  [t("nodeDetail.threads"), hwData.cpu?.logicalProcessors?.toString() || null],
+                  [t("nodeDetail.maxClock"), hwData.cpu?.maxClockSpeedMHz ? `${hwData.cpu.maxClockSpeedMHz} MHz` : null],
+                  ["L2 Cache", hwData.cpu?.l2CacheKB ? `${(hwData.cpu.l2CacheKB / 1024).toFixed(0)} MB` : null], // i18n-ignore
+                  ["L3 Cache", hwData.cpu?.l3CacheKB ? `${(hwData.cpu.l3CacheKB / 1024).toFixed(0)} MB` : null], // i18n-ignore
+                  [t("nodeDetail.architecture"), hwData.cpu?.architecture || null],
+                  ["Socket", hwText(hwData.cpu?.socketDesignation) || null], // i18n-ignore
+                ]} />
+                <div className="space-y-4">
+                  <FactGroup title={t("nodes.memory")} items={[
+                    [t("nodeDetail.total"), (ramData.totalGB || node?.totalMemoryGb) ? `${(ramData.totalGB || node?.totalMemoryGb || 0).toFixed(1)} GB` : null],
+                    [t("nodeDetail.groups.source"), hwData.virtualization?.isVirtual
+                      ? t("nodeDetail.memoryAssigned", { hypervisor: hwData.virtualization.hypervisor || t("nodeDetail.virtualMachine") })
+                      : (hwNumber(ramData.usableGB) && hwNumber(ramData.usableGB) !== ramData.totalGB
+                        ? t("nodeDetail.memoryUsable", { value: (hwNumber(ramData.usableGB) as number).toFixed(1) }) : null)],
+                    // a virtual machine's "modules" are how the hypervisor presents its memory: no slots, type or speed
+                    ...(hwData.virtualization?.isVirtual ? [] : (ramData.modules ?? []).map((mod: any): [string, React.ReactNode] => [
+                      `${t("nodeDetail.slot")} ${mod.deviceLocator || mod.bankLabel || ""}`.trim(),
+                      [`${mod.capacityGB} GB`, hwText(mod.memoryType), hwNumber(mod.speedMHz) ? `${mod.speedMHz} MHz` : null].filter(Boolean).join(" · "), // i18n-ignore
+                    ])),
+                  ]} />
+                  {gpuList.map((gpu: any, i: number) => (
+                    <FactGroup key={i} title={gpuList.length > 1 ? `${t("nodeDetail.gpu")} ${i + 1}` : t("nodeDetail.gpu")} items={[
+                      [t("common.name"), gpu.name || null],
+                      ["VRAM", gpu.videoMemoryGB ? `${gpu.videoMemoryGB} GB` : null], // i18n-ignore
+                      [t("nodeDetail.driver"), [gpu.driverName, gpu.driverVersion].filter(Boolean).join(" ") || null],
+                      [t("nodeDetail.resolution"), gpu.currentResolution
+                        ? `${gpu.currentResolution}${hwNumber(gpu.refreshRate, 1) ? ` @ ${gpu.refreshRate} Hz` : ""}` : null], // i18n-ignore
+                    ]} />
+                  ))}
+                </div>
+                <FactGroup title={t("nodeDetail.disks")} items={(hwData.disks?.physical ?? []).map((disk: any, i: number): [string, React.ReactNode] => [
+                  `${t("nodeDetail.disk")} ${i + 1}`,
                   [disk.model, disk.sizeGB ? `${disk.sizeGB.toFixed(0)} GB` : null, disk.interfaceType].filter(Boolean).join(" · "),
-                ]),
-                ...(hwData.disks?.volumes ?? []).filter((v: any) => v.sizeGB > 0).map((vol: any): [string, React.ReactNode] => [
+                ])} />
+                <FactGroup title={t("nodeDetail.volumes")} items={(hwData.disks?.volumes ?? []).filter((v: any) => v.sizeGB > 0).map((vol: any): [string, React.ReactNode] => [
                   `${vol.driveLetter}${vol.volumeName ? ` (${vol.volumeName})` : ""}`,
-                  // the usage bar with its percentage (as before in the volumes table), then free of total
+                  // the usage bar with its percentage, then free of total
                   <span className="inline-flex items-center gap-2">
                     <span className="h-2 w-16 shrink-0 overflow-hidden rounded-full bg-secondary" aria-hidden="true">
                       <span className={`block h-full ${vol.usedPercent > 90 ? "bg-red-500" : vol.usedPercent > 70 ? "bg-yellow-500" : "bg-green-500"}`}
                         style={{ width: `${Math.min(100, vol.usedPercent ?? 0)}%` }} />
                     </span>
                     <span className={vol.usedPercent > 90 ? "text-red-500" : vol.usedPercent > 70 ? "text-amber-500" : undefined}>{vol.usedPercent?.toFixed(0)}%</span>
-                    <span className="text-muted-foreground">{`${vol.freeGB?.toFixed(0)} GB ${t("nodeDetail.free")} / ${vol.sizeGB?.toFixed(0)} GB`}</span>
+                    <span className="text-muted-foreground">{t("nodeDetail.volumeFree", { free: vol.freeGB?.toFixed(0) ?? "-", total: vol.sizeGB?.toFixed(0) ?? "-" })}</span>
                   </span>,
-                ]),
-                // Linux: SMART per disk, or why there is none (virtual disk, no smartctl, not reported)
-                ...(!isLinuxNode ? [] : linuxData?.diskHealth?.smartctlAvailable && (linuxData.diskHealth.disks?.length || 0) > 0
-                  ? (linuxData.diskHealth.disks ?? []).map((disk): [string, React.ReactNode] => [
-                      `SMART ${disk.device}`, // i18n-ignore
-                      <span className={disk.healthStatus === "PASSED" ? undefined : "text-red-500"}>
-                        {[disk.model, disk.healthStatus, disk.temperature != null ? `${disk.temperature} °C` : null, // i18n-ignore
-                          disk.powerOnHours != null ? `${disk.powerOnHours.toLocaleString()} h` : null].filter(Boolean).join(" · ")}
-                      </span>,
-                    ])
-                  : [[t("nodeDetail.diskHealth"), hwData.virtualization?.isVirtual
-                      ? t("nodeDetail.smart.virtual")
-                      : !linuxData?.diskHealth
-                        ? t("nodeDetail.smart.notReported")
-                        : !linuxData.diskHealth.smartctlAvailable
-                          ? t("nodeDetail.smart.noSmartctl")
-                          : t("nodeDetail.smart.noDisks")] as [string, React.ReactNode]]),
-              ]} />
+                ])} />
+                {/* Linux: SMART per disk, or why there is none (virtual disk, no smartctl, not reported) */}
+                {isLinuxNode && (
+                  <FactGroup title={t("nodeDetail.diskHealth")} items={linuxData?.diskHealth?.smartctlAvailable && (linuxData.diskHealth.disks?.length || 0) > 0
+                    ? (linuxData.diskHealth.disks ?? []).map((disk): [string, React.ReactNode] => [
+                        disk.device,
+                        <span className={disk.healthStatus === "PASSED" ? undefined : "text-red-500"}>
+                          {[disk.model, disk.healthStatus, disk.temperature != null ? `${disk.temperature} °C` : null, // i18n-ignore
+                            disk.powerOnHours != null ? `${disk.powerOnHours.toLocaleString()} h` : null].filter(Boolean).join(" · ")}
+                        </span>,
+                      ])
+                    : [[t("common.status"), hwData.virtualization?.isVirtual
+                        ? t("nodeDetail.smart.virtual")
+                        : !linuxData?.diskHealth
+                          ? t("nodeDetail.smart.notReported")
+                          : !linuxData.diskHealth.smartctlAvailable
+                            ? t("nodeDetail.smart.noSmartctl")
+                            : t("nodeDetail.smart.noDisks")]]} />
+                )}
+              </FactGroups>
               {/* Hardware change history (was the Timeline tab) - shown when there is one */}
               {history.length > 0 && (
                 <Card>
@@ -748,33 +784,42 @@ export default function NodeDetailPage() {
             </Section>
 
             <Section title={t("nodeDetail.virtualizationDomain")}>
-              <Facts items={[
-                [t("nodeDetail.type"), hwData.virtualization
-                  ? hwData.virtualization.hypervisor || (hwData.virtualization.isVirtual ? t("nodeDetail.virtual") : t("nodeDetail.physical"))
-                  : null],
-                [t("nodeDetail.manufacturer"), hwData.virtualization?.manufacturer || null],
-                [t("nodeDetail.computerName"), sysData.computerName || node?.hostname || null],
-                [t("nodeDetail.domain"), sysData.domain || null],
-                [t("nodeDetail.workgroup"), sysData.workgroup || null],
-                [t("nodeDetail.domainRole"), sysData.domainRole || null],
-              ]} />
+              <FactGroups>
+                <FactGroup title={t("nodeDetail.groups.virtualization")} items={[
+                  [t("nodeDetail.type"), hwData.virtualization
+                    ? hwData.virtualization.hypervisor || (hwData.virtualization.isVirtual ? t("nodeDetail.virtual") : t("nodeDetail.physical"))
+                    : null],
+                  [t("nodeDetail.manufacturer"), hwData.virtualization?.manufacturer || null],
+                ]} />
+                <FactGroup title={t("nodeDetail.domain")} items={[
+                  [t("nodeDetail.computerName"), sysData.computerName || node?.hostname || null],
+                  [t("nodeDetail.domain"), sysData.domain || null],
+                  [t("nodeDetail.workgroup"), sysData.workgroup || null],
+                  [t("nodeDetail.domainRole"), sysData.domainRole || null],
+                ]} />
+              </FactGroups>
             </Section>
 
-            {/* Network (was a tab with cards): one row per adapter, gateway and DNS once */}
+            {/* Network (was a tab with cards): one group per adapter, read top to bottom */}
             <Section id="network" title={t("nodes.network")} icon={Network}>
-              <Facts items={[
-                ...(nicsList.adapters ?? []).map((nic: any): [string, React.ReactNode] => {
+              <FactGroups>
+                {(nicsList.adapters ?? []).map((nic: any, i: number) => {
                   const config = nicsList.configurations?.[nic.deviceId] || {};
-                  return [nic.name, (
-                    <span title={nic.macAddress ? `MAC ${nic.macAddress}` : undefined}>{/* i18n-ignore */}
-                      {[nic.connectionStatus, config.ipAddresses?.join(", "), nic.speedMbps ? `${nic.speedMbps} Mbps` : null, // i18n-ignore
-                        config.dhcpEnabled ? "DHCP" : null].filter(Boolean).join(" · ")}{/* i18n-ignore */}
-                    </span>
-                  )];
-                }),
-                [t("nodeDetail.gateway"), Array.from(new Set((nicsList.adapters ?? []).flatMap((nic: any) => nicsList.configurations?.[nic.deviceId]?.gateways ?? []))).join(", ") || null],
-                ["DNS", Array.from(new Set((nicsList.adapters ?? []).flatMap((nic: any) => nicsList.configurations?.[nic.deviceId]?.dnsServers ?? []))).join(", ") || null], // i18n-ignore
-              ]} />
+                  const ips: string[] = config.ipAddresses ?? [];
+                  return (
+                    <FactGroup key={i} title={nic.name || `${t("nodeDetail.networkAdapters")} ${i + 1}`} items={[
+                      [t("common.status"), nic.connectionStatus || null],
+                      [t("nodeDetail.speed"), formatLinkSpeed(nic.speedMbps)],
+                      ["IPv4", ips.filter((ip) => !ip.includes(":")).join(", ") || null], // i18n-ignore
+                      ["IPv6", ips.filter((ip) => ip.includes(":")).join(", ") || null], // i18n-ignore
+                      ["MAC", nic.macAddress ? <span className="font-mono text-xs">{nic.macAddress}</span> : null], // i18n-ignore
+                      [t("nodeDetail.gateway"), config.gateways?.join(", ") || null],
+                      ["DNS", config.dnsServers?.join(", ") || null], // i18n-ignore
+                      ["DHCP", config.dhcpEnabled === undefined ? null : config.dhcpEnabled ? t("common.yes") : t("common.no")], // i18n-ignore
+                    ]} />
+                  );
+                })}
+              </FactGroups>
               {(nicsList.adapters?.length ?? 0) === 0 && <p className="py-1.5 text-sm text-muted-foreground">{t("nodeDetail.noData")}</p>}
             </Section>
 
@@ -813,14 +858,18 @@ export default function NodeDetailPage() {
 
             {node && (
               <Section title={t("nodeDetail.timestamps")} icon={CalendarClock}>
-                <Facts items={[
-                  [t("nodeDetail.nodeId"), <span className="inline-flex items-center gap-1">{node.node_id}<CopyButton text={node.node_id} /></span>],
-                  [t("nodeDetail.agentVersion"), node.agent_version || null],
-                  [t("nodeDetail.firstSeen"), formatDateTime(node.first_seen)],
-                  [t("nodeDetail.lastSeen"), formatDateTime(node.last_seen)],
-                  [t("nodeDetail.changesRecorded"), String(history.length)],
-                  [t("nodeDetail.links.jobs"), <Link href={`/jobs?node=${nodeId}&range=all`} className="text-primary hover:underline">{jobsTotal ?? "…"}</Link>],
-                ]} />
+                <FactGroups>
+                  <FactGroup title={t("nodeDetail.groups.identification")} items={[
+                    [t("nodeDetail.nodeId"), <span className="inline-flex items-center gap-1">{node.node_id}<CopyButton text={node.node_id} /></span>],
+                    [t("nodeDetail.agentVersion"), node.agent_version || null],
+                  ]} />
+                  <FactGroup title={t("nodeDetail.groups.activity")} items={[
+                    [t("nodeDetail.firstSeen"), formatDateTime(node.first_seen)],
+                    [t("nodeDetail.lastSeen"), formatDateTime(lastSeen ?? node.last_seen)],
+                    [t("nodeDetail.changesRecorded"), String(history.length)],
+                    [t("nodeDetail.links.jobs"), <Link href={`/jobs?node=${nodeId}&range=all`} className="text-primary hover:underline">{jobsTotal ?? "…"}</Link>],
+                  ]} />
+                </FactGroups>
               </Section>
             )}
           </TabsContent>
