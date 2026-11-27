@@ -31,9 +31,11 @@ test('Node page: tabs and sub-pages use icons instead of emojis', async ({ page,
   const tabCount = await tabs.count();
   expect(tabCount).toBe(7);  // Linux node: no Events tab; Hardware, Network, Browser, Timeline, Monitoring are sections
   for (let i = 0; i < tabCount; i++) await expect(tabs.nth(i).locator('svg')).toHaveCount(1);
-  // one row of tabs
+  // one row of tabs on a usual desktop width (menu and fleet tree take ~430 px; at 1280 px the row may wrap)
+  await page.setViewportSize({ width: 1440, height: 900 });
   const tops = new Set(await Promise.all(Array.from({ length: tabCount }, async (_, i) => Math.round((await tabs.nth(i).boundingBox())!.y))));
   expect(tops.size).toBe(1);
+  await page.setViewportSize({ width: 1280, height: 720 });
   // header: the remote tools in one menu, the rarer actions behind "More actions" (move to group: a
   // second view with the groups)
   await page.getByRole('button', { name: 'Remote' }).click();
