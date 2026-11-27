@@ -634,11 +634,12 @@ export default function NodeDetailPage() {
 
         {/* Main Tabs - each with its icon (as on the page's sub-pages and the dashboard) */}
         <Tabs value={activeTab} onValueChange={setActiveTab}
-          className="space-y-4 [&_[data-slot=card]]:gap-3 [&_[data-slot=card]]:py-4 [&_[data-slot=card-header]]:px-4 [&_[data-slot=card-content]]:px-4 [&_[data-slot=card-footer]]:px-4">
+          className="space-y-4 [&_[data-slot=card]:not([class*='border-'])]:rounded-none [&_[data-slot=card]:not([class*='border-'])]:border-0 [&_[data-slot=card]:not([class*='border-'])]:bg-transparent [&_[data-slot=card]:not([class*='border-'])]:shadow-none [&_[data-slot=card]:not([class*='border-'])]:py-0 [&_[data-slot=card]:not([class*='border-'])]:gap-2 [&_[data-slot=card]:not([class*='border-'])_[data-slot=card-header]]:px-0 [&_[data-slot=card]:not([class*='border-'])_[data-slot=card-header]]:border-b [&_[data-slot=card]:not([class*='border-'])_[data-slot=card-header]]:pb-1.5 [&_[data-slot=card]:not([class*='border-'])_[data-slot=card-content]]:px-0 [&_[data-slot=card]:not([class*='border-'])_[data-slot=card-footer]]:px-0 [&_[data-slot=card-title]]:text-sm [&_[data-slot=card][class*='border-']]:gap-3 [&_[data-slot=card][class*='border-']]:py-4 [&_[data-slot=card][class*='border-']_[data-slot=card-header]]:px-4 [&_[data-slot=card][class*='border-']_[data-slot=card-content]]:px-4">
+          {/* Inside the tabs, the remaining cards are drawn like Overview's sections: no frame, the title over
+              a hairline; cards with a coloured frame (warnings, critical findings) keep it */}
           {/* One row: the machine, then software and risk (Hardware and Network are sections of
               Overview). No box - the line variant underlines the open tab; the list grows if it wraps on
-              narrow screens (not the fixed h-9), tabs keep their width (no flex-1). Cards inside the tabs
-              are compact (less padding). */}
+              narrow screens (not the fixed h-9), tabs keep their width (no flex-1). */}
           <TabsList variant="line" className="flex w-full flex-wrap justify-start gap-x-1 gap-y-0 border-b p-0 group-data-[orientation=horizontal]/tabs:h-auto [&>[data-slot=tabs-trigger]]:flex-none">
             <TabsTrigger value="overview"><LayoutDashboard aria-hidden="true" />{t("nodeDetail.tabs.overview")}</TabsTrigger>
             <TabsTrigger value="performance"><Activity aria-hidden="true" />{t("nodeDetail.tabs.performance")}</TabsTrigger>
