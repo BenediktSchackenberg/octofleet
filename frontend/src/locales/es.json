@@ -1250,8 +1250,7 @@
     "definitionUpdate": "Firmas de Defender",
     "windowsUpdateHistory": "Actualizaciones instaladas e historial",
     "sections": {
-      "sensors": "Sensores de seguridad",
-      "browsers": "Navegadores"
+      "sensors": "Sensores de eventos"
     },
     "facts": {
       "agent": "agente {version}",
@@ -1266,7 +1265,8 @@
     },
     "moreActions": "Más acciones",
     "softwareSearch": "Buscar por nombre, versión o editor",
-    "softwareNoMatch": "Ningún software coincide con la búsqueda."
+    "softwareNoMatch": "Ningún software coincide con la búsqueda.",
+    "sensorsConfigure": "Configurar en Seguridad → Perfiles"
   },
   "navGroups": {
     "fleet": "Flota",

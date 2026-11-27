@@ -1250,8 +1250,7 @@
     "definitionUpdate": "Defender-Signaturen",
     "windowsUpdateHistory": "Installierte Updates und Verlauf",
     "sections": {
-      "sensors": "Sicherheitssensoren",
-      "browsers": "Browser"
+      "sensors": "Ereignissensoren"
     },
     "facts": {
       "agent": "Agent {version}",
@@ -1266,7 +1265,8 @@
     },
     "moreActions": "Weitere Aktionen",
     "softwareSearch": "Nach Name, Version oder Hersteller suchen",
-    "softwareNoMatch": "Keine Software passt zur Suche."
+    "softwareNoMatch": "Keine Software passt zur Suche.",
+    "sensorsConfigure": "Einstellen unter Sicherheit → Profile"
   },
   "navGroups": {
     "fleet": "Flotte",

@@ -235,8 +235,6 @@ export function useNodeDetails(nodeId: string) {
   const [system, setSystem] = useState<SystemData | null>(null);
   const [security, setSecurity] = useState<SecurityData | null>(null);
   const [network, setNetwork] = useState<NetworkData | null>(null);
-  const [browser, setBrowser] = useState<BrowserData | null>(null);
-  const [criticalCookies, setCriticalCookies] = useState<CriticalCookiesData | null>(null);
   const [events, setEvents] = useState<EventlogEntry[]>([]);
   const [eventsLoading, setEventsLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -246,15 +244,13 @@ export function useNodeDetails(nodeId: string) {
   async function refreshInventory() {
     setRefreshing(true);
     try {
-      const [hwRes, swRes, hfRes, sysRes, secRes, netRes, brRes, critRes] = await Promise.all([
+      const [hwRes, swRes, hfRes, sysRes, secRes, netRes] = await Promise.all([
         apiClient.richGet(`/inventory/hardware/${nodeId}`),
         apiClient.richGet(`/inventory/software/${nodeId}`),
         apiClient.richGet(`/inventory/hotfixes/${nodeId}`),
         apiClient.richGet(`/inventory/system/${nodeId}`),
         apiClient.richGet(`/inventory/security/${nodeId}`),
         apiClient.richGet(`/inventory/network/${nodeId}`),
-        apiClient.richGet(`/inventory/browser/${nodeId}`),
-        apiClient.richGet<CriticalCookiesData>(`/inventory/browser/${nodeId}/critical`),
       ]);
 
       if (hwRes.ok && hwRes.data) { const d = (hwRes.data as any).data || hwRes.data; setHardware(d as HardwareData); }
@@ -263,8 +259,6 @@ export function useNodeDetails(nodeId: string) {
       if (sysRes.ok && sysRes.data) { const d = (sysRes.data as any).data || sysRes.data; setSystem(d as SystemData); }
       if (secRes.ok && secRes.data) { const d = (secRes.data as any).data || secRes.data; setSecurity(d as SecurityData); }
       if (netRes.ok && netRes.data) { const d = (netRes.data as any).data || netRes.data; setNetwork(d as NetworkData); }
-      if (brRes.ok && brRes.data) { const d = (brRes.data as any).data || brRes.data; setBrowser(d as BrowserData); }
-      if (critRes.ok && critRes.data) { setCriticalCookies(critRes.data); }
       const linuxRes = await apiClient.richGet<any>(`/inventory/linux/${nodeId}`);
       if (linuxRes.ok && linuxRes.data) { const d = 'data' in linuxRes.data ? linuxRes.data.data : linuxRes.data; setLinuxData(d || null); }
     } catch (err) {
@@ -321,7 +315,7 @@ export function useNodeDetails(nodeId: string) {
   async function fetchNodeDetails() {
     setLoading(true);
     try {
-      const [nodeRes, historyRes, hwRes, swRes, hfRes, sysRes, secRes, netRes, brRes, critRes] = await Promise.all([
+      const [nodeRes, historyRes, hwRes, swRes, hfRes, sysRes, secRes, netRes] = await Promise.all([
         apiClient.richGet<NodeDetails>(`/nodes/${nodeId}`),
         apiClient.richGet<{ changes?: InventoryChange[] }>(`/nodes/${nodeId}/history?limit=50`),
         apiClient.richGet(`/inventory/hardware/${nodeId}`),
@@ -330,8 +324,6 @@ export function useNodeDetails(nodeId: string) {
         apiClient.richGet(`/inventory/system/${nodeId}`),
         apiClient.richGet(`/inventory/security/${nodeId}`),
         apiClient.richGet(`/inventory/network/${nodeId}`),
-        apiClient.richGet(`/inventory/browser/${nodeId}`),
-        apiClient.richGet<CriticalCookiesData>(`/inventory/browser/${nodeId}/critical`),
       ]);
 
       if (nodeRes.ok && nodeRes.data) setNode(nodeRes.data);
@@ -342,8 +334,6 @@ export function useNodeDetails(nodeId: string) {
       if (sysRes.ok && sysRes.data) { const d = (sysRes.data as any).data || sysRes.data; setSystem(d as SystemData); }
       if (secRes.ok && secRes.data) { const d = (secRes.data as any).data || secRes.data; setSecurity(d as SecurityData); }
       if (netRes.ok && netRes.data) { const d = (netRes.data as any).data || netRes.data; setNetwork(d as NetworkData); }
-      if (brRes.ok && brRes.data) { const d = (brRes.data as any).data || brRes.data; setBrowser(d as BrowserData); }
-      if (critRes.ok && critRes.data) { setCriticalCookies(critRes.data); }
 
       // Fetch Linux-specific data
       const linuxRes = await apiClient.richGet<any>(`/inventory/linux/${nodeId}`);
@@ -369,7 +359,6 @@ export function useNodeDetails(nodeId: string) {
   const sysData: SystemData = (system || {}) as SystemData;
   const secData: SecurityData = (security || {}) as SecurityData;
   const netData: NetworkData = (network || {}) as NetworkData;
-  const browserData: BrowserData = (browser || {}) as BrowserData;
   const ramData: { totalGB?: number; usableGB?: number; modules?: any[] } = ((hwData as Record<string, unknown>).ram || ((hwData as Record<string, unknown>).data as Record<string, unknown>)?.memory || {}) as { totalGB?: number; usableGB?: number; modules?: any[] };
   const gpuList: Array<Record<string, unknown>> = ((hwData as Record<string, unknown>).gpu || ((hwData as Record<string, unknown>).data as Record<string, unknown>)?.gpus || []) as Array<Record<string, unknown>>;
   const nicsList: { adapters?: any[]; configurations?: any } = ((hwData as Record<string, unknown>).nics || ((hwData as Record<string, unknown>).data as Record<string, unknown>)?.network || {}) as { adapters?: any[]; configurations?: any };
@@ -380,10 +369,10 @@ export function useNodeDetails(nodeId: string) {
 
   return {
     loading, node, history, hardware, software, hotfixes, system, security,
-    network, browser, criticalCookies, events, eventsLoading, refreshing,
+    network, events, eventsLoading, refreshing,
     linuxData,
     // Derived
-    hwData, sysData, secData, netData, browserData, ramData, gpuList, nicsList,
+    hwData, sysData, secData, netData, ramData, gpuList, nicsList,
     linuxUpdates, totalUpdatesCount,
     // Actions
     refreshInventory, refreshUpdateState, collectInventory, collecting, fetchNodeDetails, refreshNode,

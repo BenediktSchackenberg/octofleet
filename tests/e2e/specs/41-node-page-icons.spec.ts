@@ -55,7 +55,7 @@ test('Node page: tabs and sub-pages use icons instead of emojis', async ({ page,
   await noEmoji(page);
 
   // retired tabs: old links open the tab that holds their content now, and the URL follows
-  for (const [old, tab, heading] of [['monitoring', 'Security', 'Security sensors'], ['browser', 'Security', 'Browsers'],
+  for (const [old, tab, heading] of [['monitoring', 'Security', 'Event sensors'], ['browser', 'Security', 'Browsers'],
                                      ['history', 'Overview', null], ['hardware', 'Overview', null],
                                      ['network', 'Overview', null]] as const) {
     await page.goto(`/nodes/${hostname}?tab=${old}`, { waitUntil: 'domcontentloaded' });
@@ -63,8 +63,8 @@ test('Node page: tabs and sub-pages use icons instead of emojis', async ({ page,
     // the default tab is not written to the URL
     if (tab === 'Overview') await expect(page).not.toHaveURL(/tab=/);
     else await expect(page).toHaveURL(new RegExp(`tab=${tab.toLowerCase()}`));
-    if (heading === 'Security sensors') await expect(page.getByRole('heading', { name: heading })).toBeVisible();
-    if (heading === 'Browsers') await expect(page.getByRole('heading', { name: heading })).toHaveCount(0);  // Linux node, no browser data
+    if (heading === 'Event sensors') await expect(page.getByRole('heading', { name: heading })).toBeVisible();
+    if (heading === 'Browsers') await expect(page.getByRole('heading', { name: heading })).toHaveCount(0);  // browser data is not shown any more
   }
 
   // Services tab: the card title
