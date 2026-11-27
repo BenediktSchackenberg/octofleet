@@ -22,11 +22,7 @@ import { RebootButton, useNodeRebootStatus } from "@/components/reboot-dialog";
 import { UpdateActions } from "@/components/node-update-actions";
 import { UPDATE_COLS, installedUpdateType, resultVariant, type RebootBehavior, latestInstallEntry } from "@/lib/update-tables";
 import {
-  Copy, Check, Zap, FolderTree, FileText, ExternalLink, ShieldAlert, Bug, Briefcase, Bell, ArrowLeft,
-  Activity, Bookmark, BrickWall, CalendarClock, ClipboardList, Cookie, Cpu, Crown, Globe, Gpu, HardDrive, HeartPulse,
-  History, KeyRound, LoaderCircle, Lock, LockKeyhole, MemoryStick, Monitor, Puzzle, ScrollText, Shield, ShieldCheck,
-  SquareChevronRight, SquareTerminal, Stethoscope, TriangleAlert, User, UserCheck,
-  Cog, Download, LayoutDashboard, Network, Package,
+  Activity, ArrowLeft, Bell, Bookmark, BrickWall, Briefcase, Bug, CalendarClock, Check, ChevronDown, ClipboardList, Cog, Cookie, Copy, Cpu, Crown, Download, ExternalLink, FileText, FolderTree, Globe, Gpu, HardDrive, HeartPulse, History, KeyRound, LayoutDashboard, LoaderCircle, Lock, LockKeyhole, MemoryStick, Monitor, Network, Package, Puzzle, ScrollText, Shield, ShieldAlert, ShieldCheck, SquareChevronRight, SquareTerminal, Stethoscope, TriangleAlert, User, UserCheck, Zap,
 } from "lucide-react";
 import { useFleetTree } from "@/components/fleet/FleetTree";
 import { lastNodesList, scopeFromSearch, scopeLabel } from "@/lib/fleet-scope";
@@ -230,7 +226,7 @@ function MoveToGroupButton({ nodeId, onMoved }: { nodeId: string; onMoved?: () =
     <div className="relative" ref={ref}>
       <Button
         variant="outline"
-        className="bg-indigo-500/10 border-indigo-500 text-indigo-500 hover:bg-indigo-500/20"
+        size="sm"
         onClick={() => setOpen(!open)}
       >
         <FolderTree className="h-4 w-4 mr-1" /> {t("nodeDetail.moveToGroup")}
@@ -252,60 +248,80 @@ function MoveToGroupButton({ nodeId, onMoved }: { nodeId: string; onMoved?: () =
   );
 }
 
-// Quick Links card - cross-module deep links
-function QuickLinksBar({ nodeId }: { nodeId: string }) {
+/** Terminal, Shell and Screen in one menu (they were three coloured buttons in the header) */
+function RemoteMenu({ nodeId }: { nodeId: string }) {
   const { t } = useI18n();
-  const [links, setLinks] = useState<{ label: string; count: number; href: string; icon: React.ReactNode }[]>([]);
-
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const fetchAll = async () => {
-      const results: typeof links = [];
-
-      const fetchers = [
-        apiClient.get<any>(`/patches/compliance?node_id=${nodeId}`)
-          .then((d) => {
-            const count = d?.pending ?? d?.pendingCount ?? (Array.isArray(d) ? d.length : 0);
-            if (count > 0) results.push({ label: t("nodeDetail.links.patches"), count, href: `/patches?node=${nodeId}`, icon: <ShieldAlert className="h-4 w-4" /> });
-          }).catch(() => {}),
-        apiClient.get<{ count?: number }>(`/vulnerabilities/node/${encodeURIComponent(nodeId)}?limit=1`, { showErrorToast: false })
-          .then((d) => {
-            const count = d?.count ?? 0;
-            if (count > 0) results.push({ label: t("nodeDetail.links.vulnerabilities"), count, href: nodeVulnerabilitiesHref(nodeId), icon: <Bug className="h-4 w-4" /> });
-          }).catch(() => {}),
-        apiClient.get<any>(`/jobs?node=${encodeURIComponent(nodeId)}&limit=1`)
-          .then((d) => {
-            // total: all jobs that run on this node (the list was the fleet's newest 5 before)
-            const count = d?.total ?? 0;
-            if (count > 0) results.push({ label: t("nodeDetail.links.jobs"), count, href: `/jobs?node=${nodeId}&range=all`, icon: <Briefcase className="h-4 w-4" /> });
-          }).catch(() => {}),
-        apiClient.get<any>("/alert-rules")
-          .then((d) => {
-            const arr = Array.isArray(d) ? d : d?.rules || [];
-            const count = arr.filter((r: any) => r.node_id === nodeId || r.nodeId === nodeId || r.target === nodeId).length;
-            if (count > 0) results.push({ label: t("nodeDetail.links.alerts"), count, href: `/alerts?node=${nodeId}`, icon: <Bell className="h-4 w-4" /> });
-          }).catch(() => {}),
-      ];
-
-      await Promise.allSettled(fetchers);
-      setLinks(results);
-    };
-    fetchAll();
-  }, [nodeId]);
-
-  if (links.length === 0) return null;
-
+    if (!open) return;
+    const outside = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as globalThis.Node)) setOpen(false); };
+    const escape = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", outside);
+    document.addEventListener("keydown", escape);
+    return () => { document.removeEventListener("mousedown", outside); document.removeEventListener("keydown", escape); };
+  }, [open]);
+  const items = [
+    { href: `/nodes/${nodeId}/terminal`, Icon: SquareTerminal, label: "Terminal" }, // i18n-ignore
+    { href: `/nodes/${nodeId}/shell`, Icon: SquareChevronRight, label: "Shell" }, // i18n-ignore
+    { href: `/nodes/${nodeId}/screen`, Icon: Monitor, label: t("nodeDetail.screen") },
+  ];
   return (
-    <div className="flex flex-wrap gap-3 mb-4">
-      {links.map((link) => (
-        <Link key={link.label} href={link.href}>
-          <div className="flex items-center gap-2 px-3 py-2 rounded-lg border bg-card hover:bg-accent transition-colors cursor-pointer">
-            {link.icon}
-            <span className="text-sm font-medium">{link.label}</span>
-            <Badge variant="secondary" className="ml-1">{link.count}</Badge>
-            <ExternalLink className="h-3 w-3 text-muted-foreground" />
-          </div>
-        </Link>
-      ))}
+    <div ref={ref} className="relative">
+      <Button variant="outline" size="sm" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        <SquareTerminal aria-hidden="true" />{t("nodeDetail.remote")}<ChevronDown aria-hidden="true" />
+      </Button>
+      {open && (
+        <div role="menu" className="absolute left-0 z-20 mt-1 min-w-40 rounded-md border bg-popover p-1 shadow-md">
+          {items.map(({ href, Icon, label }) => (
+            <Link key={href} href={href} role="menuitem" onClick={() => setOpen(false)}
+              className="flex items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-accent">
+              <Icon className="h-4 w-4 text-muted-foreground" aria-hidden="true" />{label}
+            </Link>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The node at a glance: pending updates, vulnerabilities, reboot and jobs; each tile opens its tab
+ *  (jobs: the jobs page). Replaces the quick links, which showed only the non-zero counts. */
+function NodeStatusStrip({ nodeId, pendingUpdates, rebootRequired, onTab }: {
+  nodeId: string; pendingUpdates: number; rebootRequired: boolean; onTab: (tab: string) => void;
+}) {
+  const { t } = useI18n();
+  const [vulnerabilities, setVulnerabilities] = useState<number | null>(null);
+  const [jobs, setJobs] = useState<number | null>(null);
+  useEffect(() => {
+    apiClient.get<{ count?: number }>(`/vulnerabilities/node/${encodeURIComponent(nodeId)}?limit=1`, { showErrorToast: false })
+      .then((d) => setVulnerabilities(d?.count ?? 0)).catch(() => setVulnerabilities(null));
+    // total: all jobs that run on this node
+    apiClient.get<{ total?: number }>(`/jobs?node=${encodeURIComponent(nodeId)}&limit=1`, { showErrorToast: false })
+      .then((d) => setJobs(d?.total ?? 0)).catch(() => setJobs(null));
+  }, [nodeId]);
+  const tile = "rounded-lg bg-muted/40 px-3 py-2 text-left transition-colors hover:bg-muted";
+  const label = "text-xs text-muted-foreground";
+  return (
+    <div className="mb-4 grid grid-cols-2 gap-2 md:grid-cols-4">
+      <button type="button" className={tile} onClick={() => onTab("updates")}>
+        <div className={label}>{t("nodeDetail.strip.updates")}</div>
+        <div className={`text-sm font-medium ${pendingUpdates > 0 ? "text-amber-500" : ""}`}>{t("nodeDetail.strip.pending", { count: pendingUpdates })}</div>
+      </button>
+      <button type="button" className={tile} onClick={() => onTab("vulnerabilities")}>
+        <div className={label}>{t("nodeDetail.links.vulnerabilities")}</div>
+        <div className={`text-sm font-medium ${vulnerabilities ? "text-red-500" : ""}`}>{vulnerabilities ?? "…"}</div>
+      </button>
+      <button type="button" className={tile} onClick={() => onTab("updates")}>
+        <div className={label}>{t("nodeDetail.strip.reboot")}</div>
+        <div className={`text-sm font-medium ${rebootRequired ? "text-amber-500" : ""}`}>
+          {rebootRequired ? t("nodeDetail.strip.rebootRequired") : t("nodeDetail.strip.rebootNotNeeded")}
+        </div>
+      </button>
+      <Link href={`/jobs?node=${nodeId}&range=all`} className={tile}>
+        <div className={label}>{t("nodeDetail.links.jobs")}</div>
+        <div className="text-sm font-medium">{jobs ?? "…"}</div>
+      </Link>
     </div>
   );
 }
@@ -436,17 +452,25 @@ export default function NodeDetailPage() {
       <div className="max-w-7xl">
         {/* Back to the Nodes list the user came from, with its branch, status and sort */}
         <BackToNodes />
-        {/* Header */}
-        <div className="flex flex-wrap items-start justify-between gap-4 mb-6">
+        {/* Header: name and state, the facts in one line; the actions in one bar (remote tools in a menu) */}
+        <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 mt-2 mb-4">
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-2">
-              <h1 className="text-3xl font-bold min-w-0 wrap-break-word">{node?.hostname || nodeId}</h1>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <h1 className="text-2xl font-semibold min-w-0 wrap-break-word">{node?.hostname || nodeId}</h1>
               {node && <FavoriteButton type="node" id={nodeId} label={node.hostname || nodeId} href={`/nodes/${nodeId}`} />}
               {node && (node.removalState === "uninstalled"
                 // The last report is recent right after an uninstall, but the agent is gone
                 ? <Badge variant="secondary">{t("nodes.removal.badgeUninstalled")}</Badge>
                 : getStatusBadge(node.last_seen, t))}
             </div>
+            {node && (
+              <p className="mt-1 text-sm text-muted-foreground">
+                {[nodeOsName || null,
+                  node.agent_version ? t("nodeDetail.facts.agent", { version: node.agent_version }) : null,
+                  node.last_seen ? t("nodeDetail.facts.lastSeen", { time: formatDateTime(node.last_seen) }) : null,
+                ].filter(Boolean).join(" · ")}
+              </p>
+            )}
             {/* Groups and Tags */}
             {node && (node.groups?.length > 0 || node.tags?.length > 0) && (
               <div className="flex flex-wrap gap-2 mt-2">
@@ -463,31 +487,11 @@ export default function NodeDetailPage() {
               </div>
             )}
           </div>
-          <div className="flex flex-wrap gap-2">
-            {node && (
-              <ManageTagsDialog 
-                nodeId={node.id} 
-                nodeTags={node.tags} 
-                onTagsChanged={refreshNode} 
-              />
-            )}
-            <Link href={`/nodes/${nodeId}/terminal`}>
-              <Button variant="outline" className="bg-green-500/10 border-green-500 text-green-500 hover:bg-green-500/20">
-                <SquareTerminal aria-hidden="true" />Terminal{/* i18n-ignore */}
-              </Button>
-            </Link>
-            <Link href={`/nodes/${nodeId}/screen`}>
-              <Button variant="outline" className="bg-purple-500/10 border-purple-500 text-purple-500 hover:bg-purple-500/20">
-                <Monitor aria-hidden="true" />{t("nodeDetail.screen")}
-              </Button>
-            </Link>
-            <Link href={`/nodes/${nodeId}/shell`}>
-              <Button variant="outline" className="bg-orange-500/10 border-orange-500 text-orange-500 hover:bg-orange-500/20">
-                <SquareChevronRight aria-hidden="true" />Shell{/* i18n-ignore */}
-              </Button>
-            </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <RemoteMenu nodeId={nodeId} />
             <Button
               variant="outline"
+              size="sm"
               onClick={async () => {
                 if (!node) return;
                 const result = await collectInventory(String(node.id));
@@ -503,19 +507,28 @@ export default function NodeDetailPage() {
               {collecting ? t("nodeDetail.collect.waiting") : refreshing ? t("common.loading") : t("nodeDetail.collectInventory")}
             </Button>
             <Link href={`/jobs?target=${nodeId}`}>
-              <Button variant="outline" className="bg-blue-500/10 border-blue-500 text-blue-500 hover:bg-blue-500/20">
-                <Zap className="h-4 w-4 mr-1" /> {t("nodeDetail.startJob")}
-              </Button>
+              <Button variant="outline" size="sm"><Zap aria-hidden="true" />{t("nodeDetail.startJob")}</Button>
             </Link>
+            <span aria-hidden="true" className="mx-1 h-5 w-px bg-border" />
+            {node && (
+              <ManageTagsDialog
+                nodeId={node.id}
+                nodeTags={node.tags}
+                onTagsChanged={refreshNode}
+              />
+            )}
             {node && <MoveToGroupButton nodeId={String(node.id)} onMoved={refreshNode} />}
             <Link href={`/reports?node=${nodeId}`}>
-              <Button variant="outline" className="bg-slate-500/10 border-slate-500 text-slate-400 hover:bg-slate-500/20">
-                <FileText className="h-4 w-4 mr-1" /> {t("nodeDetail.generateReport")}
-              </Button>
+              <Button variant="outline" size="sm"><FileText aria-hidden="true" />{t("nodeDetail.generateReport")}</Button>
             </Link>
-            {node && !node.removalState && <RebootButton nodeId={String(node.id)} hostname={node.hostname || nodeId} />}
-            {node && hasPermission("nodes:delete") && !node.removalState && (
-              <RemoveNodeButton nodeId={nodeId} hostname={node.hostname || nodeId} removal={node} onChanged={fetchNodeDetails} />
+            {node && !node.removalState && (
+              <>
+                <span aria-hidden="true" className="mx-1 h-5 w-px bg-border" />
+                <RebootButton size="sm" nodeId={String(node.id)} hostname={node.hostname || nodeId} />
+                {hasPermission("nodes:delete") && (
+                  <RemoveNodeButton nodeId={nodeId} hostname={node.hostname || nodeId} removal={node} onChanged={fetchNodeDetails} />
+                )}
+              </>
             )}
           </div>
         </div>
@@ -524,15 +537,19 @@ export default function NodeDetailPage() {
           <NodeRemovalBanner nodeId={nodeId} hostname={node.hostname || nodeId} removal={node} onChanged={fetchNodeDetails} />
         )}
 
-        {/* Quick Links - Cross-Module Deep Links */}
-        <QuickLinksBar nodeId={nodeId} />
+        {/* The node at a glance; each tile leads to its tab or page */}
+        <NodeStatusStrip nodeId={nodeId} pendingUpdates={pendingUpdates}
+          rebootRequired={linuxUpdates ? linuxUpdates.rebootRequired === true : patchScan?.reboot_pending === true}
+          onTab={setActiveTab} />
 
         {/* Main Tabs - each with its icon (as on the page's sub-pages and the dashboard) */}
-        <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
-          {/* Two rows on purpose: the machine, then software and risk. The list grows with its rows (not
-              the fixed h-9), tabs keep their width (no flex-1) and wrap within their row on narrow screens.
-              One tablist, so the arrow keys move across both rows. */}
-          <TabsList className="flex flex-wrap justify-start gap-1 group-data-[orientation=horizontal]/tabs:h-auto [&>[data-slot=tabs-trigger]]:flex-none">
+        <Tabs value={activeTab} onValueChange={setActiveTab}
+          className="space-y-4 [&_[data-slot=card]]:gap-3 [&_[data-slot=card]]:py-4 [&_[data-slot=card-header]]:px-4 [&_[data-slot=card-content]]:px-4 [&_[data-slot=card-footer]]:px-4">
+          {/* Two rows on purpose, split by a hairline: the machine, then software and risk. No box (the
+              line variant underlines the open tab); the list grows with its rows (not the fixed h-9), tabs
+              keep their width (no flex-1) and wrap within their row on narrow screens. One tablist, so the
+              arrow keys move across both rows. Cards inside the tabs are compact (less padding). */}
+          <TabsList variant="line" className="flex w-full flex-wrap justify-start gap-x-1 gap-y-0 border-b p-0 group-data-[orientation=horizontal]/tabs:h-auto [&>[data-slot=tabs-trigger]]:flex-none">
             {/* the machine */}
             <TabsTrigger value="overview"><LayoutDashboard aria-hidden="true" />{t("nodeDetail.tabs.overview")}</TabsTrigger>
             <TabsTrigger value="performance"><Activity aria-hidden="true" />{t("nodeDetail.tabs.performance")}</TabsTrigger>
@@ -541,7 +558,7 @@ export default function NodeDetailPage() {
             <TabsTrigger value="services"><Cog aria-hidden="true" />{t("nodeServices.tab")}</TabsTrigger>
             <TabsTrigger value="events"><ScrollText aria-hidden="true" />{t("nodes.events")} ({events.length})</TabsTrigger>
             {/* software and risk: always a row of its own */}
-            <div role="none" className="basis-full" />
+            <div role="none" className="my-0.5 h-px basis-full bg-border" />
             <TabsTrigger value="software"><Package aria-hidden="true" />{t("nodes.software")} ({software.length})</TabsTrigger>
             <TabsTrigger value="updates"
               // dark: too - the tab's own dark-mode text colors would win otherwise

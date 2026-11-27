@@ -98,8 +98,8 @@ export function RemoveNodeButton({ nodeId, hostname, onChanged }: Props) {
 
   return (
     <>
-      <Button variant="outline" className="bg-red-500/10 border-red-500 text-red-500 hover:bg-red-500/20" onClick={() => setOpen(true)}>
-        <Trash2 className="h-4 w-4 mr-1" /> {t("nodes.removal.button")}
+      <Button variant="outline" size="sm" className="border-red-500/60 text-red-500 hover:bg-red-500/10" onClick={() => setOpen(true)}>
+        <Trash2 aria-hidden="true" />{t("nodes.removal.button")}
       </Button>
       <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) setConfirm(""); }}>
         <DialogContent>

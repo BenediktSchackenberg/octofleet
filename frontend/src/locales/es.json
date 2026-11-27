@@ -1252,6 +1252,17 @@
     "sections": {
       "sensors": "Sensores de seguridad",
       "browsers": "Navegadores"
+    },
+    "facts": {
+      "agent": "agente {version}",
+      "lastSeen": "último informe {time}"
+    },
+    "strip": {
+      "updates": "Actualizaciones",
+      "pending": "{count} pendientes",
+      "reboot": "Reinicio",
+      "rebootRequired": "necesario",
+      "rebootNotNeeded": "no necesario"
     }
   },
   "navGroups": {

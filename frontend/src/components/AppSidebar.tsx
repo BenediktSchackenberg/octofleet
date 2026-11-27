@@ -234,7 +234,7 @@ export function AppSidebar({ mobileOpen, onMobileClose }: { mobileOpen?: boolean
   const isMobile = typeof window !== "undefined" && window.innerWidth < 768;
 
   const sidebarContent = (
-    <div className="flex flex-col h-full bg-zinc-900 border-r border-zinc-800">
+    <div className="flex flex-col h-full w-full bg-zinc-900 border-r border-zinc-800">
       {/* Header with logo and collapse toggle */}
       <div className="flex items-center h-10 px-3 border-b border-zinc-800 shrink-0">
         {!collapsed && (
@@ -398,7 +398,7 @@ export function AppSidebar({ mobileOpen, onMobileClose }: { mobileOpen?: boolean
   return (
     <div
       className="hidden md:flex shrink-0 transition-all duration-200"
-      style={{ width: collapsed ? 64 : 240 }}
+      style={{ width: collapsed ? 64 : 208 }}
     >
       {sidebarContent}
     </div>
