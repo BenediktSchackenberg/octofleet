@@ -12,7 +12,7 @@ export function Section({ id, title, icon: Icon, action, children }: {
   id?: string; title: string; icon?: LucideIcon; action?: React.ReactNode; children: React.ReactNode;
 }) {
   return (
-    <section id={id} className="scroll-mt-4 border-t border-foreground/25 pt-5 first:border-t-0 first:pt-1">
+    <section id={id} className="scroll-mt-4 border-t border-foreground/25 pt-6 first:border-t-0 first:pt-1">
       <div className="mb-3 flex items-center justify-between gap-4">
         <h2 className="flex items-center gap-2 text-base font-semibold">
           {Icon && <Icon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />}{title}
@@ -58,7 +58,7 @@ export function FactGroup({ title, items }: { title: string; items: Row[] }) {
 
 /** Groups side by side on wide screens, one under another otherwise - with clear space between them */
 export function FactGroups({ children }: { children: React.ReactNode }) {
-  return <div className="grid gap-x-10 gap-y-7 xl:grid-cols-2">{children}</div>;
+  return <div className="grid gap-x-10 gap-y-9 xl:grid-cols-2">{children}</div>;
 }
 
 /** A state as coloured text in a facts row: good green, bad red, warn amber, else plain */

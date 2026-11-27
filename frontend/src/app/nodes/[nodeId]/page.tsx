@@ -584,7 +584,7 @@ export default function NodeDetailPage() {
 
         {/* Main Tabs - each with its icon (as on the page's sub-pages and the dashboard) */}
         <Tabs value={activeTab} onValueChange={setActiveTab}
-          className="space-y-4 [&_[data-slot=card]:not([class*='border-'])]:rounded-none [&_[data-slot=card]:not([class*='border-'])]:border-x-0 [&_[data-slot=card]:not([class*='border-'])]:border-b-0 [&_[data-slot=card]:not([class*='border-'])]:border-t [&_[data-slot=card]:not([class*='border-'])]:border-foreground/25 [&_[data-slot=card]:not([class*='border-'])]:bg-transparent [&_[data-slot=card]:not([class*='border-'])]:shadow-none [&_[data-slot=card]:not([class*='border-'])]:pt-5 [&_[data-slot=card]:not([class*='border-'])]:pb-0 [&_[data-slot=card]:not([class*='border-'])]:gap-3 [&_[data-slot=card]:not([class*='border-'])_[data-slot=card-header]]:px-0 [&_[data-slot=card]:not([class*='border-'])_[data-slot=card-content]]:px-0 [&_[data-slot=card]:not([class*='border-'])_[data-slot=card-footer]]:px-0 [&_[data-slot=card-title]]:text-base [&_[data-slot=card][class*='border-']]:gap-3 [&_[data-slot=card][class*='border-']]:py-4 [&_[data-slot=card][class*='border-']_[data-slot=card-header]]:px-4 [&_[data-slot=card][class*='border-']_[data-slot=card-content]]:px-4">
+          className="space-y-4 [&_[data-slot=card]:not([class*='border-'])]:rounded-none [&_[data-slot=card]:not([class*='border-'])]:border-x-0 [&_[data-slot=card]:not([class*='border-'])]:border-b-0 [&_[data-slot=card]:not([class*='border-'])]:border-t [&_[data-slot=card]:not([class*='border-'])]:border-foreground/25 [&_[data-slot=card]:not([class*='border-'])]:bg-transparent [&_[data-slot=card]:not([class*='border-'])]:shadow-none [&_[data-slot=card]:not([class*='border-'])]:pt-6 [&_[data-slot=card]:not([class*='border-'])]:pb-0 [&_[data-slot=card]:not([class*='border-'])]:gap-3 [&_[data-slot=card]:not([class*='border-'])_[data-slot=card-header]]:px-0 [&_[data-slot=card]:not([class*='border-'])_[data-slot=card-content]]:px-0 [&_[data-slot=card]:not([class*='border-'])_[data-slot=card-footer]]:px-0 [&_[data-slot=card-title]]:text-base [&_[data-slot=card][class*='border-']]:gap-3 [&_[data-slot=card][class*='border-']]:py-4 [&_[data-slot=card][class*='border-']_[data-slot=card-header]]:px-4 [&_[data-slot=card][class*='border-']_[data-slot=card-content]]:px-4">
           {/* Inside the tabs, the remaining cards are drawn like Overview's sections: no frame, the stronger
               line above the title, space before it; cards with a coloured frame (warnings, critical findings)
               keep it */}
@@ -623,7 +623,7 @@ export default function NodeDetailPage() {
           </TabsList>
 
           {/* Overview Tab */}
-          <TabsContent value="overview" className="space-y-8">
+          <TabsContent value="overview" className="space-y-14">
             <Section title={t("nodeDetail.systemInfo")}>
               <FactGroups>
                 <FactGroup title={t("nodeDetail.groups.os")} items={[
@@ -828,7 +828,7 @@ export default function NodeDetailPage() {
           </TabsContent>
 
           {/* Performance Tab */}
-          <TabsContent value="performance" className="space-y-8">
+          <TabsContent value="performance" className="space-y-14">
             {node && <PerformanceTab nodeId={node.node_id} highlight={searchParams.get("highlight")} />}
             {/* Linux agent: values from the last inventory (load, swap, logical CPUs, memory) */}
             {isLinuxNode && (
@@ -922,7 +922,7 @@ export default function NodeDetailPage() {
           </TabsContent>
 
           {/* Software Tab */}
-          <TabsContent value="software" className="space-y-8">
+          <TabsContent value="software" className="space-y-14">
             <Card>
               <CardHeader>
                 <CardTitle>{t("nodeDetail.installedSoftware", { count: software.length })}</CardTitle>
@@ -965,12 +965,12 @@ export default function NodeDetailPage() {
           </TabsContent>
 
           {/* Services Tab - Windows (system inventory) and Linux (systemd units) */}
-          <TabsContent value="services" className="space-y-8">
+          <TabsContent value="services" className="space-y-14">
             <NodeServices windows={(system as { services?: unknown } | null)?.services} linux={linuxData?.services} node={nodeId} />
           </TabsContent>
 
           {/* Updates Tab */}
-          <TabsContent value="updates" className="space-y-8">
+          <TabsContent value="updates" className="space-y-14">
             {/* The agent's last update search: WSUS / Windows Update, or the package lists on Linux */}
             <PatchScanStatus scan={patchScan} pending={pendingUpdates}
               definitions={linuxUpdates ? 0 : (availableUpdates ?? []).filter((u) => u.definition).length} />
@@ -1095,7 +1095,7 @@ export default function NodeDetailPage() {
               <CardContent>
                 {hotfixes.hotfixes.length > 0 && (
                   <>
-                    <p className="font-medium mb-2">{t("nodeDetail.hotfixes", { count: hotfixes.hotfixes.length })}</p>
+                    <h3 className="mb-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">{t("nodeDetail.hotfixes", { count: hotfixes.hotfixes.length })}</h3>
                     <Table className="table-fixed">
                       <TableHeader>
                         <TableRow>
@@ -1136,7 +1136,7 @@ export default function NodeDetailPage() {
                 
                 {hotfixes.updateHistory.length > 0 && (
                   <>
-                    <p className="font-medium mb-2 mt-6">{t("nodeDetail.updateHistory", { count: hotfixes.updateHistory.length })}</p>
+                    <h3 className="mt-10 mb-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">{t("nodeDetail.updateHistory", { count: hotfixes.updateHistory.length })}</h3>
                     <Table className="table-fixed">
                       <TableHeader>
                         <TableRow>
@@ -1178,7 +1178,7 @@ export default function NodeDetailPage() {
           </TabsContent>
 
           {/* Security Tab */}
-          <TabsContent value="security" className="space-y-8">
+          <TabsContent value="security" className="space-y-14">
             {/* Protection, as grouped rows like Overview: Linux - firewall, SSH, mandatory access control,
                 administrators; Windows - Defender, firewall, TPM, BitLocker, UAC */}
             <Section title={t("nodeDetail.groups.protection")} icon={Shield}
@@ -1318,12 +1318,12 @@ export default function NodeDetailPage() {
             )}
           </TabsContent>
 
-          <TabsContent value="vulnerabilities" className="space-y-8">
+          <TabsContent value="vulnerabilities" className="space-y-14">
             <NodeVulnerabilities nodeId={nodeId} />
           </TabsContent>
 
           {/* Events Tab */}
-          <TabsContent value="events" className="space-y-8">
+          <TabsContent value="events" className="space-y-14">
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2"><ScrollText className={TITLE_ICON} aria-hidden="true" />{t("nodeDetail.eventlog")}</CardTitle>
@@ -1421,7 +1421,7 @@ export default function NodeDetailPage() {
           {/* History/Timeline Tab */}
 
           {/* The agent's event sensors: are they working on this node? (configured in the monitoring profiles) */}
-          <TabsContent value="sensors" className="space-y-8">
+          <TabsContent value="sensors" className="space-y-14">
             <Section id="sensors" title={t("nodeDetail.sections.sensors")} icon={HeartPulse}
               action={<Link href="/security/profiles" className="text-xs text-primary hover:underline">{t("nodeDetail.sensorsConfigure")}</Link>}>
               <p className="mb-4 max-w-3xl text-sm text-muted-foreground">{t("sensors.intro")}</p>
