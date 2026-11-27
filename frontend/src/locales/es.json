@@ -1831,12 +1831,10 @@
   },
   "jobsPage": {
     "title": "Trabajos",
-    "description": "Ejecutar comandos en dispositivos y grupos",
+    "description": "Comandos, scripts, instalaciones y actualizaciones que se ejecutan en sus nodos.",
     "newJob": "Nuevo trabajo",
     "loading": "Cargando trabajos…",
     "noMatches": "Ningún trabajo coincide con los filtros.",
-    "cardsNote": "Trabajos contados, {range}: creados en este periodo (en ejecución: ahora; fallidos: fallidos en este periodo).",
-    "forNode": "Trabajos de {node}",
     "showAllJobs": "Mostrar todos los trabajos",
     "status": {
       "failed": "Fallido",
@@ -1852,39 +1850,27 @@
       "30d": "últimos 30 días",
       "all": "todo el periodo"
     },
-    "cards": {
-      "total": "Trabajos",
-      "running": "En ejecución",
-      "success": "Correctos",
-      "failed": "Fallidos"
-    },
     "filters": {
       "search": "Buscar por nombre",
       "status": "Estado",
-      "allStatuses": "Todos los estados",
       "type": "Tipo",
       "allTypes": "Todos los tipos",
-      "range": "Periodo",
-      "removeNode": "Quitar el filtro de nodo"
+      "range": "Periodo"
     },
     "columns": {
-      "name": "Nombre",
       "status": "Estado",
       "type": "Tipo",
       "target": "Destino",
-      "progress": "Progreso",
-      "created": "Creado"
+      "created": "Creado",
+      "job": "Trabajo",
+      "result": "Resultado",
+      "stateOnNode": "Estado aquí",
+      "resultOnNode": "Resultado aquí"
     },
     "paging": {
       "range": "{from}–{to} de {total}",
       "previous": "Anterior",
       "next": "Siguiente"
-    },
-    "empty": {
-      "title": "Aún no hay trabajos",
-      "text": "Crea tu primer trabajo para ejecutar comandos de forma remota.",
-      "hint": "Los trabajos ejecutan comandos, scripts o instalaciones de paquetes en tus nodos.",
-      "create": "Crear el primer trabajo"
     },
     "create": {
       "title": "Crear un trabajo nuevo",
@@ -1914,21 +1900,44 @@
       "submit": "Crear trabajo",
       "failed": "No se pudo crear el trabajo.",
       "defaultName": "Trabajo {time}",
-      "defaultInstallName": "Instalar {package} {time}"
+      "defaultInstallName": "Instalar {package} {time}",
+      "hint": "Se ejecuta una vez en cada nodo del destino; el resultado de cada nodo aparece en la página del trabajo.",
+      "allWarning": "Este trabajo se ejecuta en los {count} nodos a la vez: Windows y Linux, servidores incluidos. Revise el comando antes.",
+      "allConfirm": "Ejecutarlo en los {count} nodos"
     },
     "detail": {
       "cancel": "Cancelar trabajo",
       "confirmCancel": "¿Cancelar este trabajo?",
       "delete": "Eliminar",
       "confirmDelete": "¿Eliminar este trabajo definitivamente?",
-      "openPage": "Abrir página",
-      "close": "Cerrar",
-      "command": "Comando",
-      "instances": "Instancias ({count})",
       "retry": "Reintentar",
       "retryFailed": "No se pudo reintentar.",
-      "finished": "Terminado",
       "exitCode": "Código de salida"
+    },
+    "forNodeTitle": "Trabajos en",
+    "forNodeHint": "El estado y el resultado son la ejecución de cada trabajo en este nodo.",
+    "resetFilters": "Restablecer filtros",
+    "empty": "Todavía no hay trabajos.",
+    "countsNote": "Trabajos creados en el periodo elegido; en ejecución: ahora; fallidos: fallaron en ese periodo.",
+    "tabs": {
+      "all": "Todos"
+    },
+    "result": {
+      "succeeded": "{success} de {total} correctos",
+      "failed": "{count} fallidos",
+      "exitCode": "Código de salida {code}"
+    },
+    "types": {
+      "run": "Comando",
+      "script": "Script",
+      "install_package": "Instalar un paquete",
+      "uninstall_package": "Desinstalar un paquete",
+      "inventory": "Recopilar inventario",
+      "patch_scan": "Buscar actualizaciones",
+      "patch_install": "Instalar actualizaciones",
+      "reboot": "Reinicio",
+      "restart-agent": "Reiniciar el agente",
+      "uninstall-agent": "Desinstalar el agente"
     }
   },
   "patchScan": {
@@ -2039,26 +2048,33 @@
     "notFound": "Trabajo no encontrado",
     "connectionFailed": "No se pudo conectar con el servidor",
     "retryAllFailed": "Reintentar todos los fallidos ({count})",
-    "details": "Detalles del trabajo",
+    "details": "Detalles",
     "timeout": "Tiempo límite",
     "priority": "Prioridad",
-    "commandData": "Datos del comando",
-    "attempt": "Intento n.º {n}",
-    "queued": "En cola",
     "started": "Iniciado",
     "duration": "Duración",
     "output": "Salida",
     "errors": "Errores",
     "errorMessage": "Mensaje de error",
     "noInstances": "No hay instancias",
-    "types": {
-      "run": "Comando",
-      "script": "Script",
-      "installPackage": "Instalar paquete",
-      "uninstallPackage": "Desinstalar paquete",
-      "inventory": "Inventario"
-    },
-    "failureReason": "Por qué falló"
+    "back": "Trabajos",
+    "job": "Trabajo",
+    "command": "Comando",
+    "package": "Paquete",
+    "noCommandData": "Sin datos del comando.",
+    "createdBy": "creado por {user}, {time}",
+    "createdAt": "creado {time}",
+    "scheduled": "Programado",
+    "expires": "Caduca",
+    "runs": "Ejecuciones ({count})",
+    "runsByState": "Ejecuciones por estado",
+    "node": "Nodo",
+    "attemptColumn": "Intento",
+    "actions": "Acciones",
+    "queuedAt": "En cola {time}",
+    "startedAt": "iniciado {time}",
+    "finishedAt": "terminado {time}",
+    "noOutput": "Sin salida."
   },
   "fleetUpdates": {
     "title": "Actualizaciones de la flota",

@@ -51,6 +51,15 @@ Long lists inside a section (active connections, health history) are collapsed w
   - destructive actions in red, last.
 - **Tabs:** the `line` variant (underlined), one row, an icon on each tab. The tab label carries the count. It is coloured when the content needs attention, e.g. *Vulnerabilities* red for a critical finding, amber for a high one. A tab that can never have content on this object is left out. Retired tabs keep working as links (`useTabParam` with a `retired` map).
 
+## List pages (e.g. Jobs)
+
+- **Title and one line** saying what the list shows; the one main action (*New job*) on the right.
+- **States as tabs with their counts** (`line` variant), instead of count tiles: the count is in the tab, the tab is the filter. *Failed* is red when there is one.
+- **One filter row** below: search, type, time range – kept in the URL.
+- **The shared table.** The state as coloured text with its icon (`JobStateText`), a type in words with the raw value only as a fallback, the target with its kind's icon. A row opens the object's page; no side panel that repeats it.
+- **Filtered by one object** (a node), the title says so (*Jobs on srv-01*) and the columns show that object's own state and result.
+- **Actions that reach many nodes** (a job for all devices) say how many and need a confirmation.
+
 ## Texts
 
 Short and in sentence case. Every text goes through `t("…")` in en, de and es (see CONTRIBUTING.md). Explain a section in one sentence where its purpose is not obvious, as on the Sensors tab.

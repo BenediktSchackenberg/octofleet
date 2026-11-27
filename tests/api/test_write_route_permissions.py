@@ -51,6 +51,7 @@ def node():
     ("POST", "/content/repositories", {"name": "x"}),
     ("POST", "/metering/catalog", {"name": "x"}),
     ("POST", f"/jobs/instances/{ZERO}/retry", {}),
+    ("POST", f"/jobs/{ZERO}/retry-failed", {}),
 ])
 def test_admin_routes_refuse_the_agent_key(method, path, body):
     assert AGENT["X-API-Key"], "INVENTORY_API_KEY must be set"

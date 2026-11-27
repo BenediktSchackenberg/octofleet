@@ -3,14 +3,19 @@ import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Terminal, Zap, Rocket } from "lucide-react";
-import { StatusBadge as StatusBadgeNew, statusToVariant } from "@/components/ui/StatusBadge";
-import { StandardPage } from "@/components/ui/StandardPage";
+import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDateTime } from "@/lib/format";
 import { TASK_WINDOW_HOURS } from "@/lib/tasks";
+import { JobStateText, JobTarget, firstLine, useJobTypeLabel } from "@/components/job-ui";
+import { CreateJobDialog } from "@/components/create-job-dialog";
 
-type T = (key: string, params?: Record<string, string | number>) => string;
+/** The Jobs list (docs/UI-STYLE.md): the states as tabs with their counts, one filter row, the shared
+ *  table. A row opens the job's page. With ?node= each job's state is that node's own run of it. */
 
 interface JobSummary {
   total: number;
@@ -22,6 +27,13 @@ interface JobSummary {
   cancelled: number;
 }
 
+interface NodeResult {
+  status: string;
+  exit_code: number | null;
+  finished_at: string | null;
+  error: string | null;
+}
+
 interface Job {
   id: string;
   name: string;
@@ -30,33 +42,13 @@ interface Job {
   targetName?: string;
   createdAt: string;
   summary: JobSummary;
+  nodeResult?: NodeResult;
 }
 
-interface JobInstance {
-  id: string;
-  nodeId: string;
-  status: string;
-  completedAt: string | null;
-  exitCode: number | null;
-  stdout: string | null;
-  stderr: string | null;
-  durationMs: number | null;
-}
+type Counts = Record<"total" | "running" | "pending" | "success" | "failed" | "cancelled", number>;
 
-interface JobDetail {
-  id: string;
-  name: string;
-  commandType: string;
-  targetType: string;
-  targetName?: string;
-  createdAt: string;
-  commandData: Record<string, unknown>;
-  instances: JobInstance[];
-}
-
-interface Counts { total: number; running: number; success: number; failed: number }
-
-const STATUSES = ["failed", "running", "pending", "success", "cancelled"] as const;
+/** The state tabs, in this order; "" is all jobs */
+const STATUSES = ["running", "pending", "failed", "success", "cancelled"] as const;
 /** Time ranges of the filter; the default is the window of the Tasks page and the sidebar badge */
 const RANGES = { "24h": 24, "7d": TASK_WINDOW_HOURS, "30d": 30 * 24, all: 0 } as const;
 type Range = keyof typeof RANGES;
@@ -89,10 +81,10 @@ function filtersToUrl(f: Filters) {
   if (f.type) url.searchParams.set("type", f.type);
   if (f.range !== DEFAULT_RANGE) url.searchParams.set("range", f.range);
   if (f.node) url.searchParams.set("node", f.node);
-  window.history.replaceState(window.history.state, "", url.toString());
+  window.history.replaceState(null, "", url.toString());
 }
 
-/** The job's state from its instance counts */
+/** The job's state from its runs across the fleet */
 function jobState(s: JobSummary): string {
   if (s.running + s.queued > 0) return "running";
   if (s.pending > 0) return "pending";
@@ -102,400 +94,51 @@ function jobState(s: JobSummary): string {
   return "pending";
 }
 
-function StatusBadge({ status, t }: { status: string; t: T }) {
-  return <StatusBadgeNew variant={statusToVariant(status)} dot>{t(`jobsPage.status.${status}`)}</StatusBadgeNew>;
-}
-
-function SummaryBar({ summary }: { summary: JobSummary }) {
-  if (!summary) return null;
-  const total = summary.total || 1;
-  const segments = [
-    { key: "success", count: summary.success, color: "bg-green-500" },
-    { key: "running", count: summary.running, color: "bg-purple-500" },
-    { key: "queued", count: summary.queued, color: "bg-blue-500" },
-    { key: "pending", count: summary.pending, color: "bg-yellow-500" },
-    { key: "failed", count: summary.failed, color: "bg-red-500" },
-    { key: "cancelled", count: summary.cancelled, color: "bg-muted/500" },
-  ];
-
-  return (
-    <div className="flex items-center gap-2">
-      <div className="flex h-2 w-32 overflow-hidden rounded-full bg-zinc-700">
-        {segments.map((seg) => (
-          seg.count > 0 && (
-            <div key={seg.key} className={seg.color} style={{ width: `${(seg.count / total) * 100}%` }} />
-          )
-        ))}
-      </div>
-      <span className="text-xs text-zinc-400">{summary.success}/{summary.total}</span>
-    </div>
-  );
-}
-
-function CreateJobDialog({ onClose, onCreated, initialNode }: { onClose: () => void; onCreated: () => void; initialNode?: string }) {
+/** The fleet's result of a job: "12 of 12" and, when some failed, how many */
+function FleetResult({ summary }: { summary: JobSummary }) {
   const { t } = useI18n();
-  const [name, setName] = useState("");
-  const [jobType, setJobType] = useState<"run" | "install_package">("run");
-  const [targetType, setTargetType] = useState("all");
-  const [targetId, setTargetId] = useState("");
-  const [command, setCommand] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  // For package installation
-  const [packages, setPackages] = useState<{id: string; name: string; displayName?: string; latestVersion?: string}[]>([]);
-  const [selectedPackageId, setSelectedPackageId] = useState("");
-  const [selectedVersionId, setSelectedVersionId] = useState("");
-  const [versions, setVersions] = useState<{id: string; version: string}[]>([]);
-  const [loadingVersions, setLoadingVersions] = useState(false);
-
-  // For node/group selection
-  const [nodes, setNodes] = useState<{id: string; node_id: string; hostname: string}[]>([]);
-  const [groups, setGroups] = useState<{id: string; name: string}[]>([]);
-
-  useEffect(() => {
-    Promise.all([
-      apiClient.get<{ packages: any[] }>(`/packages`, { showErrorToast: false }),
-      apiClient.get<{ nodes: any[] }>(`/nodes`, { showErrorToast: false }),
-      apiClient.get<{ groups: any[] }>(`/groups`, { showErrorToast: false }),
-    ]).then(async ([pkgRes, nodeRes, groupRes]) => {
-      if (pkgRes) { setPackages(pkgRes.packages || pkgRes || []); }
-      if (nodeRes) {
-        const list = nodeRes.nodes || nodeRes || [];
-        setNodes(list);
-        // "Start job" on a node page opens the dialog with that node (?target=<node ID, UUID or hostname>)
-        const match = initialNode && list.find((n: any) =>
-          n.id === initialNode || n.node_id === initialNode || n.hostname?.toLowerCase() === initialNode.toLowerCase());
-        if (match) { setTargetType("device"); setTargetId(match.id); }
-      }
-      if (groupRes) { setGroups(groupRes.groups || groupRes || []); }
-    });
-  }, []);
-
-  // Fetch versions when package changes
-  useEffect(() => {
-    if (selectedPackageId) {
-      setLoadingVersions(true);
-      setVersions([]);
-      setSelectedVersionId("");
-      apiClient.get<{ versions: any[] }>(`/packages/${selectedPackageId}`, { showErrorToast: false })
-        .then(data => { if (data?.versions) setVersions(data.versions); })
-        .finally(() => setLoadingVersions(false));
-    }
-  }, [selectedPackageId]);
-
-  const selectedPackage = packages.find(p => p.id === selectedPackageId);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoading(true);
-    setError(null);
-
-    try {
-      let commandType = "run";
-      let commandData: Record<string, unknown> = {};
-
-      if (jobType === "run") {
-        commandType = "run";
-        commandData = { command: command.split(" "), timeout: 300 };
-      } else if (jobType === "install_package") {
-        commandType = "install_package";
-        const pkg = packages.find(p => p.id === selectedPackageId);
-        const ver = versions.find(v => v.id === selectedVersionId);
-        commandData = {
-          packageId: selectedPackageId,
-          versionId: selectedVersionId,
-          packageName: pkg?.displayName || pkg?.name,
-          version: ver?.version,
-        };
-      }
-
-      const body: Record<string, unknown> = {
-        name: name || (jobType === "install_package"
-          ? t("jobsPage.create.defaultInstallName", { package: selectedPackage?.name || "?", time: formatDateTime(new Date()) })
-          : t("jobsPage.create.defaultName", { time: formatDateTime(new Date()) })),
-        targetType,
-        commandType,
-        commandData,
-      };
-
-      // The target the backend reads: targetId (node or group UUID)
-      if ((targetType === "device" || targetType === "group") && targetId) {
-        body.targetId = targetId;
-      }
-
-      const res = await apiClient.post(`/jobs`, body, { showErrorToast: false });
-      if (res) {
-        onCreated();
-        onClose();
-      } else {
-        setError(t("jobsPage.create.failed"));
-      }
-    } catch (err) {
-      console.error("Failed to create job:", err);
-      setError(t("jobsPage.create.failed"));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const field = "mt-1 w-full rounded bg-zinc-700 px-3 py-2 text-white";
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-      <div className="w-full max-w-lg rounded-lg bg-zinc-800 p-6">
-        <h2 className="mb-4 text-xl font-bold text-white">{t("jobsPage.create.title")}</h2>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="block text-sm text-zinc-400">{t("jobsPage.create.jobType")}</label>
-            <select value={jobType} onChange={(e) => setJobType(e.target.value as "run" | "install_package")} className={field}>
-              <option value="run">🖥️ {t("jobsPage.create.typeRun")}</option>
-              <option value="install_package">📦 {t("jobsPage.create.typeInstall")}</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-sm text-zinc-400">{t("jobsPage.create.name")}</label>
-            <input
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder={jobType === "install_package" ? t("jobsPage.create.namePlaceholderInstall") : t("jobsPage.create.namePlaceholderRun")}
-              className={field}
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm text-zinc-400">{t("jobsPage.create.target")}</label>
-            <select value={targetType} onChange={(e) => { setTargetType(e.target.value); setTargetId(""); }} className={field}>
-              <option value="all">🌐 {t("jobsPage.create.targetAll")}</option>
-              <option value="device">💻 {t("jobsPage.create.targetDevice")}</option>
-              <option value="group">📁 {t("jobsPage.create.targetGroup")}</option>
-            </select>
-          </div>
-
-          {targetType === "device" && (
-            <div>
-              <label className="block text-sm text-zinc-400">{t("jobsPage.create.selectDevice")}</label>
-              <select value={targetId} onChange={(e) => setTargetId(e.target.value)} className={field} required>
-                <option value="">{t("jobsPage.create.chooseDevice")}</option>
-                {nodes.map(n => (<option key={n.id} value={n.id}>{n.hostname}</option>))}
-              </select>
-            </div>
-          )}
-
-          {targetType === "group" && (
-            <div>
-              <label className="block text-sm text-zinc-400">{t("jobsPage.create.selectGroup")}</label>
-              <select value={targetId} onChange={(e) => setTargetId(e.target.value)} className={field} required>
-                <option value="">{t("jobsPage.create.chooseGroup")}</option>
-                {groups.map(g => (<option key={g.id} value={g.id}>{g.name}</option>))}
-              </select>
-            </div>
-          )}
-
-          {jobType === "run" && (
-            <div>
-              <label className="block text-sm text-zinc-400">{t("jobsPage.create.command")}</label>
-              <input
-                type="text"
-                value={command}
-                onChange={(e) => setCommand(e.target.value)}
-                placeholder={t("jobsPage.create.commandPlaceholder")}
-                className={`${field} font-mono`}
-                required
-              />
-            </div>
-          )}
-
-          {jobType === "install_package" && (
-            <>
-              <div>
-                <label className="block text-sm text-zinc-400">{t("jobsPage.create.package")}</label>
-                <select
-                  value={selectedPackageId}
-                  onChange={(e) => { setSelectedPackageId(e.target.value); setSelectedVersionId(""); }}
-                  className={field}
-                  required
-                >
-                  <option value="">{t("jobsPage.create.choosePackage")}</option>
-                  {packages.map(p => (<option key={p.id} value={p.id}>{p.name}</option>))}
-                </select>
-              </div>
-
-              {selectedPackageId && (
-                <div>
-                  <label className="block text-sm text-zinc-400">{t("jobsPage.create.version")}</label>
-                  {loadingVersions ? (
-                    <p className="text-zinc-500 text-sm mt-1">{t("jobsPage.create.loadingVersions")}</p>
-                  ) : versions.length > 0 ? (
-                    <select value={selectedVersionId} onChange={(e) => setSelectedVersionId(e.target.value)} className={field} required>
-                      <option value="">{t("jobsPage.create.chooseVersion")}</option>
-                      {versions.map(v => (<option key={v.id} value={v.id}>{v.version}</option>))}
-                    </select>
-                  ) : (
-                    <p className="text-yellow-400 text-sm mt-1">⚠️ {t("jobsPage.create.noVersions")}</p>
-                  )}
-                </div>
-              )}
-            </>
-          )}
-
-          {error && <p className="text-sm text-red-400">{error}</p>}
-
-          <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={onClose} className="rounded bg-zinc-600 px-4 py-2 text-white hover:bg-zinc-500">
-              {t("common.cancel")}
-            </button>
-            <button
-              type="submit"
-              disabled={loading || (jobType === "install_package" && (!selectedPackageId || !selectedVersionId || versions.length === 0))}
-              className="rounded bg-purple-600 px-4 py-2 text-white hover:bg-purple-500 disabled:opacity-50"
-            >
-              {loading ? t("jobsPage.create.creating") : t("jobsPage.create.submit")}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+    <span className="whitespace-nowrap">
+      {t("jobsPage.result.succeeded", { success: summary.success, total: summary.total })}
+      {summary.failed > 0 && <span className="text-red-500"> · {t("jobsPage.result.failed", { count: summary.failed })}</span>}
+    </span>
   );
 }
 
-/** GET /jobs/{id} returns the job's database row (snake_case) with its instances */
-function toJobDetail(data: Record<string, any>): JobDetail {
-  return {
-    id: String(data.id),
-    name: data.name,
-    commandType: data.commandType || data.command_type,
-    targetType: data.targetType || data.target_type,
-    targetName: data.targetName || data.target_name,
-    createdAt: data.createdAt || data.created_at,
-    commandData: (data.commandData || data.command_data || {}) as Record<string, unknown>,
-    instances: (data.instances || []).map((i: Record<string, any>) => ({
-      id: String(i.id),
-      nodeId: i.nodeId || i.node_id,
-      status: i.status,
-      completedAt: i.completedAt || i.completed_at || null,
-      exitCode: i.exitCode ?? i.exit_code ?? null,
-      stdout: i.stdout ?? null,
-      stderr: i.stderr ?? null,
-      durationMs: i.durationMs ?? i.duration_ms ?? null,
-    })),
-  };
-}
-
-function JobDetailPanel({ job, nodeNames, onClose, onRetry }: {
-  job: JobDetail; nodeNames: Map<string, string>; onClose: () => void; onRetry: (instanceId: string) => void;
-}) {
+/** This node's result of a job: exit code and finish time, or why it failed */
+function NodeRunResult({ result }: { result: NodeResult }) {
   const { t } = useI18n();
-  // The jobs table has no state of its own: a job can be cancelled while an instance has not finished
-  const unfinished = job.instances.some((i) => ["pending", "queued", "running"].includes(i.status));
-  const command = job.commandData?.command;
+  if (result.status === "failed" && result.error) {
+    return <span className="block truncate text-red-500" title={result.error}>{firstLine(result.error)}</span>;
+  }
+  if (result.exit_code === null && !result.finished_at) return <span className="text-muted-foreground">-</span>;
   return (
-    <div className="fixed inset-y-0 right-0 z-40 w-full max-w-xl overflow-y-auto bg-zinc-800 p-6 shadow-xl">
-      <div className="flex items-center justify-between mb-6">
-        <h2 className="text-xl font-bold text-white">{job.name}</h2>
-        <div className="flex items-center gap-2">
-          {unfinished ? (
-            <button
-              onClick={async () => {
-                if (!confirm(t("jobsPage.detail.confirmCancel"))) return;
-                await apiClient.delete(`/jobs/${job.id}`);
-                onClose();
-              }}
-              className="px-3 py-1.5 rounded bg-red-600 hover:bg-red-500 text-white text-sm font-medium"
-            >
-              ✋ {t("jobsPage.detail.cancel")}
-            </button>
-          ) : (
-            <button
-              onClick={async () => {
-                if (!confirm(t("jobsPage.detail.confirmDelete"))) return;
-                await apiClient.delete(`/jobs/${job.id}`);
-                onClose();
-              }}
-              className="px-3 py-1.5 rounded bg-zinc-700 hover:bg-zinc-600 text-zinc-300 text-sm font-medium"
-            >
-              🗑️ {t("jobsPage.detail.delete")}
-            </button>
-          )}
-          <Link href={`/jobs/${job.id}`} className="px-3 py-1.5 rounded bg-zinc-700 hover:bg-zinc-600 text-zinc-300 text-sm">
-            {t("jobsPage.detail.openPage")}
-          </Link>
-          <button onClick={onClose} className="text-zinc-400 hover:text-white text-2xl" aria-label={t("jobsPage.detail.close")}>×</button>
-        </div>
-      </div>
-
-      <div className="space-y-4 mb-6">
-        <div className="grid grid-cols-2 gap-4 text-sm">
-          <div><span className="text-zinc-400">{t("jobsPage.columns.type")}:</span><span className="ml-2 text-white">{job.commandType}</span></div>
-          <div><span className="text-zinc-400">{t("jobsPage.columns.target")}:</span><span className="ml-2 text-white">{job.targetName || job.targetType}</span></div>
-          <div><span className="text-zinc-400">{t("jobsPage.columns.created")}:</span><span className="ml-2 text-white">{formatDateTime(job.createdAt)}</span></div>
-        </div>
-
-        {job.commandData && Object.keys(job.commandData).length > 0 && (
-          <div>
-            <span className="text-zinc-400 text-sm">{t("jobsPage.detail.command")}:</span>
-            <pre className="mt-1 rounded bg-zinc-900 p-3 text-sm text-green-400 font-mono overflow-x-auto">
-              {Array.isArray(command) ? command.join(" ") : JSON.stringify(job.commandData)}
-            </pre>
-          </div>
-        )}
-      </div>
-
-      <h3 className="text-lg font-semibold text-white mb-3">{t("jobsPage.detail.instances", { count: job.instances.length })}</h3>
-
-      <div className="space-y-2">
-        {job.instances.map((inst) => (
-          <div key={inst.id} className="rounded bg-zinc-700/50 p-3">
-            <div className="flex items-center justify-between mb-2">
-              <Link href={`/nodes/${inst.nodeId}`} className="font-medium text-blue-400 hover:text-blue-300">
-                {nodeNames.get(inst.nodeId) || inst.nodeId}
-              </Link>
-              <div className="flex items-center gap-2">
-                <StatusBadge status={inst.status} t={t} />
-                {(inst.status === "failed" || inst.status === "cancelled") && (
-                  <button onClick={() => onRetry(inst.id)} className="px-2 py-1 rounded bg-orange-600 hover:bg-orange-500 text-white text-xs">
-                    🔄 {t("jobsPage.detail.retry")}
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {inst.completedAt && (
-              <div className="text-xs text-zinc-400 space-y-1">
-                <div>{t("jobsPage.detail.finished")}: {formatDateTime(inst.completedAt)}</div>
-                <div>{t("jobsPage.detail.exitCode")}: {inst.exitCode ?? "-"}</div>
-              </div>
-            )}
-
-            {inst.stdout && (
-              <pre className="mt-2 rounded bg-zinc-900 p-2 text-xs text-green-400 font-mono max-h-32 overflow-auto whitespace-pre-wrap">{inst.stdout}</pre>
-            )}
-            {inst.stderr && (
-              <pre className="mt-2 rounded bg-zinc-900 p-2 text-xs text-red-400 font-mono max-h-32 overflow-auto whitespace-pre-wrap">{inst.stderr}</pre>
-            )}
-          </div>
-        ))}
-      </div>
-    </div>
+    <span className="whitespace-nowrap text-muted-foreground">
+      {result.exit_code !== null && t("jobsPage.result.exitCode", { code: result.exit_code })}
+      {result.exit_code !== null && result.finished_at && " · "}
+      {result.finished_at && formatDateTime(result.finished_at)}
+    </span>
   );
 }
+
+const field = "h-8 rounded-md border border-input bg-background px-2 text-sm";
 
 export default function JobsPage() {
   const { t } = useI18n();
+  const router = useRouter();
+  const typeLabel = useJobTypeLabel();
   const [jobs, setJobs] = useState<Job[]>([]);
   const [total, setTotal] = useState(0);
   const [counts, setCounts] = useState<Counts | null>(null);
   const [commandTypes, setCommandTypes] = useState<string[]>([]);
-  const [nodeNames, setNodeNames] = useState<Map<string, string>>(new Map());
+  const [nodeName, setNodeName] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
-  const [selectedJob, setSelectedJob] = useState<JobDetail | null>(null);
   // Filters are read from the URL after mounting (like useTabParam); null = not read yet
   const [filters, setFilters] = useState<Filters | null>(null);
   const [search, setSearch] = useState("");
   const [offset, setOffset] = useState(0);
-  // ?target=<node> ("Start job" on the node page): open the dialog with that node
+  // ?target=<node> ("Run a job" on the node page): open the dialog with that node
   const [initialNode, setInitialNode] = useState<string | undefined>(undefined);
 
   useEffect(() => {
@@ -504,9 +147,6 @@ export default function JobsPage() {
     setSearch(f.q);
     const target = new URLSearchParams(window.location.search).get("target");
     if (target) { setInitialNode(target); setShowCreate(true); }
-    apiClient.get<{ nodes: { id: string; hostname?: string }[] }>("/nodes", { showErrorToast: false })
-      .then((res) => setNodeNames(new Map((res?.nodes ?? []).map((n) => [n.id, n.hostname || n.id]))))
-      .catch(() => {});
   }, []);
 
   const update = (change: Partial<Filters>) => {
@@ -535,8 +175,8 @@ export default function JobsPage() {
       if (filters.type) params.set("command_type", filters.type);
       if (filters.q) params.set("q", filters.q);
       if (RANGES[filters.range]) params.set("since_hours", String(RANGES[filters.range]));
-      const data = await apiClient.get<{ jobs: any[]; total: number; counts: Counts; command_types: string[] }>(
-        `/jobs?${params.toString()}`, { showErrorToast: false });
+      const data = await apiClient.get<{ jobs: any[]; total: number; counts: Counts; command_types: string[];
+        node?: { hostname?: string } }>(`/jobs?${params.toString()}`, { showErrorToast: false });
       setJobs((data?.jobs || []).map((j: any) => ({
         id: j.job_id || j.id,
         name: j.name,
@@ -553,35 +193,18 @@ export default function JobsPage() {
           failed: j.failed ?? 0,
           cancelled: j.cancelled ?? 0,
         },
+        nodeResult: j.node_result ?? undefined,
       })));
       setTotal(data?.total ?? 0);
       setCounts(data?.counts ?? null);
       setCommandTypes(data?.command_types ?? []);
+      setNodeName(data?.node?.hostname ?? null);
     } catch (err) {
       console.error("Failed to fetch jobs:", err);
     } finally {
       setLoading(false);
     }
   }, [filters, offset]);
-
-  const fetchJobDetail = async (jobId: string) => {
-    try {
-      const data = await apiClient.get<Record<string, any>>(`/jobs/${jobId}`, { showErrorToast: false });
-      setSelectedJob(data ? toJobDetail(data) : null);
-    } catch (err) {
-      console.error("Failed to fetch job detail:", err);
-    }
-  };
-
-  const retryInstance = async (instanceId: string) => {
-    const res = await apiClient.post(`/jobs/instances/${instanceId}/retry`, {}, { showErrorToast: false }).catch(() => null);
-    if (res) {
-      if (selectedJob) fetchJobDetail(selectedJob.id);
-      fetchJobs();
-    } else {
-      alert(t("jobsPage.detail.retryFailed"));
-    }
-  };
 
   useEffect(() => {
     if (!filters) return;
@@ -591,146 +214,136 @@ export default function JobsPage() {
   }, [filters, fetchJobs]);
 
   const f = filters ?? EMPTY_FILTERS;
-  const filtered = !!(f.q || f.status || f.type || f.node || f.range !== DEFAULT_RANGE);
-  const rangeLabel = t(`jobsPage.range.${f.range}`);
-  const cards: { key: string; label: string; value: number; icon: string; status: string }[] = [
-    { key: "total", label: t("jobsPage.cards.total"), value: counts?.total ?? 0, icon: "📋", status: "" },
-    { key: "running", label: t("jobsPage.cards.running"), value: counts?.running ?? 0, icon: "⚡", status: "running" },
-    { key: "success", label: t("jobsPage.cards.success"), value: counts?.success ?? 0, icon: "✅", status: "success" },
-    { key: "failed", label: t("jobsPage.cards.failed"), value: counts?.failed ?? 0, icon: "❌", status: "failed" },
-  ];
-  const select = "rounded bg-zinc-800 border border-zinc-700 px-3 py-2 text-sm text-white";
+  const filtered = !!(f.q || f.status || f.type || f.range !== DEFAULT_RANGE);
+  const forNode = !!f.node;
+  const nodeLabel = nodeName || f.node;
+  const count = (key: keyof Counts) => counts?.[key] ?? 0;
 
   return (
-    <StandardPage
-      title={t("jobsPage.title")}
-      description={t("jobsPage.description")}
-      icon={<Zap className="h-6 w-6" />}
-      loading={loading}
-      actions={
-        <button onClick={() => setShowCreate(true)} className="rounded-lg bg-purple-600 px-4 py-2 font-medium text-white hover:bg-purple-500">
-          + {t("jobsPage.newJob")}
-        </button>
-      }
-    >
-      <div className="mx-auto max-w-6xl">
-        {/* Filter bar - kept in the URL */}
-        <div className="flex flex-wrap items-center gap-2 mb-4">
+    <div className="min-h-screen bg-background p-6">
+      <div className="max-w-7xl">
+        {/* Header: title and one line saying what the list shows; one action */}
+        <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 mb-4">
+          <div className="min-w-0">
+            {forNode ? (
+              <>
+                <h1 className="text-2xl font-semibold wrap-break-word">
+                  {t("jobsPage.forNodeTitle")}{" "}
+                  <Link href={`/nodes/${encodeURIComponent(f.node)}`} className="hover:underline">{nodeLabel}</Link>
+                </h1>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {t("jobsPage.forNodeHint")}{" "}
+                  <button type="button" className="underline hover:text-foreground" onClick={() => update({ node: "" })}>
+                    {t("jobsPage.showAllJobs")}
+                  </button>
+                </p>
+              </>
+            ) : (
+              <>
+                <h1 className="text-2xl font-semibold">{t("jobsPage.title")}</h1>
+                <p className="mt-1 text-sm text-muted-foreground">{t("jobsPage.description")}</p>
+              </>
+            )}
+          </div>
+          <Button size="sm" onClick={() => setShowCreate(true)}>
+            <Plus aria-hidden="true" />{t("jobsPage.newJob")}
+          </Button>
+        </div>
+
+        {/* The states as tabs: each count once, in its tab. Failed is red when there is one. */}
+        <Tabs value={f.status || "all"} onValueChange={(value) => update({ status: value === "all" ? "" : value })}>
+          <TabsList variant="line" aria-label={t("jobsPage.filters.status")} title={t("jobsPage.countsNote")}
+            className="flex w-full flex-wrap justify-start gap-x-1 gap-y-0 border-b p-0 group-data-[orientation=horizontal]/tabs:h-auto [&>[data-slot=tabs-trigger]]:flex-none">
+            <TabsTrigger value="all">{t("jobsPage.tabs.all")} <span className="text-muted-foreground">{count("total")}</span></TabsTrigger>
+            {STATUSES.map((s) => (
+              <TabsTrigger key={s} value={s} className={s === "failed" && count("failed") > 0 ? "text-red-500 dark:text-red-500" : ""}>
+                {t(`jobsPage.status.${s}`)} <span className={s === "failed" && count("failed") > 0 ? "" : "text-muted-foreground"}>{count(s)}</span>
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
+
+        {/* Filters - kept in the URL */}
+        <div className="mt-4 mb-3 flex flex-wrap items-center gap-2">
           <input
             type="search"
             value={search}
             onChange={(e) => onSearch(e.target.value)}
             placeholder={t("jobsPage.filters.search")}
             aria-label={t("jobsPage.filters.search")}
-            className={`${select} w-64`}
+            className={`${field} w-64`}
           />
-          <select value={f.status} onChange={(e) => update({ status: e.target.value })} className={select} aria-label={t("jobsPage.filters.status")}>
-            <option value="">{t("jobsPage.filters.allStatuses")}</option>
-            {STATUSES.map((s) => (<option key={s} value={s}>{t(`jobsPage.status.${s}`)}</option>))}
-          </select>
-          <select value={f.type} onChange={(e) => update({ type: e.target.value })} className={select} aria-label={t("jobsPage.filters.type")}>
+          <select value={f.type} onChange={(e) => update({ type: e.target.value })} className={field} aria-label={t("jobsPage.filters.type")}>
             <option value="">{t("jobsPage.filters.allTypes")}</option>
-            {commandTypes.map((type) => (<option key={type} value={type}>{type}</option>))}
+            {commandTypes.map((type) => (<option key={type} value={type}>{typeLabel(type)}</option>))}
           </select>
-          <select value={f.range} onChange={(e) => update({ range: e.target.value as Range })} className={select} aria-label={t("jobsPage.filters.range")}>
+          <select value={f.range} onChange={(e) => update({ range: e.target.value as Range })} className={field} aria-label={t("jobsPage.filters.range")}>
             {(Object.keys(RANGES) as Range[]).map((r) => (<option key={r} value={r}>{t(`jobsPage.range.${r}`)}</option>))}
           </select>
-          {f.node && (
-            <span className="px-2 py-1 rounded bg-cyan-500/20 text-cyan-400 text-sm">
-              {t("jobsPage.forNode", { node: nodeNames.get(f.node) || f.node })}
-              <button onClick={() => update({ node: "" })} className="ml-2 hover:text-white" aria-label={t("jobsPage.filters.removeNode")}>×</button>
-            </span>
-          )}
           {filtered && (
-            <button
-              onClick={() => { setSearch(""); update({ ...EMPTY_FILTERS }); }}
-              className="text-sm text-zinc-400 hover:text-white underline"
-            >
-              {t("jobsPage.showAllJobs")}
+            <button type="button" onClick={() => { setSearch(""); update({ ...EMPTY_FILTERS, node: f.node }); }}
+              className="text-sm text-muted-foreground underline hover:text-foreground">
+              {t("jobsPage.resetFilters")}
             </button>
           )}
         </div>
-
-        {/* Counts of the jobs matching the filters (without the status), for the selected time range */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-2">
-          {cards.map((card) => (
-            <button
-              key={card.key}
-              type="button"
-              onClick={() => update({ status: f.status === card.status ? "" : card.status })}
-              className={`rounded-lg bg-zinc-800 p-4 text-left border transition-colors ${
-                f.status === card.status && card.status ? "border-purple-500" : "border-transparent hover:border-zinc-600"}`}
-            >
-              <div className="text-2xl">{card.icon}</div>
-              <div className="text-2xl font-bold text-white">{card.value}</div>
-              <div className="text-sm text-zinc-400">{card.label}</div>
-            </button>
-          ))}
-        </div>
-        <p className="text-xs text-zinc-500 mb-6">{t("jobsPage.cardsNote", { range: rangeLabel })}</p>
 
         {loading ? (
-          <div className="text-center text-zinc-400 py-12">{t("jobsPage.loading")}</div>
-        ) : jobs.length === 0 && !filtered ? (
-          <div className="text-center py-20">
-            <div className="flex justify-center gap-4 mb-6 text-zinc-500">
-              <Terminal className="w-10 h-10" />
-              <Zap className="w-10 h-10 text-purple-400" />
-              <Rocket className="w-10 h-10" />
-            </div>
-            <h2 className="text-2xl font-bold text-white mb-2">{t("jobsPage.empty.title")}</h2>
-            <p className="text-zinc-400 mb-1">{t("jobsPage.empty.text")}</p>
-            <p className="text-zinc-500 text-sm mb-6">{t("jobsPage.empty.hint")}</p>
-            <button
-              onClick={() => setShowCreate(true)}
-              className="rounded-lg bg-gradient-to-r from-purple-600 to-indigo-600 px-8 py-3 text-white font-semibold hover:from-purple-500 hover:to-indigo-500 transition-all shadow-lg shadow-purple-900/30"
-            >
-              🚀 {t("jobsPage.empty.create")}
-            </button>
-          </div>
+          <p className="py-6 text-sm text-muted-foreground">{t("jobsPage.loading")}</p>
         ) : jobs.length === 0 ? (
-          <div className="text-center text-zinc-400 py-12">{t("jobsPage.noMatches")}</div>
+          // Empty is one line
+          <p className="border-t py-3 text-sm text-muted-foreground">
+            {filtered || forNode ? t("jobsPage.noMatches") : t("jobsPage.empty")}{" "}
+            {!filtered && !forNode && (
+              <button type="button" className="underline hover:text-foreground" onClick={() => setShowCreate(true)}>{t("jobsPage.newJob")}</button>
+            )}
+          </p>
         ) : (
           <>
-            <div className="rounded-lg bg-zinc-800 overflow-hidden">
-              <table className="w-full">
-                <thead className="bg-zinc-700/50">
-                  <tr>
-                    <th className="px-4 py-3 text-left text-sm font-medium text-zinc-400">{t("jobsPage.columns.name")}</th>
-                    <th className="px-4 py-3 text-left text-sm font-medium text-zinc-400">{t("jobsPage.columns.status")}</th>
-                    <th className="px-4 py-3 text-left text-sm font-medium text-zinc-400">{t("jobsPage.columns.type")}</th>
-                    <th className="px-4 py-3 text-left text-sm font-medium text-zinc-400">{t("jobsPage.columns.target")}</th>
-                    <th className="px-4 py-3 text-left text-sm font-medium text-zinc-400">{t("jobsPage.columns.progress")}</th>
-                    <th className="px-4 py-3 text-left text-sm font-medium text-zinc-400">{t("jobsPage.columns.created")}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-zinc-700">
-                  {jobs.map((job) => (
-                    <tr key={job.id} className="hover:bg-zinc-700/30 cursor-pointer" onClick={() => fetchJobDetail(job.id)}>
-                      <td className="px-4 py-3 text-white font-medium break-words max-w-[360px]">{job.name}</td>
-                      <td className="px-4 py-3"><StatusBadge status={jobState(job.summary)} t={t} /></td>
-                      <td className="px-4 py-3">
-                        <span className="rounded bg-zinc-700 px-2 py-1 text-xs text-zinc-300">{job.commandType}</span>
-                      </td>
-                      <td className="px-4 py-3 text-zinc-300">
-                        {job.targetType === "all" ? t("jobsPage.create.targetAll") : (job.targetName && job.targetName !== "-" ? job.targetName : job.targetType)}
-                      </td>
-                      <td className="px-4 py-3"><SummaryBar summary={job.summary} /></td>
-                      <td className="px-4 py-3 text-zinc-400 text-sm">{formatDateTime(job.createdAt)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-36">{forNode ? t("jobsPage.columns.stateOnNode") : t("jobsPage.columns.status")}</TableHead>
+                  <TableHead>{t("jobsPage.columns.job")}</TableHead>
+                  <TableHead>{t("jobsPage.columns.target")}</TableHead>
+                  <TableHead>{forNode ? t("jobsPage.columns.resultOnNode") : t("jobsPage.columns.result")}</TableHead>
+                  <TableHead className="w-44">{t("jobsPage.columns.created")}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {jobs.map((job) => (
+                  <TableRow key={job.id} className="cursor-pointer" onClick={() => router.push(`/jobs/${job.id}`)}>
+                    <TableCell><JobStateText state={job.nodeResult ? job.nodeResult.status : jobState(job.summary)} /></TableCell>
+                    <TableCell className="max-w-[420px]">
+                      <Link href={`/jobs/${job.id}`} className="block truncate font-medium hover:underline" title={job.name}
+                        onClick={(e) => e.stopPropagation()}>{job.name}</Link>
+                      {/* the type, unless the name already says it ('Install updates: libsqlite3-0') */}
+                      {!job.name.toLowerCase().startsWith(typeLabel(job.commandType).toLowerCase()) && (
+                        <div className="truncate text-xs text-muted-foreground">{typeLabel(job.commandType)}</div>
+                      )}
+                    </TableCell>
+                    <TableCell className="max-w-[220px]"><JobTarget type={job.targetType} name={job.targetName} /></TableCell>
+                    <TableCell className="max-w-[360px]">
+                      {job.nodeResult ? <NodeRunResult result={job.nodeResult} /> : <FleetResult summary={job.summary} />}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-muted-foreground">{formatDateTime(job.createdAt)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
             {/* Paging */}
-            <div className="flex items-center justify-between mt-3 text-sm text-zinc-400">
+            <div className="mt-3 flex items-center justify-between text-sm text-muted-foreground">
               <span>{t("jobsPage.paging.range", { from: offset + 1, to: offset + jobs.length, total })}</span>
-              <div className="flex gap-2">
-                <button disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
-                  className="rounded bg-zinc-800 px-3 py-1 disabled:opacity-40 hover:bg-zinc-700">{t("jobsPage.paging.previous")}</button>
-                <button disabled={offset + jobs.length >= total} onClick={() => setOffset(offset + PAGE_SIZE)}
-                  className="rounded bg-zinc-800 px-3 py-1 disabled:opacity-40 hover:bg-zinc-700">{t("jobsPage.paging.next")}</button>
-              </div>
+              {total > PAGE_SIZE && (
+                <div className="flex gap-2">
+                  <Button variant="outline" size="sm" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}>
+                    <ChevronLeft aria-hidden="true" />{t("jobsPage.paging.previous")}
+                  </Button>
+                  <Button variant="outline" size="sm" disabled={offset + jobs.length >= total} onClick={() => setOffset(offset + PAGE_SIZE)}>
+                    {t("jobsPage.paging.next")}<ChevronRight aria-hidden="true" />
+                  </Button>
+                </div>
+              )}
             </div>
           </>
         )}
@@ -740,13 +353,9 @@ export default function JobsPage() {
         <CreateJobDialog
           initialNode={initialNode}
           onClose={() => { setShowCreate(false); setInitialNode(undefined); }}
-          onCreated={fetchJobs}
+          onCreated={(id) => router.push(`/jobs/${id}`)}
         />
       )}
-
-      {selectedJob && (
-        <JobDetailPanel job={selectedJob} nodeNames={nodeNames} onClose={() => setSelectedJob(null)} onRetry={retryInstance} />
-      )}
-    </StandardPage>
+    </div>
   );
 }

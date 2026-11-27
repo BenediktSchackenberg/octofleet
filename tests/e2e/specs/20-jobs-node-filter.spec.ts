@@ -22,7 +22,7 @@ test('jobs page filtered by node, node count, and Start job preselects the node'
   await expect(jobsLink).toContainText('2');
 
   await jobsLink.click();
-  await expect(page.getByText(`Jobs for ${hostname}`)).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Jobs on ${hostname}`);
   await expect(page.getByText('e2e job one')).toBeVisible();
   await expect(page.getByText('e2e job two')).toBeVisible();
   await expect(page.locator('tbody tr')).toHaveCount(2);

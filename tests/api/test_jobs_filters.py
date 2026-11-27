@@ -59,9 +59,9 @@ def test_status_type_and_search_filters_with_counts():
 
     data = jobs(node=node, since_hours=168)
     assert data["total"] == 3
-    assert data["counts"] == {"total": 3, "running": 0, "success": 1, "failed": 1}
+    assert data["counts"] == {"total": 3, "running": 0, "pending": 1, "success": 1, "failed": 1, "cancelled": 0}
     assert "inventory" in data["command_types"] and "script" in data["command_types"]
-    # counts ignore the status filter (the cards show the breakdown), the list follows it
+    # counts ignore the status filter (the tabs show the breakdown), the list follows it
     filtered = jobs(node=node, status="failed", since_hours=168)
     assert filtered["total"] == 1 and filtered["counts"]["total"] == 3
 

@@ -1831,12 +1831,10 @@
   },
   "jobsPage": {
     "title": "Jobs",
-    "description": "Run commands on devices and groups",
+    "description": "Commands, scripts, installations and updates run on your nodes.",
     "newJob": "New job",
     "loading": "Loading jobs…",
     "noMatches": "No jobs match the filters.",
-    "cardsNote": "Counted jobs, {range}: created in this time (running: now; failed: failed in this time).",
-    "forNode": "Jobs for {node}",
     "showAllJobs": "Show all jobs",
     "status": {
       "failed": "Failed",
@@ -1852,39 +1850,27 @@
       "30d": "last 30 days",
       "all": "all time"
     },
-    "cards": {
-      "total": "Jobs",
-      "running": "Running",
-      "success": "Successful",
-      "failed": "Failed"
-    },
     "filters": {
       "search": "Search by name",
       "status": "Status",
-      "allStatuses": "All statuses",
       "type": "Type",
       "allTypes": "All types",
-      "range": "Time range",
-      "removeNode": "Remove node filter"
+      "range": "Time range"
     },
     "columns": {
-      "name": "Name",
-      "status": "Status",
+      "status": "State",
       "type": "Type",
       "target": "Target",
-      "progress": "Progress",
-      "created": "Created"
+      "created": "Created",
+      "job": "Job",
+      "result": "Result",
+      "stateOnNode": "State here",
+      "resultOnNode": "Result here"
     },
     "paging": {
       "range": "{from}–{to} of {total}",
       "previous": "Previous",
       "next": "Next"
-    },
-    "empty": {
-      "title": "No jobs yet",
-      "text": "Create your first job to run commands remotely.",
-      "hint": "Jobs run shell commands, scripts or package installations on your nodes.",
-      "create": "Create the first job"
     },
     "create": {
       "title": "Create a new job",
@@ -1914,21 +1900,44 @@
       "submit": "Create job",
       "failed": "The job could not be created.",
       "defaultName": "Job {time}",
-      "defaultInstallName": "Install {package} {time}"
+      "defaultInstallName": "Install {package} {time}",
+      "hint": "Runs once on every node of the target; you see each node's result on the job's page.",
+      "allWarning": "This job runs on all {count} nodes at once - Windows and Linux, servers included. Check the command first.",
+      "allConfirm": "Run it on all {count} nodes"
     },
     "detail": {
       "cancel": "Cancel job",
       "confirmCancel": "Cancel this job?",
       "delete": "Delete",
       "confirmDelete": "Delete this job permanently?",
-      "openPage": "Open page",
-      "close": "Close",
-      "command": "Command",
-      "instances": "Instances ({count})",
       "retry": "Retry",
       "retryFailed": "The retry failed.",
-      "finished": "Finished",
       "exitCode": "Exit code"
+    },
+    "forNodeTitle": "Jobs on",
+    "forNodeHint": "State and result are this node's own run of each job.",
+    "resetFilters": "Reset filters",
+    "empty": "No jobs yet.",
+    "countsNote": "Jobs created in the selected time; running: now; failed: failed in that time.",
+    "tabs": {
+      "all": "All"
+    },
+    "result": {
+      "succeeded": "{success} of {total} succeeded",
+      "failed": "{count} failed",
+      "exitCode": "Exit code {code}"
+    },
+    "types": {
+      "run": "Command",
+      "script": "Script",
+      "install_package": "Install a package",
+      "uninstall_package": "Uninstall a package",
+      "inventory": "Collect inventory",
+      "patch_scan": "Search for updates",
+      "patch_install": "Install updates",
+      "reboot": "Reboot",
+      "restart-agent": "Restart the agent",
+      "uninstall-agent": "Uninstall the agent"
     }
   },
   "patchScan": {
@@ -2039,26 +2048,33 @@
     "notFound": "Job not found",
     "connectionFailed": "Could not reach the server",
     "retryAllFailed": "Retry all failed ({count})",
-    "details": "Job details",
+    "details": "Details",
     "timeout": "Timeout",
     "priority": "Priority",
-    "commandData": "Command data",
-    "attempt": "Attempt #{n}",
-    "queued": "Queued",
     "started": "Started",
     "duration": "Duration",
     "output": "Output",
     "errors": "Errors",
     "errorMessage": "Error message",
     "noInstances": "No instances",
-    "types": {
-      "run": "Command",
-      "script": "Script",
-      "installPackage": "Install package",
-      "uninstallPackage": "Uninstall package",
-      "inventory": "Inventory"
-    },
-    "failureReason": "Why it failed"
+    "back": "Jobs",
+    "job": "Job",
+    "command": "Command",
+    "package": "Package",
+    "noCommandData": "No command data.",
+    "createdBy": "created by {user}, {time}",
+    "createdAt": "created {time}",
+    "scheduled": "Scheduled",
+    "expires": "Expires",
+    "runs": "Runs ({count})",
+    "runsByState": "Runs by state",
+    "node": "Node",
+    "attemptColumn": "Attempt",
+    "actions": "Actions",
+    "queuedAt": "Queued {time}",
+    "startedAt": "started {time}",
+    "finishedAt": "finished {time}",
+    "noOutput": "No output."
   },
   "fleetUpdates": {
     "title": "Fleet updates",

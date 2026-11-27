@@ -1831,12 +1831,10 @@
   },
   "jobsPage": {
     "title": "Jobs",
-    "description": "Befehle auf Geräten und Gruppen ausführen",
+    "description": "Befehle, Skripte, Installationen und Updates, die auf Ihren Nodes laufen.",
     "newJob": "Neuer Job",
     "loading": "Lade Jobs…",
     "noMatches": "Keine Jobs passen zu den Filtern.",
-    "cardsNote": "Gezählte Jobs, {range}: in diesem Zeitraum erstellt (laufend: jetzt; fehlgeschlagen: in diesem Zeitraum fehlgeschlagen).",
-    "forNode": "Jobs für {node}",
     "showAllJobs": "Alle Jobs anzeigen",
     "status": {
       "failed": "Fehlgeschlagen",
@@ -1852,39 +1850,27 @@
       "30d": "letzte 30 Tage",
       "all": "gesamter Zeitraum"
     },
-    "cards": {
-      "total": "Jobs",
-      "running": "Laufend",
-      "success": "Erfolgreich",
-      "failed": "Fehlgeschlagen"
-    },
     "filters": {
       "search": "Nach Name suchen",
       "status": "Status",
-      "allStatuses": "Alle Status",
       "type": "Typ",
       "allTypes": "Alle Typen",
-      "range": "Zeitraum",
-      "removeNode": "Node-Filter entfernen"
+      "range": "Zeitraum"
     },
     "columns": {
-      "name": "Name",
       "status": "Status",
       "type": "Typ",
       "target": "Ziel",
-      "progress": "Fortschritt",
-      "created": "Erstellt"
+      "created": "Erstellt",
+      "job": "Job",
+      "result": "Ergebnis",
+      "stateOnNode": "Status hier",
+      "resultOnNode": "Ergebnis hier"
     },
     "paging": {
       "range": "{from}–{to} von {total}",
       "previous": "Zurück",
       "next": "Weiter"
-    },
-    "empty": {
-      "title": "Noch keine Jobs",
-      "text": "Erstelle deinen ersten Job, um Befehle remote auszuführen.",
-      "hint": "Jobs führen Shell-Befehle, Skripte oder Paketinstallationen auf deinen Nodes aus.",
-      "create": "Ersten Job erstellen"
     },
     "create": {
       "title": "Neuen Job erstellen",
@@ -1914,21 +1900,44 @@
       "submit": "Job erstellen",
       "failed": "Der Job konnte nicht erstellt werden.",
       "defaultName": "Job {time}",
-      "defaultInstallName": "{package} installieren {time}"
+      "defaultInstallName": "{package} installieren {time}",
+      "hint": "Läuft einmal auf jedem Node des Ziels; das Ergebnis jedes Nodes steht auf der Seite des Jobs.",
+      "allWarning": "Dieser Job läuft auf allen {count} Nodes gleichzeitig – Windows und Linux, auch auf Servern. Prüfen Sie den Befehl vorher.",
+      "allConfirm": "Auf allen {count} Nodes ausführen"
     },
     "detail": {
       "cancel": "Job abbrechen",
       "confirmCancel": "Diesen Job abbrechen?",
       "delete": "Löschen",
       "confirmDelete": "Diesen Job endgültig löschen?",
-      "openPage": "Seite öffnen",
-      "close": "Schließen",
-      "command": "Befehl",
-      "instances": "Instanzen ({count})",
       "retry": "Wiederholen",
       "retryFailed": "Wiederholen fehlgeschlagen.",
-      "finished": "Beendet",
       "exitCode": "Exit-Code"
+    },
+    "forNodeTitle": "Jobs auf",
+    "forNodeHint": "Status und Ergebnis beziehen sich auf den Lauf jedes Jobs auf diesem Node.",
+    "resetFilters": "Filter zurücksetzen",
+    "empty": "Noch keine Jobs.",
+    "countsNote": "Jobs, die im gewählten Zeitraum erstellt wurden; laufend: jetzt; fehlgeschlagen: in diesem Zeitraum fehlgeschlagen.",
+    "tabs": {
+      "all": "Alle"
+    },
+    "result": {
+      "succeeded": "{success} von {total} erfolgreich",
+      "failed": "{count} fehlgeschlagen",
+      "exitCode": "Exit-Code {code}"
+    },
+    "types": {
+      "run": "Befehl",
+      "script": "Skript",
+      "install_package": "Paket installieren",
+      "uninstall_package": "Paket deinstallieren",
+      "inventory": "Inventar erfassen",
+      "patch_scan": "Nach Updates suchen",
+      "patch_install": "Updates installieren",
+      "reboot": "Neustart",
+      "restart-agent": "Agent neu starten",
+      "uninstall-agent": "Agent deinstallieren"
     }
   },
   "patchScan": {
@@ -2039,26 +2048,33 @@
     "notFound": "Job nicht gefunden",
     "connectionFailed": "Verbindung zum Server fehlgeschlagen",
     "retryAllFailed": "Alle fehlgeschlagenen wiederholen ({count})",
-    "details": "Job-Details",
+    "details": "Details",
     "timeout": "Timeout",
     "priority": "Priorität",
-    "commandData": "Befehlsdaten",
-    "attempt": "Versuch #{n}",
-    "queued": "Eingereiht",
     "started": "Gestartet",
     "duration": "Dauer",
     "output": "Ausgabe",
     "errors": "Fehler",
     "errorMessage": "Fehlermeldung",
     "noInstances": "Keine Instanzen vorhanden",
-    "types": {
-      "run": "Befehl",
-      "script": "Skript",
-      "installPackage": "Paket installieren",
-      "uninstallPackage": "Paket deinstallieren",
-      "inventory": "Inventar"
-    },
-    "failureReason": "Warum es fehlschlug"
+    "back": "Jobs",
+    "job": "Job",
+    "command": "Befehl",
+    "package": "Paket",
+    "noCommandData": "Keine Befehlsdaten.",
+    "createdBy": "erstellt von {user}, {time}",
+    "createdAt": "erstellt {time}",
+    "scheduled": "Geplant",
+    "expires": "Läuft ab",
+    "runs": "Läufe ({count})",
+    "runsByState": "Läufe nach Status",
+    "node": "Node",
+    "attemptColumn": "Versuch",
+    "actions": "Aktionen",
+    "queuedAt": "Eingereiht {time}",
+    "startedAt": "gestartet {time}",
+    "finishedAt": "beendet {time}",
+    "noOutput": "Keine Ausgabe."
   },
   "fleetUpdates": {
     "title": "Updates der Flotte",
