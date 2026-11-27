@@ -164,6 +164,26 @@ function InfoRow({ label, value }: { label: string; value: string | null | undef
   );
 }
 
+/** The node's last report, read again every 30 s while the page is visible: the Online / Away / Offline
+ *  badge and "last report" in the header follow without a reload (one small request per open page) */
+function useLiveLastSeen(nodeId: string, initial: string | undefined): string | undefined {
+  const [lastSeen, setLastSeen] = useState<string | undefined>(initial);
+  useEffect(() => { setLastSeen(initial); }, [initial]);
+  useEffect(() => {
+    let active = true;
+    const read = () => {
+      if (document.visibilityState !== "visible") return;
+      apiClient.get<{ last_seen?: string }>(`/nodes/${encodeURIComponent(nodeId)}`, { showErrorToast: false })
+        .then((d) => { if (active && d?.last_seen) setLastSeen(d.last_seen); })
+        .catch(() => {});
+    };
+    const timer = setInterval(read, 30_000);
+    document.addEventListener("visibilitychange", read);
+    return () => { active = false; clearInterval(timer); document.removeEventListener("visibilitychange", read); };
+  }, [nodeId]);
+  return lastSeen;
+}
+
 function getStatusBadge(lastSeen: string, t: Translate) {
   const lastSeenDate = new Date(lastSeen);
   const now = new Date();
@@ -371,8 +391,8 @@ function Facts({ items }: { items: [label: string, value: React.ReactNode][] }) 
   const rows = items.filter(([, value]) => value !== null && value !== undefined && value !== "" && value !== false);
   return (
     <dl className="grid border-t xl:grid-cols-2 xl:gap-x-10">
-      {rows.map(([label, value]) => (
-        <div key={label} className="grid grid-cols-[9.5rem_minmax(0,1fr)] items-baseline gap-x-3 border-b py-1.5 text-sm">
+      {rows.map(([label, value], i) => (
+        <div key={`${label}-${i}`} className="grid grid-cols-[9.5rem_minmax(0,1fr)] items-baseline gap-x-3 border-b py-1.5 text-sm">
           <dt className="truncate text-muted-foreground" title={label}>{label}</dt>
           <dd className="min-w-0 truncate" title={typeof value === "string" ? value : undefined}>{value}</dd>
         </div>
@@ -472,6 +492,7 @@ export default function NodeDetailPage() {
   }, [searchParams]);
   const { count: vulnerabilityCount, worst: worstVulnerability } = useNodeVulnerabilitySummary(nodeId);
   const { total: jobsTotal, failed: failedJobs } = useNodeJobCounts(nodeId);
+  const lastSeen = useLiveLastSeen(nodeId, node?.last_seen);
   // Software tab: search by name, version or publisher
   const [softwareQuery, setSoftwareQuery] = useState("");
   const shownSoftware = useMemo(() => {
@@ -526,7 +547,7 @@ export default function NodeDetailPage() {
               {node && (node.removalState === "uninstalled"
                 // The last report is recent right after an uninstall, but the agent is gone
                 ? <Badge variant="secondary">{t("nodes.removal.badgeUninstalled")}</Badge>
-                : getStatusBadge(node.last_seen, t))}
+                : getStatusBadge(lastSeen ?? node.last_seen, t))}
               {/* what needs attention - only when true (the facts are not repeated elsewhere on the page) */}
               {rebootRequired && (
                 <button type="button" onClick={() => setActiveTab("updates")}>
@@ -543,7 +564,7 @@ export default function NodeDetailPage() {
               <p className="mt-1 text-sm text-muted-foreground">
                 {[nodeOsName || null,
                   node.agent_version ? t("nodeDetail.facts.agent", { version: node.agent_version }) : null,
-                  node.last_seen ? t("nodeDetail.facts.lastSeen", { time: formatDateTime(node.last_seen) }) : null,
+                  lastSeen ? t("nodeDetail.facts.lastSeen", { time: formatDateTime(lastSeen) }) : null,
                 ].filter(Boolean).join(" · ")}
               </p>
             )}
@@ -655,284 +676,82 @@ export default function NodeDetailPage() {
               ]} />
             </Section>
 
-            {/* was the Hardware tab: processor, memory, graphics, disks, volumes, disk health, changes */}
+            {/* Hardware (was a tab with cards): processor, memory, graphics, disks, volumes, disk health */}
             <Section id="hardware" title={t("nodes.hardware")} icon={Cpu}>
-              <div className="space-y-4">
-                <div className="grid gap-4 md:grid-cols-2">
-                  {/* CPU */}
-                  <Card>
-                    <CardHeader><CardTitle className="flex items-center gap-2"><Cpu className={TITLE_ICON} aria-hidden="true" />{t("nodeDetail.processor")}</CardTitle></CardHeader>
-                    <CardContent className="space-y-2">
-                      <InfoRow label={t("common.name")} value={hwData.cpu?.name} />
-                      <InfoRow label={t("nodeDetail.cores")} value={hwData.cpu?.cores?.toString()} />
-                      <InfoRow label={t("nodeDetail.threads")} value={hwData.cpu?.logicalProcessors?.toString()} />
-                      <InfoRow label={t("nodeDetail.maxClock")} value={hwData.cpu?.maxClockSpeedMHz ? `${hwData.cpu.maxClockSpeedMHz} MHz` : null} />
-                      <InfoRow label="L2 Cache" value={hwData.cpu?.l2CacheKB ? `${(hwData.cpu.l2CacheKB / 1024).toFixed(0)} MB` : null} />{/* i18n-ignore */}
-                      <InfoRow label="L3 Cache" value={hwData.cpu?.l3CacheKB ? `${(hwData.cpu.l3CacheKB / 1024).toFixed(0)} MB` : null} />{/* i18n-ignore */}
-                      <InfoRow label={t("nodeDetail.architecture")} value={hwData.cpu?.architecture} />
-                      <InfoRow label="Socket" value={hwText(hwData.cpu?.socketDesignation)} />{/* i18n-ignore */}
-                    </CardContent>
-                  </Card>
-
-                  {/* RAM */}
-                  <Card>
-                    <CardHeader><CardTitle className="flex items-center gap-2"><MemoryStick className={TITLE_ICON} aria-hidden="true" />{t("nodes.memory")}</CardTitle></CardHeader>
-                    <CardContent>
-                      <p className="text-2xl font-bold">{t("nodeDetail.totalGb", { value: ramData.totalGB?.toFixed(0) || '-' })}</p>
-                      <div className="text-sm text-muted-foreground mb-4 space-y-1">
-                        {hwData.virtualization?.isVirtual && (
-                          <p>{t("nodeDetail.memoryAssigned", { hypervisor: hwData.virtualization.hypervisor || t("nodeDetail.virtualMachine") })}</p>
-                        )}
-                        {(() => {
-                          const usable = hwNumber(ramData.usableGB);
-                          return usable && usable !== ramData.totalGB ? <p>{t("nodeDetail.memoryUsable", { value: usable.toFixed(1) })}</p> : null;
-                        })()}
-                      </div>
-                      {/* On a virtual machine the "modules" are how the hypervisor presents the memory (e.g. Hyper-V: two with dynamic memory) - no slots, type or speed */}
-                      {!hwData.virtualization?.isVirtual && (
-                      <Table>
-                        <TableHeader>
-                          <TableRow>
-                            <TableHead>{t("nodeDetail.slot")}</TableHead>
-                            <TableHead>{t("nodeDetail.size")}</TableHead>
-                            <TableHead>{t("nodeDetail.type")}</TableHead>
-                            <TableHead>{t("nodeDetail.speed")}</TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {ramData.modules?.map((mod: any, i: number) => (
-                            <TableRow key={i}>
-                              <TableCell>{mod.deviceLocator || mod.bankLabel}</TableCell>
-                              <TableCell>{mod.capacityGB} GB</TableCell>
-                              <TableCell>{hwText(mod.memoryType) ?? "-"}</TableCell>
-                              <TableCell>{hwNumber(mod.speedMHz) ? `${mod.speedMHz} MHz` : "-"}</TableCell>{/* i18n-ignore */}
-                            </TableRow>
-                          )) || (
-                            <TableRow>
-                              <TableCell colSpan={4} className="text-muted-foreground">{t("nodeDetail.noData")}</TableCell>
-                            </TableRow>
-                          )}
-                        </TableBody>
-                      </Table>
-                      )}
-                    </CardContent>
-                  </Card>
-
-                  {/* GPU */}
-                  <Card>
-                    <CardHeader><CardTitle className="flex items-center gap-2"><Gpu className={TITLE_ICON} aria-hidden="true" />{t("nodeDetail.gpus")}</CardTitle></CardHeader>
-                    <CardContent>
-                      {gpuList.length === 0 ? (
-                        <p className="text-muted-foreground">{t("nodeDetail.noData")}</p>
-                      ) : (
-                        <div className="space-y-4">
-                          {gpuList.map((gpu: any, i: number) => (
-                            <div key={i} className="p-3 border rounded-lg">
-                              <p className="font-medium">{gpu.name}</p>
-                              <div className="grid grid-cols-2 gap-2 mt-2 text-sm">
-                                <InfoRow label="VRAM" value={gpu.videoMemoryGB ? `${gpu.videoMemoryGB} GB` : null} />{/* i18n-ignore */}
-                                <InfoRow label={t("nodeDetail.driver")} value={[gpu.driverName, gpu.driverVersion].filter(Boolean).join(" ") || null} />
-                                <InfoRow label={t("nodeDetail.resolution")} value={gpu.currentResolution} />
-                                <InfoRow label={t("nodeDetail.refreshRate")} value={hwNumber(gpu.refreshRate, 1) ? `${gpu.refreshRate} Hz` : null} />
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </CardContent>
-                  </Card>
-
-                  {/* Disks */}
-                  <Card>
-                    <CardHeader><CardTitle className="flex items-center gap-2"><HardDrive className={TITLE_ICON} aria-hidden="true" />{t("nodeDetail.disks")}</CardTitle></CardHeader>
-                    <CardContent>
-                      {hwData.disks?.physical?.length > 0 ? (
-                        <Table>
-                          <TableHeader>
-                            <TableRow>
-                              <TableHead>{t("nodeDetail.model")}</TableHead>
-                              <TableHead>{t("nodeDetail.size")}</TableHead>
-                              <TableHead>{t("nodeDetail.type")}</TableHead>
-                            </TableRow>
-                          </TableHeader>
-                          <TableBody>
-                            {hwData.disks?.physical?.map((disk: any, i: number) => (
-                              <TableRow key={i}>
-                                <TableCell className="truncate max-w-[200px]">{disk.model}</TableCell>
-                                <TableCell>{disk.sizeGB?.toFixed(0)} GB</TableCell>
-                                <TableCell>{disk.interfaceType}</TableCell>
-                              </TableRow>
-                            ))}
-                          </TableBody>
-                        </Table>
-                      ) : (
-                        <p className="text-muted-foreground">{t("nodeDetail.noData")}</p>
-                      )}
-                  
-                      {hwData.disks?.volumes?.length > 0 && (
-                        <>
-                          <p className="font-medium mt-4 mb-2">{t("nodeDetail.volumes")}</p>
-                          <Table>
-                            <TableHeader>
-                              <TableRow>
-                                <TableHead>{t("nodeDetail.drive")}</TableHead>
-                                <TableHead>{t("nodeDetail.free")}</TableHead>
-                                <TableHead>{t("nodeDetail.total")}</TableHead>
-                                <TableHead>{t("nodeDetail.used")}</TableHead>
-                              </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                              {hwData.disks?.volumes?.filter((v: any) => v.sizeGB > 0).map((vol: any, i: number) => (
-                                <TableRow key={i}>
-                                  <TableCell>{vol.driveLetter} {vol.volumeName && `(${vol.volumeName})`}</TableCell>
-                                  <TableCell>{vol.freeGB?.toFixed(0)} GB</TableCell>
-                                  <TableCell>{vol.sizeGB?.toFixed(0)} GB</TableCell>
-                                  <TableCell>
-                                    <div className="flex items-center gap-2">
-                                      <div className="w-16 h-2 bg-secondary rounded-full overflow-hidden">
-                                        <div 
-                                          className={`h-full ${vol.usedPercent > 90 ? 'bg-red-500' : vol.usedPercent > 70 ? 'bg-yellow-500' : 'bg-green-500'}`}
-                                          style={{ width: `${vol.usedPercent}%` }}
-                                        />
-                                      </div>
-                                      <span className="text-xs">{vol.usedPercent?.toFixed(0)}%</span>
-                                    </div>
-                                  </TableCell>
-                                </TableRow>
-                              ))}
-                            </TableBody>
-                          </Table>
-                        </>
-                      )}
-                    </CardContent>
-                  </Card>
-                </div>
-                  {/* Disk Health */}
-                  {isLinuxNode && (
-                    <Card>
-                      <CardHeader><CardTitle className="flex items-center gap-2"><Stethoscope className={TITLE_ICON} aria-hidden="true" />{t("nodeDetail.diskHealth")}</CardTitle></CardHeader>
-                      <CardContent>
-                        {linuxData?.diskHealth?.smartctlAvailable && (linuxData.diskHealth.disks?.length || 0) > 0 ? (
-                        <Table>
-                          <TableHeader>
-                            <TableRow>
-                              <TableHead>{t("nodeDetail.device")}</TableHead>
-                              <TableHead>{t("nodeDetail.model")}</TableHead>
-                              <TableHead>{t("common.status")}</TableHead>
-                              <TableHead>Temp</TableHead>{/* i18n-ignore */}
-                              <TableHead>{t("nodeDetail.powerOnHours")}</TableHead>
-                            </TableRow>
-                          </TableHeader>
-                          <TableBody>
-                            {linuxData.diskHealth?.disks?.map((disk, i) => (
-                              <TableRow key={i}>
-                                <TableCell className="font-mono">{disk.device}</TableCell>
-                                <TableCell>{disk.model}</TableCell>
-                                <TableCell>
-                                  <Badge className={disk.healthStatus === 'PASSED' ? 'bg-green-600' : 'bg-red-600'}>
-                                    {disk.healthStatus}
-                                  </Badge>
-                                </TableCell>
-                                <TableCell>{disk.temperature}°C</TableCell>
-                                <TableCell>{disk.powerOnHours?.toLocaleString()}h</TableCell>
-                              </TableRow>
-                            ))}
-                          </TableBody>
-                        </Table>
-                        ) : (
-                          <p className="text-sm text-muted-foreground">
-                            {hwData.virtualization?.isVirtual
-                              ? t("nodeDetail.smart.virtual")
-                              : !linuxData?.diskHealth
-                                ? t("nodeDetail.smart.notReported")
-                                : !linuxData.diskHealth.smartctlAvailable
-                                  ? t("nodeDetail.smart.noSmartctl")
-                                  : t("nodeDetail.smart.noDisks")}
-                          </p>
-                        )}
-                      </CardContent>
-                    </Card>
-                  )}
-
-                {/* Hardware change history (was the Timeline tab) - shown when there is one */}
-                {history.length > 0 && (
-                  <Card>
-                    <CardHeader>
-                      <CardTitle className="flex items-center gap-2"><History className={TITLE_ICON} aria-hidden="true" />{t("nodeDetail.changeHistory")}</CardTitle>
-                      <CardDescription>{t("nodeDetail.changeHistoryDescription")}</CardDescription>
-                    </CardHeader>
-                    <CardContent>
-                      <Timeline changes={history} />
-                    </CardContent>
-                  </Card>
-                )}
-              </div>
-            </Section>
-
-            {/* was the Network tab: adapters and active connections */}
-            <Section id="network" title={t("nodes.network")} icon={Network}>
-              <div className="space-y-4">
+              <Facts items={[
+                [t("nodeDetail.processor"), hwData.cpu?.name || node?.cpuName || null],
+                [t("nodeDetail.cores"), hwData.cpu?.cores?.toString() || null],
+                [t("nodeDetail.threads"), hwData.cpu?.logicalProcessors?.toString() || null],
+                [t("nodeDetail.maxClock"), hwData.cpu?.maxClockSpeedMHz ? `${hwData.cpu.maxClockSpeedMHz} MHz` : null],
+                ["L2 Cache", hwData.cpu?.l2CacheKB ? `${(hwData.cpu.l2CacheKB / 1024).toFixed(0)} MB` : null], // i18n-ignore
+                ["L3 Cache", hwData.cpu?.l3CacheKB ? `${(hwData.cpu.l3CacheKB / 1024).toFixed(0)} MB` : null], // i18n-ignore
+                [t("nodeDetail.architecture"), hwData.cpu?.architecture || null],
+                ["Socket", hwText(hwData.cpu?.socketDesignation) || null], // i18n-ignore
+                [t("nodes.memory"), (ramData.totalGB || node?.totalMemoryGb)
+                  ? [t("nodeDetail.totalGb", { value: (ramData.totalGB || node?.totalMemoryGb || 0).toFixed(1) }),
+                     hwData.virtualization?.isVirtual
+                       ? t("nodeDetail.memoryAssigned", { hypervisor: hwData.virtualization.hypervisor || t("nodeDetail.virtualMachine") })
+                       : (hwNumber(ramData.usableGB) && hwNumber(ramData.usableGB) !== ramData.totalGB
+                         ? t("nodeDetail.memoryUsable", { value: (hwNumber(ramData.usableGB) as number).toFixed(1) }) : null),
+                    ].filter(Boolean).join(" · ")
+                  : null],
+                // a virtual machine's "modules" are how the hypervisor presents its memory: no slots, type or speed
+                ...(hwData.virtualization?.isVirtual ? [] : (ramData.modules ?? []).map((mod: any): [string, React.ReactNode] => [
+                  `${t("nodeDetail.slot")} ${mod.deviceLocator || mod.bankLabel || ""}`.trim(),
+                  [`${mod.capacityGB} GB`, hwText(mod.memoryType), hwNumber(mod.speedMHz) ? `${mod.speedMHz} MHz` : null].filter(Boolean).join(" · "), // i18n-ignore
+                ])),
+                ...gpuList.map((gpu: any): [string, React.ReactNode] => [
+                  t("nodeDetail.gpu"),
+                  [gpu.name, gpu.videoMemoryGB ? `${gpu.videoMemoryGB} GB VRAM` : null, // i18n-ignore
+                   [gpu.driverName, gpu.driverVersion].filter(Boolean).join(" ") || null,
+                   gpu.currentResolution ? `${gpu.currentResolution}${hwNumber(gpu.refreshRate, 1) ? ` @ ${gpu.refreshRate} Hz` : ""}` : null, // i18n-ignore
+                  ].filter(Boolean).join(" · "),
+                ]),
+                ...(hwData.disks?.physical ?? []).map((disk: any, i: number): [string, React.ReactNode] => [
+                  `${t("nodeDetail.disks")} ${i + 1}`,
+                  [disk.model, disk.sizeGB ? `${disk.sizeGB.toFixed(0)} GB` : null, disk.interfaceType].filter(Boolean).join(" · "),
+                ]),
+                ...(hwData.disks?.volumes ?? []).filter((v: any) => v.sizeGB > 0).map((vol: any): [string, React.ReactNode] => [
+                  `${vol.driveLetter}${vol.volumeName ? ` (${vol.volumeName})` : ""}`,
+                  // the usage bar with its percentage (as before in the volumes table), then free of total
+                  <span className="inline-flex items-center gap-2">
+                    <span className="h-2 w-16 shrink-0 overflow-hidden rounded-full bg-secondary" aria-hidden="true">
+                      <span className={`block h-full ${vol.usedPercent > 90 ? "bg-red-500" : vol.usedPercent > 70 ? "bg-yellow-500" : "bg-green-500"}`}
+                        style={{ width: `${Math.min(100, vol.usedPercent ?? 0)}%` }} />
+                    </span>
+                    <span className={vol.usedPercent > 90 ? "text-red-500" : vol.usedPercent > 70 ? "text-amber-500" : undefined}>{vol.usedPercent?.toFixed(0)}%</span>
+                    <span className="text-muted-foreground">{`${vol.freeGB?.toFixed(0)} GB ${t("nodeDetail.free")} / ${vol.sizeGB?.toFixed(0)} GB`}</span>
+                  </span>,
+                ]),
+                // Linux: SMART per disk, or why there is none (virtual disk, no smartctl, not reported)
+                ...(!isLinuxNode ? [] : linuxData?.diskHealth?.smartctlAvailable && (linuxData.diskHealth.disks?.length || 0) > 0
+                  ? (linuxData.diskHealth.disks ?? []).map((disk): [string, React.ReactNode] => [
+                      `SMART ${disk.device}`, // i18n-ignore
+                      <span className={disk.healthStatus === "PASSED" ? undefined : "text-red-500"}>
+                        {[disk.model, disk.healthStatus, disk.temperature != null ? `${disk.temperature} °C` : null, // i18n-ignore
+                          disk.powerOnHours != null ? `${disk.powerOnHours.toLocaleString()} h` : null].filter(Boolean).join(" · ")}
+                      </span>,
+                    ])
+                  : [[t("nodeDetail.diskHealth"), hwData.virtualization?.isVirtual
+                      ? t("nodeDetail.smart.virtual")
+                      : !linuxData?.diskHealth
+                        ? t("nodeDetail.smart.notReported")
+                        : !linuxData.diskHealth.smartctlAvailable
+                          ? t("nodeDetail.smart.noSmartctl")
+                          : t("nodeDetail.smart.noDisks")] as [string, React.ReactNode]]),
+              ]} />
+              {/* Hardware change history (was the Timeline tab) - shown when there is one */}
+              {history.length > 0 && (
                 <Card>
-                  <CardHeader><CardTitle>{t("nodeDetail.networkAdapters")}</CardTitle></CardHeader>
+                  <CardHeader>
+                    <CardTitle className="flex items-center gap-2"><History className={TITLE_ICON} aria-hidden="true" />{t("nodeDetail.changeHistory")}</CardTitle>
+                    <CardDescription>{t("nodeDetail.changeHistoryDescription")}</CardDescription>
+                  </CardHeader>
                   <CardContent>
-                    {(nicsList.adapters?.length ?? 0) > 0 ? (
-                      <div className="space-y-4">
-                        {nicsList.adapters?.map((nic: any, i: number) => {
-                          const config = nicsList.configurations?.[nic.deviceId] || {};
-                          return (
-                            <div key={i} className="p-4 border rounded-lg">
-                              <div className="flex items-center justify-between mb-2">
-                                <p className="font-medium">{nic.name}</p>
-                                <Badge variant={nic.connectionStatus === "Connected" ? "default" : "secondary"}>
-                                  {nic.connectionStatus}
-                                </Badge>
-                              </div>
-                              <div className="grid grid-cols-2 gap-2 text-sm">
-                                <InfoRow label="MAC" value={nic.macAddress} />{/* i18n-ignore */}
-                                <InfoRow label={t("nodeDetail.speed")} value={nic.speedMbps ? `${nic.speedMbps} Mbps` : null} />
-                                <InfoRow label="IP" value={config.ipAddresses?.join(", ")} />
-                                <InfoRow label={t("nodeDetail.gateway")} value={config.gateways?.join(", ")} />
-                                <InfoRow label="DNS" value={config.dnsServers?.join(", ")} />{/* i18n-ignore */}
-                                <InfoRow label="DHCP" value={config.dhcpEnabled ? t("common.yes") : t("common.no")} />{/* i18n-ignore */}
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    ) : (
-                      <p className="text-muted-foreground">{t("nodeDetail.noData")}</p>
-                    )}
+                    <Timeline changes={history} />
                   </CardContent>
                 </Card>
-
-                {(netData.connections?.length ?? 0) > 0 && (
-                  <Card>
-                    <CardHeader><CardTitle>{t("nodeDetail.activeConnections", { count: netData.connections?.length ?? 0 })}</CardTitle></CardHeader>
-                    <CardContent>
-                      <Table>
-                        <TableHeader>
-                          <TableRow>
-                            <TableHead>{t("nodeDetail.local")}</TableHead>
-                            <TableHead>{t("nodeDetail.remote")}</TableHead>
-                            <TableHead>{t("common.status")}</TableHead>
-                            <TableHead>{t("nodeDetail.process")}</TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {netData.connections?.slice(0, 30).map((conn: any, i: number) => (
-                            <TableRow key={i}>
-                              <TableCell className="font-mono text-xs">{conn.localAddress}:{conn.localPort}</TableCell>
-                              <TableCell className="font-mono text-xs">{conn.remoteAddress}:{conn.remotePort}</TableCell>
-                              <TableCell><Badge variant="outline">{conn.state}</Badge></TableCell>
-                              <TableCell>{conn.processName || conn.owningProcess}</TableCell>
-                            </TableRow>
-                          ))}
-                        </TableBody>
-                      </Table>
-                    </CardContent>
-                  </Card>
-                )}
-              </div>
+              )}
             </Section>
 
             <Section title={t("nodeDetail.virtualizationDomain")}>
@@ -947,6 +766,57 @@ export default function NodeDetailPage() {
                 [t("nodeDetail.domainRole"), sysData.domainRole || null],
               ]} />
             </Section>
+
+            {/* Network (was a tab with cards): one row per adapter, gateway and DNS once */}
+            <Section id="network" title={t("nodes.network")} icon={Network}>
+              <Facts items={[
+                ...(nicsList.adapters ?? []).map((nic: any): [string, React.ReactNode] => {
+                  const config = nicsList.configurations?.[nic.deviceId] || {};
+                  return [nic.name, (
+                    <span title={nic.macAddress ? `MAC ${nic.macAddress}` : undefined}>{/* i18n-ignore */}
+                      {[nic.connectionStatus, config.ipAddresses?.join(", "), nic.speedMbps ? `${nic.speedMbps} Mbps` : null, // i18n-ignore
+                        config.dhcpEnabled ? "DHCP" : null].filter(Boolean).join(" · ")}{/* i18n-ignore */}
+                    </span>
+                  )];
+                }),
+                [t("nodeDetail.gateway"), Array.from(new Set((nicsList.adapters ?? []).flatMap((nic: any) => nicsList.configurations?.[nic.deviceId]?.gateways ?? []))).join(", ") || null],
+                ["DNS", Array.from(new Set((nicsList.adapters ?? []).flatMap((nic: any) => nicsList.configurations?.[nic.deviceId]?.dnsServers ?? []))).join(", ") || null], // i18n-ignore
+              ]} />
+              {(nicsList.adapters?.length ?? 0) === 0 && <p className="py-1.5 text-sm text-muted-foreground">{t("nodeDetail.noData")}</p>}
+            </Section>
+
+            {/* Active connections: a long list, collapsed until opened */}
+            {(netData.connections?.length ?? 0) > 0 && (
+              <details className="group">
+                <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-semibold [&::-webkit-details-marker]:hidden">
+                  <ChevronRight className="h-4 w-4 text-muted-foreground transition-transform group-open:rotate-90" aria-hidden="true" />
+                  {t("nodeDetail.activeConnections", { count: netData.connections?.length ?? 0 })}
+                </summary>
+                <div className="mt-2 max-h-[480px] overflow-auto border-t">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>{t("nodeDetail.local")}</TableHead>
+                        <TableHead>{t("nodeDetail.remote")}</TableHead>
+                        <TableHead>{t("common.status")}</TableHead>
+                        <TableHead>{t("nodeDetail.process")}</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {netData.connections?.slice(0, 500).map((conn: any, i: number) => (
+                        <TableRow key={i}>
+                          <TableCell className="font-mono text-xs">{conn.localAddress}:{conn.localPort}</TableCell>
+                          <TableCell className="font-mono text-xs">{conn.remoteAddress}:{conn.remotePort}</TableCell>
+                          <TableCell className="text-xs">{conn.state}</TableCell>
+                          <TableCell className="text-xs">{conn.processName || conn.owningProcess}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              </details>
+            )}
+
 
             {node && (
               <Section title={t("nodeDetail.timestamps")} icon={CalendarClock}>
