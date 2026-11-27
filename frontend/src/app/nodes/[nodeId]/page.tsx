@@ -227,17 +227,21 @@ function RemoteMenu({ nodeId }: { nodeId: string }) {
   );
 }
 
-/** Failed jobs on the node in the last 7 days (the header shows a badge when there are any) */
-function useFailedJobs(nodeId: string): number | null {
-  const [count, setCount] = useState<number | null>(null);
+/** The jobs that ran on the node: all of them (Overview, with a link to the list) and the failed ones
+ *  of the last 7 days (a badge in the header when there are any) */
+function useNodeJobCounts(nodeId: string): { total: number | null; failed: number | null } {
+  const [counts, setCounts] = useState<{ total: number | null; failed: number | null }>({ total: null, failed: null });
   useEffect(() => {
     let active = true;
-    apiClient.get<{ total?: number }>(`/jobs?node=${encodeURIComponent(nodeId)}&status=failed&since_hours=168&limit=1`, { showErrorToast: false })
-      .then((d) => { if (active) setCount(d?.total ?? 0); })
-      .catch(() => { if (active) setCount(null); });
+    const node = encodeURIComponent(nodeId);
+    Promise.all([
+      apiClient.get<{ total?: number }>(`/jobs?node=${node}&limit=1`, { showErrorToast: false }).then((d) => d?.total ?? 0).catch(() => null),
+      apiClient.get<{ total?: number }>(`/jobs?node=${node}&status=failed&since_hours=168&limit=1`, { showErrorToast: false })
+        .then((d) => d?.total ?? 0).catch(() => null),
+    ]).then(([total, failed]) => { if (active) setCounts({ total, failed }); });
     return () => { active = false; };
   }, [nodeId]);
-  return count;
+  return counts;
 }
 
 /** The node's less frequent actions behind "…": run a command or script (the jobs dialog with this
@@ -464,7 +468,7 @@ export default function NodeDetailPage() {
     if (tab) setActiveTab(tab);
   }, [searchParams]);
   const { count: vulnerabilityCount, worst: worstVulnerability } = useNodeVulnerabilitySummary(nodeId);
-  const failedJobs = useFailedJobs(nodeId);
+  const { total: jobsTotal, failed: failedJobs } = useNodeJobCounts(nodeId);
   // Linux packages have no publisher or install date: only show columns some entry fills
   const showPublisher = software.some((sw: any) => sw.publisher);
   const showInstallDate = software.some((sw: any) => sw.installDate);
@@ -673,6 +677,7 @@ export default function NodeDetailPage() {
                   [t("nodeDetail.firstSeen"), formatDateTime(node.first_seen)],
                   [t("nodeDetail.lastSeen"), formatDateTime(node.last_seen)],
                   [t("nodeDetail.changesRecorded"), String(history.length)],
+                  [t("nodeDetail.links.jobs"), <Link href={`/jobs?node=${nodeId}&range=all`} className="text-primary hover:underline">{jobsTotal ?? "…"}</Link>],
                 ]} />
               </Section>
             )}
