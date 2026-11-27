@@ -4,6 +4,7 @@ import { useTabParam } from "@/hooks/useTabParam";
 import { useState, useEffect, useRef, useSyncExternalStore, useMemo } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import { useNodeDetails, type NodeDetails } from "@/hooks/useNodeDetails";
+import { FactGroup, FactGroups, Section, StateText } from "@/components/ui/facts";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -363,29 +364,6 @@ function ActionsMenu({ nodeId, node, canRemove, onChanged, onNodeChanged }: {
   );
 }
 
-/** A group of facts on one topic (processor, memory, one network adapter, ...): a small title over its
- *  rows, read top to bottom; left out when it has no values */
-function FactGroup({ title, items }: { title: string; items: [label: string, value: React.ReactNode][] }) {
-  if (!items.some(([, value]) => value !== null && value !== undefined && value !== "" && value !== false)) return null;
-  return (
-    <div className="min-w-0">
-      <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">{title}</h3>
-      <Facts items={items} />
-    </div>
-  );
-}
-
-/** Groups side by side on wide screens, one under another otherwise */
-function FactGroups({ children }: { children: React.ReactNode }) {
-  return <div className="grid gap-x-10 gap-y-4 xl:grid-cols-2">{children}</div>;
-}
-
-/** A state as coloured text in a facts row: good green, bad red, warn amber, else plain */
-function StateText({ tone, children }: { tone?: "good" | "bad" | "warn"; children: React.ReactNode }) {
-  const color = tone === "good" ? "text-green-500" : tone === "bad" ? "text-red-500" : tone === "warn" ? "text-amber-500" : "";
-  return <span className={color}>{children}</span>;
-}
-
 /** A link speed in Mbit/s as people read it: 20000 -> "20 Gbit/s", 100 -> "100 Mbit/s" */
 function formatLinkSpeed(mbps: number | null | undefined): string | null {
   if (!mbps || mbps <= 0) return null;
@@ -393,45 +371,11 @@ function formatLinkSpeed(mbps: number | null | undefined): string | null {
   return `${mbps} Mbit/s`; // i18n-ignore
 }
 
-/** A section of a tab: its title (and an optional link on the right) over a hairline */
-function Section({ id, title, icon: Icon, action, children }: {
-  id?: string; title: string; icon?: LucideIcon; action?: React.ReactNode; children: React.ReactNode;
-}) {
-  return (
-    <section id={id} className="scroll-mt-4">
-      <div className="mb-1 flex items-center justify-between gap-4">
-        <h2 className="flex items-center gap-2 text-sm font-semibold">
-          {Icon && <Icon className={TITLE_ICON} aria-hidden="true" />}{title}
-        </h2>
-        {action}
-      </div>
-      {children}
-    </section>
-  );
-}
-
-/** Facts as label-value rows (one column; `columns={2}` from xl on); the value follows its label (a fixed
- *  label column), rows without a value are left out */
-function Facts({ items, columns = 1 }: { items: [label: string, value: React.ReactNode][]; columns?: 1 | 2 }) {
-  const rows = items.filter(([, value]) => value !== null && value !== undefined && value !== "" && value !== false);
-  if (rows.length === 0) return null;
-  return (
-    <dl className={`grid border-t ${columns === 2 ? "xl:grid-cols-2 xl:gap-x-10" : ""}`}>
-      {rows.map(([label, value], i) => (
-        <div key={`${label}-${i}`} className="grid grid-cols-[9.5rem_minmax(0,1fr)] items-baseline gap-x-3 border-b py-1.5 text-sm">
-          <dt className="truncate text-muted-foreground" title={label}>{label}</dt>
-          <dd className="min-w-0 truncate" title={typeof value === "string" ? value : undefined}>{value}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
 // in the order of the tab row: the machine, then software and risk
-const NODE_TABS = ["overview", "performance", "services", "events", "software", "updates", "vulnerabilities", "security"] as const;
+const NODE_TABS = ["overview", "performance", "services", "events", "software", "updates", "vulnerabilities", "security", "sensors"] as const;
 // tabs folded into others (old links and bookmarks open the tab that holds their content now)
 const RETIRED_NODE_TABS = {
-  browser: "security", monitoring: "security", history: "overview", hardware: "overview", network: "overview",
+  browser: "security", monitoring: "sensors", history: "overview", hardware: "overview", network: "overview",
 } as const;
 // a section heading inside a tab (Security: sensors, browsers)
 const SECTION_TITLE = "flex items-center gap-2 pt-4 text-lg font-semibold";
@@ -674,10 +618,11 @@ export default function NodeDetailPage() {
                   ? "text-amber-500 data-[state=active]:text-amber-500 dark:text-amber-500 dark:data-[state=active]:text-amber-500"
                   : undefined}><Bug aria-hidden="true" />{t("nodes.vulnerabilities.tab", { count: vulnerabilityCount ?? "…" })}</TabsTrigger>
             <TabsTrigger value="security"><Shield aria-hidden="true" />{t("nodes.security")}</TabsTrigger>
+            <TabsTrigger value="sensors"><HeartPulse aria-hidden="true" />{t("nodeDetail.tabs.sensors")}</TabsTrigger>
           </TabsList>
 
           {/* Overview Tab */}
-          <TabsContent value="overview" className="space-y-6">
+          <TabsContent value="overview" className="space-y-8">
             <Section title={t("nodeDetail.systemInfo")}>
               <FactGroups>
                 <FactGroup title={t("nodeDetail.groups.os")} items={[
@@ -1232,7 +1177,7 @@ export default function NodeDetailPage() {
           </TabsContent>
 
           {/* Security Tab */}
-          <TabsContent value="security" className="space-y-4">
+          <TabsContent value="security" className="space-y-8">
             {/* Protection, as grouped rows like Overview: Linux - firewall, SSH, mandatory access control,
                 administrators; Windows - Defender, firewall, TPM, BitLocker, UAC */}
             <Section title={t("nodeDetail.groups.protection")} icon={Shield}
@@ -1319,7 +1264,9 @@ export default function NodeDetailPage() {
 
             {!secData.linux && (
               <>
-              <NodeAppControl appControl={secData.appControl} appLocker={secData.appLocker} vbs={secData.vbs} audit={secData.audit} />
+              <Section title={t("nodeDetail.groups.applicationControl")}>
+                <NodeAppControl appControl={secData.appControl} appLocker={secData.appLocker} vbs={secData.vbs} audit={secData.audit} />
+              </Section>
 
               {/* Local Admins - E1-07 */}
               {secData.localAdmins && (
@@ -1368,16 +1315,6 @@ export default function NodeDetailPage() {
               )}
               </>
             )}
-
-            {/* The Windows agent's event sensors (file audit, processes, network, registry, logons, services) that
-                feed Security -> Events: which are on, queues, drops, overhead. Configured centrally in the
-                monitoring profiles; this is their state, not a setting (was the Monitoring tab) */}
-            <div className="flex items-center justify-between gap-4 pt-4">
-              <h3 id="sensors" className="flex items-center gap-2 text-lg font-semibold"><HeartPulse className={TITLE_ICON} aria-hidden="true" />{t("nodeDetail.sections.sensors")}</h3>
-              <Link href="/security/profiles" className="text-xs text-primary hover:underline">{t("nodeDetail.sensorsConfigure")}</Link>
-            </div>
-            <MonitoringHealthPanel nodeId={nodeId} />
-
           </TabsContent>
 
           <TabsContent value="vulnerabilities">
@@ -1482,6 +1419,14 @@ export default function NodeDetailPage() {
 
           {/* History/Timeline Tab */}
 
+          {/* The agent's event sensors: are they working on this node? (configured in the monitoring profiles) */}
+          <TabsContent value="sensors" className="space-y-8">
+            <Section id="sensors" title={t("nodeDetail.sections.sensors")} icon={HeartPulse}
+              action={<Link href="/security/profiles" className="text-xs text-primary hover:underline">{t("nodeDetail.sensorsConfigure")}</Link>}>
+              <p className="mb-4 max-w-3xl text-sm text-muted-foreground">{t("sensors.intro")}</p>
+              <MonitoringHealthPanel nodeId={nodeId} />
+            </Section>
+          </TabsContent>
         </Tabs>
       </div>
     </main>

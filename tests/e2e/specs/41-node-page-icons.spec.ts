@@ -29,7 +29,7 @@ test('Node page: tabs and sub-pages use icons instead of emojis', async ({ page,
   const tabs = page.getByRole('tablist').first().getByRole('tab');  // the page's tabs, not a tab's own
   await expect(tabs.first()).toBeVisible();
   const tabCount = await tabs.count();
-  expect(tabCount).toBe(7);  // Linux node: no Events tab; Hardware, Network, Browser, Timeline, Monitoring are sections
+  expect(tabCount).toBe(8);  // Linux node: no Events tab; Hardware and Network are sections of Overview
   for (let i = 0; i < tabCount; i++) await expect(tabs.nth(i).locator('svg')).toHaveCount(1);
   // one row of tabs on a usual desktop width (menu and fleet tree take ~430 px; at 1280 px the row may wrap)
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -55,7 +55,7 @@ test('Node page: tabs and sub-pages use icons instead of emojis', async ({ page,
   await noEmoji(page);
 
   // retired tabs: old links open the tab that holds their content now, and the URL follows
-  for (const [old, tab, heading] of [['monitoring', 'Security', 'Event sensors'], ['browser', 'Security', 'Browsers'],
+  for (const [old, tab, heading] of [['monitoring', 'Sensors', 'Event sensors'], ['browser', 'Security', 'Browsers'],
                                      ['history', 'Overview', null], ['hardware', 'Overview', null],
                                      ['network', 'Overview', null]] as const) {
     await page.goto(`/nodes/${hostname}?tab=${old}`, { waitUntil: 'domcontentloaded' });

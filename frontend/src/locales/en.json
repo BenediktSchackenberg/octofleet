@@ -963,7 +963,8 @@
       "overview": "Overview",
       "performance": "Performance",
       "updates": "Updates",
-      "browser": "Browser"
+      "browser": "Browser",
+      "sensors": "Sensors"
     },
     "coresThreads": "{cores} cores / {threads} threads",
     "modules": "{count} modules",
@@ -1187,7 +1188,8 @@
         "running": "Running",
         "notRunning": "Configured, not running",
         "unknown": "Unknown"
-      }
+      },
+      "notReported": "This agent does not report App Control, AppLocker or virtualization-based security yet."
     },
     "cookieWarnings": {
       "notSecure": "Some critical cookies are not marked Secure (vulnerable to man-in-the-middle attacks)",
@@ -1274,7 +1276,8 @@
       "virtualization": "Virtualization",
       "identification": "Identification",
       "activity": "Activity",
-      "protection": "Protection"
+      "protection": "Protection",
+      "applicationControl": "Application control"
     },
     "disk": "Disk",
     "volumeFree": "{free} GB free of {total} GB"
@@ -3359,6 +3362,51 @@
       "file_delete": "File deleted",
       "file_rename": "File renamed",
       "file_read": "File read"
+    }
+  },
+  "sensors": {
+    "intro": "The Windows agent can watch security-relevant activity on the node - file changes, process starts, network connections, registry changes, logons and service changes - and sends it as events to Security → Events. This shows whether that is working here: which sensors run, whether events queue up or get dropped, and what it costs. What is watched is set in the monitoring profiles.",
+    "none": "This node has not reported any sensors. Windows agents report them once a monitoring profile is assigned; a Linux node shows them here if it reports any (e.g. with auditing).",
+    "agent": "Agent",
+    "runsAs": "Runs as",
+    "admin": "Administrator",
+    "lastReport": "Last report",
+    "health": "Health",
+    "queue": "Queue",
+    "dropped": "Dropped events",
+    "watchers": "Active watchers",
+    "cpu": "CPU overhead",
+    "dropsHint": "Events are being dropped: watch fewer paths or send in larger batches (monitoring profile).",
+    "sensorsActive": "Sensors ({active} of {total} on)",
+    "on": "On",
+    "off": "Off",
+    "history": "Health history (last {count})",
+    "time": "Time",
+    "sensor": {
+      "file_audit": {
+        "name": "File audit",
+        "what": "file changes, creations, deletions"
+      },
+      "process_monitor": {
+        "name": "Processes",
+        "what": "processes started and ended"
+      },
+      "network_monitor": {
+        "name": "Network",
+        "what": "network connections"
+      },
+      "registry_monitor": {
+        "name": "Registry",
+        "what": "registry changes"
+      },
+      "logon_events": {
+        "name": "Logons",
+        "what": "users logging on and off"
+      },
+      "service_changes": {
+        "name": "Services",
+        "what": "Windows services changed"
+      }
     }
   }
 }

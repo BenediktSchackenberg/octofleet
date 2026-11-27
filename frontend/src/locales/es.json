@@ -963,7 +963,8 @@
       "overview": "Resumen",
       "performance": "Rendimiento",
       "updates": "Actualizaciones",
-      "browser": "Navegador"
+      "browser": "Navegador",
+      "sensors": "Sensores"
     },
     "coresThreads": "{cores} núcleos / {threads} hilos",
     "modules": "{count} módulos",
@@ -1187,7 +1188,8 @@
         "running": "En ejecución",
         "notRunning": "Configurado, no en ejecución",
         "unknown": "Desconocido"
-      }
+      },
+      "notReported": "Este agente aún no informa de App Control, AppLocker ni la seguridad basada en virtualización."
     },
     "cookieWarnings": {
       "notSecure": "Algunas cookies críticas no están marcadas como Secure (vulnerables a ataques de intermediario)",
@@ -1274,7 +1276,8 @@
       "virtualization": "Virtualización",
       "identification": "Identificación",
       "activity": "Actividad",
-      "protection": "Protección"
+      "protection": "Protección",
+      "applicationControl": "Control de aplicaciones"
     },
     "disk": "Disco",
     "volumeFree": "{free} GB libres de {total} GB"
@@ -3359,6 +3362,51 @@
       "file_delete": "Archivo eliminado",
       "file_rename": "Archivo renombrado",
       "file_read": "Archivo leído"
+    }
+  },
+  "sensors": {
+    "intro": "El agente de Windows puede vigilar la actividad relevante para la seguridad del nodo – cambios de archivos, inicios de procesos, conexiones de red, cambios del registro, inicios de sesión y cambios de servicios – y la envía como eventos a Seguridad → Eventos. Aquí se ve si funciona: qué sensores están activos, si los eventos se acumulan o se descartan y cuánto cuesta. Lo que se vigila se define en los perfiles de supervisión.",
+    "none": "Este nodo no ha informado de sensores. Los agentes de Windows los informan al asignarles un perfil de supervisión; un nodo Linux aparece aquí si informa alguno (p. ej. con auditoría).",
+    "agent": "Agente",
+    "runsAs": "Se ejecuta como",
+    "admin": "Administrador",
+    "lastReport": "Último informe",
+    "health": "Estado",
+    "queue": "Cola",
+    "dropped": "Eventos descartados",
+    "watchers": "Observadores activos",
+    "cpu": "Carga de CPU",
+    "dropsHint": "Se están descartando eventos: vigile menos rutas o envíe en lotes más grandes (perfil de supervisión).",
+    "sensorsActive": "Sensores ({active} de {total} activos)",
+    "on": "Activo",
+    "off": "Inactivo",
+    "history": "Historial (últimos {count})",
+    "time": "Hora",
+    "sensor": {
+      "file_audit": {
+        "name": "Auditoría de archivos",
+        "what": "archivos cambiados, creados, eliminados"
+      },
+      "process_monitor": {
+        "name": "Procesos",
+        "what": "procesos iniciados y terminados"
+      },
+      "network_monitor": {
+        "name": "Red",
+        "what": "conexiones de red"
+      },
+      "registry_monitor": {
+        "name": "Registro",
+        "what": "cambios del registro"
+      },
+      "logon_events": {
+        "name": "Inicios de sesión",
+        "what": "usuarios que inician y cierran sesión"
+      },
+      "service_changes": {
+        "name": "Servicios",
+        "what": "servicios de Windows cambiados"
+      }
     }
   }
 }
