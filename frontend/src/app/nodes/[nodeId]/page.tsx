@@ -584,9 +584,10 @@ export default function NodeDetailPage() {
 
         {/* Main Tabs - each with its icon (as on the page's sub-pages and the dashboard) */}
         <Tabs value={activeTab} onValueChange={setActiveTab}
-          className="space-y-4 [&_[data-slot=card]:not([class*='border-'])]:rounded-none [&_[data-slot=card]:not([class*='border-'])]:border-0 [&_[data-slot=card]:not([class*='border-'])]:bg-transparent [&_[data-slot=card]:not([class*='border-'])]:shadow-none [&_[data-slot=card]:not([class*='border-'])]:py-0 [&_[data-slot=card]:not([class*='border-'])]:gap-2 [&_[data-slot=card]:not([class*='border-'])_[data-slot=card-header]]:px-0 [&_[data-slot=card]:not([class*='border-'])_[data-slot=card-header]]:border-b [&_[data-slot=card]:not([class*='border-'])_[data-slot=card-header]]:pb-1.5 [&_[data-slot=card]:not([class*='border-'])_[data-slot=card-content]]:px-0 [&_[data-slot=card]:not([class*='border-'])_[data-slot=card-footer]]:px-0 [&_[data-slot=card-title]]:text-sm [&_[data-slot=card][class*='border-']]:gap-3 [&_[data-slot=card][class*='border-']]:py-4 [&_[data-slot=card][class*='border-']_[data-slot=card-header]]:px-4 [&_[data-slot=card][class*='border-']_[data-slot=card-content]]:px-4">
-          {/* Inside the tabs, the remaining cards are drawn like Overview's sections: no frame, the title over
-              a hairline; cards with a coloured frame (warnings, critical findings) keep it */}
+          className="space-y-4 [&_[data-slot=card]:not([class*='border-'])]:rounded-none [&_[data-slot=card]:not([class*='border-'])]:border-x-0 [&_[data-slot=card]:not([class*='border-'])]:border-b-0 [&_[data-slot=card]:not([class*='border-'])]:border-t [&_[data-slot=card]:not([class*='border-'])]:border-foreground/25 [&_[data-slot=card]:not([class*='border-'])]:bg-transparent [&_[data-slot=card]:not([class*='border-'])]:shadow-none [&_[data-slot=card]:not([class*='border-'])]:pt-5 [&_[data-slot=card]:not([class*='border-'])]:pb-0 [&_[data-slot=card]:not([class*='border-'])]:gap-3 [&_[data-slot=card]:not([class*='border-'])_[data-slot=card-header]]:px-0 [&_[data-slot=card]:not([class*='border-'])_[data-slot=card-content]]:px-0 [&_[data-slot=card]:not([class*='border-'])_[data-slot=card-footer]]:px-0 [&_[data-slot=card-title]]:text-base [&_[data-slot=card][class*='border-']]:gap-3 [&_[data-slot=card][class*='border-']]:py-4 [&_[data-slot=card][class*='border-']_[data-slot=card-header]]:px-4 [&_[data-slot=card][class*='border-']_[data-slot=card-content]]:px-4">
+          {/* Inside the tabs, the remaining cards are drawn like Overview's sections: no frame, the stronger
+              line above the title, space before it; cards with a coloured frame (warnings, critical findings)
+              keep it */}
           {/* One row: the machine, then software and risk (Hardware and Network are sections of
               Overview). No box - the line variant underlines the open tab; the list grows if it wraps on
               narrow screens (not the fixed h-9), tabs keep their width (no flex-1). */}
@@ -827,7 +828,7 @@ export default function NodeDetailPage() {
           </TabsContent>
 
           {/* Performance Tab */}
-          <TabsContent value="performance" className="space-y-4">
+          <TabsContent value="performance" className="space-y-8">
             {node && <PerformanceTab nodeId={node.node_id} highlight={searchParams.get("highlight")} />}
             {/* Linux agent: values from the last inventory (load, swap, logical CPUs, memory) */}
             {isLinuxNode && (
@@ -921,7 +922,7 @@ export default function NodeDetailPage() {
           </TabsContent>
 
           {/* Software Tab */}
-          <TabsContent value="software">
+          <TabsContent value="software" className="space-y-8">
             <Card>
               <CardHeader>
                 <CardTitle>{t("nodeDetail.installedSoftware", { count: software.length })}</CardTitle>
@@ -964,12 +965,12 @@ export default function NodeDetailPage() {
           </TabsContent>
 
           {/* Services Tab - Windows (system inventory) and Linux (systemd units) */}
-          <TabsContent value="services">
+          <TabsContent value="services" className="space-y-8">
             <NodeServices windows={(system as { services?: unknown } | null)?.services} linux={linuxData?.services} node={nodeId} />
           </TabsContent>
 
           {/* Updates Tab */}
-          <TabsContent value="updates" className="space-y-4">
+          <TabsContent value="updates" className="space-y-8">
             {/* The agent's last update search: WSUS / Windows Update, or the package lists on Linux */}
             <PatchScanStatus scan={patchScan} pending={pendingUpdates}
               definitions={linuxUpdates ? 0 : (availableUpdates ?? []).filter((u) => u.definition).length} />
@@ -1317,12 +1318,12 @@ export default function NodeDetailPage() {
             )}
           </TabsContent>
 
-          <TabsContent value="vulnerabilities">
+          <TabsContent value="vulnerabilities" className="space-y-8">
             <NodeVulnerabilities nodeId={nodeId} />
           </TabsContent>
 
           {/* Events Tab */}
-          <TabsContent value="events">
+          <TabsContent value="events" className="space-y-8">
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2"><ScrollText className={TITLE_ICON} aria-hidden="true" />{t("nodeDetail.eventlog")}</CardTitle>

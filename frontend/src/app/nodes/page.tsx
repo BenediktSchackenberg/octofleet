@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { LoadingSpinner } from "@/components/ui-components";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { AlertCircle, AlertTriangle, Check, X, Clock, Monitor, LayoutGrid, List, Plus, Server, FolderTree, Tag as TagIcon } from "lucide-react";
 import { INLINE_ICON, ColorDot } from "@/components/ui/inline-icon";
 import { OsIcon } from "@/components/ui/os-icon";
@@ -59,11 +60,11 @@ function SortHeader({ sort, label, className = "", order, onSort }: {
 }) {
   const active = order.sort === sort;
   return (
-    <th className={`p-4 ${className}`} aria-sort={active ? (order.dir === "asc" ? "ascending" : "descending") : "none"}>
-      <button type="button" onClick={() => onSort(sort)} className={`inline-flex items-center gap-1 hover:text-white ${active ? "text-zinc-100" : ""}`}>
+    <TableHead className={className} aria-sort={active ? (order.dir === "asc" ? "ascending" : "descending") : "none"}>
+      <button type="button" onClick={() => onSort(sort)} className={`inline-flex items-center gap-1 uppercase hover:text-foreground ${active ? "text-foreground" : ""}`}>
         {label}{active && <span aria-hidden>{order.dir === "asc" ? "\u25b2" : "\u25bc"}</span>}
       </button>
-    </th>
+    </TableHead>
   );
 }
 
@@ -474,70 +475,65 @@ export default function NodesPage() {
         <div className="space-y-3">
         <BulkActionsBar nodeIds={selectedIds} allMatching={allSelected && filteredNodes.length > 1}
           onDone={fetchNodes} onClear={() => setSelected(new Set())} />
-        <div className="bg-zinc-900 rounded-lg border border-zinc-800 overflow-hidden">
-          <table className="w-full">
-            <thead>
-              <tr className="border-b border-zinc-800 text-left text-sm text-zinc-400">
-                <th className="w-10 pl-4">
+        <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="w-10">
                   <input type="checkbox" checked={allSelected} onChange={toggleAll}
                     ref={(el) => { if (el) el.indeterminate = selectedIds.length > 0 && !allSelected; }}
                     aria-label={t("nodes.bulk.selectAll", { count: filteredNodes.length })} title={t("nodes.bulk.selectAll", { count: filteredNodes.length })} />
-                </th>
+                </TableHead>
                 <SortHeader order={order} onSort={sortBy} sort="status" label={t("common.status")} />
                 <SortHeader order={order} onSort={sortBy} sort="name" label={t("nodes.hostname")} />
                 <SortHeader order={order} onSort={sortBy} sort="os" label={t("nodes.os")} className="hidden md:table-cell" />
                 <SortHeader order={order} onSort={sortBy} sort="agent" label={t("nodes.agent")} className="hidden lg:table-cell" />
                 <SortHeader order={order} onSort={sortBy} sort="last_seen" label={t("nodes.lastSeen")} />
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-zinc-800">
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {filteredNodes.map((node) => (
-                <tr
-                  key={node.id}
-                  className={`hover:bg-zinc-800/50 transition-colors ${selected.has(node.id) ? "bg-zinc-800/40" : ""}`}
-                >
-                  <td className="w-10 pl-4">
+                <TableRow key={node.id} data-state={selected.has(node.id) ? "selected" : undefined}>
+                  <TableCell className="w-10">
                     <input type="checkbox" checked={selected.has(node.id)} onChange={() => toggle(node.id)}
                       aria-label={t("nodes.bulk.selectNode", { name: node.hostname })} />
-                  </td>
-                  <td className="p-4">
+                  </TableCell>
+                  <TableCell>
                     <StatusBadge variant={STATUS_VARIANT[node.status] ?? STATUS_VARIANT.offline} dot>
                       {t(STATUS_LABEL[node.status] ?? STATUS_LABEL.offline)}
                     </StatusBadge>
-                  </td>
-                  <td className="p-4">
+                  </TableCell>
+                  <TableCell>
                     <Link
                       href={`/nodes/${node.node_id}`}
-                      className="text-blue-400 hover:text-blue-300 font-medium"
+                      className="font-medium text-primary hover:underline"
                     >
                       {node.hostname}
                     </Link>
                     <HealthBadge status={node.health_status} count={node.alert_count} />
                     <NodeRemovalStatus nodeId={node.node_id} state={node.removal_state} onChanged={fetchNodes} />
                     <TagChips tags={node.tags} className="mt-1 flex" />
-                  </td>
-                  <td className="p-4 hidden md:table-cell text-sm text-zinc-400">
+                  </TableCell>
+                  <TableCell className="hidden md:table-cell text-muted-foreground">
                     {node.os_name}
-                  </td>
-                  <td className="p-4 hidden lg:table-cell text-sm text-zinc-500">
+                  </TableCell>
+                  <TableCell className="hidden lg:table-cell text-muted-foreground">
                     {node.agent_version || "-"}
-                  </td>
-                  <td className="p-4 text-sm text-zinc-500">
+                  </TableCell>
+                  <TableCell className="text-muted-foreground">
                     {formatLastSeen(node.last_seen, t)}
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               ))}
 
               {filteredNodes.length === 0 && (
-                <tr>
-                  <td colSpan={6} className="p-8 text-center text-zinc-500">
+                <TableRow>
+                  <TableCell colSpan={6} className="py-8 text-center text-muted-foreground">
                     {search ? t("nodes.noNodes") : statusFilter ? t(`fleetTree.noneWithStatus.${statusFilter}`) : scopeLabel ? t("fleetTree.emptyBranch") : t("nodes.noNodesYet")}
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               )}
-            </tbody>
-          </table>
-        </div>
+            </TableBody>
+        </Table>
         </div>
         )}
     </StandardPage>

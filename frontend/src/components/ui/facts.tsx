@@ -6,12 +6,13 @@ import type { LucideIcon } from "lucide-react";
  *  groups of facts by topic (a small title over label-value rows, read top to bottom) and states as
  *  coloured text. Groups sit side by side on wide screens, one under another otherwise. */
 
-/** A section of a tab: a hairline above its title marks where a topic starts; an optional link on the right */
+/** A section of a tab: a line above its title - stronger than the rows' hairlines - marks where a topic
+ *  starts; an optional link on the right */
 export function Section({ id, title, icon: Icon, action, children }: {
   id?: string; title: string; icon?: LucideIcon; action?: React.ReactNode; children: React.ReactNode;
 }) {
   return (
-    <section id={id} className="scroll-mt-4 border-t pt-5 first:border-t-0 first:pt-1">
+    <section id={id} className="scroll-mt-4 border-t border-foreground/25 pt-5 first:border-t-0 first:pt-1">
       <div className="mb-3 flex items-center justify-between gap-4">
         <h2 className="flex items-center gap-2 text-base font-semibold">
           {Icon && <Icon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />}{title}
