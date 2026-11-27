@@ -303,7 +303,7 @@ export default function FleetHardwarePage() {
                     return (
                     <tr key={host.nodeId} className="hover:bg-zinc-800/30 align-top">
                       <td className="p-3">
-                        <Link href={`/nodes/${host.nodeId}?tab=hardware`} className="text-blue-400 hover:underline">
+                        <Link href={`/nodes/${host.nodeId}#hardware`} className="text-blue-400 hover:underline">
                           {host.hostname}
                         </Link>
                       </td>

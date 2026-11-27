@@ -61,7 +61,7 @@ test('hardware fleet page: one row per host, worst status, VM disks without SMAR
   await expect(vmRow).not.toContainText('()');
   await expect(vmRow.getByText('Virtual – no SMART', { exact: true })).toHaveClass(/text-sky-300/);
   await expect(vmRow).not.toContainText('Unknown');
-  await expect(vmRow.getByRole('link', { name: 'e2e-vm' })).toHaveAttribute('href', '/nodes/n1?tab=hardware');
+  await expect(vmRow.getByRole('link', { name: 'e2e-vm' })).toHaveAttribute('href', '/nodes/n1#hardware');
 
   await expect(rows.nth(1).getByText('Unknown', { exact: true })).toHaveClass(/text-zinc-400/);
 

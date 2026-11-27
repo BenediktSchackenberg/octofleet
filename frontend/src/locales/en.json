@@ -1264,7 +1264,9 @@
     "actions": {
       "runJob": "Run command or script…"
     },
-    "moreActions": "More actions"
+    "moreActions": "More actions",
+    "softwareSearch": "Search by name, version or publisher",
+    "softwareNoMatch": "No software matches the search."
   },
   "navGroups": {
     "fleet": "Fleet",

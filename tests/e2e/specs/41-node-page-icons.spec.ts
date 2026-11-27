@@ -29,18 +29,15 @@ test('Node page: tabs and sub-pages use icons instead of emojis', async ({ page,
   const tabs = page.getByRole('tablist').first().getByRole('tab');  // the page's tabs, not a tab's own
   await expect(tabs.first()).toBeVisible();
   const tabCount = await tabs.count();
-  expect(tabCount).toBe(10);  // Browser, Timeline and Monitoring are sections of other tabs
+  expect(tabCount).toBe(7);  // Linux node: no Events tab; Hardware, Network, Browser, Timeline, Monitoring are sections
   for (let i = 0; i < tabCount; i++) await expect(tabs.nth(i).locator('svg')).toHaveCount(1);
-  // two rows on purpose: Software starts a line of its own at the left edge, below the whole first row
-  // (each row may wrap within itself on narrow screens)
-  const box = async (name: RegExp) => (await page.getByRole('tab', { name }).boundingBox())!;
-  const [overview, events, software] = [await box(/^Overview/), await box(/^Events/), await box(/^Software/)];
-  expect(software.y).toBeGreaterThan(events.y);
-  expect(Math.round(software.x)).toBe(Math.round(overview.x));
+  // one row of tabs
+  const tops = new Set(await Promise.all(Array.from({ length: tabCount }, async (_, i) => Math.round((await tabs.nth(i).boundingBox())!.y))));
+  expect(tops.size).toBe(1);
   // header: the remote tools in one menu, the rarer actions behind "More actions" (move to group: a
   // second view with the groups)
   await page.getByRole('button', { name: 'Remote' }).click();
-  await expect(page.getByRole('menuitem')).toHaveCount(3);
+  await expect(page.getByRole('menuitem')).toHaveCount(2);  // Shell, Screen
   await page.keyboard.press('Escape');
   await expect(page.getByRole('menuitem')).toHaveCount(0);
   await page.getByRole('button', { name: 'More actions' }).click();
@@ -57,10 +54,13 @@ test('Node page: tabs and sub-pages use icons instead of emojis', async ({ page,
 
   // retired tabs: old links open the tab that holds their content now, and the URL follows
   for (const [old, tab, heading] of [['monitoring', 'Security', 'Security sensors'], ['browser', 'Security', 'Browsers'],
-                                     ['history', 'Hardware', null]] as const) {
+                                     ['history', 'Overview', null], ['hardware', 'Overview', null],
+                                     ['network', 'Overview', null]] as const) {
     await page.goto(`/nodes/${hostname}?tab=${old}`, { waitUntil: 'domcontentloaded' });
     await expect(page.getByRole('tab', { name: tab, exact: true })).toHaveAttribute('aria-selected', 'true');
-    await expect(page).toHaveURL(new RegExp(`tab=${tab.toLowerCase()}`));
+    // the default tab is not written to the URL
+    if (tab === 'Overview') await expect(page).not.toHaveURL(/tab=/);
+    else await expect(page).toHaveURL(new RegExp(`tab=${tab.toLowerCase()}`));
     if (heading === 'Security sensors') await expect(page.getByRole('heading', { name: heading })).toBeVisible();
     if (heading === 'Browsers') await expect(page.getByRole('heading', { name: heading })).toHaveCount(0);  // Linux node, no browser data
   }
