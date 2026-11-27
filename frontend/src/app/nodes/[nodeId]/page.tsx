@@ -3,7 +3,7 @@
 import { useTabParam } from "@/hooks/useTabParam";
 import { useState, useEffect, useRef, useSyncExternalStore } from "react";
 import { useParams, useSearchParams } from "next/navigation";
-import { useNodeDetails } from "@/hooks/useNodeDetails";
+import { useNodeDetails, type NodeDetails } from "@/hooks/useNodeDetails";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -22,7 +22,7 @@ import { RebootButton, useNodeRebootStatus } from "@/components/reboot-dialog";
 import { UpdateActions } from "@/components/node-update-actions";
 import { UPDATE_COLS, installedUpdateType, resultVariant, type RebootBehavior, latestInstallEntry } from "@/lib/update-tables";
 import {
-  Activity, ArrowLeft, Bell, Bookmark, BrickWall, Briefcase, Bug, CalendarClock, Check, ChevronDown, ClipboardList, Cog, Cookie, Copy, Cpu, Crown, Download, ExternalLink, FileText, FolderTree, Globe, Gpu, HardDrive, HeartPulse, History, KeyRound, LayoutDashboard, LoaderCircle, Lock, LockKeyhole, MemoryStick, Monitor, Network, Package, Puzzle, ScrollText, Shield, ShieldAlert, ShieldCheck, SquareChevronRight, SquareTerminal, Stethoscope, TriangleAlert, User, UserCheck, Zap,
+  Activity, ArrowLeft, Bell, Bookmark, BrickWall, Briefcase, Bug, CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Cog, Cookie, Copy, Cpu, Crown, Download, Ellipsis, ExternalLink, FileText, FolderTree, Globe, Gpu, HardDrive, HeartPulse, History, KeyRound, LayoutDashboard, LoaderCircle, Lock, LockKeyhole, type LucideIcon, MemoryStick, Monitor, Network, Package, Play, Puzzle, ScrollText, Shield, ShieldAlert, ShieldCheck, SquareChevronRight, SquareTerminal, Stethoscope, Tag, Trash2, TriangleAlert, User, UserCheck, Zap,
 } from "lucide-react";
 import { useFleetTree } from "@/components/fleet/FleetTree";
 import { lastNodesList, scopeFromSearch, scopeLabel } from "@/lib/fleet-scope";
@@ -37,7 +37,7 @@ import { RECOVERY_MIN_FREE_MB, partitionWarningKey, systemPartitionNotes, system
 import { adapterRows } from "@/lib/network";
 import { useRecentlyOpened } from "@/hooks/useRecentlyOpened";
 import { NodeRemovalBanner, RemoveNodeButton } from "@/components/node-removal";
-import { NodeVulnerabilities, nodeVulnerabilitiesHref, useNodeVulnerabilityCount } from "@/components/node-vulnerabilities";
+import { NodeVulnerabilities, nodeVulnerabilitiesHref, useNodeVulnerabilitySummary } from "@/components/node-vulnerabilities";
 import { formatDate, formatDateTime as formatDateTimeIntl, formatLocalDate, formatNumber } from "@/lib/format";
 import { copyText } from "@/lib/clipboard";
 import { toast } from "sonner";
@@ -189,64 +189,6 @@ function formatDateTime(dateStr: string) {
 }
 
 // Move to Group dropdown button
-function MoveToGroupButton({ nodeId, onMoved }: { nodeId: string; onMoved?: () => void }) {
-  const { t } = useI18n();
-  const [open, setOpen] = useState(false);
-  const [groups, setGroups] = useState<any[]>([]);
-  const [loading, setLoading] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (open && groups.length === 0) {
-      setLoading(true);
-      apiClient.get<any>("/groups")
-        .then((data) => setGroups(Array.isArray(data) ? data : data?.groups || []))
-        .catch(() => {})
-        .finally(() => setLoading(false));
-    }
-  }, [open]);
-
-  useEffect(() => {
-    const handler = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, []);
-
-  const moveToGroup = async (groupId: string) => {
-    try {
-      await apiClient.post(`/groups/${groupId}/members`, { nodeIds: [nodeId] });
-      setOpen(false);
-      onMoved?.();
-    } catch {}
-  };
-
-  return (
-    <div className="relative" ref={ref}>
-      <Button
-        variant="outline"
-        size="sm"
-        onClick={() => setOpen(!open)}
-      >
-        <FolderTree className="h-4 w-4 mr-1" /> {t("nodeDetail.moveToGroup")}
-      </Button>
-      {open && (
-        <div className="absolute right-0 top-full mt-1 z-50 w-80 rounded-md border bg-popover p-2 shadow-md">
-          {loading ? (
-            <p className="text-sm text-muted-foreground p-2">{t("common.loading")}</p>
-          ) : groups.length === 0 ? (
-            <p className="text-sm text-muted-foreground p-2">{t("nodeDetail.noGroups")}</p>
-          ) : (
-            // searchable by path: a dropdown is unusable with hundreds of groups
-            <SearchSelect options={groupOptions(groups)} value={null} onChange={(id) => { if (id) moveToGroup(id); }}
-              label={t("nodeDetail.moveToGroup")} placeholder={t("searchSelect.placeholderGroup")} />
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
 
 /** Terminal, Shell and Screen in one menu (they were three coloured buttons in the header) */
 function RemoteMenu({ nodeId }: { nodeId: string }) {
@@ -285,44 +227,151 @@ function RemoteMenu({ nodeId }: { nodeId: string }) {
   );
 }
 
-/** The node at a glance: pending updates, vulnerabilities, reboot and jobs; each tile opens its tab
- *  (jobs: the jobs page). Replaces the quick links, which showed only the non-zero counts. */
-function NodeStatusStrip({ nodeId, pendingUpdates, rebootRequired, onTab }: {
-  nodeId: string; pendingUpdates: number; rebootRequired: boolean; onTab: (tab: string) => void;
+/** Failed jobs on the node in the last 7 days (the header shows a badge when there are any) */
+function useFailedJobs(nodeId: string): number | null {
+  const [count, setCount] = useState<number | null>(null);
+  useEffect(() => {
+    let active = true;
+    apiClient.get<{ total?: number }>(`/jobs?node=${encodeURIComponent(nodeId)}&status=failed&since_hours=168&limit=1`, { showErrorToast: false })
+      .then((d) => { if (active) setCount(d?.total ?? 0); })
+      .catch(() => { if (active) setCount(null); });
+    return () => { active = false; };
+  }, [nodeId]);
+  return count;
+}
+
+/** The node's less frequent actions behind "…": run a command or script (the jobs dialog with this
+ *  node), tags, move to a group (a second view with the groups), remove the node */
+/** The header's overflow menu. `onChanged` reloads the page (removal); `onNodeChanged` only the node
+ *  record (tags, group), so an open dialog stays open. */
+function ActionsMenu({ nodeId, node, canRemove, onChanged, onNodeChanged }: {
+  nodeId: string; node: NodeDetails | null; canRemove: boolean; onChanged: () => void; onNodeChanged: () => void;
 }) {
   const { t } = useI18n();
-  const [vulnerabilities, setVulnerabilities] = useState<number | null>(null);
-  const [jobs, setJobs] = useState<number | null>(null);
+  const [open, setOpen] = useState(false);
+  const [view, setView] = useState<"main" | "groups">("main");
+  const [groups, setGroups] = useState<{ id: string; name: string; parent_id: string | null; color?: string | null }[] | null>(null);
+  const [tagsOpen, setTagsOpen] = useState(false);
+  const [removeOpen, setRemoveOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const close = () => { setOpen(false); setView("main"); };
   useEffect(() => {
-    apiClient.get<{ count?: number }>(`/vulnerabilities/node/${encodeURIComponent(nodeId)}?limit=1`, { showErrorToast: false })
-      .then((d) => setVulnerabilities(d?.count ?? 0)).catch(() => setVulnerabilities(null));
-    // total: all jobs that run on this node
-    apiClient.get<{ total?: number }>(`/jobs?node=${encodeURIComponent(nodeId)}&limit=1`, { showErrorToast: false })
-      .then((d) => setJobs(d?.total ?? 0)).catch(() => setJobs(null));
-  }, [nodeId]);
-  const tile = "rounded-lg bg-muted/40 px-3 py-2 text-left transition-colors hover:bg-muted";
-  const label = "text-xs text-muted-foreground";
+    if (!open) return;
+    const outside = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as globalThis.Node)) close(); };
+    const escape = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
+    document.addEventListener("mousedown", outside);
+    document.addEventListener("keydown", escape);
+    return () => { document.removeEventListener("mousedown", outside); document.removeEventListener("keydown", escape); };
+  }, [open]);
+  useEffect(() => {
+    if (view !== "groups" || groups !== null) return;
+    apiClient.get<any>("/groups")
+      .then((d) => setGroups(Array.isArray(d) ? d : d?.groups || []))
+      .catch(() => setGroups([]));
+  }, [view, groups]);
+  const moveTo = async (groupId: string) => {
+    try {
+      await apiClient.post(`/groups/${groupId}/members`, { nodeIds: [String(node?.id ?? nodeId)] });
+      close();
+      onNodeChanged();
+    } catch {}
+  };
+  const item = "flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-accent [&>svg]:h-4 [&>svg]:w-4 [&>svg]:shrink-0";
   return (
-    <div className="mb-4 grid grid-cols-2 gap-2 md:grid-cols-4">
-      <button type="button" className={tile} onClick={() => onTab("updates")}>
-        <div className={label}>{t("nodeDetail.strip.updates")}</div>
-        <div className={`text-sm font-medium ${pendingUpdates > 0 ? "text-amber-500" : ""}`}>{t("nodeDetail.strip.pending", { count: pendingUpdates })}</div>
-      </button>
-      <button type="button" className={tile} onClick={() => onTab("vulnerabilities")}>
-        <div className={label}>{t("nodeDetail.links.vulnerabilities")}</div>
-        <div className={`text-sm font-medium ${vulnerabilities ? "text-red-500" : ""}`}>{vulnerabilities ?? "…"}</div>
-      </button>
-      <button type="button" className={tile} onClick={() => onTab("updates")}>
-        <div className={label}>{t("nodeDetail.strip.reboot")}</div>
-        <div className={`text-sm font-medium ${rebootRequired ? "text-amber-500" : ""}`}>
-          {rebootRequired ? t("nodeDetail.strip.rebootRequired") : t("nodeDetail.strip.rebootNotNeeded")}
+    <>
+      <div ref={ref} className="relative">
+        <Button variant="outline" size="sm" aria-label={t("nodeDetail.moreActions")} title={t("nodeDetail.moreActions")}
+          aria-haspopup="menu" aria-expanded={open} onClick={() => (open ? close() : setOpen(true))}>
+          <Ellipsis aria-hidden="true" />
+        </Button>
+        {open && (
+          <div role="menu" className={`absolute right-0 z-20 mt-1 rounded-md border bg-popover p-1 shadow-md ${view === "groups" ? "w-80" : "w-64"}`}>
+            {view === "main" ? (
+              <>
+                <Link role="menuitem" href={`/jobs?target=${encodeURIComponent(nodeId)}`} className={item} onClick={close}>
+                  <Play className="text-muted-foreground" aria-hidden="true" />{t("nodeDetail.actions.runJob")}
+                </Link>
+                {node && (
+                  <button type="button" role="menuitem" className={item} onClick={() => { close(); setTagsOpen(true); }}>
+                    <Tag className="text-muted-foreground" aria-hidden="true" />{t("tags.manage")}
+                  </button>
+                )}
+                <button type="button" role="menuitem" className={item} onClick={() => setView("groups")}>
+                  <FolderTree className="text-muted-foreground" aria-hidden="true" />{t("nodeDetail.moveToGroup")}
+                  <ChevronRight className="ml-auto text-muted-foreground" aria-hidden="true" />
+                </button>
+                {canRemove && (
+                  <>
+                    <div role="none" className="my-1 h-px bg-border" />
+                    <button type="button" role="menuitem" className={`${item} text-red-500`} onClick={() => { close(); setRemoveOpen(true); }}>
+                      <Trash2 aria-hidden="true" />{t("nodes.removal.button")}
+                    </button>
+                  </>
+                )}
+              </>
+            ) : (
+              <>
+                <button type="button" role="menuitem" className={item} onClick={() => setView("main")}>
+                  <ChevronLeft className="text-muted-foreground" aria-hidden="true" />{t("nodeDetail.moveToGroup")}
+                </button>
+                <div role="none" className="my-1 h-px bg-border" />
+                {groups === null ? (
+                  <p className="p-2 text-sm text-muted-foreground">{t("common.loading")}</p>
+                ) : groups.length === 0 ? (
+                  <p className="p-2 text-sm text-muted-foreground">{t("nodeDetail.noGroups")}</p>
+                ) : (
+                  // searchable by path: a list is unusable with hundreds of groups
+                  <div className="p-1">
+                    <SearchSelect options={groupOptions(groups)} value={null} onChange={(id) => { if (id) moveTo(id); }}
+                      label={t("nodeDetail.moveToGroup")} placeholder={t("searchSelect.placeholderGroup")} />
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+      </div>
+      {node && (
+        <ManageTagsDialog nodeId={node.id} nodeTags={node.tags} onTagsChanged={onNodeChanged}
+          open={tagsOpen} onOpenChange={setTagsOpen} trigger={false} />
+      )}
+      {node && canRemove && (
+        <RemoveNodeButton nodeId={nodeId} hostname={node.hostname || nodeId} removal={node} onChanged={onChanged}
+          open={removeOpen} onOpenChange={setRemoveOpen} trigger={false} />
+      )}
+    </>
+  );
+}
+
+/** A section of a tab: its title (and an optional link on the right) over a hairline */
+function Section({ title, icon: Icon, action, children }: {
+  title: string; icon?: LucideIcon; action?: React.ReactNode; children: React.ReactNode;
+}) {
+  return (
+    <section>
+      <div className="mb-1 flex items-center justify-between gap-4">
+        <h2 className="flex items-center gap-2 text-sm font-semibold">
+          {Icon && <Icon className={TITLE_ICON} aria-hidden="true" />}{title}
+        </h2>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** Facts as label-value rows, two columns from md on; rows without a value are left out */
+function Facts({ items }: { items: [label: string, value: React.ReactNode][] }) {
+  const rows = items.filter(([, value]) => value !== null && value !== undefined && value !== "" && value !== false);
+  return (
+    <dl className="grid border-t md:grid-cols-2 md:gap-x-8">
+      {rows.map(([label, value]) => (
+        <div key={label} className="flex items-baseline justify-between gap-4 border-b py-1.5 text-sm">
+          <dt className="shrink-0 text-muted-foreground">{label}</dt>
+          <dd className="min-w-0 truncate text-right" title={typeof value === "string" ? value : undefined}>{value}</dd>
         </div>
-      </button>
-      <Link href={`/jobs?node=${nodeId}&range=all`} className={tile}>
-        <div className={label}>{t("nodeDetail.links.jobs")}</div>
-        <div className="text-sm font-medium">{jobs ?? "…"}</div>
-      </Link>
-    </div>
+      ))}
+    </dl>
   );
 }
 
@@ -385,6 +434,7 @@ export default function NodeDetailPage() {
   const pendingUpdates = linuxUpdates
     ? Math.max(0, (linuxUpdates.totalUpdates ?? linuxUpdates.updates?.length ?? 0) - phasedPackages.length)
     : relevantUpdateCount(availableUpdates);
+  const rebootRequired = linuxUpdates ? linuxUpdates.rebootRequired === true : patchScan?.reboot_pending === true;
   const updatesTabState = patchScan?.status === "failed" ? "failed" : pendingUpdates > 0 ? "pending" : null;
   // The node reported its updates again or booted while the page is open (e.g. after an
   // installation with reboot): reload the update data, so "Reboot required" does not stay until a
@@ -413,7 +463,8 @@ export default function NodeDetailPage() {
     const tab = searchParams.get("tab");
     if (tab) setActiveTab(tab);
   }, [searchParams]);
-  const vulnerabilityCount = useNodeVulnerabilityCount(nodeId);
+  const { count: vulnerabilityCount, worst: worstVulnerability } = useNodeVulnerabilitySummary(nodeId);
+  const failedJobs = useFailedJobs(nodeId);
   // Linux packages have no publisher or install date: only show columns some entry fills
   const showPublisher = software.some((sw: any) => sw.publisher);
   const showInstallDate = software.some((sw: any) => sw.installDate);
@@ -462,6 +513,17 @@ export default function NodeDetailPage() {
                 // The last report is recent right after an uninstall, but the agent is gone
                 ? <Badge variant="secondary">{t("nodes.removal.badgeUninstalled")}</Badge>
                 : getStatusBadge(node.last_seen, t))}
+              {/* what needs attention - only when true (the facts are not repeated elsewhere on the page) */}
+              {rebootRequired && (
+                <button type="button" onClick={() => setActiveTab("updates")}>
+                  <Badge variant="outline" className="border-amber-500/50 text-amber-500">{t("nodeDetail.badges.rebootPending")}</Badge>
+                </button>
+              )}
+              {!!failedJobs && (
+                <Link href={`/jobs?node=${encodeURIComponent(nodeId)}&status=failed`}>
+                  <Badge variant="outline" className="border-red-500/50 text-red-500">{t("nodeDetail.badges.failedJobs", { count: failedJobs })}</Badge>
+                </Link>
+              )}
             </div>
             {node && (
               <p className="mt-1 text-sm text-muted-foreground">
@@ -506,30 +568,9 @@ export default function NodeDetailPage() {
               {collecting || refreshing ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <ClipboardList aria-hidden="true" />}
               {collecting ? t("nodeDetail.collect.waiting") : refreshing ? t("common.loading") : t("nodeDetail.collectInventory")}
             </Button>
-            <Link href={`/jobs?target=${nodeId}`}>
-              <Button variant="outline" size="sm"><Zap aria-hidden="true" />{t("nodeDetail.startJob")}</Button>
-            </Link>
-            <span aria-hidden="true" className="mx-1 h-5 w-px bg-border" />
-            {node && (
-              <ManageTagsDialog
-                nodeId={node.id}
-                nodeTags={node.tags}
-                onTagsChanged={refreshNode}
-              />
-            )}
-            {node && <MoveToGroupButton nodeId={String(node.id)} onMoved={refreshNode} />}
-            <Link href={`/reports?node=${nodeId}`}>
-              <Button variant="outline" size="sm"><FileText aria-hidden="true" />{t("nodeDetail.generateReport")}</Button>
-            </Link>
-            {node && !node.removalState && (
-              <>
-                <span aria-hidden="true" className="mx-1 h-5 w-px bg-border" />
-                <RebootButton size="sm" nodeId={String(node.id)} hostname={node.hostname || nodeId} />
-                {hasPermission("nodes:delete") && (
-                  <RemoveNodeButton nodeId={nodeId} hostname={node.hostname || nodeId} removal={node} onChanged={fetchNodeDetails} />
-                )}
-              </>
-            )}
+            {node && !node.removalState && <RebootButton size="sm" nodeId={String(node.id)} hostname={node.hostname || nodeId} />}
+            <ActionsMenu nodeId={nodeId} node={node} canRemove={!!node && !node.removalState && hasPermission("nodes:delete")}
+              onChanged={fetchNodeDetails} onNodeChanged={refreshNode} />
           </div>
         </div>
 
@@ -537,10 +578,6 @@ export default function NodeDetailPage() {
           <NodeRemovalBanner nodeId={nodeId} hostname={node.hostname || nodeId} removal={node} onChanged={fetchNodeDetails} />
         )}
 
-        {/* The node at a glance; each tile leads to its tab or page */}
-        <NodeStatusStrip nodeId={nodeId} pendingUpdates={pendingUpdates}
-          rebootRequired={linuxUpdates ? linuxUpdates.rebootRequired === true : patchScan?.reboot_pending === true}
-          onTab={setActiveTab} />
 
         {/* Main Tabs - each with its icon (as on the page's sub-pages and the dashboard) */}
         <Tabs value={activeTab} onValueChange={setActiveTab}
@@ -572,157 +609,72 @@ export default function NodeDetailPage() {
               {/* the pending updates on both systems (Windows: not the installed ones and the history) */}
               <Download aria-hidden="true" />{t("nodeDetail.tabs.updates")} ({pendingUpdates})
             </TabsTrigger>
-            <TabsTrigger value="vulnerabilities"><Bug aria-hidden="true" />{t("nodes.vulnerabilities.tab", { count: vulnerabilityCount ?? "…" })}</TabsTrigger>
+            <TabsTrigger value="vulnerabilities"
+              className={worstVulnerability === "CRITICAL"
+                ? "text-red-500 data-[state=active]:text-red-500 dark:text-red-500 dark:data-[state=active]:text-red-500"
+                : worstVulnerability === "HIGH"
+                  ? "text-amber-500 data-[state=active]:text-amber-500 dark:text-amber-500 dark:data-[state=active]:text-amber-500"
+                  : undefined}><Bug aria-hidden="true" />{t("nodes.vulnerabilities.tab", { count: vulnerabilityCount ?? "…" })}</TabsTrigger>
             <TabsTrigger value="security"><Shield aria-hidden="true" />{t("nodes.security")}</TabsTrigger>
           </TabsList>
 
           {/* Overview Tab */}
-          <TabsContent value="overview" className="space-y-4">
-            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardDescription>{t("nodes.os")}</CardDescription>
-                  <CardTitle className="text-lg">{sysData.osName || node?.os_name || '-'}</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <p className="text-sm text-muted-foreground">{sysData.osVersion || node?.os_version}</p>
-                  {(sysData.osBuild || node?.os_build) && (
-                    <p className="text-sm text-muted-foreground font-mono">
-                      {/windows/i.test(sysData.osName || node?.os_name || "")
-                        ? t("nodes.osBuild", { build: sysData.osBuild || node?.os_build || "" })
-                        : t("nodes.kernel", { kernel: sysData.osBuild || node?.os_build || "" })}
-                    </p>
-                  )}
-                </CardContent>
-              </Card>
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardDescription>CPU</CardDescription>{/* i18n-ignore */}
-                  <CardTitle className="text-lg truncate">{hwData.cpu?.name || node?.cpuName || '-'}</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <p className="text-sm text-muted-foreground">{t("nodeDetail.coresThreads", { cores: hwData.cpu?.cores || '-', threads: hwData.cpu?.logicalProcessors || '-' })}</p>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardDescription>RAM</CardDescription>{/* i18n-ignore */}
-                  <CardTitle className="text-lg">{ramData.totalGB?.toFixed(1) || node?.totalMemoryGb?.toFixed(1) || '-'} GB</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <p className="text-sm text-muted-foreground">
-                    {hwData.virtualization?.isVirtual
-                      ? t("nodeDetail.virtualMachine")
-                      : t("nodeDetail.modules", { count: ramData.modules?.length || 0 })}
-                  </p>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardDescription>{t("nodeDetail.gpu")}</CardDescription>
-                  <CardTitle className="text-lg truncate">{String(gpuList[0]?.name || '-')}</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  {hwNumber(gpuList[0]?.videoMemoryGB) && (
-                    <p className="text-sm text-muted-foreground">{String(gpuList[0]?.videoMemoryGB)} GB VRAM</p>/* i18n-ignore */
-                  )}
-                </CardContent>
-              </Card>
-            </div>
+          <TabsContent value="overview" className="space-y-6">
+            <Section title={t("nodeDetail.systemInfo")}>
+              <Facts items={[
+                [t("nodes.os"), [sysData.osName || node?.os_name, sysData.osVersion || node?.os_version].filter(Boolean).join(" ") || null],
+                [t("nodeDetail.version"), (sysData.osBuild || node?.os_build)
+                  ? (/windows/i.test(sysData.osName || node?.os_name || "")
+                    ? t("nodes.osBuild", { build: sysData.osBuild || node?.os_build || "" })
+                    : t("nodes.kernel", { kernel: sysData.osBuild || node?.os_build || "" }))
+                  : null],
+                ["CPU", (hwData.cpu?.name || node?.cpuName) // i18n-ignore
+                  ? `${hwData.cpu?.name || node?.cpuName} · ${t("nodeDetail.coresThreads", { cores: hwData.cpu?.cores || "-", threads: hwData.cpu?.logicalProcessors || "-" })}`
+                  : null],
+                ["RAM", (ramData.totalGB || node?.totalMemoryGb) // i18n-ignore
+                  ? `${(ramData.totalGB || node?.totalMemoryGb || 0).toFixed(1)} GB · ${hwData.virtualization?.isVirtual ? t("nodeDetail.virtualMachine") : t("nodeDetail.modules", { count: ramData.modules?.length || 0 })}`
+                  : null],
+                [t("nodeDetail.gpu"), gpuList[0]?.name
+                  ? `${String(gpuList[0].name)}${hwNumber(gpuList[0]?.videoMemoryGB) ? ` · ${String(gpuList[0]?.videoMemoryGB)} GB VRAM` : ""}` // i18n-ignore
+                  : null],
+                [t("nodes.uptime"), sysData.uptimeFormatted || null],
+                // Linux agents report the boot time in UTC, Windows agents the node's local time (both without offset)
+                [t("nodeDetail.lastBoot"), sysData.lastBootTime
+                  ? formatDateTime(isLinuxNode && !/(Z|[+-]\d\d:?\d\d)$/i.test(sysData.lastBootTime) ? `${sysData.lastBootTime}Z` : sysData.lastBootTime)
+                  : null],
+                [t("nodeDetail.mainboard"), hwData.mainboard?.product ? `${hwData.mainboard.manufacturer} ${hwData.mainboard.product}` : null],
+                // Windows reports the BIOS version as smbiosVersion (WMI SMBIOSBIOSVersion); older Linux agents put the SMBIOS spec version there, the BIOS version is in version
+                [t("nodeDetail.biosVersion"), (linuxData ? hwData.bios?.version : hwData.bios?.smbiosVersion) || hwData.bios?.name || null],
+                [t("nodeDetail.biosDate"), hwData.bios?.releaseDate || null],
+                [t("nodeDetail.bootMode"), hwData.bios?.isUefi === undefined ? null : hwData.bios.isUefi ? "UEFI" : "Legacy BIOS"], // i18n-ignore
+                ["Secure Boot", hwData.bios?.secureBootState || null], // i18n-ignore
+                ["System UUID", hwData.bios?.uuid ? <span className="font-mono text-xs">{hwData.bios.uuid}</span> : null], // i18n-ignore
+              ]} />
+            </Section>
 
-            <div className="grid gap-4 md:grid-cols-2">
-              <Card>
-                <CardHeader><CardTitle>{t("nodeDetail.systemInfo")}</CardTitle></CardHeader>
-                <CardContent className="space-y-2">
-                  <InfoRow label={t("nodeDetail.mainboard")} value={hwData.mainboard?.product ? `${hwData.mainboard.manufacturer} ${hwData.mainboard.product}` : null} />
-                  {/* Windows reports the BIOS version as smbiosVersion (WMI SMBIOSBIOSVersion); older Linux agents put the SMBIOS spec version there, the BIOS version is in version */}
-                  <InfoRow label={t("nodeDetail.biosVersion")} value={(linuxData ? hwData.bios?.version : hwData.bios?.smbiosVersion) || hwData.bios?.name} />
-                  <InfoRow label={t("nodeDetail.biosDate")} value={hwData.bios?.releaseDate} />
-                  <InfoRow label="System UUID" value={hwData.bios?.uuid} />{/* i18n-ignore */}
-                  {sysData.uptimeFormatted && (
-                    <div className="flex justify-between text-sm">
-                      <span className="text-muted-foreground">{t("nodes.uptime")}</span>
-                      <span className="font-mono">{sysData.uptimeFormatted}</span>
-                    </div>
-                  )}
-                  {/* Linux agents report the boot time in UTC, Windows agents the node's local time (both without offset) */}
-                  <InfoRow label={t("nodeDetail.lastBoot")} value={sysData.lastBootTime
-                    ? formatDateTime(isLinuxNode && !/(Z|[+-]\d\d:?\d\d)$/i.test(sysData.lastBootTime) ? `${sysData.lastBootTime}Z` : sysData.lastBootTime)
-                    : null} />
-                  {hwData.bios?.isUefi !== undefined && (
-                    <div className="flex justify-between text-sm">
-                      <span className="text-muted-foreground">{t("nodeDetail.bootMode")}</span>
-                      <Badge variant={hwData.bios?.isUefi ? "default" : "secondary"}>
-                        {hwData.bios?.isUefi ? "UEFI" : "Legacy BIOS" /* i18n-ignore */}
-                      </Badge>
-                    </div>
-                  )}
-                  {hwData.bios?.secureBootState && (
-                    <div className="flex justify-between text-sm">
-                      <span className="text-muted-foreground">Secure Boot</span>{/* i18n-ignore */}
-                      <Badge variant={hwData.bios?.secureBootState === "Enabled" ? "default" : "secondary"}>
-                        {hwData.bios?.secureBootState}
-                      </Badge>
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-              
-              <Card>
-                <CardHeader><CardTitle>{t("nodeDetail.virtualizationDomain")}</CardTitle></CardHeader>
-                <CardContent className="space-y-2">
-                  {hwData.virtualization ? (
-                    <>
-                      <div className="flex justify-between text-sm">
-                        <span className="text-muted-foreground">{t("nodeDetail.type")}</span>
-                        <Badge variant={hwData.virtualization.isVirtual ? "secondary" : "default"}>
-                          {hwData.virtualization.hypervisor || (hwData.virtualization.isVirtual ? t("nodeDetail.virtual") : t("nodeDetail.physical"))}
-                        </Badge>
-                      </div>
-                      <InfoRow label={t("nodeDetail.manufacturer")} value={hwData.virtualization.manufacturer} />
-                    </>
-                  ) : (
-                    <div className="text-sm text-muted-foreground">{t("nodeDetail.noData")}</div>
-                  )}
-                  <InfoRow label={t("nodeDetail.computerName")} value={sysData.computerName || node?.hostname} />
-                  <InfoRow label={t("nodeDetail.domain")} value={sysData.domain} />
-                  <InfoRow label={t("nodeDetail.workgroup")} value={sysData.workgroup} />
-                  <InfoRow label={t("nodeDetail.domainRole")} value={sysData.domainRole} />
-                </CardContent>
-              </Card>
-            </div>
+            <Section title={t("nodeDetail.virtualizationDomain")}>
+              <Facts items={[
+                [t("nodeDetail.type"), hwData.virtualization
+                  ? hwData.virtualization.hypervisor || (hwData.virtualization.isVirtual ? t("nodeDetail.virtual") : t("nodeDetail.physical"))
+                  : null],
+                [t("nodeDetail.manufacturer"), hwData.virtualization?.manufacturer || null],
+                [t("nodeDetail.computerName"), sysData.computerName || node?.hostname || null],
+                [t("nodeDetail.domain"), sysData.domain || null],
+                [t("nodeDetail.workgroup"), sysData.workgroup || null],
+                [t("nodeDetail.domainRole"), sysData.domainRole || null],
+              ]} />
+            </Section>
 
-            {/* Timestamps & IDs */}
             {node && (
-              <Card>
-                <CardHeader><CardTitle className="flex items-center gap-2"><CalendarClock className={TITLE_ICON} aria-hidden="true" />{t("nodeDetail.timestamps")}</CardTitle></CardHeader>
-                {/* one value style for the whole row: same font and size (Node ID was small monospace, the agent version spaced out) */}
-                <CardContent className="grid gap-4 md:grid-cols-5">
-                  <div>
-                    <p className="text-sm text-muted-foreground">{t("nodeDetail.nodeId")}</p>
-                    <div className="flex items-start gap-2">
-                      <p className="font-medium break-all">{node.node_id}</p>
-                      <CopyButton text={node.node_id} />
-                    </div>
-                  </div>
-                  <div>
-                    <p className="text-sm text-muted-foreground">{t("nodeDetail.firstSeen")}</p>
-                    <p className="font-medium">{formatDateTime(node.first_seen)}</p>
-                  </div>
-                  <div>
-                    <p className="text-sm text-muted-foreground">{t("nodeDetail.lastSeen")}</p>
-                    <p className="font-medium">{formatDateTime(node.last_seen)}</p>
-                  </div>
-                  <div>
-                    <p className="text-sm text-muted-foreground">{t("nodeDetail.changesRecorded")}</p>
-                    <p className="font-medium">{history.length}</p>
-                  </div>
-                  <div>
-                    <p className="text-sm text-muted-foreground">{t("nodeDetail.agentVersion")}</p>
-                    <p className="font-medium">{node.agent_version || '-'}</p>
-                  </div>
-                </CardContent>
-              </Card>
+              <Section title={t("nodeDetail.timestamps")} icon={CalendarClock}>
+                <Facts items={[
+                  [t("nodeDetail.nodeId"), <span className="inline-flex items-center gap-1">{node.node_id}<CopyButton text={node.node_id} /></span>],
+                  [t("nodeDetail.agentVersion"), node.agent_version || null],
+                  [t("nodeDetail.firstSeen"), formatDateTime(node.first_seen)],
+                  [t("nodeDetail.lastSeen"), formatDateTime(node.last_seen)],
+                  [t("nodeDetail.changesRecorded"), String(history.length)],
+                ]} />
+              </Section>
             )}
           </TabsContent>
 

@@ -1257,13 +1257,14 @@
       "agent": "agente {version}",
       "lastSeen": "último informe {time}"
     },
-    "strip": {
-      "updates": "Actualizaciones",
-      "pending": "{count} pendientes",
-      "reboot": "Reinicio",
-      "rebootRequired": "necesario",
-      "rebootNotNeeded": "no necesario"
-    }
+    "badges": {
+      "rebootPending": "Reinicio pendiente",
+      "failedJobs": "Trabajos fallidos (7 días): {count}"
+    },
+    "actions": {
+      "runJob": "Ejecutar comando o script…"
+    },
+    "moreActions": "Más acciones"
   },
   "navGroups": {
     "fleet": "Flota",

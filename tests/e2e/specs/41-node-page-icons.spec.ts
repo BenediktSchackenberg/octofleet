@@ -37,14 +37,18 @@ test('Node page: tabs and sub-pages use icons instead of emojis', async ({ page,
   const [overview, events, software] = [await box(/^Overview/), await box(/^Events/), await box(/^Software/)];
   expect(software.y).toBeGreaterThan(events.y);
   expect(Math.round(software.x)).toBe(Math.round(overview.x));
-  // header: the remote tools in one menu; the status strip opens the tabs
+  // header: the remote tools in one menu, the rarer actions behind "More actions" (move to group: a
+  // second view with the groups)
   await page.getByRole('button', { name: 'Remote' }).click();
   await expect(page.getByRole('menuitem')).toHaveCount(3);
   await page.keyboard.press('Escape');
   await expect(page.getByRole('menuitem')).toHaveCount(0);
-  await page.getByRole('button', { name: /^Vulnerabilities/ }).click();
-  await expect(page.getByRole('tab', { name: /^Vulnerabilities/ })).toHaveAttribute('aria-selected', 'true');
-  await page.getByRole('tab', { name: /^Updates/ }).click();
+  await page.getByRole('button', { name: 'More actions' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Run command or script…' })).toBeVisible();
+  await page.getByRole('menuitem', { name: 'Move to group' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Run command or script…' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menuitem')).toHaveCount(0);
   const search = page.getByRole('button', { name: 'Search for updates' });
   await expect(search).toBeVisible();
   await expect(search.locator('svg')).toHaveCount(1);

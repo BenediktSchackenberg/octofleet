@@ -199,15 +199,26 @@ function severityFromUrl(): string {
 /** Number of known vulnerabilities of a node, or null while loading or on error. */
 /** The node's CVE count for its tab label; "-" when the scan cannot check the node's release (0 would read as clean). */
 export function useNodeVulnerabilityCount(nodeId: string) {
-  const [count, setCount] = useState<number | "-" | null>(null);
+  return useNodeVulnerabilitySummary(nodeId).count;
+}
+
+/** The node's CVE count and the worst severity among them (the list is most severe first, so the first
+ *  entry of one request says it) - for the tab label and its colour. The count is "-" when the scan
+ *  cannot check the node's release (0 would read as clean). */
+export function useNodeVulnerabilitySummary(nodeId: string): { count: number | "-" | null; worst: string | null } {
+  const [summary, setSummary] = useState<{ count: number | "-" | null; worst: string | null }>({ count: null, worst: null });
   useEffect(() => {
     let active = true;
     apiClient.get<NodeVulnerabilitiesResponse & { scan_support?: ScanSupport }>(`/vulnerabilities/node/${encodeURIComponent(nodeId)}?limit=1`, { showErrorToast: false })
-      .then((d) => { if (active) setCount(d?.scan_support?.supported === false ? "-" : d?.count ?? null); })
-      .catch(() => { if (active) setCount(null); });
+      .then((d) => {
+        if (!active) return;
+        if (d?.scan_support?.supported === false) { setSummary({ count: "-", worst: null }); return; }
+        setSummary({ count: d?.count ?? null, worst: String(d?.vulnerabilities?.[0]?.severity ?? "").toUpperCase() || null });
+      })
+      .catch(() => { if (active) setSummary({ count: null, worst: null }); });
     return () => { active = false; };
   }, [nodeId]);
-  return count;
+  return summary;
 }
 
 /** GET path; a new `version` loads it again and keeps the old data until the new one arrives. */

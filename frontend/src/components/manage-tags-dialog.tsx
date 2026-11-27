@@ -33,11 +33,17 @@ interface Props {
   nodeId: string;
   nodeTags: TagInfo[];
   onTagsChanged: () => void;
+  /** opened from elsewhere (a menu): pass open/onOpenChange, and trigger={false} for no button */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  trigger?: boolean;
 }
 
-export function ManageTagsDialog({ nodeId, nodeTags, onTagsChanged }: Props) {
+export function ManageTagsDialog({ nodeId, nodeTags, onTagsChanged, open: openProp, onOpenChange, trigger = true }: Props) {
   const { t } = useI18n();
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = openProp ?? ownOpen;
+  const setOpen = onOpenChange ?? setOwnOpen;
   const [allTags, setAllTags] = useState<TagInfo[]>([]);
   const [loading, setLoading] = useState(false);
   const [newTagName, setNewTagName] = useState("");
@@ -123,11 +129,13 @@ export function ManageTagsDialog({ nodeId, nodeTags, onTagsChanged }: Props) {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button variant="outline" size="sm" className="gap-1">
-          <Tag className="h-4 w-4" /> {t("tags.manage")}
-        </Button>
-      </DialogTrigger>
+      {trigger && (
+        <DialogTrigger asChild>
+          <Button variant="outline" size="sm" className="gap-1">
+            <Tag className="h-4 w-4" /> {t("tags.manage")}
+          </Button>
+        </DialogTrigger>
+      )}
       <DialogContent className="sm:max-w-[450px]">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
