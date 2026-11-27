@@ -1273,7 +1273,8 @@
       "source": "Source",
       "virtualization": "Virtualization",
       "identification": "Identification",
-      "activity": "Activity"
+      "activity": "Activity",
+      "protection": "Protection"
     },
     "disk": "Disk",
     "volumeFree": "{free} GB free of {total} GB"

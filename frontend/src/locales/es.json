@@ -1273,7 +1273,8 @@
       "source": "Origen",
       "virtualization": "Virtualización",
       "identification": "Identificación",
-      "activity": "Actividad"
+      "activity": "Actividad",
+      "protection": "Protección"
     },
     "disk": "Disco",
     "volumeFree": "{free} GB libres de {total} GB"

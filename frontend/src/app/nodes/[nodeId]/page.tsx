@@ -380,6 +380,12 @@ function FactGroups({ children }: { children: React.ReactNode }) {
   return <div className="grid gap-x-10 gap-y-4 xl:grid-cols-2">{children}</div>;
 }
 
+/** A state as coloured text in a facts row: good green, bad red, warn amber, else plain */
+function StateText({ tone, children }: { tone?: "good" | "bad" | "warn"; children: React.ReactNode }) {
+  const color = tone === "good" ? "text-green-500" : tone === "bad" ? "text-red-500" : tone === "warn" ? "text-amber-500" : "";
+  return <span className={color}>{children}</span>;
+}
+
 /** A link speed in Mbit/s as people read it: 20000 -> "20 Gbit/s", 100 -> "100 Mbit/s" */
 function formatLinkSpeed(mbps: number | null | undefined): string | null {
   if (!mbps || mbps <= 0) return null;
@@ -1227,301 +1233,141 @@ export default function NodeDetailPage() {
 
           {/* Security Tab */}
           <TabsContent value="security" className="space-y-4">
-            {secData.linux ? (
-            <div className="grid gap-4 md:grid-cols-2">
-              <Card>
-                <CardHeader><CardTitle className="flex items-center gap-2"><BrickWall className={TITLE_ICON} aria-hidden="true" />{t("nodeDetail.linuxSecurity.firewall")}</CardTitle></CardHeader>
-                <CardContent className="space-y-2">
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">{t("common.status")}</span>
-                    <Badge variant={secData.linux.firewall?.status === "active" ? "default" : secData.linux.firewall?.status === "inactive" ? "destructive" : "secondary"}>
+            {/* Protection, as grouped rows like Overview: Linux - firewall, SSH, mandatory access control,
+                administrators; Windows - Defender, firewall, TPM, BitLocker, UAC */}
+            <Section title={t("nodeDetail.groups.protection")} icon={Shield}
+              action={<Link href={`/security/findings?node=${nodeId}`} className="text-xs text-primary hover:underline">{t("nodeDetail.showAllFindings")} →</Link>}>
+              {secData.linux ? (
+                <FactGroups>
+                  <FactGroup title={t("nodeDetail.linuxSecurity.firewall")} items={[
+                    [t("common.status"), <StateText tone={secData.linux.firewall?.status === "active" ? "good" : secData.linux.firewall?.status === "inactive" ? "bad" : undefined}>
                       {secData.linux.firewall?.status === "active" ? t("common.active") : secData.linux.firewall?.status === "inactive" ? t("common.inactive") : t("nodeDetail.linuxSecurity.unknown")}
-                    </Badge>
-                  </div>
-                  <InfoRow label={t("nodeDetail.linuxSecurity.firewallTool")} value={secData.linux.firewall?.type && secData.linux.firewall.type !== "none" ? secData.linux.firewall.type : t("common.none")} />
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader><CardTitle className="flex items-center gap-2"><KeyRound className={TITLE_ICON} aria-hidden="true" />SSH</CardTitle></CardHeader>{/* i18n-ignore */}
-                <CardContent className="space-y-2">
-                  {secData.linux.ssh?.port || secData.linux.ssh?.permitRootLogin || secData.linux.ssh?.passwordAuthentication ? (
-                    <>
-                      <InfoRow label={t("nodeDetail.linuxSecurity.port")} value={secData.linux.ssh.port} />
-                      <div className="flex justify-between gap-4">
-                        <span className="text-muted-foreground">{t("nodeDetail.linuxSecurity.rootLogin")}</span>
-                        <span className={`font-mono text-sm ${secData.linux.ssh.permitRootLogin === "yes" ? "text-destructive" : ""}`} title="PermitRootLogin">{secData.linux.ssh.permitRootLogin || "-"}</span>{/* i18n-ignore */}
-                      </div>
-                      <div className="flex justify-between gap-4">
-                        <span className="text-muted-foreground">{t("nodeDetail.linuxSecurity.passwordLogin")}</span>
-                        <span className={`font-mono text-sm ${secData.linux.ssh.passwordAuthentication === "yes" ? "text-amber-500" : ""}`} title="PasswordAuthentication">{secData.linux.ssh.passwordAuthentication || "-"}</span>{/* i18n-ignore */}
-                      </div>
-                    </>
-                  ) : (
-                    <p className="text-muted-foreground">{t("nodeDetail.linuxSecurity.notReported")}</p>
-                  )}
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader><CardTitle className="flex items-center gap-2"><ShieldCheck className={TITLE_ICON} aria-hidden="true" />SELinux / AppArmor</CardTitle></CardHeader>{/* i18n-ignore */}
-                <CardContent className="space-y-2">
-                  {(() => {
+                    </StateText>],
+                    [t("nodeDetail.linuxSecurity.firewallTool"), secData.linux.firewall?.type && secData.linux.firewall.type !== "none" ? secData.linux.firewall.type : t("common.none")],
+                  ]} />
+                  <FactGroup title="SSH" items={secData.linux.ssh?.port || secData.linux.ssh?.permitRootLogin || secData.linux.ssh?.passwordAuthentication ? [ // i18n-ignore
+                    [t("nodeDetail.linuxSecurity.port"), secData.linux.ssh.port ? String(secData.linux.ssh.port) : null],
+                    [t("nodeDetail.linuxSecurity.rootLogin"), secData.linux.ssh.permitRootLogin
+                      ? <StateText tone={secData.linux.ssh.permitRootLogin === "yes" ? "bad" : undefined}><span className="font-mono text-xs" title="PermitRootLogin">{secData.linux.ssh.permitRootLogin}</span></StateText> : null], // i18n-ignore
+                    [t("nodeDetail.linuxSecurity.passwordLogin"), secData.linux.ssh.passwordAuthentication
+                      ? <StateText tone={secData.linux.ssh.passwordAuthentication === "yes" ? "warn" : undefined}><span className="font-mono text-xs" title="PasswordAuthentication">{secData.linux.ssh.passwordAuthentication}</span></StateText> : null], // i18n-ignore
+                  ] : [[t("common.status"), t("nodeDetail.linuxSecurity.notReported")]]} />
+                  <FactGroup title="SELinux / AppArmor" items={(() => { // i18n-ignore
                     const [module, mode] = String(secData.linux.mandatoryAccessControl || "none").split(":");
-                    if (module === "none") return <p className="text-muted-foreground">{t("nodeDetail.linuxSecurity.noMac")}</p>;
+                    if (module === "none") return [[t("common.status"), t("nodeDetail.linuxSecurity.noMac")]] as [string, React.ReactNode][];
                     const enforcing = ["enabled", "enforcing"].includes((mode || "").toLowerCase());
-                    return (
-                      <div className="flex justify-between">
-                        <span>{module === "selinux" ? "SELinux" : module === "apparmor" ? "AppArmor" : module}</span>{/* i18n-ignore */}
-                        <Badge variant={enforcing ? "default" : "secondary"}>{mode || "-"}</Badge>
-                      </div>
-                    );
-                  })()}
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader><CardTitle className="flex items-center gap-2"><Crown className={TITLE_ICON} aria-hidden="true" />{t("nodeDetail.linuxSecurity.administrators")}</CardTitle></CardHeader>
-                <CardContent className="space-y-3">
-                  <div className="flex flex-wrap gap-2">
-                    {(secData.linux.sudoUsers || []).length > 0
-                      ? secData.linux.sudoUsers.map((user: string) => <Badge key={user} variant="outline">{user}</Badge>)
-                      : <span className="text-muted-foreground">{t("common.none")}</span>}
+                    return [[module === "selinux" ? "SELinux" : module === "apparmor" ? "AppArmor" : module, // i18n-ignore
+                      <StateText tone={enforcing ? "good" : "warn"}>{mode || "-"}</StateText>]] as [string, React.ReactNode][];
+                  })()} />
+                  <FactGroup title={t("nodeDetail.linuxSecurity.administrators")} items={[
+                    ["sudo", (secData.linux.sudoUsers || []).join(", ") || t("common.none")], // i18n-ignore
+                    [t("nodeDetail.linuxSecurity.loginUsers"), (secData.linux.loginUsers || []).join(", ") || null],
+                  ]} />
+                </FactGroups>
+              ) : (
+                <FactGroups>
+                  <FactGroup title="Microsoft Defender" items={secData.defender?.available ? [ // i18n-ignore
+                    [t("nodeDetail.defender.realTime"), <StateText tone={secData.defender.realTimeProtectionEnabled ? "good" : "bad"}>
+                      {secData.defender.realTimeProtectionEnabled ? t("common.active") : t("common.inactive")}</StateText>],
+                    [t("nodeDetail.defender.antivirus"), <StateText tone={secData.defender.antivirusEnabled ? "good" : "bad"}>
+                      {secData.defender.antivirusEnabled ? t("common.active") : t("common.inactive")}</StateText>],
+                    [t("nodeDetail.defender.signatureVersion"), secData.defender.signatureVersion || null],
+                    [t("nodeDetail.defender.signatureUpdated"), formatDateTimeIntl(agentDate(secData.defender.signatureLastUpdated), undefined, "") || null],
+                    [t("nodeDetail.defender.engineVersion"), secData.defender.engineVersion || null],
+                    [t("nodeDetail.defender.lastQuickScan"), formatDateTimeIntl(agentDate(secData.defender.lastQuickScan), undefined, "") || null],
+                    [t("nodeDetail.defender.lastFullScan"), formatDateTimeIntl(agentDate(secData.defender.lastFullScan), undefined, "") || null],
+                    ...(secData.antivirusProducts ?? []).map((av: any): [string, React.ReactNode] => [av.name,
+                      <StateText tone={av.enabled ? "good" : undefined}>{av.enabled ? t("common.active") : t("common.inactive")}</StateText>]),
+                  ] : [[t("common.status"), secData.defender ? (secData.defender.error || t("nodeDetail.defender.notAvailable")) : t("nodeDetail.noData")]]} />
+                  <div className="space-y-4">
+                    <FactGroup title="Windows Firewall" items={secData.firewall?.profiles // i18n-ignore
+                      ? firewallProfiles(secData.firewall.profiles).map(([profile, data]): [string, React.ReactNode] => [profile,
+                          <StateText tone={data?.enabled ? "good" : "bad"}>{data?.enabled ? t("common.active") : t("common.inactive")}</StateText>])
+                      : [[t("common.status"), t("nodeDetail.noData")]]} />
+                    <FactGroup title="TPM" items={secData.tpm ? [ // i18n-ignore
+                      [t("common.status"), <StateText tone={(secData.tpm.present ?? secData.tpm.isPresent) ? "good" : undefined}>
+                        {(secData.tpm.present ?? secData.tpm.isPresent) ? t("nodeDetail.present") : t("nodeDetail.notPresent")}</StateText>],
+                      [t("nodeDetail.version"), secData.tpm.specVersion ? `TPM ${String(secData.tpm.specVersion).split(",")[0].trim()}` : null], // i18n-ignore
+                      [t("nodeDetail.manufacturer"), tpmManufacturer(secData.tpm) || null],
+                      [t("nodeDetail.security.firmware"), secData.tpm.manufacturerVersion || null],
+                    ] : [[t("common.status"), t("nodeDetail.noData")]]} />
                   </div>
-                  <div>
-                    <p className="text-sm text-muted-foreground mb-1">{t("nodeDetail.linuxSecurity.loginUsers")}</p>
-                    <div className="flex flex-wrap gap-2">
-                      {(secData.linux.loginUsers || []).map((user: string) => <Badge key={user} variant="secondary">{user}</Badge>)}
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            </div>
-            ) : (
-            <>
-            <div className="grid gap-4 md:grid-cols-2">
-              <Card>
-                <CardHeader><CardTitle className="flex items-center gap-2"><Shield className={TITLE_ICON} aria-hidden="true" />Microsoft Defender</CardTitle></CardHeader>{/* i18n-ignore */}
-                <CardContent className="space-y-2">
-                  {secData.defender?.available ? (
-                    <>
-                      <div className="flex justify-between">
-                        <span className="text-muted-foreground">{t("nodeDetail.defender.realTime")}</span>
-                        <Badge variant={secData.defender.realTimeProtectionEnabled ? "default" : "destructive"}>
-                          {secData.defender.realTimeProtectionEnabled ? t("common.active") : t("common.inactive")}
-                        </Badge>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-muted-foreground">{t("nodeDetail.defender.antivirus")}</span>
-                        <Badge variant={secData.defender.antivirusEnabled ? "default" : "destructive"}>
-                          {secData.defender.antivirusEnabled ? t("common.active") : t("common.inactive")}
-                        </Badge>
-                      </div>
-                      <InfoRow label={t("nodeDetail.defender.signatureVersion")} value={secData.defender.signatureVersion} />
-                      <InfoRow label={t("nodeDetail.defender.signatureUpdated")} value={formatDateTimeIntl(agentDate(secData.defender.signatureLastUpdated), undefined, "")} />
-                      <InfoRow label={t("nodeDetail.defender.engineVersion")} value={secData.defender.engineVersion} />
-                      <InfoRow label={t("nodeDetail.defender.lastQuickScan")} value={formatDateTimeIntl(agentDate(secData.defender.lastQuickScan), undefined, "")} />
-                      <InfoRow label={t("nodeDetail.defender.lastFullScan")} value={formatDateTimeIntl(agentDate(secData.defender.lastFullScan), undefined, "")} />
-                    </>
-                  ) : secData.defender ? (
-                    <p className="text-muted-foreground">{secData.defender.error || t("nodeDetail.defender.notAvailable")}</p>
-                  ) : (
-                    <p className="text-muted-foreground">{t("nodeDetail.noData")}</p>
-                  )}
-                  {(secData.antivirusProducts?.length ?? 0) > 0 && (
-                    <div className="pt-2 space-y-1">
-                      {secData.antivirusProducts?.map((av: any, i: number) => (
-                        <div key={i} className="flex justify-between text-sm">
-                          <span>{av.name}</span>
-                          <Badge variant={av.enabled ? "default" : "secondary"}>{av.enabled ? t("common.active") : t("common.inactive")}</Badge>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
+                  <FactGroup title="BitLocker" items={secData.bitlocker?.volumes?.length > 0 // i18n-ignore
+                    ? secData.bitlocker.volumes.map((vol: any): [string, React.ReactNode] => [String(vol.driveLetter ?? vol.mountPoint),
+                        <StateText tone={["On", "1"].includes(String(vol.protectionStatus)) ? "good" : "warn"}>{String(vol.protectionStatus)}</StateText>])
+                    : [[t("common.status"), secData.bitlocker?.available === false
+                        ? <span title={secData.bitlocker.reason}>{t("nodeDetail.security.bitlockerNotInstalled")}</span>
+                        : t("nodeDetail.noData")]]} />
+                  <FactGroup title="UAC" items={secData.uac ? [ // i18n-ignore
+                    [t("nodeDetail.enabled"), <StateText tone={secData.uac.enabled ? "good" : "bad"}>{secData.uac.enabled ? t("common.yes") : t("common.no")}</StateText>],
+                    [t("nodeDetail.consentPrompt"), (() => {
+                      const consent = secData.uac.consentPromptBehaviorAdmin ?? secData.uac.consentPromptBehavior;
+                      if (consent === undefined || consent === null) return null;
+                      const known = [0, 1, 2, 3, 4, 5].includes(Number(consent));
+                      return (
+                        <StateText tone={Number(consent) === 0 ? "bad" : undefined}>
+                          <span title={`ConsentPromptBehaviorAdmin = ${consent}`}>{/* i18n-ignore */}
+                            {known ? `${consent} – ${t(`nodeDetail.security.uacConsent.${Number(consent)}`)}` : String(consent)}
+                          </span>
+                        </StateText>
+                      );
+                    })()],
+                  ] : [[t("common.status"), t("nodeDetail.noData")]]} />
+                </FactGroups>
+              )}
+            </Section>
 
-              <Card>
-                <CardHeader><CardTitle className="flex items-center gap-2"><BrickWall className={TITLE_ICON} aria-hidden="true" />Windows Firewall</CardTitle></CardHeader>{/* i18n-ignore */}
-                <CardContent>
-                  {secData.firewall?.profiles ? (
-                    <div className="space-y-2">
-                      {firewallProfiles(secData.firewall?.profiles).map(([profile, data]) => (
-                        <div key={profile} className="flex justify-between items-center">
-                          <span>{profile}</span>
-                          {/* null: the agent could not read the profile's state - unknown, not off */}
-                          <Badge variant={data?.enabled === true ? "default" : data?.enabled === false ? "destructive" : "outline"}>
-                            {data?.enabled === true ? t("common.active") : data?.enabled === false ? t("common.inactive") : t("common.unknown")}
-                          </Badge>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-muted-foreground">{t("nodeDetail.noData")}</p>
-                  )}
-                </CardContent>
-              </Card>
+            {!secData.linux && (
+              <>
+              <NodeAppControl appControl={secData.appControl} appLocker={secData.appLocker} vbs={secData.vbs} audit={secData.audit} />
 
-              <Card>
-                <CardHeader><CardTitle className="flex items-center gap-2"><LockKeyhole className={TITLE_ICON} aria-hidden="true" />TPM</CardTitle></CardHeader>{/* i18n-ignore */}
-                <CardContent className="space-y-2">
-                  {secData.tpm ? (
-                    <>
-                      <div className="flex justify-between">
-                        <span className="text-muted-foreground">{t("common.status")}</span>
-                        <Badge variant={(secData.tpm.present ?? secData.tpm.isPresent) ? "default" : "secondary"}>
-                          {(secData.tpm.present ?? secData.tpm.isPresent) ? t("nodeDetail.present") : t("nodeDetail.notPresent")}
-                        </Badge>
-                      </div>
-                      <InfoRow label={t("nodeDetail.version")} value={secData.tpm.specVersion ? `TPM ${String(secData.tpm.specVersion).split(",")[0].trim()}` : null} />
-                      <InfoRow label={t("nodeDetail.manufacturer")} value={tpmManufacturer(secData.tpm)} />
-                      <InfoRow label={t("nodeDetail.security.firmware")} value={secData.tpm.manufacturerVersion} />
-                    </>
-                  ) : (
-                    <p className="text-muted-foreground">{t("nodeDetail.noData")}</p>
-                  )}
-                </CardContent>
-              </Card>
-
-              <Card data-testid="secure-boot-card">
-                <CardHeader><CardTitle className="flex items-center gap-2"><ShieldCheck className={TITLE_ICON} aria-hidden="true" />Secure Boot</CardTitle></CardHeader>{/* i18n-ignore */}
-                <CardContent className="space-y-2">
-                  {secData.secureBoot == null && !secData.secureBootCertificates ? (
-                    <p className="text-muted-foreground">{t("nodeDetail.noData")}</p>
-                  ) : (
-                    <>
-                      <div className="flex justify-between">
-                        <span className="text-muted-foreground">{t("common.status")}</span>
-                        <Badge variant={secData.secureBoot ? "default" : "secondary"}>
-                          {secData.secureBoot ? t("nodeDetail.secureBoot.on") : t("nodeDetail.secureBoot.off")}
-                        </Badge>
-                      </div>
-                      <SecureBootCertificateRows t={t} certs={secData.secureBootCertificates} />
-                      {(secData.secureBootIssues ?? []).map((issue: { kind: string; status?: string; error?: string }) => (
-                        <p key={issue.kind} className="text-sm text-amber-500" data-testid="secure-boot-issue">
-                          {secureBootIssueText(t, issue)}
-                        </p>
-                      ))}
-                    </>
-                  )}
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader><CardTitle className="flex items-center gap-2"><Lock className={TITLE_ICON} aria-hidden="true" />BitLocker</CardTitle></CardHeader>{/* i18n-ignore */}
-                <CardContent>
-                  {secData.bitlocker?.volumes?.length > 0 ? (
-                    <div className="space-y-2">
-                      {secData.bitlocker?.volumes?.map((vol: any, i: number) => (
-                        <div key={i} className="flex justify-between items-center">
-                          <span>{vol.driveLetter ?? vol.mountPoint}</span>
-                          <Badge variant={["On", "1"].includes(String(vol.protectionStatus)) ? "default" : "secondary"}>
-                            {vol.protectionStatus}
-                          </Badge>
-                        </div>
-                      ))}
-                    </div>
-                  ) : secData.bitlocker?.available === false ? (
-                    <p className="text-muted-foreground" title={secData.bitlocker.reason}>{t("nodeDetail.security.bitlockerNotInstalled")}</p>
-                  ) : (
-                    <p className="text-muted-foreground">{t("nodeDetail.noData")}</p>
-                  )}
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader><CardTitle className="flex items-center gap-2"><UserCheck className={TITLE_ICON} aria-hidden="true" />UAC</CardTitle></CardHeader>{/* i18n-ignore */}
-                <CardContent className="space-y-2">
-                  {secData.uac ? (
-                    <>
-                      <div className="flex justify-between">
-                        <span className="text-muted-foreground">{t("nodeDetail.enabled")}</span>
-                        <Badge variant={secData.uac.enabled ? "default" : "destructive"}>
-                          {secData.uac.enabled ? t("common.yes") : t("common.no")}
-                        </Badge>
-                      </div>
-                      {(() => {
-                        const consent = secData.uac.consentPromptBehaviorAdmin ?? secData.uac.consentPromptBehavior;
-                        if (consent === undefined || consent === null) return null;
-                        const known = [0, 1, 2, 3, 4, 5].includes(Number(consent));
-                        return (
-                          <div className="flex justify-between gap-4">
-                            <span className="text-muted-foreground">{t("nodeDetail.consentPrompt")}</span>
-                            <span className={`text-right text-sm ${Number(consent) === 0 ? "text-destructive" : ""}`} title={`ConsentPromptBehaviorAdmin = ${consent}`}>{/* i18n-ignore */}
-                              {known ? `${consent} – ${t(`nodeDetail.security.uacConsent.${Number(consent)}`)}` : String(consent)}
-                            </span>
-                          </div>
-                        );
-                      })()}
-                    </>
-                  ) : (
-                    <p className="text-muted-foreground">{t("nodeDetail.noData")}</p>
-                  )}
-                </CardContent>
-              </Card>
-            </div>
-
-            <NodeAppControl appControl={secData.appControl} appLocker={secData.appLocker} vbs={secData.vbs} audit={secData.audit} />
-
-            {/* Local Admins - E1-07 */}
-            {secData.localAdmins && (
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2">
-                    <Crown className={TITLE_ICON} aria-hidden="true" />{t("nodeDetail.localAdmins")}
-                    <Badge variant="outline">{secData.localAdmins.count || secData.localAdmins.members?.length || 0}</Badge>
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
-                  {secData.localAdmins.members?.length > 0 ? (
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>{t("common.name")}</TableHead>
-                          <TableHead>{t("nodeDetail.domain")}</TableHead>
-                          <TableHead>{t("nodeDetail.type")}</TableHead>
-                          <TableHead>{t("common.status")}</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {secData.localAdmins?.members?.map((admin: any, i: number) => (
-                          <TableRow key={i}>
-                            <TableCell className="font-medium">{admin.name}</TableCell>
-                            <TableCell className="text-muted-foreground">{admin.domain || '-'}</TableCell>
-                            <TableCell>
-                              <Badge variant="outline">{admin.accountType || t("nodeDetail.userAccount")}</Badge>
-                            </TableCell>
-                            <TableCell>
-                              {admin.isBuiltIn && (
-                                <Badge variant="secondary">{t("nodeDetail.builtIn")}</Badge>
-                              )}
-                            </TableCell>
+              {/* Local Admins - E1-07 */}
+              {secData.localAdmins && (
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="flex items-center gap-2">
+                      <Crown className={TITLE_ICON} aria-hidden="true" />{t("nodeDetail.localAdmins")}
+                      <Badge variant="outline">{secData.localAdmins.count || secData.localAdmins.members?.length || 0}</Badge>
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    {secData.localAdmins.members?.length > 0 ? (
+                      <Table>
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead>{t("common.name")}</TableHead>
+                            <TableHead>{t("nodeDetail.domain")}</TableHead>
+                            <TableHead>{t("nodeDetail.type")}</TableHead>
+                            <TableHead>{t("common.status")}</TableHead>
                           </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  ) : secData.localAdmins.error ? (
-                    <p className="text-sm text-destructive">{secData.localAdmins.error}</p>
-                  ) : (
-                    <p className="text-muted-foreground">{t("nodeDetail.noData")}</p>
-                  )}
-                </CardContent>
-              </Card>
+                        </TableHeader>
+                        <TableBody>
+                          {secData.localAdmins?.members?.map((admin: any, i: number) => (
+                            <TableRow key={i}>
+                              <TableCell className="font-medium">{admin.name}</TableCell>
+                              <TableCell className="text-muted-foreground">{admin.domain || '-'}</TableCell>
+                              <TableCell>
+                                <Badge variant="outline">{admin.accountType || t("nodeDetail.userAccount")}</Badge>
+                              </TableCell>
+                              <TableCell>
+                                {admin.isBuiltIn && (
+                                  <Badge variant="secondary">{t("nodeDetail.builtIn")}</Badge>
+                                )}
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    ) : secData.localAdmins.error ? (
+                      <p className="text-sm text-destructive">{secData.localAdmins.error}</p>
+                    ) : (
+                      <p className="text-muted-foreground">{t("nodeDetail.noData")}</p>
+                    )}
+                  </CardContent>
+                </Card>
+              )}
+              </>
             )}
-            </>
-            )}
-
-            {/* Deep Links to Security modules */}
-            <div className="flex flex-wrap gap-3 mt-2">
-              <Link href={`/security/findings?node=${nodeId}`}>
-                <Button variant="outline" size="sm" className="gap-2">
-                  <ShieldAlert className="h-4 w-4" /> {t("nodeDetail.showAllFindings")} <ExternalLink className="h-3 w-3" />
-                </Button>
-              </Link>
-              <Button variant="outline" size="sm" className="gap-2" onClick={() => setActiveTab("vulnerabilities")}>
-                <Bug className="h-4 w-4" /> {t("nodes.vulnerabilities.showInTab")}
-              </Button>
-            </div>
 
             {/* The Windows agent's event sensors (file audit, processes, network, registry, logons, services) that
                 feed Security -> Events: which are on, queues, drops, overhead. Configured centrally in the
