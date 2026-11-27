@@ -31,8 +31,9 @@ test('Node page: tabs and sub-pages use icons instead of emojis', async ({ page,
   const tabCount = await tabs.count();
   expect(tabCount).toBe(8);  // Linux node: no Events tab; Hardware and Network are sections of Overview
   for (let i = 0; i < tabCount; i++) await expect(tabs.nth(i).locator('svg')).toHaveCount(1);
-  // one row of tabs on a usual desktop width (menu and fleet tree take ~430 px; at 1280 px the row may wrap)
-  await page.setViewportSize({ width: 1440, height: 900 });
+  // one row of tabs on a usual desktop width (menu and fleet tree take ~480 px with padding; with the
+  // Sensors tab the row wraps below ~1500 px)
+  await page.setViewportSize({ width: 1600, height: 900 });
   const tops = new Set(await Promise.all(Array.from({ length: tabCount }, async (_, i) => Math.round((await tabs.nth(i).boundingBox())!.y))));
   expect(tops.size).toBe(1);
   await page.setViewportSize({ width: 1280, height: 720 });
