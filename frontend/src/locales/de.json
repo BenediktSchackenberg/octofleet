@@ -1957,25 +1957,17 @@
   },
   "tasksPage": {
     "title": "Aufgaben",
-    "subtitle": "Was in der Flotte Aufmerksamkeit braucht",
+    "subtitle": "Was jemand erledigen muss, und der Zustand der Flotte",
     "refresh": "Aktualisieren",
-    "window": "Fehlgeschlagene Jobs, Behebungen und Alarm-Zustellungen der letzten 7 Tage; Schwachstellen aus dem letzten Scan. Ein fehlgeschlagener Job ist ein Eintrag je Node und Jobtyp und verschwindet, sobald ein späterer Lauf auf dem Node erfolgreich war.",
-    "open": "Öffnen",
+    "window": "Fehlgeschlagene Jobs, Behebungen und Alarm-Zustellungen der letzten 7 Tage. Ein fehlgeschlagener Job ist ein Eintrag pro Node und Job-Typ und verschwindet, sobald ein späterer Lauf auf diesem Node erfolgreich ist.",
     "approve": "Genehmigen",
     "reject": "Ablehnen",
     "approveConfirm": "Agent {agent} genehmigen? Er wird ein verwalteter Node und erhält den Agent-Schlüssel.",
     "rejectConfirm": "Agent {agent} ablehnen? Er wird nicht aufgenommen; er kann sich später erneut registrieren.",
     "agentVersion": "Agent {version}",
-    "criticalCves": "{count} kritische CVEs",
-    "maxCvss": "max. CVSS {score} ({cve})",
-    "onNode": "auf {node}",
-    "lastSeen": "zuletzt gesehen {time}",
-    "neverSeen": "nie gesehen",
     "status": {
       "waitingApproval": "Wartet auf Freigabe",
-      "open": "Offen",
       "failed": "Fehlgeschlagen",
-      "offline": "Offline",
       "notSent": "Nicht gesendet",
       "resolved": "Erledigt – erfolgreich {time}",
       "failedTimes": "{count}× fehlgeschlagen"
@@ -1985,46 +1977,25 @@
       "hours": "vor {count} Std.",
       "days": "vor {count} Tagen"
     },
-    "cards": {
-      "approvals": "Ausstehende Freigaben",
-      "criticalCves": "Kritische CVEs",
-      "findings": "Kritische Befunde",
-      "failedJobs": "Fehlgeschlagene Jobs",
-      "offline": "Offline-Geräte",
-      "remediationFailed": "Fehlgeschlagene Behebungen"
-    },
     "filters": {
-      "all": "Alle ({count})",
-      "critical": "Kritisch",
-      "security": "Sicherheit",
-      "jobs": "Jobs",
-      "devices": "Geräte",
-      "approvals": "Freigaben"
-    },
-    "empty": {
-      "title": "Alles erledigt",
-      "text": "Keine Aufgaben für diesen Filter."
+      "all": "Alle",
+      "jobs": "Fehlgeschlagene Jobs",
+      "approvals": "Freigaben",
+      "label": "Aufgaben nach Art",
+      "remediations": "Fehlgeschlagene Behebungen",
+      "alerts": "Nicht gesendete Alarme"
     },
     "columns": {
-      "priority": "Priorität",
-      "type": "Typ",
       "object": "Objekt",
       "status": "Status",
       "details": "Details",
-      "when": "Wann"
-    },
-    "priority": {
-      "critical": "Kritisch",
-      "high": "Hoch",
-      "medium": "Mittel"
+      "when": "Wann",
+      "task": "Aufgabe",
+      "actions": "Aktionen"
     },
     "types": {
-      "approval": "Freigabe",
-      "job_failed": "Fehlgeschlagener Job",
-      "cve": "Kritische CVEs",
+      "approval": "Agent-Freigabe",
       "remediation_failed": "Behebung",
-      "finding": "Befund",
-      "offline": "Offline",
       "alert_failed": "Alarm nicht gesendet"
     },
     "repeatedSince": "schlägt fehl seit {time}",
@@ -2042,6 +2013,18 @@
       "uninstall-agent": "Agent deinstallieren",
       "service_reconcile": "Dienste korrigieren",
       "reboot": "Neustart"
+    },
+    "empty": "Nichts zu tun.",
+    "fleet": {
+      "title": "Zustand der Flotte",
+      "criticalCves": "Kritische CVEs",
+      "findings": "Kritische Befunde",
+      "offline": "Offline-Nodes",
+      "none": "Keine",
+      "cveNodes": "{nodes} Nodes, {cves} CVEs",
+      "findingsOpen": "{count} offen",
+      "offlineNodes": "{count} seit über einer Stunde ohne Kontakt",
+      "scanned": "Zustände, keine Aufgaben: Sie verschwinden, wenn die Nodes behoben sind. Schwachstellen aus dem Scan vom {time}."
     }
   },
   "jobDetail": {

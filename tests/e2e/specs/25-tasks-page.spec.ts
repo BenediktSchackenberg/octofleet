@@ -42,7 +42,7 @@ test('Tasks page: failed jobs per node and type, resolved by a later success; jo
   await expect(row).toContainText('Could not get lock');
   await expect(row).toContainText('failing since');
   await expect(row).toContainText('min ago');
-  await expect(row.getByRole('link', { name: 'Open' })).toHaveAttribute('href', `/jobs/${failedId}`);
+  await expect(row.getByRole('link', { name: 'Script' })).toHaveAttribute('href', `/jobs/${failedId}`);
   await expect(page.getByText(okName)).toHaveCount(0);
 
   // the dashboard counts like the Tasks page and links to its jobs filter

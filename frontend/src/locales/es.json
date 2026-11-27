@@ -1957,25 +1957,17 @@
   },
   "tasksPage": {
     "title": "Tareas",
-    "subtitle": "Lo que requiere atención en la flota",
+    "subtitle": "Lo que alguien tiene que resolver, y el estado de la flota",
     "refresh": "Actualizar",
-    "window": "Trabajos, correcciones y envíos de alertas fallidos de los últimos 7 días; vulnerabilidades del último análisis. Un trabajo fallido es una entrada por nodo y tipo de trabajo y desaparece cuando una ejecución posterior tiene éxito en ese nodo.",
-    "open": "Abrir",
+    "window": "Trabajos, remediaciones y envíos de alertas fallidos de los últimos 7 días. Un trabajo fallido es una entrada por nodo y tipo de trabajo y desaparece cuando una ejecución posterior tiene éxito en ese nodo.",
     "approve": "Aprobar",
     "reject": "Rechazar",
     "approveConfirm": "¿Aprobar el agente {agent}? Pasa a ser un nodo gestionado y recibe la clave del agente.",
     "rejectConfirm": "¿Rechazar el agente {agent}? No se añade; puede registrarse de nuevo más tarde.",
     "agentVersion": "agente {version}",
-    "criticalCves": "{count} CVE críticos",
-    "maxCvss": "CVSS máx. {score} ({cve})",
-    "onNode": "en {node}",
-    "lastSeen": "visto por última vez {time}",
-    "neverSeen": "nunca visto",
     "status": {
       "waitingApproval": "Esperando aprobación",
-      "open": "Abierto",
       "failed": "Fallido",
-      "offline": "Sin conexión",
       "notSent": "No enviada",
       "resolved": "Resuelto – correcto {time}",
       "failedTimes": "Fallido {count}×"
@@ -1985,46 +1977,25 @@
       "hours": "hace {count} h",
       "days": "hace {count} d"
     },
-    "cards": {
-      "approvals": "Aprobaciones pendientes",
-      "criticalCves": "CVE críticos",
-      "findings": "Hallazgos críticos",
-      "failedJobs": "Trabajos fallidos",
-      "offline": "Dispositivos sin conexión",
-      "remediationFailed": "Correcciones fallidas"
-    },
     "filters": {
-      "all": "Todas ({count})",
-      "critical": "Críticas",
-      "security": "Seguridad",
-      "jobs": "Trabajos",
-      "devices": "Dispositivos",
-      "approvals": "Aprobaciones"
-    },
-    "empty": {
-      "title": "Todo en orden",
-      "text": "No hay tareas para este filtro."
+      "all": "Todas",
+      "jobs": "Trabajos fallidos",
+      "approvals": "Aprobaciones",
+      "label": "Tareas por tipo",
+      "remediations": "Remediaciones fallidas",
+      "alerts": "Alertas no enviadas"
     },
     "columns": {
-      "priority": "Prioridad",
-      "type": "Tipo",
       "object": "Objeto",
       "status": "Estado",
       "details": "Detalles",
-      "when": "Cuándo"
-    },
-    "priority": {
-      "critical": "Crítica",
-      "high": "Alta",
-      "medium": "Media"
+      "when": "Cuándo",
+      "task": "Tarea",
+      "actions": "Acciones"
     },
     "types": {
-      "approval": "Aprobación",
-      "job_failed": "Trabajo fallido",
-      "cve": "CVE críticos",
-      "remediation_failed": "Corrección",
-      "finding": "Hallazgo",
-      "offline": "Sin conexión",
+      "approval": "Aprobación de agente",
+      "remediation_failed": "Remediación",
       "alert_failed": "Alerta no enviada"
     },
     "repeatedSince": "falla desde {time}",
@@ -2042,6 +2013,18 @@
       "uninstall-agent": "Desinstalar agente",
       "service_reconcile": "Corregir servicios",
       "reboot": "Reiniciar"
+    },
+    "empty": "Nada que hacer.",
+    "fleet": {
+      "title": "Estado de la flota",
+      "criticalCves": "CVE críticos",
+      "findings": "Hallazgos críticos",
+      "offline": "Nodos sin conexión",
+      "none": "Ninguno",
+      "cveNodes": "{nodes} nodos, {cves} CVE",
+      "findingsOpen": "{count} abiertos",
+      "offlineNodes": "{count} sin contacto desde hace más de una hora",
+      "scanned": "Estados, no tareas: desaparecen cuando se corrigen los nodos. Vulnerabilidades del análisis del {time}."
     }
   },
   "jobDetail": {

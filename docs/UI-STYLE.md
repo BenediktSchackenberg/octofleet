@@ -58,6 +58,7 @@ Long lists inside a section (active connections, health history) are collapsed w
 - **One filter row** below: search, type, time range – kept in the URL.
 - **The shared table.** The state as coloured text with its icon (`JobStateText`), a type in words with the raw value only as a fallback, the target with its kind's icon. A row opens the object's page; no side panel that repeats it.
 - **Filtered by one object** (a node), the title says so (*Jobs on srv-01*) and the columns show that object's own state and result.
+- **A list of tasks lists only what someone acts on.** States (critical CVEs, offline nodes) are one line each above it, linking to the page that lists them – as on the Tasks page.
 - **Actions that reach many nodes** (a job for all devices) say how many and need a confirmation.
 
 ## Texts

@@ -1957,25 +1957,17 @@
   },
   "tasksPage": {
     "title": "Tasks",
-    "subtitle": "What needs attention across the fleet",
+    "subtitle": "What someone has to act on, and the fleet's state",
     "refresh": "Refresh",
-    "window": "Failed jobs, remediations and alert deliveries of the last 7 days; vulnerabilities from the last scan. A failed job is one entry per node and job type and drops out once a later run of it succeeds on that node.",
-    "open": "Open",
+    "window": "Failed jobs, remediations and alert deliveries of the last 7 days. A failed job is one entry per node and job type and drops out once a later run of it succeeds on that node.",
     "approve": "Approve",
     "reject": "Reject",
     "approveConfirm": "Approve the agent {agent}? It becomes a managed node and gets the agent key.",
     "rejectConfirm": "Reject the agent {agent}? It is not added; it can register again later.",
     "agentVersion": "agent {version}",
-    "criticalCves": "{count} critical CVEs",
-    "maxCvss": "max. CVSS {score} ({cve})",
-    "onNode": "on {node}",
-    "lastSeen": "last seen {time}",
-    "neverSeen": "never seen",
     "status": {
       "waitingApproval": "Waiting for approval",
-      "open": "Open",
       "failed": "Failed",
-      "offline": "Offline",
       "notSent": "Not sent",
       "resolved": "Resolved – succeeded {time}",
       "failedTimes": "Failed {count}×"
@@ -1985,46 +1977,25 @@
       "hours": "{count} h ago",
       "days": "{count} d ago"
     },
-    "cards": {
-      "approvals": "Pending approvals",
-      "criticalCves": "Critical CVEs",
-      "findings": "Critical findings",
-      "failedJobs": "Failed jobs",
-      "offline": "Offline devices",
-      "remediationFailed": "Failed remediations"
-    },
     "filters": {
-      "all": "All ({count})",
-      "critical": "Critical",
-      "security": "Security",
-      "jobs": "Jobs",
-      "devices": "Devices",
-      "approvals": "Approvals"
-    },
-    "empty": {
-      "title": "All clear",
-      "text": "No tasks for this filter."
+      "all": "All",
+      "jobs": "Failed jobs",
+      "approvals": "Approvals",
+      "label": "Tasks by kind",
+      "remediations": "Failed remediations",
+      "alerts": "Alerts not sent"
     },
     "columns": {
-      "priority": "Priority",
-      "type": "Type",
       "object": "Object",
       "status": "Status",
       "details": "Details",
-      "when": "When"
-    },
-    "priority": {
-      "critical": "Critical",
-      "high": "High",
-      "medium": "Medium"
+      "when": "When",
+      "task": "Task",
+      "actions": "Actions"
     },
     "types": {
-      "approval": "Approval",
-      "job_failed": "Failed job",
-      "cve": "Critical CVEs",
+      "approval": "Agent approval",
       "remediation_failed": "Remediation",
-      "finding": "Finding",
-      "offline": "Offline",
       "alert_failed": "Alert not sent"
     },
     "repeatedSince": "failing since {time}",
@@ -2042,6 +2013,18 @@
       "uninstall-agent": "Uninstall agent",
       "service_reconcile": "Fix services",
       "reboot": "Reboot"
+    },
+    "empty": "Nothing to do.",
+    "fleet": {
+      "title": "Fleet state",
+      "criticalCves": "Critical CVEs",
+      "findings": "Critical findings",
+      "offline": "Offline nodes",
+      "none": "None",
+      "cveNodes": "{nodes} nodes, {cves} CVEs",
+      "findingsOpen": "{count} open",
+      "offlineNodes": "{count} without contact for over an hour",
+      "scanned": "States, not tasks: they clear when the nodes are fixed. Vulnerabilities from the scan of {time}."
     }
   },
   "jobDetail": {
