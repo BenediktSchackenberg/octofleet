@@ -49,14 +49,27 @@ def job_result_succeeded(data: Dict[str, Any]) -> bool:
 
 # --- Job Management ---
 
-# Job states for the status filter, as conditions on job_summary (instance counts per job)
+# Job states for the status filter, as conditions on `st`: a job's runs that are not successful, by
+# state (OPEN_RUNS). A job with none of them and at least one run is successful.
 JOB_STATUS_CONDITIONS = {
-    "failed": "js.failed > 0",
-    "running": "(js.running + js.queued) > 0",
-    "pending": "js.pending > 0",
-    "success": "js.total_instances > 0 AND js.success = js.total_instances",
-    "cancelled": "js.cancelled > 0",
+    "failed": "st.failed",
+    "running": "st.running",
+    "pending": "st.pending",
+    "success": "st.job_id IS NULL AND EXISTS (SELECT 1 FROM job_instances x WHERE x.job_id = j.id)",
+    "cancelled": "st.cancelled",
 }
+
+# The runs that are not (yet) successful, per job: a few thousand among millions, read through the
+# partial index idx_job_instances_open (job_failures.ensure_schema). The fleet list gets each job's
+# state from them instead of counting every run of every job (job_summary: 2.3 s at 10,000 nodes).
+OPEN_RUNS = """st AS (
+        SELECT job_id,
+               bool_or(status IN ('running', 'queued')) AS running,
+               bool_or(status = 'pending') AS pending,
+               bool_or(status = 'failed') AS failed,
+               bool_or(status = 'cancelled') AS cancelled,
+               max(COALESCE(completed_at, updated_at)) FILTER (WHERE status = 'failed') AS last_failed_at
+        FROM job_instances WHERE status <> 'success' GROUP BY job_id)"""
 
 # A job's state on one node: that node's run of it (list_jobs with `node`)
 NODE_STATUS_CONDITIONS = {
@@ -68,9 +81,8 @@ NODE_STATUS_CONDITIONS = {
 }
 EMPTY_JOB_COUNTS = {"total": 0, "running": 0, "pending": 0, "success": 0, "failed": 0, "cancelled": 0}
 
-# The time of a job's last failure (status=failed with since_hours counts failures, not creation)
-FAILED_SINCE = ("js.job_id IN (SELECT job_id FROM job_instances WHERE status = 'failed' "
-                "AND COALESCE(completed_at, updated_at) >= NOW() - make_interval(hours => {p}))")
+# A job that failed in the window (status=failed with since_hours counts failures, not creation)
+FAILED_SINCE = "st.last_failed_at >= NOW() - make_interval(hours => {p})"
 
 
 @router.get("/jobs", dependencies=[Depends(require_user_permission("jobs:read"))])
@@ -102,8 +114,6 @@ async def list_jobs(limit: int = 50, offset: int = 0, node: Optional[str] = None
     failed_only = status == "failed"
     hours = since_hours if since_hours and since_hours > 0 else None
     async with db.acquire() as conn:
-        # Filters other than status and time (they apply to the list and the counts)
-        base, params = [], []
         if node:
             row = await conn.fetchrow(
                 "SELECT id, node_id, hostname FROM nodes "
@@ -111,67 +121,138 @@ async def list_jobs(limit: int = 50, offset: int = 0, node: Optional[str] = None
             if row is None:
                 return {"jobs": [], "total": 0, "counts": dict(EMPTY_JOB_COUNTS), "command_types": []}
             return await _list_node_jobs(conn, row, limit, offset, status, hours, command_type, q)
-        if command_type:
-            params.append(command_type)
-            base.append(f"js.command_type = ${len(params)}")
-        if q:
-            params.append(f"%{q}%")
-            base.append(f"js.name ILIKE ${len(params)}")
-        hours_param = None
-        if hours:
-            params.append(hours)
-            hours_param = f"${len(params)}"
-        created_in_window = f"js.created_at >= NOW() - make_interval(hours => {hours_param})" if hours_param else "true"
-        failed_in_window = FAILED_SINCE.format(p=hours_param) if hours_param else JOB_STATUS_CONDITIONS["failed"]
+        return await _list_fleet_jobs(conn, limit, offset, status, hours, command_type, q)
 
-        conditions = list(base)
-        if failed_only:
-            conditions.append(failed_in_window)
-        else:
-            if status:
-                conditions.append(JOB_STATUS_CONDITIONS[status])
-            if hours_param and status != "running":
-                conditions.append(created_in_window)
-        where = (" WHERE " + " AND ".join(conditions)) if conditions else ""
-        total = await conn.fetchval(f"SELECT COUNT(*) FROM job_summary js{where}", *params)
 
-        base_where = " AND ".join(base) if base else "true"
-        count_row = await conn.fetchrow(f"""
-            SELECT COUNT(*) FILTER (WHERE {created_in_window}) AS total,
-                   COUNT(*) FILTER (WHERE {JOB_STATUS_CONDITIONS["running"]}) AS running,
-                   COUNT(*) FILTER (WHERE {JOB_STATUS_CONDITIONS["pending"]} AND {created_in_window}) AS pending,
-                   COUNT(*) FILTER (WHERE {JOB_STATUS_CONDITIONS["success"]} AND {created_in_window}) AS success,
-                   COUNT(*) FILTER (WHERE {failed_in_window}) AS failed,
-                   COUNT(*) FILTER (WHERE {JOB_STATUS_CONDITIONS["cancelled"]} AND {created_in_window}) AS cancelled
-            FROM job_summary js WHERE {base_where}
-        """, *params)
-        command_types = await _command_types(conn)
+_PARAM = re.compile(r"@(\w+)")
 
-        # The last failure of each job (its time and error) for status=failed
-        last_failure = """,
-                   lf.last_failed_at, lf.last_error""" if failed_only else ""
-        failure_join = """
-            LEFT JOIN LATERAL (
-                SELECT COALESCE(ji.completed_at, ji.updated_at) AS last_failed_at,
-                       LEFT(COALESCE(NULLIF(ji.error_message, ''), NULLIF(ji.stderr, ''), ji.stdout), 300) AS last_error
-                FROM job_instances ji WHERE ji.job_id = js.job_id AND ji.status = 'failed'
-                ORDER BY COALESCE(ji.completed_at, ji.updated_at) DESC NULLS LAST LIMIT 1
-            ) lf ON true""" if failed_only else ""
-        order = "lf.last_failed_at DESC NULLS LAST" if failed_only else "js.created_at DESC"
-        rows = await conn.fetch(f"""
-            SELECT js.job_id, js.name, js.command_type, js.target_type, js.target_id, js.created_at,
-                   js.total_instances, js.pending, js.queued, js.running, js.success, js.failed, js.cancelled,
-                   COALESCE(n.hostname, g.name) as target_name{last_failure}
-            FROM job_summary js
-            LEFT JOIN nodes n ON n.id::text = js.target_id::text
-            LEFT JOIN groups g ON g.id::text = js.target_id::text{failure_join}
-            {where}
-            ORDER BY {order} LIMIT ${len(params) + 1} OFFSET ${len(params) + 2}
-        """, *params, limit, offset)
-        return {"jobs": [{
-            **dict(r),
+
+def _bind(sql: str, values: dict) -> tuple:
+    """SQL with @name placeholders -> $1, $2, ... for the names it uses, and their values in that order.
+    A statement then never gets a parameter it does not use: Postgres cannot type an unused one (the
+    list with status=running and a time window ignores the window and failed with a 500 before)."""
+    names: list = []
+
+    def number(match):
+        if match.group(1) not in names:
+            names.append(match.group(1))
+        return f"${names.index(match.group(1)) + 1}"
+    return (_PARAM.sub(number, sql), *[values[n] for n in names])
+
+
+RUN_COUNT_KEYS = ("total_instances", "pending", "queued", "running", "success", "failed", "cancelled")
+
+
+async def _run_counts(conn, job_ids: list) -> dict:
+    """The runs per state of these jobs (the jobs of one page): {job_id: row}"""
+    if not job_ids:
+        return {}
+    return {r["job_id"]: r for r in await conn.fetch("""
+        SELECT job_id, COUNT(*) AS total_instances,
+               COUNT(*) FILTER (WHERE status = 'pending') AS pending,
+               COUNT(*) FILTER (WHERE status = 'queued') AS queued,
+               COUNT(*) FILTER (WHERE status = 'running') AS running,
+               COUNT(*) FILTER (WHERE status = 'success') AS success,
+               COUNT(*) FILTER (WHERE status = 'failed') AS failed,
+               COUNT(*) FILTER (WHERE status = 'cancelled') AS cancelled
+        FROM job_instances WHERE job_id = ANY($1::uuid[]) GROUP BY job_id""", job_ids)}
+
+
+def _job_row(r, runs: dict) -> dict:
+    """A job of the list: its fields, its runs per state, the target's name"""
+    counts = runs.get(r["job_id"])
+    return {"job_id": r["job_id"], "name": r["name"], "command_type": r["command_type"],
+            "target_type": r["target_type"], "target_id": r["target_id"], "created_at": r["created_at"],
             "target_name": r["target_name"] or (str(r["target_id"])[:8] if r["target_id"] else "-"),
-        } for r in rows], "total": total, "counts": dict(count_row), "command_types": command_types}
+            **{k: (counts[k] if counts else 0) for k in RUN_COUNT_KEYS}}
+
+
+def _filters(command_type: Optional[str], q: Optional[str], hours: Optional[int], alias: str):
+    """The filters other than status (type, name) as conditions, the window (`created`) and the values"""
+    values: dict = {}
+    base = []
+    if command_type:
+        values["ctype"] = command_type
+        base.append(f"{alias}.command_type = @ctype")
+    if q:
+        values["q"] = f"%{q}%"
+        base.append(f"{alias}.name ILIKE @q")
+    if hours:
+        values["hours"] = hours
+    created = f"{alias}.created_at >= NOW() - make_interval(hours => @hours)" if hours else "true"
+    return base, created, values
+
+
+def _list_where(status: Optional[str], hours: Optional[int], base: list, created: str, state: dict, failed: str) -> str:
+    """The list's condition: the filters, the state (failed: in the window by failure time; running:
+    regardless of the window) and the creation window"""
+    conditions = list(base)
+    if status == "failed":
+        conditions.append(failed)
+    else:
+        if status:
+            conditions.append(state[status])
+        if hours and status != "running":
+            conditions.append(created)
+    return " AND ".join(conditions) or "true"
+
+
+async def _list_fleet_jobs(conn, limit: int, offset: int, status: Optional[str], hours: Optional[int],
+                           command_type: Optional[str], q: Optional[str]) -> dict:
+    """list_jobs for the whole fleet, sized for 10,000 nodes: the page is read from `jobs` in creation
+    order (idx_jobs_created_at), each job's state from its runs that are not successful (OPEN_RUNS), and
+    the runs per state only for the jobs of the page."""
+    base, created, values = _filters(command_type, q, hours, "j")
+    values.update(limit=limit, offset=offset)
+    failed = FAILED_SINCE.format(p="@hours") if hours else "st.failed"
+    failed_only = status == "failed"
+    where = _list_where(status, hours, base, created, JOB_STATUS_CONDITIONS, failed)
+    base_where = " AND ".join(base) or "true"
+    with_state = f"WITH {OPEN_RUNS}"
+
+    # per state: the open states from st; successful = the window's jobs without open runs, less those
+    # without any run (one anti-join instead of a probe per job)
+    counts = dict(await conn.fetchrow(*_bind(f"""{with_state}
+        SELECT COUNT(*) FILTER (WHERE {created}) AS total,
+               COUNT(*) FILTER (WHERE st.running) AS running,
+               COUNT(*) FILTER (WHERE st.pending AND {created}) AS pending,
+               COUNT(*) FILTER (WHERE st.job_id IS NULL AND {created}) AS success,
+               COUNT(*) FILTER (WHERE {failed}) AS failed,
+               COUNT(*) FILTER (WHERE st.cancelled AND {created}) AS cancelled
+        FROM jobs j LEFT JOIN st ON st.job_id = j.id
+        WHERE {base_where} AND ({created} OR st.job_id IS NOT NULL)""", values)))
+    counts["success"] -= await conn.fetchval(*_bind(f"""
+        SELECT COUNT(*) FROM jobs j WHERE {base_where} AND {created}
+          AND NOT EXISTS (SELECT 1 FROM job_instances x WHERE x.job_id = j.id)""", values))
+
+    # the job id last: jobs created in the same moment (one per node) keep their order across pages
+    order = "st.last_failed_at DESC NULLS LAST, j.created_at DESC, j.id" if failed_only else "j.created_at DESC, j.id"
+    rows = await conn.fetch(*_bind(f"""{with_state}
+        SELECT j.id AS job_id, j.name, j.command_type, j.target_type, j.target_id, j.created_at,
+               COALESCE(n.hostname, g.name) AS target_name
+        FROM jobs j LEFT JOIN st ON st.job_id = j.id
+        LEFT JOIN nodes n ON n.id = j.target_id
+        LEFT JOIN groups g ON g.id = j.target_id
+        WHERE {where}
+        ORDER BY {order} LIMIT @limit OFFSET @offset""", values))
+    ids = [r["job_id"] for r in rows]
+    runs = await _run_counts(conn, ids)
+    # The last failure of each job (its time and error) for status=failed
+    failures = {r["job_id"]: r for r in await conn.fetch("""
+        SELECT DISTINCT ON (job_id) job_id, COALESCE(completed_at, updated_at) AS last_failed_at,
+               LEFT(COALESCE(NULLIF(error_message, ''), NULLIF(stderr, ''), stdout), 300) AS last_error
+        FROM job_instances WHERE job_id = ANY($1::uuid[]) AND status = 'failed'
+        ORDER BY job_id, COALESCE(completed_at, updated_at) DESC NULLS LAST, id""", ids)} if failed_only and ids else {}
+    jobs = []
+    for r in rows:
+        job = _job_row(r, runs)
+        if failed_only:
+            f = failures.get(r["job_id"])
+            job.update(last_failed_at=f["last_failed_at"] if f else None, last_error=f["last_error"] if f else None)
+        jobs.append(job)
+    # the list's total is its tab's count: the same filters and window
+    return {"jobs": jobs, "total": counts[status or "total"], "counts": counts,
+            "command_types": await _command_types(conn)}
 
 
 async def _command_types(conn) -> list:
@@ -184,81 +265,55 @@ async def _list_node_jobs(conn, node_row, limit: int, offset: int, status: Optio
     """list_jobs for one node: each job's state is the node's own run of it (its newest instance there).
 
     Starts from the node's instances (idx_job_instances_node_status), so it reads that node's job
-    history only - not the fleet-wide job_summary aggregate. The fleet counts (total_instances, success,
-    failed, ...) are added for the jobs of the page only."""
+    history only - not every job's runs. The fleet's runs per state are added for the jobs of the page."""
+    base, created, values = _filters(command_type, q, hours, "j")
+    created = created.replace("j.created_at", "nj.created_at")
     # job_instances.node_id is text: the node's UUID (older rows may hold its node_id)
-    params: list = [str(node_row["id"]), node_row["node_id"]]
-    job_filters = []
-    if command_type:
-        params.append(command_type)
-        job_filters.append(f"j.command_type = ${len(params)}")
-    if q:
-        params.append(f"%{q}%")
-        job_filters.append(f"j.name ILIKE ${len(params)}")
-    hours_param = None
-    if hours:
-        params.append(hours)
-        hours_param = f"${len(params)}"
-    created = f"nj.created_at >= NOW() - make_interval(hours => {hours_param})" if hours_param else "true"
-    failed = (f"(nj.status = 'failed' AND nj.finished >= NOW() - make_interval(hours => {hours_param}))"
-              if hours_param else NODE_STATUS_CONDITIONS["failed"])
+    values.update(node_uuid=str(node_row["id"]), node_key=node_row["node_id"], limit=limit, offset=offset)
+    failed = ("(nj.status = 'failed' AND nj.finished >= NOW() - make_interval(hours => @hours))"
+              if hours else NODE_STATUS_CONDITIONS["failed"])
     node_jobs = f"""
         WITH ni AS (
             SELECT DISTINCT ON (job_id) job_id, id, status, exit_code, started_at, completed_at,
                    COALESCE(completed_at, updated_at) AS finished,
                    CASE WHEN status = 'failed' THEN
                        LEFT(COALESCE(NULLIF(error_message, ''), NULLIF(stderr, ''), stdout), 300) END AS error
-            FROM job_instances WHERE node_id IN ($1, $2)
+            FROM job_instances WHERE node_id IN (@node_uuid, @node_key)
             ORDER BY job_id, queued_at DESC
         ), nj AS (
             SELECT ni.*, j.name, j.command_type, j.target_type, j.target_id, j.created_at
-            FROM ni JOIN jobs j ON j.id = ni.job_id{" WHERE " + " AND ".join(job_filters) if job_filters else ""}
+            FROM ni JOIN jobs j ON j.id = ni.job_id WHERE {" AND ".join(base) or "true"}
         )"""
     failed_only = status == "failed"
-    conditions = []
-    if failed_only:
-        conditions.append(failed)
-    else:
-        if status:
-            conditions.append(NODE_STATUS_CONDITIONS[status])
-        if hours_param and status != "running":
-            conditions.append(created)
-    where = (" WHERE " + " AND ".join(conditions)) if conditions else ""
-    total = await conn.fetchval(f"{node_jobs} SELECT COUNT(*) FROM nj{where}", *params)
-    counts = await conn.fetchrow(f"""{node_jobs}
+    where = _list_where(status, hours, [], created, NODE_STATUS_CONDITIONS, failed)
+    counts = dict(await conn.fetchrow(*_bind(f"""{node_jobs}
         SELECT COUNT(*) FILTER (WHERE {created}) AS total,
                COUNT(*) FILTER (WHERE {NODE_STATUS_CONDITIONS["running"]}) AS running,
                COUNT(*) FILTER (WHERE {NODE_STATUS_CONDITIONS["pending"]} AND {created}) AS pending,
                COUNT(*) FILTER (WHERE {NODE_STATUS_CONDITIONS["success"]} AND {created}) AS success,
                COUNT(*) FILTER (WHERE {failed}) AS failed,
                COUNT(*) FILTER (WHERE {NODE_STATUS_CONDITIONS["cancelled"]} AND {created}) AS cancelled
-        FROM nj""", *params)
-    order = "nj.finished DESC NULLS LAST" if failed_only else "nj.created_at DESC"
-    rows = await conn.fetch(f"""{node_jobs}
+        FROM nj""", values)))
+    order = "nj.finished DESC NULLS LAST, nj.job_id" if failed_only else "nj.created_at DESC, nj.job_id"
+    rows = await conn.fetch(*_bind(f"""{node_jobs}
         SELECT nj.*, COALESCE(n.hostname, g.name) AS target_name
         FROM nj
-        LEFT JOIN nodes n ON n.id::text = nj.target_id::text
-        LEFT JOIN groups g ON g.id::text = nj.target_id::text
-        {where}
-        ORDER BY {order} LIMIT ${len(params) + 1} OFFSET ${len(params) + 2}""", *params, limit, offset)
-    fleet = {r["job_id"]: r for r in await conn.fetch(
-        "SELECT job_id, total_instances, pending, queued, running, success, failed, cancelled "
-        "FROM job_summary WHERE job_id = ANY($1::uuid[])", [r["job_id"] for r in rows])} if rows else {}
+        LEFT JOIN nodes n ON n.id = nj.target_id
+        LEFT JOIN groups g ON g.id = nj.target_id
+        WHERE {where}
+        ORDER BY {order} LIMIT @limit OFFSET @offset""", values))
+    runs = await _run_counts(conn, [r["job_id"] for r in rows])
     jobs = []
     for r in rows:
-        f = fleet.get(r["job_id"])
-        job = {
-            "job_id": r["job_id"], "name": r["name"], "command_type": r["command_type"],
-            "target_type": r["target_type"], "target_id": r["target_id"], "created_at": r["created_at"],
-            "target_name": r["target_name"] or (str(r["target_id"])[:8] if r["target_id"] else "—"),
-            **{k: (f[k] if f else 0) for k in ("total_instances", "pending", "queued", "running", "success", "failed", "cancelled")},
-            "node_result": {"instance_id": r["id"], "status": r["status"], "exit_code": r["exit_code"],
-                            "started_at": r["started_at"], "finished_at": r["completed_at"], "error": r["error"]},
-        }
+        job = {**_job_row(r, runs),
+               "node_result": {"instance_id": r["id"], "status": r["status"], "exit_code": r["exit_code"],
+                               "started_at": r["started_at"], "finished_at": r["completed_at"], "error": r["error"]}}
         if failed_only:
             job.update(last_failed_at=r["finished"], last_error=r["error"])
         jobs.append(job)
-    return {"jobs": jobs, "total": total, "counts": dict(counts), "command_types": await _command_types(conn),
+    # the list's total is its tab's count: the same filters and window
+    return {"jobs": jobs, "total": counts[status or "total"], "counts": counts,
+            "command_types": await _command_types(conn),
             "node": {"id": str(node_row["id"]), "node_id": node_row["node_id"], "hostname": node_row["hostname"]}}
 
 
