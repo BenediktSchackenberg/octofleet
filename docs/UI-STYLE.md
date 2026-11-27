@@ -1,0 +1,56 @@
+# UI style guide
+
+How Octofleet pages look and read. The node page (`/nodes/<id>`) is the reference; every page that is changed moves to this style. The building blocks are in `frontend/src/components/ui/` – use them instead of hand-made boxes.
+
+Borrowed, on purpose:
+- **ConfigMgr Resource Explorer and Intune's property lists:** facts as label–value rows grouped by topic.
+- **Intune's device page:** a short action bar with an overflow menu.
+- **Puppet's node page:** the node's state up front, not spread over cards.
+
+## Principles
+
+1. **Each fact once.** A count lives in one place (the tab label, a badge or a row), not in a tile, a chip and a tab at the same time.
+2. **Sections, not boxes.** A page or tab is a sequence of sections. A section starts with a line above its title; there is no frame around it.
+3. **Facts in groups, read top to bottom.** Related facts form a group: *Processor*, *Memory*, one network adapter, *Microsoft Defender*. Each group is one column. Groups sit side by side only on wide screens, never with rows interleaved across columns.
+4. **Lists are tables, all alike.** Software, services, events, updates and the nodes list use the same table: header in small grey capitals, compact rows with hairlines, a line under the last row.
+5. **Quiet by default.** Colour carries state, not decoration: green good, red bad, amber needs attention. Badges are for the few things that need attention in the header (*Reboot pending*, *Failed jobs*), shown only when true.
+6. **Icons, not emojis.** lucide icons; OS marks with `OsIcon`.
+7. **Empty is one line.** No full-size "No data" boxes. A section that cannot have data on a node (Event log on Linux, Browsers) is left out; one that may have data later shows one line.
+
+## Building blocks
+
+| Component | Use |
+|---|---|
+| `Section` (`ui/facts.tsx`) | A topic of a page or tab. It has an optional icon, and an `action` link on the right (e.g. "Show all security findings →"). The line above its title is `border-foreground/25`, clearly stronger than the rows' hairlines (`border`). |
+| `FactGroups` + `FactGroup` | Groups of facts. `FactGroup` has a small grey title in capitals and leaves itself out when none of its rows has a value. `FactGroups` places groups in two columns from `xl` on. |
+| `Facts` | Label–value rows: a fixed label column (9.5 rem), the value right after it, truncated with a tooltip. Rows without a value are left out. |
+| `StateText` | A state as coloured text in a row: `good`, `bad`, `warn`. |
+| `Table` (`ui/table.tsx`) | Every list. Do not add boxes, large padding or own header styles around it. |
+| `INLINE_ICON`, `ColorDot` (`ui/inline-icon.tsx`) | An icon in running text; a coloured dot for a state (connected, link up). Inside a `Button` or `Badge` the icon goes in without a class. |
+| `OsIcon` (`ui/os-icon.tsx`) | The OS mark: the Windows logo in the text colour, the Linux penguin. |
+
+Long lists inside a section (active connections, health history) are collapsed with `<details>` and show their count in the summary.
+
+## Spacing
+
+| Between | Space |
+|---|---|
+| Sections of a tab | `space-y-14` on the tab content; the section has `pt-6` above its title, after the line |
+| Groups | `gap-y-9`, `gap-x-10` |
+| A group title and its rows | `mb-1.5` |
+| Sub-blocks inside a section (e.g. *Installed updates* → *Update history*) | `mt-10`, with the sub-heading in the group-title style |
+| Rows | `py-1.5`, `text-sm` |
+
+## Page header (a single object, e.g. a node)
+
+- **Name and state on one line:** the name, the favourite star, the state (*Online*/*Away*/*Offline*, kept current) and the attention badges.
+- **One line of facts below:** for a node, the OS, the agent version and the last report.
+- **At most four actions:**
+  - the frequent ones as small outline buttons (*Remote ▾*, *Collect inventory*, *Reboot*);
+  - everything else in the **⋯** menu;
+  - destructive actions in red, last.
+- **Tabs:** the `line` variant (underlined), one row, an icon on each tab. The tab label carries the count. It is coloured when the content needs attention, e.g. *Vulnerabilities* red for a critical finding, amber for a high one. A tab that can never have content on this object is left out. Retired tabs keep working as links (`useTabParam` with a `retired` map).
+
+## Texts
+
+Short and in sentence case. Every text goes through `t("…")` in en, de and es (see CONTRIBUTING.md). Explain a section in one sentence where its purpose is not obvious, as on the Sensors tab.

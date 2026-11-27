@@ -322,6 +322,7 @@ API_KEY="your-api-key"
 | Quick Start | [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md) |
 | Architecture | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
 | Configuration | [docs/CONFIGURATION.md](docs/CONFIGURATION.md) |
+| UI style guide | [docs/UI-STYLE.md](docs/UI-STYLE.md) |
 | **API Reference** | [docs/API-REFERENCE.md](docs/API-REFERENCE.md) • [Swagger UI](http://localhost:8080/docs) |
 | Security Center | [docs/SECURITY-CENTER.md](docs/SECURITY-CENTER.md) |
 | Events (security events, Windows event log, file audit) | [docs/EVENTS.md](docs/EVENTS.md) |
