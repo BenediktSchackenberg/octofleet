@@ -13,11 +13,14 @@ import { useCallback, useEffect, useState } from "react";
  *   again on popstate (Back/Forward to the same page with another tab).
  *
  * `param` lets nested tabs use their own parameter (e.g. a tab inside a node page tab).
+ * `retired` maps tabs a page no longer has to the tab that holds their content now: an old link or
+ * bookmark (`?tab=browser`) opens that tab, and the URL is rewritten to it.
  */
 export function useTabParam<T extends string>(
   defaultTab: T,
   tabs: readonly T[],
   param = "tab",
+  retired: Readonly<Record<string, T>> = {},
 ): [T, (tab: string) => void] {
   const [tab, setTab] = useState<T>(defaultTab);
 
@@ -26,7 +29,14 @@ export function useTabParam<T extends string>(
   useEffect(() => {
     const read = () => {
       const value = new URLSearchParams(window.location.search).get(param);
-      setTab(isTab(value) ? value : defaultTab);
+      const moved = value !== null && Object.prototype.hasOwnProperty.call(retired, value) ? retired[value] : null;
+      if (moved) {
+        const url = new URL(window.location.href);
+        if (moved === defaultTab) url.searchParams.delete(param);
+        else url.searchParams.set(param, moved);
+        window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+      }
+      setTab(moved ?? (isTab(value) ? value : defaultTab));
     };
     read();
     window.addEventListener("popstate", read);

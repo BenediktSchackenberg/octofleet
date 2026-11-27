@@ -29,13 +29,29 @@ test('Node page: tabs and sub-pages use icons instead of emojis', async ({ page,
   const tabs = page.getByRole('tablist').first().getByRole('tab');  // the page's tabs, not a tab's own
   await expect(tabs.first()).toBeVisible();
   const tabCount = await tabs.count();
-  expect(tabCount).toBeGreaterThanOrEqual(13);  // Overview … Monitoring
+  expect(tabCount).toBe(10);  // Browser, Timeline and Monitoring are sections of other tabs
   for (let i = 0; i < tabCount; i++) await expect(tabs.nth(i).locator('svg')).toHaveCount(1);
+  // two rows on purpose: Software starts a line of its own at the left edge, below the whole first row
+  // (each row may wrap within itself on narrow screens)
+  const box = async (name: RegExp) => (await page.getByRole('tab', { name }).boundingBox())!;
+  const [overview, events, software] = [await box(/^Overview/), await box(/^Events/), await box(/^Software/)];
+  expect(software.y).toBeGreaterThan(events.y);
+  expect(Math.round(software.x)).toBe(Math.round(overview.x));
   const search = page.getByRole('button', { name: 'Search for updates' });
   await expect(search).toBeVisible();
   await expect(search.locator('svg')).toHaveCount(1);
   await expect(page.getByRole('button', { name: /^Install/ }).first().locator('svg')).toHaveCount(1);
   await noEmoji(page);
+
+  // retired tabs: old links open the tab that holds their content now, and the URL follows
+  for (const [old, tab, heading] of [['monitoring', 'Security', 'Security sensors'], ['browser', 'Security', 'Browsers'],
+                                     ['history', 'Hardware', null]] as const) {
+    await page.goto(`/nodes/${hostname}?tab=${old}`, { waitUntil: 'domcontentloaded' });
+    await expect(page.getByRole('tab', { name: tab, exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(page).toHaveURL(new RegExp(`tab=${tab.toLowerCase()}`));
+    if (heading === 'Security sensors') await expect(page.getByRole('heading', { name: heading })).toBeVisible();
+    if (heading === 'Browsers') await expect(page.getByRole('heading', { name: heading })).toHaveCount(0);  // Linux node, no browser data
+  }
 
   // Services tab: the card title
   await page.goto(`/nodes/${hostname}?tab=services`, { waitUntil: 'domcontentloaded' });
