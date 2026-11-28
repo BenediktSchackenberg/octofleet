@@ -170,16 +170,22 @@ export function ManageTagsDialog({ nodeId, nodeTags, onTagsChanged }: Props) {
                 {allTags
                   .filter((t) => !currentTagIds.has(t.id))
                   .map((tag) => (
-                    <Badge
+                    <button
                       key={tag.id}
-                      variant="outline"
-                      className="gap-1 cursor-pointer hover:bg-accent"
-                      style={tag.color ? { borderColor: tag.color, color: tag.color } : {}}
+                      type="button"
                       onClick={() => handleAddTag(tag.id)}
+                      disabled={loading}
+                      className="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
                     >
-                      <Plus className="h-3 w-3" />
-                      {tag.name}
-                    </Badge>
+                      <Badge
+                        variant="outline"
+                        className="gap-1 cursor-pointer hover:bg-accent"
+                        style={tag.color ? { borderColor: tag.color, color: tag.color } : {}}
+                      >
+                        <Plus className="h-3 w-3" aria-hidden="true" />
+                        {tag.name}
+                      </Badge>
+                    </button>
                   ))}
               </div>
             ) : (

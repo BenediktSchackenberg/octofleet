@@ -301,6 +301,13 @@ export function useNodeDetails(nodeId: string) {
     }
   }
 
+  /** Reload only the node record (tags, group, removal state) - without the page's loading state,
+   *  which unmounts the page and would close an open dialog such as Manage tags. */
+  async function refreshNode() {
+    const res = await apiClient.richGet<NodeDetails>(`/nodes/${nodeId}`);
+    if (res.ok && res.data) setNode(res.data);
+  }
+
   async function fetchNodeDetails() {
     setLoading(true);
     try {
@@ -369,6 +376,6 @@ export function useNodeDetails(nodeId: string) {
     hwData, sysData, secData, netData, browserData, ramData, gpuList, nicsList,
     linuxUpdates, totalUpdatesCount,
     // Actions
-    refreshInventory, refreshUpdateState, collectInventory, collecting, fetchNodeDetails,
+    refreshInventory, refreshUpdateState, collectInventory, collecting, fetchNodeDetails, refreshNode,
   };
 }
