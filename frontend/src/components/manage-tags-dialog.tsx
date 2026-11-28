@@ -20,6 +20,9 @@ import { TagColorPicker } from "@/components/tag-color-picker";
 
 
 
+/** The server's limit (MAX_TAGS_PER_NODE in backend/routers/groups.py). */
+export const MAX_TAGS_PER_NODE = 10;
+
 interface TagInfo {
   id: string;
   name: string;
@@ -41,7 +44,10 @@ export function ManageTagsDialog({ nodeId, nodeTags, onTagsChanged }: Props) {
   const [newTagColor, setNewTagColor] = useState("#3b82f6");
   const [creating, setCreating] = useState(false);
 
+  const [error, setError] = useState<string | null>(null);
+
   const currentTagIds = new Set(nodeTags.map((t) => t.id));
+  const atLimit = nodeTags.length >= MAX_TAGS_PER_NODE;
 
   useEffect(() => {
     if (open) {
@@ -62,11 +68,13 @@ export function ManageTagsDialog({ nodeId, nodeTags, onTagsChanged }: Props) {
 
   async function handleAddTag(tagId: string) {
     setLoading(true);
+    setError(null);
     try {
-      const res = await apiClient.post(`/devices/${nodeId}/tags`, { tagIds: [tagId] }, { showErrorToast: false });
-      if (res) {
-        onTagsChanged();
-      }
+      const res = await apiClient.request(`/devices/${nodeId}/tags`, {
+        method: "POST", showErrorToast: false, body: JSON.stringify({ tagIds: [tagId] }), headers: { "Content-Type": "application/json" },
+      });
+      if (res.ok) onTagsChanged();
+      else setError(res.status === 409 ? t("tags.limitReached", { limit: MAX_TAGS_PER_NODE }) : res.error);
     } catch (e) {
       console.error("Failed to add tag:", e);
     } finally {
@@ -76,6 +84,7 @@ export function ManageTagsDialog({ nodeId, nodeTags, onTagsChanged }: Props) {
 
   async function handleRemoveTag(tagId: string) {
     setLoading(true);
+    setError(null);
     try {
       // the route needs the tag ids in the body: without them it answered 422 and the tag stayed
       const res = await apiClient.delete(`/devices/${nodeId}/tags`, {
@@ -133,7 +142,7 @@ export function ManageTagsDialog({ nodeId, nodeTags, onTagsChanged }: Props) {
         <div className="space-y-4 py-4">
           {/* Current tags */}
           <div>
-            <h4 className="text-sm font-medium mb-2">{t("tags.current")}</h4>
+            <h4 className="text-sm font-medium mb-2">{t("tags.currentCount", { count: nodeTags.length, limit: MAX_TAGS_PER_NODE })}</h4>
             {nodeTags.length > 0 ? (
               <div className="flex flex-wrap gap-2">
                 {nodeTags.map((tag) => (
@@ -165,6 +174,9 @@ export function ManageTagsDialog({ nodeId, nodeTags, onTagsChanged }: Props) {
           {/* Available tags */}
           <div>
             <h4 className="text-sm font-medium mb-2">{t("tags.available")}</h4>
+            {atLimit && (
+              <p className="text-sm text-muted-foreground mb-2">{t("tags.limitReached", { limit: MAX_TAGS_PER_NODE })}</p>
+            )}
             {allTags.filter((t) => !currentTagIds.has(t.id)).length > 0 ? (
               <div className="flex flex-wrap gap-2">
                 {allTags
@@ -174,7 +186,7 @@ export function ManageTagsDialog({ nodeId, nodeTags, onTagsChanged }: Props) {
                       key={tag.id}
                       type="button"
                       onClick={() => handleAddTag(tag.id)}
-                      disabled={loading}
+                      disabled={loading || atLimit}
                       className="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
                     >
                       <Badge
@@ -209,7 +221,7 @@ export function ManageTagsDialog({ nodeId, nodeTags, onTagsChanged }: Props) {
               />
               <Button
                 onClick={handleCreateTag}
-                disabled={creating || !newTagName.trim()}
+                disabled={creating || atLimit || !newTagName.trim()}
                 size="icon"
               >
                 {creating ? "..." : <Check className="h-4 w-4" />}
@@ -217,6 +229,8 @@ export function ManageTagsDialog({ nodeId, nodeTags, onTagsChanged }: Props) {
             </div>
           </div>
         </div>
+
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
 
         <DialogFooter>
           <Button variant="outline" onClick={() => setOpen(false)}>

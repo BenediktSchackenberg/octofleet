@@ -92,3 +92,60 @@ def test_rename_and_color_are_checked():
     assert requests.patch(f"{API}/tags/{tag['id']}", headers=HEADERS, timeout=10, json={"color": "green"}).status_code == 400
     assert requests.patch(f"{API}/tags/{tag['id']}", headers=HEADERS, timeout=10, json={"color": None}).status_code == 200
     assert requests.patch(f"{API}/tags/{uuid.uuid4()}", headers=HEADERS, timeout=10, json={"name": "x"}).status_code == 404
+
+
+LIMIT = 10  # MAX_TAGS_PER_NODE
+
+
+def _cleanup(tags):
+    for tag in tags:
+        requests.delete(f"{API}/tags/{tag['id']}", headers=HEADERS, timeout=10)
+
+
+def test_a_node_has_at_most_ten_tags(nodes):
+    node = nodes[0]
+    tags = [make_tag() for _ in range(LIMIT + 2)]
+    try:
+        url = f"{API}/devices/{node['id']}/tags"
+        r = requests.post(url, headers=HEADERS, timeout=10, json={"tagIds": [t["id"] for t in tags[:LIMIT]]})
+        assert r.status_code == 200 and r.json()["added"] == LIMIT, r.text
+        # an eleventh is refused, with what the dialog needs to say why
+        r = requests.post(url, headers=HEADERS, timeout=10, json={"tagIds": [tags[LIMIT]["id"]]})
+        assert r.status_code == 409, r.text
+        detail = r.json()["detail"]
+        assert (detail["code"], detail["limit"], detail["current"]) == ("tag_limit", LIMIT, LIMIT)
+        assert len(tags_of(node)) == LIMIT
+        # a tag the node already has is no addition; unknown ids are ignored
+        r = requests.post(url, headers=HEADERS, timeout=10, json={"tagIds": [tags[0]["id"], str(uuid.uuid4()), "x"]})
+        assert r.status_code == 200 and r.json()["added"] == 0, r.text
+        # several at once that would pass the limit: none is added
+        requests.delete(url, headers=HEADERS, timeout=10, json={"tagIds": [tags[0]["id"]]})
+        r = requests.post(url, headers=HEADERS, timeout=10, json={"tagIds": [tags[LIMIT]["id"], tags[LIMIT + 1]["id"]]})
+        assert r.status_code == 409 and len(tags_of(node)) == LIMIT - 1, r.text
+        # after removing one, one fits again
+        r = requests.post(url, headers=HEADERS, timeout=10, json={"tagIds": [tags[LIMIT]["id"]]})
+        assert r.status_code == 200 and r.json()["added"] == 1, r.text
+    finally:
+        _cleanup(tags)
+
+
+def test_bulk_tagging_skips_nodes_at_the_limit(nodes):
+    full, empty, _ = nodes
+    tags = [make_tag() for _ in range(LIMIT + 1)]
+    try:
+        r = requests.post(f"{API}/devices/{full['id']}/tags", headers=HEADERS, timeout=10,
+                          json={"tagIds": [t["id"] for t in tags[:LIMIT]]})
+        assert r.status_code == 200, r.text
+        extra = tags[LIMIT]
+        r = requests.post(f"{API}/tags/{extra['id']}/nodes", headers=HEADERS, timeout=10,
+                          json={"nodeIds": [full["id"], empty["id"]]})
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert (body["added"], body["alreadyTagged"], body["atLimit"], body["limit"]) == (1, 0, 1, LIMIT), body
+        assert body["atLimitNodes"] == [full["hostname"]]
+        assert extra["name"] not in tags_of(full) and extra["name"] in tags_of(empty)
+        # a node at the limit that already has the tag counts as already tagged, not as at the limit
+        r = requests.post(f"{API}/tags/{tags[0]['id']}/nodes", headers=HEADERS, timeout=10, json={"nodeIds": [full["id"]]})
+        assert (r.json()["alreadyTagged"], r.json()["atLimit"]) == (1, 0), r.text
+    finally:
+        _cleanup(tags)

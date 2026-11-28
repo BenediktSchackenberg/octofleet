@@ -140,10 +140,10 @@ See [Agent setup](AGENT-SETUP.md#what-the-windows-agent-reports-about-security) 
 | GET | `/api/v1/tags` | User: `groups:read` | All tags with where they are used: `device_count`, `dynamic_groups` (whose rule tests the tag), `jobs` (created for the tag) |
 | POST | `/api/v1/tags` | User: `groups:write` | Create tag (`name`, `color`) |
 | PATCH | `/api/v1/tags/{tag_id}` | User: `groups:write` | Rename (`name`) or recolour (`color`: `#RRGGBB` or null); dynamic group rules that test the tag follow the new name in the same transaction (`rulesUpdated`); 409 if the name is taken |
-| POST | `/api/v1/tags/{tag_id}/nodes` | User: `groups:write` | Tag many nodes: `{"nodeIds": [...]}` – UUIDs, node IDs or hostnames, one statement; returns `added`, `alreadyTagged`, `notFound`, and `dynamicGroups` (`added`/`removed`: members of dynamic groups whose rule tests tags, re-evaluated for these nodes at once) |
+| POST | `/api/v1/tags/{tag_id}/nodes` | User: `groups:write` | Tag many nodes: `{"nodeIds": [...]}` – UUIDs, node IDs or hostnames, one statement; returns `added`, `alreadyTagged`, `atLimit` (nodes that already have the most tags a node can have - 10 - and were skipped; `atLimitNodes`: up to 10 of their hostnames, `limit`), `notFound`, and `dynamicGroups` (`added`/`removed`: members of dynamic groups whose rule tests tags, re-evaluated for these nodes at once) |
 | DELETE | `/api/v1/tags/{tag_id}/nodes` | User: `groups:write` | Remove a tag from many nodes (`nodeIds` as above); `removed`, `notFound`, `dynamicGroups` |
 | DELETE | `/api/v1/tags/{tag_id}` | User: `groups:write` | Delete tag |
-| POST | `/api/v1/devices/{node_id}/tags` | User: `groups:write` | Assign tags to node (dynamic groups whose rule tests tags follow at once) |
+| POST | `/api/v1/devices/{node_id}/tags` | User: `groups:write` | Assign tags to node (dynamic groups whose rule tests tags follow at once). A node has at most 10 tags: tags that would pass that are refused with 409 (`detail`: `code: tag_limit`, `limit`, `current`), none of them added |
 | DELETE | `/api/v1/devices/{node_id}/tags` | User: `groups:write` | Remove tags from node (likewise) |
 | GET | `/api/v1/devices/{node_id}/groups` | - | Get node's groups |
 | GET | `/api/v1/devices/{node_id}/tags` | - | Get node's tags |

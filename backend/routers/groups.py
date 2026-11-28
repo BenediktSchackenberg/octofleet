@@ -501,6 +501,18 @@ async def update_tag(tag_id: str, data: Dict[str, Any], db: asyncpg.Pool = Depen
         return {"status": "updated", "tag": dict(row), "rulesUpdated": rules_updated}
 
 
+# A node has at most this many tags: enough to describe it, and a guard against a script that tags in a
+# loop. Nodes that had more before the limit keep them; only adding is refused until they are below it.
+MAX_TAGS_PER_NODE = 10
+
+
+def _tag_limit_error(current: int, adding: int) -> HTTPException:
+    return HTTPException(status_code=409, detail={
+        "code": "tag_limit", "limit": MAX_TAGS_PER_NODE, "current": current,
+        "message": f"A node can have at most {MAX_TAGS_PER_NODE} tags; it has {current}, "
+                   f"{adding} more would exceed the limit. Remove a tag first."})
+
+
 async def _tag_or_404(conn, tag_id: str):
     tag = await conn.fetchrow("SELECT id, name FROM tags WHERE id = $1", UUID(tag_id))
     if not tag:
@@ -517,11 +529,24 @@ async def tag_nodes(tag_id: str, data: Dict[str, Any], db: asyncpg.Pool = Depend
     async with db.acquire() as conn, conn.transaction():
         tag = await _tag_or_404(conn, tag_id)
         node_ids, missing = await _resolve_nodes(conn, refs)
+        # the nodes are locked while their tags are counted, so two requests cannot both pass the limit
+        await conn.execute("SELECT 1 FROM nodes WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE", node_ids)
+        at_limit = [r["hostname"] for r in await conn.fetch("""
+            SELECT n.hostname FROM nodes n
+            JOIN (SELECT node_id, count(*) AS c FROM device_tags WHERE node_id = ANY($1::uuid[]) GROUP BY node_id) t
+              ON t.node_id = n.id
+            WHERE t.c >= $3
+              AND NOT EXISTS (SELECT 1 FROM device_tags d WHERE d.node_id = n.id AND d.tag_id = $2)
+            ORDER BY n.hostname""", node_ids, tag["id"], MAX_TAGS_PER_NODE)]
         added = len(await conn.fetch("""
-            INSERT INTO device_tags (node_id, tag_id) SELECT DISTINCT unnest($1::uuid[]), $2::uuid
-            ON CONFLICT (node_id, tag_id) DO NOTHING RETURNING 1""", node_ids, tag["id"]))
+            INSERT INTO device_tags (node_id, tag_id)
+            SELECT DISTINCT n, $2::uuid FROM unnest($1::uuid[]) AS n
+            WHERE (SELECT count(*) FROM device_tags d WHERE d.node_id = n) < $3
+            ON CONFLICT (node_id, tag_id) DO NOTHING RETURNING 1""", node_ids, tag["id"], MAX_TAGS_PER_NODE))
         changes = await memberships.reevaluate(conn, set(node_ids), tag_rules_only=True)
-        return {"status": "ok", "tagId": tag_id, "added": added, "alreadyTagged": len(set(node_ids)) - added,
+        return {"status": "ok", "tagId": tag_id, "added": added,
+                "alreadyTagged": len(set(node_ids)) - added - len(at_limit),
+                "atLimit": len(at_limit), "atLimitNodes": at_limit[:10], "limit": MAX_TAGS_PER_NODE,
                 "notFound": missing, "dynamicGroups": {"added": changes["added"], "removed": changes["removed"]}}
 
 
@@ -551,31 +576,32 @@ async def delete_tag(tag_id: str, db: asyncpg.Pool = Depends(get_db)):
 
 @router.post("/devices/{node_id}/tags", dependencies=[Depends(require_user_permission("groups:write"))])
 async def add_device_tags(node_id: str, data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db)):
-    """Add tags to a device"""
+    """Add tags to a device (at most MAX_TAGS_PER_NODE; 409 with `code: tag_limit` beyond it)."""
     tag_ids = data.get("tagIds", [])
-    
     if not tag_ids:
         raise HTTPException(status_code=400, detail="tagIds array is required")
-    
-    async with db.acquire() as conn:
-        # Find node by node_id string
-        node = await conn.fetchrow("SELECT id FROM nodes WHERE node_id = $1 OR id::text = $1", node_id)
+    wanted = set()
+    for tag_id in tag_ids:
+        try:
+            wanted.add(UUID(str(tag_id)))
+        except ValueError:
+            continue
+
+    async with db.acquire() as conn, conn.transaction():
+        # locked while its tags are counted, so two requests cannot both pass the limit
+        node = await conn.fetchrow("SELECT id FROM nodes WHERE node_id = $1 OR id::text = $1 FOR UPDATE", node_id)
         if not node:
             raise not_found("Node", node_id)
-        
-        added = 0
-        for tag_id in tag_ids:
-            try:
-                await conn.execute("""
-                    INSERT INTO device_tags (node_id, tag_id)
-                    VALUES ($1, $2)
-                    ON CONFLICT (node_id, tag_id) DO NOTHING
-                """, node['id'], UUID(tag_id))
-                added += 1
-            except Exception:
-                pass
+        existing = {r["tag_id"] for r in await conn.fetch("SELECT tag_id FROM device_tags WHERE node_id = $1", node["id"])}
+        new = {r["id"] for r in await conn.fetch("SELECT id FROM tags WHERE id = ANY($1::uuid[])", list(wanted))} - existing
+        if new and len(existing) + len(new) > MAX_TAGS_PER_NODE:
+            raise _tag_limit_error(len(existing), len(new))
+        if new:
+            await conn.execute("""
+                INSERT INTO device_tags (node_id, tag_id) SELECT $1, unnest($2::uuid[])
+                ON CONFLICT (node_id, tag_id) DO NOTHING""", node["id"], list(new))
         await memberships.reevaluate(conn, [node['id']], tag_rules_only=True)
-        return {"status": "ok", "nodeId": node_id, "added": added}
+        return {"status": "ok", "nodeId": node_id, "added": len(new), "limit": MAX_TAGS_PER_NODE}
 
 
 @router.delete("/devices/{node_id}/tags", dependencies=[Depends(require_user_permission("groups:write"))])

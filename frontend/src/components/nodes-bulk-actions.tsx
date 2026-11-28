@@ -29,6 +29,7 @@ type Action = "addGroup" | "removeGroup" | "addTag" | "removeTag";
 interface GroupInfo { id: string; name: string; is_dynamic: boolean; parent_id: string | null; color: string | null; member_count: number }
 interface Result {
   added?: number; removed?: number; alreadyMembers?: number; alreadyIncluded?: unknown[]; movedFrom?: number; alreadyTagged?: number; notFound?: string[];
+  atLimit?: number; limit?: number;
   dynamicGroups?: { added: number; removed: number };
 }
 
@@ -88,6 +89,7 @@ function BulkDialog({ action, nodeIds, onClose, onDone }: {
       (r.alreadyMembers ?? r.alreadyTagged) ? b("resultAlready", { count: (r.alreadyMembers ?? r.alreadyTagged) as number }) : null,
       r.alreadyIncluded?.length ? b("resultIncluded", { count: r.alreadyIncluded.length }) : null,
       r.movedFrom ? b("resultMoved", { count: r.movedFrom }) : null,
+      r.atLimit ? b("resultAtLimit", { count: r.atLimit, limit: r.limit ?? 10 }) : null,
       r.notFound?.length ? b("resultNotFound", { count: r.notFound.length }) : null,
       r.dynamicGroups && (r.dynamicGroups.added || r.dynamicGroups.removed)
         ? b("resultDynamic", { added: r.dynamicGroups.added, removed: r.dynamicGroups.removed }) : null,
