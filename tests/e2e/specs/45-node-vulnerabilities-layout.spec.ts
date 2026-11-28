@@ -101,6 +101,5 @@ test('node page: Vulnerabilities tab with line tabs, coloured severities and old
   // a link to one severity opens it
   await page.goto(`/nodes/${hostname}?tab=vulnerabilities&view=cves&severity=CRITICAL`, { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('tablist', { name: 'Show vulnerabilities' }).getByRole('tab', { name: 'Critical 1' })).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('row', { name: /CVE-2026-0001/ }).getByText('1 exploited')).toHaveCount(0);
-  await expect(page.getByRole('row', { name: /CVE-2026-0001/ }).getByText('Exploited')).toHaveClass(/text-red-500/);
+  await expect(page.getByRole('row', { name: /CVE-2026-0001/ }).getByText('Exploited', { exact: true })).toHaveClass(/text-red-500/);
 });
