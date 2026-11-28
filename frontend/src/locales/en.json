@@ -1675,7 +1675,12 @@
       "message": "Message",
       "process": "Process",
       "memory": "Memory",
-      "user": "User"
+      "user": "User",
+      "interface": "Interface",
+      "state": "State",
+      "speed": "Speed",
+      "received": "Received",
+      "sent": "Sent"
     },
     "performance": {
       "cpuRamLive": "CPU & RAM live",
@@ -1770,7 +1775,9 @@
       "committed": "Committed",
       "commitLimit": "Commit limit",
       "cache": "Cached"
-    }
+    },
+    "showVirtual": "Show {count} virtual interfaces (containers, bridges)",
+    "hideVirtual": "Hide virtual interfaces"
   },
   "patchesPage": {
     "openOnNode": "Open on {node}",

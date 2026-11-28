@@ -1675,7 +1675,12 @@
       "message": "Meldung",
       "process": "Prozess",
       "memory": "Speicher",
-      "user": "Benutzer"
+      "user": "Benutzer",
+      "interface": "Schnittstelle",
+      "state": "Status",
+      "speed": "Geschwindigkeit",
+      "received": "Empfangen",
+      "sent": "Gesendet"
     },
     "performance": {
       "cpuRamLive": "CPU & RAM live",
@@ -1770,7 +1775,9 @@
       "committed": "Zugesichert",
       "commitLimit": "Zusicherungsgrenze",
       "cache": "Im Cache"
-    }
+    },
+    "showVirtual": "{count} virtuelle Schnittstellen anzeigen (Container, Bridges)",
+    "hideVirtual": "Virtuelle Schnittstellen ausblenden"
   },
   "patchesPage": {
     "openOnNode": "Offen auf {node}",
