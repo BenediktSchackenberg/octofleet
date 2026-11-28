@@ -1,3 +1,4 @@
+import ipaddress
 import json
 import logging
 import re
@@ -490,9 +491,67 @@ async def store_security(db: asyncpg.Pool, node_id_str: str, hostname: str, sec:
     return uuid
 
 
+# interfaces of the Linux agent that are not network adapters: loopback and the host ends of container links
+_LINUX_SKIP_INTERFACES = ("lo",)
+_LINUX_SKIP_PREFIXES = ("veth",)
+
+
+def linux_network_adapters(net: Dict[str, Any]) -> list:
+    """The Linux agent's network section (collect_network: `ip -j addr` interfaces, the default
+    gateway, the resolv.conf name servers) as adapters in the Windows agent's NetworkCollector format,
+    so network_current holds one format. The gateway and DNS servers go to the adapter whose IPv4
+    network holds the gateway (the first adapter with an IPv4 address if none does)."""
+    gateway = (net.get("defaultGateway") or "").strip()
+    dns = [d for d in (net.get("dnsServers") or []) if isinstance(d, str) and d]
+    adapters = []
+    for iface in net.get("interfaces") or []:
+        name = iface.get("name") if isinstance(iface, dict) else None
+        if not name or name in _LINUX_SKIP_INTERFACES or name.startswith(_LINUX_SKIP_PREFIXES):
+            continue
+        addresses = [a for a in iface.get("addresses") or [] if isinstance(a, dict) and a.get("address")]
+        state = str(iface.get("state") or "").upper()
+        adapters.append({
+            "name": name,
+            "status": {"UP": "Up", "DOWN": "Down", "LOWERLAYERDOWN": "Down"}.get(state, state.title() or None),
+            "macAddress": iface.get("mac"),
+            "mtu": iface.get("mtu"),
+            "ipv4Addresses": [{"address": a["address"], "prefixLength": a.get("prefixlen")}
+                              for a in addresses if a.get("family") == "inet"],
+            "ipv6Addresses": [a["address"] for a in addresses if a.get("family") == "inet6"],
+            "gateways": [],
+            "dnsServers": [],
+        })
+    if gateway or dns:
+        target = next((a for a in adapters if _holds(a, gateway)), None) \
+            or next((a for a in adapters if a["ipv4Addresses"]), None)
+        if target:
+            target["gateways"] = [gateway] if gateway else []
+            target["dnsServers"] = dns
+    return adapters
+
+
+def _holds(adapter: Dict[str, Any], gateway: str) -> bool:
+    """Whether one of the adapter's IPv4 networks holds the gateway."""
+    try:
+        gw = ipaddress.ip_address(gateway)
+    except ValueError:
+        return False
+    for a in adapter["ipv4Addresses"]:
+        try:
+            if gw in ipaddress.ip_interface(f"{a['address']}/{a['prefixLength']}").network:
+                return True
+        except ValueError:
+            continue
+    return False
+
+
 async def store_network(db: asyncpg.Pool, node_id_str: str, hostname: str, net: Dict[str, Any]):
-    """Store the network section of a Windows agent's inventory (NetworkCollector)."""
+    """Store the network section of an agent's inventory: the Windows agent's NetworkCollector format,
+    or the Linux agent's interfaces (turned into the same adapter format)."""
     uuid = await upsert_node(db, node_id_str, hostname)
+    adapters = net.get("networkInterfaces")
+    if adapters is None and "interfaces" in net:
+        adapters = linux_network_adapters(net)
     conns = net.get("connections")
     connections = conns.get("connections", []) if isinstance(conns, dict) else (conns or [])
     async with db.acquire() as conn:
@@ -501,7 +560,7 @@ async def store_network(db: asyncpg.Pool, node_id_str: str, hostname: str, net: 
             VALUES ($1, $2, $3, $4, NOW())
             ON CONFLICT (node_id) DO UPDATE SET adapters = EXCLUDED.adapters, connections = EXCLUDED.connections,
                 listening_ports = EXCLUDED.listening_ports, updated_at = NOW()
-        """, uuid, json.dumps(net.get("networkInterfaces") or []), json.dumps(connections),
+        """, uuid, json.dumps(adapters or []), json.dumps(connections),
             json.dumps(net.get("openPorts") or []))
     return uuid
 
@@ -632,7 +691,7 @@ async def submit_full(request: Request, data: Dict[str, Any], db: asyncpg.Pool =
     # the whole push (the agent would then report nothing at all)
     sections = (
         ("security", store_security, ("antivirus", "firewall", "tpm", "uac", "bitlocker", "localAdmins", "secureBoot", "deviceGuard", "appControl", "appLocker", *LINUX_SECURITY_KEYS)),
-        ("network", store_network, ("networkInterfaces", "connections", "openPorts")),
+        ("network", store_network, ("networkInterfaces", "connections", "openPorts", "interfaces")),
         ("browser", store_browser, ("users",)),
     )
     for name, store, keys in sections:

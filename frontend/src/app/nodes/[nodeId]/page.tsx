@@ -36,6 +36,7 @@ import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
 import { hwNumber, hwText } from "@/lib/hardware";
+import { adapterRows } from "@/lib/network";
 import { useRecentlyOpened } from "@/hooks/useRecentlyOpened";
 import { NodeRemovalBanner, RemoveNodeButton } from "@/components/node-removal";
 import { NodeVulnerabilities, nodeVulnerabilitiesHref, useNodeVulnerabilityCount } from "@/components/node-vulnerabilities";
@@ -286,6 +287,7 @@ export default function NodeDetailPage() {
   const { t } = useI18n();
   
   const { loading, node, history, hardware, software, hotfixes, system, security, network, browser, criticalCookies, events, eventsLoading, refreshing, collecting, collectInventory, linuxData, linuxUpdates, hwData, sysData, secData, netData, browserData, ramData, gpuList, nicsList, totalUpdatesCount, refreshInventory, refreshUpdateState, fetchNodeDetails } = useNodeDetails(nodeId);
+  const nicRows = adapterRows(nicsList, (netData as { adapters?: any[] }).adapters);
   // Linux nodes get the Linux agent's cards even without data (with a notice): a missing card
   // would look like a node with nothing to report, not like a collection problem.
   const nodeOsName = sysData.osName || node?.os_name || "";
@@ -1196,29 +1198,34 @@ export default function NodeDetailPage() {
             <Card>
               <CardHeader><CardTitle>{t("nodeDetail.networkAdapters")}</CardTitle></CardHeader>
               <CardContent>
-                {(nicsList.adapters?.length ?? 0) > 0 ? (
+                {nicRows.length > 0 ? (
                   <div className="space-y-4">
-                    {nicsList.adapters?.map((nic: any, i: number) => {
-                      const config = nicsList.configurations?.[nic.deviceId] || {};
-                      return (
+                    {nicRows.map((nic, i) => (
                         <div key={i} className="p-4 border rounded-lg">
                           <div className="flex items-center justify-between mb-2">
                             <p className="font-medium">{nic.name}</p>
-                            <Badge variant={nic.connectionStatus === "Connected" ? "default" : "secondary"}>
-                              {nic.connectionStatus}
-                            </Badge>
+                            {nic.status && (
+                              <Badge variant={nic.connected ? "default" : "secondary"}>
+                                {nic.status}
+                              </Badge>
+                            )}
                           </div>
                           <div className="grid grid-cols-2 gap-2 text-sm">
-                            <InfoRow label="MAC" value={nic.macAddress} />{/* i18n-ignore */}
-                            <InfoRow label={t("nodeDetail.speed")} value={nic.speedMbps ? `${nic.speedMbps} Mbps` : null} />
-                            <InfoRow label="IP" value={config.ipAddresses?.join(", ")} />
-                            <InfoRow label={t("nodeDetail.gateway")} value={config.gateways?.join(", ")} />
-                            <InfoRow label="DNS" value={config.dnsServers?.join(", ")} />{/* i18n-ignore */}
-                            <InfoRow label="DHCP" value={config.dhcpEnabled ? t("common.yes") : t("common.no")} />{/* i18n-ignore */}
+                            <InfoRow label="MAC" value={nic.mac} />{/* i18n-ignore */}
+                            {nic.mtu != null ? (
+                              <><InfoRow label="MTU" value={String(nic.mtu)} />{/* i18n-ignore */}</>
+                            ) : (
+                              <InfoRow label={t("nodeDetail.speed")} value={nic.speedMbps ? `${nic.speedMbps} Mbps` : null} />
+                            )}
+                            <InfoRow label="IP" value={nic.ips.join(", ")} />
+                            <InfoRow label={t("nodeDetail.gateway")} value={nic.gateways.join(", ")} />
+                            <InfoRow label="DNS" value={nic.dns.join(", ")} />{/* i18n-ignore */}
+                            {nic.dhcp != null && (
+                              <><InfoRow label="DHCP" value={nic.dhcp ? t("common.yes") : t("common.no")} />{/* i18n-ignore */}</>
+                            )}
                           </div>
                         </div>
-                      );
-                    })}
+                    ))}
                   </div>
                 ) : (
                   <p className="text-muted-foreground">{t("nodeDetail.noData")}</p>

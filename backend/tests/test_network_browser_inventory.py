@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from auth import CurrentUser, get_current_user
 from dependencies import get_db
 from main import app
-from routers.inventory import store_browser, store_network
+from routers.inventory import linux_network_adapters, store_browser, store_network
 
 # as the Windows agent sends them (NetworkCollector / BrowserCollector, camelCase)
 AGENT_NETWORK = {
@@ -18,6 +18,22 @@ AGENT_NETWORK = {
                     "connections": [{"localAddress": "10.0.0.5", "localPort": 50000, "remoteAddress": "10.0.0.1",
                                      "remotePort": 443, "state": "Established"}]},
     "networkInterfaces": [{"name": "Ethernet", "status": "Up", "ipv4Addresses": [{"address": "10.0.0.5", "prefixLength": 24}]}],
+}
+# as the Linux agent sends it (collect_network: `ip -j addr`, the default route, resolv.conf)
+LINUX_NETWORK = {
+    "interfaces": [
+        {"name": "lo", "mac": "00:00:00:00:00:00", "mtu": 65536, "state": "UNKNOWN",
+         "addresses": [{"family": "inet", "address": "127.0.0.1", "prefixlen": 8}]},
+        {"name": "br-1", "mac": "8a:f4:5c:f7:0c:31", "mtu": 1500, "state": "UP",
+         "addresses": [{"family": "inet", "address": "172.18.0.1", "prefixlen": 16}]},
+        {"name": "eth0", "mac": "00:15:5d:00:00:01", "mtu": 1500, "state": "UP",
+         "addresses": [{"family": "inet", "address": "10.0.0.4", "prefixlen": 24},
+                       {"family": "inet6", "address": "fe80::1", "prefixlen": 64}]},
+        {"name": "veth1a2b", "mac": "aa:bb:cc:dd:ee:ff", "mtu": 1500, "state": "UP", "addresses": []},
+        {"name": "eth1", "mac": "00:15:5d:00:00:02", "mtu": 9000, "state": "DOWN", "addresses": []},
+    ],
+    "defaultGateway": "10.0.0.1",
+    "dnsServers": ["10.0.0.2", "10.0.0.3"],
 }
 AGENT_BROWSER = {"users": [{
     "username": "alice", "userProfilePath": "C:\\Users\\alice",
@@ -49,6 +65,29 @@ class StoreTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(json.loads(adapters)[0]["name"], "Ethernet")
         self.assertEqual(json.loads(connections)[0]["remotePort"], 443)  # the list, not the summary object
         self.assertEqual(json.loads(ports)[0]["port"], 3389)
+
+    async def test_linux_interfaces_are_stored_as_adapters(self):
+        conn = AsyncMock()
+        with patch("routers.inventory.upsert_node", AsyncMock(return_value=uuid4())):
+            await store_network(_pool(conn), "HOST", "HOST", LINUX_NETWORK)
+        adapters = json.loads(conn.execute.call_args.args[2])
+        self.assertEqual([a["name"] for a in adapters], ["br-1", "eth0", "eth1"])  # no loopback, no veth
+        eth0 = adapters[1]
+        self.assertEqual(eth0["status"], "Up")
+        self.assertEqual(eth0["macAddress"], "00:15:5d:00:00:01")
+        self.assertEqual(eth0["ipv4Addresses"], [{"address": "10.0.0.4", "prefixLength": 24}])
+        self.assertEqual(eth0["ipv6Addresses"], ["fe80::1"])
+        # the gateway and DNS servers belong to the adapter whose network holds the gateway
+        self.assertEqual((eth0["gateways"], eth0["dnsServers"]), (["10.0.0.1"], ["10.0.0.2", "10.0.0.3"]))
+        self.assertEqual((adapters[0]["gateways"], adapters[0]["dnsServers"]), ([], []))
+        self.assertEqual((adapters[2]["status"], adapters[2]["mtu"]), ("Down", 9000))
+
+    def test_linux_gateway_outside_every_network_goes_to_the_first_addressed_adapter(self):
+        adapters = linux_network_adapters({**LINUX_NETWORK, "defaultGateway": "192.0.2.1"})
+        self.assertEqual([a["name"] for a in adapters if a["gateways"]], ["br-1"])
+        self.assertEqual(linux_network_adapters({"interfaces": [], "defaultGateway": ""}), [])
+        no_gateway = linux_network_adapters({**LINUX_NETWORK, "defaultGateway": "", "dnsServers": []})
+        self.assertFalse(any(a["gateways"] or a["dnsServers"] for a in no_gateway))
 
     async def test_browser_profiles_and_cookie_names(self):
         conn = AsyncMock()
