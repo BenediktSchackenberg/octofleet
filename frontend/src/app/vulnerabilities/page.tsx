@@ -158,8 +158,8 @@ export default function VulnerabilitiesPage() {
   useEffect(() => {
     if (!urlRestored) return;
     const params = new URLSearchParams();
-    if (activeTab !== "nodes") params.set("tab", activeTab);
-    if (activeTab === "nodes" && nodeSeverity) { params.set("tab", "nodes"); params.set("severity", nodeSeverity); }
+    params.set("tab", activeTab);
+    if (activeTab === "nodes" && nodeSeverity) params.set("severity", nodeSeverity);
     if (activeTab === "software" && expandedSoftware) params.set("software", expandedSoftware);
     if (lookedUpCve) params.set("cve", lookedUpCve);
     const query = params.toString();
