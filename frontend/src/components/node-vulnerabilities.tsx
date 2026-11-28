@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, Archive, Bug, ChevronDown, ChevronRight, Clock, ExternalLink, Flame, Loader2, RefreshCw } from "lucide-react";
+import { AlertTriangle, Archive, Bug, ChevronDown, ChevronRight, Clock, ExternalLink, Flame, ListFilter, Loader2, RefreshCw, X } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { formatDateTime, formatLocalDate, formatTime } from "@/lib/format";
 import { apiClient } from "@/lib/api-client";
@@ -667,7 +667,15 @@ function VulnerabilityGroups({ nodeId, groups }: { nodeId: string; groups: Vulne
 }
 
 /** One row per CVE, filtered by severity and search on the server, a page at a time. */
-function CveList({ nodeId, severity, query, version }: { nodeId: string; severity: string; query: string; version: number }) {
+function CveList({ nodeId, severity, query, version, total, onShowAll }: {
+  nodeId: string; severity: string; query: string;
+  /** reloads the list (a scan of the node finished) */
+  version: number;
+  /** all CVEs of the node, for "1 of 111 shown" */
+  total: number;
+  /** clears the severity and the search */
+  onShowAll: () => void;
+}) {
   const { t } = useI18n();
   // how many rows are shown, for this filter; another filter starts with one page again
   const filterKey = `${severity}|${query}`;
@@ -682,9 +690,27 @@ function CveList({ nodeId, severity, query, version }: { nodeId: string; severit
   if (!data) return <p className="text-sm text-muted-foreground animate-pulse">{t("nodes.vulnerabilities.loading")}</p>;
   const rows = data.vulnerabilities;
   const matching = data.matching ?? rows.length;
-  if (matching === 0) return <p className="text-sm text-muted-foreground">{t("nodes.vulnerabilities.noMatch")}</p>;
+  // A filtered list says so - which filters, how many of all - with one way back to all CVEs
+  const filters = [
+    severity !== "ALL" ? t(`nodes.vulnerabilities.severity.${severity.toLowerCase()}`) : null,
+    query.trim() ? t("nodes.vulnerabilities.searchFilter", { q: query.trim() }) : null,
+  ].filter(Boolean).join(", ");
+  const filtered = filters ? (
+    <p role="status" className="flex flex-wrap items-center gap-x-2 text-sm">
+      <ListFilter className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <span>{t("nodes.vulnerabilities.filteredLine", { shown: matching, total, filters })}</span>
+      <button type="button" onClick={onShowAll} className="text-blue-400 hover:underline">{t("nodes.vulnerabilities.showAll")}</button>
+    </p>
+  ) : null;
+  if (matching === 0) return (
+    <div className="space-y-2">
+      {filtered}
+      <p className="text-sm text-muted-foreground">{t("nodes.vulnerabilities.noMatch")}</p>
+    </div>
+  );
   return (
     <div className="space-y-3">
+      {filtered}
       <Table>
         <TableHeader>
           <TableRow>
@@ -929,16 +955,25 @@ export function NodeVulnerabilities({ nodeId }: { nodeId: string }) {
             ) : (
               <>
                 <div className="mt-4 mb-3 flex flex-wrap items-center gap-2">
-                  <input
-                    type="search"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder={t("nodes.vulnerabilities.search")}
-                    aria-label={t("nodes.vulnerabilities.search")}
-                    className="h-8 w-full rounded-md border bg-background px-3 text-sm sm:w-64"
-                  />
+                  <div className="relative w-full sm:w-64">
+                    <input
+                      type="search"
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                      placeholder={t("nodes.vulnerabilities.search")}
+                      aria-label={t("nodes.vulnerabilities.search")}
+                      className={`h-8 w-full rounded-md border bg-background px-3 pr-8 text-sm ${search ? "border-foreground/40" : ""}`}
+                    />
+                    {search && (
+                      <button type="button" onClick={() => { setSearch(""); setQuery(""); }} aria-label={t("nodes.vulnerabilities.clearSearch")}
+                        className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground">
+                        <X className="size-3.5" aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
                 </div>
-                <CveList nodeId={nodeId} severity={filter} query={query} version={version} />
+                <CveList nodeId={nodeId} severity={filter} query={query} version={version} total={data.count}
+                  onShowAll={() => { setSearch(""); setQuery(""); setFilterState("ALL"); writeFilterToUrl("ALL", ""); }} />
               </>
             )}
           </>

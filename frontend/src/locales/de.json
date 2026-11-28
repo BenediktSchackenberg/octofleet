@@ -399,7 +399,7 @@
       "software": "Software",
       "published": "Veröffentlicht",
       "showMore": "{count} weitere anzeigen (noch {remaining})",
-      "showAll": "Alle {count} anzeigen",
+      "showAll": "Alle CVEs anzeigen",
       "showInTab": "Schwachstellen anzeigen",
       "viewGroups": "Nach Update",
       "viewCves": "Alle CVEs",
@@ -458,7 +458,10 @@
       "kernelVersion": "Version",
       "oldKernels": "Ältere Kernel, nicht laufend ({count})",
       "oldKernelsHint": "Installiert, aber nicht laufend – ihre CVEs werden nicht gezählt. Das Entfernen ihrer Pakete beseitigt sie.",
-      "oldKernelsShow": "Die {count} Kernel anzeigen"
+      "oldKernelsShow": "Die {count} Kernel anzeigen",
+      "filteredLine": "{shown} von {total} CVEs angezeigt, gefiltert nach {filters}.",
+      "searchFilter": "Suche „{q}“",
+      "clearSearch": "Suche leeren"
     },
     "removal": {
       "button": "Node entfernen…",

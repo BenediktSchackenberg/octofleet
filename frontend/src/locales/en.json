@@ -399,7 +399,7 @@
       "software": "Software",
       "published": "Published",
       "showMore": "Show {count} more ({remaining} left)",
-      "showAll": "Show all {count}",
+      "showAll": "Show all CVEs",
       "showInTab": "Show vulnerabilities",
       "viewGroups": "By update",
       "viewCves": "All CVEs",
@@ -458,7 +458,10 @@
       "kernelVersion": "Version",
       "oldKernels": "Older kernels, not running ({count})",
       "oldKernelsHint": "Installed but not running, so their CVEs are not counted. Removing their packages clears them.",
-      "oldKernelsShow": "Show the {count} kernels"
+      "oldKernelsShow": "Show the {count} kernels",
+      "filteredLine": "{shown} of {total} CVEs shown, filtered by {filters}.",
+      "searchFilter": "search \"{q}\"",
+      "clearSearch": "Clear the search"
     },
     "removal": {
       "button": "Remove node…",

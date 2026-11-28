@@ -93,6 +93,15 @@ test('node page: Vulnerabilities tab with line tabs, coloured severities and old
   await expect(panel.getByRole('row', { name: /CVE-2026-0001/ })).toHaveCount(0);
   await expect(page).toHaveURL(/q=linux/);
   expect(listRequests.some((u) => u.searchParams.get('q') === 'linux')).toBeTruthy();
+  // a filtered list says so, and one click shows all again
+  await expect(panel.getByText('1 of 3 CVEs shown, filtered by search "linux".')).toBeVisible();
+  await page.goto(`/nodes/${hostname}?tab=vulnerabilities&view=cves&q=CVE-2026-0002&severity=HIGH`, { waitUntil: 'domcontentloaded' });
+  await expect(page.getByText('1 of 3 CVEs shown, filtered by High, search "CVE-2026-0002".')).toBeVisible();
+  await page.getByRole('button', { name: 'Show all CVEs' }).click();
+  await expect(page.getByRole('row', { name: /CVE-2026-0001/ })).toBeVisible();
+  await expect(page.getByRole('searchbox', { name: 'Search CVE or software' })).toHaveValue('');
+  await expect(page.getByText(/CVEs shown, filtered by/)).toHaveCount(0);
+  await expect(page).not.toHaveURL(/severity=|q=/);
 
   // icons, not emojis
   const text = await panel.innerText();
