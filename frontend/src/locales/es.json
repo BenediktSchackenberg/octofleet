@@ -1292,7 +1292,13 @@
     "partitionSize": "{total} MB",
     "partitionNoFileSystem": "sin sistema de archivos",
     "headerGroups": "Grupos",
-    "headerTags": "Etiquetas"
+    "headerTags": "Etiquetas",
+    "eventsErrors": "{count} críticos o errores",
+    "eventsWarnings": "{count} advertencias",
+    "eventsSecurity": "{count} de seguridad",
+    "eventsTotal": "{count} en total",
+    "eventLogColumn": "Registro",
+    "eventsShown": "Los {shown} eventos más recientes de {total}"
   },
   "navGroups": {
     "fleet": "Flota",

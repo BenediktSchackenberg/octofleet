@@ -30,6 +30,7 @@ interface GroupMember {
   /** a member of this group itself; otherwise it comes through the sub-groups in `via` */
   direct: boolean;
   via: string[];
+  tags?: Array<{ id: string; name: string; color: string | null }>;
 }
 
 interface GroupDetail {
@@ -210,6 +211,7 @@ export default function GroupDetailPage() {
             <TableHeader>
               <TableRow>
                 <TableHead>{t("nodes.hostname")}</TableHead>
+                <TableHead>{t("nodeDetail.headerTags")}</TableHead>
                 <TableHead>{t("common.status")}</TableHead>
                 <TableHead>{t("nodes.os")}</TableHead>
                 <TableHead>{t("nodes.lastSeen")}</TableHead>
@@ -224,6 +226,16 @@ export default function GroupDetailPage() {
                   <TableRow key={m.id} className="cursor-pointer" onClick={() => router.push(`/nodes/${m.node_id}`)}>
                     <TableCell>
                       <Link href={`/nodes/${m.node_id}`} onClick={(e) => e.stopPropagation()} className="font-medium hover:underline">{m.hostname}</Link>
+                    </TableCell>
+                    <TableCell>
+                      {(m.tags ?? []).length === 0 ? <span className="text-muted-foreground">-</span> : (
+                        <span className="flex flex-wrap gap-x-2">
+                          {(m.tags ?? []).map((tag) => (
+                            <Link key={tag.id} href={`/nodes?tag=${encodeURIComponent(tag.name)}`} onClick={(e) => e.stopPropagation()}
+                              className="hover:underline" style={tag.color ? { color: tag.color } : undefined}>{tag.name}</Link>
+                          ))}
+                        </span>
+                      )}
                     </TableCell>
                     <TableCell className={CONTACT_TEXT[state]}>{t(state === "away" ? "groupDetail.away" : `common.${state}`)}</TableCell>
                     <TableCell className="text-muted-foreground">
