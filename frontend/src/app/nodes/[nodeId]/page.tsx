@@ -883,9 +883,10 @@ export default function NodeDetailPage() {
 
           {/* Performance Tab */}
           <TabsContent value="performance" className="space-y-14">
-            {node && <PerformanceTab nodeId={node.node_id} highlight={searchParams.get("highlight")} />}
-            {/* Linux agent: values from the last inventory (load, swap, logical CPUs, memory) */}
-            {isLinuxNode && (
+            {/* Linux agent: values from the last inventory (load, swap, logical CPUs, memory) - under the
+                Overview sub-tab only, not under Logs, Processes, Network and Agent */}
+            {node && <PerformanceTab nodeId={node.node_id} highlight={searchParams.get("highlight")} eventLog={!isLinuxNode} overviewExtra={
+              isLinuxNode ? (<div className="space-y-4">
               <>
                 <p className="text-sm text-muted-foreground">{t("nodeDetail.lastInventorySnapshot")}</p>
               {linuxData?.performance ? (
@@ -972,7 +973,7 @@ export default function NodeDetailPage() {
                 </Card>
               )}
               </>
-            )}
+              </div>) : undefined} />}
           </TabsContent>
 
           {/* Software Tab */}

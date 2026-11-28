@@ -1,4 +1,5 @@
 "use client";
+import type React from "react";
 
 import { useI18n } from "@/lib/i18n-context";
 import { useTabParam } from "@/hooks/useTabParam";
@@ -103,9 +104,14 @@ interface Props {
   nodeId: string;
   /** cpu / ram / disk: the metric the dashboard flagged (?highlight=), marked with its threshold */
   highlight?: string | null;
+  /** more content for the Overview sub-tab only (the Linux agent's last inventory snapshot) */
+  overviewExtra?: React.ReactNode;
+  /** Windows event log entries come only from the Windows agent: without them (Linux) the Logs
+   *  sub-tab and the Recent events card are left out */
+  eventLog?: boolean;
 }
 
-export function PerformanceTab({ nodeId, highlight }: Props) {
+export function PerformanceTab({ nodeId, highlight, overviewExtra, eventLog = true }: Props) {
   const { t } = useI18n();
   const [connected, setConnected] = useState(false);
   const [connecting, setConnecting] = useState(true);
@@ -369,7 +375,7 @@ export function PerformanceTab({ nodeId, highlight }: Props) {
 
       {/* Sub-Tabs */}
       <div className="flex gap-1 border-b">
-        {(['overview', 'logs', 'processes', 'network', 'agent'] as const).map(tab => (
+        {(['overview', 'logs', 'processes', 'network', 'agent'] as const).filter((tab) => eventLog || tab !== 'logs').map(tab => (
           <button
             key={tab}
             onClick={() => setActiveTab(tab)}
@@ -554,8 +560,8 @@ export function PerformanceTab({ nodeId, highlight }: Props) {
               </CardContent>
             </Card>
 
-            {/* Recent Logs */}
-            <Card>
+            {/* Recent Logs (Windows event log) */}
+            {eventLog && <Card>
               <CardHeader className="pb-2">
                 <CardTitle className="text-lg">{t("nodeTools.performance.recentEvents")}</CardTitle>
               </CardHeader>
@@ -573,7 +579,7 @@ export function PerformanceTab({ nodeId, highlight }: Props) {
                   {logs.length === 0 && <p className="text-muted-foreground text-sm">{t("nodeTools.noLogs")}</p>}
                 </div>
               </CardContent>
-            </Card>
+            </Card>}
           </div>
           {/* CPU cores and memory details from the live data (Windows agent) */}
           {system && (system.cpuCores?.length || system.memory) && (
@@ -618,11 +624,12 @@ export function PerformanceTab({ nodeId, highlight }: Props) {
               )}
             </div>
           )}
+          {overviewExtra}
         </div>
       )}
 
       {/* Logs Tab */}
-      {activeTab === 'logs' && (
+      {activeTab === 'logs' && eventLog && (
         <Card>
           <CardHeader className="pb-2">
             <div className="flex items-center justify-between">
