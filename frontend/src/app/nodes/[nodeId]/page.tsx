@@ -286,7 +286,7 @@ export default function NodeDetailPage() {
   const { hasPermission } = useAuth();
   const { t } = useI18n();
   
-  const { loading, node, history, hardware, software, hotfixes, system, security, network, browser, criticalCookies, events, eventsLoading, refreshing, collecting, collectInventory, linuxData, linuxUpdates, hwData, sysData, secData, netData, browserData, ramData, gpuList, nicsList, totalUpdatesCount, refreshInventory, refreshUpdateState, fetchNodeDetails } = useNodeDetails(nodeId);
+  const { loading, node, history, hardware, software, hotfixes, system, security, network, browser, criticalCookies, events, eventsLoading, refreshing, collecting, collectInventory, linuxData, linuxUpdates, hwData, sysData, secData, netData, browserData, ramData, gpuList, nicsList, totalUpdatesCount, refreshInventory, refreshUpdateState, fetchNodeDetails, refreshNode } = useNodeDetails(nodeId);
   const nicRows = adapterRows(nicsList, (netData as { adapters?: any[] }).adapters);
   // Linux nodes get the Linux agent's cards even without data (with a notice): a missing card
   // would look like a node with nothing to report, not like a collection problem.
@@ -411,7 +411,7 @@ export default function NodeDetailPage() {
               <ManageTagsDialog 
                 nodeId={node.id} 
                 nodeTags={node.tags} 
-                onTagsChanged={fetchNodeDetails} 
+                onTagsChanged={refreshNode} 
               />
             )}
             <Link href={`/nodes/${nodeId}/terminal`}>
@@ -450,7 +450,7 @@ export default function NodeDetailPage() {
                 <Zap className="h-4 w-4 mr-1" /> {t("nodeDetail.startJob")}
               </Button>
             </Link>
-            {node && <MoveToGroupButton nodeId={String(node.id)} onMoved={fetchNodeDetails} />}
+            {node && <MoveToGroupButton nodeId={String(node.id)} onMoved={refreshNode} />}
             <Link href={`/reports?node=${nodeId}`}>
               <Button variant="outline" className="bg-slate-500/10 border-slate-500 text-slate-400 hover:bg-slate-500/20">
                 <FileText className="h-4 w-4 mr-1" /> {t("nodeDetail.generateReport")}
