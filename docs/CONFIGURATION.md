@@ -69,6 +69,8 @@ Vulnerability numbers (dashboard, vulnerabilities page, sidebar badges) come fro
 
 OSV advisories are cached in the database (table `osv_advisories`): a later scan downloads an advisory again only when OSV reports a different change date for it, or when the entry is older than 30 days, so repeated scans need a few requests instead of one per advisory. The first scan after an update fills the cache. **Vulnerabilities → Scan history → OSV advisory cache** shows the entries and offers (with `settings:write`):
 
+Findings of package versions that no node has any more are deleted at the end of every fleet scan (in id ranges of 100,000; findings a remediation job points at stay). They were kept as `stale` and never deleted, so the `vulnerabilities` table grew with every kernel and package update - 3.56 million rows (7 GB) on a test installation with 9 nodes after a month. When a purge removes most of the table, which happens once after upgrading, the table is compacted (`VACUUM FULL`; it is locked for a few seconds while the remaining rows are copied) so the space goes back to the file system.
+
 - **Verify (50 random):** downloads 50 random cached advisories again and compares them; entries that differ are corrected, removed advisories are dropped.
 - **Full scan without cache:** a scan that downloads and stores every advisory again.
 - **Clear cache:** deletes all entries; the next scan downloads everything again.
