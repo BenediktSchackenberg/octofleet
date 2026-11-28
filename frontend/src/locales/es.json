@@ -462,7 +462,16 @@
       "filteredLine": "Se muestran {shown} de {total} CVEs, filtradas por {filters}.",
       "searchFilter": "búsqueda «{q}»",
       "clearSearch": "Borrar la búsqueda",
-      "updateCves": "CVEs ({count})"
+      "updateCves": "CVEs ({count})",
+      "updateCves": "CVEs ({count})",
+      "fixOfferedColumn": "Corrección ofrecida en",
+      "offeredVersion": "Versión ofrecida",
+      "fixesColumn": "Corrige",
+      "fixOfferedLine": "La corrección se ofrece en {fix} de {total} nodos: su gestor de paquetes la instalaría ahora.",
+      "fixNotOfferedLine": "Todavía no se ofrece a ningún nodo una versión que corrija estas CVEs.",
+      "updateWithoutFixLine": "A {count} nodos más se les ofrece una actualización que aún no las corrige.",
+      "installHint": "Instálela en la pestaña Actualizaciones del nodo o en",
+      "fleetUpdatesLink": "Parches → Actualizaciones de la flota"
     },
     "removal": {
       "button": "Eliminar nodo…",
@@ -861,7 +870,15 @@
     "colDescription": "Descripción",
     "othersCount": "{count} más",
     "updatesHint": "Las 20 actualizaciones con más CVEs. Abra una para ver sus CVEs y los nodos afectados.",
-    "lookUpHint": "Buscar esta CVE en toda la flota"
+    "lookUpHint": "Buscar esta CVE en toda la flota",
+    "fixesGroup": "Correcciones",
+    "updateOffered": "Actualización ofrecida",
+    "updateOfferedValue": "{nodes} nodos · {updates} actualizaciones vulnerables",
+    "noOffered": "No se ofrece a ningún nodo una actualización para un paquete vulnerable.",
+    "viewMostCves": "Más CVEs",
+    "viewOffered": "Actualización ofrecida",
+    "colOffered": "Ofrecida en",
+    "offeredHint": "Actualizaciones vulnerables para las que el gestor de paquetes de los nodos ofrece ahora una actualización. Abra una para ver qué CVEs corrige la versión ofrecida."
   },
   "vulnerabilityScan": {
     "running": "Análisis en curso desde las {time} ({minutes} min): {checked} de {total} versiones de software comprobadas. Las cifras pueden estar incompletas hasta que termine.",

@@ -72,6 +72,13 @@ interface SoftwareVulnInfo {
   affected_nodes: number;
 }
 
+/** Vulnerable updates the nodes are offered an update for now (GET /vulnerabilities/fix-offered) */
+interface FixOffered {
+  nodes: number;
+  updates: number;
+  software: Array<SoftwareVulnInfo & { update_offered_nodes: number }>;
+}
+
 interface ScanHistory {
   id: number;
   started_at: string;
@@ -138,6 +145,9 @@ export default function VulnerabilitiesPage() {
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<Tab>("nodes");
   const [expandedSoftware, setExpandedSoftware] = useState<string | null>(null);
+  // Updates tab: the most CVEs, or only those the nodes are offered an update for (?view=offered)
+  const [updatesView, setUpdatesView] = useState<"cves" | "offered">("cves");
+  const [fixOffered, setFixOffered] = useState<FixOffered | null>(null);
   // Nodes tab: only the nodes with critical / high CVEs (?severity=, from the dashboard and the summary)
   const [nodeSeverity, setNodeSeverity] = useState<"critical" | "high" | null>(null);
   const severityQuery = nodeSeverity ? `&severity=${nodeSeverity}` : "";
@@ -150,6 +160,7 @@ export default function VulnerabilitiesPage() {
     const tab = params.get("tab");
     if (tab && (TABS as readonly string[]).includes(tab)) setActiveTab(tab as Tab);
     setExpandedSoftware(params.get("software"));
+    if (params.get("view") === "offered") setUpdatesView("offered");
     setLookedUpCve(params.get("cve"));
     const severity = params.get("severity");
     setNodeSeverity(severity === "critical" || severity === "high" ? severity : null);
@@ -160,11 +171,24 @@ export default function VulnerabilitiesPage() {
     const params = new URLSearchParams();
     params.set("tab", activeTab);
     if (activeTab === "nodes" && nodeSeverity) params.set("severity", nodeSeverity);
+    if (activeTab === "software" && updatesView === "offered") params.set("view", "offered");
     if (activeTab === "software" && expandedSoftware) params.set("software", expandedSoftware);
     if (lookedUpCve) params.set("cve", lookedUpCve);
     const query = params.toString();
     window.history.replaceState(null, "", query ? `?${query}` : window.location.pathname);
-  }, [urlRestored, activeTab, expandedSoftware, lookedUpCve, nodeSeverity]);
+  }, [urlRestored, activeTab, expandedSoftware, lookedUpCve, nodeSeverity, updatesView]);
+
+  // What the nodes are offered changes when they report their update lists (about hourly): on load
+  // and every five minutes, not with every refresh of the numbers (0.6 s at 10,000 nodes).
+  useEffect(() => {
+    const load = async () => {
+      const res = await apiClient.get<FixOffered>(`/vulnerabilities/fix-offered?limit=50`, { showErrorToast: false });
+      if (res) setFixOffered(res);
+    };
+    load();
+    const interval = setInterval(load, 300000);
+    return () => clearInterval(interval);
+  }, []);
 
   const fetchData = async () => {
     try {
@@ -291,6 +315,13 @@ export default function VulnerabilitiesPage() {
           <FactGroup title={p("cvesBySeverity")} items={[
             severityRow("CRITICAL"), severityRow("HIGH"), severityRow("MEDIUM"), severityRow("LOW"),
           ]} />
+          <FactGroup title={p("fixesGroup")} items={[
+            [p("updateOffered"), fixOffered === null ? "…" : fixOffered.nodes === 0
+              ? <span className="text-muted-foreground">{p("noOffered")}</span>
+              : <button type="button" className="text-green-500 hover:underline" onClick={() => { setUpdatesView("offered"); setActiveTab("software"); }}>
+                  {p("updateOfferedValue", { nodes: fixOffered.nodes, updates: fixOffered.updates })}
+                </button>],
+          ]} />
           <FactGroup title={p("fleetGroup")} items={[
             [p("affectedNodes"), String(summary?.affected_nodes ?? 0)],
             [p("lastScanLabel"), lastScan?.completed_at ? formatTime(lastScan.completed_at) : p("noScans")],
@@ -396,9 +427,15 @@ export default function VulnerabilitiesPage() {
           {/* Updates: the 20 with the most CVEs; a row opens its CVEs and the nodes it is installed on */}
           {activeTab === "software" && (
             <div className="space-y-3">
-              <p className="text-sm text-muted-foreground">{p("updatesHint")}</p>
-              {softwareVulns.length === 0 ? (
-                <p className="text-sm text-muted-foreground">{p("noVulnerablePackages")}</p>
+              <Tabs value={updatesView} onValueChange={(value) => { setUpdatesView(value as "cves" | "offered"); setExpandedSoftware(null); }}>
+                <TabsList aria-label={p("tabSoftware")}>
+                  <TabsTrigger value="cves">{p("viewMostCves")}</TabsTrigger>
+                  <TabsTrigger value="offered">{p("viewOffered")} <span className="text-muted-foreground">{fixOffered?.updates ?? ""}</span></TabsTrigger>
+                </TabsList>
+              </Tabs>
+              <p className="text-sm text-muted-foreground">{updatesView === "offered" ? p("offeredHint") : p("updatesHint")}</p>
+              {(updatesView === "offered" ? fixOffered?.software ?? [] : softwareVulns).length === 0 ? (
+                <p className="text-sm text-muted-foreground">{updatesView === "offered" ? p("noOffered") : p("noVulnerablePackages")}</p>
               ) : (
                 <Table>
                   <TableHeader>
@@ -408,10 +445,11 @@ export default function VulnerabilitiesPage() {
                       <TableHead>{p("colBySeverity")}</TableHead>
                       <TableHead>{p("maxCvss")}</TableHead>
                       <TableHead className="text-right">{p("nodes")}</TableHead>
+                      {updatesView === "offered" && <TableHead className="text-right">{p("colOffered")}</TableHead>}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {softwareVulns.map((sw) => {
+                    {(updatesView === "offered" ? fixOffered?.software ?? [] : softwareVulns).map((sw) => {
                       const key = `${sw.software_name}|${sw.software_version}`;
                       const expanded = expandedSoftware === key;
                       const worst = worstSeverity(sw.max_severity, sw.max_cvss);
@@ -437,12 +475,15 @@ export default function VulnerabilitiesPage() {
                           </TableCell>
                           <TableCell className="font-mono"><CvssScore score={sw.max_cvss} vector={sw.max_cvss_vector} /></TableCell>
                           <TableCell className="text-right">{sw.affected_nodes}</TableCell>
+                          {updatesView === "offered" && (
+                            <TableCell className="text-right text-green-500">{(sw as SoftwareVulnInfo & { update_offered_nodes?: number }).update_offered_nodes ?? 0}</TableCell>
+                          )}
                         </TableRow>,
                         expanded && (
                           <TableRow key={`${key}-open`} className="hover:bg-transparent">
-                            <TableCell colSpan={5} className="whitespace-normal">
+                            <TableCell colSpan={updatesView === "offered" ? 6 : 5} className="whitespace-normal">
                               <div className="space-y-8 py-2 pl-6">
-                                <UpdateCves unit={sw.software_name} version={sw.software_version} />
+                                <UpdateCves unit={sw.software_name} version={sw.software_version} affectedNodes={sw.affected_nodes} />
                                 <UpdateNodes unit={sw.software_name} version={sw.software_version} />
                               </div>
                             </TableCell>

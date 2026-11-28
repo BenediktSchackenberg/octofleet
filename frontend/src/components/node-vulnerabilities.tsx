@@ -26,6 +26,8 @@ export interface NodeVulnerability {
   fix_status?: "fixed" | "none" | "unknown";
   /** Fleet views: the number of nodes the CVE affects. */
   affected_nodes?: number;
+  /** Fleet views: on how many of them the package manager offers the fixed version now. */
+  fix_offered_nodes?: number;
   /** Microsoft reports the CVE as exploited (Windows itself, MSRC). */
   exploited?: boolean;
 }
@@ -40,6 +42,9 @@ interface NodeVulnerabilitiesResponse {
   count: number;
   severity_counts?: SeverityCounts;
   matching?: number;
+  /** One update across the fleet: nodes offered a version of it, and nodes where that version fixes a CVE. */
+  update_offered_nodes?: number;
+  fix_offered_nodes?: number;
 }
 
 /** CVEs of one node that one update fixes (source package on Linux, product on Windows). */
@@ -355,7 +360,7 @@ function KernelBadge({ state }: { state: VulnerabilityGroup["kernel_state"] }) {
 }
 
 /** The CVEs of one update across all nodes (vulnerabilities page, "by software"), loaded when expanded. */
-export function UpdateCves({ unit, version }: { unit: string; version: string }) {
+export function UpdateCves({ unit, version, affectedNodes }: { unit: string; version: string; affectedNodes?: number }) {
   const { t } = useI18n();
   const [shown, setShown] = useState(PAGE_SIZE);
   const { data, failed } = useApi<NodeVulnerabilitiesResponse>(
@@ -365,6 +370,20 @@ export function UpdateCves({ unit, version }: { unit: string; version: string })
   const rows = data.vulnerabilities;
   return (
     <div className="space-y-2">
+      {/* whether the fix can be installed now: what the nodes' package managers offer */}
+      <p className="text-sm">
+        {(data.fix_offered_nodes ?? 0) > 0 ? (
+          <span className="text-green-500">{t("nodes.vulnerabilities.fixOfferedLine", { fix: data.fix_offered_nodes ?? 0, total: affectedNodes ?? "-" })}</span>
+        ) : (
+          <span className="text-muted-foreground">{t("nodes.vulnerabilities.fixNotOfferedLine")}</span>
+        )}
+        {(data.update_offered_nodes ?? 0) > (data.fix_offered_nodes ?? 0) && (
+          <span className="text-amber-500"> {t("nodes.vulnerabilities.updateWithoutFixLine", { count: (data.update_offered_nodes ?? 0) - (data.fix_offered_nodes ?? 0) })}</span>
+        )}
+        {(data.fix_offered_nodes ?? 0) > 0 && (
+          <span className="text-muted-foreground"> {t("nodes.vulnerabilities.installHint")} <Link href="/patches/updates" className="text-blue-400 hover:underline">{t("nodes.vulnerabilities.fleetUpdatesLink")}</Link></span>
+        )}
+      </p>
       <h4 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t("nodes.vulnerabilities.updateCves", { count: rows.length })}</h4>
       <Table>
         <TableHeader>
@@ -375,6 +394,7 @@ export function UpdateCves({ unit, version }: { unit: string; version: string })
             <TableHead>{t("nodes.vulnerabilities.cvssVersion")}</TableHead>
             <TableHead>{t("nodes.vulnerabilities.fixedIn")}</TableHead>
             <TableHead className="text-right">{t("nodes.vulnerabilities.nodesColumn")}</TableHead>
+            <TableHead className="text-right">{t("nodes.vulnerabilities.fixOfferedColumn")}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -383,6 +403,7 @@ export function UpdateCves({ unit, version }: { unit: string; version: string })
               <CveCells v={v} />
               <FixedInCell v={v} />
               <TableCell className="text-right">{v.affected_nodes ?? "-"}</TableCell>
+              <TableCell className={`text-right ${(v.fix_offered_nodes ?? 0) > 0 ? "text-green-500" : "text-muted-foreground"}`}>{v.fix_offered_nodes ?? 0}</TableCell>
             </TableRow>
           ))}
         </TableBody>
@@ -396,7 +417,11 @@ export function UpdateCves({ unit, version }: { unit: string; version: string })
   );
 }
 
-interface UpdateNode { node_id: string; hostname: string; os_name: string | null; os_version: string | null; cves: number }
+interface UpdateNode {
+  node_id: string; hostname: string; os_name: string | null; os_version: string | null; cves: number;
+  /** the version the node's package manager offers now, and how many of the update's CVEs it fixes */
+  offered_version?: string | null; fixes?: number;
+}
 
 const NODES_PAGE = 50;
 
@@ -431,6 +456,8 @@ export function UpdateNodes({ unit, version }: { unit: string; version: string }
             <TableHead>{t("nodes.vulnerabilities.nodesColumn")}</TableHead>
             <TableHead>OS</TableHead>
             <TableHead className="text-right">{t("nodes.vulnerabilities.updateNodeCves")}</TableHead>
+            <TableHead>{t("nodes.vulnerabilities.offeredVersion")}</TableHead>
+            <TableHead className="text-right">{t("nodes.vulnerabilities.fixesColumn")}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -439,6 +466,8 @@ export function UpdateNodes({ unit, version }: { unit: string; version: string }
               <TableCell><Link href={nodeVulnerabilitiesHref(n.hostname, { unit, version })} className="text-blue-400 hover:underline">{n.hostname}</Link></TableCell>
               <TableCell className="text-sm text-muted-foreground">{[n.os_name, n.os_version].filter(Boolean).join(" ") || "-"}</TableCell>
               <TableCell className="text-sm text-right tabular-nums">{n.cves}</TableCell>
+              <TableCell className="font-mono text-sm text-muted-foreground">{n.offered_version ?? "-"}</TableCell>
+              <TableCell className={`text-sm text-right tabular-nums ${(n.fixes ?? 0) > 0 ? "text-green-500" : "text-muted-foreground"}`}>{n.offered_version ? n.fixes ?? 0 : "-"}</TableCell>
             </TableRow>
           ))}
         </TableBody>

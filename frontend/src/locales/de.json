@@ -462,7 +462,16 @@
       "filteredLine": "{shown} von {total} CVEs angezeigt, gefiltert nach {filters}.",
       "searchFilter": "Suche „{q}“",
       "clearSearch": "Suche leeren",
-      "updateCves": "CVEs ({count})"
+      "updateCves": "CVEs ({count})",
+      "updateCves": "CVEs ({count})",
+      "fixOfferedColumn": "Fix angeboten auf",
+      "offeredVersion": "Angebotene Version",
+      "fixesColumn": "Behebt",
+      "fixOfferedLine": "Der Fix wird auf {fix} von {total} Nodes angeboten – ihr Paketmanager würde ihn jetzt installieren.",
+      "fixNotOfferedLine": "Noch keinem Node wird eine Version angeboten, die diese CVEs behebt.",
+      "updateWithoutFixLine": "{count} weiteren Nodes wird ein Update angeboten, das sie noch nicht behebt.",
+      "installHint": "Installieren im Tab Updates des Nodes oder unter",
+      "fleetUpdatesLink": "Patches → Flotten-Updates"
     },
     "removal": {
       "button": "Node entfernen…",
@@ -861,7 +870,15 @@
     "colDescription": "Beschreibung",
     "othersCount": "{count} weitere",
     "updatesHint": "Die 20 Updates mit den meisten CVEs. Öffne eines für seine CVEs und die betroffenen Nodes.",
-    "lookUpHint": "Diese CVE in der ganzen Flotte nachschlagen"
+    "lookUpHint": "Diese CVE in der ganzen Flotte nachschlagen",
+    "fixesGroup": "Fixes",
+    "updateOffered": "Update angeboten",
+    "updateOfferedValue": "{nodes} Nodes · {updates} verwundbare Updates",
+    "noOffered": "Keinem Node wird ein Update für ein verwundbares Paket angeboten.",
+    "viewMostCves": "Meiste CVEs",
+    "viewOffered": "Update angeboten",
+    "colOffered": "Angeboten auf",
+    "offeredHint": "Verwundbare Updates, für die der Paketmanager der Nodes jetzt ein Update anbietet. Öffne eines, um zu sehen, welche CVEs die angebotene Version behebt."
   },
   "vulnerabilityScan": {
     "running": "Scan läuft seit {time} ({minutes} Min.) – {checked} von {total} Software-Versionen geprüft. Die Zahlen können bis zum Ende unvollständig sein.",

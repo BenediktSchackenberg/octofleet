@@ -21,12 +21,18 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/api/v1/vulnerabilities/by-software', (route) => route.fulfill({ json: { software: [{
     ...UPDATE, vuln_count: 15, max_cvss: 9.8, max_cvss_vector: null, max_severity: 'CRITICAL', critical: 2, high: 5, affected_nodes: 1,
   }] } }));
-  await page.route('**/api/v1/vulnerabilities/by-software/cves*', (route) => route.fulfill({ json: { count: 1, vulnerabilities: [{
-    cve_id: 'CVE-2026-0001', affected_nodes: 1, packages: ['libe2e'], description: 'e2e', cvss_score: 9.8, cvss_vector: null,
+  await page.route('**/api/v1/vulnerabilities/by-software/cves*', (route) => route.fulfill({ json: {
+    count: 1, update_offered_nodes: 1, fix_offered_nodes: 1, vulnerabilities: [{
+    cve_id: 'CVE-2026-0001', affected_nodes: 1, fix_offered_nodes: 1, packages: ['libe2e'], description: 'e2e', cvss_score: 9.8, cvss_vector: null,
     severity: 'CRITICAL', published_date: null, fixed_version: '2.0-2', fix_status: 'fixed', exploited: false,
   }] } }));
   await page.route('**/api/v1/vulnerabilities/by-software/nodes*', (route) => route.fulfill({ json: { total: 1, nodes: [{
     node_id: '00000000-0000-0000-0000-000000000002', hostname: NODE, os_name: 'Ubuntu', os_version: '24.04', cves: 15,
+    offered_version: '2.0-2', fixes: 15,
+  }] } }));
+  await page.route('**/api/v1/vulnerabilities/fix-offered*', (route) => route.fulfill({ json: { nodes: 1, updates: 1, software: [{
+    ...UPDATE, vuln_count: 15, max_cvss: 9.8, max_cvss_vector: null, max_severity: 'CRITICAL', critical: 2, high: 5, affected_nodes: 1,
+    update_offered_nodes: 1,
   }] } }));
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await page.evaluate(() => localStorage.setItem('locale', 'en'));
@@ -66,4 +72,15 @@ test('a top CVE opens the fleet lookup', async ({ page }) => {
   await page.goto('/vulnerabilities?tab=cves', { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: 'CVE-2026-0001' }).click();
   await expect(page).toHaveURL(/cve=CVE-2026-0001/);
+});
+
+test('fixes: the summary opens the updates offered now; an update says on how many nodes its fix is offered', async ({ page }) => {
+  await page.goto('/vulnerabilities', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: '1 nodes · 1 vulnerable updates' }).click();
+  await expect(page).toHaveURL(/tab=software&view=offered/);
+  await expect(page.getByRole('tab', { name: /^Update offered/ })).toHaveAttribute('data-state', 'active');
+  await page.getByRole('row', { name: new RegExp(UPDATE.software_name) }).click();
+  await expect(page.getByText('The fix is offered on 1 of 1 nodes')).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Fix offered on' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: '2.0-2' }).last()).toBeVisible();
 });

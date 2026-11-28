@@ -462,7 +462,16 @@
       "filteredLine": "{shown} of {total} CVEs shown, filtered by {filters}.",
       "searchFilter": "search \"{q}\"",
       "clearSearch": "Clear the search",
-      "updateCves": "CVEs ({count})"
+      "updateCves": "CVEs ({count})",
+      "updateCves": "CVEs ({count})",
+      "fixOfferedColumn": "Fix offered on",
+      "offeredVersion": "Offered version",
+      "fixesColumn": "Fixes",
+      "fixOfferedLine": "The fix is offered on {fix} of {total} nodes – their package manager would install it now.",
+      "fixNotOfferedLine": "No node is offered a version that fixes these CVEs yet.",
+      "updateWithoutFixLine": "{count} more nodes are offered an update that does not fix them yet.",
+      "installHint": "Install it on the node's Updates tab or in",
+      "fleetUpdatesLink": "Patches → Fleet updates"
     },
     "removal": {
       "button": "Remove node…",
@@ -861,7 +870,15 @@
     "colDescription": "Description",
     "othersCount": "{count} other",
     "updatesHint": "The 20 updates with the most CVEs. Open one for its CVEs and the nodes it affects.",
-    "lookUpHint": "Look up this CVE across the fleet"
+    "lookUpHint": "Look up this CVE across the fleet",
+    "fixesGroup": "Fixes",
+    "updateOffered": "Update offered",
+    "updateOfferedValue": "{nodes} nodes · {updates} vulnerable updates",
+    "noOffered": "No node is offered an update for a vulnerable package.",
+    "viewMostCves": "Most CVEs",
+    "viewOffered": "Update offered",
+    "colOffered": "Offered on",
+    "offeredHint": "Vulnerable updates for which nodes are offered an update now by their package manager. Open one to see which CVEs the offered version fixes."
   },
   "vulnerabilityScan": {
     "running": "Scan running since {time} ({minutes} min) – {checked} of {total} software versions checked. Numbers can be incomplete until it finishes.",
