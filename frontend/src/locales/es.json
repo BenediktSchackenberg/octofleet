@@ -388,13 +388,11 @@
     },
     "vulnerabilities": {
       "tab": "Vulnerabilidades ({count})",
-      "title": "Vulnerabilidades conocidas ({count})",
-      "description": "CVE asignados al software instalado en el último análisis de vulnerabilidades y, para Windows, a la compilación de Windows (Microsoft Security Update Guide), agrupados por la actualización que los corrige.",
+      "description": "CVE asignados al software instalado en el último análisis de vulnerabilidades y, para Windows, a la compilación de Windows (Microsoft Security Update Guide).",
       "loading": "Cargando vulnerabilidades…",
       "error": "No se pudieron cargar las vulnerabilidades.",
       "none": "No hay CVE guardados para este equipo. No se incluye el software sin verificar.",
       "noMatch": "Ninguna vulnerabilidad coincide con el filtro.",
-      "all": "Todas ({count})",
       "search": "Buscar CVE o software",
       "cve": "CVE",
       "severityColumn": "Gravedad",
@@ -405,7 +403,6 @@
       "showInTab": "Mostrar vulnerabilidades",
       "viewGroups": "Por actualización",
       "viewCves": "Todos los CVE",
-      "groupsSummary": "{count} CVE en {groups} actualizaciones",
       "update": "Actualización",
       "cves": "CVE",
       "fix": "Corrección",
@@ -454,7 +451,14 @@
       "scanDone": "Escaneo terminado: {count} versiones de software comprobadas.",
       "scanFailed": "El escaneo ha fallado: {error}",
       "notScanned": "Este nodo no se comprueba en busca de vulnerabilidades: los paquetes de {os} aún no se comparan con avisos. Que no haya CVEs aquí no significa que el nodo esté limpio.",
-      "partlyScanned": "De {os} solo se comprueban los paquetes clave (openssl, openssh, curl, sudo, glibc, el kernel, ...: NVD por versión upstream): no hay avisos para esta distribución. Sus demás paquetes no se comprueban."
+      "partlyScanned": "De {os} solo se comprueban los paquetes clave (openssl, openssh, curl, sudo, glibc, el kernel, ...: NVD por versión upstream): no hay avisos para esta distribución. Sus demás paquetes no se comprueban.",
+      "sectionTitle": "Vulnerabilidades conocidas",
+      "bySeverity": "Por gravedad",
+      "filterLabel": "Mostrar vulnerabilidades",
+      "kernelVersion": "Versión",
+      "oldKernels": "Kernels anteriores, sin ejecutar ({count})",
+      "oldKernelsHint": "Instalados pero sin ejecutar, por eso sus CVE no se cuentan. Al quitar sus paquetes desaparecen.",
+      "oldKernelsShow": "Mostrar los {count} kernels"
     },
     "removal": {
       "button": "Eliminar nodo…",

@@ -1,16 +1,16 @@
 "use client";
 
-import { useTabParam } from "@/hooks/useTabParam";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ChevronDown, ChevronRight, ExternalLink, Loader2, AlertTriangle, RefreshCw } from "lucide-react";
-import { apiClient } from "@/lib/api-client";
+import { AlertTriangle, Archive, Bug, ChevronDown, ChevronRight, Clock, ExternalLink, Flame, Loader2, RefreshCw } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
-import { useI18n } from "@/lib/i18n-context";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDateTime, formatLocalDate, formatTime } from "@/lib/format";
+import { apiClient } from "@/lib/api-client";
+import { useI18n } from "@/lib/i18n-context";
+import { Button } from "@/components/ui/button";
+import { Section } from "@/components/ui/facts";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
 export interface NodeVulnerability {
   cve_id: string;
@@ -30,10 +30,16 @@ export interface NodeVulnerability {
   exploited?: boolean;
 }
 
+/** CVEs by their worst severity on the node (each CVE once) */
+type SeverityCounts = Record<"CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "UNKNOWN", number>;
+
 interface NodeVulnerabilitiesResponse {
   node: { id: string; hostname: string };
   vulnerabilities: NodeVulnerability[];
+  /** all CVEs of the node (or update); matching: those the severity and search leave */
   count: number;
+  severity_counts?: SeverityCounts;
+  matching?: number;
 }
 
 /** CVEs of one node that one update fixes (source package on Linux, product on Windows). */
@@ -72,11 +78,19 @@ interface NodeVulnerabilityGroupsResponse {
   node: { id: string; hostname: string };
   scan_support?: ScanSupport;
   groups: VulnerabilityGroup[];
-  /** Older kernels installed but not running: not counted, so the API sends them without CVE counts */
-  old_kernels?: { fix_unit: string; fix_unit_version: string; packages: string[] }[];
   count: number;
   scan?: ScanStatus;
   windows_updates?: WindowsUpdates | null;
+  severity_counts?: SeverityCounts;
+  /** older kernels, installed but not running: not counted, so the API sends them without CVE counts */
+  old_kernels?: OldKernel[];
+}
+
+/** An older kernel that is installed but not running (a cleanup hint) */
+interface OldKernel {
+  fix_unit: string;
+  fix_unit_version: string;
+  packages: string[];
 }
 
 /** The running scan (with progress) and the last finished one, from the API. */
@@ -100,9 +114,14 @@ function relativeAge(ms: number, t: (key: string, params?: Record<string, string
 }
 
 /** How current the vulnerability data is: a running scan with its progress, or the age of the last finished scan. */
-export function ScanStatusBanner({ status, onStop }: { status?: ScanStatus | null; onStop?: (scanId: number) => void }) {
+export function ScanStatusBanner({ status, onStop, inline = false }: {
+  status?: ScanStatus | null; onStop?: (scanId: number) => void;
+  /** one line of text (node page) instead of a box: grey, amber when stale, blue while a scan runs */
+  inline?: boolean;
+}) {
   const { t, locale } = useI18n();
   if (!status) return null;
+  if (inline) return <ScanStatusLine status={status} />;
   const s = (key: string, params?: Record<string, string | number>) => t(`vulnerabilityScan.${key}`, params);
   const warnClass = "border-yellow-500/40 bg-yellow-500/10 text-yellow-800 dark:text-yellow-300";
   const running = status.running_scan;
@@ -139,7 +158,47 @@ export function ScanStatusBanner({ status, onStop }: { status?: ScanStatus | nul
   );
 }
 
-const SEVERITIES = ["CRITICAL", "HIGH", "MEDIUM", "LOW"] as const;
+/** ScanStatusBanner as one line of text with an icon */
+function ScanStatusLine({ status }: { status: ScanStatus }) {
+  const { t } = useI18n();
+  // the age against when the line was first shown, not a clock read on every render
+  const [now] = useState(() => Date.now());
+  const s = (key: string, params?: Record<string, string | number>) => t(`vulnerabilityScan.${key}`, params);
+  const line = "flex items-start gap-2 text-sm";
+  const running = status.running_scan;
+  if (running) {
+    const started = new Date(running.started_at);
+    return (
+      <p role="status" className={`${line} text-blue-600 dark:text-blue-400`}>
+        <Loader2 className="mt-0.5 size-4 shrink-0 animate-spin" aria-hidden="true" />
+        {s(running.node_scan ? "nodeRunning" : "running", {
+          time: formatTime(started),
+          minutes: Math.max(0, Math.floor((now - started.getTime()) / 60000)),
+          checked: Math.min(running.checked, running.total),
+          total: running.total,
+        })}
+      </p>
+    );
+  }
+  const last = status.last_completed_scan;
+  const warn = `${line} text-amber-600 dark:text-amber-500`;
+  if (!last) return <p role="status" className={warn}><AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />{s("none")}</p>;
+  const age = now - new Date(last.completed_at).getTime();
+  const stale = age > STALE_DAYS * 24 * 60 * 60 * 1000;
+  const partial = last.status === "partial";
+  const Icon = stale || partial ? AlertTriangle : Clock;
+  return (
+    <p role="status" className={stale || partial ? warn : `${line} text-muted-foreground`}>
+      <Icon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+      <span>
+        {s(last.node_scan ? "nodeDataFrom" : "dataFrom", { time: formatDateTime(last.completed_at), age: relativeAge(age, t) })}
+        {partial && <> {s("partial", { count: last.error_packages })}</>}
+        {stale && <> {s("stale", { days: STALE_DAYS })}</>}
+      </span>
+    </p>
+  );
+}
+
 const PAGE_SIZE = 100;
 
 export function severityClass(severity?: string | null): string {
@@ -190,12 +249,6 @@ export function nodeVulnerabilitiesHref(node: string,
   return `${base}&unit=${encodeURIComponent(target.unit)}&unit_version=${encodeURIComponent(target.version)}`;
 }
 
-/** Severity filter from the URL (`?severity=`), "ALL" if missing or unknown. */
-function severityFromUrl(): string {
-  const value = (new URLSearchParams(window.location.search).get("severity") || "").toUpperCase();
-  return (SEVERITIES as readonly string[]).includes(value) ? value : "ALL";
-}
-
 /** Number of known vulnerabilities of a node, or null while loading or on error. */
 /** The node's CVE count for its tab label; "-" when the scan cannot check the node's release (0 would read as clean). */
 export function useNodeVulnerabilityCount(nodeId: string) {
@@ -222,19 +275,24 @@ export function useNodeVulnerabilitySummary(nodeId: string): { count: number | "
 }
 
 /** GET path; a new `version` loads it again and keeps the old data until the new one arrives. */
-function useApi<T>(path: string | null, version = 0) {
-  // The result is kept with the path it belongs to, so another node shows "loading" until its own data arrives.
+function useApi<T>(path: string | null, { version = 0, keepWhileLoading = false }: { version?: number; keepWhileLoading?: boolean } = {}) {
+  // The result is kept with the path it belongs to, so another node shows "loading" until its own data
+  // arrives. keepWhileLoading shows the last result of the same list meanwhile (more rows, another filter).
   const [result, setResult] = useState<{ path: string; data: T | null } | null>(null);
+  const [last, setLast] = useState<{ path: string; data: T } | null>(null);
   useEffect(() => {
     if (!path) return;
     let active = true;
     apiClient.get<T>(path, { showErrorToast: false })
-      .then((d) => { if (active) setResult({ path, data: d ?? null }); })
+      .then((d) => { if (!active) return; setResult({ path, data: d ?? null }); if (d) setLast({ path, data: d }); })
       .catch(() => { if (active) setResult({ path, data: null }); });
     return () => { active = false; };
   }, [path, version]);
   const current = path && result?.path === path ? result : null;
-  return { data: current?.data ?? null, failed: current !== null && current.data === null };
+  // only the same list (path without its query), never another node's
+  const sameList = (a?: string | null, b?: string | null) => !!a && !!b && a.split("?")[0] === b.split("?")[0];
+  const kept = keepWhileLoading && !current && last && sameList(last.path, path) ? last.data : null;
+  return { data: current?.data ?? kept, failed: current !== null && current.data === null };
 }
 
 /** Whether an update fixes the group's CVEs: how many are fixed, no fix yet, or not known (NVD). */
@@ -297,26 +355,6 @@ function CveLink({ v }: { v: NodeVulnerability }) {
   );
 }
 
-/** Whether the Windows build was checked against Microsoft's Security Update Guide; a warning when it could not be. */
-function WindowsUpdatesNote({ state }: { state?: WindowsUpdates | null }) {
-  const { t } = useI18n();
-  if (!state) return null;
-  const w = (key: string, params?: Record<string, string | number>) => t(`nodes.vulnerabilities.windows.${key}`, params);
-  const params = { build: state.os_build ?? "-", product: state.product ?? "-", kb: state.latest_kb ?? "", latest: state.latest_build ?? "" };
-  if (state.status !== "checked") {
-    return (
-      <div role="status" className="rounded-lg border border-yellow-500/40 bg-yellow-500/10 p-3 text-sm text-yellow-800 dark:text-yellow-300">
-        {w(state.reason ?? "no_data", params)}
-      </div>
-    );
-  }
-  return (
-    <p className="text-sm text-muted-foreground">
-      {w("checked", params)} {w(state.up_to_date ? "upToDate" : "behind", params)}
-    </p>
-  );
-}
-
 function KernelBadge({ state }: { state: VulnerabilityGroup["kernel_state"] }) {
   const { t } = useI18n();
   if (!state) return null;
@@ -324,54 +362,6 @@ function KernelBadge({ state }: { state: VulnerabilityGroup["kernel_state"] }) {
   const hint = state === "old" ? t("nodes.vulnerabilities.kernelOldHint") : state === "pending" ? t("nodes.vulnerabilities.kernelPendingHint") : undefined;
   const color = state === "old" ? "bg-zinc-600 text-white" : state === "pending" ? "bg-amber-600 text-white" : "bg-emerald-700 text-white";
   return <span className={`px-2 py-0.5 rounded text-xs ${color}`} title={hint}>{t(`nodes.vulnerabilities.${label}`)}</span>;
-}
-
-/** The CVEs of one group, loaded when the group is expanded. */
-function GroupCves({ nodeId, group }: { nodeId: string; group: VulnerabilityGroup }) {
-  const { t } = useI18n();
-  const [shown, setShown] = useState(PAGE_SIZE);
-  const { data, failed } = useApi<NodeVulnerabilitiesResponse>(
-    `/vulnerabilities/node/${encodeURIComponent(nodeId)}?unit=${encodeURIComponent(group.fix_unit)}&unit_version=${encodeURIComponent(group.fix_unit_version)}`);
-  if (failed) return <p className="text-sm text-muted-foreground">{t("nodes.vulnerabilities.error")}</p>;
-  if (!data) return <p className="text-sm text-muted-foreground animate-pulse">{t("nodes.vulnerabilities.loading")}</p>;
-  const rows = data.vulnerabilities;
-  return (
-    <div className="space-y-2">
-      {group.kernel_state === "old" && <p className="text-sm text-muted-foreground">{t("nodes.vulnerabilities.kernelOldHint")}</p>}
-      <p className="text-xs text-muted-foreground">{group.packages.join(", ")}</p>
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>{t("nodes.vulnerabilities.cve")}</TableHead>
-            <TableHead>{t("nodes.vulnerabilities.severityColumn")}</TableHead>
-            <TableHead className="text-right">CVSS</TableHead>
-            <TableHead>{t("nodes.vulnerabilities.cvssVersion")}</TableHead>
-            <TableHead>{t("nodes.vulnerabilities.fixedIn")}</TableHead>
-            <TableHead>{t("nodes.vulnerabilities.published")}</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.slice(0, shown).map((v) => (
-            <TableRow key={v.cve_id}>
-              <TableCell className="font-mono whitespace-nowrap"><CveLink v={v} /></TableCell>
-              <TableCell><SeverityBadge severity={v.severity} /></TableCell>
-              <TableCell className="text-right font-mono"><CvssScore score={v.cvss_score} vector={v.cvss_vector} version={false} /></TableCell>
-              <TableCell className="font-mono text-xs text-muted-foreground" title={v.cvss_vector || undefined}>{cvssVersionLabel(v.cvss_vector)?.slice(1) ?? "-"}</TableCell>
-              <TableCell className={`text-sm ${v.fixed_version ? "font-mono" : "text-muted-foreground"}`}>{fixedIn(v, t)}</TableCell>
-              <TableCell className="whitespace-nowrap text-muted-foreground">
-                {v.published_date ? formatLocalDate(v.published_date) : "-"}
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-      {rows.length > shown && (
-        <Button variant="outline" size="sm" onClick={() => setShown(shown + PAGE_SIZE)}>
-          {t("nodes.vulnerabilities.showMore", { count: Math.min(PAGE_SIZE, rows.length - shown), remaining: rows.length - shown })}
-        </Button>
-      )}
-    </div>
-  );
 }
 
 /** The CVEs of one update across all nodes (vulnerabilities page, "by software"), loaded when expanded. */
@@ -419,6 +409,7 @@ export function UpdateCves({ unit, version }: { unit: string; version: string })
 }
 
 interface UpdateNode { node_id: string; hostname: string; os_name: string | null; os_version: string | null; cves: number }
+
 const NODES_PAGE = 50;
 
 /** The nodes one update's CVEs affect (vulnerabilities page, "by software"), a page at a time; each
@@ -474,8 +465,152 @@ export function UpdateNodes({ unit, version }: { unit: string; version: string }
   );
 }
 
-/** A node's vulnerabilities grouped by the update that fixes them. */
-function VulnerabilityGroups({ nodeId, data }: { nodeId: string; data: NodeVulnerabilityGroupsResponse }) {
+/** Whether the Windows build was checked against Microsoft's Security Update Guide - one line, amber when it could not be. */
+function WindowsUpdatesNote({ state }: { state?: WindowsUpdates | null }) {
+  const { t } = useI18n();
+  if (!state) return null;
+  const w = (key: string, params?: Record<string, string | number>) => t(`nodes.vulnerabilities.windows.${key}`, params);
+  const params = { build: state.os_build ?? "-", product: state.product ?? "-", kb: state.latest_kb ?? "", latest: state.latest_build ?? "" };
+  if (state.status !== "checked") {
+    return (
+      <p role="status" className="flex items-start gap-2 text-sm text-amber-600 dark:text-amber-500">
+        <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />{w(state.reason ?? "no_data", params)}
+      </p>
+    );
+  }
+  return (
+    <p className="text-sm text-muted-foreground">
+      {w("checked", params)} {w(state.up_to_date ? "upToDate" : "behind", params)}
+    </p>
+  );
+}
+
+/** Severities on the node tab as coloured text: critical red, high amber, the rest quiet (docs/UI-STYLE.md) */
+const NODE_SEVERITY_TEXT: Record<string, string> = {
+  CRITICAL: "text-red-500", HIGH: "text-amber-500", MEDIUM: "", LOW: "text-muted-foreground", UNKNOWN: "text-muted-foreground",
+};
+
+/** A severity tab with CVEs of it: the tab's own text colour, also in dark mode (as Failed on the Jobs list) */
+const SEVERITY_TAB_TONE: Record<string, string> = { CRITICAL: "text-red-500 dark:text-red-500", HIGH: "text-amber-500 dark:text-amber-500" };
+
+function SeverityText({ severity }: { severity?: string | null }) {
+  const { t } = useI18n();
+  const key = (severity || "unknown").toUpperCase();
+  return <span className={NODE_SEVERITY_TEXT[key] ?? "text-muted-foreground"}>{t(`nodes.vulnerabilities.severity.${key.toLowerCase()}`)}</span>;
+}
+
+/** How many of an update's CVEs have each severity, as coloured text: "4 critical · 58 high · 512 medium" */
+function GroupSeverities({ group }: { group: VulnerabilityGroup }) {
+  const { t } = useI18n();
+  const levels = (["critical", "high", "medium", "low"] as const).filter((level) => group[level] > 0);
+  return (
+    <span className="inline-flex flex-wrap gap-x-1.5 text-xs">
+      {levels.map((level, i) => (
+        <span key={level} className={NODE_SEVERITY_TEXT[level.toUpperCase()]}>
+          {i > 0 && <span className="text-muted-foreground">· </span>}{group[level]} {t(`nodes.vulnerabilities.severity.${level}`)}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** Known to be exploited (Microsoft): red text with an icon */
+function ExploitedText({ count }: { count?: number }) {
+  const { t } = useI18n();
+  return (
+    <span className="inline-flex items-center gap-1 text-red-500" title={t("nodes.vulnerabilities.exploitedHint")}>
+      <Flame className="size-3.5 shrink-0" aria-hidden="true" />
+      {count ? t("nodes.vulnerabilities.exploitedCount", { count }) : t("nodes.vulnerabilities.exploited")}
+    </span>
+  );
+}
+
+/** The running kernel (quiet) or a newer one waiting for a reboot (amber) */
+function KernelText({ state }: { state: VulnerabilityGroup["kernel_state"] }) {
+  const { t } = useI18n();
+  if (state === "pending") return <span className="text-amber-500" title={t("nodes.vulnerabilities.kernelPendingHint")}>{t("nodes.vulnerabilities.kernelPending")}</span>;
+  if (state === "running") return <span className="text-muted-foreground">{t("nodes.vulnerabilities.kernelRunning")}</span>;
+  return null;
+}
+
+function NvdLink({ v }: { v: NodeVulnerability }) {
+  return (
+    <span className="inline-flex items-center gap-2">
+      <a href={nvdUrl(v.cve_id)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-blue-400 hover:underline" title={v.description || undefined}>
+        {v.cve_id} <ExternalLink className="size-3" aria-hidden="true" />
+      </a>
+      {v.exploited && <span className="font-sans"><ExploitedText /></span>}
+    </span>
+  );
+}
+
+/** The columns every CVE table of the tab shares: CVE, severity, CVSS and its version */
+function CveCells({ v }: { v: NodeVulnerability }) {
+  return (
+    <>
+      <TableCell className="font-mono"><NvdLink v={v} /></TableCell>
+      <TableCell><SeverityText severity={v.severity} /></TableCell>
+      <TableCell className="text-right font-mono"><CvssScore score={v.cvss_score} vector={v.cvss_vector} version={false} /></TableCell>
+      <TableCell className="font-mono text-xs text-muted-foreground" title={v.cvss_vector || undefined}>{cvssVersionLabel(v.cvss_vector)?.slice(1) ?? "-"}</TableCell>
+    </>
+  );
+}
+
+function FixedInCell({ v }: { v: NodeVulnerability }) {
+  const { t } = useI18n();
+  return <TableCell className={v.fixed_version ? "font-mono" : "text-muted-foreground"}>{fixedIn(v, t)}</TableCell>;
+}
+
+function PublishedCell({ v }: { v: NodeVulnerability }) {
+  return <TableCell className="text-muted-foreground">{v.published_date ? formatLocalDate(v.published_date) : "-"}</TableCell>;
+}
+
+/** The CVEs of one update, loaded when its row is opened, a page at a time. */
+function GroupCves({ nodeId, group }: { nodeId: string; group: VulnerabilityGroup }) {
+  const { t } = useI18n();
+  const [shown, setShown] = useState(PAGE_SIZE);
+  const { data, failed } = useApi<NodeVulnerabilitiesResponse>(
+    `/vulnerabilities/node/${encodeURIComponent(nodeId)}?unit=${encodeURIComponent(group.fix_unit)}&unit_version=${encodeURIComponent(group.fix_unit_version)}&limit=${shown}`,
+    { keepWhileLoading: true });
+  if (failed) return <p className="text-sm text-muted-foreground">{t("nodes.vulnerabilities.error")}</p>;
+  if (!data) return <p className="text-sm text-muted-foreground animate-pulse">{t("nodes.vulnerabilities.loading")}</p>;
+  const rows = data.vulnerabilities;
+  const total = data.matching ?? data.count;
+  return (
+    <div className="space-y-2 py-2 pl-6">
+      <p className="text-xs text-muted-foreground whitespace-normal">{group.packages.join(", ")}</p>
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>{t("nodes.vulnerabilities.cve")}</TableHead>
+            <TableHead>{t("nodes.vulnerabilities.severityColumn")}</TableHead>
+            <TableHead className="text-right">CVSS</TableHead>
+            <TableHead>{t("nodes.vulnerabilities.cvssVersion")}</TableHead>
+            <TableHead>{t("nodes.vulnerabilities.fixedIn")}</TableHead>
+            <TableHead>{t("nodes.vulnerabilities.published")}</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.map((v) => (
+            <TableRow key={v.cve_id}>
+              <CveCells v={v} />
+              <FixedInCell v={v} />
+              <PublishedCell v={v} />
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+      {total > rows.length && (
+        <Button variant="outline" size="sm" onClick={() => setShown(shown + PAGE_SIZE)}>
+          {t("nodes.vulnerabilities.showMore", { count: Math.min(PAGE_SIZE, total - rows.length), remaining: total - rows.length })}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/** A node's vulnerabilities by the update that fixes them; a row opens its CVEs. */
+function VulnerabilityGroups({ nodeId, groups }: { nodeId: string; groups: VulnerabilityGroup[] }) {
   const { t } = useI18n();
   const [open, setOpen] = useState<string | null>(null);
   // A link from the vulnerabilities page ("by software") opens the update it points to.
@@ -487,112 +622,69 @@ function VulnerabilityGroups({ nodeId, data }: { nodeId: string; data: NodeVulne
     setOpen(key);
     setTimeout(() => document.getElementById(`update-${key}`)?.scrollIntoView({ block: "center" }), 300);
   }, []);
-  const counted = data.groups.filter((g) => g.kernel_state !== "old");
-  // Older kernels come after the counted updates, without counts (opening one lists its CVEs)
-  const oldKernels: VulnerabilityGroup[] = (data.old_kernels ?? []).map((k) => ({
-    ...k, kernel_state: "old", cve_count: 0, fixable_count: 0, unknown_fix_count: 0,
-    critical: 0, high: 0, medium: 0, low: 0, max_severity: "UNKNOWN", max_cvss: null,
-  }));
   return (
-    <div className="space-y-2">
-      <p className="text-sm text-muted-foreground">{t("nodes.vulnerabilities.groupsSummary", { count: data.count, groups: counted.length })}</p>
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>{t("nodes.vulnerabilities.update")}</TableHead>
-            <TableHead>{t("nodes.vulnerabilities.severityColumn")}</TableHead>
-            <TableHead className="text-right">{t("nodes.vulnerabilities.cves")}</TableHead>
-            <TableHead>{t("nodes.vulnerabilities.fix")}</TableHead>
-            <TableHead className="text-right">{t("nodes.vulnerabilities.packagesColumn")}</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {[...data.groups, ...oldKernels].map((g) => {
-            const key = `${g.fix_unit}|${g.fix_unit_version}`;
-            const old = g.kernel_state === "old";
-            const expanded = open === key;
-            return [
-              <TableRow key={key} id={`update-${key}`} className={`cursor-pointer ${g.kernel_state === "old" ? "opacity-60" : ""}`}
-                onClick={() => setOpen(expanded ? null : key)} aria-expanded={expanded}>
-                <TableCell>
-                  <span className="inline-flex items-center gap-2 flex-wrap">
-                    {expanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-                    <span className="font-medium">{g.fix_unit}</span>
-                    <span className="text-muted-foreground">{g.fix_unit_version}</span>
-                    <KernelBadge state={g.kernel_state} />
-                    {(g.exploited_count ?? 0) > 0 && <ExploitedBadge count={g.exploited_count} />}
-                  </span>
-                </TableCell>
-                <TableCell>{old ? "-" : <SeverityBadge severity={g.max_severity} />}</TableCell>
-                <TableCell className="text-right">
-                  {old ? <span className="text-muted-foreground">-</span> : <>
-                    <div className="font-mono">{g.cve_count}</div>
-                    <div className="text-xs"><SeverityCounts group={g} /></div>
-                  </>}
-                </TableCell>
-                <TableCell className="text-sm">
-                  {old ? "-" : <GroupFix group={g} />}
-                </TableCell>
-                <TableCell className="text-right" title={g.packages.join(", ")}>{g.packages.length}</TableCell>
-              </TableRow>,
-              expanded && (
-                <TableRow key={`${key}-cves`}>
-                  <TableCell colSpan={5} className="bg-muted/30"><GroupCves nodeId={nodeId} group={g} /></TableCell>
-                </TableRow>
-              ),
-            ];
-          })}
-        </TableBody>
-      </Table>
-    </div>
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>{t("nodes.vulnerabilities.update")}</TableHead>
+          <TableHead className="text-right">{t("nodes.vulnerabilities.cves")}</TableHead>
+          <TableHead>{t("nodes.vulnerabilities.bySeverity")}</TableHead>
+          <TableHead>{t("nodes.vulnerabilities.fix")}</TableHead>
+          <TableHead className="text-right">{t("nodes.vulnerabilities.packagesColumn")}</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {groups.map((g) => {
+          const key = `${g.fix_unit}|${g.fix_unit_version}`;
+          const expanded = open === key;
+          const Chevron = expanded ? ChevronDown : ChevronRight;
+          return [
+            <TableRow key={key} id={`update-${key}`} className="cursor-pointer" onClick={() => setOpen(expanded ? null : key)} aria-expanded={expanded}>
+              <TableCell>
+                <span className="inline-flex items-center gap-2">
+                  <Chevron className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <span className="font-medium">{g.fix_unit}</span>
+                  <span className="text-muted-foreground">{g.fix_unit_version}</span>
+                  <KernelText state={g.kernel_state} />
+                  {(g.exploited_count ?? 0) > 0 && <ExploitedText count={g.exploited_count} />}
+                </span>
+              </TableCell>
+              <TableCell className="text-right font-mono">{g.cve_count}</TableCell>
+              <TableCell><GroupSeverities group={g} /></TableCell>
+              <TableCell><GroupFix group={g} /></TableCell>
+              <TableCell className="text-right" title={g.packages.join(", ")}>{g.packages.length}</TableCell>
+            </TableRow>,
+            expanded && (
+              <TableRow key={`${key}-cves`} className="hover:bg-transparent">
+                <TableCell colSpan={5} className="whitespace-normal"><GroupCves nodeId={nodeId} group={g} /></TableCell>
+              </TableRow>
+            ),
+          ];
+        })}
+      </TableBody>
+    </Table>
   );
 }
 
-/** Flat list of a node's CVEs (one row per CVE) with severity filter and search. */
-function CveList({ data }: { data: NodeVulnerabilitiesResponse }) {
+/** One row per CVE, filtered by severity and search on the server, a page at a time. */
+function CveList({ nodeId, severity, query, version }: { nodeId: string; severity: string; query: string; version: number }) {
   const { t } = useI18n();
-  const [severity, setSeverityState] = useState<string>("ALL");
-  const [query, setQueryState] = useState("");
-  const [shown, setShown] = useState(PAGE_SIZE);
-  const setSeverity = (value: string) => { setSeverityState(value); setShown(PAGE_SIZE); };
-  const setQuery = (value: string) => { setQueryState(value); setShown(PAGE_SIZE); };
-  // A severity badge on the vulnerabilities page links here with ?severity=.
-  useEffect(() => {
-    setSeverityState(severityFromUrl());
-    setQueryState(new URLSearchParams(window.location.search).get("q") ?? "");
-  }, []);
-
-  const all = data.vulnerabilities;
-  const counts = useMemo(() => {
-    const c: Record<string, number> = {};
-    for (const v of all) c[(v.severity || "").toUpperCase()] = (c[(v.severity || "").toUpperCase()] || 0) + 1;
-    return c;
-  }, [all]);
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return all.filter((v) =>
-      (severity === "ALL" || (v.severity || "").toUpperCase() === severity) &&
-      (!q || v.cve_id.toLowerCase().includes(q) || v.software_name.toLowerCase().includes(q)
-        || (v.packages || []).some((p) => p.toLowerCase().includes(q))));
-  }, [all, severity, query]);
-
+  // how many rows are shown, for this filter; another filter starts with one page again
+  const filterKey = `${severity}|${query}`;
+  const [more, setMore] = useState<{ filterKey: string; shown: number }>({ filterKey, shown: PAGE_SIZE });
+  const shown = more.filterKey === filterKey ? more.shown : PAGE_SIZE;
+  const setShown = (value: number) => setMore({ filterKey, shown: value });
+  const params = new URLSearchParams({ limit: String(shown) });
+  if (severity !== "ALL") params.set("severity", severity);
+  if (query.trim()) params.set("q", query.trim());
+  const { data, failed } = useApi<NodeVulnerabilitiesResponse>(`/vulnerabilities/node/${encodeURIComponent(nodeId)}?${params}`, { version, keepWhileLoading: true });
+  if (failed) return <p className="text-sm text-muted-foreground">{t("nodes.vulnerabilities.error")}</p>;
+  if (!data) return <p className="text-sm text-muted-foreground animate-pulse">{t("nodes.vulnerabilities.loading")}</p>;
+  const rows = data.vulnerabilities;
+  const matching = data.matching ?? rows.length;
+  if (matching === 0) return <p className="text-sm text-muted-foreground">{t("nodes.vulnerabilities.noMatch")}</p>;
   return (
-    <>
-      <div className="flex flex-wrap items-center gap-2">
-        {["ALL", ...SEVERITIES].map((s) => (
-          <Button key={s} size="sm" variant={severity === s ? "default" : "outline"} onClick={() => setSeverity(s)}>
-            {s === "ALL" ? t("nodes.vulnerabilities.all", { count: all.length }) : `${t(`nodes.vulnerabilities.severity.${s.toLowerCase()}`)} (${counts[s] || 0})`}
-          </Button>
-        ))}
-        <input
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder={t("nodes.vulnerabilities.search")}
-          aria-label={t("nodes.vulnerabilities.search")}
-          className="ml-auto h-9 w-full sm:w-64 rounded-md border bg-background px-3 text-sm"
-        />
-      </div>
+    <div className="space-y-3">
       <Table>
         <TableHeader>
           <TableRow>
@@ -600,18 +692,15 @@ function CveList({ data }: { data: NodeVulnerabilitiesResponse }) {
             <TableHead>{t("nodes.vulnerabilities.severityColumn")}</TableHead>
             <TableHead className="text-right">CVSS</TableHead>
             <TableHead>{t("nodes.vulnerabilities.cvssVersion")}</TableHead>
-            <TableHead>{t("nodes.vulnerabilities.software")}</TableHead>
+            <TableHead>{t("nodes.vulnerabilities.update")}</TableHead>
             <TableHead>{t("nodes.vulnerabilities.fixedIn")}</TableHead>
             <TableHead>{t("nodes.vulnerabilities.published")}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
-          {filtered.slice(0, shown).map((v) => (
+          {rows.map((v) => (
             <TableRow key={v.cve_id}>
-              <TableCell className="font-mono whitespace-nowrap"><CveLink v={v} /></TableCell>
-              <TableCell><SeverityBadge severity={v.severity} /></TableCell>
-              <TableCell className="text-right font-mono"><CvssScore score={v.cvss_score} vector={v.cvss_vector} version={false} /></TableCell>
-              <TableCell className="font-mono text-xs text-muted-foreground" title={v.cvss_vector || undefined}>{cvssVersionLabel(v.cvss_vector)?.slice(1) ?? "-"}</TableCell>
+              <CveCells v={v} />
               <TableCell title={(v.packages || []).join(", ") || undefined}>
                 <span className="font-medium">{v.software_name}</span>
                 <span className="text-muted-foreground"> {v.software_version}</span>
@@ -619,27 +708,25 @@ function CveList({ data }: { data: NodeVulnerabilitiesResponse }) {
                   <span className="text-xs text-muted-foreground"> {t("nodes.vulnerabilities.morePackages", { count: (v.packages?.length ?? 1) - 1 })}</span>
                 )}
               </TableCell>
-              <TableCell className={`text-sm ${v.fixed_version ? "font-mono" : "text-muted-foreground"}`}>{fixedIn(v, t)}</TableCell>
-              <TableCell className="whitespace-nowrap text-muted-foreground">
-                {v.published_date ? formatLocalDate(v.published_date) : "-"}
-              </TableCell>
+              <FixedInCell v={v} />
+              <PublishedCell v={v} />
             </TableRow>
           ))}
         </TableBody>
       </Table>
-      {filtered.length === 0 && <p className="text-muted-foreground">{t("nodes.vulnerabilities.noMatch")}</p>}
-      {filtered.length > shown && (
+      {matching > rows.length && (
         <Button variant="outline" size="sm" onClick={() => setShown(shown + PAGE_SIZE)}>
-          {t("nodes.vulnerabilities.showMore", { count: Math.min(PAGE_SIZE, filtered.length - shown), remaining: filtered.length - shown })}
+          {t("nodes.vulnerabilities.showMore", { count: Math.min(PAGE_SIZE, matching - rows.length), remaining: matching - rows.length })}
         </Button>
       )}
-    </>
+    </div>
   );
 }
 
 /** A node's vulnerabilities (node page tab): grouped by update, or as a flat CVE list. */
 /** Seconds between reloads while a scan runs: this node's scan (seconds long) or a fleet scan. */
 const NODE_SCAN_POLL_MS = 2000;
+
 const FLEET_SCAN_POLL_MS = 15000;
 
 interface ScanRecord { id: number; status: string; packages_scanned: number | null; error_message: string | null }
@@ -675,17 +762,85 @@ function useNodeScan(nodeId: string, onProgress: () => void) {
   return { start, scanning: scanId !== null, message };
 }
 
+/** Older kernels that are installed but not running: not counted, a cleanup hint. */
+function OldKernels({ kernels }: { kernels: OldKernel[] }) {
+  const { t } = useI18n();
+  return (
+    <Section title={t("nodes.vulnerabilities.oldKernels", { count: kernels.length })} icon={Archive}>
+      <p className="mb-3 text-sm text-muted-foreground">{t("nodes.vulnerabilities.oldKernelsHint")}</p>
+      <details>
+        <summary className="cursor-pointer text-sm text-muted-foreground hover:text-foreground">
+          {t("nodes.vulnerabilities.oldKernelsShow", { count: kernels.length })}
+        </summary>
+        <Table className="mt-2">
+          <TableHeader>
+            <TableRow>
+              <TableHead>{t("nodes.vulnerabilities.update")}</TableHead>
+              <TableHead>{t("nodes.vulnerabilities.kernelVersion")}</TableHead>
+              <TableHead>{t("nodes.vulnerabilities.packagesColumn")}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {kernels.map((k) => (
+              <TableRow key={`${k.fix_unit}|${k.fix_unit_version}`}>
+                <TableCell className="font-medium">{k.fix_unit}</TableCell>
+                <TableCell className="font-mono">{k.fix_unit_version}</TableCell>
+                <TableCell className="text-muted-foreground">{k.packages.join(", ")}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </details>
+    </Section>
+  );
+}
+
+/** What the line tabs filter by: the updates, all CVEs or the CVEs of one severity */
+type VulnerabilityFilter = "groups" | "ALL" | (typeof SEVERITY_FILTERS)[number];
+
+const SEVERITY_FILTERS = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"] as const;
+
+/** The filter from the URL: ?view=cves (all CVEs), with &severity= one severity; otherwise by update */
+function filterFromUrl(): VulnerabilityFilter {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get("view") !== "cves") return "groups";
+  const severity = (params.get("severity") || "").toUpperCase();
+  return (SEVERITY_FILTERS as readonly string[]).includes(severity) ? severity as VulnerabilityFilter : "ALL";
+}
+
+/** Writes the filter and search to the URL (replaceState with null, so Next's useSearchParams follows) */
+function writeFilterToUrl(filter: VulnerabilityFilter, query: string) {
+  const url = new URL(window.location.href);
+  url.searchParams.delete("unit");
+  url.searchParams.delete("unit_version");
+  if (filter === "groups") {
+    url.searchParams.delete("view");
+    url.searchParams.delete("severity");
+  } else {
+    url.searchParams.set("view", "cves");
+    if (filter === "ALL") url.searchParams.delete("severity");
+    else url.searchParams.set("severity", filter);
+  }
+  if (filter !== "groups" && query.trim()) url.searchParams.set("q", query.trim());
+  else url.searchParams.delete("q");
+  window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+}
+
+/** A node's vulnerabilities (node page tab), in the style of docs/UI-STYLE.md: one line on what it
+ *  shows and how current it is, line tabs with the counts (by update, all CVEs, each severity),
+ *  the shared table, and older kernels as their own section. */
 export function NodeVulnerabilities({ nodeId }: { nodeId: string }) {
   const { t } = useI18n();
   const { hasPermission } = useAuth();
-  // ?view=cves opens the CVE list (links from the node card and the vulnerabilities page)
-  const [view, setView] = useTabParam<"groups" | "cves">("groups", ["groups", "cves"], "view");
   const [version, setVersion] = useState(0);
   const reload = () => setVersion((v) => v + 1);
-  const base = `/vulnerabilities/node/${encodeURIComponent(nodeId)}`;
-  const groups = useApi<NodeVulnerabilityGroupsResponse>(`${base}/groups`, version);
-  const cves = useApi<NodeVulnerabilitiesResponse>(view === "cves" ? base : null, version);
+  const groups = useApi<NodeVulnerabilityGroupsResponse>(`/vulnerabilities/node/${encodeURIComponent(nodeId)}/groups`, { version, keepWhileLoading: true });
   const data = groups.data;
+  // Links open a severity (?view=cves&severity=HIGH) or a CVE (?view=cves&q=CVE-…); the tab renders on the client
+  const [filter, setFilterState] = useState<VulnerabilityFilter>(() => (typeof window === "undefined" ? "groups" : filterFromUrl()));
+  const urlQuery = () => (typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("q") ?? "");
+  const [search, setSearch] = useState(urlQuery);
+  const [query, setQuery] = useState(urlQuery);
   const scan = useNodeScan(nodeId, reload);
   const running = data?.scan?.running_scan;
   // A scan started elsewhere (another tab, the fleet page): follow it until it has finished.
@@ -695,71 +850,102 @@ export function NodeVulnerabilities({ nodeId }: { nodeId: string }) {
     return () => clearTimeout(timer);
   }, [running, scan.scanning]);
   const busy = scan.scanning || !!running;
+  const unsupported = data?.scan_support?.supported === false;
+  // The search goes to the server once typing pauses
+  useEffect(() => {
+    const timer = setTimeout(() => setQuery(search), 300);
+    return () => clearTimeout(timer);
+  }, [search]);
+  useEffect(() => {
+    if (filter !== "groups") writeFilterToUrl(filter, query);
+  }, [filter, query]);
+  const setFilter = (value: string) => {
+    const next = value as VulnerabilityFilter;
+    setFilterState(next);
+    writeFilterToUrl(next, query);
+  };
+
+  const counts = data?.severity_counts;
+  const count = (severity: string) => counts?.[severity as keyof typeof counts] ?? 0;
 
   return (
-    <Card>
-      <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0">
-        <div className="space-y-1.5">
-          <CardTitle>{t("nodes.vulnerabilities.title", { count: data?.scan_support?.supported === false ? "-" : data?.count ?? 0 })}</CardTitle>
-          <CardDescription>{t("nodes.vulnerabilities.description")}</CardDescription>
-        </div>
-        {hasPermission("settings:write") && (
+    <div className="space-y-14">
+      <Section title={t("nodes.vulnerabilities.sectionTitle")} icon={Bug}
+        action={hasPermission("settings:write") && (
           <Button size="sm" variant="outline" className="shrink-0" onClick={scan.start} disabled={busy}
             title={t("nodes.vulnerabilities.scanNowHint")}>
-            <RefreshCw className={`h-4 w-4 mr-2 ${busy ? "animate-spin" : ""}`} />
+            <RefreshCw className={busy ? "animate-spin" : ""} aria-hidden="true" />
             {busy ? t("nodes.vulnerabilities.scanning") : t("nodes.vulnerabilities.scanNow")}
           </Button>
-        )}
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {scan.message && (
-          <p role="status" className={`text-sm ${scan.message.error ? "text-red-500" : "text-muted-foreground"}`}>{scan.message.text}</p>
-        )}
-        <ScanStatusBanner status={data?.scan} />
-        <WindowsUpdatesNote state={data?.windows_updates} />
-        {/* Arch and its derivatives: only key packages are checked, the rest is not */}
-        {data?.scan_support?.partial && (
-          <p role="status" className="flex items-start gap-2 rounded-lg border border-yellow-500/40 bg-yellow-500/10 p-3 text-sm text-yellow-800 dark:text-yellow-300">
-            <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-            {t("nodes.vulnerabilities.partlyScanned", { os: data.scan_support.os ?? "-" })}
-          </p>
-        )}
-        {/* a release the scan cannot check: no CVEs here would read as a clean node */}
-        {data?.scan_support?.supported === false && (
-          <p role="status" className="flex items-start gap-2 rounded-lg border border-yellow-500/40 bg-yellow-500/10 p-3 text-sm text-yellow-800 dark:text-yellow-300">
-            <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-            {t("nodes.vulnerabilities.notScanned", { os: data.scan_support.os ?? "-" })}
-          </p>
-        )}
+        )}>
+        <div className="mb-4 space-y-1">
+          <p className="text-sm text-muted-foreground">{t("nodes.vulnerabilities.description")}</p>
+          <ScanStatusBanner status={data?.scan} inline />
+          {scan.message && (
+            <p role="status" className={`text-sm ${scan.message.error ? "text-red-500" : "text-muted-foreground"}`}>{scan.message.text}</p>
+          )}
+          {/* Arch and its derivatives: only key packages are checked, the rest is not */}
+          {data?.scan_support?.partial && (
+            <p role="status" className="flex items-start gap-2 text-sm text-amber-600 dark:text-amber-500">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              {t("nodes.vulnerabilities.partlyScanned", { os: data.scan_support.os ?? "-" })}
+            </p>
+          )}
+          {/* a release the scan cannot check: no CVEs here would read as a clean node */}
+          {unsupported && (
+            <p role="status" className="flex items-start gap-2 text-sm text-amber-600 dark:text-amber-500">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              {t("nodes.vulnerabilities.notScanned", { os: data?.scan_support?.os ?? "-" })}
+            </p>
+          )}
+          <WindowsUpdatesNote state={data?.windows_updates} />
+        </div>
         {groups.failed ? (
-          <p className="text-muted-foreground">{t("nodes.vulnerabilities.error")}</p>
+          <p className="text-sm text-muted-foreground">{t("nodes.vulnerabilities.error")}</p>
         ) : !data ? (
-          <p className="text-muted-foreground animate-pulse">{t("nodes.vulnerabilities.loading")}</p>
-        ) : data.groups.length === 0 ? (
-          data.scan_support?.supported === false ? null : (
-            <div className="text-center py-8 text-muted-foreground">
-              <p>{t("nodes.vulnerabilities.none")}</p>
-            </div>
-          )
+          <p className="text-sm text-muted-foreground animate-pulse">{t("nodes.vulnerabilities.loading")}</p>
+        ) : data.count === 0 ? (
+          unsupported ? null : <p className="text-sm text-muted-foreground">{t("nodes.vulnerabilities.none")}</p>
         ) : (
           <>
-            <div className="flex gap-2">
-              <Button size="sm" variant={view === "groups" ? "default" : "outline"} onClick={() => setView("groups")}>{t("nodes.vulnerabilities.viewGroups")}</Button>
-              <Button size="sm" variant={view === "cves" ? "default" : "outline"} onClick={() => setView("cves")}>{t("nodes.vulnerabilities.viewCves")}</Button>
-            </div>
-            {view === "groups" ? (
-              <VulnerabilityGroups nodeId={nodeId} data={data} />
-            ) : cves.failed ? (
-              <p className="text-muted-foreground">{t("nodes.vulnerabilities.error")}</p>
-            ) : !cves.data ? (
-              <p className="text-muted-foreground animate-pulse">{t("nodes.vulnerabilities.loading")}</p>
+            {/* Each count once, in its tab; the tab is the filter. Critical red, high amber when there are any. */}
+            <Tabs value={filter} onValueChange={setFilter}>
+              <TabsList variant="line" aria-label={t("nodes.vulnerabilities.filterLabel")}
+                className="flex w-full flex-wrap justify-start gap-x-1 gap-y-0 border-b p-0 group-data-[orientation=horizontal]/tabs:h-auto [&>[data-slot=tabs-trigger]]:flex-none">
+                <TabsTrigger value="groups">{t("nodes.vulnerabilities.viewGroups")} <span className="text-muted-foreground">{data.groups.length}</span></TabsTrigger>
+                <TabsTrigger value="ALL">{t("nodes.vulnerabilities.viewCves")} <span className="text-muted-foreground">{data.count}</span></TabsTrigger>
+                {SEVERITY_FILTERS.filter((s) => s !== "UNKNOWN" || count(s) > 0).map((s) => {
+                  const tone = count(s) > 0 ? SEVERITY_TAB_TONE[s] ?? "" : "";
+                  return (
+                    <TabsTrigger key={s} value={s} className={tone}>
+                      {t(`nodes.vulnerabilities.severity.${s.toLowerCase()}`)} <span className={tone ? "" : "text-muted-foreground"}>{count(s)}</span>
+                    </TabsTrigger>
+                  );
+                })}
+              </TabsList>
+            </Tabs>
+            {filter === "groups" ? (
+              <div className="mt-3"><VulnerabilityGroups nodeId={nodeId} groups={data.groups} /></div>
             ) : (
-              <CveList data={cves.data} />
+              <>
+                <div className="mt-4 mb-3 flex flex-wrap items-center gap-2">
+                  <input
+                    type="search"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder={t("nodes.vulnerabilities.search")}
+                    aria-label={t("nodes.vulnerabilities.search")}
+                    className="h-8 w-full rounded-md border bg-background px-3 text-sm sm:w-64"
+                  />
+                </div>
+                <CveList nodeId={nodeId} severity={filter} query={query} version={version} />
+              </>
             )}
           </>
         )}
-      </CardContent>
-    </Card>
+      </Section>
+      {(data?.old_kernels?.length ?? 0) > 0 && <OldKernels kernels={data!.old_kernels!} />}
+    </div>
   );
 }
 

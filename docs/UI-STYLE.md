@@ -31,6 +31,8 @@ Borrowed, on purpose:
 
 Long lists inside a section (active connections, health history) are collapsed with `<details>` and show their count in the summary.
 
+A list inside a tab that is filtered by state or severity (the node's *Vulnerabilities*) gets its own row of `line` tabs with the counts below the page's tabs – *By update*, *All CVEs*, *Critical*, *High*, … – and the tab is the filter, kept in the URL. A count tab is coloured only when it has entries (critical red, high amber). Large lists are filtered and paged by the server, not loaded whole. What does not count (older kernels that are not running) is a section of its own after the list, not dimmed rows in it.
+
 ## Spacing
 
 | Between | Space |

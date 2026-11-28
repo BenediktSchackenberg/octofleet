@@ -388,13 +388,11 @@
     },
     "vulnerabilities": {
       "tab": "Vulnerabilities ({count})",
-      "title": "Known vulnerabilities ({count})",
-      "description": "CVEs matched to the installed software by the last vulnerability scan and, for Windows itself, to the Windows build (Microsoft Security Update Guide), grouped by the update that fixes them.",
+      "description": "CVEs matched to the installed software by the last vulnerability scan and, for Windows itself, to the Windows build (Microsoft Security Update Guide).",
       "loading": "Loading vulnerabilities…",
       "error": "The vulnerabilities could not be loaded.",
       "none": "No CVEs are stored for this node. Software that was not checked is not included.",
       "noMatch": "No vulnerabilities match the filter.",
-      "all": "All ({count})",
       "search": "Search CVE or software",
       "cve": "CVE",
       "severityColumn": "Severity",
@@ -405,7 +403,6 @@
       "showInTab": "Show vulnerabilities",
       "viewGroups": "By update",
       "viewCves": "All CVEs",
-      "groupsSummary": "{count} CVEs in {groups} updates",
       "update": "Update",
       "cves": "CVEs",
       "fix": "Fix",
@@ -454,7 +451,14 @@
       "scanDone": "Scan finished: {count} software versions checked.",
       "scanFailed": "The scan failed: {error}",
       "notScanned": "This node is not checked for vulnerabilities: packages of {os} are not matched against advisories yet. No CVEs here does not mean the node is clean.",
-      "partlyScanned": "Only key packages of {os} are checked (openssl, openssh, curl, sudo, glibc, the kernel, ...: NVD by upstream version) - there are no advisories for this distribution. Its other packages are not checked."
+      "partlyScanned": "Only key packages of {os} are checked (openssl, openssh, curl, sudo, glibc, the kernel, ...: NVD by upstream version) - there are no advisories for this distribution. Its other packages are not checked.",
+      "sectionTitle": "Known vulnerabilities",
+      "bySeverity": "By severity",
+      "filterLabel": "Show vulnerabilities",
+      "kernelVersion": "Version",
+      "oldKernels": "Older kernels, not running ({count})",
+      "oldKernelsHint": "Installed but not running, so their CVEs are not counted. Removing their packages clears them.",
+      "oldKernelsShow": "Show the {count} kernels"
     },
     "removal": {
       "button": "Remove node…",
