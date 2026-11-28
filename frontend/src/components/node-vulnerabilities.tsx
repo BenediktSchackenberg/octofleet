@@ -375,6 +375,7 @@ export function UpdateCves({ unit, version }: { unit: string; version: string })
   const rows = data.vulnerabilities;
   return (
     <div className="space-y-2">
+      <h4 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t("nodes.vulnerabilities.updateCves", { count: rows.length })}</h4>
       <Table>
         <TableHeader>
           <TableRow>
@@ -389,12 +390,9 @@ export function UpdateCves({ unit, version }: { unit: string; version: string })
         <TableBody>
           {rows.slice(0, shown).map((v) => (
             <TableRow key={v.cve_id}>
-              <TableCell className="font-mono whitespace-nowrap"><CveLink v={v} /></TableCell>
-              <TableCell><SeverityBadge severity={v.severity} /></TableCell>
-              <TableCell className="text-right font-mono"><CvssScore score={v.cvss_score} vector={v.cvss_vector} version={false} /></TableCell>
-              <TableCell className="font-mono text-xs text-muted-foreground" title={v.cvss_vector || undefined}>{cvssVersionLabel(v.cvss_vector)?.slice(1) ?? "-"}</TableCell>
-              <TableCell className={`text-sm ${v.fixed_version ? "font-mono" : "text-muted-foreground"}`}>{fixedIn(v, t)}</TableCell>
-              <TableCell className="text-sm text-right tabular-nums">{v.affected_nodes ?? "-"}</TableCell>
+              <CveCells v={v} />
+              <FixedInCell v={v} />
+              <TableCell className="text-right">{v.affected_nodes ?? "-"}</TableCell>
             </TableRow>
           ))}
         </TableBody>

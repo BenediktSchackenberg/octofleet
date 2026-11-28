@@ -63,6 +63,16 @@ A list inside a tab that is filtered by state or severity (the node's *Vulnerabi
 - **A list of tasks lists only what someone acts on.** States (critical CVEs, offline nodes) are one line each above it, linking to the page that lists them – as on the Tasks page.
 - **Actions that reach many nodes** (a job for all devices) say how many and need a confirmation.
 
+## Fleet pages (many objects, e.g. Vulnerabilities)
+
+A fleet page is an overview; each object has its own page with everything about it. The fleet Vulnerabilities page (`/vulnerabilities`) is the reference.
+
+- **Header:** the title (no emoji), one sentence, at most one or two small outline actions (*Start scan*).
+- **Summary first, once:** a `Section` with `FactGroups` for the fleet's numbers (CVEs by severity, affected nodes, last scan); a number that filters a list below is a link to that filter. No tiles, and no *Overview* tab that repeats the other tabs.
+- **Line tabs** below, an icon on each; a tab whose list has a count shows it.
+- **Rows open the object:** a node row opens the node page on the right tab (`?tab=…`), a CVE row the fleet lookup. A row that has no page of its own (an update) expands in place, with its sub-lists as small headed tables. Filters, the open row and the tab live in the URL, so *Back* returns to them.
+- **Counts, not lists, at fleet size:** a list that can name every node (an update on 10,000 nodes) shows a count and pages the names on request.
+
 ## Texts
 
 Short and in sentence case. Every text goes through `t("…")` in en, de and es (see CONTRIBUTING.md). Explain a section in one sentence where its purpose is not obvious, as on the Sensors tab.
