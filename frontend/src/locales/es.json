@@ -1015,7 +1015,7 @@
       "full": "Casi llena - las actualizaciones de firmware y arranque pueden fallar"
     },
     "winre": {
-      "title": "Entorno de recuperación de Windows",
+      "title": "WinRE",
       "enabled": "Activado",
       "disabled": "Desactivado",
       "unknown": "Desconocido",

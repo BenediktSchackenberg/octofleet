@@ -1015,7 +1015,7 @@
       "full": "Fast voll - Firmware- und Boot-Updates können fehlschlagen"
     },
     "winre": {
-      "title": "Windows-Wiederherstellungsumgebung",
+      "title": "WinRE",
       "enabled": "Aktiviert",
       "disabled": "Deaktiviert",
       "unknown": "Unbekannt",

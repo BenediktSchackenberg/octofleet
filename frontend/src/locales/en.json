@@ -1015,7 +1015,7 @@
       "full": "Nearly full - firmware and boot updates can fail"
     },
     "winre": {
-      "title": "Windows Recovery Environment",
+      "title": "WinRE",
       "enabled": "Enabled",
       "disabled": "Disabled",
       "unknown": "Unknown",
