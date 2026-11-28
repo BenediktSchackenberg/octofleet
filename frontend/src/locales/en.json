@@ -1006,6 +1006,27 @@
     "model": "Model",
     "volumes": "Volumes",
     "drive": "Drive",
+    "volumeAlso": "also {paths}",
+    "partition": {
+      "efi": "EFI system partition",
+      "systemReserved": "System Reserved",
+      "recovery": "Recovery partition",
+      "recoveryLow": "Less than {min} MB free - WinRE updates can fail",
+      "full": "Nearly full - firmware and boot updates can fail"
+    },
+    "winre": {
+      "title": "Windows Recovery Environment",
+      "enabled": "Enabled",
+      "disabled": "Disabled",
+      "unknown": "Unknown",
+      "on": {
+        "recovery": "on the recovery partition",
+        "windows": "on the Windows partition",
+        "efi": "on the EFI system partition",
+        "systemReserved": "on the System Reserved partition",
+        "other": "on another partition"
+      }
+    },
     "free": "Free",
     "total": "Total",
     "used": "Used",
@@ -1479,6 +1500,9 @@
     "issues": "{count} issues",
     "issueVolumeUsage": "Drive {drive} is {percent}% full",
     "issueDiskHealth": "Disk {model}: {status}",
+    "issueRecoveryLow": "Recovery partition has {free} MB free (WinRE updates need 250 MB)",
+    "issueSystemPartitionFull": "{partition} is {percent}% full",
+    "issueWinreDisabled": "Windows Recovery Environment is disabled",
     "totalStorage": "Total storage",
     "used": "{used} TB used ({percent}%)",
     "physicalDisks": "Disks",

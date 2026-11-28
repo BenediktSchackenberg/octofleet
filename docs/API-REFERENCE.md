@@ -647,7 +647,7 @@ See [SOFTWARE-METERING.md](SOFTWARE-METERING.md) for detailed documentation.
 | GET | `/api/v1/hardware/fleet` | User: `hardware:read` | Fleet-wide hardware summary |
 | GET | `/api/v1/hardware/export` | - | Export hardware data |
 
-`/hardware/fleet` counts each disk and volume once: zram, loop and RAM devices are not disks, and a Linux device mounted several times (btrfs subvolumes, bind mounts) is one volume. Each disk has `deviceId` and `health` (`healthy`, `warning`, `unhealthy`, `virtual` – a VM disk without health data, no SMART – or `unknown`); `physicalDiskHealth` counts them per state.
+`/hardware/fleet` counts each disk and volume once: zram, loop and RAM devices are not disks, and a Linux device mounted several times (btrfs subvolumes, bind mounts) is one volume. Each disk has `deviceId` and `health` (`healthy`, `warning`, `unhealthy`, `virtual` – a VM disk without health data, no SMART – or `unknown`); `physicalDiskHealth` counts them per state. Windows partitions without a drive letter (`disks.systemPartitions`: `role` `efi`, `systemReserved` or `recovery`, sizes in MB, `holdsWinre`) and `disks.winre` (`enabled`, `location`: `recovery`, `windows`, `efi`, `systemReserved`, `other`) are no volumes - a recovery partition is normally almost full - and have their own issues: `recoveryLow` (the partition WinRE is on has less than 250 MB free; WinRE updates such as KB5034441 fail with 0x80070643), `systemPartitionFull` (EFI or System Reserved over 90 % used) and `winreDisabled`.
 
 ---
 

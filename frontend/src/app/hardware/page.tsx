@@ -38,7 +38,8 @@ interface FleetHardware {
   }>;
   issues: {
     nodeId: string; hostname: string; issue: string; severity: string;
-    kind?: "volumeUsage" | "diskHealth"; drive?: string; usedPercent?: number; model?: string; status?: string;
+    kind?: "volumeUsage" | "diskHealth" | "recoveryLow" | "systemPartitionFull" | "winreDisabled"; drive?: string; usedPercent?: number; model?: string; status?: string;
+    partition?: string; freeMB?: number;
   }[];
 }
 
@@ -192,7 +193,13 @@ export default function FleetHardwarePage() {
                       ? t("hardwareFleet.issueVolumeUsage", { drive: issue.drive ?? "?", percent: issue.usedPercent ?? 0 })
                       : issue.kind === "diskHealth"
                         ? t("hardwareFleet.issueDiskHealth", { model: issue.model ?? "?", status: issue.status ?? "?" })
-                        : issue.issue}
+                        : issue.kind === "recoveryLow"
+                          ? t("hardwareFleet.issueRecoveryLow", { free: issue.freeMB ?? 0 })
+                          : issue.kind === "systemPartitionFull"
+                            ? t("hardwareFleet.issueSystemPartitionFull", { partition: t(`nodeDetail.partition.${issue.partition ?? "efi"}`), percent: issue.usedPercent ?? 0 })
+                            : issue.kind === "winreDisabled"
+                              ? t("hardwareFleet.issueWinreDisabled")
+                              : issue.issue}
                   </span>
                 </div>
               ))}

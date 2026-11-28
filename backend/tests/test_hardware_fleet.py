@@ -98,6 +98,36 @@ class HardwareFleetTests(unittest.TestCase):
         self.assertEqual((issue["drive"], issue["usedPercent"], issue["severity"]), ("C:", 96, "critical"))
         self.assertEqual(issue["issue"], "Drive C: is 96% full")
 
+    def test_windows_system_partitions_have_their_own_rules(self):
+        disks = {"volumes": [{"driveLetter": "C:", "sizeGB": 100, "freeGB": 50, "usedPercent": 50}],
+                 "systemPartitions": [
+                     {"role": "efi", "sizeMB": 100, "freeMB": 5, "usedPercent": 95},
+                     {"role": "recovery", "sizeMB": 750, "freeMB": 120, "usedPercent": 84, "holdsWinre": True},
+                     {"role": "recovery", "sizeMB": 600, "freeMB": 30, "usedPercent": 95, "holdsWinre": False}],
+                 "winre": {"enabled": True, "location": "recovery", "diskNumber": 0, "partitionNumber": 4}}
+        data = self._fleet([_row("pc", False, disks)])
+        kinds = sorted((i["kind"], i.get("partition")) for i in data["issues"])
+        # the 95 % full recovery partition without WinRE is normal; no volume issue for the partitions
+        self.assertEqual(kinds, [("recoveryLow", "recovery"), ("systemPartitionFull", "efi")])
+        low = next(i for i in data["issues"] if i["kind"] == "recoveryLow")
+        self.assertEqual((low["freeMB"], low["hostname"], low["severity"]), (120, "pc", "warning"))
+        self.assertEqual(low["issue"], "Recovery partition has 120 MB free (WinRE updates need 250 MB)")
+        full = next(i for i in data["issues"] if i["kind"] == "systemPartitionFull")
+        self.assertEqual(full["issue"], "EFI system partition is 95% full")
+        # the partitions do not count as storage
+        self.assertEqual(data["storage"]["totalTB"], round(100 / 1024, 2))
+
+    def test_winre_disabled_and_unknown_location(self):
+        disks = {"systemPartitions": [{"role": "recovery", "sizeMB": 500, "freeMB": 80, "usedPercent": 84}],
+                 "winre": {"enabled": False}}
+        kinds = [i["kind"] for i in self._fleet([_row("pc", False, disks)])["issues"]]
+        self.assertEqual(kinds, ["winreDisabled"])  # disabled: its partition's space does not matter
+        disks["winre"] = {"enabled": True, "location": None}
+        kinds = [i["kind"] for i in self._fleet([_row("pc", False, disks)])["issues"]]
+        self.assertEqual(kinds, ["recoveryLow"])  # enabled, place unknown: every recovery partition counts
+        disks["winre"] = {"enabled": True, "location": "windows"}
+        self.assertEqual(self._fleet([_row("pc", False, disks)])["issues"], [])  # WinRE on C:
+
 
 if __name__ == "__main__":
     unittest.main()
