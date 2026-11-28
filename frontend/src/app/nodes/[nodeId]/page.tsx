@@ -537,19 +537,36 @@ export default function NodeDetailPage() {
                 ].filter(Boolean).join(" · ")}
               </p>
             )}
-            {/* Groups and Tags */}
+            {/* Groups and tags, each labelled: they looked alike as coloured badges. A group opens its page,
+                a tag the nodes that have it. */}
             {node && (node.groups?.length > 0 || node.tags?.length > 0) && (
-              <div className="flex flex-wrap gap-2 mt-2">
-                {node.groups?.map(group => (
-                  <Badge key={group.id} style={{ backgroundColor: group.color, color: 'white' }}>
-                    {group.icon && `${group.icon} `}{group.name}
-                  </Badge>
-                ))}
-                {node.tags?.map(tag => (
-                  <Badge key={tag.id} variant="outline" style={{ borderColor: tag.color, color: tag.color }}>
-                    {tag.name}
-                  </Badge>
-                ))}
+              <div className="mt-2 flex flex-wrap items-center gap-x-6 gap-y-1 text-sm">
+                {node.groups?.length > 0 && (
+                  <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="inline-flex items-center gap-1 text-muted-foreground">
+                      <FolderTree className="size-3.5" aria-hidden="true" />{t("nodeDetail.headerGroups")}
+                    </span>
+                    {node.groups.map((group) => (
+                      <Link key={group.id} href={`/groups/${group.id}`} className="inline-flex items-center gap-1.5 hover:underline">
+                        <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: group.color || "#3b82f6" }} aria-hidden="true" />
+                        {group.name}
+                      </Link>
+                    ))}
+                  </span>
+                )}
+                {node.tags?.length > 0 && (
+                  <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="inline-flex items-center gap-1 text-muted-foreground">
+                      <Tag className="size-3.5" aria-hidden="true" />{t("nodeDetail.headerTags")}
+                    </span>
+                    {node.tags.map((tag) => (
+                      <Link key={tag.id} href={`/nodes?tag=${encodeURIComponent(tag.name)}`} className="hover:underline"
+                        style={tag.color ? { color: tag.color } : undefined}>
+                        {tag.name}
+                      </Link>
+                    ))}
+                  </span>
+                )}
               </div>
             )}
           </div>

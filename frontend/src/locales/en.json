@@ -1290,7 +1290,9 @@
     "volumeFree": "{free} GB free of {total} GB",
     "partitionFreeOf": "free of {total} MB",
     "partitionSize": "{total} MB",
-    "partitionNoFileSystem": "no file system"
+    "partitionNoFileSystem": "no file system",
+    "headerGroups": "Groups",
+    "headerTags": "Tags"
   },
   "navGroups": {
     "fleet": "Fleet",
