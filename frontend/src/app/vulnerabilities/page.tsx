@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Bug, CheckCircle2, ChevronDown, ChevronRight, Clock, ExternalLink, Loader2, Monitor, Package, RefreshCw, ShieldX, XCircle, AlertTriangle, Ban } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import { formatDateTime } from "@/lib/format";
+import { useRelativeAge } from "@/components/node-vulnerabilities";
 import { useI18n } from "@/lib/i18n-context";
 import { VulnerabilitySummaryFreshness } from "@/components/vulnerability-summary-freshness";
 import { CvssScore, ScanStatusBanner, UpdateCves, UpdateNodes, nodeVulnerabilitiesHref, type ScanStatus } from "@/components/node-vulnerabilities";
@@ -132,6 +133,7 @@ export default function VulnerabilitiesPage() {
   const { t } = useI18n();
   const router = useRouter();
   const p = (key: string, params?: Record<string, string | number>) => t(`vulnerabilitiesPage.${key}`, params);
+  const formatRelative = useRelativeAge();
   const sev = (severity: string) => t(`nodes.vulnerabilities.severity.${severity.toLowerCase()}`);
   const formatTime = (value: string) => formatDateTime(value);
   const [summary, setSummary] = useState<VulnerabilitySummary | null>(null);
@@ -292,7 +294,7 @@ export default function VulnerabilitiesPage() {
       />
 
       {error && <p role="alert" className="text-sm text-red-500">{error}</p>}
-      <ScanStatusBanner status={summary} onStop={stopScan} />
+      <ScanStatusBanner status={summary} onStop={stopScan} onlyNotable />
 
       {/* releases the scan cannot check: their nodes show no CVEs, which does not mean they are clean */}
       {(summary?.not_scanned?.length ?? 0) > 0 && (
@@ -316,6 +318,7 @@ export default function VulnerabilitiesPage() {
           <FactGroup title={p("cvesBySeverity")} items={[
             severityRow("CRITICAL"), severityRow("HIGH"), severityRow("MEDIUM"), severityRow("LOW"),
           ]} />
+          <div className="space-y-9">
           <FactGroup title={p("fixesGroup")} items={[
             [p("updateOffered"), fixOffered === null ? "…" : fixOffered.nodes === 0
               ? <span className="text-muted-foreground">{p("noOffered")}</span>
@@ -325,13 +328,16 @@ export default function VulnerabilitiesPage() {
           ]} />
           <FactGroup title={p("fleetGroup")} items={[
             [p("affectedNodes"), String(summary?.affected_nodes ?? 0)],
-            [p("lastScanLabel"), lastScan?.completed_at ? formatDateTime(lastScan.completed_at) : p("noScans")],
+            [p("lastScanLabel"), lastScan?.completed_at
+              ? <>{formatDateTime(lastScan.completed_at)} <span className="text-muted-foreground">({formatRelative(lastScan.completed_at)})</span></>
+              : p("noScans")],
           ]} />
+          </div>
         </FactGroups>
-      </Section>
-
-      <Section title={p("cveLookup.label")} icon={ShieldX}>
-        <CveLookup cve={lookedUpCve} onCveChange={setLookedUpCve} lastScan={lastScan} />
+        {/* one search line under the numbers; its answer opens below it */}
+        <div className="mt-6">
+          <CveLookup cve={lookedUpCve} onCveChange={setLookedUpCve} lastScan={lastScan} />
+        </div>
       </Section>
 
       <div>

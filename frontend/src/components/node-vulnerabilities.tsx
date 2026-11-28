@@ -119,9 +119,17 @@ function relativeAge(ms: number, t: (key: string, params?: Record<string, string
   return t("time.daysAgo", { days: Math.floor(hours / 24) });
 }
 
+/** "3 hours ago" for a timestamp, in the user's language */
+export function useRelativeAge() {
+  const { t } = useI18n();
+  return (value: string) => relativeAge(Date.now() - new Date(value).getTime(), t);
+}
+
 /** How current the vulnerability data is: a running scan with its progress, or the age of the last finished scan. */
-export function ScanStatusBanner({ status, onStop, inline = false }: {
+export function ScanStatusBanner({ status, onStop, inline = false, onlyNotable = false }: {
   status?: ScanStatus | null; onStop?: (scanId: number) => void;
+  /** only a running scan, stale or partial data or no scan at all - a page that shows the last scan itself */
+  onlyNotable?: boolean;
   /** one line of text (node page) instead of a box: grey, amber when stale, blue while a scan runs */
   inline?: boolean;
 }) {
@@ -155,6 +163,7 @@ export function ScanStatusBanner({ status, onStop, inline = false }: {
   const age = Date.now() - new Date(last.completed_at).getTime();
   const stale = age > STALE_DAYS * 24 * 60 * 60 * 1000;
   const partial = last.status === "partial";
+  if (onlyNotable && !stale && !partial) return null;
   return (
     <div role="status" className={`rounded-lg border p-3 text-sm ${stale || partial ? warnClass : "text-muted-foreground"}`}>
       {s(last.node_scan ? "nodeDataFrom" : "dataFrom", { time: formatDateTime(last.completed_at), age: relativeAge(age, t) })}
