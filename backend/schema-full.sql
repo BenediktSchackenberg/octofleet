@@ -1419,7 +1419,9 @@ CREATE TABLE IF NOT EXISTS node_processes (
     cpu_percent numeric(5,2),
     memory_mb numeric(10,2),
     user_name text,
-    collected_at timestamptz DEFAULT NOW()
+    collected_at timestamptz DEFAULT NOW(),
+    command_line text,
+    services text[]
 );
 CREATE INDEX IF NOT EXISTS idx_node_processes_node ON node_processes(node_id);
 CREATE INDEX IF NOT EXISTS idx_node_processes_time ON node_processes(collected_at);

@@ -128,7 +128,7 @@ curl -X POST http://localhost:8080/api/v1/jobs \
 
 For real-time updates:
 
-- `/api/v1/live/{node_id}` - Live node data stream (SSE)
+- `/api/v1/live/{node_id}` - Live node data stream (SSE). Events: `metrics` (every 2 s), `processes` (top 20 by CPU, each with `commandLine` and the `services` it hosts - svchost), `network`, `logs` (the node's stored Windows event log entries), `agentLogs` (the agent's own log: Windows `Agent.log`, Linux journal), `eventLogs`, `system` (Windows: `cpuCores` per logical processor, `memory` with `totalMb`, `availableMb`, `committedMb`, `commitLimitMb`, `cacheMb`), `heartbeat`
 - `/api/v1/admin/agent-live` - Agent Monitor activity and status stream (SSE)
 - `/api/v1/remediation/live` - Remediation job updates (SSE)
 

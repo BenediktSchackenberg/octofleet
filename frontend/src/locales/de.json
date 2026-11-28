@@ -1672,6 +1672,15 @@
       "inputPlaceholder": "Befehl eingeben und Enter drücken...",
       "caution": "Befehle werden auf dem entfernten Node ausgeführt. Mit Vorsicht verwenden.",
       "agentRequirement": "Der Agent muss Terminal-Polling unterstützen (v0.4.28+)."
+    },
+    "logicalCpus": "Logische CPUs ({count})",
+    "memoryDetails": "Arbeitsspeicher im Detail",
+    "memory": {
+      "total": "Installiert (nutzbar)",
+      "available": "Verfügbar",
+      "committed": "Zugesichert",
+      "commitLimit": "Zusicherungsgrenze",
+      "cache": "Im Cache"
     }
   },
   "patchesPage": {

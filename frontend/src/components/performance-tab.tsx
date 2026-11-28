@@ -51,6 +51,21 @@ interface Process {
   cpu: number | null;
   memoryMb: number | null;
   user: string | null;
+  /** which one it is: the command line, and the services it hosts (svchost) */
+  commandLine?: string | null;
+  services?: string[];
+}
+
+/** CPU cores and memory details (Windows agent, `system` event) */
+interface SystemDetails {
+  cpuCores: number[] | null;
+  memory: { totalMb?: number; availableMb?: number; committedMb?: number; commitLimitMb?: number; cacheMb?: number } | null;
+}
+
+/** Under a process name: its services (svchost), otherwise its command line */
+function processDetail(proc: Process): string | null {
+  if (proc.services?.length) return proc.services.join(", ");
+  return proc.commandLine || null;
 }
 
 interface LogEntry {
@@ -98,6 +113,7 @@ export function PerformanceTab({ nodeId, highlight }: Props) {
   const [metrics, setMetrics] = useState<LiveMetrics | null>(null);
   const [history, setHistory] = useState<MetricHistory[]>([]);
   const [processes, setProcesses] = useState<Process[]>([]);
+  const [system, setSystem] = useState<SystemDetails | null>(null);
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [network, setNetwork] = useState<NetworkInterface[]>([]);
   const [agentLogs, setAgentLogs] = useState<AgentLogEntry[]>([]);
@@ -252,6 +268,11 @@ export function PerformanceTab({ nodeId, highlight }: Props) {
       }
     });
     
+    es.addEventListener('system', (e) => {
+      const { data } = JSON.parse(e.data);
+      if (data) setSystem({ cpuCores: data.cpuCores ?? null, memory: data.memory ?? null });
+    });
+
     es.addEventListener('agentLogs', (e) => {
       const { data } = JSON.parse(e.data);
       if (data?.logs) {
@@ -519,8 +540,11 @@ export function PerformanceTab({ nodeId, highlight }: Props) {
               <CardContent>
                 <div className="space-y-2">
                   {sortedProcesses.slice(0, 5).map((proc, i) => (
-                    <div key={i} className="flex justify-between items-center text-sm">
-                      <span className="truncate max-w-[200px]">{proc.name}</span>
+                    <div key={i} className="flex justify-between items-center gap-3 text-sm">
+                      <span className="min-w-0 truncate" title={proc.commandLine || undefined}>
+                        {proc.name}
+                        {processDetail(proc) && <span className="ml-2 text-xs text-muted-foreground">{processDetail(proc)}</span>}
+                      </span>
                       <span className="text-muted-foreground">{proc.cpu?.toFixed(1)}%</span>
                     </div>
                   ))}
@@ -550,6 +574,49 @@ export function PerformanceTab({ nodeId, highlight }: Props) {
               </CardContent>
             </Card>
           </div>
+          {/* CPU cores and memory details from the live data (Windows agent) */}
+          {system && (system.cpuCores?.length || system.memory) && (
+            <div className="grid gap-4 md:grid-cols-2">
+              {system.cpuCores && system.cpuCores.length > 0 && (
+                <Card>
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-lg">{t("nodeTools.logicalCpus", { count: system.cpuCores.length })}</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="grid grid-cols-4 gap-2 sm:grid-cols-6 lg:grid-cols-8">
+                      {system.cpuCores.map((value, index) => (
+                        <div key={index} className="rounded border p-2 text-center" title={`CPU ${index}: ${value.toFixed(0)}%`}>{/* i18n-ignore */}
+                          <div className="text-xs text-muted-foreground">{index}</div>
+                          <div className={`text-sm tabular-nums ${value >= CRIT_PERCENT ? "text-red-500" : value >= WARN_PERCENT ? "text-amber-500" : ""}`}>{value.toFixed(0)}%</div>{/* i18n-ignore */}
+                        </div>
+                      ))}
+                    </div>
+                  </CardContent>
+                </Card>
+              )}
+              {system.memory && (
+                <Card>
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-lg">{t("nodeTools.memoryDetails")}</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
+                      {([
+                        ["totalMb", "nodeTools.memory.total"], ["availableMb", "nodeTools.memory.available"],
+                        ["committedMb", "nodeTools.memory.committed"], ["commitLimitMb", "nodeTools.memory.commitLimit"],
+                        ["cacheMb", "nodeTools.memory.cache"],
+                      ] as const).filter(([key]) => system.memory?.[key] != null).map(([key, label]) => (
+                        <div key={key} className="contents">
+                          <dt className="text-muted-foreground">{t(label)}</dt>
+                          <dd className="text-right tabular-nums">{((system.memory?.[key] ?? 0) / 1024).toFixed(1)} GB</dd>{/* i18n-ignore */}
+                        </div>
+                      ))}
+                    </dl>
+                  </CardContent>
+                </Card>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -636,7 +703,14 @@ export function PerformanceTab({ nodeId, highlight }: Props) {
                 <TableBody>
                   {sortedProcesses.map((proc, i) => (
                     <TableRow key={i}>
-                      <TableCell className="font-mono text-sm">{proc.name}</TableCell>
+                      <TableCell className="max-w-[480px]">
+                        <span className="font-mono text-sm">{proc.name}</span>
+                        {processDetail(proc) && (
+                          <span className="block truncate text-xs text-muted-foreground" title={proc.commandLine || processDetail(proc) || undefined}>
+                            {processDetail(proc)}
+                          </span>
+                        )}
+                      </TableCell>
                       <TableCell className="text-muted-foreground">{proc.pid}</TableCell>
                       <TableCell>
                         <div className="flex items-center gap-2">

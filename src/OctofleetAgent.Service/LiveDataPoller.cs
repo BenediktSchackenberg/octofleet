@@ -91,26 +91,53 @@ public class LiveDataPoller : BackgroundService
 
         // Get system metrics
         double cpu = 0, memory = 0, disk = 0;
+        // per logical processor (0, 1, ...) and memory details for the live view's Overview
+        var cpuCores = new SortedDictionary<int, double>();
+        Dictionary<string, double>? memoryDetails = null;
         try
         {
-            // CPU via WMI
-            var cpuQuery = "SELECT PercentProcessorTime FROM Win32_PerfFormattedData_PerfOS_Processor WHERE Name='_Total'";
+            // CPU via WMI: the total and every logical processor in one query
+            var cpuQuery = "SELECT Name, PercentProcessorTime FROM Win32_PerfFormattedData_PerfOS_Processor";
             using var cpuSearcher = new System.Management.ManagementObjectSearcher(cpuQuery);
             foreach (System.Management.ManagementObject obj in cpuSearcher.Get())
             {
-                cpu = Convert.ToDouble(obj["PercentProcessorTime"]);
+                var name = obj["Name"]?.ToString();
+                var value = Convert.ToDouble(obj["PercentProcessorTime"]);
+                if (name == "_Total") cpu = value;
+                else if (int.TryParse(name, out var index)) cpuCores[index] = value;
             }
-            
-            // Memory via WMI
-            var memQuery = "SELECT * FROM Win32_OperatingSystem";
+
+            // Memory via WMI (sizes in KB): in use, and the commit charge against its limit
+            var memQuery = "SELECT TotalVisibleMemorySize, FreePhysicalMemory, TotalVirtualMemorySize, FreeVirtualMemory FROM Win32_OperatingSystem";
             using var searcher = new System.Management.ManagementObjectSearcher(memQuery);
             foreach (System.Management.ManagementObject obj in searcher.Get())
             {
                 var total = Convert.ToDouble(obj["TotalVisibleMemorySize"]);
                 var free = Convert.ToDouble(obj["FreePhysicalMemory"]);
                 memory = Math.Round(((total - free) / total) * 100, 1);
+                var commitLimit = Convert.ToDouble(obj["TotalVirtualMemorySize"]);
+                var commitFree = Convert.ToDouble(obj["FreeVirtualMemory"]);
+                memoryDetails = new Dictionary<string, double>
+                {
+                    ["totalMb"] = Math.Round(total / 1024, 0),
+                    ["availableMb"] = Math.Round(free / 1024, 0),
+                    ["committedMb"] = Math.Round((commitLimit - commitFree) / 1024, 0),
+                    ["commitLimitMb"] = Math.Round(commitLimit / 1024, 0),
+                };
             }
-            
+            // File cache (system cache and standby list, as "Cached" in Task Manager)
+            if (memoryDetails != null)
+            {
+                using var cacheSearcher = new System.Management.ManagementObjectSearcher(
+                    "SELECT CacheBytes, StandbyCacheCoreBytes, StandbyCacheNormalPriorityBytes, StandbyCacheReserveBytes FROM Win32_PerfFormattedData_PerfOS_Memory");
+                foreach (System.Management.ManagementObject obj in cacheSearcher.Get())
+                {
+                    double bytes = 0;
+                    foreach (var field in new[] { "CacheBytes", "StandbyCacheCoreBytes", "StandbyCacheNormalPriorityBytes", "StandbyCacheReserveBytes" })
+                        bytes += Convert.ToDouble(obj[field] ?? 0);
+                    memoryDetails["cacheMb"] = Math.Round(bytes / (1024 * 1024), 0);
+                }
+            }
             // Disk (C:)
             var drive = new System.IO.DriveInfo("C");
             if (drive.IsReady)
@@ -199,7 +226,9 @@ public class LiveDataPoller : BackgroundService
             {
                 cpuPercent = cpu,
                 memoryPercent = memory,
-                diskPercent = disk
+                diskPercent = disk,
+                cpuCores = cpuCores.Values.ToList(),
+                memoryDetails
             },
             processes = processes.ConvertAll(p => new
             {
@@ -208,7 +237,10 @@ public class LiveDataPoller : BackgroundService
                 cpuPercent = p.CpuPercent,
                 memoryMb = p.MemoryMb,
                 userName = p.UserName,
-                threadCount = p.ThreadCount
+                threadCount = p.ThreadCount,
+                // which one of several svchost (or any process) it is
+                commandLine = p.CommandLine,
+                services = p.Services
             }),
             network = networkInterfaces,
             agentLogs = agentLogs,
@@ -246,7 +278,28 @@ public class LiveDataPoller : BackgroundService
     private List<object> GetAgentServiceLogs(int maxEntries)
     {
         var logs = new List<object>();
-        
+
+        // Agent.log: every warning and error of all components and the Agent component's information
+        try
+        {
+            foreach (var line in AgentLogTail.Read(Path.Combine(AgentLogs.Folder, "Agent.log"), maxEntries))
+            {
+                logs.Add(new
+                {
+                    timestamp = line.Time.UtcDateTime.ToString("o"),
+                    level = line.Level,
+                    source = line.Component,
+                    message = line.Message
+                });
+            }
+            if (logs.Count > 0) return logs;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Could not read Agent.log");
+        }
+
+        // Fallback: the service's start and stop entries in the Application event log
         try
         {
             // Try to read from Application log with source filter
