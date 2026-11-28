@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Bug, CheckCircle2, ChevronDown, ChevronRight, Clock, ExternalLink, Loader2, Monitor, Package, RefreshCw, ShieldX, XCircle, AlertTriangle, Ban } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
+import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
 import { VulnerabilitySummaryFreshness } from "@/components/vulnerability-summary-freshness";
 import { CvssScore, ScanStatusBanner, UpdateCves, UpdateNodes, nodeVulnerabilitiesHref, type ScanStatus } from "@/components/node-vulnerabilities";
@@ -128,7 +129,7 @@ const SCAN_STATE: Record<string, { icon: typeof CheckCircle2; tone: string; key:
 };
 
 export default function VulnerabilitiesPage() {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const router = useRouter();
   const p = (key: string, params?: Record<string, string | number>) => t(`vulnerabilitiesPage.${key}`, params);
   const sev = (severity: string) => t(`nodes.vulnerabilities.severity.${severity.toLowerCase()}`);
@@ -324,7 +325,7 @@ export default function VulnerabilitiesPage() {
           ]} />
           <FactGroup title={p("fleetGroup")} items={[
             [p("affectedNodes"), String(summary?.affected_nodes ?? 0)],
-            [p("lastScanLabel"), lastScan?.completed_at ? formatTime(lastScan.completed_at) : p("noScans")],
+            [p("lastScanLabel"), lastScan?.completed_at ? formatDateTime(lastScan.completed_at) : p("noScans")],
           ]} />
         </FactGroups>
       </Section>
@@ -409,7 +410,7 @@ export default function VulnerabilitiesPage() {
                               </Link>
                             )}
                           </TableCell>
-                          <TableCell className="text-muted-foreground whitespace-nowrap">{node.last_seen ? formatTime(node.last_seen) : "-"}</TableCell>
+                          <TableCell className="text-muted-foreground whitespace-nowrap">{node.last_seen ? formatDateTime(node.last_seen) : "-"}</TableCell>
                         </TableRow>
                       );
                     })}
@@ -568,8 +569,8 @@ export default function VulnerabilitiesPage() {
                       const message = ["failed", "partial", "cancelled"].includes(scan.status) && scan.error_message;
                       return [
                         <TableRow key={scan.id}>
-                          <TableCell className="whitespace-nowrap">{formatTime(scan.started_at)}</TableCell>
-                          <TableCell className="text-right whitespace-nowrap" title={scan.completed_at ? p("endedAt", { time: formatTime(scan.completed_at) }) : undefined}>
+                          <TableCell className="whitespace-nowrap">{formatDateTime(scan.started_at)}</TableCell>
+                          <TableCell className="text-right whitespace-nowrap" title={scan.completed_at ? p("endedAt", { time: formatDateTime(scan.completed_at) }) : undefined}>
                             {scan.completed_at ? formatDuration(scan.started_at, scan.completed_at) : scan.status === "running" ? "…" : "-"}
                           </TableCell>
                           <TableCell>

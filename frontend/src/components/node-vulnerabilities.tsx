@@ -6,6 +6,7 @@ import { AlertTriangle, Archive, Bug, ChevronDown, ChevronRight, Clock, External
 import { useAuth } from "@/lib/auth-context";
 import { formatDateTime, formatLocalDate, formatTime } from "@/lib/format";
 import { apiClient } from "@/lib/api-client";
+import { formatDate, formatDateTime, formatTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
 import { Button } from "@/components/ui/button";
 import { Section } from "@/components/ui/facts";
@@ -124,7 +125,7 @@ export function ScanStatusBanner({ status, onStop, inline = false }: {
   /** one line of text (node page) instead of a box: grey, amber when stale, blue while a scan runs */
   inline?: boolean;
 }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   if (!status) return null;
   if (inline) return <ScanStatusLine status={status} />;
   const s = (key: string, params?: Record<string, string | number>) => t(`vulnerabilityScan.${key}`, params);
