@@ -156,7 +156,11 @@ export function EventSearch({ fixedNode, syncUrl = false }: { fixedNode?: string
         return;
       }
       const blob = await res.blob();
-      const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "")?.[1] || `events.${format}`;
+      // Named here: the API is another origin, so the browser does not show this page its
+      // Content-Disposition header (CORS exposes it only on request)
+      const now = new Date();
+      const pad = (n: number) => String(n).padStart(2, "0");
+      const name = `events-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}.${format}`;
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
