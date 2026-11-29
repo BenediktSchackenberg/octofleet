@@ -1,7 +1,8 @@
 "use client";
 
-import { Fragment, useMemo, useState } from "react";
-import { Check, ChevronDown, ChevronRight, Cog, Copy, Download } from "lucide-react";
+import { Fragment, useMemo, useRef, useState } from "react";
+import { Check, ChevronDown, ChevronRight, Cog, Copy, Download, Search } from "lucide-react";
+import { ClearButton } from "@/components/ui/clear-button";
 import { INLINE_ICON } from "@/components/ui/inline-icon";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -131,6 +132,7 @@ export function servicesCsv(services: NodeService[]): string {
 export function NodeServices({ windows, linux, node }: { windows: unknown; linux: unknown; node?: string }) {
   const { t } = useI18n();
   const [query, setQuery] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState<Set<string>>(() => new Set());
   const [copied, setCopied] = useState<string | null>(null);
   const [exportFailed, setExportFailed] = useState(false);
@@ -186,12 +188,23 @@ export function NodeServices({ windows, linux, node }: { windows: unknown; linux
       </CardHeader>
       <CardContent className="space-y-3">
         <div className="flex flex-wrap gap-2">
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={t("nodeServices.search")}
-            className="flex-1 min-w-[200px] px-3 py-2 bg-card border border-border rounded-lg text-sm"
-          />
+          <div className="relative flex-1 min-w-[200px]">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            <input
+              ref={searchRef}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Escape" && query) { e.preventDefault(); setQuery(""); } }}
+              placeholder={t("nodeServices.search")}
+              aria-label={t("nodeServices.search")}
+              data-testid="services-search"
+              className="w-full pl-9 pr-9 py-2 bg-card border border-border rounded-lg text-sm"
+            />
+            {query && (
+              <ClearButton label={t("nodeServices.clearSearch")} testId="services-search-clear"
+                onClick={() => { setQuery(""); searchRef.current?.focus(); }} />
+            )}
+          </div>
           <select
             value={stateFilter}
             onChange={(e) => setStateFilter(e.target.value as (typeof STATE_FILTERS)[number])}

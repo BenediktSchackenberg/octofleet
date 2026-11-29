@@ -7,6 +7,7 @@ import { getAuthHeader } from "@/lib/auth-context";
 import { API_URL } from "@/lib/api-config";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
+import { ClearButton } from "@/components/ui/clear-button";
 import { formatDateTime } from "@/lib/format";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { JsonDetails } from "@/components/JsonDetails";
@@ -587,15 +588,4 @@ const AROUND_MS = 10 * 60_000;
 function localInput(d: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-/** The small x inside a text field that empties it and its filter */
-function ClearButton({ label, testId, onClick, size = "h-4 w-4", offset = "right-2" }:
-  { label: string; testId: string; onClick: () => void; size?: string; offset?: string }) {
-  return (
-    <button type="button" onClick={onClick} aria-label={label} title={label} data-testid={testId}
-      className={`absolute ${offset} top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground`}>
-      <X className={size} aria-hidden="true" />
-    </button>
-  );
 }
