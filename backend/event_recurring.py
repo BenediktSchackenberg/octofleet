@@ -8,8 +8,9 @@ and of nodes, first and last seen, and the nodes with the most of them. Sorted b
 Sized for 10,000 nodes (measured on a copy, see docs/EVENTS.md):
 
 - Windows event log (eventlog_entries, each entry stored once): up to ~300,000 entries a day.
-  Grouped from the table, first per group and node, then per group - two hash aggregates; a
-  count(DISTINCT node) sorts every row on disk and takes 2-3 times as long.
+  Whole past days come from the daily counts per group and node (eventlog_summary.py), the rest
+  of the range (today, the edges, days not counted yet) from the table; grouped first per group
+  and node, then per group - two hash aggregates (a count(DISTINCT node) sorts every row on disk).
 - Security events (events_normalized): 16.5 M a day. Grouping them per request takes 2.8 s for
   24 hours and minutes for 30 days, so two continuous aggregates keep the counts per node:
 
@@ -40,6 +41,7 @@ from typing import Optional
 import asyncpg
 
 import event_search
+import eventlog_summary
 
 logger = logging.getLogger(__name__)
 
@@ -114,7 +116,13 @@ POLICIES = {
 async def ensure_schema(pool) -> None:
     """Creates the two aggregates once (the daily one is built on the hourly one) and makes sure
     their policies exist (also after a start that stopped half-way). Created empty; the first
-    refresh (the last 3 days) runs in the database's background workers, not at startup."""
+    refresh (the last 3 days) runs in the database's background workers, not at startup. Also
+    the event log's daily count tables (filled by eventlog_summary.upkeep_loop)."""
+    try:
+        async with pool.acquire() as conn:
+            await eventlog_summary.ensure_schema(conn)
+    except Exception as exc:  # pragma: no cover - then the event log is grouped from the table
+        logger.error("recurring events: creating the event log count tables failed: %s", exc)
     try:
         async with pool.acquire() as conn:
             async with conn.transaction():
@@ -281,34 +289,89 @@ def _security_sql(pieces: list, service_logons: bool, sort: str, limit: int) -> 
     return sql, params
 
 
-def _eventlog_sql(since: datetime, until: datetime, sort: str, limit: int) -> tuple[str, list]:
+def plan_eventlog(since: datetime, until: datetime, counted: set) -> tuple[list, list]:
+    """(counted days to read from the daily counts, (start, end, end included) ranges to read from
+    the table): whole UTC days inside the range that are counted, the rest from the table."""
+    day = timedelta(days=1)
+    first = _floor(since, day) + (day if _floor(since, day) < since else timedelta(0))
+    days = []
+    d = first
+    while d + day <= until:
+        if d.date() in counted:
+            days.append(d.date())
+        d += day
+    raw, at = [], since
+    for x in days:
+        start = datetime(x.year, x.month, x.day, tzinfo=timezone.utc)
+        if start > at:
+            raw.append((at, start, False))
+        at = start + day
+    if at <= until:
+        raw.append((at, until, True))
+    return days, raw
+
+
+def _eventlog_sql(since: datetime, until: datetime, sort: str, limit: int,
+                  days: Optional[list] = None, raw: Optional[list] = None) -> tuple[str, list]:
+    """Groups by the integer group id (eventlog_summary.GROUPS) throughout: the counted days carry
+    it, entries read from the table get it by name - or, for a group not numbered yet (first seen
+    in the last minutes), a negative id of this query - and the groups shown get their names last."""
     order = "nodes DESC, events DESC" if sort == "nodes" else "events DESC, nodes DESC"
+    window_order = "count(*) DESC, sum(n) DESC" if sort == "nodes" else "sum(n) DESC, count(*) DESC"
+    params: list = [since, until, limit]
+
+    def p(value) -> str:
+        params.append(value)
+        return f"${len(params)}"
+
+    raw = [(since, until, True)] if raw is None else raw
+    ranges = " UNION ALL ".join(
+        "SELECT log_name, coalesce(source, '') AS source, event_id, node_id, count(*) AS n, min(event_time) AS f, "
+        "max(event_time) AS l, min(level_name) AS level_name, min(level) AS level FROM eventlog_entries "
+        f"WHERE event_time >= {p(start)} AND event_time {'<=' if included else '<'} {p(end)} GROUP BY 1, 2, 3, 4"
+        for start, end, included in raw) or (
+        "SELECT NULL::text, NULL::text, NULL::int, NULL::text, 0::bigint, NULL::timestamptz, NULL::timestamptz, "
+        "NULL::text, NULL::int WHERE false")
+    counted = (f"SELECT group_id, node_id, events, first_seen, last_seen FROM {eventlog_summary.TABLE} "
+               f"WHERE day = ANY({p(days)}::date[]) UNION ALL ") if days else ""
     sql = f"""
-        WITH gn AS MATERIALIZED (
-            SELECT log_name, coalesce(source, '') AS source, event_id, node_id, count(*) AS n,
-                   min(event_time) AS f, max(event_time) AS l, min(level_name) AS level_name, min(level) AS level
-            FROM eventlog_entries WHERE event_time >= $1 AND event_time <= $2
-            GROUP BY 1, 2, 3, 4),
-        g AS (
-            SELECT log_name, source, event_id, sum(n)::bigint AS events, count(*) AS nodes, min(f) AS first_seen,
-                   max(l) AS last_seen, min(level_name) AS level_name, min(level) AS level, count(*) OVER () AS total
-            FROM gn GROUP BY 1, 2, 3 ORDER BY {order}, log_name, source, event_id LIMIT $3),
+        WITH r AS MATERIALIZED (
+            SELECT x.*, coalesce(d.id, -dense_rank() OVER (ORDER BY x.log_name, x.source, x.event_id)::int) AS gid
+            FROM ({ranges}) x
+            LEFT JOIN {eventlog_summary.GROUPS} d USING (log_name, source, event_id)),
+        gn AS MATERIALIZED (
+            SELECT gid, node_id, sum(n)::bigint AS n, min(f) AS f, max(l) AS l
+            FROM ({counted}SELECT gid, node_id, n, f, l FROM r) pieces (gid, node_id, n, f, l)
+            GROUP BY 1, 2),
+        g AS MATERIALIZED (
+            SELECT gid, sum(n)::bigint AS events, count(*) AS nodes, min(f) AS first_seen, max(l) AS last_seen,
+                   count(*) OVER () AS total, row_number() OVER (ORDER BY {window_order}, gid) AS rank
+            FROM gn GROUP BY 1 ORDER BY {order}, gid LIMIT $3),
+        -- the top nodes of the groups shown, in one pass
         top AS MATERIALIZED (
-            SELECT log_name, source, event_id, json_agg(json_build_array(node_id, n) ORDER BY r) AS top
-            FROM (SELECT log_name, source, event_id, node_id, n,
-                         row_number() OVER (PARTITION BY log_name, source, event_id ORDER BY n DESC, node_id) AS r
-                  FROM gn JOIN g USING (log_name, source, event_id)) x
-            WHERE r <= {TOP_NODES} GROUP BY 1, 2, 3)
-        SELECT g.*, {event_search.EVENTLOG_SEVERITY_SQL} AS severity, top.top,
+            SELECT gid, json_agg(json_build_array(node_id, n) ORDER BY rn) AS top
+            FROM (SELECT gn.gid, gn.node_id, gn.n, row_number() OVER (PARTITION BY gn.gid ORDER BY gn.n DESC, gn.node_id) AS rn
+                  FROM gn JOIN g USING (gid)) x
+            WHERE rn <= {TOP_NODES} GROUP BY 1),
+        -- names and the most severe level: the group table and the entries read here
+        named AS (
+            SELECT g.*, coalesce(d.log_name, rn.log_name) AS log_name, coalesce(d.source, rn.source) AS source,
+                   coalesce(d.event_id, rn.event_id) AS event_id, least(d.level_name, rn.level_name) AS level_name,
+                   least(d.level, rn.level) AS level, top.top
+            FROM g
+            LEFT JOIN {eventlog_summary.GROUPS} d ON d.id = g.gid
+            LEFT JOIN (SELECT gid, min(log_name) AS log_name, min(source) AS source, min(event_id) AS event_id,
+                              min(level_name) AS level_name, min(level) AS level FROM r GROUP BY gid) rn ON rn.gid = g.gid
+            LEFT JOIN top ON top.gid = g.gid)
+        SELECT named.*, {event_search.EVENTLOG_SEVERITY_SQL} AS severity,
                -- the newest message of the group: one probe of the (event_id, event_time) index each
                (SELECT left(e.message, {MESSAGE_CHARS}) FROM eventlog_entries e
-                WHERE e.event_id = g.event_id AND e.event_time >= $1 AND e.event_time <= $2
-                  AND e.log_name = g.log_name AND coalesce(e.source, '') = g.source
+                WHERE e.event_id = named.event_id AND e.event_time >= $1 AND e.event_time <= $2
+                  AND e.log_name = named.log_name AND coalesce(e.source, '') = named.source
                 ORDER BY e.event_time DESC LIMIT 1) AS message
-        FROM g LEFT JOIN top USING (log_name, source, event_id)
-        ORDER BY {order}, log_name, source, event_id
+        FROM named ORDER BY rank
     """
-    return sql, [since, until, limit]
+    return sql, params
 
 
 def _top(value) -> list:
@@ -368,9 +431,16 @@ async def _run(name: str, coro) -> tuple:
 
 
 async def _eventlog(pool, q: Query, timeout_ms: int) -> dict:
-    sql, params = _eventlog_sql(q.since, q.until, q.sort, q.limit)
+    try:
+        async with pool.acquire() as conn:
+            counted = await eventlog_summary.counted_days(conn, q.since.date() - timedelta(days=1), q.until.date() + timedelta(days=1))
+    except asyncpg.exceptions.UndefinedTableError:  # pragma: no cover - not created: all from the table
+        counted = set()
+    days, raw = plan_eventlog(q.since, q.until, counted)
+    sql, params = _eventlog_sql(q.since, q.until, q.sort, q.limit, days, raw)
     rows = await _fetch(pool, sql, params, timeout_ms)
-    return {"since": q.since, "until": q.until, "countedSince": None, "pieces": ["raw"],
+    pieces = (["daily"] if days else []) + (["raw"] if raw else [])
+    return {"since": q.since, "until": q.until, "countedSince": None, "pieces": pieces,
             "total": rows[0]["total"] if rows else 0, "groups": [_eventlog_group(r) for r in rows]}
 
 

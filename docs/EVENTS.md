@@ -61,7 +61,7 @@ Each group shows the number of nodes and of events, first and last seen, the thr
 
 How the groups are counted, sized for 10,000 nodes:
 
-- **Windows event log:** from `eventlog_entries` (each entry is stored once), first per group and node, then per group.
+- **Windows event log:** whole past days from daily counts per group and node, the rest of the range (today, its edges, days not counted yet) from `eventlog_entries`. The server keeps the daily counts in the background, every 5 minutes: `eventlog_recurring_groups` (each log, provider and event ID once, with a number), `eventlog_recurring_daily` (day, group number, node: events, first and last seen; about 100,000 rows and 11 MB a day at 300,000 entries a day) and `eventlog_recurring_days` (which days are counted). A day is counted once it is over (UTC), again when entries for it arrive later (an agent that was offline), and every day once a day, so removed entries (retention, removed nodes) leave the counts within a day; days older than the oldest stored entry are removed with it. After the update the stored days are counted once in the background (30 days at 300,000 entries a day: 16 s); until then the page reads them from the table, only slower.
 - **Security events:** 16.5 million a day at 10,000 nodes are too many to group on every request, so two TimescaleDB continuous aggregates keep the counts per node: `event_recurring_hourly` (hour, node, type, event ID, service logon; about 1 million rows and 100 MB a day, kept 4 days) and `event_recurring_daily` (built from the hourly one; about 50,000 rows a day, kept 90 days). A range is counted from the daily rows for whole days, the hourly rows after them, and the newest events (since the last hourly refresh, about an hour) from the table, so the numbers are current. Ranges of more than 2 days start at midnight UTC; the page shows the range that was counted, and the list opens with that range. TimescaleDB refreshes the aggregates in the background (hourly every 15 minutes, daily every hour; only hours that changed are counted again) and looks back 3 days: an event that arrives later than that (an agent that was offline for days) is in the list, but not counted here.
 - After the update, the aggregates are created empty at the first start and filled in the database's background worker with the last 3 days (about a minute per day of events at 16.5 million a day). Until the daily rows reach back, the page says *counted since* for longer ranges.
 - Each source has a 10 s statement timeout; a source that hits it is left out and the page says *Counting stopped - choose a shorter time range*. Answers are kept for a minute, so a reload or another sort does not count again.
@@ -71,11 +71,11 @@ Measured on a copy with 10,000 nodes: 300,000 event log entries a day (each of 1
 | Range | Windows event log | Security events |
 |---|---|---|
 | Last hour | 30 ms | 0.14 s |
-| 24 hours | 0.35 s | 0.34 s (grouping the events: 2.8 s) |
-| 7 days | 1.9 s | 0.37 s |
-| 30 days | 3.8 s | 0.6 s |
+| 24 hours | 0.45 s | 0.34 s (grouping the events: 2.8 s) |
+| 7 days | 0.93 s (from the table only: 1.9 s) | 0.37 s |
+| 30 days | 1.8 s (from the table only: 3.8 s) | 0.6 s |
 
-The two sources are counted at the same time. The event log grows with the number of entries in the range; at 150,000 entries a day the times are about half. One refresh of the hourly aggregate takes about 4 s of one database core per hour of events.
+The two sources are counted at the same time. The event log figures are a worst case: the copy has about 10 groups per node and day with one or two entries each; entries that repeat on a node (the usual recurring error) make fewer daily rows and faster ranges. A 24-hour range has no whole day and is read from the table. One refresh of the hourly aggregate takes about 4 s of one database core per hour of events; counting one event log day 0.5 s.
 
 ## API
 

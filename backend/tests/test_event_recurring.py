@@ -153,7 +153,7 @@ class EnsureSchemaTests(unittest.IsolatedAsyncioTestCase):
     async def test_existing_ones_keep_their_data_and_get_missing_policies(self):
         conn = Conn(existing=er.VIEWS)
         await er.ensure_schema(conn)
-        self.assertFalse([s for s, _ in conn.sql if "CREATE" in s or "set_chunk_time_interval" in s or "next_start" in s])
+        self.assertFalse([s for s, _ in conn.sql if "CREATE MATERIALIZED" in s or "set_chunk_time_interval" in s or "next_start" in s])
         self.assertTrue(all("if_not_exists => true" in s for s, _ in conn.sql if "add_" in s))
         self.assertEqual(len([s for s, _ in conn.sql if "add_" in s]), 4)
 
