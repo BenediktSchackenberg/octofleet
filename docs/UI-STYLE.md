@@ -23,7 +23,7 @@ Borrowed, on purpose:
 |---|---|
 | `Section` (`ui/facts.tsx`) | A topic of a page or tab. It has an optional icon, and an `action` link on the right (e.g. "Show all security findings →"). The line above its title is `border-foreground/25`, clearly stronger than the rows' hairlines (`border`). |
 | `FactGroups` + `FactGroup` | Groups of facts. `FactGroup` has a small grey title in capitals and leaves itself out when none of its rows has a value. `FactGroups` places groups in two columns from `xl` on. |
-| `Facts` | Label–value rows: a fixed label column (9.5 rem), the value right after it, truncated with a tooltip. Rows without a value are left out. |
+| `Facts` | Label–value rows: a fixed label column (9.5 rem), the value right after it, truncated with a tooltip. Rows without a value are left out. With `wrap` (on `FactGroup` too) labels and values wrap in a wider label column (up to 22 rem) instead: for names that are compared in full, such as App Control policies and AppLocker rules - a screenshot has no tooltip. |
 | `StateText` | A state as coloured text in a row: `good`, `bad`, `warn`. |
 | `Table` (`ui/table.tsx`) | Every list. Do not add boxes, large padding or own header styles around it. |
 | `INLINE_ICON`, `ColorDot` (`ui/inline-icon.tsx`) | An icon in running text; a coloured dot for a state (connected, link up). Inside a `Button` or `Badge` the icon goes in without a class. |

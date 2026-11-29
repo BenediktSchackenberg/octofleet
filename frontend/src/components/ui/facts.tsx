@@ -28,16 +28,18 @@ type Row = [label: string, value: React.ReactNode];
 const hasValue = ([, value]: Row) => value !== null && value !== undefined && value !== "" && value !== false;
 
 /** Facts as label-value rows (one column; `columns={2}` from xl on); the value follows its label (a fixed
- *  label column), rows without a value are left out */
-export function Facts({ items, columns = 1 }: { items: Row[]; columns?: 1 | 2 }) {
+ *  label column), rows without a value are left out. `wrap`: labels and values that matter in full (policy
+ *  names, which differ only at the end) wrap in a wider label column instead of being cut off - a screenshot
+ *  has no tooltip */
+export function Facts({ items, columns = 1, wrap = false }: { items: Row[]; columns?: 1 | 2; wrap?: boolean }) {
   const rows = items.filter(hasValue);
   if (rows.length === 0) return null;
   return (
     <dl className={`grid border-t ${columns === 2 ? "xl:grid-cols-2 xl:gap-x-10" : ""}`}>
       {rows.map(([label, value], i) => (
-        <div key={`${label}-${i}`} className="grid grid-cols-[9.5rem_minmax(0,1fr)] items-baseline gap-x-3 border-b py-1.5 text-sm">
-          <dt className="truncate text-muted-foreground" title={label}>{label}</dt>
-          <dd className="min-w-0 truncate" title={typeof value === "string" ? value : undefined}>{value}</dd>
+        <div key={`${label}-${i}`} className={`grid ${wrap ? "grid-cols-[minmax(9.5rem,22rem)_minmax(0,1fr)]" : "grid-cols-[9.5rem_minmax(0,1fr)]"} items-baseline gap-x-3 border-b py-1.5 text-sm`}>
+          <dt className={`${wrap ? "break-words" : "truncate"} text-muted-foreground`} title={wrap ? undefined : label}>{label}</dt>
+          <dd className={`min-w-0 ${wrap ? "break-words" : "truncate"}`} title={!wrap && typeof value === "string" ? value : undefined}>{value}</dd>
         </div>
       ))}
     </dl>
@@ -46,12 +48,12 @@ export function Facts({ items, columns = 1 }: { items: Row[]; columns?: 1 | 2 })
 
 /** A group of facts on one topic (processor, one network adapter, Defender, ...): a small title over its
  *  rows; left out when it has no values */
-export function FactGroup({ title, items }: { title: string; items: Row[] }) {
+export function FactGroup({ title, items, wrap = false }: { title: string; items: Row[]; wrap?: boolean }) {
   if (!items.some(hasValue)) return null;
   return (
     <div className="min-w-0">
       <h3 className="mb-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">{title}</h3>
-      <Facts items={items} />
+      <Facts items={items} wrap={wrap} />
     </div>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { FactGroup, FactGroups, StateText } from "@/components/ui/facts";
+import { FactGroup, StateText } from "@/components/ui/facts";
 import { useI18n } from "@/lib/i18n-context";
 
 /** As stored by the backend (security_hardening.py); null for agents that do not report it yet. */
@@ -73,9 +73,11 @@ export function NodeAppControl({ appControl, appLocker, vbs, audit }: {
   const appLockerActive = appLocker?.collections.some((c) => c.state === "enforced" || c.state === "audit");
   const probeFailed = (error?: string | null): [string, React.ReactNode][] =>
     error ? [[t("common.status"), <span className="text-muted-foreground" title={error}>{t("nodeDetail.hardening.probeFailed")}</span>]] : [];
+  // One group under another, full width, with full policy and rule names: they are compared between
+  // nodes, often from screenshots, where a cut-off name with a tooltip does not help
   return (
-    <FactGroups>
-      <FactGroup title={t("nodeDetail.hardening.appControl")} items={appControl ? [
+    <div className="space-y-9" data-testid="app-control-groups">
+      <FactGroup wrap title={t("nodeDetail.hardening.appControl")} items={appControl ? [
         [t("nodeDetail.hardening.kernelMode"), <State state={appControl.kernelMode} />],
         [t("nodeDetail.hardening.userMode"), <State state={appControl.userMode} />],
         [t("nodeDetail.hardening.driverBlocklist"), <span title="VulnerableDriverBlocklistEnable"><State state={appControl.vulnerableDriverBlocklist} /></span>], // i18n-ignore
@@ -95,7 +97,7 @@ export function NodeAppControl({ appControl, appLocker, vbs, audit }: {
           ? [["", <span className="text-xs text-muted-foreground">{t("nodeDetail.hardening.policyFilesOnly")}</span>] as [string, React.ReactNode]] : []),
         ...probeFailed(appControl.error),
       ] : [[t("common.status"), t("nodeDetail.noData")]]} />
-      <FactGroup title="AppLocker" items={appLocker ? [ // i18n-ignore
+      <FactGroup wrap title="AppLocker" items={appLocker ? [ // i18n-ignore
         ...appLocker.collections.map((c): [string, React.ReactNode] => [
           t(`nodeDetail.hardening.collection.${c.type}`),
           <span title={c.mode ? `EnforcementMode = ${c.mode}` : undefined}>{/* i18n-ignore */}
@@ -109,14 +111,14 @@ export function NodeAppControl({ appControl, appLocker, vbs, audit }: {
             : <State state="unknown" />],
         ...probeFailed(appLocker.error),
       ] : [[t("common.status"), t("nodeDetail.noData")]]} />
-      <FactGroup title={t("nodeDetail.hardening.vbs")} items={vbs ? [
+      <FactGroup wrap title={t("nodeDetail.hardening.vbs")} items={vbs ? [
         [t("nodeDetail.hardening.vbsStatus"), <State state={vbs.status} />],
         ...VBS_SERVICES.map((service): [string, React.ReactNode] => [t(`nodeDetail.hardening.service.${service}`), <State state={vbs.services?.[service]} />]),
         ...probeFailed(vbs.error),
       ] : [[t("common.status"), t("nodeDetail.noData")]]} />
       {/* process creation auditing (4688) and where the process monitor gets its events from */}
       <div data-testid="node-audit" className="min-w-0">
-        <FactGroup title={t("nodeDetail.hardening.audit.title")} items={audit ? [
+        <FactGroup wrap title={t("nodeDetail.hardening.audit.title")} items={audit ? [
           [t("nodeDetail.hardening.audit.processCreation"),
             <span title="Audit Process Creation (4688)"><State state={audit.processCreation === true ? "on" : audit.processCreation === false ? "off" : "unknown"} /></span>], // i18n-ignore
           [t("nodeDetail.hardening.audit.commandLine"),
@@ -129,6 +131,6 @@ export function NodeAppControl({ appControl, appLocker, vbs, audit }: {
           </>],
         ] : [[t("common.status"), t("nodeDetail.noData")]]} />
       </div>
-    </FactGroups>
+    </div>
   );
 }
