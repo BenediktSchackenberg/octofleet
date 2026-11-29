@@ -1,16 +1,24 @@
 using System.Collections.Concurrent;
+using System.Diagnostics.Eventing.Reader;
 using System.Management;
+using System.Security.Principal;
 using System.Text.Json;
 
 namespace OctofleetAgent.Service.Security;
 
 /// <summary>
-/// Monitors process creation and termination through the kernel's process traces (WMI
-/// Win32_ProcessStartTrace / Win32_ProcessStopTrace: delivered as they happen, nothing is polled). It used
-/// __InstanceCreationEvent/__InstanceDeletionEvent WITHIN 1 on Win32_Process, which made WMI list all
-/// processes twice a second on every server. Command line and path are read once per started process
-/// that is not filtered out (and kept for its end); the user comes from the SID in the trace. Without the
-/// traces it falls back to the old WMI events, polled every 10 s. Skips known noisy processes.
+/// Monitors process creation and termination without polling. The source, chosen at start and checked
+/// every hour (<see cref="Source"/>):
+/// - "audit4688": Windows audits process creation with the command line (Security event 4688): a Security
+///   log subscription, new entries only. Windows writes the command line when the process starts, so
+///   processes that live less than a second have it too.
+/// - "processTrace": otherwise the kernel's process start trace (Win32_ProcessStartTrace); command line and
+///   path are read from the process (NativeProcess) - WMI delivers the traces about a second late, so a
+///   process that has ended by then has only its name.
+/// - "wmi": neither available - the old WMI instance events, polled every 10 s.
+/// Ends always come from the kernel's stop trace (Win32_ProcessStopTrace), with the details of the start.
+/// It used __InstanceCreationEvent/__InstanceDeletionEvent WITHIN 1 on Win32_Process, which made WMI list
+/// all processes twice a second on every server. Skips known noisy processes.
 /// </summary>
 public class ProcessMonitorCollector : BackgroundService
 {
@@ -39,6 +47,28 @@ public class ProcessMonitorCollector : BackgroundService
     private readonly ConcurrentDictionary<uint, ProcessDetails> _running = new();
     private const int MaxRunning = 4096;
     private sealed record ProcessDetails(string Name, string? CommandLine, string? Path, string? User, int ParentPid);
+    private EventLogWatcher? _auditWatcher;
+    private volatile bool _auditBroken;
+    private DateTime _avoidAuditUntil = DateTime.MinValue;
+    private static readonly TimeSpan SourceCheckInterval = TimeSpan.FromHours(1);
+    private readonly ConcurrentDictionary<string, string?> _accounts = new();
+    private static readonly EventLogPropertySelector Audit4688 = new(new[]
+    {
+        "Event/EventData/Data[@Name='NewProcessId']",
+        "Event/EventData/Data[@Name='NewProcessName']",
+        "Event/EventData/Data[@Name='ProcessId']",
+        "Event/EventData/Data[@Name='CommandLine']",
+        "Event/EventData/Data[@Name='SubjectUserSid']",
+        "Event/EventData/Data[@Name='TargetUserSid']",
+    });
+
+    /// <summary>Where process starts come from: "audit4688", "processTrace", "wmi"; null while off. Kept in
+    /// AuditPolicy, which the security inventory reports (node page, Security tab).</summary>
+    public static string? Source
+    {
+        get => AuditPolicy.ProcessMonitorSource;
+        private set => AuditPolicy.ProcessMonitorSource = value;
+    }
 
     public ProcessMonitorCollector(ILogger<ProcessMonitorCollector> logger)
     {
@@ -64,38 +94,37 @@ public class ProcessMonitorCollector : BackgroundService
             return;
         }
 
-        if (!StartTraceWatchers())
+        StartBestSource();
+        if (Source == null)
         {
-            try
-            {
-                StopWatchers();
-                // the traces are not available here: the WMI instance events, polled every 10 s (was 1 s)
-                _createWatcher = new ManagementEventWatcher(
-                    new WqlEventQuery("__InstanceCreationEvent", TimeSpan.FromSeconds(10),
-                        "TargetInstance ISA 'Win32_Process'"));
-                _createWatcher.EventArrived += (s, e) => OnProcessEvent("process.create", e);
-                _createWatcher.Start();
-
-                _deleteWatcher = new ManagementEventWatcher(
-                    new WqlEventQuery("__InstanceDeletionEvent", TimeSpan.FromSeconds(10),
-                        "TargetInstance ISA 'Win32_Process'"));
-                _deleteWatcher.EventArrived += (s, e) => OnProcessEvent("process.terminate", e);
-                _deleteWatcher.Start();
-
-                _logger.LogInformation("Process Monitor Collector active (WMI instance events every 10 s).");
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Failed to start WMI process watchers. Process Monitor disabled.");
-                StopWatchers();
-                return;
-            }
+            _logger.LogWarning("Process Monitor disabled: no process events available.");
+            return;
         }
 
         var lastHealth = DateTime.UtcNow;
+        var lastSourceCheck = DateTime.UtcNow;
         while (!stoppingToken.IsCancellationRequested)
         {
             await Task.Delay(FlushIntervalMs, stoppingToken);
+
+            if (_auditBroken)
+            {
+                // the Security log subscription broke: the traces until the next check
+                _auditBroken = false;
+                _avoidAuditUntil = DateTime.UtcNow + SourceCheckInterval;
+                StopWatchers();
+                StartBestSource();
+            }
+            else if (DateTime.UtcNow - lastSourceCheck >= SourceCheckInterval)
+            {
+                // the audit policy may have changed (a GPO): switch when the best source is another
+                lastSourceCheck = DateTime.UtcNow;
+                if (WantAudit() != (Source == "audit4688"))
+                {
+                    StopWatchers();
+                    StartBestSource();
+                }
+            }
 
             FlushAggregation();
 
@@ -110,6 +139,166 @@ public class ProcessMonitorCollector : BackgroundService
         }
 
         StopWatchers();
+        Source = null;
+    }
+
+    private bool WantAudit() =>
+        DateTime.UtcNow >= _avoidAuditUntil && AuditPolicy.ProcessCreationAudited() == true && AuditPolicy.CommandLineIncluded() == true;
+
+    /// <summary>4688 when Windows audits process creation with the command line, else the kernel traces,
+    /// else the WMI instance events; sets <see cref="Source"/></summary>
+    private void StartBestSource()
+    {
+        if (WantAudit() && StartAuditWatcher())
+        {
+            StartStopTrace();
+            Source = "audit4688";
+            _logger.LogInformation("Process Monitor Collector active (Security event 4688 with command line; ends by the process trace).");
+            return;
+        }
+        StopWatchers();
+        if (StartTraceWatchers())
+        {
+            Source = "processTrace";
+            return;
+        }
+        StopWatchers();
+        if (StartWmiWatchers())
+        {
+            Source = "wmi";
+            return;
+        }
+        StopWatchers();
+        Source = null;
+    }
+
+    private bool StartAuditWatcher()
+    {
+        try
+        {
+            var query = new EventLogQuery("Security", PathType.LogName, "*[System[EventID=4688]]");
+            _auditWatcher = new EventLogWatcher(query);
+            _auditWatcher.EventRecordWritten += (_, e) => OnAudit4688(e);
+            _auditWatcher.Enabled = true;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning("Process Monitor: no subscription to Security event 4688 ({Error}); using the process traces", ex.Message);
+            try { _auditWatcher?.Dispose(); } catch { /* not started */ }
+            _auditWatcher = null;
+            return false;
+        }
+    }
+
+    /// <summary>Only the stop trace (with 4688 for the starts); ends without it are not reported</summary>
+    private void StartStopTrace()
+    {
+        try
+        {
+            _deleteWatcher = new ManagementEventWatcher(new WqlEventQuery("SELECT * FROM Win32_ProcessStopTrace"));
+            _deleteWatcher.EventArrived += (s, e) => OnTraceStop(e);
+            _deleteWatcher.Start();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning("Process Monitor: no process stop trace ({Error}); process ends are not reported", ex.Message);
+            try { _deleteWatcher?.Dispose(); } catch { /* not started */ }
+            _deleteWatcher = null;
+        }
+    }
+
+    private bool StartWmiWatchers()
+    {
+        try
+        {
+            // the traces are not available here: the WMI instance events, polled every 10 s (was 1 s)
+            _createWatcher = new ManagementEventWatcher(
+                new WqlEventQuery("__InstanceCreationEvent", TimeSpan.FromSeconds(10),
+                    "TargetInstance ISA 'Win32_Process'"));
+            _createWatcher.EventArrived += (s, e) => OnProcessEvent("process.create", e);
+            _createWatcher.Start();
+
+            _deleteWatcher = new ManagementEventWatcher(
+                new WqlEventQuery("__InstanceDeletionEvent", TimeSpan.FromSeconds(10),
+                    "TargetInstance ISA 'Win32_Process'"));
+            _deleteWatcher.EventArrived += (s, e) => OnProcessEvent("process.terminate", e);
+            _deleteWatcher.Start();
+
+            _logger.LogInformation("Process Monitor Collector active (WMI instance events every 10 s).");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to start WMI process watchers.");
+            return false;
+        }
+    }
+
+    /// <summary>Runs on the event log's thread: never throws</summary>
+    private void OnAudit4688(EventRecordWrittenEventArgs e)
+    {
+        try
+        {
+            if (e.EventException != null)
+            {
+                _logger.LogWarning("Process Monitor: the Security event 4688 subscription failed ({Error})", e.EventException.Message);
+                _auditBroken = true;
+                return;
+            }
+            using var record = e.EventRecord as EventLogRecord;
+            if (record == null) return;
+            var values = record.GetPropertyValues(Audit4688);
+            var path = values.Count > 1 ? values[1] as string : null;
+            var name = string.IsNullOrEmpty(path) ? "" : System.IO.Path.GetFileName(path);
+            if (NoisyProcesses.Contains(System.IO.Path.GetFileNameWithoutExtension(name))) return;
+            var pid = ToUInt(values.Count > 0 ? values[0] : null);
+            var parentPid = (int)ToUInt(values.Count > 2 ? values[2] : null);
+            var commandLine = values.Count > 3 && values[3] is string cl && cl.Length > 0 ? cl : null;
+            // the account the process runs as (TargetUserSid since Windows 10), else its creator
+            var target = values.Count > 5 ? values[5] as SecurityIdentifier : null;
+            var sid = target != null && target.Value != "S-1-0-0" ? target : values.Count > 4 ? values[4] as SecurityIdentifier : null;
+            var user = Account(sid);
+            if (_running.Count < MaxRunning)
+                _running[pid] = new ProcessDetails(name, commandLine, path, user, parentPid);
+            Enqueue("process.create", name, (int)pid, parentPid, commandLine, path, user);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Error processing Security event 4688");
+        }
+    }
+
+    private static uint ToUInt(object? value) => value switch
+    {
+        ulong u => (uint)u,
+        long l => (uint)l,
+        uint u32 => u32,
+        int i => (uint)i,
+        IntPtr p => (uint)p.ToInt64(),
+        UIntPtr up => (uint)up.ToUInt64(),
+        string text when text.StartsWith("0x", StringComparison.OrdinalIgnoreCase) && uint.TryParse(text[2..], System.Globalization.NumberStyles.HexNumber, null, out var hex) => hex,
+        string text when uint.TryParse(text, out var number) => number,
+        _ => 0,
+    };
+
+    /// <summary>The account name of a SID (cached: few accounts start processes), else the SID</summary>
+    private string? Account(SecurityIdentifier? sid)
+    {
+        if (sid == null) return null;
+        return _accounts.GetOrAdd(sid.Value, _ =>
+        {
+            try
+            {
+                var account = sid.Translate(typeof(NTAccount)).Value;
+                var slash = account.IndexOf('\\');
+                return slash >= 0 ? account[(slash + 1)..] : account;
+            }
+            catch
+            {
+                return sid.Value;
+            }
+        });
     }
 
     /// <summary>Subscribes to the kernel's process start and stop traces; false when they are not available</summary>
@@ -137,6 +326,12 @@ public class ProcessMonitorCollector : BackgroundService
 
     private void StopWatchers()
     {
+        try
+        {
+            if (_auditWatcher != null) { _auditWatcher.Enabled = false; _auditWatcher.Dispose(); }
+        }
+        catch { /* stopping */ }
+        _auditWatcher = null;
         try { _createWatcher?.Stop(); _createWatcher?.Dispose(); } catch { /* stopping */ }
         try { _deleteWatcher?.Stop(); _deleteWatcher?.Dispose(); } catch { /* stopping */ }
         _createWatcher = null;
@@ -362,7 +557,7 @@ public class ProcessMonitorCollector : BackgroundService
                 ["event_type"] = "agent.health",
                 ["node_id"] = Environment.MachineName,
                 ["timestamp"] = DateTime.UtcNow.ToString("o"),
-                ["metadata"] = new { sensor = "process_monitor", queue_depth = _eventQueue.Count, drop_count = _droppedCount }
+                ["metadata"] = new { sensor = "process_monitor", source = Source, queue_depth = _eventQueue.Count, drop_count = _droppedCount }
             };
             var payload = JsonSerializer.Serialize(new { events = new[] { health } });
             await client.PostAsync(

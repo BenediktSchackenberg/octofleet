@@ -1170,6 +1170,7 @@
         "hvci": "Memory integrity (HVCI)",
         "systemGuard": "System Guard Secure Launch"
       },
+      "audit": {"title": "Process auditing", "processCreation": "Process creation audited (4688)", "commandLine": "Command line in 4688", "source": "Process monitor source", "sources": {"audit4688": "Security event 4688 (with command line)", "processTrace": "Kernel process traces", "wmi": "WMI, every 10 s", "off": "Off"}, "hint": "With process creation auditing and the command line switched on (Microsoft security baseline), the agent takes process starts from event 4688 - with the command line also of processes that live less than a second."},
       "probeFailed": "Not everything could be read on the node (hover for details).",
       "state": {
         "enforced": "Enforced",

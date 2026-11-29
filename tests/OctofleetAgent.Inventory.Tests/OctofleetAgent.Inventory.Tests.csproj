@@ -13,6 +13,8 @@
     <Compile Include="../../src/OctofleetAgent.Service/Inventory/SecurityCollector.cs" Link="SecurityCollector.cs" />
     <Compile Include="../../src/OctofleetAgent.Service/ProcessRunner.cs" Link="ProcessRunner.cs" />
     <Compile Include="../../src/OctofleetAgent.Service/Wmi.cs" Link="Wmi.cs" />
+    <!-- Process creation auditing, reported with the security section -->
+    <Compile Include="../../src/OctofleetAgent.Service/Security/AuditPolicy.cs" Link="AuditPolicy.cs" />
     <!-- Per-component logs (#330); the collectors log through Serilog -->
     <Compile Include="../../src/OctofleetAgent.Service/ComponentLogs.cs" Link="ComponentLogs.cs" />
     <PackageReference Include="Serilog" Version="4.0.0" />

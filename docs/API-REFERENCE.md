@@ -98,7 +98,7 @@ Agents push inventory data; the frontend reads it.
 | GET | `/api/v1/inventory/software/{node_id}` | - | Installed software |
 | GET | `/api/v1/inventory/hotfixes/{node_id}` | - | Installed Windows updates (`hotfixes`, from `Win32_QuickFixEngineering`) and the Windows Update history (`updateHistory`: up to 2000 entries, of the Defender signature updates only the newest) |
 | GET | `/api/v1/inventory/system/{node_id}` | - | System info (OS, hostname, etc.); `lastBootTime` without offset – the node's local time from Windows agents, UTC from Linux agents – with `uptimeHours` and `uptimeFormatted` as of the last inventory |
-| GET | `/api/v1/inventory/security/{node_id}` | - | Security status (firewall, AV, TPM, BitLocker, UAC, local admins; `appControl`, `appLocker`, `vbs` – see below) |
+| GET | `/api/v1/inventory/security/{node_id}` | - | Security status (firewall, AV, TPM, BitLocker, UAC, local admins; `appControl`, `appLocker`, `vbs` – see below; `audit`: `processCreation`, `commandLine` (true/false/null) and `processMonitorSource` (`audit4688`, `processTrace`, `wmi`, null)) |
 | GET | `/api/v1/inventory/network/{node_id}` | - | Network interfaces & connections |
 | GET | `/api/v1/inventory/linux/{node_id}` | - | Linux-specific inventory |
 | GET | `/api/v1/inventory/browser/{node_id}` | - | Browser extensions |

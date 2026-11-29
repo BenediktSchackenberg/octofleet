@@ -185,6 +185,17 @@ public class SecurityResult
     public DeviceGuardInfo DeviceGuard { get; set; } = new();
     public AppControlInfo AppControl { get; set; } = new();
     public AppLockerInfo AppLocker { get; set; } = new();
+    public AuditInfo Audit { get; set; } = new();
+}
+
+/// <summary>Process creation auditing (Security event 4688) and where the process monitor takes process
+/// starts from; null: unknown</summary>
+public class AuditInfo
+{
+    public bool? ProcessCreation { get; set; }
+    public bool? CommandLine { get; set; }
+    /// <summary>"audit4688", "processTrace", "wmi"; null when the process monitor is off</summary>
+    public string? ProcessMonitorSource { get; set; }
 }
 #endregion
 
@@ -210,7 +221,13 @@ public static class SecurityCollector
             Task.Run(() => result.LocalAdmins = GetLocalAdmins()),  // E1-07
             Task.Run(() => result.DeviceGuard = GetDeviceGuardInfo()),
             Task.Run(() => result.AppControl = GetAppControlInfo()),
-            Task.Run(() => result.AppLocker = GetAppLockerInfo())
+            Task.Run(() => result.AppLocker = GetAppLockerInfo()),
+            Task.Run(() => result.Audit = new AuditInfo
+            {
+                ProcessCreation = OctofleetAgent.Service.Security.AuditPolicy.ProcessCreationAudited(),
+                CommandLine = OctofleetAgent.Service.Security.AuditPolicy.CommandLineIncluded(),
+                ProcessMonitorSource = OctofleetAgent.Service.Security.AuditPolicy.ProcessMonitorSource,
+            })
         };
 
         await Task.WhenAll(tasks);

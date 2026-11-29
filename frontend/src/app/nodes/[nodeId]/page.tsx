@@ -1541,7 +1541,7 @@ export default function NodeDetailPage() {
               </Card>
             </div>
 
-            <NodeAppControl appControl={secData.appControl} appLocker={secData.appLocker} vbs={secData.vbs} />
+            <NodeAppControl appControl={secData.appControl} appLocker={secData.appLocker} vbs={secData.vbs} audit={secData.audit} />
 
             {/* Local Admins - E1-07 */}
             {secData.localAdmins && (

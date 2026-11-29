@@ -1170,6 +1170,7 @@
         "hvci": "Speicherintegrität (HVCI)",
         "systemGuard": "System Guard Secure Launch"
       },
+      "audit": {"title": "Prozess-Überwachung", "processCreation": "Prozesserstellung überwacht (4688)", "commandLine": "Befehlszeile in 4688", "source": "Quelle der Prozessüberwachung", "sources": {"audit4688": "Sicherheitsereignis 4688 (mit Befehlszeile)", "processTrace": "Kernel-Prozessablaufverfolgung", "wmi": "WMI, alle 10 s", "off": "Aus"}, "hint": "Ist die Überwachung der Prozesserstellung mit Befehlszeile eingeschaltet (Microsoft-Sicherheitsbaseline), nimmt der Agent Prozessstarts aus Ereignis 4688 - mit Befehlszeile auch von Prozessen, die kürzer als eine Sekunde laufen."},
       "probeFailed": "Nicht alles war auf dem Node lesbar (Details per Mauszeiger).",
       "state": {
         "enforced": "Erzwungen",

@@ -1170,6 +1170,7 @@
         "hvci": "Integridad de memoria (HVCI)",
         "systemGuard": "System Guard Secure Launch"
       },
+      "audit": {"title": "Auditoría de procesos", "processCreation": "Creación de procesos auditada (4688)", "commandLine": "Línea de comandos en 4688", "source": "Origen del monitor de procesos", "sources": {"audit4688": "Evento de seguridad 4688 (con línea de comandos)", "processTrace": "Seguimiento de procesos del kernel", "wmi": "WMI, cada 10 s", "off": "Desactivado"}, "hint": "Con la auditoría de creación de procesos y la línea de comandos activadas (línea base de seguridad de Microsoft), el agente toma los inicios de procesos del evento 4688, con la línea de comandos también de procesos que duran menos de un segundo."},
       "probeFailed": "No se pudo leer todo en el nodo (pase el ratón para ver detalles).",
       "state": {
         "enforced": "Aplicado",

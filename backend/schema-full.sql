@@ -668,7 +668,8 @@ CREATE TABLE public.security_current (
     linux jsonb,
     app_control jsonb,
     applocker jsonb,
-    vbs jsonb
+    vbs jsonb,
+    audit jsonb
 );
 CREATE TABLE public.sessions (
     id uuid DEFAULT gen_random_uuid() NOT NULL,

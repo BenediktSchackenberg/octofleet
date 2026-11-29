@@ -1,6 +1,6 @@
 "use client";
 
-import type { AppControlData, AppLockerData, VbsData } from "@/components/node-app-control";
+import type { AppControlData, AppLockerData, AuditData, VbsData } from "@/components/node-app-control";
 import type { NodeRemovalInfo } from "@/components/node-removal";
 import type { RebootBehavior } from "@/lib/update-tables";
 import { useEffect, useState } from "react";
@@ -130,6 +130,7 @@ export interface SecurityData {
   appControl?: AppControlData | null;
   appLocker?: AppLockerData | null;
   vbs?: VbsData | null;
+  audit?: AuditData | null;
   data?: {
     antivirus?: { name?: string; enabled?: boolean; upToDate?: boolean };
     firewall?: { enabled?: boolean; profiles?: Record<string, boolean> };

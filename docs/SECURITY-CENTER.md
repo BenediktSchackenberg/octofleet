@@ -64,7 +64,7 @@ GET /api/v1/monitoring/nodes/{node_id}/effective-policy   # {"policy": {...} | n
 | Sensor | Events |
 |--------|--------|
 | `file_audit` | File changes (`file_events`) |
-| `process_monitor` | `process.create`, `process.terminate` (Windows: the kernel's process traces, nothing polled; without them WMI instance events every 10 s) |
+| `process_monitor` | `process.create`, `process.terminate` (Windows: Security event 4688 when process creation is audited with the command line, else the kernel's process traces - nothing polled; without either WMI instance events every 10 s. See [Process starts with the command line](AGENT-SETUP.md#windows-agent-idle-by-default)) |
 | `network_monitor` | The network collector as a whole; `network.listen` (listening ports) |
 | `network_connections` | `network.connect`, `network.close` – **off by default** |
 | `registry_monitor` | Registry changes |

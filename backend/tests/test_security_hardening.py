@@ -1,7 +1,7 @@
 """App Control for Business (WDAC), AppLocker and VBS from the Windows agent's security section, normalised."""
 import unittest
 
-from security_hardening import app_control, applocker, vbs
+from security_hardening import app_control, applocker, audit, vbs
 
 DEVICE_GUARD = {"available": True, "codeIntegrityPolicyEnforcementStatus": 2,
                 "usermodeCodeIntegrityPolicyEnforcementStatus": 0, "virtualizationBasedSecurityStatus": 2,
@@ -23,7 +23,16 @@ class AppControlTests(unittest.TestCase):
         self.assertIsNone(result["policies"])
         self.assertEqual(result["error"], "Invalid namespace")
 
+    def test_audit(self):
+        self.assertEqual(audit({"audit": {"processCreation": True, "commandLine": False, "processMonitorSource": "processTrace"}}),
+                         {"processCreation": True, "commandLine": False, "processMonitorSource": "processTrace"})
+        # unknown stays unknown; an unknown source is dropped
+        self.assertEqual(audit({"audit": {"processCreation": None, "commandLine": "yes", "processMonitorSource": "magic"}}),
+                         {"processCreation": None, "commandLine": None, "processMonitorSource": None})
+        self.assertIsNone(audit({"audit": "garbage"}))
+
     def test_older_agent_sends_nothing(self):
+        self.assertIsNone(audit({"firewall": {}}))
         self.assertIsNone(app_control({"firewall": {}}))
         self.assertIsNone(vbs({"firewall": {}}))
         self.assertIsNone(applocker({"firewall": {}}))
