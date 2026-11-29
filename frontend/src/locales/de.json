@@ -1744,7 +1744,7 @@
     },
     "complianceHelp": "Gezählt pro Node und Update (ausgeschlossene Updates nicht). Konform: installiert oder von der Updatesuche des Nodes nicht mehr angeboten. Installationen kommen aus dem Updateverlauf des Nodes, ein außerhalb von Octofleet installiertes Update zählt also mit."
   },
-  "decodedPowerShell": {"title": "Kodierter PowerShell-Befehl (-EncodedCommand), dekodiert", "copy": "Kopieren", "copied": "Kopiert", "note": "Hier im Browser zum Lesen dekodiert: Base64 von UTF-16LE-Text, keine Verschlüsselung. Nichts wurde ausgeführt."},
+  "decodedPowerShell": {"title": "Kodierter PowerShell-Befehl (-EncodedCommand), dekodiert", "copy": "Kopieren", "copied": "Kopiert", "note": "Hier im Browser zum Lesen dekodiert: Base64 von UTF-16LE-Text, keine Verschlüsselung. Nichts wurde ausgeführt.", "decode": "PowerShell-Befehl dekodieren", "decodeHelp": "Der Befehl enthält ein PowerShell-Skript als Base64 (-EncodedCommand): lesbar anzeigen", "hide": "Ausblenden", "notText": "Dieser Wert ergibt kein PowerShell-Skript."},
   "nodeServices": {
     "tab": "Dienste",
     "title": "Dienste",

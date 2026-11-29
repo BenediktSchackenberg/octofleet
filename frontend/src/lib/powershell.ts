@@ -52,11 +52,12 @@ export function decodeUtf16Base64(value: string): string | null {
 }
 
 /**
- * The decoded script of a PowerShell command with -EncodedCommand. Takes a command line, a job's command
- * array (["powershell.exe", "-NoProfile", "-EncodedCommand", "..."]) or a job's command data
- * ({ command: [...] } / { command: "..." }); null when there is none.
+ * The Base64 value of a PowerShell command with -EncodedCommand, not decoded: a cheap check whether to
+ * offer decoding. Takes a command line, a job's command array (["powershell.exe", "-NoProfile",
+ * "-EncodedCommand", "..."]) or a job's command data ({ command: [...] } / { command: "..." }); null when
+ * there is none or the value cannot be Base64.
  */
-export function encodedPowerShell(command: unknown): string | null {
+export function findEncodedCommand(command: unknown): string | null {
   try {
     let tokens: string[];
     if (Array.isArray(command)) {
@@ -64,17 +65,27 @@ export function encodedPowerShell(command: unknown): string | null {
     } else if (typeof command === "string") {
       tokens = commandTokens(command);
     } else if (command && typeof command === "object" && "command" in command) {
-      return encodedPowerShell((command as { command: unknown }).command);
+      return findEncodedCommand((command as { command: unknown }).command);
     } else {
       return null;
     }
     const shell = tokens.findIndex(isPowerShell);
     if (shell < 0) return null;
     for (let i = shell + 1; i < tokens.length - 1; i++) {
-      if (isEncodedCommandSwitch(tokens[i])) return decodeUtf16Base64(tokens[i + 1]);
+      if (!isEncodedCommandSwitch(tokens[i])) continue;
+      const value = tokens[i + 1].trim();
+      return value.length > 0 && value.length <= MAX_ENCODED && value.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(value)
+        ? value : null;
     }
     return null;
   } catch {
     return null;
   }
+}
+
+/** The decoded script of a PowerShell command with -EncodedCommand; null when there is none or it is not
+ *  script text */
+export function encodedPowerShell(command: unknown): string | null {
+  const value = findEncodedCommand(command);
+  return value ? decodeUtf16Base64(value) : null;
 }

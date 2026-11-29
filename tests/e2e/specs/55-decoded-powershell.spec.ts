@@ -1,8 +1,8 @@
 import { test, expect } from '@playwright/test';
 import { API_URL, getAuthHeaders } from './helpers';
 
-// PowerShell's -EncodedCommand (Base64 of UTF-16LE) is shown decoded, with Copy, under the job's command
-// and under a process command line on the Events page - read in the browser, nothing is run.
+// PowerShell's -EncodedCommand (Base64 of UTF-16LE): a button under the job's command and under a process
+// command line on the Events page decodes it when asked - in the browser, nothing is run - with Copy and Hide.
 const SCRIPT = "Get-Service Spooler | Restart-Service\r\nWrite-Output 'Grüße'";
 const encoded = Buffer.from(SCRIPT, 'utf16le').toString('base64');
 
@@ -23,10 +23,16 @@ test('a job with -EncodedCommand shows the decoded script', async ({ page, reque
   await page.goto(`/jobs/${job.id}`, { waitUntil: 'domcontentloaded' });
   await page.evaluate(() => localStorage.setItem('locale', 'en'));
   await page.reload({ waitUntil: 'domcontentloaded' });
+  // not decoded until asked
+  await expect(page.getByTestId('decoded-powershell')).toHaveCount(0);
+  await page.getByTestId('decode-powershell').click();
   const decoded = page.getByTestId('decoded-powershell');
   await expect(decoded).toContainText('Get-Service Spooler | Restart-Service');
   await expect(decoded).toContainText("Write-Output 'Grüße'");
   await expect(decoded).toContainText('Nothing was run');
+  await page.getByTestId('decoded-powershell-hide').click();
+  await expect(page.getByTestId('decoded-powershell')).toHaveCount(0);
+  await expect(page.getByTestId('decode-powershell')).toBeVisible();
 });
 
 test('a process command line with -enc on the Events page shows the decoded script; others do not', async ({ page, request }) => {
@@ -51,6 +57,7 @@ test('a process command line with -enc on the Events page shows the decoded scri
   await expect(rows).toHaveCount(2);
 
   await rows.nth(0).locator('td').first().click();
+  await page.getByTestId('decode-powershell').click();
   const decoded = page.getByTestId('decoded-powershell');
   await expect(decoded).toContainText('Get-Service Spooler | Restart-Service');
   await expect(page.getByTestId('decoded-powershell-copy')).toBeVisible();
@@ -59,5 +66,5 @@ test('a process command line with -enc on the Events page shows the decoded scri
   await rows.nth(0).locator('td').first().click();
   await rows.nth(1).locator('td').first().click();
   await expect(page.getByTestId('events-details')).toContainText('-ExecutionPolicy Bypass');
-  await expect(page.getByTestId('decoded-powershell')).toHaveCount(0);
+  await expect(page.getByTestId('decode-powershell')).toHaveCount(0);
 });
