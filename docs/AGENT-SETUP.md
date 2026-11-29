@@ -190,7 +190,7 @@ The agent runs multiple background services:
 | **TerminalPoller** | `InventoryApiUrl` | Runs commands from the browser terminal (**Nodes → Terminal**): asks every 0.5 s while a terminal page for the node is open and 60 s after, otherwise about every 5 s – opening a session waits up to 5 s |
 | **ScreenStreamService**, **RemoteShellService** | `InventoryApiUrl` | Ask every 5 s for a screen sharing or remote shell session |
 | **GatewayConnector** | `GatewayUrl` | WebSocket connection for remote terminal/screen/shell access |
-| **AutoUpdater** | Internet | Checks GitHub Releases for agent updates and self-updates |
+| **AutoUpdater** | Octofleet server, Internet | Checks the Octofleet server (then GitHub Releases) for agent updates and self-updates |
 
 ### What the Windows Agent Reports About Security
 
@@ -516,12 +516,14 @@ Both remove the service, the program and data directories and the logs; on Windo
 
 ## Auto-Updates
 
-The Windows agent includes an **AutoUpdater** that checks GitHub Releases periodically. When a new version is available:
+The Windows agent includes an **AutoUpdater** that asks the Octofleet server (then GitHub Releases, if allowed) for a new version 2 minutes after the service starts and then every 6 hours. When a new version is available:
 
-1. Downloads the new release ZIP
-2. Extracts to a staging directory
-3. Schedules a deferred update (service restart required)
-4. On next restart, the new version takes over
+1. Downloads the release ZIP and checks its SHA256
+2. Extracts it to `OctofleetUpdate` in the system temp folder
+3. Starts the update script, which stops the service with a normal stop request, backs up the old files to `backups`, copies the new ones, keeps `config.json` and starts the service again
+4. Removes the `OctofleetUpdate` folder
+
+The script logs each step to `C:\Windows\Logs\Octofleet\update.log`. In the System event log an update shows as the service stopping and starting (7036), not as a crash (7031). If the script ends without installing the update (for example because the installed version is already newer), the old version keeps running and `SelfUpdate.log` says so.
 
 An agent installed by the MSI skips this: Windows Installer owns its files, and the service log says *"Self-update is off: the agent was installed by the Octofleet Agent MSI"*. Upgrade it by deploying the new MSI.
 
