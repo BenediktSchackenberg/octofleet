@@ -25,6 +25,7 @@
     "offline": "Offline",
     "active": "Active",
     "inactive": "Inactive",
+    "unknown": "Unknown",
     "error": "Error",
     "success": "Success",
     "warning": "Warning",

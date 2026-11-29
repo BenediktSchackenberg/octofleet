@@ -79,6 +79,14 @@ try
     Assert(appLocker.Count == 2 && appLocker[0].Type == "Exe" && appLocker[0].EnforcementMode == "AuditOnly"
         && appLocker[0].RuleCount == 2 && appLocker[1].RuleCount == 1,
         "AppLocker collections are read with mode and rule count");
+
+    // Firewall profiles: Enabled is a GpoBoolean enum - as text now ("True"), a number in older output (1)
+    bool? Fw(string json) => SecurityCollector.FirewallEnabled(System.Text.Json.JsonDocument.Parse(json).RootElement);
+    Assert(Fw("{\"Enabled\":\"True\"}") == true && Fw("{\"Enabled\":\"False\"}") == false, "Firewall Enabled as text");
+    Assert(Fw("{\"Enabled\":1}") == true && Fw("{\"Enabled\":0}") == false && Fw("{\"Enabled\":true}") == true,
+        "Firewall Enabled as a GpoBoolean number or a boolean");
+    Assert(Fw("{\"Enabled\":2}") == null && Fw("{\"Enabled\":\"NotConfigured\"}") == null && Fw("{}") == null,
+        "Firewall Enabled NotConfigured or missing is unknown, not off");
     Assert(SecurityCollector.ParseAppLockerPolicy("<AppLockerPolicy Version=\"1\" />").Count == 0,
         "An empty AppLocker policy has no collections");
 

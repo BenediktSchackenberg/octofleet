@@ -41,7 +41,8 @@ public class AntivirusResult
 public class FirewallProfile
 {
     public string? Name { get; set; }
-    public bool Enabled { get; set; }
+    /// <summary>The profile's effective state (ActiveStore: local settings and Group Policy); null when unknown</summary>
+    public bool? Enabled { get; set; }
 }
 
 public class FirewallResult
@@ -313,7 +314,9 @@ public static class SecurityCollector
             var psi = new ProcessStartInfo
             {
                 FileName = "powershell.exe",
-                Arguments = "-NoProfile -Command \"Get-NetFirewallProfile | Select-Object Name,Enabled | ConvertTo-Json\"",
+                // The effective state (ActiveStore: Group Policy included, not only the local settings), and
+                // Enabled as text: it is an enum (GpoBoolean) that ConvertTo-Json writes as a number (1 = True)
+                Arguments = "-NoProfile -Command \"Get-NetFirewallProfile -PolicyStore ActiveStore | Select-Object Name,@{n='Enabled';e={[string]$_.Enabled}} | ConvertTo-Json\"",
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
                 CreateNoWindow = true
@@ -337,7 +340,7 @@ public static class SecurityCollector
                         result.Profiles.Add(new FirewallProfile
                         {
                             Name = GetStringProp(p, "Name"),
-                            Enabled = GetBoolProp(p, "Enabled") ?? false
+                            Enabled = FirewallEnabled(p)
                         });
                     }
                 }
@@ -348,7 +351,7 @@ public static class SecurityCollector
                 result.Profiles.Add(new FirewallProfile
                 {
                     Name = GetStringProp(p, "Name"),
-                    Enabled = GetBoolProp(p, "Enabled") ?? false
+                    Enabled = FirewallEnabled(p)
                 });
             }
         }
@@ -816,6 +819,21 @@ public static class SecurityCollector
         TryProp(element, name, out var value) && value.ValueKind is JsonValueKind.True or JsonValueKind.False
             ? value.GetBoolean()
             : null;
+
+    /// <summary>A firewall profile's Enabled: "True"/"False" as sent now, a GpoBoolean number (1 True, 0 False)
+    /// or a boolean from older output; anything else (NotConfigured) is unknown</summary>
+    public static bool? FirewallEnabled(JsonElement profile)
+    {
+        if (!profile.TryGetProperty("Enabled", out var value)) return null;
+        return value.ValueKind switch
+        {
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            JsonValueKind.Number when value.TryGetInt32(out var n) => n == 1 ? true : n == 0 ? false : null,
+            JsonValueKind.String => value.GetString() switch { "True" or "1" => true, "False" or "0" => false, _ => null },
+            _ => null,
+        };
+    }
 
     private static bool? GetBoolProp(JsonElement element, string name)
     {
