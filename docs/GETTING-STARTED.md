@@ -106,7 +106,7 @@ Now that you have a node reporting in, explore these features:
 - **🖥️ Node Details** - Click any node for deep hardware/software inventory
   - **Collect inventory** asks the agent for a fresh inventory, instead of waiting for the next scheduled push.
   - The **Jobs** and **Patches** counts link to the node's own jobs and open patches.
-  - The **Services** tab lists the services of Windows and Linux nodes. Linux nodes also have a **Linux** tab for their Linux-specific details.
+  - The **Services** tab lists the services of Windows and Linux nodes. On Windows the *Host process* column shows the process a service runs in - its svchost group (`svchost -k netsvcs`: the services of one group share one svchost.exe) or its program; a row expands to the full command line (with Copy) and the description, the search covers the command line too, and *Export CSV* saves the services shown (filter and search applied) with all fields. Linux nodes also have a **Linux** tab for their Linux-specific details.
   - The **Updates** tab of Windows nodes shows the last update search (WSUS or Windows Update), the installed updates with their status, and the update history.
   - A tab whose data the agent did not report stays visible with a notice, so a collection problem is not mistaken for an empty node.
 - **🔒 Vulnerabilities** - Scan for CVEs across your fleet

@@ -1,12 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Cog } from "lucide-react";
+import { Fragment, useMemo, useState } from "react";
+import { Check, ChevronDown, ChevronRight, Cog, Copy, Download } from "lucide-react";
 import { INLINE_ICON } from "@/components/ui/inline-icon";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useI18n } from "@/lib/i18n-context";
+import { copyText } from "@/lib/clipboard";
+import { fileNamePart, fileStamp, saveText, toCsv } from "@/lib/download";
 
 /** One service, whichever agent reported it. */
 export interface NodeService {
@@ -21,6 +23,29 @@ export interface NodeService {
   startType?: string;
   /** Windows only: the account the service runs as */
   account?: string;
+  /** Windows only: the command line (Win32_Service.PathName) */
+  commandLine?: string;
+  /** Windows only: the process it runs in, short - "svchost -k netsvcs" or "sqlservr.exe" */
+  host?: string;
+}
+
+/**
+ * The process a Windows service runs in, from its command line: a shared service host by its group
+ * ("svchost -k LocalServiceNetworkRestricted" - the services of one group share one svchost.exe),
+ * else the program's file name. Command lines come from the node: anything unusual (no .exe, odd
+ * quotes, a driver path) gives the last path part, never an exception.
+ */
+export function serviceHost(commandLine: string | undefined): string | undefined {
+  const line = commandLine?.trim();
+  if (!line) return undefined;
+  const svchost = /(?:^|[\\/"])svchost\.exe"?(?:\s.*?)?\s[-/]k\s+"?([^\s"]+)/i.exec(line);
+  if (svchost) return `svchost -k ${svchost[1]}`;
+  // the program: quoted up to the closing quote, else up to ".exe" (unquoted paths with spaces), else the first word
+  const quoted = /^"([^"]+)"/.exec(line);
+  const exe = /^(.*?\.exe)(?=\s|$)/i.exec(line);
+  const program = quoted?.[1] ?? exe?.[1] ?? line.split(/\s+/)[0];
+  const name = program.replace(/"/g, "").split(/[\\/]/).filter(Boolean).pop();
+  return name || undefined;
 }
 
 type Raw = Record<string, unknown>;
@@ -87,15 +112,28 @@ export function normalizeServices(windows: unknown, linux: unknown): NodeService
       rawState: state,
       startType: text(s.startMode) ?? text(s.startType),
       account: text(s.startName),
+      commandLine: text(s.pathName),
+      host: serviceHost(text(s.pathName)),
     };
   });
 }
 
 const STATE_FILTERS = ["all", "running", "stopped", "failed"] as const;
 
-export function NodeServices({ windows, linux }: { windows: unknown; linux: unknown }) {
+/** The services shown, as CSV: every field, also those the table only shows on expand */
+export function servicesCsv(services: NodeService[]): string {
+  return toCsv(
+    ["Name", "Display name", "State", "State (reported)", "Start type", "Account", "Host", "Command line", "Description"], // i18n-ignore
+    services.map((s) => [s.name, s.displayName, s.state, s.rawState, s.startType, s.account, s.host, s.commandLine, s.description]),
+  );
+}
+
+export function NodeServices({ windows, linux, node }: { windows: unknown; linux: unknown; node?: string }) {
   const { t } = useI18n();
   const [query, setQuery] = useState("");
+  const [open, setOpen] = useState<Set<string>>(() => new Set());
+  const [copied, setCopied] = useState<string | null>(null);
+  const [exportFailed, setExportFailed] = useState(false);
   const [stateFilter, setStateFilter] = useState<(typeof STATE_FILTERS)[number]>("all");
   const services = useMemo(() => normalizeServices(windows, linux), [windows, linux]);
 
@@ -113,9 +151,28 @@ export function NodeServices({ windows, linux }: { windows: unknown; linux: unkn
   const needle = query.trim().toLowerCase();
   const shown = services
     .filter((s) => stateFilter === "all" || s.state === stateFilter)
-    .filter((s) => !needle || [s.name, s.displayName, s.description].some((v) => v?.toLowerCase().includes(needle)))
+    .filter((s) => !needle || [s.name, s.displayName, s.description, s.commandLine].some((v) => v?.toLowerCase().includes(needle)))
     .sort((a, b) => (a.state === "failed" ? 0 : 1) - (b.state === "failed" ? 0 : 1) || a.name.localeCompare(b.name));
   const showAccount = services.some((s) => s.account);
+  const showHost = services.some((s) => s.host);
+  const columns = 4 + (showAccount ? 1 : 0) + (showHost ? 1 : 0);
+  const toggle = (name: string) =>
+    setOpen((prev) => {
+      const next = new Set(prev);
+      if (next.has(name)) next.delete(name);
+      else next.add(name);
+      return next;
+    });
+  const copy = async (name: string, value: string) => {
+    if (await copyText(value)) {
+      setCopied(name);
+      setTimeout(() => setCopied((c) => (c === name ? null : c)), 1500);
+    }
+  };
+  // The rows shown (filter and search applied), made here: the page has them all already
+  const exportView = () => {
+    setExportFailed(!saveText(`services-${fileNamePart(node ?? "node")}-${fileStamp()}.csv`, servicesCsv(shown)));
+  };
   const badge = (state: NodeService["state"]) =>
     state === "running" ? "default" : state === "failed" ? "destructive" : "secondary";
 
@@ -144,7 +201,13 @@ export function NodeServices({ windows, linux }: { windows: unknown; linux: unkn
               <option key={f} value={f}>{t(`nodeServices.filter.${f}`)}</option>
             ))}
           </select>
+          <button type="button" onClick={exportView} disabled={shown.length === 0} title={t("nodeServices.exportHelp")}
+            data-testid="services-export"
+            className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-sm text-muted-foreground hover:text-foreground disabled:opacity-50">
+            <Download className="h-4 w-4" aria-hidden="true" />{t("nodeServices.export")}
+          </button>
         </div>
+        {exportFailed && <p className="text-sm text-destructive">{t("nodeServices.exportFailed")}</p>}
         {shown.length === 0 ? (
           <p className="text-muted-foreground text-sm">{services.length === 0 ? t("nodeServices.none") : t("nodeServices.noMatch")}</p>
         ) : (
@@ -152,15 +215,28 @@ export function NodeServices({ windows, linux }: { windows: unknown; linux: unkn
             <Table>
               <TableHeader>
                 <TableRow>
+                  <TableHead className="w-8"><span className="sr-only">{t("nodeServices.details")}</span></TableHead>
                   <TableHead>{t("nodeServices.col.name")}</TableHead>
                   <TableHead>{t("nodeServices.col.state")}</TableHead>
                   <TableHead>{t("nodeServices.col.startType")}</TableHead>
                   {showAccount && <TableHead>{t("nodeServices.col.account")}</TableHead>}
+                  {showHost && <TableHead>{t("nodeServices.col.host")}</TableHead>}
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {shown.map((s) => (
-                  <TableRow key={s.name}>
+                {shown.map((s) => {
+                  const expanded = open.has(s.name);
+                  return (
+                  <Fragment key={s.name}>
+                  <TableRow className="cursor-pointer" onClick={() => toggle(s.name)}>
+                    <TableCell className="w-8 pr-0">
+                      <button type="button" aria-expanded={expanded} aria-label={t("nodeServices.details")}
+                        data-testid="service-expand"
+                        onClick={(e) => { e.stopPropagation(); toggle(s.name); }}
+                        className="text-muted-foreground hover:text-foreground">
+                        {expanded ? <ChevronDown className="h-4 w-4" aria-hidden="true" /> : <ChevronRight className="h-4 w-4" aria-hidden="true" />}
+                      </button>
+                    </TableCell>
                     <TableCell>
                       <div className="font-mono text-sm">{s.name}</div>
                       {(s.displayName || s.description) && (
@@ -176,8 +252,43 @@ export function NodeServices({ windows, linux }: { windows: unknown; linux: unkn
                     </TableCell>
                     <TableCell className="text-sm">{s.startType ?? "-"}</TableCell>
                     {showAccount && <TableCell className="text-sm text-muted-foreground">{s.account ?? "-"}</TableCell>}
+                    {showHost && (
+                      <TableCell className="font-mono text-xs text-muted-foreground truncate max-w-[280px]" title={s.commandLine}>
+                        {s.host ?? "-"}
+                      </TableCell>
+                    )}
                   </TableRow>
-                ))}
+                  {expanded && (
+                    <TableRow className="hover:bg-transparent" data-testid="service-details">
+                      <TableCell />
+                      <TableCell colSpan={columns - 1} className="space-y-2 py-3 text-sm whitespace-normal">
+                        {s.commandLine && (
+                          <div className="grid grid-cols-[10rem_1fr_auto] items-start gap-x-3">
+                            <span className="text-muted-foreground">{t("nodeServices.commandLine")}</span>
+                            <code className="font-mono text-xs break-all">{s.commandLine}</code>
+                            <button type="button" onClick={() => copy(s.name, s.commandLine ?? "")} title={t("nodeDetail.copy.copy")}
+                              className="text-muted-foreground hover:text-foreground">
+                              {copied === s.name ? <Check className="h-4 w-4" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />}
+                              <span className="sr-only">{copied === s.name ? t("nodeDetail.copy.copied") : t("nodeDetail.copy.copy")}</span>
+                            </button>
+                          </div>
+                        )}
+                        <div className="grid grid-cols-[10rem_1fr_auto] items-start gap-x-3">
+                          <span className="text-muted-foreground">{t("nodeServices.description")}</span>
+                          <span className="break-words">{s.description ?? "-"}</span>
+                        </div>
+                        {s.rawState && (
+                          <div className="grid grid-cols-[10rem_1fr_auto] items-start gap-x-3">
+                            <span className="text-muted-foreground">{t("nodeServices.reportedState")}</span>
+                            <span className="font-mono text-xs">{s.rawState}</span>
+                          </div>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  )}
+                  </Fragment>
+                  );
+                })}
               </TableBody>
             </Table>
           </div>
