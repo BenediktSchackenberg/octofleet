@@ -2136,6 +2136,11 @@
     "holdActive": "Legal hold: no data is deleted.",
     "jobLine": "{type} (job {id}): next run {next}, {last}",
     "lastRun": "last run {status} {time}",
+    "noCompression": "Not compressed (a plain table): old entries are deleted daily, in batches of 10,000.",
+    "storedRows": "Stored: {size} · oldest entry from {oldest}",
+    "lastPurge": "Last cleanup {time}: {count} entries deleted",
+    "notPurgedYet": "Not cleaned up yet: the first run is 10 minutes after the server starts, then daily.",
+    "indexPending": "The time index is still being built after the upgrade; the cleanup waits for it.",
     "notRunYet": "not run yet",
     "jobTypes": {
       "retention": "Deletion",
@@ -2157,6 +2162,10 @@
       "hardware_changes": {
         "title": "Hardware Changes",
         "description": "History of hardware changes per node"
+      },
+      "windows_event_log": {
+        "title": "Windows Event Log",
+        "description": "Errors, warnings and selected events of the Windows nodes' System, Application and Security logs - Events page"
       }
     }
   },

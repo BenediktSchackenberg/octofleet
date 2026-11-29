@@ -26,13 +26,24 @@ def _job_types(item):
 
 def test_defaults_are_applied_at_startup():
     items = _items(_headers())
-    assert set(items) == {"security_events", "file_events", "performance_metrics", "hardware_changes"}
+    assert set(items) == {"security_events", "file_events", "performance_metrics", "hardware_changes", "windows_event_log"}
     events = items["security_events"]
     assert events["table"] == "events_normalized"
     assert events["applied"] is True
     assert (events["keep_days"], events["compress_after_days"], events["legal_hold"]) == (30, 7, False)
     assert _job_types(events) == ["compression", "retention"]
     assert _job_types(items["hardware_changes"]) == ["retention"]
+    # the Windows event log: a plain table, deleted in daily batches by the backend - managed at once on
+    # this fresh installation (schema-full.sql created retention_config empty), no TimescaleDB jobs
+    eventlog = items["windows_event_log"]
+    assert (eventlog["kind"], eventlog["table"], eventlog["keep_days"]) == ("rows", "eventlog_entries", 90)
+    assert eventlog["management_enabled"] is True and eventlog["applied"] is True
+    assert eventlog["compress_after_days"] is None and eventlog["jobs"] == []
+
+
+def test_the_event_log_is_not_compressed():
+    url = f"{BASE}/retention/windows_event_log"
+    assert requests.put(url, headers=_headers(), json={"keep_days": 90, "compress_after_days": 7}, timeout=10).status_code == 400
 
 
 def test_change_legal_hold_and_restore():

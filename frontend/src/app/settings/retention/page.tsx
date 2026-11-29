@@ -30,11 +30,16 @@ interface RetentionItem {
   chunks?: number;
   compressed_chunks?: number;
   jobs: RetentionJob[];
+  /** "rows": a plain table (the Windows event log), deleted in daily batches - no compression, no chunks */
+  kind?: "hypertable" | "rows";
+  index_ready?: boolean;
+  last_purge_at?: string | null;
+  last_purge_deleted?: number | null;
 }
 
 interface Draft { keep: string; compress: string; compressOn: boolean; }
 
-const CATEGORIES = ["security_events", "file_events", "performance_metrics", "hardware_changes"];
+const CATEGORIES = ["security_events", "file_events", "performance_metrics", "hardware_changes", "windows_event_log"];
 
 function formatSize(bytes: number | null): string {
   if (bytes === null || bytes === undefined) return "-";
@@ -92,7 +97,7 @@ export default function RetentionPage() {
     save(item, {
       keep_days: keep,
       management_enabled: true,
-      compress_after_days: draft.compressOn ? Number(draft.compress) : null,
+      compress_after_days: draft.compressOn && item.kind !== "rows" ? Number(draft.compress) : null,
     });
   }
 
@@ -156,6 +161,9 @@ export default function RetentionPage() {
                       onChange={e => setDraft(item.category, { keep: e.target.value })}
                       className="w-full mt-1 px-3 py-2 bg-zinc-800 border border-zinc-700 rounded-lg text-sm disabled:opacity-50" />
                   </div>
+                  {item.kind === "rows" ? (
+                    <div className="text-xs text-zinc-400">{t("retentionPage.noCompression")}</div>
+                  ) : (
                   <div>
                     <label className="text-xs text-yellow-400 flex items-center gap-2">
                       <input type="checkbox" checked={draft.compressOn}
@@ -166,6 +174,7 @@ export default function RetentionPage() {
                       onChange={e => setDraft(item.category, { compress: e.target.value })}
                       className="w-full mt-1 px-3 py-2 bg-zinc-800 border border-zinc-700 rounded-lg text-sm disabled:opacity-50" />
                   </div>
+                  )}
                   <button onClick={() => saveDraft(item)} disabled={(item.management_enabled && !dirty) || saving === item.category}
                     className="flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold bg-blue-600 hover:bg-blue-500 disabled:opacity-40 disabled:hover:bg-blue-600">
                     <Save className="h-4 w-4" /> {saving === item.category ? t("retentionPage.saving") : item.management_enabled ? t("common.save") : t("retentionPage.activate")}
@@ -176,6 +185,15 @@ export default function RetentionPage() {
                     <div className="text-amber-400">{t("retentionPage.activationRequired")}</div>
                   ) : !item.applied ? (
                     <div className="text-amber-400">{t("retentionPage.notApplied", { table: item.table })}</div>
+                  ) : item.kind === "rows" ? (
+                    <>
+                      <div>{t("retentionPage.storedRows", { size: formatSize(item.size_bytes), oldest: formatDateTime(item.oldest) })}</div>
+                      {item.legal_hold && <div className="text-red-300">{t("retentionPage.holdActive")}</div>}
+                      {item.index_ready === false && <div className="text-amber-400">{t("retentionPage.indexPending")}</div>}
+                      <div data-testid="retention-last-purge">{item.last_purge_at
+                        ? t("retentionPage.lastPurge", { time: formatDateTime(item.last_purge_at), count: formatNumber(item.last_purge_deleted ?? 0) })
+                        : t("retentionPage.notPurgedYet")}</div>
+                    </>
                   ) : (
                     <>
                       <div>{t("retentionPage.stored", {

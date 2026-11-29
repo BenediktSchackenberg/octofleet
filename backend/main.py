@@ -208,6 +208,8 @@ async def lifespan(app: FastAPI):
     # Linux approval rules (#271): keeps the per-node approval counts current
     linux_approval_task = asyncio.create_task(linux_rules.approval_loop(db_pool))
     agent_monitor_task = asyncio.create_task(agent_monitor.run(db_pool))
+    # Retention of plain tables (the Windows event log): batched deletes, daily, after the index builds
+    retention_purge_task = asyncio.create_task(retention.purge_loop(db_pool))
     # Held agent long-polls (#283) answer when the server is told to stop, so a restart does not wait
     agent_wait.release_on_shutdown()
     # Repairs double-encoded JSON rows (reads decode them anyway); a full scan, so not during startup
@@ -282,6 +284,7 @@ async def lifespan(app: FastAPI):
     # Shutdown
     removal_task.cancel()
     agent_monitor_task.cancel()
+    retention_purge_task.cancel()
     json_columns_task.cancel()
     run_kind_task.cancel()
     event_index_task.cancel()
