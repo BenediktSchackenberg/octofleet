@@ -46,10 +46,10 @@ test('events page: search, filters in the URL, paging, old pages redirect', asyn
   await expect(rows.first().getByTestId('events-source')).toHaveText('Security');
   await expect(page).toHaveURL(/q=wmiapsrv/);
   // its details are label-value rows grouped by topic, not JSON
-  await rows.first().click();
+  await rows.first().locator('td').first().click();
   await expect(page.getByTestId('events-details')).toContainText('WmiApSrv.exe');
   await expect(page.getByTestId('events-details')).not.toContainText('{"');
-  await rows.first().click();
+  await rows.first().locator('td').first().click();
 
   // source and severity filters, kept in the URL and read back after a reload
   await page.getByTestId('events-search').fill('');
@@ -72,7 +72,7 @@ test('events page: search, filters in the URL, paging, old pages redirect', asyn
 
   // a row opens its details
   await page.goto(`/events?node=${host}&source=eventlog`, { waitUntil: 'domcontentloaded' });
-  await rows.first().click();
+  await rows.first().locator('td').first().click();
   await expect(page.getByText('The Spooler service terminated unexpectedly').last()).toBeVisible();
   // the event ID is a column of its own and a filter
   await expect(rows.first().getByTestId('events-event-id-cell')).toHaveText('7031');
@@ -82,7 +82,14 @@ test('events page: search, filters in the URL, paging, old pages redirect', asyn
   await page.goto(`/events?node=${host}&event_id=1000`, { waitUntil: 'domcontentloaded' });
   await expect(rows).toHaveCount(0);
   await page.goto(`/events?node=${host}&source=eventlog`, { waitUntil: 'domcontentloaded' });
-  await rows.first().click();
+  await rows.first().locator('td').first().click();
+  // events around this one: the node's events 10 minutes before and after, all sources
+  await page.getByTestId('events-around').click();
+  await expect(page).toHaveURL(/range=custom/);
+  await expect(page).not.toHaveURL(/source=/);
+  await expect(page.getByTestId('events-node')).toHaveValue(host);
+  await expect(rows.filter({ hasText: 'Process started' }).first()).toBeVisible();
+  await rows.first().locator('td').first().click();
   // copy one event as text (the fallback copy works on plain HTTP too)
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => undefined);
   await page.getByTestId('events-copy').click();

@@ -2,7 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronRight as ChevronClosed, CircleHelp, Copy, Download, Loader2, Search, ShieldAlert, SlidersHorizontal, X } from "lucide-react";
+import { Check, ChevronDown, Clock, ChevronLeft, ChevronRight, ChevronRight as ChevronClosed, CircleHelp, Copy, Download, Loader2, Search, ShieldAlert, SlidersHorizontal, X } from "lucide-react";
 import { getAuthHeader } from "@/lib/auth-context";
 import { API_URL } from "@/lib/api-config";
 import { apiClient } from "@/lib/api-client";
@@ -118,6 +118,22 @@ export function EventSearch({ fixedNode, syncUrl = false }: { fixedNode?: string
   useEffect(() => { setEventIdInput(filters.eventIds); }, [filters.eventIds]);
   const [copied, setCopied] = useState<string | null>(null);
   const [exporting, setExporting] = useState<"csv" | "json" | null>(null);
+
+  // Troubleshooting: everything on the event's node in the minutes around it, all sources
+  const showAround = (e: EventRow) => {
+    const at = new Date(e.ts).getTime();
+    update({
+      ...EMPTY_FILTERS,
+      node: fixedNode ? "" : (e.hostname || e.nodeId),
+      range: "custom",
+      from: localInput(new Date(at - AROUND_MS)),
+      to: localInput(new Date(at + AROUND_MS)),
+      serviceLogons: true,
+    });
+    setSearchInput("");
+    if (!fixedNode) setNodeInput(e.hostname || e.nodeId);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
   const copyEvent = async (key: string, text: string) => {
     if (await copyText(text)) {
@@ -399,6 +415,10 @@ export function EventSearch({ fixedNode, syncUrl = false }: { fixedNode?: string
                       )}
                       {e.admin && <p className="mt-2 text-xs text-muted-foreground">{t("eventsPage.adminLogonHelp")}</p>}
                       <div className="mt-3 flex items-center gap-3 text-xs">
+                        <button type="button" onClick={() => showAround(e)} data-testid="events-around"
+                          className="flex items-center gap-1 text-blue-400 hover:underline" title={t("eventsPage.aroundHelp")}>
+                          <Clock className="h-3.5 w-3.5" aria-hidden="true" />{t("eventsPage.around")}
+                        </button>
                         <button type="button" onClick={() => copyEvent(`${key}:text`, eventText(t, e))} data-testid="events-copy"
                           className="flex items-center gap-1 text-blue-400 hover:underline">
                           {copied === `${key}:text` ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
@@ -530,4 +550,13 @@ export function eventText(t: T, e: EventRow): string {
   if (e.user) lines.push(`${t("eventsPage.columns.user")}: ${e.user}`);
   for (const [k, v] of flatten(e.details)) lines.push(`${k}: ${v}`);
   return lines.join("\n");
+}
+
+/** "Events around this one": this many minutes before and after */
+const AROUND_MS = 10 * 60_000;
+
+/** A Date as the datetime-local value "YYYY-MM-DDTHH:mm" in the browser's time zone */
+function localInput(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }

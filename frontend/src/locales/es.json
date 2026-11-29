@@ -3172,6 +3172,8 @@
     "range": "{from}-{to} de {total}"
   },
   "eventsPage": {
+    "around": "Eventos alrededor de este",
+    "aroundHelp": "Todo en este nodo 10 minutos antes y después, todas las fuentes",
     "eventIdPlaceholder": "ID de evento, p. ej. 1000, 1001",
     "crashes": "Bloqueos",
     "crashesHelp": "Bloqueos y paradas inesperadas: 1000, 1001, 1026, 7031, 7034, 41, 6008",

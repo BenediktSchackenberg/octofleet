@@ -204,7 +204,7 @@ def test_export_needs_a_session_and_a_valid_format(admin):
 
 def test_event_id_filter(admin, fleet):
     body = search(admin, node=fleet["host"], event_id="7031,1026")
-    assert [(e["source"], e["eventId"]) for e in body["events"]] == [("eventlog", 7031)], body
+    assert [(e["source"], e["eventId"]) for e in body["events"]] == [("eventlog", 7031), ("eventlog", 1026)], body
     body = search(admin, node=fleet["host"], event_id="4624")
     assert [(e["source"], e["type"]) for e in body["events"]] == [("security", "logon.success")], body
     r = requests.get(f"{API}/events/search", headers=admin, params={"event_id": "abc"}, timeout=10)

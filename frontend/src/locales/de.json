@@ -3172,6 +3172,8 @@
     "range": "{from}-{to} von {total}"
   },
   "eventsPage": {
+    "around": "Ereignisse rund um dieses",
+    "aroundHelp": "Alles auf diesem Node 10 Minuten davor und danach, alle Quellen",
     "eventIdPlaceholder": "Ereignis-ID, z. B. 1000, 1001",
     "crashes": "Abstürze",
     "crashesHelp": "Abstürze und unerwartete Stopps: 1000, 1001, 1026, 7031, 7034, 41, 6008",
