@@ -10,6 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useI18n } from "@/lib/i18n-context";
 import { copyText } from "@/lib/clipboard";
 import { fileNamePart, fileStamp, saveText, toCsv } from "@/lib/download";
+import { DecodedPowerShell } from "@/components/decoded-powershell";
 
 /** One service, whichever agent reported it. */
 export interface NodeService {
@@ -278,7 +279,10 @@ export function NodeServices({ windows, linux, node }: { windows: unknown; linux
                         {s.commandLine && (
                           <div className="grid grid-cols-[10rem_1fr_auto] items-start gap-x-3">
                             <span className="text-muted-foreground">{t("nodeServices.commandLine")}</span>
-                            <code className="font-mono text-xs break-all">{s.commandLine}</code>
+                            <span className="min-w-0">
+                              <code className="font-mono text-xs break-all">{s.commandLine}</code>
+                              <DecodedPowerShell command={s.commandLine} className="mt-2" />
+                            </span>
                             <button type="button" onClick={() => copy(s.name, s.commandLine ?? "")} title={t("nodeDetail.copy.copy")}
                               className="text-muted-foreground hover:text-foreground">
                               {copied === s.name ? <Check className="h-4 w-4" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />}

@@ -8,6 +8,7 @@ import Link from "next/link";
 import { LoadingSpinner } from "@/components/ui-components";
 import { formatDateTime } from "@/lib/format";
 import { JsonDetails, parseJsonValue } from "@/components/JsonDetails";
+import { DecodedPowerShell } from "@/components/decoded-powershell";
 
 
 
@@ -306,6 +307,7 @@ export default function JobDetailPage() {
             <div className="mt-4 pt-4 border-t border-zinc-800">
               <div className="text-zinc-500 text-sm mb-2">{t("jobDetail.commandData")}:</div>
               <JsonDetails value={job.commandData} />
+              <DecodedPowerShell command={job.commandData} className="mt-3" />
             </div>
           )}
         </div>

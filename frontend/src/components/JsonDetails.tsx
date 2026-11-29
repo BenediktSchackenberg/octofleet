@@ -100,7 +100,7 @@ function JsonRows({ t, value, groups }: { t: T; value: Record<string, unknown>; 
         return (
           <div key={k} className="contents">
             <dt className="text-muted-foreground">{keyLabel(t, k)}</dt>
-            <dd className={`break-words ${nested ? "font-mono text-xs" : ""}`}>
+            <dd className={`min-w-0 break-words [overflow-wrap:anywhere] ${nested ? "font-mono text-xs" : ""}`}>
               {href ? <Link href={href} className="text-blue-400 hover:underline font-mono">{text}</Link> : text}
             </dd>
           </div>
