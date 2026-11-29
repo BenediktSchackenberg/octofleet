@@ -322,10 +322,13 @@ Returns all created exports with download links and metadata.
 | File audit events (`file_events`) | `file_events` | 90 days | 7 days |
 | Performance data (`performance_metrics`) | `node_metrics` | 30 days | 7 days |
 | Hardware changes (`hardware_changes`) | `hardware_changes` | 365 days | off |
+| Windows event log (`windows_event_log`) | `eventlog_entries` | 90 days | - (plain table) |
 
 - **Keep (days):** older data is deleted by dropping whole chunks (one day of data per chunk for the first three tables, one week for hardware changes) – no row-by-row `DELETE`, so the cost does not grow with the amount of data. A chunk is dropped once all of its data is older than the setting, so up to one chunk more is kept.
 - **Compress after (days):** older chunks are stored compressed (TimescaleDB native compression, segmented by node and event type). Measured on one day of security events (400,000 rows): 180 MB → 11 MB. Compressed data stays searchable; late events can still be written.
 - **Legal hold:** no retention job – nothing is deleted while it is on. Compression stays on.
+- **Windows event log:** a plain table, not a hypertable (converting it would rewrite the whole table under a lock during the upgrade). The backend deletes its old rows itself once a day - first 10 minutes after it starts - in batches of 10,000 through the `event_time` index, each batch a short transaction with a pause after it, one backend at a time. Right after an upgrade, until that index is built, it waits instead of reading the whole table. Measured: 2,000,000 old rows (445 MB) in 44 s, 22 ms per batch. The page shows its size, the oldest entry and the last cleanup (`last_purge_at`, `last_purge_deleted`).
+- **Upgrades:** a fresh installation manages every data type at once; on an existing one each data type - also one a later release adds - waits for *Activate*, so an upgrade never starts deleting by itself.
 
 The page shows per data type the stored size, the oldest chunk, how many chunks are compressed, and each job with its next and last run. Shortening the keep time or releasing a legal hold asks for confirmation: older data is deleted with the next daily run and cannot be restored.
 

@@ -142,3 +142,130 @@ class ValidateTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+class FakePool:
+    def __init__(self, conn):
+        self.conn = conn
+
+    def acquire(self):
+        pool = self
+
+        class _Ctx:
+            async def __aenter__(self):
+                return pool.conn
+
+            async def __aexit__(self, *exc):
+                return False
+        return _Ctx()
+
+
+class PurgeConn:
+    """The plain-table purge: its config row, the time index, the lock and the DELETE batches"""
+
+    def __init__(self, managed=True, hold=False, indexed=True, locked=False, batches=(10_000, 3)):
+        self.managed, self.hold, self.indexed, self.locked = managed, hold, indexed, locked
+        self.batches = list(batches)
+        self.deletes, self.updates, self.unlocked = [], [], False
+
+    async def fetchval(self, query, *args):
+        if "pg_try_advisory_lock" in query:
+            return not self.locked
+        if "pg_indexes" in query:
+            return self.indexed
+        raise AssertionError(query)
+
+    async def fetchrow(self, query, *args):
+        if "FROM retention_config" in query:
+            return {"keep_days": 90, "management_enabled": self.managed, "legal_hold": self.hold}
+        raise AssertionError(query)
+
+    async def execute(self, query, *args):
+        if query.lstrip().startswith("DELETE"):
+            self.deletes.append(args)
+            return f"DELETE {self.batches.pop(0)}"
+        if "last_purge_at" in query:
+            self.updates.append(args)
+        if "pg_advisory_unlock" in query:
+            self.unlocked = True
+        return "OK"
+
+
+EVENT_LOG = retention.TARGETS["windows_event_log"]
+
+
+class PurgeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_batches_until_less_than_a_batch_with_a_pause_between(self):
+        conn = PurgeConn(batches=(10_000, 10_000, 7))
+        sleep = AsyncMock()
+        deleted = await retention.purge_rows(FakePool(conn), EVENT_LOG, sleep=sleep)
+        self.assertEqual(deleted, 20_007)
+        self.assertEqual([a for a in conn.deletes], [(90, 10_000)] * 3)
+        self.assertEqual(sleep.await_count, 2)          # between batches, not after the last
+        self.assertEqual(conn.updates, [("windows_event_log", 20_007)])
+        self.assertTrue(conn.unlocked)
+
+    async def test_nothing_without_activation_with_legal_hold_or_without_the_index(self):
+        for conn in (PurgeConn(managed=False), PurgeConn(hold=True), PurgeConn(indexed=False)):
+            self.assertIsNone(await retention.purge_rows(FakePool(conn), EVENT_LOG, sleep=AsyncMock()))
+            self.assertEqual(conn.deletes, [])
+            self.assertEqual(conn.updates, [])
+            self.assertTrue(conn.unlocked)
+
+    async def test_one_purge_at_a_time(self):
+        conn = PurgeConn(locked=True)
+        self.assertIsNone(await retention.purge_rows(FakePool(conn), EVENT_LOG, sleep=AsyncMock()))
+        self.assertEqual(conn.deletes, [])
+        self.assertFalse(conn.unlocked)                  # not ours to release
+
+    async def test_a_plain_table_gets_no_timescaledb_jobs(self):
+        conn = FakeConn(hypertable=False)
+        result = await retention.apply_target(conn, EVENT_LOG, 90, None, False)
+        self.assertEqual(result, {"category": "windows_event_log", "applied": True, "changes": []})
+        self.assertEqual(conn.calls, [])
+
+    def test_a_plain_table_has_no_compression(self):
+        self.assertIsNone(retention.validate_for(EVENT_LOG, 90, None))
+        self.assertIsNotNone(retention.validate_for(EVENT_LOG, 90, 7))
+        self.assertIsNone(retention.validate_for(EVENTS, 30, 7))
+
+
+class SchemaConn:
+    """ensure_schema: whether this is a new installation is one query, answered here"""
+
+    def __init__(self, fresh):
+        self.fresh = fresh
+        self.inserts = []
+
+    async def fetchval(self, query, *args):
+        assert "to_regclass('public.retention_config')" in query and "NOT EXISTS (SELECT 1 FROM public.retention_config)" in query, query
+        return self.fresh
+
+    async def execute(self, query, *args):
+        if "INSERT INTO retention_config" in query:
+            self.inserts.append(args)
+
+    def transaction(self):
+        class _Tx:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *exc):
+                return False
+        return _Tx()
+
+
+class EnsureSchemaTests(unittest.IsolatedAsyncioTestCase):
+    async def test_new_installation_manages_every_data_type(self):
+        conn = SchemaConn(fresh=True)
+        await retention.ensure_schema(FakePool(conn))
+        self.assertTrue(all(args[3] is True for args in conn.inserts))
+        self.assertIn("windows_event_log", [args[0] for args in conn.inserts])
+
+    async def test_existing_installation_waits_for_activation_of_a_new_data_type(self):
+        # the row is inserted only if missing (ON CONFLICT keeps an existing one): a data type new in
+        # this release starts unmanaged on an existing installation - an upgrade never deletes by itself
+        conn = SchemaConn(fresh=False)
+        await retention.ensure_schema(FakePool(conn))
+        self.assertTrue(all(args[3] is False for args in conn.inserts))

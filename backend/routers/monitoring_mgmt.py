@@ -662,7 +662,7 @@ async def update_retention_config(category: str, req: Request,
             compress = body["compress_after_days"] if "compress_after_days" in body else row["compress_after_days"]
             hold = body.get("legal_hold", row["legal_hold"])
             enabled = body.get("management_enabled", row["management_enabled"])
-            error = retention.validate(keep, compress)
+            error = retention.validate_for(target, keep, compress)
             if error is None and (not isinstance(enabled, bool) or (row["management_enabled"] and not enabled)):
                 error = "management_enabled must be true (activation cannot be undone here)"
             if error is None and not isinstance(hold, bool):
