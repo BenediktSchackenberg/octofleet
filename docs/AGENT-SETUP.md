@@ -7,6 +7,8 @@ This guide covers installing and configuring the Octofleet agent on Windows and 
 - A running Octofleet server (Docker Compose stack on your server)
 - Network access from agent to the Octofleet backend (default port `8080`)
 - An API key (from your `docker-compose.yml` `API_KEY` env var, or generated under **Admin → API Keys** in the web UI)
+- Windows agent: Windows 10 1607 or later, Windows 11, Windows Server 2012 or later, with the .NET 8 runtime (what .NET 8 supports). Tested on Windows Server 2025. Some details need newer versions and stay *unknown* on older ones: firewall profiles (Windows 8 / Server 2012), App Control policy names (`CiTool`: Windows 11 22H2, Server 2025).
+- Linux agent: see [Linux Agent](#linux-agent)
 
 ---
 
@@ -339,6 +341,9 @@ A managed server should not notice its agent. The Windows agent long-polls `GET 
 | Job, deployment, remediation polls | woken by the server; else every 5 minutes while the long-poll works (30-60 s without it, as before) | the same |
 | Terminal, screen, shell polls | woken by the server | every second while a session is open |
 | Event log push | the EventLog service delivers new matching entries (a subscription per log); nothing is read while nothing happens | the same |
+| Process monitor (`process_monitor`) | the kernel's process start and stop traces (`Win32_ProcessStartTrace`/`StopTrace`), as they happen; command line and path read once per reported process | the same |
+| Service monitor (`service_changes`) | the Service Control Manager events 7036/7040/7045 trigger a comparison of the services (Service Control Manager API, a few ms), and every 30 s as a safety net | the same |
+| Logon monitor (`logon_events`) | a Security log subscription, new entries only | the same |
 
 Opening the live view wakes the agent (`live`): the page says so and the first full data follows within seconds. The answer to `POST /api/v1/live-data` tells the agent which rate applies (`watched`, `intervalSeconds`), so a changed profile applies within a minute. The interval is set in *Secure → Monitoring profiles* (fleet default, and per profile). Against an older server (no long-poll, no `intervalSeconds`) the agent keeps its old timers and sends everything every 5 s.
 

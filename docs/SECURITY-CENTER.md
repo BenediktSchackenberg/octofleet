@@ -64,12 +64,12 @@ GET /api/v1/monitoring/nodes/{node_id}/effective-policy   # {"policy": {...} | n
 | Sensor | Events |
 |--------|--------|
 | `file_audit` | File changes (`file_events`) |
-| `process_monitor` | `process.create`, `process.terminate` |
+| `process_monitor` | `process.create`, `process.terminate` (Windows: the kernel's process traces, nothing polled; without them WMI instance events every 10 s) |
 | `network_monitor` | The network collector as a whole; `network.listen` (listening ports) |
 | `network_connections` | `network.connect`, `network.close` – **off by default** |
 | `registry_monitor` | Registry changes |
 | `logon_events` | `logon.*` |
-| `service_changes` | `service.*` |
+| `service_changes` | `service.*` (Windows: compared with the last snapshot after each Service Control Manager event 7036/7040/7045 and every 30 s) |
 
 **Network connection events are off by default.** The Windows agent reports every opened and closed TCP connection – on a busy server about 400,000 events a day, 98 % of all security events on a test installation, used by no rule, finding or alert. Listening ports are still reported. Turn them on for all nodes under **Security → Profiles → Fleet default** (`settings:write`), or for some nodes or groups with a profile that sets *Network connections*.
 
