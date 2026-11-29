@@ -126,6 +126,37 @@ function firewallProfiles(profiles: unknown): [string, { enabled?: boolean | nul
   return Object.entries((profiles as Record<string, { enabled?: boolean }>) || {});
 }
 
+type SecureBootCerts = {
+  kek2023?: boolean | null; windowsUefiCa2023?: boolean | null; pca2011Revoked?: boolean | null;
+  uefiCa2023Status?: string | null; bootManager?: { version?: string | null; issuer?: string | null } | null;
+} | null | undefined;
+
+/** The 2011 -> 2023 certificate rollout: what the firmware holds and Windows' status (unknown rows are left out) */
+function SecureBootCertificateRows({ t, certs }: { t: (key: string, vars?: Record<string, string | number>) => string; certs: SecureBootCerts }) {
+  if (!certs) return null;
+  const yesNo = (v: boolean | null | undefined) => (v === true ? t("common.yes") : v === false ? t("common.no") : null);
+  const bm = certs.bootManager;
+  return (
+    <>
+      <InfoRow label={t("nodeDetail.secureBoot.kek2023")} value={yesNo(certs.kek2023)} />
+      <InfoRow label={t("nodeDetail.secureBoot.db2023")} value={yesNo(certs.windowsUefiCa2023)} />
+      <InfoRow label={t("nodeDetail.secureBoot.pca2011Revoked")} value={yesNo(certs.pca2011Revoked)} />
+      <InfoRow label={t("nodeDetail.secureBoot.updateStatus")} value={certs.uefiCa2023Status} />
+      <InfoRow label={t("nodeDetail.secureBoot.bootManager")} value={bm?.issuer ? `${bm.issuer}${bm.version ? ` (${bm.version})` : ""}` : null} />
+    </>
+  );
+}
+
+function secureBootIssueText(t: (key: string, vars?: Record<string, string | number>) => string, issue: { kind: string; status?: string; error?: string }): string {
+  switch (issue.kind) {
+    case "secureBootCerts2011": return t("hardwareFleet.issueSecureBootCerts2011");
+    case "secureBootUpdatePending": return t("hardwareFleet.issueSecureBootUpdatePending", { status: issue.status ?? "?" });
+    case "secureBootUpdateError": return t("hardwareFleet.issueSecureBootUpdateError", { error: issue.error ?? "?" });
+    case "bootManager2011": return t("hardwareFleet.issueBootManager2011");
+    default: return issue.kind;
+  }
+}
+
 function InfoRow({ label, value }: { label: string; value: string | null | undefined }) {
   if (!value) return null;
   return (
@@ -1483,6 +1514,30 @@ export default function NodeDetailPage() {
                     </>
                   ) : (
                     <p className="text-muted-foreground">{t("nodeDetail.noData")}</p>
+                  )}
+                </CardContent>
+              </Card>
+
+              <Card data-testid="secure-boot-card">
+                <CardHeader><CardTitle className="flex items-center gap-2"><ShieldCheck className={TITLE_ICON} aria-hidden="true" />Secure Boot</CardTitle></CardHeader>{/* i18n-ignore */}
+                <CardContent className="space-y-2">
+                  {secData.secureBoot == null && !secData.secureBootCertificates ? (
+                    <p className="text-muted-foreground">{t("nodeDetail.noData")}</p>
+                  ) : (
+                    <>
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">{t("common.status")}</span>
+                        <Badge variant={secData.secureBoot ? "default" : "secondary"}>
+                          {secData.secureBoot ? t("nodeDetail.secureBoot.on") : t("nodeDetail.secureBoot.off")}
+                        </Badge>
+                      </div>
+                      <SecureBootCertificateRows t={t} certs={secData.secureBootCertificates} />
+                      {(secData.secureBootIssues ?? []).map((issue: { kind: string; status?: string; error?: string }) => (
+                        <p key={issue.kind} className="text-sm text-amber-500" data-testid="secure-boot-issue">
+                          {secureBootIssueText(t, issue)}
+                        </p>
+                      ))}
+                    </>
                   )}
                 </CardContent>
               </Card>

@@ -11,9 +11,9 @@ from dependencies import get_db
 from main import app
 
 
-def _row(hostname, virtual, disks):
+def _row(hostname, virtual, disks, bios=None):
     return {"node_id": uuid4(), "hostname": hostname, "cpu": {"name": "CPU"}, "ram": {}, "disks": disks,
-            "gpu": [], "mainboard": {}, "bios": {}, "virtualization": {"isVirtual": virtual}, "updated_at": None}
+            "gpu": [], "mainboard": {}, "bios": bios or {}, "virtualization": {"isVirtual": virtual}, "updated_at": None}
 
 
 class HardwareFleetTests(unittest.TestCase):
@@ -127,6 +127,48 @@ class HardwareFleetTests(unittest.TestCase):
         self.assertEqual(kinds, ["recoveryLow"])  # enabled, place unknown: every recovery partition counts
         disks["winre"] = {"enabled": True, "location": "windows"}
         self.assertEqual(self._fleet([_row("pc", False, disks)])["issues"], [])  # WinRE on C:
+
+
+    def test_uefi_without_an_efi_partition(self):
+        recovery = {"role": "recovery", "sizeMB": 1024, "freeMB": 400, "usedPercent": 61, "holdsWinre": True}
+        disks = {"systemPartitions": [recovery], "winre": {"enabled": True, "location": "recovery"}}
+        issues = self._fleet([_row("pc", False, disks, {"isUefi": True})])["issues"]
+        self.assertEqual([(i["kind"], i["severity"]) for i in issues], [("efiMissing", "critical")])
+        self.assertEqual(issues[0]["issue"], "UEFI system without an EFI system partition (boot and Secure Boot updates need it)")
+        # with an ESP, on legacy BIOS, or without a partition list (older agent): nothing
+        disks["systemPartitions"] = [{"role": "efi", "sizeMB": 100, "freeMB": 60, "usedPercent": 40}, recovery]
+        self.assertEqual(self._fleet([_row("pc", False, disks, {"isUefi": True})])["issues"], [])
+        disks["systemPartitions"] = [recovery]
+        self.assertEqual(self._fleet([_row("pc", False, disks, {"isUefi": False})])["issues"], [])
+        self.assertEqual(self._fleet([_row("pc", False, {"volumes": []}, {"isUefi": True})])["issues"], [])
+
+
+    def test_msr_missing_and_several_only_from_new_agents(self):
+        efi = {"role": "efi", "diskNumber": 0, "sizeMB": 100, "freeMB": 60, "usedPercent": 40}
+        msr = {"role": "msr", "diskNumber": 0, "sizeMB": 16}
+        disks = {"systemPartitionsVersion": 2, "systemPartitions": [efi]}
+        issues = self._fleet([_row("pc", False, disks, {"isUefi": True})])["issues"]
+        self.assertEqual([(i["kind"], i["severity"], i["diskNumber"]) for i in issues], [("msrMissing", "warning", 0)])
+        self.assertEqual(issues[0]["issue"], "GPT system disk 0 has no Microsoft Reserved Partition (MSR)")
+        # one MSR is right; two (as on one test server) is a note; an MSR on another disk does not count
+        disks["systemPartitions"] = [msr, efi, dict(msr)]
+        issues = self._fleet([_row("pc", False, disks, {"isUefi": True})])["issues"]
+        self.assertEqual([(i["kind"], i["severity"], i["count"]) for i in issues], [("msrMultiple", "info", 2)])
+        disks["systemPartitions"] = [efi, msr]
+        self.assertEqual(self._fleet([_row("pc", False, disks, {"isUefi": True})])["issues"], [])
+        disks["systemPartitions"] = [efi, {**msr, "diskNumber": 1}]
+        self.assertEqual([i["kind"] for i in self._fleet([_row("pc", False, disks, {"isUefi": True})])["issues"]], ["msrMissing"])
+        # an older agent does not list MSRs: no MSR rule
+        self.assertEqual(self._fleet([_row("pc", False, {"systemPartitions": [efi]}, {"isUefi": True})])["issues"], [])
+
+    def test_secure_boot_issues_are_listed_with_the_partitions(self):
+        row = _row("pc", False, {"volumes": []}, {"isUefi": True})
+        row.update(secure_boot=True, secure_boot_certs={"kek2023": False, "windowsUefiCa2023": False, "uefiCa2023Status": "NotStarted"})
+        issues = self._fleet([row])["issues"]
+        self.assertEqual([(i["kind"], i["hostname"]) for i in issues], [("secureBootCerts2011", "pc")])
+        self.assertTrue(issues[0]["issue"].startswith("Secure Boot has only the 2011 certificates"))
+        row.update(secure_boot_certs='{"kek2023": true, "windowsUefiCa2023": true, "uefiCa2023Status": "Updated"}')
+        self.assertEqual(self._fleet([row])["issues"], [])  # stored as JSON text: read the same
 
 
 if __name__ == "__main__":

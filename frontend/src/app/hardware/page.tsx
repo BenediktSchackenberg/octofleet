@@ -5,7 +5,7 @@ import Link from "next/link";
 import { apiClient } from "@/lib/api-client";
 import { hwText } from "@/lib/hardware";
 import { useI18n } from "@/lib/i18n-context";
-import { AlertTriangle, CircleAlert, CircleCheck, CircleHelp, CircleX, HardDrive, Monitor, Server } from "lucide-react";
+import { AlertTriangle, CircleAlert, CircleCheck, CircleHelp, CircleX, HardDrive, Info, Monitor, Server } from "lucide-react";
 
 interface FleetHardware {
   nodeCount: number;
@@ -38,9 +38,32 @@ interface FleetHardware {
   }>;
   issues: {
     nodeId: string; hostname: string; issue: string; severity: string;
-    kind?: "volumeUsage" | "diskHealth" | "recoveryLow" | "systemPartitionFull" | "winreDisabled"; drive?: string; usedPercent?: number; model?: string; status?: string;
-    partition?: string; freeMB?: number;
+    kind?: string; drive?: string; usedPercent?: number; model?: string; status?: string;
+    partition?: string; freeMB?: number; diskNumber?: number; count?: number; error?: string;
   }[];
+}
+
+type FleetIssue = FleetHardware["issues"][number];
+type T = (key: string, vars?: Record<string, string | number>) => string;
+
+/** An issue in the reader's language; the API's English text when the kind is unknown */
+export function issueText(t: T, issue: FleetIssue): string {
+  switch (issue.kind) {
+    case "volumeUsage": return t("hardwareFleet.issueVolumeUsage", { drive: issue.drive ?? "?", percent: issue.usedPercent ?? 0 });
+    case "diskHealth": return t("hardwareFleet.issueDiskHealth", { model: issue.model ?? "?", status: issue.status ?? "?" });
+    case "recoveryLow": return t("hardwareFleet.issueRecoveryLow", { free: issue.freeMB ?? 0 });
+    case "systemPartitionFull":
+      return t("hardwareFleet.issueSystemPartitionFull", { partition: t(`nodeDetail.partition.${issue.partition ?? "efi"}`), percent: issue.usedPercent ?? 0 });
+    case "winreDisabled": return t("hardwareFleet.issueWinreDisabled");
+    case "efiMissing": return t("hardwareFleet.issueEfiMissing");
+    case "msrMissing": return t("hardwareFleet.issueMsrMissing", { disk: issue.diskNumber ?? 0 });
+    case "msrMultiple": return t("hardwareFleet.issueMsrMultiple", { disk: issue.diskNumber ?? 0, count: issue.count ?? 2 });
+    case "secureBootCerts2011": return t("hardwareFleet.issueSecureBootCerts2011");
+    case "secureBootUpdatePending": return t("hardwareFleet.issueSecureBootUpdatePending", { status: issue.status ?? "?" });
+    case "secureBootUpdateError": return t("hardwareFleet.issueSecureBootUpdateError", { error: issue.error ?? "?" });
+    case "bootManager2011": return t("hardwareFleet.issueBootManager2011");
+    default: return issue.issue;
+  }
 }
 
 // "virtual": a disk of a virtual machine without a health status – no SMART, its health belongs to
@@ -184,23 +207,13 @@ export default function FleetHardwarePage() {
                 <div key={i} className="flex items-center gap-2 text-sm">
                   {issue.severity === "critical"
                     ? <CircleX className="h-4 w-4 text-red-400 shrink-0" aria-hidden="true" />
-                    : <CircleAlert className="h-4 w-4 text-yellow-400 shrink-0" aria-hidden="true" />}
+                    : issue.severity === "info"
+                      ? <Info className="h-4 w-4 text-sky-400 shrink-0" aria-hidden="true" />
+                      : <CircleAlert className="h-4 w-4 text-yellow-400 shrink-0" aria-hidden="true" />}
                   <Link href={`/nodes/${issue.nodeId}`} className="text-blue-400 hover:underline">
                     {issue.hostname}
                   </Link>
-                  <span className="text-zinc-400">
-                    {issue.kind === "volumeUsage"
-                      ? t("hardwareFleet.issueVolumeUsage", { drive: issue.drive ?? "?", percent: issue.usedPercent ?? 0 })
-                      : issue.kind === "diskHealth"
-                        ? t("hardwareFleet.issueDiskHealth", { model: issue.model ?? "?", status: issue.status ?? "?" })
-                        : issue.kind === "recoveryLow"
-                          ? t("hardwareFleet.issueRecoveryLow", { free: issue.freeMB ?? 0 })
-                          : issue.kind === "systemPartitionFull"
-                            ? t("hardwareFleet.issueSystemPartitionFull", { partition: t(`nodeDetail.partition.${issue.partition ?? "efi"}`), percent: issue.usedPercent ?? 0 })
-                            : issue.kind === "winreDisabled"
-                              ? t("hardwareFleet.issueWinreDisabled")
-                              : issue.issue}
-                  </span>
+                  <span className="text-zinc-400">{issueText(t, issue)}</span>
                 </div>
               ))}
             </div>

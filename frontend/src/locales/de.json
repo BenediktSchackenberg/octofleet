@@ -937,6 +937,7 @@
     }
   },
   "nodeDetail": {
+    "secureBoot": { "on": "Ein", "off": "Aus", "kek2023": "KEK-Zertifikat 2023", "db2023": "Windows UEFI CA 2023", "pca2011Revoked": "Boot-Manager von 2011 gesperrt", "updateStatus": "Zertifikatsupdate", "bootManager": "Boot-Manager signiert von" },
     "copy": {
       "copied": "Kopiert!",
       "title": "In die Zwischenablage kopieren",
@@ -1008,6 +1009,7 @@
     "drive": "Laufwerk",
     "volumeAlso": "auch {paths}",
     "partition": {
+      "msr": "Microsoft-reservierte Partition (MSR)",
       "efi": "EFI-Systempartition",
       "systemReserved": "System-reserviert",
       "recovery": "Wiederherstellungspartition",
@@ -1495,6 +1497,13 @@
     "close": "Schließen"
   },
   "hardwareFleet": {
+    "issueEfiMissing": "UEFI-System ohne EFI-Systempartition (Start und Secure-Boot-Updates brauchen sie)",
+    "issueMsrMissing": "GPT-Systemdatenträger {disk} hat keine Microsoft-reservierte Partition (MSR)",
+    "issueMsrMultiple": "GPT-Systemdatenträger {disk} hat {count} Microsoft-reservierte Partitionen",
+    "issueSecureBootCerts2011": "Secure Boot hat nur die Zertifikate von 2011 (2026 abgelaufen): keine neuen Boot-Manager- und Sperrlisten-Updates",
+    "issueSecureBootUpdatePending": "Secure-Boot-Zertifikatsupdate: {status}",
+    "issueSecureBootUpdateError": "Secure-Boot-Zertifikatsupdate fehlgeschlagen ({error})",
+    "issueBootManager2011": "Boot-Manager noch mit dem Zertifikat von 2011 signiert",
     "title": "Hardware-Übersicht der Flotte",
     "nodesRecorded": "{count} Nodes erfasst",
     "loading": "Hardware-Übersicht wird geladen…",

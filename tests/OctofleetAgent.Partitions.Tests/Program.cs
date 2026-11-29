@@ -28,10 +28,23 @@ var reAgentEnabled = $$"""
     </WindowsRE>
     """;
 var (parts, winre) = SystemPartitions.Build(uefi, reAgentEnabled, 'C');
-Assert(parts.Select(p => p.Role).SequenceEqual(new[] { "efi", "recovery" }), $"UEFI: EFI and recovery, not MSR or C: (got {string.Join(",", parts.Select(p => p.Role))})");
+Assert(parts.Select(p => p.Role).SequenceEqual(new[] { "efi", "msr", "recovery" }), $"UEFI: EFI, MSR and recovery, not C: (got {string.Join(",", parts.Select(p => p.Role))})");
 Assert(parts[0].SizeMB == 100 && parts[0].FreeMB == 68 && parts[0].UsedPercent == 32 && parts[0].FileSystem == "FAT32", "EFI: size, free, used % and file system in MB");
-Assert(parts[1].FreeMB == 120 && parts[1].HoldsWinre && !parts[0].HoldsWinre, "the recovery partition holds WinRE (offset from ReAgent.xml), the GPT type in any case");
+Assert(parts[1].SizeMB == 16 && parts[1].FreeMB == null && parts[1].FileSystem == null, "MSR: 16 MB, no file system, no free space");
+Assert(parts[2].FreeMB == 120 && parts[2].HoldsWinre && !parts[0].HoldsWinre, "the recovery partition holds WinRE (offset from ReAgent.xml), the GPT type in any case");
 Assert(winre.Enabled == true && winre.Location == "recovery" && winre.PartitionNumber == 4 && winre.Error == null, "WinRE enabled, on the recovery partition 4");
+
+// A layout like one test server's: MSR before the ESP and a second MSR after it - both are listed
+var twoMsr = new List<PartitionFacts>
+{
+    Gpt(1, SystemPartitions.MsrGptType.ToUpperInvariant(), 1 * MB, 16, null),
+    Gpt(2, SystemPartitions.EfiGptType, 17 * MB, 100, 60, fs: "FAT32", system: true),
+    Gpt(3, SystemPartitions.MsrGptType, 117 * MB, 16, null),
+    Gpt(4, "{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}", 133 * MB, 128_000, 60_000, 'C', "NTFS"),
+};
+(parts, _) = SystemPartitions.Build(twoMsr, null, 'C');
+Assert(parts.Select(p => p.Role).SequenceEqual(new[] { "msr", "efi", "msr" }), $"two MSRs and the ESP in disk order (got {string.Join(",", parts.Select(p => p.Role))})");
+Assert(SystemPartitions.ListVersion == 2, "the list version says MSRs are reported");
 
 // WinRE disabled: no location, nothing holds it
 var reAgentDisabled = reAgentEnabled.Replace("state=\"1\"", "state=\"0\"");
@@ -49,7 +62,7 @@ Assert(winre.Enabled == null && winre.Error == "ReAgent.xml not found", "no ReAg
 
 // a broken file does not lose the partitions
 (parts, winre) = SystemPartitions.Build(uefi, "<WindowsRE", 'C');
-Assert(parts.Count == 2 && winre.Error?.StartsWith("ReAgent.xml unreadable") == true, "an unreadable ReAgent.xml keeps the partitions");
+Assert(parts.Count == 3 && winre.Error?.StartsWith("ReAgent.xml unreadable") == true, "an unreadable ReAgent.xml keeps the partitions");
 
 // BIOS/MBR: System Reserved (active, no letter) and an MBR recovery partition (0x27); same offset on a second disk
 var mbr = new List<PartitionFacts>
