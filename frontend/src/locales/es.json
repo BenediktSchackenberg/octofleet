@@ -3218,6 +3218,27 @@
   "listPager": {
     "range": "{from}-{to} de {total}"
   },
+  "eventsRecurring": {
+    "views": {
+      "list": "Lista",
+      "recurring": "Recurrentes"
+    },
+    "counting": "Contando...",
+    "cancelled": "Recuento cancelado.",
+    "loadFailed": "No se pudieron cargar los eventos recurrentes.",
+    "summary": "{shown} de {total} grupos, {since} a {until}",
+    "countedSince": "{source}: contado desde {since}",
+    "stopped": "Recuento detenido - elija un intervalo más corto ({sources} tardó demasiado; faltan estos grupos).",
+    "empty": "No hay eventos en este intervalo.",
+    "openList": "Mostrar estos eventos en la lista",
+    "columns": {
+      "nodes": "Nodos",
+      "events": "Eventos",
+      "firstSeen": "Visto por primera vez",
+      "lastSeen": "Visto por última vez",
+      "topNodes": "Nodos principales"
+    }
+  },
   "eventsPage": {
     "reboots": "Reinicios y apagados",
     "rebootsHelp": "Reinicios y apagados: 1074 (planificado, con proceso, usuario y motivo), 1076, 6005 (inicio), 6006 (apagado correcto), 6008 y 41 (inesperado)",

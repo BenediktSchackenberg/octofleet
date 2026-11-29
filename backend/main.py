@@ -64,6 +64,7 @@ import agent_wait
 import alert_notify
 import audit_query
 import event_counts
+import event_recurring
 import event_search
 import eventlog_store
 import job_failures
@@ -107,6 +108,7 @@ from routers.baselines import router as baselines_router
 from routers.content_lifecycle import router as content_lifecycle_router
 from routers.dashboard import router as dashboard_router
 from routers.deployments import router as deployments_router
+from routers.events_recurring import router as events_recurring_router
 from routers.groups import router as groups_router
 from routers.hardware import router as hardware_router
 from routers.inventory import ensure_schema as ensure_inventory_schema
@@ -195,6 +197,7 @@ async def lifespan(app: FastAPI):
     await retention.apply_on_startup(db_pool)
     await monitoring_defaults.ensure_schema(db_pool)
     await event_counts.ensure_schema(db_pool)
+    await event_recurring.ensure_schema(db_pool)
     async with db_pool.acquire() as conn:
         await eventlog_store.ensure_schema(conn)
     await pending_registration.ensure_schema(db_pool)
@@ -441,6 +444,7 @@ app.include_router(baselines_router)
 app.include_router(services_mgmt_router)
 app.include_router(reports_router)
 app.include_router(monitoring_mgmt_router)
+app.include_router(events_recurring_router)
 app.include_router(terminal_router)
 app.include_router(packages_mgmt_router)
 app.include_router(agent_releases_router)

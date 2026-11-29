@@ -10,6 +10,8 @@
 
 It replaces the pages *Security Events* (`/security/events`), *Event Log* (`/eventlog`) and *File Audit* (`/security/file-audit`). Old links land on the Events page with their filter: `/security/events?tab=logon` shows logons, `/eventlog` the Windows event log, `/security/file-audit` file audit.
 
+Two views: *List* (below) and *Recurring*, the same events grouped over the fleet (see [Recurring events](#recurring-events)).
+
 Permission: `eventlog:read`.
 
 ## Search and filters
@@ -46,6 +48,35 @@ Measured on a copy with 10,000 nodes: 16.5 million security events a day (5,000 
 
 The Events page needs three indexes, which the server builds in the background after the upgrade (the page works before, only slower): two on `eventlog_entries` (by event time; built without blocking the agents) and a small partial one on `events_normalized` for the events that are not *info* (one chunk at a time). On the copy above they took 6 s and 8 s.
 
+## Recurring events
+
+*Recurring* (the second view of the Events page, `/events?view=recurring`) groups the events of a time range over the whole fleet: "which error do 800 servers have?", "which provider floods the log?".
+
+| Source | Grouped by |
+|---|---|
+| Windows event log | log, provider (source) and event ID: *Service Control Manager 7031* in the System log |
+| Security | event type and event ID: *Logon 4625* |
+
+Each group shows the number of nodes and of events, first and last seen, the three nodes with the most of these events, and for the event log the newest message. Sort by *Nodes* (default) or *Events* with the column headers. Click a group to open the list with its events: the same source, log or type and event ID (an event log group also searches for its provider, since an event ID is not unique across providers), over the time range the group was counted in. Time range (last hour to 30 days), sources and *Include service logons* are in the URL like the list's filters (`/events?view=recurring&range=7d&source=eventlog&sort=events`), and switching between *List* and *Recurring* keeps the time range and the sources. File audit is not grouped.
+
+How the groups are counted, sized for 10,000 nodes:
+
+- **Windows event log:** from `eventlog_entries` (each entry is stored once), first per group and node, then per group.
+- **Security events:** 16.5 million a day at 10,000 nodes are too many to group on every request, so two TimescaleDB continuous aggregates keep the counts per node: `event_recurring_hourly` (hour, node, type, event ID, service logon; about 1 million rows and 100 MB a day, kept 4 days) and `event_recurring_daily` (built from the hourly one; about 50,000 rows a day, kept 90 days). A range is counted from the daily rows for whole days, the hourly rows after them, and the newest events (since the last hourly refresh, about an hour) from the table, so the numbers are current. Ranges of more than 2 days start at midnight UTC; the page shows the range that was counted, and the list opens with that range. TimescaleDB refreshes the aggregates in the background (hourly every 15 minutes, daily every hour; only hours that changed are counted again) and looks back 3 days: an event that arrives later than that (an agent that was offline for days) is in the list, but not counted here.
+- After the update, the aggregates are created empty at the first start and filled in the database's background worker with the last 3 days (about a minute per day of events at 16.5 million a day). Until the daily rows reach back, the page says *counted since* for longer ranges.
+- Each source has a 10 s statement timeout; a source that hits it is left out and the page says *Counting stopped - choose a shorter time range*. Answers are kept for a minute, so a reload or another sort does not count again.
+
+Measured on a copy with 10,000 nodes: 300,000 event log entries a day (each of 10,000 Windows nodes 30 a day, 30 days, 9 million rows, 1,500 groups) and 16.5 million security events a day.
+
+| Range | Windows event log | Security events |
+|---|---|---|
+| Last hour | 30 ms | 0.14 s |
+| 24 hours | 0.35 s | 0.34 s (grouping the events: 2.8 s) |
+| 7 days | 1.9 s | 0.37 s |
+| 30 days | 3.8 s | 0.6 s |
+
+The two sources are counted at the same time. The event log grows with the number of entries in the range; at 150,000 entries a day the times are about half. One refresh of the hourly aggregate takes about 4 s of one database core per hour of events.
+
 ## API
 
-`GET /api/v1/events/search` (`eventlog:read`) - see [API reference](API-REFERENCE.md).
+`GET /api/v1/events/search` and `GET /api/v1/events/recurring` (`eventlog:read`) - see [API reference](API-REFERENCE.md).
