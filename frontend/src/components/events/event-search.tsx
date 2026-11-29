@@ -410,6 +410,10 @@ export function EventSearch({ fixedNode, syncUrl = false }: { fixedNode?: string
               <TableCell colSpan={fixedNode ? 8 : 9} className="py-3 text-sm text-muted-foreground">
                 {filters.q || filters.node || filters.type || filters.severities.length || filters.sources.length
                   ? t("eventsPage.noMatches") : t("eventsPage.noEvents")}
+                {/* the Windows Security log holds only failure audits here: say where the rest is */}
+                {filters.type === "eventlog.security" && (
+                  <p className="mt-1 text-xs" data-testid="events-security-log-hint">{t("eventsPage.securityLogHint")}</p>
+                )}
               </TableCell>
             </TableRow>
           ) : events.map(e => {

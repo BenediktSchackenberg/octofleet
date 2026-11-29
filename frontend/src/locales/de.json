@@ -3256,7 +3256,7 @@
     },
     "source": "Quelle",
     "sources": {
-      "security": "Sicherheit",
+      "security": "Sicherheitssensoren",
       "eventlog": "Windows-Ereignisprotokoll",
       "file": "Dateiüberwachung"
     },
@@ -3270,7 +3270,7 @@
       "service": "Dienste",
       "eventlog_system": "Systemprotokoll",
       "eventlog_application": "Anwendungsprotokoll",
-      "eventlog_security": "Sicherheitsprotokoll",
+      "eventlog_security": "Sicherheitsprotokoll (Überwachungsfehler)",
       "file": "Dateiänderungen"
     },
     "severity": "Schweregrad",
@@ -3291,6 +3291,7 @@
     "stopped": "Suche gestoppt - Zeitraum oder Nodes eingrenzen ({sources} dauerte zu lange; Ergebnisse können fehlen).",
     "noEvents": "Keine Ereignisse in diesem Zeitraum.",
     "noMatches": "Keine Ereignisse passen in diesem Zeitraum zu den Filtern.",
+    "securityLogHint": "Aus dem Windows-Sicherheitsprotokoll leitet der Agent nur Überwachungsfehler weiter (fehlgeschlagene Anmeldungen und andere fehlgeschlagene Zugriffe). Anmeldungen und Prozessstarts - auch die Prozessstarts, die Windows als Ereignis 4688 protokolliert - stehen unter Sicherheitssensoren.",
     "columns": {
       "time": "Zeit",
       "severity": "Schweregrad",

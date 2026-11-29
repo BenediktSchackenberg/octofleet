@@ -3,6 +3,15 @@ import { API_URL, getAuthHeaders } from './helpers';
 
 // The Events page: one list of security events, the Windows event log and file audit, filters in
 // the URL, keyset paging (Older / Newer), and the old pages redirect with their filter.
+// The Windows Security log type says it holds failure audits only, and where logons and processes are
+test('events page: the Security log type says what it holds', async ({ page }) => {
+  await page.goto('/events', { waitUntil: 'domcontentloaded' });
+  await page.evaluate(() => localStorage.setItem('locale', 'en'));
+  await page.goto(`/events?type=eventlog.security&node=E2E-NO-SUCH-NODE-${Date.now()}`, { waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('events-security-log-hint')).toContainText('only failure audits');
+  await expect(page.getByTestId('events-security-log-hint')).toContainText('Security sensors');
+});
+
 test('events page: search, filters in the URL, paging, old pages redirect', async ({ page, request }) => {
   const host = `E2E-EV-${Date.now()}`;
   const headers = { ...(await getAuthHeaders()), 'Content-Type': 'application/json' };
@@ -43,7 +52,7 @@ test('events page: search, filters in the URL, paging, old pages redirect', asyn
   await page.getByTestId('events-search').fill('wmiapsrv');
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText('Process started');
-  await expect(rows.first().getByTestId('events-source')).toHaveText('Security');
+  await expect(rows.first().getByTestId('events-source')).toHaveText('Security sensors');
   await expect(page).toHaveURL(/q=wmiapsrv/);
   // the x clears the search text and the search
   await page.getByTestId('events-search-clear').click();

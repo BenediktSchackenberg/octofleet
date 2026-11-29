@@ -3256,7 +3256,7 @@
     },
     "source": "Source",
     "sources": {
-      "security": "Security",
+      "security": "Security sensors",
       "eventlog": "Windows event log",
       "file": "File audit"
     },
@@ -3270,7 +3270,7 @@
       "service": "Services",
       "eventlog_system": "System log",
       "eventlog_application": "Application log",
-      "eventlog_security": "Security log",
+      "eventlog_security": "Security log (failure audits)",
       "file": "File changes"
     },
     "severity": "Severity",
@@ -3291,6 +3291,7 @@
     "stopped": "Search stopped - narrow the time or the nodes ({sources} took too long; results may be missing).",
     "noEvents": "No events in this time range.",
     "noMatches": "No events match the filters in this time range.",
+    "securityLogHint": "From the Windows Security log the agent forwards only failure audits (failed logons and other failed access). Logons and process starts - also the process starts Windows records as event 4688 - are under Security sensors.",
     "columns": {
       "time": "Time",
       "severity": "Severity",

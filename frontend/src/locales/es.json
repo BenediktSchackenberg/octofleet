@@ -3256,7 +3256,7 @@
     },
     "source": "Origen",
     "sources": {
-      "security": "Seguridad",
+      "security": "Sensores de seguridad",
       "eventlog": "Registro de eventos de Windows",
       "file": "Auditoría de archivos"
     },
@@ -3270,7 +3270,7 @@
       "service": "Servicios",
       "eventlog_system": "Registro del sistema",
       "eventlog_application": "Registro de aplicaciones",
-      "eventlog_security": "Registro de seguridad",
+      "eventlog_security": "Registro de seguridad (errores de auditoría)",
       "file": "Cambios de archivos"
     },
     "severity": "Gravedad",
@@ -3291,6 +3291,7 @@
     "stopped": "Búsqueda detenida - acote el intervalo o los nodos ({sources} tardó demasiado; pueden faltar resultados).",
     "noEvents": "No hay eventos en este intervalo.",
     "noMatches": "Ningún evento coincide con los filtros en este intervalo.",
+    "securityLogHint": "Del registro de seguridad de Windows el agente reenvía solo los errores de auditoría (inicios de sesión fallidos y otros accesos fallidos). Los inicios de sesión y de procesos - también los inicios de procesos que Windows registra como evento 4688 - están en Sensores de seguridad.",
     "columns": {
       "time": "Hora",
       "severity": "Gravedad",
