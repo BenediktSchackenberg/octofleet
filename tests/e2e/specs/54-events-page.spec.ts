@@ -45,6 +45,13 @@ test('events page: search, filters in the URL, paging, old pages redirect', asyn
   await expect(rows.first()).toContainText('Process started');
   await expect(rows.first().getByTestId('events-source')).toHaveText('Security');
   await expect(page).toHaveURL(/q=wmiapsrv/);
+  // the x clears the search text and the search
+  await page.getByTestId('events-search-clear').click();
+  await expect(page.getByTestId('events-search')).toHaveValue('');
+  await expect(page).not.toHaveURL(/q=/);
+  await expect(rows).toHaveCount(50);
+  await page.getByTestId('events-search').fill('wmiapsrv');
+  await expect(rows).toHaveCount(1);
   // its details are label-value rows grouped by topic, not JSON
   await rows.first().locator('td').first().click();
   await expect(page.getByTestId('events-details')).toContainText('WmiApSrv.exe');

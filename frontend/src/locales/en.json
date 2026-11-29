@@ -3172,6 +3172,9 @@
     "range": "{from}-{to} of {total}"
   },
   "eventsPage": {
+    "clearSearch": "Clear the search",
+    "clearNode": "Clear the node filter",
+    "clearEventId": "Clear the event ID filter",
     "around": "Events around this one",
     "aroundHelp": "Everything on this node 10 minutes before and after, all sources",
     "eventIdPlaceholder": "Event ID, e.g. 1000, 1001",

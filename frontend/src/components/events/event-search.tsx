@@ -199,13 +199,20 @@ export function EventSearch({ fixedNode, syncUrl = false }: { fixedNode?: string
             <input
               value={searchInput}
               onChange={e => setSearchInput(e.target.value)}
-              onKeyDown={e => { if (e.key === "Enter") update({ q: searchInput }); }}
+              onKeyDown={e => {
+                if (e.key === "Enter") update({ q: searchInput });
+                if (e.key === "Escape" && searchInput) { setSearchInput(""); update({ q: "" }); }
+              }}
               placeholder={t("eventsPage.searchPlaceholder")}
               aria-label={t("eventsPage.search")}
               data-testid="events-search"
               autoFocus={!fixedNode}
-              className="h-11 w-full rounded-lg border bg-background pl-10 pr-3 text-base focus:outline-none focus:ring-2 focus:ring-ring"
+              className="h-11 w-full rounded-lg border bg-background pl-10 pr-10 text-base focus:outline-none focus:ring-2 focus:ring-ring"
             />
+            {searchInput && (
+              <ClearButton label={t("eventsPage.clearSearch")} testId="events-search-clear" size="h-5 w-5"
+                onClick={() => { setSearchInput(""); update({ q: "" }); }} />
+            )}
           </div>
           <select
             value={filters.range}
@@ -236,13 +243,18 @@ export function EventSearch({ fixedNode, syncUrl = false }: { fixedNode?: string
                 placeholder={t("eventsPage.nodePlaceholder")}
                 aria-label={t("eventsPage.node")}
                 data-testid="events-node"
-                className="h-8 w-52 rounded-md border bg-background px-3 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+                className="h-8 w-52 rounded-md border bg-background pl-3 pr-8 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
               />
+              {nodeInput && (
+                <ClearButton label={t("eventsPage.clearNode")} testId="events-node-clear" offset="right-7"
+                  onClick={() => { setNodeInput(""); update({ node: "" }); }} />
+              )}
               <span title={t("securityEvents.nodeFilterHelp")} aria-label={t("securityEvents.nodeFilterHelp")} className="text-muted-foreground">
                 <CircleHelp className="h-4 w-4" aria-hidden="true" />
               </span>
             </div>
           )}
+          <div className="relative">
           <input
             value={eventIdInput}
             onChange={e => setEventIdInput(e.target.value)}
@@ -252,8 +264,13 @@ export function EventSearch({ fixedNode, syncUrl = false }: { fixedNode?: string
             aria-label={t("eventsPage.columns.eventId")}
             data-testid="events-event-id"
             inputMode="numeric"
-            className="h-8 w-40 rounded-md border bg-background px-3 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+            className="h-8 w-40 rounded-md border bg-background pl-3 pr-8 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
           />
+          {eventIdInput && (
+            <ClearButton label={t("eventsPage.clearEventId")} testId="events-event-id-clear"
+              onClick={() => { setEventIdInput(""); update({ eventIds: "" }); }} />
+          )}
+          </div>
           <button type="button" onClick={() => setFiltersOpen(o => !o)} aria-expanded={filtersOpen} data-testid="events-filters-toggle"
             className="flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-sm text-muted-foreground hover:text-foreground">
             <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />{t("eventsPage.filters")}
@@ -563,4 +580,15 @@ const AROUND_MS = 10 * 60_000;
 function localInput(d: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** The small x inside a text field that empties it and its filter */
+function ClearButton({ label, testId, onClick, size = "h-4 w-4", offset = "right-2" }:
+  { label: string; testId: string; onClick: () => void; size?: string; offset?: string }) {
+  return (
+    <button type="button" onClick={onClick} aria-label={label} title={label} data-testid={testId}
+      className={`absolute ${offset} top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground`}>
+      <X className={size} aria-hidden="true" />
+    </button>
+  );
 }
