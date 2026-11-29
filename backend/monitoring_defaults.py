@@ -25,6 +25,15 @@ SENSOR_DEFAULTS = {"network_connections": False}
 NETWORK_CONNECTION_EVENTS = frozenset({"network.connect", "network.close"})
 CACHE_SECONDS = 60.0
 
+# Performance data (CPU, memory, disk, network) when nobody watches the live view: every
+# PERFORMANCE_DEFAULT_SECONDS, unless the node's monitoring profile (sampling.performance_seconds) or the
+# fleet default says otherwise - e.g. a troubleshooting profile with 10 s, assigned with an end time.
+# While the live view is open the agent sends everything every LIVE_SECONDS.
+PERFORMANCE_DEFAULT_SECONDS = 300
+PERFORMANCE_MIN_SECONDS = 10
+PERFORMANCE_MAX_SECONDS = 3600
+LIVE_SECONDS = 5
+
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS monitoring_defaults (
     id integer PRIMARY KEY DEFAULT 1 CHECK (id = 1),
@@ -69,6 +78,7 @@ def _as_dict(value) -> dict:
 async def ensure_schema(pool) -> None:
     async with pool.acquire() as conn:
         await conn.execute(SCHEMA_SQL)
+        await conn.execute("ALTER TABLE monitoring_defaults ADD COLUMN IF NOT EXISTS sampling jsonb NOT NULL DEFAULT '{}'")
         await conn.execute(
             "INSERT INTO monitoring_defaults (id, sensors) VALUES (1, $1::jsonb) ON CONFLICT (id) DO NOTHING",
             json.dumps(SENSOR_DEFAULTS))
@@ -88,6 +98,34 @@ def validate_sensors(sensors) -> Optional[str]:
         if not isinstance(value, bool):
             return f"sensor {key!r} must be true or false"
     return None
+
+
+def validate_sampling(sampling) -> Optional[str]:
+    """The sampling settings a profile or the fleet defaults may hold."""
+    if sampling is None:
+        return None
+    if not isinstance(sampling, dict):
+        return "sampling must be an object"
+    seconds = sampling.get("performance_seconds")
+    if seconds is not None and (not isinstance(seconds, int) or isinstance(seconds, bool)
+                                or not PERFORMANCE_MIN_SECONDS <= seconds <= PERFORMANCE_MAX_SECONDS):
+        return (f"sampling.performance_seconds must be a whole number of seconds from "
+                f"{PERFORMANCE_MIN_SECONDS} to {PERFORMANCE_MAX_SECONDS}")
+    return None
+
+
+async def get_default_sampling(conn) -> dict:
+    return _as_dict(await conn.fetchval("SELECT sampling FROM monitoring_defaults WHERE id = 1"))
+
+
+async def set_default_sampling(conn, sampling: dict, user: Optional[str]) -> dict:
+    merged = {**await get_default_sampling(conn), **sampling}
+    merged = {k: v for k, v in merged.items() if v is not None}
+    await conn.execute(
+        "UPDATE monitoring_defaults SET sampling = $1::jsonb, updated_by = $2, updated_at = now() WHERE id = 1",
+        json.dumps(merged), user)
+    _interval_cache.clear()
+    return merged
 
 
 async def set_defaults(conn, sensors: dict, user: Optional[str]) -> dict:
@@ -144,3 +182,32 @@ async def network_connections_enabled(conn, node_id: str,
         _cache.clear()
     _cache[node_id] = (now + CACHE_SECONDS, enabled)
     return enabled
+
+
+_interval_cache: dict[str, tuple[float, int]] = {}
+
+
+def performance_seconds(profile_sampling, default_sampling) -> int:
+    """Profile setting, else fleet default, else PERFORMANCE_DEFAULT_SECONDS."""
+    for sampling in (_as_dict(profile_sampling), _as_dict(default_sampling)):
+        seconds = sampling.get("performance_seconds")
+        if isinstance(seconds, int) and not isinstance(seconds, bool) \
+                and PERFORMANCE_MIN_SECONDS <= seconds <= PERFORMANCE_MAX_SECONDS:
+            return seconds
+    return PERFORMANCE_DEFAULT_SECONDS
+
+
+async def performance_interval(conn, node_id: str, clock: Callable[[], float] = time.monotonic) -> int:
+    """The node's performance data interval when nobody watches, kept CACHE_SECONDS: one lookup per node
+    and minute at most, not one per push. A changed assignment applies within a minute."""
+    now = clock()
+    hit = _interval_cache.get(node_id)
+    if hit and hit[0] > now:
+        return hit[1]
+    profile = await effective_profile(conn, node_id)
+    seconds = performance_seconds(profile["sampling"] if profile else None, await get_default_sampling(conn))
+    if len(_interval_cache) > 50_000:  # bounded: far above any fleet size, cleared rather than grown
+        _interval_cache.clear()
+    _interval_cache[node_id] = (now + CACHE_SECONDS, seconds)
+    return seconds
+

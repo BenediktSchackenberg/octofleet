@@ -61,7 +61,10 @@ public class ScreenStreamService : BackgroundService
                 }
                 
                 // longer while the server is not reachable
-                await Task.Delay(_problems.Delay(TimeSpan.FromSeconds(PollIntervalSeconds), TimeSpan.FromMinutes(1)), stoppingToken);
+                if (_isStreaming)
+                    await Task.Delay(_problems.Delay(TimeSpan.FromSeconds(PollIntervalSeconds), TimeSpan.FromMinutes(1)), stoppingToken);
+                else  // idle: at once when a session is requested (long-poll), else every 5 s (5 min while the long-poll works)
+                    await AgentWake.WaitAsync("screen", _problems.Delay(AgentWake.Idle(TimeSpan.FromSeconds(PollIntervalSeconds)), TimeSpan.FromMinutes(1)), stoppingToken);
             }
             catch (OperationCanceledException)
             {

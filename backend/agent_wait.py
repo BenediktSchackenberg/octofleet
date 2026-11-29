@@ -21,8 +21,9 @@ import signal
 import time
 from typing import Awaitable, Callable, Iterable, Optional
 
-# The kinds of work, in the order the answer lists them
-KINDS = ("jobs", "remediation", "terminal", "screen", "shell")
+# The kinds of work, in the order the answer lists them. deployments and live wake only through a
+# notify (a new deployment; the live view opened): their polls keep a fallback interval.
+KINDS = ("jobs", "remediation", "terminal", "screen", "shell", "deployments", "live")
 
 # How long the server holds a request at most; below common proxy idle limits (60 s). The agent can
 # ask for less (?timeout=), never more.

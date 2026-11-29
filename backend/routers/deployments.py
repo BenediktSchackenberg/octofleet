@@ -2,6 +2,7 @@
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException
 
+import agent_wait
 from auth import require_user_permission
 from dependencies import get_db, verify_api_key
 
@@ -44,6 +45,9 @@ async def create_deployment(data: dict, db: asyncpg.Pool = Depends(get_db)):
         elif target_type == "group":
             await conn.execute("INSERT INTO deployment_status (deployment_id, node_id, status) SELECT $1, node_id, 'pending' FROM group_node_ids($2::uuid)", dep_id, target_id)
         
+        # Wake the target nodes' agents (long-poll): their deployment poll runs now instead of within a minute
+        targets = await conn.fetch("SELECT node_id::text AS id FROM deployment_status WHERE deployment_id = $1", dep_id)
+        agent_wait.notify([r["id"] for r in targets], "deployments")
         return {"id": str(dep_id), "status": "created"}
 
 @router.get("", dependencies=[Depends(require_user_permission("deployments:read"))])
