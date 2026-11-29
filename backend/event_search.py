@@ -91,6 +91,7 @@ class Filters:
     severities: Optional[set] = None       # None: all
     node_names: Optional[list] = None      # None: all nodes; [] matches nothing
     service_logons: bool = False
+    event_ids: Optional[list] = None       # None: all; Windows event IDs (1000, 4624, ...)
     # The security event types the type filter stands for (resolve_security_types); None: not resolved
     security_types: Optional[list] = None
 
@@ -169,6 +170,10 @@ class Source:
     to_event: Callable[[asyncpg.Record], dict]
     base_conditions: tuple = ()
     parse_id: Callable[[Any], Any] = str
+    # The source's Windows event ID as SQL and its array type; None: the source has none, so an
+    # event ID filter leaves it out
+    event_id_sql: Optional[str] = None
+    event_id_array: str = "int[]"
 
     def applicable_types(self, tokens: list) -> Optional[list]:
         """The type tokens that can match this source; None when the source is not asked for."""
@@ -186,6 +191,8 @@ class Source:
         if types is None:
             return None
         if f.node_names is not None and not f.node_names:
+            return None
+        if f.event_ids and self.event_id_sql is None:
             return None
         s = _Sql()
         for c in self.base_conditions:
@@ -220,6 +227,9 @@ class Source:
             # "high and above" excludes info and uses the partial index of the non-info events.
             values = ", ".join(f"'{v}'" for v in sorted(f.severities) if v in SEVERITIES)
             s.add(f"{self.severity_sql} IN ({values})")
+        if f.event_ids:
+            ids = f.event_ids if self.event_id_array == "int[]" else [str(i) for i in f.event_ids]
+            s.add(f"{self.event_id_sql} = ANY({s.p(ids)}::{self.event_id_array})")
         if f.q:
             s.add(self.search_sql(s.p(like_pattern(f.q))))
         if self.name == "security" and not f.service_logons:
@@ -285,6 +295,7 @@ SOURCES: tuple[Source, ...] = (
         type_sql="event_type", severity_sql=SECURITY_SEVERITY_SQL,
         search_sql=lambda p: f"(payload::text ILIKE {p} OR event_type ILIKE {p})",
         to_event=_security_event,
+        event_id_sql="coalesce(payload->'metadata'->>'event_id', payload->>'event_id')", event_id_array="text[]",
         # agent.* rows are the agents' own health reports, not events of the node
         base_conditions=("event_type NOT LIKE 'agent.%'", "event_type NOT LIKE 'file.%'"),
     ),
@@ -296,7 +307,7 @@ SOURCES: tuple[Source, ...] = (
                 f"{EVENTLOG_SEVERITY_SQL} AS severity"),
         type_sql="('eventlog.' || lower(log_name))", severity_sql=EVENTLOG_SEVERITY_SQL,
         search_sql=lambda p: f"(message ILIKE {p} OR source ILIKE {p} OR event_id::text = trim(both '%' from {p}))",
-        to_event=_eventlog_event, parse_id=int,
+        to_event=_eventlog_event, parse_id=int, event_id_sql="event_id",
     ),
     Source(
         name="file", rank=2, table="file_events", ts_col="ts", id_col="event_id", id_cast="uuid",
@@ -368,8 +379,24 @@ def split_list(value: Optional[str]) -> list:
     return [v.strip() for v in (value or "").split(",") if v.strip()]
 
 
+MAX_EVENT_IDS = 50
+
+
+def parse_event_ids(value: Optional[str]) -> Optional[list]:
+    """"1000, 1001" -> [1000, 1001]; Windows event IDs are 0-65535."""
+    items = split_list(value)
+    if not items:
+        return None
+    if len(items) > MAX_EVENT_IDS:
+        raise SearchError(f"at most {MAX_EVENT_IDS} event IDs")
+    bad = [i for i in items if not i.isdigit() or int(i) > 65535]
+    if bad:
+        raise SearchError(f"invalid event ID: {', '.join(bad)} (0-65535)")
+    return sorted({int(i) for i in items})
+
+
 def parse_filters(*, q=None, source=None, type=None, severity=None, since=None, until=None,
-                  service_logons=False, now: Optional[datetime] = None) -> Filters:
+                  service_logons=False, event_id=None, now: Optional[datetime] = None) -> Filters:
     now = now or datetime.now(timezone.utc)
     until_ts = parse_time(until, "until") or now
     since_ts = parse_time(since, "since") or until_ts - DEFAULT_RANGE
@@ -393,7 +420,7 @@ def parse_filters(*, q=None, source=None, type=None, severity=None, since=None, 
         raise SearchError(f"invalid type: {', '.join(bad)} (letters, digits, '.', '_', '-')")
     return Filters(since=since_ts, until=until_ts, q=(q or "").strip(), sources=sources,
                    types=types, severities=severities,
-                   service_logons=bool(service_logons))
+                   service_logons=bool(service_logons), event_ids=parse_event_ids(event_id))
 
 
 async def _run_source(pool, source: Source, sql: str, params: list, timeout_ms: int) -> tuple[list, float, bool]:
@@ -503,12 +530,61 @@ async def search(pool, f: Filters, cursor: Optional[Cursor], limit: int = DEFAUL
     }
 
 
+
+# --- Export of the current view ---------------------------------------------------------------
+# The same search, page by page (MAX_LIMIT rows, keyset), until EXPORT_MAX_ROWS or the end. Each
+# page runs under the statement timeout like the page itself; a source that stops ends the export
+# with "stopped" instead of leaving a gap in the middle of the file.
+EXPORT_MAX_ROWS = 50_000
+EXPORT_COLUMNS = ("time", "severity", "source", "log", "node", "type", "event_id", "user", "message", "details")
+
+
+async def export_events(pool, f: Filters, state: dict, max_rows: int = EXPORT_MAX_ROWS,
+                        timeout_ms: int = STATEMENT_TIMEOUT_MS):
+    """Yields the events of the filter, newest first. `state` gets rows, truncated and stopped."""
+    state.update(rows=0, truncated=False, stopped=False, stoppedSources=[])
+    cursor = None
+    while True:
+        page = await search(pool, f, cursor, MAX_LIMIT, timeout_ms)
+        for event in page["events"]:
+            if state["rows"] >= max_rows:
+                state["truncated"] = True
+                return
+            state["rows"] += 1
+            yield event
+        if page["stopped"]:
+            state["stopped"] = True
+            state["stoppedSources"] = page["stoppedSources"]
+            return
+        if not page["nextCursor"]:
+            return
+        cursor = decode_cursor(page["nextCursor"])
+
+
+def _csv_cell(value) -> str:
+    """Text for a CSV cell. Agents send these values, so a cell that a spreadsheet would run as a
+    formula (=, +, -, @, tab, CR at the start) gets a leading apostrophe."""
+    text = "" if value is None else str(value)
+    return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
+
+
+def export_row(event: dict) -> list:
+    d = event.get("details") or {}
+    return [_csv_cell(v) for v in (
+        event["ts"], event["severity"], event["source"], d.get("logName") if event["source"] == "eventlog" else "",
+        event.get("hostname") or event["nodeId"], event["type"], event.get("eventId"), event.get("user"),
+        d.get("message") if event["source"] == "eventlog" else "",
+        json.dumps(d, default=str, ensure_ascii=False, separators=(",", ":")),
+    )]
+
 # eventlog_entries is a plain table indexed on collected_at (when the server got a row); the list
 # is ordered by event_time (when it happened). Built CONCURRENTLY, so agents can keep pushing while a
 # large table is indexed.
 EVENTLOG_INDEXES = {
     "idx_eventlog_event_time": "ON eventlog_entries (event_time DESC, id DESC)",
     "idx_eventlog_node_event_time": "ON eventlog_entries (node_id, event_time DESC)",
+    # "Which nodes crashed?" (1000, 1001, 7031, ...) over all nodes and 30 days
+    "idx_eventlog_event_id_time": "ON eventlog_entries (event_id, event_time DESC)",
 }
 # Nearly all security events are info: "high and above" would read every event of the range on the
 # time index. The partial index holds only the others (a few per thousand). events_normalized is a

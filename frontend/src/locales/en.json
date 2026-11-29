@@ -3172,6 +3172,18 @@
     "range": "{from}-{to} of {total}"
   },
   "eventsPage": {
+    "eventIdPlaceholder": "Event ID, e.g. 1000, 1001",
+    "crashes": "Crashes",
+    "crashesHelp": "Crashes and unexpected stops: 1000, 1001, 1026, 7031, 7034, 41, 6008",
+    "filterEventId": "Show only event ID {id}",
+    "filters": "Filters",
+    "removeFilter": "Remove filter {name}",
+    "exportHelp": "Export the current view (same filters, newest first, at most 50,000 events)",
+    "exportFailed": "Export failed",
+    "copy": "Copy",
+    "copyJson": "Copy JSON",
+    "copied": "Copied",
+    "export": { "csv": "CSV", "json": "JSON" },
     "title": "Events",
     "description": "Security events, the Windows event log and file audit of all nodes in one list, newest first.",
     "search": "Search events",
@@ -3231,6 +3243,7 @@
       "source": "Source",
       "node": "Node",
       "event": "Event",
+      "eventId": "Event ID",
       "user": "User",
       "details": "Details"
     },
