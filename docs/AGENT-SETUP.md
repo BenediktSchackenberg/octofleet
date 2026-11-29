@@ -192,7 +192,7 @@ The agent runs multiple background services:
 
 ### What the Windows Agent Reports About Security
 
-With every inventory push the security section has Microsoft Defender and other antivirus products, Windows Firewall per profile, TPM, BitLocker, UAC, Secure Boot and the local administrators, and the application control and hardening settings shown on the node's Security tab ([#227](https://github.com/BenediktSchackenberg/octofleet/issues/227)):
+With every inventory push the security section has Microsoft Defender and other antivirus products, Windows Firewall per profile (the effective state, Group Policy included; *Unknown* when it cannot be read), TPM, BitLocker, UAC, Secure Boot and the local administrators, and the application control and hardening settings shown on the node's Security tab ([#227](https://github.com/BenediktSchackenberg/octofleet/issues/227)):
 
 | Check | What | Source |
 |-------|------|--------|

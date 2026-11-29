@@ -15,6 +15,20 @@ from dependencies import get_db, not_found, verify_api_key
 router = APIRouter(tags=["Baselines"])
 
 
+def firewall_enabled(profiles) -> bool | None:
+    """A node's firewall from its profiles (a list of {name, enabled}, or older data a map name -> {enabled}):
+    on if any profile is on, off only if every profile is known to be off, else unknown (no data, or a
+    profile whose state the agent could not read)."""
+    if isinstance(profiles, dict):
+        profiles = list(profiles.values())
+    states = [p.get("enabled") for p in profiles or [] if isinstance(p, dict)]
+    if any(s is True for s in states):
+        return True
+    if states and all(s is False for s in states):
+        return False
+    return None
+
+
 @router.post("/api/v1/software-baselines", dependencies=[Depends(require_user_permission("packages:write"))])
 async def create_software_baseline(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db)):
     """Create a software baseline (package collection)"""
@@ -313,13 +327,7 @@ async def get_compliance_summary(db: asyncpg.Pool = Depends(get_db)):
                 compliance["realTimeProtection"]["unknown"] += 1
             
             # Firewall
-            profiles = firewall_data.get("profiles", [])
-            fw_enabled = None
-            if profiles:
-                if isinstance(profiles, list):
-                    fw_enabled = any(p.get("enabled") for p in profiles if isinstance(p, dict))
-                elif isinstance(profiles, dict):
-                    fw_enabled = any(p.get("enabled") for p in profiles.values() if isinstance(p, dict))
+            fw_enabled = firewall_enabled(firewall_data.get("profiles"))
             
             if fw_enabled is True:
                 compliance["firewall"]["enabled"] += 1

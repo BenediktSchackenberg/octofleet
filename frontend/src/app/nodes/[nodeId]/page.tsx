@@ -121,7 +121,7 @@ const COOKIE_CATEGORIES: Record<string, string> = {
 };
 
 /** Firewall profiles: the agent sends a list of {name, enabled}; older data a map name -> {enabled}. */
-function firewallProfiles(profiles: unknown): [string, { enabled?: boolean }][] {
+function firewallProfiles(profiles: unknown): [string, { enabled?: boolean | null }][] {
   if (Array.isArray(profiles)) return profiles.map((p: any) => [String(p?.name ?? "?"), p]);
   return Object.entries((profiles as Record<string, { enabled?: boolean }>) || {});
 }
@@ -1453,8 +1453,9 @@ export default function NodeDetailPage() {
                       {firewallProfiles(secData.firewall?.profiles).map(([profile, data]) => (
                         <div key={profile} className="flex justify-between items-center">
                           <span>{profile}</span>
-                          <Badge variant={data?.enabled ? "default" : "destructive"}>
-                            {data?.enabled ? t("common.active") : t("common.inactive")}
+                          {/* null: the agent could not read the profile's state - unknown, not off */}
+                          <Badge variant={data?.enabled === true ? "default" : data?.enabled === false ? "destructive" : "outline"}>
+                            {data?.enabled === true ? t("common.active") : data?.enabled === false ? t("common.inactive") : t("common.unknown")}
                           </Badge>
                         </div>
                       ))}
