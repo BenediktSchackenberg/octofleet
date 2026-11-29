@@ -20,7 +20,8 @@ import {
   Area,
   AreaChart,
 } from "recharts";
-import { RefreshCw, Cpu, MemoryStick, HardDrive, Network, Wifi, WifiOff, Play, Pause, Trash2, Search } from "lucide-react";
+import { RefreshCw, Cpu, MemoryStick, HardDrive, Network, Wifi, WifiOff, Play, Pause, Trash2, Search, BarChart3, ScrollText, Cog, Bot, Zap } from "lucide-react";
+import { INLINE_ICON, ColorDot } from "@/components/ui/inline-icon";
 import { API_BASE } from '@/lib/api-config';
 import { formatDateTime, formatTime } from "@/lib/format";
 
@@ -378,11 +379,11 @@ export function PerformanceTab({ nodeId, highlight }: Props) {
                 : 'border-transparent text-muted-foreground hover:text-foreground'
             }`}
           >
-            {tab === 'overview' && `📊 ${t("nodeTools.tabs.overview")}`}
-            {tab === 'logs' && `📜 ${t("nodeTools.tabs.logs", { count: logs.length })}`}
-            {tab === 'processes' && `⚙️ ${t("nodeTools.tabs.processes", { count: processes.length })}`}
-            {tab === 'network' && `🌐 ${t("nodeTools.tabs.network", { count: network.length })}`}
-            {tab === 'agent' && `🤖 ${t("nodeTools.tabs.agent", { count: agentLogs.length })}`}
+            {tab === 'overview' && <><BarChart3 className={INLINE_ICON} aria-hidden="true" />{t("nodeTools.tabs.overview")}</>}
+            {tab === 'logs' && <><ScrollText className={INLINE_ICON} aria-hidden="true" />{t("nodeTools.tabs.logs", { count: logs.length })}</>}
+            {tab === 'processes' && <><Cog className={INLINE_ICON} aria-hidden="true" />{t("nodeTools.tabs.processes", { count: processes.length })}</>}
+            {tab === 'network' && <><Network className={INLINE_ICON} aria-hidden="true" />{t("nodeTools.tabs.network", { count: network.length })}</>}
+            {tab === 'agent' && <><Bot className={INLINE_ICON} aria-hidden="true" />{t("nodeTools.tabs.agent", { count: agentLogs.length })}</>}
           </button>
         ))}
       </div>
@@ -488,7 +489,7 @@ export function PerformanceTab({ nodeId, highlight }: Props) {
                       onClick={() => setTimeRange(range)}
                       disabled={loadingHistory}
                     >
-                      {range === 'live' ? `⚡ ${t("nodeTools.liveBadge")}` : range}
+                      {range === 'live' ? <><Zap aria-hidden="true" />{t("nodeTools.liveBadge")}</> : range}
                     </Button>
                   ))}
                 </div>
@@ -747,7 +748,8 @@ export function PerformanceTab({ nodeId, highlight }: Props) {
                   <div className="flex items-center justify-between mb-2">
                     <div className="flex items-center gap-2">
                       <Badge variant={iface.linkUp ? "default" : "secondary"}>
-                        {iface.linkUp ? `🟢 ${t("nodeTools.linkUp")}` : `🔴 ${t("nodeTools.linkDown")}`}
+                        {iface.linkUp ? <><ColorDot className="bg-green-500" />{t("nodeTools.linkUp")}</>
+                          : <><ColorDot className="bg-red-500" />{t("nodeTools.linkDown")}</>}
                       </Badge>
                       <span className="font-medium">{iface.name}</span>
                     </div>

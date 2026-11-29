@@ -6,7 +6,9 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { LoadingSpinner } from "@/components/ui-components";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { Check, X, Clock, Monitor, LayoutGrid, List, Plus, Server, FolderTree, Tag as TagIcon } from "lucide-react";
+import { AlertCircle, AlertTriangle, Check, X, Clock, Monitor, LayoutGrid, List, Plus, Server, FolderTree, Tag as TagIcon } from "lucide-react";
+import { INLINE_ICON, ColorDot } from "@/components/ui/inline-icon";
+import { OsIcon } from "@/components/ui/os-icon";
 import { OnboardingDialog } from "@/components/onboarding-dialog";
 import { StandardPage } from "@/components/ui/StandardPage";
 import { NodeRemovalStatus } from "@/components/node-removal";
@@ -83,10 +85,10 @@ function HealthBadge({ status, count }: { status?: string; count?: number }) {
     critical: 'bg-red-500/20 text-red-400 border-red-500/50'
   };
   
-  const icons = { warning: '⚠️', critical: '🔴' };
+  const icons = { warning: <AlertTriangle className="size-3" aria-hidden="true" />, critical: <ColorDot className="bg-red-500" /> };
   
   return (
-    <span className={`ml-2 px-2 py-0.5 text-xs rounded border ${colors[status as keyof typeof colors] || ''}`}>
+    <span className={`ml-2 inline-flex items-center gap-1 px-2 py-0.5 text-xs rounded border ${colors[status as keyof typeof colors] || ''}`}>
       {icons[status as keyof typeof icons]} {count || 1}
     </span>
   );
@@ -415,7 +417,7 @@ export default function NodesPage() {
                   : 'bg-zinc-900 border-zinc-700 text-zinc-400 hover:border-red-500'
               }`}
             >
-              🔴 {t("nodes.onlyProblems", { count: issueCount })}
+              <AlertCircle className={INLINE_ICON} aria-hidden="true" />{t("nodes.onlyProblems", { count: issueCount })}
             </button>
           )}
         </div>
@@ -434,7 +436,6 @@ export default function NodesPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {filteredNodes.map((node) => {
               const healthColor = node.health_status === "critical" ? "border-l-red-500" : node.health_status === "warning" ? "border-l-yellow-500" : "border-l-green-500";
-              const osIcon = node.os_name?.toLowerCase().includes("windows") ? "🪟" : node.os_name?.toLowerCase().includes("linux") ? "🐧" : "🖥️";
               return (
                 <div
                   key={node.id}
@@ -443,7 +444,7 @@ export default function NodesPage() {
                 >
                   <div className="flex items-start justify-between mb-2">
                     <div className="flex items-center gap-2">
-                      <span className="text-lg">{osIcon}</span>
+                      <OsIcon os={node.os_name} className="size-5" />
                       <span className="font-semibold text-zinc-100">{node.hostname}</span>
                     </div>
                     <span className={`w-2.5 h-2.5 rounded-full mt-1 ${STATUS_DOT[node.status] ?? STATUS_DOT.offline}`} title={t(STATUS_LABEL[node.status] ?? STATUS_LABEL.offline)} />

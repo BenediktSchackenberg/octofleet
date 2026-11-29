@@ -1,6 +1,7 @@
 'use client';
 
 import { Badge } from "@/components/ui/badge";
+import { Camera, FileText, Minus, Plus, RefreshCw } from "lucide-react";
 import { formatDate, formatDateTime as formatDateTimeIntl } from "@/lib/format";
 
 interface InventoryChange {
@@ -20,15 +21,15 @@ interface TimelineProps {
 function getChangeIcon(changeType: string) {
   switch (changeType) {
     case 'added':
-      return '➕';
+      return <Plus className="size-2.5" aria-hidden="true" />;
     case 'removed':
-      return '➖';
+      return <Minus className="size-2.5" aria-hidden="true" />;
     case 'changed':
-      return '🔄';
+      return <RefreshCw className="size-2.5" aria-hidden="true" />;
     case 'snapshot':
-      return '📷';
+      return <Camera className="size-2.5" aria-hidden="true" />;
     default:
-      return '📝';
+      return <FileText className="size-2.5" aria-hidden="true" />;
   }
 }
 

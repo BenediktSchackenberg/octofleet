@@ -1,6 +1,8 @@
 "use client";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { BrickWall, ClipboardList, Puzzle } from "lucide-react";
+import { INLINE_ICON } from "@/components/ui/inline-icon";
 import { Badge } from "@/components/ui/badge";
 import { useI18n } from "@/lib/i18n-context";
 
@@ -80,7 +82,7 @@ export function NodeAppControl({ appControl, appLocker, vbs }: {
   return (
     <div className="grid gap-4 md:grid-cols-3">
       <Card>
-        <CardHeader><CardTitle>🧩 {t("nodeDetail.hardening.appControl")}</CardTitle></CardHeader>
+        <CardHeader><CardTitle><Puzzle className={INLINE_ICON} aria-hidden="true" />{t("nodeDetail.hardening.appControl")}</CardTitle></CardHeader>
         <CardContent className="space-y-2">
           {appControl ? (
             <>
@@ -123,7 +125,7 @@ export function NodeAppControl({ appControl, appLocker, vbs }: {
       </Card>
 
       <Card>
-        <CardHeader><CardTitle>📋 AppLocker</CardTitle></CardHeader>{/* i18n-ignore */}
+        <CardHeader><CardTitle><ClipboardList className={INLINE_ICON} aria-hidden="true" />AppLocker</CardTitle></CardHeader>{/* i18n-ignore */}
         <CardContent className="space-y-2">
           {appLocker ? (
             <>
@@ -162,7 +164,7 @@ export function NodeAppControl({ appControl, appLocker, vbs }: {
       </Card>
 
       <Card>
-        <CardHeader><CardTitle>🧱 {t("nodeDetail.hardening.vbs")}</CardTitle></CardHeader>
+        <CardHeader><CardTitle><BrickWall className={INLINE_ICON} aria-hidden="true" />{t("nodeDetail.hardening.vbs")}</CardTitle></CardHeader>
         <CardContent className="space-y-2">
           {vbs ? (
             <>

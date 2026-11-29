@@ -1,5 +1,7 @@
 'use client';
 import { useI18n } from "@/lib/i18n-context";
+import { AlertTriangle, Gauge, Image as ImageIcon, Lightbulb, Loader2, Lock, Monitor, Play, Square, XCircle } from "lucide-react";
+import { INLINE_ICON, ColorDot } from "@/components/ui/inline-icon";
 import { apiClient } from "@/lib/api-client";
 import { apiWebSocketUrl } from "@/lib/api-config";
 
@@ -204,7 +206,7 @@ export default function ScreenViewerPage() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold flex items-center gap-2">
-          🖥️ {t("nodeTools.screenPage.title", { node: nodeId })}
+          <Monitor className="size-6" aria-hidden="true" />{t("nodeTools.screenPage.title", { node: nodeId })}
         </h1>
         
         <div className="flex items-center gap-4">
@@ -242,14 +244,14 @@ export default function ScreenViewerPage() {
               onClick={startSession}
               className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-md font-medium transition-colors"
             >
-              ▶️ {t("nodeTools.startViewing")}
+              <Play className={INLINE_ICON} aria-hidden="true" />{t("nodeTools.startViewing")}
             </button>
           ) : (
             <button
               onClick={stopSession}
               className="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-md font-medium transition-colors"
             >
-              ⏹️ {t("nodeTools.stop")}
+              <Square className={INLINE_ICON} aria-hidden="true" />{t("nodeTools.stop")}
             </button>
           )}
         </div>
@@ -264,27 +266,27 @@ export default function ScreenViewerPage() {
           status === 'error' ? 'bg-red-600' :
           'bg-zinc-600'
         }`}>
-          {status === 'streaming' ? `🔴 ${t("nodeTools.liveBadge").toUpperCase()}` :
-           status === 'pending' ? `⏳ ${t("nodeTools.waitingForAgent")}` :
-           status === 'connecting' ? `🔄 ${t("nodeTools.connecting")}` :
-           status === 'error' ? `❌ ${t("common.error")}` :
-           status === 'closed' ? `⏹️ ${t("nodeTools.stopped")}` :
-           `⚪ ${t("nodeTools.ready")}`}
+          {status === 'streaming' ? <><ColorDot className="mr-1.5 animate-pulse bg-white" />{t("nodeTools.liveBadge").toUpperCase()}</> :
+           status === 'pending' ? <><Loader2 className="mr-1.5 inline size-4 animate-spin align-text-bottom" aria-hidden="true" />{t("nodeTools.waitingForAgent")}</> :
+           status === 'connecting' ? <><Loader2 className="mr-1.5 inline size-4 animate-spin align-text-bottom" aria-hidden="true" />{t("nodeTools.connecting")}</> :
+           status === 'error' ? <><XCircle className={INLINE_ICON} aria-hidden="true" />{t("common.error")}</> :
+           status === 'closed' ? <><Square className={INLINE_ICON} aria-hidden="true" />{t("nodeTools.stopped")}</> :
+           <><ColorDot className="mr-1.5 border border-white bg-transparent" />{t("nodeTools.ready")}</>}
         </span>
         
         {status === 'streaming' && (
           <>
             <span className="text-muted-foreground">
-              📊 {stats.fps} FPS {/* i18n-ignore */}
+              <Gauge className={INLINE_ICON} aria-hidden="true" />{stats.fps} FPS {/* i18n-ignore */}
             </span>
             <span className="text-muted-foreground">
-              🖼️ {t("nodeTools.screenPage.frames", { count: stats.frames })}
+              <ImageIcon className={INLINE_ICON} aria-hidden="true" />{t("nodeTools.screenPage.frames", { count: stats.frames })}
             </span>
           </>
         )}
         
         {error && (
-          <span className="text-red-400">⚠️ {error}</span>
+          <span className="text-red-400"><AlertTriangle className={INLINE_ICON} aria-hidden="true" />{error}</span>
         )}
       </div>
       
@@ -293,7 +295,7 @@ export default function ScreenViewerPage() {
         {status === 'idle' ? (
           <div className="flex items-center justify-center h-96 text-muted-foreground">
             <div className="text-center">
-              <div className="text-6xl mb-4">🖥️</div>
+              <Monitor className="mx-auto mb-4 size-16" aria-hidden="true" />
               <p>{t("nodeTools.screenPage.clickStart")}</p>
               <p className="text-sm mt-2">{t("nodeTools.screenPage.agentRequirement")}</p>
             </div>
@@ -301,7 +303,7 @@ export default function ScreenViewerPage() {
         ) : status === 'pending' ? (
           <div className="flex items-center justify-center h-96 text-muted-foreground">
             <div className="text-center">
-              <div className="animate-pulse text-6xl mb-4">⏳</div>
+              <Loader2 className="mx-auto mb-4 size-16 animate-spin" aria-hidden="true" />
               <p>{t("nodeTools.waitingForAgentConnect")}</p>
               <p className="text-sm mt-2">{t("nodeTools.sessionId", { id: sessionId ?? "" })}</p>
             </div>
@@ -317,8 +319,8 @@ export default function ScreenViewerPage() {
       
       {/* Info */}
       <div className="text-sm text-muted-foreground">
-        <p>💡 {t("nodeTools.screenPage.hintCompression")}</p>
-        <p>🔒 {t("nodeTools.screenPage.hintEncrypted")}</p>
+        <p><Lightbulb className={INLINE_ICON} aria-hidden="true" />{t("nodeTools.screenPage.hintCompression")}</p>
+        <p><Lock className={INLINE_ICON} aria-hidden="true" />{t("nodeTools.screenPage.hintEncrypted")}</p>
       </div>
     </div>
   );

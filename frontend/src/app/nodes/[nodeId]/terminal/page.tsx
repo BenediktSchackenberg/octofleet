@@ -8,7 +8,8 @@ import { useParams } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Terminal, Play, Square, Trash2 } from "lucide-react";
+import { AlertTriangle, Terminal, Play, Square, Trash2 } from "lucide-react";
+import { INLINE_ICON, ColorDot } from "@/components/ui/inline-icon";
 
 
 
@@ -121,7 +122,8 @@ export default function TerminalPage() {
         <Terminal className="h-8 w-8" />
         <h1 className="text-3xl font-bold">{t("nodeTools.terminalPage.title")}</h1>
         <Badge variant={connected ? 'default' : 'secondary'}>
-          {connected ? `🟢 ${t("nodeTools.connected")}` : `⚫ ${t("nodeTools.disconnected")}`}
+          {connected ? <><ColorDot className="bg-green-500" />{t("nodeTools.connected")}</>
+            : <><ColorDot className="bg-zinc-500" />{t("nodeTools.disconnected")}</>}
         </Badge>
       </div>
 
@@ -203,7 +205,7 @@ export default function TerminalPage() {
       </Card>
 
       <p className="text-sm text-muted-foreground mt-4">
-        ⚠️ {t("nodeTools.terminalPage.caution")}{" "}
+        <AlertTriangle className={INLINE_ICON} aria-hidden="true" />{t("nodeTools.terminalPage.caution")}{" "}
         {t("nodeTools.terminalPage.agentRequirement")}
       </p>
     </main>

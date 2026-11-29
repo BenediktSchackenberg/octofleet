@@ -1,6 +1,8 @@
 'use client';
 
 import { useI18n } from "@/lib/i18n-context";
+import { AlertTriangle, FileText, Lightbulb, Loader2, Lock, Monitor, Play, Square, Timer, XCircle } from "lucide-react";
+import { INLINE_ICON, ColorDot } from "@/components/ui/inline-icon";
 import { useParams } from 'next/navigation';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import Link from 'next/link';
@@ -144,7 +146,7 @@ export default function ShellPage() {
     xtermRef.current = term;
     fitAddonRef.current = fitAddon;
     
-    term.writeln('\x1b[1;34m🐙 Octofleet Remote Shell\x1b[0m');
+    term.writeln('\x1b[1;34mOctofleet Remote Shell\x1b[0m');
     term.writeln('\x1b[90mConnecting to ' + nodeId + '...\x1b[0m');
     term.writeln('');
   };
@@ -281,7 +283,7 @@ export default function ShellPage() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold flex items-center gap-2">
-          🖥️ {t("nodeTools.shellPage.title", { node: nodeId })}
+          <Monitor className="size-6" aria-hidden="true" />{t("nodeTools.shellPage.title", { node: nodeId })}
         </h1>
         
         <div className="flex items-center gap-4">
@@ -306,18 +308,18 @@ export default function ShellPage() {
             status === 'error' ? 'bg-red-600' :
             'bg-zinc-600'
           }`}>
-            {status === 'active' ? `● ${t("nodeTools.connected").toUpperCase()}` :
-             status === 'pending' ? `⏳ ${t("nodeTools.waiting")}` :
-             status === 'connecting' ? `🔄 ${t("nodeTools.connecting")}` :
-             status === 'error' ? `❌ ${t("common.error")}` :
-             status === 'closed' ? `⬤ ${t("nodeTools.closed")}` :
-             `○ ${t("nodeTools.ready")}`}
+            {status === 'active' ? <><ColorDot className="mr-1.5 bg-white" />{t("nodeTools.connected").toUpperCase()}</> :
+             status === 'pending' ? <><Loader2 className="mr-1.5 inline size-4 animate-spin align-text-bottom" aria-hidden="true" />{t("nodeTools.waiting")}</> :
+             status === 'connecting' ? <><Loader2 className="mr-1.5 inline size-4 animate-spin align-text-bottom" aria-hidden="true" />{t("nodeTools.connecting")}</> :
+             status === 'error' ? <><XCircle className={INLINE_ICON} aria-hidden="true" />{t("common.error")}</> :
+             status === 'closed' ? <><ColorDot className="mr-1.5 bg-zinc-300" />{t("nodeTools.closed")}</> :
+             <><ColorDot className="mr-1.5 border border-white bg-transparent" />{t("nodeTools.ready")}</>}
           </span>
           
           {/* Command Count */}
           {status === 'active' && (
             <span className="text-muted-foreground text-sm">
-              📝 {t("nodeTools.shellPage.commands", { count: commandCount })}
+              <FileText className={INLINE_ICON} aria-hidden="true" />{t("nodeTools.shellPage.commands", { count: commandCount })}
             </span>
           )}
         </div>
@@ -326,7 +328,7 @@ export default function ShellPage() {
       {/* Error Message */}
       {error && (
         <div className="bg-red-900/50 border border-red-500 rounded p-3 text-red-200">
-          ⚠️ {error}
+          <AlertTriangle className={INLINE_ICON} aria-hidden="true" />{error}
         </div>
       )}
       
@@ -337,14 +339,14 @@ export default function ShellPage() {
             onClick={startSession}
             className="bg-green-600 hover:bg-green-700 px-4 py-2 rounded font-medium"
           >
-            ▶️ {t("nodeTools.shellPage.start")}
+            <Play className={INLINE_ICON} aria-hidden="true" />{t("nodeTools.shellPage.start")}
           </button>
         ) : (
           <button
             onClick={stopSession}
             className="bg-red-600 hover:bg-red-700 px-4 py-2 rounded font-medium"
           >
-            ⏹️ {t("nodeTools.shellPage.stop")}
+            <Square className={INLINE_ICON} aria-hidden="true" />{t("nodeTools.shellPage.stop")}
           </button>
         )}
         
@@ -367,9 +369,9 @@ export default function ShellPage() {
       
       {/* Info */}
       <div className="text-sm text-muted-foreground space-y-1">
-        <p>💡 {t("nodeTools.shellPage.shellType")}: <span className="text-muted-foreground">{shellType}</span></p>
-        <p>🔐 {t("nodeTools.shellPage.auditHint")}</p>
-        <p>⏱️ {t("nodeTools.shellPage.timeoutHint")}</p>
+        <p><Lightbulb className={INLINE_ICON} aria-hidden="true" />{t("nodeTools.shellPage.shellType")}: <span className="text-muted-foreground">{shellType}</span></p>
+        <p><Lock className={INLINE_ICON} aria-hidden="true" />{t("nodeTools.shellPage.auditHint")}</p>
+        <p><Timer className={INLINE_ICON} aria-hidden="true" />{t("nodeTools.shellPage.timeoutHint")}</p>
       </div>
     </div>
   );

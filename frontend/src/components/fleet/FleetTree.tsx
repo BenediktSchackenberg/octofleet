@@ -7,6 +7,7 @@ import { ChevronDown, ChevronRight, FolderOpen, FolderTree, RefreshCw, Server, S
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
 import { cn } from "@/lib/utils";
+import { OsIcon } from "@/components/ui/os-icon";
 import {
   ALL_NODES, UNASSIGNED, branchKey, sameScope, scopeAncestors, scopeFromSearch, scopeHref, scopeToUrl,
   type FleetScope, type FleetTreeSummary, type TreeBranch,
@@ -113,10 +114,6 @@ function nodeScopes(tree: FleetTreeSummary, nodeId: string): FleetScope[] {
   return found;
 }
 
-function osIcon(family: string): string {
-  return family === "Windows" ? "🪟" : family === "Linux" ? "🐧" : "💻"; // i18n-ignore
-}
-
 export function FleetTree() {
   const { t } = useI18n();
   const pathname = usePathname();
@@ -171,7 +168,7 @@ export function FleetTree() {
       return (
         <div key={familyKey}>
           <TreeRow
-            label={family.family} icon={<span className="text-xs" aria-hidden>{osIcon(family.family)}</span>}
+            label={family.family} icon={<OsIcon os={family.family} className="size-3.5" />}
             total={family.total} online={family.online} indent={indent}
             expanded={expanded.has(familyKey)} onToggle={() => toggle(familyKey)}
             selected={selected(familyScope)} onPick={() => pick(familyScope, familyKey)}
