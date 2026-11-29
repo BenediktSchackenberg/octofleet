@@ -1,3 +1,4 @@
+using System.Diagnostics.Eventing.Reader;
 using System.Diagnostics;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -6,8 +7,12 @@ using System.Text.Json.Serialization;
 namespace OctofleetAgent.Service;
 
 /// <summary>
-/// Background service that periodically pushes Windows Event Log entries to the backend.
-/// Collects Error, Warning, and Critical events from System, Application, and Security logs.
+/// Background service that periodically pushes Windows Event Log entries to the backend: errors,
+/// warnings and critical events of System and Application, failure audits of Security, and the
+/// Information events of <see cref="EventLogQueries.Allowlist"/> (reboots and shutdowns, new services,
+/// installed updates). Each log is read from a bookmark (the last record number sent) with an event log
+/// query, so only new entries are read; the bookmark moves only after a successful push, and the record
+/// number goes along so the server stores an entry once.
 /// </summary>
 public class EventLogPusher : BackgroundService
 {
@@ -16,20 +21,16 @@ public class EventLogPusher : BackgroundService
     private readonly HttpClient _httpClient;
     private readonly string _nodeId;
     
-    // Track last pushed event to avoid duplicates
     private DateTime _lastPushTime = DateTime.MinValue;
-    private readonly HashSet<string> _pushedEventHashes = new();
-    private const int MaxHashCacheSize = 10000;
+    // Per log: the last record number sent (null: none yet - read the last InitialLookbackHours)
+    private readonly Dictionary<string, long?> _bookmarks = new();
     
     // Push every 5 minutes by default
     private const int DefaultPushIntervalMinutes = 5;
-    // Look back 24 hours for events on first run, then 10 minutes
+    // Without a bookmark (agent start, cleared log): the last 24 hours
     private const int InitialLookbackHours = 24;
-    private const int LookbackMinutes = 10;
-    // Max events per push to avoid overloading
-    private const int MaxEventsPerPush = 100;
-    
-    private bool _isFirstRun = true;
+    // Max events per push; the rest follows from the bookmark at the next push
+    private const int MaxEventsPerPush = 500;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -94,10 +95,11 @@ public class EventLogPusher : BackgroundService
             return;
         }
 
-        var events = CollectEventLogs();
-        
+        var (events, bookmarks) = CollectEventLogs();
+
         if (events.Count == 0)
         {
+            foreach (var (log, bookmark) in bookmarks) _bookmarks[log] = bookmark;   // e.g. a cleared log
             _logger.LogDebug("No new event log entries to push");
             return;
         }
@@ -117,19 +119,8 @@ public class EventLogPusher : BackgroundService
             if (response.IsSuccessStatusCode)
             {
                 _logger.LogInformation("Successfully pushed {Count} event log entries", events.Count);
-                
-                // Mark events as pushed
-                foreach (var evt in events)
-                {
-                    _pushedEventHashes.Add(evt.Hash);
-                }
-                
-                // Trim hash cache if too large
-                if (_pushedEventHashes.Count > MaxHashCacheSize)
-                {
-                    _pushedEventHashes.Clear();
-                    _logger.LogDebug("Cleared event hash cache (exceeded {Max} entries)", MaxHashCacheSize);
-                }
+                // Only now: a failed push is read and sent again (the server keeps each record once)
+                foreach (var (log, bookmark) in bookmarks) _bookmarks[log] = bookmark;
             }
             else
             {
@@ -143,60 +134,48 @@ public class EventLogPusher : BackgroundService
         }
     }
 
-    private List<EventLogEntry> CollectEventLogs()
+    /// <summary>New entries of each log since its bookmark, oldest first, at most MaxEventsPerPush in all,
+    /// and the bookmarks to keep once they are pushed.</summary>
+    private (List<EventLogEntry> Events, Dictionary<string, long?> Bookmarks) CollectEventLogs()
     {
         var events = new List<EventLogEntry>();
-        // First run: look back 24 hours, subsequent runs: 10 minutes
-        var cutoffTime = _isFirstRun 
-            ? DateTime.Now.AddHours(-InitialLookbackHours)
-            : DateTime.Now.AddMinutes(-LookbackMinutes);
-        var logNames = new[] { "System", "Application", "Security" };
-        
-        if (_isFirstRun)
+        var bookmarks = new Dictionary<string, long?>();
+        foreach (var logName in EventLogQueries.Logs)
         {
-            _logger.LogInformation("First run - collecting events from last {Hours} hours", InitialLookbackHours);
-            _isFirstRun = false;
-        }
-
-        foreach (var logName in logNames)
-        {
+            _bookmarks.TryGetValue(logName, out var bookmark);
+            bookmarks[logName] = bookmark;
+            if (events.Count >= MaxEventsPerPush) continue;   // this log's turn comes at the next push
+            var query = EventLogQueries.Query(logName, bookmark,
+                bookmark == null ? DateTime.UtcNow.AddHours(-InitialLookbackHours) : null);
+            var read = new List<long>();
             try
             {
-                using var eventLog = new System.Diagnostics.EventLog(logName);
-
-                var entries = eventLog.Entries.Cast<System.Diagnostics.EventLogEntry>()
-                    .Where(e => e.TimeWritten >= cutoffTime)
-                    .Where(e => e.EntryType == EventLogEntryType.Error ||
-                               e.EntryType == EventLogEntryType.Warning ||
-                               e.EntryType == EventLogEntryType.FailureAudit)
-                    .OrderByDescending(e => e.TimeWritten)
-                    .Take(MaxEventsPerPush / logNames.Length);
-
-                foreach (var entry in entries)
+                using var reader = new EventLogReader(new EventLogQuery(logName, PathType.LogName, query));
+                while (events.Count < MaxEventsPerPush && reader.ReadEvent() is { } record)
                 {
-                    var evt = new EventLogEntry
+                    using (record)
                     {
-                        LogName = logName,
-                        Timestamp = entry.TimeWritten.ToUniversalTime(),
-                        Level = MapEntryType(entry.EntryType),
-                        LevelName = entry.EntryType.ToString(),
-                        Source = entry.Source ?? "Unknown",
-                        EventId = (int)(entry.InstanceId & 0xFFFF), // Lower 16 bits
-                        Message = TruncateMessage(entry.Message),
-                        Category = entry.Category,
-                        MachineName = entry.MachineName
-                    };
-                    
-                    // Skip if already pushed (dedup by hash)
-                    if (_pushedEventHashes.Contains(evt.Hash))
-                        continue;
-                    
-                    events.Add(evt);
+                        var (level, levelName) = EventLogQueries.Level(record.Level, record.Keywords);
+                        events.Add(new EventLogEntry
+                        {
+                            LogName = logName,
+                            RecordId = record.RecordId,
+                            Timestamp = (record.TimeCreated ?? DateTime.Now).ToUniversalTime(),
+                            Level = level,
+                            LevelName = levelName,
+                            Source = record.ProviderName ?? "Unknown",
+                            EventId = record.Id,
+                            Message = TruncateMessage(Describe(record)),
+                            MachineName = record.MachineName,
+                        });
+                        if (record.RecordId is long id) read.Add(id);
+                    }
                 }
+                var newest = read.Count == 0 && bookmark != null ? NewestRecordId(logName) : null;
+                bookmarks[logName] = EventLogQueries.NextBookmark(bookmark, read, newest);
             }
-            catch (System.Security.SecurityException)
+            catch (UnauthorizedAccessException)
             {
-                // Security log often requires admin privileges
                 _logger.LogDebug("No permission to read {LogName} event log", logName);
             }
             catch (Exception ex)
@@ -204,23 +183,45 @@ public class EventLogPusher : BackgroundService
                 _logger.LogDebug(ex, "Could not read {LogName} event log", logName);
             }
         }
-
-        // Sort by timestamp and limit
-        return events
-            .OrderByDescending(e => e.Timestamp)
-            .Take(MaxEventsPerPush)
-            .ToList();
+        return (events, bookmarks);
     }
 
-    private static int MapEntryType(EventLogEntryType type) => type switch
+    /// <summary>The newest record number of a log (to notice a cleared log), null when unreadable</summary>
+    private static long? NewestRecordId(string logName)
     {
-        EventLogEntryType.Error => 1,
-        EventLogEntryType.Warning => 2,
-        EventLogEntryType.Information => 3,
-        EventLogEntryType.SuccessAudit => 4,
-        EventLogEntryType.FailureAudit => 5,
-        _ => 0
-    };
+        try
+        {
+            using var reader = new EventLogReader(new EventLogQuery(logName, PathType.LogName) { ReverseDirection = true });
+            using var newest = reader.ReadEvent();
+            return newest?.RecordId;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The event's message; its raw values when the provider's message file is missing</summary>
+    private static string? Describe(EventRecord record)
+    {
+        try
+        {
+            var text = record.FormatDescription();
+            if (!string.IsNullOrWhiteSpace(text)) return text;
+        }
+        catch
+        {
+            // provider not installed or message file unreadable: fall back to the values
+        }
+        try
+        {
+            return string.Join(" | ", record.Properties.Select(p => p.Value?.ToString()).Where(v => !string.IsNullOrEmpty(v)));
+        }
+        catch
+        {
+            return null;
+        }
+    }
 
     private static string? TruncateMessage(string? message)
     {
@@ -232,6 +233,8 @@ public class EventLogPusher : BackgroundService
     private class EventLogEntry
     {
         public string LogName { get; set; } = "";
+        /// <summary>The log's record number: the server stores each record once</summary>
+        public long? RecordId { get; set; }
         public DateTime Timestamp { get; set; }
         public int Level { get; set; }
         public string? LevelName { get; set; }
@@ -240,9 +243,5 @@ public class EventLogPusher : BackgroundService
         public string? Message { get; set; }
         public string? Category { get; set; }
         public string? MachineName { get; set; }
-        
-        // Hash for deduplication (not serialized)
-        [JsonIgnore]
-        public string Hash => $"{LogName}:{Timestamp:o}:{EventId}:{Source}";
     }
 }

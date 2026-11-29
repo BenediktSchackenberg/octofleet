@@ -65,6 +65,7 @@ import alert_notify
 import audit_query
 import event_counts
 import event_search
+import eventlog_store
 import job_failures
 import job_types
 import json_columns
@@ -194,6 +195,8 @@ async def lifespan(app: FastAPI):
     await retention.apply_on_startup(db_pool)
     await monitoring_defaults.ensure_schema(db_pool)
     await event_counts.ensure_schema(db_pool)
+    async with db_pool.acquire() as conn:
+        await eventlog_store.ensure_schema(conn)
     await pending_registration.ensure_schema(db_pool)
     # the stored log level and access log (defaults: info, every request)
     await logging_config.load(db_pool)
@@ -213,6 +216,8 @@ async def lifespan(app: FastAPI):
     run_kind_task = asyncio.create_task(job_failures.backfill_run_kind(db_pool))
     # Event log indexes for the Events page (CREATE INDEX CONCURRENTLY, not during startup)
     event_index_task = asyncio.create_task(event_search.ensure_indexes(db_pool))
+    # Event log entries stored once: the record index, then removing the copies older agents caused (once)
+    eventlog_task = asyncio.create_task(eventlog_store.maintain(db_pool))
     
     # Existing databases need the session version used to revoke old access tokens.
     async with db_pool.acquire() as conn:
@@ -277,6 +282,7 @@ async def lifespan(app: FastAPI):
     json_columns_task.cancel()
     run_kind_task.cancel()
     event_index_task.cancel()
+    eventlog_task.cancel()
     vulnerability_cache_task.cancel()
     msrc_task.cancel()
     linux_approval_task.cancel()
@@ -898,30 +904,11 @@ async def push_eventlog(node_id: str, request: Request, db: asyncpg.Pool = Depen
         if not node:
             raise not_found("Node", node_id)
         
-        inserted = 0
-        for event in events:
-            try:
-                await conn.execute("""
-                    INSERT INTO eventlog_entries 
-                    (node_id, log_name, event_id, level, level_name, source, message, event_time, raw_data)
-                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-                """,
-                    node_id,
-                    sanitize_for_postgres(event.get("logName", "Unknown")),
-                    event.get("eventId", 0),
-                    event.get("level", 4),
-                    sanitize_for_postgres(event.get("levelName")),
-                    sanitize_for_postgres(event.get("source")),
-                    sanitize_for_postgres(event.get("message", ""))[:4000],  # Limit message size
-                    parse_datetime(event.get("timestamp") or event.get("eventTime")) or datetime.utcnow(),
-                    json.dumps(sanitize_for_postgres(event.get("rawData"))) if event.get("rawData") else None
-                )
-                inserted += 1
-            except Exception as e:
-                print(f"Error inserting event: {e}")
-                continue
-        
-        return {"status": "ok", "inserted": inserted, "total": len(events)}
+        # Each entry once: by its record number (agents from this release) or, without one, by its content
+        parsed = eventlog_store.parse_events(events, parse_datetime, datetime.now(timezone.utc))
+        rows = [eventlog_store.event_row(node_id, event, sanitize_for_postgres) for event in parsed]
+        inserted = await eventlog_store.insert_events(conn, rows)
+        return {"status": "ok", "inserted": inserted, "duplicates": len(rows) - inserted, "total": len(events)}
 
 
 @app.get("/api/v1/nodes/{node_id}/eventlog", dependencies=[Depends(require_user_permission("eventlog:read"))])
