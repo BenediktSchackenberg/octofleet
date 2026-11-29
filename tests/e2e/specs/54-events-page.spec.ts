@@ -104,6 +104,7 @@ test('events page: search, filters in the URL, paging, old pages redirect', asyn
   await expect(page).toHaveURL(/\/events\?source=eventlog$/);
   await page.goto('/security/events?tab=logon', { waitUntil: 'domcontentloaded' });
   await expect(page).toHaveURL(/\/events\?source=security&type=logon$/);
+  await page.getByTestId('events-filters-toggle').click();
   await expect(page.getByTestId('events-type')).toHaveValue('logon');
   await page.goto('/security/file-audit', { waitUntil: 'domcontentloaded' });
   await expect(page).toHaveURL(/\/events\?source=file$/);
