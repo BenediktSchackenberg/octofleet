@@ -32,6 +32,27 @@ Assert(EventLogQueries.NextBookmark(9, Array.Empty<long>(), 3) == null, "the log
 Assert(EventLogQueries.NextBookmark(9, Array.Empty<long>(), null) == 9, "newest unknown: the bookmark stays");
 Assert(EventLogQueries.Allowlist.All(a => a.Ids.Length > 0 && a.Why.Length > 0), "every allowlist entry says why");
 
+// The buffer between the subscriptions and the push loop
+var buffer = new OctofleetAgent.Service.EventBuffer<int>(5);
+for (var i = 1; i <= 7; i++) buffer.Add(i);
+Assert(buffer.Count == 5 && buffer.TakeDropped() == 2 && buffer.TakeDropped() == 0, "full: the oldest are dropped and counted once");
+var first = buffer.Take(3);
+Assert(first.SequenceEqual(new[] { 3, 4, 5 }) && buffer.Count == 2, "taken oldest first, at most the batch size");
+buffer.ReturnToFront(first);
+Assert(buffer.Take(10).SequenceEqual(new[] { 3, 4, 5, 6, 7 }), "a failed push goes back in front, in order");
+for (var i = 1; i <= 4; i++) buffer.Add(i);
+buffer.ReturnToFront(new[] { 10, 11, 12 });
+Assert(buffer.Take(10).SequenceEqual(new[] { 12, 1, 2, 3, 4 }) && buffer.TakeDropped() == 2, "returned entries that no longer fit: the oldest are dropped");
+var waiter = new OctofleetAgent.Service.EventBuffer<int>(10);
+var sw = System.Diagnostics.Stopwatch.StartNew();
+var waiting = waiter.WaitAsync(TimeSpan.FromSeconds(30), CancellationToken.None);
+for (var i = 0; i < 100; i++) waiter.Add(i);
+Assert(waiting.Result && sw.Elapsed < TimeSpan.FromSeconds(5), "an added entry ends the wait");
+Assert(!waiter.WaitAsync(TimeSpan.FromMilliseconds(50), CancellationToken.None).Result, "a burst is one wake-up");
+Assert(!new OctofleetAgent.Service.EventBuffer<int>(10).WaitAsync(TimeSpan.FromMilliseconds(50), CancellationToken.None).Result, "nothing added: the timeout ends the wait");
+Parallel.For(0, 8, _ => { for (var i = 0; i < 1000; i++) waiter.Add(i); });
+Assert(waiter.Count == 10 && waiter.TakeDropped() == 8000 + 100 - 10, "adds from several threads at once stay bounded and counted");
+
 Console.WriteLine(failures == 0 ? "All event log query tests passed" : $"{failures} event log query test(s) failed");
 return failures == 0 ? 0 : 1;
 

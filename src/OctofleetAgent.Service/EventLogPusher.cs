@@ -7,12 +7,16 @@ using System.Text.Json.Serialization;
 namespace OctofleetAgent.Service;
 
 /// <summary>
-/// Background service that periodically pushes Windows Event Log entries to the backend: errors,
-/// warnings and critical events of System and Application, failure audits of Security, and the
-/// Information events of <see cref="EventLogQueries.Allowlist"/> (reboots and shutdowns, new services,
-/// installed updates). Each log is read from a bookmark (the last record number sent) with an event log
-/// query, so only new entries are read; the bookmark moves only after a successful push, and the record
-/// number goes along so the server stores an entry once.
+/// Background service that pushes Windows Event Log entries to the backend: errors, warnings and critical
+/// events of System and Application, failure audits of Security, and the Information events of
+/// <see cref="EventLogQueries.Allowlist"/> (reboots and shutdowns, new services, installed updates).
+/// After a start each log is read once from the last 24 hours (an event log query); from then on the
+/// event log service delivers new matching entries itself (an <see cref="EventLogWatcher"/> per log,
+/// subscribed from the last record read, so nothing falls between) - no log is read again while nothing
+/// happens. Entries wait in a bounded buffer and are sent after a quiet moment (a burst is one push); a
+/// failed push keeps them. A log whose subscription fails is read with its query every 5 minutes, from its
+/// bookmark (the last record number sent), as before. The record number goes along, so the server stores
+/// an entry once.
 /// </summary>
 public class EventLogPusher : BackgroundService
 {
@@ -31,6 +35,20 @@ public class EventLogPusher : BackgroundService
     private const int InitialLookbackHours = 24;
     // Max events per push; the rest follows from the bookmark at the next push
     private const int MaxEventsPerPush = 500;
+    // Subscriptions: wait this long after an entry for more of the same burst, then push
+    private static readonly TimeSpan Quiet = TimeSpan.FromSeconds(10);
+    // Entries kept while the server is unreachable (oldest dropped beyond; the 24 h re-read at the next
+    // start and the server's record numbers fill such a gap)
+    private const int BufferCapacity = 5000;
+
+    private readonly EventBuffer<EventLogEntry> _buffer = new(BufferCapacity);
+    private readonly Dictionary<string, EventLogWatcher> _watchers = new();
+    // Per log: the bookmark of the last record read (where a subscription starts)
+    private readonly Dictionary<string, EventBookmark?> _positions = new();
+    // Per log: the last record number a subscription delivered (where polling continues if it fails)
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, long> _delivered = new();
+    // Logs read by query every 5 minutes: no subscription (yet), or it failed
+    private readonly HashSet<string> _polled = new(EventLogQueries.Logs);
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -62,46 +80,216 @@ public class EventLogPusher : BackgroundService
         // Initial delay to let other services start first
         await Task.Delay(TimeSpan.FromSeconds(30), stoppingToken);
 
-        // Initial push
-        await PushEventLogs(stoppingToken);
-        _lastPushTime = DateTime.UtcNow;
-
-        while (!stoppingToken.IsCancellationRequested)
+        try
         {
-            try
+            // The last 24 hours of each log, pushed in batches; then subscribe from the last record read
+            await CatchUp(stoppingToken);
+            foreach (var log in EventLogQueries.Logs) Subscribe(log);
+
+            var nextPoll = DateTime.UtcNow.AddMinutes(DefaultPushIntervalMinutes);
+            while (!stoppingToken.IsCancellationRequested)
             {
-                await Task.Delay(TimeSpan.FromMinutes(DefaultPushIntervalMinutes), stoppingToken);
-                await PushEventLogs(stoppingToken);
-                _lastPushTime = DateTime.UtcNow;
+                try
+                {
+                    var until = nextPoll - DateTime.UtcNow;
+                    if (until > TimeSpan.Zero && await _buffer.WaitAsync(until, stoppingToken))
+                        await Task.Delay(Quiet, stoppingToken);   // the rest of the burst
+                    if (DateTime.UtcNow >= nextPoll)
+                    {
+                        ResubscribeFailed();
+                        if (_polled.Count > 0) await PushEventLogs(stoppingToken);
+                        nextPoll = DateTime.UtcNow.AddMinutes(DefaultPushIntervalMinutes);
+                    }
+                    if (!await PushBuffered(stoppingToken))
+                        await Task.Delay(TimeSpan.FromMinutes(1), stoppingToken);   // server unreachable
+                    _lastPushTime = DateTime.UtcNow;
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Error pushing event logs, will retry next interval");
+                    await Task.Delay(TimeSpan.FromMinutes(1), stoppingToken);
+                }
             }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                break;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Error pushing event logs, will retry next interval");
-                await Task.Delay(TimeSpan.FromMinutes(1), stoppingToken);
-            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // stopping
+        }
+        finally
+        {
+            foreach (var watcher in _watchers.Values) StopWatcher(watcher);
+            _watchers.Clear();
         }
     }
 
-    private async Task PushEventLogs(CancellationToken ct)
+    /// <summary>The first read after a start, by query, in batches until every log is read up to now</summary>
+    private async Task CatchUp(CancellationToken ct)
+    {
+        for (var round = 0; round < 100 && !ct.IsCancellationRequested; round++)
+        {
+            var (count, full) = await PushEventLogs(ct);
+            if (count < 0)
+            {
+                await Task.Delay(TimeSpan.FromMinutes(1), ct);   // push failed: the same entries again
+                continue;
+            }
+            if (!full) return;   // everything read
+        }
+    }
+
+    /// <summary>Lets the event log service deliver new entries of a log (from the last record read);
+    /// false when that is not possible - the log is then read by query every 5 minutes.</summary>
+    private bool Subscribe(string log)
+    {
+        try
+        {
+            _positions.TryGetValue(log, out var position);
+            // nothing read after the start: from the newest record of the log, so nothing falls between
+            position ??= NewestBookmark(log);
+            var query = new EventLogQuery(log, PathType.LogName, EventLogQueries.Query(log, null, null));
+            var watcher = position != null ? new EventLogWatcher(query, position, true) : new EventLogWatcher(query);
+            watcher.EventRecordWritten += (_, e) => OnRecord(log, e);
+            watcher.Enabled = true;
+            _watchers[log] = watcher;
+            lock (_polled) _polled.Remove(log);
+            _logger.LogInformation("EventLogPusher: subscribed to the {Log} event log", log);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning("EventLogPusher: no subscription to the {Log} event log ({Error}); reading it every {Minutes} minutes",
+                log, ex.Message, DefaultPushIntervalMinutes);
+            lock (_polled) _polled.Add(log);
+            return false;
+        }
+    }
+
+    /// <summary>Runs on the event log's thread: never throws, never blocks</summary>
+    private void OnRecord(string log, EventRecordWrittenEventArgs e)
+    {
+        try
+        {
+            if (e.EventException != null)
+            {
+                // the subscription broke (e.g. the EventLog service restarted): poll until it is renewed
+                _logger.LogWarning("EventLogPusher: the {Log} subscription failed ({Error}); reading it by query", log, e.EventException.Message);
+                lock (_polled) _polled.Add(log);
+                return;
+            }
+            using var record = e.EventRecord;
+            if (record == null) return;
+            _buffer.Add(ToEntry(log, record));
+            if (record.RecordId is long id) _delivered[log] = id;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "EventLogPusher: an entry of {Log} could not be read", log);
+        }
+    }
+
+    /// <summary>Logs whose subscription failed: subscribe again from the last record delivered</summary>
+    private void ResubscribeFailed()
+    {
+        string[] failed;
+        lock (_polled) failed = _polled.Where(_watchers.ContainsKey).ToArray();
+        foreach (var log in failed)
+        {
+            StopWatcher(_watchers[log]);
+            _watchers.Remove(log);
+            // continue polling from what the subscription delivered
+            if (_delivered.TryGetValue(log, out var id) && (!_bookmarks.TryGetValue(log, out var b) || b is null || b < id))
+                _bookmarks[log] = id;
+            _positions[log] = null;
+        }
+        foreach (var log in EventLogQueries.Logs.Where(l => !_watchers.ContainsKey(l)))
+        {
+            // the query brings the log up to now first, then the subscription takes over from there
+            if (_positions.TryGetValue(log, out var p) && p != null) Subscribe(log);
+        }
+    }
+
+    private void StopWatcher(EventLogWatcher watcher)
+    {
+        try
+        {
+            watcher.Enabled = false;
+            watcher.Dispose();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "EventLogPusher: stopping a subscription failed");
+        }
+    }
+
+    /// <summary>The bookmark of the newest record of a log, null when it is empty or unreadable</summary>
+    private static EventBookmark? NewestBookmark(string logName)
+    {
+        try
+        {
+            using var reader = new EventLogReader(new EventLogQuery(logName, PathType.LogName) { ReverseDirection = true });
+            using var newest = reader.ReadEvent();
+            return newest?.Bookmark;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Sends what the subscriptions delivered, in batches; false when the server did not take it</summary>
+    private async Task<bool> PushBuffered(CancellationToken ct)
+    {
+        var dropped = _buffer.TakeDropped();
+        if (dropped > 0)
+            _logger.LogWarning("EventLogPusher: {Count} event log entries dropped while the server was unreachable", dropped);
+        while (_buffer.Count > 0 && !ct.IsCancellationRequested)
+        {
+            var batch = _buffer.Take(MaxEventsPerPush);
+            if (!await Send(batch, ct))
+            {
+                _buffer.ReturnToFront(batch);
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// <summary>Reads the polled logs from their bookmarks and pushes; (entries sent or -1 when the push
+    /// failed, whether a log had more than fit into this push)</summary>
+    private async Task<(int Count, bool Full)> PushEventLogs(CancellationToken ct)
+    {
+        string[] logs;
+        lock (_polled) logs = _polled.ToArray();
+        var (events, bookmarks, positions) = CollectEventLogs(logs);
+        var full = events.Count >= MaxEventsPerPush;
+
+        if (events.Count == 0)
+        {
+            foreach (var (log, bookmark) in bookmarks) _bookmarks[log] = bookmark;   // e.g. a cleared log
+            foreach (var (log, position) in positions) _positions[log] = position;
+            _logger.LogDebug("No new event log entries to push");
+            return (0, false);
+        }
+
+        if (!await Send(events, ct)) return (-1, full);
+        // Only now: a failed push is read and sent again (the server keeps each record once)
+        foreach (var (log, bookmark) in bookmarks) _bookmarks[log] = bookmark;
+        foreach (var (log, position) in positions) _positions[log] = position;
+        return (events.Count, full);
+    }
+
+    /// <summary>POSTs entries; true when the server took them</summary>
+    private async Task<bool> Send(List<EventLogEntry> events, CancellationToken ct)
     {
         var config = ServiceConfig.Load();
         if (string.IsNullOrEmpty(config.InventoryApiUrl) || string.IsNullOrEmpty(config.InventoryApiKey))
         {
             _logger.LogDebug("EventLogPusher: No inventory API configured, skipping");
-            return;
-        }
-
-        var (events, bookmarks) = CollectEventLogs();
-
-        if (events.Count == 0)
-        {
-            foreach (var (log, bookmark) in bookmarks) _bookmarks[log] = bookmark;   // e.g. a cleared log
-            _logger.LogDebug("No new event log entries to push");
-            return;
+            return false;
         }
 
         _logger.LogInformation("Pushing {Count} event log entries to backend", events.Count);
@@ -119,28 +307,50 @@ public class EventLogPusher : BackgroundService
             if (response.IsSuccessStatusCode)
             {
                 _logger.LogInformation("Successfully pushed {Count} event log entries", events.Count);
-                // Only now: a failed push is read and sent again (the server keeps each record once)
-                foreach (var (log, bookmark) in bookmarks) _bookmarks[log] = bookmark;
+                return true;
             }
-            else
-            {
-                var body = await response.Content.ReadAsStringAsync(ct);
-                _logger.LogWarning("Failed to push event logs: {Status} - {Body}", response.StatusCode, body);
-            }
+            var body = await response.Content.ReadAsStringAsync(ct);
+            _logger.LogWarning("Failed to push event logs: {Status} - {Body}", response.StatusCode, body);
+            return false;
         }
         catch (HttpRequestException ex)
         {
             _logger.LogWarning(ex, "HTTP error pushing event logs");
+            return false;
+        }
+        catch (TaskCanceledException) when (!ct.IsCancellationRequested)
+        {
+            _logger.LogWarning("Timeout pushing event logs");
+            return false;
         }
     }
 
-    /// <summary>New entries of each log since its bookmark, oldest first, at most MaxEventsPerPush in all,
-    /// and the bookmarks to keep once they are pushed.</summary>
-    private (List<EventLogEntry> Events, Dictionary<string, long?> Bookmarks) CollectEventLogs()
+    private static EventLogEntry ToEntry(string logName, EventRecord record)
+    {
+        var (level, levelName) = EventLogQueries.Level(record.Level, record.Keywords);
+        return new EventLogEntry
+        {
+            LogName = logName,
+            RecordId = record.RecordId,
+            Timestamp = (record.TimeCreated ?? DateTime.Now).ToUniversalTime(),
+            Level = level,
+            LevelName = levelName,
+            Source = record.ProviderName ?? "Unknown",
+            EventId = record.Id,
+            Message = TruncateMessage(Describe(record)),
+            MachineName = record.MachineName,
+        };
+    }
+
+    /// <summary>New entries of the given logs since their bookmarks, oldest first, at most MaxEventsPerPush
+    /// in all, the bookmarks to keep once they are pushed, and where a subscription would continue.</summary>
+    private (List<EventLogEntry> Events, Dictionary<string, long?> Bookmarks, Dictionary<string, EventBookmark?> Positions)
+        CollectEventLogs(IEnumerable<string> logs)
     {
         var events = new List<EventLogEntry>();
         var bookmarks = new Dictionary<string, long?>();
-        foreach (var logName in EventLogQueries.Logs)
+        var positions = new Dictionary<string, EventBookmark?>();
+        foreach (var logName in logs)
         {
             _bookmarks.TryGetValue(logName, out var bookmark);
             bookmarks[logName] = bookmark;
@@ -155,24 +365,15 @@ public class EventLogPusher : BackgroundService
                 {
                     using (record)
                     {
-                        var (level, levelName) = EventLogQueries.Level(record.Level, record.Keywords);
-                        events.Add(new EventLogEntry
-                        {
-                            LogName = logName,
-                            RecordId = record.RecordId,
-                            Timestamp = (record.TimeCreated ?? DateTime.Now).ToUniversalTime(),
-                            Level = level,
-                            LevelName = levelName,
-                            Source = record.ProviderName ?? "Unknown",
-                            EventId = record.Id,
-                            Message = TruncateMessage(Describe(record)),
-                            MachineName = record.MachineName,
-                        });
+                        events.Add(ToEntry(logName, record));
                         if (record.RecordId is long id) read.Add(id);
+                        positions[logName] = record.Bookmark;
                     }
                 }
                 var newest = read.Count == 0 && bookmark != null ? NewestRecordId(logName) : null;
                 bookmarks[logName] = EventLogQueries.NextBookmark(bookmark, read, newest);
+                // read up to now without a match: a subscription starts from the newest record
+                if (!positions.ContainsKey(logName) && events.Count < MaxEventsPerPush) positions[logName] = NewestBookmark(logName);
             }
             catch (UnauthorizedAccessException)
             {
@@ -183,7 +384,7 @@ public class EventLogPusher : BackgroundService
                 _logger.LogDebug(ex, "Could not read {LogName} event log", logName);
             }
         }
-        return (events, bookmarks);
+        return (events, bookmarks, positions);
     }
 
     /// <summary>The newest record number of a log (to notice a cleared log), null when unreadable</summary>
