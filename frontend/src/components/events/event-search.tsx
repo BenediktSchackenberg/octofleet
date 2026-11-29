@@ -191,8 +191,9 @@ export function EventSearch({ fixedNode, syncUrl = false }: { fixedNode?: string
 
   return (
     <div className="space-y-4">
-      {/* Search first: the one field that matters, with the time range beside it */}
-      <div className="space-y-2">
+      {/* Search first: the one field that matters, with the time range beside it. A line below
+          separates the search and its filters from the results. */}
+      <div className="space-y-2 border-b pb-4" data-testid="events-controls">
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative min-w-[18rem] flex-1">
             <Search className="absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
