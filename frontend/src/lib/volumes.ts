@@ -91,7 +91,8 @@ export function systemPartitionRows(disks: any): SystemPartitionRow[] {
       const recoveryLow = p.role === "recovery" && free != null && free < RECOVERY_MIN_FREE_MB
         && (p.holdsWinre || (!winreKnown && winre?.enabled !== false));
       const full = (p.role === "efi" || p.role === "systemReserved") && used != null && used > SYSTEM_PARTITION_FULL_PERCENT;
-      const msrMultiple = p.role === "msr" && msrOnDisk(p.diskNumber) > 1;
+      const msrMultiple = p.role === "msr" && msrOnDisk(p.diskNumber) > 1
+        && parts.find((q) => q.role === "msr" && q.diskNumber === p.diskNumber) === p;   // the note once, on the first
       return { role: p.role, diskNumber: p.diskNumber ?? null, sizeMB: p.sizeMB ?? 0, freeMB: free, usedPercent: used,
         fileSystem: p.fileSystem ?? null, holdsWinre: !!p.holdsWinre,
         warning: recoveryLow ? "recoveryLow" : full ? "full" : msrMultiple ? "msrMultiple" : null };

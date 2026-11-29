@@ -1009,6 +1009,7 @@
     "drive": "Laufwerk",
     "volumeAlso": "auch {paths}",
     "partition": {
+      "msrShort": "MSR",
       "msrMultiple": "Mehrere Microsoft-reservierte Partitionen auf Datenträger {disk}",
       "msrMissing": "GPT-Systemdatenträger {disk} hat keine Microsoft-reservierte Partition (MSR)",
       "efiMissing": "UEFI-System ohne EFI-Systempartition - Start und Secure-Boot-Updates brauchen sie",

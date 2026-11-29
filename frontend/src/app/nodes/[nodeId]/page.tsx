@@ -947,7 +947,9 @@ export default function NodeDetailPage() {
                           {systemPartitions.map((part, i) => (
                             <TableRow key={`p${i}`}>
                               <TableCell>
-                                <span className="block">{t(`nodeDetail.partition.${part.role}`)}</span>
+                                <span className="block" title={part.role === "msr" ? t("nodeDetail.partition.msr") : undefined}>
+                                  {t(part.role === "msr" ? "nodeDetail.partition.msrShort" : `nodeDetail.partition.${part.role}`)}
+                                </span>
                                 <span className="block text-xs text-muted-foreground">
                                   {[part.fileSystem, part.holdsWinre ? "WinRE" : null].filter(Boolean).join(" · ")}{/* i18n-ignore */}
                                 </span>

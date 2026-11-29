@@ -1009,6 +1009,7 @@
     "drive": "Unidad",
     "volumeAlso": "también {paths}",
     "partition": {
+      "msrShort": "MSR",
       "msrMultiple": "Varias particiones reservadas de Microsoft en el disco {disk}",
       "msrMissing": "El disco del sistema GPT {disk} no tiene partición reservada de Microsoft (MSR)",
       "efiMissing": "Sistema UEFI sin partición del sistema EFI: el arranque y las actualizaciones de Secure Boot la necesitan",
