@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { DecodedPowerShell } from "@/components/decoded-powershell";
 import Link from "next/link";
 import { Check, ChevronDown, Clock, ChevronLeft, ChevronRight, ChevronRight as ChevronClosed, CircleHelp, Copy, Download, Loader2, Search, ShieldAlert, SlidersHorizontal, X } from "lucide-react";
 import { getAuthHeader } from "@/lib/auth-context";
@@ -436,10 +437,13 @@ export function EventSearch({ fixedNode, syncUrl = false }: { fixedNode?: string
                       {e.source === "eventlog" ? (
                         <div className="space-y-2">
                           <JsonDetails groups value={{ log: e.details.logName, provider: e.details.source, level: e.details.levelName, eventId: e.eventId }} />
-                          <pre className="whitespace-pre-wrap break-words font-mono text-xs">{String(e.details.message ?? "")}</pre>
+                          <pre className="whitespace-pre-wrap break-words font-mono text-xs [overflow-wrap:anywhere]">{String(e.details.message ?? "")}</pre>
                         </div>
                       ) : (
-                        <JsonDetails groups value={e.details} />
+                        <div className="space-y-2">
+                          <JsonDetails groups value={e.details} />
+                          <DecodedPowerShell command={field(e.details, "process", "command_line")} />
+                        </div>
                       )}
                       {e.admin && <p className="mt-2 text-xs text-muted-foreground">{t("eventsPage.adminLogonHelp")}</p>}
                       <div className="mt-3 flex items-center gap-3 text-xs">

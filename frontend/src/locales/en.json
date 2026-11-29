@@ -1744,6 +1744,7 @@
     },
     "complianceHelp": "Counted per node and update (excluded updates left out). Compliant: installed, or no longer offered by the node's update search. Installs come from the node's update history, so an update installed outside Octofleet counts too."
   },
+  "decodedPowerShell": {"title": "Encoded PowerShell command (-EncodedCommand), decoded", "copy": "Copy", "copied": "Copied", "note": "Decoded here in the browser for reading: Base64 of UTF-16LE text, no encryption. Nothing was run."},
   "nodeServices": {
     "tab": "Services",
     "title": "Services",
