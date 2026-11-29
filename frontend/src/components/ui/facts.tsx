@@ -24,7 +24,8 @@ export function Section({ id, title, icon: Icon, action, children }: {
   );
 }
 
-type Row = [label: string, value: React.ReactNode];
+/** label, value, and an optional hover text for the label (e.g. the full name of an abbreviation) */
+type Row = [label: string, value: React.ReactNode, labelTitle?: string];
 const hasValue = ([, value]: Row) => value !== null && value !== undefined && value !== "" && value !== false;
 
 /** Facts as label-value rows (one column; `columns={2}` from xl on); the value follows its label (a fixed
@@ -36,9 +37,9 @@ export function Facts({ items, columns = 1, wrap = false }: { items: Row[]; colu
   if (rows.length === 0) return null;
   return (
     <dl className={`grid border-t ${columns === 2 ? "xl:grid-cols-2 xl:gap-x-10" : ""}`}>
-      {rows.map(([label, value], i) => (
+      {rows.map(([label, value, labelTitle], i) => (
         <div key={`${label}-${i}`} className={`grid ${wrap ? "grid-cols-[minmax(9.5rem,22rem)_minmax(0,1fr)]" : "grid-cols-[9.5rem_minmax(0,1fr)]"} items-baseline gap-x-3 border-b py-1.5 text-sm`}>
-          <dt className={`${wrap ? "break-words" : "truncate"} text-muted-foreground`} title={wrap ? undefined : label}>{label}</dt>
+          <dt className={`${wrap ? "break-words" : "truncate"} text-muted-foreground`} title={labelTitle ?? (wrap ? undefined : label)}>{label}</dt>
           <dd className={`min-w-0 ${wrap ? "break-words" : "truncate"}`} title={!wrap && typeof value === "string" ? value : undefined}>{value}</dd>
         </div>
       ))}
