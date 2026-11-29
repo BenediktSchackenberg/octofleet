@@ -1672,6 +1672,15 @@
       "inputPlaceholder": "Escriba un comando y pulse Intro...",
       "caution": "Los comandos se ejecutan en el nodo remoto. Úselos con precaución.",
       "agentRequirement": "El agente debe admitir el sondeo de terminal (v0.4.28+)."
+    },
+    "logicalCpus": "CPU lógicas ({count})",
+    "memoryDetails": "Detalles de memoria",
+    "memory": {
+      "total": "Instalada (utilizable)",
+      "available": "Disponible",
+      "committed": "Confirmada",
+      "commitLimit": "Límite de confirmación",
+      "cache": "En caché"
     }
   },
   "patchesPage": {

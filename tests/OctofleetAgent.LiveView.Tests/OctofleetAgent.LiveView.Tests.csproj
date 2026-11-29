@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- Plain net8.0: reading the agent log has no Windows dependencies, so this runs anywhere. -->
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Compile only the log tail reader: never start the service. -->
+    <Compile Include="../../src/OctofleetAgent.Service/AgentLogTail.cs" Link="AgentLogTail.cs" />
+  </ItemGroup>
+</Project>

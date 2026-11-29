@@ -28,6 +28,10 @@ public class ProcessCollector
         public double MemoryMb { get; set; }
         public string? UserName { get; set; }
         public int ThreadCount { get; set; }
+        /// <summary>The command line (which one of several svchost it is); null when Windows does not give it.</summary>
+        public string? CommandLine { get; set; }
+        /// <summary>The running services the process hosts (svchost: Dnscache, LanmanWorkstation, ...); null when none.</summary>
+        public List<string>? Services { get; set; }
         public DateTime? StartTime { get; set; }
     }
 
@@ -100,10 +104,10 @@ public class ProcessCollector
                     }
                     catch { }
 
-                    // Get username via WMI (expensive, do only for top processes)
+                    // Owner and command line via WMI, one object per process (expensive, only for top processes)
                     try
                     {
-                        info.UserName = GetProcessOwner(proc.Id);
+                        (info.UserName, info.CommandLine) = GetProcessDetails(proc.Id);
                     }
                     catch { }
 
@@ -113,6 +117,18 @@ public class ProcessCollector
                 {
                     // Skip
                 }
+            }
+
+            // The services each listed process hosts: one query, only when a service host is listed
+            if (result.Any(p => p.Name.Equals("svchost", StringComparison.OrdinalIgnoreCase)))
+            {
+                try
+                {
+                    var services = GetRunningServicesByPid();
+                    foreach (var info in result)
+                        if (services.TryGetValue(info.Pid, out var names)) info.Services = names;
+                }
+                catch { }
             }
 
             // Update cache
@@ -132,21 +148,23 @@ public class ProcessCollector
         return result;
     }
 
-    private string? GetProcessOwner(int processId)
+    private (string? Owner, string? CommandLine) GetProcessDetails(int processId)
     {
+        string? owner = null, commandLine = null;
         try
         {
             var query = $"SELECT * FROM Win32_Process WHERE ProcessId = {processId}";
             using var searcher = Wmi.Searcher(query);
             foreach (ManagementObject obj in searcher.Get())
             {
+                commandLine = obj["CommandLine"]?.ToString();
                 var outParams = new object[2];
                 obj.InvokeMethod("GetOwner", outParams);
                 var user = outParams[0]?.ToString();
                 var domain = outParams[1]?.ToString();
                 if (!string.IsNullOrEmpty(user))
                 {
-                    return string.IsNullOrEmpty(domain) ? user : $"{domain}\\{user}";
+                    owner = string.IsNullOrEmpty(domain) ? user : $"{domain}\\{user}";
                 }
             }
         }
@@ -154,7 +172,24 @@ public class ProcessCollector
         {
             // WMI access failed
         }
-        return null;
+        return (owner, string.IsNullOrWhiteSpace(commandLine) ? null : commandLine.Trim());
+    }
+
+    /// <summary>Running services by the process that hosts them, names sorted.</summary>
+    private static Dictionary<int, List<string>> GetRunningServicesByPid()
+    {
+        var byPid = new Dictionary<int, List<string>>();
+        using var searcher = Wmi.Searcher("SELECT Name, ProcessId FROM Win32_Service WHERE State = 'Running'");
+        foreach (ManagementObject obj in searcher.Get())
+        {
+            var pid = Convert.ToInt32(obj["ProcessId"] ?? 0);
+            var name = obj["Name"]?.ToString();
+            if (pid == 0 || string.IsNullOrEmpty(name)) continue;
+            if (!byPid.TryGetValue(pid, out var names)) byPid[pid] = names = new List<string>();
+            names.Add(name);
+        }
+        foreach (var names in byPid.Values) names.Sort(StringComparer.OrdinalIgnoreCase);
+        return byPid;
     }
 
     /// <summary>

@@ -180,6 +180,10 @@ async def lifespan(app: FastAPI):
     from app.db import group_tree, group_usage
     await group_usage.ensure_schema(db_pool)
     await group_tree.ensure_schema(db_pool)  # before the Linux rules: their triggers call it
+    async with db_pool.acquire() as conn:
+        # the live view's process details (command line, hosted services): nullable, no rewrite
+        await conn.execute("ALTER TABLE node_processes ADD COLUMN IF NOT EXISTS command_line text")
+        await conn.execute("ALTER TABLE node_processes ADD COLUMN IF NOT EXISTS services text[]")
     await ensure_patches_schema(db_pool)
     await password_policy.ensure_schema(db_pool)
     await vulnerability.ensure_schema(db_pool)
@@ -2609,6 +2613,20 @@ live_sessions: Dict[str, Dict] = {}
 # Cache for live network data (node_id -> network data)
 live_network_cache: Dict[str, Dict] = {}
 live_agent_logs_cache: Dict[str, Dict] = {}  # Cache for agent service logs
+live_system_cache: Dict[str, Dict] = {}  # CPU cores and memory details (Windows agent)
+
+
+def _live_text(value, limit: int):
+    """A string from an agent, cut to `limit` characters (command lines can be long); None otherwise."""
+    return value[:limit] if isinstance(value, str) and value else None
+
+
+def _live_services(value):
+    """The service names a process hosts (svchost), at most 50 of 100 characters; None when none."""
+    if not isinstance(value, list):
+        return None
+    names = [v[:100] for v in value if isinstance(v, str) and v][:50]
+    return names or None
 live_eventlog_cache: Dict[str, Dict] = {}  # Cache for Windows Event Logs (System, Security, Application)
 
 async def live_data_generator(node_id: str, session_id: str, pool):
@@ -2625,6 +2643,7 @@ async def live_data_generator(node_id: str, session_id: str, pool):
     # own timers: they shared last_network_time, which the network block had just reset
     last_agent_logs_time = 0
     last_eventlog_time = 0
+    last_system_time = 0
     last_log_id = 0  # Track last seen log ID
     
     
@@ -2664,7 +2683,7 @@ async def live_data_generator(node_id: str, session_id: str, pool):
             if now - last_processes_time >= 5:
                 async with db_pool.acquire() as conn:
                     procs = await conn.fetch("""
-                        SELECT process_name, pid, cpu_percent, memory_mb, user_name
+                        SELECT process_name, pid, cpu_percent, memory_mb, user_name, command_line, services
                         FROM node_processes
                         WHERE node_id = (SELECT id FROM nodes WHERE node_id = $1 OR id::text = $1)
                           AND collected_at > NOW() - INTERVAL '30 seconds'
@@ -2680,7 +2699,9 @@ async def live_data_generator(node_id: str, session_id: str, pool):
                                     "pid": p['pid'],
                                     "cpu": float(p['cpu_percent']) if p['cpu_percent'] else 0,
                                     "memoryMb": float(p['memory_mb']) if p['memory_mb'] else 0,
-                                    "user": p['user_name']
+                                    "user": p['user_name'],
+                                    "commandLine": p['command_line'],
+                                    "services": list(p['services'] or [])
                                 }
                                 for p in procs
                             ]
@@ -2699,7 +2720,7 @@ async def live_data_generator(node_id: str, session_id: str, pool):
                             SELECT id, log_name, event_id, level, level_name, source, 
                                    LEFT(message, 500) as message, event_time
                             FROM eventlog_entries
-                            WHERE node_id = (SELECT id::text FROM nodes WHERE node_id = $1 OR id::text = $1)
+                            WHERE node_id = ANY(SELECT unnest(ARRAY[n.node_id, n.id::text]) FROM nodes n WHERE n.node_id = $1 OR n.id::text = $1)
                             ORDER BY id DESC LIMIT 50
                         """, node_id)
                         logs = list(reversed(logs))  # Oldest first
@@ -2709,7 +2730,7 @@ async def live_data_generator(node_id: str, session_id: str, pool):
                             SELECT id, log_name, event_id, level, level_name, source,
                                    LEFT(message, 500) as message, event_time
                             FROM eventlog_entries
-                            WHERE node_id = (SELECT id::text FROM nodes WHERE node_id = $1 OR id::text = $1) AND id > $2
+                            WHERE node_id = ANY(SELECT unnest(ARRAY[n.node_id, n.id::text]) FROM nodes n WHERE n.node_id = $1 OR n.id::text = $1) AND id > $2
                             ORDER BY id ASC LIMIT 100
                         """, node_id, last_log_id)
                     
@@ -2766,6 +2787,11 @@ async def live_data_generator(node_id: str, session_id: str, pool):
                 yield f"event: eventLogs\ndata: {json.dumps(data)}\n\n"
                 last_eventlog_time = now
             
+            # CPU cores and memory details every 5 seconds (from cache)
+            if node_id in live_system_cache and now - last_system_time >= 5:
+                yield f"event: system\ndata: {json.dumps({'type': 'system', 'data': live_system_cache[node_id]})}\n\n"
+                last_system_time = now
+
             # Heartbeat every 10 seconds
             yield f"event: heartbeat\ndata: {json.dumps({'ts': int(now * 1000)})}\n\n"
             
@@ -2893,10 +2919,25 @@ async def receive_live_data(request: Request, data: Dict[str, Any], db: asyncpg.
             async with conn.transaction():
                 await conn.execute("DELETE FROM node_processes WHERE node_id = $1", node_uuid)
                 await conn.executemany("""
-                    INSERT INTO node_processes (node_id, process_name, pid, cpu_percent, memory_mb, user_name, collected_at)
-                    VALUES ($1, $2, $3, $4, $5, $6, $7)
+                    INSERT INTO node_processes (node_id, process_name, pid, cpu_percent, memory_mb, user_name, collected_at,
+                                                command_line, services)
+                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
                 """, [(node_uuid, proc.get("name", "unknown"), proc.get("pid", 0), proc.get("cpuPercent"),
-                       proc.get("memoryMb"), proc.get("userName"), now) for proc in processes])
+                       proc.get("memoryMb"), proc.get("userName"), now,
+                       _live_text(proc.get("commandLine"), 1000), _live_services(proc.get("services")))
+                      for proc in processes])
+
+        # CPU cores and memory details (Windows agent) for the live view's Overview
+        cores = metrics.get("cpuCores") if isinstance(metrics, dict) else None
+        memory_details = metrics.get("memoryDetails") if isinstance(metrics, dict) else None
+        if isinstance(cores, list) or isinstance(memory_details, dict):
+            live_system_cache[node_id_text] = {
+                "timestamp": now.isoformat(),
+                "cpuCores": [float(c) for c in cores if isinstance(c, (int, float))][:512] if isinstance(cores, list) else None,
+                "memory": {k: float(v) for k, v in memory_details.items()
+                           if k in ("totalMb", "availableMb", "committedMb", "commitLimitMb", "cacheMb") and isinstance(v, (int, float))}
+                          if isinstance(memory_details, dict) else None,
+            }
 
         # Cache network data for SSE streaming
         network = data.get("network", [])

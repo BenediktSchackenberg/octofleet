@@ -1672,6 +1672,15 @@
       "inputPlaceholder": "Type a command and press Enter...",
       "caution": "Commands run on the remote node. Use with caution.",
       "agentRequirement": "The agent must support terminal polling (v0.4.28+)."
+    },
+    "logicalCpus": "Logical CPUs ({count})",
+    "memoryDetails": "Memory details",
+    "memory": {
+      "total": "Installed (usable)",
+      "available": "Available",
+      "committed": "Committed",
+      "commitLimit": "Commit limit",
+      "cache": "Cached"
     }
   },
   "patchesPage": {
