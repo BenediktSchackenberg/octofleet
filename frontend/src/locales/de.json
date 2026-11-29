@@ -3208,7 +3208,6 @@
       "file": "Dateiänderungen"
     },
     "severity": "Schweregrad",
-    "source": "Quelle",
     "severities": {
       "critical": "Kritisch",
       "high": "Hoch",
@@ -3229,6 +3228,7 @@
     "columns": {
       "time": "Zeit",
       "severity": "Schweregrad",
+      "source": "Quelle",
       "node": "Node",
       "event": "Ereignis",
       "user": "Benutzer",

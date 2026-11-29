@@ -25,6 +25,7 @@ test('events page: search, filters in the URL, paging, old pages redirect', asyn
   await page.evaluate(() => localStorage.setItem('locale', 'en'));
   await page.goto(`/events?node=${host}`, { waitUntil: 'domcontentloaded' });
   const rows = page.getByTestId('events-row');
+  await expect(page.getByTestId('events-table').locator('thead')).toContainText('Source');
 
   // newest first: the event log error, then the processes; 50 per page
   await expect(rows).toHaveCount(50);

@@ -3208,7 +3208,6 @@
       "file": "Cambios de archivos"
     },
     "severity": "Gravedad",
-    "source": "Origen",
     "severities": {
       "critical": "Crítica",
       "high": "Alta",
@@ -3229,6 +3228,7 @@
     "columns": {
       "time": "Hora",
       "severity": "Gravedad",
+      "source": "Origen",
       "node": "Nodo",
       "event": "Evento",
       "user": "Usuario",

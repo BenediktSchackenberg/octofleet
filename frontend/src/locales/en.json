@@ -3208,7 +3208,6 @@
       "file": "File changes"
     },
     "severity": "Severity",
-    "source": "Source",
     "severities": {
       "critical": "Critical",
       "high": "High",
@@ -3229,6 +3228,7 @@
     "columns": {
       "time": "Time",
       "severity": "Severity",
+      "source": "Source",
       "node": "Node",
       "event": "Event",
       "user": "User",
