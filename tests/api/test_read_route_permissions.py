@@ -18,7 +18,7 @@ SENSITIVE = [
     "/jobs", f"/jobs/{ZERO}", "/jobs/failures",
     "/alert-rules", "/alert-history",
     "/security/events", "/security/file-events", "/security/evidence/export",
-    "/events", "/events/files", "/nodes/ci-node/eventlog",
+    "/events", "/events/files", "/events/search", "/nodes/ci-node/eventlog",
     "/metrics/summary", "/metrics/fleet",
     "/admin/agent-status", "/admin/agent-activity",
     "/mssql/configs", "/content/repositories", "/pending-nodes", "/dashboard/summary",
@@ -28,7 +28,7 @@ SENSITIVE = [
 EVERY_ROLE = [
     "/dashboard/summary", "/alert-history", "/jobs", "/jobs/failures", "/pending-nodes",
     "/events/stats", "/metrics/summary", "/security/dashboard", "/security/policies",
-    "/monitoring/profiles", "/monitoring/assignments", "/findings", "/security/events",
+    "/monitoring/profiles", "/monitoring/assignments", "/findings", "/security/events", "/events/search",
     "/compliance/summary", "/evidence/exports", "/export/nodes", "/export/compliance",
     "/export/jobs/excel", "/remediation/summary",
 ]

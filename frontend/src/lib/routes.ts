@@ -39,6 +39,7 @@ const ROUTE_KEYS: Record<string, string> = {
   "/software-compare": "nav.compare",
   "/security": "nav.securityCenter",
   "/security/findings": "nav.findings",
+  "/events": "nav.events",
   "/security/events": "nav.securityEvents",
   "/security/profiles": "nav.monitoringProfiles",
   "/security/rules": "nav.behaviorRules",

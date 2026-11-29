@@ -746,7 +746,7 @@ export default function HomePage() {
                       <CardDescription className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-purple-400">
                         <Shield className="h-3.5 w-3.5" /> {t("dashboard.securityEvents")}
                       </CardDescription>
-                      <Link href="/security/events" className={CARD_LINK}>
+                      <Link href="/events?source=security" className={CARD_LINK}>
                         {t("dashboard.details")}
                       </Link>
                     </div>

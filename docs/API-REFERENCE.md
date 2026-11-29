@@ -357,6 +357,7 @@ See [SECURITY-CENTER.md](SECURITY-CENTER.md) for feature details.
 | POST | `/api/v1/ingest/events/normalized` | Agent: `inventory:write` | Ingest normalized events |
 | GET | `/api/v1/events` | User: `eventlog:read` | Query events. `node_id` is a node filter: part of the name or a pattern with `*` / `?`, not case-sensitive; a trailing `$` (Windows computer account `HOST$`) is ignored. It is matched against the registered nodes (node ID and hostname) plus the typed name. `total` counts up to 10,000 (`total_capped: true` above) |
 | GET | `/api/v1/events/files` | User: `eventlog:read` | File-specific events (same `node_id` filter) |
+| GET | `/api/v1/events/search` | User: `eventlog:read` | The Events page: security events, Windows event log and file audit in one list, newest first. `q` (part of the text, not case-sensitive), `source` (`security`, `eventlog`, `file`, comma-separated), `type` (exact type or prefix, comma-separated: `logon`, `process.create`, `eventlog.system`, `file`), `severity` (`critical`, `high`, `medium`, `low`, `info`, comma-separated), `node` (an exact node name - node ID or hostname, not case-sensitive, `HOST$` = `HOST` - is that node; otherwise as for `/events`: part of the name or `*`/`?`), `since`/`until` (ISO; default the last 24 h), `service_logons` (default `false`: 4624 logon type 5 and 4672 of SYSTEM, LOCAL SERVICE, NETWORK SERVICE are left out), `limit` (1-200, default 50), `cursor` (`nextCursor` of the previous page; keyset paging, no total count). Each row: `source`, `id`, `ts`, `nodeId`, `nodeUuid`, `hostname`, `type`, `severity`, `user`, `eventId`, `details`; a 4624 with its 4672 is one row with `admin: true`. Each source query has a 5 s statement timeout (`timeout_ms` can lower it); when it hits, `stopped: true`, `stoppedSources`, `message: "search stopped - narrow the time or the nodes"` and no `nextCursor`. `sources` has the time and rows per source. 400 for an unknown source or severity, a bad time or cursor |
 | GET | `/api/v1/findings` | User: `alerts:read` | List findings |
 | GET | `/api/v1/findings/{finding_id}` | User: `alerts:read` | Get finding details |
 | PUT | `/api/v1/findings/{finding_id}` | User: `alerts:write` | Update finding |
@@ -425,7 +426,7 @@ See [SECURITY-CENTER.md](SECURITY-CENTER.md) for feature details.
 | GET | `/api/v1/nodes/{node_id}/eventlog` | User: `eventlog:read` | Get event log entries |
 | GET | `/api/v1/eventlog/summary` | JWT (`eventlog:read`) | Event log summary |
 | GET | `/api/v1/eventlog/important-events` | JWT (`eventlog:read`) | Important events |
-| GET | `/api/v1/eventlog/trends` | User: `eventlog:read` | Event log trends |
+| GET | `/api/v1/eventlog/trends` | User: `eventlog:read` | Event log entries per day (`days`, 1-90, default 7): `errors` (critical and error), `warnings` (warning and failure audit), `total` |
 
 ### SQL Server Management
 

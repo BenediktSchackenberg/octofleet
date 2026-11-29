@@ -64,6 +64,7 @@ import agent_wait
 import alert_notify
 import audit_query
 import event_counts
+import event_search
 import job_failures
 import job_types
 import json_columns
@@ -210,6 +211,8 @@ async def lifespan(app: FastAPI):
     json_columns_task = asyncio.create_task(json_columns.ensure_schema(db_pool))
     # Older job instances get their run kind (the Tasks page's failed jobs) in the background
     run_kind_task = asyncio.create_task(job_failures.backfill_run_kind(db_pool))
+    # Event log indexes for the Events page (CREATE INDEX CONCURRENTLY, not during startup)
+    event_index_task = asyncio.create_task(event_search.ensure_indexes(db_pool))
     
     # Existing databases need the session version used to revoke old access tokens.
     async with db_pool.acquire() as conn:
@@ -273,6 +276,7 @@ async def lifespan(app: FastAPI):
     agent_monitor_task.cancel()
     json_columns_task.cancel()
     run_kind_task.cancel()
+    event_index_task.cancel()
     vulnerability_cache_task.cancel()
     msrc_task.cancel()
     linux_approval_task.cancel()
@@ -1509,30 +1513,25 @@ async def update_node_deployment_status(node_id: str, deployment_id: str, data: 
 # ============================================================================
 
 @app.get("/api/v1/eventlog/trends", dependencies=[Depends(require_user_permission("eventlog:read"))])
-async def get_eventlog_trends(days: int = 7, db: asyncpg.Pool = Depends(get_db)):
-    """Get eventlog trends by day for charts"""
+async def get_eventlog_trends(days: int = Query(7, ge=1, le=90), db: asyncpg.Pool = Depends(get_db)):
+    """Event log entries per day for the chart. Reads eventlog_entries, the table the agents fill and
+    the lists read (it read the legacy windows_eventlog table, which nothing fills, so the chart said
+    "no data" while the list showed errors). Severity as on the Events page (event_search)."""
     async with db.acquire() as conn:
-        rows = await conn.fetch("""
-            SELECT 
-                DATE(event_time) as day,
-                COUNT(*) FILTER (WHERE level <= 2) as errors,
-                COUNT(*) FILTER (WHERE level = 3) as warnings,
-                COUNT(*) as total
-            FROM windows_eventlog
-            WHERE event_time > NOW() - INTERVAL '%s days'
-            GROUP BY DATE(event_time)
-            ORDER BY day
-        """ % days)
-        
+        rows = await conn.fetch(f"""
+            SELECT (event_time AT TIME ZONE 'UTC')::date AS day,
+                   COUNT(*) FILTER (WHERE {event_search.EVENTLOG_SEVERITY_SQL} IN ('critical', 'high')) AS errors,
+                   COUNT(*) FILTER (WHERE {event_search.EVENTLOG_SEVERITY_SQL} = 'medium') AS warnings,
+                   COUNT(*) AS total
+            FROM eventlog_entries
+            WHERE event_time > NOW() - make_interval(days => $1)
+            GROUP BY 1
+            ORDER BY 1
+        """, days)
         return {
             "days": days,
             "trends": [
-                {
-                    "day": str(row["day"]),
-                    "errors": row["errors"],
-                    "warnings": row["warnings"],
-                    "total": row["total"]
-                }
+                {"day": str(row["day"]), "errors": row["errors"], "warnings": row["warnings"], "total": row["total"]}
                 for row in rows
             ]
         }

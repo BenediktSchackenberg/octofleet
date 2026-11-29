@@ -249,7 +249,7 @@ function AuditorDashboard() {
 
       <div className="grid gap-4 md:grid-cols-3">
         <QuickActionCard icon={Download} title={t("dashboard.exportReport")} description={t("dashboard.exportReportDescription")} onClick={() => {}} />
-        <QuickActionCard icon={ClipboardCheck} title={t("dashboard.auditLog")} description={t("dashboard.auditLogDescription")} onClick={() => window.location.href = "/eventlog"} />
+        <QuickActionCard icon={ClipboardCheck} title={t("dashboard.auditLog")} description={t("dashboard.auditLogDescription")} onClick={() => window.location.href = "/events?source=eventlog"} />
         <QuickActionCard icon={Shield} title={t("dashboard.securityFindings")} description={t("dashboard.securityFindingsDescription")} onClick={() => window.location.href = "/security"} />
       </div>
     </div>

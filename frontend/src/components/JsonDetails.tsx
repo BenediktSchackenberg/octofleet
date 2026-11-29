@@ -76,7 +76,41 @@ export function summarizeJson(t: T, raw: unknown, max = 3): string {
   return shown.join(" · ") + (entries.length > max ? " · …" : "");
 }
 
-export function JsonDetails({ value: raw, className = "" }: { value: unknown; className?: string }) {
+function isEmpty(v: unknown): boolean {
+  return v === null || v === undefined || v === "" || (typeof v === "object" && !Array.isArray(v) && !Object.keys(v as object).length);
+}
+
+/** Label-value rows; with `groups`, a nested object is a small titled group of its own rows instead of JSON */
+function JsonRows({ t, value, groups }: { t: T; value: Record<string, unknown>; groups: boolean }) {
+  const entries = Object.entries(value).filter(([, v]) => !groups || !isEmpty(v));
+  return (
+    <dl className="grid grid-cols-[minmax(7rem,max-content)_1fr] gap-x-4 gap-y-1 text-sm">
+      {entries.map(([k, v]) => {
+        if (groups && v !== null && typeof v === "object" && !Array.isArray(v)) {
+          return (
+            <div key={k} className="col-span-2 mt-2 first:mt-0">
+              <div className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">{keyLabel(t, k)}</div>
+              <JsonRows t={t} value={v as Record<string, unknown>} groups={groups} />
+            </div>
+          );
+        }
+        const href = linkFor(k, v);
+        const text = formatJsonValue(t, v);
+        const nested = v !== null && typeof v === "object" && text.startsWith("{");
+        return (
+          <div key={k} className="contents">
+            <dt className="text-muted-foreground">{keyLabel(t, k)}</dt>
+            <dd className={`break-words ${nested ? "font-mono text-xs" : ""}`}>
+              {href ? <Link href={href} className="text-blue-400 hover:underline font-mono">{text}</Link> : text}
+            </dd>
+          </div>
+        );
+      })}
+    </dl>
+  );
+}
+
+export function JsonDetails({ value: raw, className = "", groups = false }: { value: unknown; className?: string; groups?: boolean }) {
   const { t } = useI18n();
   const [showRaw, setShowRaw] = useState(false);
   const value = parseJsonValue(raw);
@@ -88,21 +122,7 @@ export function JsonDetails({ value: raw, className = "" }: { value: unknown; cl
   return (
     <div className={`space-y-2 ${className}`}>
       {isObject ? (
-        <dl className="grid grid-cols-[minmax(7rem,max-content)_1fr] gap-x-4 gap-y-1 text-sm">
-          {Object.entries(value as Record<string, unknown>).map(([k, v]) => {
-            const href = linkFor(k, v);
-            const text = formatJsonValue(t, v);
-            const nested = v !== null && typeof v === "object" && text.startsWith("{");
-            return (
-              <div key={k} className="contents">
-                <dt className="text-muted-foreground">{keyLabel(t, k)}</dt>
-                <dd className={`break-words ${nested ? "font-mono text-xs" : ""}`}>
-                  {href ? <Link href={href} className="text-blue-400 hover:underline font-mono">{text}</Link> : text}
-                </dd>
-              </div>
-            );
-          })}
-        </dl>
+        <JsonRows t={t} value={value as Record<string, unknown>} groups={groups} />
       ) : (
         <div className="text-sm break-words">{formatJsonValue(t, value)}</div>
       )}
