@@ -82,6 +82,7 @@ try
     builder.Services.AddHostedService<ConfigProtectionWatcher>();  // keeps C:\ProgramData\Octofleet restricted
     builder.Services.AddHostedService<NodeWorker>();
     builder.Services.AddHostedService<InventoryScheduler>();
+    builder.Services.AddHostedService<AgentWaiter>();  // one long-poll: wakes the polls below when the server has work
     builder.Services.AddHostedService<JobPoller>();
     builder.Services.AddHostedService<DeploymentPoller>();
     builder.Services.AddHostedService<RemediationPoller>();

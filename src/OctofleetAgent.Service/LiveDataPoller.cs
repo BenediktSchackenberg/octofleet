@@ -1,3 +1,4 @@
+using System.Diagnostics.Eventing.Reader;
 using System;
 using System.Collections.Generic;
 using System.Net.Http;
@@ -29,6 +30,17 @@ public class LiveDataPoller : BackgroundService
     private Dictionary<string, (long rxBytes, long txBytes, DateTime time)> _lastNetworkStats = new();
 
     private const int PollIntervalSeconds = 5;
+
+    // What the server answered last: someone watches the live view (send everything every 5 s), else only
+    // the performance data at the node's interval (monitoring profile, fleet default, 5 min). An older
+    // server answers neither: everything every 5 s, as before.
+    private bool _serverPaces;
+    private bool _watched;
+    private TimeSpan _interval = TimeSpan.FromSeconds(PollIntervalSeconds);
+    // The live view's Windows event log entries, read at most every EventLogCacheSeconds
+    private const int EventLogCacheSeconds = 30;
+    private List<object> _eventLogCache = new();
+    private DateTime _eventLogCacheTime = DateTime.MinValue;
 
     public LiveDataPoller(ILogger<LiveDataPoller> logger, ServiceConfig config)
     {
@@ -73,8 +85,10 @@ public class LiveDataPoller : BackgroundService
                     _logger.LogWarning(ex, "Error pushing live data");
             }
 
-            // longer while the server is not reachable
-            await Task.Delay(_problems.Delay(TimeSpan.FromSeconds(PollIntervalSeconds), TimeSpan.FromMinutes(1)), stoppingToken);
+            // The next push: at once when the live view is opened (long-poll), else after the interval the
+            // server gave (5 s while watched); longer while the server is not reachable
+            if (await AgentWake.WaitAsync("live", _problems.Delay(_interval, TimeSpan.FromMinutes(1)), stoppingToken))
+                _watched = true;
         }
     }
 
@@ -86,8 +100,10 @@ public class LiveDataPoller : BackgroundService
             return;
         }
 
-        // Get processes
-        var processes = _processCollector.GetTopProcesses(20);
+        // Everything while someone watches (or the server does not pace the agent); else only the
+        // performance data the history needs - no process list, no logs
+        var full = _watched || !_serverPaces;
+        var processes = full ? _processCollector.GetTopProcesses(20) : new List<ProcessCollector.ProcessInfo>();
 
         // Get system metrics
         double cpu = 0, memory = 0, disk = 0;
@@ -196,11 +212,11 @@ public class LiveDataPoller : BackgroundService
             _logger.LogDebug(ex, "Could not get network stats");
         }
 
-        // Get agent service logs from Windows Event Log
+        // Get agent service logs (Agent.log, else the Application event log) - only while watched
         var agentLogs = new List<object>();
         try
         {
-            agentLogs = GetAgentServiceLogs(50);
+            if (full) agentLogs = GetAgentServiceLogs(50);
         }
         catch (Exception ex)
         {
@@ -211,7 +227,15 @@ public class LiveDataPoller : BackgroundService
         var eventLogs = new List<object>();
         try
         {
-            eventLogs = GetWindowsEventLogs(50);
+            if (full)
+            {
+                if ((DateTime.UtcNow - _eventLogCacheTime).TotalSeconds >= EventLogCacheSeconds)
+                {
+                    _eventLogCache = GetWindowsEventLogs(50);
+                    _eventLogCacheTime = DateTime.UtcNow;
+                }
+                eventLogs = _eventLogCache;
+            }
         }
         catch (Exception ex)
         {
@@ -262,6 +286,7 @@ public class LiveDataPoller : BackgroundService
         {
             ConsoleUI.LastLiveDataPush = DateTime.Now;
             ConsoleUI.InventoryApiConnected = true;
+            ApplyPacing(await response.Content.ReadAsStringAsync(ct));
             _logger.LogDebug("Pushed live data: {ProcessCount} processes, Mem={Mem}%, Disk={Disk}%", 
                 processes.Count, memory, disk);
         }
@@ -270,6 +295,37 @@ public class LiveDataPoller : BackgroundService
             ConsoleUI.AddError();
             _logger.LogWarning("Failed to push live data: {Status}", response.StatusCode);
         }
+    }
+
+    /// <summary>The server's answer says when to come back: {"watched": true|false, "intervalSeconds": n}.
+    /// An answer without them (an older server) keeps the old pace: everything every 5 s.</summary>
+    private void ApplyPacing(string body)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            var root = doc.RootElement;
+            if (root.TryGetProperty("intervalSeconds", out var seconds) && seconds.TryGetInt32(out var value)
+                && root.TryGetProperty("watched", out var watched)
+                && (watched.ValueKind == JsonValueKind.True || watched.ValueKind == JsonValueKind.False))
+            {
+                var wasWatched = _watched;
+                _serverPaces = true;
+                _watched = watched.GetBoolean();
+                _interval = TimeSpan.FromSeconds(Math.Clamp(value, PollIntervalSeconds, 3600));
+                if (wasWatched != _watched)
+                    _logger.LogInformation(_watched
+                        ? "Live view opened: sending everything every {Seconds} s"
+                        : "Live view closed: sending performance data every {Seconds} s", (int)_interval.TotalSeconds);
+                return;
+            }
+        }
+        catch (JsonException)
+        {
+            // not JSON: as an older server
+        }
+        _serverPaces = false;
+        _interval = TimeSpan.FromSeconds(PollIntervalSeconds);
     }
 
     /// <summary>
@@ -299,34 +355,34 @@ public class LiveDataPoller : BackgroundService
             _logger.LogDebug(ex, "Could not read Agent.log");
         }
 
-        // Fallback: the service's start and stop entries in the Application event log
+        // Fallback: the service's start and stop entries in the Application event log - read newest first and
+        // only the last day's entries, not the whole log (its source name varies, so it is matched here)
         try
         {
-            // Try to read from Application log with source filter
-            using var eventLog = new System.Diagnostics.EventLog("Application");
-            
-            // Get entries, newest first
-            var entries = eventLog.Entries.Cast<System.Diagnostics.EventLogEntry>()
-                .Where(e => e.Source.Contains("Octofleet", StringComparison.OrdinalIgnoreCase) ||
-                           e.Source.Contains("DIOOctofleetAgent", StringComparison.OrdinalIgnoreCase))
-                .OrderByDescending(e => e.TimeWritten)
-                .Take(maxEntries);
-
-            foreach (var entry in entries)
+            var query = new EventLogQuery("Application", PathType.LogName,
+                "*[System[TimeCreated[timediff(@SystemTime) <= 86400000]]]") { ReverseDirection = true };
+            using var reader = new EventLogReader(query);
+            var scanned = 0;
+            while (logs.Count < maxEntries && scanned++ < 5000 && reader.ReadEvent() is { } record)
             {
-                logs.Add(new
+                using (record)
                 {
-                    timestamp = entry.TimeWritten.ToString("o"),
-                    level = entry.EntryType.ToString(),
-                    source = entry.Source,
-                    message = entry.Message.Length > 500 ? entry.Message.Substring(0, 500) + "..." : entry.Message,
-                    eventId = entry.InstanceId
-                });
+                    var source = record.ProviderName ?? "";
+                    if (!source.Contains("Octofleet", StringComparison.OrdinalIgnoreCase)) continue;
+                    var message = SafeDescription(record) ?? "";
+                    logs.Add(new
+                    {
+                        timestamp = (record.TimeCreated ?? DateTime.Now).ToString("o"),
+                        level = EventLogQueries.Level(record.Level, record.Keywords).LevelName,
+                        source,
+                        message = message.Length > 500 ? message.Substring(0, 500) + "..." : message,
+                        eventId = record.Id
+                    });
+                }
             }
         }
-        catch (System.Security.SecurityException)
+        catch (UnauthorizedAccessException)
         {
-            // No permission to read event log - this is expected for some services
             _logger.LogDebug("No permission to read Application event log");
         }
         catch (Exception ex)
@@ -344,44 +400,41 @@ public class LiveDataPoller : BackgroundService
     private List<object> GetWindowsEventLogs(int maxEntries)
     {
         var logs = new List<object>();
-        var cutoffTime = DateTime.Now.AddMinutes(-5);
         var logNames = new[] { "System", "Application", "Security" };
-        
         foreach (var logName in logNames)
         {
             try
             {
-                using var eventLog = new System.Diagnostics.EventLog(logName);
-                
-                // Get recent Error and Warning entries
-                var entries = eventLog.Entries.Cast<System.Diagnostics.EventLogEntry>()
-                    .Where(e => e.TimeWritten >= cutoffTime)
-                    .Where(e => e.EntryType == System.Diagnostics.EventLogEntryType.Error ||
-                               e.EntryType == System.Diagnostics.EventLogEntryType.Warning ||
-                               e.EntryType == System.Diagnostics.EventLogEntryType.FailureAudit)
-                    .OrderByDescending(e => e.TimeWritten)
-                    .Take(maxEntries / logNames.Length);
-
-                foreach (var entry in entries)
+                // Windows filters: only the last 5 minutes' critical, errors and warnings (failure audits in
+                // Security), newest first - not the whole log as EventLog.Entries read it
+                var what = logName == "Security"
+                    ? $"band(Keywords,{EventLogQueries.AuditFailure})"
+                    : "(Level=1 or Level=2 or Level=3)";
+                var query = new EventLogQuery(logName, PathType.LogName,
+                    $"*[System[{what} and TimeCreated[timediff(@SystemTime) <= 300000]]]") { ReverseDirection = true };
+                using var reader = new EventLogReader(query);
+                var taken = 0;
+                while (taken < maxEntries / logNames.Length && reader.ReadEvent() is { } record)
                 {
-                    logs.Add(new
+                    using (record)
                     {
-                        logName = logName,
-                        timestamp = entry.TimeWritten.ToString("o"),
-                        level = entry.EntryType.ToString(),
-                        source = entry.Source,
-                        eventId = entry.InstanceId,
-                        message = entry.Message?.Length > 500 
-                            ? entry.Message.Substring(0, 500) + "..." 
-                            : entry.Message ?? "",
-                        category = entry.Category,
-                        machineName = entry.MachineName
-                    });
+                        var message = SafeDescription(record) ?? "";
+                        logs.Add(new
+                        {
+                            logName,
+                            timestamp = (record.TimeCreated ?? DateTime.Now).ToString("o"),
+                            level = EventLogQueries.Level(record.Level, record.Keywords).LevelName,
+                            source = record.ProviderName,
+                            eventId = record.Id,
+                            message = message.Length > 500 ? message.Substring(0, 500) + "..." : message,
+                            machineName = record.MachineName
+                        });
+                        taken++;
+                    }
                 }
             }
-            catch (System.Security.SecurityException)
+            catch (UnauthorizedAccessException)
             {
-                // Security log often requires admin privileges
                 _logger.LogDebug("No permission to read {LogName} event log", logName);
             }
             catch (Exception ex)
@@ -389,10 +442,13 @@ public class LiveDataPoller : BackgroundService
                 _logger.LogDebug(ex, "Could not read {LogName} event log", logName);
             }
         }
-        
-        // Sort all by timestamp descending and limit
-        return logs.OrderByDescending(l => ((dynamic)l).timestamp)
-            .Take(maxEntries)
-            .ToList();
+        // newest first across the logs
+        return logs.OrderByDescending(l => ((dynamic)l).timestamp).Take(maxEntries).ToList();
+    }
+
+    private static string? SafeDescription(EventRecord record)
+    {
+        try { return record.FormatDescription(); }
+        catch { return null; }
     }
 }

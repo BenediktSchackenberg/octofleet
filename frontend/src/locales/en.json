@@ -1170,6 +1170,7 @@
         "hvci": "Memory integrity (HVCI)",
         "systemGuard": "System Guard Secure Launch"
       },
+      "audit": {"title": "Process auditing", "processCreation": "Process creation audited (4688)", "commandLine": "Command line in 4688", "source": "Process monitor source", "sources": {"audit4688": "Security event 4688 (with command line)", "processTrace": "Kernel process traces", "wmi": "WMI, every 10 s", "off": "Off"}, "hint": "With process creation auditing and the command line switched on (Microsoft security baseline), the agent takes process starts from event 4688 - with the command line also of processes that live less than a second."},
       "probeFailed": "Not everything could be read on the node (hover for details).",
       "state": {
         "enforced": "Enforced",
@@ -1633,6 +1634,7 @@
       "lastHeartbeat": "Last: {time}",
       "retry": "Retry #{count}",
       "reconnectNow": "Reconnect now",
+      "waking": "Waking the agent: processes and event logs follow within a few seconds. While nobody watches, agents send only CPU, memory and disk values (every 5 minutes unless a monitoring profile says otherwise).",
       "connectingStream": "Connecting to live stream...",
       "totalTransferred": "Total transferred",
       "recentLogs": "Recent logs",
@@ -2162,6 +2164,16 @@
   },
   "monitoringProfiles": {
     "networkConnections": "Network connections (connect/close)",
+    "performance": {
+      "fleetTitle": "Fleet default: performance data interval",
+      "help": "How often an agent sends CPU, memory and disk values while nobody has its live view open ({min}-{max} s; empty: {def} s). Processes and event logs are only collected while someone watches - then every 5 s. A monitoring profile can set its own value.",
+      "seconds": "s",
+      "save": "Save",
+      "profileLabel": "Performance data every (seconds)",
+      "profilePlaceholder": "Fleet default ({def} s)",
+      "profileHelp": "While nobody watches the live view; {min}-{max}. Empty: the fleet default.",
+      "card": "Performance data every {seconds} s"
+    },
     "fleetDefault": {
       "title": "Fleet default: network connection events",
       "connectionsHelp": "Every opened and closed TCP connection as an event (network.connect / network.close) – very many events (one busy server: ~400,000 a day). Applies to all nodes whose profile does not set it; listening ports are reported either way. Agents pick up a change within an hour; the server drops these events within a minute.",

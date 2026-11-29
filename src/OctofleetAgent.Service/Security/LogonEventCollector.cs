@@ -75,7 +75,9 @@ public class LogonEventCollector : BackgroundService
                 ReverseDirection = false
             };
 
-            _eventLogWatcher = new EventLogWatcher(query, null, true);
+            // only new entries: with readExistingEvents the whole Security log was read (and sent) again
+            // at every agent start
+            _eventLogWatcher = new EventLogWatcher(query);
             _eventLogWatcher.EventRecordWritten += OnSecurityEvent;
             _eventLogWatcher.Enabled = true;
 
@@ -116,7 +118,7 @@ public class LogonEventCollector : BackgroundService
     {
         try
         {
-            var record = e.EventRecord;
+            using var record = e.EventRecord;
             if (record == null) return;
 
             var eventId = record.Id;

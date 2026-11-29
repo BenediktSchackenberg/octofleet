@@ -2815,9 +2815,12 @@ async def live_stream(node_id: str):
     session_id = str(uuid.uuid4())
     live_sessions[session_id] = {
         "node_id": node_id,
+        "node_uuid": str(node["id"]),
         "started_at": dt.utcnow(),
         "last_activity": dt.utcnow()
     }
+    # Wake the agent (long-poll): it sends everything every LIVE_SECONDS from now on, not at its next interval
+    agent_wait.notify([node_id, str(node["id"])], "live")
     
     return StreamingResponse(
         live_data_generator(node_id, session_id, db_pool),
@@ -2854,6 +2857,13 @@ async def stop_live_session(session_id: str, _=Depends(require_user_permission("
         del live_sessions[session_id]
         return {"status": "stopped", "sessionId": session_id}
     raise HTTPException(status_code=404, detail="Session not found")
+
+
+def live_watched(*node_ids: str) -> bool:
+    """Whether a live session is open for the node (by node id, hostname or UUID)."""
+    keys = {str(n).upper() for n in node_ids if n}
+    return any(str(data.get("node_id", "")).upper() in keys or str(data.get("node_uuid", "")).upper() in keys
+               for data in list(live_sessions.values()))
 
 
 @app.post("/api/v1/live-data", dependencies=[Depends(require_permission("inventory:write"))])
@@ -2951,12 +2961,19 @@ async def receive_live_data(request: Request, data: Dict[str, Any], db: asyncpg.
                 "logs": event_logs
             }
         
+        # When to come back: every LIVE_SECONDS with everything while someone watches the live view,
+        # else only the performance data at the node's interval (monitoring profile, fleet default, 300 s)
+        watched = live_watched(node_id_text, str(node_uuid))
+        interval = monitoring_defaults.LIVE_SECONDS if watched else \
+            await monitoring_defaults.performance_interval(conn, node_id_text)
         return {
             "status": "ok",
             "metricsStored": bool(metrics),
             "processesStored": len(processes),
             "networkCached": len(network),
-            "agentLogsCached": len(agent_logs)
+            "agentLogsCached": len(agent_logs),
+            "watched": watched,
+            "intervalSeconds": interval,
         }
 
 

@@ -139,3 +139,24 @@ def applocker(sec: dict) -> Optional[dict]:
         "appIdSvc": service if service in ("running", "stopped") else UNKNOWN,
         "error": _text(info.get("error")),
     }
+
+
+PROCESS_MONITOR_SOURCES = ("audit4688", "processTrace", "wmi")
+
+
+def audit(sec: dict) -> Optional[dict]:
+    """Process creation auditing (Security event 4688, with the command line or not) and where the
+    process monitor takes process starts from; None from agents that do not report it."""
+    info = sec.get("audit")
+    if not isinstance(info, dict):
+        return None
+
+    def flag(value):
+        return value if isinstance(value, bool) else None
+
+    source = info.get("processMonitorSource")
+    return {
+        "processCreation": flag(info.get("processCreation")),
+        "commandLine": flag(info.get("commandLine")),
+        "processMonitorSource": source if source in PROCESS_MONITOR_SOURCES else None,
+    }

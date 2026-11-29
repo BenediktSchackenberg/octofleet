@@ -9,5 +9,9 @@
   <ItemGroup>
     <!-- Compile only the event log query rules: never start the service. -->
     <Compile Include="../../src/OctofleetAgent.Service/EventLogQueries.cs" Link="EventLogQueries.cs" />
+    <!-- The buffer between the event log subscriptions and the push loop -->
+    <Compile Include="../../src/OctofleetAgent.Service/EventBuffer.cs" Link="EventBuffer.cs" />
+    <!-- The service change monitor's comparison of two snapshots -->
+    <Compile Include="../../src/OctofleetAgent.Service/Security/ServiceDiff.cs" Link="ServiceDiff.cs" />
   </ItemGroup>
 </Project>

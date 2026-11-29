@@ -7,6 +7,8 @@ This guide covers installing and configuring the Octofleet agent on Windows and 
 - A running Octofleet server (Docker Compose stack on your server)
 - Network access from agent to the Octofleet backend (default port `8080`)
 - An API key (from your `docker-compose.yml` `API_KEY` env var, or generated under **Admin → API Keys** in the web UI)
+- Windows agent: Windows 10 1607 or later, Windows 11, Windows Server 2012 or later, with the .NET 8 runtime (what .NET 8 supports). Tested on Windows Server 2025. Some details need newer versions and stay *unknown* on older ones: firewall profiles (Windows 8 / Server 2012), App Control policy names (`CiTool`: Windows 11 22H2, Server 2025).
+- Linux agent: see [Linux Agent](#linux-agent)
 
 ---
 
@@ -326,13 +328,49 @@ The agent keeps one request open to the server, `GET /api/v1/agent/wait/{node_id
 | Delay until the agent notices a new terminal page | up to 5 s | about 1 s |
 | 10,000 idle nodes | about 2,200 requests per second | about 230, most of them held |
 
-The live data push (every 5 s) and the inventory push are not polls and stay as they are.
+The inventory push is not a poll and stays as it is. The Windows agent uses the same long-poll and sends live data at full rate only while someone watches - see [Windows agent: idle by default](#windows-agent-idle-by-default).
 
 - **Older servers:** the agent asks once; on a 404 it keeps its timers and asks again after `LONG_POLL_RECHECK_INTERVAL`. Older agents keep their timers against a new server: the poll routes stay.
 - **Errors and server restarts:** the agent falls back to its timers at once and reconnects after a random delay (7–22 s after the first failure, growing up to 5 minutes), so a large fleet does not come back in the same second. When the server stops it answers the held requests first, so a restart does not wait for them.
 - **Server side:** one held request per node, handled asynchronously. The backend's open-file limit (`ulimit -n`; Docker's default is high enough) must allow one connection per node plus the usual load. The wake-up runs inside the backend process, which is how Octofleet runs (one `uvicorn` process; terminal, screen and shell sessions live there too). With several backend instances an agent would learn about new work only with its next request (up to 55 s later); that would need Postgres `LISTEN/NOTIFY`.
 - **Proxies:** the hold time (55 s) is below the usual 60 s idle limit of proxies and load balancers. Behind a proxy with a shorter limit set `LONG_POLL_SECONDS` lower.
 - Jobs created by paths that do not wake the agent (e.g. scheduled jobs that become due, baselines, provisioning) start with the agent's next long-poll, at most about 55 s later.
+
+### Windows agent: idle by default
+
+A managed server should not notice its agent. The Windows agent long-polls `GET /api/v1/agent/wait/{node_id}` as well (kinds `jobs`, `deployments`, `remediation`, `terminal`, `screen`, `shell`, `live`): the server wakes the poll it has work for, the others wait.
+
+| | While nobody watches | While someone has the live view open |
+|---|---|---|
+| Live data | CPU, memory and disk values every 300 s (the node's monitoring profile, else the fleet default; 10-3600 s) | everything every 5 s: processes, event log entries, the agent log |
+| Job, deployment, remediation polls | woken by the server; else every 5 minutes while the long-poll works (30-60 s without it, as before) | the same |
+| Terminal, screen, shell polls | woken by the server | every second while a session is open |
+| Event log push | the EventLog service delivers new matching entries (a subscription per log); nothing is read while nothing happens | the same |
+| Process monitor (`process_monitor`) | starts from Security event 4688 when Windows audits process creation with the command line, else from the kernel's process start trace (`Win32_ProcessStartTrace`; command line and path read from the process); ends from the stop trace - as they happen, nothing polled | the same |
+| Service monitor (`service_changes`) | the Service Control Manager events 7036/7040/7045 trigger a comparison of the services (Service Control Manager API, a few ms), and every 30 s as a safety net | the same |
+| Logon monitor (`logon_events`) | a Security log subscription, new entries only | the same |
+
+Opening the live view wakes the agent (`live`): the page says so and the first full data follows within seconds. The answer to `POST /api/v1/live-data` tells the agent which rate applies (`watched`, `intervalSeconds`), so a changed profile applies within a minute. The interval is set in *Secure → Monitoring profiles* (fleet default, and per profile). Against an older server (no long-poll, no `intervalSeconds`) the agent keeps its old timers and sends everything every 5 s.
+
+Event log: after a start the agent reads each log once (the last 24 hours); from then on an `EventLogWatcher` per log, subscribed with the same filter from the last record read, delivers new entries. They are sent after 10 s without new ones (a burst is one push, at most 500 entries), a failed push keeps them (at most 5,000; beyond that the oldest are dropped and the count is logged). A log whose subscription cannot start or breaks is read by its query every 5 minutes and subscribed again.
+
+#### Process creation auditing (Security event 4688)
+
+WMI delivers the kernel's process traces about a second late, so a process that lives less than a second (a database's connection workers, `cmd.exe /c`) is reported with its name, ID, parent and user but without command line and path. When Windows audits process creation and includes the command line - both part of Microsoft's security baselines and the CIS benchmarks - the agent takes process starts from Security event 4688 instead, where Windows writes the command line when the process starts. Octofleet works without it; this only completes the command lines of short-lived processes.
+
+Set it in a Group Policy Object linked to the servers (or the equivalent Intune / ConfigMgr settings), not by hand: a domain GPO that sets the advanced audit policy overwrites a local `auditpol` setting at its next refresh.
+
+| Setting (*Computer Configuration → Policies → …*) | Value |
+|---|---|
+| *Windows Settings → Security Settings → **Advanced Audit Policy Configuration** → Audit Policies → Detailed Tracking → **Audit Process Creation*** | **Success** |
+| *Administrative Templates → System → Audit Process Creation → **Include command line in process creation events*** | **Enabled** |
+| *Administrative Templates → Windows Components → Event Log Service → Security → **Specify the maximum log file size (KB)*** | **Enabled**, at least **196608** (192 MB, the CIS minimum) |
+
+- **Advanced, not basic audit policy:** leave *Security Settings → Local Policies → Audit Policy → Audit process tracking* (the basic policy) *Not Defined*. It switches on the whole *Detailed Tracking* category - also DPAPI, RPC, Plug and Play and token events - and Microsoft advises against mixing basic and advanced audit policies.
+- **Log size:** each process start adds a 4688 entry (on a test server with a database about 6,000 a day), so the default Security log of 20 MB rolls over sooner and older logon and audit entries are gone earlier. Set the size with the Administrative Templates setting above; the older *Security Settings → Event Log → Maximum security log size* did not take effect on Windows Server 2025 in our tests. The new size applied only after a reboot - until then the log keeps working at its old size.
+- **When it takes effect:** after the next Group Policy refresh (`gpupdate /force`) the agent switches to 4688 within the hour (`AuditQuerySystemPolicy` and `ProcessCreationIncludeCmdLine_Enabled`, checked at start and hourly) - at once after an agent restart. If the policy is removed again, it falls back to the process traces the same way.
+- **Check it:** the node's *Security* tab, *Process auditing*: *Process creation audited (4688)*, *Command line in 4688* and the *Process monitor source* in use. On the node: `gpresult /scope computer /r` lists the applied GPOs, `auditpol /get /subcategory:"{0CCE922B-69AE-11D9-BED3-505054503030}"` the audit setting (the GUID works on every language version), and *Event Viewer → Windows Logs → Security → Properties* the log size (greyed out when a policy sets it).
+- **Command lines can contain secrets** (a password passed as an argument). With the setting on they are also written to the Security log, readable by administrators and the *Event Log Readers* group. Octofleet receives command lines with the process traces too, so for Octofleet nothing changes; scripts that pass secrets as arguments are worth changing either way.
 
 ### What the Linux Agent Reports About Updates
 

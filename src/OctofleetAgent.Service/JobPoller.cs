@@ -108,7 +108,8 @@ public class JobPoller : BackgroundService
                     }
                 }
 
-                await Task.Delay(DefaultPollIntervalMs, stoppingToken);
+                // at once when the long-poll says there is a job; else the interval (5 min while the long-poll works)
+                await AgentWake.WaitAsync("jobs", AgentWake.Idle(TimeSpan.FromMilliseconds(DefaultPollIntervalMs)), stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {

@@ -82,7 +82,8 @@ public class DeploymentPoller : BackgroundService
                     }
                 }
 
-                await Task.Delay(PollIntervalMs, stoppingToken);
+                // at once when a deployment for this node is created (long-poll); else every minute (scheduled ones)
+                await AgentWake.WaitAsync("deployments", TimeSpan.FromMilliseconds(PollIntervalMs), stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {

@@ -1170,6 +1170,7 @@
         "hvci": "Integridad de memoria (HVCI)",
         "systemGuard": "System Guard Secure Launch"
       },
+      "audit": {"title": "Auditoría de procesos", "processCreation": "Creación de procesos auditada (4688)", "commandLine": "Línea de comandos en 4688", "source": "Origen del monitor de procesos", "sources": {"audit4688": "Evento de seguridad 4688 (con línea de comandos)", "processTrace": "Seguimiento de procesos del kernel", "wmi": "WMI, cada 10 s", "off": "Desactivado"}, "hint": "Con la auditoría de creación de procesos y la línea de comandos activadas (línea base de seguridad de Microsoft), el agente toma los inicios de procesos del evento 4688, con la línea de comandos también de procesos que duran menos de un segundo."},
       "probeFailed": "No se pudo leer todo en el nodo (pase el ratón para ver detalles).",
       "state": {
         "enforced": "Aplicado",
@@ -1633,6 +1634,7 @@
       "lastHeartbeat": "Último: {time}",
       "retry": "Intento #{count}",
       "reconnectNow": "Reconectar ahora",
+      "waking": "Despertando al agente: los procesos y los registros de eventos llegan en pocos segundos. Mientras nadie mira, los agentes solo envían valores de CPU, memoria y disco (cada 5 minutos, salvo que un perfil de supervisión indique otra cosa).",
       "connectingStream": "Conectando a la transmisión en vivo...",
       "totalTransferred": "Total transferido",
       "recentLogs": "Logs recientes",
@@ -2162,6 +2164,16 @@
   },
   "monitoringProfiles": {
     "networkConnections": "Conexiones de red (apertura/cierre)",
+    "performance": {
+      "fleetTitle": "Predeterminado de la flota: intervalo de datos de rendimiento",
+      "help": "Con qué frecuencia un agente envía valores de CPU, memoria y disco mientras nadie tiene abierta su vista en vivo ({min}-{max} s; vacío: {def} s). Los procesos y los registros de eventos solo se recopilan mientras alguien mira - entonces cada 5 s. Un perfil de supervisión puede fijar su propio valor.",
+      "seconds": "s",
+      "save": "Guardar",
+      "profileLabel": "Datos de rendimiento cada (segundos)",
+      "profilePlaceholder": "Predeterminado de la flota ({def} s)",
+      "profileHelp": "Mientras nadie mira la vista en vivo; {min}-{max}. Vacío: el predeterminado de la flota.",
+      "card": "Datos de rendimiento cada {seconds} s"
+    },
     "fleetDefault": {
       "title": "Valor predeterminado de la flota: eventos de conexiones de red",
       "connectionsHelp": "Cada conexión TCP abierta y cerrada como evento (network.connect / network.close): muchísimos eventos (un servidor con carga: ~400.000 al día). Se aplica a todos los nodos cuyo perfil no lo define; los puertos en escucha se notifican siempre. Los agentes aplican un cambio en menos de una hora; el servidor descarta estos eventos en menos de un minuto.",

@@ -82,7 +82,8 @@ public class RemediationPoller : BackgroundService
                     }
                 }
 
-                await Task.Delay(PollIntervalMs, stoppingToken);
+                // at once when a remediation job is approved (long-poll); else every minute
+                await AgentWake.WaitAsync("remediation", TimeSpan.FromMilliseconds(PollIntervalMs), stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {

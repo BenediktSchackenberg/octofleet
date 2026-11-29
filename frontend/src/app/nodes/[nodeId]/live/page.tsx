@@ -325,6 +325,14 @@ export default function LiveViewPage() {
           </div>
         )}
 
+        {/* The agent sends processes and event logs only while someone watches: the server wakes it when the
+            stream opens, the first full data follows within seconds */}
+        {connected && processes.length === 0 && (
+          <div className="mb-4 p-3 border rounded-lg text-sm text-muted-foreground" data-testid="live-waking">
+            <Loader2 className="mr-1.5 inline size-4 animate-spin align-text-bottom" aria-hidden="true" />{t("nodeTools.livePage.waking")}
+          </div>
+        )}
+
         {/* Tab Navigation */}
         <div className="flex gap-1 mb-6 border-b">
           {(['overview', 'logs', 'processes', 'performance', 'network', 'agentLogs', 'screen'] as const).map(tab => (

@@ -98,7 +98,7 @@ Agents push inventory data; the frontend reads it.
 | GET | `/api/v1/inventory/software/{node_id}` | - | Installed software |
 | GET | `/api/v1/inventory/hotfixes/{node_id}` | - | Installed Windows updates (`hotfixes`, from `Win32_QuickFixEngineering`) and the Windows Update history (`updateHistory`: up to 2000 entries, of the Defender signature updates only the newest) |
 | GET | `/api/v1/inventory/system/{node_id}` | - | System info (OS, hostname, etc.); `lastBootTime` without offset – the node's local time from Windows agents, UTC from Linux agents – with `uptimeHours` and `uptimeFormatted` as of the last inventory |
-| GET | `/api/v1/inventory/security/{node_id}` | - | Security status (firewall, AV, TPM, BitLocker, UAC, local admins; `appControl`, `appLocker`, `vbs` – see below) |
+| GET | `/api/v1/inventory/security/{node_id}` | - | Security status (firewall, AV, TPM, BitLocker, UAC, local admins; `appControl`, `appLocker`, `vbs` – see below; `audit`: `processCreation`, `commandLine` (true/false/null) and `processMonitorSource` (`audit4688`, `processTrace`, `wmi`, null)) |
 | GET | `/api/v1/inventory/network/{node_id}` | - | Network interfaces & connections |
 | GET | `/api/v1/inventory/linux/{node_id}` | - | Linux-specific inventory |
 | GET | `/api/v1/inventory/browser/{node_id}` | - | Browser extensions |
@@ -336,8 +336,8 @@ See [SECURITY-CENTER.md](SECURITY-CENTER.md) for feature details.
 | PUT | `/api/v1/monitoring/assignments/{assignment_id}` | User: `settings:write` | Update assignment |
 | DELETE | `/api/v1/monitoring/assignments/{assignment_id}` | User: `settings:write` | Remove assignment |
 | GET | `/api/v1/monitoring/nodes/{node_id}/effective-policy` | Agent: `jobs:poll`; User: `compliance:read` | The node's profile and the fleet-wide sensor defaults |
-| GET | `/api/v1/monitoring/defaults` | User: `compliance:read` | Fleet-wide sensor defaults (`network_connections` off) |
-| PUT | `/api/v1/monitoring/defaults` | `settings:write` | Change fleet-wide sensor defaults (see [Security Center](SECURITY-CENTER.md#sensors)) |
+| GET | `/api/v1/monitoring/defaults` | User: `compliance:read` | Fleet-wide sensor defaults (`network_connections` off), `sampling` (`performance_seconds`) and `performanceSecondsDefault` (300) |
+| PUT | `/api/v1/monitoring/defaults` | `settings:write` | Change fleet-wide sensor defaults (see [Security Center](SECURITY-CENTER.md#sensors)) and `sampling.performance_seconds` (10-3600; `null` resets it). A profile's `sampling.performance_seconds` overrides it for the profile's nodes: the live data interval while nobody watches the live view ([Windows agent: idle by default](AGENT-SETUP.md#windows-agent-idle-by-default)) |
 
 ### Posture Snapshots
 

@@ -172,6 +172,9 @@ async def get_monitoring_profile(profile_id: str):
 @router.post("/api/v1/monitoring/profiles", dependencies=[Depends(require_user_permission("settings:write"))])
 async def create_monitoring_profile(req: Request):
     body = await req.json()
+    error = monitoring_defaults.validate_sampling(body.get("sampling") if isinstance(body, dict) else None)
+    if error:
+        raise HTTPException(status_code=400, detail=error)
     async with get_pool().acquire() as conn:
         row = await conn.fetchrow("""
             INSERT INTO monitoring_profiles (name, description, sensors, sampling, include_paths, exclude_paths, created_by)
@@ -187,6 +190,9 @@ async def create_monitoring_profile(req: Request):
 @router.put("/api/v1/monitoring/profiles/{profile_id}", dependencies=[Depends(require_user_permission("settings:write"))])
 async def update_monitoring_profile(profile_id: str, req: Request):
     body = await req.json()
+    error = monitoring_defaults.validate_sampling(body.get("sampling") if isinstance(body, dict) else None)
+    if error:
+        raise HTTPException(status_code=400, detail=error)
     async with get_pool().acquire() as conn:
         row = await conn.fetchrow("""
             UPDATE monitoring_profiles SET
@@ -280,23 +286,35 @@ async def get_effective_policy(node_id: str):
 
 @router.get("/api/v1/monitoring/defaults", dependencies=[Depends(require_user_permission("compliance:read"))])
 async def get_monitoring_defaults():
-    """Fleet-wide sensor defaults (a sensor set nowhere is on)."""
+    """Fleet-wide sensor defaults (a sensor set nowhere is on) and sampling (performance data interval)."""
     async with get_pool().acquire() as conn:
         return {"sensors": await monitoring_defaults.get_defaults(conn),
-                "available": list(monitoring_defaults.SENSORS)}
+                "available": list(monitoring_defaults.SENSORS),
+                "sampling": await monitoring_defaults.get_default_sampling(conn),
+                "performanceSecondsDefault": monitoring_defaults.PERFORMANCE_DEFAULT_SECONDS}
 
 
 @router.put("/api/v1/monitoring/defaults")
 async def update_monitoring_defaults(req: Request, user=Depends(require_permission("settings:write"))):
     body = await req.json()
-    sensors = body.get("sensors") if isinstance(body, dict) else None
-    error = monitoring_defaults.validate_sensors(sensors)
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="body must be an object")
+    sensors, sampling = body.get("sensors"), body.get("sampling")
+    if sensors is None and sampling is None:
+        raise HTTPException(status_code=400, detail="sensors or sampling required")
+    error = (monitoring_defaults.validate_sensors(sensors) if sensors is not None else None) \
+        or monitoring_defaults.validate_sampling(sampling)
     if error:
         raise HTTPException(status_code=400, detail=error)
     async with get_pool().acquire() as conn:
-        merged = await monitoring_defaults.set_defaults(conn, sensors, getattr(user, "username", None))
-    logger.info("monitoring defaults changed by %s: %s", getattr(user, "username", "?"), sensors)
-    return {"sensors": merged, "available": list(monitoring_defaults.SENSORS)}
+        user_name = getattr(user, "username", None)
+        merged = await monitoring_defaults.set_defaults(conn, sensors, user_name) if sensors is not None \
+            else await monitoring_defaults.get_defaults(conn)
+        merged_sampling = await monitoring_defaults.set_default_sampling(conn, sampling, user_name) if sampling is not None \
+            else await monitoring_defaults.get_default_sampling(conn)
+    logger.info("monitoring defaults changed by %s: sensors %s, sampling %s", user_name or "?", sensors, sampling)
+    return {"sensors": merged, "available": list(monitoring_defaults.SENSORS), "sampling": merged_sampling,
+            "performanceSecondsDefault": monitoring_defaults.PERFORMANCE_DEFAULT_SECONDS}
 
 
 @router.post("/api/v1/ingest/events", dependencies=[Depends(require_permission("inventory:write"))])

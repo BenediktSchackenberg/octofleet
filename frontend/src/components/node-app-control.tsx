@@ -1,7 +1,7 @@
 "use client";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { BrickWall, ClipboardList, Puzzle } from "lucide-react";
+import { BrickWall, ClipboardList, Puzzle, ScrollText } from "lucide-react";
 import { INLINE_ICON } from "@/components/ui/inline-icon";
 import { Badge } from "@/components/ui/badge";
 import { useI18n } from "@/lib/i18n-context";
@@ -37,6 +37,13 @@ export interface VbsData {
   error?: string | null;
 }
 
+/** Process creation auditing (Security event 4688) and the process monitor's source; null: unknown */
+export interface AuditData {
+  processCreation: boolean | null;
+  commandLine: boolean | null;
+  processMonitorSource: "audit4688" | "processTrace" | "wmi" | null;
+}
+
 type State = "enforced" | "audit" | "off" | "on" | "running" | "notRunning" | "unknown";
 
 const GOOD = new Set(["enforced", "running", "on"]);
@@ -70,17 +77,18 @@ function ErrorNote({ error }: { error?: string | null }) {
 }
 
 /** App Control for Business (WDAC), AppLocker and virtualization-based security of a Windows node (display only). */
-export function NodeAppControl({ appControl, appLocker, vbs }: {
+export function NodeAppControl({ appControl, appLocker, vbs, audit }: {
   appControl?: AppControlData | null;
   appLocker?: AppLockerData | null;
   vbs?: VbsData | null;
+  audit?: AuditData | null;
 }) {
   const { t } = useI18n();
   const policies = appControl?.policies ?? null;
   const appLockerActive = appLocker?.collections.some((c) => c.state === "enforced" || c.state === "audit");
 
   return (
-    <div className="grid gap-4 md:grid-cols-3">
+    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
       <Card>
         <CardHeader><CardTitle><Puzzle className={INLINE_ICON} aria-hidden="true" />{t("nodeDetail.hardening.appControl")}</CardTitle></CardHeader>
         <CardContent className="space-y-2">
@@ -173,6 +181,31 @@ export function NodeAppControl({ appControl, appLocker, vbs }: {
                 <Row key={service} label={t(`nodeDetail.hardening.service.${service}`)} state={vbs.services?.[service]} />
               ))}
               <ErrorNote error={vbs.error} />
+            </>
+          ) : (
+            <p className="text-muted-foreground">{t("nodeDetail.noData")}</p>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card data-testid="node-audit">
+        <CardHeader><CardTitle><ScrollText className={INLINE_ICON} aria-hidden="true" />{t("nodeDetail.hardening.audit.title")}</CardTitle></CardHeader>
+        <CardContent className="space-y-2">
+          {audit ? (
+            <>
+              <Row label={t("nodeDetail.hardening.audit.processCreation")} title="Audit Process Creation (4688)" // i18n-ignore
+                state={audit.processCreation === true ? "on" : audit.processCreation === false ? "off" : "unknown"} />
+              <Row label={t("nodeDetail.hardening.audit.commandLine")} title="ProcessCreationIncludeCmdLine_Enabled" // i18n-ignore
+                state={audit.commandLine === true ? "on" : audit.commandLine === false ? "off" : "unknown"} />
+              <div className="flex justify-between items-center gap-4 pt-2">
+                <span className="text-muted-foreground">{t("nodeDetail.hardening.audit.source")}</span>
+                <span className="text-sm text-right">
+                  {audit.processMonitorSource ? t(`nodeDetail.hardening.audit.sources.${audit.processMonitorSource}`) : t("nodeDetail.hardening.audit.sources.off")}
+                </span>
+              </div>
+              {audit.processMonitorSource && audit.processMonitorSource !== "audit4688" && (
+                <p className="text-xs text-muted-foreground">{t("nodeDetail.hardening.audit.hint")}</p>
+              )}
             </>
           ) : (
             <p className="text-muted-foreground">{t("nodeDetail.noData")}</p>

@@ -54,7 +54,10 @@ public class TerminalPoller : BackgroundService
             }
             
             // Fast while a terminal session is open, slowly when idle; while the server is not reachable up to every 30 s
-            await Task.Delay(_problems.Delay(_pace.Next(active), TimeSpan.FromSeconds(30)), stoppingToken);
+            if (active)
+                await Task.Delay(_problems.Delay(_pace.Next(true), TimeSpan.FromSeconds(30)), stoppingToken);
+            else  // idle: at once when the server has a command (long-poll), else the slow pace (5 min while the long-poll works)
+                await AgentWake.WaitAsync("terminal", _problems.Delay(AgentWake.Idle(_pace.Next(false)), TimeSpan.FromSeconds(30)), stoppingToken);
         }
     }
 
