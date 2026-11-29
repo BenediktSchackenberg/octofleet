@@ -1006,6 +1006,27 @@
     "model": "Modell",
     "volumes": "Volumes",
     "drive": "Laufwerk",
+    "volumeAlso": "auch {paths}",
+    "partition": {
+      "efi": "EFI-Systempartition",
+      "systemReserved": "System-reserviert",
+      "recovery": "Wiederherstellungspartition",
+      "recoveryLow": "Weniger als {min} MB frei - WinRE-Updates können fehlschlagen",
+      "full": "Fast voll - Firmware- und Boot-Updates können fehlschlagen"
+    },
+    "winre": {
+      "title": "WinRE",
+      "enabled": "Aktiviert",
+      "disabled": "Deaktiviert",
+      "unknown": "Unbekannt",
+      "on": {
+        "recovery": "auf der Wiederherstellungspartition",
+        "windows": "auf der Windows-Partition",
+        "efi": "auf der EFI-Systempartition",
+        "systemReserved": "auf der Partition System-reserviert",
+        "other": "auf einer anderen Partition"
+      }
+    },
     "free": "Frei",
     "total": "Gesamt",
     "used": "Belegt",
@@ -1479,6 +1500,9 @@
     "issues": "{count} Auffälligkeiten",
     "issueVolumeUsage": "Laufwerk {drive} ist zu {percent}% belegt",
     "issueDiskHealth": "Disk {model}: {status}",
+    "issueRecoveryLow": "Wiederherstellungspartition hat {free} MB frei (WinRE-Updates brauchen 250 MB)",
+    "issueSystemPartitionFull": "{partition} ist zu {percent} % voll",
+    "issueWinreDisabled": "Windows-Wiederherstellungsumgebung ist deaktiviert",
     "totalStorage": "Gesamtspeicher",
     "used": "{used} TB belegt ({percent}%)",
     "physicalDisks": "Datenträger",

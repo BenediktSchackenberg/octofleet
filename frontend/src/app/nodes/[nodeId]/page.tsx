@@ -36,6 +36,7 @@ import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
 import { hwNumber, hwText } from "@/lib/hardware";
+import { RECOVERY_MIN_FREE_MB, systemPartitionRows, volumeRows, winreState } from "@/lib/volumes";
 import { adapterRows } from "@/lib/network";
 import { useRecentlyOpened } from "@/hooks/useRecentlyOpened";
 import { NodeRemovalBanner, RemoveNodeButton } from "@/components/node-removal";
@@ -280,6 +281,20 @@ function QuickLinksBar({ nodeId }: { nodeId: string }) {
 const NODE_TABS = ["overview", "performance", "hardware", "software", "services", "updates", "network", "security",
   "vulnerabilities", "browser", "events", "history", "monitoring"] as const;
 
+/** A small usage bar with its percentage: green, amber over 70 %, red over 90 % */
+function UsageBar({ percent }: { percent: number | null | undefined }) {
+  if (percent == null) return <span className="text-muted-foreground">-</span>;
+  return (
+    <div className="flex items-center gap-2">
+      <div className="w-16 h-2 bg-secondary rounded-full overflow-hidden">
+        <div className={`h-full ${percent > 90 ? "bg-red-500" : percent > 70 ? "bg-yellow-500" : "bg-green-500"}`}
+          style={{ width: `${Math.min(100, percent)}%` }} />
+      </div>
+      <span className="text-xs">{percent.toFixed(0)}%</span>
+    </div>
+  );
+}
+
 export default function NodeDetailPage() {
   const params = useParams();
   const nodeId = params.nodeId as string;
@@ -292,6 +307,9 @@ export default function NodeDetailPage() {
   // would look like a node with nothing to report, not like a collection problem.
   const nodeOsName = sysData.osName || node?.os_name || "";
   const isLinuxNode = !!linuxData || (nodeOsName !== "" && !/windows/i.test(nodeOsName));
+  const volumes = volumeRows(hwData.disks?.volumes, isLinuxNode);
+  const systemPartitions = systemPartitionRows(hwData.disks);
+  const winre = winreState(hwData.disks);
   // Reloads the last update search after a search or installation from the Updates tab
   const [updateSearchKey, setUpdateSearchKey] = useState(0);
   // Linux packages selected on the Updates tab for "Install selected"
@@ -856,7 +874,7 @@ export default function NodeDetailPage() {
                     <p className="text-muted-foreground">{t("nodeDetail.noData")}</p>
                   )}
                   
-                  {hwData.disks?.volumes?.length > 0 && (
+                  {(volumes.length > 0 || systemPartitions.length > 0) && (
                     <>
                       <p className="font-medium mt-4 mb-2">{t("nodeDetail.volumes")}</p>
                       <Table>
@@ -869,26 +887,51 @@ export default function NodeDetailPage() {
                           </TableRow>
                         </TableHeader>
                         <TableBody>
-                          {hwData.disks?.volumes?.filter((v: any) => v.sizeGB > 0).map((vol: any, i: number) => (
-                            <TableRow key={i}>
-                              <TableCell>{vol.driveLetter} {vol.volumeName && `(${vol.volumeName})`}</TableCell>
-                              <TableCell>{vol.freeGB?.toFixed(0)} GB</TableCell>
-                              <TableCell>{vol.sizeGB?.toFixed(0)} GB</TableCell>
+                          {volumes.map((vol, i) => {
+                            const extra = [vol.detail, vol.alsoMounted.length ? t("nodeDetail.volumeAlso", { paths: vol.alsoMounted.join(", ") }) : null].filter(Boolean).join(" · ");
+                            return (
+                              <TableRow key={`v${i}`}>
+                                <TableCell>
+                                  <span className="block">{vol.label}</span>
+                                  {extra && <span className="block text-xs text-muted-foreground break-all">{extra}</span>}
+                                </TableCell>
+                                <TableCell>{vol.freeGB?.toFixed(0)} GB</TableCell>
+                                <TableCell>{vol.sizeGB?.toFixed(0)} GB</TableCell>
+                                <TableCell><UsageBar percent={vol.usedPercent} /></TableCell>
+                              </TableRow>
+                            );
+                          })}
+                          {/* Windows: EFI, System Reserved and recovery partitions (no drive letter), in MB */}
+                          {systemPartitions.map((part, i) => (
+                            <TableRow key={`p${i}`}>
                               <TableCell>
-                                <div className="flex items-center gap-2">
-                                  <div className="w-16 h-2 bg-secondary rounded-full overflow-hidden">
-                                    <div 
-                                      className={`h-full ${vol.usedPercent > 90 ? 'bg-red-500' : vol.usedPercent > 70 ? 'bg-yellow-500' : 'bg-green-500'}`}
-                                      style={{ width: `${vol.usedPercent}%` }}
-                                    />
-                                  </div>
-                                  <span className="text-xs">{vol.usedPercent?.toFixed(0)}%</span>
-                                </div>
+                                <span className="block">{t(`nodeDetail.partition.${part.role}`)}</span>
+                                <span className="block text-xs text-muted-foreground">
+                                  {[part.fileSystem, part.holdsWinre ? "WinRE" : null].filter(Boolean).join(" · ")}{/* i18n-ignore */}
+                                </span>
+                                {part.warning && (
+                                  <span className="block text-xs text-amber-500">
+                                    {part.warning === "recoveryLow" ? t("nodeDetail.partition.recoveryLow", { min: RECOVERY_MIN_FREE_MB }) : t("nodeDetail.partition.full")}
+                                  </span>
+                                )}
                               </TableCell>
+                              <TableCell className={part.warning ? "text-amber-500" : undefined}>{part.freeMB != null ? `${part.freeMB.toFixed(0)} MB` : "-"}</TableCell>
+                              <TableCell>{part.sizeMB.toFixed(0)} MB</TableCell>
+                              <TableCell><UsageBar percent={part.usedPercent} /></TableCell>
                             </TableRow>
                           ))}
                         </TableBody>
                       </Table>
+                      {winre && (
+                        <p className="mt-3 text-sm">
+                          <span className="text-muted-foreground">{t("nodeDetail.winre.title")}: </span>
+                          {winre.enabled === false
+                            ? <span className="text-amber-500">{t("nodeDetail.winre.disabled")}</span>
+                            : winre.enabled === true
+                              ? `${t("nodeDetail.winre.enabled")}${winre.location ? ` ${t(`nodeDetail.winre.on.${winre.location}`)}` : ""}`
+                              : t("nodeDetail.winre.unknown")}
+                        </p>
+                      )}
                     </>
                   )}
                 </CardContent>

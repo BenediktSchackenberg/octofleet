@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from auth import require_user_permission
 from dependencies import get_db, not_found, verify_api_key
-from disk_inventory import distinct_volumes, health_state, physical_disks
+from disk_inventory import distinct_volumes, health_state, physical_disks, system_partition_issues
 
 router = APIRouter(tags=["Hardware"])
 
@@ -76,6 +76,15 @@ async def get_hardware_fleet(db: asyncpg.Pool = Depends(get_db)):
                             "severity": "critical" if used_pct > 95 else "warning"
                         })
                 
+                # EFI, System Reserved, recovery partition and WinRE (Windows): own rules, not the volume ones
+                texts = {"recoveryLow": "Recovery partition has {freeMB} MB free (WinRE updates need 250 MB)",
+                         "systemPartitionFull": "{name} partition is {usedPercent}% full",
+                         "winreDisabled": "Windows Recovery Environment is disabled"}
+                for found in system_partition_issues(disks):
+                    issues.append({"nodeId": node_id, "hostname": hostname,
+                                   "issue": texts[found["kind"]].format(**{k: v for k, v in found.items() if k != "kind"}),
+                                   **found})
+
                 for pd in physical_disks(disks):
                     is_ssd = pd.get("isSsd")
                     if is_virtual:

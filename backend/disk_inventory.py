@@ -6,6 +6,8 @@
   sizes are counted once per device, not once per mount point.
 - Disks of a virtual machine without a health status are "virtual": they have no SMART,
   their health belongs to the host's storage, and that is not an unknown/problem state.
+- Windows partitions without a drive letter (EFI, System Reserved, recovery) are not volumes:
+  a recovery partition is normally almost full, so they have their own rules (system_partition_issues).
 """
 import re
 
@@ -54,3 +56,36 @@ def health_state(status, is_virtual: bool) -> str:
     if s in ("unhealthy", "failed"):
         return "unhealthy"
     return "virtual" if is_virtual else "unknown"
+
+
+# WinRE updates (e.g. KB5034441) fail with 0x80070643 when the partition holding WinRE has less free
+RECOVERY_MIN_FREE_MB = 250
+# an EFI or System Reserved partition this full can fail firmware and boot manager updates
+SYSTEM_PARTITION_FULL_PERCENT = 90
+_PARTITION_NAMES = {"efi": "EFI system", "systemReserved": "System Reserved"}
+
+
+def system_partition_issues(disks) -> list[dict]:
+    """Problems of one Windows node's system partitions and WinRE, as structured issues:
+    kind recoveryLow (the recovery partition WinRE is on - or any, when the agent could not tell where
+    WinRE is - has less than RECOVERY_MIN_FREE_MB free), systemPartitionFull (EFI or System Reserved
+    over SYSTEM_PARTITION_FULL_PERCENT used), winreDisabled."""
+    if not isinstance(disks, dict):
+        return []
+    winre = disks.get("winre") if isinstance(disks.get("winre"), dict) else {}
+    winre_known = winre.get("location") is not None
+    issues = []
+    for part in disks.get("systemPartitions") or []:
+        if not isinstance(part, dict):
+            continue
+        role, free, used = part.get("role"), part.get("freeMB"), part.get("usedPercent")
+        if role == "recovery" and free is not None and free < RECOVERY_MIN_FREE_MB \
+                and (part.get("holdsWinre") or (not winre_known and winre.get("enabled") is not False)):
+            issues.append({"kind": "recoveryLow", "partition": role, "freeMB": round(free),
+                           "severity": "warning"})
+        elif role in ("efi", "systemReserved") and used is not None and used > SYSTEM_PARTITION_FULL_PERCENT:
+            issues.append({"kind": "systemPartitionFull", "partition": role, "name": _PARTITION_NAMES[role], "usedPercent": round(used),
+                           "freeMB": round(free) if free is not None else None, "severity": "warning"})
+    if winre.get("enabled") is False:
+        issues.append({"kind": "winreDisabled", "severity": "warning"})
+    return issues

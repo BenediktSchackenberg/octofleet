@@ -73,6 +73,9 @@ public class DiskResult
 {
     public List<DiskInfo> Physical { get; set; } = new();
     public List<VolumeInfo> Volumes { get; set; } = new();
+    /// <summary>EFI, System Reserved and recovery partitions (no drive letter, so not in Volumes)</summary>
+    public List<SystemPartitionInfo> SystemPartitions { get; set; } = new();
+    public WinreInfo? Winre { get; set; }
 }
 
 public class MainboardInfo
@@ -364,6 +367,7 @@ public static class HardwareCollector
                 }
             }
 
+            (result.SystemPartitions, result.Winre) = GetSystemPartitions();
             return result;
         }
         catch (Exception ex)
@@ -371,6 +375,77 @@ public static class HardwareCollector
             Log.Warning("Disk query failed after {Disks} disk(s) and {Volumes} volume(s): {Error}",
                 result.Physical.Count, result.Volumes.Count, ex.Message);
             return result;
+        }
+    }
+
+    /// <summary>The partitions without a drive letter that Windows needs (EFI, System Reserved, recovery)
+    /// with their free space, and where WinRE is: three queries on the Storage provider and ReAgent.xml,
+    /// once per inventory push. Never fails the disk inventory.</summary>
+    private static (List<SystemPartitionInfo>, WinreInfo) GetSystemPartitions()
+    {
+        try
+        {
+            var scope = Wmi.Scope(@"\\.\root\Microsoft\Windows\Storage");
+            scope.Connect();
+
+            var disks = new Dictionary<int, (string? Guid, uint? Signature)>();
+            using (var searcher = Wmi.Searcher(scope, new ObjectQuery("SELECT Number, Guid, Signature FROM MSFT_Disk")))
+            {
+                foreach (ManagementObject obj in searcher.Get())
+                {
+                    if (obj["Number"] == null) continue;
+                    var signature = obj["Signature"] != null ? Convert.ToUInt32(obj["Signature"]) : (uint?)null;
+                    disks[Convert.ToInt32(obj["Number"])] = (obj["Guid"]?.ToString(), signature);
+                }
+            }
+
+            // free space by volume path (\\?\Volume{guid}\), the partitions list theirs in AccessPaths
+            var volumes = new Dictionary<string, (string? FileSystem, ulong? Free)>(StringComparer.OrdinalIgnoreCase);
+            using (var searcher = Wmi.Searcher(scope, new ObjectQuery("SELECT Path, FileSystem, SizeRemaining FROM MSFT_Volume")))
+            {
+                foreach (ManagementObject obj in searcher.Get())
+                {
+                    var path = obj["Path"]?.ToString();
+                    if (string.IsNullOrEmpty(path)) continue;
+                    volumes[path] = (obj["FileSystem"]?.ToString(),
+                        obj["SizeRemaining"] != null ? Convert.ToUInt64(obj["SizeRemaining"]) : null);
+                }
+            }
+
+            var facts = new List<PartitionFacts>();
+            using (var searcher = Wmi.Searcher(scope, new ObjectQuery(
+                "SELECT DiskNumber, PartitionNumber, GptType, MbrType, IsSystem, DriveLetter, Offset, Size, AccessPaths FROM MSFT_Partition")))
+            {
+                foreach (ManagementObject obj in searcher.Get())
+                {
+                    var diskNumber = Convert.ToInt32(obj["DiskNumber"] ?? 0);
+                    var letter = obj["DriveLetter"] switch { char c => c, ushort u => (char)u, _ => '\0' };
+                    (string? FileSystem, ulong? Free) volume = (null, null);
+                    foreach (var path in obj["AccessPaths"] as string[] ?? Array.Empty<string>())
+                    {
+                        if (volumes.TryGetValue(path, out var found)) { volume = found; break; }
+                    }
+                    disks.TryGetValue(diskNumber, out var disk);
+                    facts.Add(new PartitionFacts(
+                        diskNumber, Convert.ToInt32(obj["PartitionNumber"] ?? 0), obj["GptType"]?.ToString(),
+                        Convert.ToInt32(obj["MbrType"] ?? 0), obj["IsSystem"] is true, letter,
+                        Convert.ToUInt64(obj["Offset"] ?? 0UL), Convert.ToUInt64(obj["Size"] ?? 0UL),
+                        volume.FileSystem, volume.Free, disk.Guid, disk.Signature));
+                }
+            }
+
+            string? reAgent = null;
+            var reAgentPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "Recovery", "ReAgent.xml");
+            try { if (File.Exists(reAgentPath)) reAgent = File.ReadAllText(reAgentPath); }
+            catch (Exception ex) { Log.Debug("ReAgent.xml not readable: {Error}", ex.Message); }
+
+            var systemDrive = (Environment.GetEnvironmentVariable("SystemDrive") ?? "C:")[0];
+            return SystemPartitions.Build(facts, reAgent, systemDrive);
+        }
+        catch (Exception ex)
+        {
+            Log.Warning("System partition query failed: {Error}", ex.Message);
+            return (new List<SystemPartitionInfo>(), new WinreInfo { Error = ex.Message });
         }
     }
 

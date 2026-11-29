@@ -1006,6 +1006,27 @@
     "model": "Modelo",
     "volumes": "Volúmenes",
     "drive": "Unidad",
+    "volumeAlso": "también {paths}",
+    "partition": {
+      "efi": "Partición del sistema EFI",
+      "systemReserved": "Reservado para el sistema",
+      "recovery": "Partición de recuperación",
+      "recoveryLow": "Menos de {min} MB libres - las actualizaciones de WinRE pueden fallar",
+      "full": "Casi llena - las actualizaciones de firmware y arranque pueden fallar"
+    },
+    "winre": {
+      "title": "WinRE",
+      "enabled": "Activado",
+      "disabled": "Desactivado",
+      "unknown": "Desconocido",
+      "on": {
+        "recovery": "en la partición de recuperación",
+        "windows": "en la partición de Windows",
+        "efi": "en la partición del sistema EFI",
+        "systemReserved": "en la partición Reservado para el sistema",
+        "other": "en otra partición"
+      }
+    },
     "free": "Libre",
     "total": "Total",
     "used": "Usado",
@@ -1479,6 +1500,9 @@
     "issues": "{count} incidencias",
     "issueVolumeUsage": "La unidad {drive} está al {percent}%",
     "issueDiskHealth": "Disco {model}: {status}",
+    "issueRecoveryLow": "La partición de recuperación tiene {free} MB libres (las actualizaciones de WinRE necesitan 250 MB)",
+    "issueSystemPartitionFull": "{partition} está llena al {percent} %",
+    "issueWinreDisabled": "El entorno de recuperación de Windows está desactivado",
     "totalStorage": "Almacenamiento total",
     "used": "{used} TB usados ({percent}%)",
     "physicalDisks": "Discos",

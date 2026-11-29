@@ -14,6 +14,7 @@ on:
       - 'tests/OctofleetAgent.Schedule.Tests/**'
       - 'tests/OctofleetAgent.Polling.Tests/**'
       - 'tests/OctofleetAgent.LiveView.Tests/**'
+      - 'tests/OctofleetAgent.Partitions.Tests/**'
       - 'tests/OctofleetAgent.Registration.Tests/**'
       - 'tests/OctofleetAgent.Sensors.Tests/**'
       - 'tests/OctofleetAgent.Reboot.Tests/**'
@@ -36,6 +37,7 @@ on:
       - 'tests/OctofleetAgent.Schedule.Tests/**'
       - 'tests/OctofleetAgent.Polling.Tests/**'
       - 'tests/OctofleetAgent.LiveView.Tests/**'
+      - 'tests/OctofleetAgent.Partitions.Tests/**'
       - 'tests/OctofleetAgent.Registration.Tests/**'
       - 'tests/OctofleetAgent.Sensors.Tests/**'
       - 'tests/OctofleetAgent.Reboot.Tests/**'
@@ -73,6 +75,8 @@ jobs:
         run: dotnet run --project tests/OctofleetAgent.Polling.Tests -c Release
       - name: Test the live view agent log (Agent.log tail, CMTrace and text)
         run: dotnet run --project tests/OctofleetAgent.LiveView.Tests -c Release
+      - name: Test the system partitions (EFI, System Reserved, recovery) and the WinRE location
+        run: dotnet run --project tests/OctofleetAgent.Partitions.Tests -c Release
       - name: Test the self-registration (one-time secret, register again when lost)
         run: dotnet run --project tests/OctofleetAgent.Registration.Tests -c Release
       - name: Test reading the sensor settings (profile, fleet defaults, older servers)
