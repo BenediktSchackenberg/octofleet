@@ -688,7 +688,10 @@ export default function NodeDetailPage() {
                   ))}
                 </div>
                 <FactGroup title={t("nodeDetail.disks")} items={(hwData.disks?.physical ?? []).map((disk: any, i: number): [string, React.ReactNode] => [
-                  `${t("nodeDetail.disk")} ${i + 1}`,
+                  // as Windows numbers them (Disk 0, as in Disk Management and the partition notes); Linux: the device name
+                  /PHYSICALDRIVE(\d+)$/i.exec(disk.deviceId ?? "")?.[1] != null
+                    ? `${t("nodeDetail.disk")} ${/PHYSICALDRIVE(\d+)$/i.exec(disk.deviceId)![1]}`
+                    : disk.deviceId ? String(disk.deviceId).replace(/^\/dev\//, "") : `${t("nodeDetail.disk")} ${i + 1}`,
                   [disk.model, disk.sizeGB ? `${disk.sizeGB.toFixed(0)} GB` : null, disk.interfaceType].filter(Boolean).join(" · "),
                 ])} />
                 <FactGroup title={t("nodeDetail.volumes")} items={(hwData.disks?.volumes ?? []).filter((v: any) => v.sizeGB > 0).map((vol: any): [string, React.ReactNode] => [
