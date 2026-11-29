@@ -198,9 +198,12 @@ the vulnerability data of one of its packages, when one of its findings is marke
 its OS, OS build or kernel changes, when the MSRC sync changes the fixes of its Windows release,
 when another node's change decides whether its findings count, and with
 `POST /api/v1/vulnerabilities/summary/refresh`. The backend recalculates waiting nodes in the
-background; there is no timer. The fleet counts follow every node; the top lists are refreshed
-when no node is waiting (at most once a minute while many are) and checked against the cache at
-backend start, after each scan and with the refresh button.
+background, 100 at a time in one transaction; there is no timer. A recalculation reads each
+different package's findings once for all nodes of the batch, compares the result with the nodes'
+cache rows and writes only the rows that change, and changes the shared fleet rows once per batch
+by its net change (10,000 nodes after a kernel rescan: under 3 minutes). The fleet counts follow
+every batch; the top lists are refreshed when no node is waiting (at most once a minute while many
+are) and checked against the cache at backend start, after each scan and with the refresh button.
 `backend/check_vulnerability_cache.py` compares the cache with the live queries.
 
 | Method | Path | Auth | Description |
