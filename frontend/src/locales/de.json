@@ -3173,6 +3173,23 @@
     "range": "{from}-{to} von {total}"
   },
   "eventsPage": {
+    "clearSearch": "Suche leeren",
+    "clearNode": "Node-Filter leeren",
+    "clearEventId": "Ereignis-ID-Filter leeren",
+    "around": "Ereignisse rund um dieses",
+    "aroundHelp": "Alles auf diesem Node 10 Minuten davor und danach, alle Quellen",
+    "eventIdPlaceholder": "Ereignis-ID, z. B. 1000, 1001",
+    "crashes": "Abstürze",
+    "crashesHelp": "Abstürze und unerwartete Stopps: 1000, 1001, 1026, 7031, 7034, 41, 6008",
+    "filterEventId": "Nur Ereignis-ID {id} anzeigen",
+    "filters": "Filter",
+    "removeFilter": "Filter {name} entfernen",
+    "exportHelp": "Aktuelle Ansicht exportieren (gleiche Filter, neueste zuerst, höchstens 50.000 Ereignisse)",
+    "exportFailed": "Export fehlgeschlagen",
+    "copy": "Kopieren",
+    "copyJson": "JSON kopieren",
+    "copied": "Kopiert",
+    "export": { "csv": "CSV", "json": "JSON" },
     "title": "Ereignisse",
     "description": "Sicherheitsereignisse, das Windows-Ereignisprotokoll und die Dateiüberwachung aller Nodes in einer Liste, neueste zuerst.",
     "search": "Ereignisse durchsuchen",
@@ -3209,7 +3226,6 @@
       "file": "Dateiänderungen"
     },
     "severity": "Schweregrad",
-    "source": "Quelle",
     "severities": {
       "critical": "Kritisch",
       "high": "Hoch",
@@ -3230,8 +3246,10 @@
     "columns": {
       "time": "Zeit",
       "severity": "Schweregrad",
+      "source": "Quelle",
       "node": "Node",
       "event": "Ereignis",
+      "eventId": "Ereignis-ID",
       "user": "Benutzer",
       "details": "Details"
     },

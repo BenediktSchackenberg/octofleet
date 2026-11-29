@@ -3173,6 +3173,23 @@
     "range": "{from}-{to} de {total}"
   },
   "eventsPage": {
+    "clearSearch": "Borrar la búsqueda",
+    "clearNode": "Borrar el filtro de nodo",
+    "clearEventId": "Borrar el filtro de ID de evento",
+    "around": "Eventos alrededor de este",
+    "aroundHelp": "Todo en este nodo 10 minutos antes y después, todas las fuentes",
+    "eventIdPlaceholder": "ID de evento, p. ej. 1000, 1001",
+    "crashes": "Bloqueos",
+    "crashesHelp": "Bloqueos y paradas inesperadas: 1000, 1001, 1026, 7031, 7034, 41, 6008",
+    "filterEventId": "Mostrar solo el ID de evento {id}",
+    "filters": "Filtros",
+    "removeFilter": "Quitar filtro {name}",
+    "exportHelp": "Exportar la vista actual (mismos filtros, más recientes primero, como máximo 50.000 eventos)",
+    "exportFailed": "Error al exportar",
+    "copy": "Copiar",
+    "copyJson": "Copiar JSON",
+    "copied": "Copiado",
+    "export": { "csv": "CSV", "json": "JSON" },
     "title": "Eventos",
     "description": "Eventos de seguridad, el registro de eventos de Windows y la auditoría de archivos de todos los nodos en una lista, los más recientes primero.",
     "search": "Buscar eventos",
@@ -3209,7 +3226,6 @@
       "file": "Cambios de archivos"
     },
     "severity": "Gravedad",
-    "source": "Origen",
     "severities": {
       "critical": "Crítica",
       "high": "Alta",
@@ -3230,8 +3246,10 @@
     "columns": {
       "time": "Hora",
       "severity": "Gravedad",
+      "source": "Origen",
       "node": "Nodo",
       "event": "Evento",
+      "eventId": "ID de evento",
       "user": "Usuario",
       "details": "Detalles"
     },

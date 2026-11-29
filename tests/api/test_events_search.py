@@ -2,6 +2,8 @@
 audit in one list, newest first; filters, keyset paging, service logons left out by default, a
 logon with special privileges as one row, the statement timeout answer and the fixed trend chart."""
 
+import csv
+import io
 import os
 import time
 import uuid
@@ -168,3 +170,43 @@ def test_eventlog_trend_counts_the_stored_entries(admin, fleet):
 
 def test_needs_a_session_with_eventlog_read():
     assert requests.get(f"{API}/events/search", timeout=10).status_code in (401, 403)
+
+
+def test_export_is_the_current_view(admin, fleet):
+    r = requests.get(f"{API}/events/export", headers=admin, timeout=30, params={"node": fleet["host"], "format": "csv"})
+    assert r.status_code == 200, r.text
+    assert r.headers["content-type"].startswith("text/csv")
+    assert 'filename="events-' in r.headers["content-disposition"]
+    rows = list(csv.reader(io.StringIO(r.text)))
+    assert rows[0] == ["time", "severity", "source", "log", "node", "type", "event_id", "user", "message", "details"]
+    assert [(x[2], x[5]) for x in rows[1:]] == [
+        ("file", "file.write"), ("eventlog", "eventlog.system"), ("security", "logon.success"),
+        ("security", "process.create"), ("eventlog", "eventlog.application"),
+    ], rows
+    assert rows[2][3] == "System" and rows[2][4] == fleet["host"] and fleet["marker"] in rows[2][8]
+    # the same filters as the page: only the event log
+    r = requests.get(f"{API}/events/export", headers=admin, timeout=30,
+                     params={"node": fleet["host"], "source": "eventlog", "format": "json"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert [e["type"] for e in body["events"]] == ["eventlog.system", "eventlog.application"]
+    assert body["rows"] == 2 and body["truncated"] is False and body["stopped"] is False
+    # audited with its filters
+    entries = requests.get(f"{API}/audit-log", headers=admin, timeout=10, params={"action": "events.exported"}).json()
+    rows = entries.get("entries", entries.get("items", entries)) if isinstance(entries, dict) else entries
+    assert any((e.get("details") or {}).get("node") == fleet["host"] for e in rows), rows
+
+
+def test_export_needs_a_session_and_a_valid_format(admin):
+    assert requests.get(f"{API}/events/export", headers=AGENT, timeout=10).status_code == 403
+    assert requests.get(f"{API}/events/export", headers=admin, params={"format": "xlsx"}, timeout=10).status_code == 422
+
+
+def test_event_id_filter(admin, fleet):
+    body = search(admin, node=fleet["host"], event_id="7031,1026")
+    assert [(e["source"], e["eventId"]) for e in body["events"]] == [("eventlog", 7031), ("eventlog", 1026)], body
+    body = search(admin, node=fleet["host"], event_id="4624")
+    assert [(e["source"], e["type"]) for e in body["events"]] == [("security", "logon.success")], body
+    r = requests.get(f"{API}/events/search", headers=admin, params={"event_id": "abc"}, timeout=10)
+    assert r.status_code == 400
+

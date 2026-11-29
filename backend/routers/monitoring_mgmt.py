@@ -1,23 +1,27 @@
 """
 Octofleet API - Monitoring Routes
 """
+import csv
+import io
 import json
 import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
+from uuid import UUID
 
 logger = logging.getLogger(__name__)
 
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import StreamingResponse
 
 import event_counts
 import event_search
 import monitoring_defaults
 import retention
 from app.db.nodes import os_build_from
-from auth import require_any_permission, require_permission, require_user_permission
-from dependencies import get_db, get_pool
+from auth import CurrentUser, require_any_permission, require_permission, require_user_permission
+from dependencies import get_db, get_pool, log_audit
 
 router = APIRouter(tags=["Monitoring"])
 def _compute_posture_diff(baseline: dict, current: dict) -> dict:
@@ -430,7 +434,7 @@ async def resolve_exact_node_first(conn, value: str) -> list:
 @router.get("/api/v1/events/search", dependencies=[Depends(require_user_permission("eventlog:read"))])
 async def search_events(
     q: str = None, source: str = None, type: str = None, severity: str = None, node: str = None,
-    since: str = None, until: str = None, service_logons: bool = False,
+    since: str = None, until: str = None, service_logons: bool = False, event_id: str = None,
     cursor: str = None, limit: int = Query(event_search.DEFAULT_LIMIT, ge=1, le=event_search.MAX_LIMIT),
     timeout_ms: int = Query(event_search.STATEMENT_TIMEOUT_MS, ge=1, le=event_search.STATEMENT_TIMEOUT_MS),
 ):
@@ -438,7 +442,8 @@ async def search_events(
     `timeout_ms` can only lower the statement timeout per source."""
     try:
         filters = event_search.parse_filters(q=q, source=source, type=type, severity=severity,
-                                             since=since, until=until, service_logons=service_logons)
+                                             since=since, until=until, service_logons=service_logons,
+                                             event_id=event_id)
         position = event_search.decode_cursor(cursor)
     except event_search.SearchError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -447,6 +452,74 @@ async def search_events(
         async with pool.acquire() as conn:
             filters.node_names = await resolve_exact_node_first(conn, node)
     return await event_search.search(pool, filters, position, limit, timeout_ms)
+
+
+@router.get("/api/v1/events/export")
+async def export_events(
+    request: Request,
+    format: str = Query("csv", pattern="^(csv|json)$"),
+    q: str = None, source: str = None, type: str = None, severity: str = None, node: str = None,
+    since: str = None, until: str = None, service_logons: bool = False, event_id: str = None,
+    user: CurrentUser = Depends(require_user_permission("eventlog:read")),
+):
+    """The current view of the Events page as a file: the same filters as /events/search, newest
+    first, at most EXPORT_MAX_ROWS rows. Streamed page by page; the end of the file says whether it
+    was cut at the limit or a source stopped (CSV: a last line starting with #, JSON: the fields
+    after "events"). Audited as events.exported with the filters."""
+    try:
+        filters = event_search.parse_filters(q=q, source=source, type=type, severity=severity,
+                                             since=since, until=until, service_logons=service_logons,
+                                             event_id=event_id)
+    except event_search.SearchError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    pool = get_pool()
+    async with pool.acquire() as conn:
+        if node and node.strip():
+            filters.node_names = await resolve_exact_node_first(conn, node)
+        await log_audit(conn, UUID(user.id), "events.exported", "events", None,
+                        {"format": format, "q": q, "source": source, "type": type, "severity": severity, "node": node,
+                         "since": filters.since.isoformat(), "until": filters.until.isoformat(),
+                         "serviceLogons": service_logons, "eventId": event_id},
+                        request.client.host if request.client else None)
+    state: dict = {}
+    rows = event_search.export_events(pool, filters, state)
+
+    def limit_note() -> str:
+        if state.get("truncated"):
+            return f"cut at {event_search.EXPORT_MAX_ROWS:,} rows - narrow the time or the filters"
+        if state.get("stopped"):
+            return event_search.STOPPED_MESSAGE
+        return ""
+
+    async def csv_stream():
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow(event_search.EXPORT_COLUMNS)
+        async for event in rows:
+            writer.writerow(event_search.export_row(event))
+            if buf.tell() > 64_000:
+                yield buf.getvalue()
+                buf.seek(0)
+                buf.truncate()
+        note = limit_note()
+        if note:
+            writer.writerow([f"# {note}"])
+        yield buf.getvalue()
+
+    async def json_stream():
+        yield '{"events":['
+        first = True
+        async for event in rows:
+            yield ("" if first else ",") + json.dumps(event, default=str, ensure_ascii=False)
+            first = False
+        yield "]," + json.dumps({"rows": state.get("rows", 0), "truncated": state.get("truncated", False),
+                                 "stopped": state.get("stopped", False), "message": limit_note() or None,
+                                 "since": filters.since.isoformat(), "until": filters.until.isoformat()})[1:]
+
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M")
+    media = "text/csv; charset=utf-8" if format == "csv" else "application/json"
+    return StreamingResponse(csv_stream() if format == "csv" else json_stream(), media_type=media,
+                             headers={"Content-Disposition": f'attachment; filename="events-{stamp}.{format}"'})
 
 
 @router.get("/api/v1/events/files", dependencies=[Depends(require_user_permission("eventlog:read"))])

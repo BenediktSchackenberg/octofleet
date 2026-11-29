@@ -314,3 +314,69 @@ class SearchTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ExportTests(unittest.IsolatedAsyncioTestCase):
+    async def collect(self, behaviour, **kw):
+        state = {}
+        rows = [e async for e in es.export_events(FakePool(behaviour), filters(), state, **kw)]
+        return rows, state
+
+    async def test_all_rows_of_one_page(self):
+        rows, state = await self.collect(lambda sql: [security_row(i, f"r{i}") for i in range(1, 4)]
+                                         if "events_normalized" in sql else [])
+        self.assertEqual([e["id"] for e in rows], ["r1", "r2", "r3"])
+        self.assertEqual(state, {"rows": 3, "truncated": False, "stopped": False, "stoppedSources": []})
+
+    async def test_cut_at_the_limit(self):
+        rows, state = await self.collect(lambda sql: [security_row(i, f"r{i}") for i in range(1, 260)]
+                                         if "events_normalized" in sql else [], max_rows=150)
+        self.assertEqual(len(rows), 150)
+        self.assertTrue(state["truncated"])
+
+    async def test_a_stopped_source_ends_the_export(self):
+        def behaviour(sql):
+            if "eventlog_entries" in sql:
+                raise asyncpg.exceptions.QueryCanceledError("canceling statement due to statement timeout")
+            return [security_row(1, "a")] if "events_normalized" in sql else []
+        rows, state = await self.collect(behaviour)
+        self.assertEqual(len(rows), 1)
+        self.assertTrue(state["stopped"])
+        self.assertEqual(state["stoppedSources"], ["eventlog"])
+
+
+class ExportRowTests(unittest.TestCase):
+    def test_formula_cells_are_neutralised(self):
+        for text in ("=cmd|' /C calc'!A0", "+1", "-2", "@SUM(1)", "\tx"):
+            self.assertEqual(es._csv_cell(text), "'" + text)
+        self.assertEqual(es._csv_cell("C:\\Windows"), "C:\\Windows")
+        self.assertEqual(es._csv_cell(None), "")
+
+    def test_eventlog_row(self):
+        row = es.export_row({"ts": "2026-11-29T10:00:00+00:00", "severity": "high", "source": "eventlog",
+                             "nodeId": "N1", "hostname": "node-one", "type": "eventlog.system", "eventId": 7031,
+                             "user": None, "details": {"logName": "System", "message": "=bad", "source": "SCM"}})
+        self.assertEqual(row[:9], ["2026-11-29T10:00:00+00:00", "high", "eventlog", "System", "node-one",
+                                   "eventlog.system", "7031", "", "'=bad"])
+        self.assertIn('"logName":"System"', row[9])
+
+
+class EventIdTests(unittest.TestCase):
+    def test_parse(self):
+        self.assertEqual(es.parse_event_ids("1001, 1000,1000"), [1000, 1001])
+        self.assertIsNone(es.parse_event_ids(""))
+        for bad in ("abc", "70000", "-1", ",".join(str(i) for i in range(60))):
+            with self.assertRaises(es.SearchError):
+                es.parse_event_ids(bad)
+
+    def test_eventlog_by_column_security_by_payload_file_left_out(self):
+        f = filters()
+        f.event_ids = [1000, 7031]
+        sql, params = es.SOURCE_BY_NAME["eventlog"].build(f, None, 50)
+        self.assertIn("event_id = ANY(", sql)
+        self.assertIn([1000, 7031], params)
+        sql, params = es.SOURCE_BY_NAME["security"].build(f, None, 50)
+        self.assertIn("payload->'metadata'->>'event_id'", sql)
+        self.assertIn(["1000", "7031"], params)
+        self.assertIsNone(es.SOURCE_BY_NAME["file"].build(f, None, 50))
+

@@ -25,6 +25,7 @@ test('events page: search, filters in the URL, paging, old pages redirect', asyn
   await page.evaluate(() => localStorage.setItem('locale', 'en'));
   await page.goto(`/events?node=${host}`, { waitUntil: 'domcontentloaded' });
   const rows = page.getByTestId('events-row');
+  await expect(page.getByTestId('events-table').locator('thead')).toContainText('Source');
 
   // newest first: the event log error, then the processes; 50 per page
   await expect(rows).toHaveCount(50);
@@ -44,15 +45,25 @@ test('events page: search, filters in the URL, paging, old pages redirect', asyn
   await expect(rows.first()).toContainText('Process started');
   await expect(rows.first().getByTestId('events-source')).toHaveText('Security');
   await expect(page).toHaveURL(/q=wmiapsrv/);
+  // the x clears the search text and the search
+  await page.getByTestId('events-search-clear').click();
+  await expect(page.getByTestId('events-search')).toHaveValue('');
+  await expect(page).not.toHaveURL(/q=/);
+  await expect(rows).toHaveCount(50);
+  await page.getByTestId('events-search').fill('wmiapsrv');
+  await expect(rows).toHaveCount(1);
   // its details are label-value rows grouped by topic, not JSON
-  await rows.first().click();
+  await rows.first().locator('td').first().click();
   await expect(page.getByTestId('events-details')).toContainText('WmiApSrv.exe');
   await expect(page.getByTestId('events-details')).not.toContainText('{"');
-  await rows.first().click();
+  await rows.first().locator('td').first().click();
 
   // source and severity filters, kept in the URL and read back after a reload
   await page.getByTestId('events-search').fill('');
   await page.getByTestId('events-search').press('Enter');
+  // the filters sit behind the Filter button; active ones show as removable chips
+  await expect(page.getByTestId('events-filters')).toHaveCount(0);
+  await page.getByTestId('events-filters-toggle').click();
   await page.getByTestId('events-source-eventlog').click();
   await expect(rows).toHaveCount(1);
   await expect(page).toHaveURL(/source=eventlog/);
@@ -60,20 +71,47 @@ test('events page: search, filters in the URL, paging, old pages redirect', asyn
   await expect(page).toHaveURL(/severity=medium/);
   await expect(rows).toHaveCount(0);
   await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('events-active-filter')).toHaveText(['Windows event log', 'Medium']);
+  await page.getByTestId('events-filters-toggle').click();
   await expect(page.getByTestId('events-severity-medium')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('events-source-eventlog')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('events-node')).toHaveValue(host);
 
   // a row opens its details
   await page.goto(`/events?node=${host}&source=eventlog`, { waitUntil: 'domcontentloaded' });
-  await rows.first().click();
+  await rows.first().locator('td').first().click();
   await expect(page.getByText('The Spooler service terminated unexpectedly').last()).toBeVisible();
+  // the event ID is a column of its own and a filter
+  await expect(rows.first().getByTestId('events-event-id-cell')).toHaveText('7031');
+  await page.goto(`/events?node=${host}&event_id=7031`, { waitUntil: 'domcontentloaded' });
+  await expect(rows).toHaveCount(1);
+  await expect(page.getByTestId('events-event-id')).toHaveValue('7031');
+  await page.goto(`/events?node=${host}&event_id=1000`, { waitUntil: 'domcontentloaded' });
+  await expect(rows).toHaveCount(0);
+  await page.goto(`/events?node=${host}&source=eventlog`, { waitUntil: 'domcontentloaded' });
+  await rows.first().locator('td').first().click();
+  // events around this one: the node's events 10 minutes before and after, all sources
+  await page.getByTestId('events-around').click();
+  await expect(page).toHaveURL(/range=custom/);
+  await expect(page).not.toHaveURL(/source=/);
+  await expect(page.getByTestId('events-node')).toHaveValue(host);
+  await expect(rows.filter({ hasText: 'Process started' }).first()).toBeVisible();
+  await rows.first().locator('td').first().click();
+  // copy one event as text (the fallback copy works on plain HTTP too)
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => undefined);
+  await page.getByTestId('events-copy').click();
+  await expect(page.getByTestId('events-copy')).toContainText('Copied');
+  // export the current view as CSV
+  const download = page.waitForEvent('download');
+  await page.getByTestId('events-export-csv').click();
+  expect((await download).suggestedFilename()).toMatch(/^events-\d{8}-\d{4}\.csv$/);
 
   // the old pages land on the Events page with their filter
   await page.goto('/eventlog', { waitUntil: 'domcontentloaded' });
   await expect(page).toHaveURL(/\/events\?source=eventlog$/);
   await page.goto('/security/events?tab=logon', { waitUntil: 'domcontentloaded' });
   await expect(page).toHaveURL(/\/events\?source=security&type=logon$/);
+  await page.getByTestId('events-filters-toggle').click();
   await expect(page.getByTestId('events-type')).toHaveValue('logon');
   await page.goto('/security/file-audit', { waitUntil: 'domcontentloaded' });
   await expect(page).toHaveURL(/\/events\?source=file$/);

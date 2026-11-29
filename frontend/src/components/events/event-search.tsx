@@ -2,14 +2,16 @@
 
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronRight as ChevronClosed, CircleHelp, Loader2, Search, ShieldAlert, X } from "lucide-react";
+import { Check, ChevronDown, Clock, ChevronLeft, ChevronRight, ChevronRight as ChevronClosed, CircleHelp, Copy, Download, Loader2, Search, ShieldAlert, SlidersHorizontal, X } from "lucide-react";
+import { getAuthHeader } from "@/lib/auth-context";
+import { API_URL } from "@/lib/api-config";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
 import { formatDateTime } from "@/lib/format";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { JsonDetails } from "@/components/JsonDetails";
 import {
-  apiQuery, EMPTY_FILTERS, EVENT_SOURCES, EVENT_TYPE_GROUPS, filtersFromParams, filtersToParams,
+  apiQuery, CRASH_EVENT_IDS, EMPTY_FILTERS, normalizeEventIds, EVENT_SOURCES, EVENT_TYPE_GROUPS, filtersFromParams, filtersToParams,
   RANGES, SEARCH_PAUSE_MS, searchReady, SEVERITIES, severityAndAbove,
   type EventFilters, type EventRow, type EventSearchResult, type EventSource, type RangeKey, type Severity,
 } from "@/lib/event-search";
@@ -111,27 +113,129 @@ export function EventSearch({ fixedNode, syncUrl = false }: { fixedNode?: string
   const toggleSeverity = (s: Severity) =>
     update({ severities: filters.severities.includes(s) ? filters.severities.filter(x => x !== s) : [...filters.severities, s] });
 
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [eventIdInput, setEventIdInput] = useState(filters.eventIds);
+  useEffect(() => { setEventIdInput(filters.eventIds); }, [filters.eventIds]);
+  const [copied, setCopied] = useState<string | null>(null);
+  const [exporting, setExporting] = useState<"csv" | "json" | null>(null);
+
+  // Troubleshooting: everything on the event's node in the minutes around it, all sources
+  const showAround = (e: EventRow) => {
+    const at = new Date(e.ts).getTime();
+    update({
+      ...EMPTY_FILTERS,
+      node: fixedNode ? "" : (e.hostname || e.nodeId),
+      range: "custom",
+      from: localInput(new Date(at - AROUND_MS)),
+      to: localInput(new Date(at + AROUND_MS)),
+      serviceLogons: true,
+    });
+    setSearchInput("");
+    if (!fixedNode) setNodeInput(e.hostname || e.nodeId);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const copyEvent = async (key: string, text: string) => {
+    if (await copyText(text)) {
+      setCopied(key);
+      setTimeout(() => setCopied(c => (c === key ? null : c)), 1500);
+    }
+  };
+
+  // The current view as a file: the same filters, newest first, streamed by the server (at most 50,000 rows)
+  const exportView = async (format: "csv" | "json") => {
+    setExporting(format);
+    try {
+      const query = apiQuery(filters, { fixedNode });
+      query.delete("cursor");
+      query.delete("limit");
+      query.set("format", format);
+      const res = await fetch(`${API_URL}/api/v1/events/export?${query}`, { headers: getAuthHeader() });
+      if (!res.ok) {
+        setError(t("eventsPage.exportFailed"));
+        return;
+      }
+      const blob = await res.blob();
+      // Named here: the API is another origin, so the browser does not show this page its
+      // Content-Disposition header (CORS exposes it only on request)
+      const now = new Date();
+      const pad = (n: number) => String(n).padStart(2, "0");
+      const name = `events-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}.${format}`;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      setError(t("eventsPage.exportFailed"));
+    } finally {
+      setExporting(null);
+    }
+  };
+
+  // Active filters as removable chips next to the Filter button
+  const active: { key: string; label: string; clear: () => void }[] = [
+    ...filters.sources.map(src => ({ key: `source-${src}`, label: t(`eventsPage.sources.${src}`), clear: () => toggleSource(src) })),
+    ...(filters.type ? [{ key: "type", label: t(`eventsPage.types.${filters.type.replace(".", "_")}`), clear: () => update({ type: "" }) }] : []),
+    ...filters.severities.map(sev => ({ key: `severity-${sev}`, label: t(`eventsPage.severities.${sev}`), clear: () => toggleSeverity(sev) })),
+    ...(filters.eventIds ? [{ key: "event-ids", label: filters.eventIds === CRASH_EVENT_IDS ? t("eventsPage.crashes") : `${t("eventsPage.columns.eventId")} ${filters.eventIds.replace(/,/g, ", ")}`, clear: () => update({ eventIds: "" }) }] : []),
+    ...(filters.serviceLogons ? [{ key: "service-logons", label: t("eventsPage.serviceLogons"), clear: () => update({ serviceLogons: false }) }] : []),
+  ];
+
   const events = result?.events ?? [];
   const chip = (on: boolean) =>
     `rounded-md border px-2 py-1 text-xs transition-colors ${on ? "border-foreground/40 bg-muted text-foreground" : "border-border text-muted-foreground hover:text-foreground"}`;
 
   return (
     <div className="space-y-4">
-      {/* Search and filters */}
-      <div className="space-y-3">
+      {/* Search first: the one field that matters, with the time range beside it. A line below
+          separates the search and its filters from the results. */}
+      <div className="space-y-2 border-b pb-4" data-testid="events-controls">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-[16rem] flex-1">
-            <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+          <div className="relative min-w-[18rem] flex-1">
+            <Search className="absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
             <input
               value={searchInput}
               onChange={e => setSearchInput(e.target.value)}
-              onKeyDown={e => { if (e.key === "Enter") update({ q: searchInput }); }}
+              onKeyDown={e => {
+                if (e.key === "Enter") update({ q: searchInput });
+                if (e.key === "Escape" && searchInput) { setSearchInput(""); update({ q: "" }); }
+              }}
               placeholder={t("eventsPage.searchPlaceholder")}
               aria-label={t("eventsPage.search")}
               data-testid="events-search"
-              className="h-9 w-full rounded-md border bg-background pl-8 pr-3 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+              autoFocus={!fixedNode}
+              className="h-11 w-full rounded-lg border bg-background pl-10 pr-10 text-base focus:outline-none focus:ring-2 focus:ring-ring"
             />
+            {searchInput && (
+              <ClearButton label={t("eventsPage.clearSearch")} testId="events-search-clear" size="h-5 w-5"
+                onClick={() => { setSearchInput(""); update({ q: "" }); }} />
+            )}
           </div>
+          <select
+            value={filters.range}
+            onChange={e => update({ range: e.target.value as RangeKey })}
+            aria-label={t("eventsPage.range")}
+            data-testid="events-range"
+            className="h-11 rounded-lg border bg-background px-3 text-sm"
+          >
+            {RANGES.map(r => <option key={r} value={r}>{t(`eventsPage.ranges.${r}`)}</option>)}
+          </select>
+          {filters.range === "custom" && (
+            <>
+              <input type="datetime-local" value={filters.from} onChange={e => update({ from: e.target.value })}
+                aria-label={t("eventsPage.from")} className="h-11 rounded-lg border bg-background px-3 text-sm" />
+              <input type="datetime-local" value={filters.to} onChange={e => update({ to: e.target.value })}
+                aria-label={t("eventsPage.to")} className="h-11 rounded-lg border bg-background px-3 text-sm" />
+            </>
+          )}
+        </div>
+
+        {/* One quiet row: node, the Filter button with the active filters as chips, export */}
+        <div className="flex flex-wrap items-center gap-2 text-sm">
           {!fixedNode && (
             <div className="relative flex items-center gap-1">
               <input
@@ -140,32 +244,60 @@ export function EventSearch({ fixedNode, syncUrl = false }: { fixedNode?: string
                 placeholder={t("eventsPage.nodePlaceholder")}
                 aria-label={t("eventsPage.node")}
                 data-testid="events-node"
-                className="h-9 w-56 rounded-md border bg-background px-3 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+                className="h-8 w-52 rounded-md border bg-background pl-3 pr-8 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
               />
+              {nodeInput && (
+                <ClearButton label={t("eventsPage.clearNode")} testId="events-node-clear" offset="right-7"
+                  onClick={() => { setNodeInput(""); update({ node: "" }); }} />
+              )}
               <span title={t("securityEvents.nodeFilterHelp")} aria-label={t("securityEvents.nodeFilterHelp")} className="text-muted-foreground">
                 <CircleHelp className="h-4 w-4" aria-hidden="true" />
               </span>
             </div>
           )}
-          <select
-            value={filters.range}
-            onChange={e => update({ range: e.target.value as RangeKey })}
-            aria-label={t("eventsPage.range")}
-            data-testid="events-range"
-            className="h-9 rounded-md border bg-background px-2 text-sm"
-          >
-            {RANGES.map(r => <option key={r} value={r}>{t(`eventsPage.ranges.${r}`)}</option>)}
-          </select>
-          {filters.range === "custom" && (
-            <>
-              <input type="datetime-local" value={filters.from} onChange={e => update({ from: e.target.value })}
-                aria-label={t("eventsPage.from")} className="h-9 rounded-md border bg-background px-2 text-sm" />
-              <input type="datetime-local" value={filters.to} onChange={e => update({ to: e.target.value })}
-                aria-label={t("eventsPage.to")} className="h-9 rounded-md border bg-background px-2 text-sm" />
-            </>
+          <div className="relative">
+          <input
+            value={eventIdInput}
+            onChange={e => setEventIdInput(e.target.value)}
+            onKeyDown={e => { if (e.key === "Enter") update({ eventIds: normalizeEventIds(eventIdInput) }); }}
+            onBlur={() => { const ids = normalizeEventIds(eventIdInput); if (ids !== filters.eventIds) update({ eventIds: ids }); }}
+            placeholder={t("eventsPage.eventIdPlaceholder")}
+            aria-label={t("eventsPage.columns.eventId")}
+            data-testid="events-event-id"
+            inputMode="numeric"
+            className="h-8 w-40 rounded-md border bg-background pl-3 pr-8 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+          />
+          {eventIdInput && (
+            <ClearButton label={t("eventsPage.clearEventId")} testId="events-event-id-clear"
+              onClick={() => { setEventIdInput(""); update({ eventIds: "" }); }} />
           )}
+          </div>
+          <button type="button" onClick={() => setFiltersOpen(o => !o)} aria-expanded={filtersOpen} data-testid="events-filters-toggle"
+            className="flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-sm text-muted-foreground hover:text-foreground">
+            <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />{t("eventsPage.filters")}
+            {active.length > 0 && <span className="text-foreground">({active.length})</span>}
+          </button>
+          {active.map(a => (
+            <button key={a.key} type="button" onClick={a.clear} data-testid="events-active-filter"
+              className="flex h-7 items-center gap-1 rounded-md border border-foreground/30 bg-muted px-2 text-xs"
+              aria-label={t("eventsPage.removeFilter", { name: a.label })}>
+              {a.label}<X className="h-3 w-3" aria-hidden="true" />
+            </button>
+          ))}
+          <div className="ml-auto flex items-center gap-1">
+            {(["csv", "json"] as const).map(format => (
+              <button key={format} type="button" onClick={() => exportView(format)} disabled={exporting !== null}
+                data-testid={`events-export-${format}`} title={t("eventsPage.exportHelp")}
+                className="flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-sm text-muted-foreground hover:text-foreground disabled:opacity-50">
+                {exporting === format ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Download className="h-4 w-4" aria-hidden="true" />}
+                {t(`eventsPage.export.${format}`)}
+              </button>
+            ))}
+          </div>
         </div>
 
+        {filtersOpen && (
+          <div className="rounded-md border p-3" data-testid="events-filters">
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
           <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={t("eventsPage.source")}>
             <span className="mr-1 text-xs uppercase tracking-wide text-muted-foreground">{t("eventsPage.source")}</span>
@@ -201,12 +333,19 @@ export function EventSearch({ fixedNode, syncUrl = false }: { fixedNode?: string
               {t("eventsPage.highAndAbove")}
             </button>
           </div>
+          <button type="button" onClick={() => update({ eventIds: filters.eventIds === CRASH_EVENT_IDS ? "" : CRASH_EVENT_IDS })}
+            aria-pressed={filters.eventIds === CRASH_EVENT_IDS} title={t("eventsPage.crashesHelp")}
+            className={chip(filters.eventIds === CRASH_EVENT_IDS)} data-testid="events-crashes">
+            {t("eventsPage.crashes")}
+          </button>
           <label className="flex items-center gap-1.5 text-sm text-muted-foreground" title={t("eventsPage.serviceLogonsHelp")}>
             <input type="checkbox" checked={filters.serviceLogons} onChange={e => update({ serviceLogons: e.target.checked })}
               data-testid="events-service-logons" />
             {t("eventsPage.serviceLogons")}
           </label>
         </div>
+          </div>
+        )}
       </div>
 
       {/* State line: loading with cancel, search stopped, errors */}
@@ -220,10 +359,6 @@ export function EventSearch({ fixedNode, syncUrl = false }: { fixedNode?: string
           </>
         ) : error ? (
           <span className="text-red-400">{error}</span>
-        ) : result ? (
-          <span className="text-muted-foreground">
-            {t("eventsPage.rangeLine", { since: formatDateTime(result.since), until: formatDateTime(result.until) })}
-          </span>
         ) : null}
         {!loading && result?.stopped && (
           <span className="flex items-center gap-1.5 text-amber-400" data-testid="events-stopped">
@@ -243,6 +378,7 @@ export function EventSearch({ fixedNode, syncUrl = false }: { fixedNode?: string
             <TableHead className={HEAD}>{t("eventsPage.columns.source")}</TableHead>
             {!fixedNode && <TableHead className={HEAD}>{t("eventsPage.columns.node")}</TableHead>}
             <TableHead className={HEAD}>{t("eventsPage.columns.event")}</TableHead>
+            <TableHead className={HEAD}>{t("eventsPage.columns.eventId")}</TableHead>
             <TableHead className={HEAD}>{t("eventsPage.columns.user")}</TableHead>
             <TableHead className={HEAD}>{t("eventsPage.columns.details")}</TableHead>
           </TableRow>
@@ -250,7 +386,7 @@ export function EventSearch({ fixedNode, syncUrl = false }: { fixedNode?: string
         <TableBody className="border-b">
           {events.length === 0 && !loading ? (
             <TableRow className="hover:bg-transparent">
-              <TableCell colSpan={fixedNode ? 7 : 8} className="py-3 text-sm text-muted-foreground">
+              <TableCell colSpan={fixedNode ? 8 : 9} className="py-3 text-sm text-muted-foreground">
                 {filters.q || filters.node || filters.type || filters.severities.length || filters.sources.length
                   ? t("eventsPage.noMatches") : t("eventsPage.noEvents")}
               </TableCell>
@@ -275,15 +411,22 @@ export function EventSearch({ fixedNode, syncUrl = false }: { fixedNode?: string
                     </TableCell>
                   )}
                   <TableCell className={CELL}>
-                    <span>{eventLabel(t, e)}</span>
-                    {e.eventId ? <span className="ml-1.5 font-mono text-xs text-muted-foreground">{e.eventId}</span> : null}
+                    {eventLabel(t, e)}
+                  </TableCell>
+                  <TableCell className={`${CELL} font-mono tabular-nums text-muted-foreground`} data-testid="events-event-id-cell">
+                    {e.eventId ? (
+                      <button type="button" title={t("eventsPage.filterEventId", { id: String(e.eventId) })}
+                        onClick={ev => { ev.stopPropagation(); update({ eventIds: String(e.eventId) }); }} className="hover:text-foreground hover:underline">
+                        {e.eventId}
+                      </button>
+                    ) : "-"}
                   </TableCell>
                   <TableCell className={`${CELL} text-muted-foreground`}>{e.user || "-"}</TableCell>
                   <TableCell className={`${CELL} max-w-[36rem] truncate text-muted-foreground`} title={summary(e)}>{summary(e)}</TableCell>
                 </TableRow>
                 {open && (
                   <TableRow className="hover:bg-transparent">
-                    <TableCell colSpan={fixedNode ? 7 : 8} className="whitespace-normal bg-muted/20 px-8 py-3" data-testid="events-details">
+                    <TableCell colSpan={fixedNode ? 8 : 9} className="whitespace-normal bg-muted/20 px-8 py-3" data-testid="events-details">
                       {e.source === "eventlog" ? (
                         <div className="space-y-2">
                           <JsonDetails groups value={{ log: e.details.logName, provider: e.details.source, level: e.details.levelName, eventId: e.eventId }} />
@@ -293,6 +436,22 @@ export function EventSearch({ fixedNode, syncUrl = false }: { fixedNode?: string
                         <JsonDetails groups value={e.details} />
                       )}
                       {e.admin && <p className="mt-2 text-xs text-muted-foreground">{t("eventsPage.adminLogonHelp")}</p>}
+                      <div className="mt-3 flex items-center gap-3 text-xs">
+                        <button type="button" onClick={() => showAround(e)} data-testid="events-around"
+                          className="flex items-center gap-1 text-blue-400 hover:underline" title={t("eventsPage.aroundHelp")}>
+                          <Clock className="h-3.5 w-3.5" aria-hidden="true" />{t("eventsPage.around")}
+                        </button>
+                        <button type="button" onClick={() => copyEvent(`${key}:text`, eventText(t, e))} data-testid="events-copy"
+                          className="flex items-center gap-1 text-blue-400 hover:underline">
+                          {copied === `${key}:text` ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
+                          {copied === `${key}:text` ? t("eventsPage.copied") : t("eventsPage.copy")}
+                        </button>
+                        <button type="button" onClick={() => copyEvent(`${key}:json`, JSON.stringify(e, null, 2))} data-testid="events-copy-json"
+                          className="flex items-center gap-1 text-blue-400 hover:underline">
+                          {copied === `${key}:json` ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
+                          {copied === `${key}:json` ? t("eventsPage.copied") : t("eventsPage.copyJson")}
+                        </button>
+                      </div>
                     </TableCell>
                   </TableRow>
                 )}
@@ -371,4 +530,66 @@ export function summary(e: EventRow): string {
   if (e.type.startsWith("registry")) return [field(all, "key_path"), field(all, "value_name")].filter(Boolean).join(" \\ ");
   if (e.type.startsWith("network")) return [field(all, "local_address") && `${field(all, "local_address")}:${field(all, "local_port")}`, field(all, "remote_address") && `-> ${field(all, "remote_address")}:${field(all, "remote_port")}`, field(d, "process", "name")].filter(Boolean).join(" ");
   return "";
+}
+
+/** Copies text. navigator.clipboard needs a secure context (HTTPS or localhost); Octofleet often runs
+ * on plain HTTP in a LAN, so a hidden textarea with execCommand("copy") is the fallback. */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch { /* fall back below */ }
+  const area = document.createElement("textarea");
+  area.value = text;
+  area.setAttribute("readonly", "");
+  area.style.position = "fixed";
+  area.style.opacity = "0";
+  document.body.appendChild(area);
+  area.select();
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch { ok = false; }
+  area.remove();
+  return ok;
+}
+
+function flatten(value: unknown, prefix = ""): [string, string][] {
+  if (value === null || value === undefined || value === "") return [];
+  if (typeof value !== "object" || Array.isArray(value)) return [[prefix, Array.isArray(value) ? value.join(", ") : String(value)]];
+  return Object.entries(value as Record<string, unknown>).flatMap(([k, v]) => flatten(v, prefix ? `${prefix}.${k}` : k));
+}
+
+/** One event as readable text for the clipboard: the row's columns, then every detail field */
+export function eventText(t: T, e: EventRow): string {
+  const lines = [
+    `${t("eventsPage.columns.time")}: ${e.ts}`,
+    `${t("eventsPage.columns.severity")}: ${t(`eventsPage.severities.${e.severity}`)}`,
+    `${t("eventsPage.columns.source")}: ${sourceLabel(t, e)}`,
+    `${t("eventsPage.columns.node")}: ${e.hostname || e.nodeId}`,
+    `${t("eventsPage.columns.event")}: ${eventLabel(t, e)}${e.eventId ? ` (${e.eventId})` : ""}`,
+  ];
+  if (e.user) lines.push(`${t("eventsPage.columns.user")}: ${e.user}`);
+  for (const [k, v] of flatten(e.details)) lines.push(`${k}: ${v}`);
+  return lines.join("\n");
+}
+
+/** "Events around this one": this many minutes before and after */
+const AROUND_MS = 10 * 60_000;
+
+/** A Date as the datetime-local value "YYYY-MM-DDTHH:mm" in the browser's time zone */
+function localInput(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** The small x inside a text field that empties it and its filter */
+function ClearButton({ label, testId, onClick, size = "h-4 w-4", offset = "right-2" }:
+  { label: string; testId: string; onClick: () => void; size?: string; offset?: string }) {
+  return (
+    <button type="button" onClick={onClick} aria-label={label} title={label} data-testid={testId}
+      className={`absolute ${offset} top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground`}>
+      <X className={size} aria-hidden="true" />
+    </button>
+  );
 }
