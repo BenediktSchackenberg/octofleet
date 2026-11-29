@@ -30,8 +30,11 @@ export function EventSearch({ fixedNode, syncUrl = false }: { fixedNode?: string
   const [searchInput, setSearchInput] = useState("");
   const [nodeInput, setNodeInput] = useState("");
   const [result, setResult] = useState<EventSearchResult | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // The answer to which request (its key) and how it ended; loading = the current request has no answer yet.
+  // Derived instead of set in the fetch effect: no extra render per search.
+  const [settled, setSettled] = useState<{ key: string | null; error: string | null }>({ key: null, error: null });
+  // An export that failed: shown until the next search
+  const [exportError, setExportError] = useState<{ key: string | null; message: string } | null>(null);
   // Keyset paging: the cursors of the pages before this one (Newer goes back one)
   const [cursors, setCursors] = useState<(string | null)[]>([null]);
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -53,21 +56,21 @@ export function EventSearch({ fixedNode, syncUrl = false }: { fixedNode?: string
     return () => window.removeEventListener("popstate", read);
   }, [syncUrl]);
 
-  const filtersRef = useRef(filters);
-  filtersRef.current = filters;
   const update = useCallback((patch: Partial<EventFilters>) => {
-    const next = { ...filtersRef.current, ...patch };
-    filtersRef.current = next;
-    setFilters(next);
-    if (syncUrl) {
-      // replaceState like useTabParam: a filter change adds no history entry, Back leaves the page
-      const url = new URL(window.location.href);
-      const search = filtersToParams(next, url.searchParams).toString();
-      window.history.replaceState(window.history.state, "", url.pathname + (search ? `?${search}` : "") + url.hash);
-    }
+    setFilters(prev => ({ ...prev, ...patch }));
     setCursors([null]);
     setExpanded(null);
-  }, [syncUrl]);
+  }, []);
+
+  // The URL follows the filters - replaceState like useTabParam: a filter change adds no history entry,
+  // Back leaves the page. Not before the filters were read from it.
+  useEffect(() => {
+    if (!syncUrl || !ready) return;
+    const url = new URL(window.location.href);
+    const search = filtersToParams(filters, url.searchParams).toString();
+    const next = url.pathname + (search ? `?${search}` : "") + url.hash;
+    if (next !== url.pathname + url.search + url.hash) window.history.replaceState(window.history.state, "", next);
+  }, [filters, syncUrl, ready]);
 
   // Search text: after a pause once it has enough characters (Enter searches at once)
   useEffect(() => {
@@ -83,29 +86,33 @@ export function EventSearch({ fixedNode, syncUrl = false }: { fixedNode?: string
   }, [nodeInput, filters.node, fixedNode, update]);
 
   const cursor = cursors[cursors.length - 1];
+  const requestKey = ready ? JSON.stringify([filters, cursor, fixedNode ?? null]) : null;
+  const loading = requestKey !== null && settled.key !== requestKey;
+  const error = (settled.key === requestKey ? settled.error : null)
+    ?? (exportError && exportError.key === requestKey ? exportError.message : null);
 
   useEffect(() => {
-    if (!ready) return;
+    if (requestKey === null) return;
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
-    setLoading(true);
-    setError(null);
     const query = apiQuery(filters, { cursor, fixedNode });
     apiClient.richGet<EventSearchResult>(`/events/search?${query}`, { signal: controller.signal, showErrorToast: false })
       .then(res => {
         if (controller.signal.aborted) return;
         if (res.ok && res.data) setResult(res.data);
-        else setError(res.error || t("eventsPage.loadFailed"));
-        setLoading(false);
+        setSettled({ key: requestKey, error: res.ok && res.data ? null : res.error || t("eventsPage.loadFailed") });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setSettled({ key: requestKey, error: t("eventsPage.loadFailed") });
       });
     return () => controller.abort();
-  }, [ready, filters, cursor, fixedNode, t]);
+    // requestKey changes exactly when filters, cursor or fixedNode do
+  }, [requestKey, filters, cursor, fixedNode, t]);
 
   const cancel = () => {
     abortRef.current?.abort();
-    setLoading(false);
-    setError(t("eventsPage.cancelled"));
+    setSettled({ key: requestKey, error: t("eventsPage.cancelled") });
   };
 
   const toggleSource = (s: EventSource) =>
@@ -115,7 +122,13 @@ export function EventSearch({ fixedNode, syncUrl = false }: { fixedNode?: string
 
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [eventIdInput, setEventIdInput] = useState(filters.eventIds);
-  useEffect(() => { setEventIdInput(filters.eventIds); }, [filters.eventIds]);
+  // the field follows the filter when it changes elsewhere (URL, chip, quick filter): adjusted while rendering,
+  // React's pattern for state that follows a prop (no effect, no extra render)
+  const [eventIdsShown, setEventIdsShown] = useState(filters.eventIds);
+  if (eventIdsShown !== filters.eventIds) {
+    setEventIdsShown(filters.eventIds);
+    setEventIdInput(filters.eventIds);
+  }
   const [copied, setCopied] = useState<string | null>(null);
   const [exporting, setExporting] = useState<"csv" | "json" | null>(null);
 
@@ -152,7 +165,7 @@ export function EventSearch({ fixedNode, syncUrl = false }: { fixedNode?: string
       query.set("format", format);
       const res = await fetch(`${API_URL}/api/v1/events/export?${query}`, { headers: getAuthHeader() });
       if (!res.ok) {
-        setError(t("eventsPage.exportFailed"));
+        setExportError({ key: requestKey, message: t("eventsPage.exportFailed") });
         return;
       }
       const blob = await res.blob();
@@ -170,7 +183,7 @@ export function EventSearch({ fixedNode, syncUrl = false }: { fixedNode?: string
       a.remove();
       URL.revokeObjectURL(url);
     } catch {
-      setError(t("eventsPage.exportFailed"));
+      setExportError({ key: requestKey, message: t("eventsPage.exportFailed") });
     } finally {
       setExporting(null);
     }
