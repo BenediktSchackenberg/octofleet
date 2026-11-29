@@ -34,6 +34,10 @@ public class AutoUpdater : BackgroundService
     // Check interval (default: 6 hours)
     private readonly TimeSpan _checkInterval = TimeSpan.FromHours(6);
     
+    // How long the agent waits for the update script to stop the service before it gives up
+    // waiting and keeps running the current version (the script stops it within seconds)
+    private static readonly TimeSpan UpdateScriptTimeout = TimeSpan.FromMinutes(10);
+
     // Current version
     private readonly string _currentVersion;
     
@@ -186,7 +190,8 @@ public class AutoUpdater : BackgroundService
         var tempDir = Path.Combine(Path.GetTempPath(), "OctofleetUpdate");
         var zipPath = Path.Combine(tempDir, $"OctofleetAgent-v{version}.zip");
         var extractPath = Path.Combine(tempDir, "extract");
-        
+        Process? script;
+
         try
         {
             // Cleanup temp dir
@@ -238,22 +243,46 @@ public class AutoUpdater : BackgroundService
                 WindowStyle = ProcessWindowStyle.Hidden
             };
             
-            Process.Start(psi);
-            
-            // Give the script time to start before we exit
-            await Task.Delay(2000, ct);
-            
-            // Exit the current process - the script will restart the service
-            Environment.Exit(0);
+            script = Process.Start(psi)
+                ?? throw new InvalidOperationException("powershell.exe did not start");
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Update failed");
             ConsoleUI.Log("ERR", $"Update failed: {ex.Message}");
-            
+
             // Cleanup on failure
             try { Directory.Delete(tempDir, true); }
             catch (Exception cleanupEx) { _logger.LogDebug("Update folder {Folder} not deleted: {Error}", tempDir, cleanupEx.Message); }
+            return;
+        }
+
+        // The script stops this service with Stop-Service, so Windows records a normal stop, and it
+        // starts the new version itself. The agent must not end its own process here: an exit
+        // without a stop request makes the Service Control Manager log event 7031 ("terminated
+        // unexpectedly"), count a failure and run its recovery restart, which races the script
+        // copying the new files. Keep running until the stop request cancels the wait; the
+        // update folder stays, the script reads its files from there.
+        using (script)
+        {
+            try
+            {
+                await script.WaitForExitAsync(ct).WaitAsync(UpdateScriptTimeout, ct);
+                _logger.LogWarning(
+                    "The update script ended (exit code {Code}) without stopping the agent: version {Version} " +
+                    "was not installed, the agent keeps running {Current}. Details in update.log; next check in {Hours} h",
+                    script.ExitCode, version, _currentVersion, _checkInterval.TotalHours);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                // The script is stopping the service: the normal way to end an update.
+            }
+            catch (TimeoutException)
+            {
+                _logger.LogWarning(
+                    "The update script has not stopped the agent after {Minutes} min; the agent keeps running {Current}. " +
+                    "Details in update.log", UpdateScriptTimeout.TotalMinutes, _currentVersion);
+            }
         }
     }
     
@@ -546,10 +575,11 @@ try {{
     }} catch {{}}
 }}
 
-# Cleanup (delayed to allow log review)
+# Cleanup (delayed to allow log review): only this update's folder (script, ZIP, extracted files).
+# Its parent is the system temp folder, which belongs to every other program on the machine.
 Start-Sleep -Seconds 10
 try {{
-    Remove-Item -Path (Split-Path $PSScriptRoot -Parent) -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -Path $PSScriptRoot -Recurse -Force -ErrorAction SilentlyContinue
 }} catch {{}}
 ";
         
