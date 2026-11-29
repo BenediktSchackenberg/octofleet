@@ -40,8 +40,8 @@ ALLOWED_TABLES: Dict[str, Dict[str, str]] = {
         "disks": "jsonb", "updated_at": "timestamptz",
     },
     "network_current": {
-        "node_id": "uuid", "adapters": "jsonb",
-        "dns_servers": "jsonb", "updated_at": "timestamptz",
+        "node_id": "uuid", "adapters": "jsonb", "connections": "jsonb",
+        "listening_ports": "jsonb", "updated_at": "timestamptz",
     },
     "physical_disks": {
         "node_id": "uuid", "disk_number": "integer", "model": "text",

@@ -26,11 +26,12 @@ LINUX_NETWORK = {
          "addresses": [{"family": "inet", "address": "127.0.0.1", "prefixlen": 8}]},
         {"name": "br-1", "mac": "8a:f4:5c:f7:0c:31", "mtu": 1500, "state": "UP",
          "addresses": [{"family": "inet", "address": "172.18.0.1", "prefixlen": 16}]},
-        {"name": "eth0", "mac": "00:15:5d:00:00:01", "mtu": 1500, "state": "UP",
+        {"name": "eth0", "mac": "00:15:5d:00:00:01", "mtu": 1500, "state": "UP", "speedMbps": 1000,
          "addresses": [{"family": "inet", "address": "10.0.0.4", "prefixlen": 24},
                        {"family": "inet6", "address": "fe80::1", "prefixlen": 64}]},
         {"name": "veth1a2b", "mac": "aa:bb:cc:dd:ee:ff", "mtu": 1500, "state": "UP", "addresses": []},
-        {"name": "eth1", "mac": "00:15:5d:00:00:02", "mtu": 9000, "state": "DOWN", "addresses": []},
+        {"name": "eth1", "mac": "00:15:5d:00:00:02", "mtu": 9000, "state": "DOWN", "speedMbps": -1,
+         "addresses": []},
     ],
     "defaultGateway": "10.0.0.1",
     "dnsServers": ["10.0.0.2", "10.0.0.3"],
@@ -77,6 +78,9 @@ class StoreTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(eth0["macAddress"], "00:15:5d:00:00:01")
         self.assertEqual(eth0["ipv4Addresses"], [{"address": "10.0.0.4", "prefixLength": 24}])
         self.assertEqual(eth0["ipv6Addresses"], ["fe80::1"])
+        self.assertEqual(eth0["speedMbps"], 1000)
+        self.assertIsNone(adapters[0]["speedMbps"])  # an older agent sends no speed
+        self.assertIsNone(adapters[2]["speedMbps"])  # -1: link down
         # the gateway and DNS servers belong to the adapter whose network holds the gateway
         self.assertEqual((eth0["gateways"], eth0["dnsServers"]), (["10.0.0.1"], ["10.0.0.2", "10.0.0.3"]))
         self.assertEqual((adapters[0]["gateways"], adapters[0]["dnsServers"]), ([], []))

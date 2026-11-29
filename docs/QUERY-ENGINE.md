@@ -57,7 +57,7 @@ Queries are JSON objects with the following structure:
 |-------|------------|
 | `nodes` | hostname, node_id, os_name, os_version, is_online, last_seen, agent_version |
 | `hardware_current` | node_id, cpu, ram, gpu, mainboard, disks (JSONB) |
-| `network_current` | node_id, adapters, dns_servers (JSONB) |
+| `network_current` | node_id, adapters, connections, listening_ports (JSONB; the DNS servers are in each adapter's `dnsServers`) |
 | `physical_disks` | node_id, disk_number, model, media_type, size_gb, health_status |
 
 ### Software

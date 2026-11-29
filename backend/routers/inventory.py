@@ -497,8 +497,8 @@ _LINUX_SKIP_PREFIXES = ("veth",)
 
 
 def linux_network_adapters(net: Dict[str, Any]) -> list:
-    """The Linux agent's network section (collect_network: `ip -j addr` interfaces, the default
-    gateway, the resolv.conf name servers) as adapters in the Windows agent's NetworkCollector format,
+    """The Linux agent's network section (collect_network: `ip -j addr` interfaces with their link
+    speed, the default gateway, the name servers) as adapters in the Windows agent's NetworkCollector format,
     so network_current holds one format. The gateway and DNS servers go to the adapter whose IPv4
     network holds the gateway (the first adapter with an IPv4 address if none does)."""
     gateway = (net.get("defaultGateway") or "").strip()
@@ -515,6 +515,7 @@ def linux_network_adapters(net: Dict[str, Any]) -> list:
             "status": {"UP": "Up", "DOWN": "Down", "LOWERLAYERDOWN": "Down"}.get(state, state.title() or None),
             "macAddress": iface.get("mac"),
             "mtu": iface.get("mtu"),
+            "speedMbps": iface["speedMbps"] if isinstance(iface.get("speedMbps"), int) and iface["speedMbps"] > 0 else None,
             "ipv4Addresses": [{"address": a["address"], "prefixLength": a.get("prefixlen")}
                               for a in addresses if a.get("family") == "inet"],
             "ipv6Addresses": [a["address"] for a in addresses if a.get("family") == "inet6"],
