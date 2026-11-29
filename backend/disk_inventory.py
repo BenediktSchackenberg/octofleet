@@ -65,16 +65,33 @@ SYSTEM_PARTITION_FULL_PERCENT = 90
 _PARTITION_NAMES = {"efi": "EFI system", "systemReserved": "System Reserved"}
 
 
-def system_partition_issues(disks) -> list[dict]:
+def system_partition_issues(disks, bios=None) -> list[dict]:
     """Problems of one Windows node's system partitions and WinRE, as structured issues:
-    kind recoveryLow (the recovery partition WinRE is on - or any, when the agent could not tell where
-    WinRE is - has less than RECOVERY_MIN_FREE_MB free), systemPartitionFull (EFI or System Reserved
-    over SYSTEM_PARTITION_FULL_PERCENT used), winreDisabled."""
+    kind efiMissing (a UEFI machine whose partition list has no EFI system partition: Windows boots
+    from it, and boot manager, Secure Boot and firmware updates write to it), msrMissing / msrMultiple
+    (the disk with the ESP has no or several Microsoft Reserved Partitions; only from agents whose list
+    includes MSRs, systemPartitionsVersion >= 2), recoveryLow (the
+    recovery partition WinRE is on - or any, when the agent could not tell where WinRE is - has less
+    than RECOVERY_MIN_FREE_MB free), systemPartitionFull (EFI or System Reserved over
+    SYSTEM_PARTITION_FULL_PERCENT used), winreDisabled."""
     if not isinstance(disks, dict):
         return []
     winre = disks.get("winre") if isinstance(disks.get("winre"), dict) else {}
     winre_known = winre.get("location") is not None
     issues = []
+    parts = disks.get("systemPartitions")
+    # Only when the agent sent a partition list (older agents send none) and the firmware is UEFI
+    if isinstance(parts, list) and isinstance(bios, dict) and bios.get("isUefi") is True \
+            and not any(isinstance(p, dict) and p.get("role") == "efi" for p in parts):
+        issues.append({"kind": "efiMissing", "severity": "critical"})
+    if isinstance(parts, list) and (disks.get("systemPartitionsVersion") or 1) >= 2:
+        listed = [p for p in parts if isinstance(p, dict)]
+        for disk in sorted({p.get("diskNumber") for p in listed if p.get("role") == "efi" and p.get("diskNumber") is not None}):
+            msr = [p for p in listed if p.get("role") == "msr" and p.get("diskNumber") == disk]
+            if not msr:
+                issues.append({"kind": "msrMissing", "diskNumber": disk, "severity": "warning"})
+            elif len(msr) > 1:
+                issues.append({"kind": "msrMultiple", "diskNumber": disk, "count": len(msr), "severity": "info"})
     for part in disks.get("systemPartitions") or []:
         if not isinstance(part, dict):
             continue

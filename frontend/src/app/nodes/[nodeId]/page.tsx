@@ -37,7 +37,7 @@ import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
 import { hwNumber, hwText } from "@/lib/hardware";
-import { RECOVERY_MIN_FREE_MB, systemPartitionRows, volumeRows, winreState } from "@/lib/volumes";
+import { RECOVERY_MIN_FREE_MB, partitionWarningKey, systemPartitionNotes, systemPartitionRows, volumeRows, winreState } from "@/lib/volumes";
 import { adapterRows } from "@/lib/network";
 import { useRecentlyOpened } from "@/hooks/useRecentlyOpened";
 import { NodeRemovalBanner, RemoveNodeButton } from "@/components/node-removal";
@@ -124,6 +124,37 @@ const COOKIE_CATEGORIES: Record<string, string> = {
 function firewallProfiles(profiles: unknown): [string, { enabled?: boolean | null }][] {
   if (Array.isArray(profiles)) return profiles.map((p: any) => [String(p?.name ?? "?"), p]);
   return Object.entries((profiles as Record<string, { enabled?: boolean }>) || {});
+}
+
+type SecureBootCerts = {
+  kek2023?: boolean | null; windowsUefiCa2023?: boolean | null; pca2011Revoked?: boolean | null;
+  uefiCa2023Status?: string | null; bootManager?: { version?: string | null; issuer?: string | null } | null;
+} | null | undefined;
+
+/** The 2011 -> 2023 certificate rollout: what the firmware holds and Windows' status (unknown rows are left out) */
+function SecureBootCertificateRows({ t, certs }: { t: (key: string, vars?: Record<string, string | number>) => string; certs: SecureBootCerts }) {
+  if (!certs) return null;
+  const yesNo = (v: boolean | null | undefined) => (v === true ? t("common.yes") : v === false ? t("common.no") : null);
+  const bm = certs.bootManager;
+  return (
+    <>
+      <InfoRow label={t("nodeDetail.secureBoot.kek2023")} value={yesNo(certs.kek2023)} />
+      <InfoRow label={t("nodeDetail.secureBoot.db2023")} value={yesNo(certs.windowsUefiCa2023)} />
+      <InfoRow label={t("nodeDetail.secureBoot.pca2011Revoked")} value={yesNo(certs.pca2011Revoked)} />
+      <InfoRow label={t("nodeDetail.secureBoot.updateStatus")} value={certs.uefiCa2023Status} />
+      <InfoRow label={t("nodeDetail.secureBoot.bootManager")} value={bm?.issuer ? `${bm.issuer}${bm.version ? ` (${bm.version})` : ""}` : null} />
+    </>
+  );
+}
+
+function secureBootIssueText(t: (key: string, vars?: Record<string, string | number>) => string, issue: { kind: string; status?: string; error?: string }): string {
+  switch (issue.kind) {
+    case "secureBootCerts2011": return t("hardwareFleet.issueSecureBootCerts2011");
+    case "secureBootUpdatePending": return t("hardwareFleet.issueSecureBootUpdatePending", { status: issue.status ?? "?" });
+    case "secureBootUpdateError": return t("hardwareFleet.issueSecureBootUpdateError", { error: issue.error ?? "?" });
+    case "bootManager2011": return t("hardwareFleet.issueBootManager2011");
+    default: return issue.kind;
+  }
 }
 
 function InfoRow({ label, value }: { label: string; value: string | null | undefined }) {
@@ -916,13 +947,15 @@ export default function NodeDetailPage() {
                           {systemPartitions.map((part, i) => (
                             <TableRow key={`p${i}`}>
                               <TableCell>
-                                <span className="block">{t(`nodeDetail.partition.${part.role}`)}</span>
+                                <span className="block" title={part.role === "msr" ? t("nodeDetail.partition.msr") : undefined}>
+                                  {t(part.role === "msr" ? "nodeDetail.partition.msrShort" : `nodeDetail.partition.${part.role}`)}
+                                </span>
                                 <span className="block text-xs text-muted-foreground">
                                   {[part.fileSystem, part.holdsWinre ? "WinRE" : null].filter(Boolean).join(" · ")}{/* i18n-ignore */}
                                 </span>
                                 {part.warning && (
                                   <span className="block text-xs text-amber-500">
-                                    {part.warning === "recoveryLow" ? t("nodeDetail.partition.recoveryLow", { min: RECOVERY_MIN_FREE_MB }) : t("nodeDetail.partition.full")}
+                                    {t(partitionWarningKey(part.warning) ?? "", { min: RECOVERY_MIN_FREE_MB, disk: part.diskNumber ?? 0 })}
                                   </span>
                                 )}
                               </TableCell>
@@ -933,6 +966,11 @@ export default function NodeDetailPage() {
                           ))}
                         </TableBody>
                       </Table>
+                      {systemPartitionNotes(hwData.disks, hwData.bios).map((note) => (
+                        <p key={`${note.kind}${note.diskNumber ?? ""}`} className="mt-3 text-sm text-amber-500">
+                          {t(`nodeDetail.partition.${note.kind}`, { disk: note.diskNumber ?? 0 })}
+                        </p>
+                      ))}
                       {winre && (
                         <p className="mt-3 text-sm">
                           <span className="text-muted-foreground">{t("nodeDetail.winre.title")}: </span>
@@ -1483,6 +1521,30 @@ export default function NodeDetailPage() {
                     </>
                   ) : (
                     <p className="text-muted-foreground">{t("nodeDetail.noData")}</p>
+                  )}
+                </CardContent>
+              </Card>
+
+              <Card data-testid="secure-boot-card">
+                <CardHeader><CardTitle className="flex items-center gap-2"><ShieldCheck className={TITLE_ICON} aria-hidden="true" />Secure Boot</CardTitle></CardHeader>{/* i18n-ignore */}
+                <CardContent className="space-y-2">
+                  {secData.secureBoot == null && !secData.secureBootCertificates ? (
+                    <p className="text-muted-foreground">{t("nodeDetail.noData")}</p>
+                  ) : (
+                    <>
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">{t("common.status")}</span>
+                        <Badge variant={secData.secureBoot ? "default" : "secondary"}>
+                          {secData.secureBoot ? t("nodeDetail.secureBoot.on") : t("nodeDetail.secureBoot.off")}
+                        </Badge>
+                      </div>
+                      <SecureBootCertificateRows t={t} certs={secData.secureBootCertificates} />
+                      {(secData.secureBootIssues ?? []).map((issue: { kind: string; status?: string; error?: string }) => (
+                        <p key={issue.kind} className="text-sm text-amber-500" data-testid="secure-boot-issue">
+                          {secureBootIssueText(t, issue)}
+                        </p>
+                      ))}
+                    </>
                   )}
                 </CardContent>
               </Card>

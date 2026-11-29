@@ -937,6 +937,7 @@
     }
   },
   "nodeDetail": {
+    "secureBoot": { "on": "Activado", "off": "Desactivado", "kek2023": "Certificado KEK 2023", "db2023": "Windows UEFI CA 2023", "pca2011Revoked": "Administradores de arranque de 2011 revocados", "updateStatus": "Actualización de certificados", "bootManager": "Administrador de arranque firmado por" },
     "copy": {
       "copied": "¡Copiado!",
       "title": "Copiar al portapapeles",
@@ -1008,6 +1009,12 @@
     "drive": "Unidad",
     "volumeAlso": "también {paths}",
     "partition": {
+      "msrShort": "MSR",
+      "msrMultiple": "Varias particiones reservadas de Microsoft en el disco {disk}",
+      "msrMissing": "El disco del sistema GPT {disk} no tiene partición reservada de Microsoft (MSR)",
+      "efiMissing": "Sistema UEFI sin partición del sistema EFI: el arranque y las actualizaciones de Secure Boot la necesitan",
+      "note": "Aviso",
+      "msr": "Partición reservada de Microsoft (MSR)",
       "efi": "Partición del sistema EFI",
       "systemReserved": "Reservado para el sistema",
       "recovery": "Partición de recuperación",
@@ -1496,6 +1503,13 @@
     "close": "Cerrar"
   },
   "hardwareFleet": {
+    "issueEfiMissing": "Sistema UEFI sin partición del sistema EFI (el arranque y las actualizaciones de Secure Boot la necesitan)",
+    "issueMsrMissing": "El disco del sistema GPT {disk} no tiene partición reservada de Microsoft (MSR)",
+    "issueMsrMultiple": "El disco del sistema GPT {disk} tiene {count} particiones reservadas de Microsoft",
+    "issueSecureBootCerts2011": "Secure Boot solo tiene los certificados de 2011 (caducados en 2026): no hay actualizaciones nuevas del administrador de arranque ni de revocaciones",
+    "issueSecureBootUpdatePending": "Actualización de certificados de Secure Boot: {status}",
+    "issueSecureBootUpdateError": "Error en la actualización de certificados de Secure Boot ({error})",
+    "issueBootManager2011": "El administrador de arranque sigue firmado con el certificado de 2011",
     "title": "Resumen del hardware de la flota",
     "nodesRecorded": "{count} nodos registrados",
     "loading": "Cargando el resumen de hardware…",

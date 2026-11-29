@@ -3,11 +3,11 @@ using System.Xml.Linq;
 namespace OctofleetAgent.Service.Inventory;
 
 /// <summary>A partition Windows needs that has no drive letter: the EFI system partition (UEFI), the
-/// System Reserved partition (BIOS/MBR) or a recovery partition. Sizes in MB: they are a few hundred MB,
+/// Microsoft Reserved Partition (MSR, GPT), the System Reserved partition (BIOS/MBR) or a recovery partition. Sizes in MB: they are a few hundred MB,
 /// GB would round them away.</summary>
 public class SystemPartitionInfo
 {
-    /// <summary>efi | systemReserved | recovery</summary>
+    /// <summary>efi | msr | systemReserved | recovery</summary>
     public string Role { get; set; } = "";
     public int DiskNumber { get; set; }
     public int PartitionNumber { get; set; }
@@ -43,6 +43,11 @@ public static class SystemPartitions
 {
     public const string EfiGptType = "{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}";
     public const string RecoveryGptType = "{de94bba4-06d1-4d40-a16a-bfd50179d6ac}";
+    /// <summary>Microsoft Reserved Partition: no file system, 16 MB (128 MB on older Windows), after the ESP</summary>
+    public const string MsrGptType = "{e3c9e316-0b5c-4db8-817d-f92df00215ae}";
+    /// <summary>Version of the partition list: 2 lists MSR partitions too, so the server can tell a missing MSR
+    /// from an agent that does not report it</summary>
+    public const int ListVersion = 2;
     /// <summary>MBR partition type of a hidden recovery partition (0x27)</summary>
     public const int MbrRecoveryType = 0x27;
 
@@ -51,6 +56,7 @@ public static class SystemPartitions
         var gpt = p.GptType?.Trim().ToLowerInvariant();
         if (gpt == EfiGptType) return "efi";
         if (gpt == RecoveryGptType) return "recovery";
+        if (gpt == MsrGptType) return "msr";
         if (string.IsNullOrEmpty(gpt) || gpt == "{00000000-0000-0000-0000-000000000000}")
         {
             if (p.MbrType == MbrRecoveryType) return "recovery";

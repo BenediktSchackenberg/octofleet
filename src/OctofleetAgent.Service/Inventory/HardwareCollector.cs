@@ -75,6 +75,8 @@ public class DiskResult
     public List<VolumeInfo> Volumes { get; set; } = new();
     /// <summary>EFI, System Reserved and recovery partitions (no drive letter, so not in Volumes)</summary>
     public List<SystemPartitionInfo> SystemPartitions { get; set; } = new();
+    /// <summary>2: the list includes MSR partitions (SystemPartitions.ListVersion)</summary>
+    public int SystemPartitionsVersion { get; set; } = OctofleetAgent.Service.Inventory.SystemPartitions.ListVersion;
     public WinreInfo? Winre { get; set; }
 }
 

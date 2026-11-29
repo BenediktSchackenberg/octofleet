@@ -10,6 +10,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from auth import require_user_permission
 from dependencies import get_db, not_found, verify_api_key
 from disk_inventory import distinct_volumes, health_state, physical_disks, system_partition_issues
+from secure_boot import ISSUE_TEXTS as SECURE_BOOT_TEXTS
+from secure_boot import secure_boot_issues
 
 router = APIRouter(tags=["Hardware"])
 
@@ -19,9 +21,11 @@ async def get_hardware_fleet(db: asyncpg.Pool = Depends(get_db)):
     """Hardware fleet overview for the Hardware dashboard page"""
     async with db.acquire() as conn:
         rows = await conn.fetch("""
-            SELECT h.node_id, n.hostname, h.cpu, h.ram, h.disks, h.gpu, h.mainboard, h.bios, h.virtualization, h.updated_at
+            SELECT h.node_id, n.hostname, h.cpu, h.ram, h.disks, h.gpu, h.mainboard, h.bios, h.virtualization, h.updated_at,
+                   s.secure_boot, s.secure_boot_certs
             FROM hardware_current h
             JOIN nodes n ON n.id = h.node_id
+            LEFT JOIN security_current s ON s.node_id = h.node_id
         """)
         
         node_count = len(rows)
@@ -77,10 +81,17 @@ async def get_hardware_fleet(db: asyncpg.Pool = Depends(get_db)):
                         })
                 
                 # EFI, System Reserved, recovery partition and WinRE (Windows): own rules, not the volume ones
-                texts = {"recoveryLow": "Recovery partition has {freeMB} MB free (WinRE updates need 250 MB)",
+                texts = {"efiMissing": "UEFI system without an EFI system partition (boot and Secure Boot updates need it)",
+                         "msrMissing": "GPT system disk {diskNumber} has no Microsoft Reserved Partition (MSR)",
+                         "msrMultiple": "GPT system disk {diskNumber} has {count} Microsoft Reserved Partitions",
+                         "recoveryLow": "Recovery partition has {freeMB} MB free (WinRE updates need 250 MB)",
                          "systemPartitionFull": "{name} partition is {usedPercent}% full",
                          "winreDisabled": "Windows Recovery Environment is disabled"}
-                for found in system_partition_issues(disks):
+                bios = r["bios"] or {}
+                if isinstance(bios, str):
+                    try: bios = json.loads(bios)
+                    except ValueError: bios = {}
+                for found in system_partition_issues(disks, bios):
                     issues.append({"nodeId": node_id, "hostname": hostname,
                                    "issue": texts[found["kind"]].format(**{k: v for k, v in found.items() if k != "kind"}),
                                    **found})
@@ -125,6 +136,16 @@ async def get_hardware_fleet(db: asyncpg.Pool = Depends(get_db)):
                         "wearLevel": pd.get("wearLevel"),
                         "powerOnHours": pd.get("powerOnHours"),
                     })
+
+            # Secure Boot certificate rollout (firmware): with the partitions under "update readiness"
+            certs = r.get("secure_boot_certs")
+            if isinstance(certs, str):
+                try: certs = json.loads(certs)
+                except ValueError: certs = None
+            for found in secure_boot_issues(r.get("secure_boot"), certs):
+                issues.append({"nodeId": node_id, "hostname": hostname,
+                               "issue": SECURE_BOOT_TEXTS[found["kind"]].format(**{k: v for k, v in found.items() if k != "kind"}),
+                               **found})
         
         total_tb = total_size_gb / 1024
         used_tb = used_size_gb / 1024

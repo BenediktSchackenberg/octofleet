@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Microsoft.Win32;
 using System.Management;
 using System.Text.Json;
 
@@ -93,6 +94,8 @@ public class SecureBootInfo
     public bool Supported { get; set; }
     public bool Enabled { get; set; }
     public string? Reason { get; set; }
+    /// <summary>The 2011 -> 2023 certificate rollout (UEFI only): firmware stores, servicing state, boot manager</summary>
+    public SecureBootCertificatesInfo? Certificates { get; set; }
 }
 
 // E1-07: Local Admin Info
@@ -601,7 +604,8 @@ public static class SecurityCollector
             return new SecureBootInfo
             {
                 Supported = true,
-                Enabled = output.Equals("True", StringComparison.OrdinalIgnoreCase)
+                Enabled = output.Equals("True", StringComparison.OrdinalIgnoreCase),
+                Certificates = GetSecureBootCertificates(),
             };
         }
         catch (Exception ex)
@@ -610,6 +614,119 @@ public static class SecurityCollector
             return new SecureBootInfo { Supported = false };
         }
     }
+
+    // The Secure Boot stores as Get-SecureBootUEFI returns them (EFI_SIGNATURE_LISTs, base64 in one call),
+    // Windows' servicing state of the 2023 rollout from the registry, and the signer of the boot manager the
+    // OS keeps for the ESP. Read only: the agent never sets AvailableUpdates and never mounts the ESP.
+    private static SecureBootCertificatesInfo GetSecureBootCertificates()
+    {
+        var info = new SecureBootCertificatesInfo();
+        var stores = new Dictionary<string, byte[]?> { ["PK"] = null, ["KEK"] = null, ["db"] = null, ["dbx"] = null };
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = "powershell.exe",
+                Arguments = "-NoProfile -Command \"$o = [ordered]@{}; foreach ($s in 'PK','KEK','db','dbx') { " +
+                            "try { $o[$s] = [Convert]::ToBase64String((Get-SecureBootUEFI -Name $s).Bytes) } " +
+                            "catch { $o[$s] = $null; $o[$s + 'Error'] = $_.Exception.Message } }; $o | ConvertTo-Json -Compress\"",
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true
+            };
+            var run = ProcessRunner.Run(psi);
+            if (run != null && !string.IsNullOrWhiteSpace(run.Stdout))
+            {
+                using var json = JsonDocument.Parse(run.Stdout);
+                foreach (var store in stores.Keys.ToList())
+                {
+                    if (json.RootElement.TryGetProperty(store, out var value) && value.ValueKind == JsonValueKind.String)
+                        stores[store] = Convert.FromBase64String(value.GetString()!);
+                    if (json.RootElement.TryGetProperty(store + "Error", out var error) && error.ValueKind == JsonValueKind.String)
+                        info.Errors.Add($"{store}: {error.GetString()}");
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            info.Errors.Add($"Get-SecureBootUEFI: {ex.Message}");
+        }
+        SecureBootCertificates.Evaluate(info, stores);
+
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\SecureBoot");
+            info.AvailableUpdates = AsLong(key?.GetValue("AvailableUpdates"));
+            using var servicing = key?.OpenSubKey("Servicing");
+            info.UefiCa2023Status = servicing?.GetValue("UEFICA2023Status") as string;
+            info.UefiCa2023Error = AsLong(servicing?.GetValue("UEFICA2023Error"));
+            info.WindowsUefiCa2023Capable = AsLong(servicing?.GetValue("WindowsUEFICA2023Capable"));
+            info.ConfidenceLevel = servicing?.GetValue("ConfidenceLevel") as string;
+        }
+        catch (Exception ex)
+        {
+            info.Errors.Add($"registry: {ex.Message}");
+        }
+
+        // The boot manager that boots: the one on the ESP, read through its volume GUID path - no drive letter,
+        // no mountvol (the agent runs as SYSTEM, which may read it). Only when that fails the copies Windows
+        // keeps: boot\EFI_EX (the 2023 one, once staged) and boot\EFI (the 2011 one stays there).
+        var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        var candidates = new List<(string Label, string Path)>();
+        var esp = EspVolumePath();
+        if (esp != null)
+            candidates.Add(("ESP: EFI\\Microsoft\\Boot\\bootmgfw.efi", System.IO.Path.Combine(esp, "EFI", "Microsoft", "Boot", "bootmgfw.efi")));
+        candidates.Add(("boot\\EFI_EX\\bootmgfw_EX.efi", System.IO.Path.Combine(windows, "boot", "EFI_EX", "bootmgfw_EX.efi")));
+        candidates.Add(("boot\\EFI\\bootmgfw.efi", System.IO.Path.Combine(windows, "boot", "EFI", "bootmgfw.efi")));
+        var tried = new List<string>();
+        foreach (var (label, bootManager) in candidates)
+        {
+            try
+            {
+                var bytes = File.ReadAllBytes(bootManager);
+                var version = FileVersionInfo.GetVersionInfo(bootManager).FileVersion?.Split(' ')[0];
+                // the signatures embedded in the file (not the catalog Windows checks system files against)
+                info.BootManager = SecureBootCertificates.BootManager(version, SecureBootCertificates.SignatureIssuers(bytes));
+                info.BootManager.Path = label;
+                if (tried.Count > 0) info.BootManager.Error = "not readable: " + string.Join("; ", tried);
+                break;
+            }
+            catch (Exception ex)
+            {
+                tried.Add($"{label} ({ex.Message})");
+            }
+        }
+        if (info.BootManager == null && tried.Count > 0)
+            info.BootManager = new SecureBootBootManager { Error = "not readable: " + string.Join("; ", tried) };
+        return info;
+    }
+
+    /// <summary>The EFI system partition's volume path (\\?\Volume{...}\): Win32_Volume.SystemVolume is the ESP on UEFI</summary>
+    private static string? EspVolumePath()
+    {
+        try
+        {
+            using var searcher = Wmi.Searcher(@"root\cimv2", "SELECT DeviceID FROM Win32_Volume WHERE SystemVolume = TRUE");
+            foreach (System.Management.ManagementObject volume in searcher.Get())
+            {
+                var id = volume["DeviceID"] as string;
+                if (!string.IsNullOrEmpty(id)) return id;
+            }
+        }
+        catch
+        {
+            // no WMI answer: the copies below are read instead
+        }
+        return null;
+    }
+
+    private static long? AsLong(object? value) => value switch
+    {
+        int i => (uint)i,   // REG_DWORD comes back as a signed int
+        long l => l,
+        _ => null,
+    };
 
     // App Control for Business (WDAC) and VBS/HVCI/Credential Guard share Win32_DeviceGuard. Every probe below
     // fails soft: a missing class (older Windows), a missing tool or no access leaves its fields null ("unknown").

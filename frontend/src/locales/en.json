@@ -937,6 +937,7 @@
     }
   },
   "nodeDetail": {
+    "secureBoot": { "on": "On", "off": "Off", "kek2023": "KEK 2023 certificate", "db2023": "Windows UEFI CA 2023", "pca2011Revoked": "2011 boot managers revoked", "updateStatus": "Certificate update", "bootManager": "Boot manager signed by" },
     "copy": {
       "copied": "Copied!",
       "title": "Copy to clipboard",
@@ -1008,6 +1009,12 @@
     "drive": "Drive",
     "volumeAlso": "also {paths}",
     "partition": {
+      "msrShort": "MSR",
+      "msrMultiple": "Several Microsoft Reserved Partitions on disk {disk}",
+      "msrMissing": "GPT system disk {disk} has no Microsoft Reserved Partition (MSR)",
+      "efiMissing": "UEFI system without an EFI system partition - boot and Secure Boot updates need it",
+      "note": "Note",
+      "msr": "Microsoft Reserved Partition (MSR)",
       "efi": "EFI system partition",
       "systemReserved": "System Reserved",
       "recovery": "Recovery partition",
@@ -1496,6 +1503,13 @@
     "close": "Close"
   },
   "hardwareFleet": {
+    "issueEfiMissing": "UEFI system without an EFI system partition (boot and Secure Boot updates need it)",
+    "issueMsrMissing": "GPT system disk {disk} has no Microsoft Reserved Partition (MSR)",
+    "issueMsrMultiple": "GPT system disk {disk} has {count} Microsoft Reserved Partitions",
+    "issueSecureBootCerts2011": "Secure Boot has only the 2011 certificates (expired 2026): no new boot manager or revocation updates",
+    "issueSecureBootUpdatePending": "Secure Boot certificate update: {status}",
+    "issueSecureBootUpdateError": "Secure Boot certificate update failed ({error})",
+    "issueBootManager2011": "Boot manager still signed with the 2011 certificate",
     "title": "Hardware fleet overview",
     "nodesRecorded": "{count} nodes recorded",
     "loading": "Loading hardware overview…",

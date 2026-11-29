@@ -131,6 +131,15 @@ export interface SecurityData {
   appLocker?: AppLockerData | null;
   vbs?: VbsData | null;
   audit?: AuditData | null;
+  /** Windows agent: the Secure Boot certificate rollout (2011 -> 2023) and the issues the backend finds in it */
+  secureBootCertificates?: {
+    kek2023?: boolean | null; windowsUefiCa2023?: boolean | null; microsoftUefiCa2023?: boolean | null;
+    pca2011Revoked?: boolean | null; uefiCa2023Status?: string | null; uefiCa2023Error?: number | null;
+    availableUpdates?: number | null; bootManager?: { version?: string | null; issuer?: string | null; signed2011?: boolean | null } | null;
+    certificates?: { store: string; name: string; owner: string; notAfter?: string | null }[];
+    errors?: string[];
+  } | null;
+  secureBootIssues?: { kind: string; severity: string; status?: string; error?: string }[];
   data?: {
     antivirus?: { name?: string; enabled?: boolean; upToDate?: boolean };
     firewall?: { enabled?: boolean; profiles?: Record<string, boolean> };
