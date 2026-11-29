@@ -652,31 +652,56 @@ public static class SecurityCollector
             info.Errors.Add($"registry: {ex.Message}");
         }
 
-        // The boot managers Windows keeps for the ESP: boot\EFI (the 2011-signed one stays there) and, once
-        // the 2023 one is staged, boot\EFI_EX (as TSS reads them). The ESP itself is not mounted.
+        // The boot manager that boots: the one on the ESP, read through its volume GUID path - no drive letter,
+        // no mountvol (the agent runs as SYSTEM, which may read it). Only when that fails the copies Windows
+        // keeps: boot\EFI_EX (the 2023 one, once staged) and boot\EFI (the 2011 one stays there).
         var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
-        var bootManagers = new[]
-        {
-            Path.Combine(windows, "boot", "EFI_EX", "bootmgfw_EX.efi"),
-            Path.Combine(windows, "boot", "EFI", "bootmgfw.efi"),
-        };
-        foreach (var bootManager in bootManagers.Where(File.Exists))
+        var candidates = new List<(string Label, string Path)>();
+        var esp = EspVolumePath();
+        if (esp != null)
+            candidates.Add(("ESP: EFI\\Microsoft\\Boot\\bootmgfw.efi", System.IO.Path.Combine(esp, "EFI", "Microsoft", "Boot", "bootmgfw.efi")));
+        candidates.Add(("boot\\EFI_EX\\bootmgfw_EX.efi", System.IO.Path.Combine(windows, "boot", "EFI_EX", "bootmgfw_EX.efi")));
+        candidates.Add(("boot\\EFI\\bootmgfw.efi", System.IO.Path.Combine(windows, "boot", "EFI", "bootmgfw.efi")));
+        var tried = new List<string>();
+        foreach (var (label, bootManager) in candidates)
         {
             try
             {
+                var bytes = File.ReadAllBytes(bootManager);
                 var version = FileVersionInfo.GetVersionInfo(bootManager).FileVersion?.Split(' ')[0];
-                // every signature, nested ones included (CreateFromSignedFile shows only the first)
-                info.BootManager = SecureBootCertificates.BootManager(version,
-                    SecureBootCertificates.SignatureIssuers(File.ReadAllBytes(bootManager)));
-                info.BootManager.Path = bootManager.Substring(windows.Length).TrimStart('\\');
-                break;   // the EFI_EX one when it exists: it is the one Windows puts on the ESP
+                // the signatures embedded in the file (not the catalog Windows checks system files against)
+                info.BootManager = SecureBootCertificates.BootManager(version, SecureBootCertificates.SignatureIssuers(bytes));
+                info.BootManager.Path = label;
+                if (tried.Count > 0) info.BootManager.Error = "not readable: " + string.Join("; ", tried);
+                break;
             }
             catch (Exception ex)
             {
-                info.BootManager = new SecureBootBootManager { Error = ex.Message };
+                tried.Add($"{label} ({ex.Message})");
             }
         }
+        if (info.BootManager == null && tried.Count > 0)
+            info.BootManager = new SecureBootBootManager { Error = "not readable: " + string.Join("; ", tried) };
         return info;
+    }
+
+    /// <summary>The EFI system partition's volume path (\\?\Volume{...}\): Win32_Volume.SystemVolume is the ESP on UEFI</summary>
+    private static string? EspVolumePath()
+    {
+        try
+        {
+            using var searcher = Wmi.Searcher(@"root\cimv2", "SELECT DeviceID FROM Win32_Volume WHERE SystemVolume = TRUE");
+            foreach (System.Management.ManagementObject volume in searcher.Get())
+            {
+                var id = volume["DeviceID"] as string;
+                if (!string.IsNullOrEmpty(id)) return id;
+            }
+        }
+        catch
+        {
+            // no WMI answer: the copies below are read instead
+        }
+        return null;
     }
 
     private static long? AsLong(object? value) => value switch
