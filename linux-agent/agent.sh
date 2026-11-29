@@ -561,20 +561,42 @@ EOF
 
 collect_network() {
     local interfaces="[]"
-    
+    local sys_net="${SYS_NET_DIR:-/sys/class/net}"
+
+    # Link speed per interface in Mb/s, as the Windows agent sends it (speedMbps). The kernel gives
+    # -1 or an error for virtual interfaces and links that are down: those get no speed.
+    local speeds="{}" f s n
+    for f in "$sys_net"/*/speed; do
+        s=$(cat "$f" 2>/dev/null) || continue
+        [[ "$s" =~ ^[0-9]+$ && "$s" -gt 0 ]] || continue
+        n=${f%/speed}; n=${n##*/}
+        speeds=$(jq -c --arg n "$n" --argjson s "$s" '. + {($n): $s}' <<< "$speeds")
+    done
+
     if command -v ip &>/dev/null; then
-        interfaces=$(ip -j addr show 2>/dev/null | jq '[.[] | {
+        interfaces=$(ip -j addr show 2>/dev/null | jq --argjson speeds "$speeds" '[.[] | {
             name: .ifname,
             mac: .address,
             mtu: .mtu,
             state: .operstate,
+            speedMbps: ($speeds[.ifname] // null),
             addresses: [.addr_info[]? | {family: .family, address: .local, prefixlen: .prefixlen}]
         }]' 2>/dev/null || echo '[]')
     fi
-    
+
     local default_gateway=$(ip route show default 2>/dev/null | awk '/default/ {print $3; exit}' || echo "")
-    local dns_servers=$(grep -oP '(?<=nameserver ).+' /etc/resolv.conf 2>/dev/null | jq -R -s 'split("\n") | map(select(. != ""))' || echo '[]')
-    
+
+    # With systemd-resolved, resolv.conf names only its local stub (127.0.0.53, 127.0.0.54);
+    # the servers it really asks are in its own copy.
+    local servers
+    servers=$(grep -oP '(?<=^nameserver )\S+' "${RESOLV_CONF:-/etc/resolv.conf}" 2>/dev/null)
+    if [[ -n "$servers" ]] && ! grep -qvE '^127\.0\.0\.5[34]$' <<< "$servers"; then
+        local upstream
+        upstream=$(grep -oP '(?<=^nameserver )\S+' "${RESOLVED_CONF:-/run/systemd/resolve/resolv.conf}" 2>/dev/null)
+        [[ -n "$upstream" ]] && servers="$upstream"
+    fi
+    local dns_servers=$(printf '%s\n' "$servers" | jq -R -s -c 'split("\n") | map(select(. != ""))' 2>/dev/null || echo '[]')
+
     cat << EOF
 {
     "interfaces": $interfaces,
