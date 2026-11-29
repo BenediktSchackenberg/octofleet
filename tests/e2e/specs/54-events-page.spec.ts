@@ -81,6 +81,18 @@ test('events page: search, filters in the URL, paging, old pages redirect', asyn
   await page.goto(`/events?node=${host}&source=eventlog`, { waitUntil: 'domcontentloaded' });
   await rows.first().locator('td').first().click();
   await expect(page.getByText('The Spooler service terminated unexpectedly').last()).toBeVisible();
+  // the quick filters set their event IDs: reboots and shutdowns (1074 says who restarted)
+  await page.goto(`/events?node=${host}`, { waitUntil: 'domcontentloaded' });
+  await page.getByTestId('events-filters-toggle').click();
+  await page.getByTestId('events-reboots').click();
+  await expect(page).toHaveURL(/event_id=1074%2C1076%2C6005%2C6006%2C6008%2C41/);
+  await expect(page.getByTestId('events-active-filter')).toHaveText(['Reboots and shutdowns']);
+  await expect(rows).toHaveCount(0);
+  await page.getByTestId('events-crashes').click();
+  await expect(page.getByTestId('events-active-filter')).toHaveText(['Crashes']);
+  await expect(rows).toHaveCount(1);   // 7031: the Spooler service terminated unexpectedly
+  await page.goto(`/events?node=${host}&source=eventlog`, { waitUntil: 'domcontentloaded' });
+  await rows.first().locator('td').first().click();
   // the event ID is a column of its own and a filter
   await expect(rows.first().getByTestId('events-event-id-cell')).toHaveText('7031');
   await page.goto(`/events?node=${host}&event_id=7031`, { waitUntil: 'domcontentloaded' });

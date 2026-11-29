@@ -3173,6 +3173,8 @@
     "range": "{from}-{to} de {total}"
   },
   "eventsPage": {
+    "reboots": "Reinicios y apagados",
+    "rebootsHelp": "Reinicios y apagados: 1074 (planificado, con proceso, usuario y motivo), 1076, 6005 (inicio), 6006 (apagado correcto), 6008 y 41 (inesperado)",
     "clearSearch": "Borrar la búsqueda",
     "clearNode": "Borrar el filtro de nodo",
     "clearEventId": "Borrar el filtro de ID de evento",

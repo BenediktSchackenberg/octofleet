@@ -3173,6 +3173,8 @@
     "range": "{from}-{to} von {total}"
   },
   "eventsPage": {
+    "reboots": "Neustarts und Herunterfahren",
+    "rebootsHelp": "Neustarts und Herunterfahren: 1074 (geplant, mit Prozess, Benutzer und Grund), 1076, 6005 (Start), 6006 (sauberes Herunterfahren), 6008 und 41 (unerwartet)",
     "clearSearch": "Suche leeren",
     "clearNode": "Node-Filter leeren",
     "clearEventId": "Ereignis-ID-Filter leeren",

@@ -48,6 +48,17 @@ export interface EventFilters {
  * reboot (Kernel-Power 41) and shutdown (6008) */
 export const CRASH_EVENT_IDS = "1000,1001,1026,7031,7034,41,6008";
 
+/** Windows event IDs of reboots and shutdowns: planned shutdown or restart with process, user and reason
+ * (User32 1074), the reason given after an unexpected shutdown (1076), the event log starting at boot
+ * (6005) and stopping at a clean shutdown (6006), the unexpected ones (6008, Kernel-Power 41) */
+export const REBOOT_EVENT_IDS = "1074,1076,6005,6006,6008,41";
+
+/** The event ID quick filters of the Filter panel, by their text key */
+export const EVENT_ID_PRESETS = [
+  { key: "crashes", ids: CRASH_EVENT_IDS },
+  { key: "reboots", ids: REBOOT_EVENT_IDS },
+] as const;
+
 /** "1000, 1001 7031" -> "1000,1001,7031"; anything that is not an ID 0-65535 is dropped */
 export function normalizeEventIds(value: string): string {
   const ids = value.split(/[\s,;]+/).filter(v => /^\d{1,5}$/.test(v) && Number(v) <= 65535);
