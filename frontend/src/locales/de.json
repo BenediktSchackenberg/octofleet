@@ -3229,6 +3229,10 @@
     "eventIdPlaceholder": "Ereignis-ID, z. B. 1000, 1001",
     "crashes": "Abstürze",
     "crashesHelp": "Abstürze und unerwartete Stopps: 1000, 1001, 1026, 7031, 7034, 41, 6008",
+    "securityChanges": "Sicherheitsänderungen",
+    "securityChangesHelp": "Änderungen aus dem Windows-Sicherheitsprotokoll: 1102 Protokoll gelöscht, 4719 Überwachungsrichtlinie, 4720-4726 Konten und Kennwörter, 4728/4729, 4732/4733, 4756/4757 Gruppenmitglieder, 4740 Sperrung, 4697 Dienst installiert, 4698 geplante Aufgabe erstellt",
+    "byAgent": "Octofleet-Agent",
+    "byAgentHelp": "Vom Octofleet-Agent gestartet (seine Inventarisierung, Jobs) oder von einem Prozess, den er gestartet hat",
     "filterEventId": "Nur Ereignis-ID {id} anzeigen",
     "filters": "Filter",
     "removeFilter": "Filter {name} entfernen",
@@ -3270,7 +3274,7 @@
       "service": "Dienste",
       "eventlog_system": "Systemprotokoll",
       "eventlog_application": "Anwendungsprotokoll",
-      "eventlog_security": "Sicherheitsprotokoll (Überwachungsfehler)",
+      "eventlog_security": "Sicherheitsprotokoll (Überwachungsfehler und Änderungen)",
       "file": "Dateiänderungen"
     },
     "severity": "Schweregrad",
@@ -3291,7 +3295,7 @@
     "stopped": "Suche gestoppt - Zeitraum oder Nodes eingrenzen ({sources} dauerte zu lange; Ergebnisse können fehlen).",
     "noEvents": "Keine Ereignisse in diesem Zeitraum.",
     "noMatches": "Keine Ereignisse passen in diesem Zeitraum zu den Filtern.",
-    "securityLogHint": "Aus dem Windows-Sicherheitsprotokoll leitet der Agent nur Überwachungsfehler weiter (fehlgeschlagene Anmeldungen und andere fehlgeschlagene Zugriffe). Anmeldungen und Prozessstarts - auch die Prozessstarts, die Windows als Ereignis 4688 protokolliert - stehen unter Sicherheitssensoren.",
+    "securityLogHint": "Aus dem Windows-Sicherheitsprotokoll leitet der Agent Überwachungsfehler (fehlgeschlagene Anmeldungen und andere fehlgeschlagene Zugriffe) und sicherheitsrelevante Änderungen weiter (Protokoll gelöscht, Überwachungsrichtlinie, Konten und Gruppenmitglieder, Sperrungen, neue Dienste und geplante Aufgaben) - soweit Windows sie überwacht. Anmeldungen und Prozessstarts - auch die Prozessstarts, die Windows als Ereignis 4688 protokolliert - stehen unter Sicherheitssensoren.",
     "columns": {
       "time": "Zeit",
       "severity": "Schweregrad",

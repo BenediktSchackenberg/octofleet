@@ -3229,6 +3229,10 @@
     "eventIdPlaceholder": "ID de evento, p. ej. 1000, 1001",
     "crashes": "Bloqueos",
     "crashesHelp": "Bloqueos y paradas inesperadas: 1000, 1001, 1026, 7031, 7034, 41, 6008",
+    "securityChanges": "Cambios de seguridad",
+    "securityChangesHelp": "Cambios del registro de seguridad de Windows: 1102 registro borrado, 4719 directiva de auditoría, 4720-4726 cuentas y contraseñas, 4728/4729, 4732/4733, 4756/4757 miembros de grupos, 4740 bloqueo, 4697 servicio instalado, 4698 tarea programada creada",
+    "byAgent": "Agente de Octofleet",
+    "byAgentHelp": "Iniciado por el agente de Octofleet (su inventario, trabajos) o por un proceso que inició",
     "filterEventId": "Mostrar solo el ID de evento {id}",
     "filters": "Filtros",
     "removeFilter": "Quitar filtro {name}",
@@ -3270,7 +3274,7 @@
       "service": "Servicios",
       "eventlog_system": "Registro del sistema",
       "eventlog_application": "Registro de aplicaciones",
-      "eventlog_security": "Registro de seguridad (errores de auditoría)",
+      "eventlog_security": "Registro de seguridad (errores de auditoría y cambios)",
       "file": "Cambios de archivos"
     },
     "severity": "Gravedad",
@@ -3291,7 +3295,7 @@
     "stopped": "Búsqueda detenida - acote el intervalo o los nodos ({sources} tardó demasiado; pueden faltar resultados).",
     "noEvents": "No hay eventos en este intervalo.",
     "noMatches": "Ningún evento coincide con los filtros en este intervalo.",
-    "securityLogHint": "Del registro de seguridad de Windows el agente reenvía solo los errores de auditoría (inicios de sesión fallidos y otros accesos fallidos). Los inicios de sesión y de procesos - también los inicios de procesos que Windows registra como evento 4688 - están en Sensores de seguridad.",
+    "securityLogHint": "Del registro de seguridad de Windows el agente reenvía los errores de auditoría (inicios de sesión fallidos y otros accesos fallidos) y los cambios de seguridad (registro borrado, directiva de auditoría, cuentas y miembros de grupos, bloqueos, servicios y tareas programadas nuevos) - en la medida en que Windows los audita. Los inicios de sesión y de procesos - también los inicios de procesos que Windows registra como evento 4688 - están en Sensores de seguridad.",
     "columns": {
       "time": "Hora",
       "severity": "Gravedad",

@@ -3229,6 +3229,10 @@
     "eventIdPlaceholder": "Event ID, e.g. 1000, 1001",
     "crashes": "Crashes",
     "crashesHelp": "Crashes and unexpected stops: 1000, 1001, 1026, 7031, 7034, 41, 6008",
+    "securityChanges": "Security changes",
+    "securityChangesHelp": "Changes from the Windows Security log: 1102 log cleared, 4719 audit policy, 4720-4726 accounts and passwords, 4728/4729, 4732/4733, 4756/4757 group members, 4740 lockout, 4697 service installed, 4698 scheduled task created",
+    "byAgent": "Octofleet agent",
+    "byAgentHelp": "Started by the Octofleet agent (its inventory, jobs) or by a process it started",
     "filterEventId": "Show only event ID {id}",
     "filters": "Filters",
     "removeFilter": "Remove filter {name}",
@@ -3270,7 +3274,7 @@
       "service": "Services",
       "eventlog_system": "System log",
       "eventlog_application": "Application log",
-      "eventlog_security": "Security log (failure audits)",
+      "eventlog_security": "Security log (failure audits and changes)",
       "file": "File changes"
     },
     "severity": "Severity",
@@ -3291,7 +3295,7 @@
     "stopped": "Search stopped - narrow the time or the nodes ({sources} took too long; results may be missing).",
     "noEvents": "No events in this time range.",
     "noMatches": "No events match the filters in this time range.",
-    "securityLogHint": "From the Windows Security log the agent forwards only failure audits (failed logons and other failed access). Logons and process starts - also the process starts Windows records as event 4688 - are under Security sensors.",
+    "securityLogHint": "From the Windows Security log the agent forwards failure audits (failed logons and other failed access) and security changes (log cleared, audit policy, accounts and group members, lockouts, new services and scheduled tasks) - as far as Windows audits them. Logons and process starts - also the process starts Windows records as event 4688 - are under Security sensors.",
     "columns": {
       "time": "Time",
       "severity": "Severity",

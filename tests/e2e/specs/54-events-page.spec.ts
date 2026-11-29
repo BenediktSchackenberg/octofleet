@@ -3,13 +3,57 @@ import { API_URL, getAuthHeaders } from './helpers';
 
 // The Events page: one list of security events, the Windows event log and file audit, filters in
 // the URL, keyset paging (Older / Newer), and the old pages redirect with their filter.
-// The Windows Security log type says it holds failure audits only, and where logons and processes are
+// The Windows Security log type says it holds failure audits and security changes, and where logons and processes are
 test('events page: the Security log type says what it holds', async ({ page }) => {
   await page.goto('/events', { waitUntil: 'domcontentloaded' });
   await page.evaluate(() => localStorage.setItem('locale', 'en'));
   await page.goto(`/events?type=eventlog.security&node=E2E-NO-SUCH-NODE-${Date.now()}`, { waitUntil: 'domcontentloaded' });
-  await expect(page.getByTestId('events-security-log-hint')).toContainText('only failure audits');
+  await expect(page.getByTestId('events-security-log-hint')).toContainText('failure audits');
+  await expect(page.getByTestId('events-security-log-hint')).toContainText('security changes');
   await expect(page.getByTestId('events-security-log-hint')).toContainText('Security sensors');
+});
+
+// A process start taken from Security event 4688 shows that event ID, a process the agent started says so,
+// and the quick filter "Security changes" finds an account created (4720) from the Security log
+test('events page: 4688 as event ID, processes of the agent, Security changes', async ({ page, request }) => {
+  const host = `E2E-SEC-${Date.now()}`;
+  const headers = { ...(await getAuthHeaders()), 'Content-Type': 'application/json' };
+  expect((await request.post(`${API_URL}/api/v1/inventory/system`, {
+    headers, data: { hostname: host, nodeId: host, os: { name: 'Microsoft Windows Server 2025 Standard' } },
+  })).ok()).toBeTruthy();
+  const now = Date.now();
+  const events = [
+    { event_type: 'process.create', node_id: host, timestamp: new Date(now - 3 * 60_000).toISOString(), user: { username: 'SYSTEM' },
+      process: { name: 'powershell.exe', command_line: 'powershell.exe -NoProfile -Command Get-MpComputerStatus' },
+      metadata: { event_id: 4688, log: 'Security', started_by: 'Octofleet agent' } },
+    { event_type: 'process.create', node_id: host, timestamp: new Date(now - 2 * 60_000).toISOString(), user: { username: 'admin' },
+      process: { name: 'notepad.exe' }, metadata: { event_id: 4688, log: 'Security' } },
+  ];
+  expect((await request.post(`${API_URL}/api/v1/ingest/events/normalized`, { headers, data: { events } })).ok()).toBeTruthy();
+  expect((await request.post(`${API_URL}/api/v1/nodes/${host}/eventlog`, {
+    headers, data: { events: [{ logName: 'Security', eventId: 4720, level: 4, levelName: 'SuccessAudit', source: 'Microsoft-Windows-Security-Auditing',
+      message: 'A user account was created.', timestamp: new Date(now - 60_000).toISOString() }] },
+  })).ok()).toBeTruthy();
+
+  await page.goto('/events', { waitUntil: 'domcontentloaded' });
+  await page.evaluate(() => localStorage.setItem('locale', 'en'));
+  await page.goto(`/events?node=${host}`, { waitUntil: 'domcontentloaded' });
+  const rows = page.getByTestId('events-row');
+  await expect(rows).toHaveCount(3);
+  const notepad = rows.filter({ hasText: 'notepad.exe' });
+  const agent = rows.filter({ hasText: 'Get-MpComputerStatus' });
+  await expect(notepad.getByTestId('events-event-id-cell')).toHaveText('4688');
+  await expect(agent.getByTestId('events-event-id-cell')).toHaveText('4688');
+  await expect(agent.getByTestId('events-by-agent')).toHaveText('Octofleet agent');
+  await expect(notepad.getByTestId('events-by-agent')).toHaveCount(0);
+  await agent.getByTestId('events-source').click();
+  await expect(page.getByTestId('events-details')).toContainText('Octofleet agent');
+
+  // the quick filter: only the Security log change
+  await page.goto(`/events?node=${host}&event_id=1102,4719,4720,4722,4723,4724,4725,4726,4728,4729,4732,4733,4756,4757,4740,4697,4698`, { waitUntil: 'domcontentloaded' });
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('A user account was created');
+  await expect(page.getByTestId('events-active-filter')).toHaveText(['Security changes']);
 });
 
 test('events page: search, filters in the URL, paging, old pages redirect', async ({ page, request }) => {

@@ -14,7 +14,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { JsonDetails } from "@/components/JsonDetails";
 import {
   apiQuery, EMPTY_FILTERS, EVENT_ID_PRESETS, normalizeEventIds, EVENT_SOURCES, EVENT_TYPE_GROUPS, filtersFromParams, filtersToParams,
-  RANGES, SEARCH_PAUSE_MS, searchReady, SEVERITIES, severityAndAbove,
+  RANGES, SEARCH_PAUSE_MS, searchReady, SEVERITIES, severityAndAbove, startedByAgent,
   type EventFilters, type EventRow, type EventSearchResult, type EventSource, type RangeKey, type Severity,
 } from "@/lib/event-search";
 
@@ -437,6 +437,11 @@ export function EventSearch({ fixedNode, syncUrl = false }: { fixedNode?: string
                   )}
                   <TableCell className={CELL}>
                     {eventLabel(t, e)}
+                    {startedByAgent(e) && (
+                      <span className="ml-2 text-xs text-muted-foreground" title={t("eventsPage.byAgentHelp")} data-testid="events-by-agent">
+                        {t("eventsPage.byAgent")}
+                      </span>
+                    )}
                   </TableCell>
                   <TableCell className={`${CELL} font-mono tabular-nums text-muted-foreground`} data-testid="events-event-id-cell">
                     {e.eventId ? (

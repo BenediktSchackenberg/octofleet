@@ -53,11 +53,27 @@ export const CRASH_EVENT_IDS = "1000,1001,1026,7031,7034,41,6008";
  * (6005) and stopping at a clean shutdown (6006), the unexpected ones (6008, Kernel-Power 41) */
 export const REBOOT_EVENT_IDS = "1074,1076,6005,6006,6008,41";
 
+/** Windows event IDs of the security changes the agent forwards from the Security log (its
+ * EventLogQueries allowlist): log cleared (1102), audit policy changed (4719), accounts created, enabled,
+ * disabled, deleted and passwords changed or reset (4720-4726), group members added or removed (4728/4729
+ * global, 4732/4733 local, 4756/4757 universal), lockout (4740), service installed (4697), scheduled task
+ * created (4698) */
+export const SECURITY_CHANGE_EVENT_IDS = "1102,4719,4720,4722,4723,4724,4725,4726,4728,4729,4732,4733,4756,4757,4740,4697,4698";
+
 /** The event ID quick filters of the Filter panel, by their text key */
 export const EVENT_ID_PRESETS = [
   { key: "crashes", ids: CRASH_EVENT_IDS },
   { key: "reboots", ids: REBOOT_EVENT_IDS },
+  { key: "securityChanges", ids: SECURITY_CHANGE_EVENT_IDS },
 ] as const;
+
+/** A process event of a process the Octofleet agent started (or one of its processes started): the agent
+ * says so in the metadata, so its own PowerShell runs are not taken for someone's activity */
+export function startedByAgent(e: Pick<EventRow, "source" | "details">): boolean {
+  if (e.source !== "security") return false;
+  const meta = e.details?.metadata;
+  return !!meta && typeof meta === "object" && (meta as Record<string, unknown>).started_by === "Octofleet agent";
+}
 
 /** "1000, 1001 7031" -> "1000,1001,7031"; anything that is not an ID 0-65535 is dropped */
 export function normalizeEventIds(value: string): string {
