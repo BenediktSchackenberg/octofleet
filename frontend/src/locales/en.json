@@ -1757,6 +1757,7 @@
     "search": "Search name, description or command line...",
     "export": "Export CSV",
     "exportHelp": "The services shown (filter and search applied) with all fields as CSV",
+    "clearSearch": "Clear the search",
     "exportFailed": "The browser did not save the file.",
     "details": "Details",
     "commandLine": "Command line",

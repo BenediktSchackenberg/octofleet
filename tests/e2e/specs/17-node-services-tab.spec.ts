@@ -92,7 +92,14 @@ test('Services tab shows the host process, expands to the command line and expor
   await search.fill('netsvcs');
   await expect(panel.getByText('Schedule', { exact: true })).toBeVisible();
   await expect(panel.getByText('Dnscache', { exact: true })).toHaveCount(0);
-  await search.fill('');
+  // the x empties the search, and so does Esc
+  await panel.getByTestId('services-search-clear').click();
+  await expect(search).toHaveValue('');
+  await expect(panel.getByText('Dnscache', { exact: true })).toBeVisible();
+  await search.fill('netsvcs');
+  await search.press('Escape');
+  await expect(search).toHaveValue('');
+  await expect(panel.getByTestId('services-search-clear')).toHaveCount(0);
 
   // expand: the full command line and the description
   await panel.getByRole('row').filter({ hasText: 'Dnscache' }).getByTestId('service-expand').click();
