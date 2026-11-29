@@ -158,7 +158,7 @@ File audit provides real-time monitoring of file system changes across your flee
 
 ### Viewing File Activity
 
-- **Event stream:** `GET /api/v1/events/files` - Raw file events with timestamps, paths, and operation types
+- **Events page:** Secure → Events with the source *File audit* (see [Events](EVENTS.md)); API `GET /api/v1/events/search?source=file` or `GET /api/v1/events/files`
 - **Activity dashboard:** `GET /api/v1/security/activity/files` - Aggregated file activity with charts
 - **Node-level:** File events are visible on each node's detail page
 

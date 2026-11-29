@@ -12,6 +12,7 @@ import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 import event_counts
+import event_search
 import monitoring_defaults
 import retention
 from app.db.nodes import os_build_from
@@ -410,6 +411,42 @@ async def query_events(
             d["payload"] = _parse_json_fields({"payload": d.get("payload", {})}).get("payload", {})
             events.append(d)
         return {"events": events, "total": min(count, EVENT_COUNT_CAP), "total_capped": count > EVENT_COUNT_CAP}
+
+
+async def resolve_exact_node_first(conn, value: str) -> list:
+    """The Events page's node filter: a name without * or ? that is exactly a node's name (node ID
+    or hostname, not case-sensitive, HOST$ = HOST) means that node; otherwise as resolve_node_filter
+    (part of the name). Typing a full name would else also match every longer name (srv-1 ->
+    srv-10 ... srv-1999) and read all their events."""
+    name, _ = node_filter_pattern(value)
+    if name is not None and "*" not in name and "?" not in name:
+        rows = await conn.fetch(
+            "SELECT node_id, hostname FROM nodes WHERE lower(node_id) = lower($1) OR lower(hostname) = lower($1)", name)
+        if rows:
+            return sorted({v for r in rows for v in (r["node_id"], r["hostname"]) if v} | {name})
+    return await resolve_node_filter(conn, value)
+
+
+@router.get("/api/v1/events/search", dependencies=[Depends(require_user_permission("eventlog:read"))])
+async def search_events(
+    q: str = None, source: str = None, type: str = None, severity: str = None, node: str = None,
+    since: str = None, until: str = None, service_logons: bool = False,
+    cursor: str = None, limit: int = Query(event_search.DEFAULT_LIMIT, ge=1, le=event_search.MAX_LIMIT),
+    timeout_ms: int = Query(event_search.STATEMENT_TIMEOUT_MS, ge=1, le=event_search.STATEMENT_TIMEOUT_MS),
+):
+    """All event sources in one list, newest first (the Events page). See event_search.py.
+    `timeout_ms` can only lower the statement timeout per source."""
+    try:
+        filters = event_search.parse_filters(q=q, source=source, type=type, severity=severity,
+                                             since=since, until=until, service_logons=service_logons)
+        position = event_search.decode_cursor(cursor)
+    except event_search.SearchError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    pool = get_pool()
+    if node and node.strip():
+        async with pool.acquire() as conn:
+            filters.node_names = await resolve_exact_node_first(conn, node)
+    return await event_search.search(pool, filters, position, limit, timeout_ms)
 
 
 @router.get("/api/v1/events/files", dependencies=[Depends(require_user_permission("eventlog:read"))])

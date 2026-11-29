@@ -118,7 +118,8 @@
       "findings": "{count} hallazgos de seguridad"
     },
     "fleetUpdates": "Actualizaciones de la flota",
-    "linuxRules": "Reglas de aprobación de Linux"
+    "linuxRules": "Reglas de aprobación de Linux",
+    "events": "Eventos"
   },
   "auth": {
     "login": "Iniciar sesión",
@@ -3106,5 +3107,102 @@
   },
   "listPager": {
     "range": "{from}-{to} de {total}"
+  },
+  "eventsPage": {
+    "title": "Eventos",
+    "description": "Eventos de seguridad, el registro de eventos de Windows y la auditoría de archivos de todos los nodos en una lista, los más recientes primero.",
+    "search": "Buscar eventos",
+    "searchPlaceholder": "Buscar texto, p. ej. un proceso, usuario, ruta o ID de evento (Intro o 3 caracteres)",
+    "node": "Nodo",
+    "nodePlaceholder": "Nodo (* y ? como comodines)",
+    "range": "Intervalo",
+    "from": "Desde",
+    "to": "Hasta",
+    "ranges": {
+      "1h": "Última hora",
+      "24h": "Últimas 24 horas",
+      "7d": "Últimos 7 días",
+      "30d": "Últimos 30 días",
+      "custom": "Intervalo propio"
+    },
+    "source": "Origen",
+    "sources": {
+      "security": "Seguridad",
+      "eventlog": "Registro de eventos de Windows",
+      "file": "Auditoría de archivos"
+    },
+    "type": "Tipo",
+    "allTypes": "Todos los tipos",
+    "types": {
+      "logon": "Inicios de sesión",
+      "process": "Procesos",
+      "network": "Red",
+      "registry": "Registro",
+      "service": "Servicios",
+      "eventlog_system": "Registro del sistema",
+      "eventlog_application": "Registro de aplicaciones",
+      "eventlog_security": "Registro de seguridad",
+      "file": "Cambios de archivos"
+    },
+    "severity": "Gravedad",
+    "severities": {
+      "critical": "Crítica",
+      "high": "Alta",
+      "medium": "Media",
+      "low": "Baja",
+      "info": "Info"
+    },
+    "highAndAbove": "Alta o superior",
+    "serviceLogons": "Incluir inicios de sesión de servicios",
+    "serviceLogonsHelp": "Inicios de sesión de SYSTEM, LOCAL SERVICE y NETWORK SERVICE como servicio (4624 tipo 5) y sus privilegios especiales (4672): unas 1.900 filas al día por servidor Windows, ocultas salvo que esto esté activado.",
+    "searching": "Buscando...",
+    "cancelled": "Búsqueda cancelada.",
+    "loadFailed": "No se pudieron cargar los eventos.",
+    "rangeLine": "{since} a {until}",
+    "stopped": "Búsqueda detenida - acote el intervalo o los nodos ({sources} tardó demasiado; pueden faltar resultados).",
+    "noEvents": "No hay eventos en este intervalo.",
+    "noMatches": "Ningún evento coincide con los filtros en este intervalo.",
+    "columns": {
+      "time": "Hora",
+      "severity": "Gravedad",
+      "node": "Nodo",
+      "event": "Evento",
+      "user": "Usuario",
+      "details": "Detalles"
+    },
+    "page": "Página {page}",
+    "newer": "Más recientes",
+    "older": "Más antiguos",
+    "adminLogonHelp": "Un inicio de sesión (4624) y los privilegios especiales asignados en él (4672), mostrados como una fila.",
+    "labels": {
+      "adminLogon": "Inicio de sesión (con privilegios de administrador)",
+      "logon_success": "Inicio de sesión",
+      "logon_failed": "Inicio de sesión fallido",
+      "logon_logoff": "Cierre de sesión",
+      "logon_explicit_creds": "Inicio de sesión con credenciales explícitas",
+      "logon_special_privs": "Privilegios especiales",
+      "process_create": "Proceso iniciado",
+      "process_terminate": "Proceso terminado",
+      "network_connect": "Conexión abierta",
+      "network_close": "Conexión cerrada",
+      "network_listen": "Puerto a la escucha",
+      "registry_value_set": "Valor del registro establecido",
+      "registry_key_create": "Clave del registro creada",
+      "registry_key_delete": "Clave del registro eliminada",
+      "registry_drift": "Desviación del registro",
+      "service_install": "Servicio instalado",
+      "service_remove": "Servicio eliminado",
+      "service_start": "Servicio iniciado",
+      "service_stop": "Servicio detenido",
+      "service_config_change": "Servicio modificado",
+      "eventlog_system": "Registro del sistema",
+      "eventlog_application": "Registro de aplicaciones",
+      "eventlog_security": "Registro de seguridad",
+      "file_write": "Archivo escrito",
+      "file_create": "Archivo creado",
+      "file_delete": "Archivo eliminado",
+      "file_rename": "Archivo renombrado",
+      "file_read": "Archivo leído"
+    }
   }
 }

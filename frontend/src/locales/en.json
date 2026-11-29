@@ -118,7 +118,8 @@
       "findings": "{count} security findings"
     },
     "fleetUpdates": "Fleet updates",
-    "linuxRules": "Linux approval rules"
+    "linuxRules": "Linux approval rules",
+    "events": "Events"
   },
   "auth": {
     "login": "Login",
@@ -3106,5 +3107,102 @@
   },
   "listPager": {
     "range": "{from}-{to} of {total}"
+  },
+  "eventsPage": {
+    "title": "Events",
+    "description": "Security events, the Windows event log and file audit of all nodes in one list, newest first.",
+    "search": "Search events",
+    "searchPlaceholder": "Search text, e.g. a process, user, path or event ID (Enter, or 3 characters)",
+    "node": "Node",
+    "nodePlaceholder": "Node (* and ? as wildcards)",
+    "range": "Time range",
+    "from": "From",
+    "to": "To",
+    "ranges": {
+      "1h": "Last hour",
+      "24h": "Last 24 hours",
+      "7d": "Last 7 days",
+      "30d": "Last 30 days",
+      "custom": "Custom range"
+    },
+    "source": "Source",
+    "sources": {
+      "security": "Security",
+      "eventlog": "Windows event log",
+      "file": "File audit"
+    },
+    "type": "Type",
+    "allTypes": "All types",
+    "types": {
+      "logon": "Logons",
+      "process": "Processes",
+      "network": "Network",
+      "registry": "Registry",
+      "service": "Services",
+      "eventlog_system": "System log",
+      "eventlog_application": "Application log",
+      "eventlog_security": "Security log",
+      "file": "File changes"
+    },
+    "severity": "Severity",
+    "severities": {
+      "critical": "Critical",
+      "high": "High",
+      "medium": "Medium",
+      "low": "Low",
+      "info": "Info"
+    },
+    "highAndAbove": "High and above",
+    "serviceLogons": "Include service logons",
+    "serviceLogonsHelp": "Logons of SYSTEM, LOCAL SERVICE and NETWORK SERVICE as a service (4624 logon type 5) and their special privileges (4672): about 1,900 rows a day per Windows server, left out unless this is on.",
+    "searching": "Searching...",
+    "cancelled": "Search cancelled.",
+    "loadFailed": "The events could not be loaded.",
+    "rangeLine": "{since} to {until}",
+    "stopped": "Search stopped - narrow the time or the nodes ({sources} took too long; results may be missing).",
+    "noEvents": "No events in this time range.",
+    "noMatches": "No events match the filters in this time range.",
+    "columns": {
+      "time": "Time",
+      "severity": "Severity",
+      "node": "Node",
+      "event": "Event",
+      "user": "User",
+      "details": "Details"
+    },
+    "page": "Page {page}",
+    "newer": "Newer",
+    "older": "Older",
+    "adminLogonHelp": "A logon (4624) and the special privileges given at that logon (4672), shown as one row.",
+    "labels": {
+      "adminLogon": "Logon (with admin privileges)",
+      "logon_success": "Logon",
+      "logon_failed": "Logon failed",
+      "logon_logoff": "Logoff",
+      "logon_explicit_creds": "Logon with explicit credentials",
+      "logon_special_privs": "Special privileges",
+      "process_create": "Process started",
+      "process_terminate": "Process ended",
+      "network_connect": "Connection opened",
+      "network_close": "Connection closed",
+      "network_listen": "Listening port",
+      "registry_value_set": "Registry value set",
+      "registry_key_create": "Registry key created",
+      "registry_key_delete": "Registry key deleted",
+      "registry_drift": "Registry drift",
+      "service_install": "Service installed",
+      "service_remove": "Service removed",
+      "service_start": "Service started",
+      "service_stop": "Service stopped",
+      "service_config_change": "Service changed",
+      "eventlog_system": "System log",
+      "eventlog_application": "Application log",
+      "eventlog_security": "Security log",
+      "file_write": "File written",
+      "file_create": "File created",
+      "file_delete": "File deleted",
+      "file_rename": "File renamed",
+      "file_read": "File read"
+    }
   }
 }

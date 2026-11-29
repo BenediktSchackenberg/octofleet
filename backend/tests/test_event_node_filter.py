@@ -3,7 +3,11 @@ Windows computer account (HOST$) finds the node HOST; resolved to node names for
 
 import unittest
 
-from routers.monitoring_mgmt import node_filter_pattern, resolve_node_filter
+from routers.monitoring_mgmt import (
+    node_filter_pattern,
+    resolve_exact_node_first,
+    resolve_node_filter,
+)
 
 
 class PatternTests(unittest.TestCase):
@@ -53,3 +57,18 @@ class ResolveTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ExactFirstTests(unittest.IsolatedAsyncioTestCase):
+    async def test_exact_name_means_that_node(self):
+        conn = Conn([{"node_id": "srv-1", "hostname": "SRV-1.corp"}])
+        self.assertEqual(await resolve_exact_node_first(conn, "SRV-1$"), ["SRV-1", "SRV-1.corp", "srv-1"])
+        self.assertEqual(conn.args, ("SRV-1",))
+
+    async def test_no_exact_name_or_a_pattern_is_part_of_the_name(self):
+        conn = Conn([])
+        self.assertEqual(await resolve_exact_node_first(conn, "srv"), ["srv"])
+        self.assertEqual(conn.args, ("%srv%",))
+        conn = Conn([{"node_id": "srv-10", "hostname": "srv-10"}])
+        self.assertEqual(await resolve_exact_node_first(conn, "srv-1*"), ["srv-1*", "srv-10"])
+        self.assertEqual(conn.args, ("srv-1%",))

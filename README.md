@@ -324,6 +324,7 @@ API_KEY="your-api-key"
 | Configuration | [docs/CONFIGURATION.md](docs/CONFIGURATION.md) |
 | **API Reference** | [docs/API-REFERENCE.md](docs/API-REFERENCE.md) • [Swagger UI](http://localhost:8080/docs) |
 | Security Center | [docs/SECURITY-CENTER.md](docs/SECURITY-CENTER.md) |
+| Events (security events, Windows event log, file audit) | [docs/EVENTS.md](docs/EVENTS.md) |
 | Patch Management | [docs/PATCH-MANAGEMENT.md](docs/PATCH-MANAGEMENT.md) |
 | Remediation (Auto-Fix) | [docs/REMEDIATION.md](docs/REMEDIATION.md) |
 | Content Lifecycle | [docs/CONTENT-LIFECYCLE.md](docs/CONTENT-LIFECYCLE.md) |
