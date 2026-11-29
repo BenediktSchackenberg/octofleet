@@ -279,8 +279,13 @@ function QuickLinksBar({ nodeId }: { nodeId: string }) {
   );
 }
 
-const NODE_TABS = ["overview", "performance", "hardware", "software", "services", "updates", "network", "security",
-  "vulnerabilities", "browser", "events", "history", "monitoring"] as const;
+// in the order of the tab rows: the machine, then software and risk
+const NODE_TABS = ["overview", "performance", "hardware", "network", "services", "events",
+  "software", "updates", "vulnerabilities", "security"] as const;
+// tabs folded into others (old links and bookmarks open the tab that holds their content now)
+const RETIRED_NODE_TABS = { browser: "security", monitoring: "security", history: "hardware" } as const;
+// a section heading inside a tab (Security: sensors, browsers)
+const SECTION_TITLE = "flex items-center gap-2 pt-4 text-lg font-semibold";
 
 /** A small usage bar with its percentage: green, amber over 70 %, red over 90 % */
 function UsageBar({ percent }: { percent: number | null | undefined }) {
@@ -311,6 +316,8 @@ export default function NodeDetailPage() {
   const volumes = volumeRows(hwData.disks?.volumes, isLinuxNode);
   const systemPartitions = systemPartitionRows(hwData.disks);
   const winre = winreState(hwData.disks);
+  // browser data that holds something (users, cookies or the legacy format), not just empty containers
+  const hasBrowserData = Object.values(browserData).some((v) => (v && typeof v === "object" ? Object.keys(v).length > 0 : !!v));
   // Reloads the last update search after a search or installation from the Updates tab
   const [updateSearchKey, setUpdateSearchKey] = useState(0);
   // Linux packages selected on the Updates tab for "Install selected"
@@ -354,7 +361,7 @@ export default function NodeDetailPage() {
   }, [node?.hostname, nodeId, nameRecent]);
   // The open tab is kept in ?tab=… (reload, links such as a node's vulnerabilities)
   const searchParams = useSearchParams();
-  const [activeTab, setActiveTab] = useTabParam("overview", NODE_TABS);
+  const [activeTab, setActiveTab] = useTabParam("overview", NODE_TABS, "tab", RETIRED_NODE_TABS);
   useEffect(() => {
     const tab = searchParams.get("tab");
     if (tab) setActiveTab(tab);
@@ -491,14 +498,20 @@ export default function NodeDetailPage() {
 
         {/* Main Tabs - each with its icon (as on the page's sub-pages and the dashboard) */}
         <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
-          {/* 13 tabs wrap on narrower screens: the list grows with its lines (not the fixed h-9) and the
-              tabs keep their width instead of stretching across a wrapped line (flex-1) */}
+          {/* Two rows on purpose: the machine, then software and risk. The list grows with its rows (not
+              the fixed h-9), tabs keep their width (no flex-1) and wrap within their row on narrow screens.
+              One tablist, so the arrow keys move across both rows. */}
           <TabsList className="flex flex-wrap justify-start gap-1 group-data-[orientation=horizontal]/tabs:h-auto [&>[data-slot=tabs-trigger]]:flex-none">
+            {/* the machine */}
             <TabsTrigger value="overview"><LayoutDashboard aria-hidden="true" />{t("nodeDetail.tabs.overview")}</TabsTrigger>
             <TabsTrigger value="performance"><Activity aria-hidden="true" />{t("nodeDetail.tabs.performance")}</TabsTrigger>
             <TabsTrigger value="hardware"><Cpu aria-hidden="true" />{t("nodes.hardware")}</TabsTrigger>
-            <TabsTrigger value="software"><Package aria-hidden="true" />{t("nodes.software")} ({software.length})</TabsTrigger>
+            <TabsTrigger value="network"><Network aria-hidden="true" />{t("nodes.network")}</TabsTrigger>
             <TabsTrigger value="services"><Cog aria-hidden="true" />{t("nodeServices.tab")}</TabsTrigger>
+            <TabsTrigger value="events"><ScrollText aria-hidden="true" />{t("nodes.events")} ({events.length})</TabsTrigger>
+            {/* software and risk: always a row of its own */}
+            <div role="none" className="basis-full" />
+            <TabsTrigger value="software"><Package aria-hidden="true" />{t("nodes.software")} ({software.length})</TabsTrigger>
             <TabsTrigger value="updates"
               // dark: too - the tab's own dark-mode text colors would win otherwise
               className={updatesTabState === "failed"
@@ -511,13 +524,8 @@ export default function NodeDetailPage() {
               {/* the pending updates on both systems (Windows: not the installed ones and the history) */}
               <Download aria-hidden="true" />{t("nodeDetail.tabs.updates")} ({pendingUpdates})
             </TabsTrigger>
-            <TabsTrigger value="network"><Network aria-hidden="true" />{t("nodes.network")}</TabsTrigger>
-            <TabsTrigger value="security"><Shield aria-hidden="true" />{t("nodes.security")}</TabsTrigger>
             <TabsTrigger value="vulnerabilities"><Bug aria-hidden="true" />{t("nodes.vulnerabilities.tab", { count: vulnerabilityCount ?? "…" })}</TabsTrigger>
-            <TabsTrigger value="browser"><Globe aria-hidden="true" />{t("nodeDetail.tabs.browser")}</TabsTrigger>
-            <TabsTrigger value="events"><ScrollText aria-hidden="true" />{t("nodes.events")} ({events.length})</TabsTrigger>
-            <TabsTrigger value="history"><History aria-hidden="true" />{t("nodeDetail.tabs.timeline")}</TabsTrigger>
-            <TabsTrigger value="monitoring"><HeartPulse aria-hidden="true" />{t("nodeDetail.tabs.monitoring")}</TabsTrigger>
+            <TabsTrigger value="security"><Shield aria-hidden="true" />{t("nodes.security")}</TabsTrigger>
           </TabsList>
 
           {/* Overview Tab */}
@@ -986,6 +994,19 @@ export default function NodeDetailPage() {
                   </CardContent>
                 </Card>
               )}
+
+            {/* Hardware change history (was the Timeline tab) - shown when there is one */}
+            {history.length > 0 && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2"><History className={TITLE_ICON} aria-hidden="true" />{t("nodeDetail.changeHistory")}</CardTitle>
+                  <CardDescription>{t("nodeDetail.changeHistoryDescription")}</CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <Timeline changes={history} />
+                </CardContent>
+              </Card>
+            )}
           </TabsContent>
 
           {/* Software Tab */}
@@ -1580,231 +1601,241 @@ export default function NodeDetailPage() {
                 <Bug className="h-4 w-4" /> {t("nodes.vulnerabilities.showInTab")}
               </Button>
             </div>
-          </TabsContent>
 
-          {/* Browser Tab */}
-          <TabsContent value="vulnerabilities">
-            <NodeVulnerabilities nodeId={nodeId} />
-          </TabsContent>
+            {/* The agent's security sensors (was the Monitoring tab): which are on, queues, drops, overhead */}
+            <h3 id="sensors" className={SECTION_TITLE}><HeartPulse className={TITLE_ICON} aria-hidden="true" />{t("nodeDetail.sections.sensors")}</h3>
+            <MonitoringHealthPanel nodeId={nodeId} />
 
-          <TabsContent value="browser" className="space-y-4">
-            {/* Security Warnings */}
-            {criticalCookies && (criticalCookies.warningCodes?.length ?? 0) > 0 && (
-              <Card className="border-yellow-500 bg-yellow-500/10">
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2 text-yellow-600 dark:text-yellow-400"><TriangleAlert className="h-4 w-4" aria-hidden="true" />{t("nodeDetail.securityNotices")}</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <ul className="space-y-2">
-                    {(criticalCookies.warningCodes ?? []).map((code) => (
-                      <li key={code} className="text-sm">{t(`nodeDetail.cookieWarnings.${code}`)}</li>
-                    ))}
-                  </ul>
-                </CardContent>
-              </Card>
-            )}
+            {/* Browsers per user, their cookies and the critical ones (was the Browser tab). Windows agents
+                collect them; on Linux nodes the section is left out unless data came in (the API answers
+                {users: {}, cookies: {}} for a node without any) */}
+            {(!isLinuxNode || hasBrowserData) && (
+              <>
+                <h3 id="browsers" className={SECTION_TITLE}><Globe className={TITLE_ICON} aria-hidden="true" />{t("nodeDetail.sections.browsers")}</h3>
+                {/* Security Warnings */}
+                {criticalCookies && (criticalCookies.warningCodes?.length ?? 0) > 0 && (
+                  <Card className="border-yellow-500 bg-yellow-500/10">
+                    <CardHeader>
+                      <CardTitle className="flex items-center gap-2 text-yellow-600 dark:text-yellow-400"><TriangleAlert className="h-4 w-4" aria-hidden="true" />{t("nodeDetail.securityNotices")}</CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                      <ul className="space-y-2">
+                        {(criticalCookies.warningCodes ?? []).map((code) => (
+                          <li key={code} className="text-sm">{t(`nodeDetail.cookieWarnings.${code}`)}</li>
+                        ))}
+                      </ul>
+                    </CardContent>
+                  </Card>
+                )}
 
-            {/* Critical Cookies Summary */}
-            {criticalCookies && criticalCookies.count > 0 && (
-              <Card className="border-red-500/50">
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2">
-                    <Cookie className={TITLE_ICON} aria-hidden="true" />{t("nodeDetail.criticalCookies")} <Badge variant="destructive">{criticalCookies.count}</Badge>
-                  </CardTitle>
-                  <CardDescription>
-                    {t("nodeDetail.criticalCookiesHint")}
-                  </CardDescription>
-                </CardHeader>
-                <CardContent>
-                  {/* Category Summary */}
-                  <div className="grid gap-4 md:grid-cols-3 mb-6">
-                    {Object.entries(criticalCookies?.summary || {}).map(([category, data]) => (
-                      <div key={category} className="p-3 border rounded-lg">
-                        <div className="flex items-center justify-between mb-2">
-                          <span className="font-medium text-sm">{COOKIE_CATEGORIES[category] ? t(`nodeDetail.cookieCategory.${COOKIE_CATEGORIES[category]}`) : category}</span>
-                          <Badge variant="outline">{data.count}</Badge>
-                        </div>
-                        <div className="flex flex-wrap gap-1">
-                          {data.domains.slice(0, 5).map(domain => (
-                            <Badge key={domain} variant="secondary" className="text-xs">
-                              {domain}
-                            </Badge>
-                          ))}
-                          {data.domains?.length > 5 && (
-                            <Badge variant="secondary" className="text-xs">+{data.domains?.length - 5}</Badge>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* Critical Cookies Table */}
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>{t("nodeDetail.domain")}</TableHead>
-                        <TableHead>Cookie</TableHead>{/* i18n-ignore */}
-                        <TableHead>{t("nodeDetail.category")}</TableHead>
-                        <TableHead>{t("nodeDetail.tabs.browser")}</TableHead>
-                        <TableHead>Flags</TableHead>{/* i18n-ignore */}
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {criticalCookies.criticalCookies?.slice(0, 20).map((cookie, i) => (
-                        <TableRow key={i}>
-                          <TableCell className="font-mono text-xs">{cookie.domain}</TableCell>
-                          <TableCell className="font-mono text-xs max-w-[150px] truncate" title={cookie.name}>
-                            {cookie.name}
-                          </TableCell>
-                          <TableCell>
-                            <Badge variant="outline" className="text-xs">{COOKIE_CATEGORIES[cookie.category] ? t(`nodeDetail.cookieCategory.${COOKIE_CATEGORIES[cookie.category]}`) : cookie.category}</Badge>
-                          </TableCell>
-                          <TableCell className="text-xs">{cookie.browser}</TableCell>
-                          <TableCell className="space-x-1">
-                            {cookie.isSecure ? (
-                              <Badge className="bg-green-600 text-xs">Secure{/* i18n-ignore */}</Badge>
-                            ) : (
-                              <Badge variant="destructive" className="text-xs">!Secure{/* i18n-ignore */}</Badge>
-                            )}
-                            {cookie.isHttpOnly ? (
-                              <Badge className="bg-green-600 text-xs">HttpOnly{/* i18n-ignore */}</Badge>
-                            ) : (
-                              <Badge variant="destructive" className="text-xs">!HttpOnly{/* i18n-ignore */}</Badge>
-                            )}
-                            {cookie.isSession && (
-                              <Badge variant="secondary" className="text-xs">Session{/* i18n-ignore */}</Badge>
-                            )}
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                  {criticalCookies.criticalCookies?.length > 20 && (
-                    <p className="text-sm text-muted-foreground mt-2">
-                      {t("nodeDetail.moreCriticalCookies", { count: (criticalCookies.criticalCookies?.length ?? 0) - 20 })}
-                    </p>
-                  )}
-                </CardContent>
-              </Card>
-            )}
-
-            {/* Browser Stats per User */}
-            {browserData.users && Object.keys(browserData?.users || {}).length > 0 ? (
-              Object.entries(browserData?.users || {}).map(([username, browsers]: [string, any]) => (
-                <Card key={username}>
-                  <CardHeader>
-                    <CardTitle className="flex items-center gap-2">
-                      <User className={TITLE_ICON} aria-hidden="true" />{username}
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-                      {Object.entries(browsers || {}).map(([browserName, data]: [string, any]) => {
-                        const profile = data.profiles?.[0];
-                        const cookiesCount = profile?.cookiesCount || 0;
-                        return (
-                          <div key={browserName} className="p-4 border rounded-lg">
-                            <div className="flex items-center gap-2 mb-3">
-                              <Globe className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
-                              <span className="font-medium">{browserName}</span>
+                {/* Critical Cookies Summary */}
+                {criticalCookies && criticalCookies.count > 0 && (
+                  <Card className="border-red-500/50">
+                    <CardHeader>
+                      <CardTitle className="flex items-center gap-2">
+                        <Cookie className={TITLE_ICON} aria-hidden="true" />{t("nodeDetail.criticalCookies")} <Badge variant="destructive">{criticalCookies.count}</Badge>
+                      </CardTitle>
+                      <CardDescription>
+                        {t("nodeDetail.criticalCookiesHint")}
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                      {/* Category Summary */}
+                      <div className="grid gap-4 md:grid-cols-3 mb-6">
+                        {Object.entries(criticalCookies?.summary || {}).map(([category, data]) => (
+                          <div key={category} className="p-3 border rounded-lg">
+                            <div className="flex items-center justify-between mb-2">
+                              <span className="font-medium text-sm">{COOKIE_CATEGORIES[category] ? t(`nodeDetail.cookieCategory.${COOKIE_CATEGORIES[category]}`) : category}</span>
+                              <Badge variant="outline">{data.count}</Badge>
                             </div>
-                            <div className="grid grid-cols-2 gap-2 text-sm">
-                              <div className="flex items-center gap-1">
-                                <History className={TITLE_ICON} aria-hidden="true" />
-                                <span className="text-muted-foreground">{t("nodeDetail.history")}</span>
-                              </div>
-                              <span className="font-mono text-right">{formatNumber(profile?.historyCount || 0)}</span>
-                              
-                              <div className="flex items-center gap-1">
-                                <Bookmark className={TITLE_ICON} aria-hidden="true" />
-                                <span className="text-muted-foreground">{t("nodeDetail.bookmarks")}</span>
-                              </div>
-                              <span className="font-mono text-right">{formatNumber(profile?.bookmarkCount || 0)}</span>
-                              
-                              <div className="flex items-center gap-1">
-                                <Cookie className={TITLE_ICON} aria-hidden="true" />
-                                <span className="text-muted-foreground">Cookies</span>{/* i18n-ignore */}
-                              </div>
-                              <span className="font-mono text-right">
-                                {cookiesCount === -1 ? (
-                                  <Badge variant="destructive" className="text-xs">{t("nodeDetail.locked")}</Badge>
-                                ) : (
-                                  formatNumber(cookiesCount)
-                                )}
-                              </span>
-                              
-                              <div className="flex items-center gap-1">
-                                <Puzzle className={TITLE_ICON} aria-hidden="true" />
-                                <span className="text-muted-foreground">{t("nodeDetail.extensions")}</span>
-                              </div>
-                              <span className="font-mono text-right">{data.extensionCount || 0}</span>
+                            <div className="flex flex-wrap gap-1">
+                              {data.domains.slice(0, 5).map(domain => (
+                                <Badge key={domain} variant="secondary" className="text-xs">
+                                  {domain}
+                                </Badge>
+                              ))}
+                              {data.domains?.length > 5 && (
+                                <Badge variant="secondary" className="text-xs">+{data.domains?.length - 5}</Badge>
+                              )}
                             </div>
                           </div>
-                        );
-                      })}
-                    </div>
-                  </CardContent>
-                </Card>
-              ))
-            ) : Object.keys(browserData || {}).length > 0 && !browserData.users ? (
-              // Legacy format fallback
-              <Card>
-                <CardHeader><CardTitle>{t("nodeDetail.browserData")}</CardTitle></CardHeader>
-                <CardContent>
-                  <p className="text-muted-foreground">{t("nodeDetail.legacyFormat")}</p>
-                </CardContent>
-              </Card>
-            ) : (
-              <Card>
-                <CardContent className="py-8 text-center text-muted-foreground">
-                  <p>{t("nodeDetail.noBrowserData")}</p>
-                  <p className="text-sm mt-2">{t("nodeDetail.browserDataHint")}</p>
-                </CardContent>
-              </Card>
-            )}
+                        ))}
+                      </div>
 
-            {/* Cookies Summary by Domain */}
-            {browserData.cookies && Object.keys(browserData.cookies).length > 0 && (
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2"><Cookie className={TITLE_ICON} aria-hidden="true" />{t("nodeDetail.cookiesByDomain")}</CardTitle>
-                  <CardDescription>{t("nodeDetail.topDomains")}</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  {Object.entries(browserData?.cookies || {}).map(([username, cookieList]: [string, any]) => (
-                    <div key={username} className="mb-6">
-                      <p className="font-medium mb-2 flex items-center gap-2"><User className={TITLE_ICON} aria-hidden="true" />{username}</p>
+                      {/* Critical Cookies Table */}
                       <Table>
                         <TableHeader>
                           <TableRow>
-                            <TableHead>{t("nodeDetail.tabs.browser")}</TableHead>
-                            <TableHead>{t("nodeDetail.profile")}</TableHead>
                             <TableHead>{t("nodeDetail.domain")}</TableHead>
-                            <TableHead className="text-right">{t("nodeDetail.count")}</TableHead>
+                            <TableHead>Cookie</TableHead>{/* i18n-ignore */}
+                            <TableHead>{t("nodeDetail.category")}</TableHead>
+                            <TableHead>{t("nodeDetail.tabs.browser")}</TableHead>
+                            <TableHead>Flags</TableHead>{/* i18n-ignore */}
                           </TableRow>
                         </TableHeader>
                         <TableBody>
-                          {Array.isArray(cookieList) && cookieList.slice(0, 15).map((cookie: any, i: number) => (
+                          {criticalCookies.criticalCookies?.slice(0, 20).map((cookie, i) => (
                             <TableRow key={i}>
-                              <TableCell>{cookie.browser}</TableCell>
-                              <TableCell>{cookie.profile}</TableCell>
                               <TableCell className="font-mono text-xs">{cookie.domain}</TableCell>
-                              <TableCell className="text-right font-mono">{cookie.count}</TableCell>
+                              <TableCell className="font-mono text-xs max-w-[150px] truncate" title={cookie.name}>
+                                {cookie.name}
+                              </TableCell>
+                              <TableCell>
+                                <Badge variant="outline" className="text-xs">{COOKIE_CATEGORIES[cookie.category] ? t(`nodeDetail.cookieCategory.${COOKIE_CATEGORIES[cookie.category]}`) : cookie.category}</Badge>
+                              </TableCell>
+                              <TableCell className="text-xs">{cookie.browser}</TableCell>
+                              <TableCell className="space-x-1">
+                                {cookie.isSecure ? (
+                                  <Badge className="bg-green-600 text-xs">Secure{/* i18n-ignore */}</Badge>
+                                ) : (
+                                  <Badge variant="destructive" className="text-xs">!Secure{/* i18n-ignore */}</Badge>
+                                )}
+                                {cookie.isHttpOnly ? (
+                                  <Badge className="bg-green-600 text-xs">HttpOnly{/* i18n-ignore */}</Badge>
+                                ) : (
+                                  <Badge variant="destructive" className="text-xs">!HttpOnly{/* i18n-ignore */}</Badge>
+                                )}
+                                {cookie.isSession && (
+                                  <Badge variant="secondary" className="text-xs">Session{/* i18n-ignore */}</Badge>
+                                )}
+                              </TableCell>
                             </TableRow>
                           ))}
                         </TableBody>
                       </Table>
-                      {Array.isArray(cookieList) && cookieList.length > 15 && (
+                      {criticalCookies.criticalCookies?.length > 20 && (
                         <p className="text-sm text-muted-foreground mt-2">
-                          {t("nodeDetail.moreDomains", { count: cookieList.length - 15 })}
+                          {t("nodeDetail.moreCriticalCookies", { count: (criticalCookies.criticalCookies?.length ?? 0) - 20 })}
                         </p>
                       )}
-                    </div>
-                  ))}
-                </CardContent>
-              </Card>
+                    </CardContent>
+                  </Card>
+                )}
+
+                {/* Browser Stats per User */}
+                {browserData.users && Object.keys(browserData?.users || {}).length > 0 ? (
+                  Object.entries(browserData?.users || {}).map(([username, browsers]: [string, any]) => (
+                    <Card key={username}>
+                      <CardHeader>
+                        <CardTitle className="flex items-center gap-2">
+                          <User className={TITLE_ICON} aria-hidden="true" />{username}
+                        </CardTitle>
+                      </CardHeader>
+                      <CardContent>
+                        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                          {Object.entries(browsers || {}).map(([browserName, data]: [string, any]) => {
+                            const profile = data.profiles?.[0];
+                            const cookiesCount = profile?.cookiesCount || 0;
+                            return (
+                              <div key={browserName} className="p-4 border rounded-lg">
+                                <div className="flex items-center gap-2 mb-3">
+                                  <Globe className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
+                                  <span className="font-medium">{browserName}</span>
+                                </div>
+                                <div className="grid grid-cols-2 gap-2 text-sm">
+                                  <div className="flex items-center gap-1">
+                                    <History className={TITLE_ICON} aria-hidden="true" />
+                                    <span className="text-muted-foreground">{t("nodeDetail.history")}</span>
+                                  </div>
+                                  <span className="font-mono text-right">{formatNumber(profile?.historyCount || 0)}</span>
+                                
+                                  <div className="flex items-center gap-1">
+                                    <Bookmark className={TITLE_ICON} aria-hidden="true" />
+                                    <span className="text-muted-foreground">{t("nodeDetail.bookmarks")}</span>
+                                  </div>
+                                  <span className="font-mono text-right">{formatNumber(profile?.bookmarkCount || 0)}</span>
+                                
+                                  <div className="flex items-center gap-1">
+                                    <Cookie className={TITLE_ICON} aria-hidden="true" />
+                                    <span className="text-muted-foreground">Cookies</span>{/* i18n-ignore */}
+                                  </div>
+                                  <span className="font-mono text-right">
+                                    {cookiesCount === -1 ? (
+                                      <Badge variant="destructive" className="text-xs">{t("nodeDetail.locked")}</Badge>
+                                    ) : (
+                                      formatNumber(cookiesCount)
+                                    )}
+                                  </span>
+                                
+                                  <div className="flex items-center gap-1">
+                                    <Puzzle className={TITLE_ICON} aria-hidden="true" />
+                                    <span className="text-muted-foreground">{t("nodeDetail.extensions")}</span>
+                                  </div>
+                                  <span className="font-mono text-right">{data.extensionCount || 0}</span>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </CardContent>
+                    </Card>
+                  ))
+                ) : Object.keys(browserData || {}).length > 0 && !browserData.users ? (
+                  // Legacy format fallback
+                  <Card>
+                    <CardHeader><CardTitle>{t("nodeDetail.browserData")}</CardTitle></CardHeader>
+                    <CardContent>
+                      <p className="text-muted-foreground">{t("nodeDetail.legacyFormat")}</p>
+                    </CardContent>
+                  </Card>
+                ) : (
+                  <Card>
+                    <CardContent className="py-8 text-center text-muted-foreground">
+                      <p>{t("nodeDetail.noBrowserData")}</p>
+                      <p className="text-sm mt-2">{t("nodeDetail.browserDataHint")}</p>
+                    </CardContent>
+                  </Card>
+                )}
+
+                {/* Cookies Summary by Domain */}
+                {browserData.cookies && Object.keys(browserData.cookies).length > 0 && (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="flex items-center gap-2"><Cookie className={TITLE_ICON} aria-hidden="true" />{t("nodeDetail.cookiesByDomain")}</CardTitle>
+                      <CardDescription>{t("nodeDetail.topDomains")}</CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                      {Object.entries(browserData?.cookies || {}).map(([username, cookieList]: [string, any]) => (
+                        <div key={username} className="mb-6">
+                          <p className="font-medium mb-2 flex items-center gap-2"><User className={TITLE_ICON} aria-hidden="true" />{username}</p>
+                          <Table>
+                            <TableHeader>
+                              <TableRow>
+                                <TableHead>{t("nodeDetail.tabs.browser")}</TableHead>
+                                <TableHead>{t("nodeDetail.profile")}</TableHead>
+                                <TableHead>{t("nodeDetail.domain")}</TableHead>
+                                <TableHead className="text-right">{t("nodeDetail.count")}</TableHead>
+                              </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                              {Array.isArray(cookieList) && cookieList.slice(0, 15).map((cookie: any, i: number) => (
+                                <TableRow key={i}>
+                                  <TableCell>{cookie.browser}</TableCell>
+                                  <TableCell>{cookie.profile}</TableCell>
+                                  <TableCell className="font-mono text-xs">{cookie.domain}</TableCell>
+                                  <TableCell className="text-right font-mono">{cookie.count}</TableCell>
+                                </TableRow>
+                              ))}
+                            </TableBody>
+                          </Table>
+                          {Array.isArray(cookieList) && cookieList.length > 15 && (
+                            <p className="text-sm text-muted-foreground mt-2">
+                              {t("nodeDetail.moreDomains", { count: cookieList.length - 15 })}
+                            </p>
+                          )}
+                        </div>
+                      ))}
+                    </CardContent>
+                  </Card>
+                )}
+              </>
             )}
           </TabsContent>
+
+          <TabsContent value="vulnerabilities">
+            <NodeVulnerabilities nodeId={nodeId} />
+          </TabsContent>
+
 
           {/* Events Tab */}
           <TabsContent value="events">
@@ -1903,28 +1934,7 @@ export default function NodeDetailPage() {
           </TabsContent>
 
           {/* History/Timeline Tab */}
-          <TabsContent value="history">
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2"><History className={TITLE_ICON} aria-hidden="true" />{t("nodeDetail.changeHistory")}</CardTitle>
-                <CardDescription>{t("nodeDetail.changeHistoryDescription")}</CardDescription>
-              </CardHeader>
-              <CardContent>
-                {history.length === 0 ? (
-                  <div className="text-center py-8 text-muted-foreground">
-                    <p>{t("nodeDetail.noChanges")}</p>
-                  </div>
-                ) : (
-                  <Timeline changes={history} />
-                )}
-              </CardContent>
-            </Card>
-          </TabsContent>
 
-          {/* Monitoring Health Tab */}
-          <TabsContent value="monitoring" className="space-y-4">
-            <MonitoringHealthPanel nodeId={nodeId} />
-          </TabsContent>
         </Tabs>
       </div>
     </main>

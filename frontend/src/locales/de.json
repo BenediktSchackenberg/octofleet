@@ -961,9 +961,7 @@
       "overview": "Übersicht",
       "performance": "Leistung",
       "updates": "Updates",
-      "browser": "Browser",
-      "timeline": "Verlauf",
-      "monitoring": "Überwachung"
+      "browser": "Browser"
     },
     "coresThreads": "{cores} Kerne / {threads} Threads",
     "modules": "{count} Module",
@@ -1108,7 +1106,6 @@
     "powerOnHours": "Betriebsstunden",
     "changeHistory": "Änderungsverlauf",
     "changeHistoryDescription": "Erkannte Änderungen am System",
-    "noChanges": "Noch keine Änderungen erfasst",
     "updateResult": {
       "notStarted": "Nicht gestartet",
       "inProgress": "Läuft",
@@ -1242,7 +1239,11 @@
     "availableUpdateSeverity": "Schweregrad",
     "availableUpdateFound": "Gefunden am",
     "definitionUpdate": "Defender-Signaturen",
-    "windowsUpdateHistory": "Installierte Updates und Verlauf"
+    "windowsUpdateHistory": "Installierte Updates und Verlauf",
+    "sections": {
+      "sensors": "Sicherheitssensoren",
+      "browsers": "Browser"
+    }
   },
   "navGroups": {
     "fleet": "Flotte",
