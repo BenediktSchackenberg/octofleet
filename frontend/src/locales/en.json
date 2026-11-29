@@ -3173,6 +3173,8 @@
     "range": "{from}-{to} of {total}"
   },
   "eventsPage": {
+    "reboots": "Reboots and shutdowns",
+    "rebootsHelp": "Reboots and shutdowns: 1074 (planned, with process, user and reason), 1076, 6005 (start), 6006 (clean shutdown), 6008 and 41 (unexpected)",
     "clearSearch": "Clear the search",
     "clearNode": "Clear the node filter",
     "clearEventId": "Clear the event ID filter",

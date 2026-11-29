@@ -11,7 +11,7 @@ import { formatDateTime } from "@/lib/format";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { JsonDetails } from "@/components/JsonDetails";
 import {
-  apiQuery, CRASH_EVENT_IDS, EMPTY_FILTERS, normalizeEventIds, EVENT_SOURCES, EVENT_TYPE_GROUPS, filtersFromParams, filtersToParams,
+  apiQuery, EMPTY_FILTERS, EVENT_ID_PRESETS, normalizeEventIds, EVENT_SOURCES, EVENT_TYPE_GROUPS, filtersFromParams, filtersToParams,
   RANGES, SEARCH_PAUSE_MS, searchReady, SEVERITIES, severityAndAbove,
   type EventFilters, type EventRow, type EventSearchResult, type EventSource, type RangeKey, type Severity,
 } from "@/lib/event-search";
@@ -177,11 +177,15 @@ export function EventSearch({ fixedNode, syncUrl = false }: { fixedNode?: string
   };
 
   // Active filters as removable chips next to the Filter button
+  const presetLabel = (ids: string) => {
+    const preset = EVENT_ID_PRESETS.find(p => p.ids === ids);
+    return preset ? t(`eventsPage.${preset.key}`) : null;
+  };
   const active: { key: string; label: string; clear: () => void }[] = [
     ...filters.sources.map(src => ({ key: `source-${src}`, label: t(`eventsPage.sources.${src}`), clear: () => toggleSource(src) })),
     ...(filters.type ? [{ key: "type", label: t(`eventsPage.types.${filters.type.replace(".", "_")}`), clear: () => update({ type: "" }) }] : []),
     ...filters.severities.map(sev => ({ key: `severity-${sev}`, label: t(`eventsPage.severities.${sev}`), clear: () => toggleSeverity(sev) })),
-    ...(filters.eventIds ? [{ key: "event-ids", label: filters.eventIds === CRASH_EVENT_IDS ? t("eventsPage.crashes") : `${t("eventsPage.columns.eventId")} ${filters.eventIds.replace(/,/g, ", ")}`, clear: () => update({ eventIds: "" }) }] : []),
+    ...(filters.eventIds ? [{ key: "event-ids", label: presetLabel(filters.eventIds) ?? `${t("eventsPage.columns.eventId")} ${filters.eventIds.replace(/,/g, ", ")}`, clear: () => update({ eventIds: "" }) }] : []),
     ...(filters.serviceLogons ? [{ key: "service-logons", label: t("eventsPage.serviceLogons"), clear: () => update({ serviceLogons: false }) }] : []),
   ];
 
@@ -333,11 +337,13 @@ export function EventSearch({ fixedNode, syncUrl = false }: { fixedNode?: string
               {t("eventsPage.highAndAbove")}
             </button>
           </div>
-          <button type="button" onClick={() => update({ eventIds: filters.eventIds === CRASH_EVENT_IDS ? "" : CRASH_EVENT_IDS })}
-            aria-pressed={filters.eventIds === CRASH_EVENT_IDS} title={t("eventsPage.crashesHelp")}
-            className={chip(filters.eventIds === CRASH_EVENT_IDS)} data-testid="events-crashes">
-            {t("eventsPage.crashes")}
-          </button>
+          {EVENT_ID_PRESETS.map(preset => (
+            <button key={preset.key} type="button" onClick={() => update({ eventIds: filters.eventIds === preset.ids ? "" : preset.ids })}
+              aria-pressed={filters.eventIds === preset.ids} title={t(`eventsPage.${preset.key}Help`)}
+              className={chip(filters.eventIds === preset.ids)} data-testid={`events-${preset.key}`}>
+              {t(`eventsPage.${preset.key}`)}
+            </button>
+          ))}
           <label className="flex items-center gap-1.5 text-sm text-muted-foreground" title={t("eventsPage.serviceLogonsHelp")}>
             <input type="checkbox" checked={filters.serviceLogons} onChange={e => update({ serviceLogons: e.target.checked })}
               data-testid="events-service-logons" />
