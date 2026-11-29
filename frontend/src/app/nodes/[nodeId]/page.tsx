@@ -1049,7 +1049,7 @@ export default function NodeDetailPage() {
 
           {/* Services Tab - Windows (system inventory) and Linux (systemd units) */}
           <TabsContent value="services">
-            <NodeServices windows={(system as { services?: unknown } | null)?.services} linux={linuxData?.services} />
+            <NodeServices windows={(system as { services?: unknown } | null)?.services} linux={linuxData?.services} node={nodeId} />
           </TabsContent>
 
           {/* Updates Tab */}

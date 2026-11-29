@@ -1752,7 +1752,14 @@
     "notCollected": "El agente aún no ha informado servicios para este nodo.",
     "none": "No se informaron servicios.",
     "noMatch": "Ningún servicio coincide con el filtro.",
-    "search": "Buscar nombre o descripción...",
+    "search": "Buscar nombre, descripción o línea de comandos...",
+    "export": "Exportar CSV",
+    "exportHelp": "Los servicios mostrados (con filtro y búsqueda) con todos los campos como CSV",
+    "exportFailed": "El navegador no guardó el archivo.",
+    "details": "Detalles",
+    "commandLine": "Línea de comandos",
+    "description": "Descripción",
+    "reportedState": "Estado (informado)",
     "filter": {
       "all": "Todos los estados",
       "running": "En ejecución",
@@ -1769,7 +1776,8 @@
       "name": "Servicio",
       "state": "Estado",
       "startType": "Tipo de inicio",
-      "account": "Cuenta"
+      "account": "Cuenta",
+      "host": "Proceso host"
     }
   },
   "jobsPage": {

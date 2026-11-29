@@ -1752,7 +1752,14 @@
     "notCollected": "The agent has not reported any services for this node yet.",
     "none": "No services reported.",
     "noMatch": "No services match the filter.",
-    "search": "Search name or description...",
+    "search": "Search name, description or command line...",
+    "export": "Export CSV",
+    "exportHelp": "The services shown (filter and search applied) with all fields as CSV",
+    "exportFailed": "The browser did not save the file.",
+    "details": "Details",
+    "commandLine": "Command line",
+    "description": "Description",
+    "reportedState": "State (reported)",
     "filter": {
       "all": "All states",
       "running": "Running",
@@ -1769,7 +1776,8 @@
       "name": "Service",
       "state": "State",
       "startType": "Start type",
-      "account": "Account"
+      "account": "Account",
+      "host": "Host process"
     }
   },
   "jobsPage": {
