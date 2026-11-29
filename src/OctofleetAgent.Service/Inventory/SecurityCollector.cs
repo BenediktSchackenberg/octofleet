@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Security.Cryptography.X509Certificates;
 using Microsoft.Win32;
 using System.Management;
 using System.Text.Json;
@@ -659,8 +658,9 @@ public static class SecurityCollector
             try
             {
                 var version = FileVersionInfo.GetVersionInfo(bootManager).FileVersion?.Split(' ')[0];
-                using var signer = new X509Certificate2(X509Certificate.CreateFromSignedFile(bootManager));
-                info.BootManager = SecureBootCertificates.BootManager(version, signer.Issuer);
+                // every signature, nested ones included (CreateFromSignedFile shows only the first)
+                info.BootManager = SecureBootCertificates.BootManager(version,
+                    SecureBootCertificates.SignatureIssuers(File.ReadAllBytes(bootManager)));
             }
             catch (Exception ex)
             {

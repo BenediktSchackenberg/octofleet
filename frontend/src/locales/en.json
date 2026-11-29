@@ -1009,6 +1009,10 @@
     "drive": "Drive",
     "volumeAlso": "also {paths}",
     "partition": {
+      "msrMultiple": "Several Microsoft Reserved Partitions on disk {disk}",
+      "msrMissing": "GPT system disk {disk} has no Microsoft Reserved Partition (MSR)",
+      "efiMissing": "UEFI system without an EFI system partition - boot and Secure Boot updates need it",
+      "note": "Note",
       "msr": "Microsoft Reserved Partition (MSR)",
       "efi": "EFI system partition",
       "systemReserved": "System Reserved",

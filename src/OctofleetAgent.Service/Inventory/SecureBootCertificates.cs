@@ -1,4 +1,7 @@
 using System.Security.Cryptography.X509Certificates;
+using Org.BouncyCastle.Asn1;
+using Org.BouncyCastle.Cms;
+using BcX509 = Org.BouncyCastle.X509;
 
 namespace OctofleetAgent.Service.Inventory;
 
@@ -18,9 +21,13 @@ public class SecureBootCertificate
 public class SecureBootBootManager
 {
     public string? Version { get; set; }
-    /// <summary>Common name of the signing certificate's issuer, e.g. "Microsoft Windows Production PCA 2011"</summary>
+    /// <summary>Common name of the issuer of the newest signature (the last one that is not the 2011 PCA,
+    /// else the 2011 PCA), e.g. "Microsoft Windows Production PCA 2026 RSA2048-SHA256"</summary>
     public string? Issuer { get; set; }
-    /// <summary>The issuer is the 2011 Windows Production PCA, which the 2023 rollout revokes</summary>
+    /// <summary>The issuers of all signatures of the file, nested ones included: a boot manager can carry
+    /// the 2011 signature and a newer one, and .NET's CreateFromSignedFile shows only the first</summary>
+    public List<string> Issuers { get; set; } = new();
+    /// <summary>Every signature is from the 2011 Windows Production PCA, which the 2023 rollout revokes</summary>
     public bool? Signed2011 { get; set; }
     public string? Error { get; set; }
 }
@@ -156,15 +163,69 @@ public static class SecureBootCertificates
             : null;
     }
 
-    /// <summary>The boot manager's version and its signer's issuer.</summary>
-    public static SecureBootBootManager BootManager(string? version, string? issuerDistinguishedName)
+    /// <summary>The boot manager's version and the issuers of all its signatures.</summary>
+    public static SecureBootBootManager BootManager(string? version, IReadOnlyList<string> issuers)
     {
-        var issuer = CommonName(issuerDistinguishedName) ?? issuerDistinguishedName;
+        var newer = issuers.LastOrDefault(i => i != Pca2011Name);
         return new SecureBootBootManager
         {
             Version = version,
-            Issuer = issuer,
-            Signed2011 = issuer == null ? null : issuer == Pca2011Name,
+            Issuers = issuers.ToList(),
+            Issuer = newer ?? issuers.FirstOrDefault(),
+            Signed2011 = issuers.Count == 0 ? null : issuers.All(i => i == Pca2011Name),
         };
+    }
+
+    /// <summary>Microsoft's nested signature attribute (szOID_NESTED_SIGNATURE)</summary>
+    public const string NestedSignatureOid = "1.3.6.1.4.1.311.2.4.1";
+
+    /// <summary>The issuers (common names) of all Authenticode signatures of a PE file, nested ones
+    /// included, in file order: the attribute certificate table of the security data directory, each
+    /// WIN_CERTIFICATE a PKCS#7 SignedData (PE/COFF spec, "The Attribute Certificate Table").</summary>
+    public static List<string> SignatureIssuers(byte[] pe)
+    {
+        var issuers = new List<string>();
+        if (pe.Length < 0x40 || pe[0] != (byte)'M' || pe[1] != (byte)'Z') throw new InvalidDataException("not a PE file");
+        var peOffset = BitConverter.ToInt32(pe, 0x3C);
+        if (peOffset < 0 || peOffset + 24 + 2 > pe.Length || BitConverter.ToUInt32(pe, peOffset) != 0x00004550)
+            throw new InvalidDataException("no PE header");
+        var optional = peOffset + 24;
+        var magic = BitConverter.ToUInt16(pe, optional);
+        var directories = optional + (magic == 0x20b ? 112 : magic == 0x10b ? 96 : throw new InvalidDataException("unknown optional header"));
+        var security = directories + 4 * 8;   // IMAGE_DIRECTORY_ENTRY_SECURITY: a file offset, not an RVA
+        if (security + 8 > pe.Length) return issuers;
+        var tableOffset = BitConverter.ToInt32(pe, security);
+        var tableSize = BitConverter.ToInt32(pe, security + 4);
+        if (tableOffset <= 0 || tableSize <= 0 || (long)tableOffset + tableSize > pe.Length) return issuers;
+        for (var p = tableOffset; p + 8 <= tableOffset + tableSize;)
+        {
+            var length = BitConverter.ToInt32(pe, p);
+            var type = BitConverter.ToUInt16(pe, p + 6);
+            if (length < 8 || p + length > tableOffset + tableSize) break;
+            if (type == 2)   // WIN_CERT_TYPE_PKCS_SIGNED_DATA
+                AddIssuers(pe[(p + 8)..(p + length)], issuers, 0);
+            p += (length + 7) & ~7;   // entries are 8-byte aligned
+        }
+        return issuers;
+    }
+
+    private static void AddIssuers(byte[] signedData, List<string> issuers, int depth)
+    {
+        if (depth > 4) return;   // nested signatures nest one level in practice
+        var cms = new CmsSignedData(signedData);
+        var certificates = cms.GetCertificates();
+        foreach (var signer in cms.GetSignerInfos().GetSigners())
+        {
+            var certificate = certificates.EnumerateMatches(signer.SignerID).FirstOrDefault();
+            if (certificate != null)
+            {
+                var cn = certificate.IssuerDN.GetValueList(Org.BouncyCastle.Asn1.X509.X509Name.CN).LastOrDefault();
+                issuers.Add(cn ?? certificate.IssuerDN.ToString());
+            }
+            var nested = signer.UnsignedAttributes?[new DerObjectIdentifier(NestedSignatureOid)];
+            if (nested == null) continue;
+            foreach (var value in nested.AttrValues)
+                AddIssuers(value.GetEncoded(), issuers, depth + 1);
+        }
     }
 }

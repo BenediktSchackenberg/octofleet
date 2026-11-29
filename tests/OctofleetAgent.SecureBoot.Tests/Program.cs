@@ -81,11 +81,80 @@ Assert(info.WindowsUefiCa2023 == null && info.Errors.Count == 1 && info.Errors[0
 // Names and the boot manager
 Assert(SecureBootCertificates.CommonName("CN=Windows UEFI CA 2023, O=Microsoft Corporation, C=US") == "Windows UEFI CA 2023", "common name of a subject");
 Assert(SecureBootCertificates.CommonName("O=Something") == null && SecureBootCertificates.CommonName(null) == null, "no common name: null");
-var bm = SecureBootCertificates.BootManager("10.0.28000.352", "CN=Microsoft Windows Production PCA 2026 RSA2048-SHA256, O=Microsoft Corporation, C=US");
-Assert(bm.Issuer == "Microsoft Windows Production PCA 2026 RSA2048-SHA256" && bm.Signed2011 == false, "a boot manager from the new PCA (as on the test servers) is not the 2011 one");
-bm = SecureBootCertificates.BootManager("10.0.26100.1", "CN=Microsoft Windows Production PCA 2011, O=Microsoft Corporation, L=Redmond, S=Washington, C=US");
-Assert(bm.Signed2011 == true, "a boot manager issued by Windows Production PCA 2011");
-Assert(SecureBootCertificates.BootManager(null, null).Signed2011 == null, "no signature read: unknown");
+var pca2011 = "Microsoft Windows Production PCA 2011";
+var pca2026 = "Microsoft Windows Production PCA 2026 RSA2048-SHA256";
+// Both test servers: the file's first signature is from the 2011 PCA, a nested one from the 2026 PCA -
+// .NET's CreateFromSignedFile showed only the first, Get-AuthenticodeSignature the newer one
+var bm = SecureBootCertificates.BootManager("10.0.28000.352", new[] { pca2011, pca2026 });
+Assert(bm.Signed2011 == false && bm.Issuer == pca2026 && bm.Issuers.Count == 2, "2011 plus a newer signature: not a 2011-only boot manager, the newer issuer shown");
+bm = SecureBootCertificates.BootManager("10.0.26100.1", new[] { pca2011 });
+Assert(bm.Signed2011 == true && bm.Issuer == pca2011, "only the 2011 signature");
+Assert(SecureBootCertificates.BootManager(null, Array.Empty<string>()).Signed2011 == null, "no signature read: unknown");
+
+// Reading the signatures of a PE file: a minimal PE whose certificate table holds a SignedData from a
+// "PCA 2011" signer with a nested SignedData from a "PCA 2026" signer
+var pe = PeWithSignatures(pca2011, pca2026);
+var found = SecureBootCertificates.SignatureIssuers(pe);
+Assert(found.SequenceEqual(new[] { pca2011, pca2026 }), $"the outer and the nested signature's issuers, in order (got {string.Join(" | ", found)})");
+Assert(SecureBootCertificates.SignatureIssuers(PeWithSignatures(pca2011, null)).SequenceEqual(new[] { pca2011 }), "a file with one signature");
+var unsigned = PeWithSignatures(null, null);
+Assert(SecureBootCertificates.SignatureIssuers(unsigned).Count == 0, "an unsigned file: no issuers");
+var notPe = false;
+try { SecureBootCertificates.SignatureIssuers(new byte[100]); } catch (InvalidDataException) { notPe = true; }
+Assert(notPe, "not a PE file: an error, not an empty answer");
+
+// A PE32+ header (e_lfanew 0x40, "PE\0\0", COFF, optional header magic 0x20b) whose security directory
+// points to one WIN_CERTIFICATE (revision 0x200, type 2) with the SignedData
+static byte[] PeWithSignatures(string? outerIssuer, string? nestedIssuer)
+{
+    var header = new byte[0x40 + 24 + 240];
+    header[0] = (byte)'M'; header[1] = (byte)'Z';
+    BitConverter.GetBytes(0x40).CopyTo(header, 0x3C);
+    BitConverter.GetBytes(0x00004550u).CopyTo(header, 0x40);
+    var optional = 0x40 + 24;
+    BitConverter.GetBytes((ushort)0x20b).CopyTo(header, optional);
+    if (outerIssuer == null) return header;
+    var signedData = SignedData(outerIssuer, nestedIssuer == null ? null : SignedData(nestedIssuer, null));
+    var length = 8 + signedData.Length;
+    var entry = new byte[(length + 7) & ~7];
+    BitConverter.GetBytes(length).CopyTo(entry, 0);
+    BitConverter.GetBytes((ushort)0x200).CopyTo(entry, 4);
+    BitConverter.GetBytes((ushort)2).CopyTo(entry, 6);
+    signedData.CopyTo(entry, 8);
+    var security = optional + 112 + 4 * 8;
+    BitConverter.GetBytes(header.Length).CopyTo(header, security);
+    BitConverter.GetBytes(entry.Length).CopyTo(header, security + 4);
+    return header.Concat(entry).ToArray();
+}
+
+// A detached-content SignedData signed by a certificate issued by "CN=<issuer>", with an optional nested
+// SignedData in the signer's unsigned attributes (as Authenticode dual signing does)
+static byte[] SignedData(string issuer, byte[]? nested)
+{
+    var keys = new Org.BouncyCastle.Crypto.Generators.RsaKeyPairGenerator();
+    keys.Init(new Org.BouncyCastle.Crypto.KeyGenerationParameters(new Org.BouncyCastle.Security.SecureRandom(), 2048));
+    var pair = keys.GenerateKeyPair();
+    var generator = new Org.BouncyCastle.X509.X509V3CertificateGenerator();
+    generator.SetSerialNumber(Org.BouncyCastle.Math.BigInteger.One);
+    generator.SetIssuerDN(new Org.BouncyCastle.Asn1.X509.X509Name($"C=US, O=Microsoft Corporation, CN={issuer}"));
+    generator.SetSubjectDN(new Org.BouncyCastle.Asn1.X509.X509Name("C=US, O=Microsoft Corporation, CN=Microsoft Windows"));
+    generator.SetNotBefore(DateTime.UtcNow.AddDays(-1));
+    generator.SetNotAfter(DateTime.UtcNow.AddYears(1));
+    generator.SetPublicKey(pair.Public);
+    var certificate = generator.Generate(new Org.BouncyCastle.Crypto.Operators.Asn1SignatureFactory("SHA256WITHRSA", pair.Private));
+    var cms = new Org.BouncyCastle.Cms.CmsSignedDataGenerator();
+    Org.BouncyCastle.Asn1.Cms.AttributeTable? unsigned = null;
+    if (nested != null)
+    {
+        var attribute = new Org.BouncyCastle.Asn1.Cms.Attribute(
+            new Org.BouncyCastle.Asn1.DerObjectIdentifier(SecureBootCertificates.NestedSignatureOid),
+            new Org.BouncyCastle.Asn1.DerSet(Org.BouncyCastle.Asn1.Asn1Object.FromByteArray(nested)));
+        unsigned = new Org.BouncyCastle.Asn1.Cms.AttributeTable(new Org.BouncyCastle.Asn1.Asn1EncodableVector(attribute));
+    }
+    cms.AddSigner(pair.Private, certificate, Org.BouncyCastle.Cms.CmsSignedGenerator.DigestSha256, null, unsigned);
+    cms.AddCertificate(certificate);
+    return cms.Generate(new Org.BouncyCastle.Cms.CmsProcessableByteArray(new byte[] { 1, 2, 3 }), false).GetEncoded();
+}
 
 Console.WriteLine(failures == 0 ? "All Secure Boot certificate tests passed" : $"{failures} Secure Boot certificate test(s) failed");
 return failures == 0 ? 0 : 1;

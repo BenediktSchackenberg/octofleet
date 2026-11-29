@@ -37,7 +37,7 @@ import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
 import { hwNumber, hwText } from "@/lib/hardware";
-import { RECOVERY_MIN_FREE_MB, systemPartitionRows, volumeRows, winreState } from "@/lib/volumes";
+import { RECOVERY_MIN_FREE_MB, partitionWarningKey, systemPartitionNotes, systemPartitionRows, volumeRows, winreState } from "@/lib/volumes";
 import { adapterRows } from "@/lib/network";
 import { useRecentlyOpened } from "@/hooks/useRecentlyOpened";
 import { NodeRemovalBanner, RemoveNodeButton } from "@/components/node-removal";
@@ -953,7 +953,7 @@ export default function NodeDetailPage() {
                                 </span>
                                 {part.warning && (
                                   <span className="block text-xs text-amber-500">
-                                    {part.warning === "recoveryLow" ? t("nodeDetail.partition.recoveryLow", { min: RECOVERY_MIN_FREE_MB }) : t("nodeDetail.partition.full")}
+                                    {t(partitionWarningKey(part.warning) ?? "", { min: RECOVERY_MIN_FREE_MB, disk: part.diskNumber ?? 0 })}
                                   </span>
                                 )}
                               </TableCell>
@@ -964,6 +964,11 @@ export default function NodeDetailPage() {
                           ))}
                         </TableBody>
                       </Table>
+                      {systemPartitionNotes(hwData.disks, hwData.bios).map((note) => (
+                        <p key={`${note.kind}${note.diskNumber ?? ""}`} className="mt-3 text-sm text-amber-500">
+                          {t(`nodeDetail.partition.${note.kind}`, { disk: note.diskNumber ?? 0 })}
+                        </p>
+                      ))}
                       {winre && (
                         <p className="mt-3 text-sm">
                           <span className="text-muted-foreground">{t("nodeDetail.winre.title")}: </span>
