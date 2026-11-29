@@ -652,8 +652,15 @@ public static class SecurityCollector
             info.Errors.Add($"registry: {ex.Message}");
         }
 
-        var bootManager = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "boot", "EFI", "bootmgfw.efi");
-        if (File.Exists(bootManager))
+        // The boot managers Windows keeps for the ESP: boot\EFI (the 2011-signed one stays there) and, once
+        // the 2023 one is staged, boot\EFI_EX (as TSS reads them). The ESP itself is not mounted.
+        var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        var bootManagers = new[]
+        {
+            Path.Combine(windows, "boot", "EFI_EX", "bootmgfw_EX.efi"),
+            Path.Combine(windows, "boot", "EFI", "bootmgfw.efi"),
+        };
+        foreach (var bootManager in bootManagers.Where(File.Exists))
         {
             try
             {
@@ -661,6 +668,8 @@ public static class SecurityCollector
                 // every signature, nested ones included (CreateFromSignedFile shows only the first)
                 info.BootManager = SecureBootCertificates.BootManager(version,
                     SecureBootCertificates.SignatureIssuers(File.ReadAllBytes(bootManager)));
+                info.BootManager.Path = bootManager.Substring(windows.Length).TrimStart('\\');
+                break;   // the EFI_EX one when it exists: it is the one Windows puts on the ESP
             }
             catch (Exception ex)
             {

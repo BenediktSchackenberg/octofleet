@@ -16,7 +16,10 @@ def secure_boot_issues(enabled: Optional[bool], certs: Any) -> list[dict]:
     - secureBootCerts2011: the KEK or db lacks the 2023 certificate (warning)
     - secureBootUpdatePending: both are there, but Windows' servicing status is not Updated yet (info)
     - secureBootUpdateError: Windows reports an error for the rollout (warning)
-    - bootManager2011: the 2023 CA is in db, but the boot manager is still signed with the 2011 PCA (warning)
+    - bootManager2011: the 2023 CA is in db, but the boot manager is still signed with the 2011 PCA (warning).
+      Not when the 2011 PCA is revoked (in dbx): a device that boots with Secure Boot on then cannot be
+      running a 2011-signed boot manager - the file the agent reads is the one Windows keeps, and
+      Windows keeps the 2011 one in boot\EFI next to the 2023 one in boot\EFI_EX
 
     Nothing when Secure Boot is off or unknown, or the agent sends no certificate data (older agents):
     an unknown answer (null) never counts as missing.
@@ -36,7 +39,7 @@ def secure_boot_issues(enabled: Optional[bool], certs: Any) -> list[dict]:
     if isinstance(error, int) and error != 0:
         issues.append({"kind": "secureBootUpdateError", "error": f"0x{error & 0xFFFFFFFF:08X}", "severity": "warning"})
     boot_manager = certs.get("bootManager") if isinstance(certs.get("bootManager"), dict) else {}
-    if db is True and boot_manager.get("signed2011") is True:
+    if db is True and certs.get("pca2011Revoked") is not True and boot_manager.get("signed2011") is True:
         issues.append({"kind": "bootManager2011", "issuer": boot_manager.get("issuer"), "severity": "warning"})
     return issues
 

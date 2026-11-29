@@ -34,9 +34,13 @@ class SecureBootIssueTests(unittest.TestCase):
                          "Secure Boot certificate update: InProgress")
 
     def test_boot_manager_still_2011(self):
-        issues = secure_boot_issues(True, {**UPDATED, "uefiCa2023Status": "InProgress", "bootManager": {
-            "issuer": "Microsoft Windows Production PCA 2011", "signed2011": True}})
+        bm_2011 = {"issuer": "Microsoft Windows Production PCA 2011", "signed2011": True}
+        issues = secure_boot_issues(True, {**UPDATED, "uefiCa2023Status": "InProgress", "pca2011Revoked": False,
+                                           "bootManager": bm_2011})
         self.assertEqual(kinds(issues), [("secureBootUpdatePending", "info"), ("bootManager2011", "warning")])
+        # Both test servers: the 2011 PCA is revoked and they boot, so the boot manager that runs is not the
+        # 2011 one - the boot\EFI file Windows keeps is
+        self.assertEqual(secure_boot_issues(True, {**UPDATED, "bootManager": bm_2011}), [])
 
     def test_unknown_never_counts_as_missing(self):
         self.assertEqual(secure_boot_issues(True, {"kek2023": None, "windowsUefiCa2023": None, "errors": ["db: access denied"]}), [])

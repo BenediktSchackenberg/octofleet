@@ -20,6 +20,8 @@ public class SecureBootCertificate
 /// <summary>The Windows boot manager the OS keeps for the ESP (%windir%\boot\EFI\bootmgfw.efi) and who signed it.</summary>
 public class SecureBootBootManager
 {
+    /// <summary>Which file below %windir%: boot\EFI_EX\bootmgfw_EX.efi (the 2023 one, when staged) or boot\EFI\bootmgfw.efi</summary>
+    public string? Path { get; set; }
     public string? Version { get; set; }
     /// <summary>Common name of the issuer of the newest signature (the last one that is not the 2011 PCA,
     /// else the 2011 PCA), e.g. "Microsoft Windows Production PCA 2026 RSA2048-SHA256"</summary>
