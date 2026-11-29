@@ -39,6 +39,18 @@ function parseSensors(s: unknown): Record<string, boolean> {
   return s as Record<string, boolean>;
 }
 
+/** A profile's sampling settings (stored as JSON text by older servers) */
+function parseSampling(s: unknown): Record<string, unknown> {
+  if (typeof s === "string") {
+    try { const v = JSON.parse(s); return v && typeof v === "object" ? v : {}; } catch { return {}; }
+  }
+  return s && typeof s === "object" ? (s as Record<string, unknown>) : {};
+}
+
+/** Performance data interval limits (backend monitoring_defaults: 10-3600 s, 300 s when set nowhere) */
+const PERF_MIN = 10, PERF_MAX = 3600, PERF_DEFAULT = 300;
+const perfValid = (v: string) => v.trim() === "" || (/^\d+$/.test(v.trim()) && +v >= PERF_MIN && +v <= PERF_MAX);
+
 function parsePaths(p: unknown): string[] {
   if (!p) return [];
   if (typeof p === "string") { try { return JSON.parse(p); } catch { return []; } }
@@ -68,18 +80,36 @@ export default function MonitoringProfilesPage() {
   const [assignType, setAssignType] = useState<"node" | "group">("node");
   const [assignTarget, setAssignTarget] = useState("");
   const [tab, setTab] = useTabParam<"profiles" | "assignments">("profiles", ["profiles", "assignments"]);
-  const [form, setForm] = useState({ name: "", description: "", sensors: {} as Record<string, boolean>, include_paths: "", exclude_paths: "" });
+  const [form, setForm] = useState({ name: "", description: "", sensors: {} as Record<string, boolean>, include_paths: "", exclude_paths: "", performance_seconds: "" });
   const { token } = useAuth();
   const { t } = useI18n();
   const [fleetDefaults, setFleetDefaults] = useState<Record<string, boolean> | null>(null);
+  const [fleetPerf, setFleetPerf] = useState<number | null>(null);
+  const [fleetPerfInput, setFleetPerfInput] = useState("");
   const [savingDefaults, setSavingDefaults] = useState(false);
 
   const sensorLabel = (sensor: string) =>
     sensor === "network_connections" ? t("monitoringProfiles.networkConnections") : SENSOR_LABELS[sensor] || sensor;
 
   async function fetchDefaults() {
-    const data = await apiClient.get<{ sensors: Record<string, boolean> }>("/monitoring/defaults", { showErrorToast: false });
+    const data = await apiClient.get<{ sensors: Record<string, boolean>; sampling?: { performance_seconds?: number } }>("/monitoring/defaults", { showErrorToast: false });
     setFleetDefaults(data?.sensors || null);
+    const perf = data?.sampling?.performance_seconds ?? null;
+    setFleetPerf(perf);
+    setFleetPerfInput(perf != null ? String(perf) : "");
+  }
+
+  async function savePerformanceDefault() {
+    if (!perfValid(fleetPerfInput)) return;
+    setSavingDefaults(true);
+    const value = fleetPerfInput.trim() === "" ? null : Number(fleetPerfInput);
+    const data = await apiClient.put<{ sampling?: { performance_seconds?: number } }>("/monitoring/defaults", { sampling: { performance_seconds: value } });
+    if (data) {
+      const perf = data.sampling?.performance_seconds ?? null;
+      setFleetPerf(perf);
+      setFleetPerfInput(perf != null ? String(perf) : "");
+    }
+    setSavingDefaults(false);
   }
 
   async function setConnectionsDefault(enabled: boolean) {
@@ -107,10 +137,16 @@ export default function MonitoringProfilesPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (!perfValid(form.performance_seconds)) return;
+    // other sampling settings of the profile stay as they are
+    const sampling = { ...parseSampling(editProfile?.sampling) };
+    if (form.performance_seconds.trim() === "") delete sampling.performance_seconds;
+    else sampling.performance_seconds = Number(form.performance_seconds);
     const body = {
       name: form.name,
       description: form.description,
       sensors: form.sensors,
+      sampling,
       include_paths: form.include_paths.split("\n").filter(Boolean),
       exclude_paths: form.exclude_paths.split("\n").filter(Boolean),
     };
@@ -121,7 +157,7 @@ export default function MonitoringProfilesPage() {
     }
     setShowCreate(false);
     setEditProfile(null);
-    setForm({ name: "", description: "", sensors: {}, include_paths: "", exclude_paths: "" });
+    setForm({ name: "", description: "", sensors: {}, include_paths: "", exclude_paths: "", performance_seconds: "" });
     fetchAll();
   }
 
@@ -160,13 +196,15 @@ export default function MonitoringProfilesPage() {
       sensors: parseSensors(p.sensors),
       include_paths: parsePaths(p.include_paths).join("\n"),
       exclude_paths: parsePaths(p.exclude_paths).join("\n"),
+      performance_seconds: typeof parseSampling(p.sampling).performance_seconds === "number"
+        ? String(parseSampling(p.sampling).performance_seconds) : "",
     });
     setShowCreate(true);
   }
 
   function openCreate() {
     setEditProfile(null);
-    setForm({ name: "", description: "", sensors: {}, include_paths: "", exclude_paths: "" });
+    setForm({ name: "", description: "", sensors: {}, include_paths: "", exclude_paths: "", performance_seconds: "" });
     setShowCreate(true);
   }
 
@@ -224,6 +262,23 @@ export default function MonitoringProfilesPage() {
             </button>
           </div>
         )}
+        {/* Fleet-wide performance data interval while nobody watches the live view */}
+        {tab === "profiles" && fleetDefaults && (
+          <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3" data-testid="fleet-performance-default">
+            <div>
+              <div className="font-semibold text-sm">{t("monitoringProfiles.performance.fleetTitle")}</div>
+              <div className="text-xs text-zinc-400 mt-1">{t("monitoringProfiles.performance.help", { min: PERF_MIN, max: PERF_MAX, def: PERF_DEFAULT })}</div>
+            </div>
+            <form className="flex items-center gap-2 shrink-0" onSubmit={e => { e.preventDefault(); savePerformanceDefault(); }}>
+              <input value={fleetPerfInput} onChange={e => setFleetPerfInput(e.target.value)} inputMode="numeric"
+                placeholder={String(PERF_DEFAULT)} aria-label={t("monitoringProfiles.performance.fleetTitle")} data-testid="fleet-performance-seconds"
+                className={`w-24 px-2 py-1.5 bg-zinc-800 border rounded-lg text-sm ${perfValid(fleetPerfInput) ? "border-zinc-700" : "border-red-500"}`} />
+              <span className="text-xs text-zinc-400">{t("monitoringProfiles.performance.seconds")}</span>
+              <button type="submit" disabled={savingDefaults || !perfValid(fleetPerfInput) || fleetPerfInput.trim() === (fleetPerf != null ? String(fleetPerf) : "")}
+                className="px-3 py-1.5 rounded-lg text-xs font-bold bg-purple-600 hover:bg-purple-700 disabled:opacity-50">{t("monitoringProfiles.performance.save")}</button>
+            </form>
+          </div>
+        )}
 
         {/* Create/Edit Modal */}
         {showCreate && (
@@ -255,6 +310,14 @@ export default function MonitoringProfilesPage() {
                       </label>
                     ))}
                   </div>
+                </div>
+                <div>
+                  <label className="text-sm text-zinc-400" htmlFor="profile-performance-seconds">{t("monitoringProfiles.performance.profileLabel")}</label>
+                  <input id="profile-performance-seconds" value={form.performance_seconds} inputMode="numeric"
+                    onChange={e => setForm({...form, performance_seconds: e.target.value})}
+                    placeholder={t("monitoringProfiles.performance.profilePlaceholder", { def: fleetPerf ?? PERF_DEFAULT })}
+                    className={`w-full mt-1 px-3 py-2 bg-zinc-800 border rounded-lg text-sm focus:outline-none ${perfValid(form.performance_seconds) ? "border-zinc-700 focus:border-purple-500" : "border-red-500"}`} />
+                  <p className="text-xs text-zinc-500 mt-1">{t("monitoringProfiles.performance.profileHelp", { min: PERF_MIN, max: PERF_MAX })}</p>
                 </div>
                 <div>
                   <label className="text-sm text-zinc-400">Include Paths <span className="text-zinc-600">(one per line)</span></label>
@@ -372,6 +435,9 @@ export default function MonitoringProfilesPage() {
                       <div>
                         <h3 className="font-semibold text-lg">{p.name}</h3>
                         <p className="text-zinc-500 text-xs">v{p.version} • {activeSensors} sensors active</p>
+                        {typeof parseSampling(p.sampling).performance_seconds === "number" && (
+                          <p className="text-zinc-400 text-xs">{t("monitoringProfiles.performance.card", { seconds: Number(parseSampling(p.sampling).performance_seconds) })}</p>
+                        )}
                       </div>
                       <div className="flex gap-1">
                         <button onClick={() => { setShowAssign(p); setAssignTarget(""); }} title="Assign to node/group"

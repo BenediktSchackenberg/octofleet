@@ -326,9 +326,24 @@ The agent keeps one request open to the server, `GET /api/v1/agent/wait/{node_id
 | Delay until the agent notices a new terminal page | up to 5 s | about 1 s |
 | 10,000 idle nodes | about 2,200 requests per second | about 230, most of them held |
 
-The live data push (every 5 s) and the inventory push are not polls and stay as they are.
+The inventory push is not a poll and stays as it is. The Windows agent uses the same long-poll and sends live data at full rate only while someone watches - see [Windows agent: idle by default](#windows-agent-idle-by-default).
 
 - **Older servers:** the agent asks once; on a 404 it keeps its timers and asks again after `LONG_POLL_RECHECK_INTERVAL`. Older agents keep their timers against a new server: the poll routes stay.
+### Windows agent: idle by default
+
+A managed server should not notice its agent. The Windows agent long-polls `GET /api/v1/agent/wait/{node_id}` as well (kinds `jobs`, `deployments`, `remediation`, `terminal`, `screen`, `shell`, `live`): the server wakes the poll it has work for, the others wait.
+
+| | While nobody watches | While someone has the live view open |
+|---|---|---|
+| Live data | CPU, memory and disk values every 300 s (the node's monitoring profile, else the fleet default; 10-3600 s) | everything every 5 s: processes, event log entries, the agent log |
+| Job, deployment, remediation polls | woken by the server; else every 5 minutes while the long-poll works (30-60 s without it, as before) | the same |
+| Terminal, screen, shell polls | woken by the server | every second while a session is open |
+| Event log push | the EventLog service delivers new matching entries (a subscription per log); nothing is read while nothing happens | the same |
+
+Opening the live view wakes the agent (`live`): the page says so and the first full data follows within seconds. The answer to `POST /api/v1/live-data` tells the agent which rate applies (`watched`, `intervalSeconds`), so a changed profile applies within a minute. The interval is set in *Secure → Monitoring profiles* (fleet default, and per profile). Against an older server (no long-poll, no `intervalSeconds`) the agent keeps its old timers and sends everything every 5 s.
+
+Event log: after a start the agent reads each log once (the last 24 hours); from then on an `EventLogWatcher` per log, subscribed with the same filter from the last record read, delivers new entries. They are sent after 10 s without new ones (a burst is one push, at most 500 entries), a failed push keeps them (at most 5,000; beyond that the oldest are dropped and the count is logged). A log whose subscription cannot start or breaks is read by its query every 5 minutes and subscribed again.
+
 - **Errors and server restarts:** the agent falls back to its timers at once and reconnects after a random delay (7–22 s after the first failure, growing up to 5 minutes), so a large fleet does not come back in the same second. When the server stops it answers the held requests first, so a restart does not wait for them.
 - **Server side:** one held request per node, handled asynchronously. The backend's open-file limit (`ulimit -n`; Docker's default is high enough) must allow one connection per node plus the usual load. The wake-up runs inside the backend process, which is how Octofleet runs (one `uvicorn` process; terminal, screen and shell sessions live there too). With several backend instances an agent would learn about new work only with its next request (up to 55 s later); that would need Postgres `LISTEN/NOTIFY`.
 - **Proxies:** the hold time (55 s) is below the usual 60 s idle limit of proxies and load balancers. Behind a proxy with a shorter limit set `LONG_POLL_SECONDS` lower.

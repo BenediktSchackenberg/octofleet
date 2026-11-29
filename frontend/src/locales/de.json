@@ -1633,6 +1633,7 @@
       "lastHeartbeat": "Zuletzt: {time}",
       "retry": "Versuch #{count}",
       "reconnectNow": "Jetzt neu verbinden",
+      "waking": "Der Agent wird geweckt: Prozesse und Ereignisprotokolle folgen in wenigen Sekunden. Solange niemand zusieht, senden Agenten nur CPU-, Speicher- und Datenträgerwerte (alle 5 Minuten, wenn ein Überwachungsprofil nichts anderes festlegt).",
       "connectingStream": "Verbinde mit dem Live-Stream...",
       "totalTransferred": "Insgesamt übertragen",
       "recentLogs": "Letzte Logs",
@@ -2162,6 +2163,16 @@
   },
   "monitoringProfiles": {
     "networkConnections": "Netzwerkverbindungen (Auf-/Abbau)",
+    "performance": {
+      "fleetTitle": "Flotten-Standard: Intervall der Leistungsdaten",
+      "help": "Wie oft ein Agent CPU-, Speicher- und Datenträgerwerte sendet, solange niemand seine Live-Ansicht offen hat ({min}-{max} s; leer: {def} s). Prozesse und Ereignisprotokolle werden nur erfasst, während jemand zusieht - dann alle 5 s. Ein Überwachungsprofil kann einen eigenen Wert setzen.",
+      "seconds": "s",
+      "save": "Speichern",
+      "profileLabel": "Leistungsdaten alle (Sekunden)",
+      "profilePlaceholder": "Flotten-Standard ({def} s)",
+      "profileHelp": "Solange niemand die Live-Ansicht ansieht; {min}-{max}. Leer: der Flotten-Standard.",
+      "card": "Leistungsdaten alle {seconds} s"
+    },
     "fleetDefault": {
       "title": "Flottenstandard: Netzwerkverbindungs-Ereignisse",
       "connectionsHelp": "Jede geöffnete und geschlossene TCP-Verbindung als Ereignis (network.connect / network.close) – sehr viele Ereignisse (ein ausgelasteter Server: ~400.000 am Tag). Gilt für alle Nodes, deren Profil es nicht festlegt; lauschende Ports werden in jedem Fall gemeldet. Agents übernehmen eine Änderung innerhalb einer Stunde, der Server verwirft diese Ereignisse innerhalb einer Minute.",
