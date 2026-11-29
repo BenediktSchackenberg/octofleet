@@ -214,10 +214,13 @@ async def lifespan(app: FastAPI):
     json_columns_task = asyncio.create_task(json_columns.ensure_schema(db_pool))
     # Older job instances get their run kind (the Tasks page's failed jobs) in the background
     run_kind_task = asyncio.create_task(job_failures.backfill_run_kind(db_pool))
-    # Event log indexes for the Events page (CREATE INDEX CONCURRENTLY, not during startup)
-    event_index_task = asyncio.create_task(event_search.ensure_indexes(db_pool))
-    # Event log entries stored once: the record index, then removing the copies older agents caused (once)
-    eventlog_task = asyncio.create_task(eventlog_store.maintain(db_pool))
+    # Event log indexes for the Events page, then the record index and removing the copies older
+    # agents caused (once). One after the other: two CREATE INDEX CONCURRENTLY on eventlog_entries
+    # at the same time wait for each other (deadlock).
+    async def eventlog_maintenance():
+        await event_search.ensure_indexes(db_pool)
+        await eventlog_store.maintain(db_pool)
+    event_index_task = asyncio.create_task(eventlog_maintenance())
     
     # Existing databases need the session version used to revoke old access tokens.
     async with db_pool.acquire() as conn:
@@ -282,7 +285,6 @@ async def lifespan(app: FastAPI):
     json_columns_task.cancel()
     run_kind_task.cancel()
     event_index_task.cancel()
-    eventlog_task.cancel()
     vulnerability_cache_task.cancel()
     msrc_task.cancel()
     linux_approval_task.cancel()
