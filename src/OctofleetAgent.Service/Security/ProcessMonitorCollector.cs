@@ -153,17 +153,22 @@ public class ProcessMonitorCollector : BackgroundService
             var pid = Convert.ToUInt32(ev["ProcessID"] ?? 0u);
             var parentPid = Convert.ToInt32(ev["ParentProcessID"] ?? 0);
             var user = UserFromSid(ev["Sid"] as byte[]);
-            // command line and path: one lookup by key; a process that already ended keeps only its name
-            string? commandLine = null, path = null;
-            try
+            // command line and path from the process itself (microseconds, so short-lived processes have them
+            // too); WMI by key only when that is not possible (older Windows, protected process). A process
+            // that has already ended keeps only its name.
+            var (commandLine, path) = NativeProcess.Read(pid);
+            if (commandLine == null && path == null)
             {
-                using var process = new ManagementObject($"Win32_Process.Handle=\"{pid}\"");
-                process.Options.Timeout = TimeSpan.FromSeconds(5);
-                process.Get();
-                commandLine = process["CommandLine"]?.ToString();
-                path = process["ExecutablePath"]?.ToString();
+                try
+                {
+                    using var process = new ManagementObject($"Win32_Process.Handle=\"{pid}\"");
+                    process.Options.Timeout = TimeSpan.FromSeconds(5);
+                    process.Get();
+                    commandLine = process["CommandLine"]?.ToString();
+                    path = process["ExecutablePath"]?.ToString();
+                }
+                catch { /* ended already, or not readable */ }
             }
-            catch { /* ended already, or not readable */ }
             if (_running.Count < MaxRunning)
                 _running[pid] = new ProcessDetails(name, commandLine, path, user, parentPid);
             Enqueue("process.create", name, (int)pid, parentPid, commandLine, path, user);
