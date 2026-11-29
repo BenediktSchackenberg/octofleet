@@ -240,6 +240,7 @@ export function EventSearch({ fixedNode, syncUrl = false }: { fixedNode?: string
             <TableHead className="h-8 w-6 px-1" />
             <TableHead className={HEAD}>{t("eventsPage.columns.time")}</TableHead>
             <TableHead className={HEAD}>{t("eventsPage.columns.severity")}</TableHead>
+            <TableHead className={HEAD}>{t("eventsPage.columns.source")}</TableHead>
             {!fixedNode && <TableHead className={HEAD}>{t("eventsPage.columns.node")}</TableHead>}
             <TableHead className={HEAD}>{t("eventsPage.columns.event")}</TableHead>
             <TableHead className={HEAD}>{t("eventsPage.columns.user")}</TableHead>
@@ -249,7 +250,7 @@ export function EventSearch({ fixedNode, syncUrl = false }: { fixedNode?: string
         <TableBody className="border-b">
           {events.length === 0 && !loading ? (
             <TableRow className="hover:bg-transparent">
-              <TableCell colSpan={fixedNode ? 6 : 7} className="py-3 text-sm text-muted-foreground">
+              <TableCell colSpan={fixedNode ? 7 : 8} className="py-3 text-sm text-muted-foreground">
                 {filters.q || filters.node || filters.type || filters.severities.length || filters.sources.length
                   ? t("eventsPage.noMatches") : t("eventsPage.noEvents")}
               </TableCell>
@@ -265,6 +266,7 @@ export function EventSearch({ fixedNode, syncUrl = false }: { fixedNode?: string
                   </TableCell>
                   <TableCell className={`${CELL} tabular-nums text-muted-foreground`} title={e.ts}>{formatDateTime(e.ts)}</TableCell>
                   <TableCell className={CELL}><SeverityText severity={e.severity} /></TableCell>
+                  <TableCell className={`${CELL} text-muted-foreground`} data-testid="events-source">{sourceLabel(t, e)}</TableCell>
                   {!fixedNode && (
                     <TableCell className={CELL}>
                       {e.nodeUuid ? (
@@ -275,18 +277,20 @@ export function EventSearch({ fixedNode, syncUrl = false }: { fixedNode?: string
                   <TableCell className={CELL}>
                     <span>{eventLabel(t, e)}</span>
                     {e.eventId ? <span className="ml-1.5 font-mono text-xs text-muted-foreground">{e.eventId}</span> : null}
-                    <span className="ml-1.5 text-xs text-muted-foreground">{t(`eventsPage.sources.${e.source}`)}</span>
                   </TableCell>
                   <TableCell className={`${CELL} text-muted-foreground`}>{e.user || "-"}</TableCell>
                   <TableCell className={`${CELL} max-w-[36rem] truncate text-muted-foreground`} title={summary(e)}>{summary(e)}</TableCell>
                 </TableRow>
                 {open && (
                   <TableRow className="hover:bg-transparent">
-                    <TableCell colSpan={fixedNode ? 6 : 7} className="whitespace-normal bg-muted/20 px-8 py-3">
+                    <TableCell colSpan={fixedNode ? 7 : 8} className="whitespace-normal bg-muted/20 px-8 py-3" data-testid="events-details">
                       {e.source === "eventlog" ? (
-                        <pre className="whitespace-pre-wrap break-words font-mono text-xs">{String(e.details.message ?? "")}</pre>
+                        <div className="space-y-2">
+                          <JsonDetails groups value={{ log: e.details.logName, provider: e.details.source, level: e.details.levelName, eventId: e.eventId }} />
+                          <pre className="whitespace-pre-wrap break-words font-mono text-xs">{String(e.details.message ?? "")}</pre>
+                        </div>
                       ) : (
-                        <JsonDetails value={e.details} />
+                        <JsonDetails groups value={e.details} />
                       )}
                       {e.admin && <p className="mt-2 text-xs text-muted-foreground">{t("eventsPage.adminLogonHelp")}</p>}
                     </TableCell>
@@ -330,9 +334,18 @@ function SeverityText({ severity }: { severity: string }) {
   return <span className={SEVERITY_CLASS[severity] ?? SEVERITY_CLASS.info}>{t(`eventsPage.severities.${severity in SEVERITY_CLASS ? severity : "info"}`)}</span>;
 }
 
-/** "Logon (with admin privileges)", "Process created", "System log", "File written" … */
+/** Where an event comes from: "Security", "System log", "Application log", "File audit" */
+export function sourceLabel(t: T, e: EventRow): string {
+  if (e.source !== "eventlog") return t(`eventsPage.sources.${e.source}`);
+  const key = `eventsPage.labels.${e.type.replace(/\./g, "_")}`;
+  const text = t(key);
+  return text === key ? String(e.details?.logName ?? t("eventsPage.sources.eventlog")) : text;
+}
+
+/** "Logon (with admin privileges)", "Process created", "File written"; for the event log its provider ("Service Control Manager") */
 export function eventLabel(t: T, e: EventRow): string {
   if (e.admin) return t("eventsPage.labels.adminLogon");
+  if (e.source === "eventlog") return String(e.details?.source || sourceLabel(t, e));
   const key = `eventsPage.labels.${e.type.replace(/\./g, "_")}`;
   const text = t(key);
   return text === key ? e.type : text;
@@ -347,7 +360,7 @@ function field(obj: unknown, ...path: string[]): string {
 /** One line of what happened, from the fields each source has */
 export function summary(e: EventRow): string {
   const d = e.details || {};
-  if (e.source === "eventlog") return [field(d, "source"), field(d, "message")].filter(Boolean).join(": ");
+  if (e.source === "eventlog") return field(d, "message");
   if (e.source === "file") return [field(d, "path"), field(d, "processName") && `(${field(d, "processName")})`].filter(Boolean).join(" ");
   const meta = (d.metadata && typeof d.metadata === "object" ? d.metadata : {}) as Record<string, unknown>;
   const net = (d.network && typeof d.network === "object" ? d.network : {}) as Record<string, unknown>;

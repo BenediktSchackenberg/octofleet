@@ -28,7 +28,8 @@ test('events page: search, filters in the URL, paging, old pages redirect', asyn
 
   // newest first: the event log error, then the processes; 50 per page
   await expect(rows).toHaveCount(50);
-  await expect(rows.first()).toContainText('System log');
+  await expect(rows.first().getByTestId('events-source')).toHaveText('System log');
+  await expect(rows.first()).toContainText('Service Control Manager');
   await expect(rows.first()).toContainText('High');
   await page.getByTestId('events-older').click();
   await expect(rows).toHaveCount(11);
@@ -41,7 +42,13 @@ test('events page: search, filters in the URL, paging, old pages redirect', asyn
   await page.getByTestId('events-search').fill('wmiapsrv');
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText('Process started');
+  await expect(rows.first().getByTestId('events-source')).toHaveText('Security');
   await expect(page).toHaveURL(/q=wmiapsrv/);
+  // its details are label-value rows grouped by topic, not JSON
+  await rows.first().click();
+  await expect(page.getByTestId('events-details')).toContainText('WmiApSrv.exe');
+  await expect(page.getByTestId('events-details')).not.toContainText('{"');
+  await rows.first().click();
 
   // source and severity filters, kept in the URL and read back after a reload
   await page.getByTestId('events-search').fill('');
