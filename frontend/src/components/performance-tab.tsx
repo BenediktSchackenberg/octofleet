@@ -18,7 +18,7 @@ import {
   Tooltip,
   ResponsiveContainer,
   Area,
-  AreaChart,
+  ComposedChart,
 } from "recharts";
 import { RefreshCw, Cpu, MemoryStick, HardDrive, Network, Wifi, WifiOff, Play, Pause, Trash2, Search, BarChart3, ScrollText, Cog, Bot, Zap } from "lucide-react";
 import { INLINE_ICON, ColorDot } from "@/components/ui/inline-icon";
@@ -41,6 +41,9 @@ interface MetricHistory {
   time: string;
   cpu: number | null;
   memory: number | null;
+  /** history only: the highest value in the bucket (the agent's sampled peaks) */
+  cpuMax?: number | null;
+  memoryMax?: number | null;
   disk: number | null;
   netIn: number | null;
   netOut: number | null;
@@ -156,6 +159,8 @@ export function PerformanceTab({ nodeId, highlight }: Props) {
           }),
           cpu: d.cpu,
           memory: d.memory,
+          cpuMax: d.cpuMax ?? null,
+          memoryMax: d.memoryMax ?? null,
           disk: d.disk,
           netIn: d.netIn,
           netOut: d.netOut
@@ -503,7 +508,7 @@ export function PerformanceTab({ nodeId, highlight }: Props) {
                   </div>
                 ) : (timeRange === 'live' ? history : historicalData).length > 0 ? (
                   <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={timeRange === 'live' ? history : historicalData}>
+                    <ComposedChart data={timeRange === 'live' ? history : historicalData}>
                       <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
                       <XAxis 
                         dataKey="time" 
@@ -520,7 +525,16 @@ export function PerformanceTab({ nodeId, highlight }: Props) {
                       />
                       <Area type="monotone" dataKey="cpu" name="CPU" stroke="#3b82f6" fill="#3b82f6" fillOpacity={0.3} isAnimationActive={false} />
                       <Area type="monotone" dataKey="memory" name="RAM" stroke="#22c55e" fill="#22c55e" fillOpacity={0.3} isAnimationActive={false} />
-                    </AreaChart>
+                      {/* the peaks in each period (history only): a short spike between two averages stays visible */}
+                      {timeRange !== 'live' && (
+                        <Line type="monotone" dataKey="cpuMax" name={t("nodeTools.performance.cpuPeak")} stroke="#3b82f6" strokeDasharray="4 3"
+                          strokeWidth={1} dot={false} connectNulls isAnimationActive={false} />
+                      )}
+                      {timeRange !== 'live' && (
+                        <Line type="monotone" dataKey="memoryMax" name={t("nodeTools.performance.memoryPeak")} stroke="#22c55e" strokeDasharray="4 3"
+                          strokeWidth={1} dot={false} connectNulls isAnimationActive={false} />
+                      )}
+                    </ComposedChart>
                   </ResponsiveContainer>
                 ) : (
                   <div className="flex items-center justify-center h-full text-muted-foreground">

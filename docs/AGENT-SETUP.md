@@ -342,7 +342,7 @@ A managed server should not notice its agent. The Windows agent long-polls `GET 
 
 | | While nobody watches | While someone has the live view open |
 |---|---|---|
-| Live data | CPU, memory and disk values every 300 s (the node's monitoring profile, else the fleet default; 10-3600 s) | everything every 5 s: processes, event log entries, the agent log |
+| Live data | CPU, memory and disk values every 60 s (the node's monitoring profile, else the fleet default; 10-3600 s): CPU and memory as the average and the peak of samples taken every 5 s by two system calls (`GetSystemTimes`, `GlobalMemoryStatusEx` - no WMI) | everything every 5 s: processes, per-processor load and memory details (WMI), event log entries, the agent log |
 | Job, deployment, remediation polls | woken by the server; else every 5 minutes while the long-poll works (30-60 s without it, as before) | the same |
 | Terminal, screen, shell polls | woken by the server | every second while a session is open |
 | Event log push | the EventLog service delivers new matching entries (a subscription per log); nothing is read while nothing happens | the same |

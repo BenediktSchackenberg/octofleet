@@ -1632,6 +1632,8 @@
       "user": "User"
     },
     "performance": {
+      "cpuPeak": "CPU peak",
+      "memoryPeak": "RAM peak",
       "cpuRamLive": "CPU & RAM live",
       "cpuRamHistory": "CPU & RAM history",
       "rangeLive": "Real-time usage (last 5 minutes)",
@@ -1648,7 +1650,7 @@
       "lastHeartbeat": "Last: {time}",
       "retry": "Retry #{count}",
       "reconnectNow": "Reconnect now",
-      "waking": "Waking the agent: processes and event logs follow within a few seconds. While nobody watches, agents send only CPU, memory and disk values (every 5 minutes unless a monitoring profile says otherwise).",
+      "waking": "Waking the agent: processes and event logs follow within a few seconds. While nobody watches, agents send only CPU, memory and disk values (every minute, with the average and the peak of samples every 5 s, unless a monitoring profile says otherwise).",
       "connectingStream": "Connecting to live stream...",
       "totalTransferred": "Total transferred",
       "recentLogs": "Recent logs",

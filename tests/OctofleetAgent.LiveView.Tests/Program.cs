@@ -47,6 +47,23 @@ try
 }
 finally { File.Delete(file); }
 
+// CPU and memory between reports: average and maximum of the samples, the CPU busy share
+var window = new OctofleetAgent.Service.MetricWindow();
+Assert(window.TakeAndReset() is null, "no samples: nothing to report (the report reads once)");
+foreach (var v in new[] { 10.0, 12.0, 95.0, 11.0, double.NaN, double.PositiveInfinity }) window.Add(v);
+var taken = window.TakeAndReset();
+Assert(taken is { } w && Math.Abs(w.Avg - 32.0) < 1e-9 && w.Max == 95.0 && w.Count == 4,
+    "average and maximum of the samples; a spike between two reports stays in the maximum; NaN/infinity ignored");
+Assert(window.TakeAndReset() is null, "taken: the window starts empty again");
+Parallel.For(0, 8, _ => { for (var i = 0; i < 1000; i++) window.Add(i % 100); });
+Assert(window.TakeAndReset() is { Count: 8000, Max: 99.0 }, "samples from several threads all count");
+Assert(OctofleetAgent.Service.SystemSampler.Busy(idleDelta: 750, kernelDelta: 900, userDelta: 100) == 25.0,
+    "busy = (kernel + user - idle) / (kernel + user); kernel time includes idle time");
+Assert(OctofleetAgent.Service.SystemSampler.Busy(0, 0, 0) is null && OctofleetAgent.Service.SystemSampler.Busy(-1, 10, 10) is null,
+    "no time passed, or a counter that went back: no value");
+Assert(OctofleetAgent.Service.SystemSampler.Busy(0, 50, 50) == 100.0 && OctofleetAgent.Service.SystemSampler.Busy(100, 100, 0) == 0.0,
+    "fully busy and fully idle");
+
 Console.WriteLine(failures == 0 ? "All live view tests passed" : $"{failures} live view test(s) failed");
 return failures == 0 ? 0 : 1;
 

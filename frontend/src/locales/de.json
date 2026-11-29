@@ -1632,6 +1632,8 @@
       "user": "Benutzer"
     },
     "performance": {
+      "cpuPeak": "CPU-Spitze",
+      "memoryPeak": "RAM-Spitze",
       "cpuRamLive": "CPU & RAM live",
       "cpuRamHistory": "CPU & RAM Verlauf",
       "rangeLive": "Echtzeit-Auslastung (letzte 5 Minuten)",
@@ -1648,7 +1650,7 @@
       "lastHeartbeat": "Zuletzt: {time}",
       "retry": "Versuch #{count}",
       "reconnectNow": "Jetzt neu verbinden",
-      "waking": "Der Agent wird geweckt: Prozesse und Ereignisprotokolle folgen in wenigen Sekunden. Solange niemand zusieht, senden Agenten nur CPU-, Speicher- und Datenträgerwerte (alle 5 Minuten, wenn ein Überwachungsprofil nichts anderes festlegt).",
+      "waking": "Der Agent wird geweckt: Prozesse und Ereignisprotokolle folgen in wenigen Sekunden. Solange niemand zusieht, senden Agenten nur CPU-, Speicher- und Datenträgerwerte (jede Minute, mit Durchschnitt und Spitze aus Messungen alle 5 s, wenn ein Überwachungsprofil nichts anderes festlegt).",
       "connectingStream": "Verbinde mit dem Live-Stream...",
       "totalTransferred": "Insgesamt übertragen",
       "recentLogs": "Letzte Logs",

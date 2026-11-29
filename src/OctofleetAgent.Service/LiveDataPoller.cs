@@ -37,6 +37,12 @@ public class LiveDataPoller : BackgroundService
     private bool _serverPaces;
     private bool _watched;
     private TimeSpan _interval = TimeSpan.FromSeconds(PollIntervalSeconds);
+    // CPU and memory are sampled every few seconds between reports (two system calls, no WMI); a report
+    // carries their average and maximum, so a spike between two reports still shows in the history
+    private const int SampleSeconds = 5;
+    private readonly SystemSampler _sampler = new();
+    private readonly MetricWindow _cpuWindow = new();
+    private readonly MetricWindow _memoryWindow = new();
     // The live view's Windows event log entries, read at most every EventLogCacheSeconds
     private const int EventLogCacheSeconds = 30;
     private List<object> _eventLogCache = new();
@@ -70,6 +76,7 @@ public class LiveDataPoller : BackgroundService
         _httpClient.DefaultRequestHeaders.Add("X-API-Key", ServiceConfig.Load().InventoryApiKey);
 
         // Initial delay
+        _ = SampleAsync(stoppingToken);
         await Task.Delay(TimeSpan.FromSeconds(10), stoppingToken);
 
         while (!stoppingToken.IsCancellationRequested)
@@ -92,6 +99,29 @@ public class LiveDataPoller : BackgroundService
         }
     }
 
+    /// <summary>CPU and memory every SampleSeconds into the windows the next report takes; never throws</summary>
+    private async Task SampleAsync(CancellationToken ct)
+    {
+        _sampler.CpuPercent();   // the first reading only starts the interval
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(SampleSeconds), ct);
+                if (_sampler.CpuPercent() is double cpu) _cpuWindow.Add(cpu);
+                if (SystemSampler.MemoryPercent() is double memory) _memoryWindow.Add(memory);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Could not sample CPU and memory");
+            }
+        }
+    }
+
     private async Task PushLiveData(CancellationToken ct)
     {
         var config = ServiceConfig.Load();
@@ -105,22 +135,46 @@ public class LiveDataPoller : BackgroundService
         var full = _watched || !_serverPaces;
         var processes = full ? _processCollector.GetTopProcesses(20) : new List<ProcessCollector.ProcessInfo>();
 
-        // Get system metrics
+        // CPU and memory: average and maximum of the samples since the last report; without samples yet
+        // (the first report after a start) one reading now
         double cpu = 0, memory = 0, disk = 0;
-        // per logical processor (0, 1, ...) and memory details for the live view's Overview
+        double? cpuMax = null, memoryMax = null;
+        var samples = 0;
+        if (_cpuWindow.TakeAndReset() is { } cpuWindow)
+        {
+            cpu = Math.Round(cpuWindow.Avg, 1);
+            cpuMax = Math.Round(cpuWindow.Max, 1);
+            samples = cpuWindow.Count;
+        }
+        else if (_sampler.CpuPercent() is double cpuNow)
+        {
+            cpu = Math.Round(cpuNow, 1);
+        }
+        if (_memoryWindow.TakeAndReset() is { } memoryWindow)
+        {
+            memory = Math.Round(memoryWindow.Avg, 1);
+            memoryMax = Math.Round(memoryWindow.Max, 1);
+        }
+        else if (SystemSampler.MemoryPercent() is double memoryNow)
+        {
+            memory = Math.Round(memoryNow, 1);
+        }
+        // per logical processor (0, 1, ...) and memory details for the live view's Overview - by WMI, so
+        // only while someone watches
         var cpuCores = new SortedDictionary<int, double>();
         Dictionary<string, double>? memoryDetails = null;
         try
         {
-            // CPU via WMI: the total and every logical processor in one query
+          if (full)
+          {
+            // every logical processor in one query
             var cpuQuery = "SELECT Name, PercentProcessorTime FROM Win32_PerfFormattedData_PerfOS_Processor";
             using var cpuSearcher = new System.Management.ManagementObjectSearcher(cpuQuery);
             foreach (System.Management.ManagementObject obj in cpuSearcher.Get())
             {
                 var name = obj["Name"]?.ToString();
                 var value = Convert.ToDouble(obj["PercentProcessorTime"]);
-                if (name == "_Total") cpu = value;
-                else if (int.TryParse(name, out var index)) cpuCores[index] = value;
+                if (int.TryParse(name, out var index)) cpuCores[index] = value;
             }
 
             // Memory via WMI (sizes in KB): in use, and the commit charge against its limit
@@ -130,7 +184,6 @@ public class LiveDataPoller : BackgroundService
             {
                 var total = Convert.ToDouble(obj["TotalVisibleMemorySize"]);
                 var free = Convert.ToDouble(obj["FreePhysicalMemory"]);
-                memory = Math.Round(((total - free) / total) * 100, 1);
                 var commitLimit = Convert.ToDouble(obj["TotalVirtualMemorySize"]);
                 var commitFree = Convert.ToDouble(obj["FreeVirtualMemory"]);
                 memoryDetails = new Dictionary<string, double>
@@ -154,6 +207,7 @@ public class LiveDataPoller : BackgroundService
                     memoryDetails["cacheMb"] = Math.Round(bytes / (1024 * 1024), 0);
                 }
             }
+          }
             // Disk (C:)
             var drive = new System.IO.DriveInfo("C");
             if (drive.IsReady)
@@ -251,6 +305,10 @@ public class LiveDataPoller : BackgroundService
                 cpuPercent = cpu,
                 memoryPercent = memory,
                 diskPercent = disk,
+                // the peaks of the samples since the last report (null: no samples yet), and how many
+                cpuMaxPercent = cpuMax,
+                memoryMaxPercent = memoryMax,
+                samples,
                 cpuCores = cpuCores.Values.ToList(),
                 memoryDetails
             },
