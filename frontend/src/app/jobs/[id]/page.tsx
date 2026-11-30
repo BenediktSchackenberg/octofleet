@@ -166,9 +166,10 @@ export default function JobDetailPage() {
   }, [jobId, state, offset, t]);
 
   useEffect(() => {
-    fetchJob();
+    // the first load on the next tick, then every 5 s: no state is set while the effect runs
+    const first = setTimeout(fetchJob, 0);
     const interval = setInterval(fetchJob, 5000);
-    return () => clearInterval(interval);
+    return () => { clearTimeout(first); clearInterval(interval); };
   }, [fetchJob]);
 
   async function retryRun(runId: string) {

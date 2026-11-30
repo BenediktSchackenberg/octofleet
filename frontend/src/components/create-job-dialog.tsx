@@ -32,9 +32,9 @@ export function CreateJobDialog({ onClose, onCreated, initialNode }: {
   const [error, setError] = useState<string | null>(null);
   const [packages, setPackages] = useState<(Choice & { displayName?: string })[]>([]);
   const [packageId, setPackageId] = useState("");
-  const [versions, setVersions] = useState<{ id: string; version: string }[]>([]);
+  // the versions with the package they belong to: another package shows "loading" until its own arrive
+  const [loaded, setLoaded] = useState<{ packageId: string; versions: { id: string; version: string }[] } | null>(null);
   const [versionId, setVersionId] = useState("");
-  const [loadingVersions, setLoadingVersions] = useState(false);
   const [nodes, setNodes] = useState<Choice[]>([]);
   const [groups, setGroups] = useState<Choice[]>([]);
 
@@ -57,14 +57,14 @@ export function CreateJobDialog({ onClose, onCreated, initialNode }: {
 
   useEffect(() => {
     if (!packageId) return;
-    setLoadingVersions(true);
-    setVersions([]);
-    setVersionId("");
+    let active = true;
     apiClient.get<{ versions: { id: string; version: string }[] }>(`/packages/${packageId}`, { showErrorToast: false })
-      .then((data) => { if (data?.versions) setVersions(data.versions); })
-      .catch(() => {})
-      .finally(() => setLoadingVersions(false));
+      .then((data) => { if (active) setLoaded({ packageId, versions: data?.versions ?? [] }); })
+      .catch(() => { if (active) setLoaded({ packageId, versions: [] }); });
+    return () => { active = false; };
   }, [packageId]);
+  const versions = loaded?.packageId === packageId ? loaded.versions : [];
+  const loadingVersions = !!packageId && loaded?.packageId !== packageId;
 
   const selectedPackage = packages.find((p) => p.id === packageId);
 
@@ -164,7 +164,7 @@ export function CreateJobDialog({ onClose, onCreated, initialNode }: {
             <>
               <div>
                 <Label htmlFor="job-package">{t("jobsPage.create.package")}</Label>
-                <select id="job-package" value={packageId} onChange={(e) => setPackageId(e.target.value)} className={field} required>
+                <select id="job-package" value={packageId} onChange={(e) => { setPackageId(e.target.value); setVersionId(""); }} className={field} required>
                   <option value="">{t("jobsPage.create.choosePackage")}</option>
                   {packages.map((p) => (<option key={p.id} value={p.id}>{p.name}</option>))}
                 </select>
