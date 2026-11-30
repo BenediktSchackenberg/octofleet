@@ -5,7 +5,10 @@ import { toast } from "sonner";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
 import { formatDateTime, formatNumber } from "@/lib/format";
-import { Database, Save, Lock } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { StateText } from "@/components/ui/facts";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { LoaderCircle, Lock, Save } from "lucide-react";
 
 interface RetentionJob {
   job_id: number;
@@ -39,7 +42,12 @@ interface RetentionItem {
 
 interface Draft { keep: string; compress: string; compressOn: boolean; }
 
+type Translate = (key: string, vars?: Record<string, string | number>) => string;
+
 const CATEGORIES = ["security_events", "file_events", "performance_metrics", "hardware_changes", "windows_event_log"];
+// as the server checks them (backend/retention.py)
+const MIN_DAYS = 1;
+const MAX_DAYS = 3650;
 
 function formatSize(bytes: number | null): string {
   if (bytes === null || bytes === undefined) return "-";
@@ -58,9 +66,27 @@ function draftOf(item: RetentionItem): Draft {
   };
 }
 
+const wholeDays = (value: string) => (/^\d+$/.test(value.trim()) ? Number(value) : NaN);
+
+/** What is wrong with a draft (the server's rules), or null */
+function draftError(item: RetentionItem, draft: Draft, t: Translate): string | null {
+  const keep = wholeDays(draft.keep);
+  if (!(keep >= MIN_DAYS && keep <= MAX_DAYS)) return t("retentionPage.invalidKeep", { min: MIN_DAYS, max: formatNumber(MAX_DAYS) });
+  if (item.kind !== "rows" && draft.compressOn) {
+    const compress = wholeDays(draft.compress);
+    if (!(compress >= MIN_DAYS)) return t("retentionPage.invalidCompress", { min: MIN_DAYS });
+    if (compress >= keep) return t("retentionPage.compressBeforeKeep");
+  }
+  return null;
+}
+
+const NUMBER_INPUT = "h-8 w-20 rounded-md border border-input bg-background px-2 text-sm tabular-nums disabled:opacity-50";
+
+/** Admin -> Retention: one row per data type, edited in its row (docs/UI-STYLE.md, settings tables) */
 export default function RetentionPage() {
   const { t } = useI18n();
-  const { token } = useAuth();
+  const { token, hasPermission } = useAuth();
+  const canEdit = hasPermission("settings:write");
   const [items, setItems] = useState<RetentionItem[]>([]);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [loading, setLoading] = useState(true);
@@ -73,7 +99,12 @@ export default function RetentionPage() {
     setDrafts(Object.fromEntries(list.map(i => [i.category, draftOf(i)])));
     setLoading(false);
   }
-  useEffect(() => { if (token) load(); }, [token]);
+  useEffect(() => {
+    if (!token) return;
+    // loaded on the next tick: no state is set while the effect runs
+    const timer = setTimeout(load, 0);
+    return () => clearTimeout(timer);
+  }, [token]);
 
   function setDraft(category: string, change: Partial<Draft>) {
     setDrafts(d => ({ ...d, [category]: { ...d[category], ...change } }));
@@ -81,6 +112,7 @@ export default function RetentionPage() {
 
   async function save(item: RetentionItem, body: Record<string, unknown>) {
     setSaving(item.category);
+    // the server's own message (a rule this page does not know) comes as a toast
     const result = await apiClient.put<RetentionItem>(`/retention/${item.category}`, body);
     if (result) toast.success(t("retentionPage.saved", { name: label(item.category) }));
     await load();
@@ -89,7 +121,8 @@ export default function RetentionPage() {
 
   function saveDraft(item: RetentionItem) {
     const draft = drafts[item.category];
-    const keep = Number(draft.keep);
+    if (draftError(item, draft, t)) return;
+    const keep = wholeDays(draft.keep);
     if (!item.management_enabled
         && !window.confirm(t("retentionPage.activateConfirm", { name: label(item.category), days: keep }))) return;
     if (!item.legal_hold && keep < item.keep_days
@@ -97,7 +130,7 @@ export default function RetentionPage() {
     save(item, {
       keep_days: keep,
       management_enabled: true,
-      compress_after_days: draft.compressOn && item.kind !== "rows" ? Number(draft.compress) : null,
+      compress_after_days: draft.compressOn && item.kind !== "rows" ? wholeDays(draft.compress) : null,
     });
   }
 
@@ -111,107 +144,144 @@ export default function RetentionPage() {
     return CATEGORIES.includes(category) ? t(`retentionPage.categories.${category}.title`) : category;
   }
 
-  function jobLine(job: RetentionJob) {
-    return t("retentionPage.jobLine", {
-      type: t(`retentionPage.jobTypes.${job.type}`),
-      id: job.job_id,
-      next: formatDateTime(job.next_start),
-      last: job.last_run_status ? t("retentionPage.lastRun", { status: job.last_run_status, time: formatDateTime(job.last_successful_finish) }) : t("retentionPage.notRunYet"),
+  /** The last run of the data type's jobs (deletion, compression) in one cell; the next run on hover */
+  function lastRun(item: RetentionItem) {
+    if (item.kind === "rows") {
+      return (
+        <span data-testid="retention-last-purge">
+          {item.last_purge_at
+            ? t("retentionPage.lastPurgeShort", { time: formatDateTime(item.last_purge_at), count: formatNumber(item.last_purge_deleted ?? 0) })
+            : <span className="text-muted-foreground" title={t("retentionPage.notPurgedYet")}>{t("retentionPage.notRunYet")}</span>}
+        </span>
+      );
+    }
+    if (item.jobs.length === 0) return <span className="text-muted-foreground">-</span>;
+    return item.jobs.map(job => {
+      const failed = job.last_run_status !== null && !/success/i.test(job.last_run_status);
+      return (
+        <span key={job.job_id} className="block" title={t("retentionPage.jobLine", {
+          type: t(`retentionPage.jobTypes.${job.type}`), id: job.job_id, next: formatDateTime(job.next_start),
+          last: job.last_run_status ? t("retentionPage.lastRun", { status: job.last_run_status, time: formatDateTime(job.last_successful_finish) }) : t("retentionPage.notRunYet"),
+        })}>
+          <span className="text-muted-foreground">{t(`retentionPage.jobTypes.${job.type}`)}: </span>
+          {job.last_run_status
+            ? <StateText tone={failed ? "bad" : undefined}>{failed ? job.last_run_status : formatDateTime(job.last_successful_finish)}</StateText>
+            : <span className="text-muted-foreground">{t("retentionPage.notRunYet")}</span>}
+        </span>
+      );
     });
   }
 
   return (
-    <div className="min-h-screen bg-zinc-950 text-white">
-      <div className="max-w-[1920px] mx-auto p-6">
-        <div className="flex items-center gap-3 mb-6">
-          <Database className="h-8 w-8 text-blue-400" />
-          <div>
-            <h1 className="text-2xl font-bold">{t("retentionPage.title")}</h1>
-            <p className="text-zinc-400 text-sm">{t("retentionPage.subtitle")}</p>
-          </div>
-        </div>
-        <div className="bg-zinc-900/50 border border-blue-500/20 rounded-xl p-4 mb-6 text-sm text-blue-300 space-y-1">
-          <div><strong>{t("retentionPage.keepDays")}</strong> = {t("retentionPage.keepHelp")}</div>
-          <div><strong>{t("retentionPage.compressAfter")}</strong> = {t("retentionPage.compressHelp")}</div>
-          <div><strong>{t("retentionPage.legalHold")}</strong> = {t("retentionPage.legalHoldHelp")}</div>
-        </div>
-        {loading ? <div className="flex justify-center py-20"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-500"></div></div> :
-        <div className="space-y-4">
-          {items.map(item => {
-            const draft = drafts[item.category] || draftOf(item);
-            const dirty = draft.keep !== String(item.keep_days)
-              || draft.compressOn !== (item.compress_after_days !== null)
-              || (draft.compressOn && draft.compress !== String(item.compress_after_days));
-            return (
-              <div key={item.category} className="bg-zinc-900 border border-zinc-800 rounded-xl p-5">
-                <div className="flex items-start justify-between gap-4 mb-4">
-                  <div>
-                    <h3 className="font-semibold">{label(item.category)}</h3>
-                    {CATEGORIES.includes(item.category) && <p className="text-xs text-zinc-400 mt-1">{t(`retentionPage.categories.${item.category}.description`)}</p>}
-                  </div>
-                  <button onClick={() => toggleHold(item)} disabled={!item.management_enabled || saving === item.category}
-                    className={`flex shrink-0 items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${item.legal_hold ? "bg-red-500/20 text-red-300 border border-red-500/30" : "bg-zinc-800 text-zinc-400 hover:text-white"}`}>
-                    <Lock className="h-3 w-3" /> {item.legal_hold ? t("retentionPage.legalHoldOn") : t("retentionPage.legalHoldOff")}
-                  </button>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
-                  <div>
-                    <label className="text-xs text-green-400">{t("retentionPage.keepDays")}</label>
-                    <input type="number" min={1} max={3650} value={draft.keep} disabled={item.legal_hold}
-                      onChange={e => setDraft(item.category, { keep: e.target.value })}
-                      className="w-full mt-1 px-3 py-2 bg-zinc-800 border border-zinc-700 rounded-lg text-sm disabled:opacity-50" />
-                  </div>
-                  {item.kind === "rows" ? (
-                    <div className="text-xs text-zinc-400">{t("retentionPage.noCompression")}</div>
-                  ) : (
-                  <div>
-                    <label className="text-xs text-yellow-400 flex items-center gap-2">
-                      <input type="checkbox" checked={draft.compressOn}
-                        onChange={e => setDraft(item.category, { compressOn: e.target.checked })} />
-                      {t("retentionPage.compressAfter")}
-                    </label>
-                    <input type="number" min={1} value={draft.compress} disabled={!draft.compressOn}
-                      onChange={e => setDraft(item.category, { compress: e.target.value })}
-                      className="w-full mt-1 px-3 py-2 bg-zinc-800 border border-zinc-700 rounded-lg text-sm disabled:opacity-50" />
-                  </div>
-                  )}
-                  <button onClick={() => saveDraft(item)} disabled={(item.management_enabled && !dirty) || saving === item.category}
-                    className="flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold bg-blue-600 hover:bg-blue-500 disabled:opacity-40 disabled:hover:bg-blue-600">
-                    <Save className="h-4 w-4" /> {saving === item.category ? t("retentionPage.saving") : item.management_enabled ? t("common.save") : t("retentionPage.activate")}
-                  </button>
-                </div>
-                <div className="mt-4 text-xs text-zinc-400 space-y-1">
-                  {!item.management_enabled ? (
-                    <div className="text-amber-400">{t("retentionPage.activationRequired")}</div>
-                  ) : !item.applied ? (
-                    <div className="text-amber-400">{t("retentionPage.notApplied", { table: item.table })}</div>
-                  ) : item.kind === "rows" ? (
-                    <>
-                      <div>{t("retentionPage.storedRows", { size: formatSize(item.size_bytes), oldest: formatDateTime(item.oldest) })}</div>
-                      {item.legal_hold && <div className="text-red-300">{t("retentionPage.holdActive")}</div>}
-                      {item.index_ready === false && <div className="text-amber-400">{t("retentionPage.indexPending")}</div>}
-                      <div data-testid="retention-last-purge">{item.last_purge_at
-                        ? t("retentionPage.lastPurge", { time: formatDateTime(item.last_purge_at), count: formatNumber(item.last_purge_deleted ?? 0) })
-                        : t("retentionPage.notPurgedYet")}</div>
-                    </>
-                  ) : (
-                    <>
-                      <div>{t("retentionPage.stored", {
-                        size: formatSize(item.size_bytes),
-                        oldest: formatDateTime(item.oldest),
-                        compressed: item.compressed_chunks ?? 0,
-                        chunks: item.chunks ?? 0,
-                      })}</div>
-                      {item.legal_hold && <div className="text-red-300">{t("retentionPage.holdActive")}</div>}
-                      {item.jobs.map(job => <div key={job.job_id}>{jobLine(job)}</div>)}
-                    </>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>}
+    <div className="p-6 space-y-6">
+      {/* title, one line, the rules as one short line (each column header explains its own on hover) */}
+      <div>
+        <h1 className="text-2xl font-semibold">{t("retentionPage.title")}</h1>
+        <p className="text-sm text-muted-foreground">{t("retentionPage.subtitle")}</p>
+        <p className="mt-1 text-sm text-muted-foreground">{t("retentionPage.help")}</p>
       </div>
+
+      {loading ? (
+        <p className="text-sm text-muted-foreground animate-pulse">{t("common.loading")}</p>
+      ) : (
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>{t("retentionPage.columns.type")}</TableHead>
+              <TableHead title={t("retentionPage.keepHelp")}>{t("retentionPage.columns.keep")}</TableHead>
+              <TableHead title={t("retentionPage.compressHelp")}>{t("retentionPage.columns.compress")}</TableHead>
+              <TableHead title={t("retentionPage.legalHoldHelp")}>{t("retentionPage.legalHold")}</TableHead>
+              <TableHead className="text-right">{t("retentionPage.columns.stored")}</TableHead>
+              <TableHead>{t("retentionPage.columns.oldest")}</TableHead>
+              <TableHead>{t("retentionPage.columns.lastRun")}</TableHead>
+              <TableHead><span className="sr-only">{t("retentionPage.columns.actions")}</span></TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {items.map(item => {
+              const draft = drafts[item.category] || draftOf(item);
+              const dirty = draft.keep !== String(item.keep_days)
+                || draft.compressOn !== (item.compress_after_days !== null)
+                || (draft.compressOn && draft.compress !== String(item.compress_after_days));
+              const error = dirty || !item.management_enabled ? draftError(item, draft, t) : null;
+              const busy = saving === item.category;
+              const name = label(item.category);
+              return (
+                <TableRow key={item.category} data-testid={`retention-row-${item.category}`} className="align-top">
+                  <TableCell className="min-w-[14rem] max-w-[22rem] whitespace-normal">
+                    <span className="font-medium">{name}</span>
+                    {CATEGORIES.includes(item.category) && (
+                      <span className="block text-xs text-muted-foreground">{t(`retentionPage.categories.${item.category}.description`)}</span>
+                    )}
+                    {/* what needs attention, one line each */}
+                    {!item.management_enabled ? (
+                      <span className="mt-1 block text-xs text-amber-500">{t("retentionPage.activationRequired")}</span>
+                    ) : !item.applied ? (
+                      <span className="mt-1 block text-xs text-amber-500">{t("retentionPage.notApplied", { table: item.table })}</span>
+                    ) : null}
+                    {item.kind === "rows" && item.index_ready === false && (
+                      <span className="mt-1 block text-xs text-amber-500">{t("retentionPage.indexPending")}</span>
+                    )}
+                    {error && <span role="alert" className="mt-1 block text-xs text-red-500">{error}</span>}
+                  </TableCell>
+                  <TableCell>
+                    <span className="inline-flex items-center gap-1.5">
+                      <input type="number" min={MIN_DAYS} max={MAX_DAYS} value={draft.keep} disabled={item.legal_hold || !canEdit}
+                        onChange={e => setDraft(item.category, { keep: e.target.value })}
+                        aria-label={t("retentionPage.keepFor", { name })} aria-invalid={!!error} className={NUMBER_INPUT} />
+                      <span className="text-muted-foreground">{t("retentionPage.days")}</span>
+                    </span>
+                  </TableCell>
+                  <TableCell>
+                    {item.kind === "rows" ? (
+                      // a plain table: deleted in daily batches, nothing to compress
+                      <span className="text-muted-foreground" title={t("retentionPage.noCompression")}>{t("retentionPage.notCompressed")}</span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5">
+                        <input type="checkbox" checked={draft.compressOn} disabled={!canEdit}
+                          onChange={e => setDraft(item.category, { compressOn: e.target.checked })}
+                          aria-label={t("retentionPage.compressOn", { name })} />
+                        <input type="number" min={MIN_DAYS} value={draft.compress} disabled={!draft.compressOn || !canEdit}
+                          onChange={e => setDraft(item.category, { compress: e.target.value })}
+                          aria-label={t("retentionPage.compressAfterFor", { name })} className={NUMBER_INPUT} />
+                        <span className="text-muted-foreground">{t("retentionPage.days")}</span>
+                      </span>
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    <Button type="button" size="sm" variant="ghost" onClick={() => toggleHold(item)}
+                      disabled={!item.management_enabled || busy || !canEdit}
+                      aria-label={item.legal_hold ? t("retentionPage.legalHoldOn") : t("retentionPage.legalHoldOff")}
+                      title={item.legal_hold ? t("retentionPage.holdActive") : t("retentionPage.legalHoldHelp")}
+                      className={`-ml-2 ${item.legal_hold ? "text-red-500" : "text-muted-foreground"}`}>
+                      <Lock aria-hidden="true" />{item.legal_hold ? t("retentionPage.holdOn") : t("retentionPage.holdOff")}
+                    </Button>
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {formatSize(item.size_bytes)}
+                    {item.kind !== "rows" && (item.chunks ?? 0) > 0 && (
+                      <span className="block text-xs text-muted-foreground">
+                        {t("retentionPage.chunksCompressed", { compressed: item.compressed_chunks ?? 0, chunks: item.chunks ?? 0 })}
+                      </span>
+                    )}
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap">{item.oldest ? formatDateTime(item.oldest) : <span className="text-muted-foreground">-</span>}</TableCell>
+                  <TableCell className="whitespace-nowrap">{item.management_enabled && item.applied ? lastRun(item) : <span className="text-muted-foreground">-</span>}</TableCell>
+                  <TableCell className="text-right">
+                    {canEdit && (
+                      <Button type="button" size="sm" variant={item.management_enabled ? "outline" : "default"} onClick={() => saveDraft(item)}
+                        disabled={(item.management_enabled && !dirty) || !!error || busy}>
+                        {busy ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <Save aria-hidden="true" />}
+                        {busy ? t("retentionPage.saving") : item.management_enabled ? t("common.save") : t("retentionPage.activate")}
+                      </Button>
+                    )}
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      )}
     </div>
   );
 }

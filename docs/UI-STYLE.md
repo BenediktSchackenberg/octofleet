@@ -51,6 +51,14 @@ Long lists inside a section (active connections, health history) are collapsed w
   - destructive actions in red, last.
 - **Tabs:** the `line` variant (underlined), one row, an icon on each tab. The tab label carries the count. It is coloured when the content needs attention, e.g. *Vulnerabilities* red for a critical finding, amber for a high one. A tab that can never have content on this object is left out. Retired tabs keep working as links (`useTabParam` with a `retired` map).
 
+## Settings tables (e.g. Admin -> Retention)
+
+- **One table, one row per item**, instead of a card per item: the settings and what is in effect side by side, so items can be compared.
+- **Edited in the row:** small inputs in their columns, with the unit after them; a *Save* per row, enabled only when the row changed. A first-time action (*Activate*) is the row's primary button.
+- **Help as one line** above the table and as the column header's hover text, not as a box.
+- **What needs attention** is one coloured line in the first cell (amber: waits for an action; red: a value that cannot be saved, named the way the server checks it).
+- Read-only without the permission to change it: the inputs are disabled and the row has no *Save*.
+
 ## Texts
 
 Short and in sentence case. Every text goes through `t("…")` in en, de and es (see CONTRIBUTING.md). Explain a section in one sentence where its purpose is not obvious, as on the Sensors tab.
