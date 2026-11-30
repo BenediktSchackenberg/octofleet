@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- Plain net8.0: the parsing of the security inventory's PowerShell parts has no Windows dependencies. -->
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Compile only the script and its parsing: never start PowerShell or the service. -->
+    <Compile Include="../../src/OctofleetAgent.Service/Inventory/SecurityProbes.cs" Link="SecurityProbes.cs" />
+  </ItemGroup>
+</Project>

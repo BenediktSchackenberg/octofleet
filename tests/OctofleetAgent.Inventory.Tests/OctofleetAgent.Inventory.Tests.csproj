@@ -11,6 +11,8 @@
     <Compile Include="../../src/OctofleetAgent.Service/Inventory/BrowserCollector.cs" Link="BrowserCollector.cs" />
     <!-- Security: only the parsers of the CiTool and AppLocker output are called. -->
     <Compile Include="../../src/OctofleetAgent.Service/Inventory/SecurityCollector.cs" Link="SecurityCollector.cs" />
+    <!-- The PowerShell parts of the security inventory and their parsing (SecurityCollector uses them) -->
+    <Compile Include="../../src/OctofleetAgent.Service/Inventory/SecurityProbes.cs" Link="SecurityProbes.cs" />
     <Compile Include="../../src/OctofleetAgent.Service/ProcessRunner.cs" Link="ProcessRunner.cs" />
     <Compile Include="../../src/OctofleetAgent.Service/Wmi.cs" Link="Wmi.cs" />
     <!-- Process creation auditing, reported with the security section -->
