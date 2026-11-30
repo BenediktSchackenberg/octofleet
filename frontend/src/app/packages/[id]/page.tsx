@@ -456,9 +456,12 @@ function AddRuleDialog({ packageId, versionId, onClose, onCreated }: { packageId
     setLoading(true);
 
     try {
-      await apiClient.post(`/packages/${packageId}/versions/${versionId}/detection-rules`, { type: ruleType, config }, { showErrorToast: false });
-      onCreated();
-      onClose();
+      // the server's message as a toast; the dialog stays open on an error
+      const res = await apiClient.richPost(`/packages/${packageId}/versions/${versionId}/rules`, { type: ruleType, config });
+      if (res.ok) {
+        onCreated();
+        onClose();
+      }
     } catch (err) {
       console.error("Failed to add rule:", err);
     } finally {

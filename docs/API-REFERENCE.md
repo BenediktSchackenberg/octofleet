@@ -181,6 +181,7 @@ See [Agent setup](AGENT-SETUP.md#what-the-windows-agent-reports-about-security) 
 | GET | `/api/v1/packages/{package_id}/versions/{version_id}` | User: `packages:read` | Get version |
 | PUT | `/api/v1/packages/{package_id}/versions/{version_id}` | User: `packages:write` | Update version, including `downloadUrl` |
 | DELETE | `/api/v1/packages/{package_id}/versions/{version_id}` | User: `packages:write` | Delete version |
+| POST | `/api/v1/packages/{package_id}/versions/{version_id}/rules` | User: `packages:write` | Add a detection rule: `type` (msi/registry/file/service/script), `config` (object), `operator` (AND/OR, default AND), `order` (1-1000, default 1); bad values 400, a version of another package 404. The version (`GET .../{version_id}`, `detectionRules`) and `GET .../{version_id}/detect` (`rules`, for the agent) return `config` as an object |
 | POST | `/api/v1/deployments` | User: `deployments:write` | Create deployment; 400 unless `targetType` is `node`/`group` (with `targetId`) or `all` and `mode` is `required`/`available`/`uninstall`, 404 for an unknown package version |
 | GET | `/api/v1/deployments` | User: `deployments:read` | List deployments |
 | GET | `/api/v1/deployments/{deployment_id}` | User: `deployments:read` | Get deployment |
