@@ -7,13 +7,14 @@ import json
 import uuid as _uuid
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
 from starlette.responses import StreamingResponse
 
 from auth import require_permission, require_user_permission
 from dependencies import get_pool, require_permission_or_query
 from vulnerability import COUNTED
+from node_ref import node_uuid as resolve_node_uuid
 
 router = APIRouter(tags=["Patch Explorer"])
 
@@ -130,7 +131,11 @@ async def explorer_nodes(os: str = Query(...)):
 
 @router.get("/api/v1/patches/explorer/node/{node_id}/software", dependencies=[Depends(require_user_permission("packages:read"))])
 async def explorer_node_software(node_id: str):
+    """A node's software (UUID, agent ID or hostname) with available updates and CVE counts."""
     async with get_pool().acquire() as conn:
+        node_uuid = await resolve_node_uuid(conn, node_id)
+        if node_uuid is None:
+            raise HTTPException(status_code=404, detail="Node not found")
         # All software for this node, left-joined with available updates and CVEs
         rows = await conn.fetch(f"""
             SELECT
@@ -148,12 +153,12 @@ async def explorer_node_software(node_id: str):
             FROM software_current sc
             LEFT JOIN node_available_updates u
                 ON u.node_id = sc.node_id AND LOWER(u.software_name) = LOWER(sc.name)
-            WHERE sc.node_id = $1::uuid
+            WHERE sc.node_id = $1
             ORDER BY
                 CASE WHEN u.id IS NOT NULL THEN 0 ELSE 1 END,
                 u.severity = 'critical' DESC,
                 sc.name
-        """, node_id)
+        """, node_uuid)
 
         # Also include updates that have no matching software_current row
         orphan_updates = await conn.fetch("""
@@ -163,8 +168,8 @@ async def explorer_node_software(node_id: str):
                 u.title AS update_title, u.kb_id, u.severity AS update_severity,
                 u.source, u.is_reboot_required, 0 AS cve_count
             FROM node_available_updates u
-            WHERE u.node_id = $1::uuid AND u.software_name IS NULL
-        """, node_id)
+            WHERE u.node_id = $1 AND u.software_name IS NULL
+        """, node_uuid)
 
         software = []
         for r in list(rows) + list(orphan_updates):

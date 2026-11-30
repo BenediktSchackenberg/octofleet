@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from app.core.cis_templates import CHOCO_PACKAGES, CIS_TEMPLATES
 from auth import require_permission, require_user_permission
 from dependencies import get_db, not_found, verify_api_key
+from node_ref import node_uuid as resolve_node_uuid
 
 router = APIRouter(tags=["Baselines"])
 
@@ -500,17 +501,21 @@ async def compliance_trends(db: asyncpg.Pool = Depends(get_db)):
 
 @router.get("/api/v1/baselines/compliance/{node_id}", dependencies=[Depends(require_user_permission("compliance:read"))])
 async def node_compliance(node_id: str, db: asyncpg.Pool = Depends(get_db), _=Depends(verify_api_key)):
+    """Baseline evaluations and open drifts of one node (UUID, agent ID or hostname)."""
     async with db.acquire() as conn:
+        node_uuid = await resolve_node_uuid(conn, node_id)
+        if node_uuid is None:
+            raise HTTPException(status_code=404, detail="Node not found")
         evals = await conn.fetch("""
             SELECT e.*, b.name as baseline_name FROM config_baseline_evaluations e
             JOIN config_baselines b ON b.id=e.baseline_id
-            WHERE e.node_id=$1::uuid ORDER BY e.evaluated_at DESC
-        """, node_id)
+            WHERE e.node_id=$1 ORDER BY e.evaluated_at DESC
+        """, node_uuid)
         drifts = await conn.fetch("""
             SELECT d.*, r.rule_name FROM config_drift_events d
             LEFT JOIN config_baseline_rules r ON r.id=d.rule_id
-            WHERE d.node_id=$1::uuid AND d.status='open' ORDER BY d.detected_at DESC
-        """, node_id)
+            WHERE d.node_id=$1 AND d.status='open' ORDER BY d.detected_at DESC
+        """, node_uuid)
         return {
             "node_id": node_id,
             "evaluations": [dict(r) for r in evals],

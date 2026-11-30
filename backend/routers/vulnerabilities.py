@@ -19,10 +19,10 @@ import vulnerability_fixes
 from auth import CurrentUser, require_user_permission
 from dependencies import get_pool, verify_api_key
 from remediation import RemediationEngine
+from node_ref import find_node
 from vulnerability import (
     VulnerabilityScanner,
     clear_osv_cache,
-    find_node,
     get_cve_lookup,
     get_cve_suggestions,
     get_node_vulnerabilities,
