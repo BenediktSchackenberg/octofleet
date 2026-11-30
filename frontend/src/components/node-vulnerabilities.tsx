@@ -254,9 +254,11 @@ export function CvssScore({ score, vector, version = true }: { score?: number | 
 }
 
 /** Link target for a node's vulnerabilities: one update in the grouped view, or the CVE list filtered by severity. */
-export function nodeVulnerabilitiesHref(node: string,
+/** Link to a node's Vulnerabilities tab. nodeId is the node's UUID - not its hostname: node pages resolve
+ * UUIDs and agent IDs, and an agent ID can differ from the hostname. */
+export function nodeVulnerabilitiesHref(nodeId: string,
   target?: { unit: string; version: string } | { severity: string } | { cve: string }) {
-  const base = `/nodes/${encodeURIComponent(node)}?tab=vulnerabilities`;
+  const base = `/nodes/${encodeURIComponent(nodeId)}?tab=vulnerabilities`;
   if (!target) return base;
   if ("severity" in target) return `${base}&view=cves&severity=${encodeURIComponent(target.severity.toUpperCase())}`;
   if ("cve" in target) return `${base}&view=cves&q=${encodeURIComponent(target.cve)}`;
@@ -472,7 +474,7 @@ export function UpdateNodes({ unit, version }: { unit: string; version: string }
         <TableBody>
           {nodes.map((n) => (
             <TableRow key={n.node_id}>
-              <TableCell><Link href={nodeVulnerabilitiesHref(n.hostname, { unit, version })} className="text-blue-400 hover:underline">{n.hostname}</Link></TableCell>
+              <TableCell><Link href={nodeVulnerabilitiesHref(n.node_id, { unit, version })} className="text-blue-400 hover:underline">{n.hostname}</Link></TableCell>
               <TableCell className="text-sm text-muted-foreground">{[n.os_name, n.os_version].filter(Boolean).join(" ") || "-"}</TableCell>
               <TableCell className="text-sm text-right tabular-nums">{n.cves}</TableCell>
               <TableCell className="font-mono text-sm text-muted-foreground">{n.offered_version ?? "-"}</TableCell>
@@ -1037,7 +1039,7 @@ export function NodeVulnerabilities({ nodeId }: { nodeId: string }) {
 }
 
 /** The updates of a node with the most severe CVEs, with a link to the full list (vulnerabilities page, "by node"). */
-export function NodeVulnerabilityPreview({ nodeId, hostname, limit = 5 }: { nodeId: string; hostname: string; limit?: number }) {
+export function NodeVulnerabilityPreview({ nodeId, limit = 5 }: { nodeId: string; limit?: number }) {
   const { t } = useI18n();
   const { data, failed } = useApi<NodeVulnerabilityGroupsResponse>(`/vulnerabilities/node/${encodeURIComponent(nodeId)}/groups`);
 
@@ -1051,7 +1053,7 @@ export function NodeVulnerabilityPreview({ nodeId, hostname, limit = 5 }: { node
         {data.groups.filter((g) => g.kernel_state !== "old").slice(0, limit).map((g) => (
           <li key={`${g.fix_unit}|${g.fix_unit_version}`} className="flex flex-wrap items-center gap-2 text-sm">
             <SeverityBadge severity={g.max_severity} />
-            <Link href={nodeVulnerabilitiesHref(hostname, { unit: g.fix_unit, version: g.fix_unit_version })}
+            <Link href={nodeVulnerabilitiesHref(nodeId, { unit: g.fix_unit, version: g.fix_unit_version })}
               className="font-medium text-blue-400 hover:underline" title={t("nodes.vulnerabilities.openUpdate")}>
               {g.fix_unit}
             </Link>
@@ -1065,7 +1067,7 @@ export function NodeVulnerabilityPreview({ nodeId, hostname, limit = 5 }: { node
           </li>
         ))}
       </ul>
-      <Link href={nodeVulnerabilitiesHref(hostname)} className="text-sm text-blue-400 hover:underline inline-flex items-center gap-1">
+      <Link href={nodeVulnerabilitiesHref(nodeId)} className="text-sm text-blue-400 hover:underline inline-flex items-center gap-1">
         {t("nodes.vulnerabilities.showAll", { count: data.count })} →
       </Link>
     </div>

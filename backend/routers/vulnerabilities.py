@@ -22,6 +22,7 @@ from remediation import RemediationEngine
 from vulnerability import (
     VulnerabilityScanner,
     clear_osv_cache,
+    find_node,
     get_cve_lookup,
     get_cve_suggestions,
     get_node_vulnerabilities,
@@ -343,8 +344,7 @@ async def trigger_vulnerability_scan(background_tasks: BackgroundTasks,
     async with get_pool().acquire() as conn:
         node_row = None
         if node is not None:
-            node_row = await conn.fetchrow("SELECT id, hostname FROM nodes WHERE id::text = $1 OR hostname = $1 LIMIT 1",
-                                           node)
+            node_row = await find_node(conn, node)
             if not node_row:
                 raise HTTPException(status_code=404, detail="Node not found")
         async with conn.transaction():
@@ -424,7 +424,8 @@ async def list_vulnerability_scans(limit: int = Query(10, ge=1, le=1000), node: 
     async with get_pool().acquire() as conn:
         node_id = None
         if node is not None:
-            node_id = await conn.fetchval("SELECT id FROM nodes WHERE id::text = $1 OR hostname = $1 LIMIT 1", node)
+            node_row = await find_node(conn, node)
+            node_id = node_row["id"] if node_row else None
             if node_id is None:
                 raise HTTPException(status_code=404, detail="Node not found")
         if node_id is None:

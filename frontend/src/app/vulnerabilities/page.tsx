@@ -381,7 +381,7 @@ export default function VulnerabilitiesPage() {
                   <TableBody>
                     {nodeVulns.map((node) => {
                       const worst = worstSeverity(node.max_severity, node.max_cvss);
-                      const href = nodeVulnerabilitiesHref(node.hostname);
+                      const href = nodeVulnerabilitiesHref(node.id);
                       return (
                         <TableRow key={node.id} className="cursor-pointer" onClick={() => router.push(href)}>
                           <TableCell className="font-medium">
@@ -392,7 +392,7 @@ export default function VulnerabilitiesPage() {
                           <TableCell>
                             <span className="inline-flex flex-wrap gap-x-1.5 text-xs">
                               {(["CRITICAL", "HIGH", "MEDIUM", "LOW"] as const).filter((s) => node[s.toLowerCase() as "critical"] > 0).map((s, i) => (
-                                <Link key={s} href={nodeVulnerabilitiesHref(node.hostname, { severity: s })} onClick={(e) => e.stopPropagation()}
+                                <Link key={s} href={nodeVulnerabilitiesHref(node.id, { severity: s })} onClick={(e) => e.stopPropagation()}
                                   className={`hover:underline ${SEVERITY_TEXT[s]}`}>
                                   {i > 0 && <span className="text-muted-foreground">· </span>}{node[s.toLowerCase() as "critical"]} {sev(s)}
                                 </Link>
@@ -403,7 +403,7 @@ export default function VulnerabilitiesPage() {
                           <TableCell className="whitespace-nowrap">
                             <span className="font-mono"><CvssScore score={node.max_cvss} vector={node.max_cvss_vector} /></span>
                             {node.max_cvss != null && node.max_cvss_cve && (
-                              <Link href={nodeVulnerabilitiesHref(node.hostname, { cve: node.max_cvss_cve })} onClick={(e) => e.stopPropagation()}
+                              <Link href={nodeVulnerabilitiesHref(node.id, { cve: node.max_cvss_cve })} onClick={(e) => e.stopPropagation()}
                                 className="ml-2 font-mono text-xs text-blue-400 hover:underline"
                                 title={p("maxCvssSource", {
                                   version: (node.max_cvss_vector || "").match(/^CVSS:([0-9.]+)/)?.[1] ?? "?",
