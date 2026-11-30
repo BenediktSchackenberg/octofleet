@@ -34,6 +34,7 @@ import asyncio
 import json
 import logging
 import time
+import weakref
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -59,6 +60,10 @@ STATEMENT_TIMEOUT_MS = 10_000
 WORK_MEM = "64MB"
 CACHE_SECONDS = 60.0
 CACHE_ENTRIES = 64
+# Different questions counted at the same time (each reads two sources): more wait for a slot, so
+# several people opening other ranges cannot take the database's connections and memory (work_mem
+# per query) at once
+MAX_CONCURRENT = 2
 STOPPED_MESSAGE = "counting stopped - choose a shorter time range"
 
 HOURLY = "event_recurring_hourly"
@@ -505,9 +510,24 @@ async def recurring(pool, q: Query, timeout_ms: int = STATEMENT_TIMEOUT_MS, now:
     }
 
 
-# --- Answers kept for a minute; one count at a time per question ------------------------------
+# --- Answers kept for a minute; one count at a time per question, MAX_CONCURRENT in all --------
 _cache: dict = {}
 _running: dict = {}
+_slots: "weakref.WeakKeyDictionary" = weakref.WeakKeyDictionary()
+
+
+def _slot() -> asyncio.Semaphore:
+    """The limit of counts at the same time (one per event loop)."""
+    loop = asyncio.get_running_loop()
+    slot = _slots.get(loop)
+    if slot is None:
+        slot = _slots[loop] = asyncio.Semaphore(MAX_CONCURRENT)
+    return slot
+
+
+async def _counted(pool, q: Query, **kwargs) -> dict:
+    async with _slot():
+        return await recurring(pool, q, **kwargs)
 
 
 async def cached(pool, q: Query, **kwargs) -> dict:
@@ -517,7 +537,7 @@ async def cached(pool, q: Query, **kwargs) -> dict:
         return hit[1]
     task = _running.get(key)
     if task is None:
-        task = asyncio.ensure_future(recurring(pool, q, **kwargs))
+        task = asyncio.ensure_future(_counted(pool, q, **kwargs))
         _running[key] = task
         try:
             result = await asyncio.shield(task)

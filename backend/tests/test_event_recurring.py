@@ -199,6 +199,22 @@ class CacheTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(calls), 2)
 
 
+    async def test_at_most_max_concurrent_counts_at_once(self):
+        running, most = 0, 0
+
+        async def count(pool, q, **kwargs):
+            nonlocal running, most
+            running += 1
+            most = max(most, running)
+            await asyncio.sleep(0.01)
+            running -= 1
+            return {"stopped": False, "groups": []}
+        questions = [er.parse_query(range=r, sort=s, now=NOW) for r in er.RANGES for s in er.SORTS]
+        with mock.patch.object(er, "recurring", count):
+            await asyncio.gather(*(er.cached(None, q) for q in questions))
+        self.assertEqual(most, er.MAX_CONCURRENT)
+
+
 class RouteTests(unittest.TestCase):
     def setUp(self):
         app.dependency_overrides[verify_api_key] = lambda: {"sub": "user"}

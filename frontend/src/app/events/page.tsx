@@ -50,7 +50,7 @@ function EventsViews() {
   return (
     <div className="space-y-4">
       <Tabs value={view} onValueChange={switchTo}>
-        <TabsList>
+        <TabsList variant="line" className="flex w-full justify-start gap-x-1 border-b p-0 group-data-[orientation=horizontal]/tabs:h-auto [&>[data-slot=tabs-trigger]]:flex-none">
           <TabsTrigger value="list" className="gap-2" data-testid="events-view-list">
             <List className="h-4 w-4" aria-hidden="true" />{t("eventsRecurring.views.list")}
           </TabsTrigger>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowDown, Loader2, ShieldAlert, X } from "lucide-react";
@@ -28,54 +28,48 @@ const SEVERITY_CLASS: Record<string, string> = {
 export function RecurringEvents() {
   const { t } = useI18n();
   const router = useRouter();
-  const [filters, setFilters] = useState<RecurringFilters>(DEFAULT_RECURRING);
-  const [ready, setReady] = useState(false);
-  const [result, setResult] = useState<RecurringResult | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // The view renders on the client only (the page reads useSearchParams under Suspense), so the
+  // filters come from the URL at once
+  const [filters, setFilters] = useState<RecurringFilters>(() =>
+    typeof window === "undefined" ? DEFAULT_RECURRING : recurringFromParams(new URLSearchParams(window.location.search)));
+  // the answer with the question it belongs to: another question shows "counting" until its own arrives
+  const [answer, setAnswer] = useState<{ key: string; result?: RecurringResult; error?: string } | null>(null);
+  const [cancelledKey, setCancelledKey] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const key = recurringApiQuery(filters).toString();
 
   useEffect(() => {
-    const read = () => {
-      setFilters(recurringFromParams(new URLSearchParams(window.location.search)));
-      setReady(true);
-    };
-    read();
+    const read = () => setFilters(recurringFromParams(new URLSearchParams(window.location.search)));
     window.addEventListener("popstate", read);
     return () => window.removeEventListener("popstate", read);
   }, []);
 
-  const filtersRef = useRef(filters);
-  filtersRef.current = filters;
-  const update = useCallback((patch: Partial<RecurringFilters>) => {
-    const next = { ...filtersRef.current, ...patch };
-    filtersRef.current = next;
+  const update = (patch: Partial<RecurringFilters>) => {
+    const next = { ...filters, ...patch };
     setFilters(next);
     // replaceState with null (not history.state), so the page's useSearchParams stays in step
     window.history.replaceState(null, "", `${window.location.pathname}?${recurringToParams(next)}`);
-  }, []);
+  };
 
   useEffect(() => {
-    if (!ready) return;
-    abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
-    setLoading(true);
-    setError(null);
-    apiClient.richGet<RecurringResult>(`/events/recurring?${recurringApiQuery(filters)}`, { signal: controller.signal, showErrorToast: false })
+    apiClient.richGet<RecurringResult>(`/events/recurring?${key}`, { signal: controller.signal, showErrorToast: false })
       .then(res => {
         if (controller.signal.aborted) return;
-        if (res.ok && res.data) setResult(res.data);
-        else setError(res.error || t("eventsRecurring.loadFailed"));
-        setLoading(false);
+        setAnswer(res.ok && res.data ? { key, result: res.data } : { key, error: res.error || t("eventsRecurring.loadFailed") });
       });
     return () => controller.abort();
-  }, [ready, filters, t]);
+  }, [key, t]);
 
+  const cancelled = cancelledKey === key && answer?.key !== key;
+  const loading = answer?.key !== key && !cancelled;
+  // the last answer stays on screen while the next is counted
+  const result = answer?.result ?? null;
+  const error = cancelled ? t("eventsRecurring.cancelled") : answer?.key === key ? answer.error ?? null : null;
   const cancel = () => {
     abortRef.current?.abort();
-    setLoading(false);
-    setError(t("eventsRecurring.cancelled"));
+    setCancelledKey(key);
   };
 
   const toggleSource = (s: RecurringSource) =>
