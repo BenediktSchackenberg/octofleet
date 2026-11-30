@@ -17,6 +17,8 @@ namespace OctofleetAgent.Service.Security;
 ///   process that has ended by then has only its name.
 /// - "wmi": neither available - the old WMI instance events, polled every 10 s.
 /// Ends always come from the kernel's stop trace (Win32_ProcessStopTrace), with the details of the start.
+/// Starts from 4688 carry that event ID; processes the agent started (and theirs) are marked as such
+/// (<see cref="ProcessOrigin"/>).
 /// It used __InstanceCreationEvent/__InstanceDeletionEvent WITHIN 1 on Win32_Process, which made WMI list
 /// all processes twice a second on every server. Skips known noisy processes.
 /// </summary>
@@ -46,7 +48,8 @@ public class ProcessMonitorCollector : BackgroundService
     // Details of running processes the monitor reported (pid -> start details), for their end
     private readonly ConcurrentDictionary<uint, ProcessDetails> _running = new();
     private const int MaxRunning = 4096;
-    private sealed record ProcessDetails(string Name, string? CommandLine, string? Path, string? User, int ParentPid);
+    private sealed record ProcessDetails(string Name, string? CommandLine, string? Path, string? User, int ParentPid, bool ByAgent);
+    private static readonly int AgentPid = Environment.ProcessId;
     private EventLogWatcher? _auditWatcher;
     private volatile bool _auditBroken;
     private DateTime _avoidAuditUntil = DateTime.MinValue;
@@ -259,9 +262,11 @@ public class ProcessMonitorCollector : BackgroundService
             var target = values.Count > 5 ? values[5] as SecurityIdentifier : null;
             var sid = target != null && target.Value != "S-1-0-0" ? target : values.Count > 4 ? values[4] as SecurityIdentifier : null;
             var user = Account(sid);
+            var byAgent = StartedByAgent(parentPid);
             if (_running.Count < MaxRunning)
-                _running[pid] = new ProcessDetails(name, commandLine, path, user, parentPid);
-            Enqueue("process.create", name, (int)pid, parentPid, commandLine, path, user);
+                _running[pid] = new ProcessDetails(name, commandLine, path, user, parentPid, byAgent);
+            Enqueue("process.create", name, (int)pid, parentPid, commandLine, path, user,
+                ProcessOrigin.Metadata(ProcessOrigin.ProcessCreationEventId, byAgent));
         }
         catch (Exception ex)
         {
@@ -364,9 +369,10 @@ public class ProcessMonitorCollector : BackgroundService
                 }
                 catch { /* ended already, or not readable */ }
             }
+            var byAgent = StartedByAgent(parentPid);
             if (_running.Count < MaxRunning)
-                _running[pid] = new ProcessDetails(name, commandLine, path, user, parentPid);
-            Enqueue("process.create", name, (int)pid, parentPid, commandLine, path, user);
+                _running[pid] = new ProcessDetails(name, commandLine, path, user, parentPid, byAgent);
+            Enqueue("process.create", name, (int)pid, parentPid, commandLine, path, user, ProcessOrigin.Metadata(null, byAgent));
         }
         catch (Exception ex)
         {
@@ -384,7 +390,8 @@ public class ProcessMonitorCollector : BackgroundService
             _running.TryRemove(pid, out var started);
             if (NoisyProcesses.Contains(Path.GetFileNameWithoutExtension(name))) return;
             Enqueue("process.terminate", started?.Name ?? name, (int)pid, started?.ParentPid ?? Convert.ToInt32(ev["ParentProcessID"] ?? 0),
-                started?.CommandLine, started?.Path, started?.User ?? UserFromSid(ev["Sid"] as byte[]));
+                started?.CommandLine, started?.Path, started?.User ?? UserFromSid(ev["Sid"] as byte[]),
+                ProcessOrigin.Metadata(null, started?.ByAgent == true));
         }
         catch (Exception ex)
         {
@@ -416,7 +423,12 @@ public class ProcessMonitorCollector : BackgroundService
     }
 
     /// <summary>Queues one event (aggregation and queue limit as before)</summary>
-    private void Enqueue(string eventType, string name, int pid, int parentPid, string? commandLine, string? path, string? user)
+    /// <summary>Started by the agent or by a process it started (see <see cref="ProcessOrigin"/>)</summary>
+    private bool StartedByAgent(int parentPid) =>
+        ProcessOrigin.StartedByAgent(parentPid, AgentPid, p => _running.TryGetValue((uint)p, out var parent) && parent.ByAgent);
+
+    private void Enqueue(string eventType, string name, int pid, int parentPid, string? commandLine, string? path, string? user,
+        Dictionary<string, object?> metadata)
     {
         var aggKey = $"{eventType}:{name}";
         var now = DateTime.UtcNow;
@@ -434,7 +446,7 @@ public class ProcessMonitorCollector : BackgroundService
             ["user"] = new { username = user ?? Environment.UserName },
             ["process"] = new { name, pid, parent_pid = parentPid, command_line = commandLine, path },
             ["success"] = true,
-            ["metadata"] = new { }
+            ["metadata"] = metadata
         });
     }
 

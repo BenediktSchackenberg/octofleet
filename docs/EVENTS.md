@@ -4,8 +4,8 @@
 
 | Source | What | Table |
 |---|---|---|
-| Security | The agents' security sensors: logons, processes, services, registry, network (see [Security Center](SECURITY-CENTER.md)) | `events_normalized` |
-| Windows event log | Errors, warnings and failure audits of the System, Application and Security logs | `eventlog_entries` |
+| Security sensors | The agents' security sensors: logons, processes, services, registry, network (see [Security Center](SECURITY-CENTER.md)) | `events_normalized` |
+| Windows event log | Errors, warnings and critical events of the System and Application logs and a short list of their Information events (reboots and shutdowns, new services, installed updates); failure audits and security changes of the Security log (log cleared, audit policy, accounts and group members, lockouts, services and scheduled tasks created) | `eventlog_entries` |
 | File audit | File changes on watched paths | `file_events` |
 
 It replaces the pages *Security Events* (`/security/events`), *Event Log* (`/eventlog`) and *File Audit* (`/security/file-audit`). Old links land on the Events page with their filter: `/security/events?tab=logon` shows logons, `/eventlog` the Windows event log, `/security/file-audit` file audit.
@@ -21,6 +21,10 @@ Permission: `eventlog:read`.
 - **Time range:** last hour, 24 hours (default), 7 days, 30 days or a custom range. Times are shown with date and seconds in your date/time format (Settings → Appearance).
 - **Source, type, severity:** several sources and severities can be chosen; *High and above* picks high and critical. Windows event log severity: *Critical* critical, *Error* high, *Warning* and *Failure audit* medium.
 - **Include service logons:** off by default. Windows logs a logon of SYSTEM, LOCAL SERVICE or NETWORK SERVICE as a service (4624, logon type 5) and the special privileges given to it (4672) for every service start - about 1,900 rows a day per Windows server, nearly all of the logon events. They are left out unless this is on.
+- **Hide Octofleet agent processes:** off by default (in the URL as `hide_agent=1`). The Windows agent's inventory starts short PowerShell processes, and the process monitor reports them like any other, marked *Octofleet agent* (`metadata.started_by`, also for a process one of them started). On, the list leaves them out (security events only; `payload->'metadata'->>'started_by' IS DISTINCT FROM 'Octofleet agent'`, so events without the mark stay). Measured on 2.76 million security events (4 hours at 10,000 nodes, 10 % of them agent processes): the first page keeps its plan - the backward scan of the time index with the limit - and takes 0.6-0.7 ms with or without it (7 -> 9 index pages read for all events, 9 -> 15 for *Processes*).
+
+- **Event ID and its quick filters:** *Crashes*, *Reboots and shutdowns*, and *Security changes* - the Security log's 1102 (log cleared), 4719 (audit policy changed), 4720-4726 (accounts and passwords), 4728/4729, 4732/4733, 4756/4757 (group members), 4740 (lockout), 4697 (service installed), 4698 (scheduled task created). Windows writes these only where it audits the category (Advanced Audit Policy: Account Management, Policy Change, System, Object Access). Process starts that came from Security event 4688 carry that event ID, so `event_id=4688` lists them.
+- **Processes of the agent:** a process the Octofleet agent started - its inventory runs about 20 short PowerShell processes within a second - or that one of those started says *Octofleet agent* next to the event and in its details (`metadata.started_by`).
 
 All filters are in the URL (`/events?q=WmiApSrv&source=security&severity=high,critical&node=web-*&range=7d`), so a reload, a bookmark or a shared link shows the same list.
 

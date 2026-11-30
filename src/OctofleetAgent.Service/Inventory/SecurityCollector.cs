@@ -15,70 +15,10 @@ public class AntivirusProduct
     public string? PathToSignedProductExe { get; set; }
 }
 
-public class DefenderStatus
-{
-    public bool Available { get; set; }
-    public bool? AntivirusEnabled { get; set; }
-    public bool? AntispywareEnabled { get; set; }
-    public bool? RealTimeProtectionEnabled { get; set; }
-    public bool? BehaviorMonitorEnabled { get; set; }
-    public bool? IoavProtectionEnabled { get; set; }
-    public bool? NicProtectionEnabled { get; set; }
-    public string? SignatureLastUpdated { get; set; }
-    public string? SignatureVersion { get; set; }
-    public string? EngineVersion { get; set; }
-    public string? ProductVersion { get; set; }
-    public string? LastQuickScan { get; set; }
-    public string? LastFullScan { get; set; }
-    public string? Error { get; set; }
-}
-
 public class AntivirusResult
 {
     public List<AntivirusProduct> Products { get; set; } = new();
     public DefenderStatus? WindowsDefender { get; set; }
-}
-
-public class FirewallProfile
-{
-    public string? Name { get; set; }
-    /// <summary>The profile's effective state (ActiveStore: local settings and Group Policy); null when unknown</summary>
-    public bool? Enabled { get; set; }
-}
-
-public class FirewallResult
-{
-    public List<FirewallProfile> Profiles { get; set; } = new();
-}
-
-public class BitlockerVolume
-{
-    public string? MountPoint { get; set; }
-    public string? VolumeStatus { get; set; }
-    public string? ProtectionStatus { get; set; }
-    public string? EncryptionMethod { get; set; }
-}
-
-public class BitlockerResult
-{
-    public bool Available { get; set; } = true;
-    public string? Reason { get; set; }
-    public List<BitlockerVolume> Volumes { get; set; } = new();
-}
-
-public class TpmInfo
-{
-    public bool Present { get; set; }
-    public bool Ready { get; set; }
-    public bool Enabled { get; set; }
-    public bool Activated { get; set; }
-    public bool Owned { get; set; }
-    public string? ManufacturerId { get; set; }
-    public string? ManufacturerIdTxt { get; set; }
-    public string? ManufacturerVersion { get; set; }
-    /// <summary>e.g. "2.0, 0, 1.59" (Win32_Tpm.SpecVersion); the first part is the TPM version.</summary>
-    public string? SpecVersion { get; set; }
-    public string? Error { get; set; }
 }
 
 public class UacInfo
@@ -156,26 +96,6 @@ public class AppControlInfo
     public string? Error { get; set; }
 }
 
-public class AppLockerCollection
-{
-    /// <summary>Exe, Msi, Script, Dll, Appx</summary>
-    public string? Type { get; set; }
-    /// <summary>NotConfigured, Enabled, AuditOnly</summary>
-    public string? EnforcementMode { get; set; }
-    public int RuleCount { get; set; }
-}
-
-/// <summary>AppLocker effective policy (Get-AppLockerPolicy -Effective) and the Application Identity service.</summary>
-public class AppLockerInfo
-{
-    public bool Available { get; set; }
-    /// <summary>Rule collections in the effective policy; collections without rules may be left out</summary>
-    public List<AppLockerCollection> Collections { get; set; } = new();
-    /// <summary>AppIDSvc status (Running, Stopped, ...); null when the service does not exist</summary>
-    public string? AppIdSvcStatus { get; set; }
-    public string? Error { get; set; }
-}
-
 public class SecurityResult
 {
     public AntivirusResult Antivirus { get; set; } = new();
@@ -215,18 +135,25 @@ public static class SecurityCollector
     {
         var result = new SecurityResult();
 
+        // Defender, firewall, BitLocker, TPM, Secure Boot and AppLocker inside the agent (NativeSecurityProbes),
+        // next to the other WMI and registry checks
+        var probes = Task.Run(RunProbes);
         var tasks = new List<Task>
         {
-            Task.Run(() => result.Antivirus = GetAntivirusInfo()),
-            Task.Run(() => result.Firewall = GetFirewallInfo()),
-            Task.Run(() => result.Bitlocker = GetBitLockerInfo()),
-            Task.Run(() => result.Tpm = GetTpmInfo()),
+            Task.Run(async () => result.Antivirus = GetAntivirusInfo(await probes)),
+            Task.Run(async () =>
+            {
+                var p = await probes;
+                result.Firewall = p.Firewall;
+                result.Bitlocker = p.Bitlocker;
+                result.Tpm = p.Tpm;
+                result.SecureBoot = SecureBootInfoFrom(p);
+                result.AppLocker = p.AppLocker;
+            }),
             Task.Run(() => result.Uac = GetUacInfo()),
-            Task.Run(() => result.SecureBoot = GetSecureBootInfo()),
             Task.Run(() => result.LocalAdmins = GetLocalAdmins()),  // E1-07
             Task.Run(() => result.DeviceGuard = GetDeviceGuardInfo()),
             Task.Run(() => result.AppControl = GetAppControlInfo()),
-            Task.Run(() => result.AppLocker = GetAppLockerInfo()),
             Task.Run(() => result.Laps = GetLapsInfo()),
             Task.Run(() => result.Audit = new AuditInfo
             {
@@ -273,7 +200,30 @@ public static class SecurityCollector
         return values;
     }
 
-    private static AntivirusResult GetAntivirusInfo()
+    /// <summary>The parts inside the agent (WMI, UEFI variables, COM); each part fails on its own</summary>
+    private static SecurityProbes.Results RunProbes() => NativeSecurityProbes.Collect(GetServiceStatus("AppIDSvc"), LogProbe);
+
+    /// <summary>The log lines each part wrote when it ran in its own process</summary>
+    private static void LogProbe(string part, string error)
+    {
+        switch (part)
+        {
+            case "defender": Log.Debug("Defender status not available: {Error}", error); break;
+            case "firewall": Log.Warning("Firewall profiles not readable: {Error}", error); break;
+            case "bitlocker": Log.Warning("BitLocker volumes not readable: {Error}", error); break;
+            case "bitlockerWmi": Log.Debug("BitLocker WMI provider not available: {Error}", error); break;
+            case "tpm": Log.Debug("TPM not readable: {Error}", error); break;
+            case "secureBoot": Log.Debug("Secure Boot not supported or not readable: {Error}", error); break;
+            case "appLocker": Log.Warning("AppLocker policy not readable: {Error}", error); break;
+            default: Log.Debug("{Part}: {Error}", part, error); break;
+        }
+    }
+
+    // Kept for the inventory tests (SecurityProbes has the rules)
+    internal static List<AppLockerCollection> ParseAppLockerPolicy(string xml) => SecurityProbes.ParseAppLockerPolicy(xml);
+    public static bool? FirewallEnabled(JsonElement profile) => SecurityProbes.FirewallEnabled(profile);
+
+    private static AntivirusResult GetAntivirusInfo(SecurityProbes.Results probes)
     {
         var result = new AntivirusResult();
 
@@ -301,7 +251,7 @@ public static class SecurityCollector
             }
 
             // Also try Windows Defender specific
-            result.WindowsDefender = GetDefenderStatus();
+            result.WindowsDefender = probes.Defender;
         }
         catch (Exception ex)
         {
@@ -310,275 +260,6 @@ public static class SecurityCollector
         }
 
         return result;
-    }
-
-    private static DefenderStatus GetDefenderStatus()
-    {
-        try
-        {
-            // Use PowerShell to get Defender status
-            var psi = new ProcessStartInfo
-            {
-                FileName = "powershell.exe",
-                Arguments = "-NoProfile -Command \"Get-MpComputerStatus | ConvertTo-Json\"",
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                CreateNoWindow = true
-            };
-
-            var run = ProcessRunner.Run(psi);
-            if (run == null) return new DefenderStatus { Error = "Failed to start PowerShell" };
-
-            var output = run.Stdout;
-
-            if (string.IsNullOrEmpty(output)) return new DefenderStatus { Available = false };
-
-            var json = JsonDocument.Parse(output);
-            var root = json.RootElement;
-
-            return new DefenderStatus
-            {
-                Available = true,
-                AntivirusEnabled = GetBoolProp(root, "AntivirusEnabled"),
-                AntispywareEnabled = GetBoolProp(root, "AntispywareEnabled"),
-                RealTimeProtectionEnabled = GetBoolProp(root, "RealTimeProtectionEnabled"),
-                BehaviorMonitorEnabled = GetBoolProp(root, "BehaviorMonitorEnabled"),
-                IoavProtectionEnabled = GetBoolProp(root, "IoavProtectionEnabled"),
-                NicProtectionEnabled = GetBoolProp(root, "NISEnabled"),
-                SignatureLastUpdated = GetStringProp(root, "AntivirusSignatureLastUpdated"),
-                SignatureVersion = GetStringProp(root, "AntivirusSignatureVersion"),
-                EngineVersion = GetStringProp(root, "AMEngineVersion"),
-                ProductVersion = GetStringProp(root, "AMProductVersion"),
-                LastQuickScan = GetStringProp(root, "QuickScanEndTime"),
-                LastFullScan = GetStringProp(root, "FullScanEndTime")
-            };
-        }
-        catch (Exception ex)
-        {
-            Log.Debug("Defender status not available: {Error}", ex.Message);
-            return new DefenderStatus { Error = ex.Message };
-        }
-    }
-
-    private static FirewallResult GetFirewallInfo()
-    {
-        var result = new FirewallResult();
-
-        try
-        {
-            var psi = new ProcessStartInfo
-            {
-                FileName = "powershell.exe",
-                // The effective state (ActiveStore: Group Policy included, not only the local settings), and
-                // Enabled as text: it is an enum (GpoBoolean) that ConvertTo-Json writes as a number (1 = True)
-                Arguments = "-NoProfile -Command \"Get-NetFirewallProfile -PolicyStore ActiveStore | Select-Object Name,@{n='Enabled';e={[string]$_.Enabled}} | ConvertTo-Json\"",
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                CreateNoWindow = true
-            };
-
-            var run = ProcessRunner.Run(psi);
-            if (run == null) return result;
-
-            var output = run.Stdout;
-
-            if (string.IsNullOrEmpty(output)) return result;
-
-            // Handle single object vs array
-            if (output.TrimStart().StartsWith("["))
-            {
-                var profiles = JsonSerializer.Deserialize<List<JsonElement>>(output);
-                if (profiles != null)
-                {
-                    foreach (var p in profiles)
-                    {
-                        result.Profiles.Add(new FirewallProfile
-                        {
-                            Name = GetStringProp(p, "Name"),
-                            Enabled = FirewallEnabled(p)
-                        });
-                    }
-                }
-            }
-            else
-            {
-                var p = JsonSerializer.Deserialize<JsonElement>(output);
-                result.Profiles.Add(new FirewallProfile
-                {
-                    Name = GetStringProp(p, "Name"),
-                    Enabled = FirewallEnabled(p)
-                });
-            }
-        }
-        catch (Exception ex)
-        {
-            Log.Warning("Firewall profiles not readable: {Error}", ex.Message);
-        }
-
-        return result;
-    }
-
-    private static BitlockerResult GetBitLockerInfo()
-    {
-        var result = new BitlockerResult();
-
-        try
-        {
-            var psi = new ProcessStartInfo
-            {
-                FileName = "powershell.exe",
-                // The statuses are enums - ConvertTo-Json would turn them into numbers, so convert them to text
-                Arguments = "-NoProfile -Command \"Get-BitLockerVolume | Select-Object MountPoint,@{n='VolumeStatus';e={[string]$_.VolumeStatus}},@{n='ProtectionStatus';e={[string]$_.ProtectionStatus}},@{n='EncryptionMethod';e={[string]$_.EncryptionMethod}} | ConvertTo-Json\"",
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                CreateNoWindow = true
-            };
-
-            var run = ProcessRunner.Run(psi);
-            if (run == null) return result;
-
-            var output = run.Stdout;
-            var error = run.Stderr;
-
-            if (!string.IsNullOrEmpty(error) && error.Contains("not recognized"))
-            {
-                // No BitLocker module (e.g. Windows Server without the BitLocker feature): try the WMI
-                // provider, which manage-bde uses too. Without it, BitLocker is not installed.
-                return GetBitLockerViaWmi();
-            }
-
-            if (string.IsNullOrEmpty(output)) return result;
-
-            // Handle single object vs array
-            if (output.TrimStart().StartsWith("["))
-            {
-                var volumes = JsonSerializer.Deserialize<List<JsonElement>>(output);
-                if (volumes != null)
-                {
-                    foreach (var v in volumes)
-                    {
-                        result.Volumes.Add(new BitlockerVolume
-                        {
-                            MountPoint = GetStringProp(v, "MountPoint"),
-                            VolumeStatus = GetStringProp(v, "VolumeStatus"),
-                            ProtectionStatus = GetStringProp(v, "ProtectionStatus"),
-                            EncryptionMethod = GetStringProp(v, "EncryptionMethod")
-                        });
-                    }
-                }
-            }
-            else
-            {
-                var v = JsonSerializer.Deserialize<JsonElement>(output);
-                result.Volumes.Add(new BitlockerVolume
-                {
-                    MountPoint = GetStringProp(v, "MountPoint"),
-                    VolumeStatus = GetStringProp(v, "VolumeStatus"),
-                    ProtectionStatus = GetStringProp(v, "ProtectionStatus"),
-                    EncryptionMethod = GetStringProp(v, "EncryptionMethod")
-                });
-            }
-        }
-        catch (Exception ex)
-        {
-            Log.Warning("BitLocker volumes not readable: {Error}", ex.Message);
-        }
-
-        return result;
-    }
-
-    private static BitlockerResult GetBitLockerViaWmi()
-    {
-        var result = new BitlockerResult();
-        try
-        {
-            var psi = new ProcessStartInfo
-            {
-                FileName = "powershell.exe",
-                Arguments = "-NoProfile -Command \"Get-CimInstance -Namespace root/cimv2/Security/MicrosoftVolumeEncryption -ClassName Win32_EncryptableVolume -ErrorAction Stop | Select-Object @{n='MountPoint';e={$_.DriveLetter}},@{n='ProtectionStatus';e={@('Off','On','Unknown')[[int]$_.ProtectionStatus]}} | ConvertTo-Json\"",
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                CreateNoWindow = true
-            };
-            var run = ProcessRunner.Run(psi);
-            if (run == null) return result;
-            var output = run.Stdout;
-            if (string.IsNullOrWhiteSpace(output))
-            {
-                result.Available = false;
-                result.Reason = "BitLocker is not installed";
-                return result;
-            }
-            var json = JsonSerializer.Deserialize<JsonElement>(output);
-            foreach (var v in json.ValueKind == JsonValueKind.Array ? json.EnumerateArray() : new[] { json }.AsEnumerable())
-            {
-                result.Volumes.Add(new BitlockerVolume
-                {
-                    MountPoint = GetStringProp(v, "MountPoint"),
-                    ProtectionStatus = GetStringProp(v, "ProtectionStatus")
-                });
-            }
-        }
-        catch (Exception ex)
-        {
-            Log.Debug("BitLocker WMI provider not available: {Error}", ex.Message);
-            result.Available = false;
-            result.Reason = "BitLocker is not installed";
-        }
-        return result;
-    }
-
-    private static TpmInfo GetTpmInfo()
-    {
-        try
-        {
-            var psi = new ProcessStartInfo
-            {
-                FileName = "powershell.exe",
-                // Get-Tpm has no spec version; Win32_Tpm has it (e.g. "2.0, 0, 1.59")
-                Arguments = "-NoProfile -Command \"$t = Get-Tpm; $c = Get-CimInstance -Namespace root/cimv2/Security/MicrosoftTpm -ClassName Win32_Tpm -ErrorAction SilentlyContinue; $t | Add-Member -NotePropertyName SpecVersion -NotePropertyValue $c.SpecVersion -PassThru | ConvertTo-Json\"",
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                CreateNoWindow = true
-            };
-
-            var run = ProcessRunner.Run(psi);
-            if (run == null) return new TpmInfo { Error = "Failed to start PowerShell" };
-
-            var output = run.Stdout;
-            var error = run.Stderr;
-
-            if (!string.IsNullOrEmpty(error) && error.Contains("not recognized"))
-            {
-                return new TpmInfo { Present = false };
-            }
-
-            if (string.IsNullOrEmpty(output)) return new TpmInfo { Present = false };
-
-            var json = JsonDocument.Parse(output);
-            var root = json.RootElement;
-
-            return new TpmInfo
-            {
-                Present = GetBoolProp(root, "TpmPresent") ?? false,
-                Ready = GetBoolProp(root, "TpmReady") ?? false,
-                Enabled = GetBoolProp(root, "TpmEnabled") ?? false,
-                Activated = GetBoolProp(root, "TpmActivated") ?? false,
-                Owned = GetBoolProp(root, "TpmOwned") ?? false,
-                ManufacturerId = GetStringProp(root, "ManufacturerId"),
-                ManufacturerIdTxt = GetStringProp(root, "ManufacturerIdTxt"),
-                ManufacturerVersion = GetStringProp(root, "ManufacturerVersion"),
-                SpecVersion = GetStringProp(root, "SpecVersion")
-            };
-        }
-        catch (Exception ex)
-        {
-            Log.Debug("TPM not readable: {Error}", ex.Message);
-            return new TpmInfo { Error = ex.Message };
-        }
     }
 
     private static UacInfo GetUacInfo()
@@ -608,85 +289,28 @@ public static class SecurityCollector
         }
     }
 
-    private static SecureBootInfo GetSecureBootInfo()
+    /// <summary>Confirm-SecureBootUEFI's state; where Secure Boot is supported its stores and certificates</summary>
+    private static SecureBootInfo SecureBootInfoFrom(SecurityProbes.Results probes)
     {
-        try
+        var state = probes.SecureBoot;
+        if (!state.Supported) return new SecureBootInfo { Supported = false, Reason = state.Reason };
+        return new SecureBootInfo
         {
-            var psi = new ProcessStartInfo
-            {
-                FileName = "powershell.exe",
-                Arguments = "-NoProfile -Command \"Confirm-SecureBootUEFI\"",
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                CreateNoWindow = true
-            };
-
-            var run = ProcessRunner.Run(psi);
-            if (run == null) return new SecureBootInfo { Supported = false };
-
-            var output = run.Stdout.Trim();
-            var error = run.Stderr;
-
-            if (!string.IsNullOrEmpty(error))
-            {
-                if (error.Contains("not supported"))
-                    return new SecureBootInfo { Supported = false, Reason = "Not UEFI system" };
-                if (error.Contains("Cmdlet not supported"))
-                    return new SecureBootInfo { Supported = false, Reason = "Cmdlet not available" };
-            }
-
-            return new SecureBootInfo
-            {
-                Supported = true,
-                Enabled = output.Equals("True", StringComparison.OrdinalIgnoreCase),
-                Certificates = GetSecureBootCertificates(),
-            };
-        }
-        catch (Exception ex)
-        {
-            Log.Debug("Secure Boot not supported or not readable: {Error}", ex.Message);
-            return new SecureBootInfo { Supported = false };
-        }
+            Supported = true,
+            Enabled = state.Enabled,
+            Certificates = GetSecureBootCertificates(probes.Stores, probes.StoreErrors),
+        };
     }
 
     // The Secure Boot stores as Get-SecureBootUEFI returns them (EFI_SIGNATURE_LISTs, base64 in one call),
     // Windows' servicing state of the 2023 rollout from the registry, and the signer of the boot manager the
     // OS keeps for the ESP. Read only: the agent never sets AvailableUpdates and never mounts the ESP.
-    private static SecureBootCertificatesInfo GetSecureBootCertificates()
+    private static SecureBootCertificatesInfo GetSecureBootCertificates(Dictionary<string, byte[]?>? read, List<string> errors)
     {
         var info = new SecureBootCertificatesInfo();
-        var stores = new Dictionary<string, byte[]?> { ["PK"] = null, ["KEK"] = null, ["db"] = null, ["dbx"] = null };
-        try
-        {
-            var psi = new ProcessStartInfo
-            {
-                FileName = "powershell.exe",
-                Arguments = "-NoProfile -Command \"$o = [ordered]@{}; foreach ($s in 'PK','KEK','db','dbx') { " +
-                            "try { $o[$s] = [Convert]::ToBase64String((Get-SecureBootUEFI -Name $s).Bytes) } " +
-                            "catch { $o[$s] = $null; $o[$s + 'Error'] = $_.Exception.Message } }; $o | ConvertTo-Json -Compress\"",
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                CreateNoWindow = true
-            };
-            var run = ProcessRunner.Run(psi);
-            if (run != null && !string.IsNullOrWhiteSpace(run.Stdout))
-            {
-                using var json = JsonDocument.Parse(run.Stdout);
-                foreach (var store in stores.Keys.ToList())
-                {
-                    if (json.RootElement.TryGetProperty(store, out var value) && value.ValueKind == JsonValueKind.String)
-                        stores[store] = Convert.FromBase64String(value.GetString()!);
-                    if (json.RootElement.TryGetProperty(store + "Error", out var error) && error.ValueKind == JsonValueKind.String)
-                        info.Errors.Add($"{store}: {error.GetString()}");
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            info.Errors.Add($"Get-SecureBootUEFI: {ex.Message}");
-        }
+        // the stores as the PowerShell part read them (SecurityProbes.SecureBootStores; byte for byte)
+        var stores = read ?? new Dictionary<string, byte[]?> { ["PK"] = null, ["KEK"] = null, ["db"] = null, ["dbx"] = null };
+        info.Errors.AddRange(errors);
         SecureBootCertificates.Evaluate(info, stores);
 
         try
@@ -898,57 +522,6 @@ public static class SecurityCollector
         }).ToList();
     }
 
-    private static AppLockerInfo GetAppLockerInfo()
-    {
-        var result = new AppLockerInfo { AppIdSvcStatus = GetServiceStatus("AppIDSvc") };
-        try
-        {
-            var psi = new ProcessStartInfo
-            {
-                FileName = "powershell.exe",
-                Arguments = "-NoProfile -Command \"Get-AppLockerPolicy -Effective -Xml\""
-            };
-            var run = ProcessRunner.Run(psi);
-            if (run == null)
-            {
-                result.Error = "Failed to start PowerShell";
-                return result;
-            }
-            if (string.IsNullOrWhiteSpace(run.Stdout))
-            {
-                // e.g. no AppLocker module on this edition
-                result.Error = run.Stderr.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0) ?? "No AppLocker policy returned";
-                return result;
-            }
-            result.Collections = ParseAppLockerPolicy(run.Stdout);
-            result.Available = true;
-        }
-        catch (Exception ex)
-        {
-            Log.Warning("AppLocker policy not readable: {Error}", ex.Message);
-            result.Error = ex.Message;
-        }
-        return result;
-    }
-
-    /// <summary>
-    /// &lt;AppLockerPolicy&gt;&lt;RuleCollection Type="Exe" EnforcementMode="AuditOnly"&gt;&lt;FilePathRule/&gt;...
-    /// Collections without rules are usually left out of the effective policy.
-    /// </summary>
-    internal static List<AppLockerCollection> ParseAppLockerPolicy(string xml)
-    {
-        var doc = System.Xml.Linq.XDocument.Parse(xml.Trim());
-        return doc.Root!.Elements()
-            .Where(e => e.Name.LocalName == "RuleCollection")
-            .Select(e => new AppLockerCollection
-            {
-                Type = (string?)e.Attribute("Type"),
-                EnforcementMode = (string?)e.Attribute("EnforcementMode"),
-                RuleCount = e.Elements().Count(r => r.Name.LocalName.EndsWith("Rule", StringComparison.Ordinal))
-            })
-            .ToList();
-    }
-
     private static string? GetServiceStatus(string name)
     {
         try
@@ -988,44 +561,6 @@ public static class SecurityCollector
         TryProp(element, name, out var value) && value.ValueKind is JsonValueKind.True or JsonValueKind.False
             ? value.GetBoolean()
             : null;
-
-    /// <summary>A firewall profile's Enabled: "True"/"False" as sent now, a GpoBoolean number (1 True, 0 False)
-    /// or a boolean from older output; anything else (NotConfigured) is unknown</summary>
-    public static bool? FirewallEnabled(JsonElement profile)
-    {
-        if (!profile.TryGetProperty("Enabled", out var value)) return null;
-        return value.ValueKind switch
-        {
-            JsonValueKind.True => true,
-            JsonValueKind.False => false,
-            JsonValueKind.Number when value.TryGetInt32(out var n) => n == 1 ? true : n == 0 ? false : null,
-            JsonValueKind.String => value.GetString() switch { "True" or "1" => true, "False" or "0" => false, _ => null },
-            _ => null,
-        };
-    }
-
-    private static bool? GetBoolProp(JsonElement element, string name)
-    {
-        if (element.TryGetProperty(name, out var prop))
-        {
-            if (prop.ValueKind == JsonValueKind.True) return true;
-            if (prop.ValueKind == JsonValueKind.False) return false;
-        }
-        return null;
-    }
-
-    private static string? GetStringProp(JsonElement element, string name)
-    {
-        if (element.TryGetProperty(name, out var prop))
-        {
-            if (prop.ValueKind == JsonValueKind.String)
-                return prop.GetString();
-            if (prop.ValueKind == JsonValueKind.Number)
-                return prop.GetInt32().ToString();
-            return prop.ToString();
-        }
-        return null;
-    }
 
     // E1-07: Get local administrators group members
     private static LocalAdminsResult GetLocalAdmins()

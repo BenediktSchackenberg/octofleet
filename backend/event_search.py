@@ -62,6 +62,8 @@ NODE_LATERAL_MAX_SELECTIVE = 1000
 
 SERVICE_ACCOUNTS = ["SYSTEM", "LOCAL SERVICE", "NETWORK SERVICE"]
 SERVICE_LOGON_TYPES = ["service", "5"]
+# metadata.started_by of a process the Windows agent started (ProcessOrigin.Agent)
+AGENT_STARTER = "Octofleet agent"
 ADMIN_LOGON_PAIR_SECONDS = 2.0
 
 # Windows event log severity: the agent sends the entry type as level_name ("Error", "Warning",
@@ -91,6 +93,9 @@ class Filters:
     severities: Optional[set] = None       # None: all
     node_names: Optional[list] = None      # None: all nodes; [] matches nothing
     service_logons: bool = False
+    # Leave out the processes the Windows agent started itself (its inventory's short PowerShell
+    # processes and theirs; metadata.started_by, set by the agent - ProcessOrigin.cs)
+    hide_agent_processes: bool = False
     event_ids: Optional[list] = None       # None: all; Windows event IDs (1000, 4624, ...)
     # The security event types the type filter stands for (resolve_security_types); None: not resolved
     security_types: Optional[list] = None
@@ -236,6 +241,9 @@ class Source:
             s.add(f"NOT (coalesce(user_id, '') = ANY({s.p(SERVICE_ACCOUNTS)}::text[]) AND ("
                   "event_type = 'logon.special_privs' OR (event_type = 'logon.success' AND "
                   f"payload->'metadata'->>'logon_type' = ANY({s.p(SERVICE_LOGON_TYPES)}::text[]))))")
+        if self.name == "security" and f.hide_agent_processes:
+            # IS DISTINCT FROM: events without the key (most of them) stay
+            s.add(f"payload->'metadata'->>'started_by' IS DISTINCT FROM {s.p(AGENT_STARTER)}")
         if cursor is not None:
             ts = s.p(cursor.ts)
             if self.rank < cursor.rank:
@@ -396,7 +404,8 @@ def parse_event_ids(value: Optional[str]) -> Optional[list]:
 
 
 def parse_filters(*, q=None, source=None, type=None, severity=None, since=None, until=None,
-                  service_logons=False, event_id=None, now: Optional[datetime] = None) -> Filters:
+                  service_logons=False, event_id=None, hide_agent_processes=False,
+                  now: Optional[datetime] = None) -> Filters:
     now = now or datetime.now(timezone.utc)
     until_ts = parse_time(until, "until") or now
     since_ts = parse_time(since, "since") or until_ts - DEFAULT_RANGE
@@ -420,7 +429,8 @@ def parse_filters(*, q=None, source=None, type=None, severity=None, since=None, 
         raise SearchError(f"invalid type: {', '.join(bad)} (letters, digits, '.', '_', '-')")
     return Filters(since=since_ts, until=until_ts, q=(q or "").strip(), sources=sources,
                    types=types, severities=severities,
-                   service_logons=bool(service_logons), event_ids=parse_event_ids(event_id))
+                   service_logons=bool(service_logons), hide_agent_processes=bool(hide_agent_processes),
+                   event_ids=parse_event_ids(event_id))
 
 
 async def _run_source(pool, source: Source, sql: str, params: list, timeout_ms: int) -> tuple[list, float, bool]:

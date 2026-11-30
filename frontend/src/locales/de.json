@@ -3412,6 +3412,10 @@
     "eventIdPlaceholder": "Ereignis-ID, z. B. 1000, 1001",
     "crashes": "Abstürze",
     "crashesHelp": "Abstürze und unerwartete Stopps: 1000, 1001, 1026, 7031, 7034, 41, 6008",
+    "securityChanges": "Sicherheitsänderungen",
+    "securityChangesHelp": "Änderungen aus dem Windows-Sicherheitsprotokoll: 1102 Protokoll gelöscht, 4719 Überwachungsrichtlinie, 4720-4726 Konten und Kennwörter, 4728/4729, 4732/4733, 4756/4757 Gruppenmitglieder, 4740 Sperrung, 4697 Dienst installiert, 4698 geplante Aufgabe erstellt",
+    "byAgent": "Octofleet-Agent",
+    "byAgentHelp": "Vom Octofleet-Agent gestartet (seine Inventarisierung, Jobs) oder von einem Prozess, den er gestartet hat",
     "filterEventId": "Nur Ereignis-ID {id} anzeigen",
     "filters": "Filter",
     "removeFilter": "Filter {name} entfernen",
@@ -3439,7 +3443,7 @@
     },
     "source": "Quelle",
     "sources": {
-      "security": "Sicherheit",
+      "security": "Sicherheitssensoren",
       "eventlog": "Windows-Ereignisprotokoll",
       "file": "Dateiüberwachung"
     },
@@ -3453,7 +3457,7 @@
       "service": "Dienste",
       "eventlog_system": "Systemprotokoll",
       "eventlog_application": "Anwendungsprotokoll",
-      "eventlog_security": "Sicherheitsprotokoll",
+      "eventlog_security": "Sicherheitsprotokoll (Überwachungsfehler und Änderungen)",
       "file": "Dateiänderungen"
     },
     "severity": "Schweregrad",
@@ -3467,6 +3471,8 @@
     "highAndAbove": "Hoch und höher",
     "serviceLogons": "Dienstanmeldungen einbeziehen",
     "serviceLogonsHelp": "Anmeldungen von SYSTEM, LOCAL SERVICE und NETWORK SERVICE als Dienst (4624 Anmeldetyp 5) und ihre besonderen Rechte (4672): etwa 1.900 Zeilen pro Tag und Windows-Server, ausgeblendet, solange dies aus ist.",
+    "hideAgentProcesses": "Octofleet-Agent-Prozesse ausblenden",
+    "hideAgentProcessesHelp": "Prozesse ausblenden, die der Windows-Agent selbst gestartet hat (seine Inventur startet kurze PowerShell-Prozesse), und die von ihnen gestarteten - in der Liste mit \"Octofleet agent\" markiert.",
     "searching": "Suche läuft...",
     "cancelled": "Suche abgebrochen.",
     "loadFailed": "Die Ereignisse konnten nicht geladen werden.",
@@ -3474,6 +3480,7 @@
     "stopped": "Suche gestoppt - Zeitraum oder Nodes eingrenzen ({sources} dauerte zu lange; Ergebnisse können fehlen).",
     "noEvents": "Keine Ereignisse in diesem Zeitraum.",
     "noMatches": "Keine Ereignisse passen in diesem Zeitraum zu den Filtern.",
+    "securityLogHint": "Aus dem Windows-Sicherheitsprotokoll leitet der Agent Überwachungsfehler (fehlgeschlagene Anmeldungen und andere fehlgeschlagene Zugriffe) und sicherheitsrelevante Änderungen weiter (Protokoll gelöscht, Überwachungsrichtlinie, Konten und Gruppenmitglieder, Sperrungen, neue Dienste und geplante Aufgaben) - soweit Windows sie überwacht. Anmeldungen und Prozessstarts - auch die Prozessstarts, die Windows als Ereignis 4688 protokolliert - stehen unter Sicherheitssensoren.",
     "columns": {
       "time": "Zeit",
       "severity": "Schweregrad",
