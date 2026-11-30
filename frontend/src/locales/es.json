@@ -1594,7 +1594,8 @@
       "button": "Exportar",
       "title": "Exportar datos",
       "asFormat": "Exportar como {format}",
-      "jobs30d": "Trabajos (30 días)"
+      "jobs30d": "Trabajos (30 días)",
+      "failed": "La exportación ha fallado: el servidor no ha enviado el archivo."
     },
     "notifications": {
       "title": "Notificaciones",

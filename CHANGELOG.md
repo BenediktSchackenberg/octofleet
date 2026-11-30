@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Export menu: CSV and JSON downloads.** CSV (and JSON in the top bar's menu) opened the export in a new tab, which sends no session token (it is not a cookie), so the file was "Authentication required". All formats are now fetched with the token in the header and saved as a file (the token is never put into a URL); a failed export says so. CSV and JSON for vulnerabilities and jobs had no route (404) and the software export read a table no schema creates (500): every type now answers both formats from the same query as its Excel export, CSV with a header row also when empty and with spreadsheet formulas neutralised; an unknown `format` or `days` out of range is a 400.
+
 ## [0.9.1] - 2026-11-30
 
 ### Security

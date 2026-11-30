@@ -1594,7 +1594,8 @@
       "button": "Exportieren",
       "title": "Daten exportieren",
       "asFormat": "Als {format} exportieren",
-      "jobs30d": "Jobs (30 Tage)"
+      "jobs30d": "Jobs (30 Tage)",
+      "failed": "Der Export ist fehlgeschlagen - der Server hat die Datei nicht geliefert."
     },
     "notifications": {
       "title": "Benachrichtigungen",

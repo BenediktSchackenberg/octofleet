@@ -469,11 +469,14 @@ See [SECURITY-CENTER.md](SECURITY-CENTER.md) for feature details.
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| GET | `/api/v1/export/nodes` | User: `nodes:read` | Export nodes (JSON) |
+| GET | `/api/v1/export/nodes` | User: `nodes:read` | Export nodes; `format=json` (default) or `csv`, another value 400. CSV has a header row also without rows, a file name (`Content-Disposition`, exposed to the UI by CORS) and text cells starting with `=`, `+`, `-`, `@` prefixed with `'` (spreadsheet formulas) |
 | GET | `/api/v1/export/nodes/excel` | User: `nodes:read` | Export nodes (Excel) |
+| GET | `/api/v1/export/software` | User: `inventory:read` | Export installed software (`format=json` or `csv`, rows as the Excel export) |
 | GET | `/api/v1/export/software/excel` | User: `inventory:read` | Export software (Excel) |
+| GET | `/api/v1/export/vulnerabilities` | User: `vulnerabilities:read` | Export vulnerabilities (`format=json` or `csv`, rows as the Excel export) |
 | GET | `/api/v1/export/vulnerabilities/excel` | User: `vulnerabilities:read` | Export vulnerabilities (Excel) |
-| GET | `/api/v1/export/jobs/excel` | User: `jobs:read` | Export jobs (Excel) |
+| GET | `/api/v1/export/jobs` | User: `jobs:read` | Export the job history, one row per job and target (`format=json` or `csv`; `days` 1-3650, default 30, else 400) |
+| GET | `/api/v1/export/jobs/excel` | User: `jobs:read` | Export jobs (Excel, same `days`) |
 | GET | `/api/v1/reports/fleet/pdf` | User: `reports:read` | Fleet summary PDF |
 | GET | `/api/v1/reports/security/pdf` | User: `reports:read` | Security report PDF |
 | GET | `/api/v1/reports/inventory/pdf` | User: `reports:read` | Inventory report PDF |

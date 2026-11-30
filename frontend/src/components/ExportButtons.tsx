@@ -1,7 +1,7 @@
 "use client";
 
 import { useI18n } from "@/lib/i18n-context";
-import { apiClient } from "@/lib/api-client";
+import { toast } from "sonner";
 
 import { useState } from "react";
 import { Download, FileJson, FileSpreadsheet, Table2 } from "lucide-react";
@@ -18,57 +18,54 @@ interface ExportButtonsProps {
   showExcel?: boolean;
 }
 
+export type ExportFormat = "json" | "csv" | "excel";
+
+function exportUrl(type: ExportType, format: ExportFormat): string {
+  return format === "excel"
+    ? `${API_URL}/api/v1/export/${type}/excel`
+    : `${API_URL}/api/v1/export/${type}?format=${format}`;
+}
+
+function defaultFileName(type: ExportType, format: ExportFormat): string {
+  const day = new Date().toISOString().split("T")[0];
+  return `${type}_${day}.${format === "excel" ? "xlsx" : format}`;
+}
+
+/**
+ * Downloads an export with the session's Authorization header and saves it as a file. A new tab
+ * (window.open, <a target>) sends no header - the session token is not a cookie - and must not
+ * carry the token in its URL. Returns false when the server refused or failed.
+ */
+export async function downloadExport(type: ExportType, format: ExportFormat): Promise<boolean> {
+  const res = await fetch(exportUrl(type, format), { headers: getAuthHeader() });
+  if (!res.ok) return false;
+  const blob = format === "json"
+    ? new Blob([JSON.stringify(await res.json(), null, 2)], { type: "application/json" })
+    : await res.blob();
+  const disposition = res.headers.get("Content-Disposition") || "";
+  const name = /filename="?([^";]+)"?/.exec(disposition)?.[1] || defaultFileName(type, format);
+  const downloadUrl = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = downloadUrl;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(downloadUrl);
+  return true;
+}
+
 export function ExportButtons({ type, className = "", showExcel = true }: ExportButtonsProps) {
   const { t } = useI18n();
   const [exporting, setExporting] = useState(false);
 
-  async function handleExport(format: "json" | "csv" | "excel") {
+  async function handleExport(format: ExportFormat) {
     setExporting(true);
     try {
-      if (format === "excel") {
-        // Download Excel file
-        const url = `${API_URL}/api/v1/export/${type}/excel`;
-        const res = await fetch(url, {
-          headers: getAuthHeader()
-        });
-        
-        if (res.ok) {
-          const blob = await res.blob();
-          const downloadUrl = URL.createObjectURL(blob);
-          const a = document.createElement("a");
-          a.href = downloadUrl;
-          a.download = `${type}_${new Date().toISOString().split('T')[0]}.xlsx`;
-          document.body.appendChild(a);
-          a.click();
-          document.body.removeChild(a);
-          URL.revokeObjectURL(downloadUrl);
-        }
-      } else if (format === "csv") {
-        // Direct download for CSV
-        const url = `${API_URL}/api/v1/export/${type}?format=${format}`;
-        window.open(url, "_blank");
-      } else {
-        // Fetch and download JSON
-        const url = `${API_URL}/api/v1/export/${type}?format=${format}`;
-        const data = await fetch(url, {
-          headers: getAuthHeader()
-        });
-        
-        if (data.ok) {
-          const jsonData = await data.json();
-          const blob = new Blob([JSON.stringify(jsonData, null, 2)], { type: "application/json" });
-          const downloadUrl = URL.createObjectURL(blob);
-          const a = document.createElement("a");
-          a.href = downloadUrl;
-          a.download = `${type}.json`;
-          document.body.appendChild(a);
-          a.click();
-          document.body.removeChild(a);
-          URL.revokeObjectURL(downloadUrl);
-        }
-      }
+      if (!(await downloadExport(type, format))) toast.error(t("widgets.export.failed"));
     } catch (e) {
       console.error("Export failed:", e);
+      toast.error(t("widgets.export.failed"));
     } finally {
       setExporting(false);
     }
@@ -109,6 +106,8 @@ export function ExportButtons({ type, className = "", showExcel = true }: Export
   );
 }
 
+const FORMAT_LABELS: Record<ExportFormat, string> = { excel: "Excel", csv: "CSV", json: "JSON" };
+
 // Quick export dropdown for nav/header
 export function ExportDropdown() {
   const { t } = useI18n();
@@ -123,25 +122,13 @@ export function ExportDropdown() {
     { type: "compliance", label: t("nav.compliance"), icon: "🛡️", hasExcel: false },
   ];
 
-  async function downloadExcel(type: string) {
-    setExporting(type);
+  async function download(type: ExportType, format: ExportFormat) {
+    setExporting(`${type}:${format}`);
     try {
-      const res = await fetch(`${API_URL}/api/v1/export/${type}/excel`, {
-        headers: getAuthHeader(),
-      });
-      if (res.ok) {
-        const blob = await res.blob();
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = `${type}_${new Date().toISOString().split('T')[0]}.xlsx`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
-      }
+      if (!(await downloadExport(type, format))) toast.error(t("widgets.export.failed"));
     } catch (e) {
-      console.error("Excel export failed:", e);
+      console.error("Export failed:", e);
+      toast.error(t("widgets.export.failed"));
     } finally {
       setExporting(null);
     }
@@ -172,31 +159,21 @@ export function ExportDropdown() {
                     {exp.icon} {exp.label}
                   </div>
                   <div className="flex gap-1 px-2">
-                    {exp.hasExcel && (
-                      <button
-                        onClick={() => downloadExcel(exp.type)}
-                        disabled={exporting === exp.type}
-                        className="flex-1 text-center px-2 py-1 text-xs bg-green-600 hover:bg-green-700 text-white rounded disabled:opacity-50"
-                      >
-                        {exporting === exp.type ? "..." : "Excel" /* i18n-ignore */}
-                      </button>
-                    )}
-                    <a
-                      href={`${API_URL}/api/v1/export/${exp.type}?format=csv`}
-                      target="_blank"
-                      className="flex-1 text-center px-2 py-1 text-xs bg-secondary hover:bg-secondary/80 rounded"
-                      onClick={() => setOpen(false)}
-                    >
-                      CSV{/* i18n-ignore */}
-                    </a>
-                    <a
-                      href={`${API_URL}/api/v1/export/${exp.type}?format=json`}
-                      target="_blank"
-                      className="flex-1 text-center px-2 py-1 text-xs bg-secondary hover:bg-secondary/80 rounded"
-                      onClick={() => setOpen(false)}
-                    >
-                      JSON{/* i18n-ignore */}
-                    </a>
+                    {(["excel", "csv", "json"] as const)
+                      .filter((format) => format !== "excel" || exp.hasExcel)
+                      .map((format) => (
+                        <button
+                          key={format}
+                          onClick={() => download(exp.type, format)}
+                          disabled={exporting === `${exp.type}:${format}`}
+                          data-testid={`export-${exp.type}-${format}`}
+                          className={`flex-1 text-center px-2 py-1 text-xs rounded disabled:opacity-50 ${
+                            format === "excel" ? "bg-green-600 hover:bg-green-700 text-white" : "bg-secondary hover:bg-secondary/80"
+                          }`}
+                        >
+                          {exporting === `${exp.type}:${format}` ? "..." : FORMAT_LABELS[format] /* i18n-ignore */}
+                        </button>
+                      ))}
                   </div>
                 </div>
               ))}

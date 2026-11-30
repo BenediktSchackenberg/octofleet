@@ -1594,7 +1594,8 @@
       "button": "Export",
       "title": "Export data",
       "asFormat": "Export as {format}",
-      "jobs30d": "Jobs (30 days)"
+      "jobs30d": "Jobs (30 days)",
+      "failed": "The export failed - the server did not send the file."
     },
     "notifications": {
       "title": "Notifications",

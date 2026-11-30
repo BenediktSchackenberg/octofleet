@@ -336,6 +336,8 @@ app.add_middleware(
     allow_credentials=_allow_creds,
     allow_methods=["*"],
     allow_headers=["*"],
+    # downloads fetched by the UI (exports) name their file in this header
+    expose_headers=["Content-Disposition"],
 )
 
 # Agent activity tracking middleware

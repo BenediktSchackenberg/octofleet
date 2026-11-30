@@ -22,6 +22,7 @@ ID = "00000000-0000-0000-0000-000000000000"
 SENSITIVE = (
     "/api/v1/export/nodes", "/api/v1/export/nodes/excel", "/api/v1/export/software", "/api/v1/export/jobs/excel",
     "/api/v1/export/vulnerabilities/excel", "/api/v1/export/compliance",
+    "/api/v1/export/vulnerabilities", "/api/v1/export/jobs",
     "/api/v1/reports/fleet/pdf", "/api/v1/reports/security/pdf", "/api/v1/reports/executions",
     f"/api/v1/reports/executions/{ID}/download",
     "/api/v1/jobs", f"/api/v1/jobs/{ID}", "/api/v1/jobs/failures",
