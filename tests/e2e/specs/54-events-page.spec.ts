@@ -49,14 +49,18 @@ test('events page: 4688 as event ID, processes of the agent, Security changes', 
   await agent.getByTestId('events-source').click();
   await expect(page.getByTestId('events-details')).toContainText('Octofleet agent');
 
-  // "Hide Octofleet agent processes": the agent's PowerShell leaves the list, in the URL, off by default
+  // "Hide Octofleet agent processes" (in the Filters panel): the agent's PowerShell leaves the list, in the URL,
+  // off by default
+  await page.getByTestId('events-filters-toggle').click();
   await expect(page.getByTestId('events-hide-agent')).not.toBeChecked();
   await page.getByTestId('events-hide-agent').check();
   await expect(rows).toHaveCount(2);
   await expect(rows.filter({ hasText: 'Get-MpComputerStatus' })).toHaveCount(0);
   await expect(page).toHaveURL(/hide_agent=1/);
-  await expect(page.getByTestId('events-active-filter')).toHaveText(['Hide Octofleet agent processes']);
   await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(rows).toHaveCount(2);
+  await expect(page.getByTestId('events-active-filter')).toHaveText(['Hide Octofleet agent processes']);
+  await page.getByTestId('events-filters-toggle').click();
   await expect(page.getByTestId('events-hide-agent')).toBeChecked();
   await expect(rows).toHaveCount(2);
   await page.getByTestId('events-hide-agent').uncheck();
