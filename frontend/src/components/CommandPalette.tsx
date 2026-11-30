@@ -50,6 +50,7 @@ const CATEGORY_KEYS: Record<string, string> = {
 };
 
 interface SearchResult {
+  id: string;
   node_id: string;
   hostname: string;
   os_name: string;
@@ -474,7 +475,7 @@ export function CommandPalette() {
           />
         </div>
       ),
-      action: () => router.push(`/nodes/${node.node_id}`),
+      action: () => router.push(`/nodes/${node.id}`),
       category: "Nodes"
     }));
 

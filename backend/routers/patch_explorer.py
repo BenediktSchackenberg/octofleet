@@ -13,8 +13,8 @@ from starlette.responses import StreamingResponse
 
 from auth import require_permission, require_user_permission
 from dependencies import get_pool, require_permission_or_query
-from vulnerability import COUNTED
 from node_ref import node_uuid as resolve_node_uuid
+from vulnerability import COUNTED
 
 router = APIRouter(tags=["Patch Explorer"])
 

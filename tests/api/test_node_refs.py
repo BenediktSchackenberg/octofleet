@@ -91,3 +91,63 @@ def test_uuid_and_agent_id_answer_the_same(registered, route):
     if by_uuid.ok and "json" in by_uuid.headers.get("content-type", ""):
         a, b = comparable(by_uuid.json(), node_uuid, by_agent.json(), agent_id)
         assert a == b, f"{route}: different answers by UUID and agent ID"
+
+
+# Filters that pages build from the node page's URL (the node's UUID since it redirects there).
+FILTERS = ["/api/v1/jobs?node={ref}", "/api/v1/jobs?node={ref}&status=failed&since_hours=168",
+           "/api/v1/patches/catalog?node={ref}", "/api/v1/vulnerabilities/scans?node={ref}"]
+
+
+@pytest.mark.parametrize("route", FILTERS)
+def test_node_filters_by_uuid_and_agent_id(registered, route):
+    node_uuid, agent_id, _ = registered
+    by_uuid = requests.get(API_URL + route.format(ref=node_uuid), headers=HEADERS, timeout=30)
+    by_agent = requests.get(API_URL + route.format(ref=agent_id), headers=HEADERS, timeout=30)
+    assert by_uuid.status_code == by_agent.status_code == 200, f"{route}: {by_uuid.status_code} / {by_agent.status_code}"
+    a, b = comparable(by_uuid.json(), node_uuid, by_agent.json(), agent_id)
+    assert a == b, f"{route}: different answers by UUID and agent ID"
+
+
+def test_search_names_the_uuid(registered):
+    """The command palette opens a hit by its UUID."""
+    node_uuid, _, hostname = registered
+    r = requests.get(f"{API_URL}/api/v1/nodes/search", params={"q": hostname}, headers=HEADERS, timeout=10)
+    assert r.status_code == 200, r.text
+    assert [n["id"] for n in r.json()["nodes"] if n["hostname"] == hostname] == [node_uuid]
+    r = requests.get(f"{API_URL}/api/v1/nodes/search", params={"q": hostname, "limit": 1000}, headers=HEADERS, timeout=10)
+    assert r.status_code == 422, r.text
+
+
+@pytest.mark.parametrize("by", ["agent_id", "hostname"])
+def test_a_job_for_an_agent_id_or_hostname_targets_the_node_uuid(registered, by):
+    """Scripts and older callers target a node by agent ID or hostname (500 before): the job is
+    stored for the node's UUID and its run links there."""
+    node_uuid, agent_id, hostname = registered
+    r = requests.post(f"{API_URL}/api/v1/jobs", headers=HEADERS, timeout=10, json={
+        "name": "refs test", "targetType": "device", "targetId": agent_id if by == "agent_id" else hostname,
+        "commandType": "script", "commandData": {"script": "echo refs"}})
+    assert r.status_code == 200, r.text
+    job_id = r.json()["id"]
+    try:
+        job = requests.get(f"{API_URL}/api/v1/jobs/{job_id}", headers=HEADERS, timeout=10).json()
+        assert job["target_id"] == node_uuid
+        assert [i["node_uuid"] for i in job["instances"]] == [node_uuid]
+    finally:
+        requests.delete(f"{API_URL}/api/v1/jobs/{job_id}", headers=HEADERS, timeout=10)
+
+
+@pytest.mark.parametrize("target, status", [({"targetType": "device", "targetId": "no-such-node-refs"}, 404),
+                                            ({"targetType": "group", "targetId": "not-a-uuid"}, 400)])
+def test_a_job_for_an_unknown_target_is_refused(target, status):
+    r = requests.post(f"{API_URL}/api/v1/jobs", headers=HEADERS, timeout=10,
+                      json={"name": "refs test", "commandType": "script", "commandData": {"script": "echo"}, **target})
+    assert r.status_code == status, r.text
+
+
+def test_the_node_page_finds_a_node_by_hostname(registered):
+    """Links built from the hostname (v0.9.0's vulnerability links, bookmarks) open the node page,
+    which then moves to the UUID - so the node itself must resolve by hostname."""
+    node_uuid, agent_id, hostname = registered
+    r = requests.get(f"{API_URL}/api/v1/nodes/{hostname}", headers=HEADERS, timeout=10)
+    assert r.status_code == 200, r.text
+    assert (r.json()["id"], r.json()["node_id"]) == (node_uuid, agent_id)

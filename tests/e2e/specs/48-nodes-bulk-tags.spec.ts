@@ -57,8 +57,11 @@ test('bulk: tag and group the shown nodes, then rename and delete the tag', asyn
   const after = await (await request.get(`${API_URL}/api/v1/tags`, { headers })).json();
   expect(after.tags.find((x: { name: string }) => x.name === `${tagName}-renamed`).color).toBe('#a855f7');
   await renamed.getByRole('link', { name: '2' }).click();
-  await expect(page).toHaveURL(new RegExp(`/nodes\\?tag=${tagName}-renamed`));
+  // by the tag's id: the link survives the rename; the chip shows the current name
+  const renamedId = after.tags.find((x: { name: string }) => x.name === `${tagName}-renamed`).id;
+  await expect(page).toHaveURL(new RegExp(`/nodes\\?tag=${renamedId}$`));
   await expect(page.getByRole('link', { name: `${prefix}-1` })).toBeVisible();
+  await expect(page.getByText(`${tagName}-renamed`, { exact: true }).first()).toBeVisible();
 
   await page.goto('/groups', { waitUntil: 'domcontentloaded' });
   page.once('dialog', (d) => { expect(d.message()).toContain('2 nodes'); d.accept(); });

@@ -122,7 +122,7 @@ export function TagsManager({ onChanged }: { onChanged?: () => void }) {
                 </TableCell>
                 <TableCell className="text-right">
                   {tag.device_count > 0
-                    ? <Link href={`/nodes?tag=${encodeURIComponent(tag.name)}`} className="text-blue-400 hover:underline">{tag.device_count}</Link>
+                    ? <Link href={`/nodes?tag=${encodeURIComponent(String(tag.id))}`} className="text-blue-400 hover:underline">{tag.device_count}</Link>
                     : <span className="text-muted-foreground">0</span>}
                 </TableCell>
                 <TableCell className={`text-right ${tag.dynamic_groups ? "" : "text-muted-foreground"}`}>{tag.dynamic_groups}</TableCell>

@@ -7,6 +7,7 @@ import { apiWebSocketUrl } from "@/lib/api-config";
 
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { useParams, useRouter } from 'next/navigation';
+import { useNodeName } from '@/hooks/useNodeName';
 import Link from 'next/link';
 
 
@@ -29,6 +30,7 @@ export default function ScreenViewerPage() {
   const params = useParams();
   const router = useRouter();
   const nodeId = params.nodeId as string;
+  const nodeName = useNodeName(nodeId);
   
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [status, setStatus] = useState<'idle' | 'connecting' | 'pending' | 'streaming' | 'error' | 'closed'>('idle');
@@ -198,7 +200,7 @@ export default function ScreenViewerPage() {
         <span>/</span>
         <Link href="/nodes" className="hover:text-white">{t("nav.nodes")}</Link>
         <span>/</span>
-        <Link href={`/nodes/${nodeId}`} className="hover:text-white">{nodeId}</Link>
+        <Link href={`/nodes/${nodeId}`} className="hover:text-white">{nodeName}</Link>
         <span>/</span>
         <span className="text-white">{t("nodeTools.tabs.screen")}</span>
       </nav>

@@ -16,6 +16,7 @@ Borrowed, on purpose:
 5. **Quiet by default.** Colour carries state, not decoration: green good, red bad, amber needs attention. Badges are for the few things that need attention in the header (*Reboot pending*, *Failed jobs*), shown only when true.
 6. **Icons, not emojis.** lucide icons; OS marks with `OsIcon`.
 7. **Empty is one line.** No full-size "No data" boxes. A section that cannot have data on a node (Event log on Linux, Browsers) is left out; one that may have data later shows one line.
+8. **Link by ID, show the name.** A link or URL filter to anything that can be renamed - a node (hostname and agent ID), a tag, a group, a job - carries its UUID; the name is the link text. Old links by name keep working: the page resolves them and moves to the UUID URL (node pages do).
 
 ## Building blocks
 

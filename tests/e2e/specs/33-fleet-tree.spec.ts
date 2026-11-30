@@ -19,7 +19,9 @@ test('Fleet tree: a branch scopes the Nodes list, kept in the URL', async ({ pag
   const linux = summary.unassigned.os.find((f: { family: string }) => f.family === 'Linux');
   const branch = linux.releases.find((r: { name: string }) => r.name === release);
   expect(branch.total).toBe(2);
-  expect([...branch.node_ids].sort()).toEqual([`${tag}-a`, `${tag}-b`]);
+  // the tree lists the nodes' UUIDs (links and the current-node mark use them)
+  const uuids = await Promise.all([`${tag}-a`, `${tag}-b`].map(async (n) => (await (await request.get(`${API_URL}/api/v1/nodes/${n}`, { headers })).json()).id));
+  expect([...branch.node_ids].sort()).toEqual(uuids.sort());
   expect((await request.get(`${API_URL}/api/v1/nodes/tree?view=other`, { headers })).status()).toBe(422);
 
   // The list reports the status by last contact (is_online stays true once a node reported)
@@ -57,7 +59,9 @@ test('Fleet tree: a branch scopes the Nodes list, kept in the URL', async ({ pag
 
   // A node's page keeps the tree; Back returns to the same branch
   await names.first().click();
-  await expect(page).toHaveURL(new RegExp(`/nodes/${tag}-a`));
+  // the node page lives at the node's UUID
+  await expect(page).toHaveURL(/\/nodes\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/);
+  await expect(page.getByRole('heading', { name: `${tag}-a` })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Fleet' })).toBeVisible();
   // ... with the node's release marked (and its branch open)
   await expect(page.getByRole('navigation', { name: 'Fleet' }).getByRole('button', { name: new RegExp(`^${release}`) })).toHaveAttribute('aria-current', 'true');

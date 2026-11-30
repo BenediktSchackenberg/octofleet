@@ -18,8 +18,8 @@ import vulnerability_cache
 import vulnerability_fixes
 from auth import CurrentUser, require_user_permission
 from dependencies import get_pool, verify_api_key
-from remediation import RemediationEngine
 from node_ref import find_node
+from remediation import RemediationEngine
 from vulnerability import (
     VulnerabilityScanner,
     clear_osv_cache,

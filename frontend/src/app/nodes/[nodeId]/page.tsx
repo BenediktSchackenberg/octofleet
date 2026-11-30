@@ -3,7 +3,7 @@
 
 import { useTabParam } from "@/hooks/useTabParam";
 import { useState, useEffect, useRef, useSyncExternalStore, useMemo } from "react";
-import { useParams, useSearchParams } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useNodeDetails, type NodeDetails } from "@/hooks/useNodeDetails";
 import { FactGroup, FactGroups, Section, StateText } from "@/components/ui/facts";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -448,6 +448,14 @@ export default function NodeDetailPage() {
     setUpdateSearchKey((k) => k + 1);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rebootStatus]);
+  // The node page lives at the node's UUID: an agent ID or hostname can change with a rename, the
+  // UUID cannot. An old link or bookmark by agent ID or hostname opens the same page (tab, filters
+  // and anchor kept) under the UUID, so what gets copied, bookmarked or remembered is stable.
+  const router = useRouter();
+  useEffect(() => {
+    if (!node?.id || String(node.id) === nodeId) return;
+    router.replace(`/nodes/${node.id}${window.location.search}${window.location.hash}`);
+  }, [node?.id, nodeId, router]);
   // "Recently opened" and the breadcrumb show the hostname instead of the id
   const { nameRecent } = useRecentlyOpened();
   useEffect(() => {
@@ -513,7 +521,7 @@ export default function NodeDetailPage() {
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <h1 className="text-2xl font-semibold min-w-0 wrap-break-word">{node?.hostname || nodeId}</h1>
-              {node && <FavoriteButton type="node" id={nodeId} label={node.hostname || nodeId} href={`/nodes/${nodeId}`} />}
+              {node && <FavoriteButton type="node" id={String(node.id)} label={node.hostname || nodeId} href={`/nodes/${node.id}`} />}
               {node && (node.removalState === "uninstalled"
                 // The last report is recent right after an uninstall, but the agent is gone
                 ? <Badge variant="secondary">{t("nodes.removal.badgeUninstalled")}</Badge>
@@ -561,7 +569,7 @@ export default function NodeDetailPage() {
                       <Tag className="size-3.5" aria-hidden="true" />{t("nodeDetail.headerTags")}
                     </span>
                     {node.tags.map((tag) => (
-                      <Link key={tag.id} href={`/nodes?tag=${encodeURIComponent(tag.name)}`} className="hover:underline"
+                      <Link key={tag.id} href={`/nodes?tag=${encodeURIComponent(String(tag.id))}`} className="hover:underline"
                         style={tag.color ? { color: tag.color } : undefined}>
                         {tag.name}
                       </Link>
@@ -1022,7 +1030,7 @@ export default function NodeDetailPage() {
 
           {/* Services Tab - Windows (system inventory) and Linux (systemd units) */}
           <TabsContent value="services" className="space-y-14">
-            <NodeServices windows={(system as { services?: unknown } | null)?.services} linux={linuxData?.services} node={nodeId} />
+            <NodeServices windows={(system as { services?: unknown } | null)?.services} linux={linuxData?.services} node={node?.hostname || nodeId} />
           </TabsContent>
 
           {/* Updates Tab */}

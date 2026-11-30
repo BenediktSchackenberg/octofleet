@@ -17,6 +17,7 @@ import job_results
 from auth import CurrentUser, require_permission, require_user_permission
 from dependencies import get_db, not_found, verify_api_key
 from json_columns import decode_json
+from node_ref import node_uuid as resolve_node_uuid
 
 logger = logging.getLogger(__name__)
 
@@ -355,7 +356,7 @@ async def get_job(job_id: str, instance_status: Optional[str] = None,
         if not job: raise not_found("Job", job_id)
         # the run's node: by its UUID (the text cast to uuid, so the primary key is used), else by node_id;
         # joined once for all runs (a lookup per run took 0.3 s for 10,000 runs)
-        hostname = "COALESCE(nu.hostname, nn.hostname) AS hostname"
+        hostname = "COALESCE(nu.hostname, nn.hostname) AS hostname, COALESCE(nu.id, nn.id)::text AS node_uuid"
         node_join = ("LEFT JOIN nodes nu ON nu.id = CASE WHEN ji.node_id ~* "
                      "'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN ji.node_id::uuid END "
                      "LEFT JOIN nodes nn ON nn.node_id = ji.node_id")
@@ -441,8 +442,8 @@ async def create_job(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db),
                      _user: CurrentUser = Depends(require_user_permission("jobs:create"))):
     """Create a job and its instances.
 
-    `targetType`: device (`targetId`: node UUID), group (`targetId`: group UUID), tag (`targetTag`:
-    tag name) or all. Optional: `priority` (lower runs first, default 5), `scheduledAt` (not before),
+    `targetType`: device (`targetId`: the node's UUID, agent ID or hostname - stored as its UUID; 404
+    for an unknown node), group (`targetId`: group UUID), tag (`targetTag`: tag name) or all. Optional: `priority` (lower runs first, default 5), `scheduledAt` (not before),
     `expiresAt` (not after; ISO 8601) and `timeoutSeconds` (default 300).
     """
     target_id = data.get("targetId")
@@ -456,6 +457,17 @@ async def create_job(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db),
     timeout_seconds = job_int(data, "timeoutSeconds", 300, 1)
     scheduled_at, expires_at = job_time(data, "scheduledAt"), job_time(data, "expiresAt")
     async with db.acquire() as conn:
+        if target_type == "device" and target_id:
+            # pages pass the node's UUID; scripts and older callers its agent ID or hostname
+            node_uuid = await resolve_node_uuid(conn, str(target_id))
+            if node_uuid is None:
+                raise HTTPException(status_code=404, detail="Node not found")
+            target_id = str(node_uuid)
+        elif target_type == "group" and target_id:
+            try:
+                target_id = str(uuid.UUID(str(target_id)))
+            except ValueError:
+                raise HTTPException(status_code=400, detail="targetId: a group UUID") from None
         job_uuid = uuid.uuid4()
         await conn.execute("""
             INSERT INTO jobs (id, name, description, target_type, target_id, target_tag, command_type, command_data,

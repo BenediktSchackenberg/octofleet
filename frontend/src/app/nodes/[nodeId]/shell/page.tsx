@@ -4,6 +4,7 @@ import { useI18n } from "@/lib/i18n-context";
 import { AlertTriangle, FileText, Lightbulb, Loader2, Lock, Monitor, Play, Square, Timer, XCircle } from "lucide-react";
 import { INLINE_ICON, ColorDot } from "@/components/ui/inline-icon";
 import { useParams } from 'next/navigation';
+import { useNodeName } from '@/hooks/useNodeName';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import Link from 'next/link';
 import { API_URL, apiWebSocketUrl } from '@/lib/api-config';
@@ -22,6 +23,7 @@ export default function ShellPage() {
   const { t } = useI18n();
   const params = useParams();
   const nodeId = params.nodeId as string;
+  const nodeName = useNodeName(nodeId);
   
   const [status, setStatus] = useState<'idle' | 'connecting' | 'pending' | 'active' | 'error' | 'closed'>('idle');
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -275,7 +277,7 @@ export default function ShellPage() {
         <span>/</span>
         <Link href="/nodes" className="hover:text-white">{t("nav.nodes")}</Link>
         <span>/</span>
-        <Link href={`/nodes/${nodeId}`} className="hover:text-white">{nodeId}</Link>
+        <Link href={`/nodes/${nodeId}`} className="hover:text-white">{nodeName}</Link>
         <span>/</span>
         <span className="text-white">Shell</span>{/* i18n-ignore */}
       </nav>

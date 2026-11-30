@@ -12,9 +12,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSo
 import agent_wait
 from auth import require_permission
 from dependencies import API_KEY, _active_access_token, get_pool, require_scope, verify_api_key
+from node_ref import agent_id as node_agent_id
 from screen_session import ScreenSessionState, screen_session_manager
 from shell_session import ShellSessionState, shell_session_manager
-from node_ref import agent_id as node_agent_id
 
 logger = logging.getLogger(__name__)
 

@@ -22,7 +22,7 @@ test('node page: back link to the list the user came from', async ({ page, reque
   await expect(page.getByRole('heading', { name: 'Not in a group' })).toBeVisible();
   await page.getByPlaceholder('Search...').fill(hostname);
   await page.locator('tbody tr td a[href^="/nodes/"]', { hasText: hostname }).click();
-  await expect(page).toHaveURL(new RegExp(`/nodes/${hostname}`));
+  await expect(page).toHaveURL(/\/nodes\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/);
   const backToBranch = page.getByRole('link', { name: 'Not in a group' }).filter({ has: page.locator('svg.lucide-arrow-left') });
   await expect(backToBranch).toHaveAttribute('href', '/nodes?group=unassigned');
   await backToBranch.click();

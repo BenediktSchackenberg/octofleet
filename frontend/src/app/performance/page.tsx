@@ -291,17 +291,17 @@ function NodeDetailsDrawer({
           {/* Actions */}
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" size="sm" asChild>
-              <Link href={`/nodes/${node.nodeId}?tab=logs`}>
+              <Link href={`/nodes/${node.id}?tab=logs`}>
                 <Terminal className="h-4 w-4 mr-1" /> Logs
               </Link>
             </Button>
             <Button variant="outline" size="sm" asChild>
-              <Link href={`/nodes/${node.nodeId}?tab=live`}>
+              <Link href={`/nodes/${node.id}?tab=live`}>
                 <Activity className="h-4 w-4 mr-1" /> Live
               </Link>
             </Button>
             <Button variant="outline" size="sm" asChild>
-              <Link href={`/nodes/${node.nodeId}`}>
+              <Link href={`/nodes/${node.id}`}>
                 <ExternalLink className="h-4 w-4 mr-1" /> Details
               </Link>
             </Button>
