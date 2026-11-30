@@ -937,7 +937,7 @@
     }
   },
   "nodeDetail": {
-    "secureBoot": { "on": "Ein", "off": "Aus", "kek2023": "KEK-Zertifikat 2023", "db2023": "Windows UEFI CA 2023", "pca2011Revoked": "Boot-Manager von 2011 gesperrt", "updateStatus": "Zertifikatsupdate", "bootManager": "Boot-Manager signiert von" },
+    "secureBoot": { "on": "Ein", "off": "Aus", "kek2023": "KEK-Zertifikat 2023", "db2023": "Windows UEFI CA 2023", "pca2011Revoked": "Boot-Manager von 2011 gesperrt", "updateStatus": "Zertifikatsupdate", "bootManager": "Boot-Manager signiert von", "issue": "Hinweis" },
     "copy": {
       "copied": "Kopiert!",
       "title": "In die Zwischenablage kopieren",
@@ -1280,7 +1280,8 @@
       "applicationControl": "Anwendungssteuerung"
     },
     "disk": "Datenträger",
-    "volumeFree": "{free} GB frei von {total} GB"
+    "volumeFree": "{free} GB frei von {total} GB",
+    "partitionFreeOf": "frei von {total} MB"
   },
   "navGroups": {
     "fleet": "Flotte",

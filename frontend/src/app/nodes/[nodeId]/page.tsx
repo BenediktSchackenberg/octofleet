@@ -1,4 +1,5 @@
 "use client";
+/* eslint-disable react/jsx-key -- fact rows are [label, value] tuples, not lists: Facts renders each value once in its own row */
 
 import { useTabParam } from "@/hooks/useTabParam";
 import { useState, useEffect, useRef, useSyncExternalStore, useMemo } from "react";
@@ -24,7 +25,7 @@ import { RebootButton, useNodeRebootStatus } from "@/components/reboot-dialog";
 import { UpdateActions } from "@/components/node-update-actions";
 import { UPDATE_COLS, installedUpdateType, resultVariant, type RebootBehavior, latestInstallEntry } from "@/lib/update-tables";
 import {
-  Activity, ArrowLeft, Bell, Bookmark, BrickWall, Briefcase, Bug, CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Cog, Cookie, Copy, Cpu, Crown, Download, Ellipsis, ExternalLink, FileText, FolderTree, Globe, Gpu, HardDrive, HeartPulse, History, KeyRound, LayoutDashboard, LoaderCircle, Lock, LockKeyhole, type LucideIcon, MemoryStick, Monitor, Network, Package, Play, Puzzle, ScrollText, Shield, ShieldAlert, ShieldCheck, SquareChevronRight, SquareTerminal, Stethoscope, Tag, Trash2, TriangleAlert, User, UserCheck, Zap,
+  Activity, ArrowLeft, Bug, CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Cog, Copy, Cpu, Crown, Download, Ellipsis, FolderTree, HeartPulse, History, LayoutDashboard, LoaderCircle, MemoryStick, Monitor, Network, Package, Play, ScrollText, Shield, SquareChevronRight, SquareTerminal, Tag, Trash2,
 } from "lucide-react";
 import { useFleetTree } from "@/components/fleet/FleetTree";
 import { lastNodesList, scopeFromSearch, scopeLabel } from "@/lib/fleet-scope";
@@ -39,7 +40,7 @@ import { RECOVERY_MIN_FREE_MB, partitionWarningKey, systemPartitionNotes, system
 import { adapterRows } from "@/lib/network";
 import { useRecentlyOpened } from "@/hooks/useRecentlyOpened";
 import { NodeRemovalBanner, RemoveNodeButton } from "@/components/node-removal";
-import { NodeVulnerabilities, nodeVulnerabilitiesHref, useNodeVulnerabilitySummary } from "@/components/node-vulnerabilities";
+import { NodeVulnerabilities, useNodeVulnerabilitySummary } from "@/components/node-vulnerabilities";
 import { formatDate, formatDateTime as formatDateTimeIntl, formatLocalDate, formatNumber } from "@/lib/format";
 import { copyText } from "@/lib/clipboard";
 import { toast } from "sonner";
@@ -124,20 +125,19 @@ type SecureBootCerts = {
   uefiCa2023Status?: string | null; bootManager?: { version?: string | null; issuer?: string | null } | null;
 } | null | undefined;
 
-/** The 2011 -> 2023 certificate rollout: what the firmware holds and Windows' status (unknown rows are left out) */
-function SecureBootCertificateRows({ t, certs }: { t: (key: string, vars?: Record<string, string | number>) => string; certs: SecureBootCerts }) {
-  if (!certs) return null;
+/** The 2011 -> 2023 certificate rollout as fact rows: what the firmware holds and Windows' status (rows
+ *  without a value are left out by Facts) */
+function secureBootCertificateRows(t: (key: string, vars?: Record<string, string | number>) => string, certs: SecureBootCerts): [string, React.ReactNode][] {
+  if (!certs) return [];
   const yesNo = (v: boolean | null | undefined) => (v === true ? t("common.yes") : v === false ? t("common.no") : null);
   const bm = certs.bootManager;
-  return (
-    <>
-      <InfoRow label={t("nodeDetail.secureBoot.kek2023")} value={yesNo(certs.kek2023)} />
-      <InfoRow label={t("nodeDetail.secureBoot.db2023")} value={yesNo(certs.windowsUefiCa2023)} />
-      <InfoRow label={t("nodeDetail.secureBoot.pca2011Revoked")} value={yesNo(certs.pca2011Revoked)} />
-      <InfoRow label={t("nodeDetail.secureBoot.updateStatus")} value={certs.uefiCa2023Status} />
-      <InfoRow label={t("nodeDetail.secureBoot.bootManager")} value={bm?.issuer ? `${bm.issuer}${bm.version ? ` (${bm.version})` : ""}` : null} />
-    </>
-  );
+  return [
+    [t("nodeDetail.secureBoot.kek2023"), yesNo(certs.kek2023)],
+    [t("nodeDetail.secureBoot.db2023"), yesNo(certs.windowsUefiCa2023)],
+    [t("nodeDetail.secureBoot.pca2011Revoked"), yesNo(certs.pca2011Revoked)],
+    [t("nodeDetail.secureBoot.updateStatus"), certs.uefiCa2023Status || null],
+    [t("nodeDetail.secureBoot.bootManager"), bm?.issuer ? `${bm.issuer}${bm.version ? ` (${bm.version})` : ""}` : null],
+  ];
 }
 
 function secureBootIssueText(t: (key: string, vars?: Record<string, string | number>) => string, issue: { kind: string; status?: string; error?: string }): string {
@@ -163,21 +163,24 @@ function InfoRow({ label, value }: { label: string; value: string | null | undef
 /** The node's last report, read again every 30 s while the page is visible: the Online / Away / Offline
  *  badge and "last report" in the header follow without a reload (one small request per open page) */
 function useLiveLastSeen(nodeId: string, initial: string | undefined): string | undefined {
-  const [lastSeen, setLastSeen] = useState<string | undefined>(initial);
-  useEffect(() => { setLastSeen(initial); }, [initial]);
+  // the polled value with the node it belongs to; the newer of it and the page's own value is shown
+  const [polled, setPolled] = useState<{ nodeId: string; lastSeen: string } | null>(null);
   useEffect(() => {
     let active = true;
     const read = () => {
       if (document.visibilityState !== "visible") return;
       apiClient.get<{ last_seen?: string }>(`/nodes/${encodeURIComponent(nodeId)}`, { showErrorToast: false })
-        .then((d) => { if (active && d?.last_seen) setLastSeen(d.last_seen); })
+        .then((d) => { if (active && d?.last_seen) setPolled({ nodeId, lastSeen: d.last_seen }); })
         .catch(() => {});
     };
     const timer = setInterval(read, 30_000);
     document.addEventListener("visibilitychange", read);
     return () => { active = false; clearInterval(timer); document.removeEventListener("visibilitychange", read); };
   }, [nodeId]);
-  return lastSeen;
+  const live = polled?.nodeId === nodeId ? polled.lastSeen : undefined;
+  if (!live) return initial;
+  if (!initial) return live;
+  return new Date(live).getTime() > new Date(initial).getTime() ? live : initial;
 }
 
 function getStatusBadge(lastSeen: string, t: Translate) {
@@ -377,20 +380,18 @@ const NODE_TABS = ["overview", "performance", "services", "events", "software", 
 const RETIRED_NODE_TABS = {
   browser: "security", monitoring: "sensors", history: "overview", hardware: "overview", network: "overview",
 } as const;
-// a section heading inside a tab (Security: sensors, browsers)
-const SECTION_TITLE = "flex items-center gap-2 pt-4 text-lg font-semibold";
 
 /** A small usage bar with its percentage: green, amber over 70 %, red over 90 % */
 function UsageBar({ percent }: { percent: number | null | undefined }) {
   if (percent == null) return <span className="text-muted-foreground">-</span>;
   return (
-    <div className="flex items-center gap-2">
-      <div className="w-16 h-2 bg-secondary rounded-full overflow-hidden">
-        <div className={`h-full ${percent > 90 ? "bg-red-500" : percent > 70 ? "bg-yellow-500" : "bg-green-500"}`}
+    <span className="inline-flex items-center gap-2">
+      <span className="h-2 w-16 shrink-0 overflow-hidden rounded-full bg-secondary" aria-hidden="true">
+        <span className={`block h-full ${percent > 90 ? "bg-red-500" : percent > 70 ? "bg-yellow-500" : "bg-green-500"}`}
           style={{ width: `${Math.min(100, percent)}%` }} />
-      </div>
-      <span className="text-xs">{percent.toFixed(0)}%</span>
-    </div>
+      </span>
+      <span className={percent > 90 ? "text-red-500" : percent > 70 ? "text-amber-500" : undefined}>{percent.toFixed(0)}%</span>
+    </span>
   );
 }
 
@@ -400,7 +401,7 @@ export default function NodeDetailPage() {
   const { hasPermission } = useAuth();
   const { t } = useI18n();
   
-  const { loading, node, history, hardware, software, hotfixes, system, security, network, events, eventsLoading, refreshing, collecting, collectInventory, linuxData, linuxUpdates, hwData, sysData, secData, netData, ramData, gpuList, nicsList, totalUpdatesCount, refreshInventory, refreshUpdateState, fetchNodeDetails } = useNodeDetails(nodeId);
+  const { loading, node, history, hardware, software, hotfixes, system, events, refreshing, collecting, collectInventory, linuxData, linuxUpdates, hwData, sysData, secData, netData, ramData, gpuList, nicsList, totalUpdatesCount, refreshInventory, refreshUpdateState, fetchNodeDetails, refreshNode } = useNodeDetails(nodeId);
   const nicRows = adapterRows(nicsList, (netData as { adapters?: any[] }).adapters);
   // Linux nodes get the Linux agent's cards even without data (with a notice): a missing card
   // would look like a node with nothing to report, not like a collection problem.
@@ -694,18 +695,44 @@ export default function NodeDetailPage() {
                     : disk.deviceId ? String(disk.deviceId).replace(/^\/dev\//, "") : `${t("nodeDetail.disk")} ${i + 1}`,
                   [disk.model, disk.sizeGB ? `${disk.sizeGB.toFixed(0)} GB` : null, disk.interfaceType].filter(Boolean).join(" · "),
                 ])} />
-                <FactGroup title={t("nodeDetail.volumes")} items={(hwData.disks?.volumes ?? []).filter((v: any) => v.sizeGB > 0).map((vol: any): [string, React.ReactNode] => [
-                  `${vol.driveLetter}${vol.volumeName ? ` (${vol.volumeName})` : ""}`,
-                  // the usage bar with its percentage, then free of total
-                  <span className="inline-flex items-center gap-2">
-                    <span className="h-2 w-16 shrink-0 overflow-hidden rounded-full bg-secondary" aria-hidden="true">
-                      <span className={`block h-full ${vol.usedPercent > 90 ? "bg-red-500" : vol.usedPercent > 70 ? "bg-yellow-500" : "bg-green-500"}`}
-                        style={{ width: `${Math.min(100, vol.usedPercent ?? 0)}%` }} />
-                    </span>
-                    <span className={vol.usedPercent > 90 ? "text-red-500" : vol.usedPercent > 70 ? "text-amber-500" : undefined}>{vol.usedPercent?.toFixed(0)}%</span>
-                    <span className="text-muted-foreground">{t("nodeDetail.volumeFree", { free: vol.freeGB?.toFixed(0) ?? "-", total: vol.sizeGB?.toFixed(0) ?? "-" })}</span>
-                  </span>,
-                ])} />
+                {/* volumes (usage bar, free of total), then Windows' EFI, MSR, System Reserved and recovery
+                    partitions (no drive letter, in MB) and where WinRE is */}
+                <FactGroup title={t("nodeDetail.volumes")} items={[
+                  ...volumes.map((vol): [string, React.ReactNode] => {
+                    const extra = [vol.detail, vol.alsoMounted.length ? t("nodeDetail.volumeAlso", { paths: vol.alsoMounted.join(", ") }) : null].filter(Boolean).join(" · ");
+                    return [vol.label, <>
+                      <span className="inline-flex items-center gap-2">
+                        <UsageBar percent={vol.usedPercent} />
+                        <span className="text-muted-foreground">{t("nodeDetail.volumeFree", { free: vol.freeGB?.toFixed(0) ?? "-", total: vol.sizeGB?.toFixed(0) ?? "-" })}</span>
+                      </span>
+                      {extra && <span className="block whitespace-normal break-all text-xs text-muted-foreground">{extra}</span>}
+                    </>];
+                  }),
+                  ...systemPartitions.map((part): [string, React.ReactNode, string?] => [
+                    t(part.role === "msr" ? "nodeDetail.partition.msrShort" : `nodeDetail.partition.${part.role}`),
+                    <>
+                      <span className="inline-flex items-center gap-2">
+                        <UsageBar percent={part.usedPercent} />
+                        <span className={part.warning ? "text-amber-500" : undefined}>{part.freeMB != null ? `${part.freeMB.toFixed(0)} MB` : "-"}</span>
+                        <span className="text-muted-foreground">{t("nodeDetail.partitionFreeOf", { total: part.sizeMB.toFixed(0) })}</span>
+                      </span>
+                      <span className="block text-xs text-muted-foreground">
+                        {[part.fileSystem, part.holdsWinre ? "WinRE" : null].filter(Boolean).join(" · ")}{/* i18n-ignore */}
+                      </span>
+                      {part.warning && (
+                        <span className="block whitespace-normal text-xs text-amber-500">
+                          {t(partitionWarningKey(part.warning) ?? "", { min: RECOVERY_MIN_FREE_MB, disk: part.diskNumber ?? 0 })}
+                        </span>
+                      )}
+                    </>,
+                    part.role === "msr" ? t("nodeDetail.partition.msr") : undefined,
+                  ]),
+                  [t("nodeDetail.winre.title"), !winre ? null : winre.enabled === false
+                    ? <StateText tone="warn">{t("nodeDetail.winre.disabled")}</StateText>
+                    : winre.enabled === true
+                      ? `${t("nodeDetail.winre.enabled")}${winre.location ? ` ${t(`nodeDetail.winre.on.${winre.location}`)}` : ""}`
+                      : t("nodeDetail.winre.unknown")],
+                ]} />
                 {/* Linux: SMART per disk, or why there is none (virtual disk, no smartctl, not reported) */}
                 {isLinuxNode && (
                   <FactGroup title={t("nodeDetail.diskHealth")} items={linuxData?.diskHealth?.smartctlAvailable && (linuxData.diskHealth.disks?.length || 0) > 0
@@ -713,7 +740,7 @@ export default function NodeDetailPage() {
                         disk.device,
                         <span className={disk.healthStatus === "PASSED" ? undefined : "text-red-500"}>
                           {[disk.model, disk.healthStatus, disk.temperature != null ? `${disk.temperature} °C` : null, // i18n-ignore
-                            disk.powerOnHours != null ? `${disk.powerOnHours.toLocaleString()} h` : null].filter(Boolean).join(" · ")}
+                            disk.powerOnHours != null ? `${formatNumber(disk.powerOnHours)} h` : null].filter(Boolean).join(" · ")}
                         </span>,
                       ])
                     : [[t("common.status"), hwData.virtualization?.isVirtual
@@ -725,6 +752,11 @@ export default function NodeDetailPage() {
                             : t("nodeDetail.smart.noDisks")]]} />
                 )}
               </FactGroups>
+              {systemPartitionNotes(hwData.disks, hwData.bios).map((note) => (
+                <p key={`${note.kind}${note.diskNumber ?? ""}`} className="mt-3 text-sm text-amber-500">
+                  {t(`nodeDetail.partition.${note.kind}`, { disk: note.diskNumber ?? 0 })}
+                </p>
+              ))}
               {/* Hardware change history (was the Timeline tab) - shown when there is one */}
               {history.length > 0 && (
                 <Card>
@@ -759,24 +791,21 @@ export default function NodeDetailPage() {
             {/* Network (was a tab with cards): one group per adapter, read top to bottom */}
             <Section id="network" title={t("nodes.network")} icon={Network}>
               <FactGroups>
-                {(nicsList.adapters ?? []).map((nic: any, i: number) => {
-                  const config = nicsList.configurations?.[nic.deviceId] || {};
-                  const ips: string[] = config.ipAddresses ?? [];
-                  return (
-                    <FactGroup key={i} title={nic.name || `${t("nodeDetail.networkAdapters")} ${i + 1}`} items={[
-                      [t("common.status"), nic.connectionStatus || null],
-                      [t("nodeDetail.speed"), formatLinkSpeed(nic.speedMbps)],
-                      ["IPv4", ips.filter((ip) => !ip.includes(":")).join(", ") || null], // i18n-ignore
-                      ["IPv6", ips.filter((ip) => ip.includes(":")).join(", ") || null], // i18n-ignore
-                      ["MAC", nic.macAddress ? <span className="font-mono text-xs">{nic.macAddress}</span> : null], // i18n-ignore
-                      [t("nodeDetail.gateway"), config.gateways?.join(", ") || null],
-                      ["DNS", config.dnsServers?.join(", ") || null], // i18n-ignore
-                      ["DHCP", config.dhcpEnabled === undefined ? null : config.dhcpEnabled ? t("common.yes") : t("common.no")], // i18n-ignore
-                    ]} />
-                  );
-                })}
+                {nicRows.map((nic, i) => (
+                  <FactGroup key={i} title={nic.name || `${t("nodeDetail.networkAdapters")} ${i + 1}`} items={[
+                    [t("common.status"), nic.status ? <StateText tone={nic.connected ? "good" : undefined}>{nic.status}</StateText> : null],
+                    [t("nodeDetail.speed"), formatLinkSpeed(nic.speedMbps)],
+                    ["MTU", nic.mtu != null ? String(nic.mtu) : null], // i18n-ignore
+                    ["IPv4", nic.ips.filter((ip) => !ip.includes(":")).join(", ") || null], // i18n-ignore
+                    ["IPv6", nic.ips.filter((ip) => ip.includes(":")).join(", ") || null], // i18n-ignore
+                    ["MAC", nic.mac ? <span className="font-mono text-xs">{nic.mac}</span> : null], // i18n-ignore
+                    [t("nodeDetail.gateway"), nic.gateways.join(", ") || null],
+                    ["DNS", nic.dns.join(", ") || null], // i18n-ignore
+                    ["DHCP", nic.dhcp == null ? null : nic.dhcp ? t("common.yes") : t("common.no")], // i18n-ignore
+                  ]} />
+                ))}
               </FactGroups>
-              {(nicsList.adapters?.length ?? 0) === 0 && <p className="py-1.5 text-sm text-muted-foreground">{t("nodeDetail.noData")}</p>}
+              {nicRows.length === 0 && <p className="py-1.5 text-sm text-muted-foreground">{t("nodeDetail.noData")}</p>}
             </Section>
 
             {/* Active connections: a long list, collapsed until opened */}
@@ -1231,7 +1260,9 @@ export default function NodeDetailPage() {
                   <div className="space-y-4">
                     <FactGroup title="Windows Firewall" items={secData.firewall?.profiles // i18n-ignore
                       ? firewallProfiles(secData.firewall.profiles).map(([profile, data]): [string, React.ReactNode] => [profile,
-                          <StateText tone={data?.enabled ? "good" : "bad"}>{data?.enabled ? t("common.active") : t("common.inactive")}</StateText>])
+                          // null: the agent could not read the profile's state - unknown, not off
+                          <StateText tone={data?.enabled === true ? "good" : data?.enabled === false ? "bad" : undefined}>
+                            {data?.enabled === true ? t("common.active") : data?.enabled === false ? t("common.inactive") : t("common.unknown")}</StateText>])
                       : [[t("common.status"), t("nodeDetail.noData")]]} />
                     <FactGroup title="TPM" items={secData.tpm ? [ // i18n-ignore
                       [t("common.status"), <StateText tone={(secData.tpm.present ?? secData.tpm.isPresent) ? "good" : undefined}>
@@ -1240,6 +1271,19 @@ export default function NodeDetailPage() {
                       [t("nodeDetail.manufacturer"), tpmManufacturer(secData.tpm) || null],
                       [t("nodeDetail.security.firmware"), secData.tpm.manufacturerVersion || null],
                     ] : [[t("common.status"), t("nodeDetail.noData")]]} />
+                  </div>
+                  <div data-testid="secure-boot-card" className="min-w-0">
+                    <FactGroup title="Secure Boot" items={secData.secureBoot == null && !secData.secureBootCertificates // i18n-ignore
+                      ? [[t("common.status"), t("nodeDetail.noData")]]
+                      : [
+                          [t("common.status"), <StateText tone={secData.secureBoot ? "good" : undefined}>
+                            {secData.secureBoot ? t("nodeDetail.secureBoot.on") : t("nodeDetail.secureBoot.off")}</StateText>],
+                          ...secureBootCertificateRows(t, secData.secureBootCertificates),
+                          ...(secData.secureBootIssues ?? []).map((issue: { kind: string; status?: string; error?: string }): [string, React.ReactNode] => [
+                            t("nodeDetail.secureBoot.issue"),
+                            <span className="whitespace-normal text-amber-500" data-testid="secure-boot-issue">{secureBootIssueText(t, issue)}</span>,
+                          ]),
+                        ]} />
                   </div>
                   <FactGroup title="BitLocker" items={secData.bitlocker?.volumes?.length > 0 // i18n-ignore
                     ? secData.bitlocker.volumes.map((vol: any): [string, React.ReactNode] => [String(vol.driveLetter ?? vol.mountPoint),

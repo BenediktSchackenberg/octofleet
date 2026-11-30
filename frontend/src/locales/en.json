@@ -937,7 +937,7 @@
     }
   },
   "nodeDetail": {
-    "secureBoot": { "on": "On", "off": "Off", "kek2023": "KEK 2023 certificate", "db2023": "Windows UEFI CA 2023", "pca2011Revoked": "2011 boot managers revoked", "updateStatus": "Certificate update", "bootManager": "Boot manager signed by" },
+    "secureBoot": { "on": "On", "off": "Off", "kek2023": "KEK 2023 certificate", "db2023": "Windows UEFI CA 2023", "pca2011Revoked": "2011 boot managers revoked", "updateStatus": "Certificate update", "bootManager": "Boot manager signed by", "issue": "Note" },
     "copy": {
       "copied": "Copied!",
       "title": "Copy to clipboard",
@@ -1280,7 +1280,8 @@
       "applicationControl": "Application control"
     },
     "disk": "Disk",
-    "volumeFree": "{free} GB free of {total} GB"
+    "volumeFree": "{free} GB free of {total} GB",
+    "partitionFreeOf": "free of {total} MB"
   },
   "navGroups": {
     "fleet": "Fleet",

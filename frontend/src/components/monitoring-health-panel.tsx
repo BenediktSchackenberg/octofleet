@@ -1,9 +1,10 @@
 "use client";
+/* eslint-disable react/jsx-key -- fact rows are [label, value] tuples, not lists: Facts renders each value once in its own row */
 
 import { useEffect, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, formatNumber } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
 import { FactGroup, FactGroups, StateText } from "@/components/ui/facts";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -58,6 +59,8 @@ export function MonitoringHealthPanel({ nodeId }: { nodeId: string }) {
   const [caps, setCaps] = useState<Capabilities | null>(null);
   const [health, setHealth] = useState<HealthEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  // when the data arrived: "online" is judged against it, not against a clock read during render
+  const [loadedAt, setLoadedAt] = useState(0);
 
   useEffect(() => {
     if (!nodeId) return;
@@ -67,6 +70,7 @@ export function MonitoringHealthPanel({ nodeId }: { nodeId: string }) {
         .then((r) => r || { history: [] }).catch(() => ({ history: [] as HealthEntry[] })),
     ]).then(([capsData, healthData]) => {
       setCaps(capsData);
+      setLoadedAt(Date.now());
       setHealth(healthData?.history || []);
       setLoading(false);
     });
@@ -77,7 +81,7 @@ export function MonitoringHealthPanel({ nodeId }: { nodeId: string }) {
 
   const sensors = parseSensors(caps.sensors ?? null);
   const permissions = parsePermissions(caps.permissions ?? null);
-  const isOnline = !!caps.last_seen && Date.now() - new Date(caps.last_seen).getTime() < 10 * 60 * 1000;
+  const isOnline = !!caps.last_seen && loadedAt - new Date(caps.last_seen).getTime() < 10 * 60 * 1000;
   const last = health[0]?.metadata;
   const queue = last?.queue_depth ?? 0;
   const drops = last?.drop_count ?? 0;
@@ -99,8 +103,8 @@ export function MonitoringHealthPanel({ nodeId }: { nodeId: string }) {
         ]} />
         {last && (
           <FactGroup title={t("sensors.health")} items={[
-            [t("sensors.queue"), <StateText tone={queue > 1000 ? "bad" : queue > 100 ? "warn" : undefined}>{queue.toLocaleString()}</StateText>],
-            [t("sensors.dropped"), <StateText tone={drops > 0 ? "bad" : "good"}>{drops.toLocaleString()}</StateText>],
+            [t("sensors.queue"), <StateText tone={queue > 1000 ? "bad" : queue > 100 ? "warn" : undefined}>{formatNumber(queue)}</StateText>],
+            [t("sensors.dropped"), <StateText tone={drops > 0 ? "bad" : "good"}>{formatNumber(drops)}</StateText>],
             [t("sensors.watchers"), last.watcher_count != null ? String(last.watcher_count) : null],
             [t("sensors.cpu"), last.cpu_overhead_estimate ?? null],
           ]} />

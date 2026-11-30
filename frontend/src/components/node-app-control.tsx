@@ -1,4 +1,5 @@
 "use client";
+/* eslint-disable react/jsx-key -- fact rows are [label, value] tuples, not lists: Facts renders each value once in its own row */
 
 import { FactGroup, StateText } from "@/components/ui/facts";
 import { useI18n } from "@/lib/i18n-context";
