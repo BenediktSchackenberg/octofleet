@@ -191,7 +191,8 @@ def test_fix_offered_fleet_wide_and_per_update():
     r = requests.get(f"{API_URL}/api/v1/vulnerabilities/fix-offered?limit=5", headers=HEADERS, timeout=30)
     assert r.status_code == 200, r.text
     body = r.json()
-    assert set(body) == {"nodes", "updates", "software"} and len(body["software"]) <= 5
+    assert set(body) == {"nodes", "updates", "software", "stale"} and len(body["software"]) <= 5
+    assert body["stale"] is False   # true only when the fleet query timed out and an earlier answer is returned
     for s in body["software"]:
         assert s["update_offered_nodes"] > 0 and isinstance(s["affected_nodes"], int)
     assert requests.get(f"{API_URL}/api/v1/vulnerabilities/fix-offered?limit=0", headers=HEADERS, timeout=10).status_code == 422

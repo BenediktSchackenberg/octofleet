@@ -217,9 +217,13 @@ async def update_nodes(unit: str, unit_version: str, limit: int = Query(100, ge=
 async def fix_offered(limit: int = Query(20, ge=1, le=200), _: str = Depends(verify_api_key)):
     """Vulnerable updates the nodes are offered an update for now (their package manager would install
     it): `nodes` (distinct nodes), `updates` (how many) and the `limit` with the most CVEs, as in
-    by-software plus `update_offered_nodes`. Whether the offered version fixes each CVE: by-software/cves."""
+    by-software plus `update_offered_nodes`. Whether the offered version fixes each CVE: by-software/cves.
+    Cached for a minute; `stale` when the query timed out and the last answer is returned (503 without one)."""
     async with get_pool().acquire() as conn:
-        return await vulnerability_fixes.fleet_offers(conn, limit)
+        try:
+            return await vulnerability_fixes.fleet_offers(conn, limit)
+        except vulnerability_fixes.FleetOffersUnavailable:
+            raise HTTPException(status_code=503, detail="Fix offered: the fleet query took too long; try again later")
 
 
 @router.get("/api/v1/vulnerabilities/cves", dependencies=[Depends(require_user_permission("vulnerabilities:read"))])
