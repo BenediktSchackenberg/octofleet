@@ -19,6 +19,7 @@ import { ManageTagsDialog } from "@/components/manage-tags-dialog";
 import { PerformanceTab } from "@/components/performance-tab";
 import { NodeServices } from "@/components/node-services";
 import { NodeAppControl } from "@/components/node-app-control";
+import { NodeLaps } from "@/components/node-laps";
 import { PatchScanStatus, usePatchScan } from "@/components/patch-scan-status";
 import { AvailableUpdates, UpdateRebootBadge, relevantUpdateCount, useAvailableUpdates } from "@/components/available-updates";
 import { RebootButton, useNodeRebootStatus } from "@/components/reboot-dialog";
@@ -1311,6 +1312,7 @@ export default function NodeDetailPage() {
                       );
                     })()],
                   ] : [[t("common.status"), t("nodeDetail.noData")]]} />
+                  <NodeLaps laps={secData.laps} />
                 </FactGroups>
               )}
             </Section>

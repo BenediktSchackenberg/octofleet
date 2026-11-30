@@ -1,7 +1,7 @@
 """App Control for Business (WDAC), AppLocker and VBS from the Windows agent's security section, normalised."""
 import unittest
 
-from security_hardening import app_control, applocker, audit, vbs
+from security_hardening import app_control, applocker, audit, laps, vbs
 
 DEVICE_GUARD = {"available": True, "codeIntegrityPolicyEnforcementStatus": 2,
                 "usermodeCodeIntegrityPolicyEnforcementStatus": 0, "virtualizationBasedSecurityStatus": 2,
@@ -101,6 +101,32 @@ class AppLockerTests(unittest.TestCase):
     def test_unexpected_values_do_not_raise(self):
         result = applocker({"appLocker": {"available": True, "collections": [{"type": "Exe", "ruleCount": "x"}, 5]}})
         self.assertEqual(result["collections"][0]["state"], "off")
+
+
+class LapsTests(unittest.TestCase):
+    def test_windows_laps_active_directory_kept_with_its_settings(self):
+        info = laps({"laps": {"state": "windowsLapsAd", "policySource": "gpo", "backupDirectory": 2, "passwordAgeDays": 30,
+                              "passwordComplexity": 4, "adPasswordEncryptionEnabled": True, "administratorAccountName": None,
+                              "legacyPolicy": True, "legacyIgnored": True, "legacyCseInstalled": False}})
+        self.assertEqual((info["state"], info["policySource"], info["backupDirectory"]), ("windowsLapsAd", "gpo", 2))
+        self.assertEqual((info["passwordAgeDays"], info["passwordComplexity"], info["adPasswordEncryptionEnabled"]), (30, 4, True))
+        self.assertTrue(info["legacyPolicy"] and info["legacyIgnored"])
+        self.assertIsNone(info["administratorAccountName"])
+
+    def test_unknown_values_and_keys_are_dropped(self):
+        info = laps({"laps": {"state": "magic", "policySource": "registry", "passwordAgeDays": "30", "passwordLength": True,
+                              "adBackupDsrmPassword": 1, "password": "secret", "administratorAccountName": "  "}})
+        self.assertEqual(info["state"], "unknown")
+        self.assertIsNone(info["policySource"])
+        self.assertIsNone(info["passwordAgeDays"])
+        self.assertIsNone(info["passwordLength"])
+        self.assertIsNone(info["adBackupDsrmPassword"])
+        self.assertIsNone(info["administratorAccountName"])
+        self.assertNotIn("password", info)
+
+    def test_agents_without_laps(self):
+        self.assertIsNone(laps({}))
+        self.assertIsNone(laps({"laps": "on"}))
 
 
 if __name__ == "__main__":

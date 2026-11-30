@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- Plain net8.0: the LAPS policy rules have no Windows dependencies, so this runs anywhere. -->
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Compile only the LAPS policy rules: never start the service or read a real registry. -->
+    <Compile Include="../../src/OctofleetAgent.Service/Inventory/LapsPolicy.cs" Link="LapsPolicy.cs" />
+  </ItemGroup>
+</Project>

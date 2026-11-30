@@ -189,6 +189,8 @@ public class SecurityResult
     public AppControlInfo AppControl { get; set; } = new();
     public AppLockerInfo AppLocker { get; set; } = new();
     public AuditInfo Audit { get; set; } = new();
+    /// <summary>Windows LAPS / legacy Microsoft LAPS policy (registry only, LapsPolicy.cs)</summary>
+    public LapsInfo Laps { get; set; } = new();
 }
 
 /// <summary>Process creation auditing (Security event 4688) and where the process monitor takes process
@@ -225,6 +227,7 @@ public static class SecurityCollector
             Task.Run(() => result.DeviceGuard = GetDeviceGuardInfo()),
             Task.Run(() => result.AppControl = GetAppControlInfo()),
             Task.Run(() => result.AppLocker = GetAppLockerInfo()),
+            Task.Run(() => result.Laps = GetLapsInfo()),
             Task.Run(() => result.Audit = new AuditInfo
             {
                 ProcessCreation = OctofleetAgent.Service.Security.AuditPolicy.ProcessCreationAudited(),
@@ -236,6 +239,38 @@ public static class SecurityCollector
         await Task.WhenAll(tasks);
 
         return result;
+    }
+
+    /// <summary>The LAPS policy from the registry: the Windows LAPS roots, the legacy policy and whether the
+    /// legacy client side extension is installed (its registered DLL exists). No WMI, no PowerShell, and
+    /// never a password (the state key and Active Directory are not read).</summary>
+    private static LapsInfo GetLapsInfo()
+    {
+        try
+        {
+            var keys = new Dictionary<string, IReadOnlyDictionary<string, object?>?>();
+            foreach (var (path, _) in LapsPolicy.WindowsLapsRoots) keys[path] = ReadRegistryValues(path);
+            keys[LapsPolicy.LegacyRoot] = ReadRegistryValues(LapsPolicy.LegacyRoot);
+            var dll = LapsPolicy.Text(ReadRegistryValues(LapsPolicy.LegacyCseKey), "DllName");
+            var cseInstalled = dll != null && File.Exists(Environment.ExpandEnvironmentVariables(dll));
+            return LapsPolicy.FromRegistry(keys, cseInstalled);
+        }
+        catch (Exception ex)
+        {
+            Log.Debug("LAPS policy not readable: {Error}", ex.Message);
+            return new LapsInfo { State = "unknown", Error = ex.Message };
+        }
+    }
+
+    /// <summary>The values of HKLM\<paramref name="path"/> by name (case-insensitive, as the registry); null
+    /// when the key does not exist</summary>
+    private static IReadOnlyDictionary<string, object?>? ReadRegistryValues(string path)
+    {
+        using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(path);
+        if (key == null) return null;
+        var values = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+        foreach (var name in key.GetValueNames()) values[name] = key.GetValue(name);
+        return values;
     }
 
     private static AntivirusResult GetAntivirusInfo()

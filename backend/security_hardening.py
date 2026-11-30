@@ -160,3 +160,40 @@ def audit(sec: dict) -> Optional[dict]:
         "commandLine": flag(info.get("commandLine")),
         "processMonitorSource": source if source in PROCESS_MONITOR_SOURCES else None,
     }
+
+
+LAPS_STATES = {"windowsLapsAd", "windowsLapsEntra", "windowsLapsOff", "legacy", "notConfigured", "unknown"}
+LAPS_SOURCES = {"csp", "gpo", "local", "legacy"}
+LAPS_NUMBERS = ("backupDirectory", "passwordAgeDays", "passwordLength", "passphraseLength", "passwordComplexity",
+                "adEncryptedPasswordHistorySize", "postAuthenticationResetDelay", "postAuthenticationActions")
+LAPS_FLAGS = ("adPasswordEncryptionEnabled", "adBackupDsrmPassword", "passwordExpirationProtectionEnabled",
+              "automaticAccountManagementEnabled")
+LAPS_TEXTS = ("administratorAccountName", "adPasswordEncryptionPrincipal")
+
+
+def laps(sec: dict) -> Optional[dict]:
+    """The node's LAPS policy as the Windows agent reads it from the registry (LapsPolicy.cs): the state
+    (Windows LAPS backing up to Active Directory or Microsoft Entra ID, Windows LAPS off, legacy Microsoft
+    LAPS, not configured), where the policy comes from and its settings - never a password. Only known keys
+    and types are kept; None from agents that do not report it."""
+    info = sec.get("laps")
+    if not isinstance(info, dict):
+        return None
+
+    def number(value):
+        return value if isinstance(value, int) and not isinstance(value, bool) and -1 <= value <= 100_000 else None
+
+    def text(value):
+        return value.strip()[:256] or None if isinstance(value, str) else None
+
+    state, source = info.get("state"), info.get("policySource")
+    out = {"state": state if state in LAPS_STATES else "unknown",
+           "policySource": source if source in LAPS_SOURCES else None}
+    out.update({key: number(info.get(key)) for key in LAPS_NUMBERS})
+    out.update({key: info.get(key) if isinstance(info.get(key), bool) else None for key in LAPS_FLAGS})
+    out.update({key: text(info.get(key)) for key in LAPS_TEXTS})
+    for key in ("legacyPolicy", "legacyCseInstalled", "legacyIgnored"):
+        out[key] = info.get(key) is True
+    out["error"] = text(info.get("error"))
+    return out
+

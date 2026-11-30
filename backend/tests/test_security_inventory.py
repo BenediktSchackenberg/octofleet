@@ -58,7 +58,7 @@ class StoreSecurityTests(unittest.IsolatedAsyncioTestCase):
         args = conn.execute.call_args.args
         self.assertIn("INSERT INTO security_current", args[0])
         (uuid, antivirus, defender, firewall, tpm, uac, uac_enabled, bitlocker, secure_boot, local_admins, linux,
-         app_control, applocker, vbs, audit, secure_boot_certs) = args[1:]
+         app_control, applocker, vbs, audit, secure_boot_certs, laps) = args[1:]
         self.assertEqual(uuid, node_uuid)
         self.assertEqual(json.loads(defender)["signatureVersion"], "1.2.3")
         self.assertEqual(json.loads(antivirus)["products"], [])
@@ -70,6 +70,7 @@ class StoreSecurityTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(json.loads(applocker)["appIdSvc"], "stopped")
         self.assertEqual(json.loads(vbs)["services"]["hvci"], "running")
         self.assertEqual(json.loads(secure_boot_certs)["certificates"][0]["name"], "Microsoft Corporation KEK CA 2011")
+        self.assertIsNone(laps)  # an agent that does not report LAPS
 
     async def test_linux_section_is_kept_as_sent(self):
         conn = AsyncMock()
@@ -80,7 +81,7 @@ class StoreSecurityTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(json.loads(linux), LINUX_SECURITY)
         self.assertEqual(json.loads(firewall), {"type": "ufw", "status": "inactive"})
         self.assertEqual((tpm, uac_enabled, local_admins), (None, None, None))
-        self.assertEqual(args[12:], (None, None, None, None, None))  # no App Control, AppLocker, VBS, audit, Secure Boot certificates
+        self.assertEqual(args[12:], (None, None, None, None, None, None))  # no App Control, AppLocker, VBS, audit, Secure Boot certificates, LAPS
 
 
 class GetSecurityTests(unittest.TestCase):
@@ -98,7 +99,7 @@ class GetSecurityTests(unittest.TestCase):
              "uac": json.dumps(AGENT_SECURITY["uac"]), "bitlocker": json.dumps(AGENT_SECURITY["bitlocker"]),
              "secure_boot": True, "local_admins": json.dumps(AGENT_SECURITY["localAdmins"]), "linux": None,
              "app_control": json.dumps({"kernelMode": "enforced"}), "applocker": None, "vbs": None, "audit": None,
-             "secure_boot_certs": json.dumps(AGENT_SECURITY["secureBoot"]["certificates"]),
+             "secure_boot_certs": json.dumps(AGENT_SECURITY["secureBoot"]["certificates"]), "laps": None,
              "updated_at": datetime(2026, 11, 10, tzinfo=timezone.utc)},
         ]
         app.dependency_overrides[get_db] = lambda: _pool(conn)
@@ -128,7 +129,7 @@ class GetSecurityTests(unittest.TestCase):
             {"id": node_uuid},
             {"antivirus": json.dumps({}), "defender": None, "firewall": json.dumps(LINUX_SECURITY["firewall"]),
              "tpm": None, "uac": None, "bitlocker": None, "secure_boot": None, "local_admins": None,
-             "linux": json.dumps(LINUX_SECURITY), "app_control": None, "applocker": None, "vbs": None, "audit": None, "secure_boot_certs": None,
+             "linux": json.dumps(LINUX_SECURITY), "app_control": None, "applocker": None, "vbs": None, "audit": None, "secure_boot_certs": None, "laps": None,
              "updated_at": None},
         ]
         app.dependency_overrides[get_db] = lambda: _pool(conn)
