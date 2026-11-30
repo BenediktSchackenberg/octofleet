@@ -297,7 +297,7 @@ async def get_my_permissions(user: CurrentUser = Depends(require_auth), db: asyn
         return {"permissions": ["*"], "roles": ["admin"]}
 
     if user.id == "system":
-        return {"permissions": ["*"], "roles": ["admin"]}
+        return {"permissions": user.permissions, "roles": []}
 
     async with db.acquire() as conn:
         roles = await conn.fetch(
