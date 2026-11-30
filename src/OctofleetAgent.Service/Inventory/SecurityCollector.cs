@@ -43,7 +43,7 @@ public class LocalAdminInfo
 {
     public string? Name { get; set; }
     public string? Domain { get; set; }
-    public string? AccountType { get; set; }  // User, Group
+    public string? AccountType { get; set; }  // User, Group, Deleted, Computer, Unknown (LocalAdminRules)
     public string? Sid { get; set; }
     public bool IsBuiltIn { get; set; }
 }
@@ -563,113 +563,12 @@ public static class SecurityCollector
             : null;
 
     // E1-07: Get local administrators group members
+    /// <summary>The local Administrators group by its well-known SID, its members through NetLocalGroupGetMembers
+    /// (LocalAdmins) - in every Windows language, without WMI</summary>
     private static LocalAdminsResult GetLocalAdmins()
     {
-        var result = new LocalAdminsResult();
-        
-        try
-        {
-            // Use WMI to get members of local Administrators group
-            // Win32_GroupUser links groups to users
-            using var searcher = Wmi.Searcher(
-                "SELECT * FROM Win32_GroupUser WHERE GroupComponent=\"Win32_Group.Domain='" + 
-                Environment.MachineName + "',Name='Administrators'\"");
-
-            foreach (ManagementObject obj in searcher.Get())
-            {
-                var partComponent = obj["PartComponent"]?.ToString();
-                if (string.IsNullOrEmpty(partComponent)) continue;
-
-                // Parse the PartComponent string
-                // Format: \\HOSTNAME\root\cimv2:Win32_UserAccount.Domain="DOMAIN",Name="Username"
-                var admin = new LocalAdminInfo();
-                
-                if (partComponent.Contains("Win32_UserAccount"))
-                {
-                    admin.AccountType = "User";
-                }
-                else if (partComponent.Contains("Win32_Group"))
-                {
-                    admin.AccountType = "Group";
-                }
-                else
-                {
-                    admin.AccountType = "Unknown";
-                }
-
-                // Extract Domain and Name
-                var domainMatch = System.Text.RegularExpressions.Regex.Match(partComponent, @"Domain=""([^""]+)""");
-                var nameMatch = System.Text.RegularExpressions.Regex.Match(partComponent, @"Name=""([^""]+)""");
-
-                if (domainMatch.Success)
-                    admin.Domain = domainMatch.Groups[1].Value;
-                if (nameMatch.Success)
-                    admin.Name = nameMatch.Groups[1].Value;
-
-                // Check if built-in
-                admin.IsBuiltIn = admin.Name?.Equals("Administrator", StringComparison.OrdinalIgnoreCase) == true ||
-                                  admin.Name?.Equals("Domain Admins", StringComparison.OrdinalIgnoreCase) == true;
-
-                result.Members.Add(admin);
-            }
-
-            result.Count = result.Members.Count;
-        }
-        catch (Exception ex)
-        {
-            Log.Debug("Local admins via WMI failed, trying net localgroup: {Error}", ex.Message);
-            result.Error = ex.Message;
-            
-            // Fallback: Try net localgroup command
-            try
-            {
-                var psi = new ProcessStartInfo
-                {
-                    FileName = "net",
-                    Arguments = "localgroup Administrators",
-                    UseShellExecute = false,
-                    RedirectStandardOutput = true,
-                    CreateNoWindow = true
-                };
-
-                var run = ProcessRunner.Run(psi);
-                if (run != null)
-                {
-                    var output = run.Stdout;
-
-                    // Parse output - members are listed after "Members" line and before "---" line
-                    var lines = output.Split('\n');
-                    bool inMembers = false;
-                    
-                    foreach (var line in lines)
-                    {
-                        var trimmed = line.Trim();
-                        if (trimmed.StartsWith("---")) 
-                        {
-                            if (inMembers) break;
-                            inMembers = true;
-                            continue;
-                        }
-                        
-                        if (inMembers && !string.IsNullOrEmpty(trimmed) && !trimmed.StartsWith("The command"))
-                        {
-                            result.Members.Add(new LocalAdminInfo
-                            {
-                                Name = trimmed,
-                                AccountType = "Unknown"
-                            });
-                        }
-                    }
-                    result.Count = result.Members.Count;
-                    result.Error = null; // Clear error if fallback worked
-                }
-            }
-            catch (Exception fallbackEx)
-            {
-                Log.Warning("Local admins not readable (WMI: {Error}; net localgroup: {FallbackError})", ex.Message, fallbackEx.Message);
-            }
-        }
-
+        var result = LocalAdmins.Read();
+        if (result.Error != null) Log.Warning("Local administrators not readable: {Error}", result.Error);
         return result;
     }
 }
