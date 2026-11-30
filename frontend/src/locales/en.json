@@ -760,7 +760,7 @@
     "never": "Never"
   },
   "vulnerabilitiesPage": {
-    "title": "Vulnerability Dashboard",
+    "title": "Vulnerabilities",
     "description": "CVE tracking for installed software - data from NVD and OSV",
     "scan": "Start scan",
     "scanning": "Scanning…",

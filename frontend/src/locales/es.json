@@ -760,7 +760,7 @@
     "never": "Nunca"
   },
   "vulnerabilitiesPage": {
-    "title": "Panel de vulnerabilidades",
+    "title": "Vulnerabilidades",
     "description": "Seguimiento de CVE del software instalado - datos de NVD y OSV",
     "scan": "Iniciar análisis",
     "scanning": "Analizando…",

@@ -760,7 +760,7 @@
     "never": "Nie"
   },
   "vulnerabilitiesPage": {
-    "title": "Schwachstellen-Dashboard",
+    "title": "Schwachstellen",
     "description": "CVE-Tracking für installierte Software - Daten von NVD und OSV",
     "scan": "Scan starten",
     "scanning": "Scan läuft…",
