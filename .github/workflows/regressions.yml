@@ -34,6 +34,14 @@ jobs:
           TEST_DATABASE_URL: postgresql://postgres:regression-tests-only@localhost:5432/regression
           JWT_SECRET: regression-tests-only-not-a-deployment-secret
 
+  setup-script:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash -n setup.sh
+      - run: bash tests/setup/setup.test.sh
+
   frontend:
     runs-on: ubuntu-latest
     timeout-minutes: 15

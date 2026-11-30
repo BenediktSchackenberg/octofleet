@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **`./setup.sh` creates `.env` with random secrets on the first start.** The README had the administrator write `DB_PASSWORD`, `JWT_SECRET` and `API_KEY` by hand. `./setup.sh` creates `.env` from `.env.example` with 32 random bytes (hex) for each - `openssl rand -hex 32`, `/dev/urandom` without openssl - and mode 600, and prints which values it wrote and where, never the values. It only fills values that are missing or empty: an existing `.env` or value is never overwritten, a second run changes nothing, a value set in the shell (which docker compose prefers) is left alone, and when a database already exists it refuses to invent a new `DB_PASSWORD` (the database keeps the password it was created with). The pattern of the first-start secret generation in Nextcloud AIO, Mattermost and GitLab Omnibus. `docker-compose.yml` still refuses to start without the three values. See [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
+- **Secret scanning.** A gitleaks workflow (`.github/workflows/secret-scan.yml`, rules and the test-fixture allowlist in `.gitleaks.toml`) scans the commits each push and pull request adds; *Run workflow* scans the whole history.
+
+### Security
+- **No API key in the web UI.** The repository page sent a hard-coded development API key with every request, and the provisioning admin page compiled `NEXT_PUBLIC_API_KEY` (or the same development key) into the JavaScript every browser downloads; the node's live view fell back to `NEXT_PUBLIC_API_KEY`, and report downloads sent an `apiKey` from the browser's storage. All of them now use the signed-in user's session only; the routes behind them already check user permissions (`packages:read`/`packages:write`, `settings:read`/`settings:write`, `reports:read`). An end-to-end test checks the built JavaScript for API keys.
+- **No fallback JWT secret.** Two routers (nodes, SQL Server) signed and checked tokens with a fixed secret from the source code if importing the configured one failed. They now use only the configured secret; the pending-node approval takes the approving user from the permission check instead of decoding the token a second time. A unit test fails on any secret assigned a literal or read from the environment with a literal default.
+
+### Fixed
+- **Repository upload.** *Upload* on the repository page sent the file as JSON (`{}`), which the server refused; it now sends `multipart/form-data`.
+
 ## [0.9.1] - 2026-11-30
 
 ### Security

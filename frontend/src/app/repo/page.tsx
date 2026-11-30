@@ -9,14 +9,6 @@ import { copyText } from "@/lib/clipboard";
 
 
 
-const getAuthHeaders = () => {
-  const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
-  return {
-    'Content-Type': 'application/json',
-    'X-API-Key': 'octofleet-inventory-dev-key',
-    ...(token ? { 'Authorization': `Bearer ${token}` } : {})
-  };
-};
 
 interface RepoFile {
   id: string;
@@ -101,9 +93,10 @@ export default function RepoPage() {
     const formData = new FormData(form);
     
     try {
-      const res = await apiClient.post(`/repo/upload`, formData, { showErrorToast: false });
-      
-      if (!res) throw new Error('Upload failed');
+      // multipart: the browser sets the Content-Type with the boundary (apiClient.post would send JSON)
+      const res = await apiClient.request(`/repo/upload`, { method: 'POST', body: formData, showErrorToast: false });
+
+      if (!res.ok) throw new Error(res.error || 'Upload failed');
       
       setShowUploadModal(false);
       fetchFiles();

@@ -43,6 +43,15 @@ opens production configuration files nor changes filesystem permissions. The Win
 runs this check automatically; cross-account decryption and installer ACL application still
 require a separate installation test.
 
+`setup.sh` (first-start `.env` with random secrets) has a shell test without docker or network:
+`bash tests/setup/setup.test.sh` - fresh file with mode 600, a second run changes nothing, a
+partial `.env` is completed but never overwritten, an existing database without `DB_PASSWORD`
+is refused, and the `/dev/urandom` fallback without openssl.
+
+Secret scanning: `.github/workflows/secret-scan.yml` runs gitleaks (rules and test-fixture
+allowlist in `.gitleaks.toml`) over the commits a push or pull request adds. Locally:
+`docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.21.2 dir /repo --config /repo/.gitleaks.toml --redact`.
+
 The combined PR review and its validation limits are recorded in
 [PR-REVIEW-2026-11-30.md](PR-REVIEW-2026-11-30.md).
 

@@ -1,0 +1,13 @@
+# Secret scanning (gitleaks): the default rules plus an allowlist for test fixtures.
+# Run locally: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.21.2 dir /repo --config /repo/.gitleaks.toml --redact
+title = "Octofleet secret scan"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Test fixtures: tokens of throw-away CI accounts and fake keys in unit tests"
+paths = [
+  '''tests/e2e/auth-state\.json''',
+  '''tests/windows/.*\.Tests\.ps1''',
+]
