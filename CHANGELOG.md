@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-11-30
+
 ### Security
 - Role editors can only modify or assign roles within their own permissions, including scoped assignments. Reserved built-in role names cannot be used for custom roles.
 - Changing role permissions or assignments revokes affected sessions in the same database transaction. Previously issued tokens can no longer open HTTP, live-stream or WebSocket requests with removed permissions.
