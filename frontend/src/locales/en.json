@@ -1927,6 +1927,23 @@
       "host": "Host process"
     }
   },
+  "findingsPage": {
+    "title": "Findings",
+    "description": "{count} findings - triage and manage security issues",
+    "node": "Node:",
+    "nodeNotFound": "not found",
+    "removeNodeFilter": "Show the findings of all nodes",
+    "allSeverities": "All severities",
+    "allStatuses": "All states",
+    "none": "No findings",
+    "noneHint": "Your fleet is looking clean - no security issues detected.",
+    "noneForNode": "No security issues detected on this node.",
+    "fleetWide": "Fleet-wide",
+    "score": "Score",
+    "acknowledge": "Acknowledge",
+    "resolve": "Resolve",
+    "falsePositive": "False positive"
+  },
   "jobsPage": {
     "title": "Jobs",
     "description": "Commands, scripts, installations and updates run on your nodes.",

@@ -1927,6 +1927,23 @@
       "host": "Host-Prozess"
     }
   },
+  "findingsPage": {
+    "title": "Befunde",
+    "description": "{count} Befunde - Sicherheitsprobleme sichten und bearbeiten",
+    "node": "Node:",
+    "nodeNotFound": "nicht gefunden",
+    "removeNodeFilter": "Befunde aller Nodes zeigen",
+    "allSeverities": "Alle Schweregrade",
+    "allStatuses": "Alle Zustände",
+    "none": "Keine Befunde",
+    "noneHint": "Die Flotte sieht sauber aus - keine Sicherheitsprobleme erkannt.",
+    "noneForNode": "Auf diesem Node wurden keine Sicherheitsprobleme erkannt.",
+    "fleetWide": "Ganze Flotte",
+    "score": "Score",
+    "acknowledge": "Zur Kenntnis nehmen",
+    "resolve": "Erledigt",
+    "falsePositive": "Fehlalarm"
+  },
   "jobsPage": {
     "title": "Jobs",
     "description": "Befehle, Skripte, Installationen und Updates, die auf Ihren Nodes laufen.",

@@ -69,6 +69,7 @@ import event_recurring
 import event_search
 import eventlog_store
 import eventlog_summary
+import findings_query
 import job_failures
 import job_types
 import json_columns
@@ -184,6 +185,7 @@ async def lifespan(app: FastAPI):
     await node_removal.ensure_schema_on(db_pool)
     await job_types.ensure_schema(db_pool)
     await audit_query.ensure_schema(db_pool)
+    await findings_query.ensure_schema(db_pool)
     await job_failures.ensure_schema(db_pool)
     from app.db import group_tree, group_usage
     await group_usage.ensure_schema(db_pool)

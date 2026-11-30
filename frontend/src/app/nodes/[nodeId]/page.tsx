@@ -1238,7 +1238,7 @@ export default function NodeDetailPage() {
             {/* Protection, as grouped rows like Overview: Linux - firewall, SSH, mandatory access control,
                 administrators; Windows - Defender, firewall, TPM, BitLocker, UAC */}
             <Section title={t("nodeDetail.groups.protection")} icon={Shield}
-              action={<Link href={`/security/findings?node=${nodeId}`} className="text-xs text-primary hover:underline">{t("nodeDetail.showAllFindings")} →</Link>}>
+              action={<Link href={`/security/findings?node=${encodeURIComponent(String(node?.id ?? nodeId))}`} className="text-xs text-primary hover:underline">{t("nodeDetail.showAllFindings")} →</Link>}>
               {secData.linux ? (
                 <FactGroups>
                   <FactGroup title={t("nodeDetail.linuxSecurity.firewall")} items={[

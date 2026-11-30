@@ -25,7 +25,6 @@
   "src/app/security/activity/page.tsx": 20,
   "src/app/security/audit-log/page.tsx": 3,
   "src/app/security/evidence/page.tsx": 3,
-  "src/app/security/findings/page.tsx": 9,
   "src/app/security/page.tsx": 20,
   "src/app/security/policies/page.tsx": 12,
   "src/app/security/posture/page.tsx": 23,
