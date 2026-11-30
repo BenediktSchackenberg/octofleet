@@ -673,8 +673,9 @@ async def update_retention_config(category: str, req: Request,
                 "UPDATE retention_config SET keep_days = $2, compress_after_days = $3, legal_hold = $4, "
                 "management_enabled = $5, updated_at = now() WHERE category = $1", category, keep, compress, hold, enabled)
             result = await retention.apply_retention(conn, category)
-        logger.info("retention %s changed by %s: keep %s d, compress after %s, legal hold %s",
-                    category, getattr(user, "username", "?"), keep, compress, hold)
+        # under [Retention] with the purge lines, not this module's [Alerts]
+        retention.logger.info("retention %s changed by %s: managed %s, keep %s d, compress after %s, legal hold %s",
+                              category, getattr(user, "username", "?"), enabled, keep, compress, hold)
         items = [i for i in await retention.status(conn) if i["category"] == category]
         return {**items[0], "changes": result[0]["changes"] if result else []}
 
