@@ -14,7 +14,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { JsonDetails } from "@/components/JsonDetails";
 import {
   apiQuery, EMPTY_FILTERS, EVENT_ID_PRESETS, normalizeEventIds, EVENT_SOURCES, EVENT_TYPE_GROUPS, filtersFromParams, filtersToParams,
-  RANGES, SEARCH_PAUSE_MS, searchReady, SEVERITIES, severityAndAbove,
+  RANGES, SEARCH_PAUSE_MS, searchReady, SEVERITIES, severityAndAbove, startedByAgent,
   type EventFilters, type EventRow, type EventSearchResult, type EventSource, type RangeKey, type Severity,
 } from "@/lib/event-search";
 
@@ -202,6 +202,7 @@ export function EventSearch({ fixedNode, syncUrl = false }: { fixedNode?: string
     ...filters.severities.map(sev => ({ key: `severity-${sev}`, label: t(`eventsPage.severities.${sev}`), clear: () => toggleSeverity(sev) })),
     ...(filters.eventIds ? [{ key: "event-ids", label: presetLabel(filters.eventIds) ?? `${t("eventsPage.columns.eventId")} ${filters.eventIds.replace(/,/g, ", ")}`, clear: () => update({ eventIds: "" }) }] : []),
     ...(filters.serviceLogons ? [{ key: "service-logons", label: t("eventsPage.serviceLogons"), clear: () => update({ serviceLogons: false }) }] : []),
+    ...(filters.hideAgentProcesses ? [{ key: "hide-agent", label: t("eventsPage.hideAgentProcesses"), clear: () => update({ hideAgentProcesses: false }) }] : []),
   ];
 
   const events = result?.events ?? [];
@@ -364,6 +365,11 @@ export function EventSearch({ fixedNode, syncUrl = false }: { fixedNode?: string
               data-testid="events-service-logons" />
             {t("eventsPage.serviceLogons")}
           </label>
+          <label className="flex items-center gap-1.5 text-sm text-muted-foreground" title={t("eventsPage.hideAgentProcessesHelp")}>
+            <input type="checkbox" checked={filters.hideAgentProcesses} onChange={e => update({ hideAgentProcesses: e.target.checked })}
+              data-testid="events-hide-agent" />
+            {t("eventsPage.hideAgentProcesses")}
+          </label>
         </div>
           </div>
         )}
@@ -410,6 +416,10 @@ export function EventSearch({ fixedNode, syncUrl = false }: { fixedNode?: string
               <TableCell colSpan={fixedNode ? 8 : 9} className="py-3 text-sm text-muted-foreground">
                 {filters.q || filters.node || filters.type || filters.severities.length || filters.sources.length
                   ? t("eventsPage.noMatches") : t("eventsPage.noEvents")}
+                {/* the Windows Security log holds only failure audits here: say where the rest is */}
+                {filters.type === "eventlog.security" && (
+                  <p className="mt-1 text-xs" data-testid="events-security-log-hint">{t("eventsPage.securityLogHint")}</p>
+                )}
               </TableCell>
             </TableRow>
           ) : events.map(e => {
@@ -433,6 +443,11 @@ export function EventSearch({ fixedNode, syncUrl = false }: { fixedNode?: string
                   )}
                   <TableCell className={CELL}>
                     {eventLabel(t, e)}
+                    {startedByAgent(e) && (
+                      <span className="ml-2 text-xs text-muted-foreground" title={t("eventsPage.byAgentHelp")} data-testid="events-by-agent">
+                        {t("eventsPage.byAgent")}
+                      </span>
+                    )}
                   </TableCell>
                   <TableCell className={`${CELL} font-mono tabular-nums text-muted-foreground`} data-testid="events-event-id-cell">
                     {e.eventId ? (

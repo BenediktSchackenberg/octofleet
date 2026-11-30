@@ -53,6 +53,10 @@ async def ensure_schema(pool: asyncpg.Pool) -> None:
         # the failed runs of a window
         await conn.execute(f"""CREATE INDEX IF NOT EXISTS idx_job_instances_status_finished
                                ON job_instances (status, ({FINISHED.replace('ji.', '')}))""")
+        # the runs that are not successful (a few among millions): the Jobs list reads each job's state from
+        # them (routers/jobs.OPEN_RUNS). Built once: about 1 s per million runs.
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_job_instances_open ON job_instances (job_id) "
+                           "INCLUDE (status) WHERE status <> 'success'")
 
 
 async def backfill_run_kind(pool: asyncpg.Pool, slice_hours: int = 24) -> int:

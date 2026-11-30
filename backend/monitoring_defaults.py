@@ -29,7 +29,7 @@ CACHE_SECONDS = 60.0
 # PERFORMANCE_DEFAULT_SECONDS, unless the node's monitoring profile (sampling.performance_seconds) or the
 # fleet default says otherwise - e.g. a troubleshooting profile with 10 s, assigned with an end time.
 # While the live view is open the agent sends everything every LIVE_SECONDS.
-PERFORMANCE_DEFAULT_SECONDS = 300
+PERFORMANCE_DEFAULT_SECONDS = 60
 PERFORMANCE_MIN_SECONDS = 10
 PERFORMANCE_MAX_SECONDS = 3600
 LIVE_SECONDS = 5

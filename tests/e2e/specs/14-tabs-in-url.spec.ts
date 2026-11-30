@@ -14,13 +14,13 @@ test('node page: the open tab survives a reload', async ({ page, request }) => {
   await page.evaluate(() => localStorage.setItem('locale', 'en'));
   await page.goto(`/nodes/${hostname}`, { waitUntil: 'domcontentloaded' });
 
-  const hardware = page.getByRole('tab', { name: 'Hardware' });
-  await hardware.click();
-  await expect(hardware).toHaveAttribute('aria-selected', 'true');
-  await expect(page).toHaveURL(/[?&]tab=hardware/);
+  const software = page.getByRole('tab', { name: /^Software/ });
+  await software.click();
+  await expect(software).toHaveAttribute('aria-selected', 'true');
+  await expect(page).toHaveURL(/[?&]tab=software/);
 
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await expect(page.getByRole('tab', { name: 'Hardware' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: /^Software/ })).toHaveAttribute('aria-selected', 'true');
 
   // back to the first tab: the parameter is removed again
   await page.getByRole('tab', { name: 'Overview' }).click();

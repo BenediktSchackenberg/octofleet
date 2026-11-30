@@ -1,78 +1,60 @@
 "use client";
 
 import { useState, useEffect, useCallback, useMemo } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { AlertTriangle, Bell, Briefcase, Check, RefreshCw, UserCheck, X } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
-import { Card, CardContent } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import Link from "next/link";
-import {
-  RefreshCw, ShieldAlert, Briefcase, WifiOff, UserCheck, Bug, AlertTriangle, Bell, CheckCircle2, Clock, Check, X,
-} from "lucide-react";
+import { FactGroup, StateText } from "@/components/ui/facts";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
 import { formatDateTime } from "@/lib/format";
 import { useTabParam } from "@/hooks/useTabParam";
-import { nodeVulnerabilitiesHref } from "@/components/node-vulnerabilities";
 import { JOB_FAILURES_PATH, withinTaskWindow } from "@/lib/tasks";
 
-// ─── Types ───────────────────────────────────────────────────────────
+/** The Tasks page (docs/UI-STYLE.md): what someone has to act on - agents waiting for approval, failed
+ *  jobs, failed remediations, alerts that could not be sent - as one list with state tabs. The fleet's
+ *  states (critical CVEs, critical findings, offline nodes) are not tasks: nobody completes them, they
+ *  clear when the nodes are fixed. They are one line each above the list, linking to their pages. */
 
-type Priority = "critical" | "high" | "medium";
-type TaskType = "approval" | "job_failed" | "cve" | "remediation_failed" | "finding" | "offline" | "alert_failed";
+type TaskType = "approval" | "job_failed" | "remediation_failed" | "alert_failed";
 
-/** One action item. `status`, `description` and `since` are shown as they are (already translated). */
+/** One action item. `state`, `description` are shown as they are (already translated). */
 interface TaskItem {
   id: string;
-  priority: Priority;
   type: TaskType;
-  /** Shown instead of the type's name, e.g. the job type ("Search for updates") */
-  typeLabel?: string;
+  /** The item's kind in words, linking to the item: the job type ("Search for updates"), "Agent approval" */
+  label: string;
+  link: string;
   object: string;
-  /** The object's own page (e.g. the node), if it is not `link` */
+  /** The object's own page (e.g. the node) */
   objectLink?: string;
-  status: string;
+  state: string;
+  tone: "bad" | "warn" | "good";
   /** Resolved since (a later run succeeded): shown dimmed */
   resolved?: boolean;
   description: string;
   /** When it happened (ISO); null if the source has no time */
   at: string | null;
-  link: string;
   /** An agent waiting for approval: approve or reject it right in the row */
   pending?: { id: string; hostname: string; ipAddress?: string };
 }
 
-const PRIORITY_ORDER: Record<Priority, number> = { critical: 0, high: 1, medium: 2 };
-
-const PRIORITY_COLORS: Record<Priority, string> = {
-  critical: "bg-red-600 text-white",
-  high: "bg-orange-500 text-white",
-  medium: "bg-yellow-500 text-black",
+const TYPE_ICONS: Record<TaskType, LucideIcon> = {
+  approval: UserCheck, job_failed: Briefcase, remediation_failed: AlertTriangle, alert_failed: Bell,
 };
 
-const TYPE_ICONS: Record<TaskType, React.ReactNode> = {
-  approval: <UserCheck className="h-4 w-4" />,
-  job_failed: <Briefcase className="h-4 w-4" />,
-  cve: <Bug className="h-4 w-4" />,
-  remediation_failed: <AlertTriangle className="h-4 w-4" />,
-  finding: <ShieldAlert className="h-4 w-4" />,
-  offline: <WifiOff className="h-4 w-4" />,
-  alert_failed: <Bell className="h-4 w-4" />,
-};
-
-const FILTERS = ["all", "critical", "security", "jobs", "devices", "approvals"] as const;
+const FILTERS = ["all", "approvals", "jobs", "remediations", "alerts"] as const;
 type Filter = (typeof FILTERS)[number];
-
-const FILTER_TYPES: Record<Filter, TaskType[]> = {
-  all: [],
-  critical: [], // by priority
-  security: ["cve", "finding"],
-  jobs: ["job_failed", "remediation_failed", "alert_failed"],
-  devices: ["offline"],
-  approvals: ["approval"],
+const FILTER_TYPES: Record<Exclude<Filter, "all">, TaskType> = {
+  approvals: "approval", jobs: "job_failed", remediations: "remediation_failed", alerts: "alert_failed",
 };
+/** Former tabs (links from the dashboard, bookmarks): their content is the fleet state above the list */
+const RETIRED_FILTERS: Record<string, Filter> = { critical: "all", security: "all", devices: "all" };
 
 type T = (key: string, params?: Record<string, string | number>) => string;
 
@@ -99,7 +81,14 @@ function lastLines(text?: string | null): string {
 
 // ─── Data ────────────────────────────────────────────────────────────
 
-interface Counts { approvals: number; criticalCves: number; findings: number; failedJobs: number; offline: number; remediationFailed: number }
+/** The fleet's states: not tasks, shown as one line each */
+interface FleetState {
+  cveNodes: number;
+  criticalCves: number;
+  scannedAt: string | null;
+  findings: number;
+  offline: number;
+}
 
 interface JobFailure {
   node_id: string; hostname?: string | null; command_type: string; job_id: string; job_name?: string | null;
@@ -117,9 +106,8 @@ function jobTypeLabel(t: T, f: JobFailure): string {
   return label === key ? f.job_name || f.command_type : label;
 }
 
-async function fetchTasks(t: T, showResolved: boolean): Promise<{ tasks: TaskItem[]; counts: Counts; resolvedJobs: number }> {
+async function fetchTasks(t: T, showResolved: boolean): Promise<{ tasks: TaskItem[]; state: FleetState; resolvedJobs: number }> {
   const tasks: TaskItem[] = [];
-  const counts: Counts = { approvals: 0, criticalCves: 0, findings: 0, failedJobs: 0, offline: 0, remediationFailed: 0 };
   const quiet = { showErrorToast: false };
 
   const [pending, jobs, vulnSummary, vulnNodes, remediation, findings, nodes, alerts] = await Promise.allSettled([
@@ -127,25 +115,22 @@ async function fetchTasks(t: T, showResolved: boolean): Promise<{ tasks: TaskIte
     apiClient.get<{ failures: JobFailure[]; total: number; resolved: number }>(
       `${JOB_FAILURES_PATH}&limit=100${showResolved ? "&include_resolved=true" : ""}`, quiet),
     apiClient.get<{ severity_counts?: Record<string, number>; last_completed_scan?: { completed_at?: string } }>("/vulnerabilities/summary", quiet),
-    apiClient.get<{ nodes: { id: string; hostname?: string; critical: number; max_cvss?: number; max_cvss_cve?: string }[] }>("/vulnerabilities/by-node?severity=critical&limit=50", quiet),
-    apiClient.get<{ job_counts?: Record<string, number>; recent_jobs?: { id: string; software_name?: string; software_version?: string; cve_id?: string; status?: string; error_message?: string; completed_at?: string; updated_at?: string; created_at?: string }[] }>("/remediation/summary", quiet),
-    apiClient.get<{ findings: { id: string; title?: string; status?: string; nodeId?: string; closedAt?: string | null; lastSeen?: string; createdAt?: string; severity?: string }[]; total: number }>("/security/findings?severity=critical&limit=50", quiet),
-    apiClient.get<{ nodes: { id: string; hostname?: string; status?: string; last_seen?: string }[] }>("/nodes", quiet),
+    apiClient.get<{ nodes: unknown[]; total?: number }>("/vulnerabilities/by-node?severity=critical&limit=1", quiet),
+    apiClient.get<{ recent_jobs?: { id: string; software_name?: string; software_version?: string; cve_id?: string; status?: string; error_message?: string; completed_at?: string; updated_at?: string; created_at?: string }[] }>("/remediation/summary", quiet),
+    apiClient.get<{ findings: { closedAt?: string | null }[]; total: number }>("/security/findings?severity=critical&limit=50", quiet),
+    apiClient.get<{ nodes: { id: string; status?: string }[] }>("/nodes", quiet),
     apiClient.get<{ id: string; rule_name?: string; channel_name?: string; event_type?: string; status?: string; error_message?: string; created_at?: string }[]>("/alert-history?limit=50", quiet),
   ]);
   const value = <V,>(r: PromiseSettledResult<V>): V | null => (r.status === "fulfilled" ? r.value : null);
-  const nodeList = value(nodes)?.nodes ?? [];
-  const nodeNames = new Map(nodeList.map((n) => [n.id, n.hostname || n.id]));
 
   // Agents waiting for approval
   for (const p of value(pending)?.pending ?? []) {
-    counts.approvals++;
     tasks.push({
-      id: `approval-${p.id}`, priority: "high", type: "approval",
+      id: `approval-${p.id}`, type: "approval", label: t("tasksPage.types.approval"), link: "/nodes",
       object: p.hostname || p.id,
-      status: t("tasksPage.status.waitingApproval"),
+      state: t("tasksPage.status.waitingApproval"), tone: "warn",
       description: [p.ipAddress, p.agentVersion && t("tasksPage.agentVersion", { version: p.agentVersion })].filter(Boolean).join(" · "),
-      at: p.createdAt ?? null, link: "/nodes", // Approve/Reject are in the Nodes page's pending section
+      at: p.createdAt ?? null,
       pending: { id: p.id, hostname: p.hostname || p.id, ipAddress: p.ipAddress },
     });
   }
@@ -153,76 +138,32 @@ async function fetchTasks(t: T, showResolved: boolean): Promise<{ tasks: TaskIte
   // Failed jobs of the last 7 days, one entry per node and job type (repeats counted), newest failure
   // first; gone once a later run of the same kind succeeded on that node (shown as resolved on request)
   const jobsRes = value(jobs);
-  counts.failedJobs = jobsRes?.total ?? 0;
   for (const f of jobsRes?.failures ?? []) {
     const repeated = f.failures > 1 ? t("tasksPage.repeatedSince", { time: formatDateTime(f.first_failed_at) }) : null;
     tasks.push({
-      id: `job-${f.node_id}-${f.command_type}-${f.job_id}`, priority: f.resolved ? "medium" : "high", type: "job_failed",
-      typeLabel: jobTypeLabel(t, f),
-      object: f.hostname || f.node_id,
-      objectLink: `/nodes/${f.node_id}`,
-      status: f.resolved
+      id: `job-${f.node_id}-${f.command_type}-${f.job_id}`, type: "job_failed",
+      label: jobTypeLabel(t, f), link: `/jobs/${f.job_id}`,
+      object: f.hostname || f.node_id, objectLink: `/nodes/${f.node_id}`,
+      state: f.resolved
         ? t("tasksPage.status.resolved", { time: formatDateTime(f.last_success_at) })
         : f.failures > 1 ? t("tasksPage.status.failedTimes", { count: f.failures }) : t("tasksPage.status.failed"),
+      tone: f.resolved ? "good" : "bad",
       resolved: f.resolved,
       // commands, scripts and packages: the job's name says which one
       description: [VARIANT_TYPES.has(f.command_type) ? f.job_name : null, firstLine(lastLines(f.reason)), repeated]
         .filter(Boolean).join(" · "),
-      at: f.last_failed_at, link: `/jobs/${f.job_id}`,
-    });
-  }
-
-  // Critical vulnerabilities, per node (same counting as the dashboard and the vulnerabilities page)
-  const summary = value(vulnSummary);
-  counts.criticalCves = summary?.severity_counts?.CRITICAL ?? 0;
-  const scannedAt = summary?.last_completed_scan?.completed_at ?? null;
-  for (const n of (value(vulnNodes)?.nodes ?? []).filter((x) => x.critical > 0)) {
-    tasks.push({
-      id: `cve-${n.id}`, priority: "critical", type: "cve",
-      object: n.hostname || n.id,
-      status: t("tasksPage.status.open"),
-      description: t("tasksPage.criticalCves", { count: n.critical })
-        + (n.max_cvss ? ` · ${t("tasksPage.maxCvss", { score: n.max_cvss, cve: n.max_cvss_cve ?? "" })}` : ""),
-      at: scannedAt, link: nodeVulnerabilitiesHref(n.id, { severity: "CRITICAL" }),
+      at: f.last_failed_at,
     });
   }
 
   // Failed remediation jobs
-  const rem = value(remediation);
-  for (const r of (rem?.recent_jobs ?? []).filter((x) => x.status === "failed" && withinTaskWindow(x.completed_at || x.updated_at || x.created_at))) {
-    counts.remediationFailed++;
+  for (const r of (value(remediation)?.recent_jobs ?? []).filter((x) => x.status === "failed" && withinTaskWindow(x.completed_at || x.updated_at || x.created_at))) {
     tasks.push({
-      id: `rem-${r.id}`, priority: "high", type: "remediation_failed",
+      id: `rem-${r.id}`, type: "remediation_failed", label: t("tasksPage.types.remediation_failed"), link: "/remediation",
       object: [r.software_name, r.software_version].filter(Boolean).join(" ") || r.id,
-      status: t("tasksPage.status.failed"),
+      state: t("tasksPage.status.failed"), tone: "bad",
       description: [r.cve_id, firstLine(r.error_message)].filter(Boolean).join(" · "),
-      at: r.completed_at || r.updated_at || r.created_at || null, link: "/remediation",
-    });
-  }
-
-  // Open critical security findings
-  for (const f of (value(findings)?.findings ?? []).filter((x) => !x.closedAt)) {
-    counts.findings++;
-    tasks.push({
-      id: `finding-${f.id}`, priority: "critical", type: "finding",
-      object: f.title || f.id,
-      status: f.status || t("tasksPage.status.open"),
-      description: f.nodeId ? t("tasksPage.onNode", { node: nodeNames.get(f.nodeId) ?? f.nodeId }) : "",
-      at: f.lastSeen || f.createdAt || null, link: "/security/findings",
-    });
-  }
-
-  // Offline nodes: no contact for an hour (the server's node status, as on the dashboard's Fleet
-  // status card). is_online is not used: it stays true once a node reported.
-  for (const n of nodeList.filter((x) => x.status === "offline")) {
-    counts.offline++;
-    const hours = n.last_seen ? (Date.now() - new Date(n.last_seen).getTime()) / 3600_000 : Infinity;
-    tasks.push({
-      id: `offline-${n.id}`, priority: hours > 72 ? "high" : "medium", type: "offline",
-      object: n.hostname || n.id,
-      status: t("tasksPage.status.offline"),
-      description: n.last_seen ? t("tasksPage.lastSeen", { time: formatDateTime(n.last_seen) }) : t("tasksPage.neverSeen"),
-      at: n.last_seen ?? null, link: `/nodes/${n.id}`,
+      at: r.completed_at || r.updated_at || r.created_at || null,
     });
   }
 
@@ -230,28 +171,40 @@ async function fetchTasks(t: T, showResolved: boolean): Promise<{ tasks: TaskIte
   const alertRows = value(alerts);
   for (const a of (Array.isArray(alertRows) ? alertRows : []).filter((x) => x.status === "failed" && withinTaskWindow(x.created_at))) {
     tasks.push({
-      id: `alert-${a.id}`, priority: "medium", type: "alert_failed",
+      id: `alert-${a.id}`, type: "alert_failed", label: t("tasksPage.types.alert_failed"), link: "/alerts",
       object: a.rule_name || a.event_type || a.id,
-      status: t("tasksPage.status.notSent"),
+      state: t("tasksPage.status.notSent"), tone: "bad",
       description: [a.channel_name, firstLine(a.error_message)].filter(Boolean).join(" · "),
-      at: a.created_at ?? null, link: "/alerts",
+      at: a.created_at ?? null,
     });
   }
 
-  // Priority first, then the newest
-  tasks.sort((a, b) => PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority]
+  // Open items first, then the newest
+  tasks.sort((a, b) => Number(!!a.resolved) - Number(!!b.resolved)
     || (b.at ? new Date(b.at).getTime() : 0) - (a.at ? new Date(a.at).getTime() : 0));
-  return { tasks, counts, resolvedJobs: jobsRes?.resolved ?? 0 };
+
+  // The fleet's states (same counting as the dashboard): offline = no contact for an hour (the server's
+  // node status; is_online stays true once a node reported)
+  const vulnNodesRes = value(vulnNodes);
+  const state: FleetState = {
+    cveNodes: vulnNodesRes?.total ?? vulnNodesRes?.nodes?.length ?? 0,
+    criticalCves: value(vulnSummary)?.severity_counts?.CRITICAL ?? 0,
+    scannedAt: value(vulnSummary)?.last_completed_scan?.completed_at ?? null,
+    findings: (value(findings)?.findings ?? []).filter((x) => !x.closedAt).length,
+    offline: (value(nodes)?.nodes ?? []).filter((x) => x.status === "offline").length,
+  };
+  return { tasks, state, resolvedJobs: jobsRes?.resolved ?? 0 };
 }
 
 // ─── Page ────────────────────────────────────────────────────────────
 
 export default function TasksPage() {
   const { t } = useI18n();
+  const router = useRouter();
   const [tasks, setTasks] = useState<TaskItem[]>([]);
-  const [counts, setCounts] = useState<Counts | null>(null);
+  const [state, setState] = useState<FleetState | null>(null);
   const [loading, setLoading] = useState(true);
-  const [filter, setFilter] = useTabParam<Filter>("all", FILTERS);
+  const [filter, setFilter] = useTabParam<Filter>("all", FILTERS, "tab", RETIRED_FILTERS);
   const [showResolved, setShowResolved] = useState(false);
   const [resolvedJobs, setResolvedJobs] = useState(0);
   const { hasPermission } = useAuth();
@@ -264,7 +217,7 @@ export default function TasksPage() {
     try {
       const result = await fetchTasks(t, showResolved);
       setTasks(result.tasks);
-      setCounts(result.counts);
+      setState(result.state);
       setResolvedJobs(result.resolvedJobs);
     } finally {
       setLoading(false);
@@ -293,145 +246,127 @@ export default function TasksPage() {
     }
   };
 
-  const filtered = useMemo(() => {
-    if (filter === "all") return tasks;
-    if (filter === "critical") return tasks.filter((x) => x.priority === "critical");
-    return tasks.filter((x) => FILTER_TYPES[filter].includes(x.type));
-  }, [tasks, filter]);
+  const open = tasks.filter((x) => !x.resolved);
+  const count = (f: Filter) => f === "all" ? open.length : open.filter((x) => x.type === FILTER_TYPES[f]).length;
+  const filtered = useMemo(
+    () => (filter === "all" ? tasks : tasks.filter((x) => x.type === FILTER_TYPES[filter])), [tasks, filter]);
 
-  const summaryCards: { label: string; value: number; icon: React.ReactNode; tab: Filter }[] = [
-    { label: t("tasksPage.cards.approvals"), value: counts?.approvals ?? 0, icon: <UserCheck className="h-4 w-4" />, tab: "approvals" },
-    { label: t("tasksPage.cards.criticalCves"), value: counts?.criticalCves ?? 0, icon: <Bug className="h-4 w-4" />, tab: "security" },
-    { label: t("tasksPage.cards.findings"), value: counts?.findings ?? 0, icon: <ShieldAlert className="h-4 w-4" />, tab: "security" },
-    { label: t("tasksPage.cards.failedJobs"), value: counts?.failedJobs ?? 0, icon: <Briefcase className="h-4 w-4" />, tab: "jobs" },
-    { label: t("tasksPage.cards.offline"), value: counts?.offline ?? 0, icon: <WifiOff className="h-4 w-4" />, tab: "devices" },
-    { label: t("tasksPage.cards.remediationFailed"), value: counts?.remediationFailed ?? 0, icon: <AlertTriangle className="h-4 w-4" />, tab: "jobs" },
-  ];
+  /** A fleet state: its count as coloured text (green when none) and a link to the page that lists it */
+  const stateRow = (label: string, n: number | undefined, text: string, href: string): [string, React.ReactNode] => [label,
+    n === undefined ? "…" : n === 0
+      ? <StateText tone="good">{t("tasksPage.fleet.none")}</StateText>
+      : <Link href={href} className="hover:underline"><StateText tone="bad">{text}</StateText> →</Link>];
 
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex items-center justify-between">
+    <div className="min-h-screen bg-background p-6">
+      <div className="max-w-7xl space-y-8">
+        <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+          <div className="min-w-0">
+            <h1 className="text-2xl font-semibold">{t("tasksPage.title")}</h1>
+            <p className="mt-1 text-sm text-muted-foreground">{t("tasksPage.subtitle")}</p>
+          </div>
+          <Button variant="outline" size="sm" onClick={load} disabled={loading}>
+            <RefreshCw className={loading ? "animate-spin" : ""} aria-hidden="true" />{t("tasksPage.refresh")}
+          </Button>
+        </div>
+
+        {/* The fleet's states: not tasks - they clear when the nodes are fixed */}
+        <div className="max-w-2xl">
+          <FactGroup title={t("tasksPage.fleet.title")} items={[
+            stateRow(t("tasksPage.fleet.criticalCves"), state?.cveNodes,
+              t("tasksPage.fleet.cveNodes", { nodes: state?.cveNodes ?? 0, cves: state?.criticalCves ?? 0 }),
+              "/vulnerabilities?tab=nodes&severity=critical"),
+            stateRow(t("tasksPage.fleet.findings"), state?.findings,
+              t("tasksPage.fleet.findingsOpen", { count: state?.findings ?? 0 }), "/security/findings"),
+            stateRow(t("tasksPage.fleet.offline"), state?.offline,
+              t("tasksPage.fleet.offlineNodes", { count: state?.offline ?? 0 }), "/nodes?status=offline"),
+          ]} />
+          {state?.scannedAt && (
+            <p className="mt-1.5 text-xs text-muted-foreground">{t("tasksPage.fleet.scanned", { time: formatDateTime(state.scannedAt) })}</p>
+          )}
+        </div>
+
         <div>
-          <h1 className="text-2xl font-bold">{t("tasksPage.title")}</h1>
-          <p className="text-muted-foreground text-sm">{t("tasksPage.subtitle")}</p>
-        </div>
-        <Button variant="outline" size="sm" onClick={load} disabled={loading}>
-          <RefreshCw className={`h-4 w-4 mr-2 ${loading ? "animate-spin" : ""}`} /> {t("tasksPage.refresh")}
-        </Button>
-      </div>
-
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-        {summaryCards.map((c) => (
-          <button key={c.label} type="button" onClick={() => setFilter(c.tab)} className="text-left">
-            <Card className="border-zinc-800 hover:border-zinc-600 transition-colors">
-              <CardContent className="p-4 flex items-center gap-3">
-                <div className="text-muted-foreground">{c.icon}</div>
-                <div>
-                  <div className="text-2xl font-bold">{loading && !counts ? "…" : c.value}</div>
-                  <div className="text-xs text-muted-foreground">{c.label}</div>
-                </div>
-              </CardContent>
-            </Card>
-          </button>
-        ))}
-      </div>
-      <div className="flex items-center justify-between gap-4 flex-wrap">
-        <p className="text-xs text-muted-foreground">{t("tasksPage.window")}</p>
-        <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
-          <input type="checkbox" checked={showResolved} onChange={(e) => setShowResolved(e.target.checked)} />
-          {t("tasksPage.showResolved", { count: resolvedJobs })}
-        </label>
-      </div>
-
-      <Tabs value={filter} onValueChange={setFilter}>
-        <TabsList>
-          <TabsTrigger value="all">{t("tasksPage.filters.all", { count: tasks.length })}</TabsTrigger>
-          <TabsTrigger value="critical">{t("tasksPage.filters.critical")}</TabsTrigger>
-          <TabsTrigger value="security">{t("tasksPage.filters.security")}</TabsTrigger>
-          <TabsTrigger value="jobs">{t("tasksPage.filters.jobs")}</TabsTrigger>
-          <TabsTrigger value="devices">{t("tasksPage.filters.devices")}</TabsTrigger>
-          <TabsTrigger value="approvals">{t("tasksPage.filters.approvals")}</TabsTrigger>
-        </TabsList>
-      </Tabs>
-
-      {loading && !counts ? (
-        <div className="space-y-3">
-          {[1, 2, 3, 4, 5].map((i) => (
-            <div key={i} className="h-12 bg-zinc-900 rounded animate-pulse" />
-          ))}
-        </div>
-      ) : filtered.length === 0 ? (
-        <Card className="border-zinc-800">
-          <CardContent className="p-12 text-center">
-            <CheckCircle2 className="h-12 w-12 mx-auto mb-3 text-green-500" />
-            <p className="text-lg font-semibold">{t("tasksPage.empty.title")}</p>
-            <p className="text-muted-foreground text-sm">{t("tasksPage.empty.text")}</p>
-          </CardContent>
-        </Card>
-      ) : (
-        <Card className="border-zinc-800">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="w-24">{t("tasksPage.columns.priority")}</TableHead>
-                <TableHead className="w-40">{t("tasksPage.columns.type")}</TableHead>
-                <TableHead>{t("tasksPage.columns.object")}</TableHead>
-                <TableHead className="w-40">{t("tasksPage.columns.status")}</TableHead>
-                <TableHead>{t("tasksPage.columns.details")}</TableHead>
-                <TableHead className="w-44">{t("tasksPage.columns.when")}</TableHead>
-                <TableHead className="w-20 text-right" />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {filtered.map((task) => (
-                <TableRow key={task.id} className={task.resolved ? "opacity-60" : ""}>
-                  <TableCell>
-                    <Badge className={`${PRIORITY_COLORS[task.priority]} text-xs`}>{t(`tasksPage.priority.${task.priority}`)}</Badge>
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex items-center gap-2 text-sm" title={t(`tasksPage.types.${task.type}`)}>{TYPE_ICONS[task.type]} {task.typeLabel ?? t(`tasksPage.types.${task.type}`)}</div>
-                  </TableCell>
-                  <TableCell className="font-medium whitespace-normal break-words max-w-[280px]">
-                    {task.objectLink ? <Link href={task.objectLink} className="text-blue-400 hover:underline">{task.object}</Link> : task.object}
-                  </TableCell>
-                  <TableCell className="text-sm">{task.status}</TableCell>
-                  <TableCell className="text-muted-foreground text-sm whitespace-normal break-words max-w-[360px]">{task.description || "-"}</TableCell>
-                  <TableCell className="text-muted-foreground text-sm">
-                    {task.at ? (
-                      <div className="flex items-start gap-1" title={task.at}>
-                        <Clock className="h-3 w-3 mt-1 shrink-0" />
-                        <div>
-                          <div>{formatDateTime(task.at)}</div>
-                          <div className="text-xs">{ago(t, task.at)}</div>
-                        </div>
-                      </div>
-                    ) : "-"}
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex justify-end gap-2 whitespace-nowrap">
-                      {task.pending && canApprove && (
-                        <>
-                          <Button size="sm" className="bg-green-600 hover:bg-green-500 text-white" disabled={acting === task.pending.id}
-                            onClick={() => decide(task.pending!, true)}>
-                            <Check className="h-4 w-4 mr-1" /> {t("tasksPage.approve")}
-                          </Button>
-                          <Button variant="outline" size="sm" className="hover:bg-red-600 hover:text-white" disabled={acting === task.pending.id}
-                            onClick={() => decide(task.pending!, false)}>
-                            <X className="h-4 w-4 mr-1" /> {t("tasksPage.reject")}
-                          </Button>
-                        </>
-                      )}
-                      <Button variant="outline" size="sm" asChild>
-                        <Link href={task.link}>{t("tasksPage.open")}</Link>
-                      </Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
+          {/* What to act on, by kind: each count once, in its tab */}
+          <Tabs value={filter} onValueChange={setFilter}>
+            <TabsList variant="line" aria-label={t("tasksPage.filters.label")}
+              className="flex w-full flex-wrap justify-start gap-x-1 gap-y-0 border-b p-0 group-data-[orientation=horizontal]/tabs:h-auto [&>[data-slot=tabs-trigger]]:flex-none">
+              {FILTERS.map((f) => (
+                <TabsTrigger key={f} value={f}>
+                  {t(`tasksPage.filters.${f}`)} <span className="text-muted-foreground">{loading && !state ? "…" : count(f)}</span>
+                </TabsTrigger>
               ))}
-            </TableBody>
-          </Table>
-        </Card>
-      )}
+            </TabsList>
+          </Tabs>
+          <div className="mt-3 mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs text-muted-foreground">
+            <p>{t("tasksPage.window")}</p>
+            <label className="flex cursor-pointer items-center gap-2">
+              <input type="checkbox" checked={showResolved} onChange={(e) => setShowResolved(e.target.checked)} />
+              {t("tasksPage.showResolved", { count: resolvedJobs })}
+            </label>
+          </div>
+
+          {loading && !state ? (
+            <p className="py-3 text-sm text-muted-foreground">{t("common.loading")}</p>
+          ) : filtered.length === 0 ? (
+            // Empty is one line
+            <p className="border-t py-3 text-sm"><StateText tone="good">{t("tasksPage.empty")}</StateText></p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-52">{t("tasksPage.columns.task")}</TableHead>
+                  <TableHead>{t("tasksPage.columns.object")}</TableHead>
+                  <TableHead className="w-40">{t("tasksPage.columns.status")}</TableHead>
+                  <TableHead>{t("tasksPage.columns.details")}</TableHead>
+                  <TableHead className="w-48">{t("tasksPage.columns.when")}</TableHead>
+                  {canApprove && filtered.some((x) => x.pending) && <TableHead className="w-48"><span className="sr-only">{t("tasksPage.columns.actions")}</span></TableHead>}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {filtered.map((task) => {
+                  const Icon = TYPE_ICONS[task.type];
+                  return (
+                    <TableRow key={task.id} className={`cursor-pointer ${task.resolved ? "opacity-60" : ""}`} onClick={() => router.push(task.link)}>
+                      <TableCell>
+                        <Link href={task.link} className="inline-flex items-center gap-1.5 font-medium hover:underline" onClick={(e) => e.stopPropagation()}>
+                          <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />{task.label}
+                        </Link>
+                      </TableCell>
+                      <TableCell className="max-w-[260px] truncate">
+                        {task.objectLink
+                          ? <Link href={task.objectLink} className="hover:underline" onClick={(e) => e.stopPropagation()}>{task.object}</Link>
+                          : task.object}
+                      </TableCell>
+                      <TableCell><StateText tone={task.tone}>{task.state}</StateText></TableCell>
+                      <TableCell className="max-w-[420px] whitespace-normal break-words text-muted-foreground">{task.description || "-"}</TableCell>
+                      <TableCell className="whitespace-nowrap text-muted-foreground" title={task.at ?? undefined}>
+                        {task.at ? <>{formatDateTime(task.at)} · {ago(t, task.at)}</> : "-"}
+                      </TableCell>
+                      {canApprove && filtered.some((x) => x.pending) && (
+                        <TableCell className="text-right">
+                          {task.pending && (
+                            <div className="flex justify-end gap-2 whitespace-nowrap">
+                              <Button variant="outline" size="sm" disabled={acting === task.pending.id}
+                                onClick={(e) => { e.stopPropagation(); decide(task.pending!, true); }}>
+                                <Check aria-hidden="true" />{t("tasksPage.approve")}
+                              </Button>
+                              <Button variant="outline" size="sm" className="text-red-500 hover:text-red-500" disabled={acting === task.pending.id}
+                                onClick={(e) => { e.stopPropagation(); decide(task.pending!, false); }}>
+                                <X aria-hidden="true" />{t("tasksPage.reject")}
+                              </Button>
+                            </div>
+                          )}
+                        </TableCell>
+                      )}
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

@@ -2,21 +2,29 @@
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
 
-import { useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
-import { LoadingSpinner } from "@/components/ui-components";
+import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, Info, ListChecks, RotateCcw, Square, Trash2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { FactGroup, FactGroups, Section } from "@/components/ui/facts";
 import { formatDateTime } from "@/lib/format";
 import { JsonDetails, parseJsonValue } from "@/components/JsonDetails";
 import { DecodedPowerShell } from "@/components/decoded-powershell";
+import { JobStateText, JobTarget, formatDuration, useJobTypeLabel } from "@/components/job-ui";
 
+/** A job's page (docs/UI-STYLE.md; the node page is the reference): the job's name, state and facts in
+ *  the header with its actions; *Details* with the command; *Runs* - one row per node, by state, one page
+ *  at a time (a job for 10,000 nodes reads 100 runs with their output, not all of them). */
 
-
-interface JobInstance {
+interface Run {
   id: string;
   nodeId: string;
+  hostname: string | null;
   status: string;
-  queuedAt: string;
+  queuedAt: string | null;
   startedAt: string | null;
   completedAt: string | null;
   exitCode: number | null;
@@ -24,425 +32,380 @@ interface JobInstance {
   stderr: string | null;
   errorMessage: string | null;
   durationMs: number | null;
-  attempt: number;
+  attempt: number | null;
 }
+
+type RunCounts = Record<"total" | "failed" | "running" | "pending" | "success" | "cancelled", number>;
 
 interface JobDetail {
   id: string;
   name: string;
-  description: string;
+  description: string | null;
   targetType: string;
-  targetId: string;
-  targetTag: string | null;
+  targetId: string | null;
+  targetName: string | null;
   commandType: string;
   commandData: unknown;
-  priority: number;
+  priority: number | null;
   scheduledAt: string | null;
   expiresAt: string | null;
-  createdBy: string;
+  createdBy: string | null;
   createdAt: string;
-  timeoutSeconds: number;
-  instances: JobInstance[];
+  timeoutSeconds: number | null;
+  counts: RunCounts;
+  runs: Run[];
+  runsTotal: number;
 }
 
-/** Why an instance failed: the error message, else stderr, else the agent's output (last lines) */
-function failureReason(instance: JobInstance): string | null {
-  const text = [instance.errorMessage, instance.stderr, instance.stdout]
-    .map((x) => (x || "").trim()).find((x) => x.length > 0);
+const RUN_STATES = ["failed", "running", "pending", "success", "cancelled"] as const;
+const PAGE_SIZE = 100;
+
+/** Why a run failed: the error message, else stderr, else the agent's output (last lines) */
+function failureReason(run: Run): string | null {
+  const text = [run.errorMessage, run.stderr, run.stdout].map((x) => (x || "").trim()).find((x) => x.length > 0);
   if (!text) return null;
   const lines = text.split("\n");
   return lines.length > 8 ? ["…", ...lines.slice(-8)].join("\n") : text;
 }
 
-function StatusBadge({ status }: { status: string }) {
+/** The job's state from its runs */
+function jobState(c: RunCounts): string {
+  if (c.running > 0) return "running";
+  if (c.pending > 0) return "pending";
+  if (c.failed > 0) return "failed";
+  if (c.total > 0 && c.success === c.total) return "success";
+  if (c.cancelled > 0) return "cancelled";
+  return "pending";
+}
+
+function toJob(data: Record<string, any>): JobDetail {
+  const runs: Run[] = (data.instances || []).map((i: Record<string, any>) => ({
+    id: String(i.id),
+    nodeId: i.node_id ?? i.nodeId,
+    hostname: i.hostname ?? null,
+    status: i.status,
+    queuedAt: i.queued_at ?? null,
+    startedAt: i.started_at ?? null,
+    completedAt: i.completed_at ?? null,
+    exitCode: i.exit_code ?? null,
+    stdout: i.stdout ?? null,
+    stderr: i.stderr ?? null,
+    errorMessage: i.error_message ?? null,
+    // the agent's duration, else start to finish
+    durationMs: i.duration_ms ?? (i.started_at && i.completed_at
+      ? Math.max(0, new Date(i.completed_at).getTime() - new Date(i.started_at).getTime()) : null),
+    attempt: i.attempt ?? null,
+  }));
+  return {
+    id: String(data.id),
+    name: data.name,
+    description: data.description ?? null,
+    targetType: data.target_type,
+    targetId: data.target_id ? String(data.target_id) : null,
+    targetName: data.target_name ?? null,
+    commandType: data.command_type,
+    commandData: parseJsonValue(data.command_data),
+    priority: data.priority ?? null,
+    scheduledAt: data.scheduled_at ?? null,
+    expiresAt: data.expires_at ?? null,
+    createdBy: data.created_by ?? null,
+    createdAt: data.created_at,
+    timeoutSeconds: data.timeout_seconds ?? null,
+    counts: data.instance_counts ?? { total: runs.length, failed: 0, running: 0, pending: 0, success: 0, cancelled: 0 },
+    runs,
+    runsTotal: data.instances_total ?? runs.length,
+  };
+}
+
+/** The command in a readable form: a command line or script as text, a package as name and version,
+ *  anything else as its fields */
+function CommandView({ type, data }: { type: string; data: unknown }) {
   const { t } = useI18n();
-  const colors: Record<string, string> = {
-    pending: "bg-yellow-500/20 text-yellow-400 border-yellow-500/30",
-    queued: "bg-blue-500/20 text-blue-400 border-blue-500/30",
-    running: "bg-purple-500/20 text-purple-400 border-purple-500/30 animate-pulse",
-    success: "bg-green-500/20 text-green-400 border-green-500/30",
-    failed: "bg-red-500/20 text-red-400 border-red-500/30",
-    cancelled: "bg-muted/500/20 text-muted-foreground border-zinc-600/30",
-  };
-
-  const icons: Record<string, string> = {
-    pending: "⏳",
-    queued: "📋",
-    running: "⚡",
-    success: "✅",
-    failed: "❌",
-    cancelled: "🚫",
-  };
-
-  return (
-    <span className={`px-3 py-1 rounded-full text-sm font-medium border ${colors[status] || "bg-muted/500/20 border-zinc-600/30"}`}>
-      {icons[status]} {t(`jobsPage.status.${status}`)}
-    </span>
-  );
-}
-
-function CommandTypeBadge({ type }: { type: string }) {
-  const { t } = useI18n();
-  const labels: Record<string, { label: string; color: string }> = {
-    run: { label: t("jobDetail.types.run"), color: "bg-blue-500/20 text-blue-400" },
-    script: { label: t("jobDetail.types.script"), color: "bg-purple-500/20 text-purple-400" },
-    install_package: { label: t("jobDetail.types.installPackage"), color: "bg-green-500/20 text-green-400" },
-    uninstall_package: { label: t("jobDetail.types.uninstallPackage"), color: "bg-red-500/20 text-red-400" },
-    inventory: { label: t("jobDetail.types.inventory"), color: "bg-yellow-500/20 text-yellow-400" },
-  };
-
-  const config = labels[type] || { label: type, color: "bg-muted/500/20 text-muted-foreground" };
-
-  return (
-    <span className={`px-2 py-1 rounded text-xs font-medium ${config.color}`}>
-      {config.label}
-    </span>
-  );
-}
-
-function formatDate(dateStr: string | null): string {
-  if (!dateStr) return "-";
-  return formatDateTime(dateStr, {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  });
-}
-
-function formatDuration(ms: number | null): string {
-  if (!ms) return "-";
-  if (ms < 1000) return `${ms}ms`;
-  if (ms < 60000) return `${(ms / 1000).toFixed(1)}s`;
-  return `${Math.floor(ms / 60000)}m ${Math.floor((ms % 60000) / 1000)}s`;
+  const d = (data && typeof data === "object" ? data : {}) as Record<string, unknown>;
+  const text = Array.isArray(d.command) ? d.command.join(" ") : typeof d.command === "string" ? d.command
+    : typeof d.script === "string" ? d.script : null;
+  if (text) return <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded-md bg-muted/40 p-3 font-mono text-xs">{text}</pre>;
+  if (type === "install_package" || type === "uninstall_package") {
+    return <FactGroup title={t("jobDetail.package")} items={[
+      [t("jobsPage.create.package"), String(d.packageName ?? d.packageId ?? "")],
+      [t("jobsPage.create.version"), String(d.version ?? "")],
+    ]} />;
+  }
+  if (Object.keys(d).length === 0) return <p className="text-sm text-muted-foreground">{t("jobDetail.noCommandData")}</p>;
+  return <JsonDetails value={data} />;
 }
 
 export default function JobDetailPage() {
   const { t } = useI18n();
   const params = useParams();
   const router = useRouter();
+  const typeLabel = useJobTypeLabel();
   const jobId = params.id as string;
 
   const [job, setJob] = useState<JobDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [expandedInstance, setExpandedInstance] = useState<string | null>(null);
-  const [retrying, setRetrying] = useState<string | null>(null);
-  // Instances name the node by its UUID: show the hostname
-  const [nodeNames, setNodeNames] = useState<Map<string, string>>(new Map());
-  useEffect(() => {
-    apiClient.get<{ nodes: { id: string; hostname?: string }[] }>("/nodes", { showErrorToast: false })
-      .then((res) => setNodeNames(new Map((res?.nodes ?? []).map((n) => [n.id, n.hostname || n.id]))))
-      .catch(() => {});
-  }, []);
+  const [state, setState] = useState<string>("");
+  const [offset, setOffset] = useState(0);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
 
-  useEffect(() => {
-    fetchJob();
-    // Poll for updates every 5 seconds
-    const interval = setInterval(fetchJob, 5000);
-    return () => clearInterval(interval);
-  }, [jobId]);
-
-  async function fetchJob() {
+  const fetchJob = useCallback(async () => {
     try {
-      const data = await apiClient.get<Record<string, any>>(`/jobs/${jobId}`, { showErrorToast: false });
-      if (!data) {
-        setError(t("jobDetail.notFound"));
-        return;
-      }
-      // Map snake_case API response to camelCase
-      const mapped = {
-        ...data,
-        commandType: data.commandType || data.command_type,
-        commandData: parseJsonValue(data.commandData ?? data.command_data),
-        targetId: data.targetId || data.target_id,
-        targetType: data.targetType || data.target_type,
-        targetName: data.targetName || data.target_name,
-        createdAt: data.createdAt || data.created_at,
-        updatedAt: data.updatedAt || data.updated_at,
-        scheduledAt: data.scheduledAt || data.scheduled_at,
-        expiresAt: data.expiresAt || data.expires_at,
-        timeoutSeconds: data.timeoutSeconds || data.timeout_seconds,
-        instances: (data.instances || []).map((inst: Record<string, unknown>) => ({
-          ...inst,
-          jobId: inst.jobId || inst.job_id,
-          nodeId: inst.nodeId || inst.node_id,
-          exitCode: inst.exitCode ?? inst.exit_code,
-          startedAt: inst.startedAt || inst.started_at,
-          completedAt: inst.completedAt || inst.completed_at,
-          queuedAt: inst.queuedAt || inst.queued_at,
-          maxAttempts: inst.maxAttempts || inst.max_attempts,
-          errorMessage: inst.errorMessage || inst.error_message,
-          durationMs: inst.durationMs || inst.duration_ms,
-        })),
-      };
-      setJob(mapped as unknown as JobDetail);
+      const q = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(offset) });
+      if (state) q.set("instance_status", state);
+      const data = await apiClient.get<Record<string, any>>(`/jobs/${jobId}?${q.toString()}`, { showErrorToast: false });
+      if (!data) { setError(t("jobDetail.notFound")); return; }
+      setJob(toJob(data));
       setError(null);
-    } catch (err) {
+    } catch {
       setError(t("jobDetail.connectionFailed"));
     } finally {
       setLoading(false);
     }
-  }
+  }, [jobId, state, offset, t]);
 
-  async function retryInstance(instanceId: string) {
-    setRetrying(instanceId);
+  useEffect(() => {
+    // the first load on the next tick, then every 5 s: no state is set while the effect runs
+    const first = setTimeout(fetchJob, 0);
+    const interval = setInterval(fetchJob, 5000);
+    return () => { clearTimeout(first); clearInterval(interval); };
+  }, [fetchJob]);
+
+  async function retryRun(runId: string) {
+    setBusy(runId);
     try {
-      const res = await apiClient.post(`/jobs/instances/${instanceId}/retry`, {}, { showErrorToast: false });
-      if (res) {
-        await fetchJob();
-      }
+      await apiClient.post(`/jobs/instances/${runId}/retry`, {}, { showErrorToast: false });
+      await fetchJob();
+    } catch {
+      alert(t("jobsPage.detail.retryFailed"));
     } finally {
-      setRetrying(null);
+      setBusy(null);
     }
   }
 
   async function retryAllFailed() {
-    if (!job) return;
-    const failedInstances = job.instances.filter((i) => i.status === "failed");
-    for (const instance of failedInstances) {
-      await retryInstance(instance.id);
+    setBusy("all");
+    try {
+      await apiClient.post(`/jobs/${jobId}/retry-failed`, {}, { showErrorToast: false });
+      await fetchJob();
+    } catch {
+      alert(t("jobsPage.detail.retryFailed"));
+    } finally {
+      setBusy(null);
     }
   }
 
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-zinc-950 text-zinc-100 flex items-center justify-center">
-        <LoadingSpinner size="lg" />
-      </div>
-    );
+  async function cancelOrDelete(cancel: boolean) {
+    if (!confirm(cancel ? t("jobsPage.detail.confirmCancel") : t("jobsPage.detail.confirmDelete"))) return;
+    setBusy("delete");
+    try {
+      await apiClient.delete(`/jobs/${jobId}`);
+      if (cancel) await fetchJob(); else router.push("/jobs");
+    } finally {
+      setBusy(null);
+    }
   }
 
-  if (error || !job) {
+  const back = (
+    <Link href="/jobs" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+      <ArrowLeft className="size-4" aria-hidden="true" />{t("jobDetail.back")}
+    </Link>
+  );
+
+  if (loading || error || !job) {
     return (
-      <div className="min-h-screen bg-zinc-950 text-zinc-100 p-6">
-        <div className="max-w-4xl mx-auto">
-<div className="bg-red-500/10 border border-red-500/30 rounded-lg p-6 text-center">
-            <p className="text-red-400">{error || t("jobDetail.notFound")}</p>
-          </div>
+      <div className="min-h-screen bg-background p-6">
+        <div className="max-w-7xl">
+          {back}
+          <p className={`mt-4 text-sm ${error ? "text-red-500" : "text-muted-foreground"}`}>{error ?? (loading ? t("common.loading") : t("jobDetail.notFound"))}</p>
         </div>
       </div>
     );
   }
 
-  const successCount = job.instances.filter((i) => i.status === "success").length;
-  const failedCount = job.instances.filter((i) => i.status === "failed").length;
-  const runningCount = job.instances.filter((i) => i.status === "running").length;
-  const pendingCount = job.instances.filter((i) => ["pending", "queued"].includes(i.status)).length;
+  const c = job.counts;
+  const unfinished = c.running + c.pending > 0;
+  const target = job.targetType === "device" && job.targetId
+    ? <Link href={`/nodes/${job.targetId}`} className="hover:underline"><JobTarget type="device" name={job.targetName ?? job.runs[0]?.hostname} /></Link>
+    : <JobTarget type={job.targetType} name={job.targetName} />;
 
   return (
-    <div className="min-h-screen bg-zinc-950 text-zinc-100">
-      <div className="max-w-6xl mx-auto p-6">
-        {/* Breadcrumb */}
-{/* Header */}
-        <div className="mb-6">
-          <div className="flex items-start justify-between">
-            <div>
-              <h1 className="text-2xl font-bold flex items-center gap-3">
-                {job.name}
-                <CommandTypeBadge type={job.commandType} />
-              </h1>
-              {job.description && (
-                <p className="text-zinc-400 mt-1">{job.description}</p>
-              )}
+    <div className="min-h-screen bg-background p-6">
+      <div className="max-w-7xl">
+        {back}
+        {/* Header: name and state, the facts in one line; the actions (destructive last, in red) */}
+        <div className="mt-2 mb-6 flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <h1 className="min-w-0 wrap-break-word text-2xl font-semibold">{job.name}</h1>
+              <JobStateText state={jobState(c)} className="text-sm font-medium" />
             </div>
-            {failedCount > 0 && (
-              <button
-                onClick={retryAllFailed}
-                className="px-4 py-2 bg-orange-600 hover:bg-orange-500 text-white rounded-lg text-sm font-medium transition-colors"
-              >
-                🔄 {t("jobDetail.retryAllFailed", { count: failedCount })}
-              </button>
+            <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground">
+              <span>{typeLabel(job.commandType)}</span>·<span className="text-foreground/80">{target}</span>·
+              <span>{job.createdBy ? t("jobDetail.createdBy", { user: job.createdBy, time: formatDateTime(job.createdAt) })
+                : t("jobDetail.createdAt", { time: formatDateTime(job.createdAt) })}</span>
+            </p>
+            {job.description && <p className="mt-1 text-sm text-muted-foreground">{job.description}</p>}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {c.failed > 0 && (
+              <Button variant="outline" size="sm" onClick={retryAllFailed} disabled={busy !== null}>
+                <RotateCcw aria-hidden="true" />{t("jobDetail.retryAllFailed", { count: c.failed })}
+              </Button>
+            )}
+            {unfinished ? (
+              <Button variant="outline" size="sm" className="text-red-500 hover:text-red-500" onClick={() => cancelOrDelete(true)} disabled={busy !== null}>
+                <Square aria-hidden="true" />{t("jobsPage.detail.cancel")}
+              </Button>
+            ) : (
+              <Button variant="outline" size="sm" className="text-red-500 hover:text-red-500" onClick={() => cancelOrDelete(false)} disabled={busy !== null}>
+                <Trash2 aria-hidden="true" />{t("jobsPage.detail.delete")}
+              </Button>
             )}
           </div>
         </div>
 
-        {/* Stats Cards */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-          <div className="bg-zinc-900 rounded-lg p-4 border border-zinc-800">
-            <div className="text-3xl font-bold text-green-400">{successCount}</div>
-            <div className="text-sm text-zinc-400">{t("jobsPage.status.success")}</div>
-          </div>
-          <div className="bg-zinc-900 rounded-lg p-4 border border-zinc-800">
-            <div className="text-3xl font-bold text-red-400">{failedCount}</div>
-            <div className="text-sm text-zinc-400">{t("jobsPage.status.failed")}</div>
-          </div>
-          <div className="bg-zinc-900 rounded-lg p-4 border border-zinc-800">
-            <div className="text-3xl font-bold text-purple-400">{runningCount}</div>
-            <div className="text-sm text-zinc-400">{t("jobsPage.status.running")}</div>
-          </div>
-          <div className="bg-zinc-900 rounded-lg p-4 border border-zinc-800">
-            <div className="text-3xl font-bold text-yellow-400">{pendingCount}</div>
-            <div className="text-sm text-zinc-400">{t("jobsPage.status.pending")}</div>
-          </div>
-        </div>
+        <div className="space-y-14">
+          <Section title={t("jobDetail.details")} icon={Info}>
+            <FactGroups>
+              {/* type, target, creator and time are in the header line - each fact once */}
+              <FactGroup title={t("jobDetail.job")} items={[
+                [t("jobDetail.scheduled"), job.scheduledAt ? formatDateTime(job.scheduledAt) : null],
+                [t("jobDetail.expires"), job.expiresAt ? formatDateTime(job.expiresAt) : null],
+                [t("jobDetail.timeout"), job.timeoutSeconds ? formatDuration(job.timeoutSeconds * 1000) : null],
+                [t("jobDetail.priority"), job.priority !== null ? String(job.priority) : null],
+              ]} />
+              <div className="min-w-0">
+                <h3 className="mb-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">{t("jobDetail.command")}</h3>
+                <CommandView type={job.commandType} data={job.commandData} />
+                {/* an encoded PowerShell command, decoded on request (nothing is run) */}
+                <DecodedPowerShell command={job.commandData} className="mt-3" />
+              </div>
+            </FactGroups>
+          </Section>
 
-        {/* Job Info */}
-        <div className="bg-zinc-900 rounded-lg border border-zinc-800 p-4 mb-6">
-          <h2 className="text-lg font-semibold mb-3">{t("jobDetail.details")}</h2>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
-            <div>
-              <span className="text-zinc-500">{t("jobsPage.columns.created")}:</span>
-              <div>{formatDate(job.createdAt)}</div>
-            </div>
-            <div>
-              <span className="text-zinc-500">{t("jobsPage.columns.target")}:</span>
-              <div>{job.targetType === "all" ? t("jobsPage.create.targetAll")
-                : job.targetType === "device" && nodeNames.has(job.targetId)
-                  ? <Link href={`/nodes/${job.targetId}`} className="text-blue-400 hover:text-blue-300">{nodeNames.get(job.targetId)}</Link>
-                  : ((job as unknown as { targetName?: string }).targetName || job.targetType)}</div>
-            </div>
-            <div>
-              <span className="text-zinc-500">{t("jobDetail.timeout")}:</span>
-              <div>{job.timeoutSeconds}s</div>
-            </div>
-            <div>
-              <span className="text-zinc-500">{t("jobDetail.priority")}:</span>
-              <div>{job.priority}</div>
-            </div>
-          </div>
-          {job.commandData !== null && job.commandData !== undefined && (
-            <div className="mt-4 pt-4 border-t border-zinc-800">
-              <div className="text-zinc-500 text-sm mb-2">{t("jobDetail.commandData")}:</div>
-              <JsonDetails value={job.commandData} />
-              <DecodedPowerShell command={job.commandData} className="mt-3" />
-            </div>
-          )}
-        </div>
+          <Section title={t("jobDetail.runs", { count: c.total })} icon={ListChecks}>
+            {/* The runs by state: each count once, in its tab */}
+            <Tabs value={state || "all"} onValueChange={(v) => { setState(v === "all" ? "" : v); setOffset(0); setExpanded(null); }}>
+              <TabsList variant="line" aria-label={t("jobDetail.runsByState")}
+                className="mb-3 flex w-full flex-wrap justify-start gap-x-1 gap-y-0 border-b p-0 group-data-[orientation=horizontal]/tabs:h-auto [&>[data-slot=tabs-trigger]]:flex-none">
+                <TabsTrigger value="all">{t("jobsPage.tabs.all")} <span className="text-muted-foreground">{c.total}</span></TabsTrigger>
+                {RUN_STATES.filter((s) => c[s] > 0 || s === state).map((s) => (
+                  <TabsTrigger key={s} value={s} className={s === "failed" ? "text-red-500 dark:text-red-500" : ""}>
+                    {t(`jobsPage.status.${s}`)} <span className={s === "failed" ? "" : "text-muted-foreground"}>{c[s]}</span>
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
 
-        {/* Instances */}
-        <div className="bg-zinc-900 rounded-lg border border-zinc-800">
-          <div className="p-4 border-b border-zinc-800">
-            <h2 className="text-lg font-semibold">
-              {t("jobsPage.detail.instances", { count: job.instances.length })}
-            </h2>
-          </div>
-          <div className="divide-y divide-zinc-800">
-            {job.instances.map((instance) => (
-              <div key={instance.id} className="p-4">
-                <div
-                  className="flex items-center justify-between cursor-pointer"
-                  onClick={() =>
-                    setExpandedInstance(
-                      expandedInstance === instance.id ? null : instance.id
-                    )
-                  }
-                >
-                  <div className="flex items-center gap-4">
-                    <StatusBadge status={instance.status} />
-                    <Link
-                      href={`/nodes/${instance.nodeId}`}
-                      className="font-medium text-blue-400 hover:text-blue-300"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      {nodeNames.get(instance.nodeId) || instance.nodeId}
-                    </Link>
-                    {instance.attempt > 1 && (
-                      <span className="text-xs text-zinc-500">
-                        {t("jobDetail.attempt", { n: instance.attempt })}
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-4">
-                    {instance.exitCode !== null && (
-                      <span
-                        className={`text-sm ${
-                          instance.exitCode === 0 ? "text-green-400" : "text-red-400"
-                        }`}
-                      >
-                        {t("jobsPage.detail.exitCode")}: {instance.exitCode}
-                      </span>
-                    )}
-                    <span className="text-sm text-zinc-500">
-                      {formatDate(instance.completedAt || instance.startedAt || instance.queuedAt)}
-                    </span>
-                    {instance.status === "failed" && (
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          retryInstance(instance.id);
-                        }}
-                        disabled={retrying === instance.id}
-                        className="px-3 py-1 bg-orange-600 hover:bg-orange-500 disabled:bg-orange-800 text-white rounded text-xs font-medium transition-colors"
-                      >
-                        {retrying === instance.id ? "…" : `🔄 ${t("jobsPage.detail.retry")}`}
-                      </button>
-                    )}
-                    <span className="text-zinc-500">
-                      {expandedInstance === instance.id ? "▼" : "▶"}
-                    </span>
-                  </div>
-                </div>
-
-                {instance.status === "failed" && expandedInstance !== instance.id && failureReason(instance) && (
-                  <div className="mt-3">
-                    <div className="text-sm text-zinc-500 mb-1">{t("jobDetail.failureReason")}:</div>
-                    <pre className="bg-red-950/40 border border-red-500/30 rounded p-3 text-xs text-red-300 overflow-x-auto whitespace-pre-wrap">
-                      {failureReason(instance)}
-                    </pre>
-                  </div>
-                )}
-
-                {expandedInstance === instance.id && (
-                  <div className="mt-4 space-y-3">
-                    <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
-                      <div>
-                        <span className="text-zinc-500">{t("jobDetail.queued")}:</span>
-                        <div>{formatDate(instance.queuedAt)}</div>
-                      </div>
-                      <div>
-                        <span className="text-zinc-500">{t("jobDetail.started")}:</span>
-                        <div>{formatDate(instance.startedAt)}</div>
-                      </div>
-                      <div>
-                        <span className="text-zinc-500">{t("jobsPage.detail.finished")}:</span>
-                        <div>{formatDate(instance.completedAt)}</div>
-                      </div>
-                      <div>
-                        <span className="text-zinc-500">{t("jobDetail.duration")}:</span>
-                        <div>{formatDuration(instance.durationMs)}</div>
-                      </div>
+            {job.runs.length === 0 ? (
+              <p className="border-t py-3 text-sm text-muted-foreground">{t("jobDetail.noInstances")}</p>
+            ) : (
+              <>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>{t("jobDetail.node")}</TableHead>
+                      <TableHead className="w-36">{t("jobsPage.columns.status")}</TableHead>
+                      <TableHead>{t("jobsPage.detail.exitCode")}</TableHead>
+                      <TableHead>{t("jobDetail.started")}</TableHead>
+                      <TableHead>{t("jobDetail.duration")}</TableHead>
+                      <TableHead>{t("jobDetail.attemptColumn")}</TableHead>
+                      <TableHead className="w-28"><span className="sr-only">{t("jobDetail.actions")}</span></TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {job.runs.map((run) => {
+                      const open = expanded === run.id;
+                      const reason = run.status === "failed" ? failureReason(run) : null;
+                      return (
+                        <Fragment key={run.id}>
+                          <TableRow className="cursor-pointer" onClick={() => setExpanded(open ? null : run.id)} aria-expanded={open}>
+                            <TableCell>
+                              <span className="inline-flex items-center gap-1.5">
+                                <ChevronDown className={`size-3.5 shrink-0 text-muted-foreground transition-transform ${open ? "" : "-rotate-90"}`} aria-hidden="true" />
+                                <Link href={`/nodes/${run.nodeId}`} className="font-medium hover:underline" onClick={(e) => e.stopPropagation()}>
+                                  {run.hostname || run.nodeId}
+                                </Link>
+                              </span>
+                            </TableCell>
+                            <TableCell><JobStateText state={run.status} /></TableCell>
+                            <TableCell className={run.exitCode === null ? "text-muted-foreground" : run.exitCode === 0 ? "" : "text-red-500"}>
+                              {run.exitCode ?? "-"}
+                            </TableCell>
+                            <TableCell className="whitespace-nowrap text-muted-foreground">{formatDateTime(run.startedAt)}</TableCell>
+                            <TableCell className="whitespace-nowrap text-muted-foreground">{formatDuration(run.durationMs) || "-"}</TableCell>
+                            <TableCell className="text-muted-foreground">{run.attempt ?? "-"}</TableCell>
+                            <TableCell className="text-right">
+                              {(run.status === "failed" || run.status === "cancelled") && (
+                                <Button variant="ghost" size="sm" disabled={busy !== null}
+                                  onClick={(e) => { e.stopPropagation(); retryRun(run.id); }}>
+                                  <RotateCcw aria-hidden="true" />{t("jobsPage.detail.retry")}
+                                </Button>
+                              )}
+                            </TableCell>
+                          </TableRow>
+                          {/* Why it failed, under the row - without opening it */}
+                          {reason && !open && (
+                            <TableRow className="hover:bg-transparent">
+                              <TableCell colSpan={7} className="pt-0">
+                                <pre className="max-h-40 overflow-auto whitespace-pre-wrap pl-5 font-mono text-xs text-red-500">{reason}</pre>
+                              </TableCell>
+                            </TableRow>
+                          )}
+                          {open && (
+                            <TableRow className="hover:bg-transparent">
+                              <TableCell colSpan={7} className="space-y-3 pb-4 pl-7 whitespace-normal">
+                                <p className="text-xs text-muted-foreground">
+                                  {[
+                                    t("jobDetail.queuedAt", { time: formatDateTime(run.queuedAt) }),
+                                    run.startedAt ? t("jobDetail.startedAt", { time: formatDateTime(run.startedAt) }) : null,
+                                    run.completedAt ? t("jobDetail.finishedAt", { time: formatDateTime(run.completedAt) }) : null,
+                                  ].filter(Boolean).join(" · ")}
+                                </p>
+                                {run.errorMessage && (
+                                  <div>
+                                    <h4 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">{t("jobDetail.errorMessage")}</h4>
+                                    <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded-md bg-muted/40 p-3 font-mono text-xs text-red-500">{run.errorMessage}</pre>
+                                  </div>
+                                )}
+                                {run.stderr?.trim() && (
+                                  <div>
+                                    <h4 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">{t("jobDetail.errors")}</h4>
+                                    <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded-md bg-muted/40 p-3 font-mono text-xs text-red-500">{run.stderr}</pre>
+                                  </div>
+                                )}
+                                <div>
+                                  <h4 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">{t("jobDetail.output")}</h4>
+                                  {run.stdout?.trim()
+                                    ? <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded-md bg-muted/40 p-3 font-mono text-xs">{run.stdout}</pre>
+                                    : <p className="text-sm text-muted-foreground">{t("jobDetail.noOutput")}</p>}
+                                </div>
+                              </TableCell>
+                            </TableRow>
+                          )}
+                        </Fragment>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+                {job.runsTotal > PAGE_SIZE && (
+                  <div className="mt-3 flex items-center justify-between text-sm text-muted-foreground">
+                    <span>{t("jobsPage.paging.range", { from: offset + 1, to: offset + job.runs.length, total: job.runsTotal })}</span>
+                    <div className="flex gap-2">
+                      <Button variant="outline" size="sm" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}>
+                        <ChevronLeft aria-hidden="true" />{t("jobsPage.paging.previous")}
+                      </Button>
+                      <Button variant="outline" size="sm" disabled={offset + job.runs.length >= job.runsTotal} onClick={() => setOffset(offset + PAGE_SIZE)}>
+                        {t("jobsPage.paging.next")}<ChevronRight aria-hidden="true" />
+                      </Button>
                     </div>
-
-                    {instance.stdout && (
-                      <div>
-                        <div className="text-sm text-zinc-500 mb-1">{t("jobDetail.output")}:</div>
-                        <pre className="bg-zinc-950 rounded p-3 text-xs text-green-400 overflow-x-auto max-h-64 overflow-y-auto whitespace-pre-wrap">
-                          {instance.stdout}
-                        </pre>
-                      </div>
-                    )}
-
-                    {instance.stderr && instance.stderr.trim() && (
-                      <div>
-                        <div className="text-sm text-zinc-500 mb-1">{t("jobDetail.errors")}:</div>
-                        <pre className="bg-zinc-950 rounded p-3 text-xs text-red-400 overflow-x-auto max-h-64 overflow-y-auto whitespace-pre-wrap">
-                          {instance.stderr}
-                        </pre>
-                      </div>
-                    )}
-
-                    {instance.errorMessage && (
-                      <div>
-                        <div className="text-sm text-zinc-500 mb-1">{t("jobDetail.errorMessage")}:</div>
-                        <pre className="bg-red-950/50 border border-red-500/30 rounded p-3 text-xs text-red-400 overflow-x-auto">
-                          {instance.errorMessage}
-                        </pre>
-                      </div>
-                    )}
                   </div>
                 )}
-              </div>
-            ))}
-
-            {job.instances.length === 0 && (
-              <div className="p-8 text-center text-zinc-500">
-                {t("jobDetail.noInstances")}
-              </div>
+              </>
             )}
-          </div>
+          </Section>
         </div>
       </div>
     </div>

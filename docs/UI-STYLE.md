@@ -1,0 +1,86 @@
+# UI style guide
+
+How Octofleet pages look and read. The node page (`/nodes/<id>`) is the reference; every page that is changed moves to this style. The building blocks are in `frontend/src/components/ui/` – use them instead of hand-made boxes.
+
+Borrowed, on purpose:
+- **ConfigMgr Resource Explorer and Intune's property lists:** facts as label–value rows grouped by topic.
+- **Intune's device page:** a short action bar with an overflow menu.
+- **Puppet's node page:** the node's state up front, not spread over cards.
+
+## Principles
+
+1. **Each fact once.** A count lives in one place (the tab label, a badge or a row), not in a tile, a chip and a tab at the same time.
+2. **Sections, not boxes.** A page or tab is a sequence of sections. A section starts with a line above its title; there is no frame around it.
+3. **Facts in groups, read top to bottom.** Related facts form a group: *Processor*, *Memory*, one network adapter, *Microsoft Defender*. Each group is one column. Groups sit side by side only on wide screens, never with rows interleaved across columns.
+4. **Lists are tables, all alike.** Software, services, events, updates and the nodes list use the same table: header in small grey capitals, compact rows with hairlines, a line under the last row.
+5. **Quiet by default.** Colour carries state, not decoration: green good, red bad, amber needs attention. Badges are for the few things that need attention in the header (*Reboot pending*, *Failed jobs*), shown only when true.
+6. **Icons, not emojis.** lucide icons; OS marks with `OsIcon`.
+7. **Empty is one line.** No full-size "No data" boxes. A section that cannot have data on a node (Event log on Linux, Browsers) is left out; one that may have data later shows one line.
+
+## Building blocks
+
+| Component | Use |
+|---|---|
+| `Section` (`ui/facts.tsx`) | A topic of a page or tab. It has an optional icon, and an `action` link on the right (e.g. "Show all security findings →"). The line above its title is `border-foreground/25`, clearly stronger than the rows' hairlines (`border`). |
+| `FactGroups` + `FactGroup` | Groups of facts. `FactGroup` has a small grey title in capitals and leaves itself out when none of its rows has a value. `FactGroups` places groups in two columns from `xl` on. |
+| `Facts` | Label–value rows: a fixed label column (9.5 rem), the value right after it, truncated with a tooltip. Rows without a value are left out. A row can carry a hover text for its label as a third value - for an abbreviation (*MSR*) and its full name. With `wrap` (on `FactGroup` too) labels and values wrap in a wider label column (up to 22 rem) instead: for names that are compared in full, such as App Control policies and AppLocker rules - a screenshot has no tooltip. Rows are `[label, value]` tuples; a file that builds them turns off ESLint's `react/jsx-key` at the top (a value is rendered once in its own row, not as a list item). |
+| `StateText` | A state as coloured text in a row: `good`, `bad`, `warn`. |
+| `Table` (`ui/table.tsx`) | Every list. Do not add boxes, large padding or own header styles around it. |
+| `INLINE_ICON`, `ColorDot` (`ui/inline-icon.tsx`) | An icon in running text; a coloured dot for a state (connected, link up). Inside a `Button` or `Badge` the icon goes in without a class. |
+| `OsIcon` (`ui/os-icon.tsx`) | The OS mark: the Windows logo in the text colour, the Linux penguin. |
+
+Long lists inside a section (active connections, health history) are collapsed with `<details>` and show their count in the summary.
+
+A list inside a tab that is filtered by state or severity (the node's *Vulnerabilities*) gets its own row of `line` tabs with the counts below the page's tabs – *By update*, *All CVEs*, *Critical*, *High*, … – and the tab is the filter, kept in the URL. A count tab is coloured only when it has entries (critical red, high amber). Large lists are filtered and paged by the server, not loaded whole. What does not count (older kernels that are not running) is a section of its own after the list, not dimmed rows in it.
+
+## Spacing
+
+| Between | Space |
+|---|---|
+| Sections of a tab | `space-y-14` on the tab content; the section has `pt-6` above its title, after the line |
+| Groups | `gap-y-9`, `gap-x-10` |
+| A group title and its rows | `mb-1.5` |
+| Sub-blocks inside a section (e.g. *Installed updates* → *Update history*) | `mt-10`, with the sub-heading in the group-title style |
+| Rows | `py-1.5`, `text-sm` |
+
+## Page header (a single object, e.g. a node or a group)
+
+- **Name and state on one line:** the name, the favourite star, the state (*Online*/*Away*/*Offline*, kept current) and the attention badges.
+- **One line of facts below:** for a node, the OS, the agent version and the last report. For a group: static or dynamic, its members, sub-groups and when it was created (instead of count tiles).
+- **At most four actions:**
+  - the frequent ones as small outline buttons (*Remote ▾*, *Collect inventory*, *Reboot*);
+  - everything else in the **⋯** menu;
+  - destructive actions in red, last.
+- **Tabs:** the `line` variant (underlined), one row, an icon on each tab. The tab label carries the count. It is coloured when the content needs attention, e.g. *Vulnerabilities* red for a critical finding, amber for a high one. A tab that can never have content on this object is left out. Retired tabs keep working as links (`useTabParam` with a `retired` map).
+
+## List pages (e.g. Jobs)
+
+- **Title and one line** saying what the list shows; the one main action (*New job*) on the right.
+- **States as tabs with their counts** (`line` variant), instead of count tiles: the count is in the tab, the tab is the filter. *Failed* is red when there is one.
+- **One filter row** below: search, type, time range – kept in the URL.
+- **The shared table.** The state as coloured text with its icon (`JobStateText`), a type in words with the raw value only as a fallback, the target with its kind's icon. A row opens the object's page; no side panel that repeats it.
+- **Filtered by one object** (a node), the title says so (*Jobs on srv-01*) and the columns show that object's own state and result.
+- **A list of tasks lists only what someone acts on.** States (critical CVEs, offline nodes) are one line each above it, linking to the page that lists them – as on the Tasks page.
+- **Actions that reach many nodes** (a job for all devices) say how many and need a confirmation.
+
+## Fleet pages (many objects, e.g. Vulnerabilities)
+
+A fleet page is an overview; each object has its own page with everything about it. The fleet Vulnerabilities page (`/vulnerabilities`) is the reference.
+
+- **Header:** the title (no emoji), one sentence, at most one or two small outline actions (*Start scan*).
+- **Summary first, once:** a `Section` with `FactGroups` for the fleet's numbers (CVEs by severity, affected nodes, last scan); a number that filters a list below is a link to that filter. No tiles, and no *Overview* tab that repeats the other tabs.
+- **Line tabs** below, an icon on each; a tab whose list has a count shows it.
+- **Rows open the object:** a node row opens the node page on the right tab (`?tab=…`), a CVE row the fleet lookup. A row that has no page of its own (an update) expands in place, with its sub-lists as small headed tables. Filters, the open row and the tab live in the URL, so *Back* returns to them.
+- **Counts, not lists, at fleet size:** a list that can name every node (an update on 10,000 nodes) shows a count and pages the names on request.
+
+## Settings tables (e.g. Admin -> Retention)
+
+- **One table, one row per item**, instead of a card per item: the settings and what is in effect side by side, so items can be compared.
+- **Edited in the row:** small inputs in their columns, with the unit after them; a *Save* per row, enabled only when the row changed. A first-time action (*Activate*) is the row's primary button.
+- **Help as one line** above the table and as the column header's hover text, not as a box.
+- **What needs attention** is one coloured line in the first cell (amber: waits for an action; red: a value that cannot be saved, named the way the server checks it).
+- Read-only without the permission to change it: the inputs are disabled and the row has no *Save*.
+
+## Texts
+
+Short and in sentence case. Every text goes through `t("…")` in en, de and es (see CONTRIBUTING.md). Explain a section in one sentence where its purpose is not obvious, as on the Sensors tab.

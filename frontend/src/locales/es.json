@@ -388,24 +388,21 @@
     },
     "vulnerabilities": {
       "tab": "Vulnerabilidades ({count})",
-      "title": "Vulnerabilidades conocidas ({count})",
-      "description": "CVE asignados al software instalado en el último análisis de vulnerabilidades y, para Windows, a la compilación de Windows (Microsoft Security Update Guide), agrupados por la actualización que los corrige.",
+      "description": "CVE asignados al software instalado en el último análisis de vulnerabilidades y, para Windows, a la compilación de Windows (Microsoft Security Update Guide).",
       "loading": "Cargando vulnerabilidades…",
       "error": "No se pudieron cargar las vulnerabilidades.",
       "none": "No hay CVE guardados para este equipo. No se incluye el software sin verificar.",
       "noMatch": "Ninguna vulnerabilidad coincide con el filtro.",
-      "all": "Todas ({count})",
       "search": "Buscar CVE o software",
       "cve": "CVE",
       "severityColumn": "Gravedad",
       "software": "Software",
       "published": "Publicada",
       "showMore": "Mostrar {count} más (quedan {remaining})",
-      "showAll": "Mostrar las {count}",
+      "showAll": "Mostrar todas las CVEs",
       "showInTab": "Mostrar vulnerabilidades",
       "viewGroups": "Por actualización",
       "viewCves": "Todos los CVE",
-      "groupsSummary": "{count} CVE en {groups} actualizaciones",
       "update": "Actualización",
       "cves": "CVE",
       "fix": "Corrección",
@@ -454,7 +451,27 @@
       "scanDone": "Escaneo terminado: {count} versiones de software comprobadas.",
       "scanFailed": "El escaneo ha fallado: {error}",
       "notScanned": "Este nodo no se comprueba en busca de vulnerabilidades: los paquetes de {os} aún no se comparan con avisos. Que no haya CVEs aquí no significa que el nodo esté limpio.",
-      "partlyScanned": "De {os} solo se comprueban los paquetes clave (openssl, openssh, curl, sudo, glibc, el kernel, ...: NVD por versión upstream): no hay avisos para esta distribución. Sus demás paquetes no se comprueban."
+      "partlyScanned": "De {os} solo se comprueban los paquetes clave (openssl, openssh, curl, sudo, glibc, el kernel, ...: NVD por versión upstream): no hay avisos para esta distribución. Sus demás paquetes no se comprueban.",
+      "sectionTitle": "Vulnerabilidades conocidas",
+      "bySeverity": "Por gravedad",
+      "filterLabel": "Mostrar vulnerabilidades",
+      "kernelVersion": "Versión",
+      "oldKernels": "Kernels anteriores, sin ejecutar ({count})",
+      "oldKernelsHint": "Instalados pero sin ejecutar, por eso sus CVE no se cuentan. Al quitar sus paquetes desaparecen.",
+      "oldKernelsShow": "Mostrar los {count} kernels",
+      "filteredLine": "Se muestran {shown} de {total} CVEs, filtradas por {filters}.",
+      "searchFilter": "búsqueda «{q}»",
+      "clearSearch": "Borrar la búsqueda",
+      "updateCves": "CVEs ({count})",
+      "updateCves": "CVEs ({count})",
+      "fixOfferedColumn": "Corrección ofrecida en",
+      "offeredVersion": "Versión ofrecida",
+      "fixesColumn": "Corrige",
+      "fixOfferedLine": "La corrección se ofrece en {fix} de {total} nodos: su gestor de paquetes la instalaría ahora.",
+      "fixNotOfferedLine": "Todavía no se ofrece a ningún nodo una versión que corrija estas CVEs.",
+      "updateWithoutFixLine": "A {count} nodos más se les ofrece una actualización que aún no las corrige.",
+      "installHint": "Instálela en la pestaña Actualizaciones del nodo o en",
+      "fleetUpdatesLink": "Parches → Actualizaciones de la flota"
     },
     "removal": {
       "button": "Eliminar nodo…",
@@ -752,7 +769,7 @@
     "never": "Nunca"
   },
   "vulnerabilitiesPage": {
-    "title": "Panel de vulnerabilidades",
+    "title": "Vulnerabilidades",
     "description": "Seguimiento de CVE del software instalado - datos de NVD y OSV",
     "scan": "Iniciar análisis",
     "scanning": "Analizando…",
@@ -760,31 +777,15 @@
     "errorScan": "No se pudo iniciar el análisis.",
     "errorStop": "No se pudo detener el análisis.",
     "affectedNodes": "Nodos afectados",
-    "tabOverview": "Resumen",
-    "tabNodes": "Por nodo",
-    "tabSoftware": "Por software",
-    "tabCves": "CVE principales",
-    "tabScans": "Historial de análisis",
-    "top10Critical": "Los 10 CVE críticos principales",
-    "noCriticalFound": "No se encontraron CVE críticos",
-    "mostVulnerable": "Software con más vulnerabilidades",
-    "noVulnerableSoftware": "No se encontró software vulnerable",
+    "tabNodes": "Nodos",
+    "tabSoftware": "Actualizaciones",
+    "tabCves": "CVEs principales",
+    "tabScans": "Escaneos",
     "nodes": "Nodos",
     "cves": "CVE",
-    "total": "Total",
-    "byNodeTitle": "Vulnerabilidades por nodo",
-    "affectedUpdates": "{count} actualizaciones afectadas",
-    "lastSeen": "Visto por última vez: {time}",
-    "severityDistribution": "Distribución por gravedad",
     "maxCvss": "CVSS máx.",
     "noNodes": "No hay nodos afectados",
-    "bySoftwareTitle": "Vulnerabilidades por software",
-    "installedOn": "Instalado en:",
-    "nodesAffectedCount": "{count} nodos afectados",
-    "nodesAffectedOne": "1 nodo afectado",
     "noVulnerablePackages": "No hay paquetes de software vulnerables",
-    "topCritical": "CVE críticos principales",
-    "nodesAffected": "Nodos afectados",
     "noCritical": "No hay CVE críticos",
     "started": "Iniciado",
     "duration": "Duración",
@@ -854,7 +855,30 @@
     "showAllNodes": "Ver todos los nodos",
     "notScanned": "Sin comprobar vulnerabilidades: {releases}. Los paquetes de estas versiones aún no se comparan con avisos, por eso sus nodos no muestran CVEs - eso no significa que estén limpios.",
     "notScannedOne": "{os} (1 nodo)",
-    "notScannedMany": "{os} ({count} nodos)"
+    "notScannedMany": "{os} ({count} nodos)",
+    "summaryTitle": "Flota",
+    "cvesBySeverity": "CVEs por gravedad",
+    "fleetGroup": "Nodos y escaneos",
+    "lastScanLabel": "Último escaneo",
+    "colNode": "Nodo",
+    "colOs": "Sistema operativo",
+    "colBySeverity": "Por gravedad",
+    "colUpdates": "Actualizaciones",
+    "colLastSeen": "Visto por última vez",
+    "colUpdate": "Actualización",
+    "colSeverity": "Gravedad",
+    "colDescription": "Descripción",
+    "othersCount": "{count} más",
+    "updatesHint": "Las 20 actualizaciones con más CVEs. Abra una para ver sus CVEs y los nodos afectados.",
+    "lookUpHint": "Buscar esta CVE en toda la flota",
+    "fixesGroup": "Correcciones",
+    "updateOffered": "Actualización ofrecida",
+    "updateOfferedValue": "{nodes} nodos · {updates} actualizaciones vulnerables",
+    "noOffered": "No se ofrece a ningún nodo una actualización para un paquete vulnerable.",
+    "viewMostCves": "Más CVEs",
+    "viewOffered": "Actualización ofrecida",
+    "colOffered": "Ofrecida en",
+    "offeredHint": "Actualizaciones vulnerables para las que el gestor de paquetes de los nodos ofrece ahora una actualización. Abra una para ver qué CVEs corrige la versión ofrecida."
   },
   "vulnerabilityScan": {
     "running": "Análisis en curso desde las {time} ({minutes} min): {checked} de {total} versiones de software comprobadas. Las cifras pueden estar incompletas hasta que termine.",
@@ -937,7 +961,63 @@
     }
   },
   "nodeDetail": {
-    "secureBoot": { "on": "Activado", "off": "Desactivado", "kek2023": "Certificado KEK 2023", "db2023": "Windows UEFI CA 2023", "pca2011Revoked": "Administradores de arranque de 2011 revocados", "updateStatus": "Actualización de certificados", "bootManager": "Administrador de arranque firmado por" },
+    "laps": {
+      "state": {
+        "windowsLapsAd": "Windows LAPS (Active Directory)",
+        "windowsLapsEntra": "Windows LAPS (Microsoft Entra ID)",
+        "windowsLapsOff": "Directiva de Windows LAPS, copia desactivada",
+        "legacy": "LAPS heredado",
+        "notConfigured": "No configurado",
+        "unknown": "Desconocido"
+      },
+      "source": "Directiva de",
+      "sources": {
+        "csp": "Intune / MDM (CSP)",
+        "gpo": "Directiva de grupo",
+        "local": "Configuración local",
+        "legacy": "Directiva de grupo (LAPS heredado)"
+      },
+      "account": "Cuenta",
+      "builtInAdmin": "Administrador integrado",
+      "passwordAge": "Antigüedad de la contraseña",
+      "days": "{days} días",
+      "default": "{value} (predeterminado)",
+      "password": "Contraseña",
+      "characters": "{count} caracteres",
+      "words": "{count} palabras",
+      "complexity": {
+        "1": "Mayúsculas",
+        "2": "Mayúsculas y minúsculas",
+        "3": "Letras y números",
+        "4": "Letras, números y caracteres especiales",
+        "5": "Letras, números y caracteres especiales, fácil de leer",
+        "6": "Frase de contraseña, palabras largas",
+        "7": "Frase de contraseña, palabras cortas",
+        "8": "Frase de contraseña, palabras cortas con prefijos únicos"
+      },
+      "encryption": "Cifrado en AD",
+      "history": "Historial de contraseñas",
+      "historyCount": "{count} contraseñas anteriores guardadas",
+      "dsrm": "Copia de la contraseña DSRM",
+      "expirationProtection": "Protección de caducidad",
+      "afterUse": "Tras el uso",
+      "noAction": "Ninguna acción",
+      "afterHours": "tras {hours} h",
+      "actions": {
+        "1": "Restablecer la contraseña",
+        "3": "Restablecer la contraseña y cerrar sesión",
+        "5": "Restablecer la contraseña y reiniciar",
+        "11": "Restablecer, cerrar sesión y terminar los procesos de la cuenta"
+      },
+      "automaticAccount": "Administración automática de la cuenta",
+      "legacyExtension": "Extensión de cliente heredada",
+      "installed": "Instalada",
+      "notInstalled": "No instalada",
+      "note": "Nota",
+      "legacyIgnored": "También hay una directiva de LAPS heredado - Windows LAPS la ignora.",
+      "offHint": "La directiva no guarda la contraseña en ningún sitio (BackupDirectory 0 o sin definir), así que Windows LAPS no la administra."
+    },
+    "secureBoot": { "on": "Activado", "off": "Desactivado", "kek2023": "Certificado KEK 2023", "db2023": "Windows UEFI CA 2023", "pca2011Revoked": "Administradores de arranque de 2011 revocados", "updateStatus": "Actualización de certificados", "bootManager": "Administrador de arranque firmado por", "issue": "Aviso" },
     "copy": {
       "copied": "¡Copiado!",
       "title": "Copiar al portapapeles",
@@ -963,7 +1043,8 @@
       "overview": "Resumen",
       "performance": "Rendimiento",
       "updates": "Actualizaciones",
-      "browser": "Navegador"
+      "browser": "Navegador",
+      "sensors": "Sensores"
     },
     "coresThreads": "{cores} núcleos / {threads} hilos",
     "modules": "{count} módulos",
@@ -1187,7 +1268,8 @@
         "running": "En ejecución",
         "notRunning": "Configurado, no en ejecución",
         "unknown": "Desconocido"
-      }
+      },
+      "notReported": "Este agente aún no informa de App Control, AppLocker ni la seguridad basada en virtualización."
     },
     "cookieWarnings": {
       "notSecure": "Algunas cookies críticas no están marcadas como Secure (vulnerables a ataques de intermediario)",
@@ -1250,9 +1332,46 @@
     "definitionUpdate": "Firmas de Defender",
     "windowsUpdateHistory": "Actualizaciones instaladas e historial",
     "sections": {
-      "sensors": "Sensores de seguridad",
-      "browsers": "Navegadores"
-    }
+      "sensors": "Sensores de eventos"
+    },
+    "facts": {
+      "agent": "agente {version}",
+      "lastSeen": "último informe {time}"
+    },
+    "badges": {
+      "rebootPending": "Reinicio pendiente",
+      "failedJobs": "Trabajos fallidos (7 días): {count}"
+    },
+    "actions": {
+      "runJob": "Ejecutar comando o script…"
+    },
+    "moreActions": "Más acciones",
+    "softwareSearch": "Buscar por nombre, versión o editor",
+    "softwareNoMatch": "Ningún software coincide con la búsqueda.",
+    "sensorsConfigure": "Configurar en Seguridad → Perfiles",
+    "groups": {
+      "os": "Sistema operativo",
+      "firmware": "Firmware",
+      "source": "Origen",
+      "virtualization": "Virtualización",
+      "identification": "Identificación",
+      "activity": "Actividad",
+      "protection": "Protección",
+      "applicationControl": "Control de aplicaciones"
+    },
+    "disk": "Disco",
+    "volumeFree": "{free} GB libres de {total} GB",
+    "partitionFreeOf": "libres de {total} MB",
+    "partitionSize": "{total} MB",
+    "partitionNoFileSystem": "sin sistema de archivos",
+    "headerGroups": "Grupos",
+    "headerTags": "Etiquetas",
+    "eventsErrors": "{count} críticos o errores",
+    "eventsWarnings": "{count} advertencias",
+    "eventsSecurity": "{count} de seguridad",
+    "eventsTotal": "{count} en total",
+    "eventLogColumn": "Registro",
+    "eventsShown": "Los {shown} eventos más recientes de {total}"
   },
   "navGroups": {
     "fleet": "Flota",
@@ -1629,9 +1748,16 @@
       "message": "Mensaje",
       "process": "Proceso",
       "memory": "Memoria",
-      "user": "Usuario"
+      "user": "Usuario",
+      "interface": "Interfaz",
+      "state": "Estado",
+      "speed": "Velocidad",
+      "received": "Recibido",
+      "sent": "Enviado"
     },
     "performance": {
+      "cpuPeak": "Pico de CPU",
+      "memoryPeak": "Pico de RAM",
       "cpuRamLive": "CPU y RAM en vivo",
       "cpuRamHistory": "Historial de CPU y RAM",
       "rangeLive": "Uso en tiempo real (últimos 5 minutos)",
@@ -1648,7 +1774,7 @@
       "lastHeartbeat": "Último: {time}",
       "retry": "Intento #{count}",
       "reconnectNow": "Reconectar ahora",
-      "waking": "Despertando al agente: los procesos y los registros de eventos llegan en pocos segundos. Mientras nadie mira, los agentes solo envían valores de CPU, memoria y disco (cada 5 minutos, salvo que un perfil de supervisión indique otra cosa).",
+      "waking": "Despertando al agente: los procesos y los registros de eventos llegan en pocos segundos. Mientras nadie mira, los agentes solo envían valores de CPU, memoria y disco (cada minuto, con el promedio y el pico de mediciones cada 5 s, salvo que un perfil de supervisión indique otra cosa).",
       "connectingStream": "Conectando a la transmisión en vivo...",
       "totalTransferred": "Total transferido",
       "recentLogs": "Logs recientes",
@@ -1724,7 +1850,9 @@
       "committed": "Confirmada",
       "commitLimit": "Límite de confirmación",
       "cache": "En caché"
-    }
+    },
+    "showVirtual": "Mostrar {count} interfaces virtuales (contenedores, puentes)",
+    "hideVirtual": "Ocultar interfaces virtuales"
   },
   "patchesPage": {
     "openOnNode": "Pendientes en {node}",
@@ -1800,12 +1928,10 @@
   },
   "jobsPage": {
     "title": "Trabajos",
-    "description": "Ejecutar comandos en dispositivos y grupos",
+    "description": "Comandos, scripts, instalaciones y actualizaciones que se ejecutan en sus nodos.",
     "newJob": "Nuevo trabajo",
     "loading": "Cargando trabajos…",
     "noMatches": "Ningún trabajo coincide con los filtros.",
-    "cardsNote": "Trabajos contados, {range}: creados en este periodo (en ejecución: ahora; fallidos: fallidos en este periodo).",
-    "forNode": "Trabajos de {node}",
     "showAllJobs": "Mostrar todos los trabajos",
     "status": {
       "failed": "Fallido",
@@ -1821,39 +1947,27 @@
       "30d": "últimos 30 días",
       "all": "todo el periodo"
     },
-    "cards": {
-      "total": "Trabajos",
-      "running": "En ejecución",
-      "success": "Correctos",
-      "failed": "Fallidos"
-    },
     "filters": {
       "search": "Buscar por nombre",
       "status": "Estado",
-      "allStatuses": "Todos los estados",
       "type": "Tipo",
       "allTypes": "Todos los tipos",
-      "range": "Periodo",
-      "removeNode": "Quitar el filtro de nodo"
+      "range": "Periodo"
     },
     "columns": {
-      "name": "Nombre",
       "status": "Estado",
       "type": "Tipo",
       "target": "Destino",
-      "progress": "Progreso",
-      "created": "Creado"
+      "created": "Creado",
+      "job": "Trabajo",
+      "result": "Resultado",
+      "stateOnNode": "Estado aquí",
+      "resultOnNode": "Resultado aquí"
     },
     "paging": {
       "range": "{from}–{to} de {total}",
       "previous": "Anterior",
       "next": "Siguiente"
-    },
-    "empty": {
-      "title": "Aún no hay trabajos",
-      "text": "Crea tu primer trabajo para ejecutar comandos de forma remota.",
-      "hint": "Los trabajos ejecutan comandos, scripts o instalaciones de paquetes en tus nodos.",
-      "create": "Crear el primer trabajo"
     },
     "create": {
       "title": "Crear un trabajo nuevo",
@@ -1869,6 +1983,9 @@
       "targetGroup": "Grupo",
       "selectDevice": "Dispositivo",
       "chooseDevice": "-- elegir un dispositivo --",
+      "searchDevice": "Buscar por nombre o ID de nodo…",
+      "searchGroup": "Buscar grupos…",
+      "searchPackage": "Buscar paquetes…",
       "selectGroup": "Grupo",
       "chooseGroup": "-- elegir un grupo --",
       "command": "Comando",
@@ -1883,21 +2000,44 @@
       "submit": "Crear trabajo",
       "failed": "No se pudo crear el trabajo.",
       "defaultName": "Trabajo {time}",
-      "defaultInstallName": "Instalar {package} {time}"
+      "defaultInstallName": "Instalar {package} {time}",
+      "hint": "Se ejecuta una vez en cada nodo del destino; el resultado de cada nodo aparece en la página del trabajo.",
+      "allWarning": "Este trabajo se ejecuta en los {count} nodos a la vez: Windows y Linux, servidores incluidos. Revise el comando antes.",
+      "allConfirm": "Ejecutarlo en los {count} nodos"
     },
     "detail": {
       "cancel": "Cancelar trabajo",
       "confirmCancel": "¿Cancelar este trabajo?",
       "delete": "Eliminar",
       "confirmDelete": "¿Eliminar este trabajo definitivamente?",
-      "openPage": "Abrir página",
-      "close": "Cerrar",
-      "command": "Comando",
-      "instances": "Instancias ({count})",
       "retry": "Reintentar",
       "retryFailed": "No se pudo reintentar.",
-      "finished": "Terminado",
       "exitCode": "Código de salida"
+    },
+    "forNodeTitle": "Trabajos en",
+    "forNodeHint": "El estado y el resultado son la ejecución de cada trabajo en este nodo.",
+    "resetFilters": "Restablecer filtros",
+    "empty": "Todavía no hay trabajos.",
+    "countsNote": "Trabajos creados en el periodo elegido; en ejecución: ahora; fallidos: fallaron en ese periodo.",
+    "tabs": {
+      "all": "Todos"
+    },
+    "result": {
+      "succeeded": "{success} de {total} correctos",
+      "failed": "{count} fallidos",
+      "exitCode": "Código de salida {code}"
+    },
+    "types": {
+      "run": "Comando",
+      "script": "Script",
+      "install_package": "Instalar un paquete",
+      "uninstall_package": "Desinstalar un paquete",
+      "inventory": "Recopilar inventario",
+      "patch_scan": "Buscar actualizaciones",
+      "patch_install": "Instalar actualizaciones",
+      "reboot": "Reinicio",
+      "restart-agent": "Reiniciar el agente",
+      "uninstall-agent": "Desinstalar el agente"
     }
   },
   "patchScan": {
@@ -1917,25 +2057,17 @@
   },
   "tasksPage": {
     "title": "Tareas",
-    "subtitle": "Lo que requiere atención en la flota",
+    "subtitle": "Lo que alguien tiene que resolver, y el estado de la flota",
     "refresh": "Actualizar",
-    "window": "Trabajos, correcciones y envíos de alertas fallidos de los últimos 7 días; vulnerabilidades del último análisis. Un trabajo fallido es una entrada por nodo y tipo de trabajo y desaparece cuando una ejecución posterior tiene éxito en ese nodo.",
-    "open": "Abrir",
+    "window": "Trabajos, remediaciones y envíos de alertas fallidos de los últimos 7 días. Un trabajo fallido es una entrada por nodo y tipo de trabajo y desaparece cuando una ejecución posterior tiene éxito en ese nodo.",
     "approve": "Aprobar",
     "reject": "Rechazar",
     "approveConfirm": "¿Aprobar el agente {agent}? Pasa a ser un nodo gestionado y recibe la clave del agente.",
     "rejectConfirm": "¿Rechazar el agente {agent}? No se añade; puede registrarse de nuevo más tarde.",
     "agentVersion": "agente {version}",
-    "criticalCves": "{count} CVE críticos",
-    "maxCvss": "CVSS máx. {score} ({cve})",
-    "onNode": "en {node}",
-    "lastSeen": "visto por última vez {time}",
-    "neverSeen": "nunca visto",
     "status": {
       "waitingApproval": "Esperando aprobación",
-      "open": "Abierto",
       "failed": "Fallido",
-      "offline": "Sin conexión",
       "notSent": "No enviada",
       "resolved": "Resuelto – correcto {time}",
       "failedTimes": "Fallido {count}×"
@@ -1945,46 +2077,25 @@
       "hours": "hace {count} h",
       "days": "hace {count} d"
     },
-    "cards": {
-      "approvals": "Aprobaciones pendientes",
-      "criticalCves": "CVE críticos",
-      "findings": "Hallazgos críticos",
-      "failedJobs": "Trabajos fallidos",
-      "offline": "Dispositivos sin conexión",
-      "remediationFailed": "Correcciones fallidas"
-    },
     "filters": {
-      "all": "Todas ({count})",
-      "critical": "Críticas",
-      "security": "Seguridad",
-      "jobs": "Trabajos",
-      "devices": "Dispositivos",
-      "approvals": "Aprobaciones"
-    },
-    "empty": {
-      "title": "Todo en orden",
-      "text": "No hay tareas para este filtro."
+      "all": "Todas",
+      "jobs": "Trabajos fallidos",
+      "approvals": "Aprobaciones",
+      "label": "Tareas por tipo",
+      "remediations": "Remediaciones fallidas",
+      "alerts": "Alertas no enviadas"
     },
     "columns": {
-      "priority": "Prioridad",
-      "type": "Tipo",
       "object": "Objeto",
       "status": "Estado",
       "details": "Detalles",
-      "when": "Cuándo"
-    },
-    "priority": {
-      "critical": "Crítica",
-      "high": "Alta",
-      "medium": "Media"
+      "when": "Cuándo",
+      "task": "Tarea",
+      "actions": "Acciones"
     },
     "types": {
-      "approval": "Aprobación",
-      "job_failed": "Trabajo fallido",
-      "cve": "CVE críticos",
-      "remediation_failed": "Corrección",
-      "finding": "Hallazgo",
-      "offline": "Sin conexión",
+      "approval": "Aprobación de agente",
+      "remediation_failed": "Remediación",
       "alert_failed": "Alerta no enviada"
     },
     "repeatedSince": "falla desde {time}",
@@ -2002,32 +2113,51 @@
       "uninstall-agent": "Desinstalar agente",
       "service_reconcile": "Corregir servicios",
       "reboot": "Reiniciar"
+    },
+    "empty": "Nada que hacer.",
+    "fleet": {
+      "title": "Estado de la flota",
+      "criticalCves": "CVE críticos",
+      "findings": "Hallazgos críticos",
+      "offline": "Nodos sin conexión",
+      "none": "Ninguno",
+      "cveNodes": "{nodes} nodos, {cves} CVE",
+      "findingsOpen": "{count} abiertos",
+      "offlineNodes": "{count} sin contacto desde hace más de una hora",
+      "scanned": "Estados, no tareas: desaparecen cuando se corrigen los nodos. Vulnerabilidades del análisis del {time}."
     }
   },
   "jobDetail": {
     "notFound": "Trabajo no encontrado",
     "connectionFailed": "No se pudo conectar con el servidor",
     "retryAllFailed": "Reintentar todos los fallidos ({count})",
-    "details": "Detalles del trabajo",
+    "details": "Detalles",
     "timeout": "Tiempo límite",
     "priority": "Prioridad",
-    "commandData": "Datos del comando",
-    "attempt": "Intento n.º {n}",
-    "queued": "En cola",
     "started": "Iniciado",
     "duration": "Duración",
     "output": "Salida",
     "errors": "Errores",
     "errorMessage": "Mensaje de error",
     "noInstances": "No hay instancias",
-    "types": {
-      "run": "Comando",
-      "script": "Script",
-      "installPackage": "Instalar paquete",
-      "uninstallPackage": "Desinstalar paquete",
-      "inventory": "Inventario"
-    },
-    "failureReason": "Por qué falló"
+    "back": "Trabajos",
+    "job": "Trabajo",
+    "command": "Comando",
+    "package": "Paquete",
+    "noCommandData": "Sin datos del comando.",
+    "createdBy": "creado por {user}, {time}",
+    "createdAt": "creado {time}",
+    "scheduled": "Programado",
+    "expires": "Caduca",
+    "runs": "Ejecuciones ({count})",
+    "runsByState": "Ejecuciones por estado",
+    "node": "Nodo",
+    "attemptColumn": "Intento",
+    "actions": "Acciones",
+    "queuedAt": "En cola {time}",
+    "startedAt": "iniciado {time}",
+    "finishedAt": "terminado {time}",
+    "noOutput": "Sin salida."
   },
   "fleetUpdates": {
     "title": "Actualizaciones de la flota",
@@ -2137,9 +2267,7 @@
     "activateConfirm": "¿Activar retención para {name} ({days} días)? Esto reemplaza las políticas existentes. Los datos antiguos podrían eliminarse permanentemente en la próxima ejecución.",
     "title": "Retención y ciclo de vida de datos",
     "subtitle": "Cuánto tiempo se conservan los datos de series temporales y cuándo se comprimen",
-    "keepDays": "Conservar (días)",
     "keepHelp": "los datos más antiguos se eliminan a diario, un día completo (chunk) cada vez",
-    "compressAfter": "Comprimir después de (días)",
     "compressHelp": "los datos más antiguos se guardan comprimidos (unas 15× menos espacio) y se pueden seguir buscando",
     "legalHold": "Retención legal",
     "legalHoldHelp": "mientras está activa no se elimina nada",
@@ -2150,13 +2278,10 @@
     "releaseHoldConfirm": "¿Quitar la retención legal de {name}? Los datos con más de {days} días se eliminarán en la próxima ejecución diaria.",
     "shortenConfirm": "¿Conservar {name} solo {days} días? Los datos más antiguos se eliminarán en la próxima ejecución diaria y no se pueden recuperar.",
     "notApplied": "No aplicado: {table} no es una hypertable de TimescaleDB.",
-    "stored": "Almacenado: {size} · datos más antiguos del {oldest} · {compressed} de {chunks} chunks comprimidos",
     "holdActive": "Retención legal: no se elimina ningún dato.",
     "jobLine": "{type} (tarea {id}): próxima ejecución {next}, {last}",
     "lastRun": "última ejecución {status} {time}",
     "noCompression": "Sin compresión (una tabla normal): las entradas antiguas se borran a diario, en lotes de 10.000.",
-    "storedRows": "Almacenado: {size} · entrada más antigua del {oldest}",
-    "lastPurge": "Última limpieza {time}: {count} entradas borradas",
     "notPurgedYet": "Aún sin limpiar: la primera ejecución es 10 minutos después de iniciar el servidor, luego a diario.",
     "indexPending": "El índice de tiempo aún se está creando tras la actualización; la limpieza lo espera.",
     "notRunYet": "aún no se ha ejecutado",
@@ -2164,6 +2289,28 @@
       "retention": "Eliminación",
       "compression": "Compresión"
     },
+    "help": "Conservar: los datos más antiguos se eliminan a diario. Comprimir tras: los datos más antiguos se guardan unas 15× más pequeños y se pueden seguir buscando. Retención legal: mientras está activa no se elimina nada. Cada columna se explica al pasar el ratón.",
+    "columns": {
+      "type": "Tipo de datos",
+      "keep": "Conservar",
+      "compress": "Comprimir tras",
+      "stored": "Almacenado",
+      "oldest": "Datos más antiguos",
+      "lastRun": "Última ejecución",
+      "actions": "Guardar"
+    },
+    "days": "días",
+    "keepFor": "Conservar {name} (días)",
+    "compressOn": "Comprimir {name}",
+    "compressAfterFor": "Comprimir {name} tras (días)",
+    "notCompressed": "Sin comprimir",
+    "holdOn": "Activa",
+    "holdOff": "Inactiva",
+    "chunksCompressed": "{compressed} de {chunks} chunks comprimidos",
+    "lastPurgeShort": "{time}: {count} eliminadas",
+    "invalidKeep": "Conservar debe ser un número entero de {min} a {max} días.",
+    "invalidCompress": "Comprimir tras debe ser un número entero de al menos {min} día(s).",
+    "compressBeforeKeep": "Comprimir tras debe ser menor que Conservar: los datos se comprimen antes de eliminarse.",
     "categories": {
       "security_events": {
         "title": "Eventos de seguridad",
@@ -2666,7 +2813,12 @@
     "treeHint": "Los subgrupos se muestran bajo su grupo superior. Un grupo incluye los nodos de sus subgrupos; los grupos se anidan como máximo 3 niveles.",
     "searchGroups": "Buscar grupos",
     "noMatch": "Ningún grupo coincide con la búsqueda.",
-    "inPath": "en {path}"
+    "inPath": "en {path}",
+    "groupsSection": "Grupos ({count})",
+    "tagsSection": "Etiquetas ({count})",
+    "edit": "Editar {name}",
+    "delete": "Eliminar {name}",
+    "deleted": "Grupo \"{name}\" eliminado."
   },
   "groupDetail": {
     "saveFailed": "No se pudo guardar el grupo.",
@@ -2732,7 +2884,16 @@
     "addSubgroup": "Añadir subgrupo",
     "deleteSubgroups": "Sus {count} subgrupos pasan al nivel superior.",
     "directSince": "Directo, añadido {date}",
-    "viaGroups": "A través de {groups}"
+    "viaGroups": "A través de {groups}",
+    "createdOn": "creado {date}",
+    "editRule": "Editar regla",
+    "noSubgroups": "Sin subgrupos.",
+    "membersCount": "Miembros ({count})",
+    "noMembersDynamic": "Ningún nodo cumple la regla.",
+    "noMembersStatic": "Aún no hay miembros: añada dispositivos o seleccione nodos en la lista de nodos.",
+    "added": "Añadido",
+    "removeMember": "Quitar {name} del grupo",
+    "allGroups": "Todos los grupos"
   },
   "addDevices": {
     "button": "Añadir dispositivos",
@@ -2746,7 +2907,8 @@
     "submitOne": "Añadir {count} dispositivo",
     "failed": "Error: {error}",
     "unknownError": "Error desconocido",
-    "networkError": "Error de red: {error}"
+    "networkError": "Error de red: {error}",
+    "selected": "seleccionado"
   },
   "deploymentsPage": {
     "title": "Despliegues",
@@ -3218,6 +3380,27 @@
   "listPager": {
     "range": "{from}-{to} de {total}"
   },
+  "eventsRecurring": {
+    "views": {
+      "list": "Lista",
+      "recurring": "Recurrentes"
+    },
+    "counting": "Contando...",
+    "cancelled": "Recuento cancelado.",
+    "loadFailed": "No se pudieron cargar los eventos recurrentes.",
+    "summary": "{shown} de {total} grupos, {since} a {until}",
+    "countedSince": "{source}: contado desde {since}",
+    "stopped": "Recuento detenido - elija un intervalo más corto ({sources} tardó demasiado; faltan estos grupos).",
+    "empty": "No hay eventos en este intervalo.",
+    "openList": "Mostrar estos eventos en la lista",
+    "columns": {
+      "nodes": "Nodos",
+      "events": "Eventos",
+      "firstSeen": "Visto por primera vez",
+      "lastSeen": "Visto por última vez",
+      "topNodes": "Nodos principales"
+    }
+  },
   "eventsPage": {
     "reboots": "Reinicios y apagados",
     "rebootsHelp": "Reinicios y apagados: 1074 (planificado, con proceso, usuario y motivo), 1076, 6005 (inicio), 6006 (apagado correcto), 6008 y 41 (inesperado)",
@@ -3229,6 +3412,10 @@
     "eventIdPlaceholder": "ID de evento, p. ej. 1000, 1001",
     "crashes": "Bloqueos",
     "crashesHelp": "Bloqueos y paradas inesperadas: 1000, 1001, 1026, 7031, 7034, 41, 6008",
+    "securityChanges": "Cambios de seguridad",
+    "securityChangesHelp": "Cambios del registro de seguridad de Windows: 1102 registro borrado, 4719 directiva de auditoría, 4720-4726 cuentas y contraseñas, 4728/4729, 4732/4733, 4756/4757 miembros de grupos, 4740 bloqueo, 4697 servicio instalado, 4698 tarea programada creada",
+    "byAgent": "Agente de Octofleet",
+    "byAgentHelp": "Iniciado por el agente de Octofleet (su inventario, trabajos) o por un proceso que inició",
     "filterEventId": "Mostrar solo el ID de evento {id}",
     "filters": "Filtros",
     "removeFilter": "Quitar filtro {name}",
@@ -3256,7 +3443,7 @@
     },
     "source": "Origen",
     "sources": {
-      "security": "Seguridad",
+      "security": "Sensores de seguridad",
       "eventlog": "Registro de eventos de Windows",
       "file": "Auditoría de archivos"
     },
@@ -3270,7 +3457,7 @@
       "service": "Servicios",
       "eventlog_system": "Registro del sistema",
       "eventlog_application": "Registro de aplicaciones",
-      "eventlog_security": "Registro de seguridad",
+      "eventlog_security": "Registro de seguridad (errores de auditoría y cambios)",
       "file": "Cambios de archivos"
     },
     "severity": "Gravedad",
@@ -3284,6 +3471,8 @@
     "highAndAbove": "Alta o superior",
     "serviceLogons": "Incluir inicios de sesión de servicios",
     "serviceLogonsHelp": "Inicios de sesión de SYSTEM, LOCAL SERVICE y NETWORK SERVICE como servicio (4624 tipo 5) y sus privilegios especiales (4672): unas 1.900 filas al día por servidor Windows, ocultas salvo que esto esté activado.",
+    "hideAgentProcesses": "Ocultar procesos del agente de Octofleet",
+    "hideAgentProcessesHelp": "Omitir los procesos que inició el propio agente de Windows (su inventario ejecuta procesos cortos de PowerShell) y los que estos iniciaron - marcados con \"Octofleet agent\" en la lista.",
     "searching": "Buscando...",
     "cancelled": "Búsqueda cancelada.",
     "loadFailed": "No se pudieron cargar los eventos.",
@@ -3291,6 +3480,7 @@
     "stopped": "Búsqueda detenida - acote el intervalo o los nodos ({sources} tardó demasiado; pueden faltar resultados).",
     "noEvents": "No hay eventos en este intervalo.",
     "noMatches": "Ningún evento coincide con los filtros en este intervalo.",
+    "securityLogHint": "Del registro de seguridad de Windows el agente reenvía los errores de auditoría (inicios de sesión fallidos y otros accesos fallidos) y los cambios de seguridad (registro borrado, directiva de auditoría, cuentas y miembros de grupos, bloqueos, servicios y tareas programadas nuevos) - en la medida en que Windows los audita. Los inicios de sesión y de procesos - también los inicios de procesos que Windows registra como evento 4688 - están en Sensores de seguridad.",
     "columns": {
       "time": "Hora",
       "severity": "Gravedad",
@@ -3334,6 +3524,51 @@
       "file_delete": "Archivo eliminado",
       "file_rename": "Archivo renombrado",
       "file_read": "Archivo leído"
+    }
+  },
+  "sensors": {
+    "intro": "El agente de Windows puede vigilar la actividad relevante para la seguridad del nodo – cambios de archivos, inicios de procesos, conexiones de red, cambios del registro, inicios de sesión y cambios de servicios – y la envía como eventos a Seguridad → Eventos. Aquí se ve si funciona: qué sensores están activos, si los eventos se acumulan o se descartan y cuánto cuesta. Lo que se vigila se define en los perfiles de supervisión.",
+    "none": "Este nodo no ha informado de sensores. Los agentes de Windows los informan al asignarles un perfil de supervisión; un nodo Linux aparece aquí si informa alguno (p. ej. con auditoría).",
+    "agent": "Agente",
+    "runsAs": "Se ejecuta como",
+    "admin": "Administrador",
+    "lastReport": "Último informe",
+    "health": "Estado",
+    "queue": "Cola",
+    "dropped": "Eventos descartados",
+    "watchers": "Observadores activos",
+    "cpu": "Carga de CPU",
+    "dropsHint": "Se están descartando eventos: vigile menos rutas o envíe en lotes más grandes (perfil de supervisión).",
+    "sensorsActive": "Sensores ({active} de {total} activos)",
+    "on": "Activo",
+    "off": "Inactivo",
+    "history": "Historial (últimos {count})",
+    "time": "Hora",
+    "sensor": {
+      "file_audit": {
+        "name": "Auditoría de archivos",
+        "what": "archivos cambiados, creados, eliminados"
+      },
+      "process_monitor": {
+        "name": "Procesos",
+        "what": "procesos iniciados y terminados"
+      },
+      "network_monitor": {
+        "name": "Red",
+        "what": "conexiones de red"
+      },
+      "registry_monitor": {
+        "name": "Registro",
+        "what": "cambios del registro"
+      },
+      "logon_events": {
+        "name": "Inicios de sesión",
+        "what": "usuarios que inician y cierran sesión"
+      },
+      "service_changes": {
+        "name": "Servicios",
+        "what": "servicios de Windows cambiados"
+      }
     }
   }
 }

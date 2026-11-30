@@ -17,7 +17,14 @@ var application = EventLogQueries.Query("Application", 7, null);
 Assert(application == "*[System[(Level=1 or Level=2 or Level=3) and EventRecordID>7]]", $"Application: errors, warnings, critical; no Information events (got {application})");
 
 var security = EventLogQueries.Query("Security", 99, null);
-Assert(security == $"*[System[band(Keywords,{EventLogQueries.AuditFailure}) and EventRecordID>99]]", $"Security: failure audits only (got {security})");
+Assert(security.StartsWith($"*[System[(band(Keywords,{EventLogQueries.AuditFailure}) or ") && security.EndsWith(" and EventRecordID>99]]"), $"Security: failure audits first (got {security})");
+Assert(security.Contains("(Provider[@Name='Microsoft-Windows-Eventlog'] and (EventID=1102))"), "Security: log cleared (1102) only from the Eventlog provider");
+Assert(security.Contains("(Provider[@Name='Microsoft-Windows-Security-Auditing'] and (EventID=4719 or EventID=4720 or "), "Security: the audited changes in one clause of the auditing provider");
+Assert(security.Split("Provider[@Name='Microsoft-Windows-Security-Auditing']").Length == 2, "Security: one clause per provider (Windows refuses queries with too many expressions)");
+foreach (var id in new[] { 4719, 4720, 4722, 4723, 4724, 4725, 4726, 4728, 4729, 4732, 4733, 4740, 4756, 4757, 4697, 4698 })
+    Assert(security.Contains($"EventID={id})") || security.Contains($"EventID={id} "), $"Security: {id} is sent");
+foreach (var id in new[] { 4624, 4625, 4634, 4672, 4688, 4689 })
+    Assert(!security.Contains($"EventID={id}"), $"Security: {id} is not on the list (the sensors send logons and process starts; far too many)");
 
 // levels as the server stores them (unchanged numbers; Critical is new)
 Assert(EventLogQueries.Level(1, 0) == (1, "Critical") && EventLogQueries.Level(2, 0) == (1, "Error"), "critical and error");
@@ -31,6 +38,21 @@ Assert(EventLogQueries.NextBookmark(9, Array.Empty<long>(), 12) == 9, "nothing n
 Assert(EventLogQueries.NextBookmark(9, Array.Empty<long>(), 3) == null, "the log was cleared (newest record below the bookmark): start again");
 Assert(EventLogQueries.NextBookmark(9, Array.Empty<long>(), null) == 9, "newest unknown: the bookmark stays");
 Assert(EventLogQueries.Allowlist.All(a => a.Ids.Length > 0 && a.Why.Length > 0), "every allowlist entry says why");
+Assert(EventLogQueries.Level(0, EventLogQueries.AuditSuccess | 0x4000000000000000) == (4, "SuccessAudit"), "a Security log change (success audit, also 1102) is stored as SuccessAudit");
+
+// Process events: the Security log's event ID, and processes the agent started
+{
+    const int agent = 4000;
+    var byAgent = new HashSet<int> { 4100 };
+    bool Known(int pid) => byAgent.Contains(pid);
+    Assert(OctofleetAgent.Service.Security.ProcessOrigin.StartedByAgent(agent, agent, Known), "started by the agent itself");
+    Assert(OctofleetAgent.Service.Security.ProcessOrigin.StartedByAgent(4100, agent, Known), "started by a process the agent started (its PowerShell)");
+    Assert(!OctofleetAgent.Service.Security.ProcessOrigin.StartedByAgent(812, agent, Known), "started by anything else: not the agent");
+    Assert(!OctofleetAgent.Service.Security.ProcessOrigin.StartedByAgent(0, 0, _ => true), "no parent: not the agent");
+    var audited = OctofleetAgent.Service.Security.ProcessOrigin.Metadata(4688, true);
+    Assert(Equals(audited["event_id"], 4688) && Equals(audited["log"], "Security") && Equals(audited["started_by"], "Octofleet agent"), "a start from 4688 by the agent: event ID, log, started by");
+    Assert(OctofleetAgent.Service.Security.ProcessOrigin.Metadata(null, false).Count == 0, "a start from the process trace by someone else: no metadata");
+}
 
 // The buffer between the subscriptions and the push loop
 var buffer = new OctofleetAgent.Service.EventBuffer<int>(5);

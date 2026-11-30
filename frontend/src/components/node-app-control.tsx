@@ -1,9 +1,7 @@
 "use client";
+/* eslint-disable react/jsx-key -- fact rows are [label, value] tuples, not lists: Facts renders each value once in its own row */
 
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { BrickWall, ClipboardList, Puzzle, ScrollText } from "lucide-react";
-import { INLINE_ICON } from "@/components/ui/inline-icon";
-import { Badge } from "@/components/ui/badge";
+import { FactGroup, StateText } from "@/components/ui/facts";
 import { useI18n } from "@/lib/i18n-context";
 
 /** As stored by the backend (security_hardening.py); null for agents that do not report it yet. */
@@ -50,33 +48,18 @@ const GOOD = new Set(["enforced", "running", "on"]);
 const PARTIAL = new Set(["audit", "notRunning"]);
 const VBS_SERVICES = ["credentialGuard", "hvci", "systemGuard"];
 
-function StateBadge({ state }: { state: string | undefined }) {
+/** A state as coloured text: good green, partial amber, off plain, unknown muted */
+function State({ state }: { state: string | undefined }) {
   const { t } = useI18n();
   const value = state || "unknown";
-  if (GOOD.has(value)) return <Badge>{t(`nodeDetail.hardening.state.${value}`)}</Badge>;
-  if (PARTIAL.has(value)) {
-    return <Badge variant="outline" className="border-amber-500 text-amber-600 dark:text-amber-400">{t(`nodeDetail.hardening.state.${value}`)}</Badge>;
+  if (value === "unknown" || !(GOOD.has(value) || PARTIAL.has(value) || value === "off")) {
+    return <span className="text-muted-foreground">{t("nodeDetail.hardening.state.unknown")}</span>;
   }
-  if (value === "off") return <Badge variant="secondary">{t("nodeDetail.hardening.state.off")}</Badge>;
-  return <Badge variant="outline" className="text-muted-foreground">{t("nodeDetail.hardening.state.unknown")}</Badge>;
+  return <StateText tone={GOOD.has(value) ? "good" : PARTIAL.has(value) ? "warn" : undefined}>{t(`nodeDetail.hardening.state.${value}`)}</StateText>;
 }
 
-function Row({ label, state, title }: { label: string; state: string | undefined; title?: string }) {
-  return (
-    <div className="flex justify-between items-center gap-4">
-      <span className="text-muted-foreground" title={title}>{label}</span>
-      <StateBadge state={state} />
-    </div>
-  );
-}
-
-function ErrorNote({ error }: { error?: string | null }) {
-  const { t } = useI18n();
-  if (!error) return null;
-  return <p className="text-xs text-muted-foreground" title={error}>{t("nodeDetail.hardening.probeFailed")}</p>;
-}
-
-/** App Control for Business (WDAC), AppLocker and virtualization-based security of a Windows node (display only). */
+/** App Control for Business (WDAC), AppLocker and virtualization-based security of a Windows node
+ *  (display only), as groups of rows; one line when the agent reports none of them */
 export function NodeAppControl({ appControl, appLocker, vbs, audit }: {
   appControl?: AppControlData | null;
   appLocker?: AppLockerData | null;
@@ -84,134 +67,71 @@ export function NodeAppControl({ appControl, appLocker, vbs, audit }: {
   audit?: AuditData | null;
 }) {
   const { t } = useI18n();
+  if (!appControl && !appLocker && !vbs && !audit) {
+    return <p className="text-sm text-muted-foreground">{t("nodeDetail.hardening.notReported")}</p>;
+  }
   const policies = appControl?.policies ?? null;
   const appLockerActive = appLocker?.collections.some((c) => c.state === "enforced" || c.state === "audit");
-
+  const probeFailed = (error?: string | null): [string, React.ReactNode][] =>
+    error ? [[t("common.status"), <span className="text-muted-foreground" title={error}>{t("nodeDetail.hardening.probeFailed")}</span>]] : [];
+  // One group under another, full width, with full policy and rule names: they are compared between
+  // nodes, often from screenshots, where a cut-off name with a tooltip does not help
   return (
-    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-      <Card>
-        <CardHeader><CardTitle><Puzzle className={INLINE_ICON} aria-hidden="true" />{t("nodeDetail.hardening.appControl")}</CardTitle></CardHeader>
-        <CardContent className="space-y-2">
-          {appControl ? (
-            <>
-              <Row label={t("nodeDetail.hardening.kernelMode")} state={appControl.kernelMode} />
-              <Row label={t("nodeDetail.hardening.userMode")} state={appControl.userMode} />
-              <Row label={t("nodeDetail.hardening.driverBlocklist")} state={appControl.vulnerableDriverBlocklist} title="VulnerableDriverBlocklistEnable" />{/* i18n-ignore */}
-              <div className="pt-2">
-                <p className="text-sm text-muted-foreground mb-1">
-                  {t("nodeDetail.hardening.activePolicies")}{policies ? ` (${policies.length})` : ""}
-                </p>
-                {policies === null ? (
-                  <p className="text-sm text-muted-foreground">{t("nodeDetail.hardening.state.unknown")}</p>
-                ) : policies.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">{t("common.none")}</p>
-                ) : (
-                  <ul className="space-y-1 max-h-64 overflow-y-auto">
-                    {policies.map((p, i) => (
-                      <li key={p.policyId ?? i} className="flex flex-wrap items-center gap-1 text-sm">
-                        <span className={p.name ? "" : "font-mono text-xs"} title={p.policyId ?? undefined}>{p.name || p.policyId}</span>
-                        {p.version && <span className="text-xs text-muted-foreground">{p.version}</span>}
-                        {p.systemPolicy && <Badge variant="outline">{t("nodeDetail.hardening.systemPolicy")}</Badge>}
-                        {p.supplemental === true && <Badge variant="outline">{t("nodeDetail.hardening.supplemental")}</Badge>}
-                        {p.supplemental === false && !p.systemPolicy && <Badge variant="outline">{t("nodeDetail.hardening.base")}</Badge>}
-                        {p.signed && <Badge variant="outline">{t("nodeDetail.hardening.signed")}</Badge>}
-                        {p.enforced === false && <Badge variant="secondary">{t("nodeDetail.hardening.notEnforced")}</Badge>}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {appControl.policySource === "files" && (policies?.length ?? 0) > 0 && (
-                  <p className="text-xs text-muted-foreground pt-1">{t("nodeDetail.hardening.policyFilesOnly")}</p>
-                )}
-              </div>
-              <ErrorNote error={appControl.error} />
-            </>
-          ) : (
-            <p className="text-muted-foreground">{t("nodeDetail.noData")}</p>
-          )}
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader><CardTitle><ClipboardList className={INLINE_ICON} aria-hidden="true" />AppLocker</CardTitle></CardHeader>{/* i18n-ignore */}
-        <CardContent className="space-y-2">
-          {appLocker ? (
-            <>
-              {appLocker.collections.map((c) => (
-                <div key={c.type} className="flex justify-between items-center gap-4">
-                  <span className="text-muted-foreground" title={c.mode ? `EnforcementMode = ${c.mode}` : undefined}>{/* i18n-ignore */}
-                    {t(`nodeDetail.hardening.collection.${c.type}`)}
-                  </span>
-                  <span className="flex items-center gap-2">
-                    {(c.ruleCount ?? 0) > 0 && (
-                      <span className="text-xs text-muted-foreground">{t("nodeDetail.hardening.rules", { count: c.ruleCount ?? 0 })}</span>
-                    )}
-                    <StateBadge state={c.state} />
-                  </span>
-                </div>
-              ))}
-              <div className="flex justify-between items-center gap-4 pt-2">
-                <span className="text-muted-foreground" title="AppIDSvc">{t("nodeDetail.hardening.appIdSvc")}</span>{/* i18n-ignore */}
-                {appLocker.appIdSvc === "running" ? (
-                  <Badge>{t("common.active")}</Badge>
-                ) : appLocker.appIdSvc === "stopped" ? (
-                  <Badge variant="secondary">{t("common.inactive")}</Badge>
-                ) : (
-                  <StateBadge state="unknown" />
-                )}
-              </div>
-              {appLockerActive && appLocker.appIdSvc === "stopped" && (
-                <p className="text-xs text-amber-600 dark:text-amber-400">{t("nodeDetail.hardening.appIdSvcStopped")}</p>
-              )}
-              <ErrorNote error={appLocker.error} />
-            </>
-          ) : (
-            <p className="text-muted-foreground">{t("nodeDetail.noData")}</p>
-          )}
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader><CardTitle><BrickWall className={INLINE_ICON} aria-hidden="true" />{t("nodeDetail.hardening.vbs")}</CardTitle></CardHeader>
-        <CardContent className="space-y-2">
-          {vbs ? (
-            <>
-              <Row label={t("nodeDetail.hardening.vbsStatus")} state={vbs.status} />
-              {VBS_SERVICES.map((service) => (
-                <Row key={service} label={t(`nodeDetail.hardening.service.${service}`)} state={vbs.services?.[service]} />
-              ))}
-              <ErrorNote error={vbs.error} />
-            </>
-          ) : (
-            <p className="text-muted-foreground">{t("nodeDetail.noData")}</p>
-          )}
-        </CardContent>
-      </Card>
-
-      <Card data-testid="node-audit">
-        <CardHeader><CardTitle><ScrollText className={INLINE_ICON} aria-hidden="true" />{t("nodeDetail.hardening.audit.title")}</CardTitle></CardHeader>
-        <CardContent className="space-y-2">
-          {audit ? (
-            <>
-              <Row label={t("nodeDetail.hardening.audit.processCreation")} title="Audit Process Creation (4688)" // i18n-ignore
-                state={audit.processCreation === true ? "on" : audit.processCreation === false ? "off" : "unknown"} />
-              <Row label={t("nodeDetail.hardening.audit.commandLine")} title="ProcessCreationIncludeCmdLine_Enabled" // i18n-ignore
-                state={audit.commandLine === true ? "on" : audit.commandLine === false ? "off" : "unknown"} />
-              <div className="flex justify-between items-center gap-4 pt-2">
-                <span className="text-muted-foreground">{t("nodeDetail.hardening.audit.source")}</span>
-                <span className="text-sm text-right">
-                  {audit.processMonitorSource ? t(`nodeDetail.hardening.audit.sources.${audit.processMonitorSource}`) : t("nodeDetail.hardening.audit.sources.off")}
-                </span>
-              </div>
-              {audit.processMonitorSource && audit.processMonitorSource !== "audit4688" && (
-                <p className="text-xs text-muted-foreground">{t("nodeDetail.hardening.audit.hint")}</p>
-              )}
-            </>
-          ) : (
-            <p className="text-muted-foreground">{t("nodeDetail.noData")}</p>
-          )}
-        </CardContent>
-      </Card>
+    <div className="space-y-9" data-testid="app-control-groups">
+      <FactGroup wrap title={t("nodeDetail.hardening.appControl")} items={appControl ? [
+        [t("nodeDetail.hardening.kernelMode"), <State state={appControl.kernelMode} />],
+        [t("nodeDetail.hardening.userMode"), <State state={appControl.userMode} />],
+        [t("nodeDetail.hardening.driverBlocklist"), <span title="VulnerableDriverBlocklistEnable"><State state={appControl.vulnerableDriverBlocklist} /></span>], // i18n-ignore
+        [`${t("nodeDetail.hardening.activePolicies")}${policies ? ` (${policies.length})` : ""}`,
+          policies === null ? <span className="text-muted-foreground">{t("nodeDetail.hardening.state.unknown")}</span>
+            : policies.length === 0 ? t("common.none") : null],
+        ...(policies ?? []).map((p): [string, React.ReactNode] => [
+          p.name || p.policyId || "-",
+          [p.version,
+           p.systemPolicy ? t("nodeDetail.hardening.systemPolicy") : null,
+           p.supplemental === true ? t("nodeDetail.hardening.supplemental") : null,
+           p.supplemental === false && !p.systemPolicy ? t("nodeDetail.hardening.base") : null,
+           p.signed ? t("nodeDetail.hardening.signed") : null,
+           p.enforced === false ? t("nodeDetail.hardening.notEnforced") : null].filter(Boolean).join(" · ") || "-",
+        ]),
+        ...(appControl.policySource === "files" && (policies?.length ?? 0) > 0
+          ? [["", <span className="text-xs text-muted-foreground">{t("nodeDetail.hardening.policyFilesOnly")}</span>] as [string, React.ReactNode]] : []),
+        ...probeFailed(appControl.error),
+      ] : [[t("common.status"), t("nodeDetail.noData")]]} />
+      <FactGroup wrap title="AppLocker" items={appLocker ? [ // i18n-ignore
+        ...appLocker.collections.map((c): [string, React.ReactNode] => [
+          t(`nodeDetail.hardening.collection.${c.type}`),
+          <span title={c.mode ? `EnforcementMode = ${c.mode}` : undefined}>{/* i18n-ignore */}
+            <State state={c.state} />
+            {(c.ruleCount ?? 0) > 0 && <span className="text-muted-foreground"> · {t("nodeDetail.hardening.rules", { count: c.ruleCount ?? 0 })}</span>}
+          </span>,
+        ]),
+        [t("nodeDetail.hardening.appIdSvc"), appLocker.appIdSvc === "running" ? <StateText tone="good">{t("common.active")}</StateText>
+          : appLocker.appIdSvc === "stopped"
+            ? <StateText tone={appLockerActive ? "warn" : undefined}>{t("common.inactive")}{appLockerActive ? ` – ${t("nodeDetail.hardening.appIdSvcStopped")}` : ""}</StateText>
+            : <State state="unknown" />],
+        ...probeFailed(appLocker.error),
+      ] : [[t("common.status"), t("nodeDetail.noData")]]} />
+      <FactGroup wrap title={t("nodeDetail.hardening.vbs")} items={vbs ? [
+        [t("nodeDetail.hardening.vbsStatus"), <State state={vbs.status} />],
+        ...VBS_SERVICES.map((service): [string, React.ReactNode] => [t(`nodeDetail.hardening.service.${service}`), <State state={vbs.services?.[service]} />]),
+        ...probeFailed(vbs.error),
+      ] : [[t("common.status"), t("nodeDetail.noData")]]} />
+      {/* process creation auditing (4688) and where the process monitor gets its events from */}
+      <div data-testid="node-audit" className="min-w-0">
+        <FactGroup wrap title={t("nodeDetail.hardening.audit.title")} items={audit ? [
+          [t("nodeDetail.hardening.audit.processCreation"),
+            <span title="Audit Process Creation (4688)"><State state={audit.processCreation === true ? "on" : audit.processCreation === false ? "off" : "unknown"} /></span>], // i18n-ignore
+          [t("nodeDetail.hardening.audit.commandLine"),
+            <span title="ProcessCreationIncludeCmdLine_Enabled"><State state={audit.commandLine === true ? "on" : audit.commandLine === false ? "off" : "unknown"} /></span>], // i18n-ignore
+          [t("nodeDetail.hardening.audit.source"), <>
+            {audit.processMonitorSource ? t(`nodeDetail.hardening.audit.sources.${audit.processMonitorSource}`) : t("nodeDetail.hardening.audit.sources.off")}
+            {audit.processMonitorSource && audit.processMonitorSource !== "audit4688" && (
+              <span className="text-muted-foreground"> · {t("nodeDetail.hardening.audit.hint")}</span>
+            )}
+          </>],
+        ] : [[t("common.status"), t("nodeDetail.noData")]]} />
+      </div>
     </div>
   );
 }

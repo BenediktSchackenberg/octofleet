@@ -20,7 +20,7 @@ test('Node page: "Reboot required" clears when the node reports after a reboot; 
   await page.evaluate(() => localStorage.setItem('locale', 'en'));
   await page.reload({ waitUntil: 'domcontentloaded' });
   // System info: last boot (UTC from the Linux agent) next to the uptime
-  const lastBoot = page.locator('div.flex.justify-between').filter({ hasText: 'Last boot' });
+  const lastBoot = page.locator('dl > div').filter({ has: page.locator('dt', { hasText: 'Last boot' }) });
   await expect(lastBoot).toContainText('2026');
   await expect(page.getByText('10d 0h 30m')).toBeVisible();
 
@@ -46,7 +46,7 @@ test('Node page: Windows node shows its last boot and uptime', async ({ page, re
   await page.goto(`/nodes/${hostname}`, { waitUntil: 'domcontentloaded' });
   await page.evaluate(() => localStorage.setItem('locale', 'en'));
   await page.reload({ waitUntil: 'domcontentloaded' });
-  const lastBoot = page.locator('div.flex.justify-between').filter({ hasText: 'Last boot' });
+  const lastBoot = page.locator('dl > div').filter({ has: page.locator('dt', { hasText: 'Last boot' }) });
   await expect(lastBoot).toContainText('11/15/2026');
   await expect(lastBoot).toContainText(/(16|04):25/);
   await expect(page.getByText('10d 4h 33m')).toBeVisible();

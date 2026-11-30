@@ -8,12 +8,14 @@ import os
 import re
 from datetime import datetime, timedelta
 from typing import Any, Dict, Optional
+from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 import msrc
 import vulnerability_cache
+import vulnerability_fixes
 from auth import CurrentUser, require_user_permission
 from dependencies import get_pool, verify_api_key
 from remediation import RemediationEngine
@@ -180,15 +182,43 @@ async def update_vulnerabilities(unit: str, unit_version: str, _: str = Depends(
     """CVEs of one update (as listed by by-software) across all nodes, each with the number of nodes
     it affects (`affected_nodes`)."""
     vulnerabilities = await get_update_vulnerabilities(get_pool(), unit, unit_version)
-    return {"vulnerabilities": vulnerabilities, "count": len(vulnerabilities)}
+    # whether the nodes are offered the fix now: per CVE and for the update (vulnerability_fixes)
+    async with get_pool().acquire() as conn:
+        offers = await vulnerability_fixes.update_offers(conn, unit, unit_version)
+        totals = await vulnerability_fixes.apply_offers(conn, unit, unit_version, vulnerabilities, offers)
+    return {"vulnerabilities": vulnerabilities, "count": len(vulnerabilities), **totals}
 
 
 @router.get("/api/v1/vulnerabilities/by-software/nodes", dependencies=[Depends(require_user_permission("vulnerabilities:read"))])
 async def update_nodes(unit: str, unit_version: str, limit: int = Query(100, ge=1, le=1000),
                        offset: int = Query(0, ge=0), _: str = Depends(verify_api_key)):
     """The nodes one update's CVEs affect: `total` and one page by hostname, each with how many of the
-    update's CVEs it has (`cves`)."""
-    return await get_update_nodes(get_pool(), unit, unit_version, limit, offset)
+    update's CVEs it has (`cves`), the version its package manager offers now (`offered_version`, or
+    null) and how many of the update's CVEs that version fixes (`fixes`)."""
+    page = await get_update_nodes(get_pool(), unit, unit_version, limit, offset)
+    if page["nodes"]:
+        cves = await get_update_vulnerabilities(get_pool(), unit, unit_version)
+        async with get_pool().acquire() as conn:
+            offers = await vulnerability_fixes.update_offers(conn, unit, unit_version)
+            best = await vulnerability_fixes.fixes_by_node(conn, unit, unit_version, cves, offers,
+                                                         [UUID(n["node_id"]) for n in page["nodes"]])
+        for node in page["nodes"]:
+            offered, fixes = best.get(UUID(node["node_id"]), (None, 0))
+            node["offered_version"], node["fixes"] = offered, fixes
+    return page
+
+
+@router.get("/api/v1/vulnerabilities/fix-offered", dependencies=[Depends(require_user_permission("vulnerabilities:read"))])
+async def fix_offered(limit: int = Query(20, ge=1, le=200), _: str = Depends(verify_api_key)):
+    """Vulnerable updates the nodes are offered an update for now (their package manager would install
+    it): `nodes` (distinct nodes), `updates` (how many) and the `limit` with the most CVEs, as in
+    by-software plus `update_offered_nodes`. Whether the offered version fixes each CVE: by-software/cves.
+    Cached for a minute; `stale` when the query timed out and the last answer is returned (503 without one)."""
+    async with get_pool().acquire() as conn:
+        try:
+            return await vulnerability_fixes.fleet_offers(conn, limit)
+        except vulnerability_fixes.FleetOffersUnavailable:
+            raise HTTPException(status_code=503, detail="Fix offered: the fleet query took too long; try again later")
 
 
 @router.get("/api/v1/vulnerabilities/cves", dependencies=[Depends(require_user_permission("vulnerabilities:read"))])

@@ -2,6 +2,39 @@
 
 Automated E2E tests using Playwright.
 
+## Self-contained regression checks
+
+The PR regression suite starts its own frontend on `127.0.0.1:3107` and intercepts every
+API request with fixtures. It needs no running fleet, account, agent or backend:
+
+```bash
+cd frontend
+npm ci
+npx playwright install chromium
+npm run test:regressions
+```
+
+It checks node-ID selection, CVE pagination beyond 1,000 entries, filter resets,
+retrying a failed page, and Windows/Linux performance bookmarks.
+
+Backend unit and database regressions run with Python 3.12 and a disposable TimescaleDB
+instance. Set `TEST_DATABASE_URL` to that instance (the existing database tests create
+temporary databases, so the test user needs `CREATEDB`), then run:
+
+```bash
+pip install -r backend/requirements.txt pytest
+cd backend
+JWT_SECRET=regression-tests-only python -m pytest tests -q
+```
+
+Without `TEST_DATABASE_URL`, database tests are skipped. The new fix-offer tests use
+connection-local temporary tables and cover kernel image flavours and exact node/CVE
+membership. `.github/workflows/regressions.yml` runs both suites on pull requests;
+the Windows workflow runs TPM schema, security values, LAPS and event-log checks.
+
+The combined PR review and its validation limits are recorded in
+[PR-REVIEW-2026-11-30.md](PR-REVIEW-2026-11-30.md).
+
 ## Quick Start
 
 ```bash

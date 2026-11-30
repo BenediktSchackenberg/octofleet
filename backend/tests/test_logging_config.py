@@ -185,6 +185,15 @@ class ComponentTests(unittest.TestCase):
             if not module.startswith("uvicorn"):
                 self.assertTrue(os.path.exists(os.path.join(here, *module.split(".")) + ".py"), module)
 
+    def test_retention_setting_changes_log_as_retention(self):
+        # the route lives in routers.monitoring_mgmt ([Alerts]); its line belongs with the purge lines
+        here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(here, "routers", "monitoring_mgmt.py"), encoding="utf-8") as f:
+            source = f.read()
+        self.assertIn('retention.logger.info("retention %s changed by', source)
+        self.assertNotIn('    logger.info("retention %s changed by', source)
+        self.assertEqual(lc.tag_of("retention"), ("Retention", "retention: "))
+
     def test_level_per_component(self):
         lc.apply({**lc.DEFAULTS, "components": {"Jobs": "debug", "Remediation": "error"}}, quiet=True)
         self.assertTrue(lc.component("Jobs").isEnabledFor(logging.DEBUG))

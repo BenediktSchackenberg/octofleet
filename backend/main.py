@@ -64,8 +64,10 @@ import agent_wait
 import alert_notify
 import audit_query
 import event_counts
+import event_recurring
 import event_search
 import eventlog_store
+import eventlog_summary
 import job_failures
 import job_types
 import json_columns
@@ -107,6 +109,7 @@ from routers.baselines import router as baselines_router
 from routers.content_lifecycle import router as content_lifecycle_router
 from routers.dashboard import router as dashboard_router
 from routers.deployments import router as deployments_router
+from routers.events_recurring import router as events_recurring_router
 from routers.groups import router as groups_router
 from routers.hardware import router as hardware_router
 from routers.inventory import ensure_schema as ensure_inventory_schema
@@ -186,6 +189,10 @@ async def lifespan(app: FastAPI):
         # the live view's process details (command line, hosted services): nullable, no rewrite
         await conn.execute("ALTER TABLE node_processes ADD COLUMN IF NOT EXISTS command_line text")
         await conn.execute("ALTER TABLE node_processes ADD COLUMN IF NOT EXISTS services text[]")
+        # the peaks of the agent's samples between two reports (nullable: older agents and the Linux agent
+        # send none; TimescaleDB adds nullable columns to compressed hypertables without a rewrite)
+        await conn.execute("ALTER TABLE node_metrics ADD COLUMN IF NOT EXISTS cpu_max real")
+        await conn.execute("ALTER TABLE node_metrics ADD COLUMN IF NOT EXISTS ram_max real")
     await ensure_patches_schema(db_pool)
     await password_policy.ensure_schema(db_pool)
     await vulnerability.ensure_schema(db_pool)
@@ -195,6 +202,7 @@ async def lifespan(app: FastAPI):
     await retention.apply_on_startup(db_pool)
     await monitoring_defaults.ensure_schema(db_pool)
     await event_counts.ensure_schema(db_pool)
+    await event_recurring.ensure_schema(db_pool)
     async with db_pool.acquire() as conn:
         await eventlog_store.ensure_schema(conn)
     await pending_registration.ensure_schema(db_pool)
@@ -223,6 +231,9 @@ async def lifespan(app: FastAPI):
         await event_search.ensure_indexes(db_pool)
         await eventlog_store.maintain(db_pool)
     event_index_task = asyncio.create_task(eventlog_maintenance())
+    # Daily counts of the event log for the Events page's Recurring view (past days; it waits for the
+    # time index itself)
+    eventlog_counts_task = asyncio.create_task(eventlog_summary.upkeep_loop(db_pool))
     
     # Existing databases need the session version used to revoke old access tokens.
     async with db_pool.acquire() as conn:
@@ -288,6 +299,7 @@ async def lifespan(app: FastAPI):
     json_columns_task.cancel()
     run_kind_task.cancel()
     event_index_task.cancel()
+    eventlog_counts_task.cancel()
     vulnerability_cache_task.cancel()
     msrc_task.cancel()
     linux_approval_task.cancel()
@@ -441,6 +453,7 @@ app.include_router(baselines_router)
 app.include_router(services_mgmt_router)
 app.include_router(reports_router)
 app.include_router(monitoring_mgmt_router)
+app.include_router(events_recurring_router)
 app.include_router(terminal_router)
 app.include_router(packages_mgmt_router)
 app.include_router(agent_releases_router)
@@ -2904,12 +2917,14 @@ async def receive_live_data(request: Request, data: Dict[str, Any], db: asyncpg.
         metrics = data.get("metrics", {})
         if metrics:
             await conn.execute("""
-                INSERT INTO node_metrics (time, node_id, cpu_percent, ram_percent, disk_percent)
-                VALUES ($1, $2, $3, $4, $5)
-            """, now, node_uuid, 
+                INSERT INTO node_metrics (time, node_id, cpu_percent, ram_percent, disk_percent, cpu_max, ram_max)
+                VALUES ($1, $2, $3, $4, $5, $6, $7)
+            """, now, node_uuid,
                 metrics.get("cpuPercent"),
                 metrics.get("memoryPercent"),
-                metrics.get("diskPercent")
+                metrics.get("diskPercent"),
+                _percent(metrics.get("cpuMaxPercent")),
+                _percent(metrics.get("memoryMaxPercent")),
             )
         
         # Store processes: the push's list replaces the node's previous one. The live view and the
@@ -2980,6 +2995,13 @@ async def receive_live_data(request: Request, data: Dict[str, Any], db: asyncpg.
         }
 
 
+def _percent(value):
+    """A percentage from an agent: a number from 0 to 100, else None (never trusted as is)"""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value) if 0 <= value <= 100 else None
+
+
 @app.get("/api/v1/nodes/{node_id}/metrics/history", dependencies=[Depends(require_user_permission("nodes:read"))])
 async def get_metrics_history(
     node_id: str, 
@@ -3024,6 +3046,9 @@ async def get_metrics_history(
                 time_bucket('{bucket}', time) as bucket,
                 AVG(cpu_percent) as cpu,
                 AVG(ram_percent) as memory,
+                -- the peak in the bucket: the agents' sampled maximum, else (older agents, Linux) the highest value
+                MAX(COALESCE(cpu_max, cpu_percent)) as cpu_max,
+                MAX(COALESCE(ram_max, ram_percent)) as memory_max,
                 AVG(disk_percent) as disk,
                 AVG(network_in_mb) as net_in,
                 AVG(network_out_mb) as net_out
@@ -3044,6 +3069,8 @@ async def get_metrics_history(
                     "timestamp": row['bucket'].isoformat(),
                     "cpu": round(row['cpu'], 1) if row['cpu'] else None,
                     "memory": round(row['memory'], 1) if row['memory'] else None,
+                    "cpuMax": round(row['cpu_max'], 1) if row['cpu_max'] is not None else None,
+                    "memoryMax": round(row['memory_max'], 1) if row['memory_max'] is not None else None,
                     "disk": round(row['disk'], 1) if row['disk'] else None,
                     "netIn": round(row['net_in'], 2) if row['net_in'] else None,
                     "netOut": round(row['net_out'], 2) if row['net_out'] else None
@@ -5383,6 +5410,12 @@ CIS_TEMPLATES = {
             {"rule_name": "NTLMv2 Required", "rule_type": "registry",
              "expected_value": {"key_path": r"HKLM\SYSTEM\CurrentControlSet\Control\Lsa", "value_name": "LmCompatibilityLevel", "expected": "3", "operator": "gte"},
              "severity": "critical", "remediation_action": {"type": "run_command", "command": "Set-ItemProperty -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Lsa' -Name LmCompatibilityLevel -Value 5"}},
+            # CIS Benchmark, Windows LAPS section: the password is backed up (1 Microsoft Entra ID, 2 Active Directory). The
+            # Group Policy root; a node managed by Intune has its policy under the CSP root - the node's
+            # Security tab shows either (LAPS)
+            {"rule_name": "Windows LAPS Password Backup Configured (Group Policy)", "rule_type": "registry",
+             "expected_value": {"key_path": r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\LAPS", "value_name": "BackupDirectory", "expected": "1", "operator": "gte"},
+             "severity": "high", "remediation_action": {"type": "none"}},
             {"rule_name": "Windows Defender / Antivirus Present", "rule_type": "software",
              "expected_value": {"package": "Windows Defender", "operator": "installed"},
              "severity": "critical", "remediation_action": {"type": "run_command", "command": "try { Install-WindowsFeature -Name Windows-Defender -ErrorAction Stop } catch { Add-WindowsCapability -Online -Name 'Microsoft.Windows.Defender~~~~' -ErrorAction Stop }"}},
@@ -5409,6 +5442,12 @@ CIS_TEMPLATES = {
             {"rule_name": "Windows Firewall Domain Profile ON", "rule_type": "registry",
              "expected_value": {"key_path": r"HKLM\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\DomainProfile", "value_name": "EnableFirewall", "expected": "1", "operator": "eq"},
              "severity": "critical", "remediation_action": {"type": "run_command", "command": "Set-NetFirewallProfile -Profile Domain -Enabled True"}},
+            # CIS Benchmark, Windows LAPS section: the password is backed up (1 Microsoft Entra ID, 2 Active Directory). The
+            # Group Policy root; a node managed by Intune has its policy under the CSP root - the node's
+            # Security tab shows either (LAPS)
+            {"rule_name": "Windows LAPS Password Backup Configured (Group Policy)", "rule_type": "registry",
+             "expected_value": {"key_path": r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\LAPS", "value_name": "BackupDirectory", "expected": "1", "operator": "gte"},
+             "severity": "high", "remediation_action": {"type": "none"}},
             {"rule_name": "Microsoft Edge or Approved Browser Installed", "rule_type": "software",
              "expected_value": {"package": "Microsoft Edge", "operator": "installed"},
              "severity": "medium", "remediation_action": {"type": "install_package", "package": "microsoft-edge"}},

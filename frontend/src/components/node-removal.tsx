@@ -36,6 +36,10 @@ interface Props {
   hostname: string;
   removal: NodeRemovalInfo;
   onChanged: () => void;
+  /** opened from elsewhere (a menu): pass open/onOpenChange, and trigger={false} for no button */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  trigger?: boolean;
 }
 
 /** Typing the hostname confirms a destructive action. */
@@ -50,9 +54,11 @@ function HostnameConfirm({ hostname, value, onChange }: { hostname: string; valu
 }
 
 /** "Remove node…" button and dialog: uninstall the agent, optionally delete the node afterwards. */
-export function RemoveNodeButton({ nodeId, hostname, onChanged }: Props) {
+export function RemoveNodeButton({ nodeId, hostname, onChanged, open: openProp, onOpenChange, trigger = true }: Props) {
   const { t } = useI18n();
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = openProp ?? ownOpen;
+  const setOpen = onOpenChange ?? setOwnOpen;
   const [deleteAfter, setDeleteAfter] = useState(false);
   const [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState(false);
@@ -98,9 +104,11 @@ export function RemoveNodeButton({ nodeId, hostname, onChanged }: Props) {
 
   return (
     <>
-      <Button variant="outline" className="bg-red-500/10 border-red-500 text-red-500 hover:bg-red-500/20" onClick={() => setOpen(true)}>
-        <Trash2 className="h-4 w-4 mr-1" /> {t("nodes.removal.button")}
-      </Button>
+      {trigger && (
+        <Button variant="outline" size="sm" className="border-red-500/60 text-red-500 hover:bg-red-500/10" onClick={() => setOpen(true)}>
+          <Trash2 aria-hidden="true" />{t("nodes.removal.button")}
+        </Button>
+      )}
       <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) setConfirm(""); }}>
         <DialogContent>
           <DialogHeader>

@@ -13,5 +13,6 @@
     <Compile Include="../../src/OctofleetAgent.Service/EventBuffer.cs" Link="EventBuffer.cs" />
     <!-- The service change monitor's comparison of two snapshots -->
     <Compile Include="../../src/OctofleetAgent.Service/Security/ServiceDiff.cs" Link="ServiceDiff.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/Security/ProcessOrigin.cs" Link="ProcessOrigin.cs" />
   </ItemGroup>
 </Project>

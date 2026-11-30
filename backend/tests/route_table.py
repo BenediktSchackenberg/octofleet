@@ -30,5 +30,7 @@ def websocket_routes(app):
     """The app's websocket routes, including those of included routers (see api_routes)."""
     if iter_route_contexts is None:
         return [route for route in app.routes if isinstance(route, APIWebSocketRoute)]
-    return [context for context in iter_route_contexts(app.routes)
+    # Included WebSockets have their prefixed runtime route in starlette_route.
+    # The HTTP-only context.path is empty on recent FastAPI versions.
+    return [getattr(context, "starlette_route", None) or context for context in iter_route_contexts(app.routes)
             if isinstance(context.original_route, APIWebSocketRoute)]

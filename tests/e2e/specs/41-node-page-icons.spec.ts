@@ -29,14 +29,26 @@ test('Node page: tabs and sub-pages use icons instead of emojis', async ({ page,
   const tabs = page.getByRole('tablist').first().getByRole('tab');  // the page's tabs, not a tab's own
   await expect(tabs.first()).toBeVisible();
   const tabCount = await tabs.count();
-  expect(tabCount).toBe(10);  // Browser, Timeline and Monitoring are sections of other tabs
+  expect(tabCount).toBe(8);  // Linux node: no Events tab; Hardware and Network are sections of Overview
   for (let i = 0; i < tabCount; i++) await expect(tabs.nth(i).locator('svg')).toHaveCount(1);
-  // two rows on purpose: Software starts a line of its own at the left edge, below the whole first row
-  // (each row may wrap within itself on narrow screens)
-  const box = async (name: RegExp) => (await page.getByRole('tab', { name }).boundingBox())!;
-  const [overview, events, software] = [await box(/^Overview/), await box(/^Events/), await box(/^Software/)];
-  expect(software.y).toBeGreaterThan(events.y);
-  expect(Math.round(software.x)).toBe(Math.round(overview.x));
+  // one row of tabs on a usual desktop width (menu and fleet tree take ~480 px with padding; with the
+  // Sensors tab the row wraps below ~1500 px)
+  await page.setViewportSize({ width: 1600, height: 900 });
+  const tops = new Set(await Promise.all(Array.from({ length: tabCount }, async (_, i) => Math.round((await tabs.nth(i).boundingBox())!.y))));
+  expect(tops.size).toBe(1);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  // header: the remote tools in one menu, the rarer actions behind "More actions" (move to group: a
+  // second view with the groups)
+  await page.getByRole('button', { name: 'Remote' }).click();
+  await expect(page.getByRole('menuitem')).toHaveCount(2);  // Shell, Screen
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menuitem')).toHaveCount(0);
+  await page.getByRole('button', { name: 'More actions' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Run command or script…' })).toBeVisible();
+  await page.getByRole('menuitem', { name: 'Move to group' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Run command or script…' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menuitem')).toHaveCount(0);
   const search = page.getByRole('button', { name: 'Search for updates' });
   await expect(search).toBeVisible();
   await expect(search.locator('svg')).toHaveCount(1);
@@ -44,13 +56,16 @@ test('Node page: tabs and sub-pages use icons instead of emojis', async ({ page,
   await noEmoji(page);
 
   // retired tabs: old links open the tab that holds their content now, and the URL follows
-  for (const [old, tab, heading] of [['monitoring', 'Security', 'Security sensors'], ['browser', 'Security', 'Browsers'],
-                                     ['history', 'Hardware', null]] as const) {
+  for (const [old, tab, heading] of [['monitoring', 'Sensors', 'Event sensors'], ['browser', 'Security', 'Browsers'],
+                                     ['history', 'Overview', null], ['hardware', 'Overview', null],
+                                     ['network', 'Overview', null]] as const) {
     await page.goto(`/nodes/${hostname}?tab=${old}`, { waitUntil: 'domcontentloaded' });
     await expect(page.getByRole('tab', { name: tab, exact: true })).toHaveAttribute('aria-selected', 'true');
-    await expect(page).toHaveURL(new RegExp(`tab=${tab.toLowerCase()}`));
-    if (heading === 'Security sensors') await expect(page.getByRole('heading', { name: heading })).toBeVisible();
-    if (heading === 'Browsers') await expect(page.getByRole('heading', { name: heading })).toHaveCount(0);  // Linux node, no browser data
+    // the default tab is not written to the URL
+    if (tab === 'Overview') await expect(page).not.toHaveURL(/tab=/);
+    else await expect(page).toHaveURL(new RegExp(`tab=${tab.toLowerCase()}`));
+    if (heading === 'Event sensors') await expect(page.getByRole('heading', { name: heading })).toBeVisible();
+    if (heading === 'Browsers') await expect(page.getByRole('heading', { name: heading })).toHaveCount(0);  // browser data is not shown any more
   }
 
   // Services tab: the card title

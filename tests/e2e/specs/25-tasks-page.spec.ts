@@ -42,7 +42,7 @@ test('Tasks page: failed jobs per node and type, resolved by a later success; jo
   await expect(row).toContainText('Could not get lock');
   await expect(row).toContainText('failing since');
   await expect(row).toContainText('min ago');
-  await expect(row.getByRole('link', { name: 'Open' })).toHaveAttribute('href', `/jobs/${failedId}`);
+  await expect(row.getByRole('link', { name: 'Script' })).toHaveAttribute('href', `/jobs/${failedId}`);
   await expect(page.getByText(okName)).toHaveCount(0);
 
   // the dashboard counts like the Tasks page and links to its jobs filter
@@ -52,7 +52,7 @@ test('Tasks page: failed jobs per node and type, resolved by a later success; jo
 
   // the jobs page with ?status=failed: only failed jobs (the status filter is set)
   await page.goto('/jobs?status=failed', { waitUntil: 'domcontentloaded' });
-  await expect(page.getByLabel('Status')).toHaveValue('failed');
+  await expect(page.getByRole('tab', { name: /^Failed/ })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByText(failedName).first()).toBeVisible();
   await expect(page.getByText(okName)).toHaveCount(0);
   // the sidebar badge next to Jobs (shown in the Deploy area) says what it counts

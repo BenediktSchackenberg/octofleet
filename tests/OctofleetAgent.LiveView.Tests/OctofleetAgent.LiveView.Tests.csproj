@@ -9,5 +9,7 @@
   <ItemGroup>
     <!-- Compile only the log tail reader: never start the service. -->
     <Compile Include="../../src/OctofleetAgent.Service/AgentLogTail.cs" Link="AgentLogTail.cs" />
+    <!-- The average/maximum window and the CPU busy share of the live data (the system calls are not run) -->
+    <Compile Include="../../src/OctofleetAgent.Service/SystemSampler.cs" Link="SystemSampler.cs" />
   </ItemGroup>
 </Project>

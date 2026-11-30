@@ -47,8 +47,8 @@ function parseSampling(s: unknown): Record<string, unknown> {
   return s && typeof s === "object" ? (s as Record<string, unknown>) : {};
 }
 
-/** Performance data interval limits (backend monitoring_defaults: 10-3600 s, 300 s when set nowhere) */
-const PERF_MIN = 10, PERF_MAX = 3600, PERF_DEFAULT = 300;
+/** Performance data interval limits (backend monitoring_defaults: 10-3600 s, 60 s when set nowhere) */
+const PERF_MIN = 10, PERF_MAX = 3600, PERF_DEFAULT = 60;
 const perfValid = (v: string) => v.trim() === "" || (/^\d+$/.test(v.trim()) && +v >= PERF_MIN && +v <= PERF_MAX);
 
 function parsePaths(p: unknown): string[] {

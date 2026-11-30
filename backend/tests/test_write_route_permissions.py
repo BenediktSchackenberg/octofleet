@@ -92,6 +92,7 @@ ADMIN_ROUTES = (
     ("POST", "/api/v1/alert-channels", "alerts:write"),
     ("POST", "/api/v1/alert-rules", "alerts:write"),
     ("POST", f"/api/v1/jobs/instances/{ID}/retry", "jobs:execute"),
+    ("POST", f"/api/v1/jobs/{ID}/retry-failed", "jobs:execute"),
     ("POST", f"/api/v1/jobs/{ID}/parse-eventlog", "jobs:create"),
     ("POST", "/api/v1/enrollment-tokens", "settings:write"),
     ("DELETE", f"/api/v1/live/{ID}", "nodes:read"),

@@ -82,3 +82,35 @@ def test_windows_app_control_applocker_and_vbs_round_trip():
     assert data["appLocker"]["appIdSvc"] == "running"
     assert data["vbs"]["status"] == "running"
     assert data["vbs"]["services"] == {"credentialGuard": "notRunning", "hvci": "running", "systemGuard": "off"}
+
+
+def test_windows_laps_policy_round_trip_without_a_password():
+    """The agent's LAPS policy (registry only) is stored normalised: known keys and types only - a password
+    or other unknown key the agent might send is dropped."""
+    node_id = f"inventory-{uuid.uuid4().hex}"
+    headers = {"X-API-Key": os.environ["INVENTORY_API_KEY"]}
+    user_headers = {"Authorization": f"Bearer {os.environ['TEST_ADMIN_TOKEN']}"}
+    laps = {"state": "windowsLapsAd", "policySource": "gpo", "backupDirectory": 2, "passwordAgeDays": 30,
+            "passwordComplexity": 4, "passwordLength": 16, "adPasswordEncryptionEnabled": True,
+            "administratorAccountName": None, "postAuthenticationActions": 3, "legacyPolicy": True,
+            "legacyIgnored": True, "legacyCseInstalled": False, "password": "must-not-be-stored"}
+    pushed = requests.post(f"{API_URL}/api/v1/inventory/full", json={"hostname": node_id, "nodeId": node_id,
+                                                                      "security": {"laps": laps}},
+                           headers=headers, timeout=15)
+    assert pushed.status_code == 200, pushed.text
+    assert "security" in pushed.json()["submitted"], pushed.text
+
+    response = requests.get(f"{API_URL}/api/v1/inventory/security/{node_id}", headers=user_headers, timeout=10)
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]["laps"]
+    assert (data["state"], data["policySource"], data["backupDirectory"]) == ("windowsLapsAd", "gpo", 2)
+    assert (data["passwordAgeDays"], data["passwordLength"], data["adPasswordEncryptionEnabled"]) == (30, 16, True)
+    assert data["legacyIgnored"] is True and data["administratorAccountName"] is None
+    assert "password" not in data and "must-not-be-stored" not in response.text
+
+    # an agent without LAPS (older version): null
+    other = f"inventory-{uuid.uuid4().hex}"
+    requests.post(f"{API_URL}/api/v1/inventory/full", json={"hostname": other, "nodeId": other,
+                  "security": {"firewall": {"profiles": []}}}, headers=headers, timeout=15)
+    older = requests.get(f"{API_URL}/api/v1/inventory/security/{other}", headers=user_headers, timeout=10).json()["data"]
+    assert older["laps"] is None

@@ -35,6 +35,27 @@ async def wait_and_notify(hub, keys, kinds, notify_args, timeout=5.0, delay=0.05
 
 
 class HubTest(unittest.TestCase):
+    def test_waiter_can_unregister_while_notify_wakes_it(self):
+        hub = AgentWaitHub()
+        delivered = []
+
+        class FinishingWaiter:
+            kinds = {"jobs"}
+
+            def __init__(self):
+                self.reasons = set()
+
+            def wake(self):
+                delivered.append(self)
+                hub._waiters["NODE-A"].remove(self)
+
+        first, second = FinishingWaiter(), FinishingWaiter()
+        hub._waiters["NODE-A"] = {first, second}
+        hub.notify("NODE-A", "jobs")
+        self.assertEqual(set(delivered), {first, second})
+        self.assertEqual(first.reasons, {"jobs"})
+        self.assertEqual(second.reasons, {"jobs"})
+
     def test_empty_after_the_timeout(self):
         hub = AgentWaitHub()
         started = time.monotonic()

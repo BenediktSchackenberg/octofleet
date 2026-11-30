@@ -155,6 +155,16 @@ class SourceQueryTests(unittest.TestCase):
         sec, params = es.SOURCE_BY_NAME["security"].build(filters(service_logons=True), None, 50)
         self.assertNotIn("logon.special_privs", sec)
 
+    def test_agent_processes_hidden_only_when_asked(self):
+        sec, params = es.SOURCE_BY_NAME["security"].build(filters(), None, 50)
+        self.assertNotIn("started_by", sec)
+        sec, params = es.SOURCE_BY_NAME["security"].build(filters(hide_agent_processes=True), None, 50)
+        # IS DISTINCT FROM: events without the key (nearly all) stay
+        self.assertIn("payload->'metadata'->>'started_by' IS DISTINCT FROM", sec)
+        self.assertIn(es.AGENT_STARTER, params)
+        log, _ = es.SOURCE_BY_NAME["eventlog"].build(filters(hide_agent_processes=True), None, 50)
+        self.assertNotIn("started_by", log)
+
     def test_no_matching_node_skips_the_queries(self):
         f = filters()
         f.node_names = []

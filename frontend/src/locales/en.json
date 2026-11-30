@@ -388,24 +388,21 @@
     },
     "vulnerabilities": {
       "tab": "Vulnerabilities ({count})",
-      "title": "Known vulnerabilities ({count})",
-      "description": "CVEs matched to the installed software by the last vulnerability scan and, for Windows itself, to the Windows build (Microsoft Security Update Guide), grouped by the update that fixes them.",
+      "description": "CVEs matched to the installed software by the last vulnerability scan and, for Windows itself, to the Windows build (Microsoft Security Update Guide).",
       "loading": "Loading vulnerabilities…",
       "error": "The vulnerabilities could not be loaded.",
       "none": "No CVEs are stored for this node. Software that was not checked is not included.",
       "noMatch": "No vulnerabilities match the filter.",
-      "all": "All ({count})",
       "search": "Search CVE or software",
       "cve": "CVE",
       "severityColumn": "Severity",
       "software": "Software",
       "published": "Published",
       "showMore": "Show {count} more ({remaining} left)",
-      "showAll": "Show all {count}",
+      "showAll": "Show all CVEs",
       "showInTab": "Show vulnerabilities",
       "viewGroups": "By update",
       "viewCves": "All CVEs",
-      "groupsSummary": "{count} CVEs in {groups} updates",
       "update": "Update",
       "cves": "CVEs",
       "fix": "Fix",
@@ -454,7 +451,27 @@
       "scanDone": "Scan finished: {count} software versions checked.",
       "scanFailed": "The scan failed: {error}",
       "notScanned": "This node is not checked for vulnerabilities: packages of {os} are not matched against advisories yet. No CVEs here does not mean the node is clean.",
-      "partlyScanned": "Only key packages of {os} are checked (openssl, openssh, curl, sudo, glibc, the kernel, ...: NVD by upstream version) - there are no advisories for this distribution. Its other packages are not checked."
+      "partlyScanned": "Only key packages of {os} are checked (openssl, openssh, curl, sudo, glibc, the kernel, ...: NVD by upstream version) - there are no advisories for this distribution. Its other packages are not checked.",
+      "sectionTitle": "Known vulnerabilities",
+      "bySeverity": "By severity",
+      "filterLabel": "Show vulnerabilities",
+      "kernelVersion": "Version",
+      "oldKernels": "Older kernels, not running ({count})",
+      "oldKernelsHint": "Installed but not running, so their CVEs are not counted. Removing their packages clears them.",
+      "oldKernelsShow": "Show the {count} kernels",
+      "filteredLine": "{shown} of {total} CVEs shown, filtered by {filters}.",
+      "searchFilter": "search \"{q}\"",
+      "clearSearch": "Clear the search",
+      "updateCves": "CVEs ({count})",
+      "updateCves": "CVEs ({count})",
+      "fixOfferedColumn": "Fix offered on",
+      "offeredVersion": "Offered version",
+      "fixesColumn": "Fixes",
+      "fixOfferedLine": "The fix is offered on {fix} of {total} nodes – their package manager would install it now.",
+      "fixNotOfferedLine": "No node is offered a version that fixes these CVEs yet.",
+      "updateWithoutFixLine": "{count} more nodes are offered an update that does not fix them yet.",
+      "installHint": "Install it on the node's Updates tab or in",
+      "fleetUpdatesLink": "Patches → Fleet updates"
     },
     "removal": {
       "button": "Remove node…",
@@ -752,7 +769,7 @@
     "never": "Never"
   },
   "vulnerabilitiesPage": {
-    "title": "Vulnerability Dashboard",
+    "title": "Vulnerabilities",
     "description": "CVE tracking for installed software - data from NVD and OSV",
     "scan": "Start scan",
     "scanning": "Scanning…",
@@ -760,31 +777,15 @@
     "errorScan": "The scan could not be started.",
     "errorStop": "The scan could not be stopped.",
     "affectedNodes": "Affected nodes",
-    "tabOverview": "Overview",
-    "tabNodes": "By node",
-    "tabSoftware": "By software",
+    "tabNodes": "Nodes",
+    "tabSoftware": "Updates",
     "tabCves": "Top CVEs",
-    "tabScans": "Scan history",
-    "top10Critical": "Top 10 critical CVEs",
-    "noCriticalFound": "No critical CVEs found",
-    "mostVulnerable": "Software with the most vulnerabilities",
-    "noVulnerableSoftware": "No vulnerable software found",
+    "tabScans": "Scans",
     "nodes": "Nodes",
     "cves": "CVEs",
-    "total": "Total",
-    "byNodeTitle": "Vulnerabilities by node",
-    "affectedUpdates": "{count} affected updates",
-    "lastSeen": "Last seen: {time}",
-    "severityDistribution": "Severity distribution",
     "maxCvss": "Max CVSS",
     "noNodes": "No affected nodes",
-    "bySoftwareTitle": "Vulnerabilities by software",
-    "installedOn": "Installed on:",
-    "nodesAffectedCount": "{count} nodes affected",
-    "nodesAffectedOne": "1 node affected",
     "noVulnerablePackages": "No vulnerable software packages",
-    "topCritical": "Top critical CVEs",
-    "nodesAffected": "Nodes affected",
     "noCritical": "No critical CVEs",
     "started": "Started",
     "duration": "Duration",
@@ -854,7 +855,30 @@
     "showAllNodes": "Show all nodes",
     "notScanned": "Not checked for vulnerabilities: {releases}. Packages of these releases are not matched against advisories yet, so their nodes show no CVEs - that does not mean they are clean.",
     "notScannedOne": "{os} (1 node)",
-    "notScannedMany": "{os} ({count} nodes)"
+    "notScannedMany": "{os} ({count} nodes)",
+    "summaryTitle": "Fleet",
+    "cvesBySeverity": "CVEs by severity",
+    "fleetGroup": "Nodes and scans",
+    "lastScanLabel": "Last scan",
+    "colNode": "Node",
+    "colOs": "Operating system",
+    "colBySeverity": "By severity",
+    "colUpdates": "Updates",
+    "colLastSeen": "Last seen",
+    "colUpdate": "Update",
+    "colSeverity": "Severity",
+    "colDescription": "Description",
+    "othersCount": "{count} other",
+    "updatesHint": "The 20 updates with the most CVEs. Open one for its CVEs and the nodes it affects.",
+    "lookUpHint": "Look up this CVE across the fleet",
+    "fixesGroup": "Fixes",
+    "updateOffered": "Update offered",
+    "updateOfferedValue": "{nodes} nodes · {updates} vulnerable updates",
+    "noOffered": "No node is offered an update for a vulnerable package.",
+    "viewMostCves": "Most CVEs",
+    "viewOffered": "Update offered",
+    "colOffered": "Offered on",
+    "offeredHint": "Vulnerable updates for which nodes are offered an update now by their package manager. Open one to see which CVEs the offered version fixes."
   },
   "vulnerabilityScan": {
     "running": "Scan running since {time} ({minutes} min) – {checked} of {total} software versions checked. Numbers can be incomplete until it finishes.",
@@ -937,7 +961,63 @@
     }
   },
   "nodeDetail": {
-    "secureBoot": { "on": "On", "off": "Off", "kek2023": "KEK 2023 certificate", "db2023": "Windows UEFI CA 2023", "pca2011Revoked": "2011 boot managers revoked", "updateStatus": "Certificate update", "bootManager": "Boot manager signed by" },
+    "laps": {
+      "state": {
+        "windowsLapsAd": "Windows LAPS (Active Directory)",
+        "windowsLapsEntra": "Windows LAPS (Microsoft Entra ID)",
+        "windowsLapsOff": "Windows LAPS policy, backup off",
+        "legacy": "Legacy LAPS",
+        "notConfigured": "Not configured",
+        "unknown": "Unknown"
+      },
+      "source": "Policy from",
+      "sources": {
+        "csp": "Intune / MDM (CSP)",
+        "gpo": "Group Policy",
+        "local": "Local configuration",
+        "legacy": "Group Policy (legacy LAPS)"
+      },
+      "account": "Account",
+      "builtInAdmin": "Built-in administrator",
+      "passwordAge": "Password age",
+      "days": "{days} days",
+      "default": "{value} (default)",
+      "password": "Password",
+      "characters": "{count} characters",
+      "words": "{count} words",
+      "complexity": {
+        "1": "Large letters",
+        "2": "Large and small letters",
+        "3": "Letters and numbers",
+        "4": "Letters, numbers and specials",
+        "5": "Letters, numbers and specials, easy to read",
+        "6": "Passphrase, long words",
+        "7": "Passphrase, short words",
+        "8": "Passphrase, short words with unique prefixes"
+      },
+      "encryption": "AD encryption",
+      "history": "Password history",
+      "historyCount": "{count} older passwords kept",
+      "dsrm": "DSRM password backup",
+      "expirationProtection": "Expiration protection",
+      "afterUse": "After use",
+      "noAction": "No action",
+      "afterHours": "after {hours} h",
+      "actions": {
+        "1": "Reset the password",
+        "3": "Reset the password and sign out",
+        "5": "Reset the password and reboot",
+        "11": "Reset, sign out and end the account's processes"
+      },
+      "automaticAccount": "Automatic account management",
+      "legacyExtension": "Legacy client extension",
+      "installed": "Installed",
+      "notInstalled": "Not installed",
+      "note": "Note",
+      "legacyIgnored": "A legacy LAPS policy is set as well - Windows LAPS ignores it.",
+      "offHint": "The policy backs the password up nowhere (BackupDirectory 0 or not set), so Windows LAPS does not manage it."
+    },
+    "secureBoot": { "on": "On", "off": "Off", "kek2023": "KEK 2023 certificate", "db2023": "Windows UEFI CA 2023", "pca2011Revoked": "2011 boot managers revoked", "updateStatus": "Certificate update", "bootManager": "Boot manager signed by", "issue": "Note" },
     "copy": {
       "copied": "Copied!",
       "title": "Copy to clipboard",
@@ -963,7 +1043,8 @@
       "overview": "Overview",
       "performance": "Performance",
       "updates": "Updates",
-      "browser": "Browser"
+      "browser": "Browser",
+      "sensors": "Sensors"
     },
     "coresThreads": "{cores} cores / {threads} threads",
     "modules": "{count} modules",
@@ -1187,7 +1268,8 @@
         "running": "Running",
         "notRunning": "Configured, not running",
         "unknown": "Unknown"
-      }
+      },
+      "notReported": "This agent does not report App Control, AppLocker or virtualization-based security yet."
     },
     "cookieWarnings": {
       "notSecure": "Some critical cookies are not marked Secure (vulnerable to man-in-the-middle attacks)",
@@ -1250,9 +1332,46 @@
     "definitionUpdate": "Defender signatures",
     "windowsUpdateHistory": "Installed updates and history",
     "sections": {
-      "sensors": "Security sensors",
-      "browsers": "Browsers"
-    }
+      "sensors": "Event sensors"
+    },
+    "facts": {
+      "agent": "agent {version}",
+      "lastSeen": "last report {time}"
+    },
+    "badges": {
+      "rebootPending": "Reboot pending",
+      "failedJobs": "Failed jobs (7 days): {count}"
+    },
+    "actions": {
+      "runJob": "Run command or script…"
+    },
+    "moreActions": "More actions",
+    "softwareSearch": "Search by name, version or publisher",
+    "softwareNoMatch": "No software matches the search.",
+    "sensorsConfigure": "Configure in Security → Profiles",
+    "groups": {
+      "os": "Operating system",
+      "firmware": "Firmware",
+      "source": "Source",
+      "virtualization": "Virtualization",
+      "identification": "Identification",
+      "activity": "Activity",
+      "protection": "Protection",
+      "applicationControl": "Application control"
+    },
+    "disk": "Disk",
+    "volumeFree": "{free} GB free of {total} GB",
+    "partitionFreeOf": "free of {total} MB",
+    "partitionSize": "{total} MB",
+    "partitionNoFileSystem": "no file system",
+    "headerGroups": "Groups",
+    "headerTags": "Tags",
+    "eventsErrors": "{count} critical or errors",
+    "eventsWarnings": "{count} warnings",
+    "eventsSecurity": "{count} security",
+    "eventsTotal": "{count} in total",
+    "eventLogColumn": "Log",
+    "eventsShown": "The newest {shown} of {total} events"
   },
   "navGroups": {
     "fleet": "Fleet",
@@ -1629,9 +1748,16 @@
       "message": "Message",
       "process": "Process",
       "memory": "Memory",
-      "user": "User"
+      "user": "User",
+      "interface": "Interface",
+      "state": "State",
+      "speed": "Speed",
+      "received": "Received",
+      "sent": "Sent"
     },
     "performance": {
+      "cpuPeak": "CPU peak",
+      "memoryPeak": "RAM peak",
       "cpuRamLive": "CPU & RAM live",
       "cpuRamHistory": "CPU & RAM history",
       "rangeLive": "Real-time usage (last 5 minutes)",
@@ -1648,7 +1774,7 @@
       "lastHeartbeat": "Last: {time}",
       "retry": "Retry #{count}",
       "reconnectNow": "Reconnect now",
-      "waking": "Waking the agent: processes and event logs follow within a few seconds. While nobody watches, agents send only CPU, memory and disk values (every 5 minutes unless a monitoring profile says otherwise).",
+      "waking": "Waking the agent: processes and event logs follow within a few seconds. While nobody watches, agents send only CPU, memory and disk values (every minute, with the average and the peak of samples every 5 s, unless a monitoring profile says otherwise).",
       "connectingStream": "Connecting to live stream...",
       "totalTransferred": "Total transferred",
       "recentLogs": "Recent logs",
@@ -1724,7 +1850,9 @@
       "committed": "Committed",
       "commitLimit": "Commit limit",
       "cache": "Cached"
-    }
+    },
+    "showVirtual": "Show {count} virtual interfaces (containers, bridges)",
+    "hideVirtual": "Hide virtual interfaces"
   },
   "patchesPage": {
     "openOnNode": "Open on {node}",
@@ -1800,12 +1928,10 @@
   },
   "jobsPage": {
     "title": "Jobs",
-    "description": "Run commands on devices and groups",
+    "description": "Commands, scripts, installations and updates run on your nodes.",
     "newJob": "New job",
     "loading": "Loading jobs…",
     "noMatches": "No jobs match the filters.",
-    "cardsNote": "Counted jobs, {range}: created in this time (running: now; failed: failed in this time).",
-    "forNode": "Jobs for {node}",
     "showAllJobs": "Show all jobs",
     "status": {
       "failed": "Failed",
@@ -1821,39 +1947,27 @@
       "30d": "last 30 days",
       "all": "all time"
     },
-    "cards": {
-      "total": "Jobs",
-      "running": "Running",
-      "success": "Successful",
-      "failed": "Failed"
-    },
     "filters": {
       "search": "Search by name",
       "status": "Status",
-      "allStatuses": "All statuses",
       "type": "Type",
       "allTypes": "All types",
-      "range": "Time range",
-      "removeNode": "Remove node filter"
+      "range": "Time range"
     },
     "columns": {
-      "name": "Name",
-      "status": "Status",
+      "status": "State",
       "type": "Type",
       "target": "Target",
-      "progress": "Progress",
-      "created": "Created"
+      "created": "Created",
+      "job": "Job",
+      "result": "Result",
+      "stateOnNode": "State here",
+      "resultOnNode": "Result here"
     },
     "paging": {
       "range": "{from}–{to} of {total}",
       "previous": "Previous",
       "next": "Next"
-    },
-    "empty": {
-      "title": "No jobs yet",
-      "text": "Create your first job to run commands remotely.",
-      "hint": "Jobs run shell commands, scripts or package installations on your nodes.",
-      "create": "Create the first job"
     },
     "create": {
       "title": "Create a new job",
@@ -1869,6 +1983,9 @@
       "targetGroup": "Group",
       "selectDevice": "Device",
       "chooseDevice": "-- choose a device --",
+      "searchDevice": "Search by name or node ID…",
+      "searchGroup": "Search groups…",
+      "searchPackage": "Search packages…",
       "selectGroup": "Group",
       "chooseGroup": "-- choose a group --",
       "command": "Command",
@@ -1883,21 +2000,44 @@
       "submit": "Create job",
       "failed": "The job could not be created.",
       "defaultName": "Job {time}",
-      "defaultInstallName": "Install {package} {time}"
+      "defaultInstallName": "Install {package} {time}",
+      "hint": "Runs once on every node of the target; you see each node's result on the job's page.",
+      "allWarning": "This job runs on all {count} nodes at once - Windows and Linux, servers included. Check the command first.",
+      "allConfirm": "Run it on all {count} nodes"
     },
     "detail": {
       "cancel": "Cancel job",
       "confirmCancel": "Cancel this job?",
       "delete": "Delete",
       "confirmDelete": "Delete this job permanently?",
-      "openPage": "Open page",
-      "close": "Close",
-      "command": "Command",
-      "instances": "Instances ({count})",
       "retry": "Retry",
       "retryFailed": "The retry failed.",
-      "finished": "Finished",
       "exitCode": "Exit code"
+    },
+    "forNodeTitle": "Jobs on",
+    "forNodeHint": "State and result are this node's own run of each job.",
+    "resetFilters": "Reset filters",
+    "empty": "No jobs yet.",
+    "countsNote": "Jobs created in the selected time; running: now; failed: failed in that time.",
+    "tabs": {
+      "all": "All"
+    },
+    "result": {
+      "succeeded": "{success} of {total} succeeded",
+      "failed": "{count} failed",
+      "exitCode": "Exit code {code}"
+    },
+    "types": {
+      "run": "Command",
+      "script": "Script",
+      "install_package": "Install a package",
+      "uninstall_package": "Uninstall a package",
+      "inventory": "Collect inventory",
+      "patch_scan": "Search for updates",
+      "patch_install": "Install updates",
+      "reboot": "Reboot",
+      "restart-agent": "Restart the agent",
+      "uninstall-agent": "Uninstall the agent"
     }
   },
   "patchScan": {
@@ -1917,25 +2057,17 @@
   },
   "tasksPage": {
     "title": "Tasks",
-    "subtitle": "What needs attention across the fleet",
+    "subtitle": "What someone has to act on, and the fleet's state",
     "refresh": "Refresh",
-    "window": "Failed jobs, remediations and alert deliveries of the last 7 days; vulnerabilities from the last scan. A failed job is one entry per node and job type and drops out once a later run of it succeeds on that node.",
-    "open": "Open",
+    "window": "Failed jobs, remediations and alert deliveries of the last 7 days. A failed job is one entry per node and job type and drops out once a later run of it succeeds on that node.",
     "approve": "Approve",
     "reject": "Reject",
     "approveConfirm": "Approve the agent {agent}? It becomes a managed node and gets the agent key.",
     "rejectConfirm": "Reject the agent {agent}? It is not added; it can register again later.",
     "agentVersion": "agent {version}",
-    "criticalCves": "{count} critical CVEs",
-    "maxCvss": "max. CVSS {score} ({cve})",
-    "onNode": "on {node}",
-    "lastSeen": "last seen {time}",
-    "neverSeen": "never seen",
     "status": {
       "waitingApproval": "Waiting for approval",
-      "open": "Open",
       "failed": "Failed",
-      "offline": "Offline",
       "notSent": "Not sent",
       "resolved": "Resolved – succeeded {time}",
       "failedTimes": "Failed {count}×"
@@ -1945,46 +2077,25 @@
       "hours": "{count} h ago",
       "days": "{count} d ago"
     },
-    "cards": {
-      "approvals": "Pending approvals",
-      "criticalCves": "Critical CVEs",
-      "findings": "Critical findings",
-      "failedJobs": "Failed jobs",
-      "offline": "Offline devices",
-      "remediationFailed": "Failed remediations"
-    },
     "filters": {
-      "all": "All ({count})",
-      "critical": "Critical",
-      "security": "Security",
-      "jobs": "Jobs",
-      "devices": "Devices",
-      "approvals": "Approvals"
-    },
-    "empty": {
-      "title": "All clear",
-      "text": "No tasks for this filter."
+      "all": "All",
+      "jobs": "Failed jobs",
+      "approvals": "Approvals",
+      "label": "Tasks by kind",
+      "remediations": "Failed remediations",
+      "alerts": "Alerts not sent"
     },
     "columns": {
-      "priority": "Priority",
-      "type": "Type",
       "object": "Object",
       "status": "Status",
       "details": "Details",
-      "when": "When"
-    },
-    "priority": {
-      "critical": "Critical",
-      "high": "High",
-      "medium": "Medium"
+      "when": "When",
+      "task": "Task",
+      "actions": "Actions"
     },
     "types": {
-      "approval": "Approval",
-      "job_failed": "Failed job",
-      "cve": "Critical CVEs",
+      "approval": "Agent approval",
       "remediation_failed": "Remediation",
-      "finding": "Finding",
-      "offline": "Offline",
       "alert_failed": "Alert not sent"
     },
     "repeatedSince": "failing since {time}",
@@ -2002,32 +2113,51 @@
       "uninstall-agent": "Uninstall agent",
       "service_reconcile": "Fix services",
       "reboot": "Reboot"
+    },
+    "empty": "Nothing to do.",
+    "fleet": {
+      "title": "Fleet state",
+      "criticalCves": "Critical CVEs",
+      "findings": "Critical findings",
+      "offline": "Offline nodes",
+      "none": "None",
+      "cveNodes": "{nodes} nodes, {cves} CVEs",
+      "findingsOpen": "{count} open",
+      "offlineNodes": "{count} without contact for over an hour",
+      "scanned": "States, not tasks: they clear when the nodes are fixed. Vulnerabilities from the scan of {time}."
     }
   },
   "jobDetail": {
     "notFound": "Job not found",
     "connectionFailed": "Could not reach the server",
     "retryAllFailed": "Retry all failed ({count})",
-    "details": "Job details",
+    "details": "Details",
     "timeout": "Timeout",
     "priority": "Priority",
-    "commandData": "Command data",
-    "attempt": "Attempt #{n}",
-    "queued": "Queued",
     "started": "Started",
     "duration": "Duration",
     "output": "Output",
     "errors": "Errors",
     "errorMessage": "Error message",
     "noInstances": "No instances",
-    "types": {
-      "run": "Command",
-      "script": "Script",
-      "installPackage": "Install package",
-      "uninstallPackage": "Uninstall package",
-      "inventory": "Inventory"
-    },
-    "failureReason": "Why it failed"
+    "back": "Jobs",
+    "job": "Job",
+    "command": "Command",
+    "package": "Package",
+    "noCommandData": "No command data.",
+    "createdBy": "created by {user}, {time}",
+    "createdAt": "created {time}",
+    "scheduled": "Scheduled",
+    "expires": "Expires",
+    "runs": "Runs ({count})",
+    "runsByState": "Runs by state",
+    "node": "Node",
+    "attemptColumn": "Attempt",
+    "actions": "Actions",
+    "queuedAt": "Queued {time}",
+    "startedAt": "started {time}",
+    "finishedAt": "finished {time}",
+    "noOutput": "No output."
   },
   "fleetUpdates": {
     "title": "Fleet updates",
@@ -2137,9 +2267,7 @@
     "activateConfirm": "Activate retention for {name} ({days} days)? This replaces existing database policies. Older data may be permanently deleted by the next run.",
     "title": "Retention & Data Lifecycle",
     "subtitle": "How long time-series data is kept and when it is compressed",
-    "keepDays": "Keep (days)",
     "keepHelp": "older data is deleted daily, a whole day (chunk) at a time",
-    "compressAfter": "Compress after (days)",
     "compressHelp": "older data is stored compressed (about 15× smaller); it stays searchable",
     "legalHold": "Legal hold",
     "legalHoldHelp": "nothing is deleted while it is on",
@@ -2150,13 +2278,10 @@
     "releaseHoldConfirm": "Release the legal hold for {name}? Data older than {days} days will be deleted with the next daily run.",
     "shortenConfirm": "Keep {name} for only {days} days? Older data will be deleted with the next daily run and cannot be restored.",
     "notApplied": "Not applied: {table} is not a TimescaleDB hypertable.",
-    "stored": "Stored: {size} · oldest data from {oldest} · {compressed} of {chunks} chunks compressed",
     "holdActive": "Legal hold: no data is deleted.",
     "jobLine": "{type} (job {id}): next run {next}, {last}",
     "lastRun": "last run {status} {time}",
     "noCompression": "Not compressed (a plain table): old entries are deleted daily, in batches of 10,000.",
-    "storedRows": "Stored: {size} · oldest entry from {oldest}",
-    "lastPurge": "Last cleanup {time}: {count} entries deleted",
     "notPurgedYet": "Not cleaned up yet: the first run is 10 minutes after the server starts, then daily.",
     "indexPending": "The time index is still being built after the upgrade; the cleanup waits for it.",
     "notRunYet": "not run yet",
@@ -2164,6 +2289,28 @@
       "retention": "Deletion",
       "compression": "Compression"
     },
+    "help": "Keep: older data is deleted daily. Compress after: older data is stored about 15× smaller and stays searchable. Legal hold: nothing is deleted while it is on. Each column explains itself on hover.",
+    "columns": {
+      "type": "Data type",
+      "keep": "Keep",
+      "compress": "Compress after",
+      "stored": "Stored",
+      "oldest": "Oldest data",
+      "lastRun": "Last run",
+      "actions": "Save"
+    },
+    "days": "days",
+    "keepFor": "Keep {name} (days)",
+    "compressOn": "Compress {name}",
+    "compressAfterFor": "Compress {name} after (days)",
+    "notCompressed": "Not compressed",
+    "holdOn": "On",
+    "holdOff": "Off",
+    "chunksCompressed": "{compressed} of {chunks} chunks compressed",
+    "lastPurgeShort": "{time}: {count} deleted",
+    "invalidKeep": "Keep must be a whole number of days from {min} to {max}.",
+    "invalidCompress": "Compress after must be a whole number of days, at least {min}.",
+    "compressBeforeKeep": "Compress after must be fewer days than Keep: data is compressed before it is deleted.",
     "categories": {
       "security_events": {
         "title": "Security Events",
@@ -2666,7 +2813,12 @@
     "treeHint": "Sub-groups are shown under their parent. A group includes the nodes of its sub-groups; groups nest at most 3 levels deep.",
     "searchGroups": "Search groups",
     "noMatch": "No group matches the search.",
-    "inPath": "in {path}"
+    "inPath": "in {path}",
+    "groupsSection": "Groups ({count})",
+    "tagsSection": "Tags ({count})",
+    "edit": "Edit {name}",
+    "delete": "Delete {name}",
+    "deleted": "Group \"{name}\" deleted."
   },
   "groupDetail": {
     "saveFailed": "The group could not be saved.",
@@ -2732,7 +2884,16 @@
     "addSubgroup": "Add sub-group",
     "deleteSubgroups": "Its {count} sub-groups move to the top level.",
     "directSince": "Direct, added {date}",
-    "viaGroups": "Via {groups}"
+    "viaGroups": "Via {groups}",
+    "createdOn": "created {date}",
+    "editRule": "Edit rule",
+    "noSubgroups": "No sub-groups.",
+    "membersCount": "Members ({count})",
+    "noMembersDynamic": "No node matches the rule.",
+    "noMembersStatic": "No members yet - add devices, or select nodes in the Nodes list.",
+    "added": "Added",
+    "removeMember": "Remove {name} from the group",
+    "allGroups": "All groups"
   },
   "addDevices": {
     "button": "Add devices",
@@ -2746,7 +2907,8 @@
     "submitOne": "Add {count} device",
     "failed": "Error: {error}",
     "unknownError": "Unknown error",
-    "networkError": "Network error: {error}"
+    "networkError": "Network error: {error}",
+    "selected": "selected"
   },
   "deploymentsPage": {
     "title": "Deployments",
@@ -3218,6 +3380,27 @@
   "listPager": {
     "range": "{from}-{to} of {total}"
   },
+  "eventsRecurring": {
+    "views": {
+      "list": "List",
+      "recurring": "Recurring"
+    },
+    "counting": "Counting...",
+    "cancelled": "Counting cancelled.",
+    "loadFailed": "The recurring events could not be loaded.",
+    "summary": "{shown} of {total} groups, {since} to {until}",
+    "countedSince": "{source}: counted since {since}",
+    "stopped": "Counting stopped - choose a shorter time range ({sources} took too long; these groups are missing).",
+    "empty": "No events in this time range.",
+    "openList": "Show these events in the list",
+    "columns": {
+      "nodes": "Nodes",
+      "events": "Events",
+      "firstSeen": "First seen",
+      "lastSeen": "Last seen",
+      "topNodes": "Top nodes"
+    }
+  },
   "eventsPage": {
     "reboots": "Reboots and shutdowns",
     "rebootsHelp": "Reboots and shutdowns: 1074 (planned, with process, user and reason), 1076, 6005 (start), 6006 (clean shutdown), 6008 and 41 (unexpected)",
@@ -3229,6 +3412,10 @@
     "eventIdPlaceholder": "Event ID, e.g. 1000, 1001",
     "crashes": "Crashes",
     "crashesHelp": "Crashes and unexpected stops: 1000, 1001, 1026, 7031, 7034, 41, 6008",
+    "securityChanges": "Security changes",
+    "securityChangesHelp": "Changes from the Windows Security log: 1102 log cleared, 4719 audit policy, 4720-4726 accounts and passwords, 4728/4729, 4732/4733, 4756/4757 group members, 4740 lockout, 4697 service installed, 4698 scheduled task created",
+    "byAgent": "Octofleet agent",
+    "byAgentHelp": "Started by the Octofleet agent (its inventory, jobs) or by a process it started",
     "filterEventId": "Show only event ID {id}",
     "filters": "Filters",
     "removeFilter": "Remove filter {name}",
@@ -3256,7 +3443,7 @@
     },
     "source": "Source",
     "sources": {
-      "security": "Security",
+      "security": "Security sensors",
       "eventlog": "Windows event log",
       "file": "File audit"
     },
@@ -3270,7 +3457,7 @@
       "service": "Services",
       "eventlog_system": "System log",
       "eventlog_application": "Application log",
-      "eventlog_security": "Security log",
+      "eventlog_security": "Security log (failure audits and changes)",
       "file": "File changes"
     },
     "severity": "Severity",
@@ -3284,6 +3471,8 @@
     "highAndAbove": "High and above",
     "serviceLogons": "Include service logons",
     "serviceLogonsHelp": "Logons of SYSTEM, LOCAL SERVICE and NETWORK SERVICE as a service (4624 logon type 5) and their special privileges (4672): about 1,900 rows a day per Windows server, left out unless this is on.",
+    "hideAgentProcesses": "Hide Octofleet agent processes",
+    "hideAgentProcessesHelp": "Leave out the processes the Windows agent started itself (its inventory runs short PowerShell processes) and the processes they started - marked \"Octofleet agent\" in the list.",
     "searching": "Searching...",
     "cancelled": "Search cancelled.",
     "loadFailed": "The events could not be loaded.",
@@ -3291,6 +3480,7 @@
     "stopped": "Search stopped - narrow the time or the nodes ({sources} took too long; results may be missing).",
     "noEvents": "No events in this time range.",
     "noMatches": "No events match the filters in this time range.",
+    "securityLogHint": "From the Windows Security log the agent forwards failure audits (failed logons and other failed access) and security changes (log cleared, audit policy, accounts and group members, lockouts, new services and scheduled tasks) - as far as Windows audits them. Logons and process starts - also the process starts Windows records as event 4688 - are under Security sensors.",
     "columns": {
       "time": "Time",
       "severity": "Severity",
@@ -3334,6 +3524,51 @@
       "file_delete": "File deleted",
       "file_rename": "File renamed",
       "file_read": "File read"
+    }
+  },
+  "sensors": {
+    "intro": "The Windows agent can watch security-relevant activity on the node - file changes, process starts, network connections, registry changes, logons and service changes - and sends it as events to Security → Events. This shows whether that is working here: which sensors run, whether events queue up or get dropped, and what it costs. What is watched is set in the monitoring profiles.",
+    "none": "This node has not reported any sensors. Windows agents report them once a monitoring profile is assigned; a Linux node shows them here if it reports any (e.g. with auditing).",
+    "agent": "Agent",
+    "runsAs": "Runs as",
+    "admin": "Administrator",
+    "lastReport": "Last report",
+    "health": "Health",
+    "queue": "Queue",
+    "dropped": "Dropped events",
+    "watchers": "Active watchers",
+    "cpu": "CPU overhead",
+    "dropsHint": "Events are being dropped: watch fewer paths or send in larger batches (monitoring profile).",
+    "sensorsActive": "Sensors ({active} of {total} on)",
+    "on": "On",
+    "off": "Off",
+    "history": "Health history (last {count})",
+    "time": "Time",
+    "sensor": {
+      "file_audit": {
+        "name": "File audit",
+        "what": "file changes, creations, deletions"
+      },
+      "process_monitor": {
+        "name": "Processes",
+        "what": "processes started and ended"
+      },
+      "network_monitor": {
+        "name": "Network",
+        "what": "network connections"
+      },
+      "registry_monitor": {
+        "name": "Registry",
+        "what": "registry changes"
+      },
+      "logon_events": {
+        "name": "Logons",
+        "what": "users logging on and off"
+      },
+      "service_changes": {
+        "name": "Services",
+        "what": "Windows services changed"
+      }
     }
   }
 }

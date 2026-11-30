@@ -210,3 +210,27 @@ def test_event_id_filter(admin, fleet):
     r = requests.get(f"{API}/events/search", headers=admin, params={"event_id": "abc"}, timeout=10)
     assert r.status_code == 400
 
+
+
+def test_agent_processes_hidden_only_when_asked(admin):
+    """Processes the Windows agent started itself carry metadata.started_by = "Octofleet agent"; the
+    Events page's "Hide Octofleet agent processes" (hide_agent_processes) leaves them out."""
+    host = f"EVAGENT-{uuid.uuid4().hex[:8].upper()}"
+    r = requests.post(f"{API}/inventory/system", headers=AGENT, timeout=30,
+                      json={"hostname": host, "nodeId": host, "os": {"name": "Microsoft Windows Server 2025 Datacenter"}})
+    assert r.status_code == 200, r.text
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    events = [
+        {"event_type": "process.create", "node_id": host, "timestamp": iso(now - timedelta(minutes=1)),
+         "user": {"username": "SYSTEM"}, "process": {"name": "powershell.exe"},
+         "metadata": {"event_id": 4688, "log": "Security", "started_by": "Octofleet agent"}},
+        {"event_type": "process.create", "node_id": host, "timestamp": iso(now - timedelta(minutes=2)),
+         "user": {"username": "alice"}, "process": {"name": "notepad.exe"}, "metadata": {"event_id": 4688, "log": "Security"}},
+    ]
+    r = requests.post(f"{API}/ingest/events/normalized", headers=AGENT, json={"events": events}, timeout=10)
+    assert r.status_code == 200, r.text
+    both = search(admin, node=host, source="security")
+    assert len(both["events"]) == 2, both
+    hidden = search(admin, node=host, source="security", hide_agent_processes="true")
+    assert len(hidden["events"]) == 1, hidden
+    assert "powershell" not in str(hidden["events"]).lower() and "notepad" in str(hidden["events"]).lower(), hidden

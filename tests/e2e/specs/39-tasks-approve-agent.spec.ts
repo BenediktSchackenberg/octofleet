@@ -23,7 +23,7 @@ test('Tasks page: approve and reject waiting agents in the row', async ({ page, 
 
   const row = (hostname: string) => page.locator('tr', { has: page.getByText(hostname, { exact: true }) });
   await expect(row(toApprove)).toHaveCount(1);
-  await expect(row(toApprove).getByRole('link', { name: 'Open' })).toHaveAttribute('href', '/nodes');
+  await expect(row(toApprove).getByRole('link', { name: 'Agent approval' })).toHaveAttribute('href', '/nodes');
 
   // the confirmation names the agent; dismissing it changes nothing
   let message = '';

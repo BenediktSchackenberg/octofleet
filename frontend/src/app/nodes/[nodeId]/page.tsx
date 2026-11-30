@@ -1,11 +1,14 @@
 "use client";
+/* eslint-disable react/jsx-key -- fact rows are [label, value] tuples, not lists: Facts renders each value once in its own row */
 
 import { useTabParam } from "@/hooks/useTabParam";
-import { useState, useEffect, useRef, useSyncExternalStore } from "react";
+import { useState, useEffect, useRef, useSyncExternalStore, useMemo } from "react";
 import { useParams, useSearchParams } from "next/navigation";
-import { useNodeDetails } from "@/hooks/useNodeDetails";
+import { useNodeDetails, type NodeDetails } from "@/hooks/useNodeDetails";
+import { FactGroup, FactGroups, Section, StateText } from "@/components/ui/facts";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -16,17 +19,14 @@ import { ManageTagsDialog } from "@/components/manage-tags-dialog";
 import { PerformanceTab } from "@/components/performance-tab";
 import { NodeServices } from "@/components/node-services";
 import { NodeAppControl } from "@/components/node-app-control";
+import { NodeLaps } from "@/components/node-laps";
 import { PatchScanStatus, usePatchScan } from "@/components/patch-scan-status";
 import { AvailableUpdates, UpdateRebootBadge, relevantUpdateCount, useAvailableUpdates } from "@/components/available-updates";
 import { RebootButton, useNodeRebootStatus } from "@/components/reboot-dialog";
 import { UpdateActions } from "@/components/node-update-actions";
 import { UPDATE_COLS, installedUpdateType, resultVariant, type RebootBehavior, latestInstallEntry } from "@/lib/update-tables";
 import {
-  Copy, Check, Zap, FolderTree, FileText, ExternalLink, ShieldAlert, Bug, Briefcase, Bell, ArrowLeft,
-  Activity, Bookmark, BrickWall, CalendarClock, ClipboardList, Cookie, Cpu, Crown, Globe, Gpu, HardDrive, HeartPulse,
-  History, KeyRound, LoaderCircle, Lock, LockKeyhole, MemoryStick, Monitor, Puzzle, ScrollText, Shield, ShieldCheck,
-  SquareChevronRight, SquareTerminal, Stethoscope, TriangleAlert, User, UserCheck,
-  Cog, Download, LayoutDashboard, Network, Package,
+  Activity, ArrowLeft, Bug, CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Cog, Copy, Cpu, Crown, Download, Ellipsis, FolderTree, HeartPulse, History, LayoutDashboard, LoaderCircle, MemoryStick, Monitor, Network, Package, Play, ScrollText, Shield, SquareChevronRight, SquareTerminal, Tag, Trash2,
 } from "lucide-react";
 import { useFleetTree } from "@/components/fleet/FleetTree";
 import { lastNodesList, scopeFromSearch, scopeLabel } from "@/lib/fleet-scope";
@@ -41,7 +41,7 @@ import { RECOVERY_MIN_FREE_MB, partitionWarningKey, systemPartitionNotes, system
 import { adapterRows } from "@/lib/network";
 import { useRecentlyOpened } from "@/hooks/useRecentlyOpened";
 import { NodeRemovalBanner, RemoveNodeButton } from "@/components/node-removal";
-import { NodeVulnerabilities, nodeVulnerabilitiesHref, useNodeVulnerabilityCount } from "@/components/node-vulnerabilities";
+import { NodeVulnerabilities, useNodeVulnerabilitySummary } from "@/components/node-vulnerabilities";
 import { formatDate, formatDateTime as formatDateTimeIntl, formatLocalDate, formatNumber } from "@/lib/format";
 import { copyText } from "@/lib/clipboard";
 import { toast } from "sonner";
@@ -115,11 +115,6 @@ function tpmManufacturer(tpm: any): string | null {
 }
 
 /** Cookie categories as the API names them -> translation keys. */
-const COOKIE_CATEGORIES: Record<string, string> = {
-  "Banking/Finance": "banking", "Password Manager": "passwordManager", "Cloud Provider": "cloud",
-  "Email": "email", "Auth Provider": "authProvider", "Communication": "communication", "Sensitive": "sensitive",
-};
-
 /** Firewall profiles: the agent sends a list of {name, enabled}; older data a map name -> {enabled}. */
 function firewallProfiles(profiles: unknown): [string, { enabled?: boolean | null }][] {
   if (Array.isArray(profiles)) return profiles.map((p: any) => [String(p?.name ?? "?"), p]);
@@ -131,20 +126,19 @@ type SecureBootCerts = {
   uefiCa2023Status?: string | null; bootManager?: { version?: string | null; issuer?: string | null } | null;
 } | null | undefined;
 
-/** The 2011 -> 2023 certificate rollout: what the firmware holds and Windows' status (unknown rows are left out) */
-function SecureBootCertificateRows({ t, certs }: { t: (key: string, vars?: Record<string, string | number>) => string; certs: SecureBootCerts }) {
-  if (!certs) return null;
+/** The 2011 -> 2023 certificate rollout as fact rows: what the firmware holds and Windows' status (rows
+ *  without a value are left out by Facts) */
+function secureBootCertificateRows(t: (key: string, vars?: Record<string, string | number>) => string, certs: SecureBootCerts): [string, React.ReactNode][] {
+  if (!certs) return [];
   const yesNo = (v: boolean | null | undefined) => (v === true ? t("common.yes") : v === false ? t("common.no") : null);
   const bm = certs.bootManager;
-  return (
-    <>
-      <InfoRow label={t("nodeDetail.secureBoot.kek2023")} value={yesNo(certs.kek2023)} />
-      <InfoRow label={t("nodeDetail.secureBoot.db2023")} value={yesNo(certs.windowsUefiCa2023)} />
-      <InfoRow label={t("nodeDetail.secureBoot.pca2011Revoked")} value={yesNo(certs.pca2011Revoked)} />
-      <InfoRow label={t("nodeDetail.secureBoot.updateStatus")} value={certs.uefiCa2023Status} />
-      <InfoRow label={t("nodeDetail.secureBoot.bootManager")} value={bm?.issuer ? `${bm.issuer}${bm.version ? ` (${bm.version})` : ""}` : null} />
-    </>
-  );
+  return [
+    [t("nodeDetail.secureBoot.kek2023"), yesNo(certs.kek2023)],
+    [t("nodeDetail.secureBoot.db2023"), yesNo(certs.windowsUefiCa2023)],
+    [t("nodeDetail.secureBoot.pca2011Revoked"), yesNo(certs.pca2011Revoked)],
+    [t("nodeDetail.secureBoot.updateStatus"), certs.uefiCa2023Status || null],
+    [t("nodeDetail.secureBoot.bootManager"), bm?.issuer ? `${bm.issuer}${bm.version ? ` (${bm.version})` : ""}` : null],
+  ];
 }
 
 function secureBootIssueText(t: (key: string, vars?: Record<string, string | number>) => string, issue: { kind: string; status?: string; error?: string }): string {
@@ -165,6 +159,29 @@ function InfoRow({ label, value }: { label: string; value: string | null | undef
       <span className="font-mono text-xs max-w-[60%] truncate" title={value}>{value}</span>
     </div>
   );
+}
+
+/** The node's last report, read again every 30 s while the page is visible: the Online / Away / Offline
+ *  badge and "last report" in the header follow without a reload (one small request per open page) */
+function useLiveLastSeen(nodeId: string, initial: string | undefined): string | undefined {
+  // the polled value with the node it belongs to; the newer of it and the page's own value is shown
+  const [polled, setPolled] = useState<{ nodeId: string; lastSeen: string } | null>(null);
+  useEffect(() => {
+    let active = true;
+    const read = () => {
+      if (document.visibilityState !== "visible") return;
+      apiClient.get<{ last_seen?: string }>(`/nodes/${encodeURIComponent(nodeId)}`, { showErrorToast: false })
+        .then((d) => { if (active && d?.last_seen) setPolled({ nodeId, lastSeen: d.last_seen }); })
+        .catch(() => {});
+    };
+    const timer = setInterval(read, 30_000);
+    document.addEventListener("visibilitychange", read);
+    return () => { active = false; clearInterval(timer); document.removeEventListener("visibilitychange", read); };
+  }, [nodeId]);
+  const live = polled?.nodeId === nodeId ? polled.lastSeen : undefined;
+  if (!live) return initial;
+  if (!initial) return live;
+  return new Date(live).getTime() > new Date(initial).getTime() ? live : initial;
 }
 
 function getStatusBadge(lastSeen: string, t: Translate) {
@@ -193,142 +210,189 @@ function formatDateTime(dateStr: string) {
 }
 
 // Move to Group dropdown button
-function MoveToGroupButton({ nodeId, onMoved }: { nodeId: string; onMoved?: () => void }) {
+
+/** Shell and Screen in one menu (they were coloured buttons in the header; the line-based Terminal page
+ *  is superseded by the interactive Shell and no longer offered here) */
+function RemoteMenu({ nodeId }: { nodeId: string }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
-  const [groups, setGroups] = useState<any[]>([]);
-  const [loading, setLoading] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-
   useEffect(() => {
-    if (open && groups.length === 0) {
-      setLoading(true);
-      apiClient.get<any>("/groups")
-        .then((data) => setGroups(Array.isArray(data) ? data : data?.groups || []))
-        .catch(() => {})
-        .finally(() => setLoading(false));
-    }
+    if (!open) return;
+    const outside = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as globalThis.Node)) setOpen(false); };
+    const escape = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", outside);
+    document.addEventListener("keydown", escape);
+    return () => { document.removeEventListener("mousedown", outside); document.removeEventListener("keydown", escape); };
   }, [open]);
-
-  useEffect(() => {
-    const handler = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, []);
-
-  const moveToGroup = async (groupId: string) => {
-    try {
-      await apiClient.post(`/groups/${groupId}/members`, { nodeIds: [nodeId] });
-      setOpen(false);
-      onMoved?.();
-    } catch {}
-  };
-
+  const items = [
+    { href: `/nodes/${nodeId}/shell`, Icon: SquareChevronRight, label: "Shell" }, // i18n-ignore
+    { href: `/nodes/${nodeId}/screen`, Icon: Monitor, label: t("nodeDetail.screen") },
+  ];
   return (
-    <div className="relative" ref={ref}>
-      <Button
-        variant="outline"
-        className="bg-indigo-500/10 border-indigo-500 text-indigo-500 hover:bg-indigo-500/20"
-        onClick={() => setOpen(!open)}
-      >
-        <FolderTree className="h-4 w-4 mr-1" /> {t("nodeDetail.moveToGroup")}
+    <div ref={ref} className="relative">
+      <Button variant="outline" size="sm" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        <SquareTerminal aria-hidden="true" />{t("nodeDetail.remote")}<ChevronDown aria-hidden="true" />
       </Button>
       {open && (
-        <div className="absolute right-0 top-full mt-1 z-50 w-80 rounded-md border bg-popover p-2 shadow-md">
-          {loading ? (
-            <p className="text-sm text-muted-foreground p-2">{t("common.loading")}</p>
-          ) : groups.length === 0 ? (
-            <p className="text-sm text-muted-foreground p-2">{t("nodeDetail.noGroups")}</p>
-          ) : (
-            // searchable by path: a dropdown is unusable with hundreds of groups
-            <SearchSelect options={groupOptions(groups)} value={null} onChange={(id) => { if (id) moveToGroup(id); }}
-              label={t("nodeDetail.moveToGroup")} placeholder={t("searchSelect.placeholderGroup")} />
-          )}
+        <div role="menu" className="absolute left-0 z-20 mt-1 min-w-40 rounded-md border bg-popover p-1 shadow-md">
+          {items.map(({ href, Icon, label }) => (
+            <Link key={href} href={href} role="menuitem" onClick={() => setOpen(false)}
+              className="flex items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-accent">
+              <Icon className="h-4 w-4 text-muted-foreground" aria-hidden="true" />{label}
+            </Link>
+          ))}
         </div>
       )}
     </div>
   );
 }
 
-// Quick Links card - cross-module deep links
-function QuickLinksBar({ nodeId }: { nodeId: string }) {
-  const { t } = useI18n();
-  const [links, setLinks] = useState<{ label: string; count: number; href: string; icon: React.ReactNode }[]>([]);
-
+/** The jobs that ran on the node: all of them (Overview, with a link to the list) and the failed ones
+ *  of the last 7 days (a badge in the header when there are any) */
+function useNodeJobCounts(nodeId: string): { total: number | null; failed: number | null } {
+  const [counts, setCounts] = useState<{ total: number | null; failed: number | null }>({ total: null, failed: null });
   useEffect(() => {
-    const fetchAll = async () => {
-      const results: typeof links = [];
-
-      const fetchers = [
-        apiClient.get<any>(`/patches/compliance?node_id=${nodeId}`)
-          .then((d) => {
-            const count = d?.pending ?? d?.pendingCount ?? (Array.isArray(d) ? d.length : 0);
-            if (count > 0) results.push({ label: t("nodeDetail.links.patches"), count, href: `/patches?node=${nodeId}`, icon: <ShieldAlert className="h-4 w-4" /> });
-          }).catch(() => {}),
-        apiClient.get<{ count?: number }>(`/vulnerabilities/node/${encodeURIComponent(nodeId)}?limit=1`, { showErrorToast: false })
-          .then((d) => {
-            const count = d?.count ?? 0;
-            if (count > 0) results.push({ label: t("nodeDetail.links.vulnerabilities"), count, href: nodeVulnerabilitiesHref(nodeId), icon: <Bug className="h-4 w-4" /> });
-          }).catch(() => {}),
-        apiClient.get<any>(`/jobs?node=${encodeURIComponent(nodeId)}&limit=1`)
-          .then((d) => {
-            // total: all jobs that run on this node (the list was the fleet's newest 5 before)
-            const count = d?.total ?? 0;
-            if (count > 0) results.push({ label: t("nodeDetail.links.jobs"), count, href: `/jobs?node=${nodeId}&range=all`, icon: <Briefcase className="h-4 w-4" /> });
-          }).catch(() => {}),
-        apiClient.get<any>("/alert-rules")
-          .then((d) => {
-            const arr = Array.isArray(d) ? d : d?.rules || [];
-            const count = arr.filter((r: any) => r.node_id === nodeId || r.nodeId === nodeId || r.target === nodeId).length;
-            if (count > 0) results.push({ label: t("nodeDetail.links.alerts"), count, href: `/alerts?node=${nodeId}`, icon: <Bell className="h-4 w-4" /> });
-          }).catch(() => {}),
-      ];
-
-      await Promise.allSettled(fetchers);
-      setLinks(results);
-    };
-    fetchAll();
+    let active = true;
+    const node = encodeURIComponent(nodeId);
+    Promise.all([
+      apiClient.get<{ total?: number }>(`/jobs?node=${node}&limit=1`, { showErrorToast: false }).then((d) => d?.total ?? 0).catch(() => null),
+      apiClient.get<{ total?: number }>(`/jobs?node=${node}&status=failed&since_hours=168&limit=1`, { showErrorToast: false })
+        .then((d) => d?.total ?? 0).catch(() => null),
+    ]).then(([total, failed]) => { if (active) setCounts({ total, failed }); });
+    return () => { active = false; };
   }, [nodeId]);
+  return counts;
+}
 
-  if (links.length === 0) return null;
-
+/** The node's less frequent actions behind "…": run a command or script (the jobs dialog with this
+ *  node), tags, move to a group (a second view with the groups), remove the node */
+/** The header's overflow menu. `onChanged` reloads the page (removal); `onNodeChanged` only the node
+ *  record (tags, group), so an open dialog stays open. */
+function ActionsMenu({ nodeId, node, canRemove, onChanged, onNodeChanged }: {
+  nodeId: string; node: NodeDetails | null; canRemove: boolean; onChanged: () => void; onNodeChanged: () => void;
+}) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const [view, setView] = useState<"main" | "groups">("main");
+  const [groups, setGroups] = useState<{ id: string; name: string; parent_id: string | null; color?: string | null }[] | null>(null);
+  const [tagsOpen, setTagsOpen] = useState(false);
+  const [removeOpen, setRemoveOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const close = () => { setOpen(false); setView("main"); };
+  useEffect(() => {
+    if (!open) return;
+    const outside = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as globalThis.Node)) close(); };
+    const escape = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
+    document.addEventListener("mousedown", outside);
+    document.addEventListener("keydown", escape);
+    return () => { document.removeEventListener("mousedown", outside); document.removeEventListener("keydown", escape); };
+  }, [open]);
+  useEffect(() => {
+    if (view !== "groups" || groups !== null) return;
+    apiClient.get<any>("/groups")
+      .then((d) => setGroups(Array.isArray(d) ? d : d?.groups || []))
+      .catch(() => setGroups([]));
+  }, [view, groups]);
+  const moveTo = async (groupId: string) => {
+    try {
+      await apiClient.post(`/groups/${groupId}/members`, { nodeIds: [String(node?.id ?? nodeId)] });
+      close();
+      onNodeChanged();
+    } catch {}
+  };
+  const item = "flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-accent [&>svg]:h-4 [&>svg]:w-4 [&>svg]:shrink-0";
   return (
-    <div className="flex flex-wrap gap-3 mb-4">
-      {links.map((link) => (
-        <Link key={link.label} href={link.href}>
-          <div className="flex items-center gap-2 px-3 py-2 rounded-lg border bg-card hover:bg-accent transition-colors cursor-pointer">
-            {link.icon}
-            <span className="text-sm font-medium">{link.label}</span>
-            <Badge variant="secondary" className="ml-1">{link.count}</Badge>
-            <ExternalLink className="h-3 w-3 text-muted-foreground" />
+    <>
+      <div ref={ref} className="relative">
+        <Button variant="outline" size="sm" aria-label={t("nodeDetail.moreActions")} title={t("nodeDetail.moreActions")}
+          aria-haspopup="menu" aria-expanded={open} onClick={() => (open ? close() : setOpen(true))}>
+          <Ellipsis aria-hidden="true" />
+        </Button>
+        {open && (
+          <div role="menu" className={`absolute right-0 z-20 mt-1 rounded-md border bg-popover p-1 shadow-md ${view === "groups" ? "w-80" : "w-64"}`}>
+            {view === "main" ? (
+              <>
+                <Link role="menuitem" href={`/jobs?target=${encodeURIComponent(nodeId)}`} className={item} onClick={close}>
+                  <Play className="text-muted-foreground" aria-hidden="true" />{t("nodeDetail.actions.runJob")}
+                </Link>
+                {node && (
+                  <button type="button" role="menuitem" className={item} onClick={() => { close(); setTagsOpen(true); }}>
+                    <Tag className="text-muted-foreground" aria-hidden="true" />{t("tags.manage")}
+                  </button>
+                )}
+                <button type="button" role="menuitem" className={item} onClick={() => setView("groups")}>
+                  <FolderTree className="text-muted-foreground" aria-hidden="true" />{t("nodeDetail.moveToGroup")}
+                  <ChevronRight className="ml-auto text-muted-foreground" aria-hidden="true" />
+                </button>
+                {canRemove && (
+                  <>
+                    <div role="none" className="my-1 h-px bg-border" />
+                    <button type="button" role="menuitem" className={`${item} text-red-500`} onClick={() => { close(); setRemoveOpen(true); }}>
+                      <Trash2 aria-hidden="true" />{t("nodes.removal.button")}
+                    </button>
+                  </>
+                )}
+              </>
+            ) : (
+              <>
+                <button type="button" role="menuitem" className={item} onClick={() => setView("main")}>
+                  <ChevronLeft className="text-muted-foreground" aria-hidden="true" />{t("nodeDetail.moveToGroup")}
+                </button>
+                <div role="none" className="my-1 h-px bg-border" />
+                {groups === null ? (
+                  <p className="p-2 text-sm text-muted-foreground">{t("common.loading")}</p>
+                ) : groups.length === 0 ? (
+                  <p className="p-2 text-sm text-muted-foreground">{t("nodeDetail.noGroups")}</p>
+                ) : (
+                  // searchable by path: a list is unusable with hundreds of groups
+                  <div className="p-1">
+                    <SearchSelect options={groupOptions(groups)} value={null} onChange={(id) => { if (id) moveTo(id); }}
+                      label={t("nodeDetail.moveToGroup")} placeholder={t("searchSelect.placeholderGroup")} />
+                  </div>
+                )}
+              </>
+            )}
           </div>
-        </Link>
-      ))}
-    </div>
+        )}
+      </div>
+      {node && (
+        <ManageTagsDialog nodeId={node.id} nodeTags={node.tags} onTagsChanged={onNodeChanged}
+          open={tagsOpen} onOpenChange={setTagsOpen} trigger={false} />
+      )}
+      {node && canRemove && (
+        <RemoveNodeButton nodeId={nodeId} hostname={node.hostname || nodeId} removal={node} onChanged={onChanged}
+          open={removeOpen} onOpenChange={setRemoveOpen} trigger={false} />
+      )}
+    </>
   );
 }
 
-// in the order of the tab rows: the machine, then software and risk
-const NODE_TABS = ["overview", "performance", "hardware", "network", "services", "events",
-  "software", "updates", "vulnerabilities", "security"] as const;
+/** A link speed in Mbit/s as people read it: 20000 -> "20 Gbit/s", 100 -> "100 Mbit/s" */
+function formatLinkSpeed(mbps: number | null | undefined): string | null {
+  if (!mbps || mbps <= 0) return null;
+  if (mbps >= 1000) return `${Number((mbps / 1000).toFixed(1))} Gbit/s`; // i18n-ignore
+  return `${mbps} Mbit/s`; // i18n-ignore
+}
+
+// in the order of the tab row: the machine, then software and risk
+const NODE_TABS = ["overview", "performance", "services", "events", "software", "updates", "vulnerabilities", "security", "sensors"] as const;
 // tabs folded into others (old links and bookmarks open the tab that holds their content now)
-const RETIRED_NODE_TABS = { browser: "security", monitoring: "security", history: "hardware" } as const;
-// a section heading inside a tab (Security: sensors, browsers)
-const SECTION_TITLE = "flex items-center gap-2 pt-4 text-lg font-semibold";
+const RETIRED_NODE_TABS = {
+  browser: "security", monitoring: "sensors", history: "overview", hardware: "overview", network: "overview",
+} as const;
 
 /** A small usage bar with its percentage: green, amber over 70 %, red over 90 % */
 function UsageBar({ percent }: { percent: number | null | undefined }) {
   if (percent == null) return <span className="text-muted-foreground">-</span>;
   return (
-    <div className="flex items-center gap-2">
-      <div className="w-16 h-2 bg-secondary rounded-full overflow-hidden">
-        <div className={`h-full ${percent > 90 ? "bg-red-500" : percent > 70 ? "bg-yellow-500" : "bg-green-500"}`}
+    <span className="inline-flex items-center gap-2">
+      <span className="h-2 w-16 shrink-0 overflow-hidden rounded-full bg-secondary" aria-hidden="true">
+        <span className={`block h-full ${percent > 90 ? "bg-red-500" : percent > 70 ? "bg-yellow-500" : "bg-green-500"}`}
           style={{ width: `${Math.min(100, percent)}%` }} />
-      </div>
-      <span className="text-xs">{percent.toFixed(0)}%</span>
-    </div>
+      </span>
+      <span className={percent > 90 ? "text-red-500" : percent > 70 ? "text-amber-500" : undefined}>{percent.toFixed(0)}%</span>
+    </span>
   );
 }
 
@@ -338,7 +402,7 @@ export default function NodeDetailPage() {
   const { hasPermission } = useAuth();
   const { t } = useI18n();
   
-  const { loading, node, history, hardware, software, hotfixes, system, security, network, browser, criticalCookies, events, eventsLoading, refreshing, collecting, collectInventory, linuxData, linuxUpdates, hwData, sysData, secData, netData, browserData, ramData, gpuList, nicsList, totalUpdatesCount, refreshInventory, refreshUpdateState, fetchNodeDetails, refreshNode } = useNodeDetails(nodeId);
+  const { loading, node, history, hardware, software, hotfixes, system, events, refreshing, collecting, collectInventory, linuxData, linuxUpdates, hwData, sysData, secData, netData, ramData, gpuList, nicsList, totalUpdatesCount, refreshInventory, refreshUpdateState, fetchNodeDetails, refreshNode } = useNodeDetails(nodeId);
   const nicRows = adapterRows(nicsList, (netData as { adapters?: any[] }).adapters);
   // Linux nodes get the Linux agent's cards even without data (with a notice): a missing card
   // would look like a node with nothing to report, not like a collection problem.
@@ -347,8 +411,6 @@ export default function NodeDetailPage() {
   const volumes = volumeRows(hwData.disks?.volumes, isLinuxNode);
   const systemPartitions = systemPartitionRows(hwData.disks);
   const winre = winreState(hwData.disks);
-  // browser data that holds something (users, cookies or the legacy format), not just empty containers
-  const hasBrowserData = Object.values(browserData).some((v) => (v && typeof v === "object" ? Object.keys(v).length > 0 : !!v));
   // Reloads the last update search after a search or installation from the Updates tab
   const [updateSearchKey, setUpdateSearchKey] = useState(0);
   // Linux packages selected on the Updates tab for "Install selected"
@@ -369,6 +431,7 @@ export default function NodeDetailPage() {
   const pendingUpdates = linuxUpdates
     ? Math.max(0, (linuxUpdates.totalUpdates ?? linuxUpdates.updates?.length ?? 0) - phasedPackages.length)
     : relevantUpdateCount(availableUpdates);
+  const rebootRequired = linuxUpdates ? linuxUpdates.rebootRequired === true : patchScan?.reboot_pending === true;
   const updatesTabState = patchScan?.status === "failed" ? "failed" : pendingUpdates > 0 ? "pending" : null;
   // The node reported its updates again or booted while the page is open (e.g. after an
   // installation with reboot): reload the update data, so "Reboot required" does not stay until a
@@ -397,7 +460,16 @@ export default function NodeDetailPage() {
     const tab = searchParams.get("tab");
     if (tab) setActiveTab(tab);
   }, [searchParams]);
-  const vulnerabilityCount = useNodeVulnerabilityCount(nodeId);
+  const { count: vulnerabilityCount, worst: worstVulnerability } = useNodeVulnerabilitySummary(nodeId);
+  const { total: jobsTotal, failed: failedJobs } = useNodeJobCounts(nodeId);
+  const lastSeen = useLiveLastSeen(nodeId, node?.last_seen);
+  // Software tab: search by name, version or publisher
+  const [softwareQuery, setSoftwareQuery] = useState("");
+  const shownSoftware = useMemo(() => {
+    const needle = softwareQuery.trim().toLowerCase();
+    if (!needle) return software;
+    return software.filter((sw: any) => [sw.name, sw.version, sw.publisher].some((v) => String(v ?? "").toLowerCase().includes(needle)));
+  }, [software, softwareQuery]);
   // Linux packages have no publisher or install date: only show columns some entry fills
   const showPublisher = software.some((sw: any) => sw.publisher);
   const showInstallDate = software.some((sw: any) => sw.installDate);
@@ -436,58 +508,74 @@ export default function NodeDetailPage() {
       <div className="max-w-7xl">
         {/* Back to the Nodes list the user came from, with its branch, status and sort */}
         <BackToNodes />
-        {/* Header */}
-        <div className="flex flex-wrap items-start justify-between gap-4 mb-6">
+        {/* Header: name and state, the facts in one line; the actions in one bar (remote tools in a menu) */}
+        <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 mt-2 mb-4">
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-2">
-              <h1 className="text-3xl font-bold min-w-0 wrap-break-word">{node?.hostname || nodeId}</h1>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <h1 className="text-2xl font-semibold min-w-0 wrap-break-word">{node?.hostname || nodeId}</h1>
               {node && <FavoriteButton type="node" id={nodeId} label={node.hostname || nodeId} href={`/nodes/${nodeId}`} />}
               {node && (node.removalState === "uninstalled"
                 // The last report is recent right after an uninstall, but the agent is gone
                 ? <Badge variant="secondary">{t("nodes.removal.badgeUninstalled")}</Badge>
-                : getStatusBadge(node.last_seen, t))}
+                : getStatusBadge(lastSeen ?? node.last_seen, t))}
+              {/* what needs attention - only when true (the facts are not repeated elsewhere on the page) */}
+              {rebootRequired && (
+                <button type="button" onClick={() => setActiveTab("updates")}>
+                  <Badge variant="outline" className="border-amber-500/50 text-amber-500">{t("nodeDetail.badges.rebootPending")}</Badge>
+                </button>
+              )}
+              {!!failedJobs && (
+                <Link href={`/jobs?node=${encodeURIComponent(nodeId)}&status=failed`}>
+                  <Badge variant="outline" className="border-red-500/50 text-red-500">{t("nodeDetail.badges.failedJobs", { count: failedJobs })}</Badge>
+                </Link>
+              )}
             </div>
-            {/* Groups and Tags */}
+            {node && (
+              <p className="mt-1 text-sm text-muted-foreground">
+                {[nodeOsName || null,
+                  node.agent_version ? t("nodeDetail.facts.agent", { version: node.agent_version }) : null,
+                  lastSeen ? t("nodeDetail.facts.lastSeen", { time: formatDateTime(lastSeen) }) : null,
+                ].filter(Boolean).join(" · ")}
+              </p>
+            )}
+            {/* Groups and tags, each labelled: they looked alike as coloured badges. A group opens its page,
+                a tag the nodes that have it. */}
             {node && (node.groups?.length > 0 || node.tags?.length > 0) && (
-              <div className="flex flex-wrap gap-2 mt-2">
-                {node.groups?.map(group => (
-                  <Badge key={group.id} style={{ backgroundColor: group.color, color: 'white' }}>
-                    {group.icon && `${group.icon} `}{group.name}
-                  </Badge>
-                ))}
-                {node.tags?.map(tag => (
-                  <Badge key={tag.id} variant="outline" style={{ borderColor: tag.color, color: tag.color }}>
-                    {tag.name}
-                  </Badge>
-                ))}
+              <div className="mt-2 flex flex-wrap items-center gap-x-6 gap-y-1 text-sm">
+                {node.groups?.length > 0 && (
+                  <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="inline-flex items-center gap-1 text-muted-foreground">
+                      <FolderTree className="size-3.5" aria-hidden="true" />{t("nodeDetail.headerGroups")}
+                    </span>
+                    {node.groups.map((group) => (
+                      <Link key={group.id} href={`/groups/${group.id}`} className="inline-flex items-center gap-1.5 hover:underline">
+                        <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: group.color || "#3b82f6" }} aria-hidden="true" />
+                        {group.name}
+                      </Link>
+                    ))}
+                  </span>
+                )}
+                {node.tags?.length > 0 && (
+                  <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="inline-flex items-center gap-1 text-muted-foreground">
+                      <Tag className="size-3.5" aria-hidden="true" />{t("nodeDetail.headerTags")}
+                    </span>
+                    {node.tags.map((tag) => (
+                      <Link key={tag.id} href={`/nodes?tag=${encodeURIComponent(tag.name)}`} className="hover:underline"
+                        style={tag.color ? { color: tag.color } : undefined}>
+                        {tag.name}
+                      </Link>
+                    ))}
+                  </span>
+                )}
               </div>
             )}
           </div>
-          <div className="flex flex-wrap gap-2">
-            {node && (
-              <ManageTagsDialog 
-                nodeId={node.id} 
-                nodeTags={node.tags} 
-                onTagsChanged={refreshNode} 
-              />
-            )}
-            <Link href={`/nodes/${nodeId}/terminal`}>
-              <Button variant="outline" className="bg-green-500/10 border-green-500 text-green-500 hover:bg-green-500/20">
-                <SquareTerminal aria-hidden="true" />Terminal{/* i18n-ignore */}
-              </Button>
-            </Link>
-            <Link href={`/nodes/${nodeId}/screen`}>
-              <Button variant="outline" className="bg-purple-500/10 border-purple-500 text-purple-500 hover:bg-purple-500/20">
-                <Monitor aria-hidden="true" />{t("nodeDetail.screen")}
-              </Button>
-            </Link>
-            <Link href={`/nodes/${nodeId}/shell`}>
-              <Button variant="outline" className="bg-orange-500/10 border-orange-500 text-orange-500 hover:bg-orange-500/20">
-                <SquareChevronRight aria-hidden="true" />Shell{/* i18n-ignore */}
-              </Button>
-            </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <RemoteMenu nodeId={nodeId} />
             <Button
               variant="outline"
+              size="sm"
               onClick={async () => {
                 if (!node) return;
                 const result = await collectInventory(String(node.id));
@@ -502,21 +590,9 @@ export default function NodeDetailPage() {
               {collecting || refreshing ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <ClipboardList aria-hidden="true" />}
               {collecting ? t("nodeDetail.collect.waiting") : refreshing ? t("common.loading") : t("nodeDetail.collectInventory")}
             </Button>
-            <Link href={`/jobs?target=${nodeId}`}>
-              <Button variant="outline" className="bg-blue-500/10 border-blue-500 text-blue-500 hover:bg-blue-500/20">
-                <Zap className="h-4 w-4 mr-1" /> {t("nodeDetail.startJob")}
-              </Button>
-            </Link>
-            {node && <MoveToGroupButton nodeId={String(node.id)} onMoved={refreshNode} />}
-            <Link href={`/reports?node=${nodeId}`}>
-              <Button variant="outline" className="bg-slate-500/10 border-slate-500 text-slate-400 hover:bg-slate-500/20">
-                <FileText className="h-4 w-4 mr-1" /> {t("nodeDetail.generateReport")}
-              </Button>
-            </Link>
-            {node && !node.removalState && <RebootButton nodeId={String(node.id)} hostname={node.hostname || nodeId} />}
-            {node && hasPermission("nodes:delete") && !node.removalState && (
-              <RemoveNodeButton nodeId={nodeId} hostname={node.hostname || nodeId} removal={node} onChanged={fetchNodeDetails} />
-            )}
+            {node && !node.removalState && <RebootButton size="sm" nodeId={String(node.id)} hostname={node.hostname || nodeId} />}
+            <ActionsMenu nodeId={nodeId} node={node} canRemove={!!node && !node.removalState && hasPermission("nodes:delete")}
+              onChanged={fetchNodeDetails} onNodeChanged={refreshNode} />
           </div>
         </div>
 
@@ -524,24 +600,24 @@ export default function NodeDetailPage() {
           <NodeRemovalBanner nodeId={nodeId} hostname={node.hostname || nodeId} removal={node} onChanged={fetchNodeDetails} />
         )}
 
-        {/* Quick Links - Cross-Module Deep Links */}
-        <QuickLinksBar nodeId={nodeId} />
 
         {/* Main Tabs - each with its icon (as on the page's sub-pages and the dashboard) */}
-        <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
-          {/* Two rows on purpose: the machine, then software and risk. The list grows with its rows (not
-              the fixed h-9), tabs keep their width (no flex-1) and wrap within their row on narrow screens.
-              One tablist, so the arrow keys move across both rows. */}
-          <TabsList className="flex flex-wrap justify-start gap-1 group-data-[orientation=horizontal]/tabs:h-auto [&>[data-slot=tabs-trigger]]:flex-none">
-            {/* the machine */}
+        <Tabs value={activeTab} onValueChange={setActiveTab}
+          className="space-y-4 [&_[data-slot=card]:not([class*='border-'])]:rounded-none [&_[data-slot=card]:not([class*='border-'])]:border-x-0 [&_[data-slot=card]:not([class*='border-'])]:border-b-0 [&_[data-slot=card]:not([class*='border-'])]:border-t [&_[data-slot=card]:not([class*='border-'])]:border-foreground/25 [&_[data-slot=card]:not([class*='border-'])]:bg-transparent [&_[data-slot=card]:not([class*='border-'])]:shadow-none [&_[data-slot=card]:not([class*='border-'])]:pt-6 [&_[data-slot=card]:not([class*='border-'])]:pb-0 [&_[data-slot=card]:not([class*='border-'])]:gap-3 [&_[data-slot=card]:not([class*='border-'])_[data-slot=card-header]]:px-0 [&_[data-slot=card]:not([class*='border-'])_[data-slot=card-content]]:px-0 [&_[data-slot=card]:not([class*='border-'])_[data-slot=card-footer]]:px-0 [&_[data-slot=card-title]]:text-base [&_[data-slot=card][class*='border-']]:gap-3 [&_[data-slot=card][class*='border-']]:py-4 [&_[data-slot=card][class*='border-']_[data-slot=card-header]]:px-4 [&_[data-slot=card][class*='border-']_[data-slot=card-content]]:px-4">
+          {/* Inside the tabs, the remaining cards are drawn like Overview's sections: no frame, the stronger
+              line above the title, space before it; cards with a coloured frame (warnings, critical findings)
+              keep it */}
+          {/* One row: the machine, then software and risk (Hardware and Network are sections of
+              Overview). No box - the line variant underlines the open tab; the list grows if it wraps on
+              narrow screens (not the fixed h-9), tabs keep their width (no flex-1). */}
+          <TabsList variant="line" className="flex w-full flex-wrap justify-start gap-x-1 gap-y-0 border-b p-0 group-data-[orientation=horizontal]/tabs:h-auto [&>[data-slot=tabs-trigger]]:flex-none">
             <TabsTrigger value="overview"><LayoutDashboard aria-hidden="true" />{t("nodeDetail.tabs.overview")}</TabsTrigger>
             <TabsTrigger value="performance"><Activity aria-hidden="true" />{t("nodeDetail.tabs.performance")}</TabsTrigger>
-            <TabsTrigger value="hardware"><Cpu aria-hidden="true" />{t("nodes.hardware")}</TabsTrigger>
-            <TabsTrigger value="network"><Network aria-hidden="true" />{t("nodes.network")}</TabsTrigger>
             <TabsTrigger value="services"><Cog aria-hidden="true" />{t("nodeServices.tab")}</TabsTrigger>
-            <TabsTrigger value="events"><ScrollText aria-hidden="true" />{t("nodes.events")} ({events.length})</TabsTrigger>
-            {/* software and risk: always a row of its own */}
-            <div role="none" className="basis-full" />
+            {/* the Windows event log: Linux nodes have none (unless entries came in) */}
+            {(!isLinuxNode || events.length > 0) && (
+              <TabsTrigger value="events"><ScrollText aria-hidden="true" />{t("nodes.events")} ({events.length})</TabsTrigger>
+            )}
             <TabsTrigger value="software"><Package aria-hidden="true" />{t("nodes.software")} ({software.length})</TabsTrigger>
             <TabsTrigger value="updates"
               // dark: too - the tab's own dark-mode text colors would win otherwise
@@ -555,165 +631,263 @@ export default function NodeDetailPage() {
               {/* the pending updates on both systems (Windows: not the installed ones and the history) */}
               <Download aria-hidden="true" />{t("nodeDetail.tabs.updates")} ({pendingUpdates})
             </TabsTrigger>
-            <TabsTrigger value="vulnerabilities"><Bug aria-hidden="true" />{t("nodes.vulnerabilities.tab", { count: vulnerabilityCount ?? "…" })}</TabsTrigger>
+            <TabsTrigger value="vulnerabilities"
+              className={worstVulnerability === "CRITICAL"
+                ? "text-red-500 data-[state=active]:text-red-500 dark:text-red-500 dark:data-[state=active]:text-red-500"
+                : worstVulnerability === "HIGH"
+                  ? "text-amber-500 data-[state=active]:text-amber-500 dark:text-amber-500 dark:data-[state=active]:text-amber-500"
+                  : undefined}><Bug aria-hidden="true" />{t("nodes.vulnerabilities.tab", { count: vulnerabilityCount ?? "…" })}</TabsTrigger>
             <TabsTrigger value="security"><Shield aria-hidden="true" />{t("nodes.security")}</TabsTrigger>
+            <TabsTrigger value="sensors"><HeartPulse aria-hidden="true" />{t("nodeDetail.tabs.sensors")}</TabsTrigger>
           </TabsList>
 
           {/* Overview Tab */}
-          <TabsContent value="overview" className="space-y-4">
-            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardDescription>{t("nodes.os")}</CardDescription>
-                  <CardTitle className="text-lg">{sysData.osName || node?.os_name || '-'}</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <p className="text-sm text-muted-foreground">{sysData.osVersion || node?.os_version}</p>
-                  {(sysData.osBuild || node?.os_build) && (
-                    <p className="text-sm text-muted-foreground font-mono">
-                      {/windows/i.test(sysData.osName || node?.os_name || "")
-                        ? t("nodes.osBuild", { build: sysData.osBuild || node?.os_build || "" })
-                        : t("nodes.kernel", { kernel: sysData.osBuild || node?.os_build || "" })}
-                    </p>
-                  )}
-                </CardContent>
-              </Card>
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardDescription>CPU</CardDescription>{/* i18n-ignore */}
-                  <CardTitle className="text-lg truncate">{hwData.cpu?.name || node?.cpuName || '-'}</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <p className="text-sm text-muted-foreground">{t("nodeDetail.coresThreads", { cores: hwData.cpu?.cores || '-', threads: hwData.cpu?.logicalProcessors || '-' })}</p>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardDescription>RAM</CardDescription>{/* i18n-ignore */}
-                  <CardTitle className="text-lg">{ramData.totalGB?.toFixed(1) || node?.totalMemoryGb?.toFixed(1) || '-'} GB</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <p className="text-sm text-muted-foreground">
-                    {hwData.virtualization?.isVirtual
-                      ? t("nodeDetail.virtualMachine")
-                      : t("nodeDetail.modules", { count: ramData.modules?.length || 0 })}
-                  </p>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardDescription>{t("nodeDetail.gpu")}</CardDescription>
-                  <CardTitle className="text-lg truncate">{String(gpuList[0]?.name || '-')}</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  {hwNumber(gpuList[0]?.videoMemoryGB) && (
-                    <p className="text-sm text-muted-foreground">{String(gpuList[0]?.videoMemoryGB)} GB VRAM</p>/* i18n-ignore */
-                  )}
-                </CardContent>
-              </Card>
-            </div>
-
-            <div className="grid gap-4 md:grid-cols-2">
-              <Card>
-                <CardHeader><CardTitle>{t("nodeDetail.systemInfo")}</CardTitle></CardHeader>
-                <CardContent className="space-y-2">
-                  <InfoRow label={t("nodeDetail.mainboard")} value={hwData.mainboard?.product ? `${hwData.mainboard.manufacturer} ${hwData.mainboard.product}` : null} />
-                  {/* Windows reports the BIOS version as smbiosVersion (WMI SMBIOSBIOSVersion); older Linux agents put the SMBIOS spec version there, the BIOS version is in version */}
-                  <InfoRow label={t("nodeDetail.biosVersion")} value={(linuxData ? hwData.bios?.version : hwData.bios?.smbiosVersion) || hwData.bios?.name} />
-                  <InfoRow label={t("nodeDetail.biosDate")} value={hwData.bios?.releaseDate} />
-                  <InfoRow label="System UUID" value={hwData.bios?.uuid} />{/* i18n-ignore */}
-                  {sysData.uptimeFormatted && (
-                    <div className="flex justify-between text-sm">
-                      <span className="text-muted-foreground">{t("nodes.uptime")}</span>
-                      <span className="font-mono">{sysData.uptimeFormatted}</span>
-                    </div>
-                  )}
-                  {/* Linux agents report the boot time in UTC, Windows agents the node's local time (both without offset) */}
-                  <InfoRow label={t("nodeDetail.lastBoot")} value={sysData.lastBootTime
+          <TabsContent value="overview" className="space-y-14">
+            <Section title={t("nodeDetail.systemInfo")}>
+              <FactGroups>
+                <FactGroup title={t("nodeDetail.groups.os")} items={[
+                  [t("nodes.os"), [sysData.osName || node?.os_name, sysData.osVersion || node?.os_version].filter(Boolean).join(" ") || null],
+                  [t("nodeDetail.version"), (sysData.osBuild || node?.os_build)
+                    ? (/windows/i.test(sysData.osName || node?.os_name || "")
+                      ? t("nodes.osBuild", { build: sysData.osBuild || node?.os_build || "" })
+                      : t("nodes.kernel", { kernel: sysData.osBuild || node?.os_build || "" }))
+                    : null],
+                  [t("nodes.uptime"), sysData.uptimeFormatted || null],
+                  // Linux agents report the boot time in UTC, Windows agents the node's local time (both without offset)
+                  [t("nodeDetail.lastBoot"), sysData.lastBootTime
                     ? formatDateTime(isLinuxNode && !/(Z|[+-]\d\d:?\d\d)$/i.test(sysData.lastBootTime) ? `${sysData.lastBootTime}Z` : sysData.lastBootTime)
-                    : null} />
-                  {hwData.bios?.isUefi !== undefined && (
-                    <div className="flex justify-between text-sm">
-                      <span className="text-muted-foreground">{t("nodeDetail.bootMode")}</span>
-                      <Badge variant={hwData.bios?.isUefi ? "default" : "secondary"}>
-                        {hwData.bios?.isUefi ? "UEFI" : "Legacy BIOS" /* i18n-ignore */}
-                      </Badge>
-                    </div>
-                  )}
-                  {hwData.bios?.secureBootState && (
-                    <div className="flex justify-between text-sm">
-                      <span className="text-muted-foreground">Secure Boot</span>{/* i18n-ignore */}
-                      <Badge variant={hwData.bios?.secureBootState === "Enabled" ? "default" : "secondary"}>
-                        {hwData.bios?.secureBootState}
-                      </Badge>
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-              
-              <Card>
-                <CardHeader><CardTitle>{t("nodeDetail.virtualizationDomain")}</CardTitle></CardHeader>
-                <CardContent className="space-y-2">
-                  {hwData.virtualization ? (
-                    <>
-                      <div className="flex justify-between text-sm">
-                        <span className="text-muted-foreground">{t("nodeDetail.type")}</span>
-                        <Badge variant={hwData.virtualization.isVirtual ? "secondary" : "default"}>
-                          {hwData.virtualization.hypervisor || (hwData.virtualization.isVirtual ? t("nodeDetail.virtual") : t("nodeDetail.physical"))}
-                        </Badge>
-                      </div>
-                      <InfoRow label={t("nodeDetail.manufacturer")} value={hwData.virtualization.manufacturer} />
-                    </>
-                  ) : (
-                    <div className="text-sm text-muted-foreground">{t("nodeDetail.noData")}</div>
-                  )}
-                  <InfoRow label={t("nodeDetail.computerName")} value={sysData.computerName || node?.hostname} />
-                  <InfoRow label={t("nodeDetail.domain")} value={sysData.domain} />
-                  <InfoRow label={t("nodeDetail.workgroup")} value={sysData.workgroup} />
-                  <InfoRow label={t("nodeDetail.domainRole")} value={sysData.domainRole} />
-                </CardContent>
-              </Card>
-            </div>
+                    : null],
+                ]} />
+                <FactGroup title={t("nodeDetail.groups.firmware")} items={[
+                  [t("nodeDetail.mainboard"), hwData.mainboard?.product ? `${hwData.mainboard.manufacturer} ${hwData.mainboard.product}` : null],
+                  // Windows reports the BIOS version as smbiosVersion (WMI SMBIOSBIOSVersion); older Linux agents put the SMBIOS spec version there, the BIOS version is in version
+                  [t("nodeDetail.biosVersion"), (linuxData ? hwData.bios?.version : hwData.bios?.smbiosVersion) || hwData.bios?.name || null],
+                  [t("nodeDetail.biosDate"), hwData.bios?.releaseDate || null],
+                  [t("nodeDetail.bootMode"), hwData.bios?.isUefi === undefined ? null : hwData.bios.isUefi ? "UEFI" : "Legacy BIOS"], // i18n-ignore
+                  ["Secure Boot", hwData.bios?.secureBootState || null], // i18n-ignore
+                  ["System UUID", hwData.bios?.uuid ? <span className="font-mono text-xs">{hwData.bios.uuid}</span> : null], // i18n-ignore
+                ]} />
+              </FactGroups>
+            </Section>
 
-            {/* Timestamps & IDs */}
+            {/* Hardware (was a tab with cards), grouped: processor, memory, graphics, disks, volumes, disk health */}
+            <Section id="hardware" title={t("nodes.hardware")} icon={Cpu}>
+              <FactGroups>
+                <FactGroup title={t("nodeDetail.processor")} items={[
+                  [t("common.name"), hwData.cpu?.name || node?.cpuName || null],
+                  [t("nodeDetail.cores"), hwData.cpu?.cores?.toString() || null],
+                  [t("nodeDetail.threads"), hwData.cpu?.logicalProcessors?.toString() || null],
+                  [t("nodeDetail.maxClock"), hwData.cpu?.maxClockSpeedMHz ? `${hwData.cpu.maxClockSpeedMHz} MHz` : null],
+                  ["L2 Cache", hwData.cpu?.l2CacheKB ? `${(hwData.cpu.l2CacheKB / 1024).toFixed(0)} MB` : null], // i18n-ignore
+                  ["L3 Cache", hwData.cpu?.l3CacheKB ? `${(hwData.cpu.l3CacheKB / 1024).toFixed(0)} MB` : null], // i18n-ignore
+                  [t("nodeDetail.architecture"), hwData.cpu?.architecture || null],
+                  ["Socket", hwText(hwData.cpu?.socketDesignation) || null], // i18n-ignore
+                ]} />
+                <div className="space-y-4">
+                  <FactGroup title={t("nodes.memory")} items={[
+                    [t("nodeDetail.total"), (ramData.totalGB || node?.totalMemoryGb) ? `${(ramData.totalGB || node?.totalMemoryGb || 0).toFixed(1)} GB` : null],
+                    [t("nodeDetail.groups.source"), hwData.virtualization?.isVirtual
+                      ? t("nodeDetail.memoryAssigned", { hypervisor: hwData.virtualization.hypervisor || t("nodeDetail.virtualMachine") })
+                      : (hwNumber(ramData.usableGB) && hwNumber(ramData.usableGB) !== ramData.totalGB
+                        ? t("nodeDetail.memoryUsable", { value: (hwNumber(ramData.usableGB) as number).toFixed(1) }) : null)],
+                    // a virtual machine's "modules" are how the hypervisor presents its memory: no slots, type or speed
+                    ...(hwData.virtualization?.isVirtual ? [] : (ramData.modules ?? []).map((mod: any): [string, React.ReactNode] => [
+                      `${t("nodeDetail.slot")} ${mod.deviceLocator || mod.bankLabel || ""}`.trim(),
+                      [`${mod.capacityGB} GB`, hwText(mod.memoryType), hwNumber(mod.speedMHz) ? `${mod.speedMHz} MHz` : null].filter(Boolean).join(" · "), // i18n-ignore
+                    ])),
+                  ]} />
+                  {gpuList.map((gpu: any, i: number) => (
+                    <FactGroup key={i} title={gpuList.length > 1 ? `${t("nodeDetail.gpu")} ${i + 1}` : t("nodeDetail.gpu")} items={[
+                      [t("common.name"), gpu.name || null],
+                      ["VRAM", gpu.videoMemoryGB ? `${gpu.videoMemoryGB} GB` : null], // i18n-ignore
+                      [t("nodeDetail.driver"), [gpu.driverName, gpu.driverVersion].filter(Boolean).join(" ") || null],
+                      [t("nodeDetail.resolution"), gpu.currentResolution
+                        ? `${gpu.currentResolution}${hwNumber(gpu.refreshRate, 1) ? ` @ ${gpu.refreshRate} Hz` : ""}` : null], // i18n-ignore
+                    ]} />
+                  ))}
+                </div>
+                <FactGroup title={t("nodeDetail.disks")} items={(hwData.disks?.physical ?? []).map((disk: any, i: number): [string, React.ReactNode] => [
+                  // as Windows numbers them (Disk 0, as in Disk Management and the partition notes); Linux: the device name
+                  /PHYSICALDRIVE(\d+)$/i.exec(disk.deviceId ?? "")?.[1] != null
+                    ? `${t("nodeDetail.disk")} ${/PHYSICALDRIVE(\d+)$/i.exec(disk.deviceId)![1]}`
+                    : disk.deviceId ? String(disk.deviceId).replace(/^\/dev\//, "") : `${t("nodeDetail.disk")} ${i + 1}`,
+                  [disk.model, disk.sizeGB ? `${disk.sizeGB.toFixed(0)} GB` : null, disk.interfaceType].filter(Boolean).join(" · "),
+                ])} />
+                {/* volumes (usage bar, free of total), then Windows' EFI, MSR, System Reserved and recovery
+                    partitions (no drive letter, in MB) and where WinRE is */}
+                <FactGroup title={t("nodeDetail.volumes")} items={[
+                  ...volumes.map((vol): [string, React.ReactNode] => {
+                    const extra = [vol.detail, vol.alsoMounted.length ? t("nodeDetail.volumeAlso", { paths: vol.alsoMounted.join(", ") }) : null].filter(Boolean).join(" · ");
+                    return [vol.label, <>
+                      <span className="inline-flex items-center gap-2">
+                        <UsageBar percent={vol.usedPercent} />
+                        <span className="text-muted-foreground">{t("nodeDetail.volumeFree", { free: vol.freeGB?.toFixed(0) ?? "-", total: vol.sizeGB?.toFixed(0) ?? "-" })}</span>
+                      </span>
+                      {extra && <span className="block whitespace-normal break-all text-xs text-muted-foreground">{extra}</span>}
+                    </>];
+                  }),
+                  ...systemPartitions.map((part): [string, React.ReactNode, string?] => [
+                    t(part.role === "msr" ? "nodeDetail.partition.msrShort" : `nodeDetail.partition.${part.role}`),
+                    <>
+                      {/* a partition without a file system (the MSR) has no free space: only its size */}
+                      {part.freeMB != null ? (
+                        <span className="inline-flex items-center gap-2">
+                          <UsageBar percent={part.usedPercent} />
+                          <span className={part.warning ? "text-amber-500" : undefined}>{`${part.freeMB.toFixed(0)} MB`}</span>
+                          <span className="text-muted-foreground">{t("nodeDetail.partitionFreeOf", { total: part.sizeMB.toFixed(0) })}</span>
+                        </span>
+                      ) : (
+                        <span>{t("nodeDetail.partitionSize", { total: part.sizeMB.toFixed(0) })}</span>
+                      )}
+                      <span className="block text-xs text-muted-foreground">
+                        {[part.fileSystem ?? (part.freeMB == null ? t("nodeDetail.partitionNoFileSystem") : null), part.holdsWinre ? "WinRE" : null].filter(Boolean).join(" · ")}{/* i18n-ignore */}
+                      </span>
+                      {part.warning && (
+                        <span className="block whitespace-normal text-xs text-amber-500">
+                          {t(partitionWarningKey(part.warning) ?? "", { min: RECOVERY_MIN_FREE_MB, disk: part.diskNumber ?? 0 })}
+                        </span>
+                      )}
+                    </>,
+                    part.role === "msr" ? t("nodeDetail.partition.msr") : undefined,
+                  ]),
+                  [t("nodeDetail.winre.title"), !winre ? null : winre.enabled === false
+                    ? <StateText tone="warn">{t("nodeDetail.winre.disabled")}</StateText>
+                    : winre.enabled === true
+                      ? `${t("nodeDetail.winre.enabled")}${winre.location ? ` ${t(`nodeDetail.winre.on.${winre.location}`)}` : ""}`
+                      : t("nodeDetail.winre.unknown")],
+                ]} />
+                {/* Linux: SMART per disk, or why there is none (virtual disk, no smartctl, not reported) */}
+                {isLinuxNode && (
+                  <FactGroup title={t("nodeDetail.diskHealth")} items={linuxData?.diskHealth?.smartctlAvailable && (linuxData.diskHealth.disks?.length || 0) > 0
+                    ? (linuxData.diskHealth.disks ?? []).map((disk): [string, React.ReactNode] => [
+                        disk.device,
+                        <span className={disk.healthStatus === "PASSED" ? undefined : "text-red-500"}>
+                          {[disk.model, disk.healthStatus, disk.temperature != null ? `${disk.temperature} °C` : null, // i18n-ignore
+                            disk.powerOnHours != null ? `${formatNumber(disk.powerOnHours)} h` : null].filter(Boolean).join(" · ")}
+                        </span>,
+                      ])
+                    : [[t("common.status"), hwData.virtualization?.isVirtual
+                        ? t("nodeDetail.smart.virtual")
+                        : !linuxData?.diskHealth
+                          ? t("nodeDetail.smart.notReported")
+                          : !linuxData.diskHealth.smartctlAvailable
+                            ? t("nodeDetail.smart.noSmartctl")
+                            : t("nodeDetail.smart.noDisks")]]} />
+                )}
+              </FactGroups>
+              {systemPartitionNotes(hwData.disks, hwData.bios).map((note) => (
+                <p key={`${note.kind}${note.diskNumber ?? ""}`} className="mt-3 text-sm text-amber-500">
+                  {t(`nodeDetail.partition.${note.kind}`, { disk: note.diskNumber ?? 0 })}
+                </p>
+              ))}
+              {/* Hardware change history (was the Timeline tab) - shown when there is one */}
+              {history.length > 0 && (
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="flex items-center gap-2"><History className={TITLE_ICON} aria-hidden="true" />{t("nodeDetail.changeHistory")}</CardTitle>
+                    <CardDescription>{t("nodeDetail.changeHistoryDescription")}</CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <Timeline changes={history} />
+                  </CardContent>
+                </Card>
+              )}
+            </Section>
+
+            <Section title={t("nodeDetail.virtualizationDomain")}>
+              <FactGroups>
+                <FactGroup title={t("nodeDetail.groups.virtualization")} items={[
+                  [t("nodeDetail.type"), hwData.virtualization
+                    ? hwData.virtualization.hypervisor || (hwData.virtualization.isVirtual ? t("nodeDetail.virtual") : t("nodeDetail.physical"))
+                    : null],
+                  [t("nodeDetail.manufacturer"), hwData.virtualization?.manufacturer || null],
+                ]} />
+                <FactGroup title={t("nodeDetail.domain")} items={[
+                  [t("nodeDetail.computerName"), sysData.computerName || node?.hostname || null],
+                  [t("nodeDetail.domain"), sysData.domain || null],
+                  [t("nodeDetail.workgroup"), sysData.workgroup || null],
+                  [t("nodeDetail.domainRole"), sysData.domainRole || null],
+                ]} />
+              </FactGroups>
+            </Section>
+
+            {/* Network (was a tab with cards): one group per adapter, read top to bottom */}
+            <Section id="network" title={t("nodes.network")} icon={Network}>
+              <FactGroups>
+                {nicRows.map((nic, i) => (
+                  <FactGroup key={i} title={nic.name || `${t("nodeDetail.networkAdapters")} ${i + 1}`} items={[
+                    [t("common.status"), nic.status ? <StateText tone={nic.connected ? "good" : undefined}>{nic.status}</StateText> : null],
+                    [t("nodeDetail.speed"), formatLinkSpeed(nic.speedMbps)],
+                    ["MTU", nic.mtu != null ? String(nic.mtu) : null], // i18n-ignore
+                    ["IPv4", nic.ips.filter((ip) => !ip.includes(":")).join(", ") || null], // i18n-ignore
+                    ["IPv6", nic.ips.filter((ip) => ip.includes(":")).join(", ") || null], // i18n-ignore
+                    ["MAC", nic.mac ? <span className="font-mono text-xs">{nic.mac}</span> : null], // i18n-ignore
+                    [t("nodeDetail.gateway"), nic.gateways.join(", ") || null],
+                    ["DNS", nic.dns.join(", ") || null], // i18n-ignore
+                    ["DHCP", nic.dhcp == null ? null : nic.dhcp ? t("common.yes") : t("common.no")], // i18n-ignore
+                  ]} />
+                ))}
+              </FactGroups>
+              {nicRows.length === 0 && <p className="py-1.5 text-sm text-muted-foreground">{t("nodeDetail.noData")}</p>}
+            </Section>
+
+            {/* Active connections: a long list, collapsed until opened */}
+            {(netData.connections?.length ?? 0) > 0 && (
+              <details className="group">
+                <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-semibold [&::-webkit-details-marker]:hidden">
+                  <ChevronRight className="h-4 w-4 text-muted-foreground transition-transform group-open:rotate-90" aria-hidden="true" />
+                  {t("nodeDetail.activeConnections", { count: netData.connections?.length ?? 0 })}
+                </summary>
+                <div className="mt-2 max-h-[480px] overflow-auto border-t">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>{t("nodeDetail.local")}</TableHead>
+                        <TableHead>{t("nodeDetail.remote")}</TableHead>
+                        <TableHead>{t("common.status")}</TableHead>
+                        <TableHead>{t("nodeDetail.process")}</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {netData.connections?.slice(0, 500).map((conn: any, i: number) => (
+                        <TableRow key={i}>
+                          <TableCell className="font-mono text-xs">{conn.localAddress}:{conn.localPort}</TableCell>
+                          <TableCell className="font-mono text-xs">{conn.remoteAddress}:{conn.remotePort}</TableCell>
+                          <TableCell className="text-xs">{conn.state}</TableCell>
+                          <TableCell className="text-xs">{conn.processName || conn.owningProcess}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              </details>
+            )}
+
+
             {node && (
-              <Card>
-                <CardHeader><CardTitle className="flex items-center gap-2"><CalendarClock className={TITLE_ICON} aria-hidden="true" />{t("nodeDetail.timestamps")}</CardTitle></CardHeader>
-                {/* one value style for the whole row: same font and size (Node ID was small monospace, the agent version spaced out) */}
-                <CardContent className="grid gap-4 md:grid-cols-5">
-                  <div>
-                    <p className="text-sm text-muted-foreground">{t("nodeDetail.nodeId")}</p>
-                    <div className="flex items-start gap-2">
-                      <p className="font-medium break-all">{node.node_id}</p>
-                      <CopyButton text={node.node_id} />
-                    </div>
-                  </div>
-                  <div>
-                    <p className="text-sm text-muted-foreground">{t("nodeDetail.firstSeen")}</p>
-                    <p className="font-medium">{formatDateTime(node.first_seen)}</p>
-                  </div>
-                  <div>
-                    <p className="text-sm text-muted-foreground">{t("nodeDetail.lastSeen")}</p>
-                    <p className="font-medium">{formatDateTime(node.last_seen)}</p>
-                  </div>
-                  <div>
-                    <p className="text-sm text-muted-foreground">{t("nodeDetail.changesRecorded")}</p>
-                    <p className="font-medium">{history.length}</p>
-                  </div>
-                  <div>
-                    <p className="text-sm text-muted-foreground">{t("nodeDetail.agentVersion")}</p>
-                    <p className="font-medium">{node.agent_version || '-'}</p>
-                  </div>
-                </CardContent>
-              </Card>
+              <Section title={t("nodeDetail.timestamps")} icon={CalendarClock}>
+                <FactGroups>
+                  <FactGroup title={t("nodeDetail.groups.identification")} items={[
+                    [t("nodeDetail.nodeId"), <span className="inline-flex items-center gap-1">{node.node_id}<CopyButton text={node.node_id} /></span>],
+                    [t("nodeDetail.agentVersion"), node.agent_version || null],
+                  ]} />
+                  <FactGroup title={t("nodeDetail.groups.activity")} items={[
+                    [t("nodeDetail.firstSeen"), formatDateTime(node.first_seen)],
+                    [t("nodeDetail.lastSeen"), formatDateTime(lastSeen ?? node.last_seen)],
+                    [t("nodeDetail.changesRecorded"), String(history.length)],
+                    [t("nodeDetail.links.jobs"), <Link href={`/jobs?node=${nodeId}&range=all`} className="text-primary hover:underline">{jobsTotal ?? "…"}</Link>],
+                  ]} />
+                </FactGroups>
+              </Section>
             )}
           </TabsContent>
 
           {/* Performance Tab */}
-          <TabsContent value="performance" className="space-y-4">
-            {node && <PerformanceTab nodeId={node.node_id} highlight={searchParams.get("highlight")} />}
-            {/* Linux agent: values from the last inventory (load, swap, logical CPUs, memory) */}
-            {isLinuxNode && (
+          <TabsContent value="performance" className="space-y-14">
+            {/* Linux agent: values from the last inventory (load, swap, logical CPUs, memory) - under the
+                Overview sub-tab only, not under Logs, Processes, Network and Agent */}
+            {node && <PerformanceTab nodeId={node.node_id} highlight={searchParams.get("highlight")} eventLog={!isLinuxNode} overviewExtra={
+              isLinuxNode ? (<div className="space-y-4">
               <>
                 <p className="text-sm text-muted-foreground">{t("nodeDetail.lastInventorySnapshot")}</p>
               {linuxData?.performance ? (
@@ -800,260 +974,18 @@ export default function NodeDetailPage() {
                 </Card>
               )}
               </>
-            )}
-          </TabsContent>
-
-          {/* Hardware Tab */}
-          <TabsContent value="hardware" className="space-y-4">
-            <div className="grid gap-4 md:grid-cols-2">
-              {/* CPU */}
-              <Card>
-                <CardHeader><CardTitle className="flex items-center gap-2"><Cpu className={TITLE_ICON} aria-hidden="true" />{t("nodeDetail.processor")}</CardTitle></CardHeader>
-                <CardContent className="space-y-2">
-                  <InfoRow label={t("common.name")} value={hwData.cpu?.name} />
-                  <InfoRow label={t("nodeDetail.cores")} value={hwData.cpu?.cores?.toString()} />
-                  <InfoRow label={t("nodeDetail.threads")} value={hwData.cpu?.logicalProcessors?.toString()} />
-                  <InfoRow label={t("nodeDetail.maxClock")} value={hwData.cpu?.maxClockSpeedMHz ? `${hwData.cpu.maxClockSpeedMHz} MHz` : null} />
-                  <InfoRow label="L2 Cache" value={hwData.cpu?.l2CacheKB ? `${(hwData.cpu.l2CacheKB / 1024).toFixed(0)} MB` : null} />{/* i18n-ignore */}
-                  <InfoRow label="L3 Cache" value={hwData.cpu?.l3CacheKB ? `${(hwData.cpu.l3CacheKB / 1024).toFixed(0)} MB` : null} />{/* i18n-ignore */}
-                  <InfoRow label={t("nodeDetail.architecture")} value={hwData.cpu?.architecture} />
-                  <InfoRow label="Socket" value={hwText(hwData.cpu?.socketDesignation)} />{/* i18n-ignore */}
-                </CardContent>
-              </Card>
-
-              {/* RAM */}
-              <Card>
-                <CardHeader><CardTitle className="flex items-center gap-2"><MemoryStick className={TITLE_ICON} aria-hidden="true" />{t("nodes.memory")}</CardTitle></CardHeader>
-                <CardContent>
-                  <p className="text-2xl font-bold">{t("nodeDetail.totalGb", { value: ramData.totalGB?.toFixed(0) || '-' })}</p>
-                  <div className="text-sm text-muted-foreground mb-4 space-y-1">
-                    {hwData.virtualization?.isVirtual && (
-                      <p>{t("nodeDetail.memoryAssigned", { hypervisor: hwData.virtualization.hypervisor || t("nodeDetail.virtualMachine") })}</p>
-                    )}
-                    {(() => {
-                      const usable = hwNumber(ramData.usableGB);
-                      return usable && usable !== ramData.totalGB ? <p>{t("nodeDetail.memoryUsable", { value: usable.toFixed(1) })}</p> : null;
-                    })()}
-                  </div>
-                  {/* On a virtual machine the "modules" are how the hypervisor presents the memory (e.g. Hyper-V: two with dynamic memory) - no slots, type or speed */}
-                  {!hwData.virtualization?.isVirtual && (
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>{t("nodeDetail.slot")}</TableHead>
-                        <TableHead>{t("nodeDetail.size")}</TableHead>
-                        <TableHead>{t("nodeDetail.type")}</TableHead>
-                        <TableHead>{t("nodeDetail.speed")}</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {ramData.modules?.map((mod: any, i: number) => (
-                        <TableRow key={i}>
-                          <TableCell>{mod.deviceLocator || mod.bankLabel}</TableCell>
-                          <TableCell>{mod.capacityGB} GB</TableCell>
-                          <TableCell>{hwText(mod.memoryType) ?? "-"}</TableCell>
-                          <TableCell>{hwNumber(mod.speedMHz) ? `${mod.speedMHz} MHz` : "-"}</TableCell>{/* i18n-ignore */}
-                        </TableRow>
-                      )) || (
-                        <TableRow>
-                          <TableCell colSpan={4} className="text-muted-foreground">{t("nodeDetail.noData")}</TableCell>
-                        </TableRow>
-                      )}
-                    </TableBody>
-                  </Table>
-                  )}
-                </CardContent>
-              </Card>
-
-              {/* GPU */}
-              <Card>
-                <CardHeader><CardTitle className="flex items-center gap-2"><Gpu className={TITLE_ICON} aria-hidden="true" />{t("nodeDetail.gpus")}</CardTitle></CardHeader>
-                <CardContent>
-                  {gpuList.length === 0 ? (
-                    <p className="text-muted-foreground">{t("nodeDetail.noData")}</p>
-                  ) : (
-                    <div className="space-y-4">
-                      {gpuList.map((gpu: any, i: number) => (
-                        <div key={i} className="p-3 border rounded-lg">
-                          <p className="font-medium">{gpu.name}</p>
-                          <div className="grid grid-cols-2 gap-2 mt-2 text-sm">
-                            <InfoRow label="VRAM" value={gpu.videoMemoryGB ? `${gpu.videoMemoryGB} GB` : null} />{/* i18n-ignore */}
-                            <InfoRow label={t("nodeDetail.driver")} value={[gpu.driverName, gpu.driverVersion].filter(Boolean).join(" ") || null} />
-                            <InfoRow label={t("nodeDetail.resolution")} value={gpu.currentResolution} />
-                            <InfoRow label={t("nodeDetail.refreshRate")} value={hwNumber(gpu.refreshRate, 1) ? `${gpu.refreshRate} Hz` : null} />
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-
-              {/* Disks */}
-              <Card>
-                <CardHeader><CardTitle className="flex items-center gap-2"><HardDrive className={TITLE_ICON} aria-hidden="true" />{t("nodeDetail.disks")}</CardTitle></CardHeader>
-                <CardContent>
-                  {hwData.disks?.physical?.length > 0 ? (
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>{t("nodeDetail.model")}</TableHead>
-                          <TableHead>{t("nodeDetail.size")}</TableHead>
-                          <TableHead>{t("nodeDetail.type")}</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {hwData.disks?.physical?.map((disk: any, i: number) => (
-                          <TableRow key={i}>
-                            <TableCell className="truncate max-w-[200px]">{disk.model}</TableCell>
-                            <TableCell>{disk.sizeGB?.toFixed(0)} GB</TableCell>
-                            <TableCell>{disk.interfaceType}</TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  ) : (
-                    <p className="text-muted-foreground">{t("nodeDetail.noData")}</p>
-                  )}
-                  
-                  {(volumes.length > 0 || systemPartitions.length > 0) && (
-                    <>
-                      <p className="font-medium mt-4 mb-2">{t("nodeDetail.volumes")}</p>
-                      <Table>
-                        <TableHeader>
-                          <TableRow>
-                            <TableHead>{t("nodeDetail.drive")}</TableHead>
-                            <TableHead>{t("nodeDetail.free")}</TableHead>
-                            <TableHead>{t("nodeDetail.total")}</TableHead>
-                            <TableHead>{t("nodeDetail.used")}</TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {volumes.map((vol, i) => {
-                            const extra = [vol.detail, vol.alsoMounted.length ? t("nodeDetail.volumeAlso", { paths: vol.alsoMounted.join(", ") }) : null].filter(Boolean).join(" · ");
-                            return (
-                              <TableRow key={`v${i}`}>
-                                <TableCell>
-                                  <span className="block">{vol.label}</span>
-                                  {extra && <span className="block text-xs text-muted-foreground break-all">{extra}</span>}
-                                </TableCell>
-                                <TableCell>{vol.freeGB?.toFixed(0)} GB</TableCell>
-                                <TableCell>{vol.sizeGB?.toFixed(0)} GB</TableCell>
-                                <TableCell><UsageBar percent={vol.usedPercent} /></TableCell>
-                              </TableRow>
-                            );
-                          })}
-                          {/* Windows: EFI, System Reserved and recovery partitions (no drive letter), in MB */}
-                          {systemPartitions.map((part, i) => (
-                            <TableRow key={`p${i}`}>
-                              <TableCell>
-                                <span className="block" title={part.role === "msr" ? t("nodeDetail.partition.msr") : undefined}>
-                                  {t(part.role === "msr" ? "nodeDetail.partition.msrShort" : `nodeDetail.partition.${part.role}`)}
-                                </span>
-                                <span className="block text-xs text-muted-foreground">
-                                  {[part.fileSystem, part.holdsWinre ? "WinRE" : null].filter(Boolean).join(" · ")}{/* i18n-ignore */}
-                                </span>
-                                {part.warning && (
-                                  <span className="block text-xs text-amber-500">
-                                    {t(partitionWarningKey(part.warning) ?? "", { min: RECOVERY_MIN_FREE_MB, disk: part.diskNumber ?? 0 })}
-                                  </span>
-                                )}
-                              </TableCell>
-                              <TableCell className={part.warning ? "text-amber-500" : undefined}>{part.freeMB != null ? `${part.freeMB.toFixed(0)} MB` : "-"}</TableCell>
-                              <TableCell>{part.sizeMB.toFixed(0)} MB</TableCell>
-                              <TableCell><UsageBar percent={part.usedPercent} /></TableCell>
-                            </TableRow>
-                          ))}
-                        </TableBody>
-                      </Table>
-                      {systemPartitionNotes(hwData.disks, hwData.bios).map((note) => (
-                        <p key={`${note.kind}${note.diskNumber ?? ""}`} className="mt-3 text-sm text-amber-500">
-                          {t(`nodeDetail.partition.${note.kind}`, { disk: note.diskNumber ?? 0 })}
-                        </p>
-                      ))}
-                      {winre && (
-                        <p className="mt-3 text-sm">
-                          <span className="text-muted-foreground">{t("nodeDetail.winre.title")}: </span>
-                          {winre.enabled === false
-                            ? <span className="text-amber-500">{t("nodeDetail.winre.disabled")}</span>
-                            : winre.enabled === true
-                              ? `${t("nodeDetail.winre.enabled")}${winre.location ? ` ${t(`nodeDetail.winre.on.${winre.location}`)}` : ""}`
-                              : t("nodeDetail.winre.unknown")}
-                        </p>
-                      )}
-                    </>
-                  )}
-                </CardContent>
-              </Card>
-            </div>
-              {/* Disk Health */}
-              {isLinuxNode && (
-                <Card>
-                  <CardHeader><CardTitle className="flex items-center gap-2"><Stethoscope className={TITLE_ICON} aria-hidden="true" />{t("nodeDetail.diskHealth")}</CardTitle></CardHeader>
-                  <CardContent>
-                    {linuxData?.diskHealth?.smartctlAvailable && (linuxData.diskHealth.disks?.length || 0) > 0 ? (
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>{t("nodeDetail.device")}</TableHead>
-                          <TableHead>{t("nodeDetail.model")}</TableHead>
-                          <TableHead>{t("common.status")}</TableHead>
-                          <TableHead>Temp</TableHead>{/* i18n-ignore */}
-                          <TableHead>{t("nodeDetail.powerOnHours")}</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {linuxData.diskHealth?.disks?.map((disk, i) => (
-                          <TableRow key={i}>
-                            <TableCell className="font-mono">{disk.device}</TableCell>
-                            <TableCell>{disk.model}</TableCell>
-                            <TableCell>
-                              <Badge className={disk.healthStatus === 'PASSED' ? 'bg-green-600' : 'bg-red-600'}>
-                                {disk.healthStatus}
-                              </Badge>
-                            </TableCell>
-                            <TableCell>{disk.temperature}°C</TableCell>
-                            <TableCell>{disk.powerOnHours != null ? `${formatNumber(disk.powerOnHours)} h` : "-"}</TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                    ) : (
-                      <p className="text-sm text-muted-foreground">
-                        {hwData.virtualization?.isVirtual
-                          ? t("nodeDetail.smart.virtual")
-                          : !linuxData?.diskHealth
-                            ? t("nodeDetail.smart.notReported")
-                            : !linuxData.diskHealth.smartctlAvailable
-                              ? t("nodeDetail.smart.noSmartctl")
-                              : t("nodeDetail.smart.noDisks")}
-                      </p>
-                    )}
-                  </CardContent>
-                </Card>
-              )}
-
-            {/* Hardware change history (was the Timeline tab) - shown when there is one */}
-            {history.length > 0 && (
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2"><History className={TITLE_ICON} aria-hidden="true" />{t("nodeDetail.changeHistory")}</CardTitle>
-                  <CardDescription>{t("nodeDetail.changeHistoryDescription")}</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <Timeline changes={history} />
-                </CardContent>
-              </Card>
-            )}
+              </div>) : undefined} />}
           </TabsContent>
 
           {/* Software Tab */}
-          <TabsContent value="software">
+          <TabsContent value="software" className="space-y-14">
             <Card>
               <CardHeader>
                 <CardTitle>{t("nodeDetail.installedSoftware", { count: software.length })}</CardTitle>
               </CardHeader>
-              <CardContent>
+              <CardContent className="space-y-3">
+                <Input value={softwareQuery} onChange={(e) => setSoftwareQuery(e.target.value)}
+                  placeholder={t("nodeDetail.softwareSearch")} aria-label={t("nodeDetail.softwareSearch")} className="max-w-md" />
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -1064,7 +996,7 @@ export default function NodeDetailPage() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {software.slice(0, 100).map((sw: any, i: number) => (
+                    {shownSoftware.slice(0, 500).map((sw: any, i: number) => (
                       <TableRow key={i}>
                         <TableCell className="truncate max-w-[300px]">
                           {sw.id ? (
@@ -1078,20 +1010,23 @@ export default function NodeDetailPage() {
                     ))}
                   </TableBody>
                 </Table>
-                {software.length > 100 && (
-                  <p className="text-sm text-muted-foreground mt-2">{t("nodeDetail.showingFirst", { count: software.length })}</p>
+                {shownSoftware.length > 500 && (
+                  <p className="text-sm text-muted-foreground mt-2">{t("nodeDetail.showingFirst", { count: shownSoftware.length })}</p>
+                )}
+                {softwareQuery && shownSoftware.length === 0 && (
+                  <p className="text-sm text-muted-foreground">{t("nodeDetail.softwareNoMatch")}</p>
                 )}
               </CardContent>
             </Card>
           </TabsContent>
 
           {/* Services Tab - Windows (system inventory) and Linux (systemd units) */}
-          <TabsContent value="services">
+          <TabsContent value="services" className="space-y-14">
             <NodeServices windows={(system as { services?: unknown } | null)?.services} linux={linuxData?.services} node={nodeId} />
           </TabsContent>
 
           {/* Updates Tab */}
-          <TabsContent value="updates" className="space-y-4">
+          <TabsContent value="updates" className="space-y-14">
             {/* The agent's last update search: WSUS / Windows Update, or the package lists on Linux */}
             <PatchScanStatus scan={patchScan} pending={pendingUpdates}
               definitions={linuxUpdates ? 0 : (availableUpdates ?? []).filter((u) => u.definition).length} />
@@ -1216,7 +1151,7 @@ export default function NodeDetailPage() {
               <CardContent>
                 {hotfixes.hotfixes.length > 0 && (
                   <>
-                    <p className="font-medium mb-2">{t("nodeDetail.hotfixes", { count: hotfixes.hotfixes.length })}</p>
+                    <h3 className="mb-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">{t("nodeDetail.hotfixes", { count: hotfixes.hotfixes.length })}</h3>
                     <Table className="table-fixed">
                       <TableHeader>
                         <TableRow>
@@ -1257,7 +1192,7 @@ export default function NodeDetailPage() {
                 
                 {hotfixes.updateHistory.length > 0 && (
                   <>
-                    <p className="font-medium mb-2 mt-6">{t("nodeDetail.updateHistory", { count: hotfixes.updateHistory.length })}</p>
+                    <h3 className="mt-10 mb-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">{t("nodeDetail.updateHistory", { count: hotfixes.updateHistory.length })}</h3>
                     <Table className="table-fixed">
                       <TableHeader>
                         <TableRow>
@@ -1298,706 +1233,232 @@ export default function NodeDetailPage() {
             )}
           </TabsContent>
 
-          {/* Network Tab */}
-          <TabsContent value="network" className="space-y-4">
-            <Card>
-              <CardHeader><CardTitle>{t("nodeDetail.networkAdapters")}</CardTitle></CardHeader>
-              <CardContent>
-                {nicRows.length > 0 ? (
-                  <div className="space-y-4">
-                    {nicRows.map((nic, i) => (
-                        <div key={i} className="p-4 border rounded-lg">
-                          <div className="flex items-center justify-between mb-2">
-                            <p className="font-medium">{nic.name}</p>
-                            {nic.status && (
-                              <Badge variant={nic.connected ? "default" : "secondary"}>
-                                {nic.status}
-                              </Badge>
-                            )}
-                          </div>
-                          <div className="grid grid-cols-2 gap-2 text-sm">
-                            <InfoRow label="MAC" value={nic.mac} />{/* i18n-ignore */}
-                            {nic.mtu != null ? (
-                              <><InfoRow label="MTU" value={String(nic.mtu)} />{/* i18n-ignore */}</>
-                            ) : (
-                              <InfoRow label={t("nodeDetail.speed")} value={nic.speedMbps ? `${nic.speedMbps} Mbps` : null} />
-                            )}
-                            <InfoRow label="IP" value={nic.ips.join(", ")} />
-                            <InfoRow label={t("nodeDetail.gateway")} value={nic.gateways.join(", ")} />
-                            <InfoRow label="DNS" value={nic.dns.join(", ")} />{/* i18n-ignore */}
-                            {nic.dhcp != null && (
-                              <><InfoRow label="DHCP" value={nic.dhcp ? t("common.yes") : t("common.no")} />{/* i18n-ignore */}</>
-                            )}
-                          </div>
-                        </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-muted-foreground">{t("nodeDetail.noData")}</p>
-                )}
-              </CardContent>
-            </Card>
-
-            {(netData.connections?.length ?? 0) > 0 && (
-              <Card>
-                <CardHeader><CardTitle>{t("nodeDetail.activeConnections", { count: netData.connections?.length ?? 0 })}</CardTitle></CardHeader>
-                <CardContent>
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>{t("nodeDetail.local")}</TableHead>
-                        <TableHead>{t("nodeDetail.remote")}</TableHead>
-                        <TableHead>{t("common.status")}</TableHead>
-                        <TableHead>{t("nodeDetail.process")}</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {netData.connections?.slice(0, 30).map((conn: any, i: number) => (
-                        <TableRow key={i}>
-                          <TableCell className="font-mono text-xs">{conn.localAddress}:{conn.localPort}</TableCell>
-                          <TableCell className="font-mono text-xs">{conn.remoteAddress}:{conn.remotePort}</TableCell>
-                          <TableCell><Badge variant="outline">{conn.state}</Badge></TableCell>
-                          <TableCell>{conn.processName || conn.owningProcess}</TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </CardContent>
-              </Card>
-            )}
-          </TabsContent>
-
           {/* Security Tab */}
-          <TabsContent value="security" className="space-y-4">
-            {secData.linux ? (
-            <div className="grid gap-4 md:grid-cols-2">
-              <Card>
-                <CardHeader><CardTitle className="flex items-center gap-2"><BrickWall className={TITLE_ICON} aria-hidden="true" />{t("nodeDetail.linuxSecurity.firewall")}</CardTitle></CardHeader>
-                <CardContent className="space-y-2">
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">{t("common.status")}</span>
-                    <Badge variant={secData.linux.firewall?.status === "active" ? "default" : secData.linux.firewall?.status === "inactive" ? "destructive" : "secondary"}>
+          <TabsContent value="security" className="space-y-14">
+            {/* Protection, as grouped rows like Overview: Linux - firewall, SSH, mandatory access control,
+                administrators; Windows - Defender, firewall, TPM, BitLocker, UAC */}
+            <Section title={t("nodeDetail.groups.protection")} icon={Shield}
+              action={<Link href={`/security/findings?node=${nodeId}`} className="text-xs text-primary hover:underline">{t("nodeDetail.showAllFindings")} →</Link>}>
+              {secData.linux ? (
+                <FactGroups>
+                  <FactGroup title={t("nodeDetail.linuxSecurity.firewall")} items={[
+                    [t("common.status"), <StateText tone={secData.linux.firewall?.status === "active" ? "good" : secData.linux.firewall?.status === "inactive" ? "bad" : undefined}>
                       {secData.linux.firewall?.status === "active" ? t("common.active") : secData.linux.firewall?.status === "inactive" ? t("common.inactive") : t("nodeDetail.linuxSecurity.unknown")}
-                    </Badge>
-                  </div>
-                  <InfoRow label={t("nodeDetail.linuxSecurity.firewallTool")} value={secData.linux.firewall?.type && secData.linux.firewall.type !== "none" ? secData.linux.firewall.type : t("common.none")} />
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader><CardTitle className="flex items-center gap-2"><KeyRound className={TITLE_ICON} aria-hidden="true" />SSH</CardTitle></CardHeader>{/* i18n-ignore */}
-                <CardContent className="space-y-2">
-                  {secData.linux.ssh?.port || secData.linux.ssh?.permitRootLogin || secData.linux.ssh?.passwordAuthentication ? (
-                    <>
-                      <InfoRow label={t("nodeDetail.linuxSecurity.port")} value={secData.linux.ssh.port} />
-                      <div className="flex justify-between gap-4">
-                        <span className="text-muted-foreground">{t("nodeDetail.linuxSecurity.rootLogin")}</span>
-                        <span className={`font-mono text-sm ${secData.linux.ssh.permitRootLogin === "yes" ? "text-destructive" : ""}`} title="PermitRootLogin">{secData.linux.ssh.permitRootLogin || "-"}</span>{/* i18n-ignore */}
-                      </div>
-                      <div className="flex justify-between gap-4">
-                        <span className="text-muted-foreground">{t("nodeDetail.linuxSecurity.passwordLogin")}</span>
-                        <span className={`font-mono text-sm ${secData.linux.ssh.passwordAuthentication === "yes" ? "text-amber-500" : ""}`} title="PasswordAuthentication">{secData.linux.ssh.passwordAuthentication || "-"}</span>{/* i18n-ignore */}
-                      </div>
-                    </>
-                  ) : (
-                    <p className="text-muted-foreground">{t("nodeDetail.linuxSecurity.notReported")}</p>
-                  )}
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader><CardTitle className="flex items-center gap-2"><ShieldCheck className={TITLE_ICON} aria-hidden="true" />SELinux / AppArmor</CardTitle></CardHeader>{/* i18n-ignore */}
-                <CardContent className="space-y-2">
-                  {(() => {
+                    </StateText>],
+                    [t("nodeDetail.linuxSecurity.firewallTool"), secData.linux.firewall?.type && secData.linux.firewall.type !== "none" ? secData.linux.firewall.type : t("common.none")],
+                  ]} />
+                  <FactGroup title="SSH" items={secData.linux.ssh?.port || secData.linux.ssh?.permitRootLogin || secData.linux.ssh?.passwordAuthentication ? [ // i18n-ignore
+                    [t("nodeDetail.linuxSecurity.port"), secData.linux.ssh.port ? String(secData.linux.ssh.port) : null],
+                    [t("nodeDetail.linuxSecurity.rootLogin"), secData.linux.ssh.permitRootLogin
+                      ? <StateText tone={secData.linux.ssh.permitRootLogin === "yes" ? "bad" : undefined}><span className="font-mono text-xs" title="PermitRootLogin">{secData.linux.ssh.permitRootLogin}</span></StateText> : null], // i18n-ignore
+                    [t("nodeDetail.linuxSecurity.passwordLogin"), secData.linux.ssh.passwordAuthentication
+                      ? <StateText tone={secData.linux.ssh.passwordAuthentication === "yes" ? "warn" : undefined}><span className="font-mono text-xs" title="PasswordAuthentication">{secData.linux.ssh.passwordAuthentication}</span></StateText> : null], // i18n-ignore
+                  ] : [[t("common.status"), t("nodeDetail.linuxSecurity.notReported")]]} />
+                  <FactGroup title="SELinux / AppArmor" items={(() => { // i18n-ignore
                     const [module, mode] = String(secData.linux.mandatoryAccessControl || "none").split(":");
-                    if (module === "none") return <p className="text-muted-foreground">{t("nodeDetail.linuxSecurity.noMac")}</p>;
+                    if (module === "none") return [[t("common.status"), t("nodeDetail.linuxSecurity.noMac")]] as [string, React.ReactNode][];
                     const enforcing = ["enabled", "enforcing"].includes((mode || "").toLowerCase());
-                    return (
-                      <div className="flex justify-between">
-                        <span>{module === "selinux" ? "SELinux" : module === "apparmor" ? "AppArmor" : module}</span>{/* i18n-ignore */}
-                        <Badge variant={enforcing ? "default" : "secondary"}>{mode || "-"}</Badge>
-                      </div>
-                    );
-                  })()}
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader><CardTitle className="flex items-center gap-2"><Crown className={TITLE_ICON} aria-hidden="true" />{t("nodeDetail.linuxSecurity.administrators")}</CardTitle></CardHeader>
-                <CardContent className="space-y-3">
-                  <div className="flex flex-wrap gap-2">
-                    {(secData.linux.sudoUsers || []).length > 0
-                      ? secData.linux.sudoUsers.map((user: string) => <Badge key={user} variant="outline">{user}</Badge>)
-                      : <span className="text-muted-foreground">{t("common.none")}</span>}
+                    return [[module === "selinux" ? "SELinux" : module === "apparmor" ? "AppArmor" : module, // i18n-ignore
+                      <StateText tone={enforcing ? "good" : "warn"}>{mode || "-"}</StateText>]] as [string, React.ReactNode][];
+                  })()} />
+                  <FactGroup title={t("nodeDetail.linuxSecurity.administrators")} items={[
+                    ["sudo", (secData.linux.sudoUsers || []).join(", ") || t("common.none")], // i18n-ignore
+                    [t("nodeDetail.linuxSecurity.loginUsers"), (secData.linux.loginUsers || []).join(", ") || null],
+                  ]} />
+                </FactGroups>
+              ) : (
+                <FactGroups>
+                  <FactGroup title="Microsoft Defender" items={secData.defender?.available ? [ // i18n-ignore
+                    [t("nodeDetail.defender.realTime"), <StateText tone={secData.defender.realTimeProtectionEnabled ? "good" : "bad"}>
+                      {secData.defender.realTimeProtectionEnabled ? t("common.active") : t("common.inactive")}</StateText>],
+                    [t("nodeDetail.defender.antivirus"), <StateText tone={secData.defender.antivirusEnabled ? "good" : "bad"}>
+                      {secData.defender.antivirusEnabled ? t("common.active") : t("common.inactive")}</StateText>],
+                    [t("nodeDetail.defender.signatureVersion"), secData.defender.signatureVersion || null],
+                    [t("nodeDetail.defender.signatureUpdated"), formatDateTimeIntl(agentDate(secData.defender.signatureLastUpdated), undefined, "") || null],
+                    [t("nodeDetail.defender.engineVersion"), secData.defender.engineVersion || null],
+                    [t("nodeDetail.defender.lastQuickScan"), formatDateTimeIntl(agentDate(secData.defender.lastQuickScan), undefined, "") || null],
+                    [t("nodeDetail.defender.lastFullScan"), formatDateTimeIntl(agentDate(secData.defender.lastFullScan), undefined, "") || null],
+                    ...(secData.antivirusProducts ?? []).map((av: any): [string, React.ReactNode] => [av.name,
+                      <StateText tone={av.enabled ? "good" : undefined}>{av.enabled ? t("common.active") : t("common.inactive")}</StateText>]),
+                  ] : [[t("common.status"), secData.defender ? (secData.defender.error || t("nodeDetail.defender.notAvailable")) : t("nodeDetail.noData")]]} />
+                  <div className="space-y-4">
+                    <FactGroup title="Windows Firewall" items={secData.firewall?.profiles // i18n-ignore
+                      ? firewallProfiles(secData.firewall.profiles).map(([profile, data]): [string, React.ReactNode] => [profile,
+                          // null: the agent could not read the profile's state - unknown, not off
+                          <StateText tone={data?.enabled === true ? "good" : data?.enabled === false ? "bad" : undefined}>
+                            {data?.enabled === true ? t("common.active") : data?.enabled === false ? t("common.inactive") : t("common.unknown")}</StateText>])
+                      : [[t("common.status"), t("nodeDetail.noData")]]} />
+                    <FactGroup title="TPM" items={secData.tpm ? [ // i18n-ignore
+                      [t("common.status"), <StateText tone={(secData.tpm.present ?? secData.tpm.isPresent) ? "good" : undefined}>
+                        {(secData.tpm.present ?? secData.tpm.isPresent) ? t("nodeDetail.present") : t("nodeDetail.notPresent")}</StateText>],
+                      [t("nodeDetail.version"), secData.tpm.specVersion ? `TPM ${String(secData.tpm.specVersion).split(",")[0].trim()}` : null], // i18n-ignore
+                      [t("nodeDetail.manufacturer"), tpmManufacturer(secData.tpm) || null],
+                      [t("nodeDetail.security.firmware"), secData.tpm.manufacturerVersion || null],
+                    ] : [[t("common.status"), t("nodeDetail.noData")]]} />
                   </div>
-                  <div>
-                    <p className="text-sm text-muted-foreground mb-1">{t("nodeDetail.linuxSecurity.loginUsers")}</p>
-                    <div className="flex flex-wrap gap-2">
-                      {(secData.linux.loginUsers || []).map((user: string) => <Badge key={user} variant="secondary">{user}</Badge>)}
-                    </div>
+                  <div data-testid="secure-boot-card" className="min-w-0">
+                    <FactGroup title="Secure Boot" items={secData.secureBoot == null && !secData.secureBootCertificates // i18n-ignore
+                      ? [[t("common.status"), t("nodeDetail.noData")]]
+                      : [
+                          [t("common.status"), <StateText tone={secData.secureBoot ? "good" : undefined}>
+                            {secData.secureBoot ? t("nodeDetail.secureBoot.on") : t("nodeDetail.secureBoot.off")}</StateText>],
+                          ...secureBootCertificateRows(t, secData.secureBootCertificates),
+                          ...(secData.secureBootIssues ?? []).map((issue: { kind: string; status?: string; error?: string }): [string, React.ReactNode] => [
+                            t("nodeDetail.secureBoot.issue"),
+                            <span className="whitespace-normal text-amber-500" data-testid="secure-boot-issue">{secureBootIssueText(t, issue)}</span>,
+                          ]),
+                        ]} />
                   </div>
-                </CardContent>
-              </Card>
-            </div>
-            ) : (
-            <>
-            <div className="grid gap-4 md:grid-cols-2">
-              <Card>
-                <CardHeader><CardTitle className="flex items-center gap-2"><Shield className={TITLE_ICON} aria-hidden="true" />Microsoft Defender</CardTitle></CardHeader>{/* i18n-ignore */}
-                <CardContent className="space-y-2">
-                  {secData.defender?.available ? (
-                    <>
-                      <div className="flex justify-between">
-                        <span className="text-muted-foreground">{t("nodeDetail.defender.realTime")}</span>
-                        <Badge variant={secData.defender.realTimeProtectionEnabled ? "default" : "destructive"}>
-                          {secData.defender.realTimeProtectionEnabled ? t("common.active") : t("common.inactive")}
-                        </Badge>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-muted-foreground">{t("nodeDetail.defender.antivirus")}</span>
-                        <Badge variant={secData.defender.antivirusEnabled ? "default" : "destructive"}>
-                          {secData.defender.antivirusEnabled ? t("common.active") : t("common.inactive")}
-                        </Badge>
-                      </div>
-                      <InfoRow label={t("nodeDetail.defender.signatureVersion")} value={secData.defender.signatureVersion} />
-                      <InfoRow label={t("nodeDetail.defender.signatureUpdated")} value={formatDateTimeIntl(agentDate(secData.defender.signatureLastUpdated), undefined, "")} />
-                      <InfoRow label={t("nodeDetail.defender.engineVersion")} value={secData.defender.engineVersion} />
-                      <InfoRow label={t("nodeDetail.defender.lastQuickScan")} value={formatDateTimeIntl(agentDate(secData.defender.lastQuickScan), undefined, "")} />
-                      <InfoRow label={t("nodeDetail.defender.lastFullScan")} value={formatDateTimeIntl(agentDate(secData.defender.lastFullScan), undefined, "")} />
-                    </>
-                  ) : secData.defender ? (
-                    <p className="text-muted-foreground">{secData.defender.error || t("nodeDetail.defender.notAvailable")}</p>
-                  ) : (
-                    <p className="text-muted-foreground">{t("nodeDetail.noData")}</p>
-                  )}
-                  {(secData.antivirusProducts?.length ?? 0) > 0 && (
-                    <div className="pt-2 space-y-1">
-                      {secData.antivirusProducts?.map((av: any, i: number) => (
-                        <div key={i} className="flex justify-between text-sm">
-                          <span>{av.name}</span>
-                          <Badge variant={av.enabled ? "default" : "secondary"}>{av.enabled ? t("common.active") : t("common.inactive")}</Badge>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
+                  <FactGroup title="BitLocker" items={secData.bitlocker?.volumes?.length > 0 // i18n-ignore
+                    ? secData.bitlocker.volumes.map((vol: any): [string, React.ReactNode] => [String(vol.driveLetter ?? vol.mountPoint),
+                        <StateText tone={["On", "1"].includes(String(vol.protectionStatus)) ? "good" : "warn"}>{String(vol.protectionStatus)}</StateText>])
+                    : [[t("common.status"), secData.bitlocker?.available === false
+                        ? <span title={secData.bitlocker.reason}>{t("nodeDetail.security.bitlockerNotInstalled")}</span>
+                        : t("nodeDetail.noData")]]} />
+                  <FactGroup title="UAC" items={secData.uac ? [ // i18n-ignore
+                    [t("nodeDetail.enabled"), <StateText tone={secData.uac.enabled ? "good" : "bad"}>{secData.uac.enabled ? t("common.yes") : t("common.no")}</StateText>],
+                    [t("nodeDetail.consentPrompt"), (() => {
+                      const consent = secData.uac.consentPromptBehaviorAdmin ?? secData.uac.consentPromptBehavior;
+                      if (consent === undefined || consent === null) return null;
+                      const known = [0, 1, 2, 3, 4, 5].includes(Number(consent));
+                      return (
+                        <StateText tone={Number(consent) === 0 ? "bad" : undefined}>
+                          <span title={`ConsentPromptBehaviorAdmin = ${consent}`}>{/* i18n-ignore */}
+                            {known ? `${consent} – ${t(`nodeDetail.security.uacConsent.${Number(consent)}`)}` : String(consent)}
+                          </span>
+                        </StateText>
+                      );
+                    })()],
+                  ] : [[t("common.status"), t("nodeDetail.noData")]]} />
+                  <NodeLaps laps={secData.laps} />
+                </FactGroups>
+              )}
+            </Section>
 
-              <Card>
-                <CardHeader><CardTitle className="flex items-center gap-2"><BrickWall className={TITLE_ICON} aria-hidden="true" />Windows Firewall</CardTitle></CardHeader>{/* i18n-ignore */}
-                <CardContent>
-                  {secData.firewall?.profiles ? (
-                    <div className="space-y-2">
-                      {firewallProfiles(secData.firewall?.profiles).map(([profile, data]) => (
-                        <div key={profile} className="flex justify-between items-center">
-                          <span>{profile}</span>
-                          {/* null: the agent could not read the profile's state - unknown, not off */}
-                          <Badge variant={data?.enabled === true ? "default" : data?.enabled === false ? "destructive" : "outline"}>
-                            {data?.enabled === true ? t("common.active") : data?.enabled === false ? t("common.inactive") : t("common.unknown")}
-                          </Badge>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-muted-foreground">{t("nodeDetail.noData")}</p>
-                  )}
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader><CardTitle className="flex items-center gap-2"><LockKeyhole className={TITLE_ICON} aria-hidden="true" />TPM</CardTitle></CardHeader>{/* i18n-ignore */}
-                <CardContent className="space-y-2">
-                  {secData.tpm ? (
-                    <>
-                      <div className="flex justify-between">
-                        <span className="text-muted-foreground">{t("common.status")}</span>
-                        <Badge variant={(secData.tpm.present ?? secData.tpm.isPresent) ? "default" : "secondary"}>
-                          {(secData.tpm.present ?? secData.tpm.isPresent) ? t("nodeDetail.present") : t("nodeDetail.notPresent")}
-                        </Badge>
-                      </div>
-                      <InfoRow label={t("nodeDetail.version")} value={secData.tpm.specVersion ? `TPM ${String(secData.tpm.specVersion).split(",")[0].trim()}` : null} />
-                      <InfoRow label={t("nodeDetail.manufacturer")} value={tpmManufacturer(secData.tpm)} />
-                      <InfoRow label={t("nodeDetail.security.firmware")} value={secData.tpm.manufacturerVersion} />
-                    </>
-                  ) : (
-                    <p className="text-muted-foreground">{t("nodeDetail.noData")}</p>
-                  )}
-                </CardContent>
-              </Card>
-
-              <Card data-testid="secure-boot-card">
-                <CardHeader><CardTitle className="flex items-center gap-2"><ShieldCheck className={TITLE_ICON} aria-hidden="true" />Secure Boot</CardTitle></CardHeader>{/* i18n-ignore */}
-                <CardContent className="space-y-2">
-                  {secData.secureBoot == null && !secData.secureBootCertificates ? (
-                    <p className="text-muted-foreground">{t("nodeDetail.noData")}</p>
-                  ) : (
-                    <>
-                      <div className="flex justify-between">
-                        <span className="text-muted-foreground">{t("common.status")}</span>
-                        <Badge variant={secData.secureBoot ? "default" : "secondary"}>
-                          {secData.secureBoot ? t("nodeDetail.secureBoot.on") : t("nodeDetail.secureBoot.off")}
-                        </Badge>
-                      </div>
-                      <SecureBootCertificateRows t={t} certs={secData.secureBootCertificates} />
-                      {(secData.secureBootIssues ?? []).map((issue: { kind: string; status?: string; error?: string }) => (
-                        <p key={issue.kind} className="text-sm text-amber-500" data-testid="secure-boot-issue">
-                          {secureBootIssueText(t, issue)}
-                        </p>
-                      ))}
-                    </>
-                  )}
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader><CardTitle className="flex items-center gap-2"><Lock className={TITLE_ICON} aria-hidden="true" />BitLocker</CardTitle></CardHeader>{/* i18n-ignore */}
-                <CardContent>
-                  {secData.bitlocker?.volumes?.length > 0 ? (
-                    <div className="space-y-2">
-                      {secData.bitlocker?.volumes?.map((vol: any, i: number) => (
-                        <div key={i} className="flex justify-between items-center">
-                          <span>{vol.driveLetter ?? vol.mountPoint}</span>
-                          <Badge variant={["On", "1"].includes(String(vol.protectionStatus)) ? "default" : "secondary"}>
-                            {vol.protectionStatus}
-                          </Badge>
-                        </div>
-                      ))}
-                    </div>
-                  ) : secData.bitlocker?.available === false ? (
-                    <p className="text-muted-foreground" title={secData.bitlocker.reason}>{t("nodeDetail.security.bitlockerNotInstalled")}</p>
-                  ) : (
-                    <p className="text-muted-foreground">{t("nodeDetail.noData")}</p>
-                  )}
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader><CardTitle className="flex items-center gap-2"><UserCheck className={TITLE_ICON} aria-hidden="true" />UAC</CardTitle></CardHeader>{/* i18n-ignore */}
-                <CardContent className="space-y-2">
-                  {secData.uac ? (
-                    <>
-                      <div className="flex justify-between">
-                        <span className="text-muted-foreground">{t("nodeDetail.enabled")}</span>
-                        <Badge variant={secData.uac.enabled ? "default" : "destructive"}>
-                          {secData.uac.enabled ? t("common.yes") : t("common.no")}
-                        </Badge>
-                      </div>
-                      {(() => {
-                        const consent = secData.uac.consentPromptBehaviorAdmin ?? secData.uac.consentPromptBehavior;
-                        if (consent === undefined || consent === null) return null;
-                        const known = [0, 1, 2, 3, 4, 5].includes(Number(consent));
-                        return (
-                          <div className="flex justify-between gap-4">
-                            <span className="text-muted-foreground">{t("nodeDetail.consentPrompt")}</span>
-                            <span className={`text-right text-sm ${Number(consent) === 0 ? "text-destructive" : ""}`} title={`ConsentPromptBehaviorAdmin = ${consent}`}>{/* i18n-ignore */}
-                              {known ? `${consent} – ${t(`nodeDetail.security.uacConsent.${Number(consent)}`)}` : String(consent)}
-                            </span>
-                          </div>
-                        );
-                      })()}
-                    </>
-                  ) : (
-                    <p className="text-muted-foreground">{t("nodeDetail.noData")}</p>
-                  )}
-                </CardContent>
-              </Card>
-            </div>
-
-            <NodeAppControl appControl={secData.appControl} appLocker={secData.appLocker} vbs={secData.vbs} audit={secData.audit} />
-
-            {/* Local Admins - E1-07 */}
-            {secData.localAdmins && (
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2">
-                    <Crown className={TITLE_ICON} aria-hidden="true" />{t("nodeDetail.localAdmins")}
-                    <Badge variant="outline">{secData.localAdmins.count || secData.localAdmins.members?.length || 0}</Badge>
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
-                  {secData.localAdmins.members?.length > 0 ? (
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>{t("common.name")}</TableHead>
-                          <TableHead>{t("nodeDetail.domain")}</TableHead>
-                          <TableHead>{t("nodeDetail.type")}</TableHead>
-                          <TableHead>{t("common.status")}</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {secData.localAdmins?.members?.map((admin: any, i: number) => (
-                          <TableRow key={i}>
-                            <TableCell className="font-medium">{admin.name}</TableCell>
-                            <TableCell className="text-muted-foreground">{admin.domain || '-'}</TableCell>
-                            <TableCell>
-                              <Badge variant="outline">{admin.accountType || t("nodeDetail.userAccount")}</Badge>
-                            </TableCell>
-                            <TableCell>
-                              {admin.isBuiltIn && (
-                                <Badge variant="secondary">{t("nodeDetail.builtIn")}</Badge>
-                              )}
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  ) : secData.localAdmins.error ? (
-                    <p className="text-sm text-destructive">{secData.localAdmins.error}</p>
-                  ) : (
-                    <p className="text-muted-foreground">{t("nodeDetail.noData")}</p>
-                  )}
-                </CardContent>
-              </Card>
-            )}
-            </>
-            )}
-
-            {/* Deep Links to Security modules */}
-            <div className="flex flex-wrap gap-3 mt-2">
-              <Link href={`/security/findings?node=${nodeId}`}>
-                <Button variant="outline" size="sm" className="gap-2">
-                  <ShieldAlert className="h-4 w-4" /> {t("nodeDetail.showAllFindings")} <ExternalLink className="h-3 w-3" />
-                </Button>
-              </Link>
-              <Button variant="outline" size="sm" className="gap-2" onClick={() => setActiveTab("vulnerabilities")}>
-                <Bug className="h-4 w-4" /> {t("nodes.vulnerabilities.showInTab")}
-              </Button>
-            </div>
-
-            {/* The agent's security sensors (was the Monitoring tab): which are on, queues, drops, overhead */}
-            <h3 id="sensors" className={SECTION_TITLE}><HeartPulse className={TITLE_ICON} aria-hidden="true" />{t("nodeDetail.sections.sensors")}</h3>
-            <MonitoringHealthPanel nodeId={nodeId} />
-
-            {/* Browsers per user, their cookies and the critical ones (was the Browser tab). Windows agents
-                collect them; on Linux nodes the section is left out unless data came in (the API answers
-                {users: {}, cookies: {}} for a node without any) */}
-            {(!isLinuxNode || hasBrowserData) && (
+            {!secData.linux && (
               <>
-                <h3 id="browsers" className={SECTION_TITLE}><Globe className={TITLE_ICON} aria-hidden="true" />{t("nodeDetail.sections.browsers")}</h3>
-                {/* Security Warnings */}
-                {criticalCookies && (criticalCookies.warningCodes?.length ?? 0) > 0 && (
-                  <Card className="border-yellow-500 bg-yellow-500/10">
-                    <CardHeader>
-                      <CardTitle className="flex items-center gap-2 text-yellow-600 dark:text-yellow-400"><TriangleAlert className="h-4 w-4" aria-hidden="true" />{t("nodeDetail.securityNotices")}</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                      <ul className="space-y-2">
-                        {(criticalCookies.warningCodes ?? []).map((code) => (
-                          <li key={code} className="text-sm">{t(`nodeDetail.cookieWarnings.${code}`)}</li>
-                        ))}
-                      </ul>
-                    </CardContent>
-                  </Card>
-                )}
+              <Section title={t("nodeDetail.groups.applicationControl")}>
+                <NodeAppControl appControl={secData.appControl} appLocker={secData.appLocker} vbs={secData.vbs} audit={secData.audit} />
+              </Section>
 
-                {/* Critical Cookies Summary */}
-                {criticalCookies && criticalCookies.count > 0 && (
-                  <Card className="border-red-500/50">
-                    <CardHeader>
-                      <CardTitle className="flex items-center gap-2">
-                        <Cookie className={TITLE_ICON} aria-hidden="true" />{t("nodeDetail.criticalCookies")} <Badge variant="destructive">{criticalCookies.count}</Badge>
-                      </CardTitle>
-                      <CardDescription>
-                        {t("nodeDetail.criticalCookiesHint")}
-                      </CardDescription>
-                    </CardHeader>
-                    <CardContent>
-                      {/* Category Summary */}
-                      <div className="grid gap-4 md:grid-cols-3 mb-6">
-                        {Object.entries(criticalCookies?.summary || {}).map(([category, data]) => (
-                          <div key={category} className="p-3 border rounded-lg">
-                            <div className="flex items-center justify-between mb-2">
-                              <span className="font-medium text-sm">{COOKIE_CATEGORIES[category] ? t(`nodeDetail.cookieCategory.${COOKIE_CATEGORIES[category]}`) : category}</span>
-                              <Badge variant="outline">{data.count}</Badge>
-                            </div>
-                            <div className="flex flex-wrap gap-1">
-                              {data.domains.slice(0, 5).map(domain => (
-                                <Badge key={domain} variant="secondary" className="text-xs">
-                                  {domain}
-                                </Badge>
-                              ))}
-                              {data.domains?.length > 5 && (
-                                <Badge variant="secondary" className="text-xs">+{data.domains?.length - 5}</Badge>
-                              )}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-
-                      {/* Critical Cookies Table */}
+              {/* Local Admins - E1-07 */}
+              {secData.localAdmins && (
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="flex items-center gap-2">
+                      <Crown className={TITLE_ICON} aria-hidden="true" />{t("nodeDetail.localAdmins")}
+                      <Badge variant="outline">{secData.localAdmins.count || secData.localAdmins.members?.length || 0}</Badge>
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    {secData.localAdmins.members?.length > 0 ? (
                       <Table>
                         <TableHeader>
                           <TableRow>
+                            <TableHead>{t("common.name")}</TableHead>
                             <TableHead>{t("nodeDetail.domain")}</TableHead>
-                            <TableHead>Cookie</TableHead>{/* i18n-ignore */}
-                            <TableHead>{t("nodeDetail.category")}</TableHead>
-                            <TableHead>{t("nodeDetail.tabs.browser")}</TableHead>
-                            <TableHead>Flags</TableHead>{/* i18n-ignore */}
+                            <TableHead>{t("nodeDetail.type")}</TableHead>
+                            <TableHead>{t("common.status")}</TableHead>
                           </TableRow>
                         </TableHeader>
                         <TableBody>
-                          {criticalCookies.criticalCookies?.slice(0, 20).map((cookie, i) => (
+                          {secData.localAdmins?.members?.map((admin: any, i: number) => (
                             <TableRow key={i}>
-                              <TableCell className="font-mono text-xs">{cookie.domain}</TableCell>
-                              <TableCell className="font-mono text-xs max-w-[150px] truncate" title={cookie.name}>
-                                {cookie.name}
+                              <TableCell className="font-medium">{admin.name}</TableCell>
+                              <TableCell className="text-muted-foreground">{admin.domain || '-'}</TableCell>
+                              <TableCell>
+                                <Badge variant="outline">{admin.accountType || t("nodeDetail.userAccount")}</Badge>
                               </TableCell>
                               <TableCell>
-                                <Badge variant="outline" className="text-xs">{COOKIE_CATEGORIES[cookie.category] ? t(`nodeDetail.cookieCategory.${COOKIE_CATEGORIES[cookie.category]}`) : cookie.category}</Badge>
-                              </TableCell>
-                              <TableCell className="text-xs">{cookie.browser}</TableCell>
-                              <TableCell className="space-x-1">
-                                {cookie.isSecure ? (
-                                  <Badge className="bg-green-600 text-xs">Secure{/* i18n-ignore */}</Badge>
-                                ) : (
-                                  <Badge variant="destructive" className="text-xs">!Secure{/* i18n-ignore */}</Badge>
-                                )}
-                                {cookie.isHttpOnly ? (
-                                  <Badge className="bg-green-600 text-xs">HttpOnly{/* i18n-ignore */}</Badge>
-                                ) : (
-                                  <Badge variant="destructive" className="text-xs">!HttpOnly{/* i18n-ignore */}</Badge>
-                                )}
-                                {cookie.isSession && (
-                                  <Badge variant="secondary" className="text-xs">Session{/* i18n-ignore */}</Badge>
+                                {admin.isBuiltIn && (
+                                  <Badge variant="secondary">{t("nodeDetail.builtIn")}</Badge>
                                 )}
                               </TableCell>
                             </TableRow>
                           ))}
                         </TableBody>
                       </Table>
-                      {criticalCookies.criticalCookies?.length > 20 && (
-                        <p className="text-sm text-muted-foreground mt-2">
-                          {t("nodeDetail.moreCriticalCookies", { count: (criticalCookies.criticalCookies?.length ?? 0) - 20 })}
-                        </p>
-                      )}
-                    </CardContent>
-                  </Card>
-                )}
-
-                {/* Browser Stats per User */}
-                {browserData.users && Object.keys(browserData?.users || {}).length > 0 ? (
-                  Object.entries(browserData?.users || {}).map(([username, browsers]: [string, any]) => (
-                    <Card key={username}>
-                      <CardHeader>
-                        <CardTitle className="flex items-center gap-2">
-                          <User className={TITLE_ICON} aria-hidden="true" />{username}
-                        </CardTitle>
-                      </CardHeader>
-                      <CardContent>
-                        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-                          {Object.entries(browsers || {}).map(([browserName, data]: [string, any]) => {
-                            const profile = data.profiles?.[0];
-                            const cookiesCount = profile?.cookiesCount || 0;
-                            return (
-                              <div key={browserName} className="p-4 border rounded-lg">
-                                <div className="flex items-center gap-2 mb-3">
-                                  <Globe className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
-                                  <span className="font-medium">{browserName}</span>
-                                </div>
-                                <div className="grid grid-cols-2 gap-2 text-sm">
-                                  <div className="flex items-center gap-1">
-                                    <History className={TITLE_ICON} aria-hidden="true" />
-                                    <span className="text-muted-foreground">{t("nodeDetail.history")}</span>
-                                  </div>
-                                  <span className="font-mono text-right">{formatNumber(profile?.historyCount || 0)}</span>
-                                
-                                  <div className="flex items-center gap-1">
-                                    <Bookmark className={TITLE_ICON} aria-hidden="true" />
-                                    <span className="text-muted-foreground">{t("nodeDetail.bookmarks")}</span>
-                                  </div>
-                                  <span className="font-mono text-right">{formatNumber(profile?.bookmarkCount || 0)}</span>
-                                
-                                  <div className="flex items-center gap-1">
-                                    <Cookie className={TITLE_ICON} aria-hidden="true" />
-                                    <span className="text-muted-foreground">Cookies</span>{/* i18n-ignore */}
-                                  </div>
-                                  <span className="font-mono text-right">
-                                    {cookiesCount === -1 ? (
-                                      <Badge variant="destructive" className="text-xs">{t("nodeDetail.locked")}</Badge>
-                                    ) : (
-                                      formatNumber(cookiesCount)
-                                    )}
-                                  </span>
-                                
-                                  <div className="flex items-center gap-1">
-                                    <Puzzle className={TITLE_ICON} aria-hidden="true" />
-                                    <span className="text-muted-foreground">{t("nodeDetail.extensions")}</span>
-                                  </div>
-                                  <span className="font-mono text-right">{data.extensionCount || 0}</span>
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </CardContent>
-                    </Card>
-                  ))
-                ) : Object.keys(browserData || {}).length > 0 && !browserData.users ? (
-                  // Legacy format fallback
-                  <Card>
-                    <CardHeader><CardTitle>{t("nodeDetail.browserData")}</CardTitle></CardHeader>
-                    <CardContent>
-                      <p className="text-muted-foreground">{t("nodeDetail.legacyFormat")}</p>
-                    </CardContent>
-                  </Card>
-                ) : (
-                  <Card>
-                    <CardContent className="py-8 text-center text-muted-foreground">
-                      <p>{t("nodeDetail.noBrowserData")}</p>
-                      <p className="text-sm mt-2">{t("nodeDetail.browserDataHint")}</p>
-                    </CardContent>
-                  </Card>
-                )}
-
-                {/* Cookies Summary by Domain */}
-                {browserData.cookies && Object.keys(browserData.cookies).length > 0 && (
-                  <Card>
-                    <CardHeader>
-                      <CardTitle className="flex items-center gap-2"><Cookie className={TITLE_ICON} aria-hidden="true" />{t("nodeDetail.cookiesByDomain")}</CardTitle>
-                      <CardDescription>{t("nodeDetail.topDomains")}</CardDescription>
-                    </CardHeader>
-                    <CardContent>
-                      {Object.entries(browserData?.cookies || {}).map(([username, cookieList]: [string, any]) => (
-                        <div key={username} className="mb-6">
-                          <p className="font-medium mb-2 flex items-center gap-2"><User className={TITLE_ICON} aria-hidden="true" />{username}</p>
-                          <Table>
-                            <TableHeader>
-                              <TableRow>
-                                <TableHead>{t("nodeDetail.tabs.browser")}</TableHead>
-                                <TableHead>{t("nodeDetail.profile")}</TableHead>
-                                <TableHead>{t("nodeDetail.domain")}</TableHead>
-                                <TableHead className="text-right">{t("nodeDetail.count")}</TableHead>
-                              </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                              {Array.isArray(cookieList) && cookieList.slice(0, 15).map((cookie: any, i: number) => (
-                                <TableRow key={i}>
-                                  <TableCell>{cookie.browser}</TableCell>
-                                  <TableCell>{cookie.profile}</TableCell>
-                                  <TableCell className="font-mono text-xs">{cookie.domain}</TableCell>
-                                  <TableCell className="text-right font-mono">{cookie.count}</TableCell>
-                                </TableRow>
-                              ))}
-                            </TableBody>
-                          </Table>
-                          {Array.isArray(cookieList) && cookieList.length > 15 && (
-                            <p className="text-sm text-muted-foreground mt-2">
-                              {t("nodeDetail.moreDomains", { count: cookieList.length - 15 })}
-                            </p>
-                          )}
-                        </div>
-                      ))}
-                    </CardContent>
-                  </Card>
-                )}
+                    ) : secData.localAdmins.error ? (
+                      <p className="text-sm text-destructive">{secData.localAdmins.error}</p>
+                    ) : (
+                      <p className="text-muted-foreground">{t("nodeDetail.noData")}</p>
+                    )}
+                  </CardContent>
+                </Card>
+              )}
               </>
             )}
           </TabsContent>
 
-          <TabsContent value="vulnerabilities">
+          <TabsContent value="vulnerabilities" className="space-y-14">
             <NodeVulnerabilities nodeId={nodeId} />
           </TabsContent>
 
-
           {/* Events Tab */}
-          <TabsContent value="events">
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2"><ScrollText className={TITLE_ICON} aria-hidden="true" />{t("nodeDetail.eventlog")}</CardTitle>
-                <CardDescription>{t("nodeDetail.eventlogDescription")}</CardDescription>
-              </CardHeader>
-              <CardContent>
-                {events.length === 0 ? (
-                  <div className="text-center py-8 text-muted-foreground">
-                    <p>{t("nodeDetail.noEvents")}</p>
-                    <p className="text-sm mt-2">{t("nodeDetail.noEventsHint")}</p>
-                  </div>
-                ) : (
-                  <div className="space-y-4">
-                    {/* Summary */}
-                    <div className="grid grid-cols-4 gap-4">
-                      <div className="bg-red-500/10 rounded-lg p-3 text-center">
-                        <div className="text-2xl font-bold text-red-400">
-                          {events.filter(e => e.level <= 2).length}
-                        </div>
-                        <div className="text-xs text-muted-foreground">{t("nodeDetail.criticalError")}</div>
-                      </div>
-                      <div className="bg-yellow-500/10 rounded-lg p-3 text-center">
-                        <div className="text-2xl font-bold text-yellow-400">
-                          {events.filter(e => e.level === 3).length}
-                        </div>
-                        <div className="text-xs text-muted-foreground">{t("nodeDetail.warnings")}</div>
-                      </div>
-                      <div className="bg-blue-500/10 rounded-lg p-3 text-center">
-                        <div className="text-2xl font-bold text-blue-400">
-                          {events.filter(e => e.logName === 'Security').length}
-                        </div>
-                        <div className="text-xs text-muted-foreground">{t("nodes.security")}</div>
-                      </div>
-                      <div className="bg-zinc-500/10 rounded-lg p-3 text-center">
-                        <div className="text-2xl font-bold text-zinc-400">
-                          {events.length}
-                        </div>
-                        <div className="text-xs text-muted-foreground">{t("nodeDetail.total")}</div>
-                      </div>
-                    </div>
-                    
-                    {/* Events Table */}
-                    <div className="max-h-[500px] overflow-y-auto">
-                      <Table>
-                        <TableHeader>
-                          <TableRow>
-                            <TableHead className="w-[100px]">{t("nodeDetail.time")}</TableHead>
-                            <TableHead className="w-[80px]">{t("nodeDetail.level")}</TableHead>
-                            <TableHead className="w-[80px]">Log</TableHead>{/* i18n-ignore */}
-                            <TableHead className="w-[80px]">{t("nodeDetail.eventId")}</TableHead>
-                            <TableHead>{t("nodeDetail.source")}</TableHead>
-                            <TableHead>{t("nodeDetail.message")}</TableHead>
+          <TabsContent value="events" className="space-y-14">
+            {/* style guide: a section, the counts as one line, the shared table with the level as coloured text */}
+            <Section title={t("nodeDetail.eventlog")} icon={ScrollText}>
+              <p className="mb-4 text-sm text-muted-foreground">{t("nodeDetail.eventlogDescription")}</p>
+              {events.length === 0 ? (
+                <div className="text-sm text-muted-foreground">
+                  <p>{t("nodeDetail.noEvents")}</p>
+                  <p className="mt-1">{t("nodeDetail.noEventsHint")}</p>
+                </div>
+              ) : (() => {
+                const errors = events.filter((e) => e.level <= 2).length;
+                const warnings = events.filter((e) => e.level === 3).length;
+                const security = events.filter((e) => e.logName === "Security").length;
+                return (
+                  <>
+                    <p className="mb-3 text-sm">
+                      <span className={errors > 0 ? "text-red-500" : "text-muted-foreground"}>{t("nodeDetail.eventsErrors", { count: errors })}</span>
+                      <span className="text-muted-foreground"> · </span>
+                      <span className={warnings > 0 ? "text-amber-600 dark:text-amber-500" : "text-muted-foreground"}>{t("nodeDetail.eventsWarnings", { count: warnings })}</span>
+                      <span className="text-muted-foreground"> · {t("nodeDetail.eventsSecurity", { count: security })} · {t("nodeDetail.eventsTotal", { count: events.length })}</span>
+                    </p>
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>{t("nodeDetail.time")}</TableHead>
+                          <TableHead>{t("nodeDetail.level")}</TableHead>
+                          <TableHead>{t("nodeDetail.eventLogColumn")}</TableHead>
+                          <TableHead>{t("nodeDetail.eventId")}</TableHead>
+                          <TableHead>{t("nodeDetail.source")}</TableHead>
+                          <TableHead>{t("nodeDetail.message")}</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {events.slice(0, 100).map((event) => (
+                          <TableRow key={event.id}>
+                            <TableCell className="whitespace-nowrap text-muted-foreground">{formatDateTimeIntl(event.eventTime)}</TableCell>
+                            <TableCell className={event.level <= 2 ? "text-red-500" : event.level === 3 ? "text-amber-600 dark:text-amber-500" : "text-muted-foreground"}>
+                              {event.levelName || `L${event.level}`}
+                            </TableCell>
+                            <TableCell>{event.logName}</TableCell>
+                            <TableCell className="tabular-nums">{event.eventId}</TableCell>
+                            <TableCell className="max-w-[16rem] truncate" title={event.source}>{event.source}</TableCell>
+                            <TableCell className="max-w-[32rem] truncate" title={event.message}>{event.message}</TableCell>
                           </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {events.slice(0, 100).map((event) => (
-                            <TableRow key={event.id}>
-                              <TableCell className="text-xs font-mono">
-                                {formatDateTimeIntl(event.eventTime, {
-                                  month: '2-digit', day: '2-digit',
-                                  hour: '2-digit', minute: '2-digit'
-                                })}
-                              </TableCell>
-                              <TableCell>
-                                <Badge className={
-                                  event.level <= 1 ? 'bg-red-600' :
-                                  event.level === 2 ? 'bg-red-500' :
-                                  event.level === 3 ? 'bg-yellow-500' :
-                                  'bg-zinc-600'
-                                }>
-                                  {event.levelName || `L${event.level}`}
-                                </Badge>
-                              </TableCell>
-                              <TableCell className="text-xs">{event.logName}</TableCell>
-                              <TableCell>
-                                <code className="text-xs bg-zinc-800 px-1 rounded">{event.eventId}</code>
-                              </TableCell>
-                              <TableCell className="text-xs max-w-[150px] truncate" title={event.source}>
-                                {event.source}
-                              </TableCell>
-                              <TableCell className="text-xs max-w-[300px] truncate" title={event.message}>
-                                {event.message}
-                              </TableCell>
-                            </TableRow>
-                          ))}
-                        </TableBody>
-                      </Table>
-                    </div>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
+                        ))}
+                      </TableBody>
+                    </Table>
+                    {events.length > 100 && <p className="mt-2 text-xs text-muted-foreground">{t("nodeDetail.eventsShown", { shown: 100, total: events.length })}</p>}
+                  </>
+                );
+              })()}
+            </Section>
           </TabsContent>
 
           {/* History/Timeline Tab */}
 
+          {/* The agent's event sensors: are they working on this node? (configured in the monitoring profiles) */}
+          <TabsContent value="sensors" className="space-y-14">
+            <Section id="sensors" title={t("nodeDetail.sections.sensors")} icon={HeartPulse}
+              action={<Link href="/security/profiles" className="text-xs text-primary hover:underline">{t("nodeDetail.sensorsConfigure")}</Link>}>
+              <p className="mb-4 max-w-3xl text-sm text-muted-foreground">{t("sensors.intro")}</p>
+              <MonitoringHealthPanel nodeId={nodeId} />
+            </Section>
+          </TabsContent>
         </Tabs>
       </div>
     </main>

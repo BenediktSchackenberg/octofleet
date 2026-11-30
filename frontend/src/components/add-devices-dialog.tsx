@@ -12,9 +12,9 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { Badge } from "@/components/ui/badge";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n-context";
+import { Check, Laptop, Server } from "lucide-react";
 
 interface Node {
   id: string;
@@ -139,12 +139,13 @@ export function AddDevicesDialog({ groupId, existingMemberIds, onMembersAdded }:
                     </div>
                     <div className="flex items-center gap-2">
                       {node.os_name && (
-                        <Badge variant="outline" className="text-xs">
-                          {node.os_name.includes('Server') ? `🖥️ ${t("addDevices.server")}` : `💻 ${t("addDevices.client")}`}
-                        </Badge>
+                        <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                          {node.os_name.includes('Server') ? <Server className="size-3.5" aria-hidden="true" /> : <Laptop className="size-3.5" aria-hidden="true" />}
+                          {node.os_name.includes('Server') ? t("addDevices.server") : t("addDevices.client")}
+                        </span>
                       )}
                       {selectedIds.includes(node.id) && (
-                        <Badge className="bg-primary">✓</Badge>
+                        <Check className="size-4 text-primary" aria-label={t("addDevices.selected")} />
                       )}
                     </div>
                   </div>

@@ -1,5 +1,6 @@
 using System.Data.SQLite;
 using System.Reflection;
+using System.Management;
 using OctofleetAgent.Service.Inventory;
 
 // Self-contained regression runner; all inputs are synthetic, temporary files.
@@ -7,6 +8,22 @@ var testRoot = Path.Combine(Path.GetTempPath(), $"octofleet-inventory-tests-{Gui
 Directory.CreateDirectory(testRoot);
 try
 {
+    // An in-memory WMI schema matching pre-RS2 Win32_Tpm: no access to the machine's TPM.
+    using (var oldTpm = new ManagementClass())
+    {
+        oldTpm.Properties.Add("IsEnabled_InitialValue", true);
+        oldTpm.Properties.Add("IsActivated_InitialValue", true);
+        oldTpm.Properties.Add("IsOwned_InitialValue", true);
+        oldTpm.Properties.Add("ManufacturerId", (uint)0x49465800);
+        oldTpm.Properties.Add("ManufacturerVersion", "5.63");
+        oldTpm.Properties.Add("SpecVersion", "1.2, 2, 0");
+        var tpm = NativeSecurityProbes.TpmFrom(oldTpm, true);
+        Assert(tpm.Present && tpm.Ready && tpm.Enabled && tpm.Owned && tpm.ManufacturerIdTxt == "IFX",
+            "TPM remains present without the optional ManufacturerIdTxt property");
+        oldTpm.Properties.Add("ManufacturerIdTxt", "IFX");
+        Assert(NativeSecurityProbes.TpmFrom(oldTpm, true).ManufacturerIdTxt == "IFX",
+            "New TPM schemas retain the same manufacturer text");
+    }
     var database = Path.Combine(testRoot, "Cookies");
     using (var connection = new SQLiteConnection($"Data Source={database};Pooling=False;"))
     {

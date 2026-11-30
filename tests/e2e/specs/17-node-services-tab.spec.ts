@@ -171,6 +171,7 @@ test('a Linux node without load values or smartctl shows notices instead of hidi
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.getByText('The Linux agent has not reported load, memory and CPU values for this node.')).toBeVisible();
 
-  await page.getByRole('tab', { name: /^Hardware$/ }).click();
+  // disk health is in the Hardware section of Overview
+  await page.getByRole('tab', { name: /^Overview$/ }).click();
   await expect(page.getByText('smartctl is not installed – no SMART data (package smartmontools).')).toBeVisible();
 });

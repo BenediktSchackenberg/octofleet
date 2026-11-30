@@ -453,6 +453,7 @@ async def resolve_exact_node_first(conn, value: str) -> list:
 async def search_events(
     q: str = None, source: str = None, type: str = None, severity: str = None, node: str = None,
     since: str = None, until: str = None, service_logons: bool = False, event_id: str = None,
+    hide_agent_processes: bool = False,
     cursor: str = None, limit: int = Query(event_search.DEFAULT_LIMIT, ge=1, le=event_search.MAX_LIMIT),
     timeout_ms: int = Query(event_search.STATEMENT_TIMEOUT_MS, ge=1, le=event_search.STATEMENT_TIMEOUT_MS),
 ):
@@ -461,7 +462,7 @@ async def search_events(
     try:
         filters = event_search.parse_filters(q=q, source=source, type=type, severity=severity,
                                              since=since, until=until, service_logons=service_logons,
-                                             event_id=event_id)
+                                             event_id=event_id, hide_agent_processes=hide_agent_processes)
         position = event_search.decode_cursor(cursor)
     except event_search.SearchError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -478,6 +479,7 @@ async def export_events(
     format: str = Query("csv", pattern="^(csv|json)$"),
     q: str = None, source: str = None, type: str = None, severity: str = None, node: str = None,
     since: str = None, until: str = None, service_logons: bool = False, event_id: str = None,
+    hide_agent_processes: bool = False,
     user: CurrentUser = Depends(require_user_permission("eventlog:read")),
 ):
     """The current view of the Events page as a file: the same filters as /events/search, newest
@@ -487,7 +489,7 @@ async def export_events(
     try:
         filters = event_search.parse_filters(q=q, source=source, type=type, severity=severity,
                                              since=since, until=until, service_logons=service_logons,
-                                             event_id=event_id)
+                                             event_id=event_id, hide_agent_processes=hide_agent_processes)
     except event_search.SearchError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     pool = get_pool()
@@ -497,7 +499,8 @@ async def export_events(
         await log_audit(conn, UUID(user.id), "events.exported", "events", None,
                         {"format": format, "q": q, "source": source, "type": type, "severity": severity, "node": node,
                          "since": filters.since.isoformat(), "until": filters.until.isoformat(),
-                         "serviceLogons": service_logons, "eventId": event_id},
+                         "serviceLogons": service_logons, "eventId": event_id,
+                         "hideAgentProcesses": hide_agent_processes},
                         request.client.host if request.client else None)
     state: dict = {}
     rows = event_search.export_events(pool, filters, state)
@@ -673,8 +676,9 @@ async def update_retention_config(category: str, req: Request,
                 "UPDATE retention_config SET keep_days = $2, compress_after_days = $3, legal_hold = $4, "
                 "management_enabled = $5, updated_at = now() WHERE category = $1", category, keep, compress, hold, enabled)
             result = await retention.apply_retention(conn, category)
-        logger.info("retention %s changed by %s: keep %s d, compress after %s, legal hold %s",
-                    category, getattr(user, "username", "?"), keep, compress, hold)
+        # under [Retention] with the purge lines, not this module's [Alerts]
+        retention.logger.info("retention %s changed by %s: managed %s, keep %s d, compress after %s, legal hold %s",
+                              category, getattr(user, "username", "?"), enabled, keep, compress, hold)
         items = [i for i in await retention.status(conn) if i["category"] == category]
         return {**items[0], "changes": result[0]["changes"] if result else []}
 

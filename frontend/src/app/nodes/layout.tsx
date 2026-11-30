@@ -16,7 +16,7 @@ function FleetWorkspace({ children }: { children: React.ReactNode }) {
   return (
     <FleetTreeProvider>
       <div className="flex min-h-full">
-        <aside className="hidden md:block w-64 shrink-0 sticky top-0 self-start h-[calc(100vh-40px)] overflow-y-auto border-r bg-muted/30">
+        <aside className="hidden md:block w-56 shrink-0 sticky top-0 self-start h-[calc(100vh-40px)] overflow-y-auto border-r bg-muted/30">
           <FleetTree />
         </aside>
         <div className="flex-1 min-w-0">{children}</div>

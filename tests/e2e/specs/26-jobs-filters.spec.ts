@@ -1,8 +1,8 @@
 import { test, expect } from '@playwright/test';
 import { API_URL, getAuthHeaders } from './helpers';
 
-// The jobs page: filter bar (search, status, type, time range) kept in the URL, cards counting jobs
-// of the filters, translated texts
+// The jobs page: state tabs counting the jobs of the filters, filter row (search, type, time range),
+// all kept in the URL; translated texts
 test('Jobs page: filters in the URL, job counts, translation', async ({ page, request }) => {
   const tag = `e2e-jobfilter-${Date.now()}`;
   const headers = { ...(await getAuthHeaders()), 'Content-Type': 'application/json' };
@@ -24,22 +24,23 @@ test('Jobs page: filters in the URL, job counts, translation', async ({ page, re
   await runJob(`${tag} bad`, false);
   await runJob(`${tag} inventory`, null, 'inventory');
 
-  // node filter: cards count this node's jobs of the last 7 days
+  // node filter: the state tabs count this node's jobs of the last 7 days
   await page.goto(`/jobs?node=${tag}`, { waitUntil: 'domcontentloaded' });
   await page.evaluate(() => localStorage.setItem('locale', 'en'));
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.locator('tbody tr')).toHaveCount(3);
-  const card = (label: string) => page.locator('button', { has: page.getByText(label, { exact: true }) }).first();
-  await expect(card('Jobs')).toContainText('3');
-  await expect(card('Successful')).toContainText('1');
-  await expect(card('Failed')).toContainText('1');
+  const tab = (label: string) => page.getByRole('tab', { name: new RegExp(`^${label}`) });
+  await expect(tab('All')).toHaveText('All 3');
+  await expect(tab('Successful')).toHaveText('Successful 1');
+  await expect(tab('Failed')).toHaveText('Failed 1');
+  await expect(tab('Pending')).toHaveText('Pending 1');
 
-  // a card sets the status filter; status, type and search narrow the list and stay in the URL
-  await card('Failed').click();
+  // a tab sets the status filter; status, type and search narrow the list and stay in the URL
+  await tab('Failed').click();
   await expect(page.locator('tbody tr')).toHaveCount(1);
   await expect(page.locator('tbody')).toContainText(`${tag} bad`);
   await expect(page).toHaveURL(/status=failed/);
-  await page.getByLabel('Status').selectOption('');
+  await tab('All').click();
   await page.getByLabel('Type').selectOption('inventory');
   await expect(page.locator('tbody tr')).toHaveCount(1);
   await expect(page.locator('tbody')).toContainText(`${tag} inventory`);
@@ -54,7 +55,7 @@ test('Jobs page: filters in the URL, job counts, translation', async ({ page, re
   // German texts
   await page.evaluate(() => localStorage.setItem('locale', 'de'));
   await page.goto(`/jobs?node=${tag}`, { waitUntil: 'domcontentloaded' });
-  await expect(page.getByRole('button', { name: /Fehlgeschlagen/ })).toBeVisible();
+  await expect(page.getByRole('tab', { name: /^Fehlgeschlagen/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /Neuer Job/ })).toBeVisible();
   await page.evaluate(() => localStorage.setItem('locale', 'en'));
 });
