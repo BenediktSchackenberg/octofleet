@@ -59,8 +59,9 @@ export function CreateJobDialog({ onClose, onCreated, initialNode }: {
 
   const searchNodes = useCallback((query: string) => {
     if (searchTimer.current) clearTimeout(searchTimer.current);
+    const seq = ++searchSeq.current;
+    setNodeHits({ options: [], more: 0 });
     searchTimer.current = setTimeout(() => {
-      const seq = ++searchSeq.current;   // only the answer to the newest search is shown
       apiClient.get<PickAnswer>(`/nodes/pick?limit=${PICK_LIMIT}&q=${encodeURIComponent(query.trim())}`, { showErrorToast: false })
         .then((res) => {
           if (seq !== searchSeq.current || !res) return;
@@ -70,10 +71,11 @@ export function CreateJobDialog({ onClose, onCreated, initialNode }: {
         .catch(() => undefined);
     }, query ? PICK_PAUSE_MS : 0);
   }, []);
-  useEffect(() => () => { if (searchTimer.current) clearTimeout(searchTimer.current); }, []);
+  useEffect(() => () => { searchSeq.current++; if (searchTimer.current) clearTimeout(searchTimer.current); }, []);
 
   useEffect(() => {
     let active = true;
+    const initialSeq = searchSeq.current;
     Promise.all([
       apiClient.get<PackageAnswer>(`/packages`, { showErrorToast: false }).catch(() => null),
       apiClient.get<GroupAnswer>(`/groups`, { showErrorToast: false }).catch(() => null),
@@ -89,7 +91,7 @@ export function CreateJobDialog({ onClose, onCreated, initialNode }: {
         if (initialNode && pickRes.nodes[0]) {
           const option = nodeOption(pickRes.nodes[0]);
           setChosenNode(option); setTargetType("device"); setTargetId(option.id);
-        } else {
+        } else if (searchSeq.current === initialSeq) {
           setNodeHits({ options: pickRes.nodes.map(nodeOption), more: Math.max(0, pickRes.matched - pickRes.nodes.length) });
         }
       }

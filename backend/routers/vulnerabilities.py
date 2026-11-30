@@ -185,7 +185,7 @@ async def update_vulnerabilities(unit: str, unit_version: str, _: str = Depends(
     # whether the nodes are offered the fix now: per CVE and for the update (vulnerability_fixes)
     async with get_pool().acquire() as conn:
         offers = await vulnerability_fixes.update_offers(conn, unit, unit_version)
-    totals = vulnerability_fixes.apply_offers(vulnerabilities, offers)
+        totals = await vulnerability_fixes.apply_offers(conn, unit, unit_version, vulnerabilities, offers)
     return {"vulnerabilities": vulnerabilities, "count": len(vulnerabilities), **totals}
 
 
@@ -197,16 +197,11 @@ async def update_nodes(unit: str, unit_version: str, limit: int = Query(100, ge=
     null) and how many of the update's CVEs that version fixes (`fixes`)."""
     page = await get_update_nodes(get_pool(), unit, unit_version, limit, offset)
     if page["nodes"]:
+        cves = await get_update_vulnerabilities(get_pool(), unit, unit_version)
         async with get_pool().acquire() as conn:
             offers = await vulnerability_fixes.update_offers(conn, unit, unit_version)
-        if offers:
-            cves = await get_update_vulnerabilities(get_pool(), unit, unit_version)
-            counts: dict = {}
-            for cve in cves:
-                counts[cve.get("fixed_version")] = counts.get(cve.get("fixed_version"), 0) + 1
-            best = vulnerability_fixes.fixes_by_node(offers, list(counts.items()))
-        else:
-            best = {}
+            best = await vulnerability_fixes.fixes_by_node(conn, unit, unit_version, cves, offers,
+                                                         [UUID(n["node_id"]) for n in page["nodes"]])
         for node in page["nodes"]:
             offered, fixes = best.get(UUID(node["node_id"]), (None, 0))
             node["offered_version"], node["fixes"] = offered, fixes

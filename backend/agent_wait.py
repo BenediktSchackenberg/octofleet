@@ -100,7 +100,9 @@ class AgentWaitHub:
         self._prune(now)
         for key in keys:
             delivered = False
-            for waiter in self._waiters.get(key, ()):
+            # A worker-thread wake can let the event loop finish and unregister the
+            # waiter before this loop advances. Never iterate that mutable set.
+            for waiter in tuple(self._waiters.get(key, ())):
                 if kind in waiter.kinds:
                     waiter.reasons.add(kind)
                     waiter.wake()

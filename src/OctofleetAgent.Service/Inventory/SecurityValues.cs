@@ -7,6 +7,16 @@ namespace OctofleetAgent.Service.Inventory;
 /// The server and the node page read these values as they are (dates as "/Date(ms)/", enum names).</summary>
 public static class SecurityValues
 {
+    /// <summary>Win32_Tpm.ManufacturerId: four ASCII bytes in network order, zero when unavailable.</summary>
+    public static string TpmManufacturer(long? id)
+    {
+        if (id is null or <= 0 or > uint.MaxValue) return "";
+        var value = (uint)id;
+        return System.Text.Encoding.ASCII.GetString(new[] {
+            (byte)(value >> 24), (byte)(value >> 16), (byte)(value >> 8), (byte)value
+        }).TrimEnd('\0', ' ');
+    }
+
     /// <summary>A DMTF/CIM datetime ("20261130133748.123456+060", minutes from UTC) as UTC; null when empty,
     /// a wildcard (*) or not valid</summary>
     public static DateTime? CimDate(string? dmtf)

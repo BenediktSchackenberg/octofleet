@@ -25,10 +25,13 @@ export function SearchSelect({ options, value, onChange, placeholder, label, emp
   const chosen = options.find((o) => o.id === value) ?? null;
 
   const hits = useMemo(() => {
+    // Remote matches may use fields that are not displayed (for example a node ID).
+    // The server owns filtering in this mode.
+    if (onQuery) return options;
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     return words.length === 0 ? options
       : options.filter((o) => { const text = `${o.label} ${o.hint ?? ""}`.toLowerCase(); return words.every((w) => text.includes(w)); });
-  }, [options, query]);
+  }, [options, query, onQuery]);
   const shown = hits.slice(0, SHOWN);
 
   const choose = (o: SearchOption) => { onChange(o.id); setQuery(""); setOpen(false); };

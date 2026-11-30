@@ -7,6 +7,13 @@ using Part = OctofleetAgent.Service.Inventory.SecurityProbes.Part;
 
 var failures = 0;
 
+Assert(SecurityValues.TpmManufacturer(1414548736) == "TPM"
+    && SecurityValues.TpmManufacturer(0x49465800) == "IFX"
+    && SecurityValues.TpmManufacturer(0x49424D20) == "IBM"
+    && SecurityValues.TpmManufacturer(0x4D534654) == "MSFT", "TPM manufacturer bytes, padding and four-character IDs");
+Assert(SecurityValues.TpmManufacturer(null) == "" && SecurityValues.TpmManufacturer(0) == "",
+    "Unavailable manufacturer does not discard the TPM");
+
 // --- dates: DMTF from WMI -> "/Date(ms)/" as PowerShell 5.1's ConvertTo-Json wrote them ---
 // the value a node sent with 0.8.42 (Get-MpComputerStatus | ConvertTo-Json): "/Date(1796011068000)/" = 2026-11-30 03:57:48 UTC
 Assert(SecurityValues.PsDate(SecurityValues.CimDate("20261130035748.000000+000")) == "/Date(1796011068000)/", "a UTC DMTF date as PowerShell wrote it");

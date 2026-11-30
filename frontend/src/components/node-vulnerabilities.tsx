@@ -594,11 +594,9 @@ function PublishedCell({ v }: { v: NodeVulnerability }) {
 /** The CVEs of one update, loaded when its row is opened, a page at a time. */
 function GroupCves({ nodeId, group }: { nodeId: string; group: VulnerabilityGroup }) {
   const { t } = useI18n();
-  const [shown, setShown] = useState(PAGE_SIZE);
-  const { data, failed } = useApi<NodeVulnerabilitiesResponse>(
-    `/vulnerabilities/node/${encodeURIComponent(nodeId)}?unit=${encodeURIComponent(group.fix_unit)}&unit_version=${encodeURIComponent(group.fix_unit_version)}&limit=${shown}`,
-    { keepWhileLoading: true });
-  if (failed) return <p className="text-sm text-muted-foreground">{t("nodes.vulnerabilities.error")}</p>;
+  const { data, failed, loading, loadMore } = useCvePages(
+    `/vulnerabilities/node/${encodeURIComponent(nodeId)}?unit=${encodeURIComponent(group.fix_unit)}&unit_version=${encodeURIComponent(group.fix_unit_version)}`);
+  if (failed && !data) return <Button variant="outline" onClick={loadMore}>{t("nodes.vulnerabilities.error")}</Button>;
   if (!data) return <p className="text-sm text-muted-foreground animate-pulse">{t("nodes.vulnerabilities.loading")}</p>;
   const rows = data.vulnerabilities;
   const total = data.matching ?? data.count;
@@ -627,7 +625,7 @@ function GroupCves({ nodeId, group }: { nodeId: string; group: VulnerabilityGrou
         </TableBody>
       </Table>
       {total > rows.length && (
-        <Button variant="outline" size="sm" onClick={() => setShown(shown + PAGE_SIZE)}>
+        <Button variant="outline" size="sm" disabled={loading} onClick={loadMore}>
           {t("nodes.vulnerabilities.showMore", { count: Math.min(PAGE_SIZE, total - rows.length), remaining: total - rows.length })}
         </Button>
       )}
@@ -693,6 +691,39 @@ function VulnerabilityGroups({ nodeId, groups }: { nodeId: string; groups: Vulne
 }
 
 /** One row per CVE, filtered by severity and search on the server, a page at a time. */
+function useCvePages(path: string, version = 0) {
+  const key = JSON.stringify([path, version]);
+  const [request, setRequest] = useState({ key, offset: 0, attempt: 0 });
+  const offset = request.key === key ? request.offset : 0;
+  const attempt = request.key === key ? request.attempt : 0;
+  const [result, setResult] = useState<{
+    key: string; offset: number; attempt: number; data: NodeVulnerabilitiesResponse | null; failed: boolean;
+  } | null>(null);
+  useEffect(() => {
+    let active = true;
+    const url = `${path}${path.includes("?") ? "&" : "?"}limit=${PAGE_SIZE}&offset=${offset}`;
+    const finish = (answer: NodeVulnerabilitiesResponse | null) => {
+      if (!active) return;
+      setResult((previous) => {
+        const kept = previous?.key === key ? previous.data : null;
+        const data = answer ? { ...answer, vulnerabilities: offset > 0
+          ? [...(kept?.vulnerabilities ?? []), ...answer.vulnerabilities] : answer.vulnerabilities } : kept;
+        return { key, offset, attempt, data, failed: !answer };
+      });
+    };
+    apiClient.get<NodeVulnerabilitiesResponse>(url, { showErrorToast: false })
+      .then((answer) => finish(answer ?? null)).catch(() => finish(null));
+    return () => { active = false; };
+  }, [path, key, offset, attempt]);
+  const current = result?.key === key ? result : null;
+  return {
+    data: current?.data ?? null,
+    failed: current?.failed ?? false,
+    loading: !current || current.offset !== offset || current.attempt !== attempt,
+    loadMore: () => setRequest({ key, offset: current?.data?.vulnerabilities.length ?? 0, attempt: attempt + 1 }),
+  };
+}
+
 function CveList({ nodeId, severity, query, version, total, onShowAll }: {
   nodeId: string; severity: string; query: string;
   /** reloads the list (a scan of the node finished) */
@@ -703,16 +734,11 @@ function CveList({ nodeId, severity, query, version, total, onShowAll }: {
   onShowAll: () => void;
 }) {
   const { t } = useI18n();
-  // how many rows are shown, for this filter; another filter starts with one page again
-  const filterKey = `${severity}|${query}`;
-  const [more, setMore] = useState<{ filterKey: string; shown: number }>({ filterKey, shown: PAGE_SIZE });
-  const shown = more.filterKey === filterKey ? more.shown : PAGE_SIZE;
-  const setShown = (value: number) => setMore({ filterKey, shown: value });
-  const params = new URLSearchParams({ limit: String(shown) });
+  const params = new URLSearchParams();
   if (severity !== "ALL") params.set("severity", severity);
   if (query.trim()) params.set("q", query.trim());
-  const { data, failed } = useApi<NodeVulnerabilitiesResponse>(`/vulnerabilities/node/${encodeURIComponent(nodeId)}?${params}`, { version, keepWhileLoading: true });
-  if (failed) return <p className="text-sm text-muted-foreground">{t("nodes.vulnerabilities.error")}</p>;
+  const { data, failed, loading, loadMore } = useCvePages(`/vulnerabilities/node/${encodeURIComponent(nodeId)}?${params}`, version);
+  if (failed && !data) return <Button variant="outline" onClick={loadMore}>{t("nodes.vulnerabilities.error")}</Button>;
   if (!data) return <p className="text-sm text-muted-foreground animate-pulse">{t("nodes.vulnerabilities.loading")}</p>;
   const rows = data.vulnerabilities;
   const matching = data.matching ?? rows.length;
@@ -767,7 +793,7 @@ function CveList({ nodeId, severity, query, version, total, onShowAll }: {
         </TableBody>
       </Table>
       {matching > rows.length && (
-        <Button variant="outline" size="sm" onClick={() => setShown(shown + PAGE_SIZE)}>
+        <Button variant="outline" size="sm" disabled={loading} onClick={loadMore}>
           {t("nodes.vulnerabilities.showMore", { count: Math.min(PAGE_SIZE, matching - rows.length), remaining: matching - rows.length })}
         </Button>
       )}

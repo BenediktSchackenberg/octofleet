@@ -63,6 +63,12 @@ jobs:
           dotnet-version: '8.0.x'
       - name: Test browser inventory with synthetic databases
         run: dotnet run --project tests/OctofleetAgent.Inventory.Tests -c Release
+      - name: Test security inventory value conversion
+        run: dotnet run --project tests/OctofleetAgent.SecurityProbes.Tests -c Release
+      - name: Test LAPS policy precedence
+        run: dotnet run --project tests/OctofleetAgent.Laps.Tests -c Release
+      - name: Test Security event filtering and process origin
+        run: dotnet run --project tests/OctofleetAgent.EventLog.Tests -c Release
       - name: Test agent update source lookup and GitHub fallback
         run: dotnet run --project tests/OctofleetAgent.Update.Tests -c Release
       - name: Test patch installation results against the update history

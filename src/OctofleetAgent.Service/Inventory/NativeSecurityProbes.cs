@@ -154,23 +154,27 @@ public static class NativeSecurityProbes
                         ready = outParams?["IsReady"] as bool? ?? false;
                     }
                     catch (ManagementException) { /* IsReady not offered: not ready, as Get-Tpm */ }
-                    return new TpmInfo
-                    {
-                        Present = true,
-                        Ready = ready,
-                        Enabled = Bool(o, "IsEnabled_InitialValue") ?? false,
-                        Activated = Bool(o, "IsActivated_InitialValue") ?? false,
-                        Owned = Bool(o, "IsOwned_InitialValue") ?? false,
-                        ManufacturerId = o["ManufacturerId"]?.ToString(),
-                        ManufacturerIdTxt = o["ManufacturerIdTxt"]?.ToString(),
-                        ManufacturerVersion = o["ManufacturerVersion"]?.ToString(),
-                        SpecVersion = o["SpecVersion"]?.ToString(),
-                    };
+                    return TpmFrom(o, ready);
                 }
             return null;   // no TPM
         }
         catch (ManagementException ex) when (Missing(ex)) { return null; }
     }
+
+    // ManufacturerIdTxt was added in Windows 10 RS2. Decode the documented uint32
+    // instead, so Server 2012/2016 and Windows 10 1607 retain their TPM inventory.
+    internal static TpmInfo TpmFrom(ManagementBaseObject o, bool ready) => new()
+    {
+        Present = true,
+        Ready = ready,
+        Enabled = Bool(o, "IsEnabled_InitialValue") ?? false,
+        Activated = Bool(o, "IsActivated_InitialValue") ?? false,
+        Owned = Bool(o, "IsOwned_InitialValue") ?? false,
+        ManufacturerId = o["ManufacturerId"]?.ToString(),
+        ManufacturerIdTxt = SecurityValues.TpmManufacturer(Number(o, "ManufacturerId")),
+        ManufacturerVersion = o["ManufacturerVersion"]?.ToString(),
+        SpecVersion = o["SpecVersion"]?.ToString(),
+    };
 
     // ---- UEFI variables (Secure Boot) ----
 

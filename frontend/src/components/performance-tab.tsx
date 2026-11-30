@@ -131,7 +131,9 @@ export function PerformanceTab({ nodeId, highlight, overviewExtra, eventLog = tr
   const [network, setNetwork] = useState<NetworkInterface[]>([]);
   const [agentLogs, setAgentLogs] = useState<AgentLogEntry[]>([]);
   const [reconnectCount, setReconnectCount] = useState(0);
-  const [activeTab, setActiveTab] = useTabParam<'overview' | 'logs' | 'processes' | 'network' | 'agent'>('overview', ['overview', 'logs', 'processes', 'network', 'agent'], 'perf');
+  const tabs = (['overview', 'logs', 'processes', 'network', 'agent'] as const).filter(tab => eventLog || tab !== 'logs');
+  const [activeTab, setActiveTab] = useTabParam<'overview' | 'logs' | 'processes' | 'network' | 'agent'>(
+    'overview', tabs, 'perf', eventLog ? {} : { logs: 'overview' });
   const [logFilter, setLogFilter] = useState('');
   const [processSort, setProcessSort] = useState<'cpu' | 'memory' | 'name'>('cpu');
   const [timeRange, setTimeRange] = useState<'live' | '24h' | '7d' | '14d' | '30d'>('live');
@@ -383,7 +385,7 @@ export function PerformanceTab({ nodeId, highlight, overviewExtra, eventLog = tr
 
       {/* Sub-Tabs */}
       <div className="flex gap-1 border-b">
-        {(['overview', 'logs', 'processes', 'network', 'agent'] as const).filter((tab) => eventLog || tab !== 'logs').map(tab => (
+        {tabs.map(tab => (
           <button
             key={tab}
             onClick={() => setActiveTab(tab)}
