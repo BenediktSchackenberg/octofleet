@@ -321,6 +321,48 @@ async def get_nodes_tree(view: Optional[str] = None, db: asyncpg.Pool = Depends(
         
         return tree
 
+PICK_MAX = 50
+
+
+def pick_words(q: Optional[str]) -> list[str]:
+    """The words of a picker search (lower case, at most 5, LIKE wildcards escaped)"""
+    words = [w for w in (q or "").lower().split() if w][:5]
+    return [w.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") for w in words]
+
+
+@router.get("/pick", dependencies=[Depends(require_user_permission("nodes:read"))])
+async def pick_nodes(q: Optional[str] = None, id: Optional[str] = None, limit: int = 20,
+                     db: asyncpg.Pool = Depends(get_db)):
+    """Nodes for a picker (the New job dialog): at most `limit` (1-50) whose hostname or node ID contains
+    every word of `q`, by hostname; `id` (UUID, node ID or hostname) returns that node only. `total` is
+    the number of all nodes (for "all nodes" warnings), `matched` how many match `q`. One query each, by
+    index or a scan of the nodes table only - never the whole node list with its summaries."""
+    limit = max(1, min(limit, PICK_MAX))
+    async with db.acquire() as conn:
+        total = await conn.fetchval("SELECT COUNT(*) FROM nodes")
+        if id:
+            try:
+                uid = UUID(id)
+            except ValueError:
+                uid = None
+            rows = await conn.fetch("""
+                SELECT n.id, n.node_id, n.hostname, n.os_name FROM nodes n
+                WHERE ($1::uuid IS NOT NULL AND n.id = $1) OR n.node_id = $2 OR lower(n.hostname) = lower($2)
+                ORDER BY (n.id = $1) DESC NULLS LAST LIMIT 1""", uid, id)
+            return {"nodes": [dict(r) for r in rows], "total": total, "matched": len(rows)}
+        words = pick_words(q)
+        where = " AND ".join(f"(lower(n.hostname) LIKE ${i + 1} OR lower(n.node_id) LIKE ${i + 1})"
+                             for i in range(len(words))) or "TRUE"
+        params = [f"%{w}%" for w in words]
+        rows = await conn.fetch(f"""
+            SELECT n.id, n.node_id, n.hostname, n.os_name, COUNT(*) OVER () AS matched FROM nodes n
+            WHERE {where}
+            ORDER BY lower(n.hostname), n.node_id LIMIT ${len(params) + 1}""", *params, limit)
+        matched = rows[0]["matched"] if rows else 0
+        return {"nodes": [{k: r[k] for k in ("id", "node_id", "hostname", "os_name")} for r in rows],
+                "total": total, "matched": matched}
+
+
 @router.get("/search", dependencies=[Depends(require_user_permission("nodes:read"))])
 async def search_nodes(q: str, limit: int = 20, db: asyncpg.Pool = Depends(get_db)):
     """Search nodes by name, hostname, IP, or node_id"""

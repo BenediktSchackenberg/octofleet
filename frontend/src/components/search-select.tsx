@@ -9,10 +9,12 @@ const SHOWN = 50;
 
 /** A picker for long lists (hundreds of groups or tags): type to narrow it down - every word must
  *  appear in the label or hint, any order and case -, arrow keys and Enter to choose; at most 50 hits are
- *  listed with how many more there are. `label` should say which one it is (a group's path). */
-export function SearchSelect({ options, value, onChange, placeholder, label, emptyText }: {
+ *  listed with how many more there are. `label` should say which one it is (a group's path).
+ *  For lists too long to load (thousands of nodes) pass `onQuery`: it gets the typed text, the caller
+ *  loads the matching options from the server, and `more` says how many matched beyond them. */
+export function SearchSelect({ options, value, onChange, placeholder, label, emptyText, onQuery, more }: {
   options: SearchOption[]; value: string | null; onChange: (id: string | null) => void;
-  placeholder: string; label: string; emptyText?: string;
+  placeholder: string; label: string; emptyText?: string; onQuery?: (query: string) => void; more?: number;
 }) {
   const { t } = useI18n();
   const [query, setQuery] = useState("");
@@ -57,7 +59,7 @@ export function SearchSelect({ options, value, onChange, placeholder, label, emp
           <input ref={inputRef} role="combobox" aria-expanded={open} aria-controls={listId} aria-label={label} aria-autocomplete="list"
             aria-activedescendant={open && shown[active] ? `${listId}-${active}` : undefined}
             value={query} placeholder={placeholder} onKeyDown={onKey}
-            onChange={(e) => { setQuery(e.target.value); setActive(0); setOpen(true); }}
+            onChange={(e) => { setQuery(e.target.value); setActive(0); setOpen(true); onQuery?.(e.target.value); }}
             onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)}
             className="h-9 w-full rounded-md border bg-background pl-8 pr-3 text-sm" />
         </div>
@@ -77,8 +79,8 @@ export function SearchSelect({ options, value, onChange, placeholder, label, emp
               {o.id === value && <Check className="size-3.5 shrink-0" aria-hidden="true" />}
             </li>
           ))}
-          {hits.length > SHOWN && (
-            <li className="px-2 py-1.5 text-xs text-muted-foreground">{t("searchSelect.more", { count: hits.length - SHOWN })}</li>
+          {(more ?? hits.length - SHOWN) > 0 && (
+            <li className="px-2 py-1.5 text-xs text-muted-foreground">{t("searchSelect.more", { count: more ?? hits.length - SHOWN })}</li>
           )}
         </ul>
       )}

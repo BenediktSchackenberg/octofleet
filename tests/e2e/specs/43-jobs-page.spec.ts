@@ -81,3 +81,32 @@ test('New job: all devices only with a warning and a confirmation', async ({ pag
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog).toHaveCount(0);
 });
+
+// New job: a node is found by search on the server (no list of every node); nothing chosen, no job
+test('New job: the device is searched on the server', async ({ page, request }) => {
+  const tag = `e2epick${Date.now()}`;
+  const headers = { ...(await getAuthHeaders()), 'Content-Type': 'application/json' };
+  for (const name of [`${tag}-web-1`, `${tag}-web-2`, `${tag}-db-1`]) {
+    expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers, data: {
+      hostname: name, nodeId: name, hardware: { cpu: { name: 'Test CPU', cores: 2 } } } })).ok()).toBeTruthy();
+  }
+  await page.goto('/jobs', { waitUntil: 'domcontentloaded' });
+  await page.evaluate(() => localStorage.setItem('locale', 'en'));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'New job' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Command').fill('hostname');
+  const create = dialog.getByRole('button', { name: 'Create job' });
+  await expect(create).toBeDisabled();                     // no device chosen yet
+  const search = dialog.getByRole('combobox', { name: 'Device' });
+  const asked = page.waitForRequest((r) => r.url().includes('/nodes/pick') && r.url().includes(`${tag}%20web`));
+  await search.fill(`${tag} web`);
+  await asked;
+  const options = dialog.getByRole('listbox', { name: 'Device' }).getByRole('option');   // not the selects' options
+  await expect(options).toHaveCount(2);
+  await expect(options.first()).toContainText(`${tag}-web-1`);
+  await options.nth(1).click();
+  await expect(dialog.getByTestId('job-device')).toContainText(`${tag}-web-2`);
+  await expect(create).toBeEnabled();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+});
