@@ -66,7 +66,7 @@ export default function GroupsPage() {
   const [notice, setNotice] = useState<string | null>(null);
 
   // a message from the page before (a group deleted on its own page)
-  useEffect(() => { fetchData(); setNotice(takeGroupNotice()); }, []);
+  useEffect(() => { fetchData(); setNotice(takeGroupNotice("/groups")); }, []);
 
   async function fetchData() {
     try {

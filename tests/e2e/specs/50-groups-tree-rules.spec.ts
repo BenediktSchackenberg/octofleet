@@ -23,12 +23,16 @@ test('groups: dynamic group with a rule, sub-group, tree and edit', async ({ pag
   await expect(dialog.getByRole('status')).toContainText('Matches 2 of');
   await dialog.getByRole('button', { name: 'Create group' }).click();
 
-  // the group page: members at once, the rule, a sub-group
+  // the group page: members at once, the rule, a sub-group. Wait for the page itself (its URL and heading)
+  // before its message - the navigation and the group's load are the slow part on a busy runner.
+  await expect(page).toHaveURL(/\/groups\/[0-9a-f-]{36}$/, { timeout: 15000 });
+  await expect(page.getByRole('heading', { level: 1, name: `${prefix}-ring` })).toBeVisible({ timeout: 15000 });
   await expect(page.getByRole('status').filter({ hasText: 'Group created with 2 nodes' })).toBeVisible();
   await expect(page.getByRole('link', { name: `${prefix}-1` })).toBeVisible();
   await page.getByRole('button', { name: 'Add sub-group' }).click();
   await page.getByRole('dialog').getByRole('textbox', { name: 'Name' }).fill(`${prefix}-pilot`);
   await page.getByRole('dialog').getByRole('button', { name: 'Create group' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: `${prefix}-pilot` })).toBeVisible({ timeout: 15000 });
   await expect(page.getByRole('navigation', { name: 'Parent groups' })).toContainText(`${prefix}-ring`);
 
   // editing (it sent PATCH before, which the API does not have)

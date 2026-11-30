@@ -15,16 +15,28 @@ export interface GroupFormValue {
   is_dynamic: boolean; dynamic_rule: GroupRule | null;
 }
 
-/** A message for the page shown next (a new group opens its own page) - read once by takeGroupNotice */
+/** A message for the page shown next (a new group opens its own page) - read by takeGroupNotice */
 export function passGroupNotice(text: string | null) {
   try { if (text) sessionStorage.setItem("octofleet-group-notice", text); } catch { /* storage unavailable: no message */ }
 }
-export function takeGroupNotice(): string | null {
+
+// The message last taken, by page: a page that is mounted a second time right after the navigation gets
+// it again instead of losing it (taking it removes it from sessionStorage, so a reload does not repeat it).
+const NOTICE_REMOUNT_MS = 10_000;
+let lastNotice: { page: string; text: string; at: number } | null = null;
+
+export function takeGroupNotice(page: string): string | null {
   try {
     const text = sessionStorage.getItem("octofleet-group-notice");
     sessionStorage.removeItem("octofleet-group-notice");
-    return text;
-  } catch { return null; }
+    if (text) {
+      lastNotice = { page, text, at: Date.now() };
+      return text;
+    }
+  } catch { /* storage unavailable: no message */ }
+  if (lastNotice && lastNotice.page === page && Date.now() - lastNotice.at < NOTICE_REMOUNT_MS) return lastNotice.text;
+  lastNotice = null;
+  return null;
 }
 
 /** Ids of a group and all its sub-groups - none of them can become its parent (that would make a loop) */

@@ -79,7 +79,7 @@ export default function GroupDetailPage() {
 
   useEffect(() => {
     fetchGroup();
-    setNotice(takeGroupNotice());
+    setNotice(takeGroupNotice(`/groups/${groupId}`));
   }, [groupId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function fetchGroup() {

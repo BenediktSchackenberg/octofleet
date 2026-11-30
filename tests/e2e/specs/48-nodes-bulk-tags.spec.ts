@@ -30,8 +30,10 @@ test('bulk: tag and group the shown nodes, then rename and delete the tag', asyn
   await page.getByRole('button', { name: `Tag 2 nodes with ${tagName}` }).click();
   await expect(bar.getByRole('status')).toContainText('2 added');
   await expect(page.getByRole('row', { name: new RegExp(`${prefix}-2`) }).getByText(tagName)).toBeVisible();
-  const tags = await (await request.get(`${API_URL}/api/v1/tags`, { headers })).json();
-  expect(tags.tags.find((x: { name: string }) => x.name === tagName).color).toBe('#22c55e');
+  await expect.poll(async () => {
+    const tags = await (await request.get(`${API_URL}/api/v1/tags`, { headers })).json();
+    return tags.tags.find((x: { name: string }) => x.name === tagName)?.color ?? null;
+  }).toBe('#22c55e');
 
   // both into the group
   await bar.getByRole('button', { name: 'Add to group' }).click();
@@ -40,8 +42,10 @@ test('bulk: tag and group the shown nodes, then rename and delete the tag', asyn
   await page.getByRole('option', { name: new RegExp(`${prefix}-group`) }).click();
   await page.getByRole('button', { name: `Add 2 nodes to ${prefix}-group` }).click();
   await expect(bar.getByRole('status')).toContainText('2 added');
-  const members = await (await request.get(`${API_URL}/api/v1/groups/${group.group.id}`, { headers })).json();
-  expect(members.members.map((m: { hostname: string }) => m.hostname).sort()).toEqual([`${prefix}-1`, `${prefix}-2`]);
+  await expect.poll(async () => {
+    const members = await (await request.get(`${API_URL}/api/v1/groups/${group.group.id}`, { headers })).json();
+    return members.members.map((m: { hostname: string }) => m.hostname).sort();
+  }).toEqual([`${prefix}-1`, `${prefix}-2`]);
 
   // the tag on the Groups page: where it is used, rename, open its nodes, delete
   await page.goto('/groups', { waitUntil: 'domcontentloaded' });
@@ -54,8 +58,12 @@ test('bulk: tag and group the shown nodes, then rename and delete the tag', asyn
   await page.getByRole('button', { name: 'Save' }).click();
   const renamed = page.getByRole('row', { name: new RegExp(`${tagName}-renamed`) });
   await expect(renamed).toBeVisible();
-  const after = await (await request.get(`${API_URL}/api/v1/tags`, { headers })).json();
-  expect(after.tags.find((x: { name: string }) => x.name === `${tagName}-renamed`).color).toBe('#a855f7');
+  // the row shows the new name as soon as the dialog closes; the API is read until it has the saved state
+  // (read once, it could come before the save had landed: "find(...) is undefined")
+  await expect.poll(async () => {
+    const after = await (await request.get(`${API_URL}/api/v1/tags`, { headers })).json();
+    return after.tags.find((x: { name: string }) => x.name === `${tagName}-renamed`)?.color ?? null;
+  }).toBe('#a855f7');
   await renamed.getByRole('link', { name: '2' }).click();
   await expect(page).toHaveURL(new RegExp(`/nodes\\?tag=${tagName}-renamed`));
   await expect(page.getByRole('link', { name: `${prefix}-1` })).toBeVisible();
