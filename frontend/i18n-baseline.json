@@ -21,7 +21,7 @@
   "src/app/remediation/page.tsx": 41,
   "src/app/repo/page.tsx": 50,
   "src/app/reports/backup-ampel/page.tsx": 24,
-  "src/app/reports/page.tsx": 45,
+  "src/app/reports/page.tsx": 41,
   "src/app/security/activity/page.tsx": 20,
   "src/app/security/audit-log/page.tsx": 3,
   "src/app/security/evidence/page.tsx": 3,

@@ -17,3 +17,19 @@ def status_sql(alias: str = "n") -> str:
         f"WHEN {alias}.last_seen > NOW() - INTERVAL '{AWAY_MINUTES} minutes' THEN 'away' "
         "ELSE 'offline' END"
     )
+
+
+# Alerts that are firing (alerting.py creates them as 'fired' and resolves them; there is no 'active')
+ACTIVE_ALERTS_SQL = "SELECT COUNT(*) FROM alerts WHERE status = 'fired'"
+
+
+async def fleet_counts(conn) -> dict:
+    """Nodes in all and per status - the dashboard's node card and the executive dashboard."""
+    row = await conn.fetchrow(f"""
+        SELECT COUNT(*) AS total,
+               COUNT(*) FILTER (WHERE status = 'online') AS online,
+               COUNT(*) FILTER (WHERE status = 'away') AS away,
+               COUNT(*) FILTER (WHERE status = 'offline') AS offline
+        FROM (SELECT {status_sql("n")} AS status FROM nodes n) s
+    """)
+    return {k: row[k] for k in ("total", "online", "away", "offline")}

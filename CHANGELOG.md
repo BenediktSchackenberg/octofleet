@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Reports > Executive dashboard: the dashboard's numbers, in under a second.** It said 0 critical CVEs while the dashboard had 113 (it counted rows of `verified_vulnerabilities` with a lower-case severity), listed old Medium/Low CVEs as the top vulnerabilities (an `ILIKE` join over all installed packages: 16.7 s on the test server), counted online nodes by `is_online` (never reset) and drew today's online count as every day of its 7-day "trend". Every number now comes from where the dashboard and the list pages read it: node status (`node_status.py`), the vulnerability cache (counts, nodes with critical CVEs, top CVEs), the Fleet updates counts (up to date, pending, security; patch compliance = up to date / all nodes), open findings and firing alerts. The trend shows recorded numbers only: the server now records the fleet's numbers every 15 minutes (`fleet_daily_stats`, one row per UTC day, kept 90 days) - days before that are a gap, not zero, and the page says since when it records. The tab follows the style guide (sections and fact groups instead of tiles, each number linking to its list, texts in en/de/es). Measured on a copy of the test server's database: 0.95 s -> 13 ms for its queries (see the PR for 10,000 nodes).
+- **Dashboard: active alerts were always 0.** The card counted alerts with status `active`, which no alert has (they are `fired` until resolved).
+- **Side menu: Reports no longer marks Deploy > Repository.** The menu matched pages by text prefix (`/reports` starts with `/repo`); it now matches whole path segments and marks only the most specific entry (`/patches/explorer` is not also *Patches*).
+
 ## [0.9.1] - 2026-11-30
 
 ### Security

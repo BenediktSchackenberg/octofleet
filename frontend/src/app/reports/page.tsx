@@ -13,24 +13,11 @@ import {
   Mail,
   Play,
   RefreshCw,
-  Server,
-  Shield,
   TrendingUp,
-  Zap,
 } from "lucide-react";
-import {
-  Line,
-  LineChart,
-  Pie,
-  PieChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-  Cell,
-} from "recharts";
 
 import { apiClient } from "@/lib/api-client";
+import { ExecutiveDashboard, type ExecutiveDashboardData } from "@/components/reports/executive-dashboard";
 import { API_BASE } from "@/lib/api-config";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -87,21 +74,6 @@ interface Delivery {
   executionStatus?: string;
 }
 
-interface DashboardData {
-  kpis: {
-    totalNodes: number;
-    onlineNodes: number;
-    criticalVulns: number;
-    openFindings: number;
-    activeAlerts: number;
-    patchCompliancePct: number;
-  };
-  trend7d: Array<{ date: string; online: number; alerts: number }>;
-  topVulnerabilities: Array<{ cve: string; severity: string; affectedNodes: number }>;
-  patchStatus: { upToDate: number; updatesAvailable: number; criticalUpdates: number };
-  recentJobs: Array<{ name: string; status: string; nodeCount: number; createdAt: string }>;
-}
-
 const TABS: Array<{ id: TabKey; label: string; icon: React.ReactNode }> = [
   { id: "dashboard", label: "Executive Dashboard", icon: <TrendingUp className="h-4 w-4" /> },
   { id: "catalog", label: "Report Catalog", icon: <FileText className="h-4 w-4" /> },
@@ -110,8 +82,6 @@ const TABS: Array<{ id: TabKey; label: string; icon: React.ReactNode }> = [
 ];
 
 const CATEGORIES = ["All", "Fleet", "Security", "Compliance", "Operations", "Executive"];
-
-const PIE_COLORS = ["#22c55e", "#f59e0b", "#ef4444"];
 
 const fmtDate = (value?: string | null) => (value ? formatDateTime(value) : "-");
 const fmtBytes = (b?: number | null) => (!b ? "-" : b < 1024 ? `${b} B` : b < 1024 ** 2 ? `${(b / 1024).toFixed(1)} KB` : `${(b / 1024 ** 2).toFixed(1)} MB`);
@@ -125,7 +95,7 @@ const cronHint = (cron: string) => {
 export default function ReportsPage() {
   const [tab, setTab] = useTabParam<TabKey>("dashboard", ["dashboard", "catalog", "schedules", "history"]);
   const [loading, setLoading] = useState(true);
-  const [dashboard, setDashboard] = useState<DashboardData | null>(null);
+  const [dashboard, setDashboard] = useState<ExecutiveDashboardData | null>(null);
   const [reports, setReports] = useState<Report[]>([]);
   const [executions, setExecutions] = useState<Execution[]>([]);
   const [schedules, setSchedules] = useState<Schedule[]>([]);
@@ -162,7 +132,7 @@ export default function ReportsPage() {
 
   const loadAll = useCallback(async () => {
     const [dash, catalog, execs, sched] = await Promise.all([
-      apiClient.get<DashboardData>("/reports/executive-dashboard", { camelCase: true }),
+      apiClient.get<ExecutiveDashboardData>("/reports/executive-dashboard"),
       apiClient.get<Report[]>("/reports/catalog", { camelCase: true }),
       apiClient.get<Execution[]>("/reports/executions", { camelCase: true }),
       apiClient.get<Schedule[]>("/reports/schedules", { camelCase: true }),
@@ -183,7 +153,7 @@ export default function ReportsPage() {
 
   useEffect(() => {
     const timer = setInterval(async () => {
-      const dash = await apiClient.get<DashboardData>("/reports/executive-dashboard", { camelCase: true, showErrorToast: false });
+      const dash = await apiClient.get<ExecutiveDashboardData>("/reports/executive-dashboard", { showErrorToast: false });
       if (dash) setDashboard(dash);
     }, 60_000);
     return () => clearInterval(timer);
@@ -335,27 +305,7 @@ export default function ReportsPage() {
 
       <AnimatePresence mode="wait">
         <motion.div key={tab} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.2 }}>
-          {tab === "dashboard" && dashboard && (
-            <div className="space-y-4">
-              <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-                {[{ l: "Total Nodes", v: dashboard.kpis.totalNodes, i: <Server className="h-4 w-4" /> }, { l: "Online", v: dashboard.kpis.onlineNodes, i: <Zap className="h-4 w-4" /> }, { l: "Critical Vulns", v: dashboard.kpis.criticalVulns, i: <Shield className="h-4 w-4" /> }, { l: "Open Findings", v: dashboard.kpis.openFindings, i: <FileText className="h-4 w-4" /> }, { l: "Patch Compliance", v: `${dashboard.kpis.patchCompliancePct}%`, i: <TrendingUp className="h-4 w-4" /> }].map((k) => (
-                  <Card key={k.l}><CardContent className="p-4"><div className="text-zinc-400">{k.i}</div><div className="text-xl font-bold">{k.v}</div><div className="text-xs text-zinc-400">{k.l}</div></CardContent></Card>
-                ))}
-              </div>
-
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <Card><CardHeader><CardTitle>7-Day Trend</CardTitle></CardHeader><CardContent className="h-72"><ResponsiveContainer width="100%" height="100%"><LineChart data={dashboard.trend7d}><XAxis dataKey="date" /><YAxis /><Tooltip /><Line dataKey="online" stroke="#22c55e" strokeWidth={2} /><Line dataKey="alerts" stroke="#ef4444" strokeWidth={2} /></LineChart></ResponsiveContainer></CardContent></Card>
-                <Card><CardHeader><CardTitle>Patch Status</CardTitle></CardHeader><CardContent className="h-72"><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={[{ name: "Up to date", value: dashboard.patchStatus.upToDate }, { name: "Updates", value: dashboard.patchStatus.updatesAvailable }, { name: "Critical", value: dashboard.patchStatus.criticalUpdates }]} dataKey="value" nameKey="name" innerRadius={60} outerRadius={95}>
-                  {[0, 1, 2].map((i) => <Cell key={i} fill={PIE_COLORS[i]} />)}
-                </Pie><Tooltip /></PieChart></ResponsiveContainer></CardContent></Card>
-              </div>
-
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <Card><CardHeader><CardTitle>Top Vulnerabilities</CardTitle></CardHeader><CardContent><Table><TableHeader><TableRow><TableHead>CVE</TableHead><TableHead>Severity</TableHead><TableHead>Affected</TableHead></TableRow></TableHeader><TableBody>{dashboard.topVulnerabilities.map((v) => <TableRow key={v.cve}><TableCell>{v.cve}</TableCell><TableCell><Badge>{v.severity}</Badge></TableCell><TableCell>{v.affectedNodes}</TableCell></TableRow>)}</TableBody></Table></CardContent></Card>
-                <Card><CardHeader><CardTitle>Recent Jobs</CardTitle></CardHeader><CardContent><div className="space-y-2">{dashboard.recentJobs.map((j, i) => <div key={`${j.name}-${i}`} className="p-2 rounded border border-zinc-800"><div className="font-medium">{j.name}</div><div className="text-xs text-zinc-400">{j.status} • Nodes: {j.nodeCount} • {fmtDate(j.createdAt)}</div></div>)}</div></CardContent></Card>
-              </div>
-            </div>
-          )}
+          {tab === "dashboard" && dashboard && <ExecutiveDashboard data={dashboard} />}
 
           {tab === "catalog" && (
             <div className="space-y-4">

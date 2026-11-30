@@ -68,6 +68,7 @@ import event_recurring
 import event_search
 import eventlog_store
 import eventlog_summary
+import fleet_history
 import job_failures
 import job_types
 import json_columns
@@ -183,6 +184,7 @@ async def lifespan(app: FastAPI):
     await node_removal.ensure_schema_on(db_pool)
     await job_types.ensure_schema(db_pool)
     await audit_query.ensure_schema(db_pool)
+    await fleet_history.ensure_schema(db_pool)
     await job_failures.ensure_schema(db_pool)
     from app.db import group_tree, group_usage
     await group_usage.ensure_schema(db_pool)
@@ -236,6 +238,8 @@ async def lifespan(app: FastAPI):
     # Daily counts of the event log for the Events page's Recurring view (past days; it waits for the
     # time index itself)
     eventlog_counts_task = asyncio.create_task(eventlog_summary.upkeep_loop(db_pool))
+    # The fleet's numbers per day for trends (the executive dashboard)
+    fleet_history_task = asyncio.create_task(fleet_history.worker(db_pool))
     
     # Existing databases need the session version used to revoke old access tokens.
     async with db_pool.acquire() as conn:
@@ -302,6 +306,7 @@ async def lifespan(app: FastAPI):
     run_kind_task.cancel()
     event_index_task.cancel()
     eventlog_counts_task.cancel()
+    fleet_history_task.cancel()
     vulnerability_cache_task.cancel()
     msrc_task.cancel()
     linux_approval_task.cancel()
