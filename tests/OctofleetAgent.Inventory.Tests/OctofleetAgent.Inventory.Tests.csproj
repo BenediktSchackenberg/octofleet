@@ -17,6 +17,8 @@
     <Compile Include="../../src/OctofleetAgent.Service/Security/AuditPolicy.cs" Link="AuditPolicy.cs" />
     <!-- Secure Boot certificates, reported with the security section -->
     <Compile Include="../../src/OctofleetAgent.Service/Inventory/SecureBootCertificates.cs" Link="SecureBootCertificates.cs" />
+    <!-- The LAPS policy rules SecurityCollector uses -->
+    <Compile Include="../../src/OctofleetAgent.Service/Inventory/LapsPolicy.cs" Link="LapsPolicy.cs" />
     <!-- Per-component logs (#330); the collectors log through Serilog -->
     <Compile Include="../../src/OctofleetAgent.Service/ComponentLogs.cs" Link="ComponentLogs.cs" />
     <PackageReference Include="BouncyCastle.Cryptography" Version="2.4.0" />

@@ -961,6 +961,62 @@
     }
   },
   "nodeDetail": {
+    "laps": {
+      "state": {
+        "windowsLapsAd": "Windows LAPS (Active Directory)",
+        "windowsLapsEntra": "Windows LAPS (Microsoft Entra ID)",
+        "windowsLapsOff": "Directiva de Windows LAPS, copia desactivada",
+        "legacy": "LAPS heredado",
+        "notConfigured": "No configurado",
+        "unknown": "Desconocido"
+      },
+      "source": "Directiva de",
+      "sources": {
+        "csp": "Intune / MDM (CSP)",
+        "gpo": "Directiva de grupo",
+        "local": "Configuración local",
+        "legacy": "Directiva de grupo (LAPS heredado)"
+      },
+      "account": "Cuenta",
+      "builtInAdmin": "Administrador integrado",
+      "passwordAge": "Antigüedad de la contraseña",
+      "days": "{days} días",
+      "default": "{value} (predeterminado)",
+      "password": "Contraseña",
+      "characters": "{count} caracteres",
+      "words": "{count} palabras",
+      "complexity": {
+        "1": "Mayúsculas",
+        "2": "Mayúsculas y minúsculas",
+        "3": "Letras y números",
+        "4": "Letras, números y caracteres especiales",
+        "5": "Letras, números y caracteres especiales, fácil de leer",
+        "6": "Frase de contraseña, palabras largas",
+        "7": "Frase de contraseña, palabras cortas",
+        "8": "Frase de contraseña, palabras cortas con prefijos únicos"
+      },
+      "encryption": "Cifrado en AD",
+      "history": "Historial de contraseñas",
+      "historyCount": "{count} contraseñas anteriores guardadas",
+      "dsrm": "Copia de la contraseña DSRM",
+      "expirationProtection": "Protección de caducidad",
+      "afterUse": "Tras el uso",
+      "noAction": "Ninguna acción",
+      "afterHours": "tras {hours} h",
+      "actions": {
+        "1": "Restablecer la contraseña",
+        "3": "Restablecer la contraseña y cerrar sesión",
+        "5": "Restablecer la contraseña y reiniciar",
+        "11": "Restablecer, cerrar sesión y terminar los procesos de la cuenta"
+      },
+      "automaticAccount": "Administración automática de la cuenta",
+      "legacyExtension": "Extensión de cliente heredada",
+      "installed": "Instalada",
+      "notInstalled": "No instalada",
+      "note": "Nota",
+      "legacyIgnored": "También hay una directiva de LAPS heredado - Windows LAPS la ignora.",
+      "offHint": "La directiva no guarda la contraseña en ningún sitio (BackupDirectory 0 o sin definir), así que Windows LAPS no la administra."
+    },
     "secureBoot": { "on": "Activado", "off": "Desactivado", "kek2023": "Certificado KEK 2023", "db2023": "Windows UEFI CA 2023", "pca2011Revoked": "Administradores de arranque de 2011 revocados", "updateStatus": "Actualización de certificados", "bootManager": "Administrador de arranque firmado por", "issue": "Aviso" },
     "copy": {
       "copied": "¡Copiado!",

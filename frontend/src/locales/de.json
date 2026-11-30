@@ -961,6 +961,62 @@
     }
   },
   "nodeDetail": {
+    "laps": {
+      "state": {
+        "windowsLapsAd": "Windows LAPS (Active Directory)",
+        "windowsLapsEntra": "Windows LAPS (Microsoft Entra ID)",
+        "windowsLapsOff": "Windows-LAPS-Richtlinie, Sicherung aus",
+        "legacy": "Legacy LAPS",
+        "notConfigured": "Nicht konfiguriert",
+        "unknown": "Unbekannt"
+      },
+      "source": "Richtlinie aus",
+      "sources": {
+        "csp": "Intune / MDM (CSP)",
+        "gpo": "Gruppenrichtlinie",
+        "local": "Lokale Konfiguration",
+        "legacy": "Gruppenrichtlinie (Legacy LAPS)"
+      },
+      "account": "Konto",
+      "builtInAdmin": "Integrierter Administrator",
+      "passwordAge": "Kennwortalter",
+      "days": "{days} Tage",
+      "default": "{value} (Standard)",
+      "password": "Kennwort",
+      "characters": "{count} Zeichen",
+      "words": "{count} Wörter",
+      "complexity": {
+        "1": "Großbuchstaben",
+        "2": "Groß- und Kleinbuchstaben",
+        "3": "Buchstaben und Ziffern",
+        "4": "Buchstaben, Ziffern und Sonderzeichen",
+        "5": "Buchstaben, Ziffern und Sonderzeichen, gut lesbar",
+        "6": "Passphrase, lange Wörter",
+        "7": "Passphrase, kurze Wörter",
+        "8": "Passphrase, kurze Wörter mit eindeutigem Anfang"
+      },
+      "encryption": "AD-Verschlüsselung",
+      "history": "Kennwortverlauf",
+      "historyCount": "{count} ältere Kennwörter gespeichert",
+      "dsrm": "DSRM-Kennwortsicherung",
+      "expirationProtection": "Ablaufschutz",
+      "afterUse": "Nach Verwendung",
+      "noAction": "Keine Aktion",
+      "afterHours": "nach {hours} h",
+      "actions": {
+        "1": "Kennwort zurücksetzen",
+        "3": "Kennwort zurücksetzen und abmelden",
+        "5": "Kennwort zurücksetzen und neu starten",
+        "11": "Zurücksetzen, abmelden und Prozesse des Kontos beenden"
+      },
+      "automaticAccount": "Automatische Kontoverwaltung",
+      "legacyExtension": "Legacy-Clienterweiterung",
+      "installed": "Installiert",
+      "notInstalled": "Nicht installiert",
+      "note": "Hinweis",
+      "legacyIgnored": "Zusätzlich ist eine Legacy-LAPS-Richtlinie gesetzt - Windows LAPS ignoriert sie.",
+      "offHint": "Die Richtlinie sichert das Kennwort nirgends (BackupDirectory 0 oder nicht gesetzt), daher verwaltet Windows LAPS es nicht."
+    },
     "secureBoot": { "on": "Ein", "off": "Aus", "kek2023": "KEK-Zertifikat 2023", "db2023": "Windows UEFI CA 2023", "pca2011Revoked": "Boot-Manager von 2011 gesperrt", "updateStatus": "Zertifikatsupdate", "bootManager": "Boot-Manager signiert von", "issue": "Hinweis" },
     "copy": {
       "copied": "Kopiert!",

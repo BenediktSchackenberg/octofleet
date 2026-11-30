@@ -5401,6 +5401,12 @@ CIS_TEMPLATES = {
             {"rule_name": "NTLMv2 Required", "rule_type": "registry",
              "expected_value": {"key_path": r"HKLM\SYSTEM\CurrentControlSet\Control\Lsa", "value_name": "LmCompatibilityLevel", "expected": "3", "operator": "gte"},
              "severity": "critical", "remediation_action": {"type": "run_command", "command": "Set-ItemProperty -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Lsa' -Name LmCompatibilityLevel -Value 5"}},
+            # CIS Benchmark, Windows LAPS section: the password is backed up (1 Microsoft Entra ID, 2 Active Directory). The
+            # Group Policy root; a node managed by Intune has its policy under the CSP root - the node's
+            # Security tab shows either (LAPS)
+            {"rule_name": "Windows LAPS Password Backup Configured (Group Policy)", "rule_type": "registry",
+             "expected_value": {"key_path": r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\LAPS", "value_name": "BackupDirectory", "expected": "1", "operator": "gte"},
+             "severity": "high", "remediation_action": {"type": "none"}},
             {"rule_name": "Windows Defender / Antivirus Present", "rule_type": "software",
              "expected_value": {"package": "Windows Defender", "operator": "installed"},
              "severity": "critical", "remediation_action": {"type": "run_command", "command": "try { Install-WindowsFeature -Name Windows-Defender -ErrorAction Stop } catch { Add-WindowsCapability -Online -Name 'Microsoft.Windows.Defender~~~~' -ErrorAction Stop }"}},
@@ -5427,6 +5433,12 @@ CIS_TEMPLATES = {
             {"rule_name": "Windows Firewall Domain Profile ON", "rule_type": "registry",
              "expected_value": {"key_path": r"HKLM\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\DomainProfile", "value_name": "EnableFirewall", "expected": "1", "operator": "eq"},
              "severity": "critical", "remediation_action": {"type": "run_command", "command": "Set-NetFirewallProfile -Profile Domain -Enabled True"}},
+            # CIS Benchmark, Windows LAPS section: the password is backed up (1 Microsoft Entra ID, 2 Active Directory). The
+            # Group Policy root; a node managed by Intune has its policy under the CSP root - the node's
+            # Security tab shows either (LAPS)
+            {"rule_name": "Windows LAPS Password Backup Configured (Group Policy)", "rule_type": "registry",
+             "expected_value": {"key_path": r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\LAPS", "value_name": "BackupDirectory", "expected": "1", "operator": "gte"},
+             "severity": "high", "remediation_action": {"type": "none"}},
             {"rule_name": "Microsoft Edge or Approved Browser Installed", "rule_type": "software",
              "expected_value": {"package": "Microsoft Edge", "operator": "installed"},
              "severity": "medium", "remediation_action": {"type": "install_package", "package": "microsoft-edge"}},

@@ -961,6 +961,62 @@
     }
   },
   "nodeDetail": {
+    "laps": {
+      "state": {
+        "windowsLapsAd": "Windows LAPS (Active Directory)",
+        "windowsLapsEntra": "Windows LAPS (Microsoft Entra ID)",
+        "windowsLapsOff": "Windows LAPS policy, backup off",
+        "legacy": "Legacy LAPS",
+        "notConfigured": "Not configured",
+        "unknown": "Unknown"
+      },
+      "source": "Policy from",
+      "sources": {
+        "csp": "Intune / MDM (CSP)",
+        "gpo": "Group Policy",
+        "local": "Local configuration",
+        "legacy": "Group Policy (legacy LAPS)"
+      },
+      "account": "Account",
+      "builtInAdmin": "Built-in administrator",
+      "passwordAge": "Password age",
+      "days": "{days} days",
+      "default": "{value} (default)",
+      "password": "Password",
+      "characters": "{count} characters",
+      "words": "{count} words",
+      "complexity": {
+        "1": "Large letters",
+        "2": "Large and small letters",
+        "3": "Letters and numbers",
+        "4": "Letters, numbers and specials",
+        "5": "Letters, numbers and specials, easy to read",
+        "6": "Passphrase, long words",
+        "7": "Passphrase, short words",
+        "8": "Passphrase, short words with unique prefixes"
+      },
+      "encryption": "AD encryption",
+      "history": "Password history",
+      "historyCount": "{count} older passwords kept",
+      "dsrm": "DSRM password backup",
+      "expirationProtection": "Expiration protection",
+      "afterUse": "After use",
+      "noAction": "No action",
+      "afterHours": "after {hours} h",
+      "actions": {
+        "1": "Reset the password",
+        "3": "Reset the password and sign out",
+        "5": "Reset the password and reboot",
+        "11": "Reset, sign out and end the account's processes"
+      },
+      "automaticAccount": "Automatic account management",
+      "legacyExtension": "Legacy client extension",
+      "installed": "Installed",
+      "notInstalled": "Not installed",
+      "note": "Note",
+      "legacyIgnored": "A legacy LAPS policy is set as well - Windows LAPS ignores it.",
+      "offHint": "The policy backs the password up nowhere (BackupDirectory 0 or not set), so Windows LAPS does not manage it."
+    },
     "secureBoot": { "on": "On", "off": "Off", "kek2023": "KEK 2023 certificate", "db2023": "Windows UEFI CA 2023", "pca2011Revoked": "2011 boot managers revoked", "updateStatus": "Certificate update", "bootManager": "Boot manager signed by", "issue": "Note" },
     "copy": {
       "copied": "Copied!",

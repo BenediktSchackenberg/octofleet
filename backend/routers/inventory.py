@@ -244,7 +244,7 @@ async def get_security(node_id: str, db: asyncpg.Pool = Depends(get_db)):
         if not node: raise not_found("Node", node_id)
         row = await conn.fetchrow("""
             SELECT antivirus, defender, firewall, tpm, uac, bitlocker, secure_boot, local_admins, linux,
-                   app_control, applocker, vbs, audit, secure_boot_certs, updated_at
+                   app_control, applocker, vbs, audit, secure_boot_certs, laps, updated_at
             FROM security_current WHERE node_id = $1
         """, node['id'])
         if not row: return {"data": None}
@@ -260,6 +260,7 @@ async def get_security(node_id: str, db: asyncpg.Pool = Depends(get_db)):
             "linux": section("linux"),
             "appControl": section("app_control"), "appLocker": section("applocker"), "vbs": section("vbs"),
             "audit": section("audit"),
+            "laps": section("laps"),
             "secureBootCertificates": section("secure_boot_certs"),
             "secureBootIssues": secure_boot_issues(row["secure_boot"], section("secure_boot_certs")),
             "updatedAt": row["updated_at"].isoformat() if row["updated_at"] else None,
@@ -445,7 +446,7 @@ async def ensure_schema(pool: asyncpg.Pool) -> None:
     async with pool.acquire() as conn:
         async with conn.transaction():
             await conn.execute("ALTER TABLE security_current ADD COLUMN IF NOT EXISTS linux jsonb")
-            for column in ("app_control", "applocker", "vbs", "audit", "secure_boot_certs"):
+            for column in ("app_control", "applocker", "vbs", "audit", "secure_boot_certs", "laps"):
                 await conn.execute(f"ALTER TABLE security_current ADD COLUMN IF NOT EXISTS {column} jsonb")
             # 'x86' for 32-bit Windows programs (remediation: winget --architecture x86)
             await conn.execute("ALTER TABLE software_current ADD COLUMN IF NOT EXISTS architecture text")
@@ -480,22 +481,23 @@ async def store_security(db: asyncpg.Pool, node_id_str: str, hostname: str, sec:
         await conn.execute("""
             INSERT INTO security_current (node_id, antivirus, defender, firewall, tpm, uac, uac_enabled, bitlocker,
                                           secure_boot, local_admins, linux, app_control, applocker, vbs, audit,
-                                          secure_boot_certs, updated_at)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, NOW())
+                                          secure_boot_certs, laps, updated_at)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, NOW())
             ON CONFLICT (node_id) DO UPDATE SET
                 antivirus = EXCLUDED.antivirus, defender = EXCLUDED.defender, firewall = EXCLUDED.firewall,
                 tpm = EXCLUDED.tpm, uac = EXCLUDED.uac, uac_enabled = EXCLUDED.uac_enabled,
                 bitlocker = EXCLUDED.bitlocker, secure_boot = EXCLUDED.secure_boot,
                 local_admins = EXCLUDED.local_admins, linux = EXCLUDED.linux, app_control = EXCLUDED.app_control,
                 applocker = EXCLUDED.applocker, vbs = EXCLUDED.vbs, audit = EXCLUDED.audit,
-                secure_boot_certs = EXCLUDED.secure_boot_certs, updated_at = NOW()
+                secure_boot_certs = EXCLUDED.secure_boot_certs, laps = EXCLUDED.laps, updated_at = NOW()
         """, uuid, as_json(antivirus), as_json(antivirus.get("windowsDefender")), as_json(sec.get("firewall")),
             as_json(sec.get("tpm")), as_json(uac or None), uac.get("enabled") if uac else None,
             as_json(sec.get("bitlocker")), secure_boot.get("enabled") if secure_boot else None,
             as_json(sec.get("localAdmins")), as_json(linux), as_json(security_hardening.app_control(sec)),
             as_json(security_hardening.applocker(sec)), as_json(security_hardening.vbs(sec)),
             as_json(security_hardening.audit(sec)),
-            as_json(_dict(secure_boot.get("certificates")) or None) if secure_boot else None)
+            as_json(_dict(secure_boot.get("certificates")) or None) if secure_boot else None,
+            as_json(security_hardening.laps(sec)))
     return uuid
 
 
@@ -699,7 +701,7 @@ async def submit_full(request: Request, data: Dict[str, Any], db: asyncpg.Pool =
     # Security, network and browser are stored on their own: a problem in one section must not fail
     # the whole push (the agent would then report nothing at all)
     sections = (
-        ("security", store_security, ("antivirus", "firewall", "tpm", "uac", "bitlocker", "localAdmins", "secureBoot", "deviceGuard", "appControl", "appLocker", *LINUX_SECURITY_KEYS)),
+        ("security", store_security, ("antivirus", "firewall", "tpm", "uac", "bitlocker", "localAdmins", "secureBoot", "deviceGuard", "appControl", "appLocker", "laps", *LINUX_SECURITY_KEYS)),
         ("network", store_network, ("networkInterfaces", "connections", "openPorts", "interfaces")),
         ("browser", store_browser, ("users",)),
     )

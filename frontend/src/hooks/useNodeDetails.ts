@@ -1,6 +1,7 @@
 "use client";
 
 import type { AppControlData, AppLockerData, AuditData, VbsData } from "@/components/node-app-control";
+import type { LapsData } from "@/components/node-laps";
 import type { NodeRemovalInfo } from "@/components/node-removal";
 import type { RebootBehavior } from "@/lib/update-tables";
 import { useEffect, useState } from "react";
@@ -132,6 +133,8 @@ export interface SecurityData {
   vbs?: VbsData | null;
   audit?: AuditData | null;
   /** Windows agent: the Secure Boot certificate rollout (2011 -> 2023) and the issues the backend finds in it */
+  /** Windows agent: the LAPS policy (registry only, never a password) */
+  laps?: LapsData | null;
   secureBootCertificates?: {
     kek2023?: boolean | null; windowsUefiCa2023?: boolean | null; microsoftUefiCa2023?: boolean | null;
     pca2011Revoked?: boolean | null; uefiCa2023Status?: string | null; uefiCa2023Error?: number | null;
