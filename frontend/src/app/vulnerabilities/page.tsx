@@ -14,7 +14,6 @@ import { LoadingSpinner } from "@/components/ui-components";
 import { OsvCacheCard } from "@/components/OsvCacheCard";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/button";
-import { formatDateTime } from "@/lib/format";
 import { FactGroup, FactGroups, Section } from "@/components/ui/facts";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -135,7 +134,6 @@ export default function VulnerabilitiesPage() {
   const p = (key: string, params?: Record<string, string | number>) => t(`vulnerabilitiesPage.${key}`, params);
   const formatRelative = useRelativeAge();
   const sev = (severity: string) => t(`nodes.vulnerabilities.severity.${severity.toLowerCase()}`);
-  const formatTime = (value: string) => formatDateTime(value);
   const [summary, setSummary] = useState<VulnerabilitySummary | null>(null);
   const [nodeVulns, setNodeVulns] = useState<NodeVulnInfo[]>([]);
   // The node list comes in pages (largest first); "Show more" asks for the next page too.
