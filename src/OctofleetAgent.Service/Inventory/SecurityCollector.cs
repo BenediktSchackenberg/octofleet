@@ -133,8 +133,8 @@ public static class SecurityCollector
     {
         var result = new SecurityResult();
 
-        // Defender, firewall, BitLocker, TPM, Secure Boot and AppLocker: one PowerShell process for all
-        // (SecurityProbes), next to the WMI and registry checks
+        // Defender, firewall, BitLocker, TPM, Secure Boot and AppLocker inside the agent (NativeSecurityProbes),
+        // next to the other WMI and registry checks
         var probes = Task.Run(RunProbes);
         var tasks = new List<Task>
         {
@@ -165,30 +165,8 @@ public static class SecurityCollector
         return result;
     }
 
-    /// <summary>The PowerShell parts in one process; its time limit is the one each part's own process had
-    /// (ProcessRunner.DefaultTimeout). When the process fails as a whole, each part gives what it gave when its
-    /// own process failed.</summary>
-    private static SecurityProbes.Results RunProbes()
-    {
-        var appIdSvc = GetServiceStatus("AppIDSvc");
-        try
-        {
-            var psi = new ProcessStartInfo
-            {
-                FileName = "powershell.exe",
-                // only single quotes in the script, so it goes as one -Command argument (no encoded command)
-                Arguments = "-NoProfile -NonInteractive -Command \"" + SecurityProbes.Script + "\"",
-            };
-            var run = ProcessRunner.Run(psi);
-            if (run == null) return SecurityProbes.Failed(null, appIdSvc);
-            return SecurityProbes.Parse(run.Stdout, run.Stderr, appIdSvc, LogProbe);
-        }
-        catch (Exception ex)
-        {
-            Log.Warning("Security inventory (PowerShell parts) failed: {Error}", ex.Message);
-            return SecurityProbes.Failed(ex.Message, appIdSvc);
-        }
-    }
+    /// <summary>The parts inside the agent (WMI, UEFI variables, COM); each part fails on its own</summary>
+    private static SecurityProbes.Results RunProbes() => NativeSecurityProbes.Collect(GetServiceStatus("AppIDSvc"), LogProbe);
 
     /// <summary>The log lines each part wrote when it ran in its own process</summary>
     private static void LogProbe(string part, string error)
@@ -206,7 +184,7 @@ public static class SecurityCollector
         }
     }
 
-    // Kept for the inventory tests and callers that parse these outputs (SecurityProbes has the rules)
+    // Kept for the inventory tests (SecurityProbes has the rules)
     internal static List<AppLockerCollection> ParseAppLockerPolicy(string xml) => SecurityProbes.ParseAppLockerPolicy(xml);
     public static bool? FirewallEnabled(JsonElement profile) => SecurityProbes.FirewallEnabled(profile);
 

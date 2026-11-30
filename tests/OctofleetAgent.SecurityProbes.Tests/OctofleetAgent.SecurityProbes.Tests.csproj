@@ -7,7 +7,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
-    <!-- Compile only the script and its parsing: never start PowerShell or the service. -->
+    <!-- Compile only the value rules and the AppLocker parsing: no Windows API, never the service. -->
     <Compile Include="../../src/OctofleetAgent.Service/Inventory/SecurityProbes.cs" Link="SecurityProbes.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/Inventory/SecurityValues.cs" Link="SecurityValues.cs" />
   </ItemGroup>
 </Project>
