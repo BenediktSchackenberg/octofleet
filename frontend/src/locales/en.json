@@ -1307,7 +1307,15 @@
     "volumeFree": "{free} GB free of {total} GB",
     "partitionFreeOf": "free of {total} MB",
     "partitionSize": "{total} MB",
-    "partitionNoFileSystem": "no file system"
+    "partitionNoFileSystem": "no file system",
+    "headerGroups": "Groups",
+    "headerTags": "Tags",
+    "eventsErrors": "{count} critical or errors",
+    "eventsWarnings": "{count} warnings",
+    "eventsSecurity": "{count} security",
+    "eventsTotal": "{count} in total",
+    "eventLogColumn": "Log",
+    "eventsShown": "The newest {shown} of {total} events"
   },
   "navGroups": {
     "fleet": "Fleet",
@@ -1684,7 +1692,12 @@
       "message": "Message",
       "process": "Process",
       "memory": "Memory",
-      "user": "User"
+      "user": "User",
+      "interface": "Interface",
+      "state": "State",
+      "speed": "Speed",
+      "received": "Received",
+      "sent": "Sent"
     },
     "performance": {
       "cpuPeak": "CPU peak",
@@ -1781,7 +1794,9 @@
       "committed": "Committed",
       "commitLimit": "Commit limit",
       "cache": "Cached"
-    }
+    },
+    "showVirtual": "Show {count} virtual interfaces (containers, bridges)",
+    "hideVirtual": "Hide virtual interfaces"
   },
   "patchesPage": {
     "openOnNode": "Open on {node}",
@@ -2722,7 +2737,12 @@
     "treeHint": "Sub-groups are shown under their parent. A group includes the nodes of its sub-groups; groups nest at most 3 levels deep.",
     "searchGroups": "Search groups",
     "noMatch": "No group matches the search.",
-    "inPath": "in {path}"
+    "inPath": "in {path}",
+    "groupsSection": "Groups ({count})",
+    "tagsSection": "Tags ({count})",
+    "edit": "Edit {name}",
+    "delete": "Delete {name}",
+    "deleted": "Group \"{name}\" deleted."
   },
   "groupDetail": {
     "saveFailed": "The group could not be saved.",
@@ -2788,7 +2808,16 @@
     "addSubgroup": "Add sub-group",
     "deleteSubgroups": "Its {count} sub-groups move to the top level.",
     "directSince": "Direct, added {date}",
-    "viaGroups": "Via {groups}"
+    "viaGroups": "Via {groups}",
+    "createdOn": "created {date}",
+    "editRule": "Edit rule",
+    "noSubgroups": "No sub-groups.",
+    "membersCount": "Members ({count})",
+    "noMembersDynamic": "No node matches the rule.",
+    "noMembersStatic": "No members yet - add devices, or select nodes in the Nodes list.",
+    "added": "Added",
+    "removeMember": "Remove {name} from the group",
+    "allGroups": "All groups"
   },
   "addDevices": {
     "button": "Add devices",
@@ -2802,7 +2831,8 @@
     "submitOne": "Add {count} device",
     "failed": "Error: {error}",
     "unknownError": "Unknown error",
-    "networkError": "Network error: {error}"
+    "networkError": "Network error: {error}",
+    "selected": "selected"
   },
   "deploymentsPage": {
     "title": "Deployments",

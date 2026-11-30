@@ -4,15 +4,16 @@ import { apiClient } from "@/lib/api-client";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Section } from "@/components/ui/facts";
 import { Button } from "@/components/ui/button";
 import { LoadingSpinner } from "@/components/ui-components";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { ChevronDown, ChevronRight, FolderPlus, FolderTree, Plus, Sparkles, Tag } from "lucide-react";
+import { ChevronDown, ChevronRight, FolderPlus, FolderTree, Pencil, Plus, Sparkles, Tag, Trash2 } from "lucide-react";
 import { useI18n } from "@/lib/i18n-context";
 import { TagsManager } from "@/components/tags-manager";
 import { ListPager, ListSearch, PAGE_SIZE, matchesWords } from "@/components/list-pager";
-import { GroupFormDialog, MAX_GROUP_LEVELS, groupLevel, passGroupNotice, takeGroupNotice } from "@/components/group-form-dialog";
+import { GroupFormDialog, MAX_GROUP_LEVELS, groupLevel, passGroupNotice, takeGroupNotice, type GroupFormValue } from "@/components/group-form-dialog";
+import { GroupDeleteDialog } from "@/components/group-delete-dialog";
 
 interface Group {
   id: string;
@@ -22,6 +23,7 @@ interface Group {
   is_dynamic: boolean;
   color: string | null;
   member_count: number;
+  dynamic_rule: GroupFormValue["dynamic_rule"];
 }
 
 interface TagInfo { id: string }
@@ -58,10 +60,13 @@ export default function GroupsPage() {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   // the new-group dialog; parentId set when it was opened from a group's row (a sub-group)
   const [creating, setCreating] = useState<{ parentId: string | null } | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
+  // a group edited or about to be deleted from its row
+  const [editing, setEditing] = useState<Group | null>(null);
+  const [deleting, setDeleting] = useState<Group | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
-  // a message from the page before (a deleted group)
-  useEffect(() => { fetchData(); setMessage(takeGroupNotice()); }, []);
+  // a message from the page before (a group deleted on its own page)
+  useEffect(() => { fetchData(); setNotice(takeGroupNotice()); }, []);
 
   async function fetchData() {
     try {
@@ -105,6 +110,10 @@ export default function GroupsPage() {
     return treeRows(groups, collapsed, pageRoots).map((r) => ({ ...r, path: "", subgroups: r.children }));
   }, [matches, roots, groups, collapsed, page, pathOf]);
   useEffect(() => { setPage(0); }, [query]);
+  // the expand/collapse column only when there is a sub-group; otherwise the names start at the left like the tags
+  const nested = useMemo(() => groups.some((g) => g.parent_id && groups.some((p) => p.id === g.parent_id)), [groups]);
+
+
   const toggle = (id: string) => setCollapsed((prev) => {
     const next = new Set(prev);
     if (next.has(id)) next.delete(id); else next.add(id);
@@ -116,22 +125,22 @@ export default function GroupsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-background p-6 space-y-6">
-      <div className="flex items-center justify-between">
+    <div className="p-6 space-y-10">
+      {/* title, one line, the one main action */}
+      <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="flex items-center gap-2 text-2xl font-bold"><FolderTree className="h-6 w-6" aria-hidden="true" />{t("groupsPage.title")}</h1>
-          <p className="text-muted-foreground">{t("groupsPage.summary", { groups: groups.length, tags: tags.length })}</p>
+          <h1 className="text-2xl font-semibold">{t("groupsPage.title")}</h1>
+          <p className="text-sm text-muted-foreground">{t("groupsPage.summary", { groups: groups.length, tags: tags.length })}</p>
         </div>
-        <Button onClick={() => setCreating({ parentId: null })}>
-          <Plus className="h-4 w-4 mr-2" aria-hidden="true" /> {t("groupsPage.create")}
+        <Button size="sm" onClick={() => setCreating({ parentId: null })}>
+          <Plus aria-hidden="true" /> {t("groupsPage.create")}
         </Button>
       </div>
 
-      {message && <p role="status" className="text-sm text-muted-foreground">{message}</p>}
+      {notice && <p role="status" className="text-sm text-muted-foreground">{notice}</p>}
 
       {/* Groups as a tree: sub-groups under their parent; a row opens the group */}
-      <Card>
-        <CardContent className="pt-6">
+      <Section title={t("groupsPage.groupsSection", { count: groups.length })} icon={FolderTree}>
           {groups.length > 0 && (
             <div className="mb-3"><ListSearch value={query} onChange={setQuery} label={t("groupsPage.searchGroups")} /></div>
           )}
@@ -163,7 +172,7 @@ export default function GroupsPage() {
                               className="rounded p-0.5 text-muted-foreground hover:text-foreground">
                               <Chevron className="size-4" aria-hidden="true" />
                             </button>
-                          ) : <span className="inline-block w-5" />}
+                          ) : nested ? <span className="inline-block w-5" /> : null}
                           <span className="size-2.5 rounded-full" style={{ backgroundColor: group.color || "#3b82f6" }} aria-hidden="true" />
                           <Link href={`/groups/${group.id}`} onClick={(e) => e.stopPropagation()} className="font-medium hover:underline">{group.name}</Link>
                           {subgroups > 0 && <span className="text-xs text-muted-foreground">{t("groupsPage.subgroups", { count: subgroups })}</span>}
@@ -177,12 +186,20 @@ export default function GroupsPage() {
                       </TableCell>
                       <TableCell className="text-right tabular-nums">{group.member_count}</TableCell>
                       <TableCell className="max-w-md truncate text-muted-foreground" title={group.description ?? undefined}>{group.description || "-"}</TableCell>
-                      <TableCell className="text-right">
+                      <TableCell className="text-right whitespace-nowrap">
                         <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); setCreating({ parentId: group.id }); }}
                           disabled={groupLevel(groups, group.id) >= MAX_GROUP_LEVELS}
                           aria-label={t("groupsPage.addSubgroup", { name: group.name })}
                           title={groupLevel(groups, group.id) >= MAX_GROUP_LEVELS ? t("groupForm.depthHint", { levels: MAX_GROUP_LEVELS }) : t("groupsPage.addSubgroup", { name: group.name })}>
                           <FolderPlus aria-hidden="true" />
+                        </Button>
+                        <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); setEditing(group); }}
+                          aria-label={t("groupsPage.edit", { name: group.name })} title={t("groupsPage.edit", { name: group.name })}>
+                          <Pencil aria-hidden="true" />
+                        </Button>
+                        <Button size="sm" variant="ghost" className="text-red-500" onClick={(e) => { e.stopPropagation(); setDeleting(group); }}
+                          aria-label={t("groupsPage.delete", { name: group.name })} title={t("groupsPage.delete", { name: group.name })}>
+                          <Trash2 aria-hidden="true" />
                         </Button>
                       </TableCell>
                     </TableRow>
@@ -193,24 +210,24 @@ export default function GroupsPage() {
           )}
           <ListPager page={page} total={total} onPage={setPage} />
           <p className="mt-3 text-xs text-muted-foreground">{t("groupsPage.treeHint")}</p>
-        </CardContent>
-      </Card>
+      </Section>
 
       {/* Tags: rename, colour, delete - with where each is used */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Tag className="h-5 w-5" aria-hidden="true" /> {t("groupsPage.tags")}
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <TagsManager onChanged={fetchData} />
-        </CardContent>
-      </Card>
+      <Section title={t("groupsPage.tagsSection", { count: tags.length })} icon={Tag}>
+        <TagsManager onChanged={fetchData} />
+      </Section>
 
       {creating && (
         <GroupFormDialog parentId={creating.parentId} onClose={() => setCreating(null)}
           onSaved={(id, text) => { setCreating(null); passGroupNotice(text); router.push(`/groups/${id}`); }} />
+      )}
+      {editing && (
+        <GroupFormDialog group={editing} onClose={() => setEditing(null)}
+          onSaved={(_id, text) => { setEditing(null); setNotice(text); fetchData(); }} />
+      )}
+      {deleting && (
+        <GroupDeleteDialog group={deleting} onClose={() => setDeleting(null)}
+          onDeleted={(text) => { setDeleting(null); setNotice(text); fetchData(); }} />
       )}
     </div>
   );

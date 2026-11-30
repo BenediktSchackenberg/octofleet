@@ -1307,7 +1307,15 @@
     "volumeFree": "{free} GB libres de {total} GB",
     "partitionFreeOf": "libres de {total} MB",
     "partitionSize": "{total} MB",
-    "partitionNoFileSystem": "sin sistema de archivos"
+    "partitionNoFileSystem": "sin sistema de archivos",
+    "headerGroups": "Grupos",
+    "headerTags": "Etiquetas",
+    "eventsErrors": "{count} críticos o errores",
+    "eventsWarnings": "{count} advertencias",
+    "eventsSecurity": "{count} de seguridad",
+    "eventsTotal": "{count} en total",
+    "eventLogColumn": "Registro",
+    "eventsShown": "Los {shown} eventos más recientes de {total}"
   },
   "navGroups": {
     "fleet": "Flota",
@@ -1684,7 +1692,12 @@
       "message": "Mensaje",
       "process": "Proceso",
       "memory": "Memoria",
-      "user": "Usuario"
+      "user": "Usuario",
+      "interface": "Interfaz",
+      "state": "Estado",
+      "speed": "Velocidad",
+      "received": "Recibido",
+      "sent": "Enviado"
     },
     "performance": {
       "cpuPeak": "Pico de CPU",
@@ -1781,7 +1794,9 @@
       "committed": "Confirmada",
       "commitLimit": "Límite de confirmación",
       "cache": "En caché"
-    }
+    },
+    "showVirtual": "Mostrar {count} interfaces virtuales (contenedores, puentes)",
+    "hideVirtual": "Ocultar interfaces virtuales"
   },
   "patchesPage": {
     "openOnNode": "Pendientes en {node}",
@@ -2722,7 +2737,12 @@
     "treeHint": "Los subgrupos se muestran bajo su grupo superior. Un grupo incluye los nodos de sus subgrupos; los grupos se anidan como máximo 3 niveles.",
     "searchGroups": "Buscar grupos",
     "noMatch": "Ningún grupo coincide con la búsqueda.",
-    "inPath": "en {path}"
+    "inPath": "en {path}",
+    "groupsSection": "Grupos ({count})",
+    "tagsSection": "Etiquetas ({count})",
+    "edit": "Editar {name}",
+    "delete": "Eliminar {name}",
+    "deleted": "Grupo \"{name}\" eliminado."
   },
   "groupDetail": {
     "saveFailed": "No se pudo guardar el grupo.",
@@ -2788,7 +2808,16 @@
     "addSubgroup": "Añadir subgrupo",
     "deleteSubgroups": "Sus {count} subgrupos pasan al nivel superior.",
     "directSince": "Directo, añadido {date}",
-    "viaGroups": "A través de {groups}"
+    "viaGroups": "A través de {groups}",
+    "createdOn": "creado {date}",
+    "editRule": "Editar regla",
+    "noSubgroups": "Sin subgrupos.",
+    "membersCount": "Miembros ({count})",
+    "noMembersDynamic": "Ningún nodo cumple la regla.",
+    "noMembersStatic": "Aún no hay miembros: añada dispositivos o seleccione nodos en la lista de nodos.",
+    "added": "Añadido",
+    "removeMember": "Quitar {name} del grupo",
+    "allGroups": "Todos los grupos"
   },
   "addDevices": {
     "button": "Añadir dispositivos",
@@ -2802,7 +2831,8 @@
     "submitOne": "Añadir {count} dispositivo",
     "failed": "Error: {error}",
     "unknownError": "Error desconocido",
-    "networkError": "Error de red: {error}"
+    "networkError": "Error de red: {error}",
+    "selected": "seleccionado"
   },
   "deploymentsPage": {
     "title": "Despliegues",

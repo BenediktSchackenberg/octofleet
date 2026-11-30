@@ -43,10 +43,10 @@ A list inside a tab that is filtered by state or severity (the node's *Vulnerabi
 | Sub-blocks inside a section (e.g. *Installed updates* → *Update history*) | `mt-10`, with the sub-heading in the group-title style |
 | Rows | `py-1.5`, `text-sm` |
 
-## Page header (a single object, e.g. a node)
+## Page header (a single object, e.g. a node or a group)
 
 - **Name and state on one line:** the name, the favourite star, the state (*Online*/*Away*/*Offline*, kept current) and the attention badges.
-- **One line of facts below:** for a node, the OS, the agent version and the last report.
+- **One line of facts below:** for a node, the OS, the agent version and the last report. For a group: static or dynamic, its members, sub-groups and when it was created (instead of count tiles).
 - **At most four actions:**
   - the frequent ones as small outline buttons (*Remote ▾*, *Collect inventory*, *Reboot*);
   - everything else in the **⋯** menu;

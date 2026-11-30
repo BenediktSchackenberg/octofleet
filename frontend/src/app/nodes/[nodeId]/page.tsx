@@ -537,19 +537,36 @@ export default function NodeDetailPage() {
                 ].filter(Boolean).join(" · ")}
               </p>
             )}
-            {/* Groups and Tags */}
+            {/* Groups and tags, each labelled: they looked alike as coloured badges. A group opens its page,
+                a tag the nodes that have it. */}
             {node && (node.groups?.length > 0 || node.tags?.length > 0) && (
-              <div className="flex flex-wrap gap-2 mt-2">
-                {node.groups?.map(group => (
-                  <Badge key={group.id} style={{ backgroundColor: group.color, color: 'white' }}>
-                    {group.icon && `${group.icon} `}{group.name}
-                  </Badge>
-                ))}
-                {node.tags?.map(tag => (
-                  <Badge key={tag.id} variant="outline" style={{ borderColor: tag.color, color: tag.color }}>
-                    {tag.name}
-                  </Badge>
-                ))}
+              <div className="mt-2 flex flex-wrap items-center gap-x-6 gap-y-1 text-sm">
+                {node.groups?.length > 0 && (
+                  <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="inline-flex items-center gap-1 text-muted-foreground">
+                      <FolderTree className="size-3.5" aria-hidden="true" />{t("nodeDetail.headerGroups")}
+                    </span>
+                    {node.groups.map((group) => (
+                      <Link key={group.id} href={`/groups/${group.id}`} className="inline-flex items-center gap-1.5 hover:underline">
+                        <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: group.color || "#3b82f6" }} aria-hidden="true" />
+                        {group.name}
+                      </Link>
+                    ))}
+                  </span>
+                )}
+                {node.tags?.length > 0 && (
+                  <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="inline-flex items-center gap-1 text-muted-foreground">
+                      <Tag className="size-3.5" aria-hidden="true" />{t("nodeDetail.headerTags")}
+                    </span>
+                    {node.tags.map((tag) => (
+                      <Link key={tag.id} href={`/nodes?tag=${encodeURIComponent(tag.name)}`} className="hover:underline"
+                        style={tag.color ? { color: tag.color } : undefined}>
+                        {tag.name}
+                      </Link>
+                    ))}
+                  </span>
+                )}
               </div>
             )}
           </div>
@@ -866,9 +883,10 @@ export default function NodeDetailPage() {
 
           {/* Performance Tab */}
           <TabsContent value="performance" className="space-y-14">
-            {node && <PerformanceTab nodeId={node.node_id} highlight={searchParams.get("highlight")} />}
-            {/* Linux agent: values from the last inventory (load, swap, logical CPUs, memory) */}
-            {isLinuxNode && (
+            {/* Linux agent: values from the last inventory (load, swap, logical CPUs, memory) - under the
+                Overview sub-tab only, not under Logs, Processes, Network and Agent */}
+            {node && <PerformanceTab nodeId={node.node_id} highlight={searchParams.get("highlight")} eventLog={!isLinuxNode} overviewExtra={
+              isLinuxNode ? (<div className="space-y-4">
               <>
                 <p className="text-sm text-muted-foreground">{t("nodeDetail.lastInventorySnapshot")}</p>
               {linuxData?.performance ? (
@@ -955,7 +973,7 @@ export default function NodeDetailPage() {
                 </Card>
               )}
               </>
-            )}
+              </div>) : undefined} />}
           </TabsContent>
 
           {/* Software Tab */}
@@ -1376,98 +1394,57 @@ export default function NodeDetailPage() {
 
           {/* Events Tab */}
           <TabsContent value="events" className="space-y-14">
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2"><ScrollText className={TITLE_ICON} aria-hidden="true" />{t("nodeDetail.eventlog")}</CardTitle>
-                <CardDescription>{t("nodeDetail.eventlogDescription")}</CardDescription>
-              </CardHeader>
-              <CardContent>
-                {events.length === 0 ? (
-                  <div className="text-center py-8 text-muted-foreground">
-                    <p>{t("nodeDetail.noEvents")}</p>
-                    <p className="text-sm mt-2">{t("nodeDetail.noEventsHint")}</p>
-                  </div>
-                ) : (
-                  <div className="space-y-4">
-                    {/* Summary */}
-                    <div className="grid grid-cols-4 gap-4">
-                      <div className="bg-red-500/10 rounded-lg p-3 text-center">
-                        <div className="text-2xl font-bold text-red-400">
-                          {events.filter(e => e.level <= 2).length}
-                        </div>
-                        <div className="text-xs text-muted-foreground">{t("nodeDetail.criticalError")}</div>
-                      </div>
-                      <div className="bg-yellow-500/10 rounded-lg p-3 text-center">
-                        <div className="text-2xl font-bold text-yellow-400">
-                          {events.filter(e => e.level === 3).length}
-                        </div>
-                        <div className="text-xs text-muted-foreground">{t("nodeDetail.warnings")}</div>
-                      </div>
-                      <div className="bg-blue-500/10 rounded-lg p-3 text-center">
-                        <div className="text-2xl font-bold text-blue-400">
-                          {events.filter(e => e.logName === 'Security').length}
-                        </div>
-                        <div className="text-xs text-muted-foreground">{t("nodes.security")}</div>
-                      </div>
-                      <div className="bg-zinc-500/10 rounded-lg p-3 text-center">
-                        <div className="text-2xl font-bold text-zinc-400">
-                          {events.length}
-                        </div>
-                        <div className="text-xs text-muted-foreground">{t("nodeDetail.total")}</div>
-                      </div>
-                    </div>
-                    
-                    {/* Events Table */}
-                    <div className="max-h-[500px] overflow-y-auto">
-                      <Table>
-                        <TableHeader>
-                          <TableRow>
-                            <TableHead className="w-[100px]">{t("nodeDetail.time")}</TableHead>
-                            <TableHead className="w-[80px]">{t("nodeDetail.level")}</TableHead>
-                            <TableHead className="w-[80px]">Log</TableHead>{/* i18n-ignore */}
-                            <TableHead className="w-[80px]">{t("nodeDetail.eventId")}</TableHead>
-                            <TableHead>{t("nodeDetail.source")}</TableHead>
-                            <TableHead>{t("nodeDetail.message")}</TableHead>
+            {/* style guide: a section, the counts as one line, the shared table with the level as coloured text */}
+            <Section title={t("nodeDetail.eventlog")} icon={ScrollText}>
+              <p className="mb-4 text-sm text-muted-foreground">{t("nodeDetail.eventlogDescription")}</p>
+              {events.length === 0 ? (
+                <div className="text-sm text-muted-foreground">
+                  <p>{t("nodeDetail.noEvents")}</p>
+                  <p className="mt-1">{t("nodeDetail.noEventsHint")}</p>
+                </div>
+              ) : (() => {
+                const errors = events.filter((e) => e.level <= 2).length;
+                const warnings = events.filter((e) => e.level === 3).length;
+                const security = events.filter((e) => e.logName === "Security").length;
+                return (
+                  <>
+                    <p className="mb-3 text-sm">
+                      <span className={errors > 0 ? "text-red-500" : "text-muted-foreground"}>{t("nodeDetail.eventsErrors", { count: errors })}</span>
+                      <span className="text-muted-foreground"> · </span>
+                      <span className={warnings > 0 ? "text-amber-600 dark:text-amber-500" : "text-muted-foreground"}>{t("nodeDetail.eventsWarnings", { count: warnings })}</span>
+                      <span className="text-muted-foreground"> · {t("nodeDetail.eventsSecurity", { count: security })} · {t("nodeDetail.eventsTotal", { count: events.length })}</span>
+                    </p>
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>{t("nodeDetail.time")}</TableHead>
+                          <TableHead>{t("nodeDetail.level")}</TableHead>
+                          <TableHead>{t("nodeDetail.eventLogColumn")}</TableHead>
+                          <TableHead>{t("nodeDetail.eventId")}</TableHead>
+                          <TableHead>{t("nodeDetail.source")}</TableHead>
+                          <TableHead>{t("nodeDetail.message")}</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {events.slice(0, 100).map((event) => (
+                          <TableRow key={event.id}>
+                            <TableCell className="whitespace-nowrap text-muted-foreground">{formatDateTimeIntl(event.eventTime)}</TableCell>
+                            <TableCell className={event.level <= 2 ? "text-red-500" : event.level === 3 ? "text-amber-600 dark:text-amber-500" : "text-muted-foreground"}>
+                              {event.levelName || `L${event.level}`}
+                            </TableCell>
+                            <TableCell>{event.logName}</TableCell>
+                            <TableCell className="tabular-nums">{event.eventId}</TableCell>
+                            <TableCell className="max-w-[16rem] truncate" title={event.source}>{event.source}</TableCell>
+                            <TableCell className="max-w-[32rem] truncate" title={event.message}>{event.message}</TableCell>
                           </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {events.slice(0, 100).map((event) => (
-                            <TableRow key={event.id}>
-                              <TableCell className="text-xs font-mono">
-                                {formatDateTimeIntl(event.eventTime, {
-                                  month: '2-digit', day: '2-digit',
-                                  hour: '2-digit', minute: '2-digit'
-                                })}
-                              </TableCell>
-                              <TableCell>
-                                <Badge className={
-                                  event.level <= 1 ? 'bg-red-600' :
-                                  event.level === 2 ? 'bg-red-500' :
-                                  event.level === 3 ? 'bg-yellow-500' :
-                                  'bg-zinc-600'
-                                }>
-                                  {event.levelName || `L${event.level}`}
-                                </Badge>
-                              </TableCell>
-                              <TableCell className="text-xs">{event.logName}</TableCell>
-                              <TableCell>
-                                <code className="text-xs bg-zinc-800 px-1 rounded">{event.eventId}</code>
-                              </TableCell>
-                              <TableCell className="text-xs max-w-[150px] truncate" title={event.source}>
-                                {event.source}
-                              </TableCell>
-                              <TableCell className="text-xs max-w-[300px] truncate" title={event.message}>
-                                {event.message}
-                              </TableCell>
-                            </TableRow>
-                          ))}
-                        </TableBody>
-                      </Table>
-                    </div>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
+                        ))}
+                      </TableBody>
+                    </Table>
+                    {events.length > 100 && <p className="mt-2 text-xs text-muted-foreground">{t("nodeDetail.eventsShown", { shown: 100, total: events.length })}</p>}
+                  </>
+                );
+              })()}
+            </Section>
           </TabsContent>
 
           {/* History/Timeline Tab */}

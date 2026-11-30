@@ -1,4 +1,5 @@
 "use client";
+import type React from "react";
 
 import { useI18n } from "@/lib/i18n-context";
 import { useTabParam } from "@/hooks/useTabParam";
@@ -6,6 +7,7 @@ import { CRIT_PERCENT, WARN_PERCENT } from "@/lib/node-health";
 import { useState, useEffect, useRef } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Section } from "@/components/ui/facts";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -21,7 +23,7 @@ import {
   ComposedChart,
 } from "recharts";
 import { RefreshCw, Cpu, MemoryStick, HardDrive, Network, Wifi, WifiOff, Play, Pause, Trash2, Search, BarChart3, ScrollText, Cog, Bot, Zap } from "lucide-react";
-import { INLINE_ICON, ColorDot } from "@/components/ui/inline-icon";
+import { INLINE_ICON } from "@/components/ui/inline-icon";
 import { API_BASE } from '@/lib/api-config';
 import { formatDateTime, formatTime } from "@/lib/format";
 
@@ -106,9 +108,14 @@ interface Props {
   nodeId: string;
   /** cpu / ram / disk: the metric the dashboard flagged (?highlight=), marked with its threshold */
   highlight?: string | null;
+  /** more content for the Overview sub-tab only (the Linux agent's last inventory snapshot) */
+  overviewExtra?: React.ReactNode;
+  /** Windows event log entries come only from the Windows agent: without them (Linux) the Logs
+   *  sub-tab and the Recent events card are left out */
+  eventLog?: boolean;
 }
 
-export function PerformanceTab({ nodeId, highlight }: Props) {
+export function PerformanceTab({ nodeId, highlight, overviewExtra, eventLog = true }: Props) {
   const { t } = useI18n();
   const [connected, setConnected] = useState(false);
   const [connecting, setConnecting] = useState(true);
@@ -119,6 +126,8 @@ export function PerformanceTab({ nodeId, highlight }: Props) {
   const [processes, setProcesses] = useState<Process[]>([]);
   const [system, setSystem] = useState<SystemDetails | null>(null);
   const [logs, setLogs] = useState<LogEntry[]>([]);
+  // Network: container bridges and veth pairs are folded away until asked for
+  const [showVirtual, setShowVirtual] = useState(false);
   const [network, setNetwork] = useState<NetworkInterface[]>([]);
   const [agentLogs, setAgentLogs] = useState<AgentLogEntry[]>([]);
   const [reconnectCount, setReconnectCount] = useState(0);
@@ -374,7 +383,7 @@ export function PerformanceTab({ nodeId, highlight }: Props) {
 
       {/* Sub-Tabs */}
       <div className="flex gap-1 border-b">
-        {(['overview', 'logs', 'processes', 'network', 'agent'] as const).map(tab => (
+        {(['overview', 'logs', 'processes', 'network', 'agent'] as const).filter((tab) => eventLog || tab !== 'logs').map(tab => (
           <button
             key={tab}
             onClick={() => setActiveTab(tab)}
@@ -568,8 +577,8 @@ export function PerformanceTab({ nodeId, highlight }: Props) {
               </CardContent>
             </Card>
 
-            {/* Recent Logs */}
-            <Card>
+            {/* Recent Logs (Windows event log) */}
+            {eventLog && <Card>
               <CardHeader className="pb-2">
                 <CardTitle className="text-lg">{t("nodeTools.performance.recentEvents")}</CardTitle>
               </CardHeader>
@@ -587,7 +596,7 @@ export function PerformanceTab({ nodeId, highlight }: Props) {
                   {logs.length === 0 && <p className="text-muted-foreground text-sm">{t("nodeTools.noLogs")}</p>}
                 </div>
               </CardContent>
-            </Card>
+            </Card>}
           </div>
           {/* CPU cores and memory details from the live data (Windows agent) */}
           {system && (system.cpuCores?.length || system.memory) && (
@@ -632,11 +641,12 @@ export function PerformanceTab({ nodeId, highlight }: Props) {
               )}
             </div>
           )}
+          {overviewExtra}
         </div>
       )}
 
       {/* Logs Tab */}
-      {activeTab === 'logs' && (
+      {activeTab === 'logs' && eventLog && (
         <Card>
           <CardHeader className="pb-2">
             <div className="flex items-center justify-between">
@@ -750,47 +760,63 @@ export function PerformanceTab({ nodeId, highlight }: Props) {
       )}
 
       {/* Network Tab */}
-      {activeTab === 'network' && (
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-lg">{t("nodeTools.networkInterfaces")}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-4">
-              {network.map((iface, i) => (
-                <div key={i} className="p-4 border rounded-lg">
-                  <div className="flex items-center justify-between mb-2">
-                    <div className="flex items-center gap-2">
-                      <Badge variant={iface.linkUp ? "default" : "secondary"}>
-                        {iface.linkUp ? <><ColorDot className="bg-green-500" />{t("nodeTools.linkUp")}</>
-                          : <><ColorDot className="bg-red-500" />{t("nodeTools.linkDown")}</>}
-                      </Badge>
-                      <span className="font-medium">{iface.name}</span>
-                    </div>
-                    <span className="text-sm text-muted-foreground">{iface.speedMbps} Mbps</span>{/* i18n-ignore */}
-                  </div>
-                  <p className="text-sm text-muted-foreground mb-2">{iface.description}</p>
-                  <div className="grid grid-cols-2 gap-4 text-sm">
-                    <div>
-                      <span className="text-muted-foreground">↓ {t("nodeTools.download")}:</span>
-                      <span className="ml-2">{(iface.rxBytesPerSec / 1024 / 1024).toFixed(2)} MB/s</span>
-                      <span className="text-muted-foreground ml-2">({t("nodeTools.mbTotal", { value: iface.rxTotalMb.toFixed(0) })})</span>
-                    </div>
-                    <div>
-                      <span className="text-muted-foreground">↑ {t("nodeTools.upload")}:</span>
-                      <span className="ml-2">{(iface.txBytesPerSec / 1024 / 1024).toFixed(2)} MB/s</span>
-                      <span className="text-muted-foreground ml-2">({t("nodeTools.mbTotal", { value: iface.txTotalMb.toFixed(0) })})</span>
-                    </div>
-                  </div>
-                </div>
-              ))}
-              {network.length === 0 && (
-                <p className="text-center text-muted-foreground py-8">{t("nodeTools.noNetworkData")}</p>
+      {activeTab === 'network' && (() => {
+        // the physical interfaces first; container bridges and veth pairs (often dozens) folded away
+        const virtual = (name: string) => /^(veth|br-|docker|virbr|vnet|tap|tun|cni|flannel|cali|lo$)/.test(name);
+        const physical = network.filter((iface) => !virtual(iface.name));
+        const others = network.filter((iface) => virtual(iface.name));
+        const rate = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(2)} MB/s`; // i18n-ignore
+        const rows = (list: NetworkInterface[]) => list.map((iface) => (
+          <TableRow key={iface.name}>
+            <TableCell>
+              <span className="font-medium">{iface.name}</span>
+              {iface.description && iface.description !== iface.name && (
+                <span className="block text-xs text-muted-foreground">{iface.description}</span>
               )}
-            </div>
-          </CardContent>
-        </Card>
-      )}
+            </TableCell>
+            <TableCell className={iface.linkUp ? "text-green-600 dark:text-green-500" : "text-muted-foreground"}>
+              {iface.linkUp ? t("nodeTools.linkUp") : t("nodeTools.linkDown")}
+            </TableCell>
+            <TableCell className="text-right tabular-nums text-muted-foreground">{iface.speedMbps ? `${iface.speedMbps} Mbps` : "-"}</TableCell>{/* i18n-ignore */}
+            <TableCell className="text-right tabular-nums">{rate(iface.rxBytesPerSec)}</TableCell>
+            <TableCell className="text-right tabular-nums text-muted-foreground">{t("nodeTools.mbTotal", { value: iface.rxTotalMb.toFixed(0) })}</TableCell>
+            <TableCell className="text-right tabular-nums">{rate(iface.txBytesPerSec)}</TableCell>
+            <TableCell className="text-right tabular-nums text-muted-foreground">{t("nodeTools.mbTotal", { value: iface.txTotalMb.toFixed(0) })}</TableCell>
+          </TableRow>
+        ));
+        return (
+          <Section title={t("nodeTools.networkInterfaces")} icon={Network}>
+            {network.length === 0 ? (
+              <p className="text-sm text-muted-foreground">{t("nodeTools.noNetworkData")}</p>
+            ) : (
+              <>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>{t("nodeTools.col.interface")}</TableHead>
+                      <TableHead>{t("nodeTools.col.state")}</TableHead>
+                      <TableHead className="text-right">{t("nodeTools.col.speed")}</TableHead>
+                      <TableHead className="text-right">{t("nodeTools.download")}</TableHead>
+                      <TableHead className="text-right">{t("nodeTools.col.received")}</TableHead>
+                      <TableHead className="text-right">{t("nodeTools.upload")}</TableHead>
+                      <TableHead className="text-right">{t("nodeTools.col.sent")}</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {rows(physical)}
+                    {showVirtual && rows(others)}
+                  </TableBody>
+                </Table>
+                {others.length > 0 && (
+                  <Button variant="ghost" size="sm" className="mt-2" onClick={() => setShowVirtual((v) => !v)}>
+                    {showVirtual ? t("nodeTools.hideVirtual") : t("nodeTools.showVirtual", { count: others.length })}
+                  </Button>
+                )}
+              </>
+            )}
+          </Section>
+        );
+      })()}
 
       {/* Agent Logs Tab */}
       {activeTab === 'agent' && (

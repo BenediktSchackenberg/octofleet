@@ -44,5 +44,22 @@ test('groups: dynamic group with a rule, sub-group, tree and edit', async ({ pag
   await expect(page.getByRole('row', { name: new RegExp(`${prefix}-pilot`) })).toBeVisible();
   await parentRow.getByRole('button', { name: `Collapse ${prefix}-ring` }).click();
   await expect(page.getByRole('row', { name: new RegExp(`${prefix}-pilot`) })).toHaveCount(0);
+
+  // each row edits and deletes its group, like the tags
+  await parentRow.getByRole('button', { name: `Expand ${prefix}-ring` }).click();
+  const pilotRow = page.getByRole('row', { name: new RegExp(`${prefix}-pilot`) });
+  await pilotRow.getByRole('button', { name: `Edit ${prefix}-pilot` }).click();
+  await page.getByRole('dialog').getByRole('textbox', { name: 'Description' }).fill('pilot nodes, edited');
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  await expect(pilotRow).toContainText('pilot nodes, edited');
+  await pilotRow.getByRole('button', { name: `Delete ${prefix}-pilot` }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByRole('status').filter({ hasText: `Group "${prefix}-pilot" deleted.` })).toBeVisible();
+  await expect(page.getByRole('row', { name: new RegExp(`${prefix}-pilot`) })).toHaveCount(0);
+
+  // a group page leads back to all groups
+  await parentRow.getByRole('link', { name: `${prefix}-ring` }).click();
+  await page.getByRole('link', { name: 'All groups' }).click();
+  await expect(page).toHaveURL(/\/groups$/);
   await page.evaluate(() => localStorage.removeItem('locale'));
 });
