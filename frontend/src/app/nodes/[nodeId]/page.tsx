@@ -396,9 +396,56 @@ function UsageBar({ percent }: { percent: number | null | undefined }) {
   );
 }
 
+const NODE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Node pages live at the node's UUID: an agent ID or hostname can change with a rename, the UUID
+ * cannot. An agent ID or hostname in the URL (old links, bookmarks) is resolved once and replaced by
+ * the UUID before the page loads anything else, so every request of the page goes by UUID. */
 export default function NodeDetailPage() {
   const params = useParams();
-  const nodeId = params.nodeId as string;
+  const ref = params.nodeId as string;
+  return NODE_UUID.test(ref) ? <NodeDetail nodeId={ref} /> : <ResolveNodeRef nodeRef={ref} />;
+}
+
+/** An agent ID or hostname from the URL: one quiet lookup, then the UUID URL (tab, filters and
+ * anchor kept); "Node not found" when nothing matches. */
+function ResolveNodeRef({ nodeRef }: { nodeRef: string }) {
+  const router = useRouter();
+  const { t } = useI18n();
+  const [missing, setMissing] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    apiClient.get<{ id?: string }>(`/nodes/${encodeURIComponent(nodeRef)}`, { showErrorToast: false })
+      .then((d) => {
+        if (!active) return;
+        if (d?.id) router.replace(`/nodes/${d.id}${window.location.search}${window.location.hash}`);
+        else setMissing(nodeRef);
+      })
+      .catch(() => { if (active) setMissing(nodeRef); });
+    return () => { active = false; };
+  }, [nodeRef, router]);
+  return (
+    <main className="min-h-screen bg-background p-6">
+      <div className="max-w-7xl">
+        {missing === nodeRef ? (
+          <>
+            <Link href="/" className="text-muted-foreground hover:text-primary">{t("nodeDetail.backToDashboard")}</Link>
+            <Card className="mt-8 p-12 text-center">
+              <CardContent>
+                <p className="text-xl text-muted-foreground">{t("nodeDetail.notFound")}</p>
+                <p className="text-sm text-muted-foreground mt-2">ID: {nodeRef}</p>
+              </CardContent>
+            </Card>
+          </>
+        ) : (
+          <p className="text-muted-foreground">{t("nodeDetail.loadingData")}</p>
+        )}
+      </div>
+    </main>
+  );
+}
+
+function NodeDetail({ nodeId }: { nodeId: string }) {
   const { hasPermission } = useAuth();
   const { t } = useI18n();
   
@@ -448,9 +495,7 @@ export default function NodeDetailPage() {
     setUpdateSearchKey((k) => k + 1);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rebootStatus]);
-  // The node page lives at the node's UUID: an agent ID or hostname can change with a rename, the
-  // UUID cannot. An old link or bookmark by agent ID or hostname opens the same page (tab, filters
-  // and anchor kept) under the UUID, so what gets copied, bookmarked or remembered is stable.
+  // A UUID-shaped agent ID or hostname reached the page as if it were a UUID: move to the real one.
   const router = useRouter();
   useEffect(() => {
     if (!node?.id || String(node.id) === nodeId) return;

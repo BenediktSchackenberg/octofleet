@@ -20,12 +20,15 @@ test('a node opened by agent ID or hostname moves to its UUID; lists link by UUI
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await page.evaluate(() => { localStorage.setItem('locale', 'en'); localStorage.setItem('octofleet-nodes-view', 'list'); });
 
-  // by agent ID and by hostname: the same page, under the UUID, with the tab kept
+  // by agent ID and by hostname: the same page, under the UUID, with the tab kept (a hostname used to
+  // open the page while its requests by hostname failed with a "not found" toast)
   for (const ref of [agentId, hostname]) {
     await page.goto(`/nodes/${ref}?tab=services`, { waitUntil: 'domcontentloaded' });
     await expect(page).toHaveURL(`/nodes/${node.id}?tab=services`);
     await expect(page.getByRole('heading', { name: hostname })).toBeVisible();
     await expect(page.getByRole('tab', { name: /^Services/ })).toHaveAttribute('aria-selected', 'true');
+    // resolved before the page loads: no request by name, so no error toast
+    await expect(page.getByText(/not found/i)).toHaveCount(0);
   }
 
   // the Nodes list links the node by its UUID, and the link opens it
