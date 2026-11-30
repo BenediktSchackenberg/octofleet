@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- **Patch approval is enforced on every install path.** Only the fleet updates (`POST /patches/fleet/install`) checked the approval; the node page (`POST /jobs` with `patch_install`), patch deployments (`POST /patches/deployments`) and the Patch Explorer (`POST /patches/explorer/deploy`, which also took the KB IDs from the request) installed any update. One shared check (`backend/patch_approval.py`) now covers all four: Windows updates must be approved (and not excluded) in the catalog, Linux package versions approved by the Linux approval rules - a Linux request is replaced by the approved versions it names, each with its exact version. Anything else is refused with 409 and the list of updates that are not approved, which the node page shows. Patch installations through `POST /jobs` also need `packages:deploy`, like the other install paths.
+
+### Fixed
+- **A patch deployment never targets all nodes by accident.** A deployment without a ring went to every node, and one whose ring has no group too (Linux nodes included). The target must now be explicit - a ring with a group, a group, nodes, or `all_nodes: true` with the node count the user confirmed (409 when the fleet changed since); a missing target or a ring without a group is refused (400), and only Windows nodes are targeted. The wizard shows rings without a group as not selectable, offers *All Windows nodes* as an entry of its own and shows the number of nodes before *Create*, for all nodes with a confirmation that names it. Results and job instances are created set-based (one statement each for 10,000 nodes).
+- **Deployment results store the node's UUID.** `patch_deployment_results.node_id` held the agent's node ID for deployments without a ring and the UUID for the others. It is now a `uuid` column; the upgrade resolves each stored value once (agent node ID or a hostname of exactly one node to the node's UUID) and keeps values no node matches in `legacy_node_id` - no row is dropped, the start log says how many were kept.
+- **Patch Explorer:** the deployment status always failed (it read a `jobs.status` column that does not exist), and the page did not follow a new deployment's progress (it read `deploymentId` from a snake_case answer). Bad node IDs and update lists are 400 instead of 500.
+- **Deleting a deployment ring that a deployment uses** answered 500 (and closed the connection); it is now 409 and the ring is kept.
+
 ## [0.9.1] - 2026-11-30
 
 ### Security

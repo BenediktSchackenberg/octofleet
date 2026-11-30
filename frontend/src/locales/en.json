@@ -347,6 +347,8 @@
       "installFailed": "Installing the updates failed",
       "timeout": "The agent has not reported back yet – the result will be under Jobs",
       "notCreated": "No job could be created (permission?)",
+      "installRefused": "The updates were not installed",
+      "searchRefused": "The update search was not started",
       "rebootRequired": "Reboot required",
       "installSelected": "Install selected ({count})",
       "installSelectedConfirmTitle": "Install the selected updates?",
@@ -1384,6 +1386,18 @@
   "sidebar": {
     "expand": "Expand sidebar",
     "collapse": "Collapse sidebar"
+  },
+  "patchDeployment": {
+    "target": "Target",
+    "chooseTarget": "Choose a deployment ring …",
+    "ringWithoutGroup": "{name} (no group - assign one to the ring first)",
+    "allNodes": "All Windows nodes",
+    "targetHint": "Only Windows nodes are targeted. A ring without a group cannot be used; all nodes is a choice of its own and asks for a confirmation.",
+    "nodeCount": "Installs on {count} Windows nodes.",
+    "skipped": "{count} other nodes of the target are skipped (not Windows).",
+    "counting": "Counting the nodes …",
+    "previewFailed": "The target could not be checked",
+    "confirmAll": "Yes, install on all {count} Windows nodes of the fleet"
   },
   "routes": {
     "node": "Node {name}",

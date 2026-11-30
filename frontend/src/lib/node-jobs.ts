@@ -4,7 +4,9 @@ export type NodeJobResult =
   | { status: "success"; output?: string }
   | { status: "failed"; detail?: string }
   | { status: "timeout" }
-  | { status: "notCreated" };
+  | { status: "notCreated" }
+  /** The server refused the job and said why (e.g. updates that are not approved) */
+  | { status: "refused"; detail: string };
 
 interface NodeJob {
   name: string;
@@ -20,13 +22,21 @@ interface NodeJob {
 export async function runNodeJob(nodeUuid: string, job: NodeJob, waitMs: number): Promise<NodeJobResult> {
   let created: { id?: string } | null;
   try {
-    created = await apiClient.post<{ id?: string }>(`/jobs`, {
-      name: job.name,
-      targetType: "device",
-      targetId: nodeUuid,
-      commandType: job.commandType,
-      commandData: job.commandData ?? {},
-    }, { showErrorToast: false });
+    const res = await apiClient.request<{ id?: string }>(`/jobs`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: job.name,
+        targetType: "device",
+        targetId: nodeUuid,
+        commandType: job.commandType,
+        commandData: job.commandData ?? {},
+      }),
+      showErrorToast: false,
+    });
+    // 400/403/409 carry the reason (e.g. updates that are not approved): shown instead of a guess
+    if (!res.ok && [400, 403, 409].includes(res.status) && res.error) return { status: "refused", detail: res.error };
+    created = res.data;
   } catch {
     return { status: "notCreated" };
   }

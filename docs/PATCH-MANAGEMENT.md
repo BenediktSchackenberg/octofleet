@@ -78,7 +78,19 @@ Rings are configured with a name, description, and optional node/group targeting
 
 ### Deployments
 
-A patch deployment targets one or more patches to a set of rings/nodes. Deployments support:
+A patch deployment installs one or more **approved** catalog patches on **Windows** nodes (Linux nodes of the target are skipped and counted). The target is always explicit - exactly one of:
+
+- a **deployment ring** with a group (its group's nodes, with sub-groups). A ring **without a group is refused** (400), never widened to all nodes - assign a group to the ring first;
+- a **group** (`group_id`) or **nodes** (`node_ids`, up to 500 UUIDs);
+- **all Windows nodes** (`all_nodes: true`) - a choice of its own, never a default: the request must carry `expected_node_count`, the number the user confirmed (a `dry_run: true` request returns it), and when the fleet changed in between it is refused (409) instead of installing on more nodes than confirmed.
+
+A request without a target is refused (400). The wizard (*Patches → New deployment*) shows the rings without a group as not selectable, offers *All Windows nodes* as a separate entry, and shows on the last step how many Windows nodes the deployment reaches (a dry run) - for all nodes with a tick box that names the count before *Create* is possible.
+
+**Approval on every install path.** An update is installed only when it is approved - a Windows update (KB) in the catalog (approved, not excluded), a Linux package version by the Linux approval rules. One check (`backend/patch_approval.py`) is used by the fleet updates (`POST /patches/fleet/install`), deployments (`POST /patches/deployments`), the Patch Explorer (`POST /patches/explorer/deploy`; the KB comes from the node's own update list, the request's `kb_id` only when the update is not found there) and installations from the node page (`POST /jobs` with `commandType: patch_install`, which also needs `packages:deploy`). Anything not approved is refused with 409 and `detail: {error: "not_approved", message, unapproved: [...], count}`; the node page shows the message. On Linux the node page's request is replaced by the approved versions it names (*Install updates* = every approved version, each with its exact version, as the fleet updates do); Linux installations through `POST /jobs` need one node (`targetType: device`), since the rules approve per node.
+
+Per-node results (`patch_deployment_results.node_id`) are the node's UUID. Before this release a deployment without a ring stored the agent's node ID there and one to a ring the UUID; the upgrade converts each stored value once - a node's UUID stays, an agent node ID or a hostname of exactly one node becomes that node's UUID, the UUID of a deleted node is kept - and keeps a value no node can be found for in `legacy_node_id` (logged at the start with the number of rows), never dropping a row.
+
+Deployments support:
 
 - **Pause / Resume / Cancel** - Full lifecycle control
 - **Ring-based progression** - Deploy to Canary first, observe, then advance
@@ -167,7 +179,7 @@ A deleted ring or group never widens an approval: an approval rule no longer cov
 
 **CentOS Stream and other distributions without security advisories:** their repositories carry no security data (`dnf updateinfo` lists nothing), so a security-only rule matches nothing on them. The fleet list (`linux.security_data`), the rules list (`releases`) and the preview (`nodes_without_security_data`) say so; use a rule for all updates or by repository there. pacman (Arch, CachyOS) has no security data either, and bulk installation is not supported there yet.
 
-**Bulk installation** (*Fleet Updates* below, `POST /patches/fleet/install`): for each Linux node the server recomputes the approved versions when it creates the job – it never uses a list from the browser – and sends them with their exact version (`{"packages": [{"name", "version"}]}`), so a newer, not yet approved version is not installed. If the repository no longer has an approved version, the job fails and the next search lists the newer one. The package manager may still upgrade packages the approved ones depend on. Skipped nodes: `not_approved`, `agent_too_old` (the agent does not report its release yet; update it), `unsupported` (pacman). The node page's own buttons (`jobs:create`) stay as they are and install any update.
+**Bulk installation** (*Fleet Updates* below, `POST /patches/fleet/install`): for each Linux node the server recomputes the approved versions when it creates the job – it never uses a list from the browser – and sends them with their exact version (`{"packages": [{"name", "version"}]}`), so a newer, not yet approved version is not installed. If the repository no longer has an approved version, the job fails and the next search lists the newer one. The package manager may still upgrade packages the approved ones depend on. Skipped nodes: `not_approved`, `agent_too_old` (the agent does not report its release yet; update it), `unsupported` (pacman). The node page's *Install updates* uses the same rules (see *Deployments* above): it installs only approved versions and says which are not approved.
 
 **Speed.** The rules are evaluated in SQL, set-based: rules against the distinct pending versions, then joined with the nodes' pending updates and the rule scopes. One node takes a few milliseconds (node page `GET /patches/linux-approved/{node}`, the recheck of a bulk installation: about 0.6 s for 500 nodes at 150 updates each). For the fleet list the result is kept per node (approval state per pending update, counts, and when the next version becomes old enough): a background worker re-evaluates the nodes whose update list changed, and all Linux nodes after a rule or a used ring changes, or those whose membership in a used group changed; counts whose next approval time has passed are recounted from the stored rows. With 10,000 nodes x 150 updates and 20 rules the fleet list reads them in about 20 ms; re-evaluating all nodes after a rule change takes about 16 s in the background, during which the rows say *updating* (`linux.evaluating`).
 
@@ -269,7 +281,7 @@ The built-in `viewer` role can read; `operator` and `admin` can also change, dep
 | GET | `/api/v1/patches/rings` | List patch rings |
 | POST | `/api/v1/patches/rings` | Create ring |
 | PUT | `/api/v1/patches/rings/{ring_id}` | Update ring |
-| DELETE | `/api/v1/patches/rings/{ring_id}` | Delete ring |
+| DELETE | `/api/v1/patches/rings/{ring_id}` | Delete ring (409 while a deployment names it - deployments keep their ring) |
 | POST | `/api/v1/patches/rings/{ring_id}/pause` | Pause the ring for Linux approval rules (`paused`) |
 | POST | `/api/v1/patches/rings/{ring_id}/resume` | Resume it |
 
@@ -289,7 +301,7 @@ The built-in `viewer` role can read; `operator` and `admin` can also change, dep
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/api/v1/patches/deployments` | List deployments |
-| POST | `/api/v1/patches/deployments` | Create deployment |
+| POST | `/api/v1/patches/deployments` | Create deployment: `name`, `patches` (approved catalog entry IDs, up to 100), exactly one target (`ring_id` with a group, `group_id`, `node_ids` or `all_nodes: true` with `expected_node_count`), `reboot_policy`; `dry_run: true` returns `node_count`/`skipped` without creating it. 400 without a target or for a ring without a group, 409 for unapproved patches or a changed fleet |
 | GET | `/api/v1/patches/deployments/{id}` | Get deployment details |
 | POST | `/api/v1/patches/deployments/{id}/pause` | Pause deployment |
 | POST | `/api/v1/patches/deployments/{id}/resume` | Resume deployment |

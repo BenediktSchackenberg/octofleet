@@ -133,12 +133,15 @@ export function UpdateActions({ os, nodeUuid, updateCount, packageManager, selec
       // one line per message (step, error, inventory) - they ran together without punctuation
       toast.error(t(kind === "scan" ? "nodes.updates.searchFailed" : "nodes.updates.installFailed"),
         { description: <div className="whitespace-pre-line">{(os === "windows" && kind === "install" ? windowsSummary(result.detail) : tail(result.detail)) ?? ""}</div> });
+    } else if (result.status === "refused") {
+      toast.error(t(kind === "scan" ? "nodes.updates.searchRefused" : "nodes.updates.installRefused"),
+        { description: result.detail, duration: 15000 });
     } else if (result.status === "timeout") {
       toast.warning(t("nodes.updates.timeout"));
     } else {
       toast.info(t("nodes.updates.notCreated"));
     }
-    if (result.status !== "notCreated") await onChanged();
+    if (result.status !== "notCreated" && result.status !== "refused") await onChanged();
   }
 
   const manager = os === "windows" ? "Windows Update" : packageManager ?? "";

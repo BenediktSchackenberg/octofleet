@@ -14,6 +14,7 @@ import agent_wait
 import alert_notify
 import job_failures
 import job_results
+import patch_approval
 from auth import CurrentUser, require_permission, require_user_permission
 from dependencies import get_db, not_found, verify_api_key
 from json_columns import decode_json
@@ -455,14 +456,29 @@ async def create_job(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db),
     priority = job_int(data, "priority", 5, 0)
     timeout_seconds = job_int(data, "timeoutSeconds", 300, 1)
     scheduled_at, expires_at = job_time(data, "scheduledAt"), job_time(data, "expiresAt")
+    command_data = data.get("commandData")
     async with db.acquire() as conn:
+        if data.get("commandType") == "patch_install":
+            # Updates are installed only when approved - as on every other install path (patch_approval) -
+            # and by users who may deploy updates there (packages:deploy), not with jobs:create alone
+            if not _user.has_permission("packages:deploy"):
+                raise HTTPException(status_code=403, detail="Permission denied: packages:deploy")
+            node_uuid = None
+            if target_type == "device":
+                try:
+                    node_uuid = str(uuid.UUID(str(target_id)))
+                except ValueError:
+                    raise HTTPException(status_code=400, detail="targetId: the node's UUID") from None
+                if not await conn.fetchval("SELECT 1 FROM nodes WHERE id = $1::uuid", node_uuid):
+                    raise not_found("Node", node_uuid)
+            command_data = await patch_approval.checked_install_payload(conn, command_data, node_uuid)
         job_uuid = uuid.uuid4()
         await conn.execute("""
             INSERT INTO jobs (id, name, description, target_type, target_id, target_tag, command_type, command_data,
                               priority, scheduled_at, expires_at, timeout_seconds, created_by)
             VALUES ($1, $2, $3, $4, $5::uuid, $6, $7, $8::jsonb, $9, $10, $11, $12, $13)
         """, job_uuid, data.get("name"), data.get("description"), target_type, target_id,
-            target_tag if target_type == "tag" else None, data.get("commandType"), json.dumps(data.get("commandData")),
+            target_tag if target_type == "tag" else None, data.get("commandType"), json.dumps(command_data),
             priority, scheduled_at, expires_at, timeout_seconds, "api")
 
         # Create job_instances for target nodes

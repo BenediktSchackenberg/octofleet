@@ -347,6 +347,8 @@
       "installFailed": "La instalación de las actualizaciones ha fallado",
       "timeout": "El agente aún no ha respondido: el resultado aparecerá en Trabajos",
       "notCreated": "No se pudo crear el trabajo (¿permiso?)",
+      "installRefused": "Las actualizaciones no se instalaron",
+      "searchRefused": "La búsqueda de actualizaciones no se inició",
       "rebootRequired": "Reinicio necesario",
       "installSelected": "Instalar seleccionadas ({count})",
       "installSelectedConfirmTitle": "¿Instalar las actualizaciones seleccionadas?",
@@ -1384,6 +1386,18 @@
   "sidebar": {
     "expand": "Expandir barra lateral",
     "collapse": "Contraer barra lateral"
+  },
+  "patchDeployment": {
+    "target": "Destino",
+    "chooseTarget": "Elija un anillo de implementación …",
+    "ringWithoutGroup": "{name} (sin grupo - asigne uno al anillo primero)",
+    "allNodes": "Todos los nodos Windows",
+    "targetHint": "Solo se usan nodos Windows. Un anillo sin grupo no se puede usar; todos los nodos es una opción propia y pide una confirmación.",
+    "nodeCount": "Se instala en {count} nodos Windows.",
+    "skipped": "Se omiten {count} nodos más del destino (no son Windows).",
+    "counting": "Contando los nodos …",
+    "previewFailed": "No se pudo comprobar el destino",
+    "confirmAll": "Sí, instalar en los {count} nodos Windows de la flota"
   },
   "routes": {
     "node": "Nodo {name}",

@@ -347,6 +347,8 @@
       "installFailed": "Die Installation der Updates ist fehlgeschlagen",
       "timeout": "Der Agent hat sich noch nicht zurückgemeldet – das Ergebnis erscheint unter Jobs",
       "notCreated": "Es konnte kein Job erstellt werden (Berechtigung?)",
+      "installRefused": "Die Updates wurden nicht installiert",
+      "searchRefused": "Die Update-Suche wurde nicht gestartet",
       "rebootRequired": "Neustart erforderlich",
       "installSelected": "Ausgewählte installieren ({count})",
       "installSelectedConfirmTitle": "Ausgewählte Updates installieren?",
@@ -1384,6 +1386,18 @@
   "sidebar": {
     "expand": "Seitenleiste ausklappen",
     "collapse": "Seitenleiste einklappen"
+  },
+  "patchDeployment": {
+    "target": "Ziel",
+    "chooseTarget": "Bereitstellungsring wählen …",
+    "ringWithoutGroup": "{name} (keine Gruppe - dem Ring zuerst eine zuweisen)",
+    "allNodes": "Alle Windows-Nodes",
+    "targetHint": "Nur Windows-Nodes sind Ziel. Ein Ring ohne Gruppe kann nicht verwendet werden; alle Nodes ist eine eigene Wahl und braucht eine Bestätigung.",
+    "nodeCount": "Installiert auf {count} Windows-Nodes.",
+    "skipped": "{count} weitere Nodes des Ziels werden übersprungen (kein Windows).",
+    "counting": "Nodes werden gezählt …",
+    "previewFailed": "Das Ziel konnte nicht geprüft werden",
+    "confirmAll": "Ja, auf allen {count} Windows-Nodes der Flotte installieren"
   },
   "routes": {
     "node": "Node {name}",

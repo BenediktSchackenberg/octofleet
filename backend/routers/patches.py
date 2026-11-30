@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 import agent_wait
 import linux_rules
 import node_reboot
+import patch_approval
 from auth import require_permission, require_user_permission
 from dependencies import get_pool
 
@@ -124,9 +125,64 @@ async def record_installed_from_history(conn, node_uuid: str) -> None:
     await conn.execute(INSTALLED_FROM_HISTORY_SQL, node_uuid, list(INSTALLED_RESULTS), str(node_uuid))
 
 
+_UUID_RE = "'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'"
+
+# patch_deployment_results.node_id was text holding the node's UUID (deployments to a ring's group,
+# the Patch Explorer) or its agent node_id (deployments without a ring) - the same node two ways.
+# It becomes a uuid column. Each distinct old value is resolved once (not per row): a node's UUID
+# stays, an agent node_id becomes its node's UUID, a hostname of exactly one node becomes that node's
+# UUID; a UUID of a node that no longer exists is kept as it is. A value that cannot be resolved is
+# never dropped: the row keeps it in legacy_node_id (node_id NULL) and the startup log says how many.
+PDR_NODE_MAP_SQL = f"""
+    CREATE TEMP TABLE pdr_node_map ON COMMIT DROP AS
+    SELECT v.old,
+           COALESCE((SELECT n.id FROM nodes n WHERE v.old ~ {_UUID_RE} AND n.id = v.old::uuid),
+                    (SELECT n.id FROM nodes n WHERE n.node_id = v.old),
+                    (SELECT min(n.id::text)::uuid FROM nodes n WHERE lower(n.hostname) = lower(v.old)
+                     HAVING count(*) = 1),
+                    CASE WHEN v.old ~ {_UUID_RE} THEN v.old::uuid END) AS new_id
+      FROM (SELECT DISTINCT node_id AS old FROM patch_deployment_results WHERE node_id IS NOT NULL) v
+"""
+
+
+async def migrate_deployment_result_nodes(conn) -> dict | None:
+    """patch_deployment_results.node_id text -> uuid (see PDR_NODE_MAP_SQL); a no-op once done."""
+    column_type = await conn.fetchval("""
+        SELECT data_type FROM information_schema.columns
+         WHERE table_schema = current_schema() AND table_name = 'patch_deployment_results'
+           AND column_name = 'node_id'""")
+    if column_type != "text":  # done, or no such table
+        return None
+    async with conn.transaction():
+        await conn.execute("LOCK TABLE patch_deployment_results IN ACCESS EXCLUSIVE MODE")
+        await conn.execute(PDR_NODE_MAP_SQL)
+        await conn.execute("ALTER TABLE patch_deployment_results ADD COLUMN IF NOT EXISTS legacy_node_id TEXT")
+        await conn.execute("ALTER TABLE patch_deployment_results ALTER COLUMN node_id DROP NOT NULL")
+        unresolved = await conn.fetchval("""
+            WITH kept AS (
+                UPDATE patch_deployment_results r SET legacy_node_id = r.node_id, node_id = NULL
+                  FROM pdr_node_map m WHERE m.old = r.node_id AND m.new_id IS NULL RETURNING 1)
+            SELECT count(*) FROM kept""")
+        converted = await conn.fetchval("""
+            WITH changed AS (
+                UPDATE patch_deployment_results r SET node_id = m.new_id::text
+                  FROM pdr_node_map m WHERE m.old = r.node_id AND m.new_id IS NOT NULL
+                   AND m.new_id::text <> r.node_id RETURNING 1)
+            SELECT count(*) FROM changed""")
+        await conn.execute("ALTER TABLE patch_deployment_results ALTER COLUMN node_id TYPE uuid USING node_id::uuid")
+        await conn.execute("""
+            ALTER TABLE patch_deployment_results ADD CONSTRAINT patch_deployment_results_node_check
+                CHECK (node_id IS NOT NULL OR legacy_node_id IS NOT NULL)""")
+    result = {"converted": converted, "unresolved": unresolved}
+    logger.info("patch_deployment_results.node_id is now uuid: %d rows converted from an agent node ID or "
+                "hostname, %d rows kept in legacy_node_id (node not found)", converted, unresolved)
+    return result
+
+
 async def ensure_schema(pool) -> None:
     """Tables added after the initial schema (existing installations)."""
     async with pool.acquire() as conn:
+        await migrate_deployment_result_nodes(conn)
         await conn.execute(NODE_PATCH_SCANS_DDL)
         # whether Windows waits for a reboot (scan), whether an update needs one (never/always/can)
         await conn.execute("ALTER TABLE node_patch_scans ADD COLUMN IF NOT EXISTS reboot_pending BOOLEAN")
@@ -533,8 +589,14 @@ async def update_patch_ring(ring_id: str, data: dict):
 
 @router.delete("/api/v1/patches/rings/{ring_id}", dependencies=[Depends(require_user_permission("packages:write"))])
 async def delete_patch_ring(ring_id: str):
+    if not _is_uuid(ring_id):
+        raise HTTPException(status_code=400, detail="ring_id: a ring ID")
     async with get_pool().acquire() as conn:
-        await conn.execute("DELETE FROM patch_rings WHERE id=$1", ring_id)
+        # deployments keep their ring (history): a ring they name is not deleted (409, not a 500)
+        used = await conn.fetchval("SELECT count(*) FROM patch_deployments WHERE ring_id = $1::uuid", ring_id)
+        if used:
+            raise HTTPException(status_code=409, detail=f"The ring is used by {used} deployment(s) and cannot be deleted")
+        await conn.execute("DELETE FROM patch_rings WHERE id=$1::uuid", ring_id)
         return {"deleted": True}
 
 
@@ -555,62 +617,142 @@ async def list_patch_deployments(status: str = None, limit: int = 50, offset: in
         return [dict(r) for r in rows]
 
 
+# Windows nodes a patch deployment can target (catalog patches are Windows updates); removed or
+# uninstalling nodes are left out
+_DEPLOY_NODES = """
+    SELECT n.id FROM nodes n
+     WHERE n.os_name ILIKE '%windows%'
+       AND (n.removal_state IS NULL OR n.removal_state NOT IN ('removed', 'uninstalling'))
+"""
+DEPLOY_REBOOT_POLICIES = ("no_reboot", "schedule", "force", "user_choice")
+MAX_DEPLOY_PATCHES = 100
+
+
+async def deployment_targets(conn, data: dict) -> dict:
+    """The nodes of a patch deployment: exactly one of `ring_id` (a ring with a group), `group_id`,
+    `node_ids` (node UUIDs) or `all_nodes: true` (the whole fleet - explicit only, never a default).
+    Only Windows nodes are targeted; the others are counted in `skipped`. 400 when the request names
+    no target, more than one, a ring without a group, or reaches no Windows node."""
+    given = [k for k in ("ring_id", "group_id", "node_ids") if data.get(k) not in (None, "", [])]
+    if data.get("all_nodes") is True:
+        given.append("all_nodes")
+    if len(given) != 1:
+        raise HTTPException(status_code=400, detail=(
+            "Choose the target: a deployment ring (ring_id), a group (group_id), nodes (node_ids) or "
+            "explicitly all nodes (all_nodes: true)" if not given else f"Only one target, not {', '.join(given)}"))
+    kind = given[0]
+    ring_id = group_id = None
+    if kind == "ring_id":
+        try:
+            ring_id = str(_uuid.UUID(str(data["ring_id"])))
+        except ValueError:
+            raise HTTPException(status_code=400, detail="ring_id: a ring ID") from None
+        ring = await conn.fetchrow("SELECT name, node_group_id FROM patch_rings WHERE id = $1::uuid", ring_id)
+        if not ring:
+            raise HTTPException(status_code=400, detail="ring_id: unknown deployment ring")
+        if not ring["node_group_id"]:
+            # never widened to all nodes
+            raise HTTPException(status_code=400, detail=(
+                f"Deployment ring '{ring['name']}' has no group: assign a group to the ring first"))
+        group_id = str(ring["node_group_id"])
+    elif kind == "group_id":
+        try:
+            group_id = str(_uuid.UUID(str(data["group_id"])))
+        except ValueError:
+            raise HTTPException(status_code=400, detail="group_id: a group ID") from None
+    if group_id is not None:
+        if not await conn.fetchval("SELECT 1 FROM groups WHERE id = $1::uuid", group_id):
+            raise HTTPException(status_code=400, detail="The deployment's group does not exist")
+        reached = await conn.fetch("SELECT node_id FROM group_node_ids($1::uuid)", group_id)
+        candidates = [str(r["node_id"]) for r in reached]
+    elif kind == "node_ids":
+        try:
+            candidates = node_reboot.node_ids(data)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from None
+    else:
+        candidates = None
+    if candidates is None:
+        windows = [str(r["id"]) for r in await conn.fetch(_DEPLOY_NODES)]
+        total = await conn.fetchval("SELECT COUNT(*) FROM nodes")
+    else:
+        windows = [str(r["id"]) for r in await conn.fetch(
+            _DEPLOY_NODES + " AND n.id = ANY($1::uuid[])", candidates)]
+        total = len(candidates)
+    if not windows:
+        raise HTTPException(status_code=400, detail="The target has no Windows node to install on")
+    return {"kind": kind, "ring_id": ring_id, "group_id": group_id, "node_ids": windows,
+            "skipped": total - len(windows)}
+
+
 @router.post("/api/v1/patches/deployments", dependencies=[Depends(require_user_permission("packages:deploy"))])
 async def create_patch_deployment(data: dict, request: Request):
+    """Deploy approved catalog patches to Windows nodes (see deployment_targets for the target).
+    Every patch must be approved (409 otherwise, patch_approval). `all_nodes` must be explicit; with
+    `expected_node_count` (what the UI's confirmation showed) a changed fleet answers 409 instead of
+    installing on more nodes than confirmed. `dry_run: true` returns the target without creating it."""
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=400, detail="A JSON object")
+    name = data.get("name")
+    if not isinstance(name, str) or not name.strip() or len(name) > 200:
+        raise HTTPException(status_code=400, detail="name: 1-200 characters")
+    patches = patch_approval.string_list(data.get("patches"), "patches", MAX_DEPLOY_PATCHES)
+    policy = data.get("reboot_policy", "no_reboot")
+    if policy not in DEPLOY_REBOOT_POLICIES:
+        raise HTTPException(status_code=400, detail=f"reboot_policy: one of {', '.join(DEPLOY_REBOOT_POLICIES)}")
+    schedule = None
+    if policy == "schedule":
+        try:
+            schedule = datetime.fromisoformat(str(data.get("reboot_schedule_time")).replace("Z", "+00:00"))
+            if schedule.tzinfo is None or schedule <= datetime.now(timezone.utc) + timedelta(minutes=1):
+                raise ValueError
+        except ValueError:
+            raise HTTPException(status_code=400, detail="reboot_schedule_time: future ISO 8601 with offset") from None
     user = getattr(request.state, "user", None)
     username = user.get("username", "system") if user else "system"
-    async with get_pool().acquire() as conn:
+    async with get_pool().acquire() as conn, conn.transaction():
+        kb_ids = await patch_approval.require_approved_catalog_ids(conn, patches)
+        target = await deployment_targets(conn, data)
+        node_ids = target["node_ids"]
+        expected = data.get("expected_node_count")
+        if target["kind"] == "all_nodes" and data.get("dry_run") is not True:
+            # the whole fleet only with the count the user confirmed (a dry run tells it)
+            if isinstance(expected, bool) or not isinstance(expected, int):
+                raise HTTPException(status_code=400, detail=(
+                    "all_nodes needs expected_node_count: the number of Windows nodes confirmed (see dry_run)"))
+            if expected != len(node_ids):
+                raise HTTPException(status_code=409, detail=(
+                    f"The fleet changed: {len(node_ids)} Windows nodes now, {expected} confirmed - confirm again"))
+        if data.get("dry_run") is True:
+            return {"dry_run": True, "target": target["kind"], "node_count": len(node_ids),
+                    "skipped": target["skipped"], "kb_ids": kb_ids}
         row = await conn.fetchrow("""
             INSERT INTO patch_deployments (name, patches, ring_id, reboot_policy, reboot_schedule_time, created_by)
-            VALUES ($1,$2,$3,$4,$5,$6) RETURNING *
-        """, data.get("name",""), data.get("patches",[]), data.get("ring_id"),
-            data.get("reboot_policy","no_reboot"), data.get("reboot_schedule_time"), username)
+            VALUES ($1, $2::uuid[], $3::uuid, $4, $5, $6) RETURNING *
+        """, name.strip(), patches, target["ring_id"], policy, schedule, username)
         deployment_id = row["id"]
-        # Create per-node results for each patch × node in ring
-        ring_id = data.get("ring_id")
-        ring = None
-        if ring_id:
-            ring = await conn.fetchrow("SELECT node_group_id FROM patch_rings WHERE id=$1", ring_id)
-            if ring and ring["node_group_id"]:
-                nodes = await conn.fetch(
-                    "SELECT node_id FROM group_node_ids($1::uuid)",
-                    ring["node_group_id"])
-                node_ids = [str(n["node_id"]) for n in nodes]
-            else:
-                node_ids_rows = await conn.fetch("SELECT node_id FROM nodes")
-                node_ids = [n["node_id"] for n in node_ids_rows]
-        else:
-            node_ids_rows = await conn.fetch("SELECT node_id FROM nodes")
-            node_ids = [n["node_id"] for n in node_ids_rows]
-        for patch_id in data.get("patches", []):
-            for nid in node_ids:
-                await conn.execute("""
-                    INSERT INTO patch_deployment_results (deployment_id, node_id, patch_id, status)
-                    VALUES ($1,$2,$3,'pending')
-                """, deployment_id, nid, patch_id)
-
-        # Also create a Job so it shows on the Jobs page
-        import uuid as _uuid
+        # One result per patch x node and one job instance per node, set-based (10,000 nodes: one
+        # statement each, not one per row)
+        await conn.execute("""
+            INSERT INTO patch_deployment_results (deployment_id, node_id, patch_id, status)
+            SELECT $1, n, p, 'pending' FROM unnest($2::uuid[]) n CROSS JOIN unnest($3::uuid[]) p
+        """, deployment_id, node_ids, patches)
         job_uuid = _uuid.uuid4()
-        patch_names = ", ".join(data.get("patches", [])[:3])
+        target_type = {"all_nodes": "all", "node_ids": "device"}.get(target["kind"], "group")
+        target_id = target["group_id"] if target_type == "group" else (node_ids[0] if len(node_ids) == 1 else None)
         await conn.execute("""
             INSERT INTO jobs (id, name, description, target_type, target_id, command_type, command_data, created_by)
-            VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8)
-        """, job_uuid, data.get("name", "Patch Deployment"),
-            f"Patch deployment: {patch_names}",
-            "group" if ring_id else "all",
-            str(ring.get("node_group_id", "")) if ring_id and ring and ring.get("node_group_id") else None,
-            "patch_install",
-            json.dumps({"deployment_id": str(deployment_id), "patches": data.get("patches", []), "reboot_policy": data.get("reboot_policy", "no_reboot")}),
+            VALUES ($1, $2, $3, $4, $5::uuid, 'patch_install', $6::jsonb, $7)
+        """, job_uuid, name.strip(), f"Patch deployment: {', '.join(kb_ids[:3])}", target_type, target_id,
+            json.dumps({"deployment_id": str(deployment_id), "patches": patches, "reboot_policy": policy,
+                        **({"reboot_schedule_time": schedule.isoformat()} if schedule else {})}),
             username)
-        for nid in node_ids:
-            await conn.execute("""
-                INSERT INTO job_instances (id, job_id, node_id, status, queued_at)
-                VALUES (gen_random_uuid(), $1, $2::uuid, 'pending', NOW())
-            """, job_uuid, nid)
-        agent_wait.notify([str(n) for n in node_ids], "jobs")
-
-        return dict(row)
+        await conn.execute("""
+            INSERT INTO job_instances (id, job_id, node_id, status, queued_at)
+            SELECT gen_random_uuid(), $1, n, 'pending', NOW() FROM unnest($2::uuid[]) n
+        """, job_uuid, node_ids)
+    agent_wait.notify(node_ids, "jobs")
+    return {**dict(row), "node_count": len(node_ids), "skipped": target["skipped"]}
 
 
 @router.get("/api/v1/patches/deployments/{deployment_id}", dependencies=[Depends(require_user_permission("packages:read"))])
@@ -625,7 +767,7 @@ async def get_patch_deployment(deployment_id: str):
         results = await conn.fetch("""
             SELECT pdr.*, n.hostname, pc.title as patch_title, pc.kb_id
             FROM patch_deployment_results pdr
-            LEFT JOIN nodes n ON n.id::text = pdr.node_id
+            LEFT JOIN nodes n ON n.id = pdr.node_id
             LEFT JOIN patch_catalog pc ON pc.id = pdr.patch_id
             WHERE pdr.deployment_id=$1 ORDER BY n.hostname, pc.title
         """, deployment_id)
@@ -681,7 +823,8 @@ async def get_pending_patches(node_id: str):
             FROM patch_deployment_results pdr
             JOIN patch_deployments pd ON pd.id = pdr.deployment_id
             JOIN patch_catalog pc ON pc.id = pdr.patch_id
-            WHERE pdr.node_id=$1 AND pdr.status='pending' AND pd.status='in_progress'
+            WHERE pdr.node_id = (SELECT n.id FROM nodes n WHERE n.node_id = $1 OR n.id::text = $1 LIMIT 1)
+              AND pdr.status='pending' AND pd.status='in_progress'
             ORDER BY pc.severity DESC
         """, node_id)
         return [dict(r) for r in rows]
@@ -691,7 +834,8 @@ async def get_pending_patches(node_id: str):
 async def submit_patch_results(data: dict):
     """Agent submits install results for patches."""
     async with get_pool().acquire() as conn:
-        for result in data.get("results", []):
+        results = [r for r in data.get("results") or [] if isinstance(r, dict) and _is_uuid(str(r.get("result_id")))]
+        for result in results:
             result_id = result.get("result_id")
             status = result.get("status", "installed")
             error = result.get("error_message")
@@ -703,14 +847,15 @@ async def submit_patch_results(data: dict):
             """, result_id, status, error, reboot_required)
             # Also update patch_catalog_nodes
             pdr = await conn.fetchrow("SELECT patch_id, node_id FROM patch_deployment_results WHERE id=$1", result_id)
-            if pdr:
-                await conn.execute("""
+            if pdr and pdr["node_id"] is not None:
+                # patch_catalog_nodes.node_id is text: the node's UUID (or, in older entries, its node ID)
+                await conn.execute(f"""
                     UPDATE patch_catalog_nodes SET status=$3, installed_at=CASE WHEN $3='installed' THEN NOW() ELSE installed_at END,
-                    error_message=$4 WHERE patch_id=$1 AND node_id=$2
-                """, pdr["patch_id"], pdr["node_id"], status, error)
+                    error_message=$4 WHERE patch_id=$1 AND {_node_entries(2)}
+                """, pdr["patch_id"], str(pdr["node_id"]), status, error)
         # Check if deployment is complete
-        if data.get("results"):
-            r0 = data["results"][0]
+        if results:
+            r0 = results[0]
             if r0.get("result_id"):
                 pdr = await conn.fetchrow("SELECT deployment_id FROM patch_deployment_results WHERE id=$1", r0["result_id"])
                 if pdr:
@@ -1248,8 +1393,8 @@ async def fleet_install(data: dict, request: Request):
                 if state.get("package_manager") not in ("apt", "dnf", "yum"):
                     skipped.append({"node": node_uuid, "reason": "unsupported"})
                     continue
-                details = await conn.fetch(linux_rules.NODE_DETAIL, None, None, [node_uuid])
-                packages = linux_rules.install_packages(details, datetime.now(timezone.utc))
+                details = await patch_approval.linux_details(conn, node_uuid)
+                packages = patch_approval.linux_approved(details)
                 if not packages:
                     skipped.append({"node": node_uuid, "reason": "not_approved" if details else "no pending updates"})
                     continue
@@ -1258,12 +1403,12 @@ async def fleet_install(data: dict, request: Request):
                     conn, node_uuid, "Install approved updates", "patch_install", payload, username)})
                 continue
             available = await conn.fetch("""
-                SELECT u.kb_id, u.title,
-                       EXISTS (SELECT 1 FROM patch_catalog c WHERE c.kb_id = u.kb_id
-                               AND c.is_approved AND NOT COALESCE(c.is_excluded, false)) AS approved
-                  FROM node_available_updates u WHERE u.node_id = $1::uuid AND u.kb_id IS NOT NULL""", node_uuid)
+                SELECT u.kb_id, u.title FROM node_available_updates u
+                 WHERE u.node_id = $1::uuid AND u.kb_id IS NOT NULL""", node_uuid)
             wanted = [r for r in available if include_definitions or not is_definition_update(r["kb_id"], r["title"])]
-            kb_ids = [r["kb_id"] for r in wanted if r["approved"]]
+            # the shared approval check (patch_approval): only approved KBs go into the payload
+            unapproved = set(await patch_approval.unapproved_kbs(conn, list(dict.fromkeys(r["kb_id"] for r in wanted))))
+            kb_ids = list(dict.fromkeys(r["kb_id"] for r in wanted if r["kb_id"] not in unapproved))
             if not kb_ids:
                 skipped.append({"node": node_uuid, "reason": "not_approved" if wanted else "no pending updates"})
                 continue
