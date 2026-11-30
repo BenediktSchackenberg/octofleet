@@ -73,6 +73,14 @@ A fleet page is an overview; each object has its own page with everything about 
 - **Rows open the object:** a node row opens the node page on the right tab (`?tab=…`), a CVE row the fleet lookup. A row that has no page of its own (an update) expands in place, with its sub-lists as small headed tables. Filters, the open row and the tab live in the URL, so *Back* returns to them.
 - **Counts, not lists, at fleet size:** a list that can name every node (an update on 10,000 nodes) shows a count and pages the names on request.
 
+## Settings tables (e.g. Admin -> Retention)
+
+- **One table, one row per item**, instead of a card per item: the settings and what is in effect side by side, so items can be compared.
+- **Edited in the row:** small inputs in their columns, with the unit after them; a *Save* per row, enabled only when the row changed. A first-time action (*Activate*) is the row's primary button.
+- **Help as one line** above the table and as the column header's hover text, not as a box.
+- **What needs attention** is one coloured line in the first cell (amber: waits for an action; red: a value that cannot be saved, named the way the server checks it).
+- Read-only without the permission to change it: the inputs are disabled and the row has no *Save*.
+
 ## Texts
 
 Short and in sentence case. Every text goes through `t("…")` in en, de and es (see CONTRIBUTING.md). Explain a section in one sentence where its purpose is not obvious, as on the Sensors tab.
