@@ -344,16 +344,6 @@ function ExploitedBadge({ count }: { count?: number }) {
   );
 }
 
-function CveLink({ v }: { v: NodeVulnerability }) {
-  return (
-    <span className="inline-flex items-center gap-2">
-      <a href={nvdUrl(v.cve_id)} target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:underline inline-flex items-center gap-1" title={v.description || undefined}>
-        {v.cve_id} <ExternalLink className="h-3 w-3" />
-      </a>
-      {v.exploited && <ExploitedBadge />}
-    </span>
-  );
-}
 
 function KernelBadge({ state }: { state: VulnerabilityGroup["kernel_state"] }) {
   const { t } = useI18n();
