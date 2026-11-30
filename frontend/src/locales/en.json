@@ -1281,7 +1281,9 @@
     },
     "disk": "Disk",
     "volumeFree": "{free} GB free of {total} GB",
-    "partitionFreeOf": "free of {total} MB"
+    "partitionFreeOf": "free of {total} MB",
+    "partitionSize": "{total} MB",
+    "partitionNoFileSystem": "no file system"
   },
   "navGroups": {
     "fleet": "Fleet",

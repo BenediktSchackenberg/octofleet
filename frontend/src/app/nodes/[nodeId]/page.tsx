@@ -711,13 +711,18 @@ export default function NodeDetailPage() {
                   ...systemPartitions.map((part): [string, React.ReactNode, string?] => [
                     t(part.role === "msr" ? "nodeDetail.partition.msrShort" : `nodeDetail.partition.${part.role}`),
                     <>
-                      <span className="inline-flex items-center gap-2">
-                        <UsageBar percent={part.usedPercent} />
-                        <span className={part.warning ? "text-amber-500" : undefined}>{part.freeMB != null ? `${part.freeMB.toFixed(0)} MB` : "-"}</span>
-                        <span className="text-muted-foreground">{t("nodeDetail.partitionFreeOf", { total: part.sizeMB.toFixed(0) })}</span>
-                      </span>
+                      {/* a partition without a file system (the MSR) has no free space: only its size */}
+                      {part.freeMB != null ? (
+                        <span className="inline-flex items-center gap-2">
+                          <UsageBar percent={part.usedPercent} />
+                          <span className={part.warning ? "text-amber-500" : undefined}>{`${part.freeMB.toFixed(0)} MB`}</span>
+                          <span className="text-muted-foreground">{t("nodeDetail.partitionFreeOf", { total: part.sizeMB.toFixed(0) })}</span>
+                        </span>
+                      ) : (
+                        <span>{t("nodeDetail.partitionSize", { total: part.sizeMB.toFixed(0) })}</span>
+                      )}
                       <span className="block text-xs text-muted-foreground">
-                        {[part.fileSystem, part.holdsWinre ? "WinRE" : null].filter(Boolean).join(" · ")}{/* i18n-ignore */}
+                        {[part.fileSystem ?? (part.freeMB == null ? t("nodeDetail.partitionNoFileSystem") : null), part.holdsWinre ? "WinRE" : null].filter(Boolean).join(" · ")}{/* i18n-ignore */}
                       </span>
                       {part.warning && (
                         <span className="block whitespace-normal text-xs text-amber-500">
