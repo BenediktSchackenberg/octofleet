@@ -3377,6 +3377,27 @@
   "listPager": {
     "range": "{from}-{to} von {total}"
   },
+  "eventsRecurring": {
+    "views": {
+      "list": "Liste",
+      "recurring": "Wiederkehrend"
+    },
+    "counting": "Wird gezählt...",
+    "cancelled": "Zählen abgebrochen.",
+    "loadFailed": "Die wiederkehrenden Ereignisse konnten nicht geladen werden.",
+    "summary": "{shown} von {total} Gruppen, {since} bis {until}",
+    "countedSince": "{source}: gezählt seit {since}",
+    "stopped": "Zählen gestoppt - kürzeren Zeitraum wählen ({sources} dauerte zu lange; diese Gruppen fehlen).",
+    "empty": "Keine Ereignisse in diesem Zeitraum.",
+    "openList": "Diese Ereignisse in der Liste zeigen",
+    "columns": {
+      "nodes": "Nodes",
+      "events": "Ereignisse",
+      "firstSeen": "Zuerst gesehen",
+      "lastSeen": "Zuletzt gesehen",
+      "topNodes": "Häufigste Nodes"
+    }
+  },
   "eventsPage": {
     "reboots": "Neustarts und Herunterfahren",
     "rebootsHelp": "Neustarts und Herunterfahren: 1074 (geplant, mit Prozess, Benutzer und Grund), 1076, 6005 (Start), 6006 (sauberes Herunterfahren), 6008 und 41 (unerwartet)",

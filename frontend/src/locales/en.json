@@ -3377,6 +3377,27 @@
   "listPager": {
     "range": "{from}-{to} of {total}"
   },
+  "eventsRecurring": {
+    "views": {
+      "list": "List",
+      "recurring": "Recurring"
+    },
+    "counting": "Counting...",
+    "cancelled": "Counting cancelled.",
+    "loadFailed": "The recurring events could not be loaded.",
+    "summary": "{shown} of {total} groups, {since} to {until}",
+    "countedSince": "{source}: counted since {since}",
+    "stopped": "Counting stopped - choose a shorter time range ({sources} took too long; these groups are missing).",
+    "empty": "No events in this time range.",
+    "openList": "Show these events in the list",
+    "columns": {
+      "nodes": "Nodes",
+      "events": "Events",
+      "firstSeen": "First seen",
+      "lastSeen": "Last seen",
+      "topNodes": "Top nodes"
+    }
+  },
   "eventsPage": {
     "reboots": "Reboots and shutdowns",
     "rebootsHelp": "Reboots and shutdowns: 1074 (planned, with process, user and reason), 1076, 6005 (start), 6006 (clean shutdown), 6008 and 41 (unexpected)",

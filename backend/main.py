@@ -64,8 +64,10 @@ import agent_wait
 import alert_notify
 import audit_query
 import event_counts
+import event_recurring
 import event_search
 import eventlog_store
+import eventlog_summary
 import job_failures
 import job_types
 import json_columns
@@ -107,6 +109,7 @@ from routers.baselines import router as baselines_router
 from routers.content_lifecycle import router as content_lifecycle_router
 from routers.dashboard import router as dashboard_router
 from routers.deployments import router as deployments_router
+from routers.events_recurring import router as events_recurring_router
 from routers.groups import router as groups_router
 from routers.hardware import router as hardware_router
 from routers.inventory import ensure_schema as ensure_inventory_schema
@@ -199,6 +202,7 @@ async def lifespan(app: FastAPI):
     await retention.apply_on_startup(db_pool)
     await monitoring_defaults.ensure_schema(db_pool)
     await event_counts.ensure_schema(db_pool)
+    await event_recurring.ensure_schema(db_pool)
     async with db_pool.acquire() as conn:
         await eventlog_store.ensure_schema(conn)
     await pending_registration.ensure_schema(db_pool)
@@ -227,6 +231,9 @@ async def lifespan(app: FastAPI):
         await event_search.ensure_indexes(db_pool)
         await eventlog_store.maintain(db_pool)
     event_index_task = asyncio.create_task(eventlog_maintenance())
+    # Daily counts of the event log for the Events page's Recurring view (past days; it waits for the
+    # time index itself)
+    eventlog_counts_task = asyncio.create_task(eventlog_summary.upkeep_loop(db_pool))
     
     # Existing databases need the session version used to revoke old access tokens.
     async with db_pool.acquire() as conn:
@@ -292,6 +299,7 @@ async def lifespan(app: FastAPI):
     json_columns_task.cancel()
     run_kind_task.cancel()
     event_index_task.cancel()
+    eventlog_counts_task.cancel()
     vulnerability_cache_task.cancel()
     msrc_task.cancel()
     linux_approval_task.cancel()
@@ -445,6 +453,7 @@ app.include_router(baselines_router)
 app.include_router(services_mgmt_router)
 app.include_router(reports_router)
 app.include_router(monitoring_mgmt_router)
+app.include_router(events_recurring_router)
 app.include_router(terminal_router)
 app.include_router(packages_mgmt_router)
 app.include_router(agent_releases_router)
