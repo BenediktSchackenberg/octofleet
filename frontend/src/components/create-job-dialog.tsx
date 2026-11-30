@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
@@ -8,12 +8,26 @@ import { formatDateTime } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import { SearchSelect, groupOptions, type SearchOption } from "@/components/search-select";
 
 /** "New job": a command or a package installation for a node, a group or all nodes. Opened with a node
  *  (?target= from the node page) it starts with that node. A job for all nodes shows a warning with the
  *  number of nodes and is created only after it is confirmed. `onCreated` gets the new job's ID. */
 
 interface Choice { id: string; name: string }
+interface PickedNode { id: string; node_id: string; hostname: string | null; os_name: string | null }
+interface PickAnswer { nodes: PickedNode[]; total: number; matched: number }
+
+type GroupRow = { id: string; name: string; parent_id: string | null; color?: string | null; member_count?: number };
+type PackageRow = Choice & { displayName?: string };
+// both lists came as an array or wrapped, depending on the server version
+type PackageAnswer = { packages?: PackageRow[] } | PackageRow[];
+type GroupAnswer = { groups?: GroupRow[] } | GroupRow[];
+
+const nodeOption = (n: PickedNode): SearchOption => ({ id: n.id, label: n.hostname || n.node_id, hint: n.os_name ?? undefined });
+// a node is chosen by search: the server answers 20 matches at a time, never the whole fleet
+const PICK_LIMIT = 20;
+const PICK_PAUSE_MS = 250;
 
 const field = "mt-1 h-9 w-full rounded-md border border-input bg-background px-3 text-sm";
 
@@ -35,25 +49,56 @@ export function CreateJobDialog({ onClose, onCreated, initialNode }: {
   // the versions with the package they belong to: another package shows "loading" until its own arrive
   const [loaded, setLoaded] = useState<{ packageId: string; versions: { id: string; version: string }[] } | null>(null);
   const [versionId, setVersionId] = useState("");
-  const [nodes, setNodes] = useState<Choice[]>([]);
-  const [groups, setGroups] = useState<Choice[]>([]);
+  // nodes: the matches of the current search, the chosen one (kept when the search changes), all nodes' count
+  const [nodeHits, setNodeHits] = useState<{ options: SearchOption[]; more: number }>({ options: [], more: 0 });
+  const [chosenNode, setChosenNode] = useState<SearchOption | null>(null);
+  const [nodeTotal, setNodeTotal] = useState<number | null>(null);
+  const [groups, setGroups] = useState<GroupRow[]>([]);
+  const searchSeq = useRef(0);
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const searchNodes = useCallback((query: string) => {
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    searchTimer.current = setTimeout(() => {
+      const seq = ++searchSeq.current;   // only the answer to the newest search is shown
+      apiClient.get<PickAnswer>(`/nodes/pick?limit=${PICK_LIMIT}&q=${encodeURIComponent(query.trim())}`, { showErrorToast: false })
+        .then((res) => {
+          if (seq !== searchSeq.current || !res) return;
+          setNodeHits({ options: res.nodes.map(nodeOption), more: Math.max(0, res.matched - res.nodes.length) });
+          setNodeTotal(res.total);
+        })
+        .catch(() => undefined);
+    }, query ? PICK_PAUSE_MS : 0);
+  }, []);
+  useEffect(() => () => { if (searchTimer.current) clearTimeout(searchTimer.current); }, []);
 
   useEffect(() => {
+    let active = true;
     Promise.all([
-      apiClient.get<any>(`/packages`, { showErrorToast: false }).catch(() => null),
-      apiClient.get<any>(`/nodes`, { showErrorToast: false }).catch(() => null),
-      apiClient.get<any>(`/groups`, { showErrorToast: false }).catch(() => null),
-    ]).then(([pkgRes, nodeRes, groupRes]) => {
-      setPackages(pkgRes?.packages || (Array.isArray(pkgRes) ? pkgRes : []));
-      const list: { id: string; node_id?: string; hostname?: string }[] = nodeRes?.nodes || (Array.isArray(nodeRes) ? nodeRes : []);
-      setNodes(list.map((n) => ({ id: n.id, name: n.hostname || n.id })));
-      // Opened from a node page (?target=<node ID, UUID or hostname>): that node
-      const match = initialNode && list.find((n) =>
-        n.id === initialNode || n.node_id === initialNode || n.hostname?.toLowerCase() === initialNode.toLowerCase());
-      if (match) { setTargetType("device"); setTargetId(match.id); }
-      setGroups(groupRes?.groups || (Array.isArray(groupRes) ? groupRes : []));
+      apiClient.get<PackageAnswer>(`/packages`, { showErrorToast: false }).catch(() => null),
+      apiClient.get<GroupAnswer>(`/groups`, { showErrorToast: false }).catch(() => null),
+      // the first nodes and the count; opened from a node page (?target=<UUID, node ID or hostname>): that node
+      apiClient.get<PickAnswer>(initialNode ? `/nodes/pick?id=${encodeURIComponent(initialNode)}` : `/nodes/pick?limit=${PICK_LIMIT}`,
+        { showErrorToast: false }).catch(() => null),
+    ]).then(([pkgRes, groupRes, pickRes]) => {
+      if (!active) return;
+      setPackages(Array.isArray(pkgRes) ? pkgRes : pkgRes?.packages ?? []);
+      setGroups(Array.isArray(groupRes) ? groupRes : groupRes?.groups ?? []);
+      if (pickRes) {
+        setNodeTotal(pickRes.total);
+        if (initialNode && pickRes.nodes[0]) {
+          const option = nodeOption(pickRes.nodes[0]);
+          setChosenNode(option); setTargetType("device"); setTargetId(option.id);
+        } else {
+          setNodeHits({ options: pickRes.nodes.map(nodeOption), more: Math.max(0, pickRes.matched - pickRes.nodes.length) });
+        }
+      }
     });
+    return () => { active = false; };
   }, [initialNode]);
+  const nodeOptions = chosenNode && !nodeHits.options.some((o) => o.id === chosenNode.id)
+    ? [chosenNode, ...nodeHits.options] : nodeHits.options;
+  const allCount = nodeTotal ?? 0;
 
   useEffect(() => {
     if (!packageId) return;
@@ -67,6 +112,9 @@ export function CreateJobDialog({ onClose, onCreated, initialNode }: {
   const loadingVersions = !!packageId && loaded?.packageId !== packageId;
 
   const selectedPackage = packages.find((p) => p.id === packageId);
+  // the pickers are not form fields: what is still to choose keeps the button disabled
+  const missing = ((targetType === "device" || targetType === "group") && !targetId)
+    || (jobType === "install_package" && (!packageId || !versionId));
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -128,30 +176,31 @@ export function CreateJobDialog({ onClose, onCreated, initialNode }: {
             <div role="alert" className="rounded-md border border-amber-500/50 bg-amber-500/10 p-3 text-sm">
               <p className="flex items-start gap-2 text-amber-500">
                 <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                {t("jobsPage.create.allWarning", { count: nodes.length })}
+                {t("jobsPage.create.allWarning", { count: allCount })}
               </p>
               <label className="mt-2 flex items-center gap-2">
                 <input type="checkbox" checked={allConfirmed} onChange={(e) => setAllConfirmed(e.target.checked)} />
-                {t("jobsPage.create.allConfirm", { count: nodes.length })}
+                {t("jobsPage.create.allConfirm", { count: allCount })}
               </label>
             </div>
           )}
           {targetType === "device" && (
             <div>
-              <Label htmlFor="job-device">{t("jobsPage.create.selectDevice")}</Label>
-              <select id="job-device" value={targetId} onChange={(e) => setTargetId(e.target.value)} className={field} required>
-                <option value="">{t("jobsPage.create.chooseDevice")}</option>
-                {nodes.map((n) => (<option key={n.id} value={n.id}>{n.name}</option>))}
-              </select>
+              <Label>{t("jobsPage.create.selectDevice")}</Label>
+              <div className="mt-1" data-testid="job-device">
+                <SearchSelect options={nodeOptions} value={targetId || null} label={t("jobsPage.create.selectDevice")}
+                  placeholder={t("jobsPage.create.searchDevice")} onQuery={searchNodes} more={nodeHits.more}
+                  onChange={(id) => { setTargetId(id ?? ""); setChosenNode(id ? nodeOptions.find((o) => o.id === id) ?? null : null); if (!id) searchNodes(""); }} />
+              </div>
             </div>
           )}
           {targetType === "group" && (
             <div>
-              <Label htmlFor="job-group">{t("jobsPage.create.selectGroup")}</Label>
-              <select id="job-group" value={targetId} onChange={(e) => setTargetId(e.target.value)} className={field} required>
-                <option value="">{t("jobsPage.create.chooseGroup")}</option>
-                {groups.map((g) => (<option key={g.id} value={g.id}>{g.name}</option>))}
-              </select>
+              <Label>{t("jobsPage.create.selectGroup")}</Label>
+              <div className="mt-1" data-testid="job-group">
+                <SearchSelect options={groupOptions(groups)} value={targetId || null} label={t("jobsPage.create.selectGroup")}
+                  placeholder={t("jobsPage.create.searchGroup")} onChange={(id) => setTargetId(id ?? "")} />
+              </div>
             </div>
           )}
           {jobType === "run" ? (
@@ -163,11 +212,12 @@ export function CreateJobDialog({ onClose, onCreated, initialNode }: {
           ) : (
             <>
               <div>
-                <Label htmlFor="job-package">{t("jobsPage.create.package")}</Label>
-                <select id="job-package" value={packageId} onChange={(e) => { setPackageId(e.target.value); setVersionId(""); }} className={field} required>
-                  <option value="">{t("jobsPage.create.choosePackage")}</option>
-                  {packages.map((p) => (<option key={p.id} value={p.id}>{p.name}</option>))}
-                </select>
+                <Label>{t("jobsPage.create.package")}</Label>
+                <div className="mt-1" data-testid="job-package">
+                  <SearchSelect options={packages.map((p) => ({ id: p.id, label: p.displayName || p.name, hint: p.displayName && p.displayName !== p.name ? p.name : undefined }))}
+                    value={packageId || null} label={t("jobsPage.create.package")} placeholder={t("jobsPage.create.searchPackage")}
+                    onChange={(id) => { setPackageId(id ?? ""); setVersionId(""); }} />
+                </div>
               </div>
               {packageId && (
                 <div>
@@ -189,7 +239,7 @@ export function CreateJobDialog({ onClose, onCreated, initialNode }: {
           {error && <p className="text-sm text-red-500">{error}</p>}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-            <Button type="submit" disabled={saving || (targetType === "all" && !allConfirmed)
+            <Button type="submit" disabled={saving || missing || (targetType === "all" && !allConfirmed)
               || (jobType === "install_package" && (!packageId || !versionId || versions.length === 0))}>
               {saving ? t("jobsPage.create.creating") : t("jobsPage.create.submit")}
             </Button>

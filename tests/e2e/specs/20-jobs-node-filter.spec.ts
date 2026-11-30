@@ -28,6 +28,6 @@ test('jobs page filtered by node, node count, and Start job preselects the node'
   await expect(page.locator('tbody tr')).toHaveCount(2);
 
   await page.goto(`/jobs?target=${hostname}`, { waitUntil: 'domcontentloaded' });
-  const deviceSelect = page.locator('select').filter({ has: page.locator(`option[value="${node.id}"]`) });
-  await expect(deviceSelect).toHaveValue(node.id);
+  // the New job dialog starts with that node (found on the server by ?id=, not in a list of every node)
+  await expect(page.getByRole('dialog').getByTestId('job-device')).toContainText(hostname);
 });

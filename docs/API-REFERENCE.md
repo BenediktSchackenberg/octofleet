@@ -67,6 +67,7 @@ To obtain a JWT token, use the login endpoint. API keys are configured via envir
 | GET | `/api/v1/nodes` | API Key | List all nodes (`unassigned=true`: without a group; `group_id`: of one group), ordered by hostname (case-insensitive), then node ID; each with `health_status` and `alert_count` from its fired critical/warning alerts, and `status` by last contact: `online` (within 5 minutes), `away` (within an hour), `offline` – the rule of the dashboard's node counts; `tags`: the node's tags (`id`, `name`, `color`) |
 | GET | `/api/v1/nodes/tree` | API Key | Node tree view (hierarchical); `?view=summary`: counts per group → OS family → release with the node IDs per release, as used by Fleet → Nodes |
 | GET | `/api/v1/nodes/search` | API Key | Search nodes |
+| GET | `/api/v1/nodes/pick?q=&limit=20` / `?id=` | JWT (`nodes:read`) | Nodes for a picker: at most `limit` (1-50) whose hostname or node ID contains every word of `q`, by hostname, with `matched` (how many match) and `total` (all nodes); `id` (UUID, node ID or hostname) returns that node. The *New job* dialog searches with it instead of loading every node |
 | GET | `/api/v1/nodes/os-distribution` | API Key | OS distribution summary |
 | GET | `/api/v1/nodes/{node_id}` | API Key | Get node details |
 | GET | `/api/v1/nodes/{node_id}/history` | API Key | Node inventory history |
