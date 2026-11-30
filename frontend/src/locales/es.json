@@ -1687,6 +1687,8 @@
       "user": "Usuario"
     },
     "performance": {
+      "cpuPeak": "Pico de CPU",
+      "memoryPeak": "Pico de RAM",
       "cpuRamLive": "CPU y RAM en vivo",
       "cpuRamHistory": "Historial de CPU y RAM",
       "rangeLive": "Uso en tiempo real (últimos 5 minutos)",
@@ -1703,7 +1705,7 @@
       "lastHeartbeat": "Último: {time}",
       "retry": "Intento #{count}",
       "reconnectNow": "Reconectar ahora",
-      "waking": "Despertando al agente: los procesos y los registros de eventos llegan en pocos segundos. Mientras nadie mira, los agentes solo envían valores de CPU, memoria y disco (cada 5 minutos, salvo que un perfil de supervisión indique otra cosa).",
+      "waking": "Despertando al agente: los procesos y los registros de eventos llegan en pocos segundos. Mientras nadie mira, los agentes solo envían valores de CPU, memoria y disco (cada minuto, con el promedio y el pico de mediciones cada 5 s, salvo que un perfil de supervisión indique otra cosa).",
       "connectingStream": "Conectando a la transmisión en vivo...",
       "totalTransferred": "Total transferido",
       "recentLogs": "Logs recientes",

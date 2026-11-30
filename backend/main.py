@@ -186,6 +186,10 @@ async def lifespan(app: FastAPI):
         # the live view's process details (command line, hosted services): nullable, no rewrite
         await conn.execute("ALTER TABLE node_processes ADD COLUMN IF NOT EXISTS command_line text")
         await conn.execute("ALTER TABLE node_processes ADD COLUMN IF NOT EXISTS services text[]")
+        # the peaks of the agent's samples between two reports (nullable: older agents and the Linux agent
+        # send none; TimescaleDB adds nullable columns to compressed hypertables without a rewrite)
+        await conn.execute("ALTER TABLE node_metrics ADD COLUMN IF NOT EXISTS cpu_max real")
+        await conn.execute("ALTER TABLE node_metrics ADD COLUMN IF NOT EXISTS ram_max real")
     await ensure_patches_schema(db_pool)
     await password_policy.ensure_schema(db_pool)
     await vulnerability.ensure_schema(db_pool)
@@ -2904,12 +2908,14 @@ async def receive_live_data(request: Request, data: Dict[str, Any], db: asyncpg.
         metrics = data.get("metrics", {})
         if metrics:
             await conn.execute("""
-                INSERT INTO node_metrics (time, node_id, cpu_percent, ram_percent, disk_percent)
-                VALUES ($1, $2, $3, $4, $5)
-            """, now, node_uuid, 
+                INSERT INTO node_metrics (time, node_id, cpu_percent, ram_percent, disk_percent, cpu_max, ram_max)
+                VALUES ($1, $2, $3, $4, $5, $6, $7)
+            """, now, node_uuid,
                 metrics.get("cpuPercent"),
                 metrics.get("memoryPercent"),
-                metrics.get("diskPercent")
+                metrics.get("diskPercent"),
+                _percent(metrics.get("cpuMaxPercent")),
+                _percent(metrics.get("memoryMaxPercent")),
             )
         
         # Store processes: the push's list replaces the node's previous one. The live view and the
@@ -2980,6 +2986,13 @@ async def receive_live_data(request: Request, data: Dict[str, Any], db: asyncpg.
         }
 
 
+def _percent(value):
+    """A percentage from an agent: a number from 0 to 100, else None (never trusted as is)"""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value) if 0 <= value <= 100 else None
+
+
 @app.get("/api/v1/nodes/{node_id}/metrics/history", dependencies=[Depends(require_user_permission("nodes:read"))])
 async def get_metrics_history(
     node_id: str, 
@@ -3024,6 +3037,9 @@ async def get_metrics_history(
                 time_bucket('{bucket}', time) as bucket,
                 AVG(cpu_percent) as cpu,
                 AVG(ram_percent) as memory,
+                -- the peak in the bucket: the agents' sampled maximum, else (older agents, Linux) the highest value
+                MAX(COALESCE(cpu_max, cpu_percent)) as cpu_max,
+                MAX(COALESCE(ram_max, ram_percent)) as memory_max,
                 AVG(disk_percent) as disk,
                 AVG(network_in_mb) as net_in,
                 AVG(network_out_mb) as net_out
@@ -3044,6 +3060,8 @@ async def get_metrics_history(
                     "timestamp": row['bucket'].isoformat(),
                     "cpu": round(row['cpu'], 1) if row['cpu'] else None,
                     "memory": round(row['memory'], 1) if row['memory'] else None,
+                    "cpuMax": round(row['cpu_max'], 1) if row['cpu_max'] is not None else None,
+                    "memoryMax": round(row['memory_max'], 1) if row['memory_max'] is not None else None,
                     "disk": round(row['disk'], 1) if row['disk'] else None,
                     "netIn": round(row['net_in'], 2) if row['net_in'] else None,
                     "netOut": round(row['net_out'], 2) if row['net_out'] else None
