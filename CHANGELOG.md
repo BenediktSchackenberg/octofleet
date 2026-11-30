@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-11-30
+
 ### Added
 - **LAPS on the node's Security tab.** The Windows agent reads which LAPS manages the local administrator password from the registry only (no WMI, no PowerShell, never a password): Windows LAPS from Intune/MDM, Group Policy or the local configuration - the first of these with a value wins, as Windows LAPS does it - or legacy Microsoft LAPS (`AdmPwdEnabled`, and whether its client side extension is installed). The Security tab shows *Windows LAPS (Active Directory)*, *Windows LAPS (Microsoft Entra ID)*, *Windows LAPS policy, backup off*, *Legacy LAPS* or *Not configured*, where the policy comes from, the managed account, password age, complexity and length (or passphrase), AD encryption and history, DSRM backup and what happens after the password was used, with Windows LAPS' defaults marked as such; when a legacy policy is set as well it says that Windows LAPS ignores it. Stored in the new column `security_current.laps` (`GET /api/v1/inventory/security/{node_id}` returns `laps`). The CIS templates of *Configuration baselines* check that a Windows LAPS password backup is set by Group Policy. Needs the Windows agent from this release.
 - **Events: *Hide Octofleet agent processes*.** A filter next to *Include service logons* (off by default, in the URL as `hide_agent=1`; API `hide_agent_processes`, also for the export) leaves out the processes the Windows agent started itself and the ones they started (marked *Octofleet agent*), so a look at a server's process starts is not mostly the agent's inventory. Same plan and speed for the first page on 2.76 million events.
