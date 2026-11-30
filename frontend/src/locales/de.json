@@ -2703,7 +2703,12 @@
     "treeHint": "Untergruppen stehen unter ihrer übergeordneten Gruppe. Eine Gruppe enthält die Nodes ihrer Untergruppen; Gruppen lassen sich höchstens 3 Ebenen tief verschachteln.",
     "searchGroups": "Gruppen durchsuchen",
     "noMatch": "Keine Gruppe passt zur Suche.",
-    "inPath": "in {path}"
+    "inPath": "in {path}",
+    "groupsSection": "Gruppen ({count})",
+    "tagsSection": "Tags ({count})",
+    "edit": "{name} bearbeiten",
+    "delete": "{name} löschen",
+    "deleted": "Gruppe \"{name}\" gelöscht."
   },
   "groupDetail": {
     "saveFailed": "Die Gruppe konnte nicht gespeichert werden.",
@@ -2769,7 +2774,16 @@
     "addSubgroup": "Untergruppe hinzufügen",
     "deleteSubgroups": "Ihre {count} Untergruppen wandern auf die oberste Ebene.",
     "directSince": "Direkt, hinzugefügt {date}",
-    "viaGroups": "Über {groups}"
+    "viaGroups": "Über {groups}",
+    "createdOn": "angelegt {date}",
+    "editRule": "Regel bearbeiten",
+    "noSubgroups": "Keine Untergruppen.",
+    "membersCount": "Mitglieder ({count})",
+    "noMembersDynamic": "Kein Node passt auf die Regel.",
+    "noMembersStatic": "Noch keine Mitglieder - Geräte hinzufügen oder Nodes in der Nodes-Liste auswählen.",
+    "added": "Hinzugefügt",
+    "removeMember": "{name} aus der Gruppe entfernen",
+    "allGroups": "Alle Gruppen"
   },
   "addDevices": {
     "button": "Geräte hinzufügen",
@@ -2783,7 +2797,8 @@
     "submitOne": "{count} Gerät hinzufügen",
     "failed": "Fehler: {error}",
     "unknownError": "Unbekannter Fehler",
-    "networkError": "Netzwerkfehler: {error}"
+    "networkError": "Netzwerkfehler: {error}",
+    "selected": "ausgewählt"
   },
   "deploymentsPage": {
     "title": "Deployments",
