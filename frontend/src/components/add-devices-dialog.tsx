@@ -12,7 +12,6 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { Badge } from "@/components/ui/badge";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n-context";
 import { Check, Laptop, Server } from "lucide-react";

@@ -74,7 +74,6 @@ export default function GroupDetailPage() {
   const [editing, setEditing] = useState(false);
   const [creatingChild, setCreatingChild] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [evaluating, setEvaluating] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 

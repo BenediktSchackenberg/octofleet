@@ -23,7 +23,7 @@ import {
   AreaChart,
 } from "recharts";
 import { RefreshCw, Cpu, MemoryStick, HardDrive, Network, Wifi, WifiOff, Play, Pause, Trash2, Search, BarChart3, ScrollText, Cog, Bot, Zap } from "lucide-react";
-import { INLINE_ICON, ColorDot } from "@/components/ui/inline-icon";
+import { INLINE_ICON } from "@/components/ui/inline-icon";
 import { API_BASE } from '@/lib/api-config';
 import { formatDateTime, formatTime } from "@/lib/format";
 
