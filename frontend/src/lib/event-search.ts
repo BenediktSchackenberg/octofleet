@@ -40,6 +40,8 @@ export interface EventFilters {
   from: string;             // custom range, local "YYYY-MM-DDTHH:mm"
   to: string;
   serviceLogons: boolean;
+  /** leave out the processes the Windows agent started itself (metadata.started_by) */
+  hideAgentProcesses: boolean;
   eventIds: string;         // "1000, 1001"; empty: all
 }
 
@@ -83,7 +85,7 @@ export function normalizeEventIds(value: string): string {
 
 export const EMPTY_FILTERS: EventFilters = {
   q: "", sources: [], type: "", severities: [], node: "", range: DEFAULT_RANGE, from: "", to: "", serviceLogons: false,
-  eventIds: "",
+  hideAgentProcesses: false, eventIds: "",
 };
 
 function list<T extends string>(value: string | null, allowed: readonly T[]): T[] {
@@ -103,6 +105,7 @@ export function filtersFromParams(params: URLSearchParams): EventFilters {
     from: params.get("from") || "",
     to: params.get("to") || "",
     serviceLogons: params.get("service_logons") === "1",
+    hideAgentProcesses: params.get("hide_agent") === "1",
     eventIds: normalizeEventIds(params.get("event_id") || ""),
   };
 }
@@ -119,6 +122,7 @@ export function filtersToParams(f: EventFilters, base?: URLSearchParams): URLSea
   set("from", f.range === "custom" ? f.from : "");
   set("to", f.range === "custom" ? f.to : "");
   set("service_logons", f.serviceLogons ? "1" : "");
+  set("hide_agent", f.hideAgentProcesses ? "1" : "");
   set("event_id", normalizeEventIds(f.eventIds));
   return p;
 }
@@ -154,6 +158,7 @@ export function apiQuery(f: EventFilters, opts: { cursor?: string | null; limit?
     p.set("until", now.toISOString());
   }
   if (f.serviceLogons) p.set("service_logons", "true");
+  if (f.hideAgentProcesses) p.set("hide_agent_processes", "true");
   const ids = normalizeEventIds(f.eventIds);
   if (ids) p.set("event_id", ids);
   if (opts.cursor) p.set("cursor", opts.cursor);

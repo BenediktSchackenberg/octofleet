@@ -3288,6 +3288,8 @@
     "highAndAbove": "High and above",
     "serviceLogons": "Include service logons",
     "serviceLogonsHelp": "Logons of SYSTEM, LOCAL SERVICE and NETWORK SERVICE as a service (4624 logon type 5) and their special privileges (4672): about 1,900 rows a day per Windows server, left out unless this is on.",
+    "hideAgentProcesses": "Hide Octofleet agent processes",
+    "hideAgentProcessesHelp": "Leave out the processes the Windows agent started itself (its inventory runs short PowerShell processes) and the processes they started - marked \"Octofleet agent\" in the list.",
     "searching": "Searching...",
     "cancelled": "Search cancelled.",
     "loadFailed": "The events could not be loaded.",

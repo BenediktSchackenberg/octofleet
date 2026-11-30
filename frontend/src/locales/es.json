@@ -3288,6 +3288,8 @@
     "highAndAbove": "Alta o superior",
     "serviceLogons": "Incluir inicios de sesión de servicios",
     "serviceLogonsHelp": "Inicios de sesión de SYSTEM, LOCAL SERVICE y NETWORK SERVICE como servicio (4624 tipo 5) y sus privilegios especiales (4672): unas 1.900 filas al día por servidor Windows, ocultas salvo que esto esté activado.",
+    "hideAgentProcesses": "Ocultar procesos del agente de Octofleet",
+    "hideAgentProcessesHelp": "Omitir los procesos que inició el propio agente de Windows (su inventario ejecuta procesos cortos de PowerShell) y los que estos iniciaron - marcados con \"Octofleet agent\" en la lista.",
     "searching": "Buscando...",
     "cancelled": "Búsqueda cancelada.",
     "loadFailed": "No se pudieron cargar los eventos.",

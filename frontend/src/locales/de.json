@@ -3288,6 +3288,8 @@
     "highAndAbove": "Hoch und höher",
     "serviceLogons": "Dienstanmeldungen einbeziehen",
     "serviceLogonsHelp": "Anmeldungen von SYSTEM, LOCAL SERVICE und NETWORK SERVICE als Dienst (4624 Anmeldetyp 5) und ihre besonderen Rechte (4672): etwa 1.900 Zeilen pro Tag und Windows-Server, ausgeblendet, solange dies aus ist.",
+    "hideAgentProcesses": "Octofleet-Agent-Prozesse ausblenden",
+    "hideAgentProcessesHelp": "Prozesse ausblenden, die der Windows-Agent selbst gestartet hat (seine Inventur startet kurze PowerShell-Prozesse), und die von ihnen gestarteten - in der Liste mit \"Octofleet agent\" markiert.",
     "searching": "Suche läuft...",
     "cancelled": "Suche abgebrochen.",
     "loadFailed": "Die Ereignisse konnten nicht geladen werden.",

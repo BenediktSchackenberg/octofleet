@@ -202,6 +202,7 @@ export function EventSearch({ fixedNode, syncUrl = false }: { fixedNode?: string
     ...filters.severities.map(sev => ({ key: `severity-${sev}`, label: t(`eventsPage.severities.${sev}`), clear: () => toggleSeverity(sev) })),
     ...(filters.eventIds ? [{ key: "event-ids", label: presetLabel(filters.eventIds) ?? `${t("eventsPage.columns.eventId")} ${filters.eventIds.replace(/,/g, ", ")}`, clear: () => update({ eventIds: "" }) }] : []),
     ...(filters.serviceLogons ? [{ key: "service-logons", label: t("eventsPage.serviceLogons"), clear: () => update({ serviceLogons: false }) }] : []),
+    ...(filters.hideAgentProcesses ? [{ key: "hide-agent", label: t("eventsPage.hideAgentProcesses"), clear: () => update({ hideAgentProcesses: false }) }] : []),
   ];
 
   const events = result?.events ?? [];
@@ -363,6 +364,11 @@ export function EventSearch({ fixedNode, syncUrl = false }: { fixedNode?: string
             <input type="checkbox" checked={filters.serviceLogons} onChange={e => update({ serviceLogons: e.target.checked })}
               data-testid="events-service-logons" />
             {t("eventsPage.serviceLogons")}
+          </label>
+          <label className="flex items-center gap-1.5 text-sm text-muted-foreground" title={t("eventsPage.hideAgentProcessesHelp")}>
+            <input type="checkbox" checked={filters.hideAgentProcesses} onChange={e => update({ hideAgentProcesses: e.target.checked })}
+              data-testid="events-hide-agent" />
+            {t("eventsPage.hideAgentProcesses")}
           </label>
         </div>
           </div>
