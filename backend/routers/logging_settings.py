@@ -4,6 +4,7 @@ import uuid
 
 from fastapi import APIRouter, Depends, HTTPException
 
+import client_ip
 import logging_config
 from auth import require_user_permission
 from dependencies import get_pool
@@ -40,7 +41,7 @@ async def put_logging_setting(data: dict, user=Depends(require_user_permission("
         user_id = None
     async with pool.acquire() as conn:
         await conn.execute(
-            """INSERT INTO audit_log (user_id, action, resource_type, resource_id, details)
-               VALUES ($1, 'settings.logging', 'settings', 'logging', $2::jsonb)""",
-            user_id, json.dumps({"by": username, "before": before, "after": setting}))
+            """INSERT INTO audit_log (user_id, action, resource_type, resource_id, details, ip_address)
+               VALUES ($1, 'settings.logging', 'settings', 'logging', $2::jsonb, $3::inet)""",
+            user_id, json.dumps({"by": username, "before": before, "after": setting}), client_ip.current())
     return _answer(setting)

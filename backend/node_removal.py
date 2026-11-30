@@ -25,6 +25,7 @@ from uuid import UUID
 
 import asyncpg
 
+import client_ip
 import vulnerability_cache
 from job_types import ensure_command_types
 
@@ -92,10 +93,10 @@ def _audit_user_id(user) -> Optional[UUID]:
 
 async def _audit(conn, user, action: str, node_uuid, details: dict) -> None:
     await conn.execute(
-        """INSERT INTO audit_log (user_id, action, resource_type, resource_id, details)
-           VALUES ($1, $2, 'node', $3, $4::jsonb)""",
+        """INSERT INTO audit_log (user_id, action, resource_type, resource_id, details, ip_address)
+           VALUES ($1, $2, 'node', $3, $4::jsonb, $5::inet)""",
         _audit_user_id(user), action, str(node_uuid),
-        json.dumps({"by": getattr(user, "username", None) or "system", **details}),
+        json.dumps({"by": getattr(user, "username", None) or "system", **details}), client_ip.current(),
     )
 
 

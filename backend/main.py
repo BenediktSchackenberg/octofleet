@@ -63,6 +63,7 @@ from reportlab.platypus import (
 import agent_wait
 import alert_notify
 import audit_query
+import client_ip
 import event_counts
 import event_recurring
 import event_search
@@ -339,6 +340,8 @@ app.add_middleware(
     # downloads fetched by the UI (exports) name their file in this header
     expose_headers=["Content-Disposition"],
 )
+# The client address of each request for the audit log (TRUSTED_PROXIES, client_ip.py)
+app.add_middleware(client_ip.ClientIpMiddleware)
 
 # Agent activity tracking middleware
 import re as _re
@@ -1948,7 +1951,7 @@ async def log_audit(
         resource_type,
         resource_id,
         json.dumps(details) if details else None,
-        ip_address
+        client_ip.current() or ip_address
     )
 
 

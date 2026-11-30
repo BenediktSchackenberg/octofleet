@@ -10,6 +10,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
 
 import agent_wait
+import client_ip
 from auth import require_permission
 from dependencies import API_KEY, _active_access_token, db_pool, require_scope, verify_api_key
 from screen_session import ScreenSessionState, screen_session_manager
@@ -55,11 +56,11 @@ async def log_audit(pool, action: str, user_id: str = None, resource_type: str =
     try:
         async with pool.acquire() as conn:
             await conn.execute(
-                """INSERT INTO audit_log (user_id, action, resource_type, resource_id, details)
-                   VALUES ($1, $2, $3, $4, $5)""",
+                """INSERT INTO audit_log (user_id, action, resource_type, resource_id, details, ip_address)
+                   VALUES ($1, $2, $3, $4, $5, $6::inet)""",
                 UUID(user_id) if user_id and user_id != "system" else None,
                 action, resource_type, resource_id,
-                _json.dumps(details) if details else None
+                _json.dumps(details) if details else None, client_ip.current()
             )
     except Exception as e:
         logger.warning(f"Failed to log audit event: {e}")

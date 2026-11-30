@@ -371,13 +371,16 @@ def get_pool():
 # ============== Audit Logging ==============
 
 async def log_audit(conn, user_id, action: str, resource_type: str, resource_id: str = None, details: dict = None, ip: str = None):
-    """Write a row into audit_log."""
+    """Write a row into audit_log. The address is the client of the current request (client_ip.py: behind
+    a trusted proxy the forwarded client); `ip`, which callers pass as the direct peer, only outside one."""
     import json as _json
+
+    import client_ip
     await conn.execute(
         """INSERT INTO audit_log (user_id, action, resource_type, resource_id, details, ip_address)
-           VALUES ($1, $2, $3, $4, $5::jsonb, $6)""",
+           VALUES ($1, $2, $3, $4, $5::jsonb, $6::inet)""",
         user_id, action, resource_type, resource_id,
-        _json.dumps(details) if details else None, ip
+        _json.dumps(details) if details else None, client_ip.current() or ip
     )
 
 
