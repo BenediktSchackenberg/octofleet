@@ -147,6 +147,17 @@ class CurrentUser:
         return permission in self.permissions or f"{resource}:*" in self.permissions
 
 
+async def revoke_user_sessions(conn, user_id: UUID):
+    """Use in the same transaction as a role assignment change."""
+    await conn.execute("UPDATE users SET session_version = session_version + 1 WHERE id = $1", user_id)
+
+
+async def revoke_role_sessions(conn, role_id: UUID):
+    """Invalidate permission snapshots before changing or deleting a role."""
+    await conn.execute("""UPDATE users SET session_version = session_version + 1
+                          WHERE id IN (SELECT user_id FROM user_roles WHERE role_id = $1)""", role_id)
+
+
 async def get_current_user(
     request: Request,
     credentials: HTTPAuthorizationCredentials = Depends(security)

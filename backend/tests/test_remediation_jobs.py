@@ -377,7 +377,16 @@ class RemediationDatabaseTests(unittest.IsolatedAsyncioTestCase):
         with mock.patch.object(router, "get_pool", return_value=self.pool):
             self.assertEqual((await router.get_pending_remediation_jobs("win-remed-1"))["count"], 0)
             self.assertEqual(await remediation.approve_remediation_jobs(self.pool, [job["id"]], "admin"), 1)
-            polled = await router.get_pending_remediation_jobs("win-remed-1")
+            async with self.pool.acquire() as conn:
+                await conn.execute("UPDATE remediation_rules SET maintenance_window_only = true")
+            with mock.patch.object(router, "is_in_maintenance_window", mock.AsyncMock(return_value=False)):
+                self.assertEqual((await router.get_pending_remediation_jobs("win-remed-1"))["count"], 0)
+            async with self.pool.acquire() as conn:
+                self.assertEqual(await conn.fetchval("SELECT status FROM remediation_jobs WHERE id = $1", job["id"]),
+                                 "approved")
+            with mock.patch.object(router, "is_in_maintenance_window", mock.AsyncMock(return_value=True)):
+                polled = await router.get_pending_remediation_jobs("win-remed-1")
+                self.assertEqual((await router.get_pending_remediation_jobs("win-remed-1"))["count"], 0)
         self.assertEqual(polled["count"], 1)
         self.assertEqual(polled["jobs"][0]["cveIds"], ["CVE-2026-0002", "CVE-2026-0001", "CVE-2026-0003",
                                                        "CVE-2026-0004"])

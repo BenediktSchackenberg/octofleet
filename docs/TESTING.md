@@ -32,6 +32,17 @@ connection-local temporary tables and cover kernel image flavours and exact node
 membership. `.github/workflows/regressions.yml` runs both suites on pull requests;
 the Windows workflow runs TPM schema, security values, LAPS and event-log checks.
 
+Security regressions include real database transactions for role editing and assignment,
+administrator account protection, and revocation of existing HTTP, SSE and WebSocket tokens
+(`backend/tests/test_role_security.py`). The remediation database test verifies that jobs stay
+unclaimed until both approval and the required maintenance window allow execution.
+
+On Windows, `dotnet run --project tests/OctofleetAgent.KeyProtection.Tests -c Release` checks
+the agent folder's in-memory ACL policy and DPAPI round trips with synthetic keys. It neither
+opens production configuration files nor changes filesystem permissions. The Windows workflow
+runs this check automatically; cross-account decryption and installer ACL application still
+require a separate installation test.
+
 The combined PR review and its validation limits are recorded in
 [PR-REVIEW-2026-11-30.md](PR-REVIEW-2026-11-30.md).
 

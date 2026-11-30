@@ -23,6 +23,7 @@ on:
       - 'installer/Build-Release.ps1'
       - 'installer/**'
       - 'tests/OctofleetAgent.Installer.Tests/**'
+      - 'tests/OctofleetAgent.KeyProtection.Tests/**'
       - 'scripts/Uninstall-OctofleetAgent.ps1'
       - '.github/workflows/*release.yml'
       - '.github/workflows/windows-tests.yml'
@@ -47,6 +48,7 @@ on:
       - 'installer/Build-Release.ps1'
       - 'installer/**'
       - 'tests/OctofleetAgent.Installer.Tests/**'
+      - 'tests/OctofleetAgent.KeyProtection.Tests/**'
       - 'scripts/Uninstall-OctofleetAgent.ps1'
       - '.github/workflows/*release.yml'
       - '.github/workflows/windows-tests.yml'
@@ -65,6 +67,8 @@ jobs:
         run: dotnet run --project tests/OctofleetAgent.Inventory.Tests -c Release
       - name: Test security inventory value conversion
         run: dotnet run --project tests/OctofleetAgent.SecurityProbes.Tests -c Release
+      - name: Test agent key encryption and config access rules
+        run: dotnet run --project tests/OctofleetAgent.KeyProtection.Tests -c Release
       - name: Test LAPS policy precedence
         run: dotnet run --project tests/OctofleetAgent.Laps.Tests -c Release
       - name: Test Security event filtering and process origin
