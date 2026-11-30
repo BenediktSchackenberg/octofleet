@@ -266,7 +266,7 @@ services:
 
 ### Persistent Data
 
-Database data is stored in the `postgres_data` Docker volume. To back up:
+Database data is stored in the `postgres_data` Docker volume; files uploaded to or cached in the software repository (*Deploy -> Repository*) in `repo_data` (`/data/repo` in the backend, `REPO_BASE_PATH`). To back up the database:
 
 ```bash
 docker exec octofleet-inventory-db pg_dump -U octofleet inventory > backup.sql

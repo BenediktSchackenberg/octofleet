@@ -62,6 +62,8 @@ services:
       - ./Install-OctofleetAgent.ps1:/app/static/Install-OctofleetAgent.ps1:ro
       - ./agent-releases:/app/agent-releases:ro
       - ./linux-agent:/app/static/linux-agent:ro
+      # files uploaded to or cached in the software repository (Deploy -> Repository)
+      - repo_data:/data/repo
     ports:
       - "8080:8080"
     depends_on:
@@ -95,6 +97,8 @@ services:
 
 volumes:
   postgres_data:
+    driver: local
+  repo_data:
     driver: local
 
 networks:

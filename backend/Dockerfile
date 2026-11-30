@@ -15,8 +15,10 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
 
 # Create non-root user
+# /data/repo: the software repository's files (a volume in docker-compose.yml takes this owner)
 RUN useradd --create-home --shell /bin/bash appuser && \
-    chown -R appuser:appuser /app
+    mkdir -p /data/repo && \
+    chown -R appuser:appuser /app /data/repo
 USER appuser
 
 # Expose port

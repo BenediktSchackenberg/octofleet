@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **No fallback JWT secret.** Two routers (nodes, SQL Server) signed and checked tokens with a fixed secret from the source code if importing the configured one failed. They now use only the configured secret; the pending-node approval takes the approving user from the permission check instead of decoding the token a second time. A unit test fails on any secret assigned a literal or read from the environment with a literal default.
 
 ### Fixed
-- **Repository upload.** *Upload* on the repository page sent the file as JSON (`{}`), which the server refused; it now sends `multipart/form-data`.
+- **Repository upload.** *Upload* on the repository page sent the file as JSON (`{}`), which the server refused; it now sends `multipart/form-data`. The server could not store any file either: it writes to `/data/repo`, which the backend image did not have and its user could not create (500). The image now creates it, and `docker-compose.yml` keeps the files in a new volume `repo_data`. The file's name as sent is cut to its last part (a name like `../../x` was joined into the storage path).
 
 ## [0.9.1] - 2026-11-30
 
