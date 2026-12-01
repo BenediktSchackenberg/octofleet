@@ -1905,6 +1905,23 @@
     "protocol": "Protocol",
     "address": "Address"
   },
+  "securitySettings": {
+    "title": "Security settings",
+    "description": "Password policy for local accounts. Changes apply to new passwords and future sign-ins.",
+    "policyTitle": "Password policy",
+    "loadError": "Could not load the password policy",
+    "saved": "Password policy saved",
+    "saveError": "Could not save the password policy",
+    "noPermission": "You may not change the security settings.",
+    "minLength": "Minimum characters (12-72)",
+    "require_uppercase": "Require an uppercase letter",
+    "require_lowercase": "Require a lowercase letter",
+    "require_digit": "Require a digit",
+    "require_symbol": "Require a symbol",
+    "maxAge": "Maximum age in days (blank means no expiry)",
+    "history": "Previous passwords to block (0-10)",
+    "save": "Save policy"
+  },
   "widgets": {
     "loadFailed": "Failed to load",
     "export": {

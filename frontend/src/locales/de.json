@@ -1905,6 +1905,23 @@
     "protocol": "Protokoll",
     "address": "Adresse"
   },
+  "securitySettings": {
+    "title": "Sicherheitseinstellungen",
+    "description": "Kennwortrichtlinie für lokale Konten. Änderungen gelten für neue Kennwörter und künftige Anmeldungen.",
+    "policyTitle": "Kennwortrichtlinie",
+    "loadError": "Die Kennwortrichtlinie konnte nicht geladen werden",
+    "saved": "Kennwortrichtlinie gespeichert",
+    "saveError": "Die Kennwortrichtlinie konnte nicht gespeichert werden",
+    "noPermission": "Du darfst die Sicherheitseinstellungen nicht ändern.",
+    "minLength": "Mindestanzahl Zeichen (12-72)",
+    "require_uppercase": "Großbuchstabe erforderlich",
+    "require_lowercase": "Kleinbuchstabe erforderlich",
+    "require_digit": "Ziffer erforderlich",
+    "require_symbol": "Sonderzeichen erforderlich",
+    "maxAge": "Höchstalter in Tagen (leer: läuft nicht ab)",
+    "history": "Gesperrte frühere Kennwörter (0-10)",
+    "save": "Richtlinie speichern"
+  },
   "widgets": {
     "loadFailed": "Laden fehlgeschlagen",
     "export": {

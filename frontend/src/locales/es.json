@@ -1905,6 +1905,23 @@
     "protocol": "Protocolo",
     "address": "Dirección"
   },
+  "securitySettings": {
+    "title": "Configuración de seguridad",
+    "description": "Directiva de contraseñas para cuentas locales. Los cambios se aplican a contraseñas nuevas e inicios de sesión futuros.",
+    "policyTitle": "Directiva de contraseñas",
+    "loadError": "No se pudo cargar la directiva de contraseñas",
+    "saved": "Directiva de contraseñas guardada",
+    "saveError": "No se pudo guardar la directiva de contraseñas",
+    "noPermission": "No puedes cambiar la configuración de seguridad.",
+    "minLength": "Mínimo de caracteres (12-72)",
+    "require_uppercase": "Exigir una mayúscula",
+    "require_lowercase": "Exigir una minúscula",
+    "require_digit": "Exigir un dígito",
+    "require_symbol": "Exigir un símbolo",
+    "maxAge": "Antigüedad máxima en días (vacío: no caduca)",
+    "history": "Contraseñas anteriores bloqueadas (0-10)",
+    "save": "Guardar directiva"
+  },
   "widgets": {
     "loadFailed": "Error al cargar",
     "export": {

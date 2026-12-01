@@ -8,6 +8,10 @@ import { useAuth } from "@/lib/auth-context";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
+import { ArrowLeft } from "lucide-react";
+import { useI18n } from "@/lib/i18n-context";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { Section } from "@/components/ui/facts";
 
 interface PasswordPolicy {
   min_length: number;
@@ -26,6 +30,8 @@ const initial: PasswordPolicy = {
 
 export default function SecuritySettingsPage() {
   const { hasPermission } = useAuth();
+  const { t } = useI18n();
+  const p = (key: string) => t(`securitySettings.${key}`);
   const [policy, setPolicy] = useState<PasswordPolicy>(initial);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -34,7 +40,7 @@ export default function SecuritySettingsPage() {
   useEffect(() => {
     if (!allowed) { setLoading(false); return; }
     apiClient.get<PasswordPolicy>("/security/password-policy", { showErrorToast: false })
-      .then(data => { if (data) setPolicy(data); else toast.error("Could not load password policy"); })
+      .then(data => { if (data) setPolicy(data); else toast.error(p("loadError")); })
       .finally(() => setLoading(false));
   }, [allowed]);
 
@@ -42,42 +48,38 @@ export default function SecuritySettingsPage() {
     setSaving(true);
     try {
       const result = await apiClient.put<PasswordPolicy>("/security/password-policy", policy, { showErrorToast: false });
-      if (result) { setPolicy(result); toast.success("Password policy saved"); }
-      else toast.error("Could not save password policy");
+      if (result) { setPolicy(result); toast.success(p("saved")); }
+      else toast.error(p("saveError"));
     } finally { setSaving(false); }
   }
 
-  if (!allowed) return <main className="p-6">You do not have permission to edit security settings.</main>;
+  if (!allowed) return <p className="p-6 text-sm text-muted-foreground">{p("noPermission")}</p>;
   return (
-    <main className="max-w-2xl p-6 space-y-6">
-      <Link href="/settings" className="text-sm text-purple-400">← Settings</Link>
-      <div>
-        <h1 className="text-2xl font-bold">Security settings</h1>
-        <p className="text-sm text-muted-foreground">Password policy for local accounts. Changes apply to new passwords and future sign-ins.</p>
+    <div className="p-6 space-y-8">
+      <div className="space-y-2">
+        <Link href="/settings" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="h-4 w-4" aria-hidden="true" />{t("settingsPage.title")}</Link>
+        <PageHeader title={p("title")} description={p("description")} />
       </div>
-      {loading ? <p>Loading…</p> : <div className="space-y-5 rounded-lg border border-zinc-800 p-5">
-        <label className="block space-y-1 text-sm">Minimum characters (12–72)
+      {loading ? <p className="text-sm text-muted-foreground">{t("common.loading")}</p> : <Section title={p("policyTitle")}><div className="max-w-xl space-y-5">
+        <label className="block space-y-1 text-sm">{p("minLength")}
           <Input type="number" min={12} max={72} value={policy.min_length}
             onChange={e => setPolicy({ ...policy, min_length: Number(e.target.value) })} />
         </label>
         {([
-          ["require_uppercase", "Require an uppercase letter"],
-          ["require_lowercase", "Require a lowercase letter"],
-          ["require_digit", "Require a digit"],
-          ["require_symbol", "Require a symbol"],
-        ] as const).map(([key, label]) => <label key={key} className="flex items-center gap-3 text-sm">
-          <Checkbox checked={policy[key]} onCheckedChange={checked => setPolicy({ ...policy, [key]: checked === true })} /> {label}
+          "require_uppercase", "require_lowercase", "require_digit", "require_symbol",
+        ] as const).map((key) => <label key={key} className="flex items-center gap-3 text-sm">
+          <Checkbox checked={policy[key]} onCheckedChange={checked => setPolicy({ ...policy, [key]: checked === true })} /> {p(key)}
         </label>)}
-        <label className="block space-y-1 text-sm">Maximum age in days (blank means no expiry)
+        <label className="block space-y-1 text-sm">{p("maxAge")}
           <Input type="number" min={1} max={3650} value={policy.max_age_days ?? ""}
             onChange={e => setPolicy({ ...policy, max_age_days: e.target.value ? Number(e.target.value) : null })} />
         </label>
-        <label className="block space-y-1 text-sm">Previous passwords to block (0–10)
+        <label className="block space-y-1 text-sm">{p("history")}
           <Input type="number" min={0} max={10} value={policy.history_count}
             onChange={e => setPolicy({ ...policy, history_count: Number(e.target.value) })} />
         </label>
-        <Button onClick={save} disabled={saving || policy.min_length < 12 || policy.min_length > 72 || policy.history_count < 0 || policy.history_count > 10}>Save policy</Button>
-      </div>}
-    </main>
+        <Button onClick={save} disabled={saving || policy.min_length < 12 || policy.min_length > 72 || policy.history_count < 0 || policy.history_count > 10}>{p("save")}</Button>
+      </div></Section>}
+    </div>
   );
 }
