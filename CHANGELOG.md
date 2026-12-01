@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - **Security overview** (`/security`): four tiles and three link cards on a fixed dark page with English-only texts became sections: open findings by severity and the activity of the last 24 hours as fact groups (each count links to its list), the most frequent event types as a table, and the set-up pages (monitoring profiles, behavior rules, auto-fix, retention) as one list; texts in en/de/es.
+- **Evidence and export** (`/security/evidence`): the shared table instead of boxes, texts in en/de/es.
 - **Access audit** (`/security/audit-log`): the shared table with paging instead of a boxed table on a fixed dark page, texts in en/de/es.
 - **Security policies** (`/security/policies`): boxes with toggle icons and a hand-made dialog became the shared table (name and description, severity and state as coloured text, version, created, *Enable*/*Disable* and delete per row) and a labelled form that reports invalid JSON in place; texts in en/de/es.
 - **Behavior rules** (`/security/rules`): rule boxes with badges became the shared table (name and description, type, severity and state as coloured text, conditions, cooldown), the form has labels and reports invalid JSON in place instead of an `alert()`, delete asks first, texts in en/de/es.

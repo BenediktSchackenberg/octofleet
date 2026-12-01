@@ -1781,6 +1781,17 @@
     "object": "Object",
     "details": "Details"
   },
+  "evidencePage": {
+    "title": "Evidence and export",
+    "description": "Records of evidence packs created for audits; each creation is in the access audit.",
+    "newExport": "New export",
+    "createError": "The export could not be created.",
+    "empty": "No evidence exports yet.",
+    "created": "Created",
+    "scope": "Scope",
+    "createdBy": "Created by",
+    "manifest": "Manifest"
+  },
   "widgets": {
     "loadFailed": "Failed to load",
     "export": {

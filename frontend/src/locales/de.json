@@ -1781,6 +1781,17 @@
     "object": "Objekt",
     "details": "Details"
   },
+  "evidencePage": {
+    "title": "Nachweise und Export",
+    "description": "Erstellte Nachweispakete für Audits; jede Erstellung steht im Zugriffsprotokoll.",
+    "newExport": "Neuer Export",
+    "createError": "Der Export konnte nicht erstellt werden.",
+    "empty": "Noch keine Nachweis-Exporte.",
+    "created": "Erstellt",
+    "scope": "Umfang",
+    "createdBy": "Erstellt von",
+    "manifest": "Manifest"
+  },
   "widgets": {
     "loadFailed": "Laden fehlgeschlagen",
     "export": {

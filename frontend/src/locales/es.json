@@ -1781,6 +1781,17 @@
     "object": "Objeto",
     "details": "Detalles"
   },
+  "evidencePage": {
+    "title": "Evidencias y exportación",
+    "description": "Registros de paquetes de evidencias creados para auditorías; cada creación figura en la auditoría de acceso.",
+    "newExport": "Nueva exportación",
+    "createError": "No se pudo crear la exportación.",
+    "empty": "Todavía no hay exportaciones de evidencias.",
+    "created": "Creada",
+    "scope": "Alcance",
+    "createdBy": "Creada por",
+    "manifest": "Manifiesto"
+  },
   "widgets": {
     "loadFailed": "Error al cargar",
     "export": {
