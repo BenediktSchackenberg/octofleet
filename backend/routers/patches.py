@@ -14,6 +14,7 @@ import agent_wait
 import linux_rules
 import node_reboot
 import patch_approval
+import patch_outcomes
 from auth import require_permission, require_user_permission
 from dependencies import get_pool, sanitize_for_postgres
 
@@ -187,6 +188,9 @@ async def ensure_schema(pool) -> None:
         # whether Windows waits for a reboot (scan), whether an update needs one (never/always/can)
         await conn.execute("ALTER TABLE node_patch_scans ADD COLUMN IF NOT EXISTS reboot_pending BOOLEAN")
         await conn.execute("ALTER TABLE node_available_updates ADD COLUMN IF NOT EXISTS reboot_behavior TEXT")
+        # the update's UpdateID: the agent finds an update that a newer one replaced by it (patch_install update_ids)
+        await conn.execute("ALTER TABLE node_available_updates ADD COLUMN IF NOT EXISTS update_id TEXT")
+        await patch_outcomes.ensure_schema(conn)
         # 'not_required' entries; counts per patch and status (catalog list, compliance)
         await conn.execute(ENTRY_STATUS_CHECK_DDL)
         await conn.execute(
@@ -370,14 +374,20 @@ async def import_patches(data: dict):
         for p in patches:
             await conn.execute("""
                 INSERT INTO node_available_updates (node_id, kb_id, title, severity, category, source,
-                                                    is_reboot_required, reboot_behavior)
-                VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8)
+                                                    is_reboot_required, reboot_behavior, update_id)
+                VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9)
             """, node_uuid, p.get("kb_id"), p.get("title", ""),
                 p.get("severity", "moderate"), p.get("category", "security"), source,
-                reboot_behavior(p) == "always", reboot_behavior(p))
+                reboot_behavior(p) == "always", reboot_behavior(p), update_id(p))
         if scan is not None:
             await record_scan(conn, node_uuid, scan, len(patches))
     return {"imported": imported, "total": len(patches), "resolved": resolved}
+
+
+def update_id(patch: dict):
+    """The update's Windows Update ID as the agent reports it (a GUID), None otherwise"""
+    value = patch.get("update_id")
+    return value if isinstance(value, str) and re.fullmatch(r"[0-9A-Fa-f-]{8,64}", value) else None
 
 
 def reboot_behavior(patch: dict):
@@ -436,11 +446,11 @@ async def get_node_approval(node_id: str):
 async def get_available_updates(node_id: str):
     """The updates the node's last successful update search found (node_id or UUID), newest first.
     `definition` marks Microsoft Defender signature updates, `approved` an update the patch catalog
-    approves (Operate -> Patches)."""
+    approves (Operate -> Patches); `update_id` is Windows Update's ID (null from agents before 0.9.50)."""
     async with get_pool().acquire() as conn:
         rows = await conn.fetch("""
             SELECT u.kb_id, u.title, u.severity, u.category, u.source, u.is_reboot_required, u.reboot_behavior,
-                   u.discovered_at,
+                   u.discovered_at, u.update_id,
                    EXISTS (SELECT 1 FROM patch_catalog c WHERE c.kb_id = u.kb_id AND c.is_approved
                                                          AND NOT COALESCE(c.is_excluded, false)) AS approved
             FROM node_available_updates u JOIN nodes n ON n.id = u.node_id
@@ -452,6 +462,32 @@ async def get_available_updates(node_id: str):
         "is_reboot_required": bool(r["is_reboot_required"]),
         "discovered_at": r["discovered_at"].isoformat() if r["discovered_at"] else None,
         "definition": is_definition_update(r["kb_id"], r["title"]),
+    } for r in rows]}
+
+
+@router.get("/api/v1/patches/install-outcomes/{node_id}", dependencies=[Depends(require_user_permission("packages:read"))])
+async def get_install_outcomes(node_id: str, limit: int = 50, offset: int = 0):
+    """What the node's update installations from Octofleet did per KB, newest first (node_id or UUID):
+    `outcome` installed / failed / already_installed / replaced (`replaced_by`) / not_offered, the
+    `installed_at` Windows reported for an earlier installation, `hresult`/`hint` of a failure, and the
+    job instance. `limit` 1-200, `offset` >= 0; 404 for an unknown node."""
+    if not 1 <= limit <= 200 or offset < 0:
+        raise HTTPException(status_code=422, detail="limit: 1-200, offset: >= 0")
+    async with get_pool().acquire() as conn:
+        node = await conn.fetchval("SELECT id FROM nodes WHERE node_id = $1 OR id::text = $1 LIMIT 1", node_id)
+        if node is None:
+            raise HTTPException(status_code=404, detail="Node not found")
+        total = await conn.fetchval("SELECT COUNT(*) FROM patch_install_outcomes WHERE node_id = $1", node)
+        rows = await conn.fetch("""
+            SELECT o.kb_id, o.outcome, o.replaced_by, o.installed_at, o.hresult, o.hint, o.recorded_at,
+                   o.instance_id::text AS instance_id, ji.job_id::text AS job_id
+            FROM patch_install_outcomes o LEFT JOIN job_instances ji ON ji.id = o.instance_id
+            WHERE o.node_id = $1 ORDER BY o.id DESC LIMIT $2 OFFSET $3
+        """, node, limit, offset)
+    return {"total": total, "outcomes": [{
+        **dict(r),
+        "installed_at": r["installed_at"].isoformat() if r["installed_at"] else None,
+        "recorded_at": r["recorded_at"].isoformat(),
     } for r in rows]}
 
 
@@ -1467,6 +1503,25 @@ async def _create_node_job(conn, node_uuid: str, name: str, command_type: str, d
     return str(job_id)
 
 
+# An update list older than this may be out of date (Windows installs and replaces updates by itself):
+# an installation then searches first (patch_install "search_first"). The node page says so too.
+STALE_SEARCH = timedelta(hours=6)
+
+
+def search_is_stale(searched_at, now: datetime) -> bool:
+    """Whether the last update search (ISO string or datetime; None = never) is older than STALE_SEARCH"""
+    if searched_at is None:
+        return True
+    if isinstance(searched_at, str):
+        try:
+            searched_at = datetime.fromisoformat(searched_at.replace("Z", "+00:00"))
+        except ValueError:
+            return True
+    if searched_at.tzinfo is None:
+        searched_at = searched_at.replace(tzinfo=timezone.utc)
+    return now - searched_at > STALE_SEARCH
+
+
 def _node_ids(data: dict) -> list:
     ids = data.get("node_ids")
     if not isinstance(ids, list) or not ids or not all(isinstance(i, str) for i in ids):
@@ -1573,7 +1628,7 @@ async def fleet_install(data: dict, request: Request):
                     conn, node_uuid, "Install approved updates", "patch_install", payload, username)})
                 continue
             available = await conn.fetch("""
-                SELECT u.kb_id, u.title FROM node_available_updates u
+                SELECT u.kb_id, u.title, u.update_id FROM node_available_updates u
                  WHERE u.node_id = $1::uuid AND u.kb_id IS NOT NULL""", node_uuid)
             wanted = [r for r in available if include_definitions or not is_definition_update(r["kb_id"], r["title"])]
             # the shared approval check (patch_approval): only approved KBs go into the payload
@@ -1582,7 +1637,10 @@ async def fleet_install(data: dict, request: Request):
             if not kb_ids:
                 skipped.append({"node": node_uuid, "reason": "not_approved" if wanted else "no pending updates"})
                 continue
-            payload = {"kb_ids": kb_ids, "timeout": 1800, **reboot}
+            payload = {"kb_ids": kb_ids, "timeout": 1800, **reboot,
+                       "update_ids": {r["kb_id"]: r["update_id"] for r in wanted if r["kb_id"] in kb_ids and r["update_id"]}}
+            if search_is_stale(row["last_search"]["at"], datetime.now(timezone.utc)):
+                payload["search_first"] = True
             jobs.append({"node": node_uuid, "job_id": await _create_node_job(
                 conn, node_uuid, "Install updates", "patch_install", payload, username)})
     return {"jobs": jobs, "skipped": skipped}

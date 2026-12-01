@@ -1,0 +1,164 @@
+using System.Text.RegularExpressions;
+
+namespace OctofleetAgent.Service;
+
+/// <summary>An update the Windows Update search offers (one row of the node's update list)</summary>
+public class PendingPatch
+{
+    public string KbId { get; set; } = "";
+    public string Title { get; set; } = "";
+    public string? Description { get; set; }
+    public string Severity { get; set; } = "moderate";
+    public string Category { get; set; } = "security";
+    public long DownloadSizeBytes { get; set; }
+    public bool IsMandatory { get; set; }
+    public string? UpdateId { get; set; }
+    /// <summary>never, always, can (may request one) or unknown</summary>
+    public string RebootBehavior { get; set; } = "unknown";
+}
+
+/// <summary>
+/// Reads Windows Update COM objects (IUpdate, passed as <c>dynamic</c>). Every property is read on its own
+/// and as a plain .NET value first: a <c>dynamic</c> expression stays <c>dynamic</c> to the end, so e.g.
+/// <c>update.Identity.UpdateID?.ToString()?[..8]</c> was bound at run time, where the range indexer on a
+/// string does not exist (RuntimeBinderException) - and the whole update was skipped. One unreadable
+/// property costs that property, never the update.
+/// </summary>
+public static class WindowsUpdateItems
+{
+    private static readonly Regex Kb = new(@"KB(\d+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>"KB5034123" from a title like "2024-01 Cumulative Update ... (KB5034123)", else null</summary>
+    public static string? ExtractKbId(string? title)
+    {
+        if (string.IsNullOrEmpty(title)) return null;
+        var match = Kb.Match(title);
+        return match.Success ? $"KB{match.Groups[1].Value}" : null;
+    }
+
+    /// <summary>
+    /// The key an update is listed and installed by: its KB, else "UPDATE-" and the first eight characters
+    /// of its UpdateID (drivers, Store apps and some Defender platform updates have no KB). Null when
+    /// neither is known.
+    /// </summary>
+    public static string? UpdateKey(string? title, string? updateId)
+    {
+        var kb = ExtractKbId(title);
+        if (kb != null) return kb;
+        if (string.IsNullOrWhiteSpace(updateId)) return null;
+        var id = updateId.Trim();
+        return $"UPDATE-{id.Substring(0, Math.Min(8, id.Length))}";
+    }
+
+    /// <summary>A property read that may throw (COM error, missing member): the fallback instead</summary>
+    public static T Read<T>(Func<T> read, T fallback, string what, Action<string>? debug = null)
+    {
+        try { return read(); }
+        catch (Exception ex)
+        {
+            debug?.Invoke($"{what} not readable: {ex.GetType().Name}: {ex.Message}");
+            return fallback;
+        }
+    }
+
+    /// <summary>A COM value as a string (null for null/DBNull)</summary>
+    public static string? Text(object? value) => value is null || value is DBNull ? null : Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>The update's UpdateID (IUpdate.Identity.UpdateID), null if unreadable</summary>
+    public static string? UpdateId(object updateObject, Action<string>? debug = null)
+    {
+        dynamic update = updateObject;
+        object? identity = Read<object?>(() => (object?)update.Identity, null, "Identity", debug);
+        if (identity is null) return null;
+        dynamic id = identity;
+        return Read(() => Text((object?)id.UpdateID), null, "UpdateID", debug);
+    }
+
+    /// <summary>The update IDs this update replaces (IUpdate.SupersededUpdateIDs), empty if unreadable</summary>
+    public static List<string> SupersededIds(object updateObject, Action<string>? debug = null)
+    {
+        dynamic update = updateObject;
+        var ids = new List<string>();
+        try
+        {
+            object? collection = (object?)update.SupersededUpdateIDs;
+            if (collection is System.Collections.IEnumerable items)
+                foreach (object? item in items)
+                    if (Text(item) is string id && id.Length > 0) ids.Add(id);
+        }
+        catch (Exception ex) { debug?.Invoke($"SupersededUpdateIDs not readable: {ex.Message}"); }
+        return ids;
+    }
+
+    /// <summary>
+    /// One update of a search result as a list row. Null only when neither a title nor an UpdateID can be
+    /// read (nothing to list or install it by).
+    /// </summary>
+    public static PendingPatch? ReadPending(object updateObject, Action<string>? debug = null)
+    {
+        dynamic update = updateObject;
+        string? rawTitle = Read(() => Text((object?)update.Title), null, "Title", debug);
+        string title = string.IsNullOrWhiteSpace(rawTitle) ? "Unknown Update" : rawTitle!;
+        void Debug(string message) => debug?.Invoke($"Update {title}: {message}");
+
+        string? updateId = UpdateId(updateObject, Debug);
+        string? key = UpdateKey(rawTitle, updateId);
+        if (key == null) return null;
+
+        string? description = Read(() => Text((object?)update.Description), null, "Description", Debug);
+
+        string severity = Read(() => Text((object?)update.MsrcSeverity), null, "MsrcSeverity", Debug)?.ToLowerInvariant() switch
+        {
+            "critical" => "critical",
+            "important" => "important",
+            "low" => "low",
+            _ => "moderate",
+        };
+
+        string category = "security";
+        try
+        {
+            object? categories = (object?)update.Categories;
+            if (categories is System.Collections.IEnumerable items)
+            {
+                foreach (object? cat in items)
+                {
+                    if (cat is null) continue;
+                    dynamic c = cat;
+                    string name = Read(() => Text((object?)c.Name), null, "category name", Debug)?.ToLowerInvariant() ?? "";
+                    if (name.Contains("driver")) { category = "driver"; break; }
+                    if (name.Contains("feature") || name.Contains("upgrade")) { category = "feature"; break; }
+                    if (name.Contains("security")) { category = "security"; break; }
+                }
+            }
+        }
+        catch (Exception ex) { Debug($"categories not readable: {ex.Message}"); }
+
+        // MaxDownloadSize is a DECIMAL in COM
+        long downloadSize = Read(() => Convert.ToInt64((object?)update.MaxDownloadSize ?? 0L, System.Globalization.CultureInfo.InvariantCulture), 0L, "MaxDownloadSize", Debug);
+        bool isMandatory = Read(() => Convert.ToBoolean((object?)update.IsMandatory ?? false), false, "IsMandatory", Debug);
+        bool autoSelect = Read(() => Convert.ToBoolean((object?)update.AutoSelectOnWebSites ?? false), false, "AutoSelectOnWebSites", Debug);
+
+        // Whether installing it needs a reboot: 0 never, 1 always, 2 can request one
+        string rebootBehavior = Read(() =>
+        {
+            object? behavior = (object?)update.InstallationBehavior;
+            if (behavior is null) return "unknown";
+            dynamic b = behavior;
+            return Convert.ToInt32((object?)b.RebootBehavior ?? -1) switch { 0 => "never", 1 => "always", 2 => "can", _ => "unknown" };
+        }, "unknown", "RebootBehavior", Debug);
+
+        return new PendingPatch
+        {
+            KbId = key,
+            Title = title,
+            Description = description,
+            Severity = severity,
+            Category = category,
+            DownloadSizeBytes = downloadSize,
+            IsMandatory = isMandatory || autoSelect,
+            UpdateId = updateId,
+            RebootBehavior = rebootBehavior,
+        };
+    }
+}

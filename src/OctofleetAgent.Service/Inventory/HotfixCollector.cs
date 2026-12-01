@@ -63,7 +63,7 @@ public static class HotfixCollector
                     {
                         KbId = hotfixId,
                         Description = obj["Description"]?.ToString(),
-                        InstalledOn = ParseDate(obj["InstalledOn"]?.ToString()),
+                        InstalledOn = HotfixDates.Parse(obj["InstalledOn"]?.ToString()),
                         InstalledBy = obj["InstalledBy"]?.ToString(),
                         Source = "WMI"
                     });
@@ -246,18 +246,5 @@ public static class HotfixCollector
         {
             return null;
         }
-    }
-
-    private static string? ParseDate(string? dateStr)
-    {
-        if (string.IsNullOrEmpty(dateStr)) return null;
-        
-        // WMI sometimes returns dates in different formats
-        if (DateTime.TryParse(dateStr, out var date))
-        {
-            return date.ToString("yyyy-MM-dd");
-        }
-        
-        return dateStr;
     }
 }

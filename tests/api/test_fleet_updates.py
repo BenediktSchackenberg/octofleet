@@ -19,7 +19,8 @@ DEFENDER = {"kb_id": "KB2267602", "title": "Security Intelligence Update for Mic
 # A KB of its own per run: the catalog approval is global and must start unapproved
 CU_KB = f"KB59{random.randint(10000, 99999)}"
 CUMULATIVE = {"kb_id": CU_KB, "title": f"2026-11 Cumulative Update for Microsoft server operating system ({CU_KB})",
-              "severity": "moderate", "category": "security", "reboot_behavior": "always"}  # moderate: counted by category
+              "severity": "moderate", "category": "security", "reboot_behavior": "always",  # moderate: counted by category
+              "update_id": "5c0de0b1-7e57-4a11-9e57-c0ffee000001"}
 
 
 def push(hostname, body):
@@ -133,6 +134,9 @@ def test_install_builds_the_payload_per_node(nodes):
     # the approved update, without the Defender signature update unless asked for
     assert w["command_data"]["kb_ids"] == [CU_KB]
     assert w["command_data"]["reboot_policy"] == "schedule"
+    # Windows Update's ID per KB (the agent tells a replaced update by it); the search is fresh: no search first
+    assert w["command_data"]["update_ids"] == {CU_KB: CUMULATIVE["update_id"]}
+    assert "search_first" not in w["command_data"]
     # the rows show the running installation
     assert row(fleet(q=tag), win)["running"] == "patch_install"
     assert row(fleet(q=tag), win)["last_job"]["id"] == jobs[win]

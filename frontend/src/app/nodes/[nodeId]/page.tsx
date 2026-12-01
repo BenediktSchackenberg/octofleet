@@ -20,11 +20,12 @@ import { PerformanceTab } from "@/components/performance-tab";
 import { NodeServices } from "@/components/node-services";
 import { NodeAppControl } from "@/components/node-app-control";
 import { NodeLaps } from "@/components/node-laps";
-import { PatchScanStatus, usePatchScan } from "@/components/patch-scan-status";
+import { PatchScanStatus, isSearchStale, usePatchScan } from "@/components/patch-scan-status";
+import { InstallOutcomes } from "@/components/install-outcomes";
 import { AvailableUpdates, UpdateRebootBadge, relevantUpdateCount, useAvailableUpdates } from "@/components/available-updates";
 import { RebootButton, useNodeRebootStatus } from "@/components/reboot-dialog";
 import { UpdateActions, useLinuxApprovedPackages } from "@/components/node-update-actions";
-import { UPDATE_COLS, installedUpdateType, resultVariant, type RebootBehavior, latestInstallEntry } from "@/lib/update-tables";
+import { UPDATE_COLS, installedUpdateType, type RebootBehavior, latestInstallEntry, groupHistory } from "@/lib/update-tables";
 import {
   Activity, ArrowLeft, Bug, CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Cog, Copy, Cpu, Crown, Download, Ellipsis, FolderTree, HeartPulse, History, LayoutDashboard, LoaderCircle, MemoryStick, Monitor, Network, Package, Play, ScrollText, Shield, SquareChevronRight, SquareTerminal, Tag, Trash2,
 } from "lucide-react";
@@ -1098,8 +1099,12 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                 selected={selectedKbs} onSelectedChange={hasPermission("jobs:create") ? setSelectedKbs : undefined}
                 actions={hasPermission("jobs:create") ? (
                   <UpdateActions os="windows" nodeUuid={node ? String(node.id) : undefined}
-                    updateCount={(availableUpdates ?? []).filter((u) => u.kb_id).length}
-                    allIds={(availableUpdates ?? []).map((u) => u.kb_id).filter((kb): kb is string => !!kb)}
+                    updateCount={(availableUpdates ?? []).filter((u) => u.kb_id && !u.definition).length}
+                    allIds={(availableUpdates ?? []).filter((u) => !u.definition).map((u) => u.kb_id).filter((kb): kb is string => !!kb)}
+                    definitionCount={(availableUpdates ?? []).filter((u) => u.kb_id && u.definition).length}
+                    updateIds={Object.fromEntries((availableUpdates ?? []).filter((u) => u.kb_id && u.update_id)
+                      .map((u) => [u.kb_id as string, u.update_id as string]))}
+                    staleSearch={isSearchStale(patchScan)}
                     rebootBehavior={Object.fromEntries((availableUpdates ?? []).filter((u) => u.kb_id)
                       .map((u) => [u.kb_id as string, (u.reboot_behavior ?? "unknown") as RebootBehavior]))}
                     rebootPending={patchScan?.reboot_pending === true}
@@ -1226,8 +1231,12 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                             <TableRow key={i}>
                               <TableCell />
                               <TableCell className="font-mono">{hf.hotfixId}</TableCell>
-                              <TableCell className="truncate" title={entry?.title}>{entry?.title || hf.description || '-'}</TableCell>
-                              <TableCell>{t(`nodeDetail.installedUpdateType.${installedUpdateType(entry?.title, hf.description)}`)}</TableCell>
+                              {/* The title from the update history (server: same KB); Windows reports only
+                                  "Update" / "Security Update" for a hotfix without a history entry */}
+                              {hf.title || entry?.title
+                                ? <TableCell className="truncate" title={hf.title || entry?.title}>{hf.title || entry?.title}</TableCell>
+                                : <TableCell className="truncate text-muted-foreground" title={t("nodeDetail.hotfixNoTitle")}>{hf.description || '-'}</TableCell>}
+                              <TableCell>{t(`nodeDetail.installedUpdateType.${installedUpdateType(hf.title || entry?.title, hf.description)}`)}</TableCell>
                               <TableCell>{formatLocalDate(hf.installedOn)}</TableCell>
                               <TableCell>
                                 <StateText tone={result?.ok === false ? "bad" : undefined}>
@@ -1257,11 +1266,16 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {hotfixes.updateHistory?.slice(0, 50).map((upd: any, i: number) => (
+                        {/* Entries without a KB that repeat with the same title, day and result (Store app
+                            updates) are one row with a count */}
+                        {groupHistory<any>(hotfixes.updateHistory ?? []).slice(0, 50).map(({ entry: upd, count }, i: number) => (
                           <TableRow key={i}>
                             <TableCell />
                             <TableCell className="font-mono">{upd.kbId || upd.kb || '-'}</TableCell>
-                            <TableCell className="truncate" title={upd.title}>{upd.title || '-'}</TableCell>
+                            <TableCell className="truncate" title={upd.title}>
+                              {upd.title || '-'}
+                              {count > 1 && <span className="ml-2 text-muted-foreground" title={t("nodeDetail.historyRepeatedHint")}>{t("nodeDetail.historyRepeated", { count })}</span>}
+                            </TableCell>
                             <TableCell>{t(`nodeDetail.installedUpdateType.${installedUpdateType(upd.title)}`)}</TableCell>
                             <TableCell>{formatDate(upd.installedOn ?? upd.installedDate)}</TableCell>
                             <TableCell>
@@ -1280,6 +1294,9 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                     </Table>
                   </>
                 )}
+                {/* What Octofleet's installations did per KB: also "already installed" / "replaced",
+                    which the Windows Update history cannot show */}
+                <InstallOutcomes nodeId={nodeId} refreshKey={updateSearchKey} />
             </Section>
             )}
           </TabsContent>

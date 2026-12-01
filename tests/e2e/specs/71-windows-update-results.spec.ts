@@ -1,0 +1,177 @@
+import { test, expect } from '@playwright/test';
+import { API_URL, getAuthHeaders } from './helpers';
+
+// Windows updates: a list older than 6 h is marked and the installation searches first; "Install
+// updates" leaves the Defender signatures out and says so; the toast after the installation is one
+// sentence, not the agent's JSON (the job output starts with the agent's header line); the job page
+// shows the same sentence with the raw output behind "Show raw"; the node's Updates tab lists what
+// the installations did (also "already installed" / "replaced").
+
+const header = '=== MAIN COMMAND ===';
+const resultObject = {
+  installed: ['KB5132999'], failed: [], reboot_required: false, error: null, search_after: 'succeeded', search_before: 'succeeded',
+  note: 'KB5130001 replaced by KB5132061; KB890830 already installed (2026-12-01)',
+  outcomes: {
+    KB5130001: { outcome: 'replaced', replaced_by: 'KB5132061', date: null },
+    KB890830: { outcome: 'already_installed', replaced_by: null, date: '2026-12-01T15:29:00Z' },
+    KB5132999: { outcome: 'installed', replaced_by: null, date: null },
+  },
+  details: { KB5132999: { result_code: 2, hresult: '0x00000000', source: 'installer', hint: null } },
+};
+const output = `${header}\n${JSON.stringify(resultObject)}\n`;
+const sentence = '1 update installed: KB5132999; KB890830 already installed; KB5130001 replaced by KB5132061 - no reboot needed';
+
+async function windowsNode(request: import('@playwright/test').APIRequestContext, hostname: string) {
+  const headers = { ...(await getAuthHeaders()), 'Content-Type': 'application/json' };
+  expect((await request.post(`${API_URL}/api/v1/inventory/full`, {
+    headers, data: { hostname, nodeId: hostname, system: { os: { name: 'Microsoft Windows 11 Pro' } } },
+  })).ok()).toBeTruthy();
+  expect((await request.post(`${API_URL}/api/v1/patches/scan-results`, { headers, data: {
+    node_id: hostname, scan: { status: 'succeeded', source: 'windows_update', result_code: 2 },
+    patches: [
+      { kb_id: 'KB2267602', title: 'Security Intelligence Update for Microsoft Defender Antivirus - KB2267602 (Version 1.463.277.0)', severity: 'low', category: 'security', reboot_behavior: 'never', update_id: 'aaaaaaaa-0000-4000-8000-000000000001' },
+      { kb_id: 'KB5130001', title: '2026-11 Cumulative Update for Windows 11 Version 25H2 for x64-based Systems (KB5130001)', severity: 'critical', category: 'security', reboot_behavior: 'always', update_id: 'bbbbbbbb-0000-4000-8000-000000000002' },
+      { kb_id: 'KB890830', title: 'Windows Malicious Software Removal Tool x64 - v5.137 (KB890830)', severity: 'moderate', category: 'security', reboot_behavior: 'never', update_id: 'cccccccc-0000-4000-8000-000000000003' },
+      { kb_id: 'UPDATE-6f1c2e4a', title: 'Intel - Display - 31.0.101.5186', severity: 'moderate', category: 'driver', reboot_behavior: 'can', update_id: '6f1c2e4a-1111-4222-8333-944455556666' },
+    ],
+  } })).ok()).toBeTruthy();
+  const node = await request.get(`${API_URL}/api/v1/nodes/${hostname}`, { headers });
+  return { headers, uuid: (await node.json()).id as string };
+}
+
+test('Windows Updates tab: stale list, search first, Defender left out, readable result', async ({ page, request }) => {
+  const hostname = `e2e-win-stale-${Date.now()}`;
+  await windowsNode(request, hostname);
+  await page.addInitScript(() => localStorage.setItem('locale', 'en'));
+
+  // The last search 7 h ago (the stored one is from now; the page reads it from this route)
+  const scannedAt = new Date(Date.now() - 7 * 3_600_000).toISOString();
+  await page.route('**/api/v1/patches/scan-status/**', async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    await route.fulfill({ response, json: { data: { ...body.data, scanned_at: scannedAt } } });
+  });
+  // The job: capture what the page sends, answer with the agent's real output format
+  let sent: Record<string, any> | null = null;
+  await page.route('**/api/v1/jobs', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    sent = route.request().postDataJSON();
+    await route.fulfill({ json: { id: '00000000-0000-4000-8000-0000000000aa' } });
+  });
+  await page.route('**/api/v1/jobs/00000000-0000-4000-8000-0000000000aa', (route) =>
+    route.fulfill({ json: { instances: [{ status: 'success', stdout: output, stderr: '' }] } }));
+
+  await page.goto(`/nodes/${hostname}?tab=updates`, { waitUntil: 'domcontentloaded' });
+  const panel = page.getByRole('tabpanel');
+  await expect(panel.getByTestId('patch-scan-age')).toHaveText('- 7 h ago, may be out of date');
+  await expect(panel.getByTestId('patch-scan-age')).toHaveClass(/text-amber-500/);
+
+  await panel.getByRole('button', { name: /^Install updates/ }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('The agent installs 3 updates');
+  await expect(dialog).not.toContainText('KB2267602, ');
+  await expect(dialog).toContainText('the agent searches for updates first');
+  await expect(dialog).toContainText('1 Defender signature updates are not included');
+  await dialog.getByRole('button', { name: /^Install updates/ }).click();
+
+  // one sentence in the toast, no JSON
+  const toast = page.locator('[data-sonner-toast]').filter({ hasText: 'Updates installed' });
+  await expect(toast).toContainText(sentence, { timeout: 20_000 });
+  await expect(toast).not.toContainText('{');
+  expect(sent).not.toBeNull();
+  const data = (sent as any).commandData;
+  expect((sent as any).commandType).toBe('patch_install');
+  expect(data.kb_ids).toEqual(['KB5130001', 'KB890830', 'UPDATE-6f1c2e4a']);
+  expect(data.search_first).toBe(true);
+  expect(data.update_ids).toEqual({
+    KB5130001: 'bbbbbbbb-0000-4000-8000-000000000002', KB890830: 'cccccccc-0000-4000-8000-000000000003',
+    'UPDATE-6f1c2e4a': '6f1c2e4a-1111-4222-8333-944455556666',
+  });
+});
+
+test('Windows Updates tab: a fresh list is not marked and installs without searching first', async ({ page, request }) => {
+  const hostname = `e2e-win-fresh-${Date.now()}`;
+  await windowsNode(request, hostname);
+  await page.addInitScript(() => localStorage.setItem('locale', 'en'));
+  let sent: Record<string, any> | null = null;
+  await page.route('**/api/v1/jobs', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    sent = route.request().postDataJSON();
+    await route.fulfill({ status: 403, json: { detail: 'test stops here' } });
+  });
+  await page.goto(`/nodes/${hostname}?tab=updates`, { waitUntil: 'domcontentloaded' });
+  const panel = page.getByRole('tabpanel');
+  await expect(panel.getByTestId('patch-scan-age')).toHaveText(/^- \d+ min ago$/);
+  await panel.getByRole('button', { name: /^Install updates/ }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).not.toContainText('searches for updates first');
+  await dialog.getByRole('button', { name: /^Install updates/ }).click();
+  await expect.poll(() => sent).not.toBeNull();
+  expect((sent as any).commandData.search_first).toBeUndefined();
+});
+
+test('job page and Updates tab: the installation result in words, raw output on request', async ({ page, request }) => {
+  const hostname = `e2e-win-result-${Date.now()}`;
+  const { headers, uuid } = await windowsNode(request, hostname);
+  const created = await request.post(`${API_URL}/api/v1/jobs`, { headers, data: {
+    name: 'Install updates', targetType: 'device', targetId: uuid, commandType: 'patch_install',
+    commandData: { kb_ids: ['KB5130001', 'KB890830', 'KB5132999'] },
+  } });
+  expect(created.ok()).toBeTruthy();
+  const jobId = (await created.json()).id;
+  const pending = await (await request.get(`${API_URL}/api/v1/jobs/pending/${hostname}`, { headers })).json();
+  const job = (pending.jobs ?? pending).find((j: any) => String(j.jobId) === jobId);
+  expect((await request.post(`${API_URL}/api/v1/jobs/instances/${job.instanceId}/result`, { headers, data: {
+    success: true, exitCode: 0, stdout: output, stderr: '',
+  } })).ok()).toBeTruthy();
+
+  await page.addInitScript(() => localStorage.setItem('locale', 'en'));
+  await page.goto(`/jobs/${jobId}`, { waitUntil: 'domcontentloaded' });
+  await page.locator('tbody tr', { has: page.getByRole('link', { name: hostname }) }).click();
+  const result = page.getByTestId('patch-output');
+  await expect(result).toContainText(sentence);
+  await expect(result.locator('pre')).toHaveCount(0);
+  await result.getByRole('button', { name: 'Show raw' }).click();
+  await expect(result.locator('pre')).toContainText('"outcomes"');
+  await expect(result.locator('pre')).toContainText(header);
+
+  await page.goto(`/nodes/${hostname}?tab=updates`, { waitUntil: 'domcontentloaded' });
+  const outcomes = page.getByTestId('install-outcomes');
+  await expect(outcomes).toContainText('Installations from Octofleet (3)');
+  await expect(outcomes).toContainText('Replaced by KB5132061');
+  await expect(outcomes).toContainText('Already installed (on');
+  await expect(outcomes.getByRole('link', { name: 'Open job' }).first()).toHaveAttribute('href', `/jobs/${jobId}`);
+});
+
+test('Updates tab: installed updates with their history title, repeated Store updates as one row', async ({ page, request }) => {
+  const hostname = `e2e-win-history-${Date.now()}`;
+  const headers = { ...(await getAuthHeaders()), 'Content-Type': 'application/json' };
+  expect((await request.post(`${API_URL}/api/v1/inventory/full`, {
+    headers, data: { hostname, nodeId: hostname, system: { os: { name: 'Microsoft Windows 11 Pro' } } },
+  })).ok()).toBeTruthy();
+  const store = Array.from({ length: 8 }, (_, i) => ({
+    updateId: `store-${i}`, title: '9NBLGGH4R32N-Microsoft.WindowsAppRuntime.2', installedOn: `2026-11-20T0${i}:10:00Z`,
+    operation: 'Installation', resultCode: 'Succeeded',
+  }));
+  expect((await request.post(`${API_URL}/api/v1/inventory/hotfixes`, { headers, data: {
+    hostname, nodeId: hostname,
+    hotfixes: [{ hotfixId: 'KB5132061', description: 'Security Update', installedOn: '2026-11-12' },
+               { hotfixId: 'KB5132688', description: 'Security Update', installedOn: '2026-11-12' }],
+    updateHistory: [
+      { updateId: 'cu', kbId: 'KB5132061', title: '2026-11 Cumulative Update for Windows 11 Version 25H2 for x64-based Systems (KB5132061)',
+        installedOn: '2026-11-12T03:10:00Z', operation: 'Installation', resultCode: 'Succeeded' },
+      ...store,
+    ],
+  } })).ok()).toBeTruthy();
+  await page.addInitScript(() => localStorage.setItem('locale', 'en'));
+  await page.goto(`/nodes/${hostname}?tab=updates`, { waitUntil: 'domcontentloaded' });
+  const panel = page.getByRole('tabpanel');
+  const cu = panel.locator('tr', { hasText: 'KB5132061' }).first();
+  await expect(cu).toContainText('2026-11 Cumulative Update for Windows 11');
+  // no history entry: the description, muted, with the reason in the hover text
+  const ssu = panel.locator('tr', { hasText: 'KB5132688' });
+  await expect(ssu.getByRole('cell', { name: 'Security Update' }).first()).toHaveAttribute('title', /no entry for it/);
+  const rows = panel.locator('tr', { hasText: 'Microsoft.WindowsAppRuntime.2' });
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('8x');
+});

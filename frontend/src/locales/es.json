@@ -316,6 +316,23 @@
     "noNodes": "No se encontraron nodos",
     "deleteConfirm": "¿Seguro que deseas eliminar este nodo?",
     "updates": {
+      "result": {
+        "installedOne": "1 actualización instalada: {list}",
+        "installedMany": "{count} actualizaciones instaladas: {list}",
+        "already": "{list} ya instalada(s)",
+        "replaced": "{kb} reemplazada por {by}",
+        "replacedUnknown": "{kb} reemplazada por una actualización más reciente",
+        "notOffered": "Windows Update ya no ofrece {list}",
+        "failed": "{kb} falló",
+        "failedCode": "{kb} falló ({code})",
+        "failedHint": "{kb} falló ({code}): {hint}",
+        "nothing": "Nada instalado",
+        "rebootRequired": "reinicio necesario",
+        "noReboot": "no hace falta reiniciar",
+        "nothingNeeded": "No hace falta instalar nada"
+      },
+      "searchFirstNote": "La lista de actualizaciones tiene más de 6 horas: el agente busca actualizaciones primero y luego instala las que Windows aún ofrece. Las instaladas o reemplazadas entretanto se informan, no como error.",
+      "definitionsLeftOut": "No se incluyen {count} actualizaciones de firmas de Defender: Defender las instala solo varias veces al día. Selecciónelas para instalarlas de todos modos.",
       "packageUpdates": "Actualizaciones de paquetes ({count})",
       "summary": "Gestor de paquetes: {manager} · actualizaciones de seguridad: {security}",
       "pacmanAllAtOnce": "pacman instala todas las actualizaciones a la vez (Arch no admite actualizaciones parciales).",
@@ -365,7 +382,6 @@
         "schedule": "Reiniciar a las",
         "force": "Reiniciar al terminar la instalación (un minuto después)"
       },
-      "windowsResult": "Instaladas: {installed} · fallidas: {failed}",
       "windowsReboot": {
         "no_reboot": "reinicio necesario",
         "schedule": "reinicio programado",
@@ -970,6 +986,9 @@
     }
   },
   "nodeDetail": {
+    "hotfixNoTitle": "Windows solo informa esta descripción para la actualización; el historial de Windows Update no tiene ninguna entrada (p. ej., instalada con una actualización acumulativa o sin conexión).",
+    "historyRepeated": "{count}x",
+    "historyRepeatedHint": "Entradas sin KB con el mismo título, día y resultado, mostradas una vez",
     "laps": {
       "state": {
         "windowsLapsAd": "Windows LAPS (Active Directory)",
@@ -2145,6 +2164,11 @@
     }
   },
   "patchScan": {
+    "age": "- {age}",
+    "stale": "- {age}, puede estar desactualizada",
+    "ageMinutes": "hace {count} min",
+    "ageHours": "hace {count} h",
+    "ageDays": "hace {count} días",
     "last": "Última búsqueda de actualizaciones:",
     "sourceWsus": "mediante WSUS {server}",
     "sourceWindowsUpdate": "mediante Windows Update",
@@ -2232,6 +2256,8 @@
     }
   },
   "jobDetail": {
+    "showRaw": "Mostrar sin formato",
+    "hideRaw": "Ocultar sin formato",
     "notFound": "Trabajo no encontrado",
     "connectionFailed": "No se pudo conectar con el servidor",
     "retryAllFailed": "Reintentar todos los fallidos ({count})",
@@ -3674,6 +3700,23 @@
         "name": "Servicios",
         "what": "servicios de Windows cambiados"
       }
+    }
+  },
+  "installOutcomes": {
+    "title": "Instalaciones desde Octofleet ({count})",
+    "result": "Resultado",
+    "when": "Cuándo",
+    "job": "Trabajo",
+    "openJob": "Abrir trabajo",
+    "more": "Mostrar más ({shown} de {total})",
+    "replacedBy": "Reemplazada por {kb}",
+    "alreadyOn": "Ya instalada (el {date})",
+    "outcome": {
+      "installed": "Instalada",
+      "failed": "Falló",
+      "already_installed": "Ya instalada",
+      "replaced": "Reemplazada por una actualización más reciente",
+      "not_offered": "Windows Update ya no la ofrece"
     }
   }
 }

@@ -8,6 +8,7 @@ from typing import Any, Dict
 import asyncpg
 from fastapi import APIRouter, Depends, Request
 
+import hotfix_dates
 import linux_rules
 import linux_updates
 import security_hardening
@@ -208,7 +209,18 @@ async def get_hotfixes(node_id: str, db: asyncpg.Pool = Depends(get_db)):
     async with db.acquire() as conn:
         node = await conn.fetchrow("SELECT id FROM nodes WHERE node_id = $1 OR id::text = $1", node_id)
         if not node: raise not_found("Node", node_id)
-        hotfix_rows = await conn.fetch('SELECT kb_id as "hotfixId", description, installed_on as "installedOn", installed_by as "installedBy" FROM hotfixes_current WHERE node_id = $1 ORDER BY installed_on DESC', node['id'])
+        # The title from the Windows Update history for the same KB (Win32_QuickFixEngineering has only
+        # "Update" / "Security Update"); null when the history has no entry for it
+        hotfix_rows = await conn.fetch("""
+            SELECT h.kb_id AS "hotfixId", h.description, h.installed_on AS "installedOn", h.installed_by AS "installedBy",
+                   t.title
+            FROM hotfixes_current h
+            LEFT JOIN LATERAL (
+                SELECT u.title FROM update_history u
+                WHERE u.node_id = h.node_id AND u.kb_id = h.kb_id AND u.title IS NOT NULL AND u.title <> ''
+                ORDER BY u.installed_on DESC NULLS LAST LIMIT 1) t ON true
+            WHERE h.node_id = $1 ORDER BY h.installed_on DESC NULLS LAST, h.kb_id
+        """, node['id'])
         update_rows = await conn.fetch('SELECT split_part(update_id, chr(64), 1) as "updateId", kb_id as "kbId", title, description, installed_on as "installedOn", operation, result_code as "resultCode", support_url as "supportUrl", categories FROM update_history WHERE node_id = $1 ORDER BY installed_on DESC', node['id'])
         
         update_history = []
@@ -382,7 +394,7 @@ async def submit_hotfixes(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_d
             if isinstance(hf, dict):
                 kb_id = hf.get("kbId") or hf.get("hotfixId") or ""
                 if not kb_id: continue
-                await conn.execute("INSERT INTO hotfixes_current (node_id, kb_id, description, installed_on, installed_by, updated_at) VALUES ($1, $2, $3, $4, $5, NOW()) ON CONFLICT (node_id, kb_id) DO UPDATE SET description = EXCLUDED.description, installed_on = EXCLUDED.installed_on, installed_by = EXCLUDED.installed_by, updated_at = NOW()", uuid, kb_id, hf.get("description"), parse_datetime(hf.get("installedOn")), hf.get("installedBy"))
+                await conn.execute("INSERT INTO hotfixes_current (node_id, kb_id, description, installed_on, installed_by, updated_at) VALUES ($1, $2, $3, $4, $5, NOW()) ON CONFLICT (node_id, kb_id) DO UPDATE SET description = EXCLUDED.description, installed_on = EXCLUDED.installed_on, installed_by = EXCLUDED.installed_by, updated_at = NOW()", uuid, kb_id, hf.get("description"), hotfix_dates.installed_on(hf.get("installedOn")), hf.get("installedBy"))
             elif isinstance(hf, str) and hf:
                 await conn.execute("INSERT INTO hotfixes_current (node_id, kb_id, description, installed_on, installed_by, updated_at) VALUES ($1, $2, $3, $4, $5, NOW()) ON CONFLICT (node_id, kb_id) DO UPDATE SET updated_at = NOW()", uuid, hf, None, None, None)
         await conn.execute("DELETE FROM update_history WHERE node_id = $1", uuid)
@@ -456,6 +468,8 @@ async def ensure_schema(pool: asyncpg.Pool) -> None:
             await conn.execute("ALTER TABLE software_current ADD COLUMN IF NOT EXISTS architecture text")
             await linux_updates.ensure_schema(conn)
             await linux_rules.ensure_schema(conn)
+            # hotfix dates stored with month and day swapped by agents before 0.9.50
+            await hotfix_dates.repair(conn)
             browser_pk = await conn.fetchval("""
                 SELECT pg_get_constraintdef(oid) FROM pg_constraint
                 WHERE conrelid = 'browser_current'::regclass AND contype = 'p'

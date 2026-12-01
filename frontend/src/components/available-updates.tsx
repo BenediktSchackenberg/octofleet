@@ -34,6 +34,8 @@ export interface AvailableUpdate {
   definition: boolean;
   /** Approved for installation by the patch catalog (Operate -> Patches) */
   approved?: boolean;
+  /** Windows Update's ID of the update (agents from 0.9.50) */
+  update_id?: string | null;
 }
 
 /** The updates the node's last successful update search found (Windows), reloaded on `refreshKey` */

@@ -12,6 +12,8 @@ import logging
 import re
 from typing import Any, Dict, List, Optional
 
+import patch_outcomes
+
 logger = logging.getLogger(__name__)
 
 # stdout and stderr are cut to this many characters
@@ -27,17 +29,27 @@ def vm_mac_address(stdout: Optional[str]) -> Optional[str]:
 
 
 def patch_install_output(stdout: Optional[str]) -> Dict[str, Any]:
-    """The Windows agent's patch_install output: {"installed": [KB...], "failed": [...], "reboot_required": bool}."""
-    try:
-        output = json.loads(stdout) if stdout else {}
-    except ValueError:
-        return {}
-    return output if isinstance(output, dict) else {}
+    """The Windows agent's patch_install result object ({"installed": [KB...], "failed": [...],
+    "reboot_required": bool, "outcomes": {...}}). The job output starts with "=== MAIN COMMAND ===":
+    the result is the last line that parses as a JSON object (before, json.loads of the whole output
+    always failed, so the installed KBs were never read)."""
+    return patch_outcomes.result_object(stdout)
 
 
-def patch_statuses(patch_ids: List[str], installed_ids: set, success: bool) -> Dict[str, str]:
-    """installed or failed per patch catalog ID: installed when the agent names it or the job succeeded."""
-    return {p: "installed" if p in installed_ids or success else "failed" for p in patch_ids}
+# Per catalog entry: the deployment result / the node's catalog entry for each agent outcome. Updates
+# Windows installed or replaced before the job ran need nothing more; they are not failures.
+_DEPLOYMENT_STATUS = {"installed": "installed", "already_installed": "installed", "failed": "failed",
+                      "replaced": "excluded", "not_offered": "excluded"}
+_ENTRY_STATUS = {"installed": "installed", "already_installed": "installed", "failed": "failed",
+                 "replaced": "not_required", "not_offered": "not_required"}
+
+
+def patch_statuses(patch_ids: List[str], installed_ids: set, success: bool,
+                   outcome_by_id: Optional[Dict[str, str]] = None) -> Dict[str, str]:
+    """Agent outcome per patch catalog ID when it names one (`outcome_by_id`), else installed when the
+    agent lists it as installed or the job succeeded, failed otherwise."""
+    outcome_by_id = outcome_by_id or {}
+    return {p: outcome_by_id.get(p) or ("installed" if p in installed_ids or success else "failed") for p in patch_ids}
 
 
 async def apply_vm_creation(conn, job_id, stdout: Optional[str]) -> None:
@@ -57,7 +69,11 @@ async def apply_vm_creation(conn, job_id, stdout: Optional[str]) -> None:
         logger.info("VM created: %s - MAC %s", task["hostname"], mac)
 
 
-async def apply_patch_install(conn, command_data, node_id: str, success: bool, stdout: Optional[str]) -> None:
+async def apply_patch_install(conn, command_data, node_id: str, success: bool, stdout: Optional[str],
+                              instance_id: Optional[str] = None) -> None:
+    """Stores what the installation did per KB (patch_outcomes, every Windows patch_install), then the
+    results of a patch deployment's job (catalog IDs in command_data)."""
+    per_kb = await patch_outcomes.record(conn, node_id, instance_id, stdout)
     if isinstance(command_data, str):
         command_data = json.loads(command_data)
     if not isinstance(command_data, dict):
@@ -67,26 +83,28 @@ async def apply_patch_install(conn, command_data, node_id: str, success: bool, s
     if not patch_ids and not deployment_id:
         return
 
-    installed_kbs = patch_install_output(stdout).get("installed") or []
+    installed_kbs = [kb for kb, o in per_kb.items() if o["outcome"] in ("installed", "already_installed")]
     installed_ids = set()
-    if installed_kbs:
-        rows = await conn.fetch("SELECT id::text FROM patch_catalog WHERE kb_id = ANY($1::text[])", installed_kbs)
-        installed_ids = {r["id"] for r in rows}
+    outcome_by_id: Dict[str, str] = {}
+    if per_kb:
+        rows = await conn.fetch("SELECT id::text, kb_id FROM patch_catalog WHERE kb_id = ANY($1::text[])", list(per_kb))
+        installed_ids = {r["id"] for r in rows if r["kb_id"] in installed_kbs}
+        outcome_by_id = {r["id"]: per_kb[r["kb_id"]]["outcome"] for r in rows}
 
-    for patch_id, status in patch_statuses(patch_ids, installed_ids, success).items():
+    for patch_id, outcome in patch_statuses(patch_ids, installed_ids, success, outcome_by_id).items():
         if deployment_id:
             await conn.execute("""
                 UPDATE patch_deployment_results
                 SET status = $1, completed_at = NOW()
                 WHERE deployment_id = $2::uuid AND node_id = $3 AND patch_id = $4::uuid
-            """, status, deployment_id, node_id, patch_id)
+            """, _DEPLOYMENT_STATUS.get(outcome, "failed"), deployment_id, node_id, patch_id)
         # patch_catalog_nodes holds the node's UUID or its text node ID (as routers/patches.py)
         await conn.execute("""
             UPDATE patch_catalog_nodes SET status = $1,
                 installed_at = CASE WHEN $1 = 'installed' THEN NOW() ELSE NULL END
             WHERE patch_id = $2::uuid
               AND node_id IN ((SELECT n.id::text FROM nodes n WHERE n.node_id = $3 OR n.id::text = $3), $3)
-        """, status, patch_id, node_id)
+        """, _ENTRY_STATUS.get(outcome, "failed"), patch_id, node_id)
 
     if deployment_id:
         remaining = await conn.fetchval("""

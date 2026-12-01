@@ -1,5 +1,7 @@
+using System.Globalization;
 using System.Text.Json;
 using OctofleetAgent.Service;
+using OctofleetAgent.Service.Inventory;
 
 // Patch installation results: the Windows Update history overrides a reported success
 var start = new DateTime(2026, 11, 15, 14, 42, 0, DateTimeKind.Utc);
@@ -49,10 +51,140 @@ var r4 = Installed("KB5136489");
 PatchInstallCheck.ApplyHistory(r4, Array.Empty<PatchHistoryEntry>(), start);
 Assert(r4.Success && r4.InstalledKBs.Count == 1, "without history the installer's result stays");
 
+// --- Reading updates of a search result (WindowsUpdateItems) ---
+// The old expression, for the record: on a dynamic value the range indexer is bound at run time and fails
+dynamic oldStyle = new FakeUpdate { Title = "Intel - Display - 31.0.101.5186", Identity = new FakeIdentity { UpdateID = "6f1c2e4a-1111-4222-8333-944455556666" } };
+var oldFailed = false;
+try { string _ = $"UPDATE-{oldStyle.Identity.UpdateID?.ToString()?[..8]}"; } catch (Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { oldFailed = true; }
+Assert(oldFailed, "the old KB-less key expression throws RuntimeBinderException (reproduces the bug)");
+
+var driver = WindowsUpdateItems.ReadPending(new FakeUpdate
+{
+    Title = "Intel - Display - 31.0.101.5186",
+    Identity = new FakeIdentity { UpdateID = "6f1c2e4a-1111-4222-8333-944455556666" },
+    Categories = new object[] { new FakeCategory { Name = "Drivers" } },
+    MaxDownloadSize = 123456789m,
+    InstallationBehavior = new FakeBehavior { RebootBehavior = 2 },
+});
+Assert(driver != null && driver.KbId == "UPDATE-6f1c2e4a", "an update without a KB is listed as UPDATE-<first 8 of its UpdateID>");
+Assert(driver!.Category == "driver" && driver.DownloadSizeBytes == 123456789 && driver.RebootBehavior == "can", "its other properties are read (DECIMAL size, category, reboot)");
+Assert(driver.UpdateId == "6f1c2e4a-1111-4222-8333-944455556666", "the UpdateID is kept");
+
+var store = WindowsUpdateItems.ReadPending(new FakeUpdate { Title = "9NBLGGH4R32N-Microsoft.WindowsAppRuntime.2", Identity = new FakeIdentity { UpdateID = "abc" } });
+Assert(store?.KbId == "UPDATE-abc", "a short UpdateID is used as it is");
+
+var cu = WindowsUpdateItems.ReadPending(new FakeUpdate { Title = "2026-11 Cumulative Update for Windows 11 Version 25H2 for x64-based Systems (KB5132061)", MsrcSeverity = "Critical", IsMandatory = true });
+Assert(cu?.KbId == "KB5132061" && cu.Severity == "critical" && cu.IsMandatory && cu.UpdateId == null, "a KB update without Identity: KB from the title, the rest read");
+
+var throwing = WindowsUpdateItems.ReadPending(new ThrowingUpdate());
+Assert(throwing?.KbId == "UPDATE-0a1b2c3d" && throwing.Title == "Defender platform" && throwing.Description == null && throwing.DownloadSizeBytes == 0 && throwing.RebootBehavior == "unknown",
+    "properties that throw (COM errors) cost only themselves");
+Assert(WindowsUpdateItems.ReadPending(new FakeUpdate { Title = null, Identity = null }) == null, "nothing to list it by: left out");
+Assert(WindowsUpdateItems.ReadPending(new FakeUpdate { Title = "  ", Identity = new FakeIdentity { UpdateID = "0123456789" } })?.Title == "Unknown Update", "an empty title");
+Assert(WindowsUpdateItems.SupersededIds(new FakeUpdate { SupersededUpdateIDs = new[] { "id-1", "id-2" } }).SequenceEqual(new[] { "id-1", "id-2" }), "superseded IDs read");
+Assert(WindowsUpdateItems.SupersededIds(new ThrowingUpdate()).Count == 0, "superseded IDs unreadable: none");
+
+// --- Requested updates that the fresh search no longer offers ---
+var ids = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["KB5130001"] = "old-cu-id", ["KB5130002"] = "old-net-id" };
+var installedNow = new[]
+{
+    new KnownUpdate("KB5132061", "new-cu-id", new[] { "old-cu-id", "older-cu-id" }),   // the newer CU, installed by Windows
+    new KnownUpdate("KB890830", "msrt-id", Array.Empty<string>()),
+};
+var offeredNow = new[] { new KnownUpdate("KB5132999", "new-net-id", new[] { "old-net-id" }) };
+var hist = new[]
+{
+    new PatchHistoryEntry("KB2267602", start.AddHours(-2), 1, 2, 0),
+    new PatchHistoryEntry("KB5130003", start.AddDays(-1), 1, 4, unchecked((int)0x80070005)),   // failed - not "installed"
+};
+var outcomes = PatchInstallCheck.ClassifyMissing(new[] { "KB5130001", "KB890830", "KB2267602", "KB5130002", "KB5130003", "UPDATE-6f1c2e4a" }, ids,
+    installedNow.Append(new KnownUpdate("UPDATE-6f1c2e4a", "6f1c2e4a-1111-4222-8333-944455556666", Array.Empty<string>())), offeredNow, hist);
+Assert(outcomes["KB5130001"] == new PatchOutcome("replaced", "KB5132061"), "replaced by the installed newer update (by UpdateID)");
+Assert(outcomes["KB890830"].Outcome == "already_installed", "installed (search IsInstalled=1) -> already installed");
+Assert(outcomes["KB2267602"] == new PatchOutcome("already_installed", null, start.AddHours(-2)), "successful history entry -> already installed with its date");
+Assert(outcomes["KB5130002"] == new PatchOutcome("replaced", "KB5132999"), "replaced by an offered newer update");
+Assert(outcomes["KB5130003"].Outcome == "not_offered", "a failed history entry is not an installation; nothing else known -> not offered");
+Assert(outcomes["UPDATE-6f1c2e4a"].Outcome == "already_installed", "KB-less key matched by its UpdateID prefix");
+var noIds = PatchInstallCheck.ClassifyMissing(new[] { "KB5130001" }, new Dictionary<string, string>(), installedNow, offeredNow, hist);
+Assert(noIds["KB5130001"].Outcome == "not_offered", "without the UpdateID a supersedence cannot be told: not offered (no guess)");
+var note = PatchInstallCheck.Describe(outcomes);
+Assert(note == "KB2267602 already installed (" + start.AddHours(-2).ToString("yyyy-MM-dd") + "); KB5130001 replaced by KB5132061; KB5130002 replaced by KB5132999; KB5130003 no longer offered by Windows Update; KB890830 already installed; UPDATE-6f1c2e4a already installed",
+    $"the note lists every outcome ({note})");
+
+// The job succeeds when nothing failed; the JSON says which KB had which outcome
+var r5 = new PatchInstallResult();
+foreach (var (k, o) in outcomes) r5.Outcomes[k] = o;
+r5.Note = note;
+r5.InstalledKBs.Add("KB5132999");
+PatchInstallCheck.FillOutcomes(r5);
+Assert(r5.Success, "already installed / replaced / not offered do not fail the job");
+var j5 = JsonDocument.Parse(r5.ToJson()).RootElement;
+Assert(j5.GetProperty("outcomes").GetProperty("KB5130001").GetProperty("outcome").GetString() == "replaced"
+    && j5.GetProperty("outcomes").GetProperty("KB5130001").GetProperty("replaced_by").GetString() == "KB5132061", "JSON: replaced, by which KB");
+Assert(j5.GetProperty("outcomes").GetProperty("KB2267602").GetProperty("date").GetString() == start.AddHours(-2).ToString("yyyy-MM-ddTHH:mm:ssZ"), "JSON: the date of the earlier installation");
+Assert(j5.GetProperty("outcomes").GetProperty("KB5132999").GetProperty("outcome").GetString() == "installed", "JSON: installed ones too");
+Assert(j5.GetProperty("note").GetString() == note && j5.GetProperty("installed")[0].GetString() == "KB5132999", "JSON: note, and installed/failed as before");
+var r6 = new PatchInstallResult();
+r6.FailedKBs.Add("KB5132061");
+r6.Outcomes["KB1"] = new PatchOutcome("already_installed");
+PatchInstallCheck.FillOutcomes(r6);
+Assert(!r6.Success && r6.Outcomes["KB5132061"].Outcome == "failed", "a real installation error still fails the job");
+
+// --- Installed dates of hotfixes (Win32_QuickFixEngineering.InstalledOn is always M/d/yyyy) ---
+foreach (var culture in new[] { "de-DE", "en-US", "" })
+{
+    CultureInfo.CurrentCulture = new CultureInfo(culture);
+    var name = culture == "" ? "invariant" : culture;
+    if (culture == "de-DE")
+        Assert(DateTime.TryParse("11/12/2026", out var machine) && machine.Month == 12,
+            "de-DE: the machine culture reads 11/12/2026 as 11 December (the old parsing, reproduces the bug)");
+    Assert(HotfixDates.Parse("11/12/2026") == "2026-11-12", $"{name}: 11/12/2026 is 12 November, not 11 December");
+    Assert(HotfixDates.Parse("1/5/2026") == "2026-01-05", $"{name}: 1/5/2026 is 5 January");
+    Assert(HotfixDates.Parse("10/14/2026") == "2026-10-14", $"{name}: day above 12");
+    Assert(HotfixDates.Parse("03/09/2025") == "2025-03-09", $"{name}: MM/dd/yyyy");
+    Assert(HotfixDates.Parse("13/10/2026") == null, $"{name}: day.month order (13/10/2026) is not accepted");
+    Assert(HotfixDates.Parse("12.11.2026") == null, $"{name}: a German date string is not guessed");
+    Assert(HotfixDates.Parse("2026-11-12") == null, $"{name}: no other format");
+    Assert(HotfixDates.Parse("01dd52b0a2c4e000") == DateTime.FromFileTimeUtc(0x01dd52b0a2c4e000).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), $"{name}: FILETIME in hex");
+    Assert(HotfixDates.Parse("garbage") == null && HotfixDates.Parse("") == null && HotfixDates.Parse(null) == null && HotfixDates.Parse("0") == null, $"{name}: anything else is null");
+}
+CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+
 Console.WriteLine("Patch install result tests passed");
 
 static void Assert(bool condition, string message)
 {
     if (!condition) throw new Exception($"FAILED: {message}");
     Console.WriteLine($"ok - {message}");
+}
+
+public class FakeIdentity { public object? UpdateID { get; set; } }
+public class FakeCategory { public object? Name { get; set; } }
+public class FakeBehavior { public object? RebootBehavior { get; set; } }
+public class FakeUpdate
+{
+    public object? Title { get; set; }
+    public object? Description { get; set; }
+    public object? MsrcSeverity { get; set; }
+    public FakeIdentity? Identity { get; set; }
+    public object[] Categories { get; set; } = Array.Empty<object>();
+    public object MaxDownloadSize { get; set; } = 0m;
+    public object IsMandatory { get; set; } = false;
+    public object AutoSelectOnWebSites { get; set; } = false;
+    public FakeBehavior? InstallationBehavior { get; set; }
+    public string[] SupersededUpdateIDs { get; set; } = Array.Empty<string>();
+}
+/// <summary>A COM object whose optional properties fail (as some do on real systems)</summary>
+public class ThrowingUpdate
+{
+    public string Title => "Defender platform";
+    public FakeIdentity Identity => new() { UpdateID = "0a1b2c3d4e5f" };
+    public string Description => throw new System.Runtime.InteropServices.COMException("0x80240007");
+    public string MsrcSeverity => throw new InvalidCastException();
+    public object Categories => throw new System.Runtime.InteropServices.COMException("categories");
+    public object MaxDownloadSize => throw new System.Runtime.InteropServices.COMException("size");
+    public object IsMandatory => throw new NotSupportedException();
+    public object AutoSelectOnWebSites => throw new NotSupportedException();
+    public object InstallationBehavior => throw new System.Runtime.InteropServices.COMException("behavior");
+    public object SupersededUpdateIDs => throw new System.Runtime.InteropServices.COMException("superseded");
 }

@@ -41,3 +41,29 @@ export function latestInstallEntry<T extends { kbId?: string; kb?: string; opera
 export function resultVariant(ok: boolean | undefined): "outline" | "destructive" {
   return ok === false ? "destructive" : "outline";
 }
+
+/** History entries without a KB that repeat with the same title, day and result (Store app updates such as
+ *  "...Microsoft.WindowsAppRuntime.2", several a day) as one entry with a count; the order is kept and
+ *  entries with a KB are never grouped */
+export function groupHistory<T extends { kbId?: string | null; kb?: string | null; title?: string | null;
+  installedOn?: string | null; installedDate?: string | null; resultCode?: string | null }>(history: T[]): { entry: T; count: number }[] {
+  const groups: { entry: T; count: number }[] = [];
+  const byKey = new Map<string, { entry: T; count: number }>();
+  for (const entry of history) {
+    if (entry.kbId || entry.kb || !entry.title) {
+      groups.push({ entry, count: 1 });
+      continue;
+    }
+    const day = (entry.installedOn ?? entry.installedDate ?? "").slice(0, 10);
+    const key = JSON.stringify([entry.title, day, entry.resultCode ?? ""]);
+    const group = byKey.get(key);
+    if (group) {
+      group.count += 1;
+    } else {
+      const created = { entry, count: 1 };
+      byKey.set(key, created);
+      groups.push(created);
+    }
+  }
+  return groups;
+}
