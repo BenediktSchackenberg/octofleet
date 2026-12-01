@@ -2,45 +2,67 @@
 import { apiClient } from "@/lib/api-client";
 import { useState, useEffect } from "react";
 import { useAuth } from "@/lib/auth-context";
-import { Users } from "lucide-react";
+import { useI18n } from "@/lib/i18n-context";
 import { formatDateTime } from "@/lib/format";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { ListPager } from "@/components/list-pager";
 
 interface AuditEvent { id: string; ts: string; actor_user_id: string; action: string; object_type: string; object_id: string; details: Record<string, unknown>; }
 
+const PAGE = 100;
+
 export default function AuditLogPage() {
-  const [events, setEvents] = useState<AuditEvent[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { t } = useI18n();
+  const [events, setEvents] = useState<AuditEvent[] | null>(null);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(0);
+  const [error, setError] = useState(false);
   const { token } = useAuth();
 
   useEffect(() => {
     if (!token) return;
-    apiClient.get<{ events: AuditEvent[] }>(`/audit/ui-events`, { showErrorToast: false })
-      .then(d => setEvents(d?.events || [])).catch(console.error).finally(() => setLoading(false));
-  }, [token]);
+    apiClient.get<{ events: AuditEvent[]; total?: number }>(`/audit/ui-events?limit=${PAGE}&offset=${page * PAGE}`, { showErrorToast: false })
+      .then((d) => { if (!d) { setError(true); return; } setEvents(d.events || []); setTotal(d.total ?? d.events?.length ?? 0); })
+      .catch(() => setError(true));
+  }, [token, page]);
 
   return (
-    <div className="min-h-screen bg-zinc-950 text-white">
-      <div className="max-w-[1920px] mx-auto p-6">
-<div className="flex items-center gap-3 mb-6"><Users className="h-8 w-8 text-pink-400" /><div><h1 className="text-2xl font-bold">Access Audit</h1><p className="text-zinc-400 text-sm">Audit the auditor - who viewed or exported what data</p></div></div>
-        {loading ? <div className="flex justify-center py-20"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-pink-500"></div></div> :
-        events.length === 0 ? <div className="text-center py-20"><Users className="h-16 w-16 text-zinc-700 mx-auto mb-4" /><h3 className="text-lg font-semibold">No audit events</h3><p className="text-zinc-400 text-sm mt-2">Actions like evidence exports and data access will be logged here</p></div> :
-        <div className="bg-zinc-900 border border-zinc-800 rounded-xl overflow-hidden">
-          <table className="w-full text-sm">
-            <thead><tr className="border-b border-zinc-800 text-zinc-400">
-              <th className="text-left p-3">Time</th><th className="text-left p-3">Actor</th><th className="text-left p-3">Action</th><th className="text-left p-3">Object</th><th className="text-left p-3">Details</th>
-            </tr></thead>
-            <tbody>{events.map((e, i) => (
-              <tr key={i} className="border-b border-zinc-800/50 hover:bg-zinc-800/50">
-                <td className="p-3 text-xs text-zinc-400 whitespace-nowrap">{formatDateTime(e.ts)}</td>
-                <td className="p-3 text-xs font-medium">{e.actor_user_id}</td>
-                <td className="p-3 text-xs font-mono">{e.action}</td>
-                <td className="p-3 text-xs">{e.object_type} / {e.object_id?.substring(0, 8)}</td>
-                <td className="p-3 text-xs text-zinc-500 max-w-xs truncate">{JSON.stringify(e.details).substring(0, 80)}</td>
-              </tr>
-            ))}</tbody>
-          </table>
-        </div>}
-      </div>
+    <div className="p-6 space-y-6">
+      <PageHeader title={t("accessAudit.title")} description={t("accessAudit.description")} />
+      {error ? (
+        <p role="alert" className="text-sm text-red-500">{t("accessAudit.loadError")}</p>
+      ) : events === null ? (
+        <p className="text-sm text-muted-foreground">{t("common.loading")}</p>
+      ) : events.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{t("accessAudit.empty")}</p>
+      ) : (
+        <>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t("accessAudit.time")}</TableHead>
+                <TableHead>{t("accessAudit.actor")}</TableHead>
+                <TableHead>{t("accessAudit.action")}</TableHead>
+                <TableHead>{t("accessAudit.object")}</TableHead>
+                <TableHead>{t("accessAudit.details")}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {events.map((e) => (
+                <TableRow key={e.id}>
+                  <TableCell>{formatDateTime(e.ts)}</TableCell>
+                  <TableCell className="font-medium">{e.actor_user_id}</TableCell>
+                  <TableCell className="font-mono">{e.action}</TableCell>
+                  <TableCell title={e.object_id}>{e.object_type} <span className="text-muted-foreground">{e.object_id?.substring(0, 8)}</span></TableCell>
+                  <TableCell className="max-w-md truncate font-mono text-xs text-muted-foreground" title={JSON.stringify(e.details)}>{JSON.stringify(e.details)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+          <ListPager page={page} total={total} onPage={setPage} size={PAGE} />
+        </>
+      )}
     </div>
   );
 }
