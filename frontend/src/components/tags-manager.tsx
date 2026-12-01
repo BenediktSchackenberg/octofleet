@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Check, Loader2, Pencil, Plus, Tag as TagIcon, Trash2, X } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
+import { useAuth } from "@/lib/auth-context";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TAG_COLORS, TagColorPicker } from "@/components/tag-color-picker";
@@ -20,6 +21,8 @@ const JSON_BODY = (body: unknown) => ({ body: JSON.stringify(body), headers: { "
  *  nodes; a group is a set of nodes you deploy to (static, or by a rule that may test tags). */
 export function TagsManager({ onChanged }: { onChanged?: () => void }) {
   const { t } = useI18n();
+  const { hasPermission } = useAuth();
+  const canWrite = hasPermission("groups:write");
   const g = (key: string, params?: Record<string, string | number>) => t(`groupsPage.tagsManager.${key}`, params);
   const [tags, setTags] = useState<ManagedTag[] | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
@@ -87,10 +90,12 @@ export function TagsManager({ onChanged }: { onChanged?: () => void }) {
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">{g("hint")}</p>
-        <Button size="sm" variant="outline" disabled={creating}
-          onClick={() => { setCreating(true); setEditing(null); setDraft({ name: "", color: TAG_COLORS[0] }); }}>
-          <Plus aria-hidden="true" />{g("new")}
-        </Button>
+        {canWrite && (
+          <Button size="sm" variant="outline" disabled={creating}
+            onClick={() => { setCreating(true); setEditing(null); setDraft({ name: "", color: TAG_COLORS[0] }); }}>
+            <Plus aria-hidden="true" />{g("new")}
+          </Button>
+        )}
       </div>
       {error && <p role="alert" className="text-sm text-red-500">{error}</p>}
       {tags !== null && tags.length > 0 && <ListSearch value={query} onChange={setQuery} label={g("search")} />}
@@ -128,14 +133,18 @@ export function TagsManager({ onChanged }: { onChanged?: () => void }) {
                 <TableCell className={`text-right ${tag.dynamic_groups ? "" : "text-muted-foreground"}`}>{tag.dynamic_groups}</TableCell>
                 <TableCell className={`text-right ${tag.jobs ? "" : "text-muted-foreground"}`}>{tag.jobs}</TableCell>
                 <TableCell className="text-right whitespace-nowrap">
-                  <Button size="sm" variant="ghost" aria-label={g("edit", { name: tag.name })}
-                    onClick={() => { setEditing(tag.id); setCreating(false); setDraft({ name: tag.name, color: tag.color }); }}>
-                    <Pencil aria-hidden="true" />
-                  </Button>
-                  <Button size="sm" variant="ghost" className="text-red-500" aria-label={g("delete", { name: tag.name })} disabled={busy}
-                    onClick={() => remove(tag)}>
-                    <Trash2 aria-hidden="true" />
-                  </Button>
+                  {canWrite && (
+                    <>
+                      <Button size="sm" variant="ghost" aria-label={g("edit", { name: tag.name })}
+                        onClick={() => { setEditing(tag.id); setCreating(false); setDraft({ name: tag.name, color: tag.color }); }}>
+                        <Pencil aria-hidden="true" />
+                      </Button>
+                      <Button size="sm" variant="ghost" className="text-red-500" aria-label={g("delete", { name: tag.name })} disabled={busy}
+                        onClick={() => remove(tag)}>
+                        <Trash2 aria-hidden="true" />
+                      </Button>
+                    </>
+                  )}
                 </TableCell>
               </TableRow>
             ))}

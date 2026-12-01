@@ -7,6 +7,7 @@ import Link from "next/link";
 import { LoadingSpinner } from "@/components/ui-components";
 import { FavoriteButton } from "@/components/FavoriteButton";
 import { formatDate } from "@/lib/format";
+import { useAuth } from "@/lib/auth-context";
 
 
 
@@ -592,6 +593,8 @@ function AddRuleDialog({ packageId, versionId, onClose, onCreated }: { packageId
 }
 
 export default function PackageDetailPage() {
+  const { hasPermission } = useAuth();
+  const canWrite = hasPermission("packages:write");
   const params = useParams();
   const packageId = params.id as string;
   
@@ -693,12 +696,14 @@ export default function PackageDetailPage() {
                 </div>
                 {pkg.vendor && <p className="text-zinc-400 mt-1">{pkg.vendor}</p>}
               </div>
-              <button
-                onClick={() => setShowEditPackage(true)}
-                className="rounded bg-zinc-700 px-3 py-1.5 text-sm text-white hover:bg-zinc-600"
-              >
-                ✏️ Bearbeiten
-              </button>
+              {canWrite && (
+                <button
+                  onClick={() => setShowEditPackage(true)}
+                  className="rounded bg-zinc-700 px-3 py-1.5 text-sm text-white hover:bg-zinc-600"
+                >
+                  ✏️ Bearbeiten
+                </button>
+              )}
             </div>
             {pkg.description && <p className="text-zinc-300 mt-2">{pkg.description}</p>}
             
@@ -724,23 +729,27 @@ export default function PackageDetailPage() {
         <div className="rounded-lg bg-zinc-800 p-6">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-xl font-semibold text-white">📦 Versionen ({pkg.versions.length})</h2>
-            <button
-              onClick={() => setShowAddVersion(true)}
-              className="rounded bg-green-600 px-3 py-1.5 text-sm text-white hover:bg-green-500"
-            >
-              + Version hinzufügen
-            </button>
+            {canWrite && (
+              <button
+                onClick={() => setShowAddVersion(true)}
+                className="rounded bg-green-600 px-3 py-1.5 text-sm text-white hover:bg-green-500"
+              >
+                + Version hinzufügen
+              </button>
+            )}
           </div>
 
           {pkg.versions.length === 0 ? (
             <div className="text-center py-8 text-zinc-400">
               <p>Noch keine Versionen vorhanden.</p>
-              <button
-                onClick={() => setShowAddVersion(true)}
-                className="mt-3 text-green-400 hover:underline"
-              >
-                Erste Version hinzufügen →
-              </button>
+              {canWrite && (
+                <button
+                  onClick={() => setShowAddVersion(true)}
+                  className="mt-3 text-green-400 hover:underline"
+                >
+                  Erste Version hinzufügen →
+                </button>
+              )}
             </div>
           ) : (
             <div className="space-y-3">
@@ -775,15 +784,17 @@ export default function PackageDetailPage() {
                       {/* Version Details */}
                       <div className="flex items-center justify-between">
                         <h4 className="text-sm font-medium text-zinc-300">⚙️ Konfiguration</h4>
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setShowEditVersion(ver);
-                          }}
-                          className="text-xs text-blue-400 hover:underline"
-                        >
-                          ✏️ Bearbeiten
-                        </button>
+                        {canWrite && (
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setShowEditVersion(ver);
+                            }}
+                            className="text-xs text-blue-400 hover:underline"
+                          >
+                            ✏️ Bearbeiten
+                          </button>
+                        )}
                       </div>
                       <div className="grid grid-cols-2 gap-4 text-sm">
                         <div>
@@ -810,15 +821,17 @@ export default function PackageDetailPage() {
                       <div>
                         <div className="flex items-center justify-between mb-2">
                           <h4 className="text-sm font-medium text-zinc-300">🔍 Detection Rules</h4>
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setShowAddRule(ver.id);
-                            }}
-                            className="text-xs text-blue-400 hover:underline"
-                          >
-                            + Regel hinzufügen
-                          </button>
+                          {canWrite && (
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setShowAddRule(ver.id);
+                              }}
+                              className="text-xs text-blue-400 hover:underline"
+                            >
+                              + Regel hinzufügen
+                            </button>
+                          )}
                         </div>
 
                         {versionRules[ver.id]?.length ? (

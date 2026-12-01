@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **The UI hides what the user cannot do.** Jobs, groups and tags, packages, the repository, deployments (also SQL Server), alerts, patches, users and roles, and API keys showed their create, edit, delete, run and cancel buttons to every user who could open the page (e.g. the viewer role), which then failed with 403. Each action now checks the permission its route requires (`packages:write`, `packages:deploy`, `groups:write`, `jobs:create`/`jobs:execute`/`jobs:cancel`, `deployments:write`, `alerts:write`, `users:write`, `roles:write`, `api-keys:write`, `settings:write`); the server still enforces them.
+
 ## [0.9.1] - 2026-11-30
 
 ### Security

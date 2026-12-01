@@ -27,7 +27,8 @@ interface ApiKey {
 }
 
 export default function ApiKeysPage() {
-  const { user, isAdmin } = useAuth();
+  const { user, isAdmin, hasPermission } = useAuth();
+  const canWrite = hasPermission("api-keys:write");
   const [keys, setKeys] = useState<ApiKey[]>([]);
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
@@ -118,9 +119,11 @@ export default function ApiKeysPage() {
           <h1 className="text-2xl font-bold">🔑 API Keys</h1>
           <p className="text-muted-foreground">Manage API access tokens</p>
         </div>
-        <Button onClick={() => setShowCreate(true)}>
-          <Plus className="h-4 w-4 mr-2" /> Create Key
-        </Button>
+        {canWrite && (
+          <Button onClick={() => setShowCreate(true)}>
+            <Plus className="h-4 w-4 mr-2" /> Create Key
+          </Button>
+        )}
       </div>
 
       {/* Created Key Alert */}
@@ -260,7 +263,7 @@ export default function ApiKeysPage() {
                       </Badge>
                     </TableCell>
                     <TableCell className="text-right">
-                      {key.is_active && (
+                      {canWrite && key.is_active && (
                         <Button
                           variant="ghost"
                           size="sm"

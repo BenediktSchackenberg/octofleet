@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { API_BASE } from '@/lib/api-config';
 import { PageHeader } from "@/components/ui/PageHeader";
 import { copyText } from "@/lib/clipboard";
+import { useAuth } from "@/lib/auth-context";
 
 
 
@@ -40,6 +41,8 @@ interface RepoStats {
 }
 
 export default function RepoPage() {
+  const { hasPermission } = useAuth();
+  const canWrite = hasPermission("packages:write");
   const [files, setFiles] = useState<RepoFile[]>([]);
   const [stats, setStats] = useState<RepoStats | null>(null);
   const [loading, setLoading] = useState(true);
@@ -190,7 +193,7 @@ export default function RepoPage() {
         <PageHeader
           title="📦 Software Repository"
           description="Local package storage for your fleet"
-          actions={
+          actions={canWrite ? (
             <div className="flex gap-3">
               <button
                 onClick={() => setShowCacheModal(true)}
@@ -205,7 +208,7 @@ export default function RepoPage() {
                 ⬆️ Upload
               </button>
             </div>
-          }
+          ) : undefined}
         />
 
         {/* Stats Cards */}
@@ -314,12 +317,14 @@ export default function RepoPage() {
                       >
                         📋 Copy URL
                       </button>
-                      <button
-                        onClick={() => handleDelete(file.id, file.filename)}
-                        className="text-red-400 hover:text-red-700 text-sm"
-                      >
-                        🗑️
-                      </button>
+                      {canWrite && (
+                        <button
+                          onClick={() => handleDelete(file.id, file.filename)}
+                          className="text-red-400 hover:text-red-700 text-sm"
+                        >
+                          🗑️
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>

@@ -1,6 +1,6 @@
 "use client";
 import { apiClient } from "@/lib/api-client";
-import { getAuthHeader } from "@/lib/auth-context";
+import { getAuthHeader, useAuth } from "@/lib/auth-context";
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
@@ -191,6 +191,8 @@ function CreatePackageDialog({ onClose, onCreated }: { onClose: () => void; onCr
 }
 
 export default function PackagesPage() {
+  const { hasPermission } = useAuth();
+  const canWrite = hasPermission("packages:write");
   const [packages, setPackages] = useState<Package[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
@@ -244,12 +246,14 @@ export default function PackagesPage() {
           >
             ← Dashboard
           </Link>
-          <button
-            onClick={() => setShowCreate(true)}
-            className="rounded-lg bg-green-600 px-4 py-2 font-medium text-white hover:bg-green-500"
-          >
-            + Neues Paket
-          </button>
+          {canWrite && (
+            <button
+              onClick={() => setShowCreate(true)}
+              className="rounded-lg bg-green-600 px-4 py-2 font-medium text-white hover:bg-green-500"
+            >
+              + Neues Paket
+            </button>
+          )}
         </div>
       }
       filters={
@@ -302,7 +306,7 @@ export default function PackagesPage() {
                 <p className="text-zinc-400 mb-4">
                   {search ? "Versuche eine andere Suche." : "Erstelle dein erstes Paket!"}
                 </p>
-                {!search && (
+                {!search && canWrite && (
                   <button
                     onClick={() => setShowCreate(true)}
                     className="rounded-lg bg-green-600 px-6 py-2 text-white hover:bg-green-500"

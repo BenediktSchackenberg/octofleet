@@ -12,6 +12,7 @@ import { FavoriteButton } from "@/components/FavoriteButton";
 import { Rocket, CheckCircle, XCircle, Clock, Loader2, RefreshCw, Pause, Play, Trash2, ArrowLeft, Download, Package } from "lucide-react";
 import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
+import { useAuth } from "@/lib/auth-context";
 
 
 
@@ -71,6 +72,8 @@ const statusIcons: Record<string, any> = {
 export default function DeploymentDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const { t } = useI18n();
+  const { hasPermission } = useAuth();
+  const canWrite = hasPermission("deployments:write");
   // Deployment and node states; unknown values are shown as sent by the server
   const statusLabel = (status: string) => (status in statusColors ? t(`deploymentsPage.status.${status}`) : status);
   const router = useRouter();
@@ -169,22 +172,24 @@ export default function DeploymentDetailPage({ params }: { params: Promise<{ id:
             <RefreshCw className="h-4 w-4 mr-2" />
             {t("common.refresh")}
           </Button>
-          {(deployment.status === "active" || deployment.status === "paused") && (
+          {canWrite && (deployment.status === "active" || deployment.status === "paused") && (
             <Button variant="outline" onClick={toggleStatus}>
               {deployment.status === "active" ? <Pause className="h-4 w-4 mr-2" /> : <Play className="h-4 w-4 mr-2" />}
               {deployment.status === "active" ? t("deploymentDetail.pause") : t("deploymentDetail.resume")}
             </Button>
           )}
-          {deployment.status === "active" && (
+          {canWrite && deployment.status === "active" && (
             <Button variant="outline" onClick={cancelDeployment}>
               <XCircle className="h-4 w-4 mr-2" />
               {t("deploymentDetail.cancel")}
             </Button>
           )}
-          <Button variant="destructive" onClick={deleteDeployment}>
-            <Trash2 className="h-4 w-4 mr-2" />
-            {t("common.delete")}
-          </Button>
+          {canWrite && (
+            <Button variant="destructive" onClick={deleteDeployment}>
+              <Trash2 className="h-4 w-4 mr-2" />
+              {t("common.delete")}
+            </Button>
+          )}
         </div>
       </div>
 

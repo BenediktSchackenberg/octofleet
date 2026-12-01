@@ -13,6 +13,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { StandardPage } from "@/components/ui/StandardPage";
 import { formatDate } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
+import { useAuth } from "@/lib/auth-context";
 
 
 
@@ -46,6 +47,8 @@ const STATUSES = ["pending", "active", "paused", "completed", "cancelled"];
 
 export default function DeploymentsPage() {
   const { t } = useI18n();
+  const { hasPermission } = useAuth();
+  const canWrite = hasPermission("deployments:write");
   const [deployments, setDeployments] = useState<Deployment[]>([]);
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
@@ -104,10 +107,12 @@ export default function DeploymentsPage() {
             <RefreshCw className="h-4 w-4 mr-2" />
             {t("common.refresh")}
           </Button>
-          <Button onClick={() => setShowCreate(true)}>
-            <Plus className="h-4 w-4 mr-2" />
-            {t("deploymentsPage.newDeployment")}
-          </Button>
+          {canWrite && (
+            <Button onClick={() => setShowCreate(true)}>
+              <Plus className="h-4 w-4 mr-2" />
+              {t("deploymentsPage.newDeployment")}
+            </Button>
+          )}
         </div>
       }
     >
@@ -233,9 +238,11 @@ export default function DeploymentsPage() {
             <div className="text-center py-8 text-muted-foreground">
               <Rocket className="h-12 w-12 mx-auto mb-4 opacity-50" />
               <p>{t("deploymentsPage.empty")}</p>
-              <Button className="mt-4" onClick={() => setShowCreate(true)}>
-                {t("deploymentsPage.createFirst")}
-              </Button>
+              {canWrite && (
+                <Button className="mt-4" onClick={() => setShowCreate(true)}>
+                  {t("deploymentsPage.createFirst")}
+                </Button>
+              )}
             </div>
           ) : (
             <Table>
@@ -287,7 +294,7 @@ export default function DeploymentsPage() {
                       {formatDate(d.created_at)}
                     </TableCell>
                     <TableCell>
-                      {(d.status === "active" || d.status === "paused") && (
+                      {canWrite && (d.status === "active" || d.status === "paused") && (
                         <Button
                           variant="ghost"
                           size="sm"
