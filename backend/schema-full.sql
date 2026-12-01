@@ -1587,6 +1587,12 @@ CREATE TABLE IF NOT EXISTS public.discovered_systems (
     memory_mb integer,
     disk_info jsonb,
     boot_mode text,
+    first_seen timestamptz NOT NULL DEFAULT now(),
+    last_seen timestamptz NOT NULL DEFAULT now(),
+    boot_count integer NOT NULL DEFAULT 1,
+    status text NOT NULL DEFAULT 'discovered',
+    notes text,
+    tags text[],
     created_at timestamptz DEFAULT now(),
     updated_at timestamptz DEFAULT now()
 );
