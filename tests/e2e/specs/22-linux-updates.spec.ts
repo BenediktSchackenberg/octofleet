@@ -3,7 +3,7 @@ import { API_URL, getAuthHeaders } from './helpers';
 
 // Linux nodes: the Updates tab shows the last update search (a patch_scan job's result), a reboot
 // flag, and starts a patch_scan job; "Install updates" asks first, for all updates or only the selected
-// packages - and installs only what the Linux approval rules approve (refused here, with the reason).
+// packages - and names what the Linux approval rules do not approve.
 test('Linux updates: last search, reboot flag, search and install with confirmation', async ({ page, request }) => {
   const hostname = `e2e-linux-upd-${Date.now()}`;
   const headers = { ...(await getAuthHeaders()), 'Content-Type': 'application/json' };
@@ -54,17 +54,17 @@ test('Linux updates: last search, reboot flag, search and install with confirmat
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog).toBeHidden();
 
-  // Selecting packages: "Install selected (n)" asks for those only. No Linux approval rule approves
-  // them (this agent reports no release), so the server refuses and the page says why - no job
+  // Selecting packages: the dialog asks for those only. No Linux approval rule approves them, so it
+  // names them; the admin may approve them for this node (spec 68 follows that through) - cancelled
+  // here, so no job is created
   await page.getByRole('checkbox', { name: 'Select openssl' }).check();
   await page.getByRole('button', { name: /Install selected \(1\)/ }).click();
   await expect(dialog.getByText('Install the selected updates?')).toBeVisible();
   await expect(dialog).toContainText('these packages with apt: openssl');
-  await dialog.getByRole('button', { name: /Install selected/ }).click();
-  const refused = page.getByRole('listitem').filter({ hasText: 'The updates were not installed' });
-  await expect(refused).toBeVisible();
-  // it names where updates are approved (the menu path that exists)
-  await expect(refused).toContainText('Not approved by the Linux approval rules (Operate -> Linux approval rules): openssl');
+  await expect(dialog).toContainText('Not approved yet (1): openssl');
+  await expect(dialog.getByRole('button', { name: 'Approve for this node and install' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toBeHidden();
   await page.reload({ waitUntil: 'domcontentloaded' });
 
   // Search: a patch_scan job for the node; no agent answers in the test, so the button waits

@@ -423,7 +423,7 @@ export default function NodeDetailPage() {
   const patchScan = usePatchScan(nodeId, updateSearchKey);
   const availableUpdates = useAvailableUpdates(nodeId, updateSearchKey);
   // Linux: which pending updates the approval rules approve (the Updates tab says it before an install)
-  const linuxApproved = useLinuxApprovedPackages(nodeId, updateSearchKey);
+  const linuxApproved = useLinuxApprovedPackages(node ? String(node.id) : undefined, updateSearchKey);
   // pacman installs all updates at once (Arch supports no partial upgrades): no package selection
   const canSelectPackages = hasPermission("jobs:create") && linuxUpdates?.packageManager !== "pacman";
   // Phased updates (Ubuntu releases them to a share of machines; apt holds them back here for now)
