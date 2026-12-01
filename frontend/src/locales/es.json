@@ -1661,6 +1661,13 @@
     "networkError": "Error de red",
     "networkErrorDescription": "No se pudo conectar con el servidor de Octofleet."
   },
+  "theme": {
+    "heading": "Tema",
+    "menuTitle": "Tema: claro, oscuro o como el sistema",
+    "light": "Claro",
+    "dark": "Oscuro",
+    "system": "Sistema"
+  },
   "widgets": {
     "loadFailed": "Error al cargar",
     "export": {

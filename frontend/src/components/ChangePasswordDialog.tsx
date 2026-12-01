@@ -71,7 +71,7 @@ export function ChangePasswordDialog() {
   return (
     <Dialog open={open} onOpenChange={changeOpen}>
       <DialogTrigger asChild>
-        <button type="button" className="p-1.5 text-zinc-400 hover:text-white transition-colors"
+        <button type="button" className="p-1.5 text-muted-foreground hover:text-foreground transition-colors"
           title={t("account.changePassword")} aria-label={t("account.changePassword")}>
           <KeyRound className="h-3.5 w-3.5" />
         </button>
@@ -86,20 +86,20 @@ export function ChangePasswordDialog() {
             {t("account.currentPassword")}
             <input type="password" autoComplete="current-password" required value={current}
               onChange={(event) => setCurrent(event.target.value)}
-              className="mt-1 w-full rounded border border-zinc-700 bg-zinc-900 px-3 py-2" />
+              className="mt-1 w-full rounded border border-border bg-card px-3 py-2" />
           </label>
           <label className="block text-sm">
             {t("account.newPassword")}
             <input type="password" autoComplete="new-password" required minLength={rules.min_length} value={next}
               onChange={(event) => setNext(event.target.value)}
-              className="mt-1 w-full rounded border border-zinc-700 bg-zinc-900 px-3 py-2" />
+              className="mt-1 w-full rounded border border-border bg-card px-3 py-2" />
           </label>
           <PasswordRuleList checks={checks} typed={next.length > 0} />
           <label className="block text-sm">
             {t("account.confirmPassword")}
             <input type="password" autoComplete="new-password" required value={confirm}
               onChange={(event) => setConfirm(event.target.value)}
-              className="mt-1 w-full rounded border border-zinc-700 bg-zinc-900 px-3 py-2" />
+              className="mt-1 w-full rounded border border-border bg-card px-3 py-2" />
           </label>
           <Button type="submit" disabled={saving}>{t("account.savePassword")}</Button>
         </form>

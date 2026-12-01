@@ -470,7 +470,7 @@ export function CommandPalette() {
             className={cn(
               "absolute -top-1 -right-1 h-2 w-2 fill-current",
               node.status === "online" ? "text-green-500" : 
-              node.status === "away" ? "text-yellow-500" : "text-zinc-500"
+              node.status === "away" ? "text-yellow-500" : "text-muted-foreground"
             )} 
           />
         </div>
@@ -531,10 +531,10 @@ export function CommandPalette() {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="p-0 gap-0 sm:max-w-[600px] border-zinc-800 bg-zinc-950 overflow-hidden shadow-2xl">
+      <DialogContent className="p-0 gap-0 sm:max-w-[600px] border-border bg-background overflow-hidden shadow-2xl">
         <DialogTitle className="sr-only">{t("palette.footer.brand")}</DialogTitle>
-        <div className="flex items-center border-b border-zinc-800 px-4 py-3 bg-zinc-900/50">
-          <Search className="h-5 w-5 text-zinc-400 mr-3 shrink-0" />
+        <div className="flex items-center border-b border-border px-4 py-3 bg-card/50">
+          <Search className="h-5 w-5 text-muted-foreground mr-3 shrink-0" />
           {modeHint && (
             <span className={cn("text-[10px] font-bold uppercase px-1.5 py-0.5 rounded border mr-2 shrink-0", modeHint.color)}>
               {modeHint.label}
@@ -543,29 +543,29 @@ export function CommandPalette() {
           <input
             autoFocus
             placeholder={placeholder}
-            className="flex-1 bg-transparent border-none outline-none text-zinc-100 placeholder:text-zinc-500 text-base"
+            className="flex-1 bg-transparent border-none outline-none text-foreground placeholder:text-muted-foreground text-base"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleKeyDown}
           />
           <div className="flex items-center gap-1 shrink-0 ml-2">
-            <kbd className="px-1.5 py-0.5 rounded border border-zinc-700 bg-zinc-800 text-[10px] text-zinc-400 font-medium">ESC</kbd>{/* i18n-ignore */}
+            <kbd className="px-1.5 py-0.5 rounded border border-border bg-muted text-[10px] text-muted-foreground font-medium">ESC</kbd>{/* i18n-ignore */}
           </div>
         </div>
 
         <div className="max-h-[450px] overflow-y-auto p-2 scrollbar-thin scrollbar-thumb-zinc-800">
           {allItems.length === 0 && !loading && query && (
-            <div className="py-12 text-center text-zinc-500">
+            <div className="py-12 text-center text-muted-foreground">
               {t("palette.noResults", { query: effectiveQuery })}
             </div>
           )}
 
           {allItems.length === 0 && !loading && !query && (
-            <div className="py-8 text-center text-zinc-500 space-y-2">
+            <div className="py-8 text-center text-muted-foreground space-y-2">
               <p className="text-sm">{t("palette.prefixHint")}</p>
               <div className="flex justify-center gap-3 text-xs">
-                <span className="px-2 py-1 rounded border border-zinc-700 bg-zinc-800"><kbd className="font-mono">&gt;</kbd> {t("palette.categories.actions")}</span>
-                <span className="px-2 py-1 rounded border border-zinc-700 bg-zinc-800"><kbd className="font-mono">?</kbd> {t("palette.modes.knowledge")}</span>
+                <span className="px-2 py-1 rounded border border-border bg-muted"><kbd className="font-mono">&gt;</kbd> {t("palette.categories.actions")}</span>
+                <span className="px-2 py-1 rounded border border-border bg-muted"><kbd className="font-mono">?</kbd> {t("palette.modes.knowledge")}</span>
               </div>
             </div>
           )}
@@ -573,7 +573,7 @@ export function CommandPalette() {
           {loading && allItems.length === 0 && (
             <div className="p-4 space-y-3">
               {[1, 2, 3].map(i => (
-                <div key={i} className="h-12 w-full bg-zinc-900/50 rounded-md animate-pulse" />
+                <div key={i} className="h-12 w-full bg-card/50 rounded-md animate-pulse" />
               ))}
             </div>
           )}
@@ -585,7 +585,7 @@ export function CommandPalette() {
 
             return (
               <div key={category} className="mb-2">
-                <div className="px-3 py-2 text-[10px] font-bold text-zinc-500 uppercase tracking-wider">
+                <div className="px-3 py-2 text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
                   {CATEGORY_KEYS[category] ? t(CATEGORY_KEYS[category]) : category}
                 </div>
                 {categoryItems.map((item) => {
@@ -597,7 +597,7 @@ export function CommandPalette() {
                       key={item.id}
                       className={cn(
                         "group flex items-center gap-3 px-3 py-2.5 rounded-md cursor-pointer transition-all",
-                        isSelected ? "bg-zinc-800 text-white shadow-sm" : "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"
+                        isSelected ? "bg-muted text-foreground shadow-sm" : "text-muted-foreground hover:bg-card hover:text-foreground"
                       )}
                       onMouseEnter={() => setSelectedIndex(globalIndex)}
                       onClick={() => {
@@ -607,25 +607,25 @@ export function CommandPalette() {
                     >
                       <div className={cn(
                         "flex h-8 w-8 items-center justify-center rounded border",
-                        isSelected ? "border-zinc-600 bg-zinc-700" : "border-zinc-800 bg-zinc-900 group-hover:border-zinc-700"
+                        isSelected ? "border-border bg-muted" : "border-border bg-card group-hover:border-border"
                       )}>
                         {item.icon}
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="text-sm font-medium truncate">{item.title}</div>
                         {item.subtitle && (
-                          <div className="text-xs text-zinc-500 truncate group-hover:text-zinc-400">{item.subtitle}</div>
+                          <div className="text-xs text-muted-foreground truncate group-hover:text-muted-foreground">{item.subtitle}</div>
                         )}
                       </div>
                       {item.shortcut && !query && (
                         <div className="hidden sm:flex items-center gap-1 ml-auto">
                           {item.shortcut.split(" ").map(s => (
-                            <kbd key={s} className="px-1.5 py-0.5 rounded border border-zinc-700 bg-zinc-800/50 text-[10px] text-zinc-500 font-medium">{s}</kbd>
+                            <kbd key={s} className="px-1.5 py-0.5 rounded border border-border bg-muted/50 text-[10px] text-muted-foreground font-medium">{s}</kbd>
                           ))}
                         </div>
                       )}
                       {isSelected && (
-                        <ArrowRight className="h-4 w-4 ml-auto text-zinc-500 animate-in slide-in-from-left-1" />
+                        <ArrowRight className="h-4 w-4 ml-auto text-muted-foreground animate-in slide-in-from-left-1" />
                       )}
                     </div>
                   );
@@ -635,19 +635,19 @@ export function CommandPalette() {
           })}
         </div>
 
-        <div className="flex items-center justify-between border-t border-zinc-800 px-4 py-2 bg-zinc-900/30 text-[10px] text-zinc-500">
+        <div className="flex items-center justify-between border-t border-border px-4 py-2 bg-card/30 text-[10px] text-muted-foreground">
           <div className="flex gap-4">
             <span className="flex items-center gap-1">
-              <kbd className="px-1 py-0.5 rounded bg-zinc-800 border border-zinc-700">↵</kbd> {t("palette.footer.select")}
+              <kbd className="px-1 py-0.5 rounded bg-muted border border-border">↵</kbd> {t("palette.footer.select")}
             </span>
             <span className="flex items-center gap-1">
-              <kbd className="px-1 py-0.5 rounded bg-zinc-800 border border-zinc-700">↑↓</kbd> {t("palette.footer.navigate")}
+              <kbd className="px-1 py-0.5 rounded bg-muted border border-border">↑↓</kbd> {t("palette.footer.navigate")}
             </span>
             <span className="flex items-center gap-1">
-              <kbd className="px-1 py-0.5 rounded bg-zinc-800 border border-zinc-700">&gt;</kbd> {t("palette.footer.actions")}
+              <kbd className="px-1 py-0.5 rounded bg-muted border border-border">&gt;</kbd> {t("palette.footer.actions")}
             </span>
             <span className="flex items-center gap-1">
-              <kbd className="px-1 py-0.5 rounded bg-zinc-800 border border-zinc-700">?</kbd> {t("palette.footer.knowledge")}
+              <kbd className="px-1 py-0.5 rounded bg-muted border border-border">?</kbd> {t("palette.footer.knowledge")}
             </span>
           </div>
           <div className="flex items-center gap-1 italic">

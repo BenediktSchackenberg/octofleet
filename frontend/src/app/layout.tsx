@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { ClientLayout } from "@/components/ClientLayout";
-import { Toaster } from "sonner";
+import { ThemedToaster } from "@/components/ThemeToggle";
+import { THEME_INIT_SCRIPT } from "@/lib/theme-init";
 import Script from "next/script";
 
 const geistSans = Geist({
@@ -29,14 +30,19 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="de" className="dark">
+    // The theme class (light/dark) is set by THEME_INIT_SCRIPT before the first paint, so the
+    // server's markup has none and React must not complain about the difference.
+    <html lang="de" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
       <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased bg-zinc-950`}
+        className={`${geistSans.variable} ${geistMono.variable} antialiased bg-background text-foreground`}
       >
         {/* Runtime API URL (BROWSER_API_URL), must load before lib/api-config.ts runs */}
         <Script src="/runtime-config.js" strategy="beforeInteractive" />
         <ClientLayout>{children}</ClientLayout>
-        <Toaster position="top-right" richColors closeButton theme="dark" />
+        <ThemedToaster />
       </body>
     </html>
   );

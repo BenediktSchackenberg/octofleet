@@ -95,7 +95,7 @@ export function NotificationCenter() {
     <div ref={ref} className="relative">
       <button
         onClick={handleOpen}
-        className="relative p-2 text-zinc-400 hover:text-white transition-colors"
+        className="relative p-2 text-muted-foreground hover:text-foreground transition-colors"
       >
         <Bell className={`h-4 w-4 ${hasNew ? "animate-pulse text-yellow-400" : ""}`} />
         {unreadCount > 0 && (
@@ -112,10 +112,10 @@ export function NotificationCenter() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -8, scale: 0.95 }}
             transition={{ duration: 0.15 }}
-            className="absolute right-0 top-full mt-2 w-80 bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl z-50 overflow-hidden"
+            className="absolute right-0 top-full mt-2 w-80 bg-card border border-border rounded-xl shadow-2xl z-50 overflow-hidden"
           >
-            <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800">
-              <span className="text-sm font-semibold text-zinc-100">{t("widgets.notifications.title")}</span>
+            <div className="flex items-center justify-between px-4 py-3 border-b border-border">
+              <span className="text-sm font-semibold text-foreground">{t("widgets.notifications.title")}</span>
               {unreadCount > 0 && (
                 <button onClick={markAllRead} className="text-xs text-blue-400 hover:text-blue-300">
                   {t("widgets.notifications.markAllRead")}
@@ -125,19 +125,19 @@ export function NotificationCenter() {
 
             <div className="max-h-80 overflow-y-auto">
               {alerts.length === 0 ? (
-                <div className="py-8 text-center text-xs text-zinc-500">{t("widgets.notifications.none")}</div>
+                <div className="py-8 text-center text-xs text-muted-foreground">{t("widgets.notifications.none")}</div>
               ) : (
                 alerts.map(alert => (
                   <div
                     key={alert.id}
-                    className={`flex items-start gap-3 px-4 py-3 border-b border-zinc-800/50 hover:bg-zinc-800/50 transition-colors ${
+                    className={`flex items-start gap-3 px-4 py-3 border-b border-border/50 hover:bg-muted/50 transition-colors ${
                       readIds.has(alert.id) ? "opacity-60" : ""
                     }`}
                   >
                     <div className="mt-0.5">{severityIcon(alert)}</div>
                     <div className="flex-1 min-w-0">
-                      <p className="text-xs text-zinc-200 truncate">{alert.message || alert.event_type}</p>
-                      <p className="text-[10px] text-zinc-500 mt-0.5">{timeAgo(alert.sent_at, t)}</p>
+                      <p className="text-xs text-foreground truncate">{alert.message || alert.event_type}</p>
+                      <p className="text-[10px] text-muted-foreground mt-0.5">{timeAgo(alert.sent_at, t)}</p>
                     </div>
                   </div>
                 ))
@@ -147,7 +147,7 @@ export function NotificationCenter() {
             <Link
               href="/alerts"
               onClick={() => setOpen(false)}
-              className="block text-center py-2.5 text-xs font-medium text-blue-400 hover:bg-zinc-800/50 border-t border-zinc-800 transition-colors"
+              className="block text-center py-2.5 text-xs font-medium text-blue-400 hover:bg-muted/50 border-t border-border transition-colors"
             >
               {t("widgets.notifications.viewAll")}
             </Link>

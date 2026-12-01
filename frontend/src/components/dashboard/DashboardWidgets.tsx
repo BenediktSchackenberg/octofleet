@@ -22,7 +22,7 @@ interface StatCardProps {
 const trendConfig: Record<TrendDirection, { Icon: LucideIcon; color: string }> = {
   up: { Icon: TrendingUp, color: "text-green-400" },
   down: { Icon: TrendingDown, color: "text-red-400" },
-  neutral: { Icon: Minus, color: "text-zinc-400" },
+  neutral: { Icon: Minus, color: "text-muted-foreground" },
 };
 
 export function StatCard({ icon: Icon, label, value, trend, trendLabel, className = "" }: StatCardProps) {
@@ -31,8 +31,8 @@ export function StatCard({ icon: Icon, label, value, trend, trendLabel, classNam
       <CardContent className="p-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="p-2 rounded-lg bg-zinc-800/60">
-              <Icon className="h-4 w-4 text-zinc-400" />
+            <div className="p-2 rounded-lg bg-muted/60">
+              <Icon className="h-4 w-4 text-muted-foreground" />
             </div>
             <div>
               <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">{label}</p>
@@ -63,12 +63,12 @@ interface QuickActionCardProps {
 export function QuickActionCard({ icon: Icon, title, description, onClick }: QuickActionCardProps) {
   return (
     <Card
-      className="border-border/50 shadow-md cursor-pointer hover:bg-zinc-800/40 transition-colors"
+      className="border-border/50 shadow-md cursor-pointer hover:bg-muted/40 transition-colors"
       onClick={onClick}
     >
       <CardContent className="p-4 flex items-center gap-3">
-        <div className="p-2 rounded-lg bg-zinc-800/60">
-          <Icon className="h-4 w-4 text-zinc-400" />
+        <div className="p-2 rounded-lg bg-muted/60">
+          <Icon className="h-4 w-4 text-muted-foreground" />
         </div>
         <div className="min-w-0">
           <p className="text-sm font-semibold text-foreground">{title}</p>
@@ -96,7 +96,7 @@ interface ActivityFeedProps {
 }
 
 const variantColors: Record<string, string> = {
-  default: "text-zinc-400",
+  default: "text-muted-foreground",
   warning: "text-orange-400",
   danger: "text-red-400",
 };
@@ -153,7 +153,7 @@ export function ComplianceGauge({ percentage, label = "Compliance", size = "md" 
           <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">{label}</p>
           <span className={`text-lg font-bold ${textColor}`}>{clamped}%</span>
         </div>
-        <div className={`w-full ${heightClass} bg-zinc-800 rounded-full overflow-hidden`}>
+        <div className={`w-full ${heightClass} bg-muted rounded-full overflow-hidden`}>
           <div
             className={`${heightClass} ${color} rounded-full transition-all duration-500`}
             style={{ width: `${clamped}%` }}

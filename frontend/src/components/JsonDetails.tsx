@@ -130,7 +130,7 @@ export function JsonDetails({ value: raw, className = "", groups = false }: { va
         {showRaw ? t("jsonDetails.hideRaw") : t("jsonDetails.showRaw")}
       </button>
       {showRaw && (
-        <pre className="bg-zinc-950 rounded p-3 text-xs overflow-x-auto max-h-64">{JSON.stringify(value, null, 2)}</pre>
+        <pre className="bg-background rounded p-3 text-xs overflow-x-auto max-h-64">{JSON.stringify(value, null, 2)}</pre>
       )}
     </div>
   );
