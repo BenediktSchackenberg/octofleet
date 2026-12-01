@@ -516,7 +516,7 @@ See [SECURITY-CENTER.md](SECURITY-CENTER.md) for feature details.
 | PUT | `/api/v1/settings/{key}` | API Key | Update setting |
 | DELETE | `/api/v1/settings/{key}` | API Key | Delete setting |
 | GET | `/api/v1/maintenance-windows` | User: `settings:read` | List maintenance windows |
-| POST | `/api/v1/maintenance-windows` | API Key | Create maintenance window |
+| POST | `/api/v1/maintenance-windows` | User: `settings:write` | Create maintenance window: `name`, `startTime`/`endTime` as times (`22:00`), `daysOfWeek` 1 (Monday) to 7 (Sunday); 400 otherwise |
 | PUT | `/api/v1/maintenance-windows/{window_id}` | API Key | Update window |
 | DELETE | `/api/v1/maintenance-windows/{window_id}` | API Key | Delete window |
 | GET | `/api/v1/maintenance-windows/check/{node_id}` | User: `settings:read` | Check if node is in maintenance |

@@ -48,6 +48,7 @@ def _powershell_literal(value: str) -> str:
 
 
 from datetime import datetime, timedelta, timezone
+from datetime import time as dt_time
 
 import matplotlib
 
@@ -64,6 +65,7 @@ import agent_wait
 import alert_notify
 import audit_query
 import client_ip
+import discovered_systems
 import event_counts
 import event_recurring
 import event_search
@@ -72,8 +74,6 @@ import eventlog_summary
 import findings_query
 import fleet_history
 import job_failures
-import discovered_systems
-import query_schema
 import job_types
 import json_columns
 import linux_rules
@@ -85,6 +85,7 @@ import node_reboot
 import node_removal
 import password_policy
 import pending_registration
+import query_schema
 import remediation
 import retention
 import vulnerability
@@ -2135,7 +2136,16 @@ async def create_maintenance_window(data: dict):
     for f in required:
         if f not in data:
             raise HTTPException(400, f"Missing required field: {f}")
-    
+    # the columns are TIME: "22:00" from the page was passed as text and every create was a 500
+    try:
+        start_time = dt_time.fromisoformat(str(data["startTime"]))
+        end_time = dt_time.fromisoformat(str(data["endTime"]))
+    except ValueError:
+        raise HTTPException(400, "startTime and endTime must be times like 22:00")
+    days = data.get("daysOfWeek", [1, 2, 3, 4, 5])
+    if not isinstance(days, list) or not days or any(isinstance(d, bool) or not isinstance(d, int) or not 1 <= d <= 7 for d in days):
+        raise HTTPException(400, "daysOfWeek must be a non-empty list of 1 (Monday) to 7 (Sunday)")
+
     async with db_pool.acquire() as conn:
         window_id = await conn.fetchval("""
             INSERT INTO maintenance_windows (name, description, start_time, end_time, days_of_week, 
@@ -2143,8 +2153,8 @@ async def create_maintenance_window(data: dict):
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
             RETURNING id
         """, data["name"], data.get("description"),
-            data["startTime"], data["endTime"],
-            data.get("daysOfWeek", [1, 2, 3, 4, 5]),
+            start_time, end_time,
+            sorted(set(days)),
             data.get("timezone", "Europe/Berlin"),
             data.get("targetType", "all"),
             data.get("targetId"))
