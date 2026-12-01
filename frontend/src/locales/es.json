@@ -1741,6 +1741,35 @@
       "time": "Basada en el tiempo"
     }
   },
+  "policiesPage": {
+    "title": "Directivas de seguridad",
+    "description": "Directivas de detección con su gravedad; las desactivadas se conservan pero no se aplican.",
+    "newPolicy": "Nueva directiva",
+    "invalidJson": "La definición debe ser un objeto JSON.",
+    "saveError": "No se pudo guardar la directiva.",
+    "confirmDelete": "¿Eliminar la directiva \"{name}\"?",
+    "deletePolicy": "Eliminar {name}",
+    "name": "Nombre",
+    "severityLabel": "Gravedad",
+    "descriptionLabel": "Descripción",
+    "definition": "Definición (JSON)",
+    "listTitle": "Directivas ({count})",
+    "empty": "Todavía no hay directivas de seguridad.",
+    "state": "Estado",
+    "enabled": "Activada",
+    "disabled": "Desactivada",
+    "enable": "Activar",
+    "disable": "Desactivar",
+    "version": "Versión",
+    "created": "Creada",
+    "severity": {
+      "critical": "Crítica",
+      "high": "Alta",
+      "medium": "Media",
+      "low": "Baja",
+      "info": "Info"
+    }
+  },
   "widgets": {
     "loadFailed": "Error al cargar",
     "export": {

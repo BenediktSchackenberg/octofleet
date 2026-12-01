@@ -2,81 +2,135 @@
 import { apiClient } from "@/lib/api-client";
 import { useState, useEffect } from "react";
 import { useAuth } from "@/lib/auth-context";
-import { Settings, Plus, Edit, Trash2, ToggleLeft, ToggleRight } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
+import { useI18n } from "@/lib/i18n-context";
+import { formatDateTime } from "@/lib/format";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { Button } from "@/components/ui/button";
+import { Section } from "@/components/ui/facts";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
 interface Policy { id: string; name: string; description: string; version: number; definition: Record<string, unknown>; enabled: boolean; severity: string; created_at: string; }
 
+const FIELD = "h-9 rounded-md border bg-background px-3 text-sm";
+const SEVERITIES = ["critical", "high", "medium", "low", "info"] as const;
+const SEVERITY_TEXT: Record<string, string> = {
+  critical: "text-red-600 dark:text-red-500",
+  high: "text-orange-600 dark:text-orange-500",
+  medium: "text-amber-600 dark:text-amber-500",
+};
+const EMPTY = { name: "", description: "", severity: "medium", definition: "{}", enabled: true };
+
 export default function PoliciesPage() {
-  const [policies, setPolicies] = useState<Policy[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { t } = useI18n();
+  const [policies, setPolicies] = useState<Policy[] | null>(null);
   const [showCreate, setShowCreate] = useState(false);
-  const [form, setForm] = useState({ name: "", description: "", severity: "medium", definition: "{}", enabled: true });
+  const [form, setForm] = useState(EMPTY);
+  const [formError, setFormError] = useState<string | null>(null);
   const { token } = useAuth();
 
   async function fetchPolicies() {
     const data = await apiClient.get<{ policies: Policy[] }>(`/security/policies`, { showErrorToast: false });
     setPolicies(data?.policies || []);
-    setLoading(false);
   }
   useEffect(() => { if (token) fetchPolicies(); }, [token]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    let def = {};
-    try { def = JSON.parse(form.definition); } catch { alert("Invalid JSON in definition"); return; }
-    await apiClient.post(`/security/policies`, { name: form.name, description: form.description, severity: form.severity, definition: def, enabled: form.enabled }, { showErrorToast: false });
-    setShowCreate(false); setForm({ name: "", description: "", severity: "medium", definition: "{}", enabled: true }); fetchPolicies();
+    let definition: unknown;
+    try { definition = JSON.parse(form.definition); } catch { setFormError(t("policiesPage.invalidJson")); return; }
+    const res = await apiClient.richPost(`/security/policies`, { name: form.name, description: form.description, severity: form.severity, definition, enabled: form.enabled }, { showErrorToast: false });
+    if (!res.ok) { setFormError(res.error || t("policiesPage.saveError")); return; }
+    setShowCreate(false); setFormError(null); setForm(EMPTY); fetchPolicies();
   }
 
-  async function togglePolicy(id: string, enabled: boolean) {
-    await apiClient.put(`/security/policies/${id}`, { enabled }, { showErrorToast: false });
+  async function togglePolicy(p: Policy) {
+    await apiClient.put(`/security/policies/${p.id}`, { enabled: !p.enabled }, { showErrorToast: false });
     fetchPolicies();
   }
 
-  async function deletePolicy(id: string) {
-    if (!confirm("Delete this policy?")) return;
-    await apiClient.delete(`/security/policies/${id}`, { showErrorToast: false });
+  async function deletePolicy(p: Policy) {
+    if (!confirm(t("policiesPage.confirmDelete", { name: p.name }))) return;
+    await apiClient.delete(`/security/policies/${p.id}`, { showErrorToast: false });
     fetchPolicies();
   }
+
+  const severityLabel = (s: string) => (SEVERITIES as readonly string[]).includes(s) ? t(`policiesPage.severity.${s}`) : s;
 
   return (
-    <div className="min-h-screen bg-zinc-950 text-white">
-      <div className="max-w-[1920px] mx-auto p-6">
-<div className="flex items-center justify-between mb-6">
-          <div className="flex items-center gap-3"><Settings className="h-8 w-8 text-yellow-400" /><div><h1 className="text-2xl font-bold">Security Policies</h1><p className="text-zinc-400 text-sm">Define behavior rules, thresholds, and detection patterns</p></div></div>
-          <button onClick={() => setShowCreate(true)} className="flex items-center gap-2 px-4 py-2 bg-yellow-600 hover:bg-yellow-700 rounded-lg text-sm font-medium transition-colors"><Plus className="h-4 w-4" /> New Policy</button>
-        </div>
-        {showCreate && (
-          <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-            <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-6 w-full max-w-lg">
-              <h2 className="text-lg font-bold mb-4">New Security Policy</h2>
-              <form onSubmit={handleSubmit} className="space-y-4">
-                <div><label className="text-sm text-zinc-400">Name</label><input value={form.name} onChange={e => setForm({...form, name: e.target.value})} required className="w-full mt-1 px-3 py-2 bg-zinc-800 border border-zinc-700 rounded-lg text-sm" /></div>
-                <div><label className="text-sm text-zinc-400">Description</label><textarea value={form.description} onChange={e => setForm({...form, description: e.target.value})} className="w-full mt-1 px-3 py-2 bg-zinc-800 border border-zinc-700 rounded-lg text-sm" rows={2} /></div>
-                <div><label className="text-sm text-zinc-400">Severity</label><select value={form.severity} onChange={e => setForm({...form, severity: e.target.value})} className="w-full mt-1 px-3 py-2 bg-zinc-800 border border-zinc-700 rounded-lg text-sm">
-                  {["critical","high","medium","low","info"].map(s => <option key={s} value={s}>{s}</option>)}</select></div>
-                <div><label className="text-sm text-zinc-400">Rule Definition (JSON)</label><textarea value={form.definition} onChange={e => setForm({...form, definition: e.target.value})} className="w-full mt-1 px-3 py-2 bg-zinc-800 border border-zinc-700 rounded-lg text-sm font-mono" rows={5} /></div>
-                <div className="flex gap-3 justify-end">
-                  <button type="button" onClick={() => setShowCreate(false)} className="px-4 py-2 text-sm text-zinc-400 hover:text-white">Cancel</button>
-                  <button type="submit" className="px-4 py-2 bg-yellow-600 hover:bg-yellow-700 rounded-lg text-sm font-medium">Create</button>
-                </div>
-              </form>
+    <div className="p-6 space-y-10">
+      <PageHeader
+        title={t("policiesPage.title")}
+        description={t("policiesPage.description")}
+        actions={<Button size="sm" variant="outline" onClick={() => setShowCreate((v) => !v)} aria-expanded={showCreate}><Plus aria-hidden="true" />{t("policiesPage.newPolicy")}</Button>}
+      />
+
+      {showCreate && (
+        <Section title={t("policiesPage.newPolicy")}>
+          <form onSubmit={handleSubmit} className="grid max-w-3xl gap-3 sm:grid-cols-2">
+            <label className="grid gap-1 text-sm">{t("policiesPage.name")}
+              <input required className={FIELD} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
+            <label className="grid gap-1 text-sm">{t("policiesPage.severityLabel")}
+              <select className={FIELD} value={form.severity} onChange={(e) => setForm({ ...form, severity: e.target.value })}>
+                {SEVERITIES.map((s) => <option key={s} value={s}>{severityLabel(s)}</option>)}
+              </select></label>
+            <label className="grid gap-1 text-sm sm:col-span-2">{t("policiesPage.descriptionLabel")}
+              <input className={FIELD} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></label>
+            <label className="grid gap-1 text-sm sm:col-span-2">{t("policiesPage.definition")}
+              <textarea rows={5} className="rounded-md border bg-background px-3 py-2 font-mono text-sm" value={form.definition} onChange={(e) => setForm({ ...form, definition: e.target.value })} /></label>
+            {formError && <p role="alert" className="text-sm text-red-500 sm:col-span-2">{formError}</p>}
+            <div className="flex gap-2 sm:col-span-2">
+              <Button type="submit" size="sm">{t("common.create")}</Button>
+              <Button type="button" size="sm" variant="outline" onClick={() => { setShowCreate(false); setFormError(null); }}>{t("common.cancel")}</Button>
             </div>
-          </div>
+          </form>
+        </Section>
+      )}
+
+      <Section title={t("policiesPage.listTitle", { count: policies?.length ?? 0 })}>
+        {policies === null ? (
+          <p className="text-sm text-muted-foreground">{t("common.loading")}</p>
+        ) : policies.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{t("policiesPage.empty")}</p>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t("policiesPage.name")}</TableHead>
+                <TableHead>{t("policiesPage.severityLabel")}</TableHead>
+                <TableHead>{t("policiesPage.state")}</TableHead>
+                <TableHead className="text-right">{t("policiesPage.version")}</TableHead>
+                <TableHead>{t("policiesPage.created")}</TableHead>
+                <TableHead><span className="sr-only">{t("common.actions")}</span></TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {policies.map((p) => (
+                <TableRow key={p.id} className="align-top">
+                  <TableCell className="whitespace-normal">
+                    <div className="font-medium">{p.name}</div>
+                    {p.description && <div className="text-muted-foreground">{p.description}</div>}
+                  </TableCell>
+                  <TableCell><span className={SEVERITY_TEXT[p.severity] ?? ""}>{severityLabel(p.severity)}</span></TableCell>
+                  <TableCell>{p.enabled
+                    ? <span className="text-green-600 dark:text-green-500">{t("policiesPage.enabled")}</span>
+                    : <span className="text-muted-foreground">{t("policiesPage.disabled")}</span>}</TableCell>
+                  <TableCell className="text-right tabular-nums">{p.version}</TableCell>
+                  <TableCell>{formatDateTime(p.created_at)}</TableCell>
+                  <TableCell className="text-right">
+                    <div className="flex justify-end gap-2">
+                      <Button size="sm" variant="outline" onClick={() => togglePolicy(p)}>{p.enabled ? t("policiesPage.disable") : t("policiesPage.enable")}</Button>
+                      <Button size="sm" variant="ghost" className="text-red-600 dark:text-red-500" onClick={() => deletePolicy(p)} aria-label={t("policiesPage.deletePolicy", { name: p.name })}>
+                        <Trash2 aria-hidden="true" />
+                      </Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
         )}
-        {loading ? <div className="flex justify-center py-20"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-yellow-500"></div></div> :
-        policies.length === 0 ? <div className="text-center py-20"><Settings className="h-16 w-16 text-zinc-700 mx-auto mb-4" /><h3 className="text-lg font-semibold mb-2">No policies yet</h3><p className="text-zinc-400 text-sm">Create detection rules to identify suspicious behavior</p></div> :
-        <div className="space-y-3">
-          {policies.map(p => (
-            <div key={p.id} className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 flex items-center gap-4">
-              <button onClick={() => togglePolicy(p.id, !p.enabled)} className="text-2xl">{p.enabled ? <ToggleRight className="h-6 w-6 text-green-400" /> : <ToggleLeft className="h-6 w-6 text-zinc-600" />}</button>
-              <div className="flex-1"><div className="font-semibold">{p.name} <span className="text-xs text-zinc-500">v{p.version}</span></div><div className="text-zinc-400 text-xs">{p.description}</div></div>
-              <span className={`px-2 py-1 rounded text-xs ${p.severity === "critical" ? "bg-red-500/20 text-red-300" : p.severity === "high" ? "bg-orange-500/20 text-orange-300" : "bg-yellow-500/20 text-yellow-300"}`}>{p.severity}</span>
-              <button onClick={() => deletePolicy(p.id)} className="p-1.5 text-zinc-500 hover:text-red-400"><Trash2 className="h-4 w-4" /></button>
-            </div>
-          ))}
-        </div>}
-      </div>
+      </Section>
     </div>
   );
 }

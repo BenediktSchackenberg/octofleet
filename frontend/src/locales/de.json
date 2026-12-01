@@ -1741,6 +1741,35 @@
       "time": "Zeitbasiert"
     }
   },
+  "policiesPage": {
+    "title": "Sicherheitsrichtlinien",
+    "description": "Erkennungsrichtlinien mit ihrem Schweregrad; deaktivierte bleiben erhalten, werden aber nicht angewendet.",
+    "newPolicy": "Neue Richtlinie",
+    "invalidJson": "Die Definition muss ein JSON-Objekt sein.",
+    "saveError": "Die Richtlinie konnte nicht gespeichert werden.",
+    "confirmDelete": "Richtlinie \"{name}\" löschen?",
+    "deletePolicy": "{name} löschen",
+    "name": "Name",
+    "severityLabel": "Schweregrad",
+    "descriptionLabel": "Beschreibung",
+    "definition": "Definition (JSON)",
+    "listTitle": "Richtlinien ({count})",
+    "empty": "Noch keine Sicherheitsrichtlinien.",
+    "state": "Zustand",
+    "enabled": "Aktiviert",
+    "disabled": "Deaktiviert",
+    "enable": "Aktivieren",
+    "disable": "Deaktivieren",
+    "version": "Version",
+    "created": "Erstellt",
+    "severity": {
+      "critical": "Kritisch",
+      "high": "Hoch",
+      "medium": "Mittel",
+      "low": "Niedrig",
+      "info": "Info"
+    }
+  },
   "widgets": {
     "loadFailed": "Laden fehlgeschlagen",
     "export": {

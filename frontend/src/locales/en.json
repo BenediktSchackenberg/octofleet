@@ -1741,6 +1741,35 @@
       "time": "Time-based"
     }
   },
+  "policiesPage": {
+    "title": "Security policies",
+    "description": "Detection policies with their severity; disabled ones are kept but not applied.",
+    "newPolicy": "New policy",
+    "invalidJson": "The definition must be a JSON object.",
+    "saveError": "The policy could not be saved.",
+    "confirmDelete": "Delete the policy \"{name}\"?",
+    "deletePolicy": "Delete {name}",
+    "name": "Name",
+    "severityLabel": "Severity",
+    "descriptionLabel": "Description",
+    "definition": "Definition (JSON)",
+    "listTitle": "Policies ({count})",
+    "empty": "No security policies yet.",
+    "state": "State",
+    "enabled": "Enabled",
+    "disabled": "Disabled",
+    "enable": "Enable",
+    "disable": "Disable",
+    "version": "Version",
+    "created": "Created",
+    "severity": {
+      "critical": "Critical",
+      "high": "High",
+      "medium": "Medium",
+      "low": "Low",
+      "info": "Info"
+    }
+  },
   "widgets": {
     "loadFailed": "Failed to load",
     "export": {
