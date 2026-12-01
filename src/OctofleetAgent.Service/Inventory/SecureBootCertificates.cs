@@ -109,7 +109,7 @@ public static class SecureBootCertificates
                     Store = store,
                     Name = CommonName(certificate.Subject) ?? certificate.Subject,
                     Owner = owner.ToString(),
-                    NotAfter = certificate.NotAfter.ToUniversalTime().ToString("yyyy-MM-dd"),
+                    NotAfter = certificate.NotAfter.ToUniversalTime().ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
                 });
             }
             stream.Position = listStart + listSize;

@@ -51,6 +51,14 @@ Assert(info.Pca2011Revoked == true, "PCA 2011 in dbx: the 2011 boot managers are
 var db2023 = info.Certificates.Single(c => c.Store == "db" && c.Name == "Windows UEFI CA 2023");
 Assert(db2023.Owner == microsoft.ToString() && db2023.NotAfter == "2035-06-13", "name, Microsoft owner and expiry date of a certificate");
 Assert(info.Errors.Count == 0, "no errors");
+// the expiry date is written with the invariant calendar: a Thai default calendar wrote 2578
+var culture = System.Globalization.CultureInfo.CurrentCulture;
+System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo("th-TH");
+var thai = new SecureBootCertificatesInfo();
+SecureBootCertificates.Evaluate(thai, updated);
+System.Globalization.CultureInfo.CurrentCulture = culture;
+Assert(thai.Certificates.Single(c => c.Store == "db" && c.Name == "Windows UEFI CA 2023").NotAfter == "2035-06-13", "expiry date under a Thai culture: Gregorian year");
+
 
 // Only the 2011 certificates: nothing of the rollout yet
 var old = new Dictionary<string, byte[]?>

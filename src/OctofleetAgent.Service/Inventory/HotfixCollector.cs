@@ -240,7 +240,8 @@ public static class HotfixCollector
         {
             if (date == null) return null;
             DateTime dt = (DateTime)date;
-            return dt.ToString("yyyy-MM-dd HH:mm:ss");
+            // invariant: a Thai or Arabic default calendar would write another year, the time separator differs
+            return dt.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
         }
         catch
         {
