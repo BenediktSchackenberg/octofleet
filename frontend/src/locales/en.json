@@ -2983,7 +2983,8 @@
       "approve": "Nodes covered: {nodes} · approved now: {approved} · waiting for their minimum age: {waiting}",
       "exclude": "Nodes covered: {nodes} · pending versions excluded: {excluded}",
       "noSecurity": "{count} of these nodes have no security data – a security-only rule approves nothing on them."
-    }
+    },
+    "totalsTitle": "Approved by the enabled rules now"
   },
   "securityEvents": {
     "nodeFilterPlaceholder": "Filter by node (* wildcard)...",

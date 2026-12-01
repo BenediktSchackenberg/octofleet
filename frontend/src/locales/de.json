@@ -2983,7 +2983,8 @@
       "approve": "Abgedeckte Nodes: {nodes} · jetzt freigegeben: {approved} · warten auf ihr Mindestalter: {waiting}",
       "exclude": "Abgedeckte Nodes: {nodes} · ausgeschlossene ausstehende Versionen: {excluded}",
       "noSecurity": "{count} dieser Nodes haben keine Sicherheitsdaten – eine Regel nur für Sicherheitsupdates gibt dort nichts frei."
-    }
+    },
+    "totalsTitle": "Von den aktiven Regeln jetzt freigegeben"
   },
   "securityEvents": {
     "nodeFilterPlaceholder": "Nach Node filtern (* als Platzhalter)...",

@@ -2983,7 +2983,8 @@
       "approve": "Nodos cubiertos: {nodes} · aprobadas ahora: {approved} · esperando su antigüedad mínima: {waiting}",
       "exclude": "Nodos cubiertos: {nodes} · versiones pendientes excluidas: {excluded}",
       "noSecurity": "{count} de estos nodos no tienen datos de seguridad: una regla solo de seguridad no aprueba nada en ellos."
-    }
+    },
+    "totalsTitle": "Aprobado ahora por las reglas activas"
   },
   "securityEvents": {
     "nodeFilterPlaceholder": "Filtrar por nodo (* como comodín)...",
