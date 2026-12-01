@@ -92,7 +92,7 @@ def test_every_name_value_meaning_and_warning_has_a_text(lang):
         if extra not in uc["settings"]:
             missing.append(f"settings.{extra}")
     for key in ("autoUpdatesOff", "autoUpdatesOffLocal", "wuAccessDisabled", "serviceDisabled", "wsusWithoutUrl",
-                "wsusWithoutStatusServer", "dualScan", "partsNotReadable"):
+                "wsusWithoutStatusServer", "dualScan", "partsNotReadable", "componentsMissing"):
         if key not in uc["warnings"]:
             missing.append(f"warnings.{key}")
     for key in cat.ORIGINS:
@@ -104,6 +104,10 @@ def test_every_name_value_meaning_and_warning_has_a_text(lang):
     for key in ("0", "1", "2", "3", "4"):
         if key not in uc["notificationLevels"]:
             missing.append(f"notificationLevels.{key}")
+    states = set(cat.AU_OPTIONS_STATE.values()) | set(cat.MDM_ALLOW_AUTO_UPDATE_STATE.values()) | set(cat.NOTIFICATION_LEVEL_STATE.values())
+    for key in sorted(states):
+        if key not in uc["updatingStates"]:
+            missing.append(f"updatingStates.{key}")
     for key in ("0", "1"):
         if key not in uc["flag"]:
             missing.append(f"flag.{key}")
@@ -202,6 +206,75 @@ def test_automatic_updates_off_without_a_policy_is_still_a_warning():
     v = view(sec, "Microsoft Windows 10 Pro", "19045.1")
     assert [w["id"] for w in v["warnings"]] == ["autoUpdatesOffLocal"]
     assert v["source"]["kind"] == "windowsUpdate" and v["os"]["name"] == "Windows 10"
+
+
+# ---------------------------------------------------------------- automatic updating: one answer per switch
+
+def _statements(v):
+    """What the view says about automatic updating being on or off (the effective state and the warnings)"""
+    said = set()
+    if v["state"]["automaticUpdating"]:
+        said.add("off" if v["state"]["automaticUpdating"]["state"] == "off" else "on")
+    ids = {w["id"] for w in v["warnings"]}
+    if ids & {"autoUpdatesOff", "autoUpdatesOffLocal"}:
+        said.add("off")
+    return said
+
+
+def test_workstation_today_says_off_by_policy_and_nothing_else():
+    """WKS data of 2026-12-01: NoAutoUpdate=1 (local Group Policy), NotificationLevel=1, ServiceEnabled=true.
+    The section said "Automatic Updates: Enabled" (ServiceEnabled) next to "turned off by policy"."""
+    sec = workstation()
+    assert sec["updateClient"]["autoUpdate"]["serviceEnabled"] is True
+    v = view(sec, "Microsoft Windows 10 Pro", "26100.4351")
+    assert v["state"]["automaticUpdating"] == {"state": "off", "setting": "noAutoUpdate", "value": 1, "origin": "localGpo"}
+    assert _statements(v) == {"off"}, "the section never says two different things about the same switch"
+    assert "componentsMissing" not in {w["id"] for w in v["warnings"]}, "ServiceEnabled=true: the components are there"
+
+
+@pytest.mark.parametrize("itself", [False, True])
+def test_servers_today_say_on_notify_by_group_policy(itself):
+    """The servers' data: AUOptions=7 by domain Group Policy, NotificationLevel=3"""
+    sec = wsus_server(itself)
+    sec["updateClient"]["autoUpdate"]["notificationLevel"] = 3
+    v = view(sec)
+    assert v["state"]["automaticUpdating"] == {"state": "notifyRestart", "setting": "auOptions", "value": 7, "origin": "gpo"}
+    assert _statements(v) == {"on"}
+
+
+@pytest.mark.parametrize("policies,level,expected", [
+    ([pol("AU", "AUOptions", 4)], 1, ("scheduled", "auOptions", "gpo")),           # the policy, not a stale local level
+    ([pol("AU", "AUOptions", 5)], 2, ("notifyDownload", "notificationLevel", None)),  # local admin chooses: the level
+    ([pol("AU", "NoAutoUpdate", 0), pol("AU", "AUOptions", 3)], 3, ("notifyInstall", "auOptions", "gpo")),
+    ([pol("MdmUpdate", "AllowAutoUpdate", 2, "mdm")], 0, ("automatic", "allowAutoUpdate", "mdm")),
+    ([pol("MdmUpdate", "AllowAutoUpdate", 5, "mdm"), pol("AU", "AUOptions", 4)], 4, ("off", "allowAutoUpdate", "mdm")),
+    ([], 1, ("off", "notificationLevel", None)),
+    ([], 0, ("notConfigured", "notificationLevel", None)),
+    ([pol("AU", "AUOptions", "4")], 4, ("scheduled", "notificationLevel", None)),    # a text value decides nothing
+])
+def test_effective_state_cases(policies, level, expected):
+    sec = agent(policies, [svc("Windows Update", WU, default=True)])
+    sec["updateClient"]["autoUpdate"]["notificationLevel"] = level
+    v = view(sec, "Microsoft Windows 10 Pro", "19045.1")
+    u = v["state"]["automaticUpdating"]
+    assert (u["state"], u["setting"], u["origin"]) == expected
+    assert len(_statements(v)) == 1
+
+
+def test_no_level_and_no_policy_says_nothing():
+    sec = agent([], [svc("Windows Update", WU, default=True)])
+    sec["updateClient"]["autoUpdate"]["notificationLevel"] = None
+    v = view(sec)
+    assert v["state"]["automaticUpdating"] is None and _statements(v) == set()
+
+
+def test_missing_components_are_their_own_fact():
+    sec = agent([], [svc("Windows Update", WU, default=True)])
+    sec["updateClient"]["autoUpdate"]["serviceEnabled"] = False
+    v = view(sec)
+    ids = [w["id"] for w in v["warnings"]]
+    assert "componentsMissing" in ids and "autoUpdatesOffLocal" not in ids, "missing components do not mean updating is off"
+    assert v["state"]["automaticUpdating"]["state"] == "scheduled"
 
 
 # ---------------------------------------------------------------- other sources and edge cases

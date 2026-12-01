@@ -57,6 +57,8 @@ def test_update_client_round_trip_warnings_first():
     assert data["available"] is True
     assert [w["id"] for w in data["warnings"]][:2] == ["autoUpdatesOff", "wuAccessDisabled"]
     assert data["warnings"][0]["origins"] == ["localGpo"]
+    # one answer for the switch: off by local Group Policy (ServiceEnabled=true does not make it "enabled")
+    assert data["state"]["automaticUpdating"] == {"state": "off", "setting": "noAutoUpdate", "value": 1, "origin": "localGpo"}
     assert data["source"]["kind"] == "microsoftUpdate" and data["services"][0]["kind"] == "microsoftUpdate"
     assert data["os"]["name"] == "Windows 11", "named by build, not by the product name"
     by_name = {s["name"]: s for s in data["settings"]}

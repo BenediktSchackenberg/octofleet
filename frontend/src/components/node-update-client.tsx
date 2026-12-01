@@ -58,6 +58,8 @@ export interface UpdateClientView {
   otherValues?: UpdateClientSetting[];
   state?: {
     automaticUpdates: { serviceEnabled: boolean | null; notificationLevel: number | null; lastSearchSuccess: string | null; lastInstallSuccess: string | null } | null;
+    /** Automatic updating as in effect (policies first, else the client's notification level); null without data */
+    automaticUpdating: { state: string; setting: string; value: number; origin: string | null } | null;
     windowsServices: { name: string; installed: boolean; state: string | null; startType: string | null }[];
     deliveryOptimization: number | string | null;
     rebootPending: boolean | null;
@@ -157,6 +159,7 @@ function UpdateClientBody({ view }: { view: UpdateClientView }) {
   const classes = source.classes ? Object.entries(source.classes)
     .map(([c, s]) => `${u(`classes.${c}`)}: ${u(`classSources.${s}`)}`).join(" · ") : null;
   const au = state.automaticUpdates;
+  const updating = state.automaticUpdating ?? null;
 
   return (
     <>
@@ -195,10 +198,16 @@ function UpdateClientBody({ view }: { view: UpdateClientView }) {
           ) : null],
         ]} />
         <SettingGroup title={u("state")} items={[
-          [u("automaticUpdates"), au?.serviceEnabled === null || au?.serviceEnabled === undefined ? null
-            : <StateText tone={au.serviceEnabled ? undefined : "bad"}>{au.serviceEnabled ? u("enabled") : u("disabled")}</StateText>],
-          [u("notificationLevel"), au?.notificationLevel !== null && au?.notificationLevel !== undefined
-            ? <StateText tone={au.notificationLevel === 1 ? "bad" : undefined}>{u(`notificationLevels.${au.notificationLevel}`)}</StateText> : null],
+          // one answer for the switch: the effective state with where it is set (never ServiceEnabled, which
+          // only says the components are there - it was "Enabled" next to "turned off by policy")
+          [u("automaticUpdating"), updating ? (
+            <span data-testid="update-client-automatic-updating"
+              title={au?.notificationLevel !== null && au?.notificationLevel !== undefined
+                ? `${u("notificationLevel")}: ${u(`notificationLevels.${au.notificationLevel}`)}` : undefined}>
+              <StateText tone={updating.state === "off" ? "bad" : undefined}>{u(`updatingStates.${updating.state}`)}</StateText>
+              {updating.origin && <span className="text-muted-foreground"> - {u("setBy", { origin: origin(updating.origin as Origin) })}</span>}
+            </span>
+          ) : null],
           [u("lastSearch"), au ? (au.lastSearchSuccess ? formatDateTime(au.lastSearchSuccess) : u("never")) : null],
           [u("lastInstall"), au ? (au.lastInstallSuccess ? formatDateTime(au.lastInstallSuccess) : u("never")) : null],
           [u("clientServices"), state.windowsServices.length > 0 ? (
@@ -215,6 +224,8 @@ function UpdateClientBody({ view }: { view: UpdateClientView }) {
               ))}
             </ul>
           ) : null],
+          [u("components"), au?.serviceEnabled === null || au?.serviceEnabled === undefined ? null
+            : au.serviceEnabled ? u("componentsAvailable") : <StateText tone="bad">{u("componentsMissing")}</StateText>],
           [u("deliveryOptimization"), state.deliveryOptimization === null ? u("notSet")
             : typeof state.deliveryOptimization === "number" && [0, 1, 2, 3, 99, 100].includes(state.deliveryOptimization)
               ? u(`values.doDownloadMode.${state.deliveryOptimization}`) : String(state.deliveryOptimization)],

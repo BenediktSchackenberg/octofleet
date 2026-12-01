@@ -368,6 +368,39 @@ def _origins(entries: list, *ids: str) -> list:
     return sorted({e["origin"] for e in entries if e["id"] in ids})
 
 
+# Automatic updating in effect, per value of the setting that decides it. AUOptions 5 ("allow local admin to
+# choose") decides nothing itself: then the client's notification level says what the admin chose.
+AU_OPTIONS_STATE = {2: "notifyDownload", 3: "notifyInstall", 4: "scheduled", 7: "notifyRestart"}
+MDM_ALLOW_AUTO_UPDATE_STATE = {0: "notifyDownload", 1: "automatic", 2: "automatic", 3: "scheduled", 4: "automatic", 5: "off"}
+# IAutomaticUpdates.Settings.NotificationLevel: 0 not configured, 1 disabled, 2 notify before download,
+# 3 notify before installation, 4 scheduled installation
+NOTIFICATION_LEVEL_STATE = {0: "notConfigured", 1: "off", 2: "notifyDownload", 3: "notifyInstall", 4: "scheduled"}
+
+
+def automatic_updating(policies: list, au: dict) -> Optional[dict]:
+    """Whether the node updates itself, as in effect - one answer for the section, so it never says two things
+    about the same switch. IAutomaticUpdates.ServiceEnabled is NOT this: it only says that the components
+    automatic updating needs are present and usable (it is true while a policy turns updating off).
+    Order: a policy that turns it off (NoAutoUpdate=1, MDM AllowAutoUpdate=5), the Group Policy AUOptions,
+    MDM AllowAutoUpdate, else the client's NotificationLevel (which also reflects the policies). `setting`
+    is the value that decides, `origin` where a policy comes from (None for the client's own level)."""
+    def first(setting_id, wanted=None):
+        return next((e for e in policies if e["id"] == setting_id and isinstance(e["value"], int)
+                     and (wanted is None or e["value"] in wanted)), None)
+
+    off = first("noAutoUpdate", (1,)) or first("allowAutoUpdate", (5,))
+    if off:
+        return {"state": "off", "setting": off["id"], "value": off["value"], "origin": off["origin"]}
+    for setting_id, table in (("auOptions", AU_OPTIONS_STATE), ("allowAutoUpdate", MDM_ALLOW_AUTO_UPDATE_STATE)):
+        e = first(setting_id, tuple(table))
+        if e:
+            return {"state": table[e["value"]], "setting": setting_id, "value": e["value"], "origin": e["origin"]}
+    level = (au or {}).get("notificationLevel")
+    if level in NOTIFICATION_LEVEL_STATE:
+        return {"state": NOTIFICATION_LEVEL_STATE[level], "setting": "notificationLevel", "value": level, "origin": None}
+    return None
+
+
 def translate(stored: Optional[dict], os_name: Optional[str] = None, os_build: Optional[str] = None) -> dict:
     """The page's view of a node's update client: where it searches (in words), warnings first, the settings
     with their Group Policy / CSP names and value meanings, the state. `stored` is `normalize`'s output (None:
@@ -435,12 +468,15 @@ def translate(stored: Optional[dict], os_name: Optional[str] = None, os_build: O
 
     # ---- warnings (most severe first)
     au = stored.get("autoUpdate") or {}
+    updating = automatic_updating(policies, au)
     warnings = []
-    if val("noAutoUpdate") == 1 or val("allowAutoUpdate") == 5:
+    if updating and updating["state"] == "off" and updating["origin"]:
         warnings.append({"id": "autoUpdatesOff", "severity": "bad",
                          "origins": [e["origin"] for e in policies if (e["id"] == "noAutoUpdate" and e["value"] == 1) or (e["id"] == "allowAutoUpdate" and e["value"] == 5)]})
-    elif au.get("serviceEnabled") is False or au.get("notificationLevel") == 1:
+    elif updating and updating["state"] == "off":
         warnings.append({"id": "autoUpdatesOffLocal", "severity": "bad", "origins": ["local"]})
+    if au.get("serviceEnabled") is False:
+        warnings.append({"id": "componentsMissing", "severity": "bad", "origins": []})
     access = [e for e in policies if e["id"] in ("disableWindowsUpdateAccess", "setDisableUxWuAccess") and e["value"] == 1]
     if access:
         warnings.append({"id": "wuAccessDisabled", "severity": "bad", "origins": sorted({e["origin"] for e in access}),
@@ -474,6 +510,7 @@ def translate(stored: Optional[dict], os_name: Optional[str] = None, os_build: O
         "otherValues": other,
         "state": {
             "automaticUpdates": au or None,
+            "automaticUpdating": updating,
             "windowsServices": stored.get("windowsServices") or [],
             "deliveryOptimization": do["value"] if do else None,
             "rebootPending": stored.get("rebootPending"),

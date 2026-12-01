@@ -45,7 +45,12 @@ test('Update client: automatic updates off by policy is the first thing on a wor
   expect(warnBox!.y).toBeLessThan(policyBox!.y);
   await expect(section.locator('[data-setting="noAutoUpdate"]')).toContainText('Off - automatic updates disabled · Local Group Policy');
   await expect(section).toContainText('Windows 11 24H2 (26100)');
-  await expect(section).toContainText('Disabled'); // notification level 1
+  // one answer for the switch: the effective state with its origin, never "Enabled" (ServiceEnabled) next to the warning
+  await expect(section.getByTestId('update-client-automatic-updating')).toHaveText('Off - by Local Group Policy');
+  await expect(section.getByTestId('update-client-automatic-updating')).toHaveAttribute('title', 'Notification level: Disabled');
+  const stateGroup = section.locator('dl', { has: page.getByTestId('update-client-automatic-updating') });
+  await expect(stateGroup).not.toContainText('Enabled');
+  await expect(stateGroup.locator('div', { hasText: 'Windows Update components' })).toContainText('Available');
   // the raw registry name is in the label's hover text
   await expect(section.locator('dt[title*="NoAutoUpdate"]')).toHaveCount(1);
 });
@@ -81,6 +86,8 @@ test('Update client: a WSUS server by domain Group Policy, settings in words', a
   await expect(section.locator('[data-setting="scheduledInstallTime"]')).toContainText('03:00');
   await expect(section.locator('[data-setting="detectionFrequency"]')).toContainText('6 hours');
   await expect(section.locator('[data-setting="doDownloadMode"]')).toContainText('LAN (peers on the same network)');
+  await expect(section.getByTestId('update-client-automatic-updating')).toHaveText(
+    'On - download automatically, notify before installation and restart - by Group Policy (domain)');
   await expect(section).toContainText('This node is a WSUS server');
   await expect(section).toContainText('Server updates');
   await expect(section).toContainText('Windows Server 2022');
