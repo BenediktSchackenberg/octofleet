@@ -387,7 +387,7 @@ See [SECURITY-CENTER.md](SECURITY-CENTER.md) for feature details.
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
 | GET | `/api/v1/evidence/exports` | User: `compliance:read` | List evidence exports |
-| POST | `/api/v1/evidence/export` | User: `compliance:read` | Create evidence export |
+| POST | `/api/v1/evidence/export` | User: `compliance:read` | Record an evidence export (`scope` text, `filter` object; 400 otherwise); the creator and the access audit entry are the logged-in user |
 | GET | `/api/v1/retention` | User: `compliance:read` | Retention settings per data type with the TimescaleDB jobs, stored size and oldest data; `kind` `rows` (the Windows event log, `windows_event_log`): no jobs, `index_ready`, `last_purge_at`, `last_purge_deleted` |
 | PUT | `/api/v1/retention/{category}` | `settings:write` | Change `keep_days`, `compress_after_days` (`null` = off; must be `null` for `windows_event_log`), `legal_hold`; upgrades require explicit `management_enabled: true` before policies are applied (see [Security Center](SECURITY-CENTER.md#retention--legal-hold)) |
 

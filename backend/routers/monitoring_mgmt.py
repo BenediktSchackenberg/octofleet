@@ -704,21 +704,27 @@ async def list_evidence_exports():
         return {"exports": [dict(r) for r in rows]}
 
 
-@router.post("/api/v1/evidence/export", dependencies=[Depends(require_user_permission("compliance:read"))])
-async def create_evidence_export(req: Request):
+@router.post("/api/v1/evidence/export")
+async def create_evidence_export(req: Request, user: CurrentUser = Depends(require_user_permission("compliance:read"))):
+    """Record an evidence export. The creator is the logged-in user (the body's `created_by` was
+    taken as is, so the access audit named whoever the client claimed to be)."""
     body = await req.json()
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="expected a JSON object")
+    scope = body.get("scope", "manual")
+    criteria = body.get("filter", {})
+    if not isinstance(scope, str) or not scope.strip() or not isinstance(criteria, dict):
+        raise HTTPException(status_code=400, detail="scope must be text and filter an object")
     async with get_pool().acquire() as conn:
-        # Create export record
         row = await conn.fetchrow("""
             INSERT INTO evidence_exports (scope, filter_criteria, created_by)
             VALUES ($1, $2::jsonb, $3)
             RETURNING *
-        """, body.get("scope", "manual"), json.dumps(body.get("filter", {})), body.get("created_by"))
-        # Log UI audit event
+        """, scope.strip(), json.dumps(criteria), user.username)
         await conn.execute("""
             INSERT INTO ui_audit_events (actor_user_id, action, object_type, object_id, details)
             VALUES ($1, 'evidence_export', 'evidence_exports', $2, $3::jsonb)
-        """, body.get("created_by", "system"), str(row["id"]), json.dumps({"scope": body.get("scope")}))
+        """, user.username, str(row["id"]), json.dumps({"scope": scope.strip()}))
         return dict(row)
 
 
