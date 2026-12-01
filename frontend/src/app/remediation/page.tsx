@@ -1,4 +1,5 @@
 'use client';
+/* eslint-disable react/jsx-key -- fact rows are [label, value] tuples, each value rendered once */
 import { useTabParam } from "@/hooks/useTabParam";
 import { apiClient } from "@/lib/api-client";
 
@@ -8,12 +9,14 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
 import { PackageDialog, RuleDialog, type RemediationPackageForm, type RemediationRuleForm } from "@/components/remediation-forms";
-import { 
-  Shield, Package, Plus, Play, CheckCircle, 
-  XCircle, AlertTriangle, Clock, RefreshCw,
+import {
+  Shield, Package, Plus, Play, Clock, RefreshCw,
   Wifi, WifiOff, Search, ArrowUpDown, ArrowUp, ArrowDown,
-  Loader2, Filter
 } from 'lucide-react';
+import { Button } from "@/components/ui/button";
+import { FactGroup, FactGroups, Section, StateText } from "@/components/ui/facts";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDateTime } from "@/lib/format";
 
 interface RemediationJob {
@@ -86,6 +89,7 @@ export default function RemediationPage() {
   const [loading, setLoading] = useState(true);
   const [scanning, setScanning] = useState(false);
   const [scanResult, setScanResult] = useState<any>(null);
+  const [scanError, setScanError] = useState<string | null>(null);
   const [liveConnected, setLiveConnected] = useState(false);
 
   // Filters & Sort
@@ -233,418 +237,281 @@ export default function RemediationPage() {
 
   const runScan = async (dryRun: boolean = true) => {
     const token = getToken();
-    if (!token) { alert('Not authenticated.'); return; }
+    if (!token) return;
     setScanning(true);
     setScanResult(null);
-    try {
-      const res = await apiClient.post(`/remediation/scan`, { severity_filter: ['CRITICAL', 'HIGH'], dry_run: dryRun }, { showErrorToast: false });
-      if (res) {
-        setScanResult(res);
-        if (!dryRun) fetchData();
-      } else {
-        alert('Scan failed.');
-      }
-    } catch (error) { alert(`Scan error: ${error}`); }
+    setScanError(null);
+    const res = await apiClient.richPost(`/remediation/scan`, { severity_filter: ['CRITICAL', 'HIGH'], dry_run: dryRun }, { showErrorToast: false });
+    if (res.ok) {
+      setScanResult(res.data);
+      if (!dryRun) fetchData();
+    } else {
+      setScanError(res.error || t("remediation.page.scanFailed"));
+    }
     setScanning(false);
   };
 
-  const getStatusBadge = (status: string) => {
-    const styles: Record<string, string> = {
-      pending: 'bg-yellow-500/20 text-yellow-400 border-yellow-500/30',
-      approved: 'bg-blue-500/20 text-blue-400 border-blue-500/30',
-      running: 'bg-purple-500/20 text-purple-400 border-purple-500/30',
-      success: 'bg-green-500/20 text-green-400 border-green-500/30',
-      failed: 'bg-red-500/20 text-red-400 border-red-500/30',
-      rolled_back: 'bg-orange-500/20 text-orange-400 border-orange-500/30',
-      skipped: 'bg-zinc-500/20 text-zinc-400 border-zinc-600/30',
-    };
-    return (
-      <span className={`px-2 py-1 rounded-full text-xs font-medium border ${styles[status] || styles.pending}`}>
-        {status}
-      </span>
-    );
+  const STATUS_TEXT: Record<string, string> = {
+    pending: 'text-amber-600 dark:text-amber-500', approved: 'text-blue-600 dark:text-blue-400', running: 'text-blue-600 dark:text-blue-400',
+    success: 'text-green-600 dark:text-green-500', failed: 'text-red-600 dark:text-red-500', rolled_back: 'text-amber-600 dark:text-amber-500',
+    skipped: 'text-muted-foreground',
   };
-
-  const getMethodBadge = (method: string) => {
-    const colors: Record<string, string> = {
-      winget: 'bg-blue-600', choco: 'bg-orange-600', package: 'bg-purple-600', script: 'bg-green-600',
-    };
-    return <span className={`px-2 py-0.5 rounded text-xs text-white ${colors[method] || 'bg-zinc-600'}`}>{method}</span>;
-  };
+  const statusLabel = (s: string) => (STATUS_OPTIONS as readonly string[]).includes(s) ? t(`remediation.page.status.${s}`) : s;
+  const statusCount = (s: string) => s === 'all' ? jobs.length : jobs.filter(j => j.status === s).length;
+  const method = (m?: string) => m || '-';
 
   if (loading && !summary) {
     return (
-      <div className="min-h-screen bg-zinc-950 text-zinc-100 flex items-center justify-center">
-        <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-blue-500" />
+      <div className="p-6">
+        <PageHeader title={t("remediation.page.title")} />
+        <p className="text-sm text-muted-foreground">{t("common.loading")}</p>
       </div>
     );
   }
 
+  const SEVERITY_TEXT: Record<string, string> = {
+    CRITICAL: 'text-red-600 dark:text-red-500', HIGH: 'text-orange-600 dark:text-orange-500', MEDIUM: 'text-amber-600 dark:text-amber-500',
+  };
+
   return (
-    <div className="min-h-screen bg-zinc-950 text-zinc-100">
-      <main className="max-w-[1920px] mx-auto px-4 py-8">
-        {/* Header */}
+    <div>
+      <div className="p-6 space-y-8">
         <PageHeader
-          title="🛡️ Auto-Remediation"
-          description="Automatically fix vulnerabilities across your fleet"
+          title={t("remediation.page.title")}
+          description={t("remediation.page.description")}
           actions={
             <div className="flex items-center gap-2">
-              {liveConnected ? (
-                <span className="flex items-center gap-1 text-xs font-normal text-green-400 bg-green-900/30 px-2 py-0.5 rounded">
-                  <Wifi className="h-3 w-3" /> Live
-                </span>
-              ) : (
-                <span className="flex items-center gap-1 text-xs font-normal text-zinc-400 bg-zinc-800 px-2 py-0.5 rounded">
-                  <WifiOff className="h-3 w-3" /> Offline
-                </span>
-              )}
-              <button onClick={() => runScan(true)} disabled={scanning}
-                className="px-4 py-2 bg-zinc-700 hover:bg-zinc-600 rounded-lg flex items-center gap-2 disabled:opacity-50 text-sm">
-                <RefreshCw className={`h-4 w-4 ${scanning ? 'animate-spin' : ''}`} /> Dry Run
-              </button>
-              <button onClick={() => runScan(false)} disabled={scanning}
-                className="px-4 py-2 bg-green-600 hover:bg-green-500 rounded-lg flex items-center gap-2 disabled:opacity-50 text-sm">
-                <Play className="h-4 w-4" /> Run Remediation
-              </button>
+              <span className={`flex items-center gap-1 text-xs ${liveConnected ? 'text-green-600 dark:text-green-500' : 'text-muted-foreground'}`}
+                title={liveConnected ? t("remediation.page.liveHint") : t("remediation.page.offlineHint")}>
+                {liveConnected ? <Wifi className="h-3.5 w-3.5" aria-hidden="true" /> : <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />}
+                {liveConnected ? t("remediation.page.live") : t("remediation.page.notLive")}
+              </span>
+              <Button size="sm" variant="outline" onClick={() => runScan(true)} disabled={scanning}>
+                <RefreshCw className={scanning ? 'animate-spin' : ''} aria-hidden="true" />{t("remediation.page.dryRun")}
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => runScan(false)} disabled={scanning}>
+                <Play aria-hidden="true" />{t("remediation.page.run")}
+              </Button>
             </div>
           }
         />
 
-        {/* Stats + Running Jobs Row */}
-        <div className="grid grid-cols-1 lg:grid-cols-4 gap-4 mb-6">
-          {/* Stats */}
-          <div className="lg:col-span-3 grid grid-cols-2 md:grid-cols-4 gap-4">
-            {[
-              { label: 'Fixed', value: summary?.job_counts?.success || 0, icon: CheckCircle, color: 'green' },
-              { label: 'Pending', value: summary?.job_counts?.approved || 0, icon: Clock, color: 'blue' },
-              { label: 'Failed', value: summary?.job_counts?.failed || 0, icon: XCircle, color: 'red' },
-              { label: 'Fixable CVEs', value: summary?.fixable_vulnerabilities || 0, icon: AlertTriangle, color: 'yellow' },
-            ].map(s => (
-              <button key={s.label} onClick={() => {
-                if (s.label === 'Fixed') { setStatusFilter('success'); setActiveTab('dashboard'); }
-                else if (s.label === 'Pending') { setStatusFilter('approved'); setActiveTab('dashboard'); }
-                else if (s.label === 'Failed') { setStatusFilter('failed'); setActiveTab('dashboard'); }
-              }}
-                className="bg-zinc-900 rounded-xl p-4 border border-zinc-700 hover:border-zinc-500 transition-colors text-left">
-                <div className="flex items-center gap-3">
-                  <div className={`p-2 bg-${s.color}-500/20 rounded-lg`}>
-                    <s.icon className={`h-5 w-5 text-${s.color}-500`} />
-                  </div>
-                  <div>
-                    <p className="text-2xl font-bold">{s.value}</p>
-                    <p className="text-zinc-400 text-sm">{s.label}</p>
-                  </div>
-                </div>
-              </button>
-            ))}
-          </div>
+        {scanError && <p role="alert" className="text-sm text-red-500">{scanError}</p>}
 
-          {/* Running Jobs Panel */}
-          <div className="bg-zinc-900 rounded-xl border border-zinc-700 overflow-hidden">
-            <div className="px-4 py-3 border-b border-zinc-700 flex items-center gap-2">
-              <Loader2 className={`h-4 w-4 text-purple-400 ${runningJobs.length > 0 ? 'animate-spin' : ''}`} />
-              <span className="text-sm font-semibold">Running Jobs</span>
-              <span className="ml-auto text-xs bg-purple-500/20 text-purple-400 px-2 py-0.5 rounded-full">
-                {runningJobs.length}
-              </span>
+        {/* The numbers once, as facts; a count with a list filters it */}
+        <Section title={t("remediation.page.summaryTitle")} icon={Shield}>
+          <FactGroups>
+            <FactGroup title={t("remediation.page.jobsGroup")} items={[
+              [t("remediation.page.status.success"), <button type="button" className="hover:underline" onClick={() => { setStatusFilter('success'); setActiveTab('dashboard'); }}><StateText tone={(summary?.job_counts?.success || 0) > 0 ? "good" : undefined}>{summary?.job_counts?.success || 0}</StateText></button>],
+              [t("remediation.page.status.approved"), <button type="button" className="hover:underline" onClick={() => { setStatusFilter('approved'); setActiveTab('dashboard'); }}>{summary?.job_counts?.approved || 0}</button>],
+              [t("remediation.page.status.failed"), <button type="button" className="hover:underline" onClick={() => { setStatusFilter('failed'); setActiveTab('dashboard'); }}><StateText tone={(summary?.job_counts?.failed || 0) > 0 ? "bad" : undefined}>{summary?.job_counts?.failed || 0}</StateText></button>],
+              [t("remediation.page.status.running"), String(runningJobs.length)],
+            ]} />
+            <FactGroup title={t("remediation.page.fleetGroup")} items={[
+              [t("remediation.page.fixable"), <StateText tone={(summary?.fixable_vulnerabilities || 0) > 0 ? "warn" : undefined}>{summary?.fixable_vulnerabilities || 0}</StateText>],
+              [t("remediation.page.activePackages"), String(summary?.active_packages ?? packages.length)],
+              [t("remediation.page.activeRules"), String(summary?.active_rules ?? rules.length)],
+              [t("remediation.page.maintenance"), summary?.in_maintenance_window ? t("remediation.page.inWindow") : t("remediation.page.outsideWindow")],
+            ]} />
+          </FactGroups>
+          {scanResult && (
+            <div className="mt-10">
+              <FactGroup title={scanResult.dry_run ? t("remediation.page.dryRunResult") : t("remediation.page.runResult")} items={[
+                [t("remediation.page.scanned"), String(scanResult.scanned ?? 0)],
+                [t("remediation.page.withFix"), String(scanResult.with_fix_available ?? 0)],
+                [scanResult.dry_run ? t("remediation.page.wouldCreate") : t("remediation.page.created"), String(scanResult.dry_run ? (scanResult.would_create ?? scanResult.jobs_created ?? 0) : (scanResult.jobs_created ?? 0))],
+                [t("remediation.page.skipped"), String(scanResult.jobs_skipped_existing ?? 0)],
+              ]} />
             </div>
-            <div className="max-h-[160px] overflow-y-auto">
-              {runningJobs.length === 0 ? (
-                <div className="p-4 text-center text-zinc-500 text-sm">No jobs running</div>
-              ) : (
-                runningJobs.map(j => (
-                  <div key={j.id} className="px-4 py-2 border-b border-zinc-800 last:border-0 hover:bg-zinc-800/50">
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm font-medium truncate">{j.software_name}</span>
-                      <span className="text-xs font-mono text-purple-400">#{j.id}</span>
-                    </div>
-                    <div className="flex items-center gap-2 mt-0.5">
-                      <span className="text-xs text-zinc-500 font-mono" title={jobCves(j).join(', ')}>
-                        {j.cve_id}{jobCves(j).length > 1 && ` ${t("remediation.jobs.moreCves", { count: jobCves(j).length - 1 })}`}
-                      </span>
-                      {j.fix_method && getMethodBadge(j.fix_method)}
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-        </div>
+          )}
+        </Section>
 
-        {/* Scan Result */}
-        {scanResult && (
-          <div className="bg-zinc-900 rounded-xl p-4 border border-zinc-700 mb-6">
-            <h3 className="font-semibold mb-2">Scan Result</h3>
-            <div className="grid grid-cols-4 gap-4 text-sm">
-              <div><span className="text-zinc-400">Scanned:</span> <span className="font-mono">{scanResult.scanned}</span></div>
-              <div><span className="text-zinc-400">With Fix:</span> <span className="font-mono text-green-400">{scanResult.with_fix_available}</span></div>
-              <div><span className="text-zinc-400">{scanResult.dry_run ? "Would create:" : "Jobs Created:"}</span> <span className="font-mono text-blue-400">{scanResult.dry_run ? (scanResult.would_create ?? scanResult.jobs_created) : scanResult.jobs_created}</span></div>
-              <div><span className="text-zinc-400">Skipped:</span> <span className="font-mono">{scanResult.jobs_skipped_existing}</span></div>
-            </div>
-          </div>
-        )}
+        <Tabs value={activeTab === 'jobs' ? 'dashboard' : activeTab} onValueChange={setActiveTab}>
+          <TabsList variant="line">
+            <TabsTrigger value="dashboard"><Clock aria-hidden="true" />{t("remediation.tabs.jobs")} <span className="text-muted-foreground">{jobs.length}</span></TabsTrigger>
+            <TabsTrigger value="packages"><Package aria-hidden="true" />{t("remediation.tabs.packages")} <span className="text-muted-foreground">{packages.length}</span></TabsTrigger>
+            <TabsTrigger value="rules"><Shield aria-hidden="true" />{t("remediation.tabs.rules")} <span className="text-muted-foreground">{rules.length}</span></TabsTrigger>
+          </TabsList>
+        </Tabs>
 
-        {/* Tabs */}
-        <div className="flex gap-2 mb-4 border-b border-zinc-700 pb-2">
-          {(['dashboard', 'packages', 'rules'] as const).map(tab => (
-            <button key={tab} onClick={() => setActiveTab(tab)}
-              className={`px-4 py-2 rounded-t-lg capitalize text-sm ${
-                activeTab === tab ? 'bg-zinc-800 text-white' : 'text-zinc-400 hover:text-white hover:bg-zinc-800/50'
-              }`}>
-              {t(`remediation.tabs.${tab === 'dashboard' ? 'jobs' : tab}`)}
-            </button>
-          ))}
-        </div>
-
-        {/* Dashboard / Jobs Tab */}
         {(activeTab === 'dashboard' || activeTab === 'jobs') && (
-          <div className="bg-zinc-900 rounded-xl border border-zinc-700">
-            {/* Filter Bar */}
-            <div className="p-4 border-b border-zinc-700 flex flex-wrap items-center gap-3">
+          <div className="space-y-4">
+            {/* the state is the filter: one line tab per state with its count */}
+            <Tabs value={statusFilter} onValueChange={setStatusFilter}>
+              <TabsList variant="line" aria-label={t("remediation.page.statusFilter")} className="flex-wrap">
+                {STATUS_OPTIONS.map(s => (
+                  <TabsTrigger key={s} value={s} className={s === 'failed' && statusCount(s) > 0 ? 'text-red-600 dark:text-red-500' : ''}>
+                    {s === 'all' ? t("remediation.page.all") : statusLabel(s)} <span className="text-muted-foreground">{statusCount(s)}</span>
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative w-full max-w-sm">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                <input type="search" value={searchQuery} onChange={e => setSearchQuery(e.target.value)}
+                  placeholder={t("remediation.page.search")} aria-label={t("remediation.page.search")}
+                  className="h-9 w-full rounded-md border bg-background pl-8 pr-3 text-sm" />
+              </div>
               {selectedJobs.size > 0 && (
-                <button onClick={() => approveJobs([...selectedJobs])} disabled={approving}
-                  className="px-3 py-1.5 bg-green-600 hover:bg-green-500 disabled:opacity-50 rounded-lg text-sm">
+                <Button size="sm" variant="outline" className="h-9" onClick={() => approveJobs([...selectedJobs])} disabled={approving}>
                   {t("remediation.jobs.approveSelected", { count: selectedJobs.size })}
-                </button>
+                </Button>
               )}
-              {/* Search */}
-              <div className="relative flex-1 min-w-[240px]">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-500" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={e => setSearchQuery(e.target.value)}
-                  placeholder="Search software, CVE, ID, node..."
-                  className="w-full pl-10 pr-4 py-2 bg-zinc-800 border border-zinc-700 rounded-lg text-sm focus:outline-none focus:border-zinc-500 placeholder-zinc-500"
-                />
-              </div>
-
-              {/* Status Filter */}
-              <div className="flex items-center gap-1">
-                <Filter className="h-4 w-4 text-zinc-500" />
-                <div className="flex rounded-lg border border-zinc-700 overflow-hidden">
-                  {STATUS_OPTIONS.map(s => (
-                    <button key={s} onClick={() => setStatusFilter(s)}
-                      className={`px-3 py-1.5 text-xs capitalize transition-colors ${
-                        statusFilter === s
-                          ? 'bg-zinc-600 text-white'
-                          : 'bg-zinc-800 text-zinc-400 hover:text-white hover:bg-zinc-700'
-                      }`}>
-                      {s}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Result count */}
-              <span className="text-xs text-zinc-500">
-                {filteredJobs.length} of {jobs.length} jobs
-              </span>
+              <span className="ml-auto text-sm text-muted-foreground">{t("remediation.page.shown", { shown: filteredJobs.length, total: jobs.length })}</span>
             </div>
 
-            {/* Table */}
-            <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead className="bg-zinc-800/50">
-                  <tr>
-                    <th className="p-3 w-8">
+            {filteredJobs.length === 0 ? (
+              <p className="text-sm text-muted-foreground">{t("remediation.page.noJobs")}</p>
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="w-8">
                       {canApprove && <input type="checkbox" aria-label={t("remediation.jobs.selectAll")}
                         checked={filteredJobs.some(approvable) && filteredJobs.filter(approvable).every(j => selectedJobs.has(j.id))}
                         onChange={(e) => setSelectedJobs(e.target.checked ? new Set(filteredJobs.filter(approvable).map(j => j.id)) : new Set())} />}
-                    </th>
+                    </TableHead>
                     {([
-                      ['id', 'ID'],
-                      ['software_name', 'Software'],
+                      ['id', t("remediation.page.col.id")],
+                      ['software_name', t("remediation.page.col.software")],
                       ['cve_id', 'CVE'],
-                      ['status', 'Status'],
-                      ['created_at', 'Created'],
+                      ['status', t("remediation.page.col.state")],
+                      ['created_at', t("remediation.page.col.created")],
                     ] as [SortField, string][]).map(([field, label]) => (
-                      <th key={field}
-                        onClick={() => toggleSort(field)}
-                        className="text-left p-3 text-zinc-400 font-medium text-sm cursor-pointer hover:text-white select-none">
-                        <div className="flex items-center gap-1">
-                          {label}
-                          <SortIcon field={field} />
-                        </div>
-                      </th>
+                      <TableHead key={field} aria-sort={sortField === field ? (sortDir === 'asc' ? 'ascending' : 'descending') : undefined}>
+                        <button type="button" onClick={() => toggleSort(field)} className="flex items-center gap-1 hover:text-foreground">
+                          {label}<SortIcon field={field} />
+                        </button>
+                      </TableHead>
                     ))}
-                    <th className="text-left p-3 text-zinc-400 font-medium text-sm">Fix Method</th>
-                    <th className="text-left p-3 text-zinc-400 font-medium text-sm">Node</th>
-                    <th className="text-left p-3 text-zinc-400 font-medium text-sm">{t("remediation.jobs.approval")}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-zinc-800">
-                  {filteredJobs.length === 0 ? (
-                    <tr><td colSpan={9} className="p-8 text-center text-zinc-500">No jobs match your filters</td></tr>
-                  ) : (
-                    filteredJobs.map(job => (
-                      <tr key={job.id} className={`hover:bg-zinc-800/30 ${job.status === 'running' ? 'bg-purple-500/5' : ''}`}>
-                        <td className="p-3">
-                          {approvable(job) && (
-                            <input type="checkbox" aria-label={t("remediation.jobs.select")}
-                              checked={selectedJobs.has(job.id)} onChange={() => toggleJob(job.id)} />
-                          )}
-                        </td>
-                        <td className="p-3 font-mono text-sm">{job.id}</td>
-                        <td className="p-3">
-                          <div className="font-medium">{job.software_name}</div>
-                          <div className="text-zinc-500 text-xs">
-                            {job.software_version}
-                            {job.architecture === 'x86' && <span className="ml-2 px-1.5 rounded bg-zinc-800 text-zinc-400">{t("remediation.jobs.x86")}</span>}
-                          </div>
-                        </td>
-                        <td className="p-3">
-                          {jobCves(job).length > 1 ? (
-                            <details>
-                              <summary className="cursor-pointer font-mono text-sm text-blue-400" title={t("remediation.jobs.cveList")}>
-                                {job.cve_id} {t("remediation.jobs.moreCves", { count: jobCves(job).length - 1 })}
-                              </summary>
-                              <div className="mt-1 flex flex-col gap-0.5">
-                                {jobCves(job).map(cve => (
-                                  <a key={cve} href={`https://nvd.nist.gov/vuln/detail/${cve}`}
-                                    target="_blank" rel="noopener noreferrer"
-                                    className="text-blue-400 hover:underline font-mono text-xs">{cve}</a>
-                                ))}
-                              </div>
-                            </details>
-                          ) : (
-                            <a href={`https://nvd.nist.gov/vuln/detail/${job.cve_id}`}
-                              target="_blank" rel="noopener noreferrer"
-                              className="text-blue-400 hover:underline font-mono text-sm">
-                              {job.cve_id}
-                            </a>
-                          )}
-                        </td>
-                        <td className="p-3">{getStatusBadge(job.status)}</td>
-                        <td className="p-3 text-zinc-400 text-sm whitespace-nowrap">
-                          {formatDateTime(job.created_at)}
-                        </td>
-                        <td className="p-3">{getMethodBadge(job.fix_method || 'unknown')}</td>
-                        <td className="p-3 font-mono text-xs text-zinc-500">{job.node_id?.slice(0, 8)}…</td>
-                        <td className="p-3">
-                          {approvable(job) ? (
-                            <button onClick={() => approveJobs([job.id])} disabled={approving}
-                              className="px-2 py-1 bg-green-600 hover:bg-green-500 disabled:opacity-50 rounded text-xs">
-                              {t("remediation.jobs.approve")}
-                            </button>
-                          ) : job.requires_approval && job.approved_at ? (
-                            <span className="text-xs text-zinc-500">{t("remediation.jobs.approved")}</span>
-                          ) : null}
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
+                    <TableHead>{t("remediation.page.col.method")}</TableHead>
+                    <TableHead>{t("remediation.page.col.node")}</TableHead>
+                    <TableHead>{t("remediation.jobs.approval")}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {filteredJobs.map(job => (
+                    <TableRow key={job.id} className="align-top">
+                      <TableCell>
+                        {approvable(job) && (
+                          <input type="checkbox" aria-label={t("remediation.jobs.select")} checked={selectedJobs.has(job.id)} onChange={() => toggleJob(job.id)} />
+                        )}
+                      </TableCell>
+                      <TableCell className="font-mono">{job.id}</TableCell>
+                      <TableCell className="whitespace-normal">
+                        <div className="font-medium">{job.software_name}</div>
+                        <div className="text-xs text-muted-foreground">
+                          {job.software_version}{job.architecture === 'x86' && <span className="ml-2">{t("remediation.jobs.x86")}</span>}
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        {jobCves(job).length > 1 ? (
+                          <details>
+                            <summary className="cursor-pointer font-mono text-primary" title={t("remediation.jobs.cveList")}>
+                              {job.cve_id} {t("remediation.jobs.moreCves", { count: jobCves(job).length - 1 })}
+                            </summary>
+                            <div className="mt-1 flex flex-col gap-0.5">
+                              {jobCves(job).map(cve => (
+                                <a key={cve} href={`https://nvd.nist.gov/vuln/detail/${cve}`} target="_blank" rel="noopener noreferrer" className="font-mono text-xs text-primary hover:underline">{cve}</a>
+                              ))}
+                            </div>
+                          </details>
+                        ) : (
+                          <a href={`https://nvd.nist.gov/vuln/detail/${job.cve_id}`} target="_blank" rel="noopener noreferrer" className="font-mono text-primary hover:underline">{job.cve_id}</a>
+                        )}
+                      </TableCell>
+                      <TableCell><span className={STATUS_TEXT[job.status] ?? ''}>{statusLabel(job.status)}</span></TableCell>
+                      <TableCell>{formatDateTime(job.created_at)}</TableCell>
+                      <TableCell>{method(job.fix_method)}</TableCell>
+                      <TableCell className="font-mono text-xs text-muted-foreground" title={job.node_id}>{job.node_id?.slice(0, 8)}…</TableCell>
+                      <TableCell>
+                        {approvable(job) ? (
+                          <Button size="sm" variant="outline" onClick={() => approveJobs([job.id])} disabled={approving}>{t("remediation.jobs.approve")}</Button>
+                        ) : job.requires_approval && job.approved_at ? (
+                          <span className="text-muted-foreground">{t("remediation.jobs.approved")}</span>
+                        ) : null}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            )}
           </div>
         )}
 
-        {/* Packages Tab */}
         {activeTab === 'packages' && (
-          <div className="bg-zinc-900 rounded-xl border border-zinc-700">
-            <div className="p-4 border-b border-zinc-700 flex justify-between items-center">
-              <h2 className="font-semibold">Fix Packages</h2>
-              {canEditPackages && <button onClick={() => setPackageDialog({ open: true, initial: null })}
-                className="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 rounded-lg flex items-center gap-2 text-sm">
-                <Plus className="h-4 w-4" /> Add Package
-              </button>}
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead className="bg-zinc-800/50">
-                  <tr>
-                    <th className="text-left p-3 text-zinc-400 font-medium text-sm">Name</th>
-                    <th className="text-left p-3 text-zinc-400 font-medium text-sm">Target Software</th>
-                    <th className="text-left p-3 text-zinc-400 font-medium text-sm">Method</th>
-                    <th className="text-left p-3 text-zinc-400 font-medium text-sm">Command</th>
-                    <th className="text-left p-3 text-zinc-400 font-medium text-sm">Enabled</th>
-                    <th className="p-3"></th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-zinc-800">
+          <Section title={t("remediation.page.packagesTitle")} icon={Package}
+            action={canEditPackages && <Button size="sm" variant="outline" onClick={() => setPackageDialog({ open: true, initial: null })}><Plus aria-hidden="true" />{t("remediation.page.addPackage")}</Button>}>
+            {packages.length === 0 ? <p className="text-sm text-muted-foreground">{t("remediation.page.noPackages")}</p> : (
+              <Table>
+                <TableHeader><TableRow>
+                  <TableHead>{t("remediation.page.col.name")}</TableHead><TableHead>{t("remediation.page.col.target")}</TableHead>
+                  <TableHead>{t("remediation.page.col.method")}</TableHead><TableHead>{t("remediation.page.col.command")}</TableHead>
+                  <TableHead>{t("remediation.page.col.state")}</TableHead><TableHead><span className="sr-only">{t("common.actions")}</span></TableHead>
+                </TableRow></TableHeader>
+                <TableBody>
                   {packages.map(pkg => (
-                    <tr key={pkg.id} className="hover:bg-zinc-800/30">
-                      <td className="p-3 font-medium">{pkg.name}</td>
-                      <td className="p-3">{pkg.target_software}</td>
-                      <td className="p-3">{getMethodBadge(pkg.fix_method)}</td>
-                      <td className="p-3">
-                        {pkg.fix_command ? <code className="bg-zinc-800 px-2 py-1 rounded text-xs">{pkg.fix_command}</code>
-                          : pkg.winget_id && <code className="bg-zinc-800 px-2 py-1 rounded text-xs">--id {pkg.winget_id}</code>} {/* i18n-ignore: winget option */}
-                      </td>
-                      <td className="p-3">{pkg.enabled ? <span className="text-green-400">●</span> : <span className="text-zinc-500">○</span>}</td>
-                      <td className="p-3 text-right">
-                        {canEditPackages && <button onClick={() => setPackageDialog({ open: true, initial: {
+                    <TableRow key={pkg.id}>
+                      <TableCell className="font-medium">{pkg.name}</TableCell>
+                      <TableCell>{pkg.target_software}</TableCell>
+                      <TableCell>{method(pkg.fix_method)}</TableCell>
+                      <TableCell className="max-w-md truncate font-mono text-xs" title={pkg.fix_command || undefined}>
+                        {pkg.fix_command ? pkg.fix_command : pkg.winget_id ? `--id ${pkg.winget_id}` : ''}{/* i18n-ignore: winget option */}
+                      </TableCell>
+                      <TableCell>{pkg.enabled ? <span className="text-green-600 dark:text-green-500">{t("remediation.page.enabled")}</span> : <span className="text-muted-foreground">{t("remediation.page.disabled")}</span>}</TableCell>
+                      <TableCell className="text-right">
+                        {canEditPackages && <Button size="sm" variant="outline" onClick={() => setPackageDialog({ open: true, initial: {
                             id: pkg.id, name: pkg.name, description: pkg.description || '', target_software: pkg.target_software,
                             min_fixed_version: pkg.min_fixed_version || '', fix_method: pkg.fix_method as RemediationPackageForm['fix_method'],
-                            fix_command: pkg.fix_command || '', winget_id: pkg.winget_id || '', package_id: pkg.package_id || '', enabled: pkg.enabled } })}
-                          className="px-2 py-1 border border-zinc-600 hover:bg-zinc-800 rounded text-xs">{t("remediation.form.edit")}</button>}
-                      </td>
-                    </tr>
+                            fix_command: pkg.fix_command || '', winget_id: pkg.winget_id || '', package_id: pkg.package_id || '', enabled: pkg.enabled } })}>
+                          {t("remediation.form.edit")}</Button>}
+                      </TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
+                </TableBody>
+              </Table>
+            )}
+          </Section>
         )}
 
-        {/* Rules Tab */}
         {activeTab === 'rules' && (
-          <div className="bg-zinc-900 rounded-xl border border-zinc-700">
-            <div className="p-4 border-b border-zinc-700 flex justify-between items-center">
-              <h2 className="font-semibold">Remediation Rules</h2>
-              {canEditRules && <button onClick={() => setRuleDialog({ open: true, initial: null })}
-                className="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 rounded-lg flex items-center gap-2 text-sm">
-                <Plus className="h-4 w-4" /> Add Rule
-              </button>}
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead className="bg-zinc-800/50">
-                  <tr>
-                    <th className="text-left p-3 text-zinc-400 font-medium text-sm">Name</th>
-                    <th className="text-left p-3 text-zinc-400 font-medium text-sm">Min Severity</th>
-                    <th className="text-left p-3 text-zinc-400 font-medium text-sm">Auto Fix</th>
-                    <th className="text-left p-3 text-zinc-400 font-medium text-sm">Approval</th>
-                    <th className="text-left p-3 text-zinc-400 font-medium text-sm">Enabled</th>
-                    <th className="p-3"></th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-zinc-800">
+          <Section title={t("remediation.page.rulesTitle")} icon={Shield}
+            action={canEditRules && <Button size="sm" variant="outline" onClick={() => setRuleDialog({ open: true, initial: null })}><Plus aria-hidden="true" />{t("remediation.page.addRule")}</Button>}>
+            {rules.length === 0 ? <p className="text-sm text-muted-foreground">{t("remediation.page.noRules")}</p> : (
+              <Table>
+                <TableHeader><TableRow>
+                  <TableHead>{t("remediation.page.col.name")}</TableHead><TableHead>{t("remediation.page.col.minSeverity")}</TableHead>
+                  <TableHead>{t("remediation.page.col.autoFix")}</TableHead><TableHead>{t("remediation.jobs.approval")}</TableHead>
+                  <TableHead>{t("remediation.page.col.state")}</TableHead><TableHead><span className="sr-only">{t("common.actions")}</span></TableHead>
+                </TableRow></TableHeader>
+                <TableBody>
                   {rules.map(rule => (
-                    <tr key={rule.id} className="hover:bg-zinc-800/30">
-                      <td className="p-3">
+                    <TableRow key={rule.id} className="align-top">
+                      <TableCell className="whitespace-normal">
                         <div className="font-medium">{rule.name}</div>
-                        {rule.description && <div className="text-zinc-500 text-xs">{rule.description}</div>}
-                      </td>
-                      <td className="p-3">
-                        <span className={`px-2 py-1 rounded text-xs ${
-                          rule.min_severity === 'CRITICAL' ? 'bg-red-500/20 text-red-400' :
-                          rule.min_severity === 'HIGH' ? 'bg-orange-500/20 text-orange-400' :
-                          rule.min_severity === 'MEDIUM' ? 'bg-yellow-500/20 text-yellow-400' :
-                          'bg-zinc-500/20 text-zinc-400'
-                        }`}>{rule.min_severity}</span>
-                      </td>
-                      <td className="p-3">{rule.auto_remediate ? <span className="text-green-400">Yes</span> : <span className="text-zinc-500">No</span>}</td>
-                      <td className="p-3">{rule.require_approval ? <span className="text-yellow-400">Required</span> : <span className="text-zinc-500">No</span>}</td>
-                      <td className="p-3">{rule.enabled ? <span className="text-green-400">●</span> : <span className="text-zinc-500">○</span>}</td>
-                      <td className="p-3 text-right">
-                        {canEditRules && <button onClick={() => setRuleDialog({ open: true, initial: {
+                        {rule.description && <div className="text-muted-foreground">{rule.description}</div>}
+                      </TableCell>
+                      <TableCell><span className={SEVERITY_TEXT[rule.min_severity] ?? ''}>{rule.min_severity}</span></TableCell>
+                      <TableCell>{rule.auto_remediate ? <span className="text-green-600 dark:text-green-500">{t("remediation.page.yes")}</span> : <span className="text-muted-foreground">{t("remediation.page.no")}</span>}</TableCell>
+                      <TableCell>{rule.require_approval ? <span className="text-amber-600 dark:text-amber-500">{t("remediation.page.required")}</span> : <span className="text-muted-foreground">{t("remediation.page.no")}</span>}</TableCell>
+                      <TableCell>{rule.enabled ? <span className="text-green-600 dark:text-green-500">{t("remediation.page.enabled")}</span> : <span className="text-muted-foreground">{t("remediation.page.disabled")}</span>}</TableCell>
+                      <TableCell className="text-right">
+                        {canEditRules && <Button size="sm" variant="outline" onClick={() => setRuleDialog({ open: true, initial: {
                             id: rule.id, name: rule.name, description: rule.description || '',
                             min_severity: rule.min_severity as RemediationRuleForm['min_severity'],
                             software_pattern: rule.software_pattern || '', auto_remediate: rule.auto_remediate,
                             require_approval: rule.require_approval, maintenance_window_only: rule.maintenance_window_only ?? true,
-                            enabled: rule.enabled } })}
-                          className="px-2 py-1 border border-zinc-600 hover:bg-zinc-800 rounded text-xs">{t("remediation.form.edit")}</button>}
-                      </td>
-                    </tr>
+                            enabled: rule.enabled } })}>{t("remediation.form.edit")}</Button>}
+                      </TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
+                </TableBody>
+              </Table>
+            )}
+          </Section>
         )}
-      </main>
+      </div>
       <PackageDialog open={packageDialog.open} initial={packageDialog.initial}
         onClose={() => setPackageDialog({ open: false, initial: null })} onSaved={fetchData} />
       <RuleDialog open={ruleDialog.open} initial={ruleDialog.initial}
