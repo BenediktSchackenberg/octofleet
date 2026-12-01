@@ -3,6 +3,7 @@
 installed dates are never stored in the future; installed updates carry the history's title."""
 import json
 import os
+import random
 import uuid
 from datetime import date, timedelta
 
@@ -13,17 +14,19 @@ API_URL = os.getenv("API_URL", "http://localhost:8080")
 API_KEY = os.getenv("INVENTORY_API_KEY")
 HEADERS = {"X-API-Key": API_KEY or "", "Authorization": f"Bearer {os.getenv('TEST_ADMIN_TOKEN', '')}", "Content-Type": "application/json"}
 
+R = random.randint(10000, 99999)
+KB_REPLACED, KB_ALREADY, KB_NEW, KB_FAILED, KB_GONE, KB_NEWER = (f"KB5{i}{R}" for i in range(1, 7))
 RESULT = {
-    "installed": ["KB5132999"], "failed": ["KB5133000"], "reboot_required": True, "error": None,
-    "note": "KB5130001 replaced by KB5132061; KB890830 already installed (2026-12-01)",
+    "installed": [KB_NEW], "failed": [KB_FAILED], "reboot_required": True, "error": None,
+    "note": "replaced and already installed",
     "outcomes": {
-        "KB5130001": {"outcome": "replaced", "replaced_by": "KB5132061", "date": None},
-        "KB890830": {"outcome": "already_installed", "replaced_by": None, "date": "2026-12-01T15:29:00Z"},
-        "KB5132999": {"outcome": "installed", "replaced_by": None, "date": None},
-        "KB5133000": {"outcome": "failed", "replaced_by": None, "date": None},
-        "KB5139999": {"outcome": "not_offered", "replaced_by": None, "date": None},
+        KB_REPLACED: {"outcome": "replaced", "replaced_by": KB_NEWER, "date": None},
+        KB_ALREADY: {"outcome": "already_installed", "replaced_by": None, "date": "2026-12-01T15:29:00Z"},
+        KB_NEW: {"outcome": "installed", "replaced_by": None, "date": None},
+        KB_FAILED: {"outcome": "failed", "replaced_by": None, "date": None},
+        KB_GONE: {"outcome": "not_offered", "replaced_by": None, "date": None},
     },
-    "details": {"KB5133000": {"result_code": 4, "hresult": "0x800F0823", "source": "history",
+    "details": {KB_FAILED: {"result_code": 4, "hresult": "0x800F0823", "source": "history",
                               "hint": "Windows installed a newer servicing stack first; restart the node and install this update again"}},
 }
 
@@ -40,10 +43,29 @@ def node():
     return hostname, r.json()["id"]
 
 
+REQUESTED = [KB_REPLACED, KB_ALREADY, KB_NEW, KB_FAILED, KB_GONE]
+
+
+def approve_requested(hostname):
+    """The node offers the requested KBs and the catalog approves them (an installation needs approval
+    where the approval check applies)"""
+    r = requests.post(f"{API_URL}/api/v1/patches/scan-results", headers=HEADERS, timeout=10, json={
+        "node_id": hostname, "scan": {"status": "succeeded", "source": "windows_update"},
+        "patches": [{"kb_id": kb, "title": f"Test update ({kb})"} for kb in REQUESTED]})
+    assert r.status_code == 200, r.text
+    for kb in REQUESTED:
+        r = requests.get(f"{API_URL}/api/v1/patches/catalog", headers=HEADERS, params={"search": kb}, timeout=10)
+        assert r.status_code == 200, r.text
+        patch_id = next(p["id"] for p in r.json()["items"] if p["kb_id"] == kb)
+        r = requests.patch(f"{API_URL}/api/v1/patches/catalog/{patch_id}/approve", headers=HEADERS, timeout=10)
+        assert r.status_code == 200, r.text
+
+
 def run_install(hostname, node_uuid, stdout, success=True):
+    approve_requested(hostname)
     r = requests.post(f"{API_URL}/api/v1/jobs", headers=HEADERS, timeout=10, json={
         "name": "Install updates", "targetType": "device", "targetId": node_uuid,
-        "commandType": "patch_install", "commandData": {"kb_ids": ["KB5130001", "KB890830", "KB5132999", "KB5133000", "KB5139999"]}})
+        "commandType": "patch_install", "commandData": {"kb_ids": REQUESTED}})
     assert r.status_code == 200, r.text
     job_id = r.json()["id"]
     r = requests.get(f"{API_URL}/api/v1/jobs/pending/{hostname}", headers=HEADERS, timeout=10)
@@ -69,12 +91,12 @@ def test_outcomes_of_an_installation_are_stored(node):
     data = outcomes(node_uuid)
     assert data["total"] == 5
     by_kb = {o["kb_id"]: o for o in data["outcomes"]}
-    assert by_kb["KB5130001"]["outcome"] == "replaced" and by_kb["KB5130001"]["replaced_by"] == "KB5132061"
-    assert by_kb["KB890830"]["outcome"] == "already_installed" and by_kb["KB890830"]["installed_at"].startswith("2026-12-01T15:29")
-    assert by_kb["KB5139999"]["outcome"] == "not_offered"
-    assert by_kb["KB5133000"]["outcome"] == "failed" and by_kb["KB5133000"]["hresult"] == "0x800F0823"
-    assert "servicing stack" in by_kb["KB5133000"]["hint"]
-    assert by_kb["KB5132999"]["job_id"] == job_id and by_kb["KB5132999"]["instance_id"] == instance_id
+    assert by_kb[KB_REPLACED]["outcome"] == "replaced" and by_kb[KB_REPLACED]["replaced_by"] == KB_NEWER
+    assert by_kb[KB_ALREADY]["outcome"] == "already_installed" and by_kb[KB_ALREADY]["installed_at"].startswith("2026-12-01T15:29")
+    assert by_kb[KB_GONE]["outcome"] == "not_offered"
+    assert by_kb[KB_FAILED]["outcome"] == "failed" and by_kb[KB_FAILED]["hresult"] == "0x800F0823"
+    assert "servicing stack" in by_kb[KB_FAILED]["hint"]
+    assert by_kb[KB_NEW]["job_id"] == job_id and by_kb[KB_NEW]["instance_id"] == instance_id
     # by hostname too, and paged
     assert outcomes(hostname)["total"] == 5
     page = outcomes(node_uuid, limit=2, offset=4)
@@ -83,9 +105,9 @@ def test_outcomes_of_an_installation_are_stored(node):
 
 def test_old_agent_output_gives_installed_outcomes(node):
     hostname, node_uuid = node
-    run_install(hostname, node_uuid, '=== MAIN COMMAND ===\n{"installed":["KB5007651"],"failed":[],"reboot_required":false,"error":null}\n')
+    run_install(hostname, node_uuid, '=== MAIN COMMAND ===\n{"installed":["' + KB_NEW + '"],"failed":[],"reboot_required":false,"error":null}\n')
     data = outcomes(node_uuid)
-    assert [(o["kb_id"], o["outcome"]) for o in data["outcomes"]] == [("KB5007651", "installed")]
+    assert [(o["kb_id"], o["outcome"]) for o in data["outcomes"]] == [(KB_NEW, "installed")]
 
 
 def test_output_without_result_stores_nothing(node):

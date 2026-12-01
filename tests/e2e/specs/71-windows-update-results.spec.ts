@@ -7,19 +7,31 @@ import { API_URL, getAuthHeaders } from './helpers';
 // shows the same sentence with the raw output behind "Show raw"; the node's Updates tab lists what
 // the installations did (also "already installed" / "replaced").
 
+// Per-run KBs: the catalog approval is global (installations need approved updates where that applies)
+const R = String(Date.now()).slice(-5);
+const CU = `KB51${R}`, MSRT = `KB52${R}`, NEW = `KB53${R}`, NEWER = `KB54${R}`;
+const HEX = Date.now().toString(16).slice(-8).padStart(8, '0');
+const DRIVER = `UPDATE-${HEX}`, DRIVER_ID = `${HEX}-1111-4222-8333-944455556666`;
 const header = '=== MAIN COMMAND ===';
 const resultObject = {
-  installed: ['KB5132999'], failed: [], reboot_required: false, error: null, search_after: 'succeeded', search_before: 'succeeded',
-  note: 'KB5130001 replaced by KB5132061; KB890830 already installed (2026-12-01)',
+  installed: [NEW], failed: [], reboot_required: false, error: null, search_after: 'succeeded', search_before: 'succeeded',
+  note: `${CU} replaced by ${NEWER}; ${MSRT} already installed (2026-12-01)`,
   outcomes: {
-    KB5130001: { outcome: 'replaced', replaced_by: 'KB5132061', date: null },
-    KB890830: { outcome: 'already_installed', replaced_by: null, date: '2026-12-01T15:29:00Z' },
-    KB5132999: { outcome: 'installed', replaced_by: null, date: null },
+    [CU]: { outcome: 'replaced', replaced_by: NEWER, date: null },
+    [MSRT]: { outcome: 'already_installed', replaced_by: null, date: '2026-12-01T15:29:00Z' },
+    [NEW]: { outcome: 'installed', replaced_by: null, date: null },
   },
-  details: { KB5132999: { result_code: 2, hresult: '0x00000000', source: 'installer', hint: null } },
+  details: { [NEW]: { result_code: 2, hresult: '0x00000000', source: 'installer', hint: null } },
 };
 const output = `${header}\n${JSON.stringify(resultObject)}\n`;
-const sentence = '1 update installed: KB5132999; KB890830 already installed; KB5130001 replaced by KB5132061 - no reboot needed';
+const sentence = `1 update installed: ${NEW}; ${MSRT} already installed; ${CU} replaced by ${NEWER} - no reboot needed`;
+
+async function approve(request: import('@playwright/test').APIRequestContext, headers: Record<string, string>, kb: string) {
+  const r = await request.get(`${API_URL}/api/v1/patches/catalog`, { headers, params: { search: kb } });
+  expect(r.ok()).toBeTruthy();
+  const entry = (await r.json()).items.find((p: any) => p.kb_id === kb);
+  expect((await request.patch(`${API_URL}/api/v1/patches/catalog/${entry.id}/approve`, { headers })).ok()).toBeTruthy();
+}
 
 async function windowsNode(request: import('@playwright/test').APIRequestContext, hostname: string) {
   const headers = { ...(await getAuthHeaders()), 'Content-Type': 'application/json' };
@@ -30,11 +42,12 @@ async function windowsNode(request: import('@playwright/test').APIRequestContext
     node_id: hostname, scan: { status: 'succeeded', source: 'windows_update', result_code: 2 },
     patches: [
       { kb_id: 'KB2267602', title: 'Security Intelligence Update for Microsoft Defender Antivirus - KB2267602 (Version 1.463.277.0)', severity: 'low', category: 'security', reboot_behavior: 'never', update_id: 'aaaaaaaa-0000-4000-8000-000000000001' },
-      { kb_id: 'KB5130001', title: '2026-11 Cumulative Update for Windows 11 Version 25H2 for x64-based Systems (KB5130001)', severity: 'critical', category: 'security', reboot_behavior: 'always', update_id: 'bbbbbbbb-0000-4000-8000-000000000002' },
-      { kb_id: 'KB890830', title: 'Windows Malicious Software Removal Tool x64 - v5.137 (KB890830)', severity: 'moderate', category: 'security', reboot_behavior: 'never', update_id: 'cccccccc-0000-4000-8000-000000000003' },
-      { kb_id: 'UPDATE-6f1c2e4a', title: 'Intel - Display - 31.0.101.5186', severity: 'moderate', category: 'driver', reboot_behavior: 'can', update_id: '6f1c2e4a-1111-4222-8333-944455556666' },
+      { kb_id: CU, title: `2026-11 Cumulative Update for Windows 11 Version 25H2 for x64-based Systems (${CU})`, severity: 'critical', category: 'security', reboot_behavior: 'always', update_id: 'bbbbbbbb-0000-4000-8000-000000000002' },
+      { kb_id: MSRT, title: `Windows Malicious Software Removal Tool x64 - v5.137 (${MSRT})`, severity: 'moderate', category: 'security', reboot_behavior: 'never', update_id: 'cccccccc-0000-4000-8000-000000000003' },
+      { kb_id: DRIVER, title: 'Intel - Display - 31.0.101.5186', severity: 'moderate', category: 'driver', reboot_behavior: 'can', update_id: DRIVER_ID },
     ],
   } })).ok()).toBeTruthy();
+  for (const kb of [CU, MSRT, DRIVER]) await approve(request, headers, kb);
   const node = await request.get(`${API_URL}/api/v1/nodes/${hostname}`, { headers });
   return { headers, uuid: (await node.json()).id as string };
 }
@@ -81,11 +94,10 @@ test('Windows Updates tab: stale list, search first, Defender left out, readable
   expect(sent).not.toBeNull();
   const data = (sent as any).commandData;
   expect((sent as any).commandType).toBe('patch_install');
-  expect([...data.kb_ids].sort()).toEqual(['KB5130001', 'KB890830', 'UPDATE-6f1c2e4a']);   // list order, Defender left out
+  expect([...data.kb_ids].sort()).toEqual([CU, MSRT, DRIVER].sort());   // list order, Defender left out
   expect(data.search_first).toBe(true);
   expect(data.update_ids).toEqual({
-    KB5130001: 'bbbbbbbb-0000-4000-8000-000000000002', KB890830: 'cccccccc-0000-4000-8000-000000000003',
-    'UPDATE-6f1c2e4a': '6f1c2e4a-1111-4222-8333-944455556666',
+    [CU]: 'bbbbbbbb-0000-4000-8000-000000000002', [MSRT]: 'cccccccc-0000-4000-8000-000000000003', [DRIVER]: DRIVER_ID,
   });
 });
 
@@ -115,7 +127,7 @@ test('job page and Updates tab: the installation result in words, raw output on 
   const { headers, uuid } = await windowsNode(request, hostname);
   const created = await request.post(`${API_URL}/api/v1/jobs`, { headers, data: {
     name: 'Install updates', targetType: 'device', targetId: uuid, commandType: 'patch_install',
-    commandData: { kb_ids: ['KB5130001', 'KB890830', 'KB5132999'] },
+    commandData: { kb_ids: [CU, MSRT] },
   } });
   expect(created.ok()).toBeTruthy();
   const jobId = (await created.json()).id;
@@ -138,7 +150,7 @@ test('job page and Updates tab: the installation result in words, raw output on 
   await page.goto(`/nodes/${hostname}?tab=updates`, { waitUntil: 'domcontentloaded' });
   const outcomes = page.getByTestId('install-outcomes');
   await expect(outcomes).toContainText('Installations from Octofleet (3)');
-  await expect(outcomes).toContainText('Replaced by KB5132061');
+  await expect(outcomes).toContainText(`Replaced by ${NEWER}`);
   await expect(outcomes).toContainText('Already installed (on');
   await expect(outcomes.getByRole('link', { name: 'Open job' }).first()).toHaveAttribute('href', `/jobs/${jobId}`);
 });
