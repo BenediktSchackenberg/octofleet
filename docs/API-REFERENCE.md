@@ -483,7 +483,7 @@ See [SECURITY-CENTER.md](SECURITY-CENTER.md) for feature details.
 | GET | `/api/v1/provisioning/iso/scan` | JWT (`settings:read`) | Scan for ISOs |
 | POST | `/api/v1/provisioning/iso/mount` | User: `settings:write` | Mount ISO |
 | POST | `/api/v1/provisioning/vm/create` | User: `nodes:write` | Create VM |
-| GET | `/api/v1/discovered-systems` | JWT (`nodes:read`) | List discovered systems |
+| GET | `/api/v1/discovered-systems` | JWT (`nodes:read`) | List discovered systems, newest first: `status`, `limit` 1-500 (100), `offset` >= 0; answers `systems`, `total` (of the filter) and `counts` per status |
 | POST | `/api/v1/discovered-systems/{system_id}/provision` | User: `nodes:write` | Provision discovered system |
 
 ### Exports & Reports

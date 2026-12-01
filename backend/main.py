@@ -3848,11 +3848,12 @@ def create_bar_chart(data: dict, title: str, filename: str, xlabel: str = "", yl
 @app.get("/api/v1/discovered-systems", tags=["Provisioning"], dependencies=[Depends(require_permission("nodes:read"))])
 async def list_discovered_systems(
     status: Optional[str] = None,
-    limit: int = 100,
-    offset: int = 0,
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
     db: asyncpg.Pool = Depends(get_db)
 ):
-    """List all discovered systems from PXE boot registry"""
+    """List discovered systems from the PXE boot registry, newest first, with the count per status
+    (`counts`, the page's state tabs; one GROUP BY, independent of the filter)."""
     async with db.acquire() as conn:
         query = "SELECT * FROM discovered_systems WHERE 1=1"
         params = []
@@ -3867,13 +3868,14 @@ async def list_discovered_systems(
         params.extend([limit, offset])
         
         rows = await conn.fetch(query, *params)
-        total = await conn.fetchval("SELECT COUNT(*) FROM discovered_systems" + 
-                                    (" WHERE status = $1" if status else ""),
-                                    *([status] if status else []))
+        counts = {r["status"]: r["n"] for r in await conn.fetch(
+            "SELECT COALESCE(status, 'discovered') AS status, COUNT(*) AS n FROM discovered_systems GROUP BY 1")}
+        total = counts.get(status, 0) if status else sum(counts.values())
         
         return {
             "systems": [dict(row) for row in rows],
             "total": total,
+            "counts": counts,
             "limit": limit,
             "offset": offset
         }
