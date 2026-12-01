@@ -292,7 +292,11 @@
       "failed": "Update-Suche fehlgeschlagen",
       "stale": "Seit 7 Tagen keine Suche",
       "asOf": "Stand {time}"
-    }
+    },
+    "fleetTitle": "Flotte",
+    "nodesTotal": "Nodes",
+    "running": "Laufend",
+    "activityTitle": "Aktivität"
   },
   "nodes": {
     "osBuild": "OS-Build {build}",

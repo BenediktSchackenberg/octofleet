@@ -292,7 +292,11 @@
       "failed": "Update search failed",
       "stale": "No search for 7 days",
       "asOf": "As of {time}"
-    }
+    },
+    "fleetTitle": "Fleet",
+    "nodesTotal": "Nodes",
+    "running": "Running",
+    "activityTitle": "Activity"
   },
   "nodes": {
     "osBuild": "OS build {build}",

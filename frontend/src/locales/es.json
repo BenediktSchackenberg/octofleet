@@ -292,7 +292,11 @@
       "failed": "Búsqueda de actualizaciones fallida",
       "stale": "Sin búsqueda en 7 días",
       "asOf": "Estado: {time}"
-    }
+    },
+    "fleetTitle": "Flota",
+    "nodesTotal": "Nodos",
+    "running": "En ejecución",
+    "activityTitle": "Actividad"
   },
   "nodes": {
     "osBuild": "Compilación del SO {build}",
