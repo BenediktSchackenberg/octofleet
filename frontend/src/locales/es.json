@@ -1668,6 +1668,33 @@
     "dark": "Oscuro",
     "system": "Sistema"
   },
+  "discoveredPage": {
+    "title": "Sistemas detectados",
+    "description": "Equipos que arrancaron desde la red (PXE) y aún no se han aprovisionado.",
+    "loadError": "No se pudieron cargar los sistemas detectados.",
+    "statusFilter": "Estado",
+    "all": "Todos",
+    "status": {
+      "discovered": "Detectado",
+      "pending": "En espera de aprovisionamiento",
+      "provisioning": "Aprovisionando",
+      "provisioned": "Aprovisionado",
+      "ignored": "Ignorado"
+    },
+    "empty": "Ningún sistema ha arrancado desde la red todavía - los sistemas aparecen aquí cuando arrancan por PXE.",
+    "emptyStatus": "Ningún sistema en el estado \"{status}\".",
+    "mac": "Dirección MAC",
+    "ip": "Dirección IP",
+    "hostname": "Nombre de host",
+    "hardware": "Hardware",
+    "bootMode": "Modo de arranque",
+    "boots": "Arranques",
+    "lastSeen": "Visto por última vez",
+    "statusColumn": "Estado",
+    "provision": "Aprovisionar",
+    "ignore": "Ignorar",
+    "confirmDelete": "¿Quitar {mac} de la lista de sistemas detectados?"
+  },
   "widgets": {
     "loadFailed": "Error al cargar",
     "export": {

@@ -1668,6 +1668,33 @@
     "dark": "Dunkel",
     "system": "System"
   },
+  "discoveredPage": {
+    "title": "Erkannte Systeme",
+    "description": "Rechner, die über das Netzwerk (PXE) gestartet sind und noch nicht bereitgestellt wurden.",
+    "loadError": "Die erkannten Systeme konnten nicht geladen werden.",
+    "statusFilter": "Zustand",
+    "all": "Alle",
+    "status": {
+      "discovered": "Erkannt",
+      "pending": "Wartet auf Bereitstellung",
+      "provisioning": "Wird bereitgestellt",
+      "provisioned": "Bereitgestellt",
+      "ignored": "Ignoriert"
+    },
+    "empty": "Noch kein System ist über das Netzwerk gestartet - Systeme erscheinen hier, sobald sie per PXE starten.",
+    "emptyStatus": "Kein System im Zustand \"{status}\".",
+    "mac": "MAC-Adresse",
+    "ip": "IP-Adresse",
+    "hostname": "Hostname",
+    "hardware": "Hardware",
+    "bootMode": "Startmodus",
+    "boots": "Starts",
+    "lastSeen": "Zuletzt gesehen",
+    "statusColumn": "Zustand",
+    "provision": "Bereitstellen",
+    "ignore": "Ignorieren",
+    "confirmDelete": "{mac} aus der Liste der erkannten Systeme entfernen?"
+  },
   "widgets": {
     "loadFailed": "Laden fehlgeschlagen",
     "export": {

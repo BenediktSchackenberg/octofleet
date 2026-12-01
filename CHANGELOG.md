@@ -92,6 +92,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - **Hardware** (`/hardware`) in the style guide's form: the fleet's numbers as fact groups (storage, CPU types, disks by health, disks by type) instead of four tiles, the issues as a table (the first 10, the rest folded), disks per host in the shared table, states as coloured text instead of badges; page margin and colours from the theme.
+- **Discovered systems** (`/discovered-systems`): the page showed the old top navigation inside the app and hard-coded English texts. Now the list form of the style guide: the states as line tabs with their counts (the tab is the filter, `?status=` in the URL), the shared table with the hardware column, small outline actions, paging, every text in en/de/es.
 
 ## [0.9.1] - 2026-11-30
 

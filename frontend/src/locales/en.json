@@ -1668,6 +1668,33 @@
     "dark": "Dark",
     "system": "System"
   },
+  "discoveredPage": {
+    "title": "Discovered systems",
+    "description": "Machines that booted from the network (PXE) and are not provisioned yet.",
+    "loadError": "Could not load the discovered systems.",
+    "statusFilter": "State",
+    "all": "All",
+    "status": {
+      "discovered": "Discovered",
+      "pending": "Waiting for provisioning",
+      "provisioning": "Provisioning",
+      "provisioned": "Provisioned",
+      "ignored": "Ignored"
+    },
+    "empty": "No system has booted from the network yet - systems appear here when they boot via PXE.",
+    "emptyStatus": "No system is in the state \"{status}\".",
+    "mac": "MAC address",
+    "ip": "IP address",
+    "hostname": "Hostname",
+    "hardware": "Hardware",
+    "bootMode": "Boot mode",
+    "boots": "Boots",
+    "lastSeen": "Last seen",
+    "statusColumn": "State",
+    "provision": "Provision",
+    "ignore": "Ignore",
+    "confirmDelete": "Remove {mac} from the list of discovered systems?"
+  },
   "widgets": {
     "loadFailed": "Failed to load",
     "export": {
