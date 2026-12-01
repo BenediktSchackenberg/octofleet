@@ -111,6 +111,9 @@ public class SecurityResult
     public AuditInfo Audit { get; set; } = new();
     /// <summary>Windows LAPS / legacy Microsoft LAPS policy (registry only, LapsPolicy.cs)</summary>
     public LapsInfo Laps { get; set; } = new();
+    /// <summary>How the Windows Update client is configured: policies with their origin, update services,
+    /// Automatic Updates (registry and the Windows Update Agent COM API only, UpdateClientConfig.cs)</summary>
+    public UpdateClientInfo? UpdateClient { get; set; }
 }
 
 /// <summary>Process creation auditing (Security event 4688) and where the process monitor takes process
@@ -155,6 +158,7 @@ public static class SecurityCollector
             Task.Run(() => result.DeviceGuard = GetDeviceGuardInfo()),
             Task.Run(() => result.AppControl = GetAppControlInfo()),
             Task.Run(() => result.Laps = GetLapsInfo()),
+            Task.Run(() => result.UpdateClient = UpdateClientCollector.Collect()),
             Task.Run(() => result.Audit = new AuditInfo
             {
                 ProcessCreation = OctofleetAgent.Service.Security.AuditPolicy.ProcessCreationAudited(),

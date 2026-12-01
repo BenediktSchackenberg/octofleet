@@ -20,6 +20,7 @@ import { PerformanceTab } from "@/components/performance-tab";
 import { NodeServices } from "@/components/node-services";
 import { NodeAppControl } from "@/components/node-app-control";
 import { NodeLaps } from "@/components/node-laps";
+import { NodeUpdateClient } from "@/components/node-update-client";
 import { PatchScanStatus, isSearchStale, usePatchScan } from "@/components/patch-scan-status";
 import { InstallOutcomes } from "@/components/install-outcomes";
 import { AvailableUpdates, UpdateRebootBadge, relevantUpdateCount, useAvailableUpdates } from "@/components/available-updates";
@@ -1319,6 +1320,8 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                 <InstallOutcomes nodeId={nodeId} refreshKey={updateSearchKey} />
             </Section>
             )}
+            {/* Windows: how the Windows Update client is configured (policies with their origin, services, state) */}
+            {!linuxUpdates && !isLinuxNode && <NodeUpdateClient nodeId={nodeId} />}
           </TabsContent>
 
           {/* Security Tab */}

@@ -13,6 +13,7 @@ import linux_rules
 import linux_updates
 import security_hardening
 import vulnerability_cache
+import wu_policy_catalog
 from alerting import update_node_health
 from app.db.nodes import os_build_from, update_dynamic_device_groupships, upsert_node
 from auth import require_permission, require_user_permission
@@ -301,6 +302,17 @@ async def get_security(node_id: str, db: asyncpg.Pool = Depends(get_db)):
             "updatedAt": row["updated_at"].isoformat() if row["updated_at"] else None,
         }}
 
+@router.get("/update-client/{node_id}", dependencies=_auth)
+async def get_update_client(node_id: str, db: asyncpg.Pool = Depends(get_db)):
+    """How the node's Windows Update client is configured (the Updates tab's *Update client* section): where it
+    searches, warnings, every policy value with its Group Policy / CSP name, meaning and origin, the state.
+    `available: false` with `requiredAgent` when the agent does not report it yet (wu_policy_catalog)."""
+    async with db.acquire() as conn:
+        node = await conn.fetchrow("SELECT id, os_name, os_build FROM nodes WHERE node_id = $1 OR id::text = $1", node_id)
+        if not node: raise not_found("Node", node_id)
+        stored = await conn.fetchval("SELECT update_client FROM security_current WHERE node_id = $1", node["id"])
+    return {"data": wu_policy_catalog.translate(json.loads(stored) if stored else None, node["os_name"], node["os_build"])}
+
 @router.get("/network/{node_id}", dependencies=_auth)
 async def get_network(node_id: str, db: asyncpg.Pool = Depends(get_db)):
     """Get network data for a node"""
@@ -514,7 +526,7 @@ async def ensure_schema(pool: asyncpg.Pool) -> None:
     async with pool.acquire() as conn:
         async with conn.transaction():
             await conn.execute("ALTER TABLE security_current ADD COLUMN IF NOT EXISTS linux jsonb")
-            for column in ("app_control", "applocker", "vbs", "audit", "secure_boot_certs", "laps"):
+            for column in ("app_control", "applocker", "vbs", "audit", "secure_boot_certs", "laps", "update_client"):
                 await conn.execute(f"ALTER TABLE security_current ADD COLUMN IF NOT EXISTS {column} jsonb")
             # 'x86' for 32-bit Windows programs (remediation: winget --architecture x86)
             await conn.execute("ALTER TABLE software_current ADD COLUMN IF NOT EXISTS architecture text")
@@ -554,15 +566,16 @@ async def store_security(db: asyncpg.Pool, node_id_str: str, hostname: str, sec:
         await conn.execute("""
             INSERT INTO security_current (node_id, antivirus, defender, firewall, tpm, uac, uac_enabled, bitlocker,
                                           secure_boot, local_admins, linux, app_control, applocker, vbs, audit,
-                                          secure_boot_certs, laps, updated_at)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, NOW())
+                                          secure_boot_certs, laps, update_client, updated_at)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, NOW())
             ON CONFLICT (node_id) DO UPDATE SET
                 antivirus = EXCLUDED.antivirus, defender = EXCLUDED.defender, firewall = EXCLUDED.firewall,
                 tpm = EXCLUDED.tpm, uac = EXCLUDED.uac, uac_enabled = EXCLUDED.uac_enabled,
                 bitlocker = EXCLUDED.bitlocker, secure_boot = EXCLUDED.secure_boot,
                 local_admins = EXCLUDED.local_admins, linux = EXCLUDED.linux, app_control = EXCLUDED.app_control,
                 applocker = EXCLUDED.applocker, vbs = EXCLUDED.vbs, audit = EXCLUDED.audit,
-                secure_boot_certs = EXCLUDED.secure_boot_certs, laps = EXCLUDED.laps, updated_at = NOW()
+                secure_boot_certs = EXCLUDED.secure_boot_certs, laps = EXCLUDED.laps,
+                update_client = EXCLUDED.update_client, updated_at = NOW()
         """, uuid, as_json(antivirus), as_json(antivirus.get("windowsDefender")), as_json(sec.get("firewall")),
             as_json(sec.get("tpm")), as_json(uac or None), uac.get("enabled") if uac else None,
             as_json(sec.get("bitlocker")), secure_boot.get("enabled") if secure_boot else None,
@@ -570,7 +583,7 @@ async def store_security(db: asyncpg.Pool, node_id_str: str, hostname: str, sec:
             as_json(security_hardening.applocker(sec)), as_json(security_hardening.vbs(sec)),
             as_json(security_hardening.audit(sec)),
             as_json(_dict(secure_boot.get("certificates")) or None) if secure_boot else None,
-            as_json(security_hardening.laps(sec)))
+            as_json(security_hardening.laps(sec)), as_json(wu_policy_catalog.normalize(sec)))
     return uuid
 
 
@@ -774,7 +787,7 @@ async def submit_full(request: Request, data: Dict[str, Any], db: asyncpg.Pool =
     # Security, network and browser are stored on their own: a problem in one section must not fail
     # the whole push (the agent would then report nothing at all)
     sections = (
-        ("security", store_security, ("antivirus", "firewall", "tpm", "uac", "bitlocker", "localAdmins", "secureBoot", "deviceGuard", "appControl", "appLocker", "laps", *LINUX_SECURITY_KEYS)),
+        ("security", store_security, ("antivirus", "firewall", "tpm", "uac", "bitlocker", "localAdmins", "secureBoot", "deviceGuard", "appControl", "appLocker", "laps", "updateClient", *LINUX_SECURITY_KEYS)),
         ("network", store_network, ("networkInterfaces", "connections", "openPorts", "interfaces")),
         ("browser", store_browser, ("users",)),
     )
