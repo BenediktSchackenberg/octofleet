@@ -1763,35 +1763,7 @@
     "saving": "Guardando…",
     "saved": "Guardado",
     "systemTitle": "Sistema",
-    "apiUrl": "URL de la API",
-    "tokens": {
-      "title": "Tokens de registro",
-      "new": "Nuevo token",
-      "empty": "No hay tokens de registro - crea uno para registrar dispositivos nuevos.",
-      "token": "Token",
-      "state": "Estado",
-      "description": "Descripción",
-      "used": "Usado",
-      "expires": "Caduca",
-      "revoke": "Revocar",
-      "confirmRevoke": "¿Revocar este token? Los dispositivos ya no podrán registrarse con él.",
-      "createError": "No se pudo crear el token.",
-      "createTitle": "Nuevo token de registro",
-      "validHours": "Válido (horas)",
-      "maxUses": "Usos máximos",
-      "created": "Token creado.",
-      "onceVisible": "Token (solo visible ahora):",
-      "installCommand": "Comando de instalación de PowerShell:",
-      "close": "Cerrar",
-      "creating": "Creando…",
-      "create": "Crear token",
-      "states": {
-        "active": "Activo",
-        "expired": "Caducado",
-        "exhausted": "Agotado",
-        "revoked": "Revocado"
-      }
-    }
+    "apiUrl": "URL de la API"
   },
   "metering": {
     "title": "Uso de software y licencias",

@@ -1763,35 +1763,7 @@
     "saving": "Saving…",
     "saved": "Saved",
     "systemTitle": "System",
-    "apiUrl": "API URL",
-    "tokens": {
-      "title": "Enrollment tokens",
-      "new": "New token",
-      "empty": "No enrollment tokens - create one to register new devices.",
-      "token": "Token",
-      "state": "State",
-      "description": "Description",
-      "used": "Used",
-      "expires": "Expires",
-      "revoke": "Revoke",
-      "confirmRevoke": "Revoke this token? Devices can no longer register with it.",
-      "createError": "The token could not be created.",
-      "createTitle": "New enrollment token",
-      "validHours": "Valid for (hours)",
-      "maxUses": "Maximum uses",
-      "created": "Token created.",
-      "onceVisible": "Token (shown only now):",
-      "installCommand": "PowerShell install command:",
-      "close": "Close",
-      "creating": "Creating…",
-      "create": "Create token",
-      "states": {
-        "active": "Active",
-        "expired": "Expired",
-        "exhausted": "Used up",
-        "revoked": "Revoked"
-      }
-    }
+    "apiUrl": "API URL"
   },
   "metering": {
     "title": "Software metering and licences",
