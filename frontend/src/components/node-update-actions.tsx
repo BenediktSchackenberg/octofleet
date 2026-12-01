@@ -97,7 +97,7 @@ export function UpdateActions({ os, nodeUuid, updateCount, packageManager, selec
     const by = (b: RebootBehavior) => ids.filter((id) => (rebootBehavior[id] ?? "unknown") === b);
     const always = by("always"), can = by("can"), unknown = by("unknown");
     const kind = always.length ? "needed" : can.length ? "maybe" : unknown.length ? "unknown" : "none";
-    const list = (kind === "needed" ? always : kind === "maybe" ? can : []).join(", ");
+    const list = (kind === "needed" ? always : kind === "maybe" ? can : []).map((id) => updateName(id, titles)).join(", ");
     return { kind, list, offer: rebootPending || kind !== "none" };
   }
 
