@@ -2707,7 +2707,8 @@
     },
     "issueColumn": "Issue",
     "moreIssues": "{count} more issues",
-    "noDisks": "No disks reported yet."
+    "noDisks": "No disks reported yet.",
+    "noCpus": "No processors reported yet"
   },
   "tags": {
     "manage": "Manage tags",

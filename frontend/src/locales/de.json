@@ -2707,7 +2707,8 @@
     },
     "issueColumn": "Problem",
     "moreIssues": "{count} weitere Probleme",
-    "noDisks": "Noch keine Datenträger gemeldet."
+    "noDisks": "Noch keine Datenträger gemeldet.",
+    "noCpus": "Noch keine Prozessoren gemeldet"
   },
   "tags": {
     "manage": "Tags verwalten",

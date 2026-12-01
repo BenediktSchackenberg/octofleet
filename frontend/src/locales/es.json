@@ -2707,7 +2707,8 @@
     },
     "issueColumn": "Problema",
     "moreIssues": "{count} problemas más",
-    "noDisks": "Todavía no se han notificado discos."
+    "noDisks": "Todavía no se han notificado discos.",
+    "noCpus": "Todavía no se han notificado procesadores"
   },
   "tags": {
     "manage": "Gestionar etiquetas",

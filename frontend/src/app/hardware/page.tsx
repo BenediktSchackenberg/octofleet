@@ -203,11 +203,11 @@ export default function FleetHardwarePage() {
           <div className="space-y-9">
             <FactGroup title={t("hardwareFleet.totalStorage")} items={[
               [t("hardwareFleet.capacity"), `${storage.totalTB?.toFixed(1) || 0} TB`],
-              [t("hardwareFleet.usedLabel"), <StateText key="u" tone={usedTone}>{t("hardwareFleet.used", { used: storage.usedTB?.toFixed(1) || 0, percent: storage.usedPercent || 0 })}</StateText>],
+              [t("hardwareFleet.usedLabel"), <StateText key="u" tone={usedTone}>{`${storage.usedTB?.toFixed(1) || 0} TB (${storage.usedPercent || 0}%)`}</StateText>],
             ]} />
             <FactGroup title={t("hardwareFleet.cpuTypes")} items={cpuTypes.length
               ? cpuTypes.map((cpu): [string, React.ReactNode] => [cpu.name, t("hardwareFleet.cpuCount", { count: cpu.count })])
-              : [[t("hardwareFleet.cpuTypes"), "0"]]} />
+              : [[t("hardwareFleet.noCpus"), "-"]]} />
           </div>
           <div className="space-y-9">
             <FactGroup title={t("hardwareFleet.physicalDisks")} items={[

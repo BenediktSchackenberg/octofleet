@@ -280,8 +280,9 @@ export default function HomePage() {
     loading ? (
       <div className="p-6"><DashboardSkeleton /></div>
     ) : (
+    <div className="p-6">
     <RoleDashboard role={((): DashboardRole => { const r = user?.roles?.[0]; return r === "admin" || r === "operator" || r === "auditor" || r === "viewer" ? r : "admin"; })()}>
-    <div className="p-6 space-y-10">
+    <div className="mt-6 space-y-10">
       {/* Header: the greeting, one line, at most four small actions */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
@@ -385,7 +386,7 @@ export default function HomePage() {
       <Section title={t("dashboard.fleetPerformance")} icon={TrendingUp}
         action={<Link href="/performance" className={CARD_LINK}>{t("dashboard.detailedAnalytics")}</Link>}>
         {sparks.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{t("dashboard.noPerformanceData")} {t("dashboard.checkAgents")}</p>
+          <p className="text-sm text-muted-foreground">{t("dashboard.noPerformanceData")} - {t("dashboard.checkAgents")}</p>
         ) : (
           <div className="space-y-6">
             <div className="grid gap-x-10 gap-y-4 sm:grid-cols-3">
@@ -496,6 +497,7 @@ export default function HomePage() {
       </Section>
     </div>
     </RoleDashboard>
+    </div>
     )
   );
 }
