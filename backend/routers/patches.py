@@ -8,7 +8,7 @@ import re
 import uuid as _uuid
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 import agent_wait
 import linux_rules
@@ -739,6 +739,8 @@ _LINUX_REBOOT_ALWAYS = re.compile(
 _LINUX_REBOOT_CAN = re.compile(r"^(libc6|glibc|systemd|libsystemd0|dbus|dbus-broker|libssl\d+(t64)?|openssl(-libs)?)(\b|-|:|$)")
 
 FLEET_SORTS = ("hostname", "pending", "security", "reboot", "last_search", "os")
+# The longest page of GET /patches/fleet (the page asks for 100; API clients and tests 1,000)
+FLEET_MAX_LIMIT = 1000
 REBOOT_ORDER = {"pending": 0, "needed": 1, "maybe": 2, "unknown": 3, "none": 4}
 
 
@@ -891,8 +893,11 @@ def linux_updates_for_list(updates: dict) -> dict:
     }
 
 
-async def _fleet_rows(conn) -> list:
-    """All nodes with their update state (unfiltered)"""
+async def _fleet_rows(conn, node_ids: list | None = None) -> list:
+    """Nodes with their whole update state: all of them, or the ones in `node_ids` (UUIDs as text; the
+    page of GET /patches/fleet, the nodes of a fleet search or installation). At 10,000 nodes building
+    every row takes about a second (four lookups per node), so the list builds the rows of its page only
+    and filters, sorts and counts the light rows of _fleet_state."""
     rows = await conn.fetch(f"""
         SELECT n.id, n.node_id, n.hostname, n.os_name, n.is_online, n.last_seen,
                s.scanned_at, s.status AS search_status, s.source AS search_source, s.server AS search_server,
@@ -920,9 +925,10 @@ async def _fleet_rows(conn) -> list:
         FROM nodes n
         LEFT JOIN node_patch_scans s ON s.node_id = n.id
         LEFT JOIN linux_data_current l ON l.node_id = n.id::text
-        WHERE n.removal_state IS NULL OR n.removal_state NOT IN ('removed', 'uninstalling')
-    """)
-    linux_approval = await _linux_approval(conn)
+        WHERE (n.removal_state IS NULL OR n.removal_state NOT IN ('removed', 'uninstalling'))
+          AND ($1::uuid[] IS NULL OR n.id = ANY($1::uuid[]))
+    """, node_ids)
+    linux_approval = await _linux_approval(conn, node_ids)
     out = []
     now = datetime.now(timezone.utc)
     for r in rows:
@@ -1016,18 +1022,90 @@ async def _fleet_rows(conn) -> list:
     return out
 
 
-async def _linux_approval(conn) -> dict:
-    """Per Linux node: release, package manager, security data and the approval counts from the cache
-    (linux_rules: kept current by its worker); and whether any approval rule is enabled."""
+# What the list filters, sorts and counts by, for every node in one statement: the Windows counts as one
+# grouped pass over node_available_updates (not a JSON list per node), the Linux list's stored summary,
+# and the last search - no job history, no approval cache. _state_row derives pending, security and
+# reboot from it with the same functions as _fleet_rows.
+# is_definition_update in SQL; never NULL (an update without KB ID or title is not a definition update)
+DEFINITION_SQL = ("(COALESCE(u.kb_id, '') = 'KB2267602'"
+                  " OR strpos(lower(COALESCE(u.title, '')), 'security intelligence update') > 0)")
+FLEET_STATE_SQL = f"""
+    SELECT n.id, n.hostname, n.os_name, n.is_online,
+           s.scanned_at, s.status AS search_status, s.reboot_pending,
+           l.node_id AS linux_node_id, COALESCE(l.updates_for_list, l.updates) AS linux_updates,
+           w.pending AS windows_pending, w.security AS windows_security,
+           w.always AS windows_always, w.can AS windows_can, w.unknown AS windows_unknown
+    FROM nodes n
+    LEFT JOIN node_patch_scans s ON s.node_id = n.id
+    LEFT JOIN linux_data_current l ON l.node_id = n.id::text
+    LEFT JOIN (
+        SELECT u.node_id,
+               COUNT(*) AS pending,
+               COUNT(*) FILTER (WHERE lower(COALESCE(u.category, '')) = 'security'
+                                OR lower(COALESCE(u.severity, '')) IN ('critical', 'important')) AS security,
+               bool_or(u.reboot_behavior = 'always') AS always,
+               bool_or(u.reboot_behavior = 'can') AS can,
+               bool_or(u.reboot_behavior IS NULL) AS unknown
+        FROM node_available_updates u
+        WHERE NOT {DEFINITION_SQL}
+        GROUP BY u.node_id
+    ) w ON w.node_id = n.id
+    WHERE n.removal_state IS NULL OR n.removal_state NOT IN ('removed', 'uninstalling')
+"""
+
+
+def _state_row(r) -> dict | None:
+    """A node's light row (id, hostname, os_family, online, pending, security, reboot, last_search) - the
+    fields _fleet_counts and the list's filters and sorting read, computed as in _fleet_rows; None for a
+    node that is neither Windows nor Linux (the list leaves those out)."""
+    os_name = (r["os_name"] or "").lower()
+    is_windows = "windows" in os_name
+    is_linux = r["linux_node_id"] is not None or any(name in os_name for name in
+        ("linux", "ubuntu", "debian", "fedora", "centos", "rocky", "alma", "rhel", "suse", "red hat"))
+    if not is_windows and not is_linux:
+        return None
+    if is_windows:
+        pending, security = r["windows_pending"] or 0, r["windows_security"] or 0
+        behaviors = (["always"] if r["windows_always"] else []) + (["can"] if r["windows_can"] else []) \
+            + ([None] if r["windows_unknown"] else [])
+        reboot = _windows_reboot(r["reboot_pending"], behaviors)
+        os_family = "windows"
+    else:
+        linux = r["linux_updates"]
+        if isinstance(linux, str):
+            linux = json.loads(linux)
+        linux = linux or {}
+        counts = _linux_counts(linux)
+        pending, security = counts["pending"], counts["security"]
+        reboot = _linux_reboot(counts["names"], linux.get("rebootRequired") is True)
+        os_family = "linux"
+    return {
+        "id": str(r["id"]), "hostname": r["hostname"], "os_family": os_family, "online": bool(r["is_online"]),
+        "pending": pending, "security": security,
+        "reboot": reboot if (pending or reboot == "pending") else "none",
+        "last_search": {"at": r["scanned_at"].isoformat() if r["scanned_at"] else None, "status": r["search_status"]},
+    }
+
+
+async def _fleet_state(conn) -> list:
+    """Every node's light row (see _state_row), in one statement."""
+    return [row for row in map(_state_row, await conn.fetch(FLEET_STATE_SQL)) if row is not None]
+
+
+async def _linux_approval(conn, node_ids: list | None = None) -> dict:
+    """Per Linux node (all, or these UUIDs): release, package manager, security data and the approval
+    counts from the cache (linux_rules: kept current by its worker); and whether any approval rule is
+    enabled."""
     rules = await conn.fetchval("SELECT EXISTS (SELECT 1 FROM linux_update_rules WHERE enabled AND action = 'approve')")
-    nodes = {c["node_id"]: dict(c) for c in await conn.fetch(linux_rules.FLEET_STATE, None)}
+    nodes = {c["node_id"]: dict(c) for c in await conn.fetch(linux_rules.FLEET_STATE, node_ids)}
     return {"rules": rules, "nodes": nodes}
 
 
 @router.get("/api/v1/patches/fleet", dependencies=[Depends(require_user_permission("packages:read"))])
 async def fleet_updates(os: str = None, pending: bool = False, security: bool = False, reboot: bool = False,
                         failed: bool = False, stale_days: int = 0, offline: bool = False, q: str = None,
-                        sort: str = "pending", dir: str = None, limit: int = 100, offset: int = 0):
+                        sort: str = "pending", dir: str = None,
+                        limit: int = Query(100, ge=1, le=FLEET_MAX_LIMIT), offset: int = Query(0, ge=0)):
     """Nodes with their update state: pending and security updates (Windows without Defender signature
     updates, counted as `definitions`), reboot (pending / needed / maybe / unknown / none), the last
     update search, the newest search or installation (`last_job`: id, type, status, at), `running`
@@ -1037,9 +1115,27 @@ async def fleet_updates(os: str = None, pending: bool = False, security: bool = 
     Filters: `os` (windows / linux), `pending`, `security`, `reboot` (pending or needed), `failed`
     (last search failed), `stale_days` (no search for that many days), `offline`, `q` (hostname).
     `sort`: hostname, pending, security, reboot, last_search, os; `dir`: asc / desc.
-    `counts` are over all nodes (for the cards), `total` over the filtered ones."""
-    async with get_pool().acquire() as conn:
-        rows = await _fleet_rows(conn)
+    `counts` are over all nodes (for the cards), `total` over the filtered ones. `limit` 1-1000,
+    `offset` >= 0 (beyond the end: no nodes, the same `total`).
+
+    Filters, sorting and counts work on every node's light row (_fleet_state, one statement); the whole
+    row (_fleet_rows) is built for the nodes of the page only, in the same snapshot."""
+    if sort not in FLEET_SORTS:
+        raise HTTPException(status_code=400, detail=f"sort: one of {', '.join(FLEET_SORTS)}")
+    async with get_pool().acquire() as conn, conn.transaction(isolation="repeatable_read", readonly=True):
+        rows = await _fleet_state(conn)
+        page, total, counts = _fleet_page(rows, os=os, pending=pending, security=security, reboot=reboot,
+                                          failed=failed, stale_days=stale_days, offline=offline, q=q,
+                                          sort=sort, dir=dir, limit=limit, offset=offset)
+        full = {r["id"]: r for r in await _fleet_rows(conn, [r["id"] for r in page])} if page else {}
+    # a node removed between the two statements cannot happen in one snapshot; kept defensive
+    return {"nodes": [full[r["id"]] for r in page if r["id"] in full], "total": total, "counts": counts}
+
+
+def _fleet_page(rows: list, *, os=None, pending=False, security=False, reboot=False, failed=False, stale_days=0,
+                offline=False, q=None, sort="pending", dir=None, limit=100, offset=0) -> tuple:
+    """The light rows of one page after the filters and the sort, the number of filtered rows and the
+    counts over all rows."""
     now = datetime.now(timezone.utc)
 
     def stale(r, days):
@@ -1063,8 +1159,6 @@ async def fleet_updates(os: str = None, pending: bool = False, security: bool = 
     if q:
         rows = [r for r in rows if q.lower() in (r["hostname"] or "").lower()]
 
-    if sort not in FLEET_SORTS:
-        raise HTTPException(status_code=400, detail=f"sort: one of {', '.join(FLEET_SORTS)}")
     descending = (dir or ("desc" if sort in ("pending", "security", "last_search") else "asc")) == "desc"
     keys = {
         "hostname": lambda r: (r["hostname"] or "").lower(),
@@ -1077,7 +1171,7 @@ async def fleet_updates(os: str = None, pending: bool = False, security: bool = 
     # stable: the name first, then the chosen column
     rows.sort(key=lambda r: (r["hostname"] or "").lower())
     rows.sort(key=keys[sort], reverse=descending)
-    return {"nodes": rows[offset:offset + limit], "total": len(rows), "counts": counts}
+    return rows[offset:offset + limit], len(rows), counts
 
 
 # "No search for N days" on the cards, as the page's STALE_DAYS
@@ -1123,7 +1217,7 @@ async def _refresh_fleet_summary(only_if_old: bool = False) -> None:
         if only_if_old and _summary["at"] and datetime.now(timezone.utc) - _summary["at"] <= SUMMARY_MAX_AGE:
             return
         async with get_pool().acquire() as conn:
-            rows = await _fleet_rows(conn)
+            rows = await _fleet_state(conn)
         now = datetime.now(timezone.utc)
         _summary["counts"], _summary["at"] = _fleet_counts(rows, now), now
 
@@ -1173,6 +1267,17 @@ def _node_ids(data: dict) -> list:
     return unique
 
 
+def _valid_uuids(ids: list) -> list:
+    """The IDs that are UUIDs (the others are reported as unknown nodes)"""
+    valid = []
+    for i in ids:
+        try:
+            valid.append(str(_uuid.UUID(i)))
+        except ValueError:
+            pass
+    return valid
+
+
 @router.post("/api/v1/patches/fleet/search", dependencies=[Depends(require_user_permission("packages:deploy"))])
 async def fleet_search(data: dict, request: Request):
     """An update search (patch_scan job) on each of the nodes; skipped (`busy`) while a search or
@@ -1182,7 +1287,7 @@ async def fleet_search(data: dict, request: Request):
     jobs, skipped = [], []
     async with get_pool().acquire() as conn, conn.transaction():
         await conn.execute("SELECT pg_advisory_xact_lock(hashtext('octofleet:fleet-updates'))")
-        rows = {r["id"]: r for r in await _fleet_rows(conn)}
+        rows = {r["id"]: r for r in await _fleet_rows(conn, _valid_uuids(_node_ids(data)))}
         for node_uuid in _node_ids(data):
             row = rows.get(node_uuid)
             if row is None:
@@ -1226,7 +1331,7 @@ async def fleet_install(data: dict, request: Request):
     jobs, skipped = [], []
     async with get_pool().acquire() as conn, conn.transaction():
         await conn.execute("SELECT pg_advisory_xact_lock(hashtext('octofleet:fleet-updates'))")
-        rows = {r["id"]: r for r in await _fleet_rows(conn)}
+        rows = {r["id"]: r for r in await _fleet_rows(conn, _valid_uuids(_node_ids(data)))}
         for node_uuid in _node_ids(data):
             row = rows.get(node_uuid)
             if row is None:

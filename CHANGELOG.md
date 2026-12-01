@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Fleet updates at 10,000 nodes: the page builds only its own rows.** `GET /api/v1/patches/fleet` built every node's whole row (four lookups per node: the newest search, installation and reboot, the Windows update list with its approvals, and the Linux approval cache) and then filtered, sorted and paged in memory. It now reads what the filters, sorting and counts need for all nodes in one statement (the Windows counts in one grouped pass over the available updates, the Linux list's stored summary) and builds the whole row only for the nodes of the page, in the same snapshot; the fleet search and installation build rows only for the requested nodes, and the dashboard's Updates card uses the light rows. The answer is unchanged (compared byte for byte at 10,000 nodes for 18 queries and the summary; `backend/tests/test_fleet_state_db.py` checks every node of the fixture plus edge cases). `limit` is 1-1000 (else 422), a negative `offset` 422, an unknown `sort` 400 before any work. Load fixture and benchmark: `tests/perf/`. Median of 5 requests for the first page (`limit=100`), main -> now: 100 nodes 17 ms -> 18 ms, 1,000 nodes 76 ms -> 30 ms, 10,000 nodes 0.95 s -> 0.15 s (a page of 500: 0.85 s -> 0.23 s; filtered by OS and security: 0.79 s -> 0.13 s); measured with the fixture on a throwaway stack.
+
 ## [0.9.1] - 2026-11-30
 
 ### Security
