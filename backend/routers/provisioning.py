@@ -64,6 +64,59 @@ class ProvisioningTemplateOut(BaseModel):
     notes: Optional[str]
     is_active: bool
 
+# The platforms of the iPXE templates and tasks (the VM creation uses hyperv-gen2 and kvm-libvirt). The
+# database type platform_type was created by schema-full.sql with (windows, linux, macos), so every task and
+# template create was a 500 ("invalid input value for enum platform_type"); ensure_schema adds these values.
+PLATFORMS = ("hyperv-gen2", "kvm-libvirt", "vmware", "baremetal-uefi", "baremetal-bios")
+
+
+def check_platform(platform: str) -> None:
+    """400 with the allowed values for an unknown platform (before it reaches the enum: a 500 otherwise)"""
+    if platform not in PLATFORMS:
+        raise HTTPException(status_code=400, detail=f"Unknown platform '{platform}'. Allowed: {', '.join(PLATFORMS)}")
+
+
+def _check_task_id(task_id: str) -> None:
+    """A task ID that is no UUID is no task (404) - the database refused it with a 500"""
+    try:
+        uuid.UUID(task_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Task not found")
+
+
+async def ensure_schema(pool) -> None:
+    """platform_type gets the platforms the code uses (existing installations created it with windows/linux/
+    macos, which no code sends; those stay, enum values cannot be dropped, the API refuses them)."""
+    async with pool.acquire() as conn:
+        if not await conn.fetchval("SELECT 1 FROM pg_type WHERE typname = 'platform_type'"):
+            return
+        for platform in PLATFORMS:
+            # one statement each, outside a transaction block (ALTER TYPE ... ADD VALUE)
+            await conn.execute(f"ALTER TYPE platform_type ADD VALUE IF NOT EXISTS '{platform}'")
+        if await conn.fetchval("SELECT to_regclass('public.provisioning_tasks') IS NOT NULL"):
+            # what the task routes read and write; schema-full.sql's table lacked them (every task read was a
+            # KeyError) and had no provisioning_events (the create's event insert). Nullable/defaults: no rewrite.
+            await conn.execute(TASK_COLUMNS_DDL)
+
+
+TASK_COLUMNS_DDL = """
+    ALTER TABLE provisioning_tasks ADD COLUMN IF NOT EXISTS status_message TEXT;
+    ALTER TABLE provisioning_tasks ADD COLUMN IF NOT EXISTS current_step INT DEFAULT 0;
+    ALTER TABLE provisioning_tasks ADD COLUMN IF NOT EXISTS total_steps INT DEFAULT 7;
+    ALTER TABLE provisioning_tasks ADD COLUMN IF NOT EXISTS progress_percent INT DEFAULT 0;
+    CREATE TABLE IF NOT EXISTS provisioning_events (
+        id SERIAL PRIMARY KEY,
+        task_id UUID REFERENCES provisioning_tasks(id) ON DELETE CASCADE,
+        event_type VARCHAR(50) NOT NULL,
+        step_number INT,
+        message TEXT,
+        details JSONB,
+        timestamp TIMESTAMPTZ DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_prov_events_task ON provisioning_events(task_id);
+"""
+
+
 class ProvisioningTemplateCreate(BaseModel):
     platform: str = Field(..., min_length=1, max_length=50, description="Platform ID (e.g., hyperv-gen2)")
     display_name: str = Field(..., min_length=1, max_length=100)
@@ -82,7 +135,7 @@ class ProvisioningTemplateUpdate(BaseModel):
 class ProvisioningTaskCreate(BaseModel):
     mac_address: str = Field(..., description="MAC address in format XX:XX:XX:XX:XX:XX")
     hostname: Optional[str] = Field(None, max_length=63)
-    platform: str = Field(..., description="Platform type: hyperv-gen2, kvm-libvirt, baremetal-uefi")
+    platform: str = Field(..., description="Platform: hyperv-gen2, kvm-libvirt, vmware, baremetal-uefi, baremetal-bios")
     image_name: str = Field(..., description="Image name from provisioning_images")
     use_dhcp: bool = True
     static_ip: Optional[str] = None
@@ -259,7 +312,8 @@ async def list_templates(conn = Depends(get_db)):
 
 @router.post("/templates", response_model=ProvisioningTemplateOut, dependencies=[Depends(require_user_permission("settings:write"))])
 async def create_template(template: ProvisioningTemplateCreate, conn = Depends(get_db)):
-    """Create a new platform template"""
+    """Create a new platform template (400 for an unknown platform, with the allowed values)"""
+    check_platform(template.platform)
     existing = await conn.fetchrow(
         "SELECT platform FROM provisioning_templates WHERE platform = $1", template.platform
     )
@@ -283,6 +337,7 @@ async def create_template(template: ProvisioningTemplateCreate, conn = Depends(g
 @router.put("/templates/{platform}", response_model=ProvisioningTemplateOut, dependencies=[Depends(require_user_permission("settings:write"))])
 async def update_template(platform: str, template: ProvisioningTemplateUpdate, conn = Depends(get_db)):
     """Update a platform template"""
+    check_platform(platform)
     updates = []
     values = []
     param_num = 1
@@ -321,6 +376,7 @@ async def update_template(platform: str, template: ProvisioningTemplateUpdate, c
 @router.delete("/templates/{platform}", dependencies=[Depends(require_user_permission("settings:write"))])
 async def delete_template(platform: str, conn = Depends(get_db)):
     """Delete a platform template"""
+    check_platform(platform)
     result = await conn.execute("DELETE FROM provisioning_templates WHERE platform = $1", platform)
     if result == "DELETE 0":
         raise HTTPException(status_code=404, detail="Template not found")
@@ -353,7 +409,8 @@ async def list_tasks(
 
 @router.post("/tasks", response_model=ProvisioningTaskOut, dependencies=[Depends(require_user_permission("nodes:write"))])
 async def create_task(task: ProvisioningTaskCreate, conn = Depends(get_db)):
-    """Create a new provisioning task"""
+    """Create a new provisioning task (400 for an unknown platform, with the allowed values)"""
+    check_platform(task.platform)
     
     config = await load_config(conn)
     dns_servers = task.dns_servers if task.dns_servers is not None else config.dns_servers
@@ -416,7 +473,8 @@ async def create_task(task: ProvisioningTaskCreate, conn = Depends(get_db)):
 
 @router.get("/tasks/{task_id}", response_model=ProvisioningTaskOut, dependencies=[Depends(require_permission("nodes:read"))])
 async def get_task(task_id: str, conn = Depends(get_db)):
-    """Get provisioning task details"""
+    """Get provisioning task details (404 for an unknown or malformed ID)"""
+    _check_task_id(task_id)
     row = await conn.fetchrow("""
         SELECT t.*, i.name as image_name, i.display_name as image_display_name
         FROM provisioning_tasks t
@@ -431,7 +489,8 @@ async def get_task(task_id: str, conn = Depends(get_db)):
 
 @router.delete("/tasks/{task_id}", dependencies=[Depends(require_user_permission("nodes:write"))])
 async def delete_task(task_id: str, conn = Depends(get_db)):
-    """Delete a provisioning task"""
+    """Delete a provisioning task (404 for an unknown or malformed ID)"""
+    _check_task_id(task_id)
     result = await conn.execute(
         "DELETE FROM provisioning_tasks WHERE id = $1",
         task_id

@@ -1591,7 +1591,8 @@ CREATE TABLE IF NOT EXISTS public.discovered_systems (
     updated_at timestamptz DEFAULT now()
 );
 
-DO $$ BEGIN CREATE TYPE platform_type AS ENUM ('windows', 'linux', 'macos'); EXCEPTION WHEN duplicate_object THEN null; END $$;
+-- the platforms of the iPXE templates and tasks (routers/provisioning.py PLATFORMS; existing databases get them on start)
+DO $$ BEGIN CREATE TYPE platform_type AS ENUM ('hyperv-gen2', 'kvm-libvirt', 'vmware', 'baremetal-uefi', 'baremetal-bios'); EXCEPTION WHEN duplicate_object THEN null; END $$;
 
 CREATE TABLE IF NOT EXISTS public.provisioning_templates (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -1641,9 +1642,25 @@ CREATE TABLE IF NOT EXISTS public.provisioning_tasks (
     started_at timestamptz,
     completed_at timestamptz,
     error_message text,
+    status_message text,
+    current_step integer DEFAULT 0,
+    total_steps integer DEFAULT 7,
+    progress_percent integer DEFAULT 0,
     created_at timestamptz DEFAULT now(),
     updated_at timestamptz DEFAULT now()
 );
+
+-- the task routes' event log (routers/provisioning.py)
+CREATE TABLE IF NOT EXISTS public.provisioning_events (
+    id SERIAL PRIMARY KEY,
+    task_id uuid REFERENCES provisioning_tasks(id) ON DELETE CASCADE,
+    event_type varchar(50) NOT NULL,
+    step_number integer,
+    message text,
+    details jsonb,
+    timestamp timestamptz DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_prov_events_task ON public.provisioning_events(task_id);
 
 CREATE TABLE IF NOT EXISTS public.provisioning_task_events (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
