@@ -2565,6 +2565,37 @@
       "outdatedInstances": "Outdated instances"
     }
   },
+  "maintenancePage": {
+    "title": "Maintenance windows",
+    "description": "When deployments may run.",
+    "hint": "Deployments with \"Only in maintenance windows\" install only during these times - for servers and critical systems.",
+    "newWindow": "New window",
+    "empty": "No maintenance windows yet.",
+    "name": "Name",
+    "namePlaceholder": "e.g. Night window",
+    "descriptionLabel": "Description",
+    "start": "Start",
+    "end": "End",
+    "days": "Days",
+    "time": "Time",
+    "state": "State",
+    "active": "Active",
+    "inactive": "Inactive",
+    "activate": "Activate",
+    "deactivate": "Deactivate",
+    "confirmDelete": "Delete the maintenance window \"{name}\"?",
+    "deleteNamed": "Delete {name}",
+    "createError": "The window could not be created.",
+    "day": {
+      "1": "Mon",
+      "2": "Tue",
+      "3": "Wed",
+      "4": "Thu",
+      "5": "Fri",
+      "6": "Sat",
+      "7": "Sun"
+    }
+  },
   "widgets": {
     "loadFailed": "Failed to load",
     "export": {

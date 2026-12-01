@@ -2565,6 +2565,37 @@
       "outdatedInstances": "Instancias desactualizadas"
     }
   },
+  "maintenancePage": {
+    "title": "Ventanas de mantenimiento",
+    "description": "Cuándo pueden ejecutarse las implementaciones.",
+    "hint": "Las implementaciones con \"Solo en ventanas de mantenimiento\" instalan solo en estos horarios - para servidores y sistemas críticos.",
+    "newWindow": "Nueva ventana",
+    "empty": "Todavía no hay ventanas de mantenimiento.",
+    "name": "Nombre",
+    "namePlaceholder": "p. ej. Ventana nocturna",
+    "descriptionLabel": "Descripción",
+    "start": "Inicio",
+    "end": "Fin",
+    "days": "Días",
+    "time": "Horario",
+    "state": "Estado",
+    "active": "Activa",
+    "inactive": "Inactiva",
+    "activate": "Activar",
+    "deactivate": "Desactivar",
+    "confirmDelete": "¿Eliminar la ventana de mantenimiento \"{name}\"?",
+    "deleteNamed": "Eliminar {name}",
+    "createError": "No se pudo crear la ventana.",
+    "day": {
+      "1": "lun",
+      "2": "mar",
+      "3": "mié",
+      "4": "jue",
+      "5": "vie",
+      "6": "sáb",
+      "7": "dom"
+    }
+  },
   "widgets": {
     "loadFailed": "Error al cargar",
     "export": {
