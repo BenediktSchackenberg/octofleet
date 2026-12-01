@@ -324,9 +324,9 @@ See [SECURITY-CENTER.md](SECURITY-CENTER.md) for feature details.
 |--------|------|------|-------------|
 | GET | `/api/v1/security/dashboard` | User: `eventlog:read` | Security dashboard overview |
 | GET | `/api/v1/security/rules` | JWT (`settings:read`) | List behavior rules |
-| POST | `/api/v1/security/rules` | User: `settings:write` | Create behavior rule |
-| PUT | `/api/v1/security/rules/{rule_id}` | User: `settings:write` | Update rule |
-| DELETE | `/api/v1/security/rules/{rule_id}` | User: `settings:write` | Delete rule |
+| POST | `/api/v1/security/rules` | User: `settings:write` | Create behavior rule: `name` (required), `ruleType` threshold/pattern/time, `severity` critical/high/medium/low, `cooldownSeconds` 0-2592000, `conditions` object, `actions` list, `enabled` bool (400 otherwise) |
+| PUT | `/api/v1/security/rules/{rule_id}` | User: `settings:write` | Replace a rule (same fields and checks as POST); a non-UUID ID 422, unknown 404 |
+| DELETE | `/api/v1/security/rules/{rule_id}` | User: `settings:write` | Delete rule; a non-UUID ID 422, unknown 404 |
 | POST | `/api/v1/security/rules/evaluate` | User: `settings:write` | Evaluate rules against events |
 | GET | `/api/v1/security/findings` | JWT (`alerts:read`) | List security findings |
 | GET | `/api/v1/security/findings/summary` | JWT (`alerts:read`) | Findings summary |

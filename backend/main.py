@@ -4918,43 +4918,66 @@ async def list_behavior_rules(db: asyncpg.Pool = Depends(get_db)):
             "cooldownSeconds": r["cooldown_seconds"], "createdAt": str(r["created_at"])
         } for r in rows]}
 
+BEHAVIOR_RULE_TYPES = {"threshold", "pattern", "time"}
+BEHAVIOR_RULE_SEVERITIES = {"critical", "high", "medium", "low"}
+
+
+def _behavior_rule_values(data: Dict[str, Any]) -> tuple:
+    """The stored values of a behavior rule, checked: a name, a known type and severity, a whole
+    non-negative cooldown, conditions as an object and actions as a list (400 otherwise, not 500)."""
+    name = data.get("name")
+    if not isinstance(name, str) or not name.strip():
+        raise HTTPException(status_code=400, detail="name is required")
+    rule_type = data.get("ruleType", "threshold")
+    if rule_type not in BEHAVIOR_RULE_TYPES:
+        raise HTTPException(status_code=400, detail=f"ruleType must be one of {sorted(BEHAVIOR_RULE_TYPES)}")
+    severity = data.get("severity", "medium")
+    if severity not in BEHAVIOR_RULE_SEVERITIES:
+        raise HTTPException(status_code=400, detail=f"severity must be one of {sorted(BEHAVIOR_RULE_SEVERITIES)}")
+    cooldown = data.get("cooldownSeconds", 300)
+    if isinstance(cooldown, bool) or not isinstance(cooldown, int) or not 0 <= cooldown <= 86400 * 30:
+        raise HTTPException(status_code=400, detail="cooldownSeconds must be a whole number of seconds, 0 to 30 days")
+    conditions = data.get("conditions", {})
+    actions = data.get("actions", [])
+    if not isinstance(conditions, dict) or not isinstance(actions, list):
+        raise HTTPException(status_code=400, detail="conditions must be an object and actions a list")
+    enabled = data.get("enabled", True)
+    if not isinstance(enabled, bool):
+        raise HTTPException(status_code=400, detail="enabled must be true or false")
+    return (name.strip(), data.get("description"), rule_type, json.dumps(conditions), json.dumps(actions),
+            severity, enabled, cooldown)
+
+
 @app.post("/api/v1/security/rules", dependencies=[Depends(require_user_permission("settings:write"))])
 async def create_behavior_rule(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db)):
+    values = _behavior_rule_values(data)
     async with db.acquire() as conn:
         row = await conn.fetchrow("""
             INSERT INTO behavior_rules (name, description, rule_type, conditions, actions, severity, enabled, cooldown_seconds, created_by)
             VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6, $7, $8, $9)
             RETURNING id, created_at
-        """, data.get("name", ""), data.get("description"),
-            data.get("ruleType", "threshold"),
-            json.dumps(data.get("conditions", {})),
-            json.dumps(data.get("actions", [])),
-            data.get("severity", "medium"),
-            data.get("enabled", True),
-            data.get("cooldownSeconds", 300),
-            data.get("createdBy", "api"))
+        """, *values, data.get("createdBy", "api"))
         return {"id": str(row["id"]), "createdAt": str(row["created_at"])}
 
 @app.put("/api/v1/security/rules/{rule_id}", dependencies=[Depends(require_user_permission("settings:write"))])
-async def update_behavior_rule(rule_id: str, data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db)):
+async def update_behavior_rule(rule_id: UUID, data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db)):
+    values = _behavior_rule_values(data)
     async with db.acquire() as conn:
-        await conn.execute("""
+        result = await conn.execute("""
             UPDATE behavior_rules SET name=$2, description=$3, rule_type=$4, conditions=$5::jsonb,
                 actions=$6::jsonb, severity=$7, enabled=$8, cooldown_seconds=$9, updated_at=NOW()
-            WHERE id=$1::uuid
-        """, rule_id, data.get("name"), data.get("description"),
-            data.get("ruleType", "threshold"),
-            json.dumps(data.get("conditions", {})),
-            json.dumps(data.get("actions", [])),
-            data.get("severity", "medium"),
-            data.get("enabled", True),
-            data.get("cooldownSeconds", 300))
+            WHERE id=$1
+        """, rule_id, *values)
+        if result == "UPDATE 0":
+            raise HTTPException(status_code=404, detail="Rule not found")
         return {"updated": True}
 
 @app.delete("/api/v1/security/rules/{rule_id}", dependencies=[Depends(require_user_permission("settings:write"))])
-async def delete_behavior_rule(rule_id: str, db: asyncpg.Pool = Depends(get_db)):
+async def delete_behavior_rule(rule_id: UUID, db: asyncpg.Pool = Depends(get_db)):
     async with db.acquire() as conn:
-        await conn.execute("DELETE FROM behavior_rules WHERE id = $1::uuid", rule_id)
+        result = await conn.execute("DELETE FROM behavior_rules WHERE id = $1", rule_id)
+        if result == "DELETE 0":
+            raise HTTPException(status_code=404, detail="Rule not found")
         return {"deleted": True}
 
 @app.post("/api/v1/security/rules/evaluate", dependencies=[Depends(require_user_permission("settings:write"))])
