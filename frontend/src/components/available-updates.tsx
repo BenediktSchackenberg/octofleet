@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Badge } from "@/components/ui/badge";
+import { Download } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Section, StateText } from "@/components/ui/facts";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { apiClient } from "@/lib/api-client";
 import { formatDate } from "@/lib/format";
@@ -14,8 +14,9 @@ import { UPDATE_COLS, installedUpdateType } from "@/lib/update-tables";
  *  the server from the package name): "Needs a reboot" / "May need a reboot", nothing otherwise */
 export function UpdateRebootBadge({ behavior }: { behavior?: string | null }) {
   const { t } = useI18n();
-  if (behavior === "always") return <Badge variant="destructive" className="shrink-0">{t("nodes.updates.rebootBadge.always")}</Badge>;
-  if (behavior === "can") return <Badge variant="secondary" className="shrink-0">{t("nodes.updates.rebootBadge.can")}</Badge>;
+  // state as coloured text in the row (style guide rule 5), not a badge
+  if (behavior === "always") return <span className="shrink-0 text-xs"><StateText tone="warn">{t("nodes.updates.rebootBadge.always")}</StateText></span>;
+  if (behavior === "can") return <span className="shrink-0 text-xs text-muted-foreground">{t("nodes.updates.rebootBadge.can")}</span>;
   return null;
 }
 
@@ -63,14 +64,9 @@ export function AvailableUpdates({ updates, selected, onSelectedChange, actions 
   const selectable = updates.map((u) => u.kb_id).filter((kb): kb is string => !!kb);
   const chosen = selected ?? [];
   return (
-    <Card>
-      <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-2">
-        <CardTitle>{t("nodeDetail.availableUpdates", { count: updates.length })}</CardTitle>
-        {actions}
-      </CardHeader>
-      <CardContent>
+    <Section title={t("nodeDetail.availableUpdates", { count: updates.length })} icon={Download} action={actions}>
         {updates.length === 0 ? (
-          <p className="text-muted-foreground">{t("nodeDetail.availableUpdatesNone")}</p>
+          <p className="text-sm text-muted-foreground">{t("nodeDetail.availableUpdatesNone")}</p>
         ) : (
           <Table className="table-fixed">
             <TableHeader>
@@ -102,27 +98,24 @@ export function AvailableUpdates({ updates, selected, onSelectedChange, actions 
                       )}
                     </TableCell>
                   )}
-                  <TableCell>{u.kb_id ? <Badge variant="outline">{u.kb_id}</Badge> : "-"}</TableCell>
+                  <TableCell className="font-mono">{u.kb_id ?? "-"}</TableCell>
                   <TableCell>
                     <div className="flex min-w-0 items-center gap-2">
                       <span className="truncate" title={u.title}>{u.title}</span>
-                      {u.definition && <Badge variant="secondary" className="shrink-0">{t("nodeDetail.definitionUpdate")}</Badge>}
+                      {u.definition && <span className="shrink-0 text-xs text-muted-foreground">{t("nodeDetail.definitionUpdate")}</span>}
                       <UpdateRebootBadge behavior={u.is_reboot_required ? "always" : u.reboot_behavior} />
                     </div>
                   </TableCell>
-                  <TableCell>
-                    <Badge variant="secondary">{t(`nodeDetail.installedUpdateType.${installedUpdateType(u.title)}`)}</Badge>
-                  </TableCell>
+                  <TableCell>{t(`nodeDetail.installedUpdateType.${installedUpdateType(u.title)}`)}</TableCell>
                   <TableCell>{formatDate(u.discovered_at)}</TableCell>
                   <TableCell>
-                    <Badge variant={u.severity === "critical" || u.severity === "important" ? "destructive" : "secondary"}>{u.severity}</Badge>
+                    <StateText tone={u.severity === "critical" || u.severity === "important" ? "bad" : undefined}>{u.severity}</StateText>
                   </TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
         )}
-      </CardContent>
-    </Card>
+    </Section>
   );
 }

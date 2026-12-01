@@ -8,6 +8,7 @@ import { formatDateTime, formatNumber } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
 import { FactGroup, FactGroups, StateText } from "@/components/ui/facts";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { STATUS_LABEL, statusFromLastSeen } from "@/lib/node-status";
 
 interface Capabilities {
   node_id: string;
@@ -54,7 +55,7 @@ function parsePermissions(raw: Record<string, unknown> | string | null): Record<
 /** The agent's event sensors on one node: is the monitoring working? The agent (version, runs as, last
  *  report), its health (queue, dropped events, watchers, CPU overhead), which sensors are on, and the
  *  health history. Display only - the sensors are configured in the monitoring profiles. */
-export function MonitoringHealthPanel({ nodeId }: { nodeId: string }) {
+export function MonitoringHealthPanel({ nodeId, linux = false }: { nodeId: string; linux?: boolean }) {
   const { t } = useI18n();
   const [caps, setCaps] = useState<Capabilities | null>(null);
   const [health, setHealth] = useState<HealthEntry[]>([]);
@@ -77,11 +78,21 @@ export function MonitoringHealthPanel({ nodeId }: { nodeId: string }) {
   }, [nodeId]);
 
   if (loading) return <p className="text-sm text-muted-foreground">{t("common.loading")}</p>;
-  if (!caps) return <p className="text-sm text-muted-foreground">{t("sensors.none")}</p>;
+  // Empty is one line (style guide rule 7); on a Linux node without sensors also without the Windows
+  // sensors' introduction
+  if (!caps) {
+    return (
+      <div className="space-y-4" data-testid="sensors-none">
+        {!linux && <p className="max-w-3xl text-sm text-muted-foreground">{t("sensors.intro")}</p>}
+        <p className="text-sm text-muted-foreground">{t(linux ? "sensors.noneLinux" : "sensors.none")}</p>
+      </div>
+    );
+  }
 
   const sensors = parseSensors(caps.sensors ?? null);
   const permissions = parsePermissions(caps.permissions ?? null);
-  const isOnline = !!caps.last_seen && loadedAt - new Date(caps.last_seen).getTime() < 10 * 60 * 1000;
+  // the node status rule of the server (online 5 minutes, away an hour), not one of its own
+  const status = statusFromLastSeen(caps.last_seen, loadedAt);
   const last = health[0]?.metadata;
   const queue = last?.queue_depth ?? 0;
   const drops = last?.drop_count ?? 0;
@@ -92,9 +103,10 @@ export function MonitoringHealthPanel({ nodeId }: { nodeId: string }) {
 
   return (
     <div className="space-y-7">
+      <p className="max-w-3xl text-sm text-muted-foreground">{t("sensors.intro")}</p>
       <FactGroups>
         <FactGroup title={t("sensors.agent")} items={[
-          [t("common.status"), <StateText tone={isOnline ? "good" : "bad"}>{isOnline ? t("common.online") : t("common.offline")}</StateText>],
+          [t("common.status"), <span data-testid="sensors-agent-status"><StateText tone={status === "online" ? "good" : status === "away" ? "warn" : "bad"}>{t(STATUS_LABEL[status])}</StateText></span>],
           [t("nodeDetail.version"), caps.agent_version ? <span className="font-mono text-xs">{caps.agent_version}</span> : null],
           [t("nodes.os"), [caps.os_type, caps.kernel_build ? `Build ${caps.kernel_build}` : null].filter(Boolean).join(" ") || null], // i18n-ignore
           [t("sensors.runsAs"), permissions.is_admin ? <StateText tone="warn">{t("sensors.admin")}</StateText>

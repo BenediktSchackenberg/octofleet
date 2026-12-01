@@ -464,7 +464,8 @@
       "clearSearch": "Clear the search",
       "updateCves": "CVEs ({count})",
       "updateCves": "CVEs ({count})",
-      "fixOfferedColumn": "Fix offered on",
+      "fixOfferedColumn": "Nodes with the fix",
+      "fixOfferedHelp": "Nodes whose package manager offers a version that fixes this CVE now. The others have stale package lists or no fixed version in their repositories.",
       "offeredVersion": "Offered version",
       "fixesColumn": "Fixes",
       "fixOfferedLine": "The fix is offered on {fix} of {total} nodes – their package manager would install it now.",
@@ -872,12 +873,17 @@
     "updatesHint": "The 20 updates with the most CVEs. Open one for its CVEs and the nodes it affects.",
     "lookUpHint": "Look up this CVE across the fleet",
     "fixesGroup": "Fixes",
-    "updateOffered": "Update offered",
+    "updateOffered": "Update available",
     "updateOfferedValue": "{nodes} nodes · {updates} vulnerable updates",
     "noOffered": "No node is offered an update for a vulnerable package.",
     "viewMostCves": "Most CVEs",
-    "viewOffered": "Update offered",
-    "colOffered": "Offered on",
+    "viewOffered": "Update available",
+    "colOffered": "Nodes with update",
+    "colOfferedHelp": "Nodes whose package manager offers a newer version of this update. The others with the vulnerable version have stale package lists or no newer version in their repositories.",
+    "offeredOf": "{offered} of {nodes} nodes are offered an update; the others have stale package lists or no newer version in their repositories.",
+    "updateOfferedHelp": "Nodes whose package manager offers a newer version of a vulnerable update, and how many such updates there are.",
+    "colBySeverityHelp": "Severity as the distribution rates the CVE (Ubuntu, Debian and Alpine priority), else from the CVSS score. A distribution can rate a CVE Medium that has a CVSS score of 9.1.",
+    "maxCvssHelp": "The highest CVSS base score of the update's CVEs (NVD ranges: 9.0 critical, 7.0 high, 4.0 medium).",
     "offeredHint": "Vulnerable updates for which nodes are offered an update now by their package manager. Open one to see which CVEs the offered version fixes."
   },
   "vulnerabilityScan": {
@@ -1269,7 +1275,8 @@
         "notRunning": "Configured, not running",
         "unknown": "Unknown"
       },
-      "notReported": "This agent does not report App Control, AppLocker or virtualization-based security yet."
+      "notReported": "This agent does not report App Control, AppLocker or virtualization-based security yet.",
+      "notReportedSome": "Not reported by this agent: {names}."
     },
     "cookieWarnings": {
       "notSecure": "Some critical cookies are not marked Secure (vulnerable to man-in-the-middle attacks)",
@@ -1331,6 +1338,7 @@
     "availableUpdateFound": "Found on",
     "definitionUpdate": "Defender signatures",
     "windowsUpdateHistory": "Installed updates and history",
+    "noUpdateHistory": "No installed updates reported yet.",
     "sections": {
       "sensors": "Event sensors"
     },
@@ -3529,6 +3537,7 @@
   "sensors": {
     "intro": "The Windows agent can watch security-relevant activity on the node - file changes, process starts, network connections, registry changes, logons and service changes - and sends it as events to Security → Events. This shows whether that is working here: which sensors run, whether events queue up or get dropped, and what it costs. What is watched is set in the monitoring profiles.",
     "none": "This node has not reported any sensors. Windows agents report them once a monitoring profile is assigned; a Linux node shows them here if it reports any (e.g. with auditing).",
+    "noneLinux": "This Linux node reports no event sensors (the Linux agent has none yet).",
     "agent": "Agent",
     "runsAs": "Runs as",
     "admin": "Administrator",

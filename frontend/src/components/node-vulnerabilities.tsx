@@ -403,7 +403,7 @@ export function UpdateCves({ unit, version, affectedNodes }: { unit: string; ver
             <TableHead>{t("nodes.vulnerabilities.cvssVersion")}</TableHead>
             <TableHead>{t("nodes.vulnerabilities.fixedIn")}</TableHead>
             <TableHead className="text-right">{t("nodes.vulnerabilities.nodesColumn")}</TableHead>
-            <TableHead className="text-right">{t("nodes.vulnerabilities.fixOfferedColumn")}</TableHead>
+            <TableHead title={t("nodes.vulnerabilities.fixOfferedHelp")} className="cursor-help text-right underline decoration-dotted underline-offset-4">{t("nodes.vulnerabilities.fixOfferedColumn")}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>

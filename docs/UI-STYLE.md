@@ -71,6 +71,7 @@ A fleet page is an overview; each object has its own page with everything about 
 - **Summary first, once:** a `Section` with `FactGroups` for the fleet's numbers (CVEs by severity, affected nodes, last scan); a number that filters a list below is a link to that filter. No tiles, and no *Overview* tab that repeats the other tabs.
 - **Line tabs** below, an icon on each; a tab whose list has a count shows it.
 - **Rows open the object:** a node row opens the node page on the right tab (`?tab=…`), a CVE row the fleet lookup. A row that has no page of its own (an update) expands in place, with its sub-lists as small headed tables. Filters, the open row and the tab live in the URL, so *Back* returns to them.
+- **A count says what it counts.** A column that counts nodes is named for them - *Nodes with update*, not *Offered on*, which reads like a date - and its header's hover text says what is counted and why the rest is not (*the others have stale package lists or no newer version in their repositories*). A value that can surprise next to another one gets its reason as the header's hover text: *By severity* is the distribution's own rating where it has one, so it can say *Medium* next to a CVSS score of 9.1. The fleet summary uses the same words (*Update available: 3 nodes · 2 vulnerable updates*). Headers with hover text are underlined with dots.
 - **Counts, not lists, at fleet size:** a list that can name every node (an update on 10,000 nodes) shows a count and pages the names on request.
 
 ## Settings tables (e.g. Admin -> Retention)

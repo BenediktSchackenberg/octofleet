@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Vulnerabilities: "Update available" and "Nodes with update".** The *Updates* view of updates the nodes' package managers offer a newer version for was *Update offered*, its count column *Offered on* - next to *Nodes* it read like a date. It is *Update available* in the tab and the summary (*3 nodes · 2 vulnerable updates*), the column *Nodes with update*, and its hover text explains the rest (*2 of 3 nodes are offered an update; the others have stale package lists or no newer version in their repositories*). The CVE list of an update says *Nodes with the fix* instead of *Fix offered on*. *By severity* and *Max CVSS* explain in their hover text why an update can be *Medium* next to a CVSS score of 9.1: the severity is the distribution's own rating (Ubuntu, Debian, Alpine priority) where it has one, the CVSS score the highest base score. The style guide has the rule.
+- **Node page: empty is one line.** App Control names what the agent did not report in one line instead of a "No data" group each; the Updates tab is sections with one line for the last update search instead of cards, states as coloured text instead of badges; the Sensors tab of a Linux node is one line (the Linux agent has no event sensors), and the agent's state there follows the node status (online 5 minutes, away an hour) instead of a 10-minute rule of its own.
+
 ## [0.9.1] - 2026-11-30
 
 ### Security
