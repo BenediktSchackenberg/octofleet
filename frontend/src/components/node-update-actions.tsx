@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Download, Loader2, Search } from "lucide-react";
+import Link from "next/link";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -12,6 +13,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
 import { runNodeJob, type NodeJobResult } from "@/lib/node-jobs";
 import { RebootChoice, useRebootChoice } from "@/components/reboot-choice";
@@ -45,7 +47,7 @@ function tail(text?: string, lines = 4): string | undefined {
  * `onChanged` reloads the node's data once the agent has answered.
  */
 export function UpdateActions({ os, nodeUuid, updateCount, packageManager, selected, allIds = [], rebootBehavior = {},
-  rebootPending = false, onChanged }: {
+  rebootPending = false, approvedIds, canApprove = false, onChanged }: {
   os: Os;
   nodeUuid: string | undefined;
   updateCount: number;
@@ -57,6 +59,11 @@ export function UpdateActions({ os, nodeUuid, updateCount, packageManager, selec
   rebootBehavior?: Record<string, RebootBehavior>;
   /** A reboot is already pending on the node */
   rebootPending?: boolean;
+  /** The updates approved for installation (Windows: by the patch catalog, Linux: by the approval
+   * rules); undefined while unknown - then the server decides alone */
+  approvedIds?: string[];
+  /** The user may approve (packages:write): unapproved updates can be approved for this node only */
+  canApprove?: boolean;
   onChanged: () => void | Promise<void>;
 }) {
   const { t } = useI18n();
@@ -75,10 +82,20 @@ export function UpdateActions({ os, nodeUuid, updateCount, packageManager, selec
     return { kind, list, offer: rebootPending || kind !== "none" };
   }
 
-  function installData(items: string[], timeout: number): Record<string, unknown> {
+  function installData(items: string[], timeout: number, approve = false): Record<string, unknown> {
     // No reboot choice shown (no update needs one, none pending): never reboot
     const target = os === "linux" ? (items.length ? { packages: items } : { all: true }) : { kb_ids: items.length ? items : allIds };
-    return { ...target, ...reboot.payload(rebootOutlook(items).offer), timeout };
+    return { ...target, ...reboot.payload(rebootOutlook(items).offer), timeout, ...(approve ? { approveForNode: true } : {}) };
+  }
+
+  // Approval: what of the updates to install is not approved yet (unknown approval: nothing - the
+  // server decides), and where updates are approved
+  const approved = approvedIds ? new Set(approvedIds) : null;
+  const approvePage = os === "linux" ? "/patches/linux-rules" : "/patches";
+  function approvalOf(items: string[]) {
+    const ids = items.length ? items : allIds;
+    if (!approved) return { unapproved: [] as string[], approvedItems: ids };
+    return { unapproved: ids.filter((id) => !approved.has(id)), approvedItems: ids.filter((id) => approved.has(id)) };
   }
 
   /** The toast text of a finished Windows installation (the agent answers with JSON) */
@@ -109,7 +126,7 @@ export function UpdateActions({ os, nodeUuid, updateCount, packageManager, selec
     else toast.success(t("nodes.updates.installDoneCount", { installed }), { description });
   }
 
-  async function run(kind: "scan" | "install", items: string[] = []) {
+  async function run(kind: "scan" | "install", items: string[] = [], approve = false) {
     if (!nodeUuid) return;
     setRunning(kind);
     const limits = LIMITS[os][kind];
@@ -119,7 +136,7 @@ export function UpdateActions({ os, nodeUuid, updateCount, packageManager, selec
         name: kind === "scan" ? "Search for updates"
           : items.length ? `Install updates: ${items.join(", ")}`.slice(0, 200) : "Install updates",
         commandType: kind === "scan" ? "patch_scan" : "patch_install",
-        commandData: kind === "scan" ? { timeout: limits.timeoutSeconds } : installData(items, limits.timeoutSeconds),
+        commandData: kind === "scan" ? { timeout: limits.timeoutSeconds } : installData(items, limits.timeoutSeconds, approve),
       }, limits.waitMs);
     } finally {
       setRunning(null);
@@ -148,8 +165,21 @@ export function UpdateActions({ os, nodeUuid, updateCount, packageManager, selec
   const outlook = rebootOutlook(confirming ?? []);
   const scheduledInPast = reboot.inPast(outlook.offer);
   const count = confirming?.length || updateCount;
+  const approval = approvalOf(confirming ?? []);
+  // Without the approval permission only the approved updates are installed - named explicitly
+  const mustApprove = approval.unapproved.length > 0;
+  const installItems = mustApprove && !canApprove ? approval.approvedItems : confirming ?? [];
+  const approvedTotal = approved ? allIds.filter((id) => approved.has(id)).length : null;
   return (
-    <div className="flex flex-wrap gap-2">
+    <div className="flex flex-wrap items-center gap-2">
+      {approvedTotal !== null && allIds.length > 0 && (
+        <span className={`text-xs ${approvedTotal < allIds.length ? "text-amber-500" : "text-muted-foreground"}`}>
+          {t("nodes.updates.approval.summary", { approved: approvedTotal, total: allIds.length })}{" · "}
+          <Link href={approvePage} className="text-primary hover:underline">
+            {t(os === "linux" ? "nodes.updates.approval.rulesLink" : "nodes.updates.approval.catalogLink")}
+          </Link>
+        </span>
+      )}
       <Button variant="outline" size="sm" disabled={!nodeUuid || running !== null}
         title={t(os === "windows" ? "nodes.updates.searchHintWindows" : "nodes.updates.searchHint")} onClick={() => run("scan")}>
         {running === "scan" ? <><Loader2 className="animate-spin" aria-hidden="true" />{t("nodes.updates.searching")}</>
@@ -184,15 +214,51 @@ export function UpdateActions({ os, nodeUuid, updateCount, packageManager, selec
             </p>
           </div>
           <RebootChoice choice={reboot} offer={outlook.offer} windows={os === "windows"} />
+          {/* Not approved yet: approve for this node (who may approve), else only the approved ones */}
+          {mustApprove && (
+            <div className="space-y-1 text-sm" role="note">
+              <p className="text-amber-500">
+                {t("nodes.updates.approval.notApproved", { count: approval.unapproved.length,
+                  items: approval.unapproved.slice(0, 20).join(", ") + (approval.unapproved.length > 20 ? ", ..." : "") })}
+              </p>
+              <p className="text-muted-foreground">
+                {canApprove ? t("nodes.updates.approval.approveNote")
+                  : approval.approvedItems.length ? t("nodes.updates.approval.onlyApproved", { count: approval.approvedItems.length })
+                  : t("nodes.updates.approval.noneApproved")}{" "}
+                {!canApprove && (
+                  <Link href={approvePage} className="text-primary hover:underline">
+                    {t(os === "linux" ? "nodes.updates.approval.rulesLink" : "nodes.updates.approval.catalogLink")}
+                  </Link>
+                )}
+              </p>
+            </div>
+          )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setConfirming(null)}>{t("common.cancel")}</Button>
-            <Button disabled={scheduledInPast}
-              onClick={() => { const items = confirming ?? []; setConfirming(null); run("install", items); }}>
-              {confirming?.length ? t("nodes.updates.installSelected", { count: confirming.length }) : t("nodes.updates.install")}
+            <Button disabled={scheduledInPast || (mustApprove && !canApprove && installItems.length === 0)}
+              onClick={() => { setConfirming(null); run("install", installItems, mustApprove && canApprove); }}>
+              {mustApprove && canApprove ? t("nodes.updates.approval.approveAndInstall")
+                : mustApprove ? t("nodes.updates.installSelected", { count: installItems.length })
+                : confirming?.length ? t("nodes.updates.installSelected", { count: confirming.length }) : t("nodes.updates.install")}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>
   );
+}
+
+/** The node's Linux updates the approval rules approve now (package names), reloaded on
+ * `refreshKey`; undefined while loading or when the node has no Linux update data. */
+export function useLinuxApprovedPackages(nodeUuid: string | undefined, refreshKey = 0): string[] | undefined {
+  const [approved, setApproved] = useState<{ node: string; names: string[] } | null>(null);
+  useEffect(() => {
+    if (!nodeUuid) return;
+    let active = true;
+    apiClient.get<{ updates?: { name: string; state: string }[] }>(`/patches/linux-approved/${encodeURIComponent(nodeUuid)}`, { showErrorToast: false })
+      .then((d) => { if (active && d?.updates) setApproved({ node: nodeUuid, names: d.updates.filter((u) => u.state === "approved").map((u) => u.name) }); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [nodeUuid, refreshKey]);
+  return approved && approved.node === nodeUuid ? approved.names : undefined;
 }

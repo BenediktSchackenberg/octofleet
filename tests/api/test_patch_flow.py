@@ -89,6 +89,34 @@ def test_node_page_installs_approved_windows_updates(fleet):
     api("DELETE", f"/jobs/{created['id']}")
 
 
+def test_the_refusal_names_where_updates_are_approved(fleet):
+    body = node_job(fleet["win"], {"kb_ids": [fleet["new_kb"]]}, expect=409)
+    assert body["detail"]["approve_page"] == "/patches"
+    assert "Operate -> Patches" in body["detail"]["message"]
+
+
+def test_node_page_approves_for_one_node_and_audits_it(fleet):
+    """A user who may approve (the admin here) installs an unapproved update on ONE node: the job is
+    created and the approval is in the audit log - the catalog stays as it was."""
+    created = node_job(fleet["win"], {"kb_ids": [fleet["ok_kb"], fleet["new_kb"]], "approveForNode": True})
+    try:
+        assert created["instances"] == 1
+        data = job_data(created["id"])
+        assert data["kb_ids"] == [fleet["ok_kb"], fleet["new_kb"]] and "approveForNode" not in data
+        entries = api("GET", "/audit", params={"action": "patch.approved_for_node", "resource_id": fleet["win"]})["entries"]
+        mine = [e for e in entries if (e.get("details") or {}).get("job_id") == created["id"]]
+        assert len(mine) == 1 and mine[0]["details"]["updates"] == [fleet["new_kb"]]
+        # one node only: the catalog still does not approve it for anything else
+        node_job(fleet["win"], {"kb_ids": [fleet["new_kb"]]}, expect=409)
+    finally:
+        api("DELETE", f"/jobs/{created['id']}")
+
+
+def test_approval_for_a_node_needs_one_node(fleet):
+    api("POST", "/jobs", 400, json={"name": "Install", "targetType": "all", "commandType": "patch_install",
+                                    "commandData": {"kb_ids": [fleet["new_kb"]], "approveForNode": True}})
+
+
 def test_node_page_linux_needs_an_approval_rule(fleet):
     # no rule covers this run's release: nothing is approved
     assert node_job(fleet["linux"], {"all": True}, expect=409)["detail"]["error"] == "not_approved"

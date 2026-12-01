@@ -3,9 +3,14 @@
 Approval works as before - this module only enforces it everywhere:
 
 - Windows: an update (KB) is approved when an entry of the patch catalog with that KB is approved
-  and not excluded (Patches -> Catalog, `PATCH /patches/catalog/{id}/approve`).
-- Linux: a package version is approved for a node by the Linux approval rules (`linux_rules`),
-  recomputed here per node, never taken from the request.
+  and not excluded (Operate -> Patches, `PATCH /patches/catalog/{id}/approve`).
+- Linux: a package version is approved for a node by the Linux approval rules (`linux_rules`,
+  Operate -> Linux approval rules), recomputed here per node, never taken from the request.
+- One node, by hand: a user who may approve (`packages:write`, the permission behind the catalog
+  and the Linux rules) can approve the updates of ONE node while installing them
+  (`approveForNode: true` in the job's commandData). That is recorded in the audit log as an
+  approval; groups, rings, the fleet and scheduled deployments still need the catalog or the rules.
+  An excluded update stays excluded.
 
 Used by `POST /patches/fleet/install` (which already installed only approved updates),
 `POST /patches/deployments`, `POST /patches/explorer/deploy` and patch installations created with
@@ -28,11 +33,17 @@ APPROVED_KBS_SQL = """
 """
 
 
-def refuse(message: str, unapproved: Iterable[str]) -> HTTPException:
-    """409 with a readable message and the updates that are not approved (the UI shows both)."""
+CATALOG_PAGE = "/patches"
+LINUX_RULES_PAGE = "/patches/linux-rules"
+
+
+def refuse(message: str, unapproved: Iterable[str], page: str = CATALOG_PAGE) -> HTTPException:
+    """409 with a readable message, the updates that are not approved and the page where they are
+    approved (the UI shows all three)."""
     items = list(unapproved)
     return HTTPException(status_code=409, detail={
-        "error": "not_approved", "message": message, "unapproved": items[:50], "count": len(items)})
+        "error": "not_approved", "message": message, "unapproved": items[:50], "count": len(items),
+        "approve_page": page})
 
 
 def string_list(value: Any, field: str, limit: int = MAX_ITEMS) -> list:
@@ -57,7 +68,18 @@ async def require_approved_kbs(conn, kb_ids: list) -> None:
     missing = await unapproved_kbs(conn, kb_ids)
     if missing:
         raise refuse(f"Not approved: {', '.join(missing[:10])}{' ...' if len(missing) > 10 else ''}. "
-                     "Approve the updates under Patches -> Catalog first.", missing)
+                     "Approve them under Operate -> Patches first.", missing)
+
+
+async def unapproved_catalog_ids(conn, patch_ids: list) -> list:
+    """Like require_approved_catalog_ids, but returns what is not approved instead of refusing it
+    (unknown entries are still 400)."""
+    try:
+        return await require_approved_catalog_ids(conn, patch_ids) and []
+    except HTTPException as e:
+        if e.status_code == 409:
+            return list(e.detail["unapproved"])
+        raise
 
 
 async def require_approved_catalog_ids(conn, patch_ids: list) -> list:
@@ -76,7 +98,7 @@ async def require_approved_catalog_ids(conn, patch_ids: list) -> list:
     missing = [found[p]["kb_id"] or found[p]["title"] or p for p in ids if not found[p]["approved"]]
     if missing:
         raise refuse(f"Not approved: {', '.join(missing[:10])}{' ...' if len(missing) > 10 else ''}. "
-                     "Approve the updates under Patches -> Catalog first.", missing)
+                     "Approve them under Operate -> Patches first.", missing)
     return [found[p]["kb_id"] for p in ids if found[p]["kb_id"]]
 
 
@@ -135,42 +157,85 @@ def _linux_request(data: dict) -> Optional[list]:
     return packages
 
 
-async def checked_install_payload(conn, command_data: Any, node_uuid: Optional[str]) -> dict:
-    """The patch_install payload of a job, with every update checked against its approval.
+def _pending_versions(details: list) -> list:
+    """Every pending, not excluded version of the node ({"name", "version"}, named like
+    linux_rules.install_packages) - what one-node approval may install."""
+    open_rows = [r for r in details if not r["excluded"]]
+    per_name: dict = {}
+    for r in open_rows:
+        per_name.setdefault(r["package"], set()).add(r["arch"])
+    out = []
+    for r in open_rows:
+        name = r["package"]
+        if len(per_name[name]) > 1 and r["arch"] not in ("", "all") and ":" not in name and "." not in name:
+            name = f"{name}:{r['arch']}"
+        out.append({"name": name, "version": r["version"]})
+    return out
+
+
+async def checked_install_payload(conn, command_data: Any, node_uuid: Optional[str],
+                                  can_approve: bool = False) -> tuple:
+    """The patch_install payload of a job, with every update checked against its approval, and the
+    updates approved for this node by the request (empty unless `approveForNode`).
 
     Windows (`kb_ids` and/or catalog entry IDs in `patches`): every one must be approved.
     Linux (`packages` or `{"all": true}`, one node only - approval rules are per node): the request
     is replaced by the approved versions it names (`all`: every approved version); 409 when one is
-    not approved or nothing is."""
+    not approved or nothing is.
+    `approveForNode: true` (one node, a user with `can_approve`): what is not approved is approved for
+    this node instead of refused - Linux: the pending versions (an excluded one stays excluded)."""
     if not isinstance(command_data, dict):
         raise HTTPException(status_code=400, detail="commandData: an object")
     data = dict(command_data)
+    approve = data.pop("approveForNode", False)
+    if approve not in (True, False):
+        raise HTTPException(status_code=400, detail="approveForNode: true or false")
+    if approve and node_uuid is None:
+        raise HTTPException(status_code=400, detail="approveForNode: only for one node (targetType device)")
+    if approve and not can_approve:
+        raise HTTPException(status_code=403, detail="Approving updates for a node needs packages:write")
+    approved_here: list = []
     if "kb_ids" in data or "patches" in data:
         if "kb_ids" in data:
             data["kb_ids"] = string_list(data["kb_ids"], "kb_ids")
-            await require_approved_kbs(conn, data["kb_ids"])
+            if approve:
+                approved_here += await unapproved_kbs(conn, data["kb_ids"])
+            else:
+                await require_approved_kbs(conn, data["kb_ids"])
         if "patches" in data:
             data["patches"] = string_list(data["patches"], "patches")
-            await require_approved_catalog_ids(conn, data["patches"])
-        return data
+            if approve:
+                approved_here += await unapproved_catalog_ids(conn, data["patches"])
+            else:
+                await require_approved_catalog_ids(conn, data["patches"])
+        return data, approved_here
     if "packages" in data or "all" in data:
         requested = _linux_request(data)
         if node_uuid is None:
             raise HTTPException(status_code=400, detail=(
                 "Linux updates are approved per node: install them on one node, or on several with "
-                "Patches -> Updates"))
-        approved = await approved_linux_packages(conn, node_uuid)
-        if requested is None:
-            if not approved:
-                raise refuse("No update of this node is approved by the Linux approval rules "
-                             "(Patches -> Updates -> Approval rules).", [])
-            install = approved
+                "Operate -> Fleet updates"))
+        if approve:
+            details = await linux_details(conn, node_uuid)
+            approved, available = linux_approved(details), _pending_versions(details)
         else:
-            install, missing = match_linux_request(requested, approved)
+            approved = available = await approved_linux_packages(conn, node_uuid)
+        if requested is None:
+            if not available:
+                raise refuse("No update of this node is approved by the Linux approval rules "
+                             "(Operate -> Linux approval rules).", [], LINUX_RULES_PAGE)
+            install = available
+        else:
+            install, missing = match_linux_request(requested, available)
             if missing:
-                raise refuse(f"Not approved by the Linux approval rules: {', '.join(missing[:10])}"
-                             f"{' ...' if len(missing) > 10 else ''}.", missing)
+                why = ("not pending or excluded" if approve
+                       else "not approved by the Linux approval rules (Operate -> Linux approval rules)")
+                raise refuse(f"{why[0].upper()}{why[1:]}: {', '.join(missing[:10])}"
+                             f"{' ...' if len(missing) > 10 else ''}.", missing, LINUX_RULES_PAGE)
+        if approve:
+            already = {(a["name"], a["version"]) for a in approved}
+            approved_here = [f"{a['name']} {a['version']}" for a in install if (a["name"], a["version"]) not in already]
         data.pop("all", None)
         data["packages"] = install
-        return data
+        return data, approved_here
     raise HTTPException(status_code=400, detail='commandData: "kb_ids" or "patches" (Windows), "packages" or "all" (Linux)')

@@ -395,11 +395,14 @@ def is_definition_update(kb_id, title) -> bool:
 @router.get("/api/v1/patches/available/{node_id}", dependencies=[Depends(require_user_permission("packages:read"))])
 async def get_available_updates(node_id: str):
     """The updates the node's last successful update search found (node_id or UUID), newest first.
-    `definition` marks Microsoft Defender signature updates."""
+    `definition` marks Microsoft Defender signature updates, `approved` an update the patch catalog
+    approves (Operate -> Patches)."""
     async with get_pool().acquire() as conn:
         rows = await conn.fetch("""
             SELECT u.kb_id, u.title, u.severity, u.category, u.source, u.is_reboot_required, u.reboot_behavior,
-                   u.discovered_at
+                   u.discovered_at,
+                   EXISTS (SELECT 1 FROM patch_catalog c WHERE c.kb_id = u.kb_id AND c.is_approved
+                                                         AND NOT COALESCE(c.is_excluded, false)) AS approved
             FROM node_available_updates u JOIN nodes n ON n.id = u.node_id
             WHERE n.node_id = $1 OR n.id::text = $1
             ORDER BY u.discovered_at DESC NULLS LAST, u.kb_id

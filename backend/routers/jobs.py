@@ -16,7 +16,7 @@ import job_failures
 import job_results
 import patch_approval
 from auth import CurrentUser, require_permission, require_user_permission
-from dependencies import get_db, not_found, verify_api_key
+from dependencies import get_db, log_audit, not_found, verify_api_key
 from json_columns import decode_json
 
 logger = logging.getLogger(__name__)
@@ -458,6 +458,7 @@ async def create_job(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db),
     scheduled_at, expires_at = job_time(data, "scheduledAt"), job_time(data, "expiresAt")
     command_data = data.get("commandData")
     async with db.acquire() as conn:
+        approved_for_node: list = []
         if data.get("commandType") == "patch_install":
             # Updates are installed only when approved - as on every other install path (patch_approval) -
             # and by users who may deploy updates there (packages:deploy), not with jobs:create alone
@@ -471,7 +472,8 @@ async def create_job(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db),
                     raise HTTPException(status_code=400, detail="targetId: the node's UUID") from None
                 if not await conn.fetchval("SELECT 1 FROM nodes WHERE id = $1::uuid", node_uuid):
                     raise not_found("Node", node_uuid)
-            command_data = await patch_approval.checked_install_payload(conn, command_data, node_uuid)
+            command_data, approved_for_node = await patch_approval.checked_install_payload(
+                conn, command_data, node_uuid, can_approve=_user.has_permission("packages:write"))
         job_uuid = uuid.uuid4()
         await conn.execute("""
             INSERT INTO jobs (id, name, description, target_type, target_id, target_tag, command_type, command_data,
@@ -507,6 +509,11 @@ async def create_job(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db),
             """, job_uuid, nid)
         agent_wait.notify(node_ids, "jobs")
 
+        if approved_for_node:
+            # one node, by hand: the installation approved what the catalog / the rules did not
+            await log_audit(conn, uuid.UUID(_user.id) if _user.id != "system" else None, "patch.approved_for_node",
+                            "node", str(node_ids[0]) if node_ids else None,
+                            {"job_id": str(job_uuid), "count": len(approved_for_node), "updates": approved_for_node[:200]})
         return {"id": str(job_uuid), "status": "created", "instances": len(node_ids)}
 
 @router.delete("/jobs/{job_id}")

@@ -23,6 +23,11 @@ class FakeConn:
         raise AssertionError(query)
 
 
+def first(coro):
+    """The payload of checked_install_payload (it returns it with the updates approved for the node)."""
+    return run(coro)[0]
+
+
 def run(coro):
     return asyncio.run(coro)
 
@@ -43,7 +48,7 @@ class WindowsTests(StatusTests):
 
     def test_approved_kbs_pass_unchanged(self):
         data = {"kb_ids": ["KB1", "KB1", " KB2 "], "timeout": 1800, "reboot_policy": "no_reboot"}
-        out = run(pa.checked_install_payload(FakeConn({"KB1", "KB2"}), data, str(uuid.uuid4())))
+        out = first(pa.checked_install_payload(FakeConn({"KB1", "KB2"}), data, str(uuid.uuid4())))
         self.assertEqual(out, {"kb_ids": ["KB1", "KB2"], "timeout": 1800, "reboot_policy": "no_reboot"})
 
     def test_kb_match_is_exact(self):
@@ -55,7 +60,7 @@ class WindowsTests(StatusTests):
         a, b = str(uuid.uuid4()), str(uuid.uuid4())
         conn = FakeConn(catalog=[{"id": a, "kb_id": "KB1", "title": "t", "approved": True},
                                  {"id": b, "kb_id": "KB2", "title": "t", "approved": False}])
-        self.assertEqual(run(pa.checked_install_payload(conn, {"patches": [a]}, None))["patches"], [a])
+        self.assertEqual(first(pa.checked_install_payload(conn, {"patches": [a]}, None))["patches"], [a])
         code, detail = self.status(pa.checked_install_payload(conn, {"patches": [a, b]}, None))
         self.assertEqual((code, detail["unapproved"]), (409, ["KB2"]))
         code, _ = self.status(pa.checked_install_payload(conn, {"patches": [str(uuid.uuid4())]}, None))
@@ -107,7 +112,7 @@ class LinuxMatchTests(unittest.TestCase):
 class LinuxPayloadTests(StatusTests):
     def payload(self, data, approved, node=None):
         with mock.patch.object(pa, "approved_linux_packages", mock.AsyncMock(return_value=approved)):
-            return run(pa.checked_install_payload(FakeConn(), data, node))
+            return first(pa.checked_install_payload(FakeConn(), data, node))
 
     def test_all_becomes_the_approved_versions(self):
         node = str(uuid.uuid4())
@@ -141,3 +146,66 @@ class LinuxPayloadTests(StatusTests):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def row(package, version, arch="amd64", excluded=False):
+    return {"package": package, "version": version, "arch": arch, "excluded": excluded}
+
+
+class ApproveForNodeTests(StatusTests):
+    """One node, by hand: a user who may approve installs what the rules / the catalog do not cover,
+    and the request names what it approved (for the audit log)."""
+    NODE = str(uuid.uuid4())
+    DETAILS = [row("openssl", "3.5.1-1ubuntu2.1"), row("curl", "8.5.0-2"), row("kernel", "6.8.0-50", excluded=True)]
+
+    def linux(self, data, approved, node=NODE, can_approve=True):
+        with mock.patch.object(pa, "linux_details", mock.AsyncMock(return_value=self.DETAILS)), \
+             mock.patch.object(pa, "linux_approved", mock.Mock(return_value=approved)):
+            return run(pa.checked_install_payload(FakeConn(), data, node, can_approve=can_approve))
+
+    def test_all_installs_every_pending_version_but_not_an_excluded_one(self):
+        payload, approved_here = self.linux({"all": True, "approveForNode": True}, [])
+        self.assertEqual(payload["packages"], [{"name": "openssl", "version": "3.5.1-1ubuntu2.1"},
+                                               {"name": "curl", "version": "8.5.0-2"}])
+        self.assertNotIn("approveForNode", payload)
+        self.assertEqual(approved_here, ["openssl 3.5.1-1ubuntu2.1", "curl 8.5.0-2"])
+
+    def test_only_what_the_rules_did_not_approve_is_recorded(self):
+        _, approved_here = self.linux({"all": True, "approveForNode": True},
+                                      [{"name": "openssl", "version": "3.5.1-1ubuntu2.1"}])
+        self.assertEqual(approved_here, ["curl 8.5.0-2"])
+
+    def test_an_excluded_package_stays_refused(self):
+        with self.assertRaises(HTTPException) as e:
+            self.linux({"packages": ["kernel"], "approveForNode": True}, [])
+        self.assertEqual(e.exception.status_code, 409)
+        self.assertEqual(e.exception.detail["unapproved"], ["kernel"])
+
+    def test_needs_the_approval_permission(self):
+        code, _ = self.status(pa.checked_install_payload(FakeConn(), {"all": True, "approveForNode": True},
+                                                         self.NODE, can_approve=False))
+        self.assertEqual(code, 403)
+
+    def test_only_for_one_node(self):
+        code, _ = self.status(pa.checked_install_payload(FakeConn(), {"kb_ids": ["KB1"], "approveForNode": True},
+                                                         None, can_approve=True))
+        self.assertEqual(code, 400)
+
+    def test_must_be_a_boolean(self):
+        code, _ = self.status(pa.checked_install_payload(FakeConn(), {"kb_ids": ["KB1"], "approveForNode": "yes"},
+                                                         self.NODE, can_approve=True))
+        self.assertEqual(code, 400)
+
+    def test_windows_kbs_not_in_the_catalog_are_approved_for_the_node(self):
+        payload, approved_here = run(pa.checked_install_payload(
+            FakeConn({"KB1"}), {"kb_ids": ["KB1", "KB2"], "approveForNode": True}, self.NODE, can_approve=True))
+        self.assertEqual(payload["kb_ids"], ["KB1", "KB2"])
+        self.assertEqual(approved_here, ["KB2"])
+
+    def test_the_refusal_names_the_real_page(self):
+        with self.assertRaises(HTTPException) as e:
+            with mock.patch.object(pa, "approved_linux_packages", mock.AsyncMock(return_value=[])):
+                run(pa.checked_install_payload(FakeConn(), {"all": True}, self.NODE))
+        self.assertIn("Operate -> Linux approval rules", e.exception.detail["message"])
+        self.assertEqual(e.exception.detail["approve_page"], "/patches/linux-rules")
+        self.assertNotIn("Patches -> Updates", e.exception.detail["message"])

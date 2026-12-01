@@ -63,7 +63,8 @@ test('Linux updates: last search, reboot flag, search and install with confirmat
   await dialog.getByRole('button', { name: /Install selected/ }).click();
   const refused = page.getByRole('listitem').filter({ hasText: 'The updates were not installed' });
   await expect(refused).toBeVisible();
-  await expect(refused).toContainText('Not approved by the Linux approval rules: openssl');
+  // it names where updates are approved (the menu path that exists)
+  await expect(refused).toContainText('Not approved by the Linux approval rules (Operate -> Linux approval rules): openssl');
   await page.reload({ waitUntil: 'domcontentloaded' });
 
   // Search: a patch_scan job for the node; no agent answers in the test, so the button waits
