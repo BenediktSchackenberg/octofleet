@@ -333,9 +333,9 @@ See [SECURITY-CENTER.md](SECURITY-CENTER.md) for feature details.
 | POST | `/api/v1/security/findings` | User: `alerts:write` | Create finding manually |
 | PUT | `/api/v1/security/findings/{finding_id}` | User: `alerts:write` | Update finding status |
 | GET | `/api/v1/security/policies` | User: `compliance:read` | List security policies |
-| POST | `/api/v1/security/policies` | User: `settings:write` | Create policy |
-| PUT | `/api/v1/security/policies/{policy_id}` | User: `settings:write` | Update policy |
-| DELETE | `/api/v1/security/policies/{policy_id}` | User: `settings:write` | Delete policy |
+| POST | `/api/v1/security/policies` | User: `settings:write` | Create policy: `name` (required), `description`, `definition` object, `enabled` bool, `severity` critical/high/medium/low/info (400 otherwise); `created_by` is the logged-in user |
+| PUT | `/api/v1/security/policies/{policy_id}` | User: `settings:write` | Change the given fields (same checks), version + 1; a non-UUID ID 422, unknown 404 |
+| DELETE | `/api/v1/security/policies/{policy_id}` | User: `settings:write` | Delete policy; a non-UUID ID 422, unknown 404 |
 | GET | `/api/v1/security/activity/files` | JWT (`eventlog:read`) | File activity log |
 | GET | `/api/v1/security/activity/users` | JWT (`eventlog:read`) | User activity log |
 | GET | `/api/v1/security/activity/export` | JWT (`eventlog:read`) | Export activity data |

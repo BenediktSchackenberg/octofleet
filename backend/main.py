@@ -4294,21 +4294,62 @@ async def list_security_policies():
         rows = await conn.fetch("SELECT * FROM security_policies ORDER BY created_at DESC")
         return {"policies": [dict(r) for r in rows]}
 
-@app.post("/api/v1/security/policies", dependencies=[Depends(require_user_permission("settings:write"))])
-async def create_security_policy(req: Request):
-    body = await req.json()
+SECURITY_POLICY_SEVERITIES = {"critical", "high", "medium", "low", "info"}
+
+
+def _policy_fields(body: Any, partial: bool) -> Dict[str, Any]:
+    """The checked fields of a security policy (400 for a wrong type, not a 500)."""
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="expected a JSON object")
+    out: Dict[str, Any] = {}
+    if "name" in body or not partial:
+        name = body.get("name")
+        if not isinstance(name, str) or not name.strip():
+            raise HTTPException(status_code=400, detail="name is required")
+        out["name"] = name.strip()
+    if "description" in body:
+        if body["description"] is not None and not isinstance(body["description"], str):
+            raise HTTPException(status_code=400, detail="description must be text")
+        out["description"] = body["description"]
+    if "definition" in body or not partial:
+        definition = body.get("definition", {})
+        if not isinstance(definition, dict):
+            raise HTTPException(status_code=400, detail="definition must be an object")
+        out["definition"] = json.dumps(definition)
+    if "enabled" in body or not partial:
+        enabled = body.get("enabled", True)
+        if not isinstance(enabled, bool):
+            raise HTTPException(status_code=400, detail="enabled must be true or false")
+        out["enabled"] = enabled
+    if "severity" in body or not partial:
+        severity = body.get("severity", "medium")
+        if severity not in SECURITY_POLICY_SEVERITIES:
+            raise HTTPException(status_code=400, detail=f"severity must be one of {sorted(SECURITY_POLICY_SEVERITIES)}")
+        out["severity"] = severity
+    return out
+
+
+async def _json_body(req: Request) -> Any:
+    try:
+        return await req.json()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="invalid JSON")
+
+
+@app.post("/api/v1/security/policies")
+async def create_security_policy(req: Request, user=Depends(require_user_permission("settings:write"))):
+    f = _policy_fields(await _json_body(req), partial=False)
     async with db_pool.acquire() as conn:
         row = await conn.fetchrow("""
             INSERT INTO security_policies (name, description, definition, enabled, severity, created_by)
             VALUES ($1, $2, $3::jsonb, $4, $5, $6)
             RETURNING *
-        """, body["name"], body.get("description"), json.dumps(body.get("definition", {})),
-            body.get("enabled", True), body.get("severity", "medium"), body.get("created_by"))
+        """, f["name"], f.get("description"), f["definition"], f["enabled"], f["severity"], user.username)
         return dict(row)
 
 @app.put("/api/v1/security/policies/{policy_id}", dependencies=[Depends(require_user_permission("settings:write"))])
-async def update_security_policy(policy_id: str, req: Request):
-    body = await req.json()
+async def update_security_policy(policy_id: UUID, req: Request):
+    f = _policy_fields(await _json_body(req), partial=True)
     async with db_pool.acquire() as conn:
         row = await conn.fetchrow("""
             UPDATE security_policies SET
@@ -4319,18 +4360,18 @@ async def update_security_policy(policy_id: str, req: Request):
                 severity = COALESCE($6, severity),
                 version = version + 1,
                 updated_at = now()
-            WHERE id = $1::uuid RETURNING *
-        """, policy_id, body.get("name"), body.get("description"),
-            json.dumps(body.get("definition")) if "definition" in body else None,
-            body.get("enabled"), body.get("severity"))
+            WHERE id = $1 RETURNING *
+        """, policy_id, f.get("name"), f.get("description"), f.get("definition"), f.get("enabled"), f.get("severity"))
         if not row:
             raise HTTPException(status_code=404, detail="Policy not found")
         return dict(row)
 
 @app.delete("/api/v1/security/policies/{policy_id}", dependencies=[Depends(require_user_permission("settings:write"))])
-async def delete_security_policy(policy_id: str):
+async def delete_security_policy(policy_id: UUID):
     async with db_pool.acquire() as conn:
-        await conn.execute("DELETE FROM security_policies WHERE id = $1::uuid", policy_id)
+        result = await conn.execute("DELETE FROM security_policies WHERE id = $1", policy_id)
+        if result == "DELETE 0":
+            raise HTTPException(status_code=404, detail="Policy not found")
         return {"status": "deleted"}
 
 # --- Retention Config ---
