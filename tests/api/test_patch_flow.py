@@ -111,6 +111,7 @@ def test_node_page_approves_for_one_node_and_audits_it(fleet):
         # the Updates tab reads it back: who approved, how many, the installation's state
         approval = api("GET", f"/patches/node-approval/{fleet['win']}")["approval"]
         assert approval["job_id"] == created["id"] and approval["count"] == 1 and approval["by"]
+        assert approval["updates"] == [fleet["new_kb"]]
         assert approval["status"] in ("pending", "queued", "running")
     finally:
         api("DELETE", f"/jobs/{created['id']}")

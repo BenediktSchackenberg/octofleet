@@ -20,15 +20,15 @@ test('Linux updates: approval shown up front, approve for this node and install'
 
   // an approval for this node whose installation still runs: the line says so (not a rule)
   await page.route('**/api/v1/patches/node-approval/**', (route) => route.fulfill({ json: { approval: {
-    approved_at: new Date().toISOString(), by: 'admin', count: 2, job_id: 'e2e', status: 'running' } } }));
+    approved_at: new Date().toISOString(), by: 'admin', count: 1, job_id: 'e2e', status: 'running',
+    updates: ['openssl 3.5.1-1ubuntu2.1'] } } }));
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await page.evaluate(() => localStorage.setItem('locale', 'en'));
   await page.goto(`/nodes/${hostname}?tab=updates`, { waitUntil: 'domcontentloaded' });
 
-  // up front: 1 of 2 approved, with the way to the rules
-  await expect(page.getByText('1 of 2 approved')).toBeVisible();
+  // systemd by the rules, openssl for this node while its installation runs: both count
+  await expect(page.getByText(/2 of 2 approved \(1 for this node by admin, .* - installing\)/)).toBeVisible();
   await expect(page.getByRole('link', { name: 'Approval rules' })).toHaveAttribute('href', '/patches/linux-rules');
-  await expect(page.getByText(/approved for this node by admin, .* \(installing\)/)).toBeVisible();
 
   // the admin may approve: the dialog names what is not approved and offers to approve it here
   await page.getByRole('button', { name: /Install updates/ }).click();

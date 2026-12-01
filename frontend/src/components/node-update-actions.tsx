@@ -76,7 +76,7 @@ export function UpdateActions({ os, nodeUuid, updateCount, packageManager, selec
   // this page starts one, so the line says it before the agent answers
   const [approvalKey, setApprovalKey] = useState(0);
   const nodeApproval = useNodeApproval(nodeUuid, approvalKey);
-  const [approvedNow, setApprovedNow] = useState<Date | null>(null);
+  const [approvedNow, setApprovedNow] = useState<{ at: Date; ids: string[] } | null>(null);
 
   /** What the dialog says about a reboot for these updates, and whether it offers the reboot choice */
   function rebootOutlook(items: string[]) {
@@ -135,7 +135,7 @@ export function UpdateActions({ os, nodeUuid, updateCount, packageManager, selec
   async function run(kind: "scan" | "install", items: string[] = [], approve = false) {
     if (!nodeUuid) return;
     setRunning(kind);
-    if (approve) setApprovedNow(new Date());
+    if (approve) setApprovedNow({ at: new Date(), ids: approvalOf(items).unapproved });
     const limits = LIMITS[os][kind];
     let result: NodeJobResult;
     try {
@@ -178,24 +178,31 @@ export function UpdateActions({ os, nodeUuid, updateCount, packageManager, selec
   // Without the approval permission only the approved updates are installed - named explicitly
   const mustApprove = approval.unapproved.length > 0;
   const installItems = mustApprove && !canApprove ? approval.approvedItems : confirming ?? [];
-  const approvedTotal = approved ? allIds.filter((id) => approved.has(id)).length : null;
-  // "approved for this node by ..., 11:48 (installing)" while that installation runs or after it failed
+  // The latest approval for this node: while its installation runs, what it approved counts as approved
+  // ("3 of 3 approved (2 for this node by ..., 11:48 - installing)"); after a failed one it is named
+  // but not counted. Linux entries are "name version", the list's IDs are the names.
   const shownApproval = approvedNow
-    ? { by: null as string | null, at: approvedNow, status: "running" }
+    ? { by: null as string | null, at: approvedNow.at, status: "running", ids: approvedNow.ids }
     : nodeApproval && ["pending", "queued", "running", "failed"].includes(nodeApproval.status ?? "")
-      ? { by: nodeApproval.by, at: new Date(nodeApproval.approved_at), status: nodeApproval.status as string }
+      ? { by: nodeApproval.by, at: new Date(nodeApproval.approved_at), status: nodeApproval.status as string,
+          ids: (nodeApproval.updates ?? []).map((u) => (os === "linux" ? u.split(" ")[0] : u)) }
       : null;
-  const approvalLine = shownApproval && t("nodes.updates.approval.approvedForNode", {
+  const forNode = shownApproval && shownApproval.status !== "failed"
+    ? new Set(shownApproval.ids.filter((id) => allIds.includes(id) && !approved?.has(id))) : new Set<string>();
+  const approvedTotal = approved ? allIds.filter((id) => approved.has(id) || forNode.has(id)).length : null;
+  const approvalWho = shownApproval && {
     by: shownApproval.by ?? t("nodes.updates.approval.byYou"),
     time: formatTime(shownApproval.at, { hour: "2-digit", minute: "2-digit" }),
     state: t(shownApproval.status === "failed" ? "nodes.updates.approval.stateFailed" : "nodes.updates.approval.stateInstalling"),
-  });
+  };
   return (
     <div className="flex flex-wrap items-center gap-2">
       {approvedTotal !== null && allIds.length > 0 && (
         <span className={`text-xs ${approvedTotal < allIds.length ? "text-amber-500" : "text-muted-foreground"}`}>
-          {t("nodes.updates.approval.summary", { approved: approvedTotal, total: allIds.length })}{" · "}
-          {approvalLine && <>{approvalLine}{" · "}</>}
+          {forNode.size > 0 && approvalWho
+            ? t("nodes.updates.approval.summaryWithNode", { approved: approvedTotal, total: allIds.length, forNode: forNode.size, ...approvalWho })
+            : t("nodes.updates.approval.summary", { approved: approvedTotal, total: allIds.length })}{" · "}
+          {forNode.size === 0 && approvalWho && <>{t("nodes.updates.approval.approvedForNode", approvalWho)}{" · "}</>}
           <Link href={approvePage} className="text-primary hover:underline">
             {t(os === "linux" ? "nodes.updates.approval.rulesLink" : "nodes.updates.approval.catalogLink")}
           </Link>
@@ -284,7 +291,9 @@ export function useLinuxApprovedPackages(nodeUuid: string | undefined, refreshKe
   return approved && approved.node === nodeUuid ? approved.names : undefined;
 }
 
-interface NodeApproval { approved_at: string; by: string | null; count: number; job_id: string | null; status: string | null }
+interface NodeApproval { approved_at: string; by: string | null; count: number; job_id: string | null; status: string | null;
+  /** what it approved: KB IDs (Windows) or "name version" (Linux) */
+  updates?: string[] }
 
 /** The node's latest one-node approval and the state of its installation (null: none). */
 export function useNodeApproval(nodeUuid: string | undefined, refreshKey = 0): NodeApproval | null {

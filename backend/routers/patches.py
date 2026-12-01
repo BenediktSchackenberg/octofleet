@@ -396,7 +396,7 @@ def is_definition_update(kb_id, title) -> bool:
 # installation: one indexed lookup in the audit log (resource_type, resource_id, timestamp) and one job.
 NODE_APPROVAL_SQL = """
 SELECT a."timestamp" AS approved_at, u.username, COALESCE((a.details->>'count')::int, 0) AS count,
-       a.details->>'job_id' AS job_id, ji.status
+       a.details->>'job_id' AS job_id, ji.status, (a.details->'updates')::text AS updates
   FROM audit_log a
   LEFT JOIN users u ON u.id = a.user_id
   LEFT JOIN LATERAL (SELECT status FROM job_instances WHERE job_id = (a.details->>'job_id')::uuid
@@ -407,7 +407,7 @@ SELECT a."timestamp" AS approved_at, u.username, COALESCE((a.details->>'count'):
 
 @router.get("/api/v1/patches/node-approval/{node_id}", dependencies=[Depends(require_user_permission("packages:read"))])
 async def get_node_approval(node_id: str):
-    """The latest one-node approval (who, when, how many updates) for a node (UUID, agent ID or
+    """The latest one-node approval (who, when, which updates) for a node (UUID, agent ID or
     hostname; 404 when unknown) and its installation's state (`pending`/`queued`/`running`/`success`/
     `failed`), or `{"approval": null}`. The Updates tab says
     "approved for this node" while that installation runs - it is not a rule, nothing else counts it."""
@@ -425,8 +425,11 @@ async def get_node_approval(node_id: str):
         row = await conn.fetchrow(NODE_APPROVAL_SQL, str(nid))
     if row is None:
         return {"approval": None}
+    updates = json.loads(row["updates"]) if row["updates"] else []
     return {"approval": {"approved_at": row["approved_at"].isoformat(), "by": row["username"], "count": row["count"],
-                         "job_id": row["job_id"], "status": row["status"]}}
+                         "job_id": row["job_id"], "status": row["status"],
+                         # what it approved: KB IDs (Windows) or "name version" (Linux), as the audit entry has them
+                         "updates": [u for u in updates if isinstance(u, str)] if isinstance(updates, list) else []}}
 
 
 @router.get("/api/v1/patches/available/{node_id}", dependencies=[Depends(require_user_permission("packages:read"))])
