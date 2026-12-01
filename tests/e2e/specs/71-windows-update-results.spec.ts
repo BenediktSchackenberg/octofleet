@@ -155,6 +155,65 @@ test('job page and Updates tab: the installation result in words, raw output on 
   await expect(outcomes.getByRole('link', { name: 'Open job' }).first()).toHaveAttribute('href', `/jobs/${jobId}`);
 });
 
+test('Updates tab: an update without a KB shows "-" (its ID as hover text), type Driver, no severity; texts name it by title', async ({ page, request }) => {
+  const hostname = `e2e-win-kbless-${Date.now()}`;
+  const { headers, uuid } = await windowsNode(request, hostname);
+  const TITLE = 'Intel - Display - 31.0.101.5186';
+  const installed = (titles?: Record<string, string>) => `${header}\n${JSON.stringify({
+    installed: [DRIVER], failed: [], reboot_required: false, error: null, note: null,
+    outcomes: { [DRIVER]: { outcome: 'installed', replaced_by: null, date: null } }, details: {}, ...(titles ? { titles } : {}),
+  })}\n`;
+  // a finished job of an agent from 0.9.51 (its result names the update by title)
+  const created = await request.post(`${API_URL}/api/v1/jobs`, { headers, data: {
+    name: 'Install updates', targetType: 'device', targetId: uuid, commandType: 'patch_install', commandData: { kb_ids: [DRIVER] },
+  } });
+  expect(created.ok()).toBeTruthy();
+  const jobId = (await created.json()).id;
+  const pending = await (await request.get(`${API_URL}/api/v1/jobs/pending/${hostname}`, { headers })).json();
+  const job = (pending.jobs ?? pending).find((j: any) => String(j.jobId) === jobId);
+  expect((await request.post(`${API_URL}/api/v1/jobs/instances/${job.instanceId}/result`, { headers, data: {
+    success: true, exitCode: 0, stdout: installed({ [DRIVER]: TITLE }), stderr: '',
+  } })).ok()).toBeTruthy();
+
+  await page.addInitScript(() => localStorage.setItem('locale', 'en'));
+  // the toast of an older agent's result (no titles): the page's own list names it
+  await page.route('**/api/v1/jobs', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    await route.fulfill({ json: { id: '00000000-0000-4000-8000-0000000000bb' } });
+  });
+  await page.route('**/api/v1/jobs/00000000-0000-4000-8000-0000000000bb', (route) =>
+    route.fulfill({ json: { instances: [{ status: 'success', stdout: installed(), stderr: '' }] } }));
+  await page.goto(`/nodes/${hostname}?tab=updates`, { waitUntil: 'domcontentloaded' });
+
+  const row = page.getByTestId('available-updates').locator('tbody tr', { hasText: TITLE });
+  await expect(row.getByTestId('kb-none')).toHaveText('-');
+  await expect(row.getByTestId('kb-none')).toHaveAttribute('title', DRIVER_ID);
+  await expect(row).not.toContainText(DRIVER);
+  await expect(row.locator('td').nth(3)).toHaveText('Driver');
+  await expect(row.locator('td').last()).toHaveText('-');      // no MSRC severity, none made up
+  // a KB update keeps its KB and severity
+  const cuRow = page.getByTestId('available-updates').locator('tbody tr', { hasText: CU });
+  await expect(cuRow.locator('td').nth(1)).toHaveText(CU);
+  await expect(cuRow.locator('td').last()).toHaveText('critical');
+
+  const outcomes = page.getByTestId('install-outcomes');
+  await expect(outcomes).toContainText(TITLE);
+  await expect(outcomes.getByTestId('kb-none')).toHaveAttribute('title', DRIVER);
+
+  await row.getByRole('checkbox', { name: `Select ${TITLE}` }).check();
+  await page.getByRole('tabpanel').getByRole('button', { name: 'Install selected (1)' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText(TITLE);
+  await expect(dialog).not.toContainText(DRIVER);
+  await dialog.getByRole('button', { name: 'Install selected (1)' }).click();
+  const toast = page.locator('[data-sonner-toast]').filter({ hasText: 'Updates installed' });
+  await expect(toast).toContainText(`1 update installed: ${TITLE} - no reboot needed`, { timeout: 20_000 });
+
+  await page.goto(`/jobs/${jobId}`, { waitUntil: 'domcontentloaded' });
+  await page.locator('tbody tr', { has: page.getByRole('link', { name: hostname }) }).click();
+  await expect(page.getByTestId('patch-output')).toContainText(`1 update installed: ${TITLE} - no reboot needed`);
+});
+
 test('Updates tab: installed updates with their history title, repeated Store updates as one row', async ({ page, request }) => {
   const hostname = `e2e-win-history-${Date.now()}`;
   const headers = { ...(await getAuthHeaders()), 'Content-Type': 'application/json' };

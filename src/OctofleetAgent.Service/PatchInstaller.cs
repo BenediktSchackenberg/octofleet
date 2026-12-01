@@ -75,6 +75,7 @@ public static class PatchInstaller
                         toDownload.Add(update);
                         toInstall.Add(update);
                         matched[kb] = title ?? "";
+                        result.AddTitle(kb, title);
                         logger.LogInformation("PatchInstaller: Matched {KB} - {Title}", kb, title);
                     }
                 }

@@ -247,7 +247,7 @@ export default function PatchesPage() {
                     <td className="p-3">
                       <Link href={`/patches/catalog?id=${p.id}`} className="text-foreground hover:text-cyan-400">{p.title}</Link>
                     </td>
-                    <td className="p-3"><span className={`px-2 py-0.5 rounded text-xs font-medium ${severityColor(p.severity)}`}>{p.severity}</span></td>
+                    <td className="p-3">{p.severity ? <span className={`px-2 py-0.5 rounded text-xs font-medium ${severityColor(p.severity)}`}>{p.severity}</span> : "-"}</td>
                     <td className="p-3 text-muted-foreground">{p.category}</td>
                     <td className="p-3">
                       {p.is_excluded ? <span className="text-red-400 text-xs">{t("patchesPage.excluded")}</span> :

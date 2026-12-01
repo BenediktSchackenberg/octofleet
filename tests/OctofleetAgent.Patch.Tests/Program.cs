@@ -84,6 +84,60 @@ Assert(WindowsUpdateItems.ReadPending(new FakeUpdate { Title = "  ", Identity = 
 Assert(WindowsUpdateItems.SupersededIds(new FakeUpdate { SupersededUpdateIDs = new[] { "id-1", "id-2" } }).SequenceEqual(new[] { "id-1", "id-2" }), "superseded IDs read");
 Assert(WindowsUpdateItems.SupersededIds(new ThrowingUpdate()).Count == 0, "superseded IDs unreadable: none");
 
+// --- Classification by Microsoft's fixed IDs, not by the localised name (German Windows: "Treiber") ---
+foreach (var culture in new[] { "de-DE", "en-US", "tr-TR" })
+{
+    CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(culture);
+    var germanDriver = WindowsUpdateItems.ReadPending(new FakeUpdate
+    {
+        Title = "Lenovo System Driver Update (26.10.0.6)",
+        Identity = new FakeIdentity { UpdateID = "350e29f8-1111-4222-8333-944455556666" },
+        Categories = new object[]
+        {
+            new FakeCategory { Name = "Lenovo", Type = "Company", CategoryID = "aaaaaaaa-0000-0000-0000-000000000001" },
+            new FakeCategory { Name = "Treiber", Type = "UpdateClassification", CategoryID = "EBFC1FC5-71A4-4F7B-9ACA-3B9A503104A0" },
+        },
+    });
+    Assert(germanDriver?.Category == "driver", $"[{culture}] a German category name (Treiber) gives driver via the classification ID");
+    Assert(germanDriver!.Severity == null, $"[{culture}] a driver without MSRC severity has none (no made-up moderate)");
+}
+CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+Assert(UpdateClassifications.Category(new[] { new UpdateCategory("{ebfc1fc5-71a4-4f7b-9aca-3b9a503104a0}", "UpdateClassification", null) }) == "driver", "ID in braces, no name");
+Assert(UpdateClassifications.Category(new[] { new UpdateCategory(UpdateClassifications.Upgrades, "UpdateClassification", "Upgrades") }) == "feature", "Upgrades: feature");
+Assert(UpdateClassifications.Category(new[] { new UpdateCategory(UpdateClassifications.FeaturePacks, "UpdateClassification", "Funktionspakete") }) == "feature", "Feature Packs (German name): feature");
+Assert(UpdateClassifications.Category(new[] { new UpdateCategory(UpdateClassifications.SecurityUpdates, "UpdateClassification", "Sicherheitsupdates") }) == "security", "Security Updates (German name): security");
+// negatives: a product or company named like a driver does not make a non-driver update a driver
+Assert(UpdateClassifications.Category(new[]
+{
+    new UpdateCategory("bbbbbbbb-0000-0000-0000-000000000002", "Product", "Windows Driver Kit"),
+    new UpdateCategory(UpdateClassifications.Updates, "UpdateClassification", "Updates"),
+}) == "security", "the classification ID wins over a product name with 'driver' (Updates stays as before)");
+Assert(UpdateClassifications.Category(new[] { new UpdateCategory(UpdateClassifications.SecurityUpdates, null, "Driver security") }) == "security", "a known ID decides even when the name says driver");
+// fallback: no known ID - the English name, as before
+Assert(UpdateClassifications.Category(new[] { new UpdateCategory(null, null, "Drivers") }) == "driver", "no ID: English name fallback");
+Assert(UpdateClassifications.Category(new[] { new UpdateCategory("not-a-guid", null, "Treiber") }) == "security", "no known ID and a non-English name: the old default, never guessed");
+Assert(UpdateClassifications.Category(Array.Empty<UpdateCategory>()) == "security", "no categories: the old default");
+var idThrows = WindowsUpdateItems.ReadPending(new FakeUpdate
+{
+    Title = "Intel - Net - 1.0",
+    Identity = new FakeIdentity { UpdateID = "12345678-aaaa" },
+    Categories = new object[] { new ThrowingCategory() },
+});
+Assert(idThrows?.Category == "driver", "an unreadable CategoryID costs only that property: the name is still the fallback");
+// severity: only Microsoft's four values, never a default
+Assert(WindowsUpdateItems.Severity("Moderate") == "moderate" && WindowsUpdateItems.Severity(" Important ") == "important", "MSRC severities read");
+Assert(WindowsUpdateItems.Severity(null) == null && WindowsUpdateItems.Severity("") == null && WindowsUpdateItems.Severity("Hoch") == null, "no or unknown severity: none");
+Assert(throwing!.Severity == null, "an unreadable severity: none");
+var titled = new PatchInstallResult();
+titled.AddTitle("UPDATE-350e29f8", "Lenovo System Driver Update (26.10.0.6)");
+titled.AddTitle("KB5132061", "2026-11 Cumulative Update");
+titled.AddTitle("UPDATE-00000000", "   ");
+titled.AddTitle("UPDATE-11111111", new string('x', 300));
+var titledJson = System.Text.Json.JsonDocument.Parse(titled.ToJson()).RootElement.GetProperty("titles");
+Assert(titledJson.GetProperty("UPDATE-350e29f8").GetString() == "Lenovo System Driver Update (26.10.0.6)", "the result names a KB-less update by its title");
+Assert(!titledJson.TryGetProperty("KB5132061", out _) && !titledJson.TryGetProperty("UPDATE-00000000", out _), "KB updates and empty titles are not added");
+Assert(titledJson.GetProperty("UPDATE-11111111").GetString()!.Length == 200, "titles are clipped to 200 characters");
+
 // --- Requested updates that the fresh search no longer offers ---
 var ids = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["KB5130001"] = "old-cu-id", ["KB5130002"] = "old-net-id" };
 var installedNow = new[]
@@ -159,7 +213,14 @@ static void Assert(bool condition, string message)
 }
 
 public class FakeIdentity { public object? UpdateID { get; set; } }
-public class FakeCategory { public object? Name { get; set; } }
+public class FakeCategory { public object? Name { get; set; } public object? Type { get; set; } public object? CategoryID { get; set; } }
+/// <summary>A category whose ID cannot be read (the name can)</summary>
+public class ThrowingCategory
+{
+    public object CategoryID => throw new System.Runtime.InteropServices.COMException("id");
+    public object Type => throw new System.Runtime.InteropServices.COMException("type");
+    public string Name => "Drivers";
+}
 public class FakeBehavior { public object? RebootBehavior { get; set; } }
 public class FakeUpdate
 {

@@ -22,6 +22,26 @@ export function installedUpdateType(title: string | undefined, description?: str
   return "update";
 }
 
+/** The key the agent lists an update without a KB by ("UPDATE-" and the first 8 characters of its
+ *  Windows Update ID: drivers, Store apps, some Defender platform updates). Not a KB: the KB column
+ *  shows "-" for it, texts name such an update by its title. */
+export function isKblessKey(key: string | null | undefined): boolean {
+  return !!key && /^UPDATE-/i.test(key);
+}
+
+/** How a text names an update: its KB, or for a KB-less one its title when known (else the key) */
+export function updateName(key: string, titles?: Record<string, string | null | undefined>): string {
+  return isKblessKey(key) ? (titles?.[key] || key) : key;
+}
+
+/** Type of an available update: the agent's classification first (driver, feature update - by
+ *  Microsoft's classification IDs, the same on every Windows language), else from the title */
+export function availableUpdateType(update: { category?: string | null; title?: string }): string {
+  if (update.category === "driver") return "driver";
+  if (update.category === "feature") return "feature";
+  return installedUpdateType(update.title);
+}
+
 export type RebootBehavior = "never" | "always" | "can" | "unknown";
 
 /* Linux packages: the reboot estimate comes from the server (reboot_behavior per update, linux_reboot_behavior

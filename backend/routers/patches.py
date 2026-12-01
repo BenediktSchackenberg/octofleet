@@ -180,6 +180,12 @@ async def migrate_deployment_result_nodes(conn) -> dict | None:
     return result
 
 
+DRIVER_SEVERITY_REPAIR = """
+    UPDATE patch_catalog SET severity = NULL WHERE category = 'driver' AND severity IS NOT NULL;
+    UPDATE node_available_updates SET severity = NULL WHERE category = 'driver' AND severity IS NOT NULL;
+"""
+
+
 async def ensure_schema(pool) -> None:
     """Tables added after the initial schema (existing installations)."""
     async with pool.acquire() as conn:
@@ -191,6 +197,8 @@ async def ensure_schema(pool) -> None:
         # the update's UpdateID: the agent finds an update that a newer one replaced by it (patch_install update_ids)
         await conn.execute("ALTER TABLE node_available_updates ADD COLUMN IF NOT EXISTS update_id TEXT")
         await patch_outcomes.ensure_schema(conn)
+        # drivers have no MSRC severity: older agents and the scan import stored the default "moderate"
+        await conn.execute(DRIVER_SEVERITY_REPAIR)
         # 'not_required' entries; counts per patch and status (catalog list, compliance)
         await conn.execute(ENTRY_STATUS_CHECK_DDL)
         await conn.execute(
@@ -340,7 +348,7 @@ async def import_patches(data: dict):
                     INSERT INTO patch_catalog (kb_id, title, description, severity, category)
                     VALUES ($1,$2,$3,$4,$5) RETURNING id
                 """, p.get("kb_id"), p.get("title",""), p.get("description"),
-                    p.get("severity","moderate"), p.get("category","security"))
+                    patch_severity(p), patch_category(p))
                 patch_id = row["id"]
                 imported += 1
             reported_ids.append(patch_id)
@@ -377,11 +385,33 @@ async def import_patches(data: dict):
                                                     is_reboot_required, reboot_behavior, update_id)
                 VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9)
             """, node_uuid, p.get("kb_id"), p.get("title", ""),
-                p.get("severity", "moderate"), p.get("category", "security"), source,
+                patch_severity(p), patch_category(p), source,
                 reboot_behavior(p) == "always", reboot_behavior(p), update_id(p))
         if scan is not None:
             await record_scan(conn, node_uuid, scan, len(patches))
     return {"imported": imported, "total": len(patches), "resolved": resolved}
+
+
+PATCH_SEVERITIES = ("critical", "important", "moderate", "low")
+PATCH_CATEGORIES = ("security", "feature", "driver")
+
+
+def patch_category(patch: dict) -> str:
+    """driver / feature / security as the agent classifies the update; anything else (or nothing, from
+    the catalog import) is "security" as before - patch_catalog accepts only these three"""
+    value = patch.get("category")
+    return value if value in PATCH_CATEGORIES else "security"
+
+
+def patch_severity(patch: dict):
+    """The MSRC severity the agent reports, None when it reports none (agents from 0.9.51) or an unknown
+    value. Drivers never have one: older agents sent "moderate" as their default for every update without
+    a severity, so a driver's severity is always dropped - none is made up."""
+    value = patch.get("severity")
+    value = value.strip().lower() if isinstance(value, str) else None
+    if patch_category(patch) == "driver":
+        return None
+    return value if value in PATCH_SEVERITIES else None
 
 
 def update_id(patch: dict):
@@ -470,7 +500,7 @@ async def get_install_outcomes(node_id: str, limit: int = 50, offset: int = 0):
     """What the node's update installations from Octofleet did per KB, newest first (node_id or UUID):
     `outcome` installed / failed / already_installed / replaced (`replaced_by`) / not_offered, the
     `installed_at` Windows reported for an earlier installation, `hresult`/`hint` of a failure, and the
-    job instance. `limit` 1-200, `offset` >= 0; 404 for an unknown node."""
+    job instance, `title` from the patch catalog (names updates without a KB). `limit` 1-200, `offset` >= 0; 404 for an unknown node."""
     if not 1 <= limit <= 200 or offset < 0:
         raise HTTPException(status_code=422, detail="limit: 1-200, offset: >= 0")
     async with get_pool().acquire() as conn:
@@ -480,8 +510,9 @@ async def get_install_outcomes(node_id: str, limit: int = 50, offset: int = 0):
         total = await conn.fetchval("SELECT COUNT(*) FROM patch_install_outcomes WHERE node_id = $1", node)
         rows = await conn.fetch("""
             SELECT o.kb_id, o.outcome, o.replaced_by, o.installed_at, o.hresult, o.hint, o.recorded_at,
-                   o.instance_id::text AS instance_id, ji.job_id::text AS job_id
+                   o.instance_id::text AS instance_id, ji.job_id::text AS job_id, pc.title
             FROM patch_install_outcomes o LEFT JOIN job_instances ji ON ji.id = o.instance_id
+            LEFT JOIN LATERAL (SELECT c.title FROM patch_catalog c WHERE c.kb_id = o.kb_id LIMIT 1) pc ON TRUE
             WHERE o.node_id = $1 ORDER BY o.id DESC LIMIT $2 OFFSET $3
         """, node, limit, offset)
     return {"total": total, "outcomes": [{
@@ -905,7 +936,7 @@ async def get_pending_patches(node_id: str):
             JOIN patch_catalog pc ON pc.id = pdr.patch_id
             WHERE pdr.node_id = (SELECT n.id FROM nodes n WHERE n.node_id = $1 OR n.id::text = $1 LIMIT 1)
               AND pdr.status='pending' AND pd.status='in_progress'
-            ORDER BY pc.severity DESC
+            ORDER BY pc.severity DESC NULLS LAST
         """, node_id)
         return [dict(r) for r in rows]
 

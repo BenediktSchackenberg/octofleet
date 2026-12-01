@@ -4,6 +4,8 @@
  * toast after an installation and for the job page, which show one sentence instead of the JSON.
  */
 
+import { updateName } from "@/lib/update-tables";
+
 export type PatchOutcomeKind = "installed" | "failed" | "already_installed" | "replaced" | "not_offered";
 
 export interface PatchInstallResult {
@@ -16,6 +18,8 @@ export interface PatchInstallResult {
   outcomes: Record<string, { outcome: PatchOutcomeKind; replacedBy: string | null; date: string | null }>;
   /** Per failed KB: Windows' HRESULT and hint */
   details: Record<string, { hresult: string | null; hint: string | null }>;
+  /** Titles of requested updates without a KB ("UPDATE-..." keys; agents from 0.9.51) */
+  titles: Record<string, string>;
 }
 
 const KINDS: PatchOutcomeKind[] = ["installed", "failed", "already_installed", "replaced", "not_offered"];
@@ -63,7 +67,13 @@ export function parsePatchResult(output?: string | null): PatchInstallResult | n
         if (entry) details[kb] = { hresult: text(entry.hresult), hint: text(entry.hint) };
       }
     }
-    return { installed, failed, rebootRequired: r.reboot_required === true, error: text(r.error), note: text(r.note), outcomes, details };
+    const titles: PatchInstallResult["titles"] = {};
+    if (r.titles && typeof r.titles === "object" && !Array.isArray(r.titles)) {
+      for (const [kb, title] of Object.entries(r.titles as Record<string, unknown>)) {
+        if (text(title)) titles[kb] = title as string;
+      }
+    }
+    return { installed, failed, rebootRequired: r.reboot_required === true, error: text(r.error), note: text(r.note), outcomes, details, titles };
   }
   return null;
 }
@@ -73,10 +83,14 @@ type T = (key: string, params?: Record<string, string | number>) => string;
 /**
  * One readable sentence, e.g. "3 updates installed: KB5007651, KB890830, KB2267602 - no reboot needed",
  * "KB5130001 replaced by KB5132061; KB890830 already installed", failures with Windows' code and hint.
+ * An update without a KB is named by its title (the result's titles, else `titles` - e.g. the node's
+ * update list), its key only when no title is known.
  * `rebootText` says what happens about a required reboot (the chosen reboot policy).
  */
-export function patchResultSentence(result: PatchInstallResult, t: T, rebootText?: string): string {
-  const by = (kind: PatchOutcomeKind) => Object.entries(result.outcomes).filter(([, o]) => o.outcome === kind);
+export function patchResultSentence(result: PatchInstallResult, t: T, rebootText?: string,
+  titles?: Record<string, string | null | undefined>): string {
+  const name = (kb: string) => updateName(kb, { ...titles, ...result.titles });
+  const by = (kind: PatchOutcomeKind) => Object.entries(result.outcomes).filter(([, o]) => o.outcome === kind).map(([kb, o]) => [name(kb), o] as const);
   const parts: string[] = [];
   const installed = by("installed").map(([kb]) => kb);
   if (installed.length === 1) parts.push(t("nodes.updates.result.installedOne", { list: installed[0] }));
@@ -84,12 +98,13 @@ export function patchResultSentence(result: PatchInstallResult, t: T, rebootText
   const already = by("already_installed").map(([kb]) => kb);
   if (already.length) parts.push(t("nodes.updates.result.already", { list: already.join(", ") }));
   for (const [kb, o] of by("replaced")) {
-    parts.push(o.replacedBy ? t("nodes.updates.result.replaced", { kb, by: o.replacedBy }) : t("nodes.updates.result.replacedUnknown", { kb }));
+    parts.push(o.replacedBy ? t("nodes.updates.result.replaced", { kb, by: name(o.replacedBy) }) : t("nodes.updates.result.replacedUnknown", { kb }));
   }
   const gone = by("not_offered").map(([kb]) => kb);
   if (gone.length) parts.push(t("nodes.updates.result.notOffered", { list: gone.join(", ") }));
-  for (const [kb] of by("failed")) {
-    const d = result.details[kb];
+  for (const [key] of Object.entries(result.outcomes).filter(([, o]) => o.outcome === "failed")) {
+    const d = result.details[key];
+    const kb = name(key);
     parts.push(d?.hint
       ? t("nodes.updates.result.failedHint", { kb, code: d.hresult ?? "?", hint: d.hint })
       : d?.hresult ? t("nodes.updates.result.failedCode", { kb, code: d.hresult }) : t("nodes.updates.result.failed", { kb }));

@@ -32,6 +32,10 @@ Borrowed, on purpose:
 
 Long lists inside a section (active connections, health history) are collapsed with `<details>` and show their count in the summary.
 
+A value that is not known is "-" in muted text, never a made-up default: an update without a KB shows "-" in the KB column (its update ID as hover text, the `UPDATE-...` key never in a column or a sentence - texts name it by its title), a driver has no severity.
+
+Policy settings (the Updates tab's *Update client*, LAPS on the Security tab) are shown in the terms admins know: the setting's name, its value in words (never a bare number when the meaning is known) and where it comes from (Group Policy, Intune/MDM, local) in the row; the raw registry or CSP name and the Group Policy path in the label's hover text. What needs action - a policy that turns updates off, and by which origin - comes first, above the groups, in red (bad) or amber (warn). A value without a known meaning is shown raw, never left out.
+
 A list inside a tab that is filtered by state or severity (the node's *Vulnerabilities*) gets its own row of `line` tabs with the counts below the page's tabs – *By update*, *All CVEs*, *Critical*, *High*, … – and the tab is the filter, kept in the URL. A count tab is coloured only when it has entries (critical red, high amber). Large lists are filtered and paged by the server, not loaded whole. What does not count (older kernels that are not running) is a section of its own after the list, not dimmed rows in it.
 
 ## Spacing

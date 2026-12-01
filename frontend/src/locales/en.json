@@ -1350,7 +1350,9 @@
       "servicingStack": "Servicing stack",
       "dotnet": ".NET",
       "security": "Security update",
-      "update": "Update"
+      "update": "Update",
+      "driver": "Driver",
+      "feature": "Feature update"
     },
     "updatesTab": {
       "failed": "The last update search failed"

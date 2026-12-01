@@ -1104,6 +1104,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                     definitionCount={(availableUpdates ?? []).filter((u) => u.kb_id && u.definition).length}
                     updateIds={Object.fromEntries((availableUpdates ?? []).filter((u) => u.kb_id && u.update_id)
                       .map((u) => [u.kb_id as string, u.update_id as string]))}
+                    titles={Object.fromEntries((availableUpdates ?? []).filter((u) => u.kb_id).map((u) => [u.kb_id as string, u.title]))}
                     staleSearch={isSearchStale(patchScan)}
                     rebootBehavior={Object.fromEntries((availableUpdates ?? []).filter((u) => u.kb_id)
                       .map((u) => [u.kb_id as string, (u.reboot_behavior ?? "unknown") as RebootBehavior]))}

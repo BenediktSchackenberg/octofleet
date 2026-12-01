@@ -18,7 +18,7 @@ import { formatTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
 import { runNodeJob, type NodeJobResult } from "@/lib/node-jobs";
 import { RebootChoice, useRebootChoice } from "@/components/reboot-choice";
-import type { RebootBehavior } from "@/lib/update-tables";
+import { updateName, type RebootBehavior } from "@/lib/update-tables";
 import { parsePatchResult, patchResultSentence } from "@/lib/patch-result";
 
 // How long the page waits for the agent. timeoutSeconds is the agent's limit, sent as the payload's
@@ -53,7 +53,7 @@ function tail(text?: string, lines = 4): string | undefined {
  * `onChanged` reloads the node's data once the agent has answered.
  */
 export function UpdateActions({ os, nodeUuid, updateCount, packageManager, selected, allIds = [], rebootBehavior = {},
-  rebootPending = false, approvedIds, canApprove = false, updateIds = {}, staleSearch = false, definitionCount = 0, onChanged }: {
+  rebootPending = false, approvedIds, canApprove = false, updateIds = {}, titles = {}, staleSearch = false, definitionCount = 0, onChanged }: {
   os: Os;
   nodeUuid: string | undefined;
   updateCount: number;
@@ -72,6 +72,8 @@ export function UpdateActions({ os, nodeUuid, updateCount, packageManager, selec
   canApprove?: boolean;
   /** Windows: Windows Update's ID per KB (from the update search) */
   updateIds?: Record<string, string>;
+  /** Windows: titles per key - updates without a KB ("UPDATE-...") are named by their title in texts */
+  titles?: Record<string, string>;
   /** Windows: the update list is older than 6 h - the installation searches first */
   staleSearch?: boolean;
   /** Windows: Defender signature updates on the list, not part of "all" */
@@ -125,7 +127,7 @@ export function UpdateActions({ os, nodeUuid, updateCount, packageManager, selec
   function windowsSummary(output?: string, fallback?: string): string | undefined {
     const result = parsePatchResult(output);
     if (!result) return tail(fallback ?? output, 1);
-    return patchResultSentence(result, t, t(`nodes.updates.windowsReboot.${reboot.policy}`));
+    return patchResultSentence(result, t, t(`nodes.updates.windowsReboot.${reboot.policy}`), titles);
   }
 
   /** The toast of a finished Linux installation: what was really installed. The agent ends with
@@ -152,7 +154,7 @@ export function UpdateActions({ os, nodeUuid, updateCount, packageManager, selec
     try {
       result = await runNodeJob(nodeUuid, {
         name: kind === "scan" ? "Search for updates"
-          : items.length ? `Install updates: ${items.join(", ")}`.slice(0, 200) : "Install updates",
+          : items.length ? `Install updates: ${items.map((kb) => updateName(kb, titles)).join(", ")}`.slice(0, 200) : "Install updates",
         commandType: kind === "scan" ? "patch_scan" : "patch_install",
         commandData: kind === "scan" ? { timeout: limits.timeoutSeconds } : installData(items, limits.timeoutSeconds, approve),
       }, limits.waitMs);
@@ -241,7 +243,7 @@ export function UpdateActions({ os, nodeUuid, updateCount, packageManager, selec
             </DialogTitle>
             <DialogDescription>
               {os === "windows"
-                ? t("nodes.updates.installConfirmTextWindows", { count, updates: (confirming?.length ? confirming : allIds).join(", ") })
+                ? t("nodes.updates.installConfirmTextWindows", { count, updates: (confirming?.length ? confirming : allIds).map((kb) => updateName(kb, titles)).join(", ") })
                 : confirming?.length
                   ? t("nodes.updates.installSelectedConfirmText", { manager, packages: confirming.join(", ") })
                   : t("nodes.updates.installConfirmText", { count: updateCount, manager })}
@@ -267,7 +269,7 @@ export function UpdateActions({ os, nodeUuid, updateCount, packageManager, selec
             <div className="space-y-1 text-sm" role="note">
               <p className="text-amber-500">
                 {t("nodes.updates.approval.notApproved", { count: approval.unapproved.length,
-                  items: approval.unapproved.slice(0, 20).join(", ") + (approval.unapproved.length > 20 ? ", ..." : "") })}
+                  items: approval.unapproved.slice(0, 20).map((kb) => updateName(kb, titles)).join(", ") + (approval.unapproved.length > 20 ? ", ..." : "") })}
               </p>
               <p className="text-muted-foreground">
                 {canApprove ? t("nodes.updates.approval.approveNote")

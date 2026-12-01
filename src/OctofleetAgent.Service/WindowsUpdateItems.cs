@@ -8,7 +8,9 @@ public class PendingPatch
     public string KbId { get; set; } = "";
     public string Title { get; set; } = "";
     public string? Description { get; set; }
-    public string Severity { get; set; } = "moderate";
+    /// <summary>MSRC severity (critical, important, moderate, low); null when Microsoft gives none
+    /// (drivers, most non-security updates) - never a default</summary>
+    public string? Severity { get; set; }
     public string Category { get; set; } = "security";
     public long DownloadSizeBytes { get; set; }
     public bool IsMandatory { get; set; }
@@ -49,6 +51,17 @@ public static class WindowsUpdateItems
         var id = updateId.Trim();
         return $"UPDATE-{id.Substring(0, Math.Min(8, id.Length))}";
     }
+
+    /// <summary>The MSRC severity Windows Update names (critical, important, moderate, low), else null:
+    /// drivers and most other non-security updates have none, and none is made up</summary>
+    public static string? Severity(string? msrcSeverity) => msrcSeverity?.Trim().ToLowerInvariant() switch
+    {
+        "critical" => "critical",
+        "important" => "important",
+        "moderate" => "moderate",
+        "low" => "low",
+        _ => null,
+    };
 
     /// <summary>A property read that may throw (COM error, missing member): the fallback instead</summary>
     public static T Read<T>(Func<T> read, T fallback, string what, Action<string>? debug = null)
@@ -107,32 +120,28 @@ public static class WindowsUpdateItems
 
         string? description = Read(() => Text((object?)update.Description), null, "Description", Debug);
 
-        string severity = Read(() => Text((object?)update.MsrcSeverity), null, "MsrcSeverity", Debug)?.ToLowerInvariant() switch
-        {
-            "critical" => "critical",
-            "important" => "important",
-            "low" => "low",
-            _ => "moderate",
-        };
+        string? severity = Severity(Read(() => Text((object?)update.MsrcSeverity), null, "MsrcSeverity", Debug));
 
-        string category = "security";
+        var categories = new List<UpdateCategory>();
         try
         {
-            object? categories = (object?)update.Categories;
-            if (categories is System.Collections.IEnumerable items)
+            object? collection = (object?)update.Categories;
+            if (collection is System.Collections.IEnumerable items)
             {
                 foreach (object? cat in items)
                 {
                     if (cat is null) continue;
                     dynamic c = cat;
-                    string name = Read(() => Text((object?)c.Name), null, "category name", Debug)?.ToLowerInvariant() ?? "";
-                    if (name.Contains("driver")) { category = "driver"; break; }
-                    if (name.Contains("feature") || name.Contains("upgrade")) { category = "feature"; break; }
-                    if (name.Contains("security")) { category = "security"; break; }
+                    // each property on its own: one unreadable property costs that property only
+                    categories.Add(new UpdateCategory(
+                        Read(() => Text((object?)c.CategoryID), null, "category ID", Debug),
+                        Read(() => Text((object?)c.Type), null, "category type", Debug),
+                        Read(() => Text((object?)c.Name), null, "category name", Debug)));
                 }
             }
         }
         catch (Exception ex) { Debug($"categories not readable: {ex.Message}"); }
+        string category = UpdateClassifications.Category(categories);
 
         // MaxDownloadSize is a DECIMAL in COM
         long downloadSize = Read(() => Convert.ToInt64((object?)update.MaxDownloadSize ?? 0L, System.Globalization.CultureInfo.InvariantCulture), 0L, "MaxDownloadSize", Debug);
@@ -160,5 +169,70 @@ public static class WindowsUpdateItems
             UpdateId = updateId,
             RebootBehavior = rebootBehavior,
         };
+    }
+}
+
+/// <summary>One entry of IUpdate.Categories: CategoryID (a GUID), Type ("UpdateClassification", "Product",
+/// ...) and Name (localised by Windows: "Drivers" / "Treiber")</summary>
+public record UpdateCategory(string? Id, string? Type, string? Name);
+
+/// <summary>
+/// The update's classification by Microsoft's fixed, language-independent classification IDs. The names
+/// are localised ("Treiber" on a German Windows), so they are only a fallback when no known ID is there.
+/// IDs: "WSUS Classification GUIDs"
+/// (https://learn.microsoft.com/en-us/previous-versions/windows/desktop/ff357803(v=vs.85): Security
+/// Updates, Critical Updates, Definition Updates, Feature Packs, Update Rollups, Service Packs, Updates),
+/// [MS-WSUSAR] "List Update Classifications"
+/// (https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-wsusar/c0859ba8-7589-45bb-9198-ed22ccfa99ce)
+/// and Get-WsusClassification (Drivers), Update Policy CSP DeferUpdatePeriod
+/// (https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-update: Upgrades).
+/// </summary>
+public static class UpdateClassifications
+{
+    public const string Drivers = "ebfc1fc5-71a4-4f7b-9aca-3b9a503104a0";
+    public const string SecurityUpdates = "0fa1201d-4330-4fa8-8ae9-b877473b6441";
+    public const string CriticalUpdates = "e6cf1350-c01b-414d-a61f-263d14d133b4";
+    public const string DefinitionUpdates = "e0789628-ce08-4437-be74-2495b842f43b";
+    public const string FeaturePacks = "b54e7d24-7add-428f-8b75-90a396fa584f";
+    public const string UpdateRollups = "28bc880e-0592-4cbf-8f95-c79b17911d5f";
+    public const string ServicePacks = "68c5b0a3-d1a6-4553-ae49-01d3a7827828";
+    public const string Updates = "cd5ffd1e-e932-4e3a-bf74-18bf0b1bbd83";
+    public const string Upgrades = "3689bdc8-b205-4af4-8d4a-a63924c5e9d5";
+
+    /// <summary>The server's category (driver, feature, security) per classification ID. The server
+    /// knows only these three (patch_catalog's check); every other classification stays "security", as
+    /// before</summary>
+    private static readonly Dictionary<string, string> ById = new(StringComparer.OrdinalIgnoreCase)
+    {
+        [Drivers] = "driver",
+        [FeaturePacks] = "feature",
+        [Upgrades] = "feature",
+        [SecurityUpdates] = "security",
+        [CriticalUpdates] = "security",
+        [DefinitionUpdates] = "security",
+        [UpdateRollups] = "security",
+        [ServicePacks] = "security",
+        [Updates] = "security",
+    };
+
+    /// <summary>driver / feature / security from the update's categories: the classification ID first
+    /// (any category with a known ID - only classifications have these IDs), the English name only when
+    /// no category has a known ID (older or unusual data)</summary>
+    public static string Category(IEnumerable<UpdateCategory> categories)
+    {
+        var list = categories.ToList();
+        foreach (var c in list)
+        {
+            var id = c.Id?.Trim().Trim('{', '}');
+            if (id != null && ById.TryGetValue(id, out var category)) return category;
+        }
+        foreach (var c in list)
+        {
+            var name = c.Name?.ToLowerInvariant() ?? "";
+            if (name.Contains("driver")) return "driver";
+            if (name.Contains("feature") || name.Contains("upgrade")) return "feature";
+            if (name.Contains("security")) return "security";
+        }
+        return "security";
     }
 }

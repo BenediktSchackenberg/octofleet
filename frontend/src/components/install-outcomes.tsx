@@ -7,7 +7,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { apiClient } from "@/lib/api-client";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
-import { UPDATE_COLS } from "@/lib/update-tables";
+import { UPDATE_COLS, isKblessKey } from "@/lib/update-tables";
 
 export interface InstallOutcome {
   kb_id: string;
@@ -16,6 +16,8 @@ export interface InstallOutcome {
   installed_at: string | null;
   hresult: string | null;
   hint: string | null;
+  /** The update's title from the patch catalog (shown for updates without a KB) */
+  title?: string | null;
   recorded_at: string;
   job_id: string | null;
 }
@@ -63,8 +65,11 @@ export function InstallOutcomes({ nodeId, refreshKey = 0 }: { nodeId: string; re
           {data.outcomes.map((o, i) => (
             <TableRow key={`${o.kb_id}-${o.recorded_at}-${i}`}>
               <TableCell />
-              <TableCell className="font-mono text-xs">{o.kb_id}</TableCell>
+              <TableCell className="font-mono text-xs">
+                {isKblessKey(o.kb_id) ? <span data-testid="kb-none" className="text-muted-foreground" title={o.kb_id}>-</span> : o.kb_id}
+              </TableCell>
               <TableCell className="truncate" title={o.hint ?? undefined}>
+                {isKblessKey(o.kb_id) && <span className="mr-2">{o.title || o.kb_id}</span>}
                 <span className={o.outcome === "failed" ? "text-red-500" : o.outcome === "installed" ? "" : "text-muted-foreground"}>
                   {word(o)}
                 </span>

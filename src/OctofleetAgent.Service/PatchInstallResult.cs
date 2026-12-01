@@ -37,6 +37,17 @@ public class PatchInstallResult
     public Dictionary<string, PatchOutcome> Outcomes { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>Requested updates that needed no installation (already installed, replaced, no longer offered), in words</summary>
     public string? Note { get; set; }
+    /// <summary>Titles of requested updates without a KB ("UPDATE-..." keys), so the server and the UI can
+    /// name them by title instead of the key</summary>
+    public Dictionary<string, string> Titles { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Keeps the title of a KB-less update (key "UPDATE-..."); KB updates are named by their KB</summary>
+    public void AddTitle(string key, string? title)
+    {
+        if (!key.StartsWith("UPDATE-", StringComparison.OrdinalIgnoreCase) || string.IsNullOrWhiteSpace(title) || Titles.Count >= 200) return;
+        var text = title.Trim();
+        Titles[key] = text.Length > 200 ? text[..200] : text;
+    }
 
     public string ToJson() => JsonSerializer.Serialize(new
     {
@@ -47,6 +58,7 @@ public class PatchInstallResult
         search_after = SearchAfter,
         search_before = SearchBefore,
         note = Note,
+        titles = Titles,
         outcomes = Outcomes.ToDictionary(o => o.Key, o => new
         {
             outcome = o.Value.Outcome,

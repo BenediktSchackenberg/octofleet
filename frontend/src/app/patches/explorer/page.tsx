@@ -196,7 +196,9 @@ function OsIcon({ osName }: { osName: string }) {
     : <Terminal className="w-4 h-4 text-green-400" />;
 }
 
-function SeverityBadge({ severity }: { severity: string }) {
+function SeverityBadge({ severity }: { severity: string | null }) {
+  // drivers and most non-security updates have no MSRC severity: none is shown
+  if (!severity) return <span className="text-muted-foreground">-</span>;
   const s = severity?.toLowerCase() || 'low';
   return (
     <span className={`px-1.5 py-0.5 text-[10px] font-medium rounded border ${SEVERITY_COLORS[s] || SEVERITY_COLORS.low}`}>

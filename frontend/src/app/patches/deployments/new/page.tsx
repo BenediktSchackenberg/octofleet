@@ -111,7 +111,7 @@ export default function NewDeploymentPage() {
                   <span className="text-foreground text-sm">{p.title}</span>
                   {p.kb_id && <span className="ml-2 text-xs font-mono text-muted-foreground">{p.kb_id}</span>}
                 </div>
-                <span className={`text-xs px-2 py-0.5 rounded ${p.severity === 'critical' ? 'bg-red-500/10 text-red-400' : 'bg-yellow-500/10 text-yellow-400'}`}>{p.severity}</span>
+                {p.severity && <span className={`text-xs px-2 py-0.5 rounded ${p.severity === 'critical' ? 'bg-red-500/10 text-red-400' : 'bg-yellow-500/10 text-yellow-400'}`}>{p.severity}</span>}
               </label>
             ))}
             {patches.length === 0 && <div className="p-8 text-center text-muted-foreground">No approved patches available. Approve patches first.</div>}

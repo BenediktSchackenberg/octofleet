@@ -1350,7 +1350,9 @@
       "servicingStack": "Pila de servicio",
       "dotnet": ".NET",
       "security": "Actualización de seguridad",
-      "update": "Actualización"
+      "update": "Actualización",
+      "driver": "Controlador",
+      "feature": "Actualización de características"
     },
     "updatesTab": {
       "failed": "La última búsqueda de actualizaciones ha fallado"

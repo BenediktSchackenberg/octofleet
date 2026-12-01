@@ -57,7 +57,7 @@ export default function PatchCatalogPage() {
             {patch.kb_id && <p className="text-sm font-mono text-muted-foreground mt-1">{patch.kb_id}</p>}
           </div>
           <div className="flex gap-2">
-            <span className={`px-2 py-1 rounded text-xs font-medium ${patch.severity === 'critical' ? 'bg-red-500/10 text-red-400' : 'bg-yellow-500/10 text-yellow-400'}`}>{patch.severity}</span>
+            {patch.severity && <span className={`px-2 py-1 rounded text-xs font-medium ${patch.severity === 'critical' ? 'bg-red-500/10 text-red-400' : 'bg-yellow-500/10 text-yellow-400'}`}>{patch.severity}</span>}
             <span className="px-2 py-1 rounded text-xs bg-muted text-muted-foreground">{patch.category}</span>
           </div>
         </div>
