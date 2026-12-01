@@ -1954,6 +1954,7 @@
     "pendingNodes": "{count} nodos esperan el recálculo de sus cifras de vulnerabilidades; el recuento sigue.",
     "trend": "Últimos 7 días",
     "trendNone": "Aún no hay historial: el servidor registra las cifras de la flota cada cuarto de hora a partir de ahora; la tendencia se completa día a día.",
+    "pageSubtitle": "Panel ejecutivo, catálogo de informes, programaciones e historial",
     "trendSince": "Registrado desde {date}; los días anteriores no tienen cifras (un hueco, no cero).",
     "trendHint": "El último valor de cada día; nodos vistos = nodos que informaron ese día.",
     "nodesSeen": "Nodos vistos",

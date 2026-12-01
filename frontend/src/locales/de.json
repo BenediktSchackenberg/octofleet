@@ -1954,6 +1954,7 @@
     "pendingNodes": "{count} Nodes warten auf die Neuberechnung ihrer Schwachstellen-Zahlen; die Zählung folgt.",
     "trend": "Letzte 7 Tage",
     "trendNone": "Noch kein Verlauf: Der Server speichert die Zahlen der Flotte ab jetzt jede Viertelstunde; der Verlauf füllt sich Tag für Tag.",
+    "pageSubtitle": "Management-Dashboard, Berichtskatalog, Zeitpläne und Verlauf",
     "trendSince": "Aufgezeichnet seit {date}; Tage davor haben keine Zahlen (eine Lücke, nicht null).",
     "trendHint": "Der letzte Wert jedes Tages; gesehene Nodes = Nodes, die sich an dem Tag gemeldet haben.",
     "nodesSeen": "Gesehene Nodes",

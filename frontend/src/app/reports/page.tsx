@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 
 import { apiClient } from "@/lib/api-client";
+import { useI18n } from "@/lib/i18n-context";
 import { ExecutiveDashboard, type ExecutiveDashboardData } from "@/components/reports/executive-dashboard";
 import { API_BASE } from "@/lib/api-config";
 import { Badge } from "@/components/ui/badge";
@@ -93,6 +94,7 @@ const cronHint = (cron: string) => {
 };
 
 export default function ReportsPage() {
+  const { t } = useI18n();
   const [tab, setTab] = useTabParam<TabKey>("dashboard", ["dashboard", "catalog", "schedules", "history"]);
   const [loading, setLoading] = useState(true);
   const [dashboard, setDashboard] = useState<ExecutiveDashboardData | null>(null);
@@ -286,13 +288,13 @@ export default function ReportsPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="p-6 space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold flex items-center gap-2"><BarChart3 className="h-6 w-6" /> Enterprise Reporting Suite</h1>
-          <p className="text-zinc-400">E35 Dashboard, Catalog, Schedules & History</p>
+          <h1 className="text-2xl font-bold flex items-center gap-2"><BarChart3 className="h-6 w-6" aria-hidden="true" /> {t("nav.reports")}</h1>
+          <p className="text-muted-foreground">{t("executiveDashboard.pageSubtitle")}</p>
         </div>
-        <Button variant="outline" onClick={loadAll}><RefreshCw className="h-4 w-4 mr-2" />Refresh</Button>
+        <Button variant="outline" onClick={loadAll}><RefreshCw className="h-4 w-4 mr-2" aria-hidden="true" />{t("common.refresh")}</Button>
       </div>
 
       <div className="flex flex-wrap gap-2">

@@ -1954,6 +1954,7 @@
     "pendingNodes": "{count} nodes are waiting for their vulnerability numbers to be recalculated; the counts follow.",
     "trend": "Last 7 days",
     "trendNone": "No history yet: the server records the fleet's numbers once per quarter hour from now on; the trend fills day by day.",
+    "pageSubtitle": "Executive dashboard, report catalog, schedules and history",
     "trendSince": "Recorded since {date}; days before have no numbers (a gap, not zero).",
     "trendHint": "The last value of each day; nodes seen = nodes that reported that day.",
     "nodesSeen": "Nodes seen",

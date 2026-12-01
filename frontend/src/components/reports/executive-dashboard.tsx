@@ -84,10 +84,14 @@ export function ExecutiveDashboard({ data }: { data: ExecutiveDashboardData }) {
             </p>
             <div className="h-64" data-testid="trend-chart">
               <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={data.trend_7d.days.map((d) => ({ ...d, label: formatLocalDate(d.date) }))}>
+                <LineChart data={data.trend_7d.days.map((d) => ({ ...d, label: formatLocalDate(d.date) }))}
+                  margin={{ top: 8, right: 24, bottom: 0, left: 0 }}>
                   <XAxis dataKey="label" fontSize={12} />
                   <YAxis allowDecimals={false} fontSize={12} />
-                  <Tooltip />
+                  {/* the theme's popover colours: readable in dark and light mode */}
+                  <Tooltip contentStyle={{ background: "var(--popover)", color: "var(--popover-foreground)",
+                    border: "1px solid var(--border)", borderRadius: 8, fontSize: 12 }}
+                    labelStyle={{ color: "var(--popover-foreground)" }} />
                   {/* null = no numbers that day: a gap */}
                   <Line dataKey="nodes_seen" name={e("nodesSeen")} stroke="#22c55e" strokeWidth={2} connectNulls={false} />
                   <Line dataKey="critical_cves" name={e("criticalCves")} stroke="#ef4444" strokeWidth={2} connectNulls={false} />
