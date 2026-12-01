@@ -111,7 +111,8 @@ class LinuxMatchTests(unittest.TestCase):
 
 class LinuxPayloadTests(StatusTests):
     def payload(self, data, approved, node=None):
-        with mock.patch.object(pa, "approved_linux_packages", mock.AsyncMock(return_value=approved)):
+        with mock.patch.object(pa, "package_manager", mock.AsyncMock(return_value="apt")), \
+             mock.patch.object(pa, "approved_linux_packages", mock.AsyncMock(return_value=approved)):
             return first(pa.checked_install_payload(FakeConn(), data, node))
 
     def test_all_becomes_the_approved_versions(self):
@@ -159,7 +160,8 @@ class ApproveForNodeTests(StatusTests):
     DETAILS = [row("openssl", "3.5.1-1ubuntu2.1"), row("curl", "8.5.0-2"), row("kernel", "6.8.0-50", excluded=True)]
 
     def linux(self, data, approved, node=NODE, can_approve=True):
-        with mock.patch.object(pa, "linux_details", mock.AsyncMock(return_value=self.DETAILS)), \
+        with mock.patch.object(pa, "package_manager", mock.AsyncMock(return_value="apt")), \
+             mock.patch.object(pa, "linux_details", mock.AsyncMock(return_value=self.DETAILS)), \
              mock.patch.object(pa, "linux_approved", mock.Mock(return_value=approved)):
             return run(pa.checked_install_payload(FakeConn(), data, node, can_approve=can_approve))
 
@@ -204,8 +206,56 @@ class ApproveForNodeTests(StatusTests):
 
     def test_the_refusal_names_the_real_page(self):
         with self.assertRaises(HTTPException) as e:
-            with mock.patch.object(pa, "approved_linux_packages", mock.AsyncMock(return_value=[])):
+            with mock.patch.object(pa, "package_manager", mock.AsyncMock(return_value="apt")), \
+                 mock.patch.object(pa, "approved_linux_packages", mock.AsyncMock(return_value=[])):
                 run(pa.checked_install_payload(FakeConn(), {"all": True}, self.NODE))
         self.assertIn("Operate -> Linux approval rules", e.exception.detail["message"])
         self.assertEqual(e.exception.detail["approve_page"], "/patches/linux-rules")
         self.assertNotIn("Patches -> Updates", e.exception.detail["message"])
+
+
+class PacmanTests(StatusTests):
+    """pacman upgrades the whole system (the agent refuses a package list): all or nothing."""
+    NODE = str(uuid.uuid4())
+    DETAILS = [row("glibc", "2.40-1", "x86_64"), row("firefox", "133.0-1", "x86_64")]
+    ALL = [{"name": "glibc", "version": "2.40-1"}, {"name": "firefox", "version": "133.0-1"}]
+
+    def pacman(self, data, approved, details=None, can_approve=True):
+        with mock.patch.object(pa, "package_manager", mock.AsyncMock(return_value="pacman")), \
+             mock.patch.object(pa, "linux_details", mock.AsyncMock(return_value=self.DETAILS if details is None else details)), \
+             mock.patch.object(pa, "linux_approved", mock.Mock(return_value=approved)):
+            return run(pa.checked_install_payload(FakeConn(), data, self.NODE, can_approve=can_approve))
+
+    def test_everything_approved_becomes_all(self):
+        payload, approved_here = self.pacman({"all": True, "timeout": 3600}, self.ALL)
+        self.assertEqual(payload, {"all": True, "timeout": 3600})
+        self.assertEqual(approved_here, [])
+
+    def test_partly_approved_is_refused_with_the_rest(self):
+        with self.assertRaises(HTTPException) as e:
+            self.pacman({"all": True}, self.ALL[:1])
+        self.assertEqual(e.exception.status_code, 409)
+        self.assertEqual(e.exception.detail["unapproved"], ["firefox 133.0-1"])
+        self.assertIn("whole system", e.exception.detail["message"])
+
+    def test_approved_for_the_node_becomes_all_and_names_what_it_approved(self):
+        payload, approved_here = self.pacman({"all": True, "approveForNode": True}, self.ALL[:1])
+        self.assertEqual(payload, {"all": True})
+        self.assertEqual(approved_here, ["firefox 133.0-1"])
+
+    def test_an_excluded_package_blocks_the_whole_upgrade_even_when_approving(self):
+        details = self.DETAILS + [row("linux", "6.12-1", "x86_64", excluded=True)]
+        with self.assertRaises(HTTPException) as e:
+            self.pacman({"all": True, "approveForNode": True}, self.ALL, details)
+        self.assertEqual(e.exception.status_code, 409)
+        self.assertEqual(e.exception.detail["unapproved"], ["linux 6.12-1"])
+
+    def test_a_package_list_is_refused(self):
+        with self.assertRaises(HTTPException) as e:
+            self.pacman({"packages": ["glibc"]}, self.ALL)
+        self.assertEqual(e.exception.status_code, 400)
+
+    def test_nothing_pending_is_refused(self):
+        with self.assertRaises(HTTPException) as e:
+            self.pacman({"all": True}, [], details=[])
+        self.assertEqual(e.exception.status_code, 409)

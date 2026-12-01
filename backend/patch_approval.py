@@ -173,6 +173,44 @@ def _pending_versions(details: list) -> list:
     return out
 
 
+async def package_manager(conn, node_uuid: str) -> Optional[str]:
+    """The node's Linux package manager, as its last update list said (None when unknown)."""
+    row = await conn.fetchrow(linux_rules.NODE_INFO, [node_uuid])
+    return row["package_manager"] if row else None
+
+
+async def _pacman_payload(conn, data: dict, node_uuid: str, requested: Optional[list], approve: bool) -> tuple:
+    """pacman upgrades the whole system (`pacman -Syu`, Arch supports no partial upgrades; the agent
+    refuses a package list): everything pending is installed or nothing. So the request becomes
+    `{"all": true}` when every pending update is approved - by the rules, or for this node by the
+    request - and is refused otherwise; an excluded package cannot be held back on Arch."""
+    details = await linux_details(conn, node_uuid)
+    pending = _pending_versions(details)
+    excluded = [f"{r['package']} {r['version']}" for r in details if r["excluded"]]
+    if not details:
+        raise refuse("No pending update of this node is known - search for updates first.", [], LINUX_RULES_PAGE)
+    if excluded:
+        raise refuse(f"pacman upgrades the whole system at once, and {len(excluded)} pending update(s) are excluded "
+                     f"by the Linux approval rules: {', '.join(excluded[:10])}{' ...' if len(excluded) > 10 else ''}.",
+                     excluded, LINUX_RULES_PAGE)
+    approved = {(a["name"], a["version"]) for a in linux_approved(details)}
+    missing = [f"{a['name']} {a['version']}" for a in pending if (a["name"], a["version"]) not in approved]
+    if requested is not None:
+        # a list naming every pending package is the same as all; fewer cannot be installed
+        asked = {item if isinstance(item, str) else item["name"] for item in requested}
+        if not asked >= {a["name"] for a in pending} and not asked >= {_base(a["name"]) for a in pending}:
+            raise HTTPException(status_code=400, detail=(
+                "pacman upgrades the whole system at once (Arch supports no partial upgrades): "
+                'install all pending updates ({"all": true})'))
+    if missing and not approve:
+        raise refuse(f"pacman upgrades the whole system at once: {len(missing)} of {len(pending)} pending updates "
+                     "are not approved by the Linux approval rules (Operate -> Linux approval rules) - approve all "
+                     "of them, or approve them for this node.", missing, LINUX_RULES_PAGE)
+    data.pop("packages", None)
+    data["all"] = True
+    return data, (missing if approve else [])
+
+
 async def checked_install_payload(conn, command_data: Any, node_uuid: Optional[str],
                                   can_approve: bool = False) -> tuple:
     """The patch_install payload of a job, with every update checked against its approval, and the
@@ -215,6 +253,8 @@ async def checked_install_payload(conn, command_data: Any, node_uuid: Optional[s
             raise HTTPException(status_code=400, detail=(
                 "Linux updates are approved per node: install them on one node, or on several with "
                 "Operate -> Fleet updates"))
+        if await package_manager(conn, node_uuid) == "pacman":
+            return await _pacman_payload(conn, data, node_uuid, requested, approve)
         if approve:
             details = await linux_details(conn, node_uuid)
             approved, available = linux_approved(details), _pending_versions(details)
