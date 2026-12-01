@@ -392,6 +392,43 @@ def is_definition_update(kb_id, title) -> bool:
     return kb_id == "KB2267602" or "security intelligence update" in (title or "").lower()
 
 
+# The latest approval of updates for one node (Approve for this node and install) and the state of its
+# installation: one indexed lookup in the audit log (resource_type, resource_id, timestamp) and one job.
+NODE_APPROVAL_SQL = """
+SELECT a."timestamp" AS approved_at, u.username, COALESCE((a.details->>'count')::int, 0) AS count,
+       a.details->>'job_id' AS job_id, ji.status
+  FROM audit_log a
+  LEFT JOIN users u ON u.id = a.user_id
+  LEFT JOIN LATERAL (SELECT status FROM job_instances WHERE job_id = (a.details->>'job_id')::uuid
+                      ORDER BY queued_at DESC LIMIT 1) ji ON true
+ WHERE a.resource_type = 'node' AND a.resource_id = $1 AND a.action = 'patch.approved_for_node'
+ ORDER BY a."timestamp" DESC LIMIT 1"""
+
+
+@router.get("/api/v1/patches/node-approval/{node_id}", dependencies=[Depends(require_user_permission("packages:read"))])
+async def get_node_approval(node_id: str):
+    """The latest one-node approval (who, when, how many updates) for a node (UUID, agent ID or
+    hostname; 404 when unknown) and its installation's state (`pending`/`queued`/`running`/`success`/
+    `failed`), or `{"approval": null}`. The Updates tab says
+    "approved for this node" while that installation runs - it is not a rule, nothing else counts it."""
+    async with get_pool().acquire() as conn:
+        # the node's UUID (pages), agent ID or hostname - each by its index
+        try:
+            nid = await conn.fetchval("SELECT id FROM nodes WHERE id = $1", _uuid.UUID(node_id))
+        except ValueError:
+            nid = None
+        if nid is None:
+            nid = await conn.fetchval("SELECT id FROM nodes WHERE node_id = $1 OR hostname = $1 "
+                                      "ORDER BY (node_id = $1) DESC, last_seen DESC NULLS LAST LIMIT 1", node_id)
+        if nid is None:
+            raise HTTPException(status_code=404, detail="Node not found")
+        row = await conn.fetchrow(NODE_APPROVAL_SQL, str(nid))
+    if row is None:
+        return {"approval": None}
+    return {"approval": {"approved_at": row["approved_at"].isoformat(), "by": row["username"], "count": row["count"],
+                         "job_id": row["job_id"], "status": row["status"]}}
+
+
 @router.get("/api/v1/patches/available/{node_id}", dependencies=[Depends(require_user_permission("packages:read"))])
 async def get_available_updates(node_id: str):
     """The updates the node's last successful update search found (node_id or UUID), newest first.

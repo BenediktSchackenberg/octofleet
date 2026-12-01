@@ -108,8 +108,17 @@ def test_node_page_approves_for_one_node_and_audits_it(fleet):
         assert len(mine) == 1 and mine[0]["details"]["updates"] == [fleet["new_kb"]]
         # one node only: the catalog still does not approve it for anything else
         node_job(fleet["win"], {"kb_ids": [fleet["new_kb"]]}, expect=409)
+        # the Updates tab reads it back: who approved, how many, the installation's state
+        approval = api("GET", f"/patches/node-approval/{fleet['win']}")["approval"]
+        assert approval["job_id"] == created["id"] and approval["count"] == 1 and approval["by"]
+        assert approval["status"] in ("pending", "queued", "running")
     finally:
         api("DELETE", f"/jobs/{created['id']}")
+
+
+def test_node_approval_of_an_unknown_node_is_404(fleet):
+    api("GET", f"/patches/node-approval/{uuid.uuid4()}", 404)
+    api("GET", "/patches/node-approval/no-such-node", 404)
 
 
 def test_approval_for_a_node_needs_one_node(fleet):

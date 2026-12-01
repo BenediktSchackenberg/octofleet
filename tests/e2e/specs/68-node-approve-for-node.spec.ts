@@ -18,6 +18,9 @@ test('Linux updates: approval shown up front, approve for this node and install'
     release: 'ubuntu-26.04', package_manager: 'apt', security_data: true, updates: [
       { name: 'openssl', state: 'not_approved' }, { name: 'systemd', state: 'approved' }] } }));
 
+  // an approval for this node whose installation still runs: the line says so (not a rule)
+  await page.route('**/api/v1/patches/node-approval/**', (route) => route.fulfill({ json: { approval: {
+    approved_at: new Date().toISOString(), by: 'admin', count: 2, job_id: 'e2e', status: 'running' } } }));
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await page.evaluate(() => localStorage.setItem('locale', 'en'));
   await page.goto(`/nodes/${hostname}?tab=updates`, { waitUntil: 'domcontentloaded' });
@@ -25,6 +28,7 @@ test('Linux updates: approval shown up front, approve for this node and install'
   // up front: 1 of 2 approved, with the way to the rules
   await expect(page.getByText('1 of 2 approved')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Approval rules' })).toHaveAttribute('href', '/patches/linux-rules');
+  await expect(page.getByText(/approved for this node by admin, .* \(installing\)/)).toBeVisible();
 
   // the admin may approve: the dialog names what is not approved and offers to approve it here
   await page.getByRole('button', { name: /Install updates/ }).click();

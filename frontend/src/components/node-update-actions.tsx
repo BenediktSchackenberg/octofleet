@@ -14,6 +14,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { apiClient } from "@/lib/api-client";
+import { formatTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
 import { runNodeJob, type NodeJobResult } from "@/lib/node-jobs";
 import { RebootChoice, useRebootChoice } from "@/components/reboot-choice";
@@ -71,6 +72,11 @@ export function UpdateActions({ os, nodeUuid, updateCount, packageManager, selec
   // The packages / KB IDs to install, fixed when the confirmation opens; [] = all updates
   const [confirming, setConfirming] = useState<string[] | null>(null);
   const reboot = useRebootChoice();
+  // The latest one-node approval and its installation (reloaded after each run); set at once when
+  // this page starts one, so the line says it before the agent answers
+  const [approvalKey, setApprovalKey] = useState(0);
+  const nodeApproval = useNodeApproval(nodeUuid, approvalKey);
+  const [approvedNow, setApprovedNow] = useState<Date | null>(null);
 
   /** What the dialog says about a reboot for these updates, and whether it offers the reboot choice */
   function rebootOutlook(items: string[]) {
@@ -129,6 +135,7 @@ export function UpdateActions({ os, nodeUuid, updateCount, packageManager, selec
   async function run(kind: "scan" | "install", items: string[] = [], approve = false) {
     if (!nodeUuid) return;
     setRunning(kind);
+    if (approve) setApprovedNow(new Date());
     const limits = LIMITS[os][kind];
     let result: NodeJobResult;
     try {
@@ -140,6 +147,8 @@ export function UpdateActions({ os, nodeUuid, updateCount, packageManager, selec
       }, limits.waitMs);
     } finally {
       setRunning(null);
+      setApprovedNow(null);
+      setApprovalKey((k) => k + 1);
     }
     if (result.status === "success" && kind === "install" && os === "linux") {
       linuxInstallToast(result.output);
@@ -170,11 +179,23 @@ export function UpdateActions({ os, nodeUuid, updateCount, packageManager, selec
   const mustApprove = approval.unapproved.length > 0;
   const installItems = mustApprove && !canApprove ? approval.approvedItems : confirming ?? [];
   const approvedTotal = approved ? allIds.filter((id) => approved.has(id)).length : null;
+  // "approved for this node by ..., 11:48 (installing)" while that installation runs or after it failed
+  const shownApproval = approvedNow
+    ? { by: null as string | null, at: approvedNow, status: "running" }
+    : nodeApproval && ["pending", "queued", "running", "failed"].includes(nodeApproval.status ?? "")
+      ? { by: nodeApproval.by, at: new Date(nodeApproval.approved_at), status: nodeApproval.status as string }
+      : null;
+  const approvalLine = shownApproval && t("nodes.updates.approval.approvedForNode", {
+    by: shownApproval.by ?? t("nodes.updates.approval.byYou"),
+    time: formatTime(shownApproval.at, { hour: "2-digit", minute: "2-digit" }),
+    state: t(shownApproval.status === "failed" ? "nodes.updates.approval.stateFailed" : "nodes.updates.approval.stateInstalling"),
+  });
   return (
     <div className="flex flex-wrap items-center gap-2">
       {approvedTotal !== null && allIds.length > 0 && (
         <span className={`text-xs ${approvedTotal < allIds.length ? "text-amber-500" : "text-muted-foreground"}`}>
           {t("nodes.updates.approval.summary", { approved: approvedTotal, total: allIds.length })}{" · "}
+          {approvalLine && <>{approvalLine}{" · "}</>}
           <Link href={approvePage} className="text-primary hover:underline">
             {t(os === "linux" ? "nodes.updates.approval.rulesLink" : "nodes.updates.approval.catalogLink")}
           </Link>
@@ -261,4 +282,20 @@ export function useLinuxApprovedPackages(nodeUuid: string | undefined, refreshKe
     return () => { active = false; };
   }, [nodeUuid, refreshKey]);
   return approved && approved.node === nodeUuid ? approved.names : undefined;
+}
+
+interface NodeApproval { approved_at: string; by: string | null; count: number; job_id: string | null; status: string | null }
+
+/** The node's latest one-node approval and the state of its installation (null: none). */
+export function useNodeApproval(nodeUuid: string | undefined, refreshKey = 0): NodeApproval | null {
+  const [approval, setApproval] = useState<{ node: string; value: NodeApproval | null } | null>(null);
+  useEffect(() => {
+    if (!nodeUuid) return;
+    let active = true;
+    apiClient.get<{ approval: NodeApproval | null }>(`/patches/node-approval/${encodeURIComponent(nodeUuid)}`, { showErrorToast: false })
+      .then((d) => { if (active) setApproval({ node: nodeUuid, value: d?.approval ?? null }); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [nodeUuid, refreshKey]);
+  return approval && approval.node === nodeUuid ? approval.value : null;
 }
