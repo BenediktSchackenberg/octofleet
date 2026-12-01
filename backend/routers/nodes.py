@@ -15,6 +15,7 @@ from auth import require_permission, require_user_permission
 from dependencies import API_KEY, get_db, not_found, verify_api_key
 from node_status import status_sql
 from provisioning_config import server_url
+from storable_text import json_body
 
 # Use the JWT secret from auth module
 try:
@@ -592,7 +593,7 @@ async def get_node_history(node_id: str, limit: int = 50, db: asyncpg.Pool = Dep
 @pending_router.post("/nodes/register")
 async def register_pending_node(request: Request, db: asyncpg.Pool = Depends(get_db)):
     """Register a new node as pending approval"""
-    data = await request.json()
+    data = await json_body(request)  # strings cleaned of NUL and lone surrogates
     hostname = data.get("hostname", "Unknown")
     os_name = data.get("osName")
     os_version = data.get("osVersion")

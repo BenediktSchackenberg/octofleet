@@ -8,7 +8,7 @@ import asyncpg
 from fastapi import APIRouter, Depends, HTTPException
 
 from auth import require_any_permission, require_permission, require_user_permission
-from dependencies import bad_request, get_db, not_found
+from dependencies import bad_request, get_db, not_found, sanitize_for_postgres
 
 router = APIRouter(tags=["Services"])
 
@@ -519,6 +519,7 @@ async def update_node_service_status(
     db: asyncpg.Pool = Depends(get_db)
 ):
     """Agent reports service status after reconciliation"""
+    data = sanitize_for_postgres(data)  # no NUL or lone surrogates for PostgreSQL text/jsonb
     async with db.acquire() as conn:
         # Update assignment status
         result = await conn.execute("""

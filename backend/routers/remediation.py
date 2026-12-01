@@ -12,7 +12,12 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from starlette.responses import StreamingResponse
 
 from auth import CurrentUser, require_permission, require_user_permission
-from dependencies import get_pool, require_permission_or_query, verify_api_key
+from dependencies import (
+    get_pool,
+    require_permission_or_query,
+    sanitize_for_postgres,
+    verify_api_key,
+)
 from remediation import (
     ApproveRemediationRequest,
     RemediationEngine,
@@ -443,6 +448,7 @@ async def submit_remediation_result(job_id: int, data: Dict[str, Any]):
     
     Called by agent after executing the fix command.
     """
+    data = sanitize_for_postgres(data)  # no NUL or lone surrogates for PostgreSQL text/jsonb
     exit_code = data.get("exitCode", -1)
     output = data.get("output", "")
     error = data.get("error", "")

@@ -332,6 +332,7 @@ async def get_browser_inventory(node_id: str, db: asyncpg.Pool = Depends(get_db)
 @router.post("/hardware", dependencies=[Depends(require_permission("inventory:write"))])
 async def submit_hardware(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db)):
     """Submit hardware inventory"""
+    data = sanitize_for_postgres(data)  # no NUL or lone surrogates for PostgreSQL text/jsonb
     hostname = data.get("hostname", "unknown")
     node_id_str = data.get("nodeId", hostname)
     uuid = await upsert_node(db, node_id_str, hostname)
@@ -347,6 +348,7 @@ async def submit_hardware(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_d
 @router.post("/software", dependencies=[Depends(require_permission("inventory:write"))])
 async def submit_software(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db)):
     """Submit software inventory"""
+    data = sanitize_for_postgres(data)  # no NUL or lone surrogates for PostgreSQL text/jsonb
     hostname = data.get("hostname", "unknown")
     node_id_str = data.get("nodeId", hostname)
     programs = data.get("programs", [])
@@ -368,6 +370,7 @@ async def submit_software(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_d
 @router.post("/hotfixes", dependencies=[Depends(require_permission("inventory:write"))])
 async def submit_hotfixes(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db)):
     """Submit hotfix inventory"""
+    data = sanitize_for_postgres(data)  # no NUL or lone surrogates for PostgreSQL text/jsonb
     hostname = data.get("hostname", "unknown")
     node_id_str = data.get("nodeId", hostname)
     hotfixes = data.get("hotfixes", [])
@@ -416,6 +419,7 @@ def last_boot_from(value) -> datetime | None:
 @router.post("/system", dependencies=[Depends(require_permission("inventory:write"))])
 async def submit_system(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db)):
     """Submit system inventory"""
+    data = sanitize_for_postgres(data)  # no NUL or lone surrogates for PostgreSQL text/jsonb
     hostname = data.get("hostname", "unknown")
     node_id_str = data.get("nodeId", hostname)
     os_info = data.get("os", {})

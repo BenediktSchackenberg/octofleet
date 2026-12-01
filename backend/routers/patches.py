@@ -14,7 +14,7 @@ import agent_wait
 import linux_rules
 import node_reboot
 from auth import require_permission, require_user_permission
-from dependencies import get_pool
+from dependencies import get_pool, sanitize_for_postgres
 
 logger = logging.getLogger(__name__)
 
@@ -667,6 +667,7 @@ async def cancel_patch_deployment(deployment_id: str):
 @router.post("/api/v1/patches/scan-results", dependencies=[Depends(require_permission("inventory:write"))])
 async def submit_patch_scan_results(data: dict):
     """Agent submits available Windows Updates. Same as import but explicit agent endpoint."""
+    data = sanitize_for_postgres(data)  # no NUL or lone surrogates for PostgreSQL text/jsonb
     return await import_patches(data)
 
 
@@ -690,6 +691,7 @@ async def get_pending_patches(node_id: str):
 @router.post("/api/v1/patches/results", dependencies=[Depends(require_permission("inventory:write"))])
 async def submit_patch_results(data: dict):
     """Agent submits install results for patches."""
+    data = sanitize_for_postgres(data)  # no NUL or lone surrogates for PostgreSQL text/jsonb
     async with get_pool().acquire() as conn:
         for result in data.get("results", []):
             result_id = result.get("result_id")

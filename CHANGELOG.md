@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Agent events with a NUL character no longer stop all events of a node.** A Windows event text with a NUL (`\u0000`) failed the whole batch on `POST /api/v1/ingest/events/normalized` with a 500 (PostgreSQL: *unsupported Unicode escape sequence*); the agent kept the batch and sent it again every 5 s, so none of that node's events arrived and the server log got about a hundred errors an hour. The server now removes what PostgreSQL `text`/`jsonb` cannot hold - NUL and unpaired UTF-16 surrogates, in every string of an entry, keys and nested metadata included; NaN/Infinity become `null` - stores an entry that is still invalid (not an object, a `node_id` or event type that is not text) as skipped instead of failing the batch, and answers 200 with `skipped` and `cleaned` counts (one warning per batch in the log). A row PostgreSQL still refuses is found by halving the batch and skipped alone. The same cleaning (one shared helper, `storable_text.py`; `sanitize_for_postgres` had handled NUL only, and only on some routes) now covers every route the agents report to: event log, inventory sections, live data, job, deployment, service, patch, remediation and SQL Server backup results, posture snapshots, agent health and capabilities and registration. A body that is not JSON is a 400 instead of a 500. Cleaning only looks at strings: 10,000 events in about 65 ms, no extra database round trips.
+
 ## [0.9.1] - 2026-11-30
 
 ### Security

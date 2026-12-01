@@ -149,6 +149,7 @@ from routers.services_mgmt import router as services_mgmt_router
 from routers.software_metering import router as software_metering_router
 from routers.terminal import router as terminal_router
 from routers.vulnerabilities import router as vulnerabilities_router
+from storable_text import json_body
 
 matplotlib.use('Agg')  # Non-interactive backend
 import matplotlib.pyplot as plt
@@ -808,6 +809,7 @@ async def start_job_instance(instance_id: str, db: asyncpg.Pool = Depends(get_db
 @app.post("/api/v1/jobs/result", dependencies=[Depends(require_permission("jobs:poll"))])
 async def submit_job_result_legacy(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db)):
     """Legacy agent endpoint: Submit job result (old format with instance_id in body)"""
+    data = sanitize_for_postgres(data)  # no NUL or lone surrogates for PostgreSQL text/jsonb
     instance_id = data.get("instance_id")
     if not instance_id:
         raise HTTPException(status_code=400, detail="instance_id required")
@@ -912,7 +914,7 @@ async def retry_job_instance(instance_id: str, db: asyncpg.Pool = Depends(get_db
 @app.post("/api/v1/nodes/{node_id}/eventlog", dependencies=[Depends(require_permission("inventory:write"))])
 async def push_eventlog(node_id: str, request: Request, db: asyncpg.Pool = Depends(get_db)):
     """Receive eventlog entries from agent"""
-    data = await request.json()
+    data = await json_body(request)  # 400 for a body that is not a JSON object
     events = data.get("events", [])
     
     if not events:
@@ -1431,6 +1433,7 @@ async def get_node_deployments(node_id: str):
 @app.post("/api/v1/nodes/{node_id}/deployments/{deployment_id}/status", dependencies=[Depends(require_permission("inventory:write"))])
 async def update_node_deployment_status(node_id: str, deployment_id: str, data: dict):
     """Agent reports deployment status for this node"""
+    data = sanitize_for_postgres(data)  # no NUL or lone surrogates for PostgreSQL text/jsonb
     status = data.get("status")
     if status not in ("pending", "downloading", "installing", "success", "failed", "skipped"):
         raise HTTPException(400, "Invalid status")
@@ -2895,6 +2898,7 @@ async def receive_live_data(request: Request, data: Dict[str, Any], db: asyncpg.
     Receives live monitoring data from agents.
     Stores metrics in node_metrics and processes in node_processes.
     """
+    data = sanitize_for_postgres(data)  # no NUL or lone surrogates for PostgreSQL text/jsonb
     node_id_text = data.get("nodeId")
     request.state.agent_node = node_id_text  # for the agent monitor
     if not node_id_text:
@@ -4641,7 +4645,7 @@ async def list_posture_snapshots(node_id: str = None, limit: int = 50, db: async
 
 @app.post("/api/v1/security/posture/snapshots", dependencies=[Depends(require_permission("inventory:write"))])
 async def create_posture_snapshot(req: Request, db: asyncpg.Pool = Depends(get_db)):
-    data = await req.json()
+    data = await json_body(req)  # strings cleaned of NUL and lone surrogates
     async with db.acquire() as conn:
         row = await conn.fetchrow("""
             INSERT INTO config_posture_snapshots (node_id, snapshot_type, os_info, installed_packages, running_services, config_settings, open_ports)
@@ -4742,7 +4746,7 @@ async def list_agent_capabilities(db: asyncpg.Pool = Depends(get_db)):
 
 @app.post("/api/v1/security/agent/capabilities", dependencies=[Depends(require_permission("inventory:write"))])
 async def upsert_agent_capabilities(req: Request, db: asyncpg.Pool = Depends(get_db)):
-    data = await req.json()
+    data = await json_body(req)  # strings cleaned of NUL and lone surrogates
     async with db.acquire() as conn:
         await conn.execute("""
             INSERT INTO agent_capabilities (node_id, sensors, agent_version, os_type, os_version, kernel_build, permissions, last_seen)

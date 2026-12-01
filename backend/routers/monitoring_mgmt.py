@@ -16,12 +16,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 
 import event_counts
+import event_ingest
 import event_search
 import monitoring_defaults
 import retention
 from app.db.nodes import os_build_from
 from auth import CurrentUser, require_any_permission, require_permission, require_user_permission
-from dependencies import get_db, get_pool, log_audit
+from dependencies import get_db, get_pool, log_audit, sanitize_for_postgres
+from storable_text import json_body
 
 router = APIRouter(tags=["Monitoring"])
 def _compute_posture_diff(baseline: dict, current: dict) -> dict:
@@ -319,11 +321,15 @@ async def update_monitoring_defaults(req: Request, user=Depends(require_permissi
 
 @router.post("/api/v1/ingest/events", dependencies=[Depends(require_permission("inventory:write"))])
 async def ingest_events(req: Request):
-    body = await req.json()
+    body = await json_body(req)  # strings cleaned of NUL and lone surrogates
     events = body.get("events", [body] if "event_type" in body else [])
+    if not isinstance(events, list):
+        raise HTTPException(status_code=400, detail="events must be a list")
     inserted = 0
     async with get_pool().acquire() as conn:
         for evt in events:
+            if not isinstance(evt, dict):
+                continue
             event_type = evt.get("event_type", "unknown")
             # Route file events to file_events table
             if event_type.startswith("file."):
@@ -739,7 +745,7 @@ async def query_ui_audit_events(
 @router.post("/api/v1/agents/{node_id}/capabilities", dependencies=[Depends(require_permission("inventory:write"))])
 async def report_agent_capabilities(node_id: str, req: Request):
     """Agent reports its capabilities, OS info, and available sensors."""
-    body = await req.json()
+    body = await json_body(req)
     async with get_pool().acquire() as conn:
         row = await conn.fetchrow("""
             INSERT INTO agent_capabilities (node_id, sensors, agent_version, os_type, os_version, kernel_build, permissions, last_seen)
@@ -790,7 +796,7 @@ async def list_agent_capabilities():
 @router.post("/api/v1/agents/{node_id}/health", dependencies=[Depends(require_permission("inventory:write"))])
 async def report_agent_health(node_id: str, req: Request):
     """Agent reports health metrics: queue depth, drops, CPU overhead, etc."""
-    body = await req.json()
+    body = await json_body(req)
     # Store as a normalized event
     async with get_pool().acquire() as conn:
         await conn.execute("""
@@ -816,99 +822,58 @@ async def report_agent_health(node_id: str, req: Request):
 @router.post("/api/v1/ingest/events/normalized", dependencies=[Depends(require_permission("inventory:write"))])
 async def ingest_normalized_events(req: Request):
     """Batch ingest with full normalized schema support.
-    
+
     Accepts events with rich structure: user{}, process{}, file{}, network{} sub-objects.
-    Flattens into events_normalized or file_events based on event_type.
+    Flattens into events_normalized or file_events based on event_type. Characters PostgreSQL
+    cannot store (NUL, lone surrogates) are removed from every string; an entry that is still
+    invalid is skipped and the rest stored (event_ingest.py) - the agent sends a refused batch again.
     """
-    body = await req.json()
+    body = await json_body(req, clean=False)  # cleaned per entry below, to count them
     events = body.get("events", [body] if "event_type" in body else [])
+    if not isinstance(events, list):
+        raise HTTPException(status_code=400, detail="events must be a list")
     now = datetime.now(timezone.utc)
-    file_rows = []
-    event_rows = []
-    dropped = 0
+    rows: Dict[str, list] = {"file_events": [], "events_normalized": []}
+    dropped = cleaned = skipped = 0
     keep_connections: Dict[str, bool] = {}
 
     async with get_pool().acquire() as conn:
-        for evt in events:
-            event_type = evt.get("event_type", "unknown")
-            event_subtype = evt.get("event_subtype", "")
-            node_id = evt.get("node_id")
-            if not node_id:
+        for raw in events:
+            try:
+                evt, changed = event_ingest.clean_event(raw)
+                table, row = event_ingest.event_row(evt, now)
+            except event_ingest.MissingNode:
                 dropped += 1
                 continue
+            except event_ingest.InvalidEvent:
+                skipped += 1
+                continue
+            cleaned += 1 if changed else 0
 
             # network.connect / network.close only where the node's network_connections sensor is on
+            node_id, event_type = row[1], (row[3] if table == "events_normalized" else None)
             if event_type in monitoring_defaults.NETWORK_CONNECTION_EVENTS:
                 if node_id not in keep_connections:
                     keep_connections[node_id] = await monitoring_defaults.network_connections_enabled(conn, node_id)
                 if not keep_connections[node_id]:
                     dropped += 1
                     continue
-
-            # Extract user info
-            user = evt.get("user", {})
-            user_id = user.get("username") or user.get("sid") or user.get("uid") or evt.get("user_id")
-
-            # Build enriched payload (keep process, network, raw_event_ref)
-            payload = {}
-            for key in ("process", "network", "user", "raw_event_ref", "metadata"):
-                if key in evt:
-                    payload[key] = evt[key]
-            if event_subtype:
-                payload["event_subtype"] = event_subtype
-            # Merge any extra fields
-            for key in evt:
-                if key not in ("event_type", "event_subtype", "node_id", "user_id", "severity",
-                               "timestamp", "process", "network", "user", "file", "raw_event_ref",
-                               "metadata", "agent_id", "tenant_id"):
-                    payload[key] = evt[key]
-
-            severity = evt.get("severity", "info")
-            ts = now
-            ts_raw = evt.get("timestamp")
-            if ts_raw:
-                try:
-                    ts = datetime.fromisoformat(ts_raw.replace("Z", "+00:00"))
-                except (ValueError, AttributeError):
-                    ts = now
-                if ts.tzinfo is None:
-                    ts = ts.replace(tzinfo=timezone.utc)
-
-            # Route file events to file_events table
-            # Agent sends event_type like "Created", "Changed", "Deleted", "Renamed"
-            file_ops = {"created", "changed", "deleted", "renamed", "modified"}
-            is_file_event = (
-                event_type.startswith("file.") or
-                event_type == "file" or
-                event_type.lower() in file_ops
-            )
-            if is_file_event:
-                file_info = evt.get("file", {})
-                op = event_subtype or file_info.get("operation") or event_type
-                proc = evt.get("process", {})
-                file_rows.append((
-                    ts, node_id, user_id, op,
-                    file_info.get("path") or file_info.get("normalized_path"),
-                    file_info.get("old_path"), file_info.get("new_path"),
-                    proc.get("name"), proc.get("pid"),
-                    file_info.get("hash_before"), file_info.get("hash_after"),
-                    file_info.get("size"), evt.get("success", True)))
-            else:
-                event_rows.append((ts, node_id, user_id, event_type, severity, json.dumps(payload)))
+            rows[table].append(row)
 
         # One COPY per table instead of one INSERT per event
         async with conn.transaction():
-            if file_rows:
-                await conn.copy_records_to_table(
-                    "file_events", records=file_rows,
-                    columns=["ts", "node_id", "user_id", "op", "path", "old_path", "new_path",
-                             "process_name", "pid", "hash_before", "hash_after", "file_size", "success"])
-            if event_rows:
-                await conn.copy_records_to_table(
-                    "events_normalized", records=event_rows,
-                    columns=["ts", "node_id", "user_id", "event_type", "severity", "payload"])
+            refused = await event_ingest.copy_rows(conn, "file_events", event_ingest.FILE_COLUMNS, rows["file_events"])
+            refused += await event_ingest.copy_rows(conn, "events_normalized", event_ingest.EVENT_COLUMNS,
+                                                    rows["events_normalized"])
+    skipped += refused
 
-    return {"inserted": len(file_rows) + len(event_rows), "dropped": dropped, "findings_created": 0}
+    if cleaned or skipped:
+        node = next((r[1] for r in rows["events_normalized"] + rows["file_events"]), None)
+        logger.warning("event batch%s: %d of %d entries cleaned (NUL or unpaired surrogate removed), %d skipped",
+                       f" of {node}" if node else "", cleaned, len(events), skipped)
+    inserted = len(rows["file_events"]) + len(rows["events_normalized"]) - refused
+    # dropped: no node_id or network connections turned off; skipped: invalid even after cleaning
+    return {"inserted": inserted, "dropped": dropped, "skipped": skipped, "cleaned": cleaned, "findings_created": 0}
 
 
 @router.get("/api/v1/agents/{node_id}/health/history", dependencies=[Depends(require_user_permission("nodes:read"))])
@@ -926,6 +891,7 @@ async def get_agent_health_history(node_id: str, limit: int = 50):
 @router.post("/api/v1/posture/snapshots", dependencies=[Depends(require_permission("inventory:write"))])
 async def submit_posture_snapshot(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db)):
     """Agent submits a config posture snapshot"""
+    data = sanitize_for_postgres(data)
     node_id = data.get("nodeId") or data.get("node_id")
     if not node_id:
         raise HTTPException(status_code=400, detail="nodeId required")
