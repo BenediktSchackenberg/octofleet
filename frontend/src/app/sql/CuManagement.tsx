@@ -1,5 +1,9 @@
 'use client';
 import { apiClient } from "@/lib/api-client";
+import { toast } from "sonner";
+import { AlertTriangle, Check, CheckCircle2, Download, Package, Plus, RefreshCw, Rocket, ShieldCheck, X } from "lucide-react";
+import { useI18n } from "@/lib/i18n-context";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 import { useState, useEffect } from 'react';
 import { formatLocalDate } from "@/lib/format";
@@ -47,6 +51,8 @@ interface CuManagementProps {
 }
 
 export default function CuManagement({ getAuthHeaders }: CuManagementProps) {
+  const { t } = useI18n();
+  const tx = (key: string, vars?: Record<string, string | number>) => t(`sqlPage.cu.${key}`, vars);
   const [cus, setCus] = useState<CumulativeUpdate[]>([]);
   const [compliance, setCompliance] = useState<ComplianceData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -87,7 +93,7 @@ export default function CuManagement({ getAuthHeaders }: CuManagementProps) {
       });
       await fetchCus();
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Sync failed');
+      toast.error(err instanceof Error ? err.message : tx('syncFailed'));
     } finally {
       setSyncing(false);
     }
@@ -105,7 +111,7 @@ export default function CuManagement({ getAuthHeaders }: CuManagementProps) {
       if (!data) throw new Error('Failed to fetch CUs');
       setCus(data.cumulativeUpdates || []);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to fetch CUs');
+      setError(err instanceof Error ? err.message : tx('loadError'));
     }
   };
 
@@ -138,11 +144,11 @@ export default function CuManagement({ getAuthHeaders }: CuManagementProps) {
           instanceIds: selectedInstances
         }, { showErrorToast: false });
       if (!data) throw new Error('Failed to create deploy jobs');
-      alert(`✅ Created ${data.jobsCreated} deployment job(s)`);
+      toast.success(tx('deployJobs', { count: data.jobsCreated }));
       setShowDeployModal(false);
       setSelectedInstances([]);
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Deploy failed');
+      toast.error(err instanceof Error ? err.message : tx('deployFailed'));
     }
   };
 
@@ -168,12 +174,12 @@ export default function CuManagement({ getAuthHeaders }: CuManagementProps) {
       if (!res) throw new Error('Failed to approve CU');
       await fetchCus();
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Failed to approve');
+      toast.error(err instanceof Error ? err.message : tx('approveFailed'));
     }
   };
 
   const handleBlock = async (cuId: string) => {
-    const reason = prompt('Reason for blocking:');
+    const reason = prompt(tx('blockReason'));
     if (!reason) return;
     
     try {
@@ -181,7 +187,7 @@ export default function CuManagement({ getAuthHeaders }: CuManagementProps) {
       if (!res) throw new Error('Failed to block CU');
       await fetchCus();
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Failed to block');
+      toast.error(err instanceof Error ? err.message : tx('blockFailed'));
     }
   };
 
@@ -192,94 +198,65 @@ export default function CuManagement({ getAuthHeaders }: CuManagementProps) {
       setShowAddModal(false);
       await fetchCus();
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Failed to add CU');
+      toast.error(err instanceof Error ? err.message : tx('addFailed'));
     }
   };
 
   const handlePatchOutdated = async () => {
-    if (!confirm('Create patch jobs for all outdated instances?')) return;
+    if (!confirm(tx('confirmPatchAll'))) return;
     
     try {
       const data = await apiClient.post<{ jobsCreated: number }>(`/mssql/patch-outdated`, {}, { showErrorToast: false });
       if (!data) throw new Error('Failed to create patch jobs');
-      alert(`Created ${data.jobsCreated} patch jobs`);
+      toast.success(tx('patchJobs', { count: data.jobsCreated }));
       await fetchCompliance();
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Failed to patch');
+      toast.error(err instanceof Error ? err.message : tx('patchFailed'));
     }
   };
 
-  const getStatusBadge = (status: string) => {
-    const styles: Record<string, string> = {
-      detected: 'bg-muted text-foreground',
-      testing: 'bg-yellow-500/20 text-yellow-400',
-      approved: 'bg-green-500/20 text-green-400',
-      blocked: 'bg-red-500/20 text-red-400',
-      deprecated: 'bg-muted text-muted-foreground'
-    };
-    return (
-      <span className={`px-2 py-1 rounded-full text-xs font-medium ${styles[status] || styles.detected}`}>
-        {status.toUpperCase()}
-      </span>
-    );
+  // states and rings as coloured text (style guide: badges only for the few attention markers)
+  const STATE_TEXT: Record<string, string> = {
+    detected: 'text-muted-foreground', testing: 'text-amber-600 dark:text-amber-500', approved: 'text-green-600 dark:text-green-500',
+    blocked: 'text-red-600 dark:text-red-500', deprecated: 'text-muted-foreground',
   };
-
-  const getRingBadge = (ring: string) => {
-    const styles: Record<string, string> = {
-      pilot: 'bg-blue-500/20 text-blue-400',
-      broad: 'bg-purple-500/20 text-purple-400',
-      all: 'bg-green-500/20 text-green-400'
-    };
-    return (
-      <span className={`px-2 py-1 rounded-full text-xs font-medium ${styles[ring] || 'bg-muted'}`}>
-        {ring}
-      </span>
-    );
-  };
+  const getStatusBadge = (status: string) => (
+    <span className={STATE_TEXT[status] ?? ''}>{['detected', 'testing', 'approved', 'blocked'].includes(status) ? tx(status) : status}</span>
+  );
+  const getRingBadge = (ring: string) => (
+    <span>{ring === 'pilot' ? tx('ringPilot') : ring === 'all' ? tx('ringAll') : ring}</span>
+  );
 
   if (loading) {
-    return <div className="flex justify-center py-12"><div className="animate-spin w-8 h-8 border-4 border-blue-500 border-t-transparent rounded-full" /></div>;
+    return <p className="text-sm text-muted-foreground">{t("common.loading")}</p>;
   }
 
   return (
     <div className="space-y-6">
       {/* View Toggle */}
       <div className="flex items-center justify-between">
-        <div className="flex gap-2">
-          <button
-            onClick={() => setActiveView('catalog')}
-            className={`px-4 py-2 rounded-lg font-medium ${activeView === 'catalog' ? 'bg-blue-600 text-white' : 'bg-muted hover:bg-muted'}`}
-          >
-            📦 CU Catalog
-          </button>
-          <button
-            onClick={() => setActiveView('compliance')}
-            className={`px-4 py-2 rounded-lg font-medium ${activeView === 'compliance' ? 'bg-blue-600 text-white' : 'bg-muted hover:bg-muted'}`}
-          >
-            📊 Compliance
-          </button>
-        </div>
-        
+        <Tabs value={activeView} onValueChange={(v) => setActiveView(v as typeof activeView)}>
+          <TabsList variant="line">
+            <TabsTrigger value="catalog"><Package aria-hidden="true" />{tx("catalog")}</TabsTrigger>
+            <TabsTrigger value="compliance"><ShieldCheck aria-hidden="true" />{tx("compliance")}</TabsTrigger>
+          </TabsList>
+        </Tabs>
+
         {activeView === 'catalog' && (
           <div className="flex gap-2">
             <button
               onClick={handleSyncFromMicrosoft}
               disabled={syncing}
-              className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 flex items-center gap-2"
+              className="px-4 py-2 border bg-background rounded-md hover:bg-muted disabled:opacity-50 flex items-center gap-2"
             >
-              {syncing ? (
-                <>
-                  <span className="animate-spin">⟳</span> Syncing...
-                </>
-              ) : (
-                <>🔄 Sync from Microsoft</>
-              )}
+              <RefreshCw className={`h-4 w-4 ${syncing ? "animate-spin" : ""}`} aria-hidden="true" />
+              {syncing ? tx("syncing") : tx("syncFromMicrosoft")}
             </button>
             <button
               onClick={() => setShowAddModal(true)}
-              className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700"
+              className="px-4 py-2 border bg-background rounded-md hover:bg-muted"
             >
-              + Add CU
+              <Plus className="h-4 w-4" aria-hidden="true" />{tx('addCu')}
             </button>
           </div>
         )}
@@ -287,27 +264,26 @@ export default function CuManagement({ getAuthHeaders }: CuManagementProps) {
         {activeView === 'compliance' && compliance && compliance.summary.outdated > 0 && (
           <button
             onClick={handlePatchOutdated}
-            className="px-4 py-2 bg-orange-600 text-white rounded-lg hover:bg-orange-700"
+            className="px-4 py-2 border bg-background rounded-md hover:bg-muted"
           >
-            🔄 Patch All Outdated ({compliance.summary.outdated})
+            <RefreshCw className="h-4 w-4" aria-hidden="true" />{tx("patchAll", { count: compliance.summary.outdated })}
           </button>
         )}
       </div>
 
       {/* Sync Result Banner */}
       {syncResult && (
-        <div className="bg-blue-500/10 border border-blue-500/30 rounded-lg p-4 flex items-center justify-between">
+        <div className="flex items-center justify-between text-sm">
           <div className="flex items-center gap-2">
-            <span className="text-blue-400 text-xl">✅</span>
-            <span>
-              <strong>Sync complete!</strong> {syncResult.newCount} new CUs added, {syncResult.existingCount} already in catalog.
-            </span>
+            <CheckCircle2 className="h-4 w-4 text-green-600 dark:text-green-500" aria-hidden="true" />
+            <span>{tx("syncDone", { added: syncResult.newCount, existing: syncResult.existingCount })}</span>
           </div>
           <button
             onClick={() => setSyncResult(null)}
-            className="text-blue-400 hover:text-blue-300"
+            className="text-muted-foreground hover:text-foreground"
+            aria-label={tx("dismiss")}
           >
-            ✕
+            <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
       )}
@@ -320,46 +296,46 @@ export default function CuManagement({ getAuthHeaders }: CuManagementProps) {
             <select
               value={versionFilter}
               onChange={(e) => setVersionFilter(e.target.value)}
-              className="border rounded-lg px-3 py-2"
+              className="rounded-md border bg-background px-3 py-2 text-sm"
             >
-              <option value="">All Versions</option>
-              <option value="2019">SQL Server 2019</option>
-              <option value="2022">SQL Server 2022</option>
-              <option value="2025">SQL Server 2025</option>
+              <option value="">{tx("allVersions")}</option>
+              <option value="2019">{tx("sqlServer2019")}</option>
+              <option value="2022">{tx("sqlServer2022")}</option>
+              <option value="2025">{tx("sqlServer2025")}</option>
             </select>
             
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="border rounded-lg px-3 py-2"
+              className="rounded-md border bg-background px-3 py-2 text-sm"
             >
-              <option value="">All Statuses</option>
-              <option value="detected">Detected</option>
-              <option value="testing">Testing</option>
-              <option value="approved">Approved</option>
-              <option value="blocked">Blocked</option>
+              <option value="">{tx("allStatuses")}</option>
+              <option value="detected">{tx("detected")}</option>
+              <option value="testing">{tx("testing")}</option>
+              <option value="approved">{tx("approved")}</option>
+              <option value="blocked">{tx("blocked")}</option>
             </select>
           </div>
 
           {/* CU Table */}
-          <div className="bg-card rounded-xl shadow overflow-hidden">
+          <div className="overflow-hidden">
             <table className="min-w-full divide-y divide-border">
               <thead className="bg-muted/50">
                 <tr>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">Version</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">CU</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">Build</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">KB</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">Release Date</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">Status</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">Ring</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">Actions</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">{tx("version")}</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">{tx("cu")}</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">{tx("build")}</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">{tx("kb")}</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">{tx("releaseDate")}</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">{tx("status")}</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">{tx("ring")}</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">{tx("actions")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {cus.map((cu) => (
                   <tr key={cu.id} className="hover:bg-muted/50">
-                    <td className="px-6 py-4 whitespace-nowrap font-medium">SQL {cu.version}</td>
+                    <td className="px-6 py-4 whitespace-nowrap font-medium">SQL Server {cu.version}</td>{/* i18n-ignore */}
                     <td className="px-6 py-4 whitespace-nowrap">CU{cu.cuNumber}</td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-muted-foreground">{cu.buildNumber}</td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm">
@@ -387,13 +363,13 @@ export default function CuManagement({ getAuthHeaders }: CuManagementProps) {
                               onClick={() => handleApprove(cu.id, 'pilot')}
                               className="text-xs px-2 py-1 bg-green-500/20 text-green-400 rounded hover:bg-green-500/20"
                             >
-                              ✓ Pilot
+                              <Check className="inline h-3.5 w-3.5" aria-hidden="true" /> {tx("ringPilot")}
                             </button>
                             <button
                               onClick={() => handleApprove(cu.id, 'all')}
                               className="text-xs px-2 py-1 bg-blue-500/20 text-blue-400 rounded hover:bg-blue-500/20"
                             >
-                              ✓ All
+                              <Check className="inline h-3.5 w-3.5" aria-hidden="true" /> {tx("ringAll")}
                             </button>
                           </>
                         )}
@@ -402,7 +378,7 @@ export default function CuManagement({ getAuthHeaders }: CuManagementProps) {
                             onClick={() => handleApprove(cu.id, 'all')}
                             className="text-xs px-2 py-1 bg-purple-500/20 text-purple-400 rounded hover:bg-purple-500/20"
                           >
-                            → All
+                            {tx('toAll')}
                           </button>
                         )}
                         {cu.status !== 'blocked' && (
@@ -410,7 +386,7 @@ export default function CuManagement({ getAuthHeaders }: CuManagementProps) {
                             onClick={() => handleBlock(cu.id)}
                             className="text-xs px-2 py-1 bg-red-500/20 text-red-400 rounded hover:bg-red-200"
                           >
-                            ✕ Block
+                            <X className="inline h-3.5 w-3.5" aria-hidden="true" /> {tx("block")}
                           </button>
                         )}
                         {cu.status === 'approved' && (
@@ -418,7 +394,7 @@ export default function CuManagement({ getAuthHeaders }: CuManagementProps) {
                             onClick={() => openDeployModal(cu)}
                             className="text-xs px-2 py-1 bg-emerald-500/20 text-emerald-400 rounded hover:bg-emerald-500/20"
                           >
-                            🚀 Deploy
+                            <Rocket className="inline h-3.5 w-3.5" aria-hidden="true" /> {tx('deploy')}
                           </button>
                         )}
                         {cu.kbArticle && (
@@ -428,7 +404,7 @@ export default function CuManagement({ getAuthHeaders }: CuManagementProps) {
                             rel="noopener noreferrer"
                             className="text-xs px-2 py-1 bg-indigo-500/20 text-indigo-400 rounded hover:bg-indigo-500/20"
                           >
-                            📥 Catalog
+                            <Download className="inline h-3.5 w-3.5" aria-hidden="true" /> {tx('msCatalog')}
                           </a>
                         )}
                       </div>
@@ -438,7 +414,7 @@ export default function CuManagement({ getAuthHeaders }: CuManagementProps) {
                 {cus.length === 0 && (
                   <tr>
                     <td colSpan={8} className="px-6 py-12 text-center text-muted-foreground">
-                      No cumulative updates in catalog. Add CUs to start tracking.
+                      {tx("noCumulativeUpdatesInCatalogAdd")}
                     </td>
                   </tr>
                 )}
@@ -453,55 +429,55 @@ export default function CuManagement({ getAuthHeaders }: CuManagementProps) {
         <>
           {/* Summary Cards */}
           <div className="grid grid-cols-4 gap-4">
-            <div className="bg-card rounded-xl shadow p-6">
+            <div className="border-t border-foreground/25 pt-4">
               <div className="text-3xl font-bold">{compliance.summary.total}</div>
-              <div className="text-muted-foreground">Total Instances</div>
+              <div className="text-muted-foreground">{tx("totalInstances")}</div>
             </div>
-            <div className="bg-card rounded-xl shadow p-6 border-l-4 border-green-500">
+            <div className="border-t border-foreground/25 pt-4">
               <div className="text-3xl font-bold text-green-600">{compliance.summary.upToDate}</div>
-              <div className="text-muted-foreground">Up to Date</div>
+              <div className="text-muted-foreground">{tx("upToDate")}</div>
             </div>
-            <div className="bg-card rounded-xl shadow p-6 border-l-4 border-orange-500">
+            <div className="border-t border-foreground/25 pt-4">
               <div className="text-3xl font-bold text-orange-600">{compliance.summary.outdated}</div>
-              <div className="text-muted-foreground">Outdated</div>
+              <div className="text-muted-foreground">{tx("outdated")}</div>
             </div>
-            <div className="bg-card rounded-xl shadow p-6 border-l-4 border-zinc-600">
+            <div className="border-t border-foreground/25 pt-4">
               <div className="text-3xl font-bold text-muted-foreground">{compliance.summary.unknown}</div>
-              <div className="text-muted-foreground">Unknown</div>
+              <div className="text-muted-foreground">{tx("unknown")}</div>
             </div>
           </div>
 
           {/* Latest Approved */}
-          <div className="bg-card rounded-xl shadow p-6">
-            <h3 className="font-semibold mb-4">Latest Approved CUs</h3>
+          <div className="border-t border-foreground/25 pt-4">
+            <h3 className="font-semibold mb-4">{tx("latestApprovedCus")}</h3>
             <div className="flex gap-6">
               {Object.entries(compliance.latestApproved).map(([version, cu]) => (
                 <div key={version} className="flex items-center gap-2">
-                  <span className="font-medium">SQL {version}:</span>
+                  <span className="font-medium">SQL Server {version}:</span>{/* i18n-ignore */}
                   <span className="bg-green-500/20 text-green-400 px-2 py-1 rounded">CU{cu.cuNumber}</span>
                   <span className="text-muted-foreground text-sm">({cu.buildNumber})</span>
                 </div>
               ))}
               {Object.keys(compliance.latestApproved).length === 0 && (
-                <span className="text-muted-foreground">No CUs approved yet</span>
+                <span className="text-muted-foreground">{tx("noCusApprovedYet")}</span>
               )}
             </div>
           </div>
 
           {/* Outdated Instances */}
           {compliance.outdated.length > 0 && (
-            <div className="bg-card rounded-xl shadow overflow-hidden">
+            <div className="overflow-hidden">
               <div className="p-4 border-b bg-orange-50">
-                <h3 className="font-semibold text-orange-400">⚠️ Outdated Instances</h3>
+                <h3 className="flex items-center gap-2 font-semibold text-amber-600 dark:text-amber-500"><AlertTriangle className="h-4 w-4" aria-hidden="true" />{tx("outdatedInstances")}</h3>
               </div>
               <table className="min-w-full divide-y divide-border">
                 <thead className="bg-muted/50">
                   <tr>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">Host</th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">Instance</th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">Current CU</th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">Latest CU</th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">Behind</th>
+                    <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">{tx("host")}</th>
+                    <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">{tx("instance")}</th>
+                    <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">{tx("currentCu")}</th>
+                    <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">{tx("latestCu")}</th>
+                    <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">{tx("behind")}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -535,95 +511,95 @@ export default function CuManagement({ getAuthHeaders }: CuManagementProps) {
       {showAddModal && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
           <div className="bg-card rounded-xl shadow-xl w-full max-w-lg p-6">
-            <h2 className="text-xl font-semibold mb-4">Add Cumulative Update</h2>
+            <h2 className="text-xl font-semibold mb-4">{tx("addCumulativeUpdate")}</h2>
             
             <div className="space-y-4">
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium mb-1">SQL Version</label>
+                  <label className="block text-sm font-medium mb-1">{tx("sqlVersion")}</label>
                   <select
                     value={newCu.version}
                     onChange={(e) => setNewCu({ ...newCu, version: e.target.value })}
-                    className="w-full border rounded-lg px-3 py-2"
+                    className="w-full rounded-md border bg-background px-3 py-2 text-sm"
                   >
-                    <option value="2019">SQL Server 2019</option>
-                    <option value="2022">SQL Server 2022</option>
-                    <option value="2025">SQL Server 2025</option>
+                    <option value="2019">{tx("sqlServer2019")}</option>
+                    <option value="2022">{tx("sqlServer2022")}</option>
+                    <option value="2025">{tx("sqlServer2025")}</option>
                   </select>
                 </div>
                 <div>
-                  <label className="block text-sm font-medium mb-1">CU Number</label>
+                  <label className="block text-sm font-medium mb-1">{tx("cuNumber")}</label>
                   <input
                     type="number"
                     value={newCu.cuNumber}
                     onChange={(e) => setNewCu({ ...newCu, cuNumber: parseInt(e.target.value) })}
-                    className="w-full border rounded-lg px-3 py-2"
+                    className="w-full rounded-md border bg-background px-3 py-2 text-sm"
                   />
                 </div>
               </div>
               
               <div>
-                <label className="block text-sm font-medium mb-1">Build Number *</label>
+                <label className="block text-sm font-medium mb-1">{tx("buildNumber")}</label>
                 <input
                   type="text"
                   placeholder="e.g., 16.0.4115.5"
                   value={newCu.buildNumber}
                   onChange={(e) => setNewCu({ ...newCu, buildNumber: e.target.value })}
-                  className="w-full border rounded-lg px-3 py-2"
+                  className="w-full rounded-md border bg-background px-3 py-2 text-sm"
                 />
               </div>
               
               <div>
-                <label className="block text-sm font-medium mb-1">Release Date *</label>
+                <label className="block text-sm font-medium mb-1">{tx("releaseDate2")}</label>
                 <input
                   type="date"
                   value={newCu.releaseDate}
                   onChange={(e) => setNewCu({ ...newCu, releaseDate: e.target.value })}
-                  className="w-full border rounded-lg px-3 py-2"
+                  className="w-full rounded-md border bg-background px-3 py-2 text-sm"
                 />
               </div>
               
               <div>
-                <label className="block text-sm font-medium mb-1">Download URL</label>
+                <label className="block text-sm font-medium mb-1">{tx("downloadUrl")}</label>
                 <input
                   type="text"
-                  placeholder="https://..."
+                  placeholder="https://" /* i18n-ignore */
                   value={newCu.downloadUrl}
                   onChange={(e) => setNewCu({ ...newCu, downloadUrl: e.target.value })}
-                  className="w-full border rounded-lg px-3 py-2"
+                  className="w-full rounded-md border bg-background px-3 py-2 text-sm"
                 />
               </div>
               
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium mb-1">KB Article</label>
+                  <label className="block text-sm font-medium mb-1">{tx("kbArticle")}</label>
                   <input
                     type="text"
-                    placeholder="KB5029503"
+                    placeholder={tx("kb5029503")}
                     value={newCu.kbArticle}
                     onChange={(e) => setNewCu({ ...newCu, kbArticle: e.target.value })}
-                    className="w-full border rounded-lg px-3 py-2"
+                    className="w-full rounded-md border bg-background px-3 py-2 text-sm"
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium mb-1">File Size (MB)</label>
+                  <label className="block text-sm font-medium mb-1">{tx("fileSizeMb")}</label>
                   <input
                     type="number"
                     value={newCu.fileSizeMb}
                     onChange={(e) => setNewCu({ ...newCu, fileSizeMb: parseInt(e.target.value) })}
-                    className="w-full border rounded-lg px-3 py-2"
+                    className="w-full rounded-md border bg-background px-3 py-2 text-sm"
                   />
                 </div>
               </div>
               
               <div>
-                <label className="block text-sm font-medium mb-1">SHA256 Hash</label>
+                <label className="block text-sm font-medium mb-1">{tx("sha256Hash")}</label>
                 <input
                   type="text"
-                  placeholder="(optional) for verification"
+                  placeholder={tx("optionalForVerification")}
                   value={newCu.fileHash}
                   onChange={(e) => setNewCu({ ...newCu, fileHash: e.target.value })}
-                  className="w-full border rounded-lg px-3 py-2"
+                  className="w-full rounded-md border bg-background px-3 py-2 text-sm"
                 />
               </div>
             </div>
@@ -633,14 +609,14 @@ export default function CuManagement({ getAuthHeaders }: CuManagementProps) {
                 onClick={() => setShowAddModal(false)}
                 className="px-4 py-2 text-muted-foreground hover:bg-muted rounded-lg"
               >
-                Cancel
+                {tx("cancel")}
               </button>
               <button
                 onClick={handleAddCu}
                 disabled={!newCu.buildNumber || !newCu.releaseDate}
-                className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50"
+                className="px-4 py-2 border bg-background rounded-md hover:bg-muted disabled:opacity-50"
               >
-                Add CU
+                {tx("addCu")}
               </button>
             </div>
           </div>
@@ -651,17 +627,17 @@ export default function CuManagement({ getAuthHeaders }: CuManagementProps) {
       {showDeployModal && selectedCu && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
           <div className="bg-card rounded-xl shadow-xl w-full max-w-lg p-6">
-            <h2 className="text-xl font-semibold mb-2">🚀 Deploy CU{selectedCu.cuNumber}</h2>
+            <h2 className="text-lg font-semibold mb-2">{tx("deployTitle", { cu: selectedCu.cuNumber })}</h2>
             <p className="text-muted-foreground mb-4">
-              SQL Server {selectedCu.version} - Build {selectedCu.buildNumber}
+              {tx('deployVersion', { version: selectedCu.version, build: selectedCu.buildNumber })}
             </p>
             
             <div className="mb-4">
-              <label className="block text-sm font-medium mb-2">Select Target Instances:</label>
+              <label className="block text-sm font-medium mb-2">{tx("selectTargetInstances")}</label>
               <div className="border rounded-lg max-h-60 overflow-y-auto">
                 {instances.length === 0 ? (
                   <div className="p-4 text-center text-muted-foreground">
-                    No SQL instances found. Add instances in the Instances tab first.
+                    {tx("noSqlInstancesFoundAddInstances")}
                   </div>
                 ) : (
                   instances.map((inst) => (
@@ -684,7 +660,7 @@ export default function CuManagement({ getAuthHeaders }: CuManagementProps) {
                       <div>
                         <div className="font-medium">{inst.hostname}</div>
                         <div className="text-sm text-muted-foreground">
-                          {inst.instanceName} • {inst.version || 'Version unknown'}
+                          {inst.instanceName} · {inst.version || tx('versionUnknown')}
                         </div>
                       </div>
                     </label>
@@ -699,17 +675,17 @@ export default function CuManagement({ getAuthHeaders }: CuManagementProps) {
                   onClick={() => setSelectedInstances(instances.map(i => i.id))}
                   className="text-sm text-blue-400 hover:underline"
                 >
-                  Select All
+                  {tx("selectAll")}
                 </button>
                 <span className="text-muted-foreground">|</span>
                 <button
                   onClick={() => setSelectedInstances([])}
                   className="text-sm text-blue-400 hover:underline"
                 >
-                  Clear
+                  {tx("clear")}
                 </button>
                 <span className="ml-auto text-sm text-muted-foreground">
-                  {selectedInstances.length} selected
+                  {tx('selectedCount', { count: selectedInstances.length })}
                 </span>
               </div>
             )}
@@ -719,14 +695,14 @@ export default function CuManagement({ getAuthHeaders }: CuManagementProps) {
                 onClick={() => setShowDeployModal(false)}
                 className="px-4 py-2 text-muted-foreground hover:bg-muted rounded-lg"
               >
-                Cancel
+                {tx("cancel")}
               </button>
               <button
                 onClick={handleDeploy}
                 disabled={selectedInstances.length === 0}
-                className="px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 disabled:opacity-50"
+                className="px-4 py-2 border bg-background rounded-md hover:bg-muted disabled:opacity-50"
               >
-                🚀 Deploy to {selectedInstances.length} Instance(s)
+                <Rocket className="inline h-4 w-4" aria-hidden="true" /> {tx('deployTo', { count: selectedInstances.length })}
               </button>
             </div>
           </div>

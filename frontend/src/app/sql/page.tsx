@@ -5,6 +5,11 @@ import { apiClient } from "@/lib/api-client";
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import CuManagement from './CuManagement';
+import { Database, Plus, RefreshCw, Settings2, Users } from 'lucide-react';
+import { toast } from 'sonner';
+import { useI18n } from "@/lib/i18n-context";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 
 
@@ -76,6 +81,8 @@ interface Group {
 type TabType = 'configs' | 'assignments' | 'instances' | 'updates';
 
 export default function SqlPage() {
+  const { t } = useI18n();
+  const tx = (key: string, vars?: Record<string, string | number>) => t(`sqlPage.${key}`, vars);
   const router = useRouter();
   const [activeTab, setActiveTab] = useTabParam<TabType>('configs', ['configs', 'assignments', 'instances', 'updates']);
   const [configs, setConfigs] = useState<MssqlConfig[]>([]);
@@ -157,7 +164,7 @@ export default function SqlPage() {
       setInstances(instancesData.instances || []);
       setGroups(groupsData?.groups || []);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unknown error');
+      setError(err instanceof Error ? err.message : tx('loadError'));
     } finally {
       setLoading(false);
     }
@@ -202,12 +209,12 @@ export default function SqlPage() {
       resetConfigForm();
       fetchData();
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Error creating config');
+      setError(err instanceof Error ? err.message : tx('createError'));
     }
   };
 
   const deleteConfig = async (id: string) => {
-    if (!confirm('Delete this SQL Server configuration?')) return;
+    if (!confirm(tx('confirmDeleteConfig'))) return;
     
     const token = getToken();
     if (!token) return;
@@ -218,7 +225,7 @@ export default function SqlPage() {
       if (!res) throw new Error('Failed to delete');
       fetchData();
     } catch (err) {
-      alert('Error deleting config');
+      setError(tx('deleteError'));
     }
   };
 
@@ -241,12 +248,12 @@ export default function SqlPage() {
       setAssignForm({ configId: '', groupId: '', saPassword: '' });
       fetchData();
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Error creating assignment');
+      setError(err instanceof Error ? err.message : tx('assignError'));
     }
   };
 
   const deleteAssignment = async (id: string) => {
-    if (!confirm('Delete this assignment?')) return;
+    if (!confirm(tx('confirmDeleteAssignment'))) return;
     
     const token = getToken();
     if (!token) return;
@@ -257,7 +264,7 @@ export default function SqlPage() {
       if (!res) throw new Error('Failed to delete');
       fetchData();
     } catch (err) {
-      alert('Error deleting assignment');
+      setError(tx('deleteError'));
     }
   };
 
@@ -272,10 +279,10 @@ export default function SqlPage() {
         throw new Error('Failed to trigger reconcile');
       }
 
-      alert(`Reconcile triggered! ${(data as any).jobsCreated || 0} jobs created.`);
+      toast.success(tx('reconciled', { count: (data as { jobsCreated?: number }).jobsCreated || 0 }));
       fetchData();
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Error triggering reconcile');
+      setError(err instanceof Error ? err.message : tx('reconcileError'));
     }
   };
 
@@ -324,62 +331,37 @@ export default function SqlPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-muted/50 flex items-center justify-center">
-        <div className="text-muted-foreground">Loading...</div>
+      <div className="p-6">
+        <PageHeader title={tx("title")} />
+        <p className="text-sm text-muted-foreground">{t("common.loading")}</p>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-muted/50">
-      {/* Header */}
-      <div className="bg-card shadow">
-        <div className="max-w-7xl mx-auto px-4 py-6">
-          <div className="flex items-center justify-between">
-            <div>
-              <h1 className="text-2xl font-bold text-foreground">🗄️ SQL Server Management</h1>
-              <p className="text-muted-foreground mt-1">Deploy and manage SQL Server across your fleet</p>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Tabs */}
-      <div className="max-w-7xl mx-auto px-4 mt-6">
-        <div className="border-b border-border">
-          <nav className="-mb-px flex space-x-8">
-            {[
-              { id: 'configs', label: 'Configurations', count: configs.length },
-              { id: 'assignments', label: 'Assignments', count: assignments.length },
-              { id: 'instances', label: 'Instances', count: instances.length },
-              { id: 'updates', label: '🔄 Updates', count: null }
-            ].map((tab) => (
-              <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id as TabType)}
-                className={`py-4 px-1 border-b-2 font-medium text-sm ${
-                  activeTab === tab.id
-                    ? 'border-blue-500 text-blue-400'
-                    : 'border-transparent text-muted-foreground hover:text-foreground hover:border-border'
-                }`}
-              >
-                {tab.label}
-                {tab.count !== null && (
-                  <span className={`ml-2 py-0.5 px-2 rounded-full text-xs ${
-                    activeTab === tab.id ? 'bg-blue-500/20 text-blue-400' : 'bg-muted text-muted-foreground'
-                  }`}>
-                    {tab.count}
-                  </span>
-                )}
-              </button>
+    <div className="p-6">
+      <PageHeader title={tx("title")} description={tx("pageDescription")} />
+      <div>
+        <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as TabType)}>
+          <TabsList variant="line">
+            {([
+              { id: 'configs', count: configs.length, icon: Settings2 },
+              { id: 'assignments', count: assignments.length, icon: Users },
+              { id: 'instances', count: instances.length, icon: Database },
+              { id: 'updates', count: null, icon: RefreshCw },
+            ] as const).map((tab) => (
+              <TabsTrigger key={tab.id} value={tab.id}>
+                <tab.icon aria-hidden="true" />{tx(`tabs.${tab.id}`)}
+                {tab.count !== null && <span className="text-muted-foreground">{tab.count}</span>}
+              </TabsTrigger>
             ))}
-          </nav>
-        </div>
+          </TabsList>
+        </Tabs>
 
         {/* Content */}
         <div className="mt-6 pb-12">
           {error && (
-            <div className="bg-red-500/10 border border-red-500/30 text-red-400 px-4 py-3 rounded mb-4">
+            <div role="alert" className="mb-4 text-sm text-red-500">
               {error}
             </div>
           )}
@@ -388,18 +370,18 @@ export default function SqlPage() {
           {activeTab === 'configs' && (
             <div>
               <div className="flex justify-between items-center mb-4">
-                <h2 className="text-lg font-medium">Deployment Profiles</h2>
+                <h2 className="text-lg font-medium">{tx("deploymentProfiles")}</h2>
                 <button
                   onClick={() => { resetConfigForm(); setShowConfigModal(true); }}
-                  className="bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700"
+                  className="border bg-background px-3 py-1.5 text-sm rounded-md hover:bg-muted"
                 >
-                  + New Config
+                  <Plus className="h-4 w-4" aria-hidden="true" />{tx('newConfig')}
                 </button>
               </div>
               
               <div className="grid gap-4">
                 {configs.map((config) => (
-                  <div key={config.id} className="bg-card rounded-lg shadow p-6">
+                  <div key={config.id} className="border-t border-foreground/25 pt-4">
                     <div className="flex justify-between items-start">
                       <div>
                         <div className="flex items-center gap-3">
@@ -419,31 +401,31 @@ export default function SqlPage() {
                         onClick={() => deleteConfig(config.id)}
                         className="text-red-400 hover:text-red-300 text-sm"
                       >
-                        Delete
+                        {tx("delete")}
                       </button>
                     </div>
                     
                     <div className="mt-4 grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
                       <div>
-                        <span className="text-muted-foreground">Instance:</span>
+                        <span className="text-muted-foreground">{tx("instance")}</span>
                         <span className="ml-2 font-mono">{config.instanceName}</span>
                       </div>
                       <div>
-                        <span className="text-muted-foreground">Port:</span>
+                        <span className="text-muted-foreground">{tx("port")}</span>
                         <span className="ml-2">{config.port}</span>
                       </div>
                       <div>
-                        <span className="text-muted-foreground">Memory:</span>
-                        <span className="ml-2">{config.maxMemoryMb ? `${config.maxMemoryMb} MB` : 'Auto'}</span>
+                        <span className="text-muted-foreground">{tx("memory")}</span>
+                        <span className="ml-2">{config.maxMemoryMb ? `${config.maxMemoryMb} MB` : tx('auto')}</span>
                       </div>
                       <div>
-                        <span className="text-muted-foreground">TempDB:</span>
-                        <span className="ml-2">{config.tempDbFileCount} files × {config.tempDbFileSizeMb} MB</span>
+                        <span className="text-muted-foreground">{tx("tempdb")}</span>
+                        <span className="ml-2">{tx('tempDbFiles', { count: config.tempDbFileCount, size: config.tempDbFileSizeMb })}</span>
                       </div>
                     </div>
 
                     <div className="mt-4 flex gap-2 text-xs">
-                      <span className="text-muted-foreground">Disk Layout:</span>
+                      <span className="text-muted-foreground">{tx("diskLayout")}</span>
                       {config.diskConfigs.map((d) => (
                         <span key={d.purpose} className="bg-muted px-2 py-1 rounded">
                           {d.driveLetter}: → {d.purpose}
@@ -452,14 +434,14 @@ export default function SqlPage() {
                     </div>
 
                     <div className="mt-3 text-xs text-muted-foreground">
-                      Features: {config.features.join(', ')} | Collation: {config.collation}
+                      {tx('featuresLine', { features: config.features.join(', '), collation: config.collation })}
                     </div>
                   </div>
                 ))}
                 
                 {configs.length === 0 && (
-                  <div className="bg-card rounded-lg shadow p-8 text-center text-muted-foreground">
-                    No configurations yet. Create one to get started.
+                  <div className="py-2 text-sm text-muted-foreground">
+                    {tx("noConfigurationsYetCreateOneTo")}
                   </div>
                 )}
               </div>
@@ -470,24 +452,24 @@ export default function SqlPage() {
           {activeTab === 'assignments' && (
             <div>
               <div className="flex justify-between items-center mb-4">
-                <h2 className="text-lg font-medium">Group Assignments</h2>
+                <h2 className="text-lg font-medium">{tx("groupAssignments")}</h2>
                 <button
                   onClick={() => setShowAssignModal(true)}
-                  className="bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700"
+                  className="border bg-background px-3 py-1.5 text-sm rounded-md hover:bg-muted"
                 >
-                  + Assign to Group
+                  <Plus className="h-4 w-4" aria-hidden="true" />{tx('assignToGroup')}
                 </button>
               </div>
               
-              <div className="bg-card rounded-lg shadow overflow-hidden">
+              <div className="overflow-hidden">
                 <table className="min-w-full divide-y divide-border">
                   <thead className="bg-muted/50">
                     <tr>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">Config</th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">Group</th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">Members</th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">Status</th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">Actions</th>
+                      <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">{tx("config")}</th>
+                      <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">{tx("group")}</th>
+                      <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">{tx("members")}</th>
+                      <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">{tx("status")}</th>
+                      <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">{tx("actions")}</th>
                     </tr>
                   </thead>
                   <tbody className="bg-card divide-y divide-border">
@@ -505,22 +487,22 @@ export default function SqlPage() {
                         <td className="px-6 py-4 font-medium">{a.groupName}</td>
                         <td className="px-6 py-4">
                           <div className="flex gap-2">
-                            <span className="bg-muted px-2 py-1 rounded text-xs">{a.memberCount} total</span>
+                            <span className="text-xs text-muted-foreground">{tx("membersTotal", { count: a.memberCount })}</span>
                             {a.installedCount > 0 && (
-                              <span className="bg-green-500/20 text-green-400 px-2 py-1 rounded text-xs">
-                                {a.installedCount} installed
+                              <span className="text-xs text-green-600 dark:text-green-500">
+                                {tx("installedCount", { count: a.installedCount })}
                               </span>
                             )}
                             {a.pendingCount > 0 && (
-                              <span className="bg-yellow-500/20 text-yellow-400 px-2 py-1 rounded text-xs">
-                                {a.pendingCount} pending
+                              <span className="text-xs text-amber-600 dark:text-amber-500">
+                                {tx("pendingCount", { count: a.pendingCount })}
                               </span>
                             )}
                           </div>
                         </td>
                         <td className="px-6 py-4">
-                          <span className={`px-2 py-1 rounded text-xs ${a.enabled ? 'bg-green-500/20 text-green-400' : 'bg-muted text-foreground'}`}>
-                            {a.enabled ? 'Enabled' : 'Disabled'}
+                          <span className={a.enabled ? 'text-green-600 dark:text-green-500' : 'text-muted-foreground'}>
+                            {a.enabled ? tx('enabled') : tx('disabled')}
                           </span>
                         </td>
                         <td className="px-6 py-4">
@@ -529,13 +511,13 @@ export default function SqlPage() {
                               onClick={() => triggerReconcile(a.id)}
                               className="text-blue-400 hover:text-blue-300 text-sm font-medium"
                             >
-                              Deploy
+                              {tx("deploy")}
                             </button>
                             <button
                               onClick={() => deleteAssignment(a.id)}
                               className="text-red-400 hover:text-red-300 text-sm"
                             >
-                              Delete
+                              {tx("delete")}
                             </button>
                           </div>
                         </td>
@@ -546,7 +528,7 @@ export default function SqlPage() {
                 
                 {assignments.length === 0 && (
                   <div className="p-8 text-center text-muted-foreground">
-                    No assignments yet. Assign a config to a group to deploy SQL Server.
+                    {tx("noAssignmentsYetAssignAConfig")}
                   </div>
                 )}
               </div>
@@ -557,24 +539,24 @@ export default function SqlPage() {
           {activeTab === 'instances' && (
             <div>
               <div className="flex justify-between items-center mb-4">
-                <h2 className="text-lg font-medium">Installed Instances</h2>
+                <h2 className="text-lg font-medium">{tx("installedInstances")}</h2>
                 <button
                   onClick={fetchData}
                   className="text-blue-400 hover:text-blue-300 text-sm"
                 >
-                  ↻ Refresh
+                  <RefreshCw className="inline h-3.5 w-3.5" aria-hidden="true" /> {t('common.refresh')}
                 </button>
               </div>
               
-              <div className="bg-card rounded-lg shadow overflow-hidden">
+              <div className="overflow-hidden">
                 <table className="min-w-full divide-y divide-border">
                   <thead className="bg-muted/50">
                     <tr>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">Node</th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">Instance</th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">Version</th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">Status</th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">Paths</th>
+                      <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">{tx("node")}</th>
+                      <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">{tx("instance2")}</th>
+                      <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">{tx("version")}</th>
+                      <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">{tx("status")}</th>
+                      <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">{tx("paths")}</th>
                     </tr>
                   </thead>
                   <tbody className="bg-card divide-y divide-border">
@@ -594,9 +576,9 @@ export default function SqlPage() {
                           </span>
                         </td>
                         <td className="px-6 py-4 text-xs text-muted-foreground">
-                          {inst.dataPath && <div>Data: {inst.dataPath}</div>}
-                          {inst.logPath && <div>Log: {inst.logPath}</div>}
-                          {inst.tempDbPath && <div>TempDB: {inst.tempDbPath}</div>}
+                          {inst.dataPath && <div>{tx('pathData', { path: inst.dataPath })}</div>}
+                          {inst.logPath && <div>{tx('pathLog', { path: inst.logPath })}</div>}
+                          {inst.tempDbPath && <div>{tx('pathTempDb', { path: inst.tempDbPath })}</div>}
                         </td>
                       </tr>
                     ))}
@@ -605,7 +587,7 @@ export default function SqlPage() {
                 
                 {instances.length === 0 && (
                   <div className="p-8 text-center text-muted-foreground">
-                    No SQL Server instances installed yet.
+                    {tx("noSqlServerInstancesInstalledYet")}
                   </div>
                 )}
               </div>
@@ -625,75 +607,75 @@ export default function SqlPage() {
           <div className="bg-card rounded-lg shadow-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto m-4">
             <div className="p-6">
               <h2 className="text-xl font-bold mb-4">
-                {editingConfig ? 'Edit Configuration' : 'New SQL Server Configuration'}
+                {editingConfig ? tx('editConfig') : tx('newConfigTitle')}
               </h2>
               
               <div className="space-y-4">
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-sm font-medium text-foreground mb-1">Name *</label>
+                    <label className="block text-sm font-medium text-foreground mb-1">{tx("name")}</label>
                     <input
                       type="text"
                       value={configForm.name}
                       onChange={(e) => setConfigForm({...configForm, name: e.target.value})}
                       className="w-full border rounded-md px-3 py-2"
-                      placeholder="e.g. Production Standard 2022"
+                      placeholder={tx("eGProductionStandard2022")}
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-foreground mb-1">Instance Name</label>
+                    <label className="block text-sm font-medium text-foreground mb-1">{tx("instanceName")}</label>
                     <input
                       type="text"
                       value={configForm.instanceName}
                       onChange={(e) => setConfigForm({...configForm, instanceName: e.target.value})}
                       className="w-full border rounded-md px-3 py-2"
-                      placeholder="MSSQLSERVER"
+                      placeholder={tx("mssqlserver")}
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-foreground mb-1">Description</label>
+                  <label className="block text-sm font-medium text-foreground mb-1">{tx("description")}</label>
                   <input
                     type="text"
                     value={configForm.description}
                     onChange={(e) => setConfigForm({...configForm, description: e.target.value})}
                     className="w-full border rounded-md px-3 py-2"
-                    placeholder="Optional description"
+                    placeholder={tx("optionalDescription")}
                   />
                 </div>
 
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-sm font-medium text-foreground mb-1">Version</label>
+                    <label className="block text-sm font-medium text-foreground mb-1">{tx("version")}</label>
                     <select
                       value={configForm.version}
                       onChange={(e) => setConfigForm({...configForm, version: e.target.value})}
                       className="w-full border rounded-md px-3 py-2"
                     >
-                      <option value="2019">SQL Server 2019</option>
-                      <option value="2022">SQL Server 2022</option>
-                      <option value="2025">SQL Server 2025</option>
+                      <option value="2019">{tx("sqlServer2019")}</option>
+                      <option value="2022">{tx("sqlServer2022")}</option>
+                      <option value="2025">{tx("sqlServer2025")}</option>
                     </select>
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-foreground mb-1">Edition</label>
+                    <label className="block text-sm font-medium text-foreground mb-1">{tx("edition")}</label>
                     <select
                       value={configForm.edition}
                       onChange={(e) => setConfigForm({...configForm, edition: e.target.value})}
                       className="w-full border rounded-md px-3 py-2"
                     >
-                      <option value="developer">Developer</option>
-                      <option value="express">Express</option>
-                      <option value="standard">Standard</option>
-                      <option value="enterprise">Enterprise</option>
+                      <option value="developer">{tx("developer")}</option>
+                      <option value="express">{tx("express")}</option>
+                      <option value="standard">{tx("standard")}</option>
+                      <option value="enterprise">{tx("enterprise")}</option>
                     </select>
                   </div>
                 </div>
 
                 <div className="grid grid-cols-3 gap-4">
                   <div>
-                    <label className="block text-sm font-medium text-foreground mb-1">Port</label>
+                    <label className="block text-sm font-medium text-foreground mb-1">{tx("port2")}</label>
                     <input
                       type="number"
                       value={configForm.port}
@@ -702,17 +684,17 @@ export default function SqlPage() {
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-foreground mb-1">Max Memory (MB)</label>
+                    <label className="block text-sm font-medium text-foreground mb-1">{tx("maxMemoryMb")}</label>
                     <input
                       type="number"
                       value={configForm.maxMemoryMb || ''}
                       onChange={(e) => setConfigForm({...configForm, maxMemoryMb: e.target.value ? parseInt(e.target.value) : 0})}
                       className="w-full border rounded-md px-3 py-2"
-                      placeholder="Auto"
+                      placeholder={tx("auto")}
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-foreground mb-1">Collation</label>
+                    <label className="block text-sm font-medium text-foreground mb-1">{tx("collation")}</label>
                     <input
                       type="text"
                       value={configForm.collation}
@@ -724,7 +706,7 @@ export default function SqlPage() {
 
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-sm font-medium text-foreground mb-1">TempDB Files</label>
+                    <label className="block text-sm font-medium text-foreground mb-1">{tx("tempdbFiles")}</label>
                     <input
                       type="number"
                       value={configForm.tempDbFileCount}
@@ -733,7 +715,7 @@ export default function SqlPage() {
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-foreground mb-1">TempDB Size (MB)</label>
+                    <label className="block text-sm font-medium text-foreground mb-1">{tx("tempdbSizeMb")}</label>
                     <input
                       type="number"
                       value={configForm.tempDbFileSizeMb}
@@ -744,14 +726,14 @@ export default function SqlPage() {
                 </div>
 
                 <div className="border-t pt-4 mt-4">
-                  <h3 className="font-medium mb-2">Disk Layout</h3>
+                  <h3 className="font-medium mb-2">{tx("diskLayout2")}</h3>
                   <div className="grid grid-cols-3 gap-4 text-sm">
                     {configForm.diskConfigs.map((disk, idx) => (
                       <div key={disk.purpose} className="border rounded p-3">
                         <div className="font-medium capitalize mb-2">{disk.purpose}</div>
                         <div className="space-y-2">
                           <div>
-                            <label className="text-xs text-muted-foreground">Drive Letter</label>
+                            <label className="text-xs text-muted-foreground">{tx("driveLetter")}</label>
                             <input
                               type="text"
                               value={disk.driveLetter}
@@ -765,7 +747,7 @@ export default function SqlPage() {
                             />
                           </div>
                           <div>
-                            <label className="text-xs text-muted-foreground">Folder</label>
+                            <label className="text-xs text-muted-foreground">{tx("folder")}</label>
                             <input
                               type="text"
                               value={disk.folder}
@@ -791,7 +773,7 @@ export default function SqlPage() {
                     onChange={(e) => setConfigForm({...configForm, includeSsms: e.target.checked})}
                     className="mr-2"
                   />
-                  <label htmlFor="includeSsms" className="text-sm">Install SQL Server Management Studio (SSMS)</label>
+                  <label htmlFor="includeSsms" className="text-sm">{tx("installSqlServerManagementStudioSsms")}</label>
                 </div>
               </div>
 
@@ -800,14 +782,14 @@ export default function SqlPage() {
                   onClick={() => { setShowConfigModal(false); resetConfigForm(); }}
                   className="px-4 py-2 border rounded-md hover:bg-muted/50"
                 >
-                  Cancel
+                  {tx("cancel")}
                 </button>
                 <button
                   onClick={createConfig}
                   disabled={!configForm.name}
                   className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50"
                 >
-                  Create Config
+                  {tx("createConfig")}
                 </button>
               </div>
             </div>
@@ -820,17 +802,17 @@ export default function SqlPage() {
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
           <div className="bg-card rounded-lg shadow-xl max-w-md w-full m-4">
             <div className="p-6">
-              <h2 className="text-xl font-bold mb-4">Assign Config to Group</h2>
+              <h2 className="text-xl font-bold mb-4">{tx("assignConfigToGroup")}</h2>
               
               <div className="space-y-4">
                 <div>
-                  <label className="block text-sm font-medium text-foreground mb-1">Configuration *</label>
+                  <label className="block text-sm font-medium text-foreground mb-1">{tx("configuration")}</label>
                   <select
                     value={assignForm.configId}
                     onChange={(e) => setAssignForm({...assignForm, configId: e.target.value})}
                     className="w-full border rounded-md px-3 py-2"
                   >
-                    <option value="">Select a config...</option>
+                    <option value="">{tx("selectAConfig")}</option>
                     {configs.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name} ({c.edition} {c.version})
@@ -840,31 +822,31 @@ export default function SqlPage() {
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-foreground mb-1">Group *</label>
+                  <label className="block text-sm font-medium text-foreground mb-1">{tx("group2")}</label>
                   <select
                     value={assignForm.groupId}
                     onChange={(e) => setAssignForm({...assignForm, groupId: e.target.value})}
                     className="w-full border rounded-md px-3 py-2"
                   >
-                    <option value="">Select a group...</option>
+                    <option value="">{tx("selectAGroup")}</option>
                     {groups.map((g) => (
                       <option key={g.id} value={g.id}>
-                        {g.name} {g.memberCount !== undefined ? `(${g.memberCount} members)` : ''}
+                        {g.name} {g.memberCount !== undefined ? `(${tx('membersCount', { count: g.memberCount })})` : ''}
                       </option>
                     ))}
                   </select>
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-foreground mb-1">SA Password *</label>
+                  <label className="block text-sm font-medium text-foreground mb-1">{tx("saPassword")}</label>
                   <input
                     type="password"
                     value={assignForm.saPassword}
                     onChange={(e) => setAssignForm({...assignForm, saPassword: e.target.value})}
                     className="w-full border rounded-md px-3 py-2"
-                    placeholder="SQL Server SA password"
+                    placeholder={tx("sqlServerSaPassword")}
                   />
-                  <p className="text-xs text-muted-foreground mt-1">Password for the SQL Server SA account</p>
+                  <p className="text-xs text-muted-foreground mt-1">{tx("passwordForTheSqlServerSa")}</p>
                 </div>
               </div>
 
@@ -873,14 +855,14 @@ export default function SqlPage() {
                   onClick={() => { setShowAssignModal(false); setAssignForm({ configId: '', groupId: '', saPassword: '' }); }}
                   className="px-4 py-2 border rounded-md hover:bg-muted/50"
                 >
-                  Cancel
+                  {tx("cancel")}
                 </button>
                 <button
                   onClick={createAssignment}
                   disabled={!assignForm.configId || !assignForm.groupId || !assignForm.saPassword}
                   className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50"
                 >
-                  Create Assignment
+                  {tx("createAssignment")}
                 </button>
               </div>
             </div>
