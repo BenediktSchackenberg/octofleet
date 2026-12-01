@@ -2782,7 +2782,8 @@
     "rotationHint": "With Docker Compose, Docker rotates the log files (LOG_MAX_SIZE, LOG_MAX_FILE in .env; default 5 files of 20 MB per container). Without Docker, the service manager handles it – the systemd journal rotates by its own limits (journald.conf).",
     "saved": "Logging setting saved – applied now",
     "saveFailed": "The logging setting could not be saved",
-    "saving": "Saving..."
+    "saving": "Saving...",
+    "settingsTitle": "Backend log"
   },
   "reboot": {
     "button": "Reboot",

@@ -96,6 +96,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Audit** (`/audit`): the filter row and the table are no longer wrapped in cards, actions are coloured text instead of badges, empty and loading are one line.
 - **Fleet updates** (`/patches/updates`): the seven count tiles became line tabs with an icon and the count (the tab is the filter, as before in the URL; *Security* and *Search failed* turn red when they have nodes); no frame around the table, empty is one line.
 - **Linux approval rules** (`/patches/linux-rules`): the four totals are a fact group instead of tiles, the hints are one line with an icon instead of coloured boxes, the hourglass emoji is a spinner icon, actions, *expedite* and paused rings are coloured text instead of badges, the releases a list, the tables without frames.
+- **Logging** (`/settings/logging`): a section on the page margin instead of a centred box on a fixed dark page, the component levels in the shared table, theme colours, the shared button.
 - **Discovered systems** (`/discovered-systems`): the page showed the old top navigation inside the app and hard-coded English texts. Now the list form of the style guide: the states as line tabs with their counts (the tab is the filter, `?status=` in the URL), the shared table with the hardware column, small outline actions, paging, every text in en/de/es.
 
 ## [0.9.1] - 2026-11-30

@@ -2782,7 +2782,8 @@
     "rotationHint": "Con Docker Compose, Docker rota los archivos de registro (LOG_MAX_SIZE, LOG_MAX_FILE en .env; por defecto 5 archivos de 20 MB por contenedor). Sin Docker se encarga el gestor de servicios – el diario de systemd rota según sus propios límites (journald.conf).",
     "saved": "Configuración de registro guardada – aplicada ya",
     "saveFailed": "No se pudo guardar la configuración de registro",
-    "saving": "Guardando..."
+    "saving": "Guardando...",
+    "settingsTitle": "Registro del backend"
   },
   "reboot": {
     "button": "Reiniciar",
