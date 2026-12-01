@@ -55,8 +55,8 @@ export function InstallOutcomes({ nodeId, refreshKey = 0 }: { nodeId: string; re
             <TableHead className={UPDATE_COLS.select} />
             <TableHead className={UPDATE_COLS.kb}>KB{/* i18n-ignore */}</TableHead>
             <TableHead>{t("installOutcomes.result")}</TableHead>
-            <TableHead className={UPDATE_COLS.date}>{t("installOutcomes.when")}</TableHead>
-            <TableHead className={UPDATE_COLS.status}>{t("installOutcomes.job")}</TableHead>
+            <TableHead className="w-52">{t("installOutcomes.when")}</TableHead>
+            <TableHead className="w-28">{t("installOutcomes.job")}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -71,7 +71,7 @@ export function InstallOutcomes({ nodeId, refreshKey = 0 }: { nodeId: string; re
                 {o.outcome === "failed" && o.hresult && <span className="ml-2 font-mono text-xs text-muted-foreground">{o.hresult}</span>}
                 {o.outcome === "failed" && o.hint && <span className="ml-2 text-xs text-muted-foreground">{o.hint}</span>}
               </TableCell>
-              <TableCell className="text-muted-foreground">{formatDateTime(o.recorded_at)}</TableCell>
+              <TableCell className="whitespace-nowrap text-muted-foreground">{formatDateTime(o.recorded_at)}</TableCell>
               <TableCell>
                 {o.job_id ? <Link className="text-primary hover:underline" href={`/jobs/${o.job_id}`}>{t("installOutcomes.openJob")}</Link> : "-"}
               </TableCell>
