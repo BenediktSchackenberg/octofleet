@@ -3471,7 +3471,10 @@
     "trend": "Evolución del cumplimiento (30 días)",
     "baselines": "Líneas base",
     "noBaselines": "Todavía no hay líneas base. Cree una para empezar.",
-    "evaluate": "Evaluar"
+    "evaluate": "Evaluar",
+    "description": "Líneas base de configuración, cuántos nodos las cumplen y dónde se desvían.",
+    "allOpen": "Todas las desviaciones abiertas",
+    "baselinesCount": "Líneas base ({count})"
   },
   "complianceDrift": {
     "title": "Desviaciones",

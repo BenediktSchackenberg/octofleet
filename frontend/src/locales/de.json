@@ -3471,7 +3471,10 @@
     "trend": "Compliance-Verlauf (30 Tage)",
     "baselines": "Baselines",
     "noBaselines": "Noch keine Baselines. Erstellen Sie eine, um zu beginnen.",
-    "evaluate": "Auswerten"
+    "evaluate": "Auswerten",
+    "description": "Konfigurations-Baselines, wie viele Nodes ihnen folgen und wo sie abweichen.",
+    "allOpen": "Alle offenen Abweichungen",
+    "baselinesCount": "Baselines ({count})"
   },
   "complianceDrift": {
     "title": "Abweichungen",

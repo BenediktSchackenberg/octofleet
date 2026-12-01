@@ -3471,7 +3471,10 @@
     "trend": "Compliance trend (30 days)",
     "baselines": "Baselines",
     "noBaselines": "No baselines yet. Create one to get started.",
-    "evaluate": "Evaluate"
+    "evaluate": "Evaluate",
+    "description": "Configuration baselines, how many nodes follow them and where they drift.",
+    "allOpen": "All open drifts",
+    "baselinesCount": "Baselines ({count})"
   },
   "complianceDrift": {
     "title": "Drift events",
