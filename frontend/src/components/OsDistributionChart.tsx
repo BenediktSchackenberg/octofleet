@@ -5,6 +5,7 @@ import { apiClient } from "@/lib/api-client";
 
 import { useEffect, useState } from "react";
 import { PieChart, Pie, Cell, ResponsiveContainer, Legend, Tooltip } from "recharts";
+import { chartTooltip } from "@/lib/chart-theme";
 
 
 
@@ -92,7 +93,7 @@ export function OsDistributionChart({ showVersions = false }: { showVersions?: b
             </Pie>
             <Tooltip 
               formatter={(value) => [`${value} nodes`, "Count"]}
-              contentStyle={{ backgroundColor: "#1a1a1a", border: "1px solid #333" }}
+              {...chartTooltip}
             />
           </PieChart>
         </ResponsiveContainer>

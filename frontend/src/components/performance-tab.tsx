@@ -22,6 +22,7 @@ import {
   Area,
   ComposedChart,
 } from "recharts";
+import { chartTooltip } from "@/lib/chart-theme";
 import { RefreshCw, Cpu, MemoryStick, HardDrive, Network, Wifi, WifiOff, Play, Pause, Trash2, Search, BarChart3, ScrollText, Cog, Bot, Zap, Check, Copy } from "lucide-react";
 import { INLINE_ICON } from "@/components/ui/inline-icon";
 import { API_BASE } from '@/lib/api-config';
@@ -553,7 +554,7 @@ export function PerformanceTab({ nodeId, highlight, overviewExtra, eventLog = tr
                       />
                       <YAxis domain={[0, 100]} tick={{ fontSize: 10 }} />
                       <Tooltip
-                        contentStyle={{ backgroundColor: "hsl(var(--background))", border: "1px solid hsl(var(--border))" }}
+                        {...chartTooltip}
                         formatter={(value: number | undefined) => value !== undefined ? `${value.toFixed(1)}%` : ""}
                       />
                       <Area type="monotone" dataKey="cpu" name="CPU" stroke="#3b82f6" fill="#3b82f6" fillOpacity={0.3} isAnimationActive={false} />

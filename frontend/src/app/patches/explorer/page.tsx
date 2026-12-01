@@ -11,6 +11,7 @@ import {
   TreePine, Circle, Server, Bug, Clock, Wifi, WifiOff, History,
 } from 'lucide-react';
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from 'recharts';
+import { chartTooltip } from "@/lib/chart-theme";
 import { formatDate, formatDateTime, formatLocalDate } from "@/lib/format";
 
 // ─── Types ───────────────────────────────────────────────────────────
@@ -1244,7 +1245,7 @@ function WelcomePanel({ stats }: { stats: StatsData | null }) {
                 <Pie data={chartData} cx="50%" cy="50%" innerRadius={40} outerRadius={65} dataKey="value" paddingAngle={2}>
                   {chartData.map((entry, i) => <Cell key={i} fill={entry.color} />)}
                 </Pie>
-                <Tooltip contentStyle={{ background: '#18181b', border: '1px solid #3f3f46', borderRadius: '8px', fontSize: '12px' }} />
+                <Tooltip {...chartTooltip} />
               </PieChart>
             </ResponsiveContainer>
           </div>
@@ -1295,7 +1296,7 @@ function GroupDetail({ group, nodes, onSelectNode }: { group: OsGroup; nodes: No
               <Pie data={statusData} cx="50%" cy="50%" innerRadius={25} outerRadius={45} dataKey="value" paddingAngle={3}>
                 {statusData.map((entry, i) => <Cell key={i} fill={entry.color} />)}
               </Pie>
-              <Tooltip contentStyle={{ background: '#18181b', border: '1px solid #3f3f46', borderRadius: '8px', fontSize: '12px' }} />
+              <Tooltip {...chartTooltip} />
             </PieChart>
           </ResponsiveContainer>
         </div>
