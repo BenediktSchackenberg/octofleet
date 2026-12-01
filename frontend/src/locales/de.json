@@ -2596,6 +2596,30 @@
       "7": "So"
     }
   },
+  "patchCatalog": {
+    "pick": "Wähle ein Update unter",
+    "toPatches": "Patches",
+    "notFound": "Update nicht gefunden.",
+    "back": "Patches",
+    "detailsTitle": "Update",
+    "patchGroup": "Details",
+    "state": "Zustand",
+    "severity": "Schweregrad",
+    "category": "Kategorie",
+    "released": "Veröffentlicht",
+    "approvedBy": "Freigegeben von",
+    "states": {
+      "approved": "Freigegeben",
+      "excluded": "Ausgeschlossen",
+      "pending": "Wartet auf Freigabe"
+    },
+    "nodesTitle": "Nodes ({count})",
+    "noNodes": "Kein Node braucht dieses Update.",
+    "node": "Node",
+    "detected": "Gefunden",
+    "installed": "Installiert",
+    "error": "Fehler"
+  },
   "widgets": {
     "loadFailed": "Laden fehlgeschlagen",
     "export": {

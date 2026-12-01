@@ -2596,6 +2596,30 @@
       "7": "Sun"
     }
   },
+  "patchCatalog": {
+    "pick": "Choose an update in",
+    "toPatches": "Patches",
+    "notFound": "Update not found.",
+    "back": "Patches",
+    "detailsTitle": "Update",
+    "patchGroup": "Details",
+    "state": "State",
+    "severity": "Severity",
+    "category": "Category",
+    "released": "Released",
+    "approvedBy": "Approved by",
+    "states": {
+      "approved": "Approved",
+      "excluded": "Excluded",
+      "pending": "Waiting for approval"
+    },
+    "nodesTitle": "Nodes ({count})",
+    "noNodes": "No node needs this update.",
+    "node": "Node",
+    "detected": "Found",
+    "installed": "Installed",
+    "error": "Error"
+  },
   "widgets": {
     "loadFailed": "Failed to load",
     "export": {

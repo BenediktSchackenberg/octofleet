@@ -2596,6 +2596,30 @@
       "7": "dom"
     }
   },
+  "patchCatalog": {
+    "pick": "Elige una actualización en",
+    "toPatches": "Parches",
+    "notFound": "Actualización no encontrada.",
+    "back": "Parches",
+    "detailsTitle": "Actualización",
+    "patchGroup": "Detalles",
+    "state": "Estado",
+    "severity": "Gravedad",
+    "category": "Categoría",
+    "released": "Publicada",
+    "approvedBy": "Aprobada por",
+    "states": {
+      "approved": "Aprobada",
+      "excluded": "Excluida",
+      "pending": "Pendiente de aprobación"
+    },
+    "nodesTitle": "Nodos ({count})",
+    "noNodes": "Ningún nodo necesita esta actualización.",
+    "node": "Nodo",
+    "detected": "Detectada",
+    "installed": "Instalada",
+    "error": "Error"
+  },
   "widgets": {
     "loadFailed": "Error al cargar",
     "export": {
