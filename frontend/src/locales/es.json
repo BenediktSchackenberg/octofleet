@@ -1695,6 +1695,30 @@
     "ignore": "Ignorar",
     "confirmDelete": "¿Quitar {mac} de la lista de sistemas detectados?"
   },
+  "softwareCompare": {
+    "title": "Comparar software",
+    "description": "Qué versiones de una aplicación están instaladas en qué nodos.",
+    "loadError": "No se pudieron comparar las versiones.",
+    "searchPlaceholder": "Nombre de la aplicación, p. ej. Chrome, Office, Python",
+    "searchLabel": "Nombre de la aplicación",
+    "compare": "Comparar",
+    "resultTitle": "Versiones de \"{name}\"",
+    "noMatch": "Ningún nodo tiene una aplicación cuyo nombre contenga \"{name}\".",
+    "severalVersions": "{count} versiones distintas instaladas - conviene unificar en la más reciente.",
+    "versionsGroup": "Nodos por versión",
+    "fleetGroup": "Flota",
+    "nodes": "Nodos",
+    "versionCount": "Versiones",
+    "moreVersions": "Más versiones",
+    "hostname": "Nodo",
+    "application": "Aplicación",
+    "version": "Versión",
+    "publisher": "Editor",
+    "topTitle": "Instalado en más nodos",
+    "noSoftware": "Todavía no hay inventario de software.",
+    "compareThis": "Comparar las versiones de esta aplicación",
+    "unknownVersion": "Desconocida"
+  },
   "widgets": {
     "loadFailed": "Error al cargar",
     "export": {

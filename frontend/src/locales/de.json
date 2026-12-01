@@ -1695,6 +1695,30 @@
     "ignore": "Ignorieren",
     "confirmDelete": "{mac} aus der Liste der erkannten Systeme entfernen?"
   },
+  "softwareCompare": {
+    "title": "Software-Vergleich",
+    "description": "Welche Versionen einer Anwendung auf welchen Nodes installiert sind.",
+    "loadError": "Die Versionen konnten nicht verglichen werden.",
+    "searchPlaceholder": "Name der Anwendung, z. B. Chrome, Office, Python",
+    "searchLabel": "Name der Anwendung",
+    "compare": "Vergleichen",
+    "resultTitle": "Versionen von \"{name}\"",
+    "noMatch": "Kein Node hat eine Anwendung, deren Name \"{name}\" enthält.",
+    "severalVersions": "{count} verschiedene Versionen installiert - eine einheitliche, neueste Version wäre besser.",
+    "versionsGroup": "Nodes je Version",
+    "fleetGroup": "Flotte",
+    "nodes": "Nodes",
+    "versionCount": "Versionen",
+    "moreVersions": "Weitere Versionen",
+    "hostname": "Node",
+    "application": "Anwendung",
+    "version": "Version",
+    "publisher": "Hersteller",
+    "topTitle": "Auf den meisten Nodes installiert",
+    "noSoftware": "Noch kein Software-Inventar.",
+    "compareThis": "Die Versionen dieser Anwendung vergleichen",
+    "unknownVersion": "Unbekannt"
+  },
   "widgets": {
     "loadFailed": "Laden fehlgeschlagen",
     "export": {

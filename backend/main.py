@@ -1574,64 +1574,54 @@ async def get_eventlog_trends(days: int = Query(7, ge=1, le=90), db: asyncpg.Poo
 # ============================================================================
 
 @app.get("/api/v1/software/compare", dependencies=[Depends(require_user_permission("nodes:read"))])
-async def compare_software(software_name: str = None, db: asyncpg.Pool = Depends(get_db)):
-    """Compare software versions across nodes"""
+async def compare_software(
+    software_name: Optional[str] = None,
+    limit: int = Query(200, ge=1, le=1000),
+    offset: int = Query(0, ge=0),
+    db: asyncpg.Pool = Depends(get_db),
+):
+    """Without `software_name`: the 50 applications installed on the most nodes. With it: the
+    versions of the applications whose name contains it (case-insensitive, `%`/`_` literal) - the
+    count of nodes per version and in total, and one page of node rows (`limit`/`offset`), so a
+    common name on 10,000 nodes does not send every row."""
     async with db.acquire() as conn:
-        if software_name:
-            # Find specific software across all nodes
-            rows = await conn.fetch("""
-                SELECT 
-                    n.id as node_id,
-                    n.hostname,
-                    s.name,
-                    s.version,
-                    s.publisher
-                FROM nodes n
-                JOIN software_current s ON n.id = s.node_id
-                WHERE LOWER(s.name) LIKE $1
-                ORDER BY s.name, n.hostname
-            """, f"%{software_name.lower()}%")
-            
-            results = []
-            for row in rows:
-                results.append({
+        if software_name is not None:
+            name = software_name.strip()
+            if not name:
+                raise HTTPException(status_code=400, detail="software_name must not be empty")
+            pattern = "%" + name.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+            match = "FROM software_current s JOIN nodes n ON n.id = s.node_id WHERE LOWER(s.name) LIKE $1 ESCAPE '\\'"
+            versions = await conn.fetch(f"""
+                SELECT COALESCE(NULLIF(s.version, ''), 'Unknown') AS version, COUNT(DISTINCT s.node_id) AS nodes
+                {match} GROUP BY 1 ORDER BY 2 DESC, 1""", pattern)
+            totals = await conn.fetchrow(f"SELECT COUNT(DISTINCT s.node_id) AS nodes, COUNT(*) AS rows {match}", pattern)
+            rows = await conn.fetch(f"""
+                SELECT n.id AS node_id, n.hostname, s.name, s.version, s.publisher
+                {match} ORDER BY s.name, n.hostname, s.version LIMIT $2 OFFSET $3""", pattern, limit, offset)
+            return {
+                "software": name,
+                "totalNodes": totals["nodes"],
+                "totalRows": totals["rows"],
+                "versions": [{"version": v["version"], "nodes": v["nodes"]} for v in versions],
+                "results": [{
                     "nodeId": str(row["node_id"]),
                     "hostname": row["hostname"],
                     "name": row["name"],
                     "version": row["version"],
-                    "publisher": row["publisher"]
-                })
-            
-            # Group by version
-            versions = {}
-            for r in results:
-                v = r["version"] or "Unknown"
-                if v not in versions:
-                    versions[v] = []
-                versions[v].append({"nodeId": r["nodeId"], "hostname": r["hostname"]})
-            
-            return {
-                "software": software_name,
-                "totalNodes": len(set(r["nodeId"] for r in results)),
-                "versions": versions,
-                "results": results
+                    "publisher": row["publisher"],
+                } for row in rows],
+                "limit": limit,
+                "offset": offset,
             }
-        else:
-            # Get top installed software
-            rows = await conn.fetch("""
-                SELECT 
-                    name,
-                    COUNT(DISTINCT node_id) as node_count
-                FROM software_current
-                WHERE name IS NOT NULL AND name != ''
-                GROUP BY name
-                ORDER BY node_count DESC, name
-                LIMIT 50
-            """)
-            
-            return {
-                "topSoftware": [{"name": r["name"], "count": r["node_count"]} for r in rows]
-            }
+        rows = await conn.fetch("""
+            SELECT name, COUNT(DISTINCT node_id) AS node_count
+            FROM software_current
+            WHERE name IS NOT NULL AND name != ''
+            GROUP BY name
+            ORDER BY node_count DESC, name
+            LIMIT 50
+        """)
+        return {"topSoftware": [{"name": r["name"], "count": r["node_count"]} for r in rows]}
 
 
 # ============================================================================
