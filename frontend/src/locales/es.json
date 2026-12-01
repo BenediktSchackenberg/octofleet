@@ -1922,6 +1922,33 @@
     "history": "Contraseñas anteriores bloqueadas (0-10)",
     "save": "Guardar directiva"
   },
+  "vulnMappings": {
+    "title": "Correspondencia de vulnerabilidades",
+    "description": "Las aplicaciones se comparan con NVD mediante nombres CPE con versión; los paquetes de Ubuntu, Debian y Alpine usan datos OSV de su distribución cuando el agente informa el paquete de origen.",
+    "noPermission": "No puedes cambiar las asignaciones CPE.",
+    "startScan": "Iniciar análisis de vulnerabilidades",
+    "showChecked": "Mostrar también el software comprobado",
+    "countAll": "{count} versiones de software en el inventario",
+    "countNotChecked": "{count} versiones de software sin comprobar",
+    "software": "Software",
+    "publisher": "Editor",
+    "state": "Estado",
+    "mapping": "Asignación CPE",
+    "unknown": "desconocido",
+    "notChecked": "Sin comprobar",
+    "linuxHint": "Las asignaciones CPE se aplican a aplicaciones de Windows; los paquetes de Linux se comparan por la distribución y el paquete de origen del agente.",
+    "vendorFor": "Proveedor CPE de {name}",
+    "productFor": "Producto CPE de {name}",
+    "vendor": "Proveedor CPE",
+    "product": "Producto CPE",
+    "save": "Guardar",
+    "skip": "Omitir",
+    "loadError": "No se pudo cargar el estado de comprobación.",
+    "saveError": "No se pudo guardar la asignación CPE.",
+    "saved": "Asignación guardada. Un análisis volverá a comprobar este software.",
+    "scanStarted": "Análisis {id} iniciado.",
+    "scanError": "No se pudo iniciar el análisis."
+  },
   "widgets": {
     "loadFailed": "Error al cargar",
     "export": {

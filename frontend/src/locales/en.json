@@ -1922,6 +1922,33 @@
     "history": "Previous passwords to block (0-10)",
     "save": "Save policy"
   },
+  "vulnMappings": {
+    "title": "Vulnerability matching",
+    "description": "Applications are matched to NVD by versioned CPE names; Ubuntu, Debian and Alpine packages use OSV data for their distribution when the agent reports the source package.",
+    "noPermission": "You may not change CPE mappings.",
+    "startScan": "Start vulnerability scan",
+    "showChecked": "Show checked software too",
+    "countAll": "{count} software versions in the inventory",
+    "countNotChecked": "{count} software versions not checked",
+    "software": "Software",
+    "publisher": "Publisher",
+    "state": "State",
+    "mapping": "CPE mapping",
+    "unknown": "unknown",
+    "notChecked": "Not checked",
+    "linuxHint": "CPE overrides apply to Windows applications; Linux packages are matched by the agent's distribution and source package.",
+    "vendorFor": "CPE vendor for {name}",
+    "productFor": "CPE product for {name}",
+    "vendor": "CPE vendor",
+    "product": "CPE product",
+    "save": "Save",
+    "skip": "Skip",
+    "loadError": "Could not load the check state.",
+    "saveError": "Could not save the CPE mapping.",
+    "saved": "Mapping saved. Run a scan to check this software again.",
+    "scanStarted": "Scan {id} started.",
+    "scanError": "Could not start the scan."
+  },
   "widgets": {
     "loadFailed": "Failed to load",
     "export": {

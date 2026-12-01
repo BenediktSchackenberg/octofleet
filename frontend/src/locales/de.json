@@ -1922,6 +1922,33 @@
     "history": "Gesperrte frühere Kennwörter (0-10)",
     "save": "Richtlinie speichern"
   },
+  "vulnMappings": {
+    "title": "Schwachstellen-Zuordnung",
+    "description": "Anwendungen werden über versionierte CPE-Namen mit der NVD abgeglichen; Pakete aus Ubuntu, Debian und Alpine nutzen OSV-Daten ihrer Distribution, wenn der Agent das Quellpaket meldet.",
+    "noPermission": "Du darfst CPE-Zuordnungen nicht ändern.",
+    "startScan": "Schwachstellen-Scan starten",
+    "showChecked": "Auch geprüfte Software zeigen",
+    "countAll": "{count} Softwareversionen im Inventar",
+    "countNotChecked": "{count} Softwareversionen nicht geprüft",
+    "software": "Software",
+    "publisher": "Hersteller",
+    "state": "Zustand",
+    "mapping": "CPE-Zuordnung",
+    "unknown": "unbekannt",
+    "notChecked": "Nicht geprüft",
+    "linuxHint": "CPE-Überschreibungen gelten für Windows-Anwendungen; Linux-Pakete werden über Distribution und Quellpaket des Agents abgeglichen.",
+    "vendorFor": "CPE-Hersteller für {name}",
+    "productFor": "CPE-Produkt für {name}",
+    "vendor": "CPE-Hersteller",
+    "product": "CPE-Produkt",
+    "save": "Speichern",
+    "skip": "Überspringen",
+    "loadError": "Der Prüfstand konnte nicht geladen werden.",
+    "saveError": "Die CPE-Zuordnung konnte nicht gespeichert werden.",
+    "saved": "Zuordnung gespeichert. Ein Scan prüft diese Software erneut.",
+    "scanStarted": "Scan {id} gestartet.",
+    "scanError": "Der Scan konnte nicht gestartet werden."
+  },
   "widgets": {
     "loadFailed": "Laden fehlgeschlagen",
     "export": {
