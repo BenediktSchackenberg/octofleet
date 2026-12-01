@@ -23,5 +23,11 @@ test('compliance: facts instead of tiles, baselines table, evaluate one', async 
   await row.getByRole('button', { name: 'Evaluate' }).click();
   expect((await evaluated).status()).toBeLessThan(500);
 
+  // the baseline's page: facts instead of tiles, no cards or solid badges
+  await page.goto(`/compliance/baselines/${id}`, { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible();
+  await expect(page.locator('dl > div', { hasText: 'Rules' })).toContainText('0');
+  await expect(page.locator('main [data-slot="card"], main [data-slot="badge"]')).toHaveCount(0);
+
   await request.delete(`${API_URL}/api/v1/baselines/${id}`, { headers });
 });
