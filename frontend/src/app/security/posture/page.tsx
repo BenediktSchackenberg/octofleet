@@ -1,11 +1,18 @@
 "use client";
 
 import { useTabParam } from "@/hooks/useTabParam";
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { apiClient } from "@/lib/api-client";
-import Link from "next/link";
 import { formatDateTime } from "@/lib/format";
+import { useI18n } from "@/lib/i18n-context";
+import { AlertTriangle, CheckCircle2, GitCompare, Camera } from "lucide-react";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { FactGroup, FactGroups, Section, StateText } from "@/components/ui/facts";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { SearchSelect, type SearchOption } from "@/components/search-select";
 
+/* eslint-disable @typescript-eslint/no-explicit-any -- snapshot contents are free-form agent JSON */
 interface PostureSnapshot {
   id: string;
   nodeId: string;
@@ -22,272 +29,233 @@ interface PostureDiff {
   changes: { category: string; field?: string; name?: string; port?: string; change?: string; old?: any; new?: any; severity: string }[];
   totalChanges: number;
 }
+interface Comparison { baselineId?: string; baselineDate?: string; currentId?: string; currentDate?: string; diff?: PostureDiff }
+interface PickedNode { id: string; node_id: string; hostname: string | null; os_name: string | null }
+interface PickAnswer { nodes: PickedNode[]; total: number; matched: number }
+
+const TABS = ["overview", "packages", "services", "config", "ports"] as const;
+const SEVERITY_TEXT: Record<string, string> = {
+  critical: "text-red-600 dark:text-red-500", high: "text-red-600 dark:text-red-500",
+  medium: "text-amber-600 dark:text-amber-500", low: "text-muted-foreground",
+};
+// settings that are a risk when on, and the one that is good when on
+const RISKY_WHEN_ON = new Set(["rdpEnabled", "smbV1Enabled", "guestAccount", "autoLogin"]);
+const GOOD_WHEN_ON = new Set(["firewallEnabled"]);
+// the agent's node ID is the key of the posture routes
+const nodeOption = (n: PickedNode): SearchOption => ({ id: n.node_id, label: n.hostname || n.node_id, hint: n.os_name ?? undefined });
+
+function show(val: unknown): string {
+  if (Array.isArray(val)) return val.join(", ");
+  if (val && typeof val === "object") return JSON.stringify(val);
+  return String(val ?? "-");
+}
 
 export default function PosturePage() {
-  const [nodes, setNodes] = useState<any[]>([]);
-  const [selectedNode, setSelectedNode] = useState("");
+  const { t } = useI18n();
+  const [hits, setHits] = useState<{ options: SearchOption[]; more: number }>({ options: [], more: 0 });
+  const [chosen, setChosen] = useState<SearchOption | null>(null);
   const [snapshots, setSnapshots] = useState<PostureSnapshot[]>([]);
-  const [comparison, setComparison] = useState<{ baselineId?: string; baselineDate?: string; currentId?: string; currentDate?: string; diff?: PostureDiff } | null>(null);
+  const [comparison, setComparison] = useState<Comparison | null>(null);
   const [selectedSnapshot, setSelectedSnapshot] = useState<PostureSnapshot | null>(null);
   const [loading, setLoading] = useState(false);
-  const [tab, setTab] = useTabParam<"overview" | "packages" | "services" | "config" | "ports">("overview", ["overview", "packages", "services", "config", "ports"]);
+  const [tab, setTab] = useTabParam<typeof TABS[number]>("overview", TABS);
+  const seq = useRef(0);
 
-  useEffect(() => {
-    apiClient.get<{ nodes: any[] } | any[]>(`/nodes`, { showErrorToast: false })
-      
-      .then((data: any) => setNodes(Array.isArray(data) ? data : data.nodes || []))
-      .catch(() => {});
+  // the node picker searches the server (never loads the whole fleet)
+  const search = useCallback((q: string) => {
+    const mine = ++seq.current;
+    apiClient.get<PickAnswer>(`/nodes/pick?limit=20&q=${encodeURIComponent(q.trim())}`, { showErrorToast: false })
+      .then((res) => { if (res && mine === seq.current) setHits({ options: res.nodes.map(nodeOption), more: Math.max(0, res.matched - res.nodes.length) }); })
+      .catch(() => undefined);
   }, []);
 
-  const loadNode = async (nodeId: string) => {
-    setSelectedNode(nodeId);
+  const loadNode = useCallback(async (nodeId: string) => {
     setLoading(true);
     setSelectedSnapshot(null);
     setComparison(null);
-    try {
-      const [snapData, compData] = await Promise.all([
-        apiClient.get<{ snapshots: PostureSnapshot[] }>(`/posture/snapshots/${nodeId}`, { showErrorToast: false }),
-        apiClient.get<{ baselineId?: string; baselineDate?: string; currentId?: string; currentDate?: string; diff?: PostureDiff }>(`/posture/compare/${nodeId}`, { showErrorToast: false })
-      ]);
-      setSnapshots(snapData?.snapshots || []);
-      setComparison(compData);
-      if (snapData?.snapshots?.length && snapData.snapshots.length > 0) setSelectedSnapshot(snapData.snapshots[0]);
-    } catch { }
+    const [snapData, compData] = await Promise.all([
+      apiClient.get<{ snapshots: PostureSnapshot[] }>(`/posture/snapshots/${encodeURIComponent(nodeId)}`, { showErrorToast: false }).catch(() => null),
+      apiClient.get<Comparison>(`/posture/compare/${encodeURIComponent(nodeId)}`, { showErrorToast: false }).catch(() => null),
+    ]);
+    setSnapshots(snapData?.snapshots || []);
+    setComparison(compData);
+    setSelectedSnapshot(snapData?.snapshots?.[0] ?? null);
     setLoading(false);
+  }, []);
+
+  // the chosen node lives in the URL (?node=), so a reload or a shared link opens it again
+  useEffect(() => {
+    search("");
+    const fromUrl = new URLSearchParams(window.location.search).get("node");
+    if (fromUrl) {
+      apiClient.get<PickAnswer>(`/nodes/pick?id=${encodeURIComponent(fromUrl)}`, { showErrorToast: false }).then((res) => {
+        const n = res?.nodes?.[0];
+        if (n) { setChosen(nodeOption(n)); loadNode(n.node_id); }
+      }).catch(() => undefined);
+    }
+  }, [search, loadNode]);
+
+  const choose = (id: string | null) => {
+    const option = id ? hits.options.find((o) => o.id === id) ?? null : null;
+    setChosen(option);
+    const url = new URL(window.location.href);
+    if (option) url.searchParams.set("node", option.id); else url.searchParams.delete("node");
+    window.history.replaceState(window.history.state, "", url.pathname + url.search);
+    if (option) loadNode(option.id); else { setSnapshots([]); setComparison(null); setSelectedSnapshot(null); search(""); }
   };
 
-  const severityColor = (s: string) => {
-    switch (s) {
-      case "critical": return "bg-red-600 text-white";
-      case "high": return "bg-red-500 text-white";
-      case "medium": return "bg-yellow-500 text-black";
-      case "low": return "bg-blue-500 text-white";
-      default: return "bg-muted/500 text-white";
-    }
-  };
+  const options = chosen && !hits.options.some((o) => o.id === chosen.id) ? [chosen, ...hits.options] : hits.options;
+  const snap = selectedSnapshot;
+  const config = Object.entries(snap?.configSettings ?? {}).filter(([k]) => !["firewallDetails", "localAdmins"].includes(k));
+  const settingValue = (k: string, v: unknown) => typeof v === "boolean"
+    ? <StateText tone={RISKY_WHEN_ON.has(k) && v ? "bad" : GOOD_WHEN_ON.has(k) ? (v ? "good" : "bad") : undefined}>{v ? t("posturePage.on") : t("posturePage.off")}</StateText>
+    : show(v);
 
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Link href="/security" className="hover:text-white">Security Center</Link>
-        <span>/</span>
-        <span className="text-white">Config Posture</span>
+    <div className="p-6 space-y-10">
+      <PageHeader title={t("posturePage.title")} description={t("posturePage.description")} />
+
+      <div className="max-w-md">
+        <SearchSelect options={options} value={chosen?.id ?? null} onChange={choose} onQuery={search} more={hits.more}
+          label={t("posturePage.node")} placeholder={t("posturePage.chooseNode")} emptyText={t("posturePage.noNodeMatch")} />
       </div>
 
-      <h1 className="text-2xl font-bold">Config Posture & Baseline</h1>
-      <p className="text-muted-foreground">Track system configuration changes and detect drift from baseline</p>
+      {chosen && loading && <p className="text-sm text-muted-foreground">{t("common.loading")}</p>}
 
-      {/* Node selector */}
-      <div className="flex gap-4 items-center">
-        <select
-          className="bg-zinc-800 border border-zinc-600 rounded px-3 py-2 text-white"
-          value={selectedNode}
-          onChange={e => loadNode(e.target.value)}
-        >
-          <option value="">Select a node...</option>
-          {nodes.map(n => (
-            <option key={n.id || n.node_id} value={n.node_id || n.name}>
-              {n.node_id || n.name} {n.os_type ? `(${n.os_type})` : ""}
-            </option>
-          ))}
-        </select>
-        {loading && <span className="text-muted-foreground animate-pulse">Loading...</span>}
-      </div>
-
-      {selectedNode && !loading && (
+      {chosen && !loading && (
         <>
-          {/* Diff summary */}
-          {comparison?.diff && comparison.diff.totalChanges > 0 && (
-            <div className="bg-zinc-800 rounded-lg border border-border p-4">
-              <h2 className="text-lg font-semibold mb-2">
-                ⚠️ Baseline Drift Detected - {comparison.diff.totalChanges} changes
-              </h2>
-              <p className="text-sm text-muted-foreground mb-3">
-                Comparing baseline from {comparison.baselineDate ? formatDateTime(comparison.baselineDate) : "?"} 
-                with current from {comparison.currentDate ? formatDateTime(comparison.currentDate) : "?"}
+          <Section title={t("posturePage.driftTitle")} icon={GitCompare}>
+            {!comparison?.diff ? (
+              <p className="text-sm text-muted-foreground">{t("posturePage.noComparison")}</p>
+            ) : comparison.diff.totalChanges === 0 ? (
+              <p className="flex items-center gap-2 text-sm text-green-600 dark:text-green-500">
+                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />{t("posturePage.noDrift")}
               </p>
-              <div className="space-y-2 max-h-64 overflow-y-auto">
-                {comparison.diff.changes.map((c, i) => (
-                  <div key={i} className="flex items-center gap-2 text-sm">
-                    <span className={`px-2 py-0.5 rounded text-xs font-medium ${severityColor(c.severity)}`}>{c.severity}</span>
-                    <span className="text-muted-foreground font-medium">[{c.category}]</span>
-                    {c.field && <span>{c.field}: <span className="text-red-400">{String(c.old ?? "-")}</span> → <span className="text-green-400">{String(c.new ?? "-")}</span></span>}
-                    {c.name && <span>{c.change}: <span className="text-white font-medium">{c.name}</span></span>}
-                    {c.port && <span>{c.change}: <span className="text-white font-medium">{c.port}</span></span>}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+            ) : (
+              <>
+                <p role="status" className="mb-3 flex items-center gap-2 text-sm text-amber-600 dark:text-amber-500">
+                  <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  {t("posturePage.drift", {
+                    count: comparison.diff.totalChanges,
+                    from: comparison.baselineDate ? formatDateTime(comparison.baselineDate) : "?",
+                    to: comparison.currentDate ? formatDateTime(comparison.currentDate) : "?",
+                  })}
+                </p>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>{t("posturePage.severity")}</TableHead>
+                      <TableHead>{t("posturePage.category")}</TableHead>
+                      <TableHead>{t("posturePage.change")}</TableHead>
+                      <TableHead>{t("posturePage.before")}</TableHead>
+                      <TableHead>{t("posturePage.after")}</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {comparison.diff.changes.map((c, i) => (
+                      <TableRow key={i}>
+                        <TableCell><span className={SEVERITY_TEXT[c.severity] ?? ""}>{c.severity}</span></TableCell>
+                        <TableCell>{c.category}</TableCell>
+                        <TableCell className="font-mono">{c.field ?? `${c.change ?? ""} ${c.name ?? c.port ?? ""}`.trim()}</TableCell>
+                        <TableCell className="text-muted-foreground">{c.field ? show(c.old) : ""}</TableCell>
+                        <TableCell>{c.field ? show(c.new) : ""}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </>
+            )}
+          </Section>
 
-          {comparison?.diff && comparison.diff.totalChanges === 0 && comparison.baselineId !== comparison.currentId && (
-            <div className="bg-green-900/30 border border-green-700 rounded-lg p-4">
-              ✅ No drift detected - current config matches baseline
-            </div>
-          )}
-
-          {/* Snapshot selector */}
-          {snapshots.length > 0 && (
-            <div className="flex gap-2 items-center">
-              <span className="text-muted-foreground text-sm">Snapshot:</span>
-              <select
-                className="bg-zinc-800 border border-zinc-600 rounded px-2 py-1 text-sm text-white"
-                value={selectedSnapshot?.id || ""}
-                onChange={e => setSelectedSnapshot(snapshots.find(s => s.id === e.target.value) || null)}
-              >
-                {snapshots.map(s => (
-                  <option key={s.id} value={s.id}>
-                    {formatDateTime(s.createdAt)} ({s.snapshotType})
-                  </option>
-                ))}
+          <Section title={t("posturePage.snapshotTitle")} icon={Camera} action={snapshots.length > 0 ? (
+            <label className="flex items-center gap-2 text-sm text-muted-foreground">{t("posturePage.snapshot")}
+              <select className="h-8 rounded-md border bg-background px-2 text-sm text-foreground" value={snap?.id ?? ""}
+                onChange={(e) => setSelectedSnapshot(snapshots.find((s) => s.id === e.target.value) ?? null)}>
+                {snapshots.map((s) => <option key={s.id} value={s.id}>{formatDateTime(s.createdAt)} ({s.snapshotType})</option>)}
               </select>
-              <span className="text-muted-foreground text-xs">{snapshots.length} snapshots total</span>
-            </div>
-          )}
+            </label>
+          ) : undefined}>
+            {!snap ? (
+              <p className="text-sm text-muted-foreground">{t("posturePage.noSnapshots")}</p>
+            ) : (
+              <div className="space-y-6">
+                <Tabs value={tab} onValueChange={setTab}>
+                  <TabsList variant="line">
+                    <TabsTrigger value="overview">{t("posturePage.tabs.overview")}</TabsTrigger>
+                    <TabsTrigger value="packages">{t("posturePage.tabs.packages")} <span className="text-muted-foreground">{snap.installedPackages?.length ?? 0}</span></TabsTrigger>
+                    <TabsTrigger value="services">{t("posturePage.tabs.services")} <span className="text-muted-foreground">{snap.runningServices?.length ?? 0}</span></TabsTrigger>
+                    <TabsTrigger value="config">{t("posturePage.tabs.config")}</TabsTrigger>
+                    <TabsTrigger value="ports">{t("posturePage.tabs.ports")} <span className="text-muted-foreground">{snap.openPorts?.length ?? 0}</span></TabsTrigger>
+                  </TabsList>
+                </Tabs>
 
-          {/* Tabs */}
-          {selectedSnapshot && (
-            <>
-              <div className="flex gap-1 border-b border-border">
-                {(["overview", "packages", "services", "config", "ports"] as const).map(t => (
-                  <button
-                    key={t}
-                    onClick={() => setTab(t)}
-                    className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
-                      tab === t ? "border-blue-500 text-white" : "border-transparent text-muted-foreground hover:text-zinc-200"
-                    }`}
-                  >
-                    {t === "overview" ? "Overview" : t === "packages" ? `Packages (${selectedSnapshot.installedPackages?.length || 0})` : t === "services" ? `Services (${selectedSnapshot.runningServices?.length || 0})` : t === "config" ? "Config" : `Ports (${selectedSnapshot.openPorts?.length || 0})`}
-                  </button>
-                ))}
-              </div>
-
-              <div className="bg-zinc-800 rounded-lg border border-border p-4">
                 {tab === "overview" && (
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                    <div className="bg-zinc-900 rounded p-3">
-                      <div className="text-muted-foreground text-xs">OS</div>
-                      <div className="text-white font-medium">{selectedSnapshot.osInfo?.productName || selectedSnapshot.osInfo?.osPlatform || "N/A"}</div>
-                      <div className="text-muted-foreground text-xs mt-1">Build {selectedSnapshot.osInfo?.buildNumber || "?"}</div>
-                    </div>
-                    <div className="bg-zinc-900 rounded p-3">
-                      <div className="text-muted-foreground text-xs">Packages</div>
-                      <div className="text-2xl font-bold text-white">{selectedSnapshot.installedPackages?.length || 0}</div>
-                    </div>
-                    <div className="bg-zinc-900 rounded p-3">
-                      <div className="text-muted-foreground text-xs">Services</div>
-                      <div className="text-2xl font-bold text-white">{selectedSnapshot.runningServices?.length || 0}</div>
-                      <div className="text-green-400 text-xs">{selectedSnapshot.runningServices?.filter((s: any) => s.status === "Running").length || 0} running</div>
-                    </div>
-                    <div className="bg-zinc-900 rounded p-3">
-                      <div className="text-muted-foreground text-xs">Open Ports</div>
-                      <div className="text-2xl font-bold text-white">{selectedSnapshot.openPorts?.length || 0}</div>
-                    </div>
-                    {/* Config highlights */}
-                    {selectedSnapshot.configSettings && Object.keys(selectedSnapshot.configSettings).length > 0 && (
-                      <div className="col-span-full bg-zinc-900 rounded p-3">
-                        <div className="text-muted-foreground text-xs mb-2">Security Config</div>
-                        <div className="flex flex-wrap gap-2">
-                          {Object.entries(selectedSnapshot.configSettings).filter(([k]) => !["firewallDetails", "localAdmins"].includes(k)).map(([k, v]) => (
-                            <span key={k} className={`px-2 py-1 rounded text-xs ${
-                              (k === "rdpEnabled" && v === true) || (k === "smbV1Enabled" && v === true) || (k === "guestAccount" && v === true) || (k === "autoLogin" && v === true)
-                                ? "bg-red-900 text-red-300"
-                                : k === "firewallEnabled" && v === true
-                                ? "bg-green-900 text-green-300"
-                                : "bg-zinc-700 text-muted-foreground"
-                            }`}>
-                              {k}: {String(v)}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </div>
+                  <FactGroups>
+                    <FactGroup title={t("posturePage.system")} items={[
+                      [t("posturePage.os"), snap.osInfo?.productName || snap.osInfo?.osPlatform || null],
+                      [t("posturePage.build"), snap.osInfo?.buildNumber ? String(snap.osInfo.buildNumber) : null],
+                      [t("posturePage.taken"), formatDateTime(snap.createdAt)],
+                      [t("posturePage.packages"), String(snap.installedPackages?.length ?? 0)],
+                      [t("posturePage.services"), t("posturePage.servicesValue", {
+                        total: snap.runningServices?.length ?? 0,
+                        running: snap.runningServices?.filter((s: any) => s.status === "Running").length ?? 0,
+                      })],
+                      [t("posturePage.ports"), String(snap.openPorts?.length ?? 0)],
+                    ]} />
+                    <FactGroup title={t("posturePage.securityConfig")} items={config.map(([k, v]): [string, React.ReactNode] => [k, settingValue(k, v)])} />
+                  </FactGroups>
                 )}
 
                 {tab === "packages" && (
-                  <div className="max-h-96 overflow-y-auto">
-                    <table className="w-full text-sm">
-                      <thead className="text-muted-foreground text-left">
-                        <tr><th className="pb-2">Name</th><th className="pb-2">Version</th><th className="pb-2">Publisher</th></tr>
-                      </thead>
-                      <tbody className="text-muted-foreground">
-                        {(selectedSnapshot.installedPackages || []).map((p: any, i: number) => (
-                          <tr key={i} className="border-t border-border">
-                            <td className="py-1">{p.name || p}</td>
-                            <td className="py-1">{p.version || ""}</td>
-                            <td className="py-1">{p.publisher || ""}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                  <Table>
+                    <TableHeader><TableRow>
+                      <TableHead>{t("posturePage.name")}</TableHead><TableHead>{t("posturePage.version")}</TableHead><TableHead>{t("posturePage.publisher")}</TableHead>
+                    </TableRow></TableHeader>
+                    <TableBody>
+                      {(snap.installedPackages || []).map((p: any, i: number) => (
+                        <TableRow key={i}><TableCell>{p.name || String(p)}</TableCell><TableCell className="font-mono">{p.version || ""}</TableCell><TableCell className="text-muted-foreground">{p.publisher || ""}</TableCell></TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
                 )}
 
                 {tab === "services" && (
-                  <div className="max-h-96 overflow-y-auto">
-                    <table className="w-full text-sm">
-                      <thead className="text-muted-foreground text-left">
-                        <tr><th className="pb-2">Name</th><th className="pb-2">Display Name</th><th className="pb-2">Status</th><th className="pb-2">Start Type</th></tr>
-                      </thead>
-                      <tbody className="text-muted-foreground">
-                        {(selectedSnapshot.runningServices || []).map((s: any, i: number) => (
-                          <tr key={i} className="border-t border-border">
-                            <td className="py-1 font-mono text-xs">{s.name || s}</td>
-                            <td className="py-1">{s.displayName || ""}</td>
-                            <td className="py-1">
-                              <span className={`px-1.5 py-0.5 rounded text-xs ${s.status === "Running" ? "bg-green-900 text-green-300" : "bg-zinc-700 text-muted-foreground"}`}>
-                                {s.status || "?"}
-                              </span>
-                            </td>
-                            <td className="py-1 text-xs">{s.startType || ""}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                  <Table>
+                    <TableHeader><TableRow>
+                      <TableHead>{t("posturePage.name")}</TableHead><TableHead>{t("posturePage.displayName")}</TableHead><TableHead>{t("posturePage.state")}</TableHead><TableHead>{t("posturePage.startType")}</TableHead>
+                    </TableRow></TableHeader>
+                    <TableBody>
+                      {(snap.runningServices || []).map((s: any, i: number) => (
+                        <TableRow key={i}>
+                          <TableCell className="font-mono">{s.name || String(s)}</TableCell>
+                          <TableCell>{s.displayName || ""}</TableCell>
+                          <TableCell><StateText tone={s.status === "Running" ? "good" : undefined}>{s.status || "?"}</StateText></TableCell>
+                          <TableCell>{s.startType || ""}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
                 )}
 
                 {tab === "config" && (
-                  <div className="space-y-3">
-                    {Object.entries(selectedSnapshot.configSettings || {}).map(([key, val]) => (
-                      <div key={key} className="flex items-start gap-2">
-                        <span className="text-muted-foreground text-sm font-mono w-40 shrink-0">{key}:</span>
-                        <span className="text-white text-sm">
-                          {Array.isArray(val) ? val.join(", ") : typeof val === "object" ? JSON.stringify(val) : String(val)}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
+                  <FactGroup wrap title={t("posturePage.allSettings")} items={Object.entries(snap.configSettings || {}).map(([k, v]): [string, React.ReactNode] => [k, show(v)])} />
                 )}
 
                 {tab === "ports" && (
-                  <div className="max-h-96 overflow-y-auto">
-                    <table className="w-full text-sm">
-                      <thead className="text-muted-foreground text-left">
-                        <tr><th className="pb-2">Port</th><th className="pb-2">Protocol</th><th className="pb-2">Address</th></tr>
-                      </thead>
-                      <tbody className="text-muted-foreground">
-                        {(selectedSnapshot.openPorts || []).map((p: any, i: number) => (
-                          <tr key={i} className="border-t border-border">
-                            <td className="py-1 font-mono">{p.port}</td>
-                            <td className="py-1">{p.protocol}</td>
-                            <td className="py-1 text-xs">{p.address}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                  <Table>
+                    <TableHeader><TableRow>
+                      <TableHead>{t("posturePage.port")}</TableHead><TableHead>{t("posturePage.protocol")}</TableHead><TableHead>{t("posturePage.address")}</TableHead>
+                    </TableRow></TableHeader>
+                    <TableBody>
+                      {(snap.openPorts || []).map((p: any, i: number) => (
+                        <TableRow key={i}><TableCell className="font-mono">{p.port}</TableCell><TableCell>{p.protocol}</TableCell><TableCell>{p.address}</TableCell></TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
                 )}
               </div>
-            </>
-          )}
-
-          {snapshots.length === 0 && !loading && (
-            <div className="bg-zinc-800 rounded-lg border border-border p-8 text-center text-muted-foreground">
-              No posture snapshots yet. Deploy agent v0.5.5+ to start collecting.
-            </div>
-          )}
+            )}
+          </Section>
         </>
       )}
     </div>
