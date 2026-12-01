@@ -1906,6 +1906,144 @@
       "stopped": "Detenido"
     }
   },
+  "provisioningSettings": {
+    "title": "Configuración de aprovisionamiento",
+    "description": "Servidor de arranque, red y almacenamiento para instalaciones, en un solo lugar.",
+    "back": "Configuración",
+    "loading": "Cargando la configuración…",
+    "loadError": "No se pudo cargar la configuración.",
+    "retry": "Volver a cargar",
+    "saved": "Guardado. Los nuevos scripts de arranque y trabajos usan esta configuración; aplica los cambios al contenedor PXE mediante la exportación.",
+    "saveError": "No se pudo guardar.",
+    "exportError": "No se pudo exportar.",
+    "noPermission": "No tienes permiso para leer la configuración.",
+    "save": "Guardar",
+    "exportPxe": "Exportar configuración PXE",
+    "exportWinpe": "Exportar configuración WinPE",
+    "unsaved": "Cambios sin guardar",
+    "exported": "Exportación creada:",
+    "download": "Descargar {file}",
+    "showContent": "Mostrar el contenido / copiarlo a mano",
+    "exportedContent": "Configuración exportada",
+    "pxeHint": "Para el contenedor PXE, guarda el archivo exportado como provisioning/pxe.env y aplícalo con docker compose --env-file pxe.env up -d --build --force-recreate. Regenera los scripts de arranque estáticos si hace falta.",
+    "winpeHint": "Para imágenes WinPE existentes, añade octofleet-config.cmd junto a startnet.cmd. Los scripts de Windows incluidos lo leen al arrancar.",
+    "sections": {
+      "network": {
+        "title": "Servidor y red",
+        "description": "Direcciones a las que deben llegar los equipos que se instalan."
+      },
+      "nfs": {
+        "title": "Ubuntu y NFS",
+        "description": "El entorno live de Ubuntu se sirve desde una exportación NFS existente."
+      },
+      "smb": {
+        "title": "Recursos compartidos de Windows",
+        "description": "Opcional, para instalaciones por SMB. Los recursos se configuran en el servidor de archivos."
+      },
+      "vms": {
+        "title": "Máquinas virtuales",
+        "description": "Carpetas predeterminadas en cada hipervisor. Un trabajo puede indicar su propia ruta."
+      },
+      "paths": {
+        "title": "Carpetas y herramientas",
+        "description": "Rutas absolutas de Linux. Las carpetas deben existir y estar montadas en el host o en el contenedor. Guardar no mueve archivos."
+      }
+    },
+    "fields": {
+      "pxe_server_url": {
+        "label": "URL base de PXE",
+        "help": "Dirección HTTP(S) para archivos de arranque, imágenes y controladores, con puerto y ruta base opcional."
+      },
+      "api_server_url": {
+        "label": "URL base pública de la API",
+        "help": "Dirección para agentes y respuestas de instalación, sin /api/v1."
+      },
+      "api_upstream_url": {
+        "label": "Dirección de la API para el contenedor PXE",
+        "help": "Opcional: una dirección de la API accesible internamente. Vacía usa la dirección pública."
+      },
+      "dns_servers": {
+        "label": "Servidores DNS predeterminados",
+        "help": "Direcciones IP separadas por comas. Vacío no fija servidores DNS; cada trabajo puede cambiarlo."
+      },
+      "http_port": {
+        "label": "Puerto HTTP del contenedor PXE",
+        "help": "Puerto de escucha local. Detrás de un proxy HTTPS puede ser distinto de la URL pública."
+      },
+      "pxe_interface": {
+        "label": "Interfaz de red PXE",
+        "help": "Opcional, p. ej. eth0 o br0. Vacía escucha en todas las interfaces."
+      },
+      "proxy_dhcp_subnet": {
+        "label": "Dirección de red de ProxyDHCP",
+        "help": "Opcional, p. ej. 10.20.0.0. Vacía desactiva ProxyDHCP; entonces configura el servidor y el archivo de arranque en tu DHCP."
+      },
+      "nfs_server": {
+        "label": "Servidor NFS",
+        "help": "Nombre o dirección IP del servidor que exporta el entorno live."
+      },
+      "nfs_export_path": {
+        "label": "Ruta de exportación NFS",
+        "help": "Ruta absoluta en el servidor NFS. {version} se sustituye, p. ej. por 24.04."
+      },
+      "smb_images_share": {
+        "label": "Recurso SMB para imágenes",
+        "help": "Ruta UNC para deploy.cmd, p. ej. \\\\fileserver\\images."
+      },
+      "smb_install_share": {
+        "label": "Recurso SMB de instalación",
+        "help": "Ruta UNC con el programa de instalación de Windows y los archivos de respuesta, p. ej. \\\\fileserver\\wininstall."
+      },
+      "hyperv_storage_path": {
+        "label": "Ruta de almacenamiento de Hyper-V",
+        "help": "Ruta absoluta de Windows o recurso UNC para archivos de VM y discos virtuales."
+      },
+      "kvm_storage_path": {
+        "label": "Ruta de almacenamiento de KVM",
+        "help": "Carpeta absoluta de Linux para discos QCOW2."
+      },
+      "iso_path": {
+        "label": "Carpeta de ISO",
+        "help": "Carpeta en la que el backend busca ISO de forma predeterminada."
+      },
+      "images_path": {
+        "label": "Carpeta de imágenes",
+        "help": "Destino de las imágenes importadas; accesible públicamente en /images/."
+      },
+      "answers_path": {
+        "label": "Archivos de respuesta",
+        "help": "Dónde se guardan los archivos de respuesta de Windows generados."
+      },
+      "boot_path": {
+        "label": "Scripts de arranque por equipo",
+        "help": "Dónde se guardan los scripts generados por MAC."
+      },
+      "drivers_path": {
+        "label": "Carpeta de controladores",
+        "help": "Servida por el contenedor PXE en /drivers/."
+      },
+      "scripts_path": {
+        "label": "Scripts de instalación",
+        "help": "Servidos por el contenedor PXE en /scripts/."
+      },
+      "tftp_root": {
+        "label": "Carpeta TFTP",
+        "help": "Contiene los cargadores iPXE/GRUB, que se proporcionan aparte."
+      },
+      "windows_install_path": {
+        "label": "Origen de instalación de Windows",
+        "help": "Archivos de instalación de Windows descomprimidos para /wininstall/."
+      },
+      "mount_base": {
+        "label": "Base para montajes de ISO",
+        "help": "Los montajes nuevos se crean debajo. Los existentes se mantienen."
+      },
+      "iso_manager_script": {
+        "label": "Script del gestor de ISO",
+        "help": "Ruta absoluta a iso-manager.sh en el host del backend. Las herramientas necesarias y los permisos sudo deben estar configurados."
+      }
+    }
+  },
   "widgets": {
     "loadFailed": "Error al cargar",
     "export": {

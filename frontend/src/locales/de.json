@@ -1906,6 +1906,144 @@
       "stopped": "Gestoppt"
     }
   },
+  "provisioningSettings": {
+    "title": "Bereitstellungs-Einstellungen",
+    "description": "Bootserver, Netzwerk und Speicher für Installationen zentral konfigurieren.",
+    "back": "Einstellungen",
+    "loading": "Einstellungen werden geladen…",
+    "loadError": "Die Konfiguration konnte nicht geladen werden.",
+    "retry": "Erneut laden",
+    "saved": "Gespeichert. Neue Bootskripte und Aufträge verwenden diese Einstellungen. Änderungen am PXE-Container über den Export übernehmen.",
+    "saveError": "Speichern fehlgeschlagen.",
+    "exportError": "Export fehlgeschlagen.",
+    "noPermission": "Keine Berechtigung zum Lesen der Einstellungen.",
+    "save": "Speichern",
+    "exportPxe": "PXE-Konfiguration exportieren",
+    "exportWinpe": "WinPE-Konfiguration exportieren",
+    "unsaved": "Ungespeicherte Änderungen",
+    "exported": "Export erstellt:",
+    "download": "{file} herunterladen",
+    "showContent": "Inhalt anzeigen / manuell kopieren",
+    "exportedContent": "Exportierte Konfiguration",
+    "pxeHint": "Für den PXE-Container die exportierte Datei als provisioning/pxe.env ablegen und mit docker compose --env-file pxe.env up -d --build --force-recreate übernehmen. Bestehende statische Bootskripte bei Bedarf neu erzeugen.",
+    "winpeHint": "Für bestehende WinPE-Images octofleet-config.cmd neben startnet.cmd in das Image einbinden. Die mitgelieferten Windows-Skripte lesen diese Datei beim Start.",
+    "sections": {
+      "network": {
+        "title": "Server und Netzwerk",
+        "description": "Adressen, die von den zu installierenden Geräten erreichbar sein müssen."
+      },
+      "nfs": {
+        "title": "Ubuntu und NFS",
+        "description": "Die Ubuntu-Live-Umgebung wird über einen vorhandenen NFS-Export bereitgestellt."
+      },
+      "smb": {
+        "title": "Windows-Netzwerkfreigaben",
+        "description": "Optional für Installationen über SMB. Die Freigaben werden auf dem Dateiserver eingerichtet."
+      },
+      "vms": {
+        "title": "Virtuelle Maschinen",
+        "description": "Standardverzeichnisse auf dem jeweiligen Hypervisor. Ein Auftrag kann einen eigenen Speicherpfad angeben."
+      },
+      "paths": {
+        "title": "Verzeichnisse und Werkzeuge",
+        "description": "Absolute Linux-Pfade. Die Verzeichnisse müssen auf dem jeweiligen Host bzw. im Container vorhanden und eingebunden sein. Speichern verschiebt keine Dateien."
+      }
+    },
+    "fields": {
+      "pxe_server_url": {
+        "label": "PXE-Basis-URL",
+        "help": "HTTP(S)-Adresse für Bootdateien, Images und Treiber, einschließlich Port und optionalem Basispfad."
+      },
+      "api_server_url": {
+        "label": "Öffentliche API-Basis-URL",
+        "help": "Adresse für Agenten und Installationsrückmeldungen, ohne /api/v1."
+      },
+      "api_upstream_url": {
+        "label": "API-Adresse für den PXE-Container",
+        "help": "Optional: intern erreichbare API-Adresse. Leer übernimmt die öffentliche API-Adresse."
+      },
+      "dns_servers": {
+        "label": "Standard-DNS-Server",
+        "help": "IP-Adressen durch Komma trennen. Leer verwendet keine fest vorgegebenen DNS-Server; einzelne Aufträge können dies überschreiben."
+      },
+      "http_port": {
+        "label": "HTTP-Port des PXE-Containers",
+        "help": "Lokaler Listener-Port. Bei vorgeschaltetem HTTPS-Proxy kann er von der öffentlichen URL abweichen."
+      },
+      "pxe_interface": {
+        "label": "PXE-Netzwerkschnittstelle",
+        "help": "Optional, z. B. eth0 oder br0. Leer bindet alle Schnittstellen."
+      },
+      "proxy_dhcp_subnet": {
+        "label": "ProxyDHCP-Netzadresse",
+        "help": "Optional, z. B. 10.20.0.0. Leer deaktiviert ProxyDHCP; dann Bootserver und Bootdatei im vorhandenen DHCP konfigurieren."
+      },
+      "nfs_server": {
+        "label": "NFS-Server",
+        "help": "Hostname oder IP-Adresse des Servers, der die Live-Umgebung exportiert."
+      },
+      "nfs_export_path": {
+        "label": "NFS-Exportpfad",
+        "help": "Absoluter Pfad auf dem NFS-Server. {version} wird beispielsweise durch 24.04 ersetzt."
+      },
+      "smb_images_share": {
+        "label": "SMB-Freigabe für Images",
+        "help": "UNC-Pfad für deploy.cmd, beispielsweise \\\\fileserver\\images."
+      },
+      "smb_install_share": {
+        "label": "SMB-Installationsfreigabe",
+        "help": "UNC-Pfad mit Windows-Setup und Antwortdateien, beispielsweise \\\\fileserver\\wininstall."
+      },
+      "hyperv_storage_path": {
+        "label": "Hyper-V-Speicherpfad",
+        "help": "Absoluter Windows-Pfad oder UNC-Freigabe für VM-Dateien und virtuelle Festplatten."
+      },
+      "kvm_storage_path": {
+        "label": "KVM-Speicherpfad",
+        "help": "Absolutes Linux-Verzeichnis für QCOW2-Festplatten."
+      },
+      "iso_path": {
+        "label": "ISO-Verzeichnis",
+        "help": "Standardverzeichnis für die ISO-Suche des Backends."
+      },
+      "images_path": {
+        "label": "Image-Verzeichnis",
+        "help": "Ziel für importierte Images; öffentlich unter /images/ erreichbar."
+      },
+      "answers_path": {
+        "label": "Antwortdateien",
+        "help": "Speicherort für generierte Windows-Antwortdateien."
+      },
+      "boot_path": {
+        "label": "Gerätespezifische Bootskripte",
+        "help": "Speicherort für bereits generierte MAC-spezifische Skripte."
+      },
+      "drivers_path": {
+        "label": "Treiber-Verzeichnis",
+        "help": "Vom PXE-Container unter /drivers/ bereitgestellt."
+      },
+      "scripts_path": {
+        "label": "Installationsskripte",
+        "help": "Vom PXE-Container unter /scripts/ bereitgestellt."
+      },
+      "tftp_root": {
+        "label": "TFTP-Verzeichnis",
+        "help": "Enthält iPXE-/GRUB-Bootloader. Bootloader müssen separat vorhanden sein."
+      },
+      "windows_install_path": {
+        "label": "Windows-Installationsquelle",
+        "help": "Entpackte Windows-Installationsdateien für /wininstall/."
+      },
+      "mount_base": {
+        "label": "Basis für ISO-Mounts",
+        "help": "Neue ISO-Mounts werden darunter angelegt. Bestehende Mounts bleiben bestehen."
+      },
+      "iso_manager_script": {
+        "label": "ISO-Manager-Skript",
+        "help": "Absoluter Pfad zu iso-manager.sh auf dem Backend-Host. Erforderliche Werkzeuge und sudo-Berechtigungen müssen eingerichtet sein."
+      }
+    }
+  },
   "widgets": {
     "loadFailed": "Laden fehlgeschlagen",
     "export": {

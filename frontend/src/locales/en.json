@@ -1906,6 +1906,144 @@
       "stopped": "Stopped"
     }
   },
+  "provisioningSettings": {
+    "title": "Provisioning settings",
+    "description": "Boot server, network and storage for installations, in one place.",
+    "back": "Settings",
+    "loading": "Loading the settings…",
+    "loadError": "Could not load the configuration.",
+    "retry": "Load again",
+    "saved": "Saved. New boot scripts and jobs use these settings; apply changes to the PXE container through the export.",
+    "saveError": "Saving failed.",
+    "exportError": "Export failed.",
+    "noPermission": "You may not read the settings.",
+    "save": "Save",
+    "exportPxe": "Export PXE configuration",
+    "exportWinpe": "Export WinPE configuration",
+    "unsaved": "Unsaved changes",
+    "exported": "Export created:",
+    "download": "Download {file}",
+    "showContent": "Show the content / copy it by hand",
+    "exportedContent": "Exported configuration",
+    "pxeHint": "For the PXE container, save the exported file as provisioning/pxe.env and apply it with docker compose --env-file pxe.env up -d --build --force-recreate. Regenerate existing static boot scripts if needed.",
+    "winpeHint": "For existing WinPE images, add octofleet-config.cmd next to startnet.cmd. The supplied Windows scripts read it at start.",
+    "sections": {
+      "network": {
+        "title": "Server and network",
+        "description": "Addresses the machines being installed must reach."
+      },
+      "nfs": {
+        "title": "Ubuntu and NFS",
+        "description": "The Ubuntu live environment is served from an existing NFS export."
+      },
+      "smb": {
+        "title": "Windows network shares",
+        "description": "Optional, for installations over SMB. The shares are set up on the file server."
+      },
+      "vms": {
+        "title": "Virtual machines",
+        "description": "Default folders on each hypervisor. A job can set its own storage path."
+      },
+      "paths": {
+        "title": "Folders and tools",
+        "description": "Absolute Linux paths. The folders must exist and be mounted on the host or in the container. Saving moves no files."
+      }
+    },
+    "fields": {
+      "pxe_server_url": {
+        "label": "PXE base URL",
+        "help": "HTTP(S) address for boot files, images and drivers, with port and an optional base path."
+      },
+      "api_server_url": {
+        "label": "Public API base URL",
+        "help": "Address for agents and installation feedback, without /api/v1."
+      },
+      "api_upstream_url": {
+        "label": "API address for the PXE container",
+        "help": "Optional: an API address reachable internally. Empty uses the public API address."
+      },
+      "dns_servers": {
+        "label": "Default DNS servers",
+        "help": "IP addresses separated by commas. Empty sets no fixed DNS servers; single jobs can override it."
+      },
+      "http_port": {
+        "label": "HTTP port of the PXE container",
+        "help": "Local listening port. Behind an HTTPS proxy it can differ from the public URL."
+      },
+      "pxe_interface": {
+        "label": "PXE network interface",
+        "help": "Optional, e.g. eth0 or br0. Empty listens on all interfaces."
+      },
+      "proxy_dhcp_subnet": {
+        "label": "ProxyDHCP network address",
+        "help": "Optional, e.g. 10.20.0.0. Empty turns ProxyDHCP off; then set the boot server and boot file in your DHCP."
+      },
+      "nfs_server": {
+        "label": "NFS server",
+        "help": "Host name or IP address of the server that exports the live environment."
+      },
+      "nfs_export_path": {
+        "label": "NFS export path",
+        "help": "Absolute path on the NFS server. {version} is replaced, e.g. by 24.04."
+      },
+      "smb_images_share": {
+        "label": "SMB share for images",
+        "help": "UNC path for deploy.cmd, e.g. \\\\fileserver\\images."
+      },
+      "smb_install_share": {
+        "label": "SMB installation share",
+        "help": "UNC path with Windows Setup and answer files, e.g. \\\\fileserver\\wininstall."
+      },
+      "hyperv_storage_path": {
+        "label": "Hyper-V storage path",
+        "help": "Absolute Windows path or UNC share for VM files and virtual disks."
+      },
+      "kvm_storage_path": {
+        "label": "KVM storage path",
+        "help": "Absolute Linux folder for QCOW2 disks."
+      },
+      "iso_path": {
+        "label": "ISO folder",
+        "help": "Default folder the backend searches for ISOs."
+      },
+      "images_path": {
+        "label": "Image folder",
+        "help": "Target for imported images; served publicly under /images/."
+      },
+      "answers_path": {
+        "label": "Answer files",
+        "help": "Where generated Windows answer files are stored."
+      },
+      "boot_path": {
+        "label": "Device boot scripts",
+        "help": "Where generated MAC-specific scripts are stored."
+      },
+      "drivers_path": {
+        "label": "Driver folder",
+        "help": "Served by the PXE container under /drivers/."
+      },
+      "scripts_path": {
+        "label": "Installation scripts",
+        "help": "Served by the PXE container under /scripts/."
+      },
+      "tftp_root": {
+        "label": "TFTP folder",
+        "help": "Holds the iPXE/GRUB boot loaders, which must be provided separately."
+      },
+      "windows_install_path": {
+        "label": "Windows installation source",
+        "help": "Unpacked Windows installation files for /wininstall/."
+      },
+      "mount_base": {
+        "label": "Base for ISO mounts",
+        "help": "New ISO mounts are created below it. Existing mounts stay."
+      },
+      "iso_manager_script": {
+        "label": "ISO manager script",
+        "help": "Absolute path to iso-manager.sh on the backend host. The tools it needs and sudo rights must be set up."
+      }
+    }
+  },
   "widgets": {
     "loadFailed": "Failed to load",
     "export": {
