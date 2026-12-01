@@ -724,9 +724,10 @@ async def create_evidence_export(req: Request):
 
 @router.get("/api/v1/audit/ui-events", dependencies=[Depends(require_user_permission("eventlog:read"))])
 async def query_ui_audit_events(
-    actor: str = None, action: str = None, since: str = None,
-    limit: int = 100, offset: int = 0
+    actor: str = None, action: str = None, since: Optional[datetime] = None,
+    limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0)
 ):
+    """Who viewed or exported what (newest first), one page; `total` counts the filter's events."""
     async with get_pool().acquire() as conn:
         conditions = []
         params = []
@@ -738,16 +739,17 @@ async def query_ui_audit_events(
             conditions.append(f"action = ${idx}")
             params.append(action); idx += 1
         if since:
-            conditions.append(f"ts >= ${idx}::timestamptz")
+            conditions.append(f"ts >= ${idx}")
             params.append(since); idx += 1
 
         where = "WHERE " + " AND ".join(conditions) if conditions else ""
+        total = await conn.fetchval(f"SELECT COUNT(*) FROM ui_audit_events {where}", *params)
         params.extend([limit, offset])
         rows = await conn.fetch(f"""
             SELECT * FROM ui_audit_events {where}
             ORDER BY ts DESC LIMIT ${idx} OFFSET ${idx+1}
         """, *params)
-        return {"events": [dict(r) for r in rows]}
+        return {"events": [dict(r) for r in rows], "total": total, "limit": limit, "offset": offset}
 
 
 @router.post("/api/v1/agents/{node_id}/capabilities", dependencies=[Depends(require_permission("inventory:write"))])

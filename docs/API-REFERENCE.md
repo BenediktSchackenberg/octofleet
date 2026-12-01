@@ -398,7 +398,7 @@ See [SECURITY-CENTER.md](SECURITY-CENTER.md) for feature details.
 | GET | `/api/v1/audit` | `audit:read` | Audit log (`audit_log`), newest first. Filters: `action` (part of it, any case), `user` (user ID or name; `user_id` is accepted too), `resource_type` (one or several, comma-separated, e.g. `user,role`), `resource_id`, `date_from`/`date_to` (ISO 8601), `limit` (≤ 500)/`offset`. Each entry has `details` as a JSON object and `resource_name` (node hostname, user, job, group or role name; for deleted nodes and users the name the entry recorded). `total` follows the filters and is counted up to 10,000 (`total_capped: true` above) |
 | GET | `/api/v1/audit-log` | `audit:read` | The same as `/api/v1/audit` (older path) |
 | GET | `/api/v1/audit-log/stats` | `audit:read` | Entries per day (30 days), top users, resource types and actions |
-| GET | `/api/v1/audit/ui-events` | User: `eventlog:read` | UI interaction audit log |
+| GET | `/api/v1/audit/ui-events` | User: `eventlog:read` | Access audit (who viewed or exported what), newest first: `actor`, `action`, `since` (ISO date, 422 otherwise), `limit` 1-500 (100), `offset` >= 0; answers `events` and `total` |
 
 ### Metrics & Performance
 
