@@ -1706,6 +1706,41 @@
     "retention": "Datenaufbewahrung",
     "retentionText": "wie lange Ereignisse und Befunde bleiben"
   },
+  "rulesPage": {
+    "title": "Verhaltensregeln",
+    "description": "Regeln, die Muster in den Sicherheitsereignissen zu Befunden machen.",
+    "evaluate": "Jetzt auswerten",
+    "newRule": "Neue Regel",
+    "evaluated": "{rules} Regeln ausgewertet - {findings} neue Befunde.",
+    "invalidJson": "Bedingungen müssen ein JSON-Objekt und Aktionen eine JSON-Liste sein.",
+    "saveError": "Die Regel konnte nicht gespeichert werden.",
+    "confirmDelete": "Regel \"{name}\" löschen?",
+    "deleteRule": "{name} löschen",
+    "name": "Name",
+    "typeLabel": "Typ",
+    "descriptionLabel": "Beschreibung",
+    "severityLabel": "Schweregrad",
+    "cooldown": "Sperrzeit",
+    "conditions": "Bedingungen (JSON)",
+    "actions": "Aktionen (JSON)",
+    "state": "Zustand",
+    "active": "Aktiv",
+    "disabled": "Deaktiviert",
+    "seconds": "{n} s",
+    "listTitle": "Regeln ({count})",
+    "empty": "Noch keine Verhaltensregeln.",
+    "severity": {
+      "critical": "Kritisch",
+      "high": "Hoch",
+      "medium": "Mittel",
+      "low": "Niedrig"
+    },
+    "type": {
+      "threshold": "Schwellenwert",
+      "pattern": "Muster",
+      "time": "Zeitbasiert"
+    }
+  },
   "widgets": {
     "loadFailed": "Laden fehlgeschlagen",
     "export": {

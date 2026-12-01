@@ -1706,6 +1706,41 @@
     "retention": "Retención de datos",
     "retentionText": "cuánto tiempo se guardan eventos y hallazgos"
   },
+  "rulesPage": {
+    "title": "Reglas de comportamiento",
+    "description": "Reglas que convierten patrones de los eventos de seguridad en hallazgos.",
+    "evaluate": "Evaluar ahora",
+    "newRule": "Nueva regla",
+    "evaluated": "{rules} reglas evaluadas - {findings} hallazgos nuevos.",
+    "invalidJson": "Las condiciones deben ser un objeto JSON y las acciones una lista JSON.",
+    "saveError": "No se pudo guardar la regla.",
+    "confirmDelete": "¿Eliminar la regla \"{name}\"?",
+    "deleteRule": "Eliminar {name}",
+    "name": "Nombre",
+    "typeLabel": "Tipo",
+    "descriptionLabel": "Descripción",
+    "severityLabel": "Gravedad",
+    "cooldown": "Tiempo de espera",
+    "conditions": "Condiciones (JSON)",
+    "actions": "Acciones (JSON)",
+    "state": "Estado",
+    "active": "Activa",
+    "disabled": "Desactivada",
+    "seconds": "{n} s",
+    "listTitle": "Reglas ({count})",
+    "empty": "Todavía no hay reglas de comportamiento.",
+    "severity": {
+      "critical": "Crítica",
+      "high": "Alta",
+      "medium": "Media",
+      "low": "Baja"
+    },
+    "type": {
+      "threshold": "Umbral",
+      "pattern": "Patrón",
+      "time": "Basada en el tiempo"
+    }
+  },
   "widgets": {
     "loadFailed": "Error al cargar",
     "export": {

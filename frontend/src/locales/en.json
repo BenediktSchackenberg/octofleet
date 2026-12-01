@@ -1706,6 +1706,41 @@
     "retention": "Data retention",
     "retentionText": "how long events and findings are kept"
   },
+  "rulesPage": {
+    "title": "Behavior rules",
+    "description": "Rules that turn patterns in the security events into findings.",
+    "evaluate": "Evaluate now",
+    "newRule": "New rule",
+    "evaluated": "Evaluated {rules} rules - {findings} new findings.",
+    "invalidJson": "Conditions must be a JSON object and actions a JSON list.",
+    "saveError": "The rule could not be saved.",
+    "confirmDelete": "Delete the rule \"{name}\"?",
+    "deleteRule": "Delete {name}",
+    "name": "Name",
+    "typeLabel": "Type",
+    "descriptionLabel": "Description",
+    "severityLabel": "Severity",
+    "cooldown": "Cooldown",
+    "conditions": "Conditions (JSON)",
+    "actions": "Actions (JSON)",
+    "state": "State",
+    "active": "Active",
+    "disabled": "Disabled",
+    "seconds": "{n} s",
+    "listTitle": "Rules ({count})",
+    "empty": "No behavior rules yet.",
+    "severity": {
+      "critical": "Critical",
+      "high": "High",
+      "medium": "Medium",
+      "low": "Low"
+    },
+    "type": {
+      "threshold": "Threshold",
+      "pattern": "Pattern",
+      "time": "Time-based"
+    }
+  },
   "widgets": {
     "loadFailed": "Failed to load",
     "export": {

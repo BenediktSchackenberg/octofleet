@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - **Security overview** (`/security`): four tiles and three link cards on a fixed dark page with English-only texts became sections: open findings by severity and the activity of the last 24 hours as fact groups (each count links to its list), the most frequent event types as a table, and the set-up pages (monitoring profiles, behavior rules, auto-fix, retention) as one list; texts in en/de/es.
+- **Behavior rules** (`/security/rules`): rule boxes with badges became the shared table (name and description, type, severity and state as coloured text, conditions, cooldown), the form has labels and reports invalid JSON in place instead of an `alert()`, delete asks first, texts in en/de/es.
 
 ### Fixed
 - **Node page: the Events tab was empty.** Since node pages open by the node's UUID, the tab asked `GET /api/v1/nodes/{uuid}/eventlog`, which matched the stored events by the agent ID only - 0 events while *Performance -> Logs* (asking by agent ID) showed them. The route, the agent health history and the agent capabilities (Overview's monitoring panel) now take a UUID, agent ID or hostname; an unknown node is a 404. The empty tab no longer asks for a collection job: the agent sends events on its own.
