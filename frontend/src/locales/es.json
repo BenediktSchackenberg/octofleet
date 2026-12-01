@@ -2128,6 +2128,138 @@
       "enableRdp": "Activar Escritorio remoto"
     }
   },
+  "queryPage": {
+    "noData": "Sin datos",
+    "chartSoon": "Este tipo de gráfico aún no está disponible - usa tabla, número, barras o lista.",
+    "title": "Consultas",
+    "description": "Consulta la base de datos de inventario o pregunta directamente a los agentes.",
+    "rowsIn": "{count} filas en {ms} ms",
+    "stats": {
+      "total": "Consultas ejecutadas:",
+      "avg": "Duración media:",
+      "today": "Hoy:",
+      "top": "Tabla más consultada:"
+    },
+    "schema": "Tablas",
+    "optional": "(opcional)",
+    "noJoin": "Sin join",
+    "rows": "{count} filas",
+    "selectHint": "(haz clic en columnas de la lista de tablas, o ninguna para todas)",
+    "allColumns": "Todas las columnas (*)",
+    "addFilter": "Añadir filtro",
+    "value": "Valor",
+    "none": "Ninguno",
+    "direction": "Dirección",
+    "asc": "Ascendente",
+    "desc": "Descendente",
+    "execute": "Ejecutar consulta",
+    "saveQuery": "Guardar consulta",
+    "saveCurrent": "Guardar la consulta actual",
+    "queryName": "Nombre de la consulta",
+    "tags": "Etiquetas (separadas por comas)",
+    "public": "Pública",
+    "rowsReturned": "{count} filas",
+    "live": {
+      "title": "Preguntar a los agentes",
+      "beta": "Beta",
+      "text": "Cada agente en línea responde; los resultados aparecen según llegan.",
+      "processes": "Procesos en ejecución",
+      "services": "Servicios de Windows",
+      "ports": "Puertos abiertos",
+      "env": "Variables de entorno",
+      "files": "Archivos recientes",
+      "hotfixes": "Revisiones instaladas",
+      "run": "Preguntar a los agentes",
+      "waiting": "Esperando las respuestas de los agentes…"
+    },
+    "history": {
+      "title": "Historial",
+      "clear": "Vaciar",
+      "empty": "Todavía no hay consultas - aquí aparece cada consulta que ejecutes."
+    },
+    "filters": "({count} filtros)",
+    "cols": "{count} columnas",
+    "rerunHint": "Abrir en el editor de consultas",
+    "rerun": "Abrir",
+    "saveAs": "Guardar como consulta guardada",
+    "saved": {
+      "search": "Buscar consultas guardadas",
+      "allCategories": "Todas las categorías",
+      "runs": "{count} ejecuciones",
+      "avg": "{ms} ms de media",
+      "edit": "Editar consulta guardada"
+    },
+    "private": "Privada",
+    "last": "Última: {time}",
+    "run": "Ejecutar",
+    "duplicate": "Duplicar",
+    "schedules": {
+      "title": "Consultas programadas",
+      "create": "Nueva programación",
+      "name": "Nombre de la programación",
+      "when": "Cuándo",
+      "format": "Formato de salida",
+      "email": "Correo",
+      "empty": "Todavía no hay programaciones.",
+      "formatValue": "Formato: {format}",
+      "runNow": "Ejecutar ahora",
+      "recent": "Resultados recientes",
+      "noResults": "Todavía no hay resultados"
+    },
+    "chooseSaved": "Elige una consulta guardada…",
+    "next": "Siguiente: {time}",
+    "dash": {
+      "choose": "Elige un panel…",
+      "new": "Nuevo panel",
+      "name": "Nombre del panel",
+      "addWidget": "Añadir widget",
+      "widgetTitle": "Título del widget",
+      "position": "Posición",
+      "noWidgets": "Todavía no hay widgets.",
+      "pick": "Elige un panel arriba.",
+      "none": "Todavía no hay paneles."
+    },
+    "descriptionField": "Descripción",
+    "category": "Categoría",
+    "add": "Añadir",
+    "viz": {
+      "table": "Tabla",
+      "number": "Número",
+      "bar": "Barras",
+      "list": "Lista",
+      "pie": "Circular",
+      "line": "Líneas"
+    },
+    "soon": "(aún no disponible)",
+    "tabs": {
+      "builder": "Editor de consultas",
+      "live": "Consulta en directo",
+      "templates": "Plantillas",
+      "history": "Historial",
+      "saved": "Guardadas",
+      "schedules": "Programaciones",
+      "dashboards": "Paneles"
+    },
+    "ops": {
+      "=": "es igual a",
+      "!=": "es distinto de",
+      ">": "mayor que",
+      "<": "menor que",
+      ">=": "≥",
+      "<=": "≤",
+      "like": "contiene",
+      "in": "en la lista",
+      "is_null": "está vacío",
+      "is_not_null": "no está vacío"
+    },
+    "cron": {
+      "0": "Cada hora",
+      "1": "Cada 6 horas",
+      "2": "Diario (medianoche)",
+      "3": "Semanal (lun)",
+      "4": "Mensual (día 1)"
+    }
+  },
   "widgets": {
     "loadFailed": "Error al cargar",
     "export": {

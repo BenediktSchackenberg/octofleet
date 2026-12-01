@@ -2128,6 +2128,138 @@
       "enableRdp": "Remotedesktop einschalten"
     }
   },
+  "queryPage": {
+    "noData": "Keine Daten",
+    "chartSoon": "Diese Diagrammart gibt es noch nicht - Tabelle, Zahl, Balken oder Liste verwenden.",
+    "title": "Abfragen",
+    "description": "Die Inventardatenbank abfragen oder die Agents direkt fragen.",
+    "rowsIn": "{count} Zeilen in {ms} ms",
+    "stats": {
+      "total": "Ausgeführte Abfragen:",
+      "avg": "Durchschnittliche Laufzeit:",
+      "today": "Heute:",
+      "top": "Meistabgefragte Tabelle:"
+    },
+    "schema": "Tabellen",
+    "optional": "(optional)",
+    "noJoin": "Kein Join",
+    "rows": "{count} Zeilen",
+    "selectHint": "(Spalten in der Tabellenliste anklicken, keine für alle)",
+    "allColumns": "Alle Spalten (*)",
+    "addFilter": "Filter hinzufügen",
+    "value": "Wert",
+    "none": "Keine",
+    "direction": "Richtung",
+    "asc": "Aufsteigend",
+    "desc": "Absteigend",
+    "execute": "Abfrage ausführen",
+    "saveQuery": "Abfrage speichern",
+    "saveCurrent": "Aktuelle Abfrage speichern",
+    "queryName": "Name der Abfrage",
+    "tags": "Tags (durch Komma getrennt)",
+    "public": "Öffentlich",
+    "rowsReturned": "{count} Zeilen",
+    "live": {
+      "title": "Die Agents fragen",
+      "beta": "Beta",
+      "text": "Jeder erreichbare Agent antwortet; die Ergebnisse erscheinen, sobald sie eintreffen.",
+      "processes": "Laufende Prozesse",
+      "services": "Windows-Dienste",
+      "ports": "Offene Ports",
+      "env": "Umgebungsvariablen",
+      "files": "Zuletzt geänderte Dateien",
+      "hotfixes": "Installierte Hotfixes",
+      "run": "Agents fragen",
+      "waiting": "Warte auf die Antworten der Agents…"
+    },
+    "history": {
+      "title": "Verlauf",
+      "clear": "Leeren",
+      "empty": "Noch keine Abfragen - jede ausgeführte Abfrage steht hier."
+    },
+    "filters": "({count} Filter)",
+    "cols": "{count} Spalten",
+    "rerunHint": "Im Abfrage-Editor öffnen",
+    "rerun": "Öffnen",
+    "saveAs": "Als gespeicherte Abfrage sichern",
+    "saved": {
+      "search": "Gespeicherte Abfragen durchsuchen",
+      "allCategories": "Alle Kategorien",
+      "runs": "{count} Ausführungen",
+      "avg": "{ms} ms im Schnitt",
+      "edit": "Gespeicherte Abfrage bearbeiten"
+    },
+    "private": "Privat",
+    "last": "Zuletzt: {time}",
+    "run": "Ausführen",
+    "duplicate": "Duplizieren",
+    "schedules": {
+      "title": "Geplante Abfragen",
+      "create": "Neuer Zeitplan",
+      "name": "Name des Zeitplans",
+      "when": "Wann",
+      "format": "Ausgabeformat",
+      "email": "E-Mail",
+      "empty": "Noch keine Zeitpläne.",
+      "formatValue": "Format: {format}",
+      "runNow": "Jetzt ausführen",
+      "recent": "Letzte Ergebnisse",
+      "noResults": "Noch keine Ergebnisse"
+    },
+    "chooseSaved": "Gespeicherte Abfrage wählen…",
+    "next": "Nächste: {time}",
+    "dash": {
+      "choose": "Dashboard wählen…",
+      "new": "Neues Dashboard",
+      "name": "Name des Dashboards",
+      "addWidget": "Widget hinzufügen",
+      "widgetTitle": "Titel des Widgets",
+      "position": "Position",
+      "noWidgets": "Noch keine Widgets.",
+      "pick": "Oben ein Dashboard wählen.",
+      "none": "Noch keine Dashboards."
+    },
+    "descriptionField": "Beschreibung",
+    "category": "Kategorie",
+    "add": "Hinzufügen",
+    "viz": {
+      "table": "Tabelle",
+      "number": "Zahl",
+      "bar": "Balken",
+      "list": "Liste",
+      "pie": "Kreis",
+      "line": "Linie"
+    },
+    "soon": "(noch nicht verfügbar)",
+    "tabs": {
+      "builder": "Abfrage-Editor",
+      "live": "Live-Abfrage",
+      "templates": "Vorlagen",
+      "history": "Verlauf",
+      "saved": "Gespeichert",
+      "schedules": "Zeitpläne",
+      "dashboards": "Dashboards"
+    },
+    "ops": {
+      "=": "ist gleich",
+      "!=": "ist ungleich",
+      ">": "größer als",
+      "<": "kleiner als",
+      ">=": "≥",
+      "<=": "≤",
+      "like": "enthält",
+      "in": "in Liste",
+      "is_null": "ist leer",
+      "is_not_null": "ist nicht leer"
+    },
+    "cron": {
+      "0": "Stündlich",
+      "1": "Alle 6 Stunden",
+      "2": "Täglich (Mitternacht)",
+      "3": "Wöchentlich (Mo)",
+      "4": "Monatlich (am 1.)"
+    }
+  },
   "widgets": {
     "loadFailed": "Laden fehlgeschlagen",
     "export": {

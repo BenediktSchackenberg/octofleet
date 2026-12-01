@@ -2128,6 +2128,138 @@
       "enableRdp": "Turn on Remote Desktop"
     }
   },
+  "queryPage": {
+    "noData": "No data",
+    "chartSoon": "This chart type is not available yet - use table, number, bar or list.",
+    "title": "Query engine",
+    "description": "Query the inventory database or ask the online agents directly.",
+    "rowsIn": "{count} rows in {ms} ms",
+    "stats": {
+      "total": "Queries run:",
+      "avg": "Average runtime:",
+      "today": "Today:",
+      "top": "Most queried table:"
+    },
+    "schema": "Tables",
+    "optional": "(optional)",
+    "noJoin": "No join",
+    "rows": "{count} rows",
+    "selectHint": "(click columns in the table list, or none for all)",
+    "allColumns": "All columns (*)",
+    "addFilter": "Add filter",
+    "value": "Value",
+    "none": "None",
+    "direction": "Direction",
+    "asc": "Ascending",
+    "desc": "Descending",
+    "execute": "Run query",
+    "saveQuery": "Save query",
+    "saveCurrent": "Save the current query",
+    "queryName": "Query name",
+    "tags": "Tags (comma-separated)",
+    "public": "Public",
+    "rowsReturned": "{count} rows returned",
+    "live": {
+      "title": "Ask the online agents",
+      "beta": "Beta",
+      "text": "Every online agent answers; the results appear as they come in.",
+      "processes": "Running processes",
+      "services": "Windows services",
+      "ports": "Open ports",
+      "env": "Environment variables",
+      "files": "Recent files",
+      "hotfixes": "Installed hotfixes",
+      "run": "Ask the agents",
+      "waiting": "Waiting for the agents to answer…"
+    },
+    "history": {
+      "title": "Query history",
+      "clear": "Clear",
+      "empty": "No queries yet - every query you run is listed here."
+    },
+    "filters": "({count} filters)",
+    "cols": "{count} columns",
+    "rerunHint": "Open it in the query builder",
+    "rerun": "Open",
+    "saveAs": "Save as a saved query",
+    "saved": {
+      "search": "Search saved queries",
+      "allCategories": "All categories",
+      "runs": "{count} runs",
+      "avg": "{ms} ms on average",
+      "edit": "Edit saved query"
+    },
+    "private": "Private",
+    "last": "Last: {time}",
+    "run": "Run",
+    "duplicate": "Duplicate",
+    "schedules": {
+      "title": "Scheduled queries",
+      "create": "New schedule",
+      "name": "Schedule name",
+      "when": "When",
+      "format": "Output format",
+      "email": "Email",
+      "empty": "No schedules yet.",
+      "formatValue": "Format: {format}",
+      "runNow": "Run now",
+      "recent": "Recent results",
+      "noResults": "No results yet"
+    },
+    "chooseSaved": "Choose a saved query…",
+    "next": "Next: {time}",
+    "dash": {
+      "choose": "Choose a dashboard…",
+      "new": "New dashboard",
+      "name": "Dashboard name",
+      "addWidget": "Add widget",
+      "widgetTitle": "Widget title",
+      "position": "Position",
+      "noWidgets": "No widgets yet.",
+      "pick": "Choose a dashboard above.",
+      "none": "No dashboards yet."
+    },
+    "descriptionField": "Description",
+    "category": "Category",
+    "add": "Add",
+    "viz": {
+      "table": "Table",
+      "number": "Number",
+      "bar": "Bar",
+      "list": "List",
+      "pie": "Pie",
+      "line": "Line"
+    },
+    "soon": "(not available yet)",
+    "tabs": {
+      "builder": "Query builder",
+      "live": "Live query",
+      "templates": "Templates",
+      "history": "History",
+      "saved": "Saved",
+      "schedules": "Schedules",
+      "dashboards": "Dashboards"
+    },
+    "ops": {
+      "=": "equals",
+      "!=": "not equals",
+      ">": "greater than",
+      "<": "less than",
+      ">=": "≥",
+      "<=": "≤",
+      "like": "contains",
+      "in": "in list",
+      "is_null": "is empty",
+      "is_not_null": "is not empty"
+    },
+    "cron": {
+      "0": "Every hour",
+      "1": "Every 6 hours",
+      "2": "Daily (midnight)",
+      "3": "Weekly (Mon)",
+      "4": "Monthly (1st)"
+    }
+  },
   "widgets": {
     "loadFailed": "Failed to load",
     "export": {
