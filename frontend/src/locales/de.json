@@ -1875,6 +1875,37 @@
       "Other": "Sonstiges"
     }
   },
+  "servicesPage": {
+    "title": "Dienste",
+    "description": "Dienste aus Vorlagen und die Nodes, auf denen sie laufen.",
+    "newService": "Neuer Dienst",
+    "newTemplate": "Neue Vorlage",
+    "tabs": {
+      "services": "Dienste",
+      "templates": "Vorlagen"
+    },
+    "noServices": "Noch keine Dienste - erstelle einen aus einer Vorlage.",
+    "noTemplates": "Noch keine Dienstvorlagen.",
+    "name": "Name",
+    "template": "Vorlage",
+    "state": "Zustand",
+    "nodes": "Nodes",
+    "type": "Typ",
+    "nodeRange": "Nodes (min-max)",
+    "usedBy": "Dienste damit",
+    "single": "Einzelner Node",
+    "cluster": "Cluster",
+    "descriptionLabel": "Beschreibung",
+    "creating": "Wird erstellt…",
+    "createError": "Konnte nicht erstellt werden.",
+    "status": {
+      "provisioning": "Wird bereitgestellt",
+      "healthy": "Gesund",
+      "degraded": "Beeinträchtigt",
+      "failed": "Fehlgeschlagen",
+      "stopped": "Gestoppt"
+    }
+  },
   "widgets": {
     "loadFailed": "Laden fehlgeschlagen",
     "export": {

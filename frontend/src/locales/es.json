@@ -1875,6 +1875,37 @@
       "Other": "Otros"
     }
   },
+  "servicesPage": {
+    "title": "Servicios",
+    "description": "Servicios creados a partir de plantillas y los nodos en los que se ejecutan.",
+    "newService": "Nuevo servicio",
+    "newTemplate": "Nueva plantilla",
+    "tabs": {
+      "services": "Servicios",
+      "templates": "Plantillas"
+    },
+    "noServices": "Todavía no hay servicios - crea uno a partir de una plantilla.",
+    "noTemplates": "Todavía no hay plantillas de servicio.",
+    "name": "Nombre",
+    "template": "Plantilla",
+    "state": "Estado",
+    "nodes": "Nodos",
+    "type": "Tipo",
+    "nodeRange": "Nodos (mín-máx)",
+    "usedBy": "Servicios que la usan",
+    "single": "Un solo nodo",
+    "cluster": "Clúster",
+    "descriptionLabel": "Descripción",
+    "creating": "Creando…",
+    "createError": "No se pudo crear.",
+    "status": {
+      "provisioning": "Aprovisionando",
+      "healthy": "Correcto",
+      "degraded": "Degradado",
+      "failed": "Fallido",
+      "stopped": "Detenido"
+    }
+  },
   "widgets": {
     "loadFailed": "Error al cargar",
     "export": {

@@ -1875,6 +1875,37 @@
       "Other": "Other"
     }
   },
+  "servicesPage": {
+    "title": "Services",
+    "description": "Services built from templates, and the nodes they run on.",
+    "newService": "New service",
+    "newTemplate": "New template",
+    "tabs": {
+      "services": "Services",
+      "templates": "Templates"
+    },
+    "noServices": "No services yet - create one from a template.",
+    "noTemplates": "No service templates yet.",
+    "name": "Name",
+    "template": "Template",
+    "state": "State",
+    "nodes": "Nodes",
+    "type": "Type",
+    "nodeRange": "Nodes (min-max)",
+    "usedBy": "Services using it",
+    "single": "Single node",
+    "cluster": "Cluster",
+    "descriptionLabel": "Description",
+    "creating": "Creating…",
+    "createError": "Could not create it.",
+    "status": {
+      "provisioning": "Provisioning",
+      "healthy": "Healthy",
+      "degraded": "Degraded",
+      "failed": "Failed",
+      "stopped": "Stopped"
+    }
+  },
   "widgets": {
     "loadFailed": "Failed to load",
     "export": {
