@@ -2488,7 +2488,8 @@
     "waiting": "{count} waiting",
     "evaluating": "updating…",
     "agentTooOld": "agent too old for approval rules",
-    "agentTooOldHint": "The agent does not report its distribution release yet. Update the agent (restart-agent job); until then install from the node page."
+    "agentTooOldHint": "The agent does not report its distribution release yet. Update the agent (restart-agent job); until then install from the node page.",
+    "statesLabel": "State"
   },
   "retentionPage": {
     "activate": "Activate retention",

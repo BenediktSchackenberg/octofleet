@@ -2488,7 +2488,8 @@
     "waiting": "{count} wartend",
     "evaluating": "wird aktualisiert…",
     "agentTooOld": "Agent zu alt für Freigaberegeln",
-    "agentTooOldHint": "Der Agent meldet seine Distributionsversion noch nicht. Aktualisiere den Agenten (Job restart-agent); bis dahin über die Node-Seite installieren."
+    "agentTooOldHint": "Der Agent meldet seine Distributionsversion noch nicht. Aktualisiere den Agenten (Job restart-agent); bis dahin über die Node-Seite installieren.",
+    "statesLabel": "Zustand"
   },
   "retentionPage": {
     "activate": "Aufbewahrung aktivieren",

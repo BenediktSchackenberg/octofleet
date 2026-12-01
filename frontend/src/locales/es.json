@@ -2488,7 +2488,8 @@
     "waiting": "{count} en espera",
     "evaluating": "actualizando…",
     "agentTooOld": "agente demasiado antiguo para las reglas de aprobación",
-    "agentTooOldHint": "El agente aún no informa de la versión de su distribución. Actualiza el agente (trabajo restart-agent); mientras tanto, instala desde la página del nodo."
+    "agentTooOldHint": "El agente aún no informa de la versión de su distribución. Actualiza el agente (trabajo restart-agent); mientras tanto, instala desde la página del nodo.",
+    "statesLabel": "Estado"
   },
   "retentionPage": {
     "activate": "Activar retención",
