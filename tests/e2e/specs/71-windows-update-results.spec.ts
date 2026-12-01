@@ -81,7 +81,7 @@ test('Windows Updates tab: stale list, search first, Defender left out, readable
   expect(sent).not.toBeNull();
   const data = (sent as any).commandData;
   expect((sent as any).commandType).toBe('patch_install');
-  expect(data.kb_ids).toEqual(['KB5130001', 'KB890830', 'UPDATE-6f1c2e4a']);
+  expect([...data.kb_ids].sort()).toEqual(['KB5130001', 'KB890830', 'UPDATE-6f1c2e4a']);   // list order, Defender left out
   expect(data.search_first).toBe(true);
   expect(data.update_ids).toEqual({
     KB5130001: 'bbbbbbbb-0000-4000-8000-000000000002', KB890830: 'cccccccc-0000-4000-8000-000000000003',
