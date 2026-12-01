@@ -6,7 +6,7 @@ import Link from "next/link";
 
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
-import { Activity, AlertTriangle, ChevronRight, Database, Eye, Settings, ShieldAlert, Wrench } from "lucide-react";
+import { Activity, ChevronRight, Database, Eye, Settings, Settings2, ShieldAlert, Wrench } from "lucide-react";
 import { formatNumber } from "@/lib/format";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { FactGroup, FactGroups, Section } from "@/components/ui/facts";
@@ -119,7 +119,7 @@ export default function SecurityPage() {
             </FactGroups>
           </Section>
 
-          <Section title={t("securityOverview.configureTitle")} icon={AlertTriangle}>
+          <Section title={t("securityOverview.configureTitle")} icon={Settings2}>
             <ul className="divide-y border-y">
               {links.map(({ href, icon: Icon, title, text }) => (
                 <li key={href}>
