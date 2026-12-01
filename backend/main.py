@@ -73,6 +73,7 @@ import findings_query
 import fleet_history
 import job_failures
 import discovered_systems
+import query_schema
 import job_types
 import json_columns
 import linux_rules
@@ -219,6 +220,7 @@ async def lifespan(app: FastAPI):
         await eventlog_store.ensure_schema(conn)
     await pending_registration.ensure_schema(db_pool)
     await discovered_systems.ensure_schema(db_pool)
+    await query_schema.ensure_schema(db_pool)
     # the stored log level and access log (defaults: info, every request)
     await logging_config.load(db_pool)
     # Rebuilds nodes waiting for the vulnerability cache (on the first start: all of them)
