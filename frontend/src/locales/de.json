@@ -1743,7 +1743,19 @@
       "virtual": "Virtuell – kein SMART",
       "virtualHint": "Datenträger einer virtuellen Maschine: keine SMART-Daten, sein Zustand ist der des Host-Speichers.",
       "unknown": "Unbekannt"
-    }
+    },
+    "summaryTitle": "Flotte",
+    "capacity": "Kapazität",
+    "usedLabel": "Belegt",
+    "cpuCount": "{count} Nodes",
+    "severity": {
+      "critical": "Kritisch",
+      "warning": "Warnung",
+      "info": "Hinweis"
+    },
+    "issueColumn": "Problem",
+    "moreIssues": "{count} weitere Probleme",
+    "noDisks": "Noch keine Datenträger gemeldet."
   },
   "tags": {
     "manage": "Tags verwalten",

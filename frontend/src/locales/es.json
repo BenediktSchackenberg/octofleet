@@ -1743,7 +1743,19 @@
       "virtual": "Virtual – sin SMART",
       "virtualHint": "Disco de una máquina virtual: no tiene datos SMART, su estado es el del almacenamiento del host.",
       "unknown": "Desconocido"
-    }
+    },
+    "summaryTitle": "Flota",
+    "capacity": "Capacidad",
+    "usedLabel": "Usado",
+    "cpuCount": "{count} nodos",
+    "severity": {
+      "critical": "Crítico",
+      "warning": "Advertencia",
+      "info": "Nota"
+    },
+    "issueColumn": "Problema",
+    "moreIssues": "{count} problemas más",
+    "noDisks": "Todavía no se han notificado discos."
   },
   "tags": {
     "manage": "Gestionar etiquetas",

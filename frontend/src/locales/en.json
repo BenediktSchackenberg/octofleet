@@ -1743,7 +1743,19 @@
       "virtual": "Virtual – no SMART",
       "virtualHint": "Disk of a virtual machine: it has no SMART data, its health is that of the host's storage.",
       "unknown": "Unknown"
-    }
+    },
+    "summaryTitle": "Fleet",
+    "capacity": "Capacity",
+    "usedLabel": "Used",
+    "cpuCount": "{count} nodes",
+    "severity": {
+      "critical": "Critical",
+      "warning": "Warning",
+      "info": "Note"
+    },
+    "issueColumn": "Issue",
+    "moreIssues": "{count} more issues",
+    "noDisks": "No disks reported yet."
   },
   "tags": {
     "manage": "Manage tags",
