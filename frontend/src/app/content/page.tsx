@@ -326,12 +326,16 @@ export default function ContentLifecyclePage() {
 
   // ─── API ─────────────────────────────────────────────────────────
 
+  // Every call went out as a GET (the options were dropped), so creating, deleting, promoting and
+  // approving did nothing; method and body are passed on now, and the server's message is kept.
   const api = useCallback(async (path: string, opts?: RequestInit): Promise<any> => {
-    const res = await apiClient.get(`/content${path}`, { showErrorToast: false });
-    if (!res) {
-      throw new Error('API request failed');
-    }
-    return res;
+    const res = await apiClient.request(`/content${path}`, {
+      ...opts,
+      headers: { "Content-Type": "application/json", ...(opts?.headers ?? {}) },
+      showErrorToast: false,
+    });
+    if (!res.ok) throw new Error(res.error || translate("contentPage.requestFailed"));
+    return res.data;
   }, []);
 
   // ─── Loaders ─────────────────────────────────────────────────────

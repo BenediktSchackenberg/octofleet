@@ -2394,7 +2394,8 @@
       "vulnerability_check": "Vulnerability check",
       "custom": "Custom"
     },
-    "pageDescription": "Repositories, snapshots and their promotion through the environments."
+    "pageDescription": "Repositories, snapshots and their promotion through the environments.",
+    "requestFailed": "The request failed."
   },
   "sqlPage": {
     "eGProductionStandard2022": "e.g. Production Standard 2022",

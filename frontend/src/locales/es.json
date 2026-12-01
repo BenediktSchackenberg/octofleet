@@ -2394,7 +2394,8 @@
       "size_limit": "Límite de tamaño",
       "vulnerability_check": "Comprobación de vulnerabilidades",
       "custom": "Personalizada"
-    }
+    },
+    "requestFailed": "La solicitud falló."
   },
   "sqlPage": {
     "eGProductionStandard2022": "p. ej. Producción Standard 2022",
