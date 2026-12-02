@@ -29,6 +29,7 @@ The database container uses these fixed values (change in `docker-compose.yml` i
 | `API_KEY` | *(required)* | API key for agent authentication. Must match the key configured on agents. Every managed machine stores it, so it has the agent's permissions only (inventory, job polls and results); administrative actions need a user login or an API key from **API Keys** (`/api-keys`). |
 | `ADMIN_PASSWORD` | *(empty)* | Password of the `admin` user, used only on the very first start (12–72 characters, not `admin`; otherwise the backend does not start). Empty: the backend prints a one-time password to its log and asks for a new one after the first login. |
 | `CORS_ORIGINS` | `*` | Allowed CORS origins. Use comma-separated URLs for production (e.g., `https://octofleet.example.com`). |
+| `TRUSTED_PROXIES` | *(empty)* | Reverse proxies whose `X-Forwarded-For` header names the client for the audit log: comma-separated addresses or networks (e.g. `172.16.0.0/12` for a proxy container on a Docker network). Empty: no proxy is trusted and the header is ignored - the audit log records the direct peer (behind a proxy: the proxy). The header is read from the right, so addresses a client sends itself are never taken. See [Reverse Proxy](#reverse-proxy-nginx-example). |
 | `LOG_LEVEL` | `info` | Backend log level until the setting from **Admin → Logging** is loaded at startup (`error`, `warning`, `info`, `debug`); see [Logging](#logging). |
 | `AGENT_WAIT_SECONDS` | `55` | Longest hold time of the agents' long-poll (`GET /api/v1/agent/wait/{node_id}`, see [AGENT-SETUP.md](AGENT-SETUP.md#long-poll)); keep it below the idle limit of a proxy in front of the backend. |
 | `LOG_MAX_SIZE` / `LOG_MAX_FILE` | `20m` / `5` | Docker log rotation per container (db, backend, frontend): size of one log file and how many are kept. |
@@ -206,6 +207,7 @@ server {
         proxy_pass http://localhost:3000;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     }
 
     # Backend API – no path after the port, so /api/v1/... reaches the backend unchanged
@@ -213,6 +215,7 @@ server {
         proxy_pass http://localhost:8080;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_buffering off;          # live data and progress streams (server-sent events)
         proxy_read_timeout 1h;
@@ -231,7 +234,7 @@ server {
 }
 ```
 
-Open the UI at `https://octofleet.example.com` (not on port 3000) and leave `BROWSER_API_URL` empty: the UI then calls `https://octofleet.example.com/api/v1/...` and opens its WebSockets with `wss://` on the same address. Set `CORS_ORIGINS=https://octofleet.example.com`. Agents can keep using `http://<server>:8080` as long as that port stays reachable, or use `https://octofleet.example.com` as their API URL (with a certificate the node trusts).
+Open the UI at `https://octofleet.example.com` (not on port 3000) and leave `BROWSER_API_URL` empty: the UI then calls `https://octofleet.example.com/api/v1/...` and opens its WebSockets with `wss://` on the same address. Set `CORS_ORIGINS=https://octofleet.example.com`, and `TRUSTED_PROXIES` to the proxy's address as the backend sees it (so the audit log shows the client, not the proxy). Agents can keep using `http://<server>:8080` as long as that port stays reachable, or use `https://octofleet.example.com` as their API URL (with a certificate the node trusts).
 
 ---
 

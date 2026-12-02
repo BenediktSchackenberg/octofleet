@@ -1594,7 +1594,8 @@
       "button": "Exportieren",
       "title": "Daten exportieren",
       "asFormat": "Als {format} exportieren",
-      "jobs30d": "Jobs (30 Tage)"
+      "jobs30d": "Jobs (30 Tage)",
+      "failed": "Der Export ist fehlgeschlagen - der Server hat die Datei nicht geliefert."
     },
     "notifications": {
       "title": "Benachrichtigungen",
@@ -1925,6 +1926,23 @@
       "account": "Konto",
       "host": "Host-Prozess"
     }
+  },
+  "findingsPage": {
+    "title": "Befunde",
+    "description": "{count} Befunde - Sicherheitsprobleme sichten und bearbeiten",
+    "node": "Node:",
+    "nodeNotFound": "nicht gefunden",
+    "removeNodeFilter": "Befunde aller Nodes zeigen",
+    "allSeverities": "Alle Schweregrade",
+    "allStatuses": "Alle Zustände",
+    "none": "Keine Befunde",
+    "noneHint": "Die Flotte sieht sauber aus - keine Sicherheitsprobleme erkannt.",
+    "noneForNode": "Auf diesem Node wurden keine Sicherheitsprobleme erkannt.",
+    "fleetWide": "Ganze Flotte",
+    "score": "Score",
+    "acknowledge": "Zur Kenntnis nehmen",
+    "resolve": "Erledigt",
+    "falsePositive": "Fehlalarm"
   },
   "jobsPage": {
     "title": "Jobs",

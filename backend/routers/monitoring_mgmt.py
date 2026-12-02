@@ -17,6 +17,7 @@ from fastapi.responses import StreamingResponse
 
 import event_counts
 import event_search
+import findings_query
 import monitoring_defaults
 import retention
 from app.db.nodes import os_build_from
@@ -584,51 +585,48 @@ async def query_file_events(
 
 @router.get("/api/v1/findings", dependencies=[Depends(require_user_permission("alerts:read"))])
 async def list_findings(
-    status: str = None, severity: str = None, node_id: str = None,
-    limit: int = 50, offset: int = 0
+    status: str = None, severity: str = None, node: str = None, node_id: str = None,
+    limit: int = Query(50, ge=1, le=findings_query.MAX_LIMIT), offset: int = Query(0, ge=0)
 ):
+    """Findings, highest score first. `node`: a node's UUID, agent node ID or hostname (404 when no
+    node has it); `node_id`: the value stored in the finding, as before."""
+    if status and status not in findings_query.STATUSES:
+        raise HTTPException(status_code=400, detail=f"status must be one of: {', '.join(findings_query.STATUSES)}")
+    if severity and severity not in findings_query.SEVERITIES:
+        raise HTTPException(status_code=400, detail=f"severity must be one of: {', '.join(findings_query.SEVERITIES)}")
     async with get_pool().acquire() as conn:
-        conditions = []
-        params = []
-        idx = 1
-        if status:
-            conditions.append(f"status = ${idx}")
-            params.append(status); idx += 1
-        if severity:
-            conditions.append(f"severity = ${idx}")
-            params.append(severity); idx += 1
-        if node_id:
-            conditions.append(f"node_id = ${idx}")
-            params.append(node_id); idx += 1
-
-        where = "WHERE " + " AND ".join(conditions) if conditions else ""
-        params.extend([limit, offset])
-        rows = await conn.fetch(f"""
-            SELECT * FROM findings {where}
-            ORDER BY score DESC NULLS LAST, last_seen DESC LIMIT ${idx} OFFSET ${idx+1}
-        """, *params)
-        count = await conn.fetchval(f"SELECT count(*) FROM findings {where}", *params[:-2])
-        return {"findings": [dict(r) for r in rows], "total": count}
+        try:
+            return await findings_query.list_findings(conn, status=status, severity=severity, node=node,
+                                                      node_id=node_id, limit=limit, offset=offset)
+        except findings_query.NodeNotFound:
+            raise HTTPException(status_code=404, detail="Node not found")
 
 
 @router.get("/api/v1/findings/{finding_id}", dependencies=[Depends(require_user_permission("alerts:read"))])
-async def get_finding(finding_id: str):
+async def get_finding(finding_id: UUID):
     async with get_pool().acquire() as conn:
-        row = await conn.fetchrow("SELECT * FROM findings WHERE id = $1::uuid", finding_id)
+        row = await conn.fetchrow("SELECT * FROM findings WHERE id = $1", finding_id)
         if not row:
             raise HTTPException(status_code=404, detail="Finding not found")
         return dict(row)
 
 
 @router.put("/api/v1/findings/{finding_id}", dependencies=[Depends(require_user_permission("alerts:write"))])
-async def update_finding(finding_id: str, req: Request):
-    body = await req.json()
+async def update_finding(finding_id: UUID, req: Request):
+    try:
+        body = await req.json()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Body must be JSON")
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="Body must be a JSON object")
+    if body.get("status") is not None and body.get("status") not in findings_query.STATUSES:
+        raise HTTPException(status_code=400, detail=f"status must be one of: {', '.join(findings_query.STATUSES)}")
     async with get_pool().acquire() as conn:
         row = await conn.fetchrow("""
             UPDATE findings SET
                 status = COALESCE($2, status),
                 updated_at = now()
-            WHERE id = $1::uuid RETURNING *
+            WHERE id = $1 RETURNING *
         """, finding_id, body.get("status"))
         if not row:
             raise HTTPException(status_code=404, detail="Finding not found")

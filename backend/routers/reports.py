@@ -8,7 +8,7 @@ from io import BytesIO
 from typing import Optional
 
 import asyncpg
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from openpyxl import Workbook
 from openpyxl.styles import PatternFill
 from reportlab.lib import colors
@@ -64,113 +64,203 @@ def create_pdf_styles():
 
 
 
+# CSV and JSON exports (the Excel ones follow). Each type has one query for all its formats.
+EXPORT_FORMATS = ("json", "csv")
+# A cell starting with one of these is a formula in a spreadsheet: hostnames and package names come
+# from agents, so text cells get a leading apostrophe (OWASP "CSV injection").
+_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _export_format(format: str) -> str:
+    fmt = (format or "").lower()
+    if fmt not in EXPORT_FORMATS:
+        raise HTTPException(status_code=400, detail=f"format must be one of: {', '.join(EXPORT_FORMATS)}")
+    return fmt
+
+
+def _csv_cell(value):
+    if isinstance(value, str) and value.startswith(_FORMULA_PREFIXES):
+        return "'" + value
+    return value
+
+
+def _export_response(name: str, fieldnames: list, data: list, fmt: str):
+    """The rows as a CSV download (header always, also without rows) or as JSON."""
+    if fmt != "csv":
+        return data
+    output = io.StringIO()
+    writer = csv.DictWriter(output, fieldnames=fieldnames, extrasaction="ignore")
+    writer.writeheader()
+    writer.writerows({k: _csv_cell(v) for k, v in row.items()} for row in data)
+    return StreamingResponse(
+        iter([output.getvalue()]),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f"attachment; filename={name}.csv"}
+    )
+
+
+def _iso(value):
+    return value.isoformat() if value else None
+
+
 @router.get("/api/v1/export/nodes", dependencies=[Depends(require_user_permission("nodes:read"))])
 async def export_nodes(format: str = "json", db: asyncpg.Pool = Depends(get_db)):
     """Export all nodes as CSV or JSON"""
+    fmt = _export_format(format)
     async with db.acquire() as conn:
         rows = await conn.fetch("""
             SELECT 
-                node_id, hostname, os_name, os_version, os_build,
+                id, node_id, hostname, os_name, os_version, os_build,
                 agent_version, first_seen, last_seen
             FROM nodes
             ORDER BY hostname
         """)
-        
-        data = [
-            {
-                "node_id": str(row["node_id"]),
-                "hostname": row["hostname"],
-                "os_name": row["os_name"],
-                "os_version": row["os_version"],
-                "os_build": row["os_build"],
-                "agent_version": row["agent_version"],
-                "first_seen": row["first_seen"].isoformat() if row["first_seen"] else None,
-                "last_seen": row["last_seen"].isoformat() if row["last_seen"] else None,
-            }
-            for row in rows
-        ]
-        
-        if format == "csv":
-            output = io.StringIO()
-            if data:
-                writer = csv.DictWriter(output, fieldnames=data[0].keys())
-                writer.writeheader()
-                writer.writerows(data)
-            
-            return StreamingResponse(
-                iter([output.getvalue()]),
-                media_type="text/csv",
-                headers={"Content-Disposition": "attachment; filename=nodes.csv"}
-            )
-        else:
-            return data
+    data = [
+        {
+            "id": str(row["id"]),
+            "node_id": str(row["node_id"]),
+            "hostname": row["hostname"],
+            "os_name": row["os_name"],
+            "os_version": row["os_version"],
+            "os_build": row["os_build"],
+            "agent_version": row["agent_version"],
+            "first_seen": _iso(row["first_seen"]),
+            "last_seen": _iso(row["last_seen"]),
+        }
+        for row in rows
+    ]
+    return _export_response("nodes", ["id", "node_id", "hostname", "os_name", "os_version", "os_build",
+                                      "agent_version", "first_seen", "last_seen"], data, fmt)
+
+
+SOFTWARE_EXPORT_SQL = """
+    SELECT n.id AS node_uuid, n.hostname, s.name, s.version, s.publisher, s.install_date, s.install_path
+    FROM software_current s
+    JOIN nodes n ON n.id = s.node_id
+    ORDER BY n.hostname, s.name
+"""
 
 
 @router.get("/api/v1/export/software", dependencies=[Depends(require_user_permission("inventory:read"))])
 async def export_software(format: str = "json", db: asyncpg.Pool = Depends(get_db)):
-    """Export all software as CSV or JSON"""
+    """Export all installed software as CSV or JSON (the same rows as the Excel export)"""
+    fmt = _export_format(format)
     async with db.acquire() as conn:
-        rows = await conn.fetch("""
-            SELECT 
-                n.hostname,
-                s.data->'installedPrograms' as programs
-            FROM nodes n
-            LEFT JOIN inventory_software s ON n.node_id = s.node_id
-            WHERE s.data IS NOT NULL
-        """)
-        
-        data = []
-        for row in rows:
-            programs = row["programs"] or []
-            if isinstance(programs, str):
-                import json
-                programs = json.loads(programs)
-            
-            for prog in programs:
-                data.append({
-                    "hostname": row["hostname"],
-                    "name": prog.get("name"),
-                    "version": prog.get("version"),
-                    "publisher": prog.get("publisher")
-                })
-        
-        if format == "csv":
-            output = io.StringIO()
-            if data:
-                writer = csv.DictWriter(output, fieldnames=["hostname", "name", "version", "publisher"])
-                writer.writeheader()
-                writer.writerows(data)
-            
-            return StreamingResponse(
-                iter([output.getvalue()]),
-                media_type="text/csv",
-                headers={"Content-Disposition": "attachment; filename=software.csv"}
-            )
-        else:
-            return data
+        rows = await conn.fetch(SOFTWARE_EXPORT_SQL)
+    data = [
+        {
+            "node_id": str(row["node_uuid"]),
+            "hostname": row["hostname"],
+            "name": row["name"],
+            "version": row["version"],
+            "publisher": row["publisher"],
+            "install_date": _iso(row["install_date"]),
+            "install_path": row["install_path"],
+        }
+        for row in rows
+    ]
+    return _export_response("software", ["node_id", "hostname", "name", "version", "publisher",
+                                         "install_date", "install_path"], data, fmt)
 
 
 @router.get("/api/v1/export/compliance", dependencies=[Depends(require_user_permission("compliance:read"))])
 async def export_compliance(format: str = "json", db: asyncpg.Pool = Depends(get_db)):
     """Export compliance data as CSV or JSON"""
+    fmt = _export_format(format)
     summary = await get_compliance_summary(db)
     data = summary["nodes"]
-    
-    if format == "csv":
-        output = io.StringIO()
-        if data:
-            writer = csv.DictWriter(output, fieldnames=data[0].keys())
-            writer.writeheader()
-            writer.writerows(data)
-        
-        return StreamingResponse(
-            iter([output.getvalue()]),
-            media_type="text/csv",
-            headers={"Content-Disposition": "attachment; filename=compliance.csv"}
-        )
-    else:
-        return data
-    return {"status": "checked"}
+    return _export_response("compliance", ["nodeId", "hostname", "defender", "realTimeProtection", "firewall",
+                                           "bitlocker"], data, fmt)
+
+
+VULNERABILITY_EXPORT_SQL = """
+    SELECT v.cve_id, v.software_name, v.software_version,
+           v.severity, v.cvss_score, v.description, v.published_date,
+           (SELECT COUNT(DISTINCT s.node_id) 
+            FROM software_current s 
+            WHERE s.name ILIKE v.software_name 
+            AND s.version = v.software_version) as affected_nodes,
+           (SELECT STRING_AGG(DISTINCT n.hostname, ', ' ORDER BY n.hostname)
+            FROM software_current s 
+            JOIN nodes n ON n.id = s.node_id
+            WHERE s.name ILIKE v.software_name 
+            AND s.version = v.software_version
+            LIMIT 5) as node_list
+    FROM verified_vulnerabilities v
+    ORDER BY v.cvss_score DESC NULLS LAST, v.software_name
+"""
+
+
+@router.get("/api/v1/export/vulnerabilities", dependencies=[Depends(require_user_permission("vulnerabilities:read"))])
+async def export_vulnerabilities(format: str = "json", db: asyncpg.Pool = Depends(get_db)):
+    """Export vulnerabilities as CSV or JSON (the same rows as the Excel export)"""
+    fmt = _export_format(format)
+    async with db.acquire() as conn:
+        rows = await conn.fetch(VULNERABILITY_EXPORT_SQL)
+    data = [
+        {
+            "cve_id": row["cve_id"],
+            "software_name": row["software_name"],
+            "software_version": row["software_version"],
+            "severity": row["severity"],
+            "cvss_score": float(row["cvss_score"]) if row["cvss_score"] is not None else None,
+            "affected_nodes": row["affected_nodes"],
+            "nodes": row["node_list"],
+            "published": _iso(row["published_date"]),
+            "description": row["description"],
+        }
+        for row in rows
+    ]
+    return _export_response("vulnerabilities", ["cve_id", "software_name", "software_version", "severity",
+                                                "cvss_score", "affected_nodes", "nodes", "published",
+                                                "description"], data, fmt)
+
+
+JOBS_EXPORT_SQL = """
+    SELECT j.id, j.name, j.command_type, j.created_at, j.created_by,
+           ji.node_id as target_node, ji.status, ji.queued_at, ji.started_at, ji.completed_at,
+           ji.exit_code, ji.error_message, ji.duration_ms
+    FROM jobs j
+    LEFT JOIN job_instances ji ON ji.job_id = j.id
+    WHERE j.created_at > NOW() - INTERVAL '1 day' * $1
+    ORDER BY j.created_at DESC
+"""
+JOBS_EXPORT_MAX_DAYS = 3650
+
+
+def _job_export_days(days: int) -> int:
+    if days < 1 or days > JOBS_EXPORT_MAX_DAYS:
+        raise HTTPException(status_code=400, detail=f"days must be between 1 and {JOBS_EXPORT_MAX_DAYS}")
+    return days
+
+
+@router.get("/api/v1/export/jobs", dependencies=[Depends(require_user_permission("jobs:read"))])
+async def export_jobs(format: str = "json", days: int = 30, db: asyncpg.Pool = Depends(get_db)):
+    """Export the job history (one row per job and target node) as CSV or JSON"""
+    fmt = _export_format(format)
+    async with db.acquire() as conn:
+        rows = await conn.fetch(JOBS_EXPORT_SQL, _job_export_days(days))
+    data = [
+        {
+            "job_id": str(row["id"]),
+            "name": row["name"],
+            "type": row["command_type"],
+            "created_at": _iso(row["created_at"]),
+            "created_by": row["created_by"],
+            "target_node": str(row["target_node"]) if row["target_node"] is not None else None,
+            "status": row["status"],
+            "queued_at": _iso(row["queued_at"]),
+            "started_at": _iso(row["started_at"]),
+            "completed_at": _iso(row["completed_at"]),
+            "duration_ms": row["duration_ms"],
+            "exit_code": row["exit_code"],
+            "error": row["error_message"],
+        }
+        for row in rows
+    ]
+    return _export_response("jobs", ["job_id", "name", "type", "created_at", "created_by", "target_node",
+                                     "status", "queued_at", "started_at", "completed_at", "duration_ms",
+                                     "exit_code", "error"], data, fmt)
 
 
 @router.get("/api/v1/export/nodes/excel", dependencies=[Depends(require_user_permission("nodes:read"))])
@@ -232,12 +322,7 @@ async def export_nodes_excel(db: asyncpg.Pool = Depends(get_db)):
 async def export_software_excel(db: asyncpg.Pool = Depends(get_db)):
     """Export all installed software to Excel."""
     async with db.acquire() as conn:
-        rows = await conn.fetch("""
-            SELECT n.hostname, s.name, s.version, s.publisher, s.install_date, s.install_path
-            FROM software_current s
-            JOIN nodes n ON n.id = s.node_id
-            ORDER BY n.hostname, s.name
-        """)
+        rows = await conn.fetch(SOFTWARE_EXPORT_SQL)
     
     wb = Workbook()
     ws = wb.active
@@ -270,23 +355,7 @@ async def export_software_excel(db: asyncpg.Pool = Depends(get_db)):
 async def export_vulnerabilities_excel(db: asyncpg.Pool = Depends(get_db)):
     """Export all vulnerabilities with affected nodes to Excel."""
     async with db.acquire() as conn:
-        # Get vulnerabilities with affected node count
-        rows = await conn.fetch("""
-            SELECT v.cve_id, v.software_name, v.software_version,
-                   v.severity, v.cvss_score, v.description, v.published_date,
-                   (SELECT COUNT(DISTINCT s.node_id) 
-                    FROM software_current s 
-                    WHERE s.name ILIKE v.software_name 
-                    AND s.version = v.software_version) as affected_nodes,
-                   (SELECT STRING_AGG(DISTINCT n.hostname, ', ' ORDER BY n.hostname)
-                    FROM software_current s 
-                    JOIN nodes n ON n.id = s.node_id
-                    WHERE s.name ILIKE v.software_name 
-                    AND s.version = v.software_version
-                    LIMIT 5) as node_list
-            FROM verified_vulnerabilities v
-            ORDER BY v.cvss_score DESC NULLS LAST, v.software_name
-        """)
+        rows = await conn.fetch(VULNERABILITY_EXPORT_SQL)
     
     wb = Workbook()
     ws = wb.active
@@ -341,15 +410,7 @@ async def export_jobs_excel(
 ):
     """Export job history to Excel."""
     async with db.acquire() as conn:
-        rows = await conn.fetch("""
-            SELECT j.id, j.name, j.command_type, j.created_at, j.created_by,
-                   ji.node_id as target_node, ji.status, ji.queued_at, ji.started_at, ji.completed_at,
-                   ji.exit_code, ji.error_message, ji.duration_ms
-            FROM jobs j
-            LEFT JOIN job_instances ji ON ji.job_id = j.id
-            WHERE j.created_at > NOW() - INTERVAL '1 day' * $1
-            ORDER BY j.created_at DESC
-        """, days)
+        rows = await conn.fetch(JOBS_EXPORT_SQL, _job_export_days(days))
     
     wb = Workbook()
     ws = wb.active

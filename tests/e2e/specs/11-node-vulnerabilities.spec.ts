@@ -19,9 +19,11 @@ test('node page: Vulnerabilities tab, direct link and button in the Security tab
   await expect(tab).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByText('No CVEs are stored for this node. Software that was not checked is not included.')).toBeVisible();
 
-  // Security links to the node's findings; the vulnerabilities are their own tab right next to it
+  // Security links to the node's findings (by the node's UUID - a hostname can change); the vulnerabilities
+  // are their own tab right next to it
+  const node = await (await request.get(`${API_URL}/api/v1/nodes/${hostname}`, { headers: await getAuthHeaders() })).json();
   await page.getByRole('tab', { name: 'Security' }).click();
-  await expect(page.getByRole('link', { name: /^Show all security findings/ })).toHaveAttribute('href', /^\/security\/findings\?node=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+  await expect(page.getByRole('link', { name: /^Show all security findings/ })).toHaveAttribute('href', `/security/findings?node=${node.id}`);
   await tab.click();
   await expect(tab).toHaveAttribute('aria-selected', 'true');
   await page.evaluate(() => localStorage.removeItem('locale'));

@@ -1594,7 +1594,8 @@
       "button": "Exportar",
       "title": "Exportar datos",
       "asFormat": "Exportar como {format}",
-      "jobs30d": "Trabajos (30 días)"
+      "jobs30d": "Trabajos (30 días)",
+      "failed": "La exportación ha fallado: el servidor no ha enviado el archivo."
     },
     "notifications": {
       "title": "Notificaciones",
@@ -1925,6 +1926,23 @@
       "account": "Cuenta",
       "host": "Proceso host"
     }
+  },
+  "findingsPage": {
+    "title": "Hallazgos",
+    "description": "{count} hallazgos - clasificar y gestionar problemas de seguridad",
+    "node": "Nodo:",
+    "nodeNotFound": "no encontrado",
+    "removeNodeFilter": "Mostrar los hallazgos de todos los nodos",
+    "allSeverities": "Todas las gravedades",
+    "allStatuses": "Todos los estados",
+    "none": "Sin hallazgos",
+    "noneHint": "La flota parece limpia: no se han detectado problemas de seguridad.",
+    "noneForNode": "No se han detectado problemas de seguridad en este nodo.",
+    "fleetWide": "Toda la flota",
+    "score": "Puntuación",
+    "acknowledge": "Reconocer",
+    "resolve": "Resolver",
+    "falsePositive": "Falso positivo"
   },
   "jobsPage": {
     "title": "Trabajos",

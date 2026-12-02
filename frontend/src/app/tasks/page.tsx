@@ -110,7 +110,7 @@ async function fetchTasks(t: T, showResolved: boolean): Promise<{ tasks: TaskIte
   const tasks: TaskItem[] = [];
   const quiet = { showErrorToast: false };
 
-  const [pending, jobs, vulnSummary, vulnNodes, remediation, findings, nodes, alerts] = await Promise.allSettled([
+  const [pending, jobs, vulnSummary, vulnNodes, remediation, findings, nodeCounts, alerts] = await Promise.allSettled([
     apiClient.get<{ pending: { id: string; hostname?: string; ipAddress?: string; agentVersion?: string; createdAt?: string }[] }>("/pending-nodes", quiet),
     apiClient.get<{ failures: JobFailure[]; total: number; resolved: number }>(
       `${JOB_FAILURES_PATH}&limit=100${showResolved ? "&include_resolved=true" : ""}`, quiet),
@@ -118,7 +118,8 @@ async function fetchTasks(t: T, showResolved: boolean): Promise<{ tasks: TaskIte
     apiClient.get<{ nodes: unknown[]; total?: number }>("/vulnerabilities/by-node?severity=critical&limit=1", quiet),
     apiClient.get<{ recent_jobs?: { id: string; software_name?: string; software_version?: string; cve_id?: string; status?: string; error_message?: string; completed_at?: string; updated_at?: string; created_at?: string }[] }>("/remediation/summary", quiet),
     apiClient.get<{ findings: { closedAt?: string | null }[]; total: number }>("/security/findings?severity=critical&limit=50", quiet),
-    apiClient.get<{ nodes: { id: string; status?: string }[] }>("/nodes", quiet),
+    // the counts only (node_status.py, as the dashboard and the Nodes list), not the whole node list
+    apiClient.get<{ counts?: { offline?: number } }>("/dashboard/summary", quiet),
     apiClient.get<{ id: string; rule_name?: string; channel_name?: string; event_type?: string; status?: string; error_message?: string; created_at?: string }[]>("/alert-history?limit=50", quiet),
   ]);
   const value = <V,>(r: PromiseSettledResult<V>): V | null => (r.status === "fulfilled" ? r.value : null);
@@ -183,15 +184,15 @@ async function fetchTasks(t: T, showResolved: boolean): Promise<{ tasks: TaskIte
   tasks.sort((a, b) => Number(!!a.resolved) - Number(!!b.resolved)
     || (b.at ? new Date(b.at).getTime() : 0) - (a.at ? new Date(a.at).getTime() : 0));
 
-  // The fleet's states (same counting as the dashboard): offline = no contact for an hour (the server's
-  // node status; is_online stays true once a node reported)
+  // The fleet's states (same counting as the dashboard): offline = no contact for an hour, counted by the
+  // server (node_status.py; is_online stays true once a node reported)
   const vulnNodesRes = value(vulnNodes);
   const state: FleetState = {
     cveNodes: vulnNodesRes?.total ?? vulnNodesRes?.nodes?.length ?? 0,
     criticalCves: value(vulnSummary)?.severity_counts?.CRITICAL ?? 0,
     scannedAt: value(vulnSummary)?.last_completed_scan?.completed_at ?? null,
     findings: (value(findings)?.findings ?? []).filter((x) => !x.closedAt).length,
-    offline: (value(nodes)?.nodes ?? []).filter((x) => x.status === "offline").length,
+    offline: value(nodeCounts)?.counts?.offline ?? 0,
   };
   return { tasks, state, resolvedJobs: jobsRes?.resolved ?? 0 };
 }

@@ -79,7 +79,7 @@ The UI is available in English, German and Spanish.
 
 1. Create a branch: `git checkout -b feature/my-feature`
 2. Make your changes
-3. Test locally
+3. Test locally. A new Linux agent test (`tests/linux-agent/*.test.sh`) or Windows agent test project (`tests/OctofleetAgent.*.Tests`) needs its step in `.github/workflows/linux-agent-tests.yml` or `windows-tests.yml` - both workflows fail when a test file is not run by them.
 4. Commit with a descriptive message: `feat: Add awesome feature`
 5. Push and open a PR
 6. Wait for review (usually < 24h)

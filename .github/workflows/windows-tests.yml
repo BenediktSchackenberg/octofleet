@@ -5,25 +5,13 @@ on:
     paths:
       - 'src/**'
       - 'Install-OctofleetAgent.ps1'
+      - 'tests/OctofleetAgent.*.Tests/**'
       - 'tests/pester/**'
       - 'tests/windows/Release-Package.Tests.ps1'
-      - 'tests/OctofleetAgent.Inventory.Tests/**'
-      - 'tests/OctofleetAgent.Update.Tests/**'
-      - 'tests/OctofleetAgent.Patch.Tests/**'
-      - 'tests/OctofleetAgent.Http.Tests/**'
-      - 'tests/OctofleetAgent.Schedule.Tests/**'
-      - 'tests/OctofleetAgent.Polling.Tests/**'
-      - 'tests/OctofleetAgent.LiveView.Tests/**'
-      - 'tests/OctofleetAgent.Partitions.Tests/**'
-      - 'tests/OctofleetAgent.Registration.Tests/**'
-      - 'tests/OctofleetAgent.Sensors.Tests/**'
-      - 'tests/OctofleetAgent.Reboot.Tests/**'
       - 'scripts/Build-Release.ps1'
       - 'scripts/Test-AgentPackage.ps1'
       - 'installer/Build-Release.ps1'
       - 'installer/**'
-      - 'tests/OctofleetAgent.Installer.Tests/**'
-      - 'tests/OctofleetAgent.KeyProtection.Tests/**'
       - 'scripts/Uninstall-OctofleetAgent.ps1'
       - '.github/workflows/*release.yml'
       - '.github/workflows/windows-tests.yml'
@@ -31,24 +19,12 @@ on:
     paths:
       - 'src/**'
       - 'Install-OctofleetAgent.ps1'
-      - 'tests/OctofleetAgent.Inventory.Tests/**'
-      - 'tests/OctofleetAgent.Update.Tests/**'
-      - 'tests/OctofleetAgent.Patch.Tests/**'
-      - 'tests/OctofleetAgent.Http.Tests/**'
-      - 'tests/OctofleetAgent.Schedule.Tests/**'
-      - 'tests/OctofleetAgent.Polling.Tests/**'
-      - 'tests/OctofleetAgent.LiveView.Tests/**'
-      - 'tests/OctofleetAgent.Partitions.Tests/**'
-      - 'tests/OctofleetAgent.Registration.Tests/**'
-      - 'tests/OctofleetAgent.Sensors.Tests/**'
-      - 'tests/OctofleetAgent.Reboot.Tests/**'
+      - 'tests/OctofleetAgent.*.Tests/**'
       - 'tests/windows/Release-Package.Tests.ps1'
       - 'scripts/Build-Release.ps1'
       - 'scripts/Test-AgentPackage.ps1'
       - 'installer/Build-Release.ps1'
       - 'installer/**'
-      - 'tests/OctofleetAgent.Installer.Tests/**'
-      - 'tests/OctofleetAgent.KeyProtection.Tests/**'
       - 'scripts/Uninstall-OctofleetAgent.ps1'
       - '.github/workflows/*release.yml'
       - '.github/workflows/windows-tests.yml'
@@ -63,6 +39,14 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
+      - name: Every test project of tests/ runs in this workflow
+        shell: bash
+        run: |
+          missing=0
+          for d in tests/OctofleetAgent.*.Tests; do
+            grep -q "dotnet run --project $d " .github/workflows/windows-tests.yml || { echo "::error::$d is not run by this workflow"; missing=1; }
+          done
+          exit $missing
       - name: Test browser inventory with synthetic databases
         run: dotnet run --project tests/OctofleetAgent.Inventory.Tests -c Release
       - name: Test security inventory value conversion
@@ -93,6 +77,10 @@ jobs:
         run: dotnet run --project tests/OctofleetAgent.Sensors.Tests -c Release
       - name: Test the reboot job (payload, shutdown.exe arguments)
         run: dotnet run --project tests/OctofleetAgent.Reboot.Tests -c Release
+      - name: Test the Secure Boot certificates (boot manager signatures, issuers)
+        run: dotnet run --project tests/OctofleetAgent.SecureBoot.Tests -c Release
+      - name: Test the agent wake (long-poll pacing and answers)
+        run: dotnet run --project tests/OctofleetAgent.Wake.Tests -c Release
       - name: Test the MSI's config handling (keep the config, write only passed properties)
         run: dotnet run --project tests/OctofleetAgent.Installer.Tests -c Release
       - name: Test isolated release packaging

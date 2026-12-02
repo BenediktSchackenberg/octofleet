@@ -55,6 +55,8 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       API_KEY: ${API_KEY:?API_KEY must be set}
       CORS_ORIGINS: ${CORS_ORIGINS:-*}
+      # reverse proxies whose X-Forwarded-For names the client in the audit log (empty: none)
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
       # level until the setting from Admin -> Settings -> Logging is loaded (error/warning/info/debug)
       LOG_LEVEL: ${LOG_LEVEL:-info}
     volumes:

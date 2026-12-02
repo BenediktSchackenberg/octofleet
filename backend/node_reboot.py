@@ -18,6 +18,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 import agent_wait
+import client_ip
 
 # At most this far ahead (a forgotten reboot weeks later surprises everybody)
 MAX_AHEAD = timedelta(days=7)
@@ -295,11 +296,12 @@ async def create_jobs(conn, uuids: list, payload: dict, user) -> dict:
         """, job_id, uid)
         agent_wait.notify(str(uid), "jobs")
         await conn.execute(
-            """INSERT INTO audit_log (user_id, action, resource_type, resource_id, details)
-               VALUES ($1, $2, 'node', $3, $4::jsonb)""",
+            """INSERT INTO audit_log (user_id, action, resource_type, resource_id, details, ip_address)
+               VALUES ($1, $2, 'node', $3, $4::jsonb, $5::inet)""",
             _audit_user_id(user), "node.reboot_cancel" if cancel else "node.reboot", uid,
             json.dumps({"by": username, "hostname": row["hostname"], "job_id": str(job_id),
-                        **({} if cancel else {"at": payload["at"], "message": payload["message"]})}))
+                        **({} if cancel else {"at": payload["at"], "message": payload["message"]})}),
+            client_ip.current())
         jobs.append({"node": uid, "hostname": row["hostname"], "job_id": str(job_id)})
     return {"jobs": jobs, "skipped": skipped}
 

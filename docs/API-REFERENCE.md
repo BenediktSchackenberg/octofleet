@@ -181,6 +181,7 @@ See [Agent setup](AGENT-SETUP.md#what-the-windows-agent-reports-about-security) 
 | GET | `/api/v1/packages/{package_id}/versions/{version_id}` | User: `packages:read` | Get version |
 | PUT | `/api/v1/packages/{package_id}/versions/{version_id}` | User: `packages:write` | Update version, including `downloadUrl` |
 | DELETE | `/api/v1/packages/{package_id}/versions/{version_id}` | User: `packages:write` | Delete version |
+| POST | `/api/v1/packages/{package_id}/versions/{version_id}/rules` | User: `packages:write` | Add a detection rule: `type` (msi/registry/file/service/script), `config` (object), `operator` (AND/OR, default AND), `order` (1-1000, default 1); bad values 400, a version of another package 404. The version (`GET .../{version_id}`, `detectionRules`) and `GET .../{version_id}/detect` (`rules`, for the agent) return `config` as an object |
 | POST | `/api/v1/deployments` | User: `deployments:write` | Create deployment; 400 unless `targetType` is `node`/`group` (with `targetId`) or `all` and `mode` is `required`/`available`/`uninstall`, 404 for an unknown package version |
 | GET | `/api/v1/deployments` | User: `deployments:read` | List deployments |
 | GET | `/api/v1/deployments/{deployment_id}` | User: `deployments:read` | Get deployment |
@@ -365,9 +366,9 @@ See [SECURITY-CENTER.md](SECURITY-CENTER.md) for feature details.
 | GET | `/api/v1/events/files` | User: `eventlog:read` | File-specific events (same `node_id` filter) |
 | GET | `/api/v1/events/search` | User: `eventlog:read` | The Events page: security events, Windows event log and file audit in one list, newest first. `q` (part of the text, not case-sensitive), `source` (`security`, `eventlog`, `file`, comma-separated), `type` (exact type or prefix, comma-separated: `logon`, `process.create`, `eventlog.system`, `file`), `severity` (`critical`, `high`, `medium`, `low`, `info`, comma-separated), `node` (an exact node name - node ID or hostname, not case-sensitive, `HOST$` = `HOST` - is that node; otherwise as for `/events`: part of the name or `*`/`?`), `since`/`until` (ISO; default the last 24 h), `service_logons` (default `false`: 4624 logon type 5 and 4672 of SYSTEM, LOCAL SERVICE, NETWORK SERVICE are left out), `hide_agent_processes` (default `false`; `true` leaves out security events the Windows agent's own processes caused, `metadata.started_by` = `Octofleet agent`), `limit` (1-200, default 50), `cursor` (`nextCursor` of the previous page; keyset paging, no total count). Each row: `source`, `id`, `ts`, `nodeId`, `nodeUuid`, `hostname`, `type`, `severity`, `user`, `eventId`, `details`; a 4624 with its 4672 is one row with `admin: true`. Each source query has a 5 s statement timeout (`timeout_ms` can lower it); when it hits, `stopped: true`, `stoppedSources`, `message: "search stopped - narrow the time or the nodes"` and no `nextCursor`. `sources` has the time and rows per source. 400 for an unknown source or severity, a bad time or cursor |
 | GET | `/api/v1/events/recurring` | User: `eventlog:read` | The Events page's Recurring view: the events of a range grouped per source - Windows event log by log, provider and event ID, security events by type and event ID - with `events`, `nodes`, `firstSeen`, `lastSeen`, `topNodes` (3, each `nodeId`, `nodeUuid`, `hostname`, `events`) and, for the event log, `severity`, `levelName` and the newest `message`. `range` (`1h`, `24h` default, `7d`, `30d`; up to the end of the current minute) or `since`/`until` (ISO, at most 90 days), `source` (`eventlog`, `security`, comma-separated; default both), `sort` (`nodes` default, `events`), `service_logons` (default `false`, as for `/events/search`), `limit` (1-500 groups, default 100). `total` is the number of groups; `sources` has per source the range counted (`since`, `until`: security ranges start at the full hour, over 2 days at midnight UTC), `countedSince` (hourly counts begin later than the range), `groups`, `ms` and `stopped`. Security events are counted from the continuous aggregates `event_recurring_hourly` and `event_recurring_daily` plus the events since their last refresh; the event log from its daily counts (`eventlog_recurring_daily`) for whole past days and from `eventlog_entries` for the rest (`read`: `daily`, `raw`). Each source has a 10 s statement timeout (`timeout_ms` can lower it): `stopped: true`, `stoppedSources`, `message: "counting stopped - choose a shorter time range"`. Answers are kept for 60 s. 400 for an unknown range, source or sort, a bad time or more than 90 days |
-| GET | `/api/v1/findings` | User: `alerts:read` | List findings |
-| GET | `/api/v1/findings/{finding_id}` | User: `alerts:read` | Get finding details |
-| PUT | `/api/v1/findings/{finding_id}` | User: `alerts:write` | Update finding |
+| GET | `/api/v1/findings` | User: `alerts:read` | List findings, highest score first. Filters: `node` (a node's UUID, agent node ID or hostname, exact and not case-sensitive; matches findings stored under any of the node's names; 404 when no node has it), `node_id` (the stored value as is), `severity` (critical/high/medium/low/info), `status` (open/acknowledged/resolved/false_positive; another value 400); `limit` 1-500 (default 50), `offset` >= 0. Each finding has `node_uuid` and `node_hostname` when its node is known; the answer has `node` (`id`, `nodeId`, `hostname`) for the `node` filter |
+| GET | `/api/v1/findings/{finding_id}` | User: `alerts:read` | Get finding details (ID not a UUID: 422) |
+| PUT | `/api/v1/findings/{finding_id}` | User: `alerts:write` | Update a finding's `status` (another value 400) |
 
 ### Evidence & Retention
 
@@ -475,11 +476,14 @@ See [SECURITY-CENTER.md](SECURITY-CENTER.md) for feature details.
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| GET | `/api/v1/export/nodes` | User: `nodes:read` | Export nodes (JSON) |
+| GET | `/api/v1/export/nodes` | User: `nodes:read` | Export nodes; `format=json` (default) or `csv`, another value 400. CSV has a header row also without rows, a file name (`Content-Disposition`, exposed to the UI by CORS) and text cells starting with `=`, `+`, `-`, `@` prefixed with `'` (spreadsheet formulas) |
 | GET | `/api/v1/export/nodes/excel` | User: `nodes:read` | Export nodes (Excel) |
+| GET | `/api/v1/export/software` | User: `inventory:read` | Export installed software (`format=json` or `csv`, rows as the Excel export) |
 | GET | `/api/v1/export/software/excel` | User: `inventory:read` | Export software (Excel) |
+| GET | `/api/v1/export/vulnerabilities` | User: `vulnerabilities:read` | Export vulnerabilities (`format=json` or `csv`, rows as the Excel export) |
 | GET | `/api/v1/export/vulnerabilities/excel` | User: `vulnerabilities:read` | Export vulnerabilities (Excel) |
-| GET | `/api/v1/export/jobs/excel` | User: `jobs:read` | Export jobs (Excel) |
+| GET | `/api/v1/export/jobs` | User: `jobs:read` | Export the job history, one row per job and target (`format=json` or `csv`; `days` 1-3650, default 30, else 400) |
+| GET | `/api/v1/export/jobs/excel` | User: `jobs:read` | Export jobs (Excel, same `days`) |
 | GET | `/api/v1/reports/fleet/pdf` | User: `reports:read` | Fleet summary PDF |
 | GET | `/api/v1/reports/security/pdf` | User: `reports:read` | Security report PDF |
 | GET | `/api/v1/reports/inventory/pdf` | User: `reports:read` | Inventory report PDF |

@@ -23,6 +23,13 @@ jobs:
         run: |
           bash -n linux-agent/agent.sh
           bash -n linux-agent/install.sh
+      - name: Every test file of tests/linux-agent runs in this workflow
+        run: |
+          missing=0
+          for t in tests/linux-agent/*.test.sh; do
+            grep -q "bash $t" .github/workflows/linux-agent-tests.yml || { echo "::error::$t is not run by this workflow"; missing=1; }
+          done
+          exit $missing
       - name: Test check_for_update (success and failure paths)
         run: bash tests/linux-agent/self-update.test.sh
       - name: Test collect_updates with apt (version, suite, security flag)
@@ -74,3 +81,7 @@ jobs:
           bash tests/linux-agent/logrotate.test.sh
       - name: Test the logs per component (line format, levels, size check, old log file)
         run: bash tests/linux-agent/logging.test.sh
+      - name: Test the long-poll (held request, fallback to the polls, spread reconnects, idle rate)
+        run: bash tests/linux-agent/long-poll.test.sh
+      - name: Test the network section (link speed per interface, DNS servers behind systemd-resolved)
+        run: bash tests/linux-agent/network.test.sh

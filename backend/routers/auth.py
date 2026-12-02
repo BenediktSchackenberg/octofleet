@@ -6,6 +6,7 @@ import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
+import client_ip
 from auth import (
     CurrentUser,
     LoginRequest,
@@ -46,14 +47,14 @@ async def login(data: LoginRequest, request: Request, db: asyncpg.Pool = Depends
             await conn.execute("""INSERT INTO audit_log (user_id, action, resource_type, details, ip_address)
                 VALUES ($1, 'auth.login_failed', 'user', $2::jsonb, $3::inet)""",
                 user["id"] if user else None, json.dumps({"username": data.username}),
-                request.client.host if request.client else None)
+                client_ip.of_request(request))
             raise HTTPException(status_code=401, detail="Invalid credentials")
         
         if not user["is_active"]:
             await conn.execute("""INSERT INTO audit_log (user_id, action, resource_type, details, ip_address)
                 VALUES ($1, 'auth.login_failed', 'user', $2::jsonb, $3::inet)""",
                 user["id"], json.dumps({"username": data.username, "reason": "disabled"}),
-                request.client.host if request.client else None)
+                client_ip.of_request(request))
             raise HTTPException(status_code=403, detail="Account disabled")
         
         roles = await conn.fetch(
@@ -149,9 +150,9 @@ async def change_own_password(data: ChangePasswordRequest, user: CurrentUser = D
                 UUID(user.id), hash_password(data.new_password)
             )
             await conn.execute(
-                """INSERT INTO audit_log (user_id, action, resource_type, resource_id, details)
-                   VALUES ($1, 'user.password_changed', 'user', $2, '{}'::jsonb)""",
-                UUID(user.id), user.id
+                """INSERT INTO audit_log (user_id, action, resource_type, resource_id, details, ip_address)
+                   VALUES ($1, 'user.password_changed', 'user', $2, '{}'::jsonb, $3::inet)""",
+                UUID(user.id), user.id, client_ip.current()
             )
     return {"status": "password_changed"}
 
@@ -253,10 +254,10 @@ async def reset_user_password(user_id: UUID, data: ResetPasswordRequest,
                 must_change_password = $3, password_changed_at = NOW(),
                 session_version = session_version + 1, updated_at = NOW()
                 WHERE id = $1""", user_id, hash_password(data.new_password), data.must_change_password)
-            await conn.execute("""INSERT INTO audit_log (user_id, action, resource_type, resource_id, details)
-                VALUES ($1, 'user.password_reset', 'user', $2, $3::jsonb)""",
+            await conn.execute("""INSERT INTO audit_log (user_id, action, resource_type, resource_id, details, ip_address)
+                VALUES ($1, 'user.password_reset', 'user', $2, $3::jsonb, $4::inet)""",
                 None if actor.id == "system" else UUID(actor.id), str(user_id),
-                json.dumps({"must_change_password": data.must_change_password}))
+                json.dumps({"must_change_password": data.must_change_password}), client_ip.current())
     return {"status": "password_reset"}
 
 @users_router.put("/{user_id}")

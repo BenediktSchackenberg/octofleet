@@ -13,7 +13,7 @@ ZERO = "00000000-0000-0000-0000-000000000000"
 
 SENSITIVE = [
     "/export/nodes", "/export/nodes/excel", "/export/software", "/export/jobs/excel",
-    "/export/vulnerabilities/excel", "/export/compliance",
+    "/export/vulnerabilities/excel", "/export/compliance", "/export/vulnerabilities", "/export/jobs",
     "/reports/fleet/pdf", "/reports/security/pdf", "/reports/executions", "/reports/catalog",
     "/jobs", f"/jobs/{ZERO}", "/jobs/failures",
     "/alert-rules", "/alert-history",

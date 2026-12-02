@@ -9,6 +9,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from app.core.file_utils import compute_file_sha256, detect_repo_file_type, get_repo_storage_path
 from auth import require_any_permission, require_permission, require_user_permission
 from dependencies import get_db, get_pool, not_found
+from json_columns import decode_json
 
 MAX_REPO_FILE_SIZE = int(os.environ.get("OCTOFLEET_MAX_FILE_SIZE", 5 * 1024 * 1024 * 1024))
 import json
@@ -306,7 +307,7 @@ async def get_package_version(package_id: str, version_id: str, db: asyncpg.Pool
             "id": str(r["id"]),
             "order": r["rule_order"],
             "type": r["rule_type"],
-            "config": r["config"],
+            "config": decode_json(r["config"]),
             "operator": r["operator"]
         } for r in rules]
         
@@ -399,21 +400,34 @@ async def delete_package_version(package_id: str, version_id: str, db: asyncpg.P
         return {"status": "deleted", "version": row["version"]}
 
 
+DETECTION_RULE_TYPES = ("msi", "registry", "file", "service", "script")
+DETECTION_RULE_OPERATORS = ("AND", "OR")
+
+
 @router.post("/api/v1/packages/{package_id}/versions/{version_id}/rules", dependencies=[Depends(require_user_permission("packages:write"))])
-async def create_detection_rule(package_id: str, version_id: str, data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db)):
-    """Create a detection rule for a version"""
+async def create_detection_rule(package_id: uuid.UUID, version_id: uuid.UUID, data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db)):
+    """Create a detection rule for a version of this package"""
+    rule_type = data.get("type")
+    if rule_type not in DETECTION_RULE_TYPES:
+        raise HTTPException(status_code=400, detail=f"type must be one of: {', '.join(DETECTION_RULE_TYPES)}")
+    config = data.get("config", {})
+    if not isinstance(config, dict):
+        raise HTTPException(status_code=400, detail="config must be an object")
+    operator = data.get("operator", "AND")
+    if operator not in DETECTION_RULE_OPERATORS:
+        raise HTTPException(status_code=400, detail="operator must be AND or OR")
+    order = data.get("order", 1)
+    if not isinstance(order, int) or isinstance(order, bool) or not 1 <= order <= 1000:
+        raise HTTPException(status_code=400, detail="order must be a number from 1 to 1000")
     async with db.acquire() as conn:
         row = await conn.fetchrow("""
             INSERT INTO detection_rules (package_version_id, rule_order, rule_type, config, operator)
-            VALUES ($1, $2, $3, $4, $5)
+            SELECT pv.id, $3, $4, $5, $6 FROM package_versions pv
+            WHERE pv.id = $1 AND pv.package_id = $2
             RETURNING id
-        """,
-            version_id,
-            data.get("order", 1),
-            data.get("type"),
-            json.dumps(data.get("config", {})),
-            data.get("operator", "AND")
-        )
+        """, version_id, package_id, order, rule_type, json.dumps(config), operator)
+        if not row:
+            raise not_found("Version", str(version_id))
         return {"id": str(row["id"]), "status": "created"}
 
 
@@ -499,7 +513,7 @@ async def get_detection_info(package_id: str, version_id: str, db: asyncpg.Pool 
             "displayName": row["display_name"],
             "rules": [{
                 "type": r["rule_type"],
-                "config": r["config"],
+                "config": decode_json(r["config"]),
                 "operator": r["operator"],
                 "order": r["rule_order"]
             } for r in rules]
