@@ -1,5 +1,6 @@
 "use client";
 
+import type { AgentInstallation } from "@/components/node-removal";
 import type { AppControlData, AppLockerData, AuditData, VbsData } from "@/components/node-app-control";
 import type { LapsData } from "@/components/node-laps";
 import type { NodeRemovalInfo } from "@/components/node-removal";
@@ -107,6 +108,8 @@ export interface SystemData {
   domain?: string;
   workgroup?: string;
   domainRole?: string;
+  /** Windows: how the agent was installed and what deploys it (agents from 0.9.54) */
+  agentInstallation?: AgentInstallation | null;
   data?: {
     users?: { name?: string; enabled?: boolean; lastLogon?: string }[];
     services?: { name?: string; displayName?: string; status?: string; startType?: string }[];

@@ -20,6 +20,34 @@ import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
 import { formatDateTime } from "@/lib/format";
 
+/** How the Windows agent was installed and what deploys it (system inventory `agentInstallation`) */
+export interface AgentInstallation {
+  method: "msi" | "script" | "unknown";
+  productCode?: string | null;
+  msiVersion?: string | null;
+  deployedBy: { kind: string; name?: string | null; gpo?: string | null; applyOnce?: boolean | null; comesBack?: boolean | null }[];
+  evidence?: string[];
+}
+
+type T = (key: string, vars?: Record<string, string | number>) => string;
+
+/** "MSI 0.9.4" / "Install script" / "Unknown (MSI marker without package)" */
+export function installMethodText(t: T, inst: AgentInstallation): string {
+  return inst.method === "msi" && inst.msiVersion
+    ? t("agentInstallation.msiVersion", { version: inst.msiVersion })
+    : t(`agentInstallation.method.${inst.method}`);
+}
+
+/** One deployment in words: kind, name, GPO, applied once */
+export function deploymentText(t: T, d: AgentInstallation["deployedBy"][number]): string {
+  return [
+    t(`agentInstallation.kinds.${d.kind}`),
+    d.name ? `"${d.name}"` : null,
+    d.gpo ? t("agentInstallation.inGpo", { gpo: d.gpo }) : null,
+    d.applyOnce ? t("agentInstallation.applyOnce") : null,
+  ].filter(Boolean).join(" ");
+}
+
 /** Removal fields of GET /api/v1/nodes/{id} (#160). */
 export interface NodeRemovalInfo {
   removalState?: "uninstall_pending" | "uninstall_failed" | "uninstalled" | null;
@@ -29,12 +57,16 @@ export interface NodeRemovalInfo {
   uninstalledAt?: string | null;
   canDelete?: boolean;
   forceDeleteAfter?: string | null;
+  /** why the agent could not be removed (its uninstall's report, e.g. msiexec's exit code) */
+  removalDetail?: string | null;
 }
 
 interface Props {
   nodeId: string;
   hostname: string;
   removal: NodeRemovalInfo;
+  /** how the agent was installed: shown in the dialog, with a warning for deployments that install it again */
+  installation?: AgentInstallation | null;
   onChanged: () => void;
   /** opened from elsewhere (a menu): pass open/onOpenChange, and trigger={false} for no button */
   open?: boolean;
@@ -54,7 +86,7 @@ function HostnameConfirm({ hostname, value, onChange }: { hostname: string; valu
 }
 
 /** "Remove node…" button and dialog: uninstall the agent, optionally delete the node afterwards. */
-export function RemoveNodeButton({ nodeId, hostname, onChanged, open: openProp, onOpenChange, trigger = true }: Props) {
+export function RemoveNodeButton({ nodeId, hostname, installation, onChanged, open: openProp, onOpenChange, trigger = true }: Props) {
   const { t } = useI18n();
   const [ownOpen, setOwnOpen] = useState(false);
   const open = openProp ?? ownOpen;
@@ -116,6 +148,21 @@ export function RemoveNodeButton({ nodeId, hostname, onChanged, open: openProp, 
             <DialogDescription>{t("nodes.removal.description")}</DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
+            {installation && (
+              <p className="text-sm" data-testid="removal-installed-by">
+                <span className="text-muted-foreground">{t("nodes.removal.installedBy")}</span> {installMethodText(t, installation)}
+                {installation.method === "msi" && <span className="text-muted-foreground"> - {t("nodes.removal.msiRemoved")}</span>}
+              </p>
+            )}
+            {installation && installation.deployedBy.some((d) => d.comesBack) && (
+              <div className="rounded-md border border-amber-500 bg-amber-500/10 p-3 text-sm" data-testid="removal-reinstall-warning">
+                <p className="font-medium text-amber-600 dark:text-amber-400">{t("nodes.removal.reinstallTitle")}</p>
+                <ul className="mt-1 list-disc pl-5">
+                  {installation.deployedBy.filter((d) => d.comesBack).map((d, i) => <li key={i}>{deploymentText(t, d)}</li>)}
+                </ul>
+                <p className="mt-1 text-muted-foreground">{t("nodes.removal.reinstallHint")}</p>
+              </div>
+            )}
             {option(false, t("nodes.removal.uninstallOnly"), t("nodes.removal.uninstallOnlyText"))}
             {option(true, t("nodes.removal.uninstallAndDelete"), t("nodes.removal.uninstallAndDeleteText"))}
             <p className="text-xs text-muted-foreground">{t("nodes.removal.offlineHint")}</p>
@@ -212,6 +259,9 @@ export function NodeRemovalBanner({ nodeId, hostname, removal, onChanged }: Prop
         <AlertTriangle className={`h-5 w-5 mt-0.5 shrink-0 ${state === "uninstalled" ? "text-zinc-400" : "text-amber-500"}`} />
         <div className="space-y-1 min-w-0">
           <p className="font-medium">{message}</p>
+          {state === "uninstall_failed" && removal.removalDetail && (
+            <p className="text-sm" data-testid="removal-failed-detail">{t("nodes.removal.failedDetail", { detail: removal.removalDetail })}</p>
+          )}
           {state !== "uninstalled" && removal.forceDeleteAfter && (
             <p className="text-sm text-muted-foreground">
               {forceAllowed ? t("nodes.removal.forceAllowed") : t("nodes.removal.forceFrom", { time: fmt(removal.forceDeleteAfter) })}

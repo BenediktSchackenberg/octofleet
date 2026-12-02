@@ -107,6 +107,8 @@ public class SystemResult
     public List<ShareInfo> Shares { get; set; } = new();
     public List<PrinterInfo> Printers { get; set; } = new();
     public EnvironmentVars EnvironmentVariables { get; set; } = new();
+    /// <summary>How the agent was installed (MSI or script) and what deploys it - null when it could not be read</summary>
+    public AgentInstallationInfo? AgentInstallation { get; set; }
 }
 #endregion
 
@@ -130,9 +132,21 @@ public static class SystemCollector
                 ScheduledTasks = GetScheduledTasks(),
                 Shares = GetShares(),
                 Printers = GetPrinters(),
-                EnvironmentVariables = GetEnvironmentVariables()
+                EnvironmentVariables = GetEnvironmentVariables(),
+                AgentInstallation = DetectInstallation()
             };
         });
+    }
+
+    /// <summary>How this agent was installed and what deploys it; never fails the system inventory</summary>
+    private static AgentInstallationInfo? DetectInstallation()
+    {
+        try { return Inventory.AgentInstallation.Detect(new WindowsAgentInstallSource()); }
+        catch (Exception ex)
+        {
+            Log.Debug("Agent installation method not read: {Error}", ex.Message);
+            return null;
+        }
     }
 
     private static OsInfo GetOsInfo()

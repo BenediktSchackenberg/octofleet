@@ -479,6 +479,11 @@
     },
     "removal": {
       "button": "Remove node…",
+      "installedBy": "Installed by:",
+      "msiRemoved": "the MSI package is uninstalled with Windows Installer first",
+      "reinstallTitle": "Windows installs the agent again after the removal:",
+      "reinstallHint": "Take the agent out of these deployments first, otherwise it comes back at the next policy refresh or restart.",
+      "failedDetail": "Reason: {detail}",
       "title": "Remove {hostname}",
       "description": "The agent removes itself from the machine: service, program and data folders, logs.",
       "uninstallOnly": "Uninstall agent",
@@ -1080,6 +1085,7 @@
     "changesRecorded": "Changes recorded",
     "lastSeen": "Last seen",
     "agentVersion": "Agent version",
+    "installedBy": "Installed by",
     "processor": "Processor",
     "cores": "Cores",
     "threads": "Threads",
@@ -3675,5 +3681,6 @@
         "what": "Windows services changed"
       }
     }
-  }
+  },
+  "agentInstallation": {"method": {"msi": "MSI", "script": "Install script", "unknown": "Unknown (MSI marker without a package)"}, "msiVersion": "MSI {version}", "inGpo": "in GPO {gpo}", "applyOnce": "(applied once)", "deployedBy": "deployed by {list}", "kinds": {"gpoSoftwareInstallation": "Group Policy software installation", "gppScheduledTask": "Group Policy Preferences scheduled task", "gppFile": "Group Policy Preferences file", "startupScript": "Group Policy startup script", "intune": "Intune"}}
 }

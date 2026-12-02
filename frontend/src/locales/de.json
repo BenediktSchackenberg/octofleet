@@ -479,6 +479,11 @@
     },
     "removal": {
       "button": "Node entfernen…",
+      "installedBy": "Installiert per:",
+      "msiRemoved": "das MSI-Paket wird zuerst mit Windows Installer deinstalliert",
+      "reinstallTitle": "Windows installiert den Agenten nach dem Entfernen wieder:",
+      "reinstallHint": "Nimm den Agenten zuerst aus diesen Verteilungen heraus, sonst kommt er bei der nächsten Richtlinienaktualisierung oder dem nächsten Neustart zurück.",
+      "failedDetail": "Grund: {detail}",
       "title": "{hostname} entfernen",
       "description": "Der Agent entfernt sich selbst vom Rechner: Dienst, Programm- und Datenordner, Logs.",
       "uninstallOnly": "Agent deinstallieren",
@@ -1080,6 +1085,7 @@
     "changesRecorded": "Änderungen erfasst",
     "lastSeen": "Zuletzt gesehen",
     "agentVersion": "Agent-Version",
+    "installedBy": "Installiert per",
     "processor": "Prozessor",
     "cores": "Kerne",
     "threads": "Threads",
@@ -3675,5 +3681,6 @@
         "what": "Windows-Dienste geändert"
       }
     }
-  }
+  },
+  "agentInstallation": {"method": {"msi": "MSI", "script": "Installationsskript", "unknown": "Unbekannt (MSI-Kennung ohne Paket)"}, "msiVersion": "MSI {version}", "inGpo": "in GPO {gpo}", "applyOnce": "(einmal angewendet)", "deployedBy": "verteilt per {list}", "kinds": {"gpoSoftwareInstallation": "Gruppenrichtlinien-Softwareinstallation", "gppScheduledTask": "Gruppenrichtlinien-Einstellungen: geplante Aufgabe", "gppFile": "Gruppenrichtlinien-Einstellungen: Datei", "startupScript": "Gruppenrichtlinien-Startskript", "intune": "Intune"}}
 }
