@@ -41,6 +41,28 @@ function dotnet {
 }
 
 try {
+    # git archive runs with the machine's Git settings. Release shell scripts must
+    # remain LF even when the archive is built on a Windows checkout.
+    $shellArchive = Join-Path $testRoot 'shell-scripts.zip'
+    & git -C $repoRoot archive --format=zip "--output=$shellArchive" HEAD -- setup.sh linux-agent/agent.sh
+    if ($LASTEXITCODE -ne 0) { throw 'Could not archive release shell scripts' }
+    $shellZip = [System.IO.Compression.ZipFile]::OpenRead($shellArchive)
+    try {
+        foreach ($name in @('setup.sh', 'linux-agent/agent.sh')) {
+            $entry = $shellZip.GetEntry($name)
+            if (-not $entry) { throw "Missing release shell script: $name" }
+            $stream = $entry.Open()
+            $buffer = [System.IO.MemoryStream]::new()
+            try {
+                $stream.CopyTo($buffer)
+                Assert-True (-not ($buffer.ToArray() -contains 13)) "$name keeps LF line endings in a Windows source archive"
+            } finally {
+                $stream.Dispose()
+                $buffer.Dispose()
+            }
+        }
+    } finally { $shellZip.Dispose() }
+
     # Exercise the real builder in a small synthetic checkout.
     $fixtureRepo = Join-Path $testRoot 'repo'
     foreach ($directory in @('scripts', 'src/OctofleetAgent.Service', 'src/OctofleetScreenHelper', 'publish')) {
