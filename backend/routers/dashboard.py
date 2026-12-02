@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends
 import vulnerability_cache
 from auth import require_user_permission
 from dependencies import get_db, verify_api_key
-from node_status import status_sql
+from node_status import ACTIVE_ALERTS_SQL, fleet_counts
 
 router = APIRouter(
     prefix="/api/v1/dashboard",
@@ -19,13 +19,7 @@ async def get_dashboard_summary(db: asyncpg.Pool = Depends(get_db)):
     async with db.acquire() as conn:
         # Get node counts by status
         # (the same status as the Nodes list and the Fleet tree, which the card links to)
-        counts = await conn.fetchrow(f"""
-            SELECT COUNT(*) AS total,
-                   COUNT(*) FILTER (WHERE status = 'online') AS online,
-                   COUNT(*) FILTER (WHERE status = 'away') AS away,
-                   COUNT(*) FILTER (WHERE status = 'offline') AS offline
-            FROM (SELECT {status_sql("n")} AS status FROM nodes n) s
-        """)
+        counts = await fleet_counts(conn)
         
         # Get unassigned count
         unassigned = await conn.fetchval("""
@@ -48,9 +42,8 @@ async def get_dashboard_summary(db: asyncpg.Pool = Depends(get_db)):
         """)
         
         # Get active alerts count
-        active_alerts = await conn.fetchval("""
-            SELECT COUNT(*) FROM alerts WHERE status = 'active'
-        """) or 0
+        # (alerts are 'fired' until resolved; this counted 'active', a status no alert has)
+        active_alerts = await conn.fetchval(ACTIVE_ALERTS_SQL) or 0
         
         # Counts from the vulnerability cache (one row), as of when
         fleet = await conn.fetchrow("SELECT critical, high, medium, low, unknown FROM vulnerability_fleet_summary WHERE id = 1")

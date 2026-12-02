@@ -163,6 +163,13 @@ const standaloneItems: { href: string; labelKey: string; icon: LucideIcon }[] = 
 
 const STORAGE_KEY = "octofleet-sidebar-collapsed";
 
+/** The page is `href` or one below it, by whole path segments: /reports is not under /repo. */
+export function isUnder(pathname: string | null | undefined, href: string): boolean {
+  if (!pathname) return false;
+  if (href === "/") return pathname === "/";
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
+
 export function AppSidebar({ mobileOpen, onMobileClose }: { mobileOpen?: boolean; onMobileClose?: () => void }) {
   const pathname = usePathname();
   const { hasPermission, isAdmin, getRole } = useAuth();
@@ -194,19 +201,22 @@ export function AppSidebar({ mobileOpen, onMobileClose }: { mobileOpen?: boolean
   // Find active group
   const activeGroup = navGroups.find((group) =>
     group.items.some((item) =>
-      item.href === "/" ? pathname === "/" : pathname?.startsWith(item.href)
+      isUnder(pathname, item.href)
     )
   );
 
   const isStandaloneActive = (href: string) =>
-    href === "/" ? pathname === "/" : pathname?.startsWith(href);
+    isUnder(pathname, href);
 
   const isGroupActive = (group: NavGroup) =>
     group.items.some((item) =>
-      item.href === "/" ? pathname === "/" : pathname?.startsWith(item.href)
+      isUnder(pathname, item.href)
     );
 
   const activeSubItems = activeGroup ? filterItems(activeGroup.items) : [];
+  const activeSubHref = activeSubItems
+    .filter((item) => isUnder(pathname, item.href))
+    .reduce<string | null>((best, item) => (!best || item.href.length > best.length ? item.href : best), null);
 
   // Badge counts per group and per sub-item
   // (each with a tooltip saying what it counts)
@@ -290,6 +300,7 @@ export function AppSidebar({ mobileOpen, onMobileClose }: { mobileOpen?: boolean
               key={href}
               href={href}
               onClick={onMobileClose}
+              aria-current={active ? "page" : undefined}
               title={collapsed ? t(labelKey) : undefined}
               className={`flex items-center gap-3 h-11 rounded-lg mb-0.5 transition-colors ${
                 collapsed ? "justify-center px-0" : "px-3"
@@ -323,6 +334,8 @@ export function AppSidebar({ mobileOpen, onMobileClose }: { mobileOpen?: boolean
               key={group.id}
               href={primaryHref}
               onClick={onMobileClose}
+              data-active={active ? "true" : undefined}
+              data-nav-group={group.id}
               title={collapsed ? t(group.labelKey) : undefined}
               className={`flex items-center gap-3 h-11 rounded-lg mb-0.5 transition-colors ${
                 collapsed ? "justify-center px-0" : "px-3"
@@ -351,16 +364,15 @@ export function AppSidebar({ mobileOpen, onMobileClose }: { mobileOpen?: boolean
               </div>
             )}
             {activeSubItems.map((item) => {
-              const itemActive =
-                item.href === "/security"
-                  ? pathname === "/security"
-                  : pathname?.startsWith(item.href);
+              // the most specific entry only: /patches/explorer is not also /patches
+              const itemActive = item.href === activeSubHref;
               const ItemIcon = item.icon;
               return (
                 <Link
                   key={item.href}
                   href={item.href}
                   onClick={onMobileClose}
+                  aria-current={itemActive ? "page" : undefined}
                   title={collapsed ? ((() => { const v = t(item.labelKey); return v && !v.includes('.') ? v : item.labelKey.split('.').pop(); })()) : undefined}
                   className={`flex items-center gap-3 h-9 rounded-lg mb-0.5 transition-colors ${
                     collapsed ? "justify-center px-0" : "px-3 pl-5"

@@ -33,7 +33,7 @@ To obtain a JWT token, use the login endpoint. API keys are configured via envir
 |--------|------|------|-------------|
 | GET | `/health` | No | Basic health check |
 | GET | `/api/v1/health` | No | API health check |
-| GET | `/api/v1/dashboard/summary` | User: `nodes:read` | Fleet dashboard summary; the vulnerability counts come from the vulnerability cache (`vulnerabilities.as_of`, `vulnerabilities.pending_nodes`, `vulnerabilities.scan_completed_at`) |
+| GET | `/api/v1/dashboard/summary` | User: `nodes:read` | Fleet dashboard summary; the vulnerability counts come from the vulnerability cache (`vulnerabilities.as_of`, `vulnerabilities.pending_nodes`, `vulnerabilities.scan_completed_at`); `alerts.active`: alerts with status `fired` |
 
 ### Auth & Users
 
@@ -484,6 +484,7 @@ See [SECURITY-CENTER.md](SECURITY-CENTER.md) for feature details.
 | GET | `/api/v1/export/vulnerabilities/excel` | User: `vulnerabilities:read` | Export vulnerabilities (Excel) |
 | GET | `/api/v1/export/jobs` | User: `jobs:read` | Export the job history, one row per job and target (`format=json` or `csv`; `days` 1-3650, default 30, else 400) |
 | GET | `/api/v1/export/jobs/excel` | User: `jobs:read` | Export jobs (Excel, same `days`) |
+| GET | `/api/v1/reports/executive-dashboard` | User: `reports:read` | The Reports page's fleet numbers, from the dashboard's sources: `nodes` (status as `node_status.py`), `vulnerabilities` (vulnerability cache, as `/vulnerabilities/summary`; `nodes_with_critical` as `/vulnerabilities/by-node?severity=critical`), `updates` (as `/patches/fleet/summary`; `null` while it is computed the first time), `kpis` (also `active_alerts`: alerts with status `fired`; `open_findings`), `top_vulnerabilities` (the cache's top CVEs), `trend_7d` (`days`: the last 7 UTC days with `nodes_seen`, `critical_cves`, `high_cves`, `nodes_with_critical` - `null` for a day without recorded numbers - and `alerts` fired that day; `since`: the first recorded day), `recent_jobs` |
 | GET | `/api/v1/reports/fleet/pdf` | User: `reports:read` | Fleet summary PDF |
 | GET | `/api/v1/reports/security/pdf` | User: `reports:read` | Security report PDF |
 | GET | `/api/v1/reports/inventory/pdf` | User: `reports:read` | Inventory report PDF |

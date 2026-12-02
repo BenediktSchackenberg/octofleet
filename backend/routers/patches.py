@@ -1244,6 +1244,26 @@ async def fleet_updates_summary():
             "refreshing": bool(task and not task.done())}
 
 
+async def cached_fleet_summary(wait_seconds: float) -> dict | None:
+    """The Fleet updates counts as GET /patches/fleet/summary has them, for other summaries (the executive
+    dashboard). Without a value yet, waits at most `wait_seconds` for the first one and else returns None
+    (the computation goes on in the background)."""
+    if _summary["counts"] is None:
+        task = _summary["task"]
+        if task is None or task.done():
+            task = _summary["task"] = asyncio.create_task(_refresh_fleet_summary(only_if_old=True))
+            task.add_done_callback(_log_refresh_error)
+        try:
+            await asyncio.wait_for(asyncio.shield(task), wait_seconds)
+        except asyncio.TimeoutError:
+            return None
+        except Exception:  # logged by _log_refresh_error; the next request tries again
+            return None
+        if _summary["counts"] is None:
+            return None
+    return await fleet_updates_summary()
+
+
 async def _create_node_job(conn, node_uuid: str, name: str, command_type: str, data: dict, username: str) -> str:
     job_id = _uuid.uuid4()
     await conn.execute("""

@@ -21,6 +21,9 @@ from reportlab.platypus import (
 )
 from starlette.responses import StreamingResponse
 
+import fleet_history
+import node_status
+import vulnerability_cache
 from app.core.report_helpers import (
     auto_column_width,
     create_header_footer,
@@ -29,6 +32,7 @@ from app.core.report_helpers import (
 )
 from auth import require_user_permission
 from dependencies import get_db
+from routers import patches
 from routers.baselines import get_compliance_summary
 
 router = APIRouter(tags=["Reports"])
@@ -1401,103 +1405,72 @@ async def delete_schedule(schedule_id: str, db: asyncpg.Pool = Depends(get_db)):
     return {"deleted": "DELETE 1" in result}
 
 
+# The executive dashboard reads every number from where the dashboard, the Vulnerabilities page and the
+# Fleet updates page read it (node_status, the vulnerability cache, the fleet updates summary): no count
+# over raw tables. It counted rows of verified_vulnerabilities with a lower-case severity (always 0
+# critical), matched packages with ILIKE for its top list (16 s) and drew the online count of today as
+# the "trend" of every day.
+EXECUTIVE_TOP_CVES = 5
+EXECUTIVE_PATCH_WAIT_SECONDS = 0.5
+
+
 @router.get("/api/v1/reports/executive-dashboard", dependencies=[Depends(require_user_permission("reports:read"))])
 async def executive_dashboard(db: asyncpg.Pool = Depends(get_db)):
-    kpis = await db.fetchrow(
-        """
-        WITH vuln AS (
-            SELECT
-                SUM(CASE WHEN severity = 'critical' THEN 1 ELSE 0 END) AS critical_vulns,
-                SUM(CASE WHEN severity IN ('critical','high','medium','low') THEN 1 ELSE 0 END) AS open_findings
-            FROM verified_vulnerabilities
-        ),
-        patch AS (
-            SELECT
-                COUNT(*) AS total_nodes,
-                SUM(CASE WHEN COALESCE(u.update_count, 0) = 0 THEN 1 ELSE 0 END) AS up_to_date
-            FROM nodes n
-            LEFT JOIN (
-                SELECT node_id, COUNT(*) AS update_count
-                FROM node_available_updates
-                GROUP BY node_id
-            ) u ON u.node_id = n.id
+    """Fleet numbers for the Reports page, from the same sources as the dashboard. `updates` is None while
+    the Fleet updates counts are computed for the first time; `trend_7d.days` has None for a day without
+    recorded numbers (fleet_history.py)."""
+    async with db.acquire() as conn:
+        nodes = await node_status.fleet_counts(conn)
+        vulns = await vulnerability_cache.fleet_summary(conn)
+        cache = await vulnerability_cache.status(conn)
+        nodes_with_critical = await conn.fetchval("SELECT COUNT(*) FROM node_vulnerability_counts WHERE critical > 0")
+        active_alerts = await conn.fetchval(node_status.ACTIVE_ALERTS_SQL)
+        open_findings = await conn.fetchval("SELECT COUNT(*) FROM findings WHERE status = 'open'")
+        trend = await fleet_history.trend(conn, 7)
+        recent_jobs = await conn.fetch(
+            """
+            SELECT j.id, j.name, j.created_at, COALESCE(ji.status, 'pending') AS status, COALESCE(ji.node_count, 0) AS node_count
+            FROM (SELECT id, name, created_at FROM jobs ORDER BY created_at DESC LIMIT 10) j
+            LEFT JOIN LATERAL (
+                SELECT COUNT(*) AS node_count,
+                       (array_agg(status ORDER BY created_at DESC))[1] AS status
+                FROM job_instances WHERE job_id = j.id) ji ON true
+            ORDER BY j.created_at DESC
+            """
         )
-        SELECT
-            (SELECT COUNT(*) FROM nodes) AS total_nodes,
-            (SELECT COUNT(*) FROM nodes WHERE is_online = true) AS online_nodes,
-            COALESCE((SELECT critical_vulns FROM vuln), 0) AS critical_vulns,
-            COALESCE((SELECT open_findings FROM vuln), 0) AS open_findings,
-            0::int AS active_alerts,
-            CASE WHEN (SELECT total_nodes FROM patch) = 0
-              THEN 100
-              ELSE ROUND(((SELECT up_to_date FROM patch)::numeric / (SELECT total_nodes FROM patch)::numeric) * 100, 2)
-            END AS patch_compliance_pct
-        """
-    )
+    updates = await patches.cached_fleet_summary(EXECUTIVE_PATCH_WAIT_SECONDS)
 
-    trend = await db.fetch(
-        """
-        WITH dates AS (
-            SELECT generate_series((CURRENT_DATE - INTERVAL '6 day')::date, CURRENT_DATE::date, INTERVAL '1 day')::date AS day
-        )
-        SELECT d.day::text AS date,
-               (SELECT COUNT(*) FROM nodes WHERE is_online = true) AS online,
-               0::int AS alerts
-        FROM dates d
-        ORDER BY d.day
-        """
-    )
-
-    top_vulnerabilities = await db.fetch(
-        """
-        SELECT v.cve_id AS cve,
-               v.severity,
-               COUNT(DISTINCT s.node_id) AS affected_nodes
-        FROM verified_vulnerabilities v
-        LEFT JOIN software_current s
-          ON s.name ILIKE v.software_name AND s.version = v.software_version
-        GROUP BY v.cve_id, v.severity
-        ORDER BY affected_nodes DESC, v.cve_id
-        LIMIT 5
-        """
-    )
-
-    patch_status = await db.fetchrow(
-        """
-        WITH updates AS (
-            SELECT n.id,
-                   COALESCE(COUNT(u.id), 0) AS total_updates,
-                   COALESCE(SUM(CASE WHEN u.severity = 'critical' THEN 1 ELSE 0 END), 0) AS critical_updates
-            FROM nodes n
-            LEFT JOIN node_available_updates u ON u.node_id = n.id
-            GROUP BY n.id
-        )
-        SELECT
-            SUM(CASE WHEN total_updates = 0 THEN 1 ELSE 0 END) AS up_to_date,
-            SUM(CASE WHEN total_updates > 0 THEN 1 ELSE 0 END) AS updates_available,
-            SUM(CASE WHEN critical_updates > 0 THEN 1 ELSE 0 END) AS critical_updates
-        FROM updates
-        """
-    )
-
-    recent_jobs = await db.fetch(
-        """
-        SELECT j.name,
-               COALESCE((SELECT status FROM job_instances ji WHERE ji.job_id = j.id ORDER BY created_at DESC LIMIT 1), 'pending') AS status,
-               COALESCE((SELECT COUNT(*) FROM job_instances ji2 WHERE ji2.job_id = j.id), 0) AS node_count,
-               j.created_at
-        FROM jobs j
-        ORDER BY j.created_at DESC
-        LIMIT 10
-        """
-    )
-
+    counts = vulns["severity_counts"]
+    patch_pct = (round(100 * updates["current"] / updates["nodes"], 1) if updates["nodes"] else 100.0) if updates else None
     return {
-        "kpis": dict(kpis) if kpis else {},
-        "trend_7d": [dict(r) for r in trend],
-        "top_vulnerabilities": [dict(r) for r in top_vulnerabilities],
-        "patch_status": dict(patch_status) if patch_status else {"up_to_date": 0, "updates_available": 0, "critical_updates": 0},
-        "recent_jobs": [dict(r) for r in recent_jobs],
+        # the tiles of before, with the numbers from the right sources
+        "kpis": {
+            "total_nodes": nodes["total"],
+            "online_nodes": nodes["online"],
+            "critical_vulns": counts.get("CRITICAL", 0),
+            "open_findings": open_findings,
+            "active_alerts": active_alerts,
+            "patch_compliance_pct": patch_pct,
+        },
+        "nodes": nodes,
+        "vulnerabilities": {
+            "critical": counts.get("CRITICAL", 0), "high": counts.get("HIGH", 0),
+            "medium": counts.get("MEDIUM", 0), "low": counts.get("LOW", 0),
+            "affected_nodes": vulns["affected_nodes"], "nodes_with_critical": nodes_with_critical,
+            "last_scan": vulns["last_scan"], "as_of": cache["refreshed_at"], "pending_nodes": cache["pending_nodes"],
+        },
+        "updates": {k: updates[k] for k in ("nodes", "current", "pending", "security", "reboot", "failed", "stale",
+                                             "as_of")} if updates else None,
+        "trend_7d": trend,
+        "top_vulnerabilities": [{
+            "cve": c["cve_id"], "severity": c["severity"],
+            "cvss_score": float(c["cvss_score"]) if c["cvss_score"] is not None else None,
+            "software_name": c["software_name"], "affected_nodes": c["affected_nodes"],
+        } for c in vulns["top_cves"][:EXECUTIVE_TOP_CVES]],
+        "patch_status": {"up_to_date": updates["current"], "updates_available": updates["pending"],
+                         "critical_updates": updates["security"]} if updates else None,
+        "recent_jobs": [{"id": str(r["id"]), "name": r["name"], "status": r["status"], "node_count": r["node_count"],
+                         "created_at": r["created_at"].isoformat() if r["created_at"] else None} for r in recent_jobs],
     }
 
 
