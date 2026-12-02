@@ -133,11 +133,14 @@ def decode_token(token: str) -> dict:
 security = HTTPBearer(auto_error=False)
 
 class CurrentUser:
-    def __init__(self, id: str, username: str, permissions: List[str], is_superuser: bool = False):
+    def __init__(self, id: str, username: str, permissions: List[str], is_superuser: bool = False,
+                 via_api_key: bool = False):
         self.id = id
         self.username = username
         self.permissions = permissions
         self.is_superuser = is_superuser
+        # True when the request authenticated with an API key (X-API-Key): username is then the key's name
+        self.via_api_key = via_api_key
     
     def has_permission(self, permission: str) -> bool:
         if self.is_superuser or "*" in self.permissions:
@@ -180,7 +183,8 @@ async def get_current_user(
                 id="system",
                 username="system",
                 permissions=_permissions_for_scopes(["agent"]),
-                is_superuser=False
+                is_superuser=False,
+                via_api_key=True,
             )
         # Check api_keys table in DB
         try:
@@ -230,7 +234,8 @@ async def get_current_user(
                             id=str(row["user_id"]) if row["user_id"] else "system",
                             username=row["name"],
                             permissions=permissions,
-                            is_superuser="*" in permissions
+                            is_superuser="*" in permissions,
+                            via_api_key=True,
                         )
         except Exception:
             pass
