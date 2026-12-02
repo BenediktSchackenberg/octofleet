@@ -524,7 +524,7 @@ The removal follows the method:
 - **MSI**: `msiexec /x {product code}` first, so *Programs and Features* and the detection of GPO/Intune/ConfigMgr have no stale entry. While another installation runs (1618), it waits and tries again for up to 5 minutes. If `msiexec` fails, **nothing is removed by hand** (the MSI would stay registered while its files are gone): the agent tells the server, the node is kept, and the node page shows *Uninstall failed* with the reason (exit code, log on the machine).
 - **Install script**: the steps above.
 - Success is reported only when Windows Installer has no agent MSI any more and the service, the folders and the processes are gone.
-- The logs stay on the machine in SYSTEM's temp folder: `octofleet-uninstall.log` and, for an MSI, `octofleet-msi-uninstall.log` (the `msiexec /l*v` log) - `C:\Windows\SystemTemp` on Windows 11 24H2 and Windows Server 2025, `C:\Windows\Temp` on older Windows.
+- The logs stay on the machine in SYSTEM's temp folder: `octofleet-uninstall.log` and, for an MSI, `octofleet-msi-uninstall.log` (the `msiexec /l*v` log) - `C:\Windows\SystemTemp` on Windows 11 24H2 and Windows Server 2025, `C:\Windows\Temp` on older Windows. The temporary copy of the uninstall script removes itself.
 
 **Deployments that install the agent again.** *Remove node…* warns when a deployment would bring the agent back: a Group Policy software installation while the computer is in the GPO's scope, a Preferences task without *apply once*, Intune while the app is assigned. Take the agent out of these first. A Preferences task applied once (a common way to install an agent one time) does not come back and is only named.
 

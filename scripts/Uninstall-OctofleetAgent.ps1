@@ -88,7 +88,10 @@ if ($products.Count -eq 0 -and $marker.InstallSource -eq "msi" -and $marker.Prod
 $method = if ($products.Count -gt 0) { "msi" } else { "script" }
 Write-Log "Installed by: $method$(if ($products.Count) { ' (' + ($products -join ', ') + ')' })"
 foreach ($code in $products) {
-    $msiLog = Join-Path $env:TEMP "octofleet-msi-uninstall.log"
+    # next to this script's own log (SYSTEM's temp folder: C:\Windows\SystemTemp on Windows 11 24H2 and
+    # Server 2025, where $env:TEMP still says C:\Windows\Temp)
+    $logDir = if ($LogFile) { Split-Path -Parent $LogFile } else { $env:TEMP }
+    $msiLog = Join-Path $logDir "octofleet-msi-uninstall.log"
     $exit = $null
     # 1618: another installation is running - wait for it (Windows Update, a deployment), at most 5 minutes
     for ($attempt = 1; $attempt -le 10; $attempt++) {
@@ -169,3 +172,8 @@ if (-not $allRemoved) {
 
 Write-Log "Octofleet agent removed"
 Send-Result "removed" $method ""
+
+# The agent copied this script to the temp folder to run it: remove the copy (the logs stay)
+if ($PSCommandPath -and (Split-Path -Leaf $PSCommandPath) -like "octofleet-uninstall-*.ps1") {
+    Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
+}
