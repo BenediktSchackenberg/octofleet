@@ -14,17 +14,14 @@ Welcome to Octofleet! This guide will have you up and running in under 10 minute
 git clone https://github.com/BenediktSchackenberg/octofleet.git
 cd octofleet
 
-# Required settings – docker compose refuses to start without them
-cat > .env <<ENV
-DB_PASSWORD=$(openssl rand -hex 24)
-JWT_SECRET=$(openssl rand -hex 32)
-API_KEY=$(openssl rand -hex 24)
-# Optional: your own initial admin password (12–72 characters, not "admin")
-# ADMIN_PASSWORD=
-ENV
+# Creates .env with random DB_PASSWORD, JWT_SECRET and API_KEY (mode 600, never overwrites a value)
+./setup.sh
+# Optional: your own initial admin password in .env (12–72 characters, not "admin"): ADMIN_PASSWORD=
 
 docker compose up -d
 ```
+
+`setup.sh` writes the three values only where they are missing or empty, so running it again changes nothing; it prints which ones it generated, never the values. If a database already exists (container `octofleet-inventory-db` or its volume), it refuses to invent a new `DB_PASSWORD` - put the one the database was created with into `.env`. Without `./setup.sh` you can write the three values yourself (`openssl rand -hex 32`); `docker compose` refuses to start while one is missing.
 
 Keep `.env` private: `API_KEY` is the key your agents use, `JWT_SECRET` signs login sessions.
 

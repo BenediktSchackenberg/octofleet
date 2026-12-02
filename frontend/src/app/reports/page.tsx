@@ -19,6 +19,7 @@ import {
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
 import { ExecutiveDashboard, type ExecutiveDashboardData } from "@/components/reports/executive-dashboard";
+import { getAuthHeader } from "@/lib/auth-context";
 import { API_BASE } from "@/lib/api-config";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -178,12 +179,7 @@ export default function ReportsPage() {
 
   const downloadFile = async (execId: string, fmt: string, name: string) => {
     try {
-      const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
-      const apiKey = typeof window !== "undefined" ? localStorage.getItem("apiKey") : null;
-      const headers: Record<string, string> = {};
-      if (token) headers["Authorization"] = `Bearer ${token}`;
-      if (apiKey) headers["X-API-Key"] = apiKey;
-      const res = await fetch(`${API_BASE}/reports/executions/${execId}/download`, { headers });
+      const res = await fetch(`${API_BASE}/reports/executions/${execId}/download`, { headers: getAuthHeader() });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);

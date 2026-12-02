@@ -13,12 +13,6 @@ from dependencies import get_db, verify_api_key
 from mssql_module import EDITIONS as MSSQL_EDITIONS
 from mssql_module import MSSQL_DOWNLOADS, MssqlInstallRequest
 
-# Use the JWT secret from auth module
-try:
-    from auth import JWT_SECRET
-except ImportError:
-    JWT_SECRET = "fallback-secret-change-me"
-
 MS_SQL_UPDATES_URL = "https://learn.microsoft.com/en-us/troubleshoot/sql/releases/download-and-install-latest-updates"
 
 router = APIRouter(

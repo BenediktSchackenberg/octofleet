@@ -5,7 +5,6 @@ from typing import Optional
 from uuid import UUID
 
 import asyncpg
-import jwt
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
@@ -16,12 +15,6 @@ from dependencies import API_KEY, get_db, not_found, verify_api_key
 from node_ref import node_uuid as resolve_node_uuid
 from node_status import status_sql
 from provisioning_config import server_url
-
-# Use the JWT secret from auth module
-try:
-    from auth import JWT_SECRET
-except ImportError:
-    JWT_SECRET = "fallback-secret-change-me"
 
 router = APIRouter(
     prefix="/api/v1/nodes",
@@ -634,37 +627,23 @@ async def list_pending_nodes(db: asyncpg.Pool = Depends(get_db)):
         rows = await conn.fetch("SELECT id, hostname, os_name, os_version, ip_address, agent_version, machine_id, status, created_at FROM pending_nodes WHERE status = 'pending' ORDER BY created_at DESC")
         return {"pending": [{"id": str(r['id']), "hostname": r['hostname'], "osName": r['os_name'], "osVersion": r['os_version'], "ipAddress": r['ip_address'], "agentVersion": r['agent_version'], "machineId": r['machine_id'], "createdAt": r['created_at'].isoformat() if r['created_at'] else None} for r in rows]}
 
-@pending_router.post("/pending-nodes/{pending_id}/approve", dependencies=[Depends(require_permission("nodes:write"))])
-async def approve_pending_node(pending_id: str, request: Request, db: asyncpg.Pool = Depends(get_db)):
-    """Approve a pending node"""
+@pending_router.post("/pending-nodes/{pending_id}/approve")
+async def approve_pending_node(pending_id: str, db: asyncpg.Pool = Depends(get_db),
+                               user=Depends(require_user_permission("nodes:write"))):
+    """Approve a pending node. approved_by is the authenticated user's ID (the permission check
+    already verified the token), not a second decode of the Authorization header."""
     async with db.acquire() as conn:
         row = await conn.fetchrow("SELECT id, hostname FROM pending_nodes WHERE id::text = $1 AND status = 'pending'", pending_id)
         if not row: raise HTTPException(status_code=404, detail="Pending node not found")
-
-        approver = "admin"
-        auth_header = request.headers.get("Authorization", "")
-        if auth_header.startswith("Bearer "):
-            try:
-                payload = jwt.decode(auth_header[7:], JWT_SECRET, algorithms=["HS256"])
-                approver = payload.get("sub", "admin")
-            except Exception: pass
-        
-        await conn.execute("UPDATE pending_nodes SET status = 'approved', approved_at = NOW(), approved_by = $2 WHERE id = $1", row['id'], approver)
+        await conn.execute("UPDATE pending_nodes SET status = 'approved', approved_at = NOW(), approved_by = $2 WHERE id = $1", row['id'], user.id)
         return {"status": "approved", "nodeId": pending_id, "hostname": row['hostname']}
 
-@pending_router.delete("/pending-nodes/{pending_id}/reject", dependencies=[Depends(require_permission("nodes:write"))])
-async def reject_pending_node(pending_id: str, request: Request, db: asyncpg.Pool = Depends(get_db)):
-    """Reject a pending node"""
+@pending_router.delete("/pending-nodes/{pending_id}/reject")
+async def reject_pending_node(pending_id: str, db: asyncpg.Pool = Depends(get_db),
+                              user=Depends(require_user_permission("nodes:write"))):
+    """Reject a pending node; rejected_by is the authenticated user's ID."""
     async with db.acquire() as conn:
-        rejecter = "admin"
-        auth_header = request.headers.get("Authorization", "")
-        if auth_header.startswith("Bearer "):
-            try:
-                payload = jwt.decode(auth_header[7:], JWT_SECRET, algorithms=["HS256"])
-                rejecter = payload.get("sub", "admin")
-            except Exception: pass
-        
-        result = await conn.execute("UPDATE pending_nodes SET status = 'rejected', rejected_at = NOW(), rejected_by = $2 WHERE id::text = $1 AND status = 'pending'", pending_id, rejecter)
+        result = await conn.execute("UPDATE pending_nodes SET status = 'rejected', rejected_at = NOW(), rejected_by = $2 WHERE id::text = $1 AND status = 'pending'", pending_id, user.id)
         if result == "UPDATE 0": raise HTTPException(status_code=404, detail="Pending node not found")
         return {"status": "rejected"}
 

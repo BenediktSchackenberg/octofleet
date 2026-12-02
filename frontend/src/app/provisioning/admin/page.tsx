@@ -24,7 +24,6 @@ import {
 import Link from "next/link";
 
 
-const API_KEY = process.env.NEXT_PUBLIC_API_KEY || "octofleet-inventory-dev-key";
 
 interface ProvisioningImage {
   id: string;

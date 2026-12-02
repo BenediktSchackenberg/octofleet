@@ -4,13 +4,13 @@ All configuration in Octofleet is done through environment variables. This docum
 
 ## Docker Compose Environment Variables
 
-Set these in a `.env` file in the project root, or directly in `docker-compose.yml`.
+Set these in a `.env` file in the project root, or directly in `docker-compose.yml`. `./setup.sh` creates `.env` on the first start: from `.env.example`, with random values (`openssl rand -hex 32`, or `/dev/urandom` without openssl) for `DB_PASSWORD`, `JWT_SECRET` and `API_KEY`, mode 600. It only fills values that are missing or empty - an existing value is never changed, so it is safe to run again - skips a value set in the shell (docker compose prefers that one), refuses to generate a `DB_PASSWORD` when a database already exists, and prints which values it wrote, not the values.
 
 ### Database
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `DB_PASSWORD` | *(required)* | PostgreSQL password for the `octofleet` user. `docker compose` refuses to start without it. |
+| `DB_PASSWORD` | *(required, `./setup.sh` generates it)* | PostgreSQL password for the `octofleet` user. `docker compose` refuses to start without it. Used when the database is created; changing it later does not change the database's password. |
 
 The database container uses these fixed values (change in `docker-compose.yml` if needed):
 
@@ -25,8 +25,8 @@ The database container uses these fixed values (change in `docker-compose.yml` i
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `DATABASE_URL` | `postgresql://octofleet:<DB_PASSWORD>@db:5432/inventory` | Full PostgreSQL connection string (set by `docker-compose.yml` from `DB_PASSWORD`) |
-| `JWT_SECRET` | *(required)* | Secret key for signing login sessions. Use a random string of 32+ characters, e.g. `openssl rand -hex 32`. |
-| `API_KEY` | *(required)* | API key for agent authentication. Must match the key configured on agents. Every managed machine stores it, so it has the agent's permissions only (inventory, job polls and results); administrative actions need a user login or an API key from **API Keys** (`/api-keys`). |
+| `JWT_SECRET` | *(required, `./setup.sh` generates it)* | Secret key for signing login sessions. Use a random string of 32+ characters, e.g. `openssl rand -hex 32`. There is no built-in fallback: every part of the backend signs and checks tokens with this value. |
+| `API_KEY` | *(required, `./setup.sh` generates it)* | API key for agent authentication. Must match the key configured on agents. Every managed machine stores it, so it has the agent's permissions only (inventory, job polls and results); administrative actions need a user login or an API key from **API Keys** (`/api-keys`). |
 | `ADMIN_PASSWORD` | *(empty)* | Password of the `admin` user, used only on the very first start (12–72 characters, not `admin`; otherwise the backend does not start). Empty: the backend prints a one-time password to its log and asks for a new one after the first login. |
 | `CORS_ORIGINS` | `*` | Allowed CORS origins. Use comma-separated URLs for production (e.g., `https://octofleet.example.com`). |
 | `TRUSTED_PROXIES` | *(empty)* | Reverse proxies whose `X-Forwarded-For` header names the client for the audit log: comma-separated addresses or networks (e.g. `172.16.0.0/12` for a proxy container on a Docker network). Empty: no proxy is trusted and the header is ignored - the audit log records the direct peer (behind a proxy: the proxy). The header is read from the right, so addresses a client sends itself are never taken. See [Reverse Proxy](#reverse-proxy-nginx-example). |
@@ -157,13 +157,7 @@ The PXE server remains a separate Compose stack. Export its configuration from t
 
 ### Security Checklist
 
-1. **Change all default passwords and secrets:**
-   ```bash
-   # Generate secure values
-   openssl rand -hex 32  # For JWT_SECRET
-   openssl rand -hex 24  # For DB_PASSWORD
-   openssl rand -hex 24  # For API_KEY
-   ```
+1. **Random secrets:** `./setup.sh` generates `DB_PASSWORD`, `JWT_SECRET` and `API_KEY` (`openssl rand -hex 32` each) into `.env`. The web UI never needs `API_KEY`: it uses the signed-in user's session only.
 
 2. **Restrict CORS origins:**
    ```bash
@@ -275,7 +269,7 @@ services:
 
 ### Persistent Data
 
-Database data is stored in the `postgres_data` Docker volume. To back up:
+Database data is stored in the `postgres_data` Docker volume; files uploaded to or cached in the software repository (*Deploy -> Repository*) in `repo_data` (`/data/repo` in the backend, `REPO_BASE_PATH`). To back up the database:
 
 ```bash
 docker exec octofleet-inventory-db pg_dump -U octofleet inventory > backup.sql

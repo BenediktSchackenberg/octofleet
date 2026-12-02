@@ -110,8 +110,8 @@ export default function LiveViewPage() {
     setConnecting(true);
     setError(null);
     
-    // Use JWT token if available, otherwise fall back to API key
-    const token = localStorage.getItem('token') || process.env.NEXT_PUBLIC_API_KEY || '';
+    // EventSource cannot send headers: the session token goes in the query string
+    const token = localStorage.getItem('token') || '';
     const url = `${API_BASE}/live/${nodeId}?token=${token}`;
     
     const es = new EventSource(url);

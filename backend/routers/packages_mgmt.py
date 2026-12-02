@@ -584,6 +584,15 @@ async def list_package_versions(limit: int = 100):
         return [dict(r) for r in rows]
 
 
+def repo_filename(name) -> str:
+    """The stored name of an uploaded file: the name as sent may carry a path ("../../x", "C:\\x"),
+    which would be joined into the storage path - only its last part is used. 400 without a name."""
+    filename = os.path.basename(str(name or "").replace("\\", "/")).strip()
+    if filename in ("", ".", ".."):
+        raise HTTPException(400, "The file needs a name")
+    return filename
+
+
 @router.post("/api/v1/repo/upload", dependencies=[Depends(require_user_permission("packages:write"))])
 async def repo_upload_file(
     request: Request,
@@ -595,14 +604,15 @@ async def repo_upload_file(
     file = form.get("file")
     if not file or not hasattr(file, 'filename'):
         raise HTTPException(400, "No file uploaded. Use multipart/form-data with 'file' field.")
+    filename = repo_filename(file.filename)
     
-    display_name = form.get("display_name", file.filename)
+    display_name = form.get("display_name") or filename
     version = form.get("version")
     category = form.get("category")
-    file_type = form.get("file_type") or detect_repo_file_type(file.filename)
+    file_type = form.get("file_type") or detect_repo_file_type(filename)
     
     file_id = str(uuid.uuid4())
-    safe_filename = f"{file_id}_{file.filename}"
+    safe_filename = f"{file_id}_{filename}"
     storage_path = get_repo_storage_path(file_type, safe_filename)
     os.makedirs(os.path.dirname(storage_path), exist_ok=True)
     
@@ -617,6 +627,8 @@ async def repo_upload_file(
     except Exception as e:
         if os.path.exists(storage_path):
             os.remove(storage_path)
+        if isinstance(e, HTTPException):
+            raise
         raise HTTPException(500, f"Upload failed: {str(e)}")
     
     sha256_hash = await compute_file_sha256(storage_path)
@@ -625,9 +637,9 @@ async def repo_upload_file(
         await conn.execute("""
             INSERT INTO repo_files (id, filename, display_name, version, file_type, category, sha256_hash, file_size, storage_path, created_by)
             VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, 'api')
-        """, file_id, file.filename, display_name, version, file_type, category, sha256_hash, file_size, storage_path)
+        """, file_id, filename, display_name, version, file_type, category, sha256_hash, file_size, storage_path)
     
-    return {"id": file_id, "filename": file.filename, "sha256": sha256_hash, "size": file_size, "downloadUrl": f"/api/v1/repo/download/{file_id}"}
+    return {"id": file_id, "filename": filename, "sha256": sha256_hash, "size": file_size, "downloadUrl": f"/api/v1/repo/download/{file_id}"}
 
 
 @router.get("/api/v1/repo/files", dependencies=[Depends(require_user_permission("packages:read"))])

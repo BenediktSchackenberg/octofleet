@@ -11,14 +11,9 @@ The fastest way to get started:
 git clone https://github.com/BenediktSchackenberg/octofleet.git
 cd octofleet
 
-# Required settings
-cat > .env <<ENV
-DB_PASSWORD=$(openssl rand -hex 24)
-JWT_SECRET=$(openssl rand -hex 32)
-API_KEY=$(openssl rand -hex 24)
-# Optional: your own initial admin password (12–72 characters, not "admin")
-# ADMIN_PASSWORD=
-ENV
+# Creates .env with random DB_PASSWORD, JWT_SECRET and API_KEY (mode 600, never overwrites a value)
+./setup.sh
+# Optional: your own initial admin password in .env (12–72 characters, not "admin"): ADMIN_PASSWORD=
 
 # Start all services
 docker compose up -d
