@@ -145,7 +145,8 @@ def test_node_page_linux_needs_an_approval_rule(fleet):
 
 
 def test_jobs_bad_input_is_4xx_not_500(fleet):
-    node_job("not-a-uuid", {"kb_ids": [fleet["ok_kb"]]}, expect=400)
+    # Device targets also accept agent IDs and hostnames, so an unknown string is a 404.
+    node_job("not-a-uuid", {"kb_ids": [fleet["ok_kb"]]}, expect=404)
     node_job(str(uuid.uuid4()), {"kb_ids": [fleet["ok_kb"]]}, expect=404)
     node_job(fleet["win"], {"kb_ids": "KB1"}, expect=400)
     node_job(fleet["win"], {}, expect=400)
