@@ -68,3 +68,45 @@ def test_update_history_keeps_each_result():
     assert [(e["updateId"], e["resultCode"], e["installedOn"][:10]) for e in history] == [
         ("cu-1", "Succeeded", "2026-11-15"), ("cu-1", "Failed", "2026-11-15"), ("app-1", "Succeeded", "2026-11-15")]
 
+
+
+def test_hotfix_title_from_another_node_and_history_category_from_the_catalog():
+    """A hotfix without a history entry on its node gets the title another node's history has for the
+    KB; a history entry without a KB gets the category (driver) its key has in the patch catalog."""
+    tag = uuid.uuid4().hex[:8]
+    kb = f"KB9{int(tag, 16) % 10**6:06d}"
+    other, node = f"hotfix-title-a-{tag}", f"hotfix-title-b-{tag}"
+    driver_id = f"{tag}-1111-4222-8333-944455556666"
+    title = f"2026-11 Servicing Stack Update for Windows 11 ({kb})"
+    r = requests.post(f"{API_URL}/api/v1/inventory/hotfixes", headers=HEADERS, timeout=30, json={
+        "hostname": other, "nodeId": other, "hotfixes": [],
+        "updateHistory": [{"updateId": f"ssu-{tag}", "kbId": kb, "title": title,
+                           "installedOn": "2026-11-12T03:00:00Z", "operation": "Installation", "resultCode": "Succeeded"}],
+    })
+    assert r.status_code == 200, r.text
+    r = requests.post(f"{API_URL}/api/v1/inventory/hotfixes", headers=HEADERS, timeout=30, json={
+        "hostname": node, "nodeId": node,
+        "hotfixes": [{"hotfixId": kb, "description": "Security Update", "installedOn": "2026-11-12"},
+                     {"hotfixId": "KB1", "description": "Update", "installedOn": "2026-11-12"}],
+        "updateHistory": [{"updateId": f"{driver_id}@200", "title": "Lenovo - System - 26.10.0.6",
+                           "installedOn": "2026-11-20T03:00:00Z", "operation": "Installation", "resultCode": "Succeeded"},
+                          {"updateId": f"edge-{tag}", "title": "Microsoft Edge-Stable Channel Version 156 Update",
+                           "installedOn": "2026-11-19T03:00:00Z", "operation": "Installation", "resultCode": "Succeeded"}],
+    })
+    assert r.status_code == 200, r.text
+    r = requests.post(f"{API_URL}/api/v1/patches/scan-results", headers=HEADERS, timeout=30, json={
+        "node_id": node, "scan": {"status": "succeeded", "source": "windows_update", "result_code": 2},
+        "patches": [{"kb_id": f"UPDATE-{tag}", "title": "Lenovo - System - 26.10.0.6", "category": "driver",
+                     "update_id": driver_id}],
+    })
+    assert r.status_code == 200, r.text
+
+    r = requests.get(f"{API_URL}/api/v1/inventory/hotfixes/{node}", headers=user_headers(), timeout=10)
+    assert r.status_code == 200, r.text
+    data = r.json()["data"]
+    by_kb = {h["hotfixId"]: h for h in data["hotfixes"]}
+    assert by_kb[kb]["title"] == title
+    assert by_kb["KB1"]["title"] is None
+    by_title = {e["title"]: e for e in data["updateHistory"]}
+    assert by_title["Lenovo - System - 26.10.0.6"]["category"] == "driver"
+    assert by_title["Microsoft Edge-Stable Channel Version 156 Update"]["category"] is None

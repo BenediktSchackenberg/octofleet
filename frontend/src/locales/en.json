@@ -988,6 +988,9 @@
   "nodeDetail": {
     "hotfixNoTitle": "Windows reports only this description for the update; the Windows Update history has no entry for it (e.g. installed with a cumulative update or offline).",
     "historyRepeated": "{count}x",
+    "kbArticle": "KB article",
+    "historyShowAll": "Show all ({count})",
+    "historyShowLess": "Show fewer",
     "historyRepeatedHint": "Entries without a KB with the same title, day and result, shown once",
     "laps": {
       "state": {

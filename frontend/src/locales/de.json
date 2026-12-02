@@ -988,6 +988,9 @@
   "nodeDetail": {
     "hotfixNoTitle": "Windows meldet für dieses Update nur diese Beschreibung; der Windows-Update-Verlauf hat keinen Eintrag dazu (z. B. mit einem kumulativen Update oder offline installiert).",
     "historyRepeated": "{count}x",
+    "kbArticle": "KB-Artikel",
+    "historyShowAll": "Alle anzeigen ({count})",
+    "historyShowLess": "Weniger anzeigen",
     "historyRepeatedHint": "Einträge ohne KB mit gleichem Titel, Tag und Ergebnis, einmal angezeigt",
     "laps": {
       "state": {

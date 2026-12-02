@@ -232,6 +232,16 @@ test('Updates tab: installed updates with their history title, repeated Store up
       { updateId: 'cu', kbId: 'KB5132061', title: '2026-11 Cumulative Update for Windows 11 Version 25H2 for x64-based Systems (KB5132061)',
         installedOn: '2026-11-12T03:10:00Z', operation: 'Installation', resultCode: 'Succeeded' },
       ...store,
+      // drivers have no KB and no classification in the history: typed by their title
+      { updateId: 'drv-1', title: 'Microsoft - HIDClass - 10/27/2015 12:00:00 AM - 9.9.108.0', installedOn: '2026-10-23T03:10:00Z',
+        operation: 'Installation', resultCode: 'Succeeded' },
+      { updateId: 'drv-2', title: 'Lenovo System Driver Update (26.9.0.9)', installedOn: '2026-10-23T03:11:00Z',
+        operation: 'Installation', resultCode: 'Succeeded' },
+      // more than the 20 rows shown at first
+      ...Array.from({ length: 25 }, (_, i) => ({
+        updateId: `edge-${i}`, title: `Microsoft Edge-Stable Channel Version 1${String(i).padStart(2, '0')} Update for x64 based Editions`,
+        installedOn: `2026-09-${String(i + 1).padStart(2, '0')}T03:10:00Z`, operation: 'Installation', resultCode: 'Succeeded',
+      })),
     ],
   } })).ok()).toBeTruthy();
   await page.addInitScript(() => localStorage.setItem('locale', 'en'));
@@ -242,7 +252,20 @@ test('Updates tab: installed updates with their history title, repeated Store up
   // no history entry: the description, muted, with the reason in the hover text
   const ssu = panel.locator('tr', { hasText: 'KB5132688' });
   await expect(ssu.getByRole('cell', { name: 'Security Update' }).first()).toHaveAttribute('title', /no entry for it/);
+  // ...with Microsoft's KB article
+  await expect(ssu.getByRole('link', { name: 'KB article' })).toHaveAttribute('href', 'https://support.microsoft.com/help/5132688');
   const rows = panel.locator('tr', { hasText: 'Microsoft.WindowsAppRuntime.2' });
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText('8x');
+  // drivers in the history: type Driver, like in the list of available updates
+  for (const title of ['Microsoft - HIDClass', 'Lenovo System Driver Update']) {
+    await expect(panel.locator('tr', { hasText: title }).locator('td').nth(3)).toHaveText('Driver');
+  }
+  await expect(panel.locator('tr', { hasText: 'Version 124 Update' }).first().locator('td').nth(3)).toHaveText('Update');
+  // the newest 20 rows, all on request
+  await expect(panel.locator('tr', { hasText: 'Microsoft Edge-Stable Channel' })).toHaveCount(16);
+  await panel.getByRole('button', { name: /Show all \(/ }).click();
+  await expect(panel.locator('tr', { hasText: 'Microsoft Edge-Stable Channel' })).toHaveCount(25);
+  await panel.getByRole('button', { name: 'Show fewer' }).click();
+  await expect(panel.locator('tr', { hasText: 'Microsoft Edge-Stable Channel' })).toHaveCount(16);
 });

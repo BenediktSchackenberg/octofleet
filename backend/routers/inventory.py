@@ -209,11 +209,18 @@ async def get_hotfixes(node_id: str, db: asyncpg.Pool = Depends(get_db)):
     async with db.acquire() as conn:
         node = await conn.fetchrow("SELECT id FROM nodes WHERE node_id = $1 OR id::text = $1", node_id)
         if not node: raise not_found("Node", node_id)
-        # The title from the Windows Update history for the same KB (Win32_QuickFixEngineering has only
-        # "Update" / "Security Update"); null when the history has no entry for it
+        # The title of a hotfix (Win32_QuickFixEngineering has only "Update" / "Security Update"): this
+        # node's Windows Update history for the same KB, else any node's (a KB installed with a cumulative
+        # update or offline has no history entry here, but often on another node), else the patch
+        # catalog; null when none knows it. Each fallback is one index lookup (idx_update_history_kb,
+        # idx_patch_catalog_kb), only for hotfixes without a title on this node.
         hotfix_rows = await conn.fetch("""
             SELECT h.kb_id AS "hotfixId", h.description, h.installed_on AS "installedOn", h.installed_by AS "installedBy",
-                   t.title
+                   COALESCE(t.title,
+                     (SELECT u.title FROM update_history u
+                      WHERE u.kb_id = h.kb_id AND u.title IS NOT NULL AND u.title <> '' LIMIT 1),
+                     (SELECT c.title FROM patch_catalog c
+                      WHERE c.kb_id = h.kb_id AND c.title IS NOT NULL AND c.title <> '' LIMIT 1)) AS title
             FROM hotfixes_current h
             LEFT JOIN LATERAL (
                 SELECT u.title FROM update_history u
@@ -221,7 +228,21 @@ async def get_hotfixes(node_id: str, db: asyncpg.Pool = Depends(get_db)):
                 ORDER BY u.installed_on DESC NULLS LAST LIMIT 1) t ON true
             WHERE h.node_id = $1 ORDER BY h.installed_on DESC NULLS LAST, h.kb_id
         """, node['id'])
-        update_rows = await conn.fetch('SELECT split_part(update_id, chr(64), 1) as "updateId", kb_id as "kbId", title, description, installed_on as "installedOn", operation, result_code as "resultCode", support_url as "supportUrl", categories FROM update_history WHERE node_id = $1 ORDER BY installed_on DESC', node['id'])
+        # The history has no classification for most entries (drivers come with no category at all):
+        # an entry the agent listed as available before carries the catalog's category (driver,
+        # feature) by its key ("UPDATE-" and the first 8 characters of its update ID, or its KB)
+        update_rows = await conn.fetch("""
+            SELECT split_part(u.update_id, chr(64), 1) AS "updateId", u.kb_id AS "kbId", u.title, u.description,
+                   u.installed_on AS "installedOn", u.operation, u.result_code AS "resultCode",
+                   u.support_url AS "supportUrl", u.categories, c.category
+            FROM update_history u
+            LEFT JOIN LATERAL (
+                SELECT pc.category FROM patch_catalog pc
+                WHERE pc.kb_id = COALESCE(u.kb_id, 'UPDATE-' || left(split_part(u.update_id, chr(64), 1), 8))
+                  AND pc.category IN ('driver', 'feature')
+                LIMIT 1) c ON true
+            WHERE u.node_id = $1 ORDER BY u.installed_on DESC
+        """, node['id'])
         
         update_history = []
         for row in update_rows:
@@ -455,6 +476,29 @@ def _dict(value):
 
 # Fields only the Linux agent's security section has (collect_security in linux-agent/agent.sh)
 LINUX_SECURITY_KEYS = ("ssh", "sudoUsers", "loginUsers", "mandatoryAccessControl")
+
+
+HISTORY_KB_INDEX = "idx_update_history_kb"
+
+
+async def ensure_indexes(pool: asyncpg.Pool) -> None:
+    """The Updates tab's title lookup by KB over all nodes' history, built in the background after
+    startup without blocking the agents' writes (CONCURRENTLY; an index left invalid by an
+    interrupted build is dropped and built again). Until then the lookup works, only slower."""
+    try:
+        async with pool.acquire() as conn:
+            await conn.execute("SET max_parallel_maintenance_workers = 0")
+            valid = await conn.fetchval(
+                "SELECT i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname = $1",
+                HISTORY_KB_INDEX)
+            if valid:
+                return
+            if valid is False:
+                await conn.execute(f"DROP INDEX CONCURRENTLY IF EXISTS {HISTORY_KB_INDEX}")
+            await conn.execute(f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {HISTORY_KB_INDEX} "
+                               "ON update_history (kb_id) WHERE kb_id IS NOT NULL")
+    except Exception as exc:  # pragma: no cover - the lookup works without it, only slower
+        logging.getLogger(__name__).error("inventory: creating %s failed: %s", HISTORY_KB_INDEX, exc)
 
 
 async def ensure_schema(pool: asyncpg.Pool) -> None:

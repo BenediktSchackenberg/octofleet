@@ -117,6 +117,7 @@ from routers.deployments import router as deployments_router
 from routers.events_recurring import router as events_recurring_router
 from routers.groups import router as groups_router
 from routers.hardware import router as hardware_router
+from routers.inventory import ensure_indexes as ensure_inventory_indexes
 from routers.inventory import ensure_schema as ensure_inventory_schema
 from routers.inventory import router as inventory_router
 from routers.jobs import CHOCO_PACKAGES
@@ -240,6 +241,8 @@ async def lifespan(app: FastAPI):
         await event_search.ensure_indexes(db_pool)
         await eventlog_store.maintain(db_pool)
     event_index_task = asyncio.create_task(eventlog_maintenance())
+    # The Updates tab's title lookup by KB over all nodes' history (CONCURRENTLY, in the background)
+    history_kb_index_task = asyncio.create_task(ensure_inventory_indexes(db_pool))
     # Daily counts of the event log for the Events page's Recurring view (past days; it waits for the
     # time index itself)
     eventlog_counts_task = asyncio.create_task(eventlog_summary.upkeep_loop(db_pool))
@@ -310,6 +313,7 @@ async def lifespan(app: FastAPI):
     json_columns_task.cancel()
     run_kind_task.cancel()
     event_index_task.cancel()
+    history_kb_index_task.cancel()
     eventlog_counts_task.cancel()
     fleet_history_task.cancel()
     vulnerability_cache_task.cancel()

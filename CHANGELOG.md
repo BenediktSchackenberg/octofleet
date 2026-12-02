@@ -74,6 +74,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Role editors can only modify or assign roles within their own permissions, including scoped assignments. Reserved built-in role names cannot be used for custom roles.
 - Changing role permissions or assignments revokes affected sessions in the same database transaction. Previously issued tokens can no longer open HTTP, live-stream or WebSocket requests with removed permissions.
 - The agent permission response reports the agent's limited permissions and no longer labels it as an administrator.
+- **Update history: drivers typed "Update", installed KBs without a title, 207 rows at once.** The Windows Update history has no classification for most entries (drivers come with no category): an entry listed as available before gets its catalog category by its key (`category` in `GET /api/v1/inventory/hotfixes/{node}`), other drivers are recognised by Windows Update's driver titles ("<vendor> - <class> - <version>", "... Driver Update (...)") - the same type *Driver* as in the available list. An installed KB without a history entry on its node takes the title another node's history or the patch catalog has (new index `idx_update_history_kb`, built concurrently in the background); without one it links Microsoft's KB article. The history shows the newest 20 rows and *Show all (N)*.
 
 ## [0.9.0] - 2026-11-30
 

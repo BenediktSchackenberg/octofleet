@@ -42,6 +42,26 @@ export function availableUpdateType(update: { category?: string | null; title?: 
   return installedUpdateType(update.title);
 }
 
+/** Type of a Windows Update history entry. The history has no classification for most entries
+ *  (drivers come with no category at all): the server's catalog category first (an entry that was
+ *  listed as available before), else a driver by its title - Windows Update names drivers
+ *  "<vendor> - <class> - <date/version>" or "... Driver Update (<version>)", in English on every Windows
+ *  language - only for entries without a KB; else as an installed update. */
+export function historyUpdateType(entry: { category?: string | null; title?: string; kbId?: string | null; kb?: string | null }): string {
+  if (entry.category === "driver") return "driver";
+  if (entry.category === "feature") return "feature";
+  const title = entry.title ?? "";
+  if (!(entry.kbId || entry.kb) && (/\bDriver Update\b/i.test(title) || /^[^-]+ - [^-]+ - .*\d+\.\d+/.test(title))) return "driver";
+  return installedUpdateType(title);
+}
+
+/** Microsoft's page for a KB (support.microsoft.com redirects to the article), for hotfixes Windows
+ *  reports without a title */
+export function kbArticleUrl(kb: string): string | null {
+  const number = /^KB(\d+)$/i.exec(kb.trim())?.[1];
+  return number ? `https://support.microsoft.com/help/${number}` : null;
+}
+
 export type RebootBehavior = "never" | "always" | "can" | "unknown";
 
 /* Linux packages: the reboot estimate comes from the server (reboot_behavior per update, linux_reboot_behavior

@@ -988,6 +988,9 @@
   "nodeDetail": {
     "hotfixNoTitle": "Windows solo informa esta descripción para la actualización; el historial de Windows Update no tiene ninguna entrada (p. ej., instalada con una actualización acumulativa o sin conexión).",
     "historyRepeated": "{count}x",
+    "kbArticle": "Artículo KB",
+    "historyShowAll": "Mostrar todo ({count})",
+    "historyShowLess": "Mostrar menos",
     "historyRepeatedHint": "Entradas sin KB con el mismo título, día y resultado, mostradas una vez",
     "laps": {
       "state": {

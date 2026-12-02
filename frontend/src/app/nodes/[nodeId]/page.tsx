@@ -25,9 +25,9 @@ import { InstallOutcomes } from "@/components/install-outcomes";
 import { AvailableUpdates, UpdateRebootBadge, relevantUpdateCount, useAvailableUpdates } from "@/components/available-updates";
 import { RebootButton, useNodeRebootStatus } from "@/components/reboot-dialog";
 import { UpdateActions, useLinuxApprovedPackages } from "@/components/node-update-actions";
-import { UPDATE_COLS, installedUpdateType, type RebootBehavior, latestInstallEntry, groupHistory } from "@/lib/update-tables";
+import { UPDATE_COLS, installedUpdateType, historyUpdateType, kbArticleUrl, type RebootBehavior, latestInstallEntry, groupHistory } from "@/lib/update-tables";
 import {
-  Activity, ArrowLeft, Bug, CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Cog, Copy, Cpu, Crown, Download, Ellipsis, FolderTree, HeartPulse, History, LayoutDashboard, LoaderCircle, MemoryStick, Monitor, Network, Package, Play, ScrollText, Shield, SquareChevronRight, SquareTerminal, Tag, Trash2,
+  Activity, ArrowLeft, Bug, CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Cog, Copy, Cpu, Crown, Download, Ellipsis, ExternalLink, FolderTree, HeartPulse, History, LayoutDashboard, LoaderCircle, MemoryStick, Monitor, Network, Package, Play, ScrollText, Shield, SquareChevronRight, SquareTerminal, Tag, Trash2,
 } from "lucide-react";
 import { useFleetTree } from "@/components/fleet/FleetTree";
 import { lastNodesList, scopeFromSearch, scopeLabel } from "@/lib/fleet-scope";
@@ -65,6 +65,9 @@ const UPDATE_RESULTS: Record<string, { key: string; ok: boolean }> = {
  * Win32_QuickFixEngineering description ("Security Update", "Update").
  */
 // Copy to clipboard component
+
+// Rows of the Windows Update history shown before "Show all"
+const HISTORY_ROWS = 20;
 
 // Card title icons: one size and colour on the whole page (they replace emojis)
 const TITLE_ICON = "h-4 w-4 shrink-0 text-muted-foreground";
@@ -465,6 +468,8 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
   const [selectedPackages, setSelectedPackages] = useState<string[]>([]);
   // Windows KB IDs selected on the Updates tab
   const [selectedKbs, setSelectedKbs] = useState<string[]>([]);
+  // The Windows Update history: the newest rows, all on request (a node has hundreds)
+  const [showAllHistory, setShowAllHistory] = useState(false);
   // The Updates tab in color: amber with pending updates (Linux: the package list; Windows: the
   // available updates without Defender signature updates - the tab's count there is the installed
   // updates), red if the last update search failed
@@ -1236,7 +1241,15 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                                   "Update" / "Security Update" for a hotfix without a history entry */}
                               {hf.title || entry?.title
                                 ? <TableCell className="truncate" title={hf.title || entry?.title}>{hf.title || entry?.title}</TableCell>
-                                : <TableCell className="truncate text-muted-foreground" title={t("nodeDetail.hotfixNoTitle")}>{hf.description || '-'}</TableCell>}
+                                : <TableCell className="truncate text-muted-foreground" title={t("nodeDetail.hotfixNoTitle")}>
+                                    {hf.description || '-'}
+                                    {kbArticleUrl(hf.hotfixId) && (
+                                      <a href={kbArticleUrl(hf.hotfixId)!} target="_blank" rel="noopener noreferrer"
+                                        className="ml-2 inline-flex items-center gap-1 text-primary hover:underline">
+                                        {t("nodeDetail.kbArticle")}<ExternalLink className="h-3 w-3" aria-hidden="true" />
+                                      </a>
+                                    )}
+                                  </TableCell>}
                               <TableCell>{t(`nodeDetail.installedUpdateType.${installedUpdateType(hf.title || entry?.title, hf.description)}`)}</TableCell>
                               <TableCell>{formatLocalDate(hf.installedOn)}</TableCell>
                               <TableCell>
@@ -1269,7 +1282,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                       <TableBody>
                         {/* Entries without a KB that repeat with the same title, day and result (Store app
                             updates) are one row with a count */}
-                        {groupHistory<any>(hotfixes.updateHistory ?? []).slice(0, 50).map(({ entry: upd, count }, i: number) => (
+                        {groupHistory<any>(hotfixes.updateHistory ?? []).slice(0, showAllHistory ? undefined : HISTORY_ROWS).map(({ entry: upd, count }, i: number) => (
                           <TableRow key={i}>
                             <TableCell />
                             <TableCell className="font-mono">{upd.kbId || upd.kb || '-'}</TableCell>
@@ -1277,7 +1290,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                               {upd.title || '-'}
                               {count > 1 && <span className="ml-2 text-muted-foreground" title={t("nodeDetail.historyRepeatedHint")}>{t("nodeDetail.historyRepeated", { count })}</span>}
                             </TableCell>
-                            <TableCell>{t(`nodeDetail.installedUpdateType.${installedUpdateType(upd.title)}`)}</TableCell>
+                            <TableCell>{t(`nodeDetail.installedUpdateType.${historyUpdateType(upd)}`)}</TableCell>
                             <TableCell>{formatDate(upd.installedOn ?? upd.installedDate)}</TableCell>
                             <TableCell>
                               {(() => {
@@ -1293,6 +1306,12 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                         ))}
                       </TableBody>
                     </Table>
+                    {groupHistory<any>(hotfixes.updateHistory ?? []).length > HISTORY_ROWS && (
+                      <Button variant="ghost" size="sm" className="mt-2" onClick={() => setShowAllHistory((v) => !v)}>
+                        {showAllHistory ? t("nodeDetail.historyShowLess")
+                          : t("nodeDetail.historyShowAll", { count: groupHistory<any>(hotfixes.updateHistory ?? []).length })}
+                      </Button>
+                    )}
                   </>
                 )}
                 {/* What Octofleet's installations did per KB: also "already installed" / "replaced",
