@@ -439,7 +439,7 @@ async def get_node_detail(node_id: str, db: asyncpg.Pool = Depends(get_db)):
             SELECT id, node_id, hostname, os_name, os_version, os_build, 
                    first_seen, last_seen, is_online, agent_version, created_at, updated_at,
                    removal_state, removal_requested_at, removal_requested_by, removal_delete_after,
-                   uninstalled_at
+                   uninstalled_at, removal_detail
             FROM nodes WHERE id = $1
         """, uid) if uid else None
         
