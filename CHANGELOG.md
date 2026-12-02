@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Windows agent: local administrators on a localized Windows.** The agent asked WMI for the members of a group named *Administrators*; on a German (*Administratoren*), French or other localized Windows that group does not exist under that name, so the node reported no local administrators - and no error. The group is now found by its well-known SID (S-1-5-32-544) and its members are read through `NetLocalGroupGetMembers` (no WMI), each with its SID; the built-in Administrator and Domain Admins are recognized by their RID (500, 512) instead of their English names. Needs the Windows agent from this release.
+
 ## [0.9.1] - 2026-11-30
 
 ### Security
