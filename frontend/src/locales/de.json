@@ -1756,6 +1756,7 @@
     "remove": "{name} entfernen"
   },
   "nodeTools": {
+    "startFailed": "Die Shell-Sitzung konnte nicht gestartet werden.",
     "liveBadge": "Live",
     "connected": "Verbunden",
     "connecting": "Verbinde...",

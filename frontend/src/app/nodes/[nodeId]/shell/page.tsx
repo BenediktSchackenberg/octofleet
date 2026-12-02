@@ -8,6 +8,9 @@ import { useNodeName } from '@/hooks/useNodeName';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import Link from 'next/link';
 import { API_URL, apiWebSocketUrl } from '@/lib/api-config';
+// xterm's own styles: without them its hidden measuring spans (a character repeated 32 times, e.g. "hhhh")
+// and its input textarea show as text above the terminal
+import '@xterm/xterm/css/xterm.css';
 
 interface ShellMessage {
   type: 'info' | 'output' | 'error' | 'closed' | 'exit' | 'ping' | 'pong';
@@ -54,11 +57,11 @@ export default function ShellPage() {
         }
       );
       
-      if (!res) {
-        throw new Error('Failed to start session');
+      // a refused start (no permission, unknown node) has no session: say why instead of opening a socket for it
+      const data = await res.json().catch(() => ({})) as { session_id?: string; detail?: unknown };
+      if (!res.ok || !data.session_id) {
+        throw new Error(typeof data.detail === 'string' ? data.detail : t("nodeTools.startFailed"));
       }
-      
-      const data = await res.json() as { session_id: string };
       setSessionId(data.session_id);
       setStatus('pending');
       
@@ -81,13 +84,6 @@ export default function ShellPage() {
     // Dynamically import xterm
     const { Terminal } = await import('@xterm/xterm');
     const { FitAddon } = await import('@xterm/addon-fit');
-    
-    // Load xterm CSS from local package
-    // Import handled via: import '@xterm/xterm/css/xterm.css' in a global stylesheet,
-    // or ensure the CSS is bundled. The @xterm/xterm package is already installed locally.
-    if (!document.querySelector('link[href*="xterm"]')) {
-      // TODO: replace with static CSS import from @xterm/xterm package
-    }
     
     const term = new Terminal({
       cursorBlink: true,

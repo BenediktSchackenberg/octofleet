@@ -435,6 +435,7 @@ See [SECURITY-CENTER.md](SECURITY-CENTER.md) for feature details.
 | POST | `/api/v1/terminal/session/{session_id}/input` | API Key | Send input to session |
 | GET | `/api/v1/terminal/session/{session_id}/output` | API Key | Get session output |
 | WS | `/api/v1/terminal/ws/{session_id}` | Session token (`?token=`) | WebSocket terminal stream; the token is checked like on HTTP requests (revoked by logout or password change, inactive user, pending password change: rejected) |
+| WS | `/api/v1/shell/ws/{session_id}` | Session token (`?token=`, or the first message `{"type": "auth", "token": "..."}`, which keeps it out of the URL) | Remote shell of a session from `POST /api/v1/shell/start/{node}` (its owner or an administrator). With the token as first message the connection is accepted first; a missing, invalid or not-`auth` first message, or none within 10 s, closes it with 1008 |
 | GET | `/api/v1/terminal/pending/{node_id}` | Agent: `terminal:pending` | Agent: pending commands; `active` is true while a terminal page for the node is open (output asked for within 30 s) or commands came – the agent then polls fast, otherwise about every 5 s |
 | POST | `/api/v1/terminal/output/{session_id}` | Agent key | Agent: command output |
 

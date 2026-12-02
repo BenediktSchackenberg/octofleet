@@ -1756,6 +1756,7 @@
     "remove": "Remove {name}"
   },
   "nodeTools": {
+    "startFailed": "The shell session could not be started.",
     "liveBadge": "Live",
     "connected": "Connected",
     "connecting": "Connecting...",
