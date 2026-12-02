@@ -3756,7 +3756,15 @@
     "csp": "CSP",
     "docs": "Documentación de Microsoft",
     "origin": "Definido por",
-    "otherValues": "Otros valores de la aplicación Configuración",
+    "groupNotSet": "Nada definido - predeterminado de Windows",
+    "until": "hasta {time}",
+    "wufbApplied": "Windows Update para empresas (como lo aplica Windows)",
+    "wufbConfigured": "Configurado",
+    "wufbNotConfigured": "No configurado",
+    "wufbDualScan": "análisis dual activo",
+    "copyRaw": "Copiar valores sin procesar",
+    "copiedRaw": "Copiado ({count})",
+    "copyRawHelp": "Cada valor que leyó el agente - directivas, la aplicación Configuración y los valores propios de Windows Update - como ruta del registro = valor (origen), para un ticket o soporte",
     "automaticUpdating": "Actualización automática",
     "setBy": "por {origin}",
     "updatingStates": {
@@ -3851,7 +3859,11 @@
       "elevateNonAdmins": "Notificaciones para no administradores",
       "doDownloadMode": "Modo de descarga de Optimización de distribución",
       "uxActiveHoursStart": "Inicio de las horas activas (Configuración)",
-      "uxActiveHoursEnd": "Fin de las horas activas (Configuración)"
+      "uxActiveHoursEnd": "Fin de las horas activas (Configuración)",
+      "uxPauseUpdatesUntil": "Actualizaciones en pausa (aplicación Configuración)",
+      "uxLatestAsSoonAsAvailable": "Obtener las actualizaciones más recientes en cuanto estén disponibles (aplicación Configuración)",
+      "uxMeteredDownload": "Descargar actualizaciones en conexiones de uso medido (aplicación Configuración)",
+      "uxOtherMicrosoftProducts": "Actualizaciones de otros productos de Microsoft (aplicación Configuración)"
     },
     "values": {
       "useWuServer": {
@@ -4004,6 +4016,7 @@
       "windowsUpdate": "Windows Update"
     },
     "warnings": {
+      "updatesPaused": "Las actualizaciones están en pausa en la aplicación Configuración hasta {until}: el nodo no instala nada por sí mismo hasta entonces.",
       "autoUpdatesOff": "Las actualizaciones automáticas están desactivadas por directiva ({origin}): el nodo no instala nada por sí mismo.",
       "autoUpdatesOffLocal": "Las actualizaciones automáticas están desactivadas en el nodo (ninguna directiva lo define): el nodo no instala nada por sí mismo.",
       "componentsMissing": "Faltan en el nodo los componentes de Windows Update que necesita la actualización automática, o no se pueden usar.",

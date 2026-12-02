@@ -18,7 +18,16 @@ async function push(request: import('@playwright/test').APIRequestContext, name:
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('locale', 'en'));
+  await page.addInitScript(() => {
+    localStorage.setItem('locale', 'en');
+    // catch what is copied: the clipboard API and the plain-HTTP fallback
+    const w = window as unknown as { __copied?: string };
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { w.__copied = text; } } });
+    document.execCommand = ((cmd: string) => {
+      if (cmd === 'copy') w.__copied = (document.querySelector('textarea[readonly]') as HTMLTextAreaElement | null)?.value;
+      return true;
+    }) as typeof document.execCommand;
+  });
 });
 
 test('Update client: automatic updates off by policy is the first thing on a workstation', async ({ page, request }) => {
@@ -27,6 +36,13 @@ test('Update client: automatic updates off by policy is the first thing on a wor
     policies: [
       { key: 'AU', name: 'NoAutoUpdate', value: 1, origin: 'localGpo' },
       { key: 'WindowsUpdate', name: 'DisableWindowsUpdateAccess', value: 1, origin: 'localGpo' },
+      // Windows Update's own values (agent 0.9.53): one with a policy's name, never read as that policy
+      { key: 'WuaPolicyState', name: 'NoAutoUpdate', value: 0, origin: 'wua' },
+      { key: 'WuaAutoUpdate', name: 'AUOptions', value: 1, origin: 'wua' },
+      { key: 'WuaPolicyState', name: 'IsWUfBConfigured', value: 0, origin: 'wua' },
+      // the Settings app: a pause is named and warned about, its bookkeeping is no row
+      { key: 'UX', name: 'PauseUpdatesExpiryTime', value: '2099-01-15T10:00:00Z', origin: 'local' },
+      { key: 'UX', name: 'LastToastAction', value: 947, origin: 'local' },
     ],
     services: [{ name: 'Microsoft Update', serviceId: MU, isDefaultAUService: true, isManaged: false, isRegisteredWithAU: true, serviceUrl: '' }],
     autoUpdate: { serviceEnabled: true, notificationLevel: 1, lastSearchSuccess: null, lastInstallSuccess: null },
@@ -59,6 +75,27 @@ test('Update client: automatic updates off by policy is the first thing on a wor
   await expect(stateGroup.locator('div', { hasText: 'Windows Update components' })).toContainText('Available');
   // the raw registry name is in the label's hover text
   await expect(section.locator('dt[title*="NoAutoUpdate"]')).toHaveCount(1);
+  // every policy group in its place on every node; an empty one says so (a missing one moved the rest)
+  const policies = page.getByTestId('update-client-policies');
+  await expect(policies.locator('h3')).toHaveText(['Policies', 'Search and source', 'Automatic updates', 'Deferrals and versions',
+    'Restarts', 'User access', 'Delivery Optimization']);
+  await expect(policies).toContainText('Nothing set - Windows default');
+  // Windows Update's own values are never a policy row; Windows Update for Business as Windows applies it
+  await expect(section.locator('[data-setting="noAutoUpdate"]')).toHaveCount(1);
+  await expect(page.getByTestId('update-client-wufb-applied')).toHaveText('Not configured');
+  // the Settings app: the pause in words with a warning; its bookkeeping and no raw lists on the page
+  await expect(warnings.locator('[data-warning="updatesPaused"]')).toContainText('Updates are paused in the Settings app until');
+  await expect(section.locator('[data-setting="uxPauseUpdatesUntil"]')).toContainText('until');
+  await expect(section).not.toContainText('LastToastAction');
+  await expect(section.locator('details')).toHaveCount(0);
+  // every raw value, for a ticket: registry path = value (origin)
+  await section.getByTestId('update-client-copy-raw').click();
+  await expect(section.getByTestId('update-client-copy-raw')).toContainText('Copied (7)');
+  const copied = await page.evaluate(() => (window as unknown as { __copied?: string }).__copied ?? '');
+  const lines = copied.trimEnd().split('\n');
+  expect(lines).toHaveLength(7);
+  expect(lines).toContain('HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WindowsUpdate\\Auto Update\\AUOptions = 1 (wua)');
+  expect(lines).toContain('HKLM\\SOFTWARE\\Microsoft\\WindowsUpdate\\UX\\Settings\\LastToastAction = 947 (local)');
 });
 
 test('Update client: a WSUS server by domain Group Policy, settings in words', async ({ page, request }) => {

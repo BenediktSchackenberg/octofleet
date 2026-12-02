@@ -285,6 +285,7 @@ def test_wufb_by_mdm_next_to_group_policy():
         pol("MdmUpdate", "DeferQualityUpdatesPeriodInDays", 7, "mdm"),
         pol("WindowsUpdate", "DeferFeatureUpdatesPeriodInDays", 30, "gpoProbable"),
         pol("UX", "ActiveHoursStart", 8, "local"), pol("UX", "FlightCommitted", 0, "local"),
+        pol("WuaAutoUpdate", "AUOptions", 2, "wua"), pol("WuaPolicyState", "DeferQualityUpdatesPeriodInDays", 7, "wua"),
     ], [svc("Windows Update", WU, default=True)])
     v = view(sec, "Microsoft Windows 10 Enterprise", "22631.1")
     assert v["source"]["kind"] == "wufb"
@@ -294,8 +295,38 @@ def test_wufb_by_mdm_next_to_group_policy():
     assert ("deferQualityUpdatesPeriodInDays", "mdm") in by and ("deferFeatureUpdatesPeriodInDays", "gpoProbable") in by
     assert ("uxActiveHoursStart", "local") in by and by[("uxActiveHoursStart", "local")]["kind"] == "hour"
     assert not any(s["name"].endswith("_ProviderSet") for s in v["settings"]), "PolicyManager's helper values are left out"
-    assert [o["name"] for o in v["otherValues"]] == ["FlightCommitted"], "unknown Settings-app values are kept apart"
+    # the Settings app's bookkeeping and Windows Update's own values are no rows: only in the raw values,
+    # and a Windows Update value with a policy's name is never taken as that policy
+    assert not any(s["name"] == "FlightCommitted" for s in v["settings"])
+    assert [s["origin"] for s in v["settings"] if s["id"] == "deferQualityUpdatesPeriodInDays"] == ["mdm"]
+    assert {(r["key"], r["name"]) for r in v["rawValues"]} >= {("UX", "FlightCommitted"), ("WuaAutoUpdate", "AUOptions"),
+                                                             ("WuaPolicyState", "DeferQualityUpdatesPeriodInDays"), ("MdmUpdate", "AllowAutoUpdate_ProviderSet")}
+    assert all(r["registry"].startswith("HKLM\\SOFTWARE\\") for r in v["rawValues"])
     assert v["warnings"] == []
+
+
+def test_settings_app_values_that_change_behaviour_are_named():
+    from datetime import datetime, timezone
+    sec = agent([
+        pol("UX", "PauseUpdatesExpiryTime", "2026-12-09T10:21:04Z", "local"), pol("UX", "IsContinuousInnovationOptedIn", 1, "local"),
+        pol("UX", "AllowAutoWindowsUpdateDownloadOverMeteredNetwork", 0, "local"), pol("UX", "AllowMUUpdateService", 1, "local"),
+        pol("UX", "LastToastAction", 947, "local"),
+        pol("WuaPolicyState", "IsWUfBConfigured", 1, "wua"), pol("WuaPolicyState", "IsWUfBDualScanActive", 0, "wua"),
+    ], [svc("Windows Update", WU, default=True)])
+    v = cat.translate(cat.normalize(sec), "Microsoft Windows 11 Pro", "26100.1", now=datetime(2026, 12, 2, tzinfo=timezone.utc))
+    by = {s["id"]: s for s in v["settings"] if s["id"]}
+    assert (by["uxPauseUpdatesUntil"]["group"], by["uxPauseUpdatesUntil"]["kind"]) == ("automatic", "datetime")
+    assert (by["uxLatestAsSoonAsAvailable"]["kind"], by["uxMeteredDownload"]["group"], by["uxOtherMicrosoftProducts"]["group"]) == ("flag", "delivery", "source")
+    assert not any(s["name"] == "LastToastAction" for s in v["settings"])
+    paused = [w for w in v["warnings"] if w["id"] == "updatesPaused"]
+    assert paused and paused[0]["until"].startswith("2026-12-09T10:21:04") and paused[0]["severity"] == "warn"
+    assert v["state"]["wufbApplied"] == {"configured": True, "dualScan": False}
+    # a pause that has ended is no warning
+    later = cat.translate(cat.normalize(sec), "Microsoft Windows 11 Pro", "26100.1", now=datetime(2026, 12, 10, tzinfo=timezone.utc))
+    assert not any(w["id"] == "updatesPaused" for w in later["warnings"])
+    # a value that is not a time stays raw
+    odd = view(agent([pol("UX", "PauseUpdatesExpiryTime", "soon", "local")], [svc("Windows Update", WU, default=True)]))
+    assert [s["kind"] for s in odd["settings"] if s["id"] == "uxPauseUpdatesUntil"] == ["raw"] and odd["warnings"] == []
 
 
 def test_mdm_turning_automatic_updates_off():

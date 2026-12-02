@@ -153,6 +153,8 @@ var mixed = new FakeSource
         [Wu] = Vals(("DeferFeatureUpdates", 1), ("DeferFeatureUpdatesPeriodInDays", 30), ("", "default value")),
         [Mdm] = Vals(("AllowAutoUpdate", 2), ("AllowAutoUpdate_ProviderSet", 1), ("DeferQualityUpdatesPeriodInDays", 7), ("ActiveHoursStart", 8u)),
         [@"SOFTWARE\Microsoft\WindowsUpdate\UX\Settings"] = Vals(("ActiveHoursEnd", 17), ("SmartActiveHoursState", 1)),
+        [@"SOFTWARE\Microsoft\WindowsUpdate\UpdatePolicy\PolicyState"] = Vals(("DeferQualityUpdates", 1), ("PolicySources", 4)),
+        [@"SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update"] = Vals(("AUOptions", 2)),
         [UpdateClientConfig.RegistryCseHistory + @"\0"] = Vals(("DisplayName", "Workstation baseline"), ("GPOLink", 4)),
     },
     SubKeys = { [UpdateClientConfig.RegistryCseHistory] = new[] { "0" } },
@@ -163,6 +165,8 @@ Assert(P(m, "WindowsUpdate", "DeferFeatureUpdatesPeriodInDays") is { Origin: "gp
 Assert(P(m, "MdmUpdate", "AllowAutoUpdate") is { Origin: "mdm", Value: 2 } && P(m, "MdmUpdate", "AllowAutoUpdate_ProviderSet") != null, "mixed: MDM values with origin mdm (helper values too - the server leaves them out)");
 Assert(P(m, "MdmUpdate", "ActiveHoursStart")?.Value is long and 8, "mixed: a uint value becomes a number");
 Assert(P(m, "UX", "ActiveHoursEnd")?.Origin == "local", "mixed: the Settings app's values are local");
+Assert(P(m, "WuaPolicyState", "PolicySources") is { Origin: "wua", Value: 4 } && P(m, "WuaAutoUpdate", "AUOptions")?.Origin == "wua",
+    "mixed: Windows Update's own values (policy state, Auto Update) are read with origin wua");
 Assert(!m.Policies.Any(p => p.Name == ""), "mixed: the key's default value is left out");
 Assert(m.AutoUpdate == null && m.Errors.Count == 1 && m.Errors[0].StartsWith("autoUpdate"), "mixed: no AutoUpdate object: named in the errors, the rest reported");
 

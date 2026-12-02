@@ -2,13 +2,14 @@
 /* eslint-disable react/jsx-key -- fact rows are [label, value] tuples, not lists: Facts renders each value once in its own row */
 
 import { useEffect, useState } from "react";
-import { AlertTriangle, ExternalLink, Info, Settings2 } from "lucide-react";
+import { AlertTriangle, Check, Copy, ExternalLink, Info, Settings2 } from "lucide-react";
 import { FactGroups, Section, StateText } from "@/components/ui/facts";
 import { apiClient } from "@/lib/api-client";
+import { copyText } from "@/lib/clipboard";
 import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
 
-type Origin = "gpo" | "gpoProbable" | "localGpo" | "mdm" | "local" | "unknown";
+type Origin = "gpo" | "gpoProbable" | "localGpo" | "mdm" | "local" | "wua" | "unknown";
 
 /** One policy value as the server translates it (backend/wu_policy_catalog.py) */
 export interface UpdateClientSetting {
@@ -18,7 +19,7 @@ export interface UpdateClientSetting {
   name: string;
   value: number | string | null;
   origin: Origin;
-  kind: "flag" | "enum" | "days" | "hours" | "hour" | "minutes" | "url" | "text" | "date" | "number" | "raw";
+  kind: "flag" | "enum" | "days" | "hours" | "hour" | "minutes" | "url" | "text" | "date" | "datetime" | "number" | "raw";
   registry: string;
   gpo: { name: string; path: string } | null;
   csp: string | null;
@@ -31,6 +32,8 @@ interface Warning {
   severity: "bad" | "warn" | "info";
   origins: Origin[];
   errors?: string[];
+  /** updatesPaused: until when (ISO time) */
+  until?: string;
 }
 
 interface UpdateService {
@@ -55,7 +58,8 @@ export interface UpdateClientView {
   warnings?: Warning[];
   services?: UpdateService[];
   settings?: UpdateClientSetting[];
-  otherValues?: UpdateClientSetting[];
+  /** every value as the agent read it (policies, Settings app, Windows Update's own) for "Copy raw values" */
+  rawValues?: { key: string; name: string; value: unknown; origin: string; registry: string }[];
   state?: {
     automaticUpdates: { serviceEnabled: boolean | null; notificationLevel: number | null; lastSearchSuccess: string | null; lastInstallSuccess: string | null } | null;
     /** Automatic updating as in effect (policies first, else the client's notification level); null without data */
@@ -67,6 +71,8 @@ export interface UpdateClientView {
     wsusServer: boolean;
     groupPolicyObjects: string[];
     groupPolicyCacheRead: boolean;
+    /** Windows Update for Business as Windows applies it (its policy state, agents from 0.9.53) */
+    wufbApplied?: { configured?: boolean; dualScan?: boolean } | null;
   };
   os?: { name: string | null; build: number | null; displayVersion: string | null; edition: string | null };
   windows11?: boolean;
@@ -79,12 +85,13 @@ type Row = [label: string, value: React.ReactNode, labelTitle?: string];
 /** FactGroup's look (small title in capitals, label-value rows, rows without a value left out), but values
  *  wrap instead of being cut off: URLs, setting meanings and GPO names matter in full in two columns, and
  *  `FactGroup wrap` widens the label column to 22 rem, which leaves a half-width column no room for the value */
-function SettingGroup({ title, items }: { title: string; items: Row[] }) {
+function SettingGroup({ title, items, empty }: { title: string; items: Row[]; empty?: string }) {
   const rows = items.filter(([, v]) => v !== null && v !== undefined && v !== "" && v !== false);
-  if (rows.length === 0) return null;
+  if (rows.length === 0 && !empty) return null;
   return (
     <div className="min-w-0">
       <h3 className="mb-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">{title}</h3>
+      {rows.length === 0 && <p className="border-y py-1.5 text-sm text-muted-foreground">{empty}</p>}
       <dl className="grid border-t">
         {rows.map(([label, value, labelTitle], i) => (
           <div key={`${label}-${i}`} className="grid grid-cols-[11rem_minmax(0,1fr)] items-baseline gap-x-3 border-b py-1.5 text-sm">
@@ -140,6 +147,7 @@ function UpdateClientBody({ view }: { view: UpdateClientView }) {
       case "hours": return u("units.hours", { n: v });
       case "minutes": return u("units.minutes", { n: v });
       case "hour": return `${String(v).padStart(2, "0")}:00`;
+      case "datetime": return u("until", { time: formatDateTime(String(v)) });
       default: return String(v);
     }
   }
@@ -151,6 +159,16 @@ function UpdateClientBody({ view }: { view: UpdateClientView }) {
     s.csp ? `${u("csp")}: ${s.csp}` : null,
     s.legacyWin11 ? u("legacyHint") : null,
   ].filter(Boolean).join("\n");
+
+  // Every value the agent read, as text for a ticket or support: registry path = value (origin)
+  const [copiedRaw, setCopiedRaw] = useState(false);
+  const copyRaw = async () => {
+    const lines = (view.rawValues ?? []).map((r) => `${r.registry} = ${r.value === null || r.value === undefined ? "" : String(r.value)} (${r.origin})`);
+    if (await copyText(lines.join("\n") + "\n")) {
+      setCopiedRaw(true);
+      setTimeout(() => setCopiedRaw(false), 1500);
+    }
+  };
 
   const sourceText = [
     source.kind === "other" ? u("sourceKinds.other", { name: source.defaultService ?? "?" }) : u(`sourceKinds.${source.kind}`, { url: source.url ?? "?" }),
@@ -173,6 +191,7 @@ function UpdateClientBody({ view }: { view: UpdateClientView }) {
               <span>{u(`warnings.${w.id}`, {
                 origin: w.origins.map(origin).join(" / ") || u("origins.unknown"),
                 errors: (w.errors ?? []).join("; "),
+                until: w.until ? formatDateTime(w.until) : "",
               })}</span>
             </li>
           ))}
@@ -232,6 +251,12 @@ function UpdateClientBody({ view }: { view: UpdateClientView }) {
           [u("rebootPending"), state.rebootPending === null ? null
             : <StateText tone={state.rebootPending ? "warn" : undefined}>{state.rebootPending ? t("common.yes") : t("common.no")}</StateText>],
           [u("configMgr"), state.configMgrClient ? u("configMgrManages") : t("common.no")],
+          [u("wufbApplied"), state.wufbApplied && state.wufbApplied.configured !== undefined ? (
+            <span data-testid="update-client-wufb-applied">
+              {state.wufbApplied.configured ? u("wufbConfigured") : u("wufbNotConfigured")}
+              {state.wufbApplied.dualScan && <StateText tone="warn"> · {u("wufbDualScan")}</StateText>}
+            </span>
+          ) : null],
           [u("wsusServer"), state.wsusServer ? u("wsusServerYes") : null],
           [u("operatingSystem"), view.os?.name ? [view.os.name, view.os.displayVersion, view.os.build ? `(${view.os.build})` : null].filter(Boolean).join(" ") : null],
           [u("gpos"), state.groupPolicyObjects.length > 0 ? state.groupPolicyObjects.join(", ") : null],
@@ -239,14 +264,25 @@ function UpdateClientBody({ view }: { view: UpdateClientView }) {
       </FactGroups>
 
       <div className="space-y-2" data-testid="update-client-policies">
-        <h3 className="text-sm font-semibold">{u("policies")}</h3>
+        <div className="flex items-center justify-between gap-4">
+          <h3 className="text-sm font-semibold">{u("policies")}</h3>
+          {(view.rawValues ?? []).length > 0 && (
+            <button type="button" onClick={copyRaw} data-testid="update-client-copy-raw" title={u("copyRawHelp")}
+              className="flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground">
+              {copiedRaw ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
+              {copiedRaw ? u("copiedRaw", { count: view.rawValues!.length }) : u("copyRaw")}
+            </button>
+          )}
+        </div>
         {settings.length === 0 ? <p className="text-sm text-muted-foreground">{u("noPolicies")}</p> : (
           <FactGroups>
             {GROUPS.map((g) => {
               const rows = settings.filter((s) => s.group === g);
-              if (rows.length === 0) return null;
+              // Every group in its place on every node (a missing group moved the next ones to the
+              // other column): an empty one says so; only "other values" is left out when empty
+              if (rows.length === 0 && g === "other") return null;
               return (
-                <SettingGroup key={g} title={u(`groups.${g}`)} items={rows.map((s): Row => [
+                <SettingGroup key={g} title={u(`groups.${g}`)} empty={u("groupNotSet")} items={rows.map((s): Row => [
                   settingName(s),
                   <span data-setting={s.id ?? s.name} data-origin={s.origin}>
                     {valueText(s)}
@@ -270,14 +306,6 @@ function UpdateClientBody({ view }: { view: UpdateClientView }) {
         )}
       </div>
 
-      {(view.otherValues ?? []).length > 0 && (
-        <details className="text-sm">
-          <summary className="cursor-pointer text-muted-foreground">{u("otherValues")} ({view.otherValues!.length})</summary>
-          <ul className="mt-1.5 space-y-0.5 font-mono text-xs">
-            {view.otherValues!.map((o) => <li key={o.name} title={o.registry}>{o.name} = {String(o.value ?? "")}</li>)}
-          </ul>
-        </details>
-      )}
     </>
   );
 }

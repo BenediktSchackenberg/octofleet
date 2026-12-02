@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Optional
 
 DOC_CSP = "https://learn.microsoft.com/windows/client-management/mdm/policy-csp-update"
@@ -42,10 +43,14 @@ KEY_PATHS = {
     "MdmUpdate": r"SOFTWARE\Microsoft\PolicyManager\current\device\Update",
     "MdmDeliveryOptimization": r"SOFTWARE\Microsoft\PolicyManager\current\device\DeliveryOptimization",
     "UX": r"SOFTWARE\Microsoft\WindowsUpdate\UX\Settings",
+    # Windows Update's own values (agents from 0.9.53): what it applies and remembers, no policies
+    "WuaPolicyState": r"SOFTWARE\Microsoft\WindowsUpdate\UpdatePolicy\PolicyState",
+    "WuaAutoUpdate": r"SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update",
 }
+WUA_KEYS = ("WuaPolicyState", "WuaAutoUpdate")
 MDM_KEYS = {"MdmUpdate": "Update", "MdmDeliveryOptimization": "DeliveryOptimization"}
 POLICY_KEYS = ("WindowsUpdate", "AU", "DeliveryOptimization")
-ORIGINS = ("gpo", "gpoProbable", "localGpo", "mdm", "local", "unknown")
+ORIGINS = ("gpo", "gpoProbable", "localGpo", "mdm", "local", "wua", "unknown")
 # PolicyManager's bookkeeping values next to each MDM setting
 MDM_HELPER_SUFFIXES = ("_ProviderSet", "_WinningProvider", "_LastWrite", "_ADMXInstanceData")
 
@@ -220,7 +225,29 @@ BY_REG = {(s.reg[0], s.reg[1].lower()): s for s in CATALOG if s.reg}
 BY_CSP = {(s.csp_area, s.csp.lower()): s for s in CATALOG if s.csp}
 BY_ID = {s.id: s for s in CATALOG}
 # the Settings app's own values (UX\Settings) that mean something here
-UX_SETTINGS = {"activehoursstart": "uxActiveHoursStart", "activehoursend": "uxActiveHoursEnd"}
+# The Settings app's values that change what the node does, by name (lower case): id, group, kind. The app
+# keeps more (its own copies of deferrals, toast and flight bookkeeping): those are only in rawValues.
+UX_SETTINGS = {
+    "activehoursstart": ("uxActiveHoursStart", "restart", "hour"),
+    "activehoursend": ("uxActiveHoursEnd", "restart", "hour"),
+    "pauseupdatesexpirytime": ("uxPauseUpdatesUntil", "automatic", "datetime"),
+    "iscontinuousinnovationoptedin": ("uxLatestAsSoonAsAvailable", "automatic", "flag"),
+    "allowautowindowsupdatedownloadovermeterednetwork": ("uxMeteredDownload", "delivery", "flag"),
+    "allowmuupdateservice": ("uxOtherMicrosoftProducts", "source", "flag"),
+}
+# Windows Update's policy state: how Windows itself applies Windows Update for Business (no policy)
+WUA_WUFB = {"iswufbconfigured": "configured", "iswufbdualscanactive": "dualScan"}
+
+
+def _until(value) -> Optional[datetime]:
+    """A Settings-app time ("2026-12-09T10:21:04Z") as UTC; None when it is not one"""
+    if not isinstance(value, str):
+        return None
+    try:
+        t = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
 
 # Update services by ServiceID (IUpdateService; Microsoft's well-known IDs)
 SERVICE_KINDS = {
@@ -401,29 +428,42 @@ def automatic_updating(policies: list, au: dict) -> Optional[dict]:
     return None
 
 
-def translate(stored: Optional[dict], os_name: Optional[str] = None, os_build: Optional[str] = None) -> dict:
+def translate(stored: Optional[dict], os_name: Optional[str] = None, os_build: Optional[str] = None,
+              now: Optional[datetime] = None) -> dict:
     """The page's view of a node's update client: where it searches (in words), warnings first, the settings
     with their Group Policy / CSP names and value meanings, the state. `stored` is `normalize`'s output (None:
     the agent does not report it yet)."""
     if not stored:
         return {"available": False, "requiredAgent": REQUIRED_AGENT}
+    now = now or datetime.now(timezone.utc)
     policies = []
     other = []
+    wufb = {}
+    # every value as the agent read it, for "Copy raw values" (support, a ticket): bounded by the agent
+    raw = [{"key": p["key"], "name": p["name"], "value": p["value"], "origin": p["origin"],
+            "registry": _registry_path(p["key"], p["name"])} for p in stored.get("policies") or []]
     for p in stored.get("policies") or []:
         if p["key"] in MDM_KEYS and p["name"].endswith(MDM_HELPER_SUFFIXES):
             continue  # PolicyManager's bookkeeping next to each value
+        if p["key"] in WUA_KEYS:
+            # Windows Update's own values are never read as a policy (some share a policy's name)
+            part = WUA_WUFB.get(p["name"].lower()) if p["key"] == "WuaPolicyState" else None
+            if part and isinstance(p["value"], int):
+                wufb[part] = bool(p["value"])
+            continue
         if p["key"] == "UX":
             ux = UX_SETTINGS.get(p["name"].lower())
             if ux:
-                policies.append({**_entry(p, None), "id": ux, "group": "restart", "kind": "hour" if isinstance(p["value"], int) and 0 <= p["value"] <= 23 else "raw"})
-            else:
-                other.append(_entry(p, None))
-            continue
+                sid, group, kind = ux
+                ok = ((kind == "hour" and isinstance(p["value"], int) and 0 <= p["value"] <= 23)
+                      or (kind == "flag" and p["value"] in (0, 1))
+                      or (kind == "datetime" and _until(p["value"]) is not None))
+                policies.append({**_entry(p, None), "id": sid, "group": group, "kind": kind if ok else "raw"})
+            continue  # the app's other values: only in rawValues
         s = _setting_for(p["key"], p["name"])
         (policies if s else other).append(_entry(p, s))
-    # unknown policy values are shown raw with the settings (never dropped); unknown Settings-app values apart
-    policies += [o for o in other if o["key"] != "UX"]
-    other = [o for o in other if o["key"] == "UX"]
+    # unknown policy values are shown raw with the settings (never dropped)
+    policies += other
 
     def val(setting_id):
         e = _first(policies, setting_id)
@@ -490,6 +530,10 @@ def translate(stored: Optional[dict], os_name: Optional[str] = None, os_build: O
         warnings.append({"id": "wsusWithoutStatusServer", "severity": "warn", "origins": _origins(policies, "wuServer")})
     if dual_scan:
         warnings.append({"id": "dualScan", "severity": "warn", "origins": sorted({e["origin"] for e in deferrals})})
+    pause = next((e for e in policies if e["id"] == "uxPauseUpdatesUntil"), None)
+    until = _until(pause["value"]) if pause else None
+    if until and until > now:
+        warnings.append({"id": "updatesPaused", "severity": "warn", "origins": ["local"], "until": until.isoformat()})
     if stored.get("errors"):
         warnings.append({"id": "partsNotReadable", "severity": "info", "origins": [], "errors": stored["errors"]})
 
@@ -507,8 +551,9 @@ def translate(stored: Optional[dict], os_name: Optional[str] = None, os_build: O
         "warnings": warnings,
         "services": service_list,
         "settings": policies,
-        "otherValues": other,
+        "rawValues": raw,
         "state": {
+            "wufbApplied": wufb or None,
             "automaticUpdates": au or None,
             "automaticUpdating": updating,
             "windowsServices": stored.get("windowsServices") or [],
@@ -527,7 +572,8 @@ def translate(stored: Optional[dict], os_name: Optional[str] = None, os_build: O
 
 
 _CATALOG_ORDER = {s.id: i for i, s in enumerate(CATALOG)}
-_CATALOG_ORDER.update({"uxActiveHoursStart": _CATALOG_ORDER["activeHoursEnd"] + 0.1, "uxActiveHoursEnd": _CATALOG_ORDER["activeHoursEnd"] + 0.2})
+_CATALOG_ORDER.update({"uxActiveHoursStart": _CATALOG_ORDER["activeHoursEnd"] + 0.1, "uxActiveHoursEnd": _CATALOG_ORDER["activeHoursEnd"] + 0.2,
+                       "uxPauseUpdatesUntil": 900, "uxLatestAsSoonAsAvailable": 901, "uxMeteredDownload": 902, "uxOtherMicrosoftProducts": 903})
 
 
 def source_kind(stored: Optional[dict]) -> Optional[str]:

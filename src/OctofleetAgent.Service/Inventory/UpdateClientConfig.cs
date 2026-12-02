@@ -107,7 +107,8 @@ public static class UpdateClientConfig
     public const string PolicyRoot = @"SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate";
 
     /// <summary>The keys read, by short name; the policy keys under SOFTWARE\Policies take their origin from the
-    /// Group Policy files, the PolicyManager keys are MDM, UX\Settings is the Settings app</summary>
+    /// Group Policy files, the PolicyManager keys are MDM, UX\Settings is the Settings app; the Wua keys are
+    /// Windows Update's own values (what it applies and remembers - no policies), shown apart on the page</summary>
     public static readonly (string Key, string Path, string? FixedOrigin)[] PolicyKeys =
     {
         ("WindowsUpdate", PolicyRoot, null),
@@ -116,6 +117,8 @@ public static class UpdateClientConfig
         ("MdmUpdate", @"SOFTWARE\Microsoft\PolicyManager\current\device\Update", "mdm"),
         ("MdmDeliveryOptimization", @"SOFTWARE\Microsoft\PolicyManager\current\device\DeliveryOptimization", "mdm"),
         ("UX", @"SOFTWARE\Microsoft\WindowsUpdate\UX\Settings", "local"),
+        ("WuaPolicyState", @"SOFTWARE\Microsoft\WindowsUpdate\UpdatePolicy\PolicyState", "wua"),
+        ("WuaAutoUpdate", @"SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update", "wua"),
     };
 
     /// <summary>The registry client side extension's history: one subkey per applied GPO

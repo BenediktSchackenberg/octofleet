@@ -3756,7 +3756,15 @@
     "csp": "CSP",
     "docs": "Microsoft documentation",
     "origin": "Set by",
-    "otherValues": "Other values of the Settings app",
+    "groupNotSet": "Nothing set - Windows default",
+    "until": "until {time}",
+    "wufbApplied": "Windows Update for Business (as Windows applies it)",
+    "wufbConfigured": "Configured",
+    "wufbNotConfigured": "Not configured",
+    "wufbDualScan": "dual scan active",
+    "copyRaw": "Copy raw values",
+    "copiedRaw": "Copied ({count})",
+    "copyRawHelp": "Every value the agent read - policies, the Settings app and Windows Update's own values - as registry path = value (origin), for a ticket or support",
     "automaticUpdating": "Automatic updating",
     "setBy": "by {origin}",
     "updatingStates": {
@@ -3851,7 +3859,11 @@
       "elevateNonAdmins": "Notifications for non-administrators",
       "doDownloadMode": "Delivery Optimization download mode",
       "uxActiveHoursStart": "Active hours start (Settings app)",
-      "uxActiveHoursEnd": "Active hours end (Settings app)"
+      "uxActiveHoursEnd": "Active hours end (Settings app)",
+      "uxPauseUpdatesUntil": "Updates paused (Settings app)",
+      "uxLatestAsSoonAsAvailable": "Get the latest updates as soon as they're available (Settings app)",
+      "uxMeteredDownload": "Download updates over metered connections (Settings app)",
+      "uxOtherMicrosoftProducts": "Updates for other Microsoft products (Settings app)"
     },
     "values": {
       "useWuServer": {
@@ -4004,6 +4016,7 @@
       "windowsUpdate": "Windows Update"
     },
     "warnings": {
+      "updatesPaused": "Updates are paused in the Settings app until {until}: the node installs nothing by itself until then.",
       "autoUpdatesOff": "Automatic updates are turned off by policy ({origin}): the node installs nothing by itself.",
       "autoUpdatesOffLocal": "Automatic Updates are off on the node (no policy sets it): the node installs nothing by itself.",
       "componentsMissing": "The Windows Update components that automatic updating needs are missing or not usable on the node.",

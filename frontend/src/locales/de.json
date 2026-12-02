@@ -3756,7 +3756,15 @@
     "csp": "CSP",
     "docs": "Microsoft-Dokumentation",
     "origin": "Gesetzt durch",
-    "otherValues": "Weitere Werte der Einstellungen-App",
+    "groupNotSet": "Nichts gesetzt - Windows-Standard",
+    "until": "bis {time}",
+    "wufbApplied": "Windows Update for Business (wie Windows es anwendet)",
+    "wufbConfigured": "Konfiguriert",
+    "wufbNotConfigured": "Nicht konfiguriert",
+    "wufbDualScan": "Dual Scan aktiv",
+    "copyRaw": "Rohwerte kopieren",
+    "copiedRaw": "Kopiert ({count})",
+    "copyRawHelp": "Jeder Wert, den der Agent gelesen hat - Richtlinien, Einstellungen-App und eigene Werte von Windows Update - als Registrierungspfad = Wert (Herkunft), für ein Ticket oder den Support",
     "automaticUpdating": "Automatische Updates",
     "setBy": "durch {origin}",
     "updatingStates": {
@@ -3851,7 +3859,11 @@
       "elevateNonAdmins": "Benachrichtigungen für Nicht-Administratoren",
       "doDownloadMode": "Downloadmodus der Übermittlungsoptimierung",
       "uxActiveHoursStart": "Beginn der Nutzungszeit (Einstellungen-App)",
-      "uxActiveHoursEnd": "Ende der Nutzungszeit (Einstellungen-App)"
+      "uxActiveHoursEnd": "Ende der Nutzungszeit (Einstellungen-App)",
+      "uxPauseUpdatesUntil": "Updates angehalten (Einstellungen-App)",
+      "uxLatestAsSoonAsAvailable": "Die neuesten Updates erhalten, sobald sie verfügbar sind (Einstellungen-App)",
+      "uxMeteredDownload": "Updates über getaktete Verbindungen herunterladen (Einstellungen-App)",
+      "uxOtherMicrosoftProducts": "Updates für andere Microsoft-Produkte (Einstellungen-App)"
     },
     "values": {
       "useWuServer": {
@@ -4004,6 +4016,7 @@
       "windowsUpdate": "Windows Update"
     },
     "warnings": {
+      "updatesPaused": "Updates sind in der Einstellungen-App bis {until} angehalten: der Knoten installiert bis dahin nichts von selbst.",
       "autoUpdatesOff": "Automatische Updates sind per Richtlinie ausgeschaltet ({origin}): der Knoten installiert nichts von selbst.",
       "autoUpdatesOffLocal": "Automatische Updates sind auf dem Knoten aus (keine Richtlinie setzt das): der Knoten installiert nichts von selbst.",
       "componentsMissing": "Die Windows-Update-Komponenten, die automatische Updates brauchen, fehlen auf dem Knoten oder sind nicht nutzbar.",
