@@ -433,7 +433,9 @@ See [SECURITY-CENTER.md](SECURITY-CENTER.md) for feature details.
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
 | POST | `/api/v1/nodes/{node_id}/eventlog` | Agent: `inventory:write` | Push event log entries |
-| GET | `/api/v1/nodes/{node_id}/eventlog` | User: `eventlog:read` | Get event log entries |
+| GET | `/api/v1/nodes/{node_id}/eventlog` | User: `eventlog:read` | The node's Windows event log entries (newest first; `log_name`, `level`, `event_id`, `hours` - default 24 -, `limit`, `offset`). The node by UUID, agent ID or hostname; 404 for an unknown node |
+| GET | `/api/v1/agents/{node_id}/health/history` | User: `nodes:read` | The agent's recent health reports (queue depth, drops, CPU overhead); the node by UUID, agent ID or hostname |
+| GET | `/api/v1/agents/{node_id}/capabilities` | User: `nodes:read` | The agent's reported capabilities and sensors; the node by UUID, agent ID or hostname (older agents reported under the hostname - found too) |
 | GET | `/api/v1/eventlog/summary` | JWT (`eventlog:read`) | Event log summary |
 | GET | `/api/v1/eventlog/important-events` | JWT (`eventlog:read`) | Important events |
 | GET | `/api/v1/eventlog/trends` | User: `eventlog:read` | Event log entries per day (`days`, 1-90, default 7): `errors` (critical and error), `warnings` (warning and failure audit), `total` |
