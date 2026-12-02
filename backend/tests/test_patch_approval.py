@@ -74,6 +74,13 @@ class WindowsTests(StatusTests):
         code, detail = self.status(pa.checked_install_payload(conn, {"kb_ids": ["KB1"], "patches": [a]}, None))
         self.assertEqual((code, detail["unapproved"]), (409, ["KB9"]))
 
+    def test_linux_selection_cannot_bypass_windows_approval_check(self):
+        conn = FakeConn(approved={"KB1"})
+        for data in ({"kb_ids": ["KB1"], "all": True},
+                     {"kb_ids": ["KB1"], "packages": ["openssl"]}):
+            code, _ = self.status(pa.checked_install_payload(conn, data, str(uuid.uuid4())))
+            self.assertEqual(code, 400)
+
     def test_bad_requests_are_400_not_500(self):
         for data in ({"kb_ids": []}, {"kb_ids": "KB1"}, {"kb_ids": [1]}, {"kb_ids": [""]},
                      {"kb_ids": [f"KB{i}" for i in range(501)]}, {"kb_ids": ["K" * 201]}, {}, {"timeout": 5}, "x", None):

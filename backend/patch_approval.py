@@ -232,6 +232,8 @@ async def checked_install_payload(conn, command_data: Any, node_uuid: Optional[s
         raise HTTPException(status_code=400, detail="approveForNode: only for one node (targetType device)")
     if approve and not can_approve:
         raise HTTPException(status_code=403, detail="Approving updates for a node needs packages:write")
+    if ("kb_ids" in data or "patches" in data) and ("packages" in data or "all" in data):
+        raise HTTPException(status_code=400, detail="commandData: Windows and Linux update selections cannot be combined")
     approved_here: list = []
     if "kb_ids" in data or "patches" in data:
         if "kb_ids" in data:
