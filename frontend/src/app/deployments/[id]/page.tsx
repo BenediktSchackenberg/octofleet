@@ -252,7 +252,7 @@ export default function DeploymentDetailPage({ params }: { params: Promise<{ id:
                 return (
                   <TableRow key={n.id}>
                     <TableCell>
-                      <Link href={`/nodes/${n.node_name}`} className="hover:text-primary hover:underline">
+                      <Link href={`/nodes/${n.node_id}`} className="hover:text-primary hover:underline">
                         {n.hostname || n.node_name}
                       </Link>
                     </TableCell>

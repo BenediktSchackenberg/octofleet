@@ -22,6 +22,8 @@ import { JobStateText, JobTarget, formatDuration, useJobTypeLabel } from "@/comp
 interface Run {
   id: string;
   nodeId: string;
+  /** The node's UUID for links (nodeId is what the job was queued for: a UUID or an agent ID). */
+  nodeUuid: string | null;
   hostname: string | null;
   status: string;
   queuedAt: string | null;
@@ -82,6 +84,7 @@ function toJob(data: Record<string, any>): JobDetail {
   const runs: Run[] = (data.instances || []).map((i: Record<string, any>) => ({
     id: String(i.id),
     nodeId: i.node_id ?? i.nodeId,
+    nodeUuid: i.node_uuid ?? null,
     hostname: i.hostname ?? null,
     status: i.status,
     queuedAt: i.queued_at ?? null,
@@ -325,7 +328,7 @@ export default function JobDetailPage() {
                             <TableCell>
                               <span className="inline-flex items-center gap-1.5">
                                 <ChevronDown className={`size-3.5 shrink-0 text-muted-foreground transition-transform ${open ? "" : "-rotate-90"}`} aria-hidden="true" />
-                                <Link href={`/nodes/${run.nodeId}`} className="font-medium hover:underline" onClick={(e) => e.stopPropagation()}>
+                                <Link href={`/nodes/${run.nodeUuid ?? run.nodeId}`} className="font-medium hover:underline" onClick={(e) => e.stopPropagation()}>
                                   {run.hostname || run.nodeId}
                                 </Link>
                               </span>

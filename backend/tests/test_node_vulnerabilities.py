@@ -5,6 +5,7 @@ import asyncio
 import unittest
 from uuid import uuid4
 
+import node_ref
 import vulnerability
 from vulnerability import (
     COUNTED_PACKAGES,
@@ -132,31 +133,39 @@ class FindNodeTest(unittest.TestCase):
 
         async def fetchrow(self, query, *args):
             self.queries.append((query, args))
-            return self.by_uuid if query == vulnerability.FIND_NODE_BY_UUID_SQL else self.by_name
+            return self.by_uuid if query == node_ref.FIND_NODE_BY_UUID_SQL else self.by_name
 
     def test_uuid_is_looked_up_by_primary_key(self):
         conn = self.Conn(by_uuid=NODE)
-        self.assertIs(asyncio.run(vulnerability.find_node(conn, str(NODE["id"]))), NODE)
-        self.assertEqual(conn.queries, [(vulnerability.FIND_NODE_BY_UUID_SQL, (NODE["id"],))])
+        self.assertIs(asyncio.run(node_ref.find_node(conn, str(NODE["id"]))), NODE)
+        self.assertEqual(conn.queries, [(node_ref.FIND_NODE_BY_UUID_SQL, (NODE["id"],))])
 
     def test_agent_id_or_hostname_uses_the_name_lookup(self):
         for ref in ("app", "app-server-01"):
             conn = self.Conn(by_name=NODE)
-            self.assertIs(asyncio.run(vulnerability.find_node(conn, ref)), NODE)
-            self.assertEqual(conn.queries, [(vulnerability.FIND_NODE_BY_NAME_SQL, (ref,))])
+            self.assertIs(asyncio.run(node_ref.find_node(conn, ref)), NODE)
+            self.assertEqual(conn.queries, [(node_ref.FIND_NODE_BY_NAME_SQL, (ref,))])
 
     def test_uuid_shaped_name_falls_back_to_the_name_lookup(self):
         ref = str(uuid4())
         conn = self.Conn(by_name=NODE)
-        self.assertIs(asyncio.run(vulnerability.find_node(conn, ref)), NODE)
+        self.assertIs(asyncio.run(node_ref.find_node(conn, ref)), NODE)
         self.assertEqual([q for q, _ in conn.queries],
-                         [vulnerability.FIND_NODE_BY_UUID_SQL, vulnerability.FIND_NODE_BY_NAME_SQL])
+                         [node_ref.FIND_NODE_BY_UUID_SQL, node_ref.FIND_NODE_BY_NAME_SQL])
 
     def test_unknown_node_is_none(self):
-        self.assertIsNone(asyncio.run(vulnerability.find_node(self.Conn(), "no-such-node")))
+        self.assertIsNone(asyncio.run(node_ref.find_node(self.Conn(), "no-such-node")))
 
     def test_lookups_use_the_indexes(self):
         """id::text = $1 would read every row of nodes; the agent ID wins over a repeated hostname."""
-        for sql in (vulnerability.FIND_NODE_BY_UUID_SQL, vulnerability.FIND_NODE_BY_NAME_SQL):
+        for sql in (node_ref.FIND_NODE_BY_UUID_SQL, node_ref.FIND_NODE_BY_NAME_SQL):
             self.assertNotIn("::text", sql)
-        self.assertIn("ORDER BY (node_id = $1) DESC", vulnerability.FIND_NODE_BY_NAME_SQL)
+        self.assertIn("ORDER BY (node_id = $1) DESC", node_ref.FIND_NODE_BY_NAME_SQL)
+
+    def test_agent_id_and_uuid_helpers(self):
+        """Sessions go to the agent ID the agent polls by; queries use the UUID."""
+        row = {**NODE, "node_id": "app"}
+        conn = self.Conn(by_name=row)
+        self.assertEqual(asyncio.run(node_ref.agent_id(conn, "app-server-01")), "app")
+        self.assertEqual(asyncio.run(node_ref.node_uuid(self.Conn(by_name=row), "app")), NODE["id"])
+        self.assertIsNone(asyncio.run(node_ref.agent_id(self.Conn(), "no-such-node")))

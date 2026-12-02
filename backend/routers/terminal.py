@@ -11,7 +11,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSo
 
 import agent_wait
 from auth import require_permission
-from dependencies import API_KEY, _active_access_token, db_pool, require_scope, verify_api_key
+from dependencies import API_KEY, _active_access_token, get_pool, require_scope, verify_api_key
+from node_ref import agent_id as node_agent_id
 from screen_session import ScreenSessionState, screen_session_manager
 from shell_session import ShellSessionState, shell_session_manager
 
@@ -108,6 +109,16 @@ async def _validate_ws_token_with_ownership(
     return payload
 
 
+async def _agent_id_or_404(node_ref: str) -> str:
+    """Sessions are keyed by the agent ID, which the agent polls by; pages may pass the node's UUID
+    or hostname."""
+    async with get_pool().acquire() as conn:
+        agent = await node_agent_id(conn, node_ref)
+    if agent is None:
+        raise HTTPException(status_code=404, detail="Node not found")
+    return agent
+
+
 @router.post("/api/v1/screen/start/{node_id}")
 async def start_screen_session(
     node_id: str,
@@ -122,6 +133,7 @@ async def start_screen_session(
     
     The session enters PENDING state until the agent connects.
     """
+    node_id = await _agent_id_or_404(node_id)
     try:
         session = await screen_session_manager.create_session(
             node_id=node_id.upper(),
@@ -135,7 +147,7 @@ async def start_screen_session(
         
         # Log audit event
         await log_audit(
-            db_pool, 
+            get_pool(),
             action="screen_session_start",
             user_id=user.id,
             resource_type="screen_session",
@@ -197,7 +209,7 @@ async def stop_screen_session(
         raise HTTPException(status_code=404, detail="Session not found")
     
     await log_audit(
-        db_pool,
+        get_pool(),
         action="screen_session_stop",
         user_id=user.id,
         resource_type="screen_session",
@@ -406,6 +418,7 @@ async def start_shell_session(
     if shell_type not in valid_shells:
         raise HTTPException(400, f"Invalid shell type. Must be one of: {valid_shells}")
     
+    node_id = await _agent_id_or_404(node_id)
     try:
         session_id = str(uuid.uuid4())
         session = await shell_session_manager.create_session(
@@ -418,7 +431,7 @@ async def start_shell_session(
         
         # Log audit event
         await log_audit(
-            db_pool, 
+            get_pool(),
             action="shell_session_start",
             user_id=user.id,
             resource_type="shell_session",

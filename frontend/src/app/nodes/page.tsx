@@ -287,8 +287,17 @@ export default function NodesPage() {
   // ?status=online|away|offline - from the dashboard's Fleet status card
   const searchParams = useSearchParams();
   const statusFilter = statusFromSearch(searchParams.toString());
-  // ?tag=name - from the tags on the Groups page
+  // ?tag=<tag id> - from a tag on the node page, the Groups page or the tag manager. By id, so the
+  // link still works after the tag is renamed; links from before match the tag's name.
   const tagFilter = searchParams.get("tag");
+  const tagMatches = (tag: { id: string | number; name: string }) =>
+    !!tagFilter && (String(tag.id) === tagFilter || tag.name.toLowerCase() === tagFilter.toLowerCase());
+  // the chip shows the tag's current name, not its id
+  const tagFilterName = useMemo(() => {
+    if (!tagFilter) return null;
+    for (const n of nodes) for (const tag of n.tags ?? []) if (String(tag.id) === tagFilter) return tag.name;
+    return tagFilter;
+  }, [nodes, tagFilter]);
   const clearTag = () => {
     const url = new URL(window.location.href);
     url.searchParams.delete("tag");
@@ -296,7 +305,7 @@ export default function NodesPage() {
   };
   const clearStatus = () => window.history.pushState(null, "", statusToUrl(window.location.href, null));
   const inScope = useMemo(() => scopeNodeIds(tree, scope), [tree, scope]);
-  const scopedNodes = inScope ? nodes.filter((n) => inScope.has(n.node_id)) : nodes;
+  const scopedNodes = inScope ? nodes.filter((n) => inScope.has(String(n.id))) : nodes;
   const scopeLabel = labelOfScope(tree, scope, { unassigned: t("fleetTree.unassigned"), unknownGroup: t("fleetTree.unknownGroup") });
   // the node page's back link returns to exactly this list (branch, status, sort)
   const listQuery = searchParams.toString();
@@ -308,7 +317,7 @@ export default function NodesPage() {
         node.node_id.toLowerCase().includes(search.toLowerCase()) ||
         (node.os_name && node.os_name.toLowerCase().includes(search.toLowerCase())) ||
         (node.tags ?? []).some((tag) => tag.name.toLowerCase().includes(search.toLowerCase()));
-      const matchesTag = !tagFilter || (node.tags ?? []).some((tag) => tag.name.toLowerCase() === tagFilter.toLowerCase());
+      const matchesTag = !tagFilter || (node.tags ?? []).some(tagMatches);
       
       const matchesIssueFilter = !showOnlyIssues || 
         (node.health_status && node.health_status !== 'healthy');
@@ -373,7 +382,7 @@ export default function NodesPage() {
           )}
           {tagFilter && (
             <span className="inline-flex items-center gap-1.5 pl-3 pr-1 py-1 rounded-full border border-zinc-700 bg-zinc-800/50 text-sm text-zinc-200">
-              <TagIcon className="h-3.5 w-3.5 text-zinc-400" aria-hidden="true" /> {tagFilter}
+              <TagIcon className="h-3.5 w-3.5 text-zinc-400" aria-hidden="true" /> {tagFilterName}
               <button type="button" onClick={clearTag} title={t("nodes.bulk.anyTag")} aria-label={t("nodes.bulk.anyTag")}
                 className="p-1 rounded-full text-zinc-400 hover:text-white hover:bg-zinc-700">
                 <X className="h-3.5 w-3.5" />
@@ -440,7 +449,7 @@ export default function NodesPage() {
               return (
                 <div
                   key={node.id}
-                  onClick={() => router.push(`/nodes/${node.node_id}`)}
+                  onClick={() => router.push(`/nodes/${node.id}`)}
                   className={`bg-zinc-900 border border-zinc-800 border-l-4 ${healthColor} rounded-lg p-4 cursor-pointer transition-all hover:-translate-y-0.5 hover:shadow-lg hover:shadow-black/30`}
                 >
                   <div className="flex items-start justify-between mb-2">
@@ -504,7 +513,7 @@ export default function NodesPage() {
                   </TableCell>
                   <TableCell>
                     <Link
-                      href={`/nodes/${node.node_id}`}
+                      href={`/nodes/${node.id}`}
                       className="font-medium text-primary hover:underline"
                     >
                       {node.hostname}

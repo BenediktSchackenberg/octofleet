@@ -3,7 +3,7 @@
 
 import { useTabParam } from "@/hooks/useTabParam";
 import { useState, useEffect, useRef, useSyncExternalStore, useMemo } from "react";
-import { useParams, useSearchParams } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useNodeDetails, type NodeDetails } from "@/hooks/useNodeDetails";
 import { FactGroup, FactGroups, Section, StateText } from "@/components/ui/facts";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -396,9 +396,56 @@ function UsageBar({ percent }: { percent: number | null | undefined }) {
   );
 }
 
+const NODE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Node pages live at the node's UUID: an agent ID or hostname can change with a rename, the UUID
+ * cannot. An agent ID or hostname in the URL (old links, bookmarks) is resolved once and replaced by
+ * the UUID before the page loads anything else, so every request of the page goes by UUID. */
 export default function NodeDetailPage() {
   const params = useParams();
-  const nodeId = params.nodeId as string;
+  const ref = params.nodeId as string;
+  return NODE_UUID.test(ref) ? <NodeDetail nodeId={ref} /> : <ResolveNodeRef nodeRef={ref} />;
+}
+
+/** An agent ID or hostname from the URL: one quiet lookup, then the UUID URL (tab, filters and
+ * anchor kept); "Node not found" when nothing matches. */
+function ResolveNodeRef({ nodeRef }: { nodeRef: string }) {
+  const router = useRouter();
+  const { t } = useI18n();
+  const [missing, setMissing] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    apiClient.get<{ id?: string }>(`/nodes/${encodeURIComponent(nodeRef)}`, { showErrorToast: false })
+      .then((d) => {
+        if (!active) return;
+        if (d?.id) router.replace(`/nodes/${d.id}${window.location.search}${window.location.hash}`);
+        else setMissing(nodeRef);
+      })
+      .catch(() => { if (active) setMissing(nodeRef); });
+    return () => { active = false; };
+  }, [nodeRef, router]);
+  return (
+    <main className="min-h-screen bg-background p-6">
+      <div className="max-w-7xl">
+        {missing === nodeRef ? (
+          <>
+            <Link href="/" className="text-muted-foreground hover:text-primary">{t("nodeDetail.backToDashboard")}</Link>
+            <Card className="mt-8 p-12 text-center">
+              <CardContent>
+                <p className="text-xl text-muted-foreground">{t("nodeDetail.notFound")}</p>
+                <p className="text-sm text-muted-foreground mt-2">ID: {nodeRef}</p>
+              </CardContent>
+            </Card>
+          </>
+        ) : (
+          <p className="text-muted-foreground">{t("nodeDetail.loadingData")}</p>
+        )}
+      </div>
+    </main>
+  );
+}
+
+function NodeDetail({ nodeId }: { nodeId: string }) {
   const { hasPermission } = useAuth();
   const { t } = useI18n();
   
@@ -448,6 +495,12 @@ export default function NodeDetailPage() {
     setUpdateSearchKey((k) => k + 1);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rebootStatus]);
+  // A UUID-shaped agent ID or hostname reached the page as if it were a UUID: move to the real one.
+  const router = useRouter();
+  useEffect(() => {
+    if (!node?.id || String(node.id) === nodeId) return;
+    router.replace(`/nodes/${node.id}${window.location.search}${window.location.hash}`);
+  }, [node?.id, nodeId, router]);
   // "Recently opened" and the breadcrumb show the hostname instead of the id
   const { nameRecent } = useRecentlyOpened();
   useEffect(() => {
@@ -513,7 +566,7 @@ export default function NodeDetailPage() {
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <h1 className="text-2xl font-semibold min-w-0 wrap-break-word">{node?.hostname || nodeId}</h1>
-              {node && <FavoriteButton type="node" id={nodeId} label={node.hostname || nodeId} href={`/nodes/${nodeId}`} />}
+              {node && <FavoriteButton type="node" id={String(node.id)} label={node.hostname || nodeId} href={`/nodes/${node.id}`} />}
               {node && (node.removalState === "uninstalled"
                 // The last report is recent right after an uninstall, but the agent is gone
                 ? <Badge variant="secondary">{t("nodes.removal.badgeUninstalled")}</Badge>
@@ -561,7 +614,7 @@ export default function NodeDetailPage() {
                       <Tag className="size-3.5" aria-hidden="true" />{t("nodeDetail.headerTags")}
                     </span>
                     {node.tags.map((tag) => (
-                      <Link key={tag.id} href={`/nodes?tag=${encodeURIComponent(tag.name)}`} className="hover:underline"
+                      <Link key={tag.id} href={`/nodes?tag=${encodeURIComponent(String(tag.id))}`} className="hover:underline"
                         style={tag.color ? { color: tag.color } : undefined}>
                         {tag.name}
                       </Link>
@@ -1022,7 +1075,7 @@ export default function NodeDetailPage() {
 
           {/* Services Tab - Windows (system inventory) and Linux (systemd units) */}
           <TabsContent value="services" className="space-y-14">
-            <NodeServices windows={(system as { services?: unknown } | null)?.services} linux={linuxData?.services} node={nodeId} />
+            <NodeServices windows={(system as { services?: unknown } | null)?.services} linux={linuxData?.services} node={node?.hostname || nodeId} />
           </TabsContent>
 
           {/* Updates Tab */}

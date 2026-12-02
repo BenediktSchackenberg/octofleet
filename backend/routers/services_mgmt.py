@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from auth import require_any_permission, require_permission, require_user_permission
 from dependencies import bad_request, get_db, not_found
+from node_ref import node_uuid as resolve_node_uuid
 
 router = APIRouter(tags=["Services"])
 
@@ -449,20 +450,16 @@ async def trigger_reconciliation(service_id: str, db: asyncpg.Pool = Depends(get
 @router.get("/api/v1/nodes/{node_id}/service-assignments", dependencies=[Depends(require_any_permission("settings:read", "jobs:poll"))])
 async def get_node_service_assignments(node_id: str, db: asyncpg.Pool = Depends(get_db)):
     """Get all services assigned to a node - for agent polling.
-    node_id can be the database ID or the hostname (case-insensitive).
+    node_id can be the node's UUID, its agent ID or its hostname (any case, as agents send it).
     """
     async with db.acquire() as conn:
-        # If node_id is not numeric, treat it as hostname and look up the actual ID
-        actual_node_id = node_id
-        if not node_id.isdigit():
-            node = await conn.fetchrow(
-                "SELECT id FROM nodes WHERE UPPER(hostname) = UPPER($1)",
-                node_id
-            )
-            if not node:
-                # No services for unknown node - return empty list (not an error)
-                return {"nodeId": node_id, "services": []}
-            actual_node_id = str(node["id"])
+        uid = await resolve_node_uuid(conn, node_id)
+        if uid is None:
+            uid = await conn.fetchval("SELECT id FROM nodes WHERE UPPER(hostname) = UPPER($1) LIMIT 1", node_id)
+        if uid is None:
+            # No services for unknown node - return empty list (not an error)
+            return {"nodeId": node_id, "services": []}
+        actual_node_id = str(uid)
         
         assignments = await conn.fetch("""
             SELECT 

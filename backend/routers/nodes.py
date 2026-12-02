@@ -6,13 +6,14 @@ from uuid import UUID
 
 import asyncpg
 import jwt
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 import node_removal
 import pending_registration
 from auth import require_permission, require_user_permission
 from dependencies import API_KEY, get_db, not_found, verify_api_key
+from node_ref import node_uuid as resolve_node_uuid
 from node_status import status_sql
 from provisioning_config import server_url
 
@@ -146,7 +147,7 @@ async def list_nodes(
 # it, its own and their parents (the group tree walked once, joined to device_groups, hash-joined) and, for Windows, the feature version from the newest
 # posture snapshot (one index lookup per Windows node via idx_config_posture_node; Linux skips it)
 NODE_TREE_SUMMARY_SQL = """
-    SELECT n.node_id, n.os_name, n.os_version, """ + status_sql("n") + """ AS status, p.display_version,
+    SELECT n.id::text AS id, n.os_name, n.os_version, """ + status_sql("n") + """ AS status, p.display_version,
            COALESCE(g.ids, ARRAY[]::text[]) AS group_ids, COALESCE(g.names, ARRAY[]::text[]) AS group_names
     FROM nodes n
     LEFT JOIN LATERAL (
@@ -188,7 +189,7 @@ TREE_GROUPS_SQL = """
 def _tree_summary(rows, places=None) -> dict:
     """Counts per group -> OS family -> release, and "not in a group" the same way.
 
-    Each release lists its node IDs, so the Nodes list can show a branch without a request per
+    Each release lists its nodes' UUIDs, so the Nodes list can show a branch without a request per
     click; nodes are not listed by name (10,000 leaves are no tree). A node in two groups counts
     in both; the totals at the top count each node once. Online: contact within 5 minutes
     (node_status, as on the dashboard and in the list).
@@ -221,9 +222,9 @@ def _tree_summary(rows, places=None) -> dict:
                 place = (places or {}).get(group_id, {})
                 group = groups.setdefault(group_id, {"id": group_id, "name": name, "parent_id": place.get("parent_id"),
                                                      "has_sub_groups": bool(place.get("has_sub_groups")), **branch()})
-                add(group, family, release, row["node_id"], online)
+                add(group, family, release, row["id"], online)
         else:
-            add(unassigned, family, release, row["node_id"], online)
+            add(unassigned, family, release, row["id"], online)
 
     def as_lists(target: dict) -> dict:
         families = sorted(target["os"].items(), key=lambda f: (_FAMILY_ORDER.get(f[0], 9), f[0]))
@@ -364,7 +365,7 @@ async def pick_nodes(q: Optional[str] = None, id: Optional[str] = None, limit: i
 
 
 @router.get("/search", dependencies=[Depends(require_user_permission("nodes:read"))])
-async def search_nodes(q: str, limit: int = 20, db: asyncpg.Pool = Depends(get_db)):
+async def search_nodes(q: str, limit: int = Query(20, ge=1, le=100), db: asyncpg.Pool = Depends(get_db)):
     """Search nodes by name, hostname, IP, or node_id"""
     if len(q) < 2:
         return {"nodes": []}
@@ -372,7 +373,7 @@ async def search_nodes(q: str, limit: int = 20, db: asyncpg.Pool = Depends(get_d
     search_term = f"%{q}%"
     async with db.acquire() as conn:
         rows = await conn.fetch("""
-            SELECT n.node_id, n.hostname, n.os_name, n.os_version, n.last_seen
+            SELECT n.id::text AS id, n.node_id, n.hostname, n.os_name, n.os_version, n.last_seen
             FROM nodes n
             WHERE n.hostname ILIKE $1 
                OR n.node_id ILIKE $1
@@ -436,15 +437,17 @@ async def get_os_distribution(db: asyncpg.Pool = Depends(get_db)):
 
 @router.get("/{node_id}", dependencies=[Depends(require_user_permission("nodes:read"))])
 async def get_node_detail(node_id: str, db: asyncpg.Pool = Depends(get_db)):
-    """Get detailed info for a single node"""
+    """Get detailed info for a single node: by UUID, agent ID or hostname (old links built from the
+    hostname open the node page, which then moves to the UUID)."""
     async with db.acquire() as conn:
+        uid = await resolve_node_uuid(conn, node_id)
         node = await conn.fetchrow("""
             SELECT id, node_id, hostname, os_name, os_version, os_build, 
                    first_seen, last_seen, is_online, agent_version, created_at, updated_at,
                    removal_state, removal_requested_at, removal_requested_by, removal_delete_after,
                    uninstalled_at
-            FROM nodes WHERE node_id = $1 OR id::text = $1
-        """, node_id)
+            FROM nodes WHERE id = $1
+        """, uid) if uid else None
         
         if not node:
             raise not_found("Node", node_id)

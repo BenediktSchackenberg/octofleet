@@ -222,15 +222,15 @@ export default function GroupDetailPage() {
               {group.members.map((m) => {
                 const state = contact(m.last_seen);
                 return (
-                  <TableRow key={m.id} className="cursor-pointer" onClick={() => router.push(`/nodes/${m.node_id}`)}>
+                  <TableRow key={m.id} className="cursor-pointer" onClick={() => router.push(`/nodes/${m.id}`)}>
                     <TableCell>
-                      <Link href={`/nodes/${m.node_id}`} onClick={(e) => e.stopPropagation()} className="font-medium hover:underline">{m.hostname}</Link>
+                      <Link href={`/nodes/${m.id}`} onClick={(e) => e.stopPropagation()} className="font-medium hover:underline">{m.hostname}</Link>
                     </TableCell>
                     <TableCell>
                       {(m.tags ?? []).length === 0 ? <span className="text-muted-foreground">-</span> : (
                         <span className="flex flex-wrap gap-x-2">
                           {(m.tags ?? []).map((tag) => (
-                            <Link key={tag.id} href={`/nodes?tag=${encodeURIComponent(tag.name)}`} onClick={(e) => e.stopPropagation()}
+                            <Link key={tag.id} href={`/nodes?tag=${encodeURIComponent(String(tag.id))}`} onClick={(e) => e.stopPropagation()}
                               className="hover:underline" style={tag.color ? { color: tag.color } : undefined}>{tag.name}</Link>
                           ))}
                         </span>
