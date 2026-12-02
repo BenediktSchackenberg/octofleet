@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace OctofleetAgent.Service;
 
@@ -56,6 +57,34 @@ public class ServiceConfig
     {
         PropertyNameCaseInsensitive = true
     };
+    private static readonly JsonSerializerOptions SaveOptions = new() { WriteIndented = true };
+
+    /// <summary>
+    /// The computed properties below that agents up to 0.9.54 wrote into the file (they had no
+    /// [JsonIgnore]). They are ignored when read; a file that still has them is written again once.
+    /// </summary>
+    internal static readonly string[] ComputedKeys =
+        { nameof(IsGatewayConfigured), nameof(IsInventoryConfigured), nameof(IsConfigured), nameof(IsPendingApproval) };
+
+    /// <summary>The file's JSON for this config (what Save writes, before the key is encrypted).</summary>
+    internal static string ToJson(ServiceConfig config) => JsonSerializer.Serialize(config, SaveOptions);
+
+    /// <summary>Reads a config file's JSON; null for "null". Throws JsonException for malformed JSON.</summary>
+    internal static ServiceConfig? FromJson(string json) => JsonSerializer.Deserialize<ServiceConfig>(json, LoadOptions);
+
+    /// <summary>True if the JSON object has one of <see cref="ComputedKeys"/> at its top level (any case).</summary>
+    internal static bool HasComputedKeys(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return false;
+            foreach (var property in doc.RootElement.EnumerateObject())
+                if (ComputedKeys.Contains(property.Name, StringComparer.OrdinalIgnoreCase)) return true;
+        }
+        catch (JsonException) { }
+        return false;
+    }
 
     public static string GetConfigDir() => ConfigDir;
     public static string GetConfigPath() => ConfigPath;
@@ -67,10 +96,15 @@ public class ServiceConfig
             if (File.Exists(ConfigPath))
             {
                 var json = File.ReadAllText(ConfigPath);
-                var config = JsonSerializer.Deserialize<ServiceConfig>(json, LoadOptions);
+                var config = FromJson(json);
                 if (config != null)
                 {
-                    config.RevealKey();
+                    var rewritten = config.RevealKey();
+                    // Remove the computed keys older agents wrote: once, by the service (SYSTEM), like the key migration
+                    if (!rewritten && AgentKeyProtection.CanProtect && HasComputedKeys(json))
+                    {
+                        lock (MigrationLock) { config.Save(); }
+                    }
                     return config;
                 }
             }
@@ -86,18 +120,21 @@ public class ServiceConfig
     /// <summary>
     /// Fills InventoryApiKey from the encrypted value. A plain-text key in the file (new install,
     /// a support script, an older agent) wins and is encrypted right away when running as SYSTEM.
+    /// Returns true if it wrote the file.
     /// </summary>
-    private void RevealKey()
+    private bool RevealKey()
     {
         if (!string.IsNullOrEmpty(InventoryApiKey))
         {
             if (AgentKeyProtection.CanProtect)
             {
                 lock (MigrationLock) { Save(); }
+                return true;
             }
-            return;
+            return false;
         }
         InventoryApiKey = AgentKeyProtection.Unprotect(InventoryApiKeyProtected) ?? "";
+        return false;
     }
 
     public void Save()
@@ -112,7 +149,7 @@ public class ServiceConfig
                 toWrite.InventoryApiKeyProtected = AgentKeyProtection.Protect(InventoryApiKey);
                 toWrite.InventoryApiKey = "";
             }
-            var json = JsonSerializer.Serialize(toWrite, new JsonSerializerOptions { WriteIndented = true });
+            var json = ToJson(toWrite);
             File.WriteAllText(ConfigPath, json);
         }
         catch (Exception ex)
@@ -120,18 +157,24 @@ public class ServiceConfig
         }
     }
 
+    // Computed from the settings above: never written to the file ([JsonIgnore], see ComputedKeys)
+
     // Gateway is configured (optional - for Claude remote access)
+    [JsonIgnore]
     public bool IsGatewayConfigured => !string.IsNullOrEmpty(GatewayUrl) && !string.IsNullOrEmpty(GatewayToken);
     
     // Inventory backend is configured (required for basic functionality)
+    [JsonIgnore]
     public bool IsInventoryConfigured => 
         !string.IsNullOrEmpty(InventoryApiUrl) && 
         !string.IsNullOrEmpty(InventoryApiKey);
     
     // Legacy: keep for backwards compatibility
+    [JsonIgnore]
     public bool IsConfigured => IsGatewayConfigured;
     
     // Is waiting for admin approval?
+    [JsonIgnore]
     public bool IsPendingApproval => !string.IsNullOrEmpty(PendingId);
 
     /// <summary>
