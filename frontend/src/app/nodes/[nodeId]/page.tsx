@@ -1121,6 +1121,9 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                     onChanged={async () => { await refreshInventory(); setSelectedKbs([]); setUpdateSearchKey((k) => k + 1); }} />
                 ) : undefined} />
             )}
+            {/* Windows: how the Windows Update client is configured (policies with their origin, services,
+                state) - before the history, which has hundreds of rows */}
+            {!linuxUpdates && !isLinuxNode && <NodeUpdateClient nodeId={nodeId} />}
             {linuxUpdates ? (
             <Section title={t("nodes.updates.packageUpdates", { count: totalUpdatesCount })} icon={Download}
               action={hasPermission("jobs:create") ? (
@@ -1320,8 +1323,6 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                 <InstallOutcomes nodeId={nodeId} refreshKey={updateSearchKey} />
             </Section>
             )}
-            {/* Windows: how the Windows Update client is configured (policies with their origin, services, state) */}
-            {!linuxUpdates && !isLinuxNode && <NodeUpdateClient nodeId={nodeId} />}
           </TabsContent>
 
           {/* Security Tab */}

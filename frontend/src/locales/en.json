@@ -2175,7 +2175,7 @@
     "ageMinutes": "{count} min ago",
     "ageHours": "{count} h ago",
     "ageDays": "{count} days ago",
-    "last": "Last update search:",
+    "last": "Last search by Octofleet:",
     "sourceWsus": "via WSUS {server}",
     "sourceWindowsUpdate": "via Windows Update",
     "updates": "Pending updates: {count}",
@@ -3763,8 +3763,8 @@
     "componentsAvailable": "Available",
     "componentsMissing": "Missing",
     "notificationLevel": "Notification level",
-    "lastSearch": "Last successful search",
-    "lastInstall": "Last successful installation",
+    "lastSearch": "Last successful search (Windows, Octofleet or another tool)",
+    "lastInstall": "Last successful installation (Windows, Octofleet or another tool)",
     "never": "Never",
     "clientServices": "Services",
     "serviceState": "{state}, start {startType}",
@@ -3943,7 +3943,7 @@
       },
       "disableWindowsUpdateAccess": {
         "0": "Allowed",
-        "1": "Turned off - no connection to Windows Update"
+        "1": "Turned off - users and Windows itself get no updates; installations by Octofleet still work"
       },
       "setDisableUxWuAccess": {
         "0": "Allowed",
@@ -3998,7 +3998,7 @@
       "autoUpdatesOff": "Automatic updates are turned off by policy ({origin}): the node installs nothing by itself.",
       "autoUpdatesOffLocal": "Automatic Updates are off on the node (no policy sets it): the node installs nothing by itself.",
       "componentsMissing": "The Windows Update components that automatic updating needs are missing or not usable on the node.",
-      "wuAccessDisabled": "Access to Windows Update is turned off by policy ({origin}).",
+      "wuAccessDisabled": "Windows Update is turned off for users and for Windows itself by policy ({origin}): updates come only through Octofleet (or another tool).",
       "serviceDisabled": "The Windows Update service (wuauserv) is disabled.",
       "wsusWithoutUrl": "'Use the WSUS server' is on, but no WSUS server is set ({origin}).",
       "wsusWithoutStatusServer": "A WSUS server is set without a statistics server: WSUS gets no installation reports from this node.",

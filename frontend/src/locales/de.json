@@ -2175,7 +2175,7 @@
     "ageMinutes": "vor {count} Min.",
     "ageHours": "vor {count} Std.",
     "ageDays": "vor {count} Tagen",
-    "last": "Letzte Update-Suche:",
+    "last": "Letzte Suche durch Octofleet:",
     "sourceWsus": "über WSUS {server}",
     "sourceWindowsUpdate": "über Windows Update",
     "updates": "Ausstehende Updates: {count}",
@@ -3763,8 +3763,8 @@
     "componentsAvailable": "Vorhanden",
     "componentsMissing": "Fehlen",
     "notificationLevel": "Benachrichtigungsstufe",
-    "lastSearch": "Letzte erfolgreiche Suche",
-    "lastInstall": "Letzte erfolgreiche Installation",
+    "lastSearch": "Letzte erfolgreiche Suche (Windows, Octofleet oder ein anderes Tool)",
+    "lastInstall": "Letzte erfolgreiche Installation (Windows, Octofleet oder ein anderes Tool)",
     "never": "Nie",
     "clientServices": "Dienste",
     "serviceState": "{state}, Start {startType}",
@@ -3943,7 +3943,7 @@
       },
       "disableWindowsUpdateAccess": {
         "0": "Erlaubt",
-        "1": "Ausgeschaltet - keine Verbindung zu Windows Update"
+        "1": "Ausgeschaltet - Benutzer und Windows selbst bekommen keine Updates; Installationen durch Octofleet funktionieren weiter"
       },
       "setDisableUxWuAccess": {
         "0": "Erlaubt",
@@ -3998,7 +3998,7 @@
       "autoUpdatesOff": "Automatische Updates sind per Richtlinie ausgeschaltet ({origin}): der Knoten installiert nichts von selbst.",
       "autoUpdatesOffLocal": "Automatische Updates sind auf dem Knoten aus (keine Richtlinie setzt das): der Knoten installiert nichts von selbst.",
       "componentsMissing": "Die Windows-Update-Komponenten, die automatische Updates brauchen, fehlen auf dem Knoten oder sind nicht nutzbar.",
-      "wuAccessDisabled": "Der Zugriff auf Windows Update ist per Richtlinie ausgeschaltet ({origin}).",
+      "wuAccessDisabled": "Windows Update ist per Richtlinie ({origin}) für Benutzer und für Windows selbst ausgeschaltet: Updates kommen nur über Octofleet (oder ein anderes Tool).",
       "serviceDisabled": "Der Windows Update-Dienst (wuauserv) ist deaktiviert.",
       "wsusWithoutUrl": "'WSUS-Server verwenden' ist an, aber kein WSUS-Server gesetzt ({origin}).",
       "wsusWithoutStatusServer": "Ein WSUS-Server ist ohne Statistikserver gesetzt: WSUS erhält von diesem Knoten keine Installationsberichte.",

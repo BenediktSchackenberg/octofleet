@@ -28,7 +28,7 @@ test('a failed update search keeps the list and shows the error', async ({ page,
   await page.evaluate(() => localStorage.setItem('locale', 'en'));
   await page.reload({ waitUntil: 'domcontentloaded' });
   const panel = page.getByRole('tabpanel');
-  await expect(panel.getByText('Last update search:')).toBeVisible();
+  await expect(panel.getByText('Last search by Octofleet:')).toBeVisible();
   await expect(panel.getByText('Failed', { exact: true })).toBeVisible();
   await expect(panel.getByText('via WSUS https://wsus.example:8531')).toBeVisible();
   await expect(panel.getByText('0x8024401C: WSUS not reachable')).toBeVisible();

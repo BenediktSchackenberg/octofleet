@@ -2175,7 +2175,7 @@
     "ageMinutes": "hace {count} min",
     "ageHours": "hace {count} h",
     "ageDays": "hace {count} días",
-    "last": "Última búsqueda de actualizaciones:",
+    "last": "Última búsqueda de Octofleet:",
     "sourceWsus": "mediante WSUS {server}",
     "sourceWindowsUpdate": "mediante Windows Update",
     "updates": "Actualizaciones pendientes: {count}",
@@ -3763,8 +3763,8 @@
     "componentsAvailable": "Disponibles",
     "componentsMissing": "Faltan",
     "notificationLevel": "Nivel de notificación",
-    "lastSearch": "Última búsqueda correcta",
-    "lastInstall": "Última instalación correcta",
+    "lastSearch": "Última búsqueda correcta (Windows, Octofleet u otra herramienta)",
+    "lastInstall": "Última instalación correcta (Windows, Octofleet u otra herramienta)",
     "never": "Nunca",
     "clientServices": "Servicios",
     "serviceState": "{state}, inicio {startType}",
@@ -3943,7 +3943,7 @@
       },
       "disableWindowsUpdateAccess": {
         "0": "Permitido",
-        "1": "Desactivado - sin conexión a Windows Update"
+        "1": "Desactivado - ni los usuarios ni Windows reciben actualizaciones; las instalaciones de Octofleet siguen funcionando"
       },
       "setDisableUxWuAccess": {
         "0": "Permitido",
@@ -3998,7 +3998,7 @@
       "autoUpdatesOff": "Las actualizaciones automáticas están desactivadas por directiva ({origin}): el nodo no instala nada por sí mismo.",
       "autoUpdatesOffLocal": "Las actualizaciones automáticas están desactivadas en el nodo (ninguna directiva lo define): el nodo no instala nada por sí mismo.",
       "componentsMissing": "Faltan en el nodo los componentes de Windows Update que necesita la actualización automática, o no se pueden usar.",
-      "wuAccessDisabled": "El acceso a Windows Update está desactivado por directiva ({origin}).",
+      "wuAccessDisabled": "Windows Update está desactivado para los usuarios y para Windows por directiva ({origin}): las actualizaciones solo llegan a través de Octofleet (u otra herramienta).",
       "serviceDisabled": "El servicio Windows Update (wuauserv) está deshabilitado.",
       "wsusWithoutUrl": "'Usar el servidor WSUS' está activado, pero no hay ningún servidor WSUS definido ({origin}).",
       "wsusWithoutStatusServer": "Hay un servidor WSUS sin servidor de estadísticas: WSUS no recibe informes de instalación de este nodo.",
