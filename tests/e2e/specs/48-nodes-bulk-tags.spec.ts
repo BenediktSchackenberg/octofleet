@@ -66,6 +66,7 @@ test('bulk: tag and group the shown nodes, then rename and delete the tag', asyn
   }).toBe('#a855f7');
   await renamed.getByRole('link', { name: '2' }).click();
   // by the tag's id: the link survives the rename; the chip shows the current name
+  const after = await (await request.get(`${API_URL}/api/v1/tags`, { headers })).json();
   const renamedId = after.tags.find((x: { name: string }) => x.name === `${tagName}-renamed`).id;
   await expect(page).toHaveURL(new RegExp(`/nodes\\?tag=${renamedId}$`));
   await expect(page.getByRole('link', { name: `${prefix}-1` })).toBeVisible();
