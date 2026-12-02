@@ -180,14 +180,14 @@ async def export_compliance(format: str = "json", db: asyncpg.Pool = Depends(get
 VULNERABILITY_EXPORT_SQL = """
     SELECT v.cve_id, v.software_name, v.software_version,
            v.severity, v.cvss_score, v.description, v.published_date,
-           (SELECT COUNT(DISTINCT s.node_id) 
-            FROM software_current s 
-            WHERE s.name ILIKE v.software_name 
+           (SELECT COUNT(DISTINCT s.node_id)
+            FROM software_current s
+            WHERE s.name ILIKE v.software_name
             AND s.version = v.software_version) as affected_nodes,
            (SELECT STRING_AGG(DISTINCT n.hostname, ', ' ORDER BY n.hostname)
-            FROM software_current s 
+            FROM software_current s
             JOIN nodes n ON n.id = s.node_id
-            WHERE s.name ILIKE v.software_name 
+            WHERE s.name ILIKE v.software_name
             AND s.version = v.software_version
             LIMIT 5) as node_list
     FROM verified_vulnerabilities v
