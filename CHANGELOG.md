@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **Windows agent: local administrators on a localized Windows.** The agent asked WMI for the members of a group named *Administrators*; on a German (*Administratoren*), French or other localized Windows that group does not exist under that name, so the node reported no local administrators - and no error. The group is now found by its well-known SID (S-1-5-32-544) and its members are read through `NetLocalGroupGetMembers` (no WMI), each with its SID; the built-in Administrator and Domain Admins are recognized by their RID (500, 512) instead of their English names. Needs the Windows agent from this release.
+- **Vulnerabilities: node links and the node's Vulnerabilities tab when the agent ID is not the hostname.** The fleet Vulnerabilities page (node list, its severity and max-CVSS links, the nodes of an update) linked to `/nodes/<hostname>`, but node pages find a node by its UUID or agent ID - a node registered as `app` on host `srv-app-01` opened *Node not found*. The links now use the node's UUID. The node's Vulnerabilities tab, its scan and its scan history (`/api/v1/vulnerabilities/node/{node}`, `.../groups`, `POST /api/v1/vulnerabilities/scan?node=`, `GET /api/v1/vulnerabilities/scans?node=`) took a UUID or hostname only and answered 404 for the agent ID, which is what the nodes list links to; they now take all three - each by its index (the old `id::text = $1` read every row of `nodes`), the agent ID before a repeated hostname.
 
 ## [0.9.1] - 2026-11-30
 

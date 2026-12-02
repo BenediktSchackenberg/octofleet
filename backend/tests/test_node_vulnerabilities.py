@@ -120,3 +120,43 @@ class ListTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FindNodeTest(unittest.TestCase):
+    """Node pages and links pass a UUID, an agent node_id or a hostname - the agent ID can differ from
+    the hostname, so all three must resolve, each with an indexed lookup."""
+
+    class Conn:
+        def __init__(self, by_uuid=None, by_name=None):
+            self.by_uuid, self.by_name, self.queries = by_uuid, by_name, []
+
+        async def fetchrow(self, query, *args):
+            self.queries.append((query, args))
+            return self.by_uuid if query == vulnerability.FIND_NODE_BY_UUID_SQL else self.by_name
+
+    def test_uuid_is_looked_up_by_primary_key(self):
+        conn = self.Conn(by_uuid=NODE)
+        self.assertIs(asyncio.run(vulnerability.find_node(conn, str(NODE["id"]))), NODE)
+        self.assertEqual(conn.queries, [(vulnerability.FIND_NODE_BY_UUID_SQL, (NODE["id"],))])
+
+    def test_agent_id_or_hostname_uses_the_name_lookup(self):
+        for ref in ("app", "app-server-01"):
+            conn = self.Conn(by_name=NODE)
+            self.assertIs(asyncio.run(vulnerability.find_node(conn, ref)), NODE)
+            self.assertEqual(conn.queries, [(vulnerability.FIND_NODE_BY_NAME_SQL, (ref,))])
+
+    def test_uuid_shaped_name_falls_back_to_the_name_lookup(self):
+        ref = str(uuid4())
+        conn = self.Conn(by_name=NODE)
+        self.assertIs(asyncio.run(vulnerability.find_node(conn, ref)), NODE)
+        self.assertEqual([q for q, _ in conn.queries],
+                         [vulnerability.FIND_NODE_BY_UUID_SQL, vulnerability.FIND_NODE_BY_NAME_SQL])
+
+    def test_unknown_node_is_none(self):
+        self.assertIsNone(asyncio.run(vulnerability.find_node(self.Conn(), "no-such-node")))
+
+    def test_lookups_use_the_indexes(self):
+        """id::text = $1 would read every row of nodes; the agent ID wins over a repeated hostname."""
+        for sql in (vulnerability.FIND_NODE_BY_UUID_SQL, vulnerability.FIND_NODE_BY_NAME_SQL):
+            self.assertNotIn("::text", sql)
+        self.assertIn("ORDER BY (node_id = $1) DESC", vulnerability.FIND_NODE_BY_NAME_SQL)

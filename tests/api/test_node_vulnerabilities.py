@@ -1,4 +1,4 @@
-"""Vulnerabilities of one node: by id or hostname, with total count and an optional limit, and grouped by update."""
+"""Vulnerabilities of one node: by id, agent ID or hostname, with total count and an optional limit, and grouped by update."""
 import os
 import uuid
 
@@ -11,23 +11,37 @@ HEADERS = {"X-API-Key": API_KEY or "", "Authorization": f"Bearer {os.getenv('TES
 
 
 @pytest.fixture(scope="module")
-def node():
-    """A node registered like an agent; returns (hostname, node uuid)."""
+def registered():
+    """A node registered like an agent whose agent ID is not its hostname (as on real fleets, e.g.
+    agent ID "app" on host "srv-app-01"); returns (hostname, node uuid, agent ID)."""
     assert API_KEY, "INVENTORY_API_KEY must be set"
-    hostname = f"node-vulns-test-{uuid.uuid4().hex[:8]}"
+    suffix = uuid.uuid4().hex[:8]
+    hostname, agent_id = f"node-vulns-test-{suffix}", f"vulns-agent-{suffix}"
     r = requests.post(f"{API_URL}/api/v1/inventory/full", headers=HEADERS, timeout=30,
-                      json={"hostname": hostname, "nodeId": hostname,
+                      json={"hostname": hostname, "nodeId": agent_id,
                             "hardware": {"cpu": {"name": "Test CPU", "cores": 2}, "ram": {"totalGB": 4}}})
     assert r.status_code == 200, r.text
-    r = requests.get(f"{API_URL}/api/v1/nodes/{hostname}", headers=HEADERS, timeout=10)
+    r = requests.get(f"{API_URL}/api/v1/nodes/{agent_id}", headers=HEADERS, timeout=10)
     assert r.status_code == 200, r.text
-    return hostname, r.json()["id"]
+    assert r.json()["hostname"] == hostname
+    return hostname, r.json()["id"], agent_id
 
 
-@pytest.mark.parametrize("by", ["hostname", "id"])
-def test_node_vulnerabilities_by_hostname_or_id(node, by):
+@pytest.fixture(scope="module")
+def node(registered):
+    """(hostname, node uuid) of the registered node."""
+    return registered[:2]
+
+
+def node_ref(registered, by):
+    hostname, node_id, agent_id = registered
+    return {"hostname": hostname, "id": node_id, "agent_id": agent_id}[by]
+
+
+@pytest.mark.parametrize("by", ["hostname", "id", "agent_id"])
+def test_node_vulnerabilities_by_hostname_id_or_agent_id(registered, node, by):
     hostname, node_id = node
-    ref = hostname if by == "hostname" else node_id
+    ref = node_ref(registered, by)
     r = requests.get(f"{API_URL}/api/v1/vulnerabilities/node/{ref}", headers=HEADERS, timeout=10)
     assert r.status_code == 200, r.text
     body = r.json()
@@ -45,15 +59,23 @@ def test_limit_keeps_the_total_count(node):
     assert body["count"] >= len(body["vulnerabilities"])
 
 
+@pytest.mark.parametrize("by", ["hostname", "id", "agent_id"])
+def test_scan_history_by_hostname_id_or_agent_id(registered, by):
+    """The node page lists its scans with ?node= - opened from the nodes list, that is the agent ID."""
+    r = requests.get(f"{API_URL}/api/v1/vulnerabilities/scans", params={"node": node_ref(registered, by)},
+                     headers=HEADERS, timeout=10)
+    assert r.status_code == 200, r.text
+
+
 def test_unknown_node_is_404():
     r = requests.get(f"{API_URL}/api/v1/vulnerabilities/node/no-such-node-{uuid.uuid4().hex[:8]}", headers=HEADERS, timeout=10)
     assert r.status_code == 404, r.text
 
 
-@pytest.mark.parametrize("by", ["hostname", "id"])
-def test_groups_by_hostname_or_id(node, by):
+@pytest.mark.parametrize("by", ["hostname", "id", "agent_id"])
+def test_groups_by_hostname_id_or_agent_id(registered, node, by):
     hostname, node_id = node
-    ref = hostname if by == "hostname" else node_id
+    ref = node_ref(registered, by)
     r = requests.get(f"{API_URL}/api/v1/vulnerabilities/node/{ref}/groups", headers=HEADERS, timeout=10)
     assert r.status_code == 200, r.text
     body = r.json()
