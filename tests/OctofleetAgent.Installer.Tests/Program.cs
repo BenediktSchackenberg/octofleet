@@ -84,6 +84,17 @@ internal static class Program
         Assert((string)escaped["InventoryApiKey"] == "a\"b\\c" && (string)escaped["DisplayName"] == "Büro \"3\"",
             "quotes, backslashes and umlauts are written as valid JSON");
 
+        // The properties reach WriteConfigFile whole: ";" and "=" inside a value are escaped by CustomActionData
+        // (the former SetProperty template cut DISPLAY_NAME="MSI test; room 2" to "MSI test" - seen on a VM)
+        var props = new Dictionary<string, string> {
+            ["SERVER_URL"] = "https://octofleet.example.com/a;b", ["API_KEY"] = "k=1;2", ["DISPLAY_NAME"] = "MSI test; room 2",
+            ["PUSH_INTERVAL"] = "", ["CONFIGDIR"] = @"C:\ProgramData\Octofleet\" };
+        var passed = new WixToolset.Dtf.WindowsInstaller.CustomActionData(
+            OctofleetAgent.Installer.CustomActions.CustomActions.BuildData(n => props.ContainsKey(n) ? props[n] : null).ToString());
+        Assert(props.All(p => passed[p.Key] == p.Value), "every property reaches the deferred action unchanged, with ; and = in values");
+        Assert(OctofleetAgent.Installer.CustomActions.CustomActions.BuildData(n => null)["DISPLAY_NAME"] == "",
+            "an unset property is passed as empty, not missing");
+
         // The custom action must run on Windows without .NET 3.5 (Windows 11, Server 2025 as delivered): its
         // CustomAction.config names the 4.0 runtime and the project packs it (released MSIs up to 0.9.2 failed with
         // 1603, "Failed to get requested CLR info. Error code 0x80131700")
