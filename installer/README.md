@@ -8,6 +8,9 @@ Requirements: Windows 10/11 or Windows Server 2016 and later, 64-bit. The instal
 
 ## Silent install
 
+The MSI has no setup dialog. A double-click installs the agent without `SERVER_URL` and `API_KEY`: no configuration is written and the agent connects to no server. Always pass the properties.
+
+
 Run as Administrator (or from a deployment tool, which runs as SYSTEM):
 
 ```powershell
