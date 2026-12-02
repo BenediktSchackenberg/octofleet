@@ -569,7 +569,8 @@ export default function PatchExplorerPage() {
 
     const data = await apiClient.post<{ deploymentId: string; jobId: string; message: string }>(
       '/patches/explorer/deploy',
-      { name: deployName || 'Patch Explorer Deployment', reboot_policy: rebootPolicy, updates: items }
+      { name: deployName || 'Patch Explorer Deployment', reboot_policy: rebootPolicy, updates: items },
+      { camelCase: true }  // deployment_id -> deploymentId (the progress stream needs it)
     );
     setDeploying(false);
     if (data) {

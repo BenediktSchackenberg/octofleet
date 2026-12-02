@@ -5,11 +5,17 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft, ArrowRight, Shield, CheckCircle } from 'lucide-react';
+import { useI18n } from "@/lib/i18n-context";
 
 interface PatchItem { id: string; kb_id: string; title: string; severity: string; is_approved: boolean; }
-interface Ring { id: string; name: string; description: string; }
+interface Ring { id: string; name: string; description: string; node_group_id: string | null; }
+/** The server's answer to a dry run: how many Windows nodes the target reaches */
+interface Preview { node_count: number; skipped: number; }
+// The whole fleet is a choice of its own, never the default (and needs a confirmation naming the count)
+const ALL_NODES = '__all__';
 
 export default function NewDeploymentPage() {
+  const { t } = useI18n();
   const router = useRouter();
   const [step, setStep] = useState(1);
   const [patches, setPatches] = useState<PatchItem[]>([]);
@@ -19,6 +25,9 @@ export default function NewDeploymentPage() {
   const [name, setName] = useState('');
   const [rebootPolicy, setRebootPolicy] = useState('no_reboot');
   const [creating, setCreating] = useState(false);
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [confirmAll, setConfirmAll] = useState(false);
 
   const getToken = () => localStorage.getItem('token');
 
@@ -38,17 +47,36 @@ export default function NewDeploymentPage() {
     setSelectedPatches(prev => prev.includes(id) ? prev.filter(p => p !== id) : [...prev, id]);
   };
 
+  const allNodes = selectedRing === ALL_NODES;
+  const body = () => ({
+    name, patches: selectedPatches, reboot_policy: rebootPolicy,
+    ...(allNodes ? { all_nodes: true, expected_node_count: preview?.node_count } : { ring_id: selectedRing }),
+  });
+
+  // Step 3 shows how many nodes the deployment reaches - the server counts them (dry run), and refuses
+  // there already what it would refuse on create (no group, not approved)
+  const loadPreview = async () => {
+    setPreview(null); setPreviewError(null); setConfirmAll(false);
+    const res = await apiClient.request<Preview>(`/patches/deployments`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, showErrorToast: false,
+      body: JSON.stringify({ ...body(), expected_node_count: undefined, dry_run: true }),
+    });
+    if (res.ok && res.data) setPreview(res.data);
+    else setPreviewError(res.error || t("patchDeployment.previewFailed"));
+  };
+
   const create = async () => {
     if (creating) return; // prevent double-click
     setCreating(true);
     try {
-      const res = await apiClient.post<{ id: string }>(`/patches/deployments`, { name, patches: selectedPatches, ring_id: selectedRing || null, reboot_policy: rebootPolicy });
+      const res = await apiClient.post<{ id: string }>(`/patches/deployments`, body());
       const id = (res as any)?.data?.id || (res as any)?.id;
       if (id) {
         router.push(`/patches/deployments/${id}`);
       } else {
-        // Fallback: go to deployments list
-        router.push(`/patches?tab=deployments`);
+        // refused (the toast says why, e.g. not approved or the fleet changed): stay, count again
+        setCreating(false);
+        void loadPreview();
       }
     } catch {
       setCreating(false);
@@ -107,12 +135,18 @@ export default function NewDeploymentPage() {
               className="w-full px-3 py-2 bg-card border border-border rounded-lg text-foreground" />
           </div>
           <div>
-            <label className="block text-sm font-medium text-foreground mb-1">Deployment Ring (optional)</label>
-            <select value={selectedRing} onChange={e => setSelectedRing(e.target.value)}
+            <label htmlFor="deployment-target" className="block text-sm font-medium text-foreground mb-1">{t("patchDeployment.target")}</label>
+            <select id="deployment-target" value={selectedRing} onChange={e => setSelectedRing(e.target.value)}
               className="w-full px-3 py-2 bg-card border border-border rounded-lg text-foreground">
-              <option value="">All Nodes</option>
-              {rings.map(r => <option key={r.id} value={r.id}>{r.name}{r.description ? ` - ${r.description}` : ''}</option>)}
+              <option value="" disabled>{t("patchDeployment.chooseTarget")}</option>
+              {rings.map(r => (
+                <option key={r.id} value={r.id} disabled={!r.node_group_id}>
+                  {r.node_group_id ? `${r.name}${r.description ? ` - ${r.description}` : ''}` : t("patchDeployment.ringWithoutGroup", { name: r.name })}
+                </option>
+              ))}
+              <option value={ALL_NODES}>{t("patchDeployment.allNodes")}</option>
             </select>
+            <p className="mt-1 text-xs text-muted-foreground">{t("patchDeployment.targetHint")}</p>
           </div>
           <div>
             <label className="block text-sm font-medium text-foreground mb-1">Reboot Policy</label>
@@ -126,7 +160,7 @@ export default function NewDeploymentPage() {
           </div>
           <div className="flex justify-between">
             <button onClick={() => setStep(1)} className="px-4 py-2 bg-muted text-foreground rounded-lg">Back</button>
-            <button disabled={!name} onClick={() => setStep(3)}
+            <button disabled={!name || !selectedRing} onClick={() => { setStep(3); void loadPreview(); }}
               className="px-4 py-2 bg-cyan-600 text-white rounded-lg disabled:opacity-50 flex items-center gap-2">
               Next <ArrowRight className="h-4 w-4" />
             </button>
@@ -141,12 +175,23 @@ export default function NewDeploymentPage() {
             <h3 className="font-semibold text-foreground">Deployment Summary</h3>
             <div className="text-sm"><span className="text-muted-foreground">Name:</span> <span className="text-foreground">{name}</span></div>
             <div className="text-sm"><span className="text-muted-foreground">Patches:</span> <span className="text-foreground">{selectedPatches.length} selected</span></div>
-            <div className="text-sm"><span className="text-muted-foreground">Ring:</span> <span className="text-foreground">{rings.find(r => r.id === selectedRing)?.name || 'All Nodes'}</span></div>
+            <div className="text-sm"><span className="text-muted-foreground">{t("patchDeployment.target")}:</span> <span className="text-foreground">{allNodes ? t("patchDeployment.allNodes") : rings.find(r => r.id === selectedRing)?.name}</span></div>
+            <div className="text-sm" data-testid="deployment-node-count">
+              {preview ? <span className="text-foreground">{t("patchDeployment.nodeCount", { count: preview.node_count })}{preview.skipped ? ` ${t("patchDeployment.skipped", { count: preview.skipped })}` : ''}</span>
+                : previewError ? <span className="text-red-500">{previewError}</span>
+                : <span className="text-muted-foreground">{t("patchDeployment.counting")}</span>}
+            </div>
+            {allNodes && preview && (
+              <label className="flex items-center gap-2 text-sm text-amber-500">
+                <input type="checkbox" checked={confirmAll} onChange={e => setConfirmAll(e.target.checked)} className="rounded border-border" />
+                {t("patchDeployment.confirmAll", { count: preview.node_count })}
+              </label>
+            )}
             <div className="text-sm"><span className="text-muted-foreground">Reboot Policy:</span> <span className="text-foreground">{rebootPolicy}</span></div>
           </div>
           <div className="flex justify-between">
             <button onClick={() => setStep(2)} className="px-4 py-2 bg-muted text-foreground rounded-lg">Back</button>
-            <button onClick={create} disabled={creating}
+            <button onClick={create} disabled={creating || !preview || (allNodes && !confirmAll)}
               className="px-4 py-2 bg-green-600 text-white rounded-lg disabled:opacity-50 flex items-center gap-2">
               <CheckCircle className="h-4 w-4" /> {creating ? 'Creating...' : 'Create Deployment'}
             </button>

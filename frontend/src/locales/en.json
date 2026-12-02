@@ -347,6 +347,9 @@
       "installFailed": "Installing the updates failed",
       "timeout": "The agent has not reported back yet – the result will be under Jobs",
       "notCreated": "No job could be created (permission?)",
+      "installRefused": "The updates were not installed",
+      "approval": {"summary": "{approved} of {total} approved", "rulesLink": "Approval rules", "catalogLink": "Patch catalog", "notApproved": "Not approved yet ({count}): {items}", "approveNote": "Installing approves them for this node only - the audit log records it. Groups, rings and the fleet still need a rule or a catalog approval.", "onlyApproved": "Only the {count} approved updates are installed; the others need an approval first.", "noneApproved": "None of them is approved yet - someone who may approve updates has to approve them first.", "approveAndInstall": "Approve for this node and install", "approvedForNode": "approved for this node by {by}, {time} ({state})", "byYou": "you", "stateInstalling": "installing", "stateFailed": "installation failed", "summaryWithNode": "{approved} of {total} approved ({forNode} for this node by {by}, {time} - {state})"},
+      "searchRefused": "The update search was not started",
       "rebootRequired": "Reboot required",
       "installSelected": "Install selected ({count})",
       "installSelectedConfirmTitle": "Install the selected updates?",
@@ -1392,6 +1395,18 @@
   "sidebar": {
     "expand": "Expand sidebar",
     "collapse": "Collapse sidebar"
+  },
+  "patchDeployment": {
+    "target": "Target",
+    "chooseTarget": "Choose a deployment ring …",
+    "ringWithoutGroup": "{name} (no group - assign one to the ring first)",
+    "allNodes": "All Windows nodes",
+    "targetHint": "Only Windows nodes are targeted. A ring without a group cannot be used; all nodes is a choice of its own and asks for a confirmation.",
+    "nodeCount": "Installs on {count} Windows nodes.",
+    "skipped": "{count} other nodes of the target are skipped (not Windows).",
+    "counting": "Counting the nodes …",
+    "previewFailed": "The target could not be checked",
+    "confirmAll": "Yes, install on all {count} Windows nodes of the fleet"
   },
   "routes": {
     "node": "Node {name}",

@@ -32,6 +32,8 @@ export interface AvailableUpdate {
   discovered_at: string | null;
   /** A Microsoft Defender signature update: offered several times a day, installed by Defender itself */
   definition: boolean;
+  /** Approved for installation by the patch catalog (Operate -> Patches) */
+  approved?: boolean;
 }
 
 /** The updates the node's last successful update search found (Windows), reloaded on `refreshKey` */

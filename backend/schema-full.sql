@@ -2098,14 +2098,17 @@ CREATE INDEX IF NOT EXISTS idx_patch_deploy_status ON patch_deployments(status);
 CREATE TABLE IF NOT EXISTS patch_deployment_results (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     deployment_id UUID NOT NULL REFERENCES patch_deployments(id) ON DELETE CASCADE,
-    node_id TEXT NOT NULL,
+    -- the node's UUID; legacy_node_id: an older text value no node could be found for (upgrade)
+    node_id UUID,
     patch_id UUID REFERENCES patch_catalog(id),
     status TEXT DEFAULT 'pending' CHECK (status IN ('pending','downloading','installing','installed','failed','excluded')),
     started_at TIMESTAMPTZ,
     completed_at TIMESTAMPTZ,
     error_message TEXT,
     reboot_required BOOLEAN DEFAULT false,
-    rebooted_at TIMESTAMPTZ
+    rebooted_at TIMESTAMPTZ,
+    legacy_node_id TEXT,
+    CONSTRAINT patch_deployment_results_node_check CHECK (node_id IS NOT NULL OR legacy_node_id IS NOT NULL)
 );
 CREATE INDEX IF NOT EXISTS idx_pdr_deployment ON patch_deployment_results(deployment_id);
 CREATE INDEX IF NOT EXISTS idx_pdr_node ON patch_deployment_results(node_id);

@@ -11,6 +11,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
 from starlette.responses import StreamingResponse
 
+import agent_wait
+import patch_approval
 from auth import require_permission, require_user_permission
 from dependencies import get_pool, require_permission_or_query
 from node_ref import node_uuid as resolve_node_uuid
@@ -286,82 +288,95 @@ class DeployRequest(BaseModel):
     reboot_policy: str = "no_reboot"
     name: str = "Patch Explorer Deployment"
 
+MAX_DEPLOY_UPDATES = 5000
+MAX_DEPLOY_NODES = 500
+EXPLORER_REBOOT_POLICIES = ("no_reboot", "schedule", "force", "user_choice")
+
+
 @router.post("/api/v1/patches/explorer/deploy", dependencies=[Depends(require_user_permission("packages:deploy"))])
 async def explorer_deploy(data: DeployRequest, request: Request):
+    """Install the chosen updates of the chosen nodes: one patch_install job per node with its KB IDs.
+    A KB comes from the node's available update (`update_id`), else from `kb_id`; every KB must be
+    approved in the patch catalog (409 with the ones that are not, patch_approval) - the same rule as
+    every other install path."""
     user = getattr(request.state, "user", None)
     username = user.get("username", "system") if user else "system"
+    if not data.updates or len(data.updates) > MAX_DEPLOY_UPDATES:
+        raise HTTPException(status_code=400, detail=f"updates: 1-{MAX_DEPLOY_UPDATES} entries")
+    if data.reboot_policy not in EXPLORER_REBOOT_POLICIES:
+        raise HTTPException(status_code=400, detail=f"reboot_policy: one of {', '.join(EXPLORER_REBOOT_POLICIES)}")
+    if not data.name.strip() or len(data.name) > 200:
+        raise HTTPException(status_code=400, detail="name: 1-200 characters")
+    try:
+        node_ids = list(dict.fromkeys(str(_uuid.UUID(u.node_id)) for u in data.updates))
+    except ValueError:
+        raise HTTPException(status_code=400, detail="node_id: the node's UUID") from None
+    if len(node_ids) > MAX_DEPLOY_NODES:
+        raise HTTPException(status_code=400, detail=f"at most {MAX_DEPLOY_NODES} nodes per deployment")
 
     async with get_pool().acquire() as conn:
         async with conn.transaction():
-            # Create deployment
+            known = {str(r["id"]) for r in await conn.fetch(
+                "SELECT id FROM nodes WHERE id = ANY($1::uuid[])", node_ids)}
+            unknown = [n for n in node_ids if n not in known]
+            if unknown:
+                raise HTTPException(status_code=400, detail=f"Unknown nodes: {', '.join(unknown[:5])}")
+            # The KB of each (node, update) from the node's own update list - one query for all
+            rows = await conn.fetch("""
+                SELECT u.node_id::text AS node_id, u.id, u.kb_id FROM node_available_updates u
+                  JOIN unnest($1::uuid[], $2::text[]) AS r(node_id, update_id)
+                    ON u.node_id = r.node_id AND u.id = r.update_id
+                 WHERE u.kb_id IS NOT NULL AND u.kb_id <> ''
+            """, [str(_uuid.UUID(u.node_id)) for u in data.updates], [u.update_id for u in data.updates])
+            stored = {(r["node_id"], r["id"]): r["kb_id"] for r in rows}
+            per_node: dict = {n: [] for n in node_ids}
+            no_kb = []
+            for u in data.updates:
+                nid = str(_uuid.UUID(u.node_id))
+                kb = stored.get((nid, u.update_id)) or (u.kb_id or "").strip()
+                if not kb:
+                    no_kb.append(u.update_id)
+                elif kb not in per_node[nid]:
+                    per_node[nid].append(kb)
+            if no_kb:
+                raise HTTPException(status_code=400, detail=(
+                    f"Updates without a KB ID cannot be installed through Windows Update: {', '.join(no_kb[:5])}"))
+            all_kbs = list(dict.fromkeys(kb for kbs in per_node.values() for kb in kbs))
+            await patch_approval.require_approved_kbs(conn, all_kbs)
+            # the approved catalog entry per KB: the results' patch_id, so job results update them
+            catalog = {r["kb_id"]: r["id"] for r in await conn.fetch("""
+                SELECT DISTINCT ON (kb_id) kb_id, id FROM patch_catalog
+                 WHERE kb_id = ANY($1::text[]) AND is_approved AND NOT COALESCE(is_excluded, false)
+                 ORDER BY kb_id, approved_at DESC NULLS LAST""", all_kbs)}
+
             dep = await conn.fetchrow("""
                 INSERT INTO patch_deployments (name, patches, reboot_policy, created_by)
-                VALUES ($1, '{}'::uuid[], $2, $3) RETURNING *
-            """, data.name, data.reboot_policy, username)
+                VALUES ($1, $2::uuid[], $3, $4) RETURNING *
+            """, data.name.strip(), list(dict.fromkeys(catalog.values())), data.reboot_policy, username)
             deployment_id = dep["id"]
-
-            # Collect unique node IDs
-            node_ids = list({u.node_id for u in data.updates})
-
-            # Create deployment results
-            for u in data.updates:
-                # patch_id is UUID - use a dummy from patch_catalog or NULL workaround
-                # Since our updates may not map to patch_catalog, store update info in deployment results
-                await conn.execute("""
-                    INSERT INTO patch_deployment_results (deployment_id, node_id, patch_id, status)
-                    VALUES ($1, $2, NULL, 'pending')
-                """, deployment_id, u.node_id)
-
-            # Resolve KB IDs from node_available_updates table
-            update_ids = [u.update_id for u in data.updates]
-            kb_rows = await conn.fetch("""
-                SELECT DISTINCT kb_id FROM node_available_updates
-                WHERE id = ANY($1::text[]) AND kb_id IS NOT NULL AND kb_id != ''
-            """, update_ids)
-            kb_ids = [r["kb_id"] for r in kb_rows]
-
-            # Also use kb_ids directly from request as fallback
-            for u in data.updates:
-                if u.kb_id and u.kb_id not in kb_ids:
-                    kb_ids.append(u.kb_id)
-
-            # Create one job per node (agent expects kb_ids per job)
-            job_ids = []
-            for nid in node_ids:
-                job_uuid = _uuid.uuid4()
-                node_updates = [u for u in data.updates if u.node_id == nid]
-                node_kb_ids = []
-                for u in node_updates:
-                    if u.kb_id:
-                        node_kb_ids.append(u.kb_id)
-                # Resolve from DB if not in request
-                if not node_kb_ids:
-                    nk_rows = await conn.fetch("""
-                        SELECT DISTINCT kb_id FROM node_available_updates
-                        WHERE id = ANY($1::text[]) AND kb_id IS NOT NULL AND kb_id != ''
-                    """, [u.update_id for u in node_updates])
-                    node_kb_ids = [r["kb_id"] for r in nk_rows]
-
-                await conn.execute("""
-                    INSERT INTO jobs (id, name, description, target_type, command_type, command_data, created_by)
-                    VALUES ($1, $2, $3, 'device', 'patch_install', $4::jsonb, $5)
-                """, job_uuid, data.name,
-                    f"Patch Explorer: {len(node_kb_ids)} updates for {nid}",
-                    json.dumps({"kb_ids": node_kb_ids, "reboot_policy": data.reboot_policy,
-                                "deployment_id": str(deployment_id)}),
-                    username)
-
-
-                # Resolve node UUID for job_instances
-                await conn.execute("""
-                    INSERT INTO job_instances (id, job_id, node_id, status, queued_at)
-                    VALUES (gen_random_uuid(), $1, $2::uuid, 'pending', NOW())
-                """, job_uuid, nid)
-                job_ids.append(str(job_uuid))
-
-            return {"deployment_id": str(deployment_id), "job_ids": job_ids,
-                    "message": f"Deployment created with {len(data.updates)} updates on {len(node_ids)} nodes",
-                    "updates_count": len(data.updates), "nodes_count": len(node_ids)}
+            pairs = [(n, catalog[kb]) for n, kbs in per_node.items() for kb in kbs]
+            await conn.execute("""
+                INSERT INTO patch_deployment_results (deployment_id, node_id, patch_id, status)
+                SELECT $1, n, p, 'pending' FROM unnest($2::uuid[], $3::uuid[]) AS t(n, p)
+            """, deployment_id, [p[0] for p in pairs], [p[1] for p in pairs])
+            # One job per node (the agent expects the node's KB IDs), set-based
+            job_ids = [_uuid.uuid4() for _ in node_ids]
+            await conn.execute("""
+                INSERT INTO jobs (id, name, description, target_type, target_id, command_type, command_data, created_by)
+                SELECT j, $1, d, 'device', n, 'patch_install', c::jsonb, $2
+                  FROM unnest($3::uuid[], $4::uuid[], $5::text[], $6::text[]) AS t(j, n, d, c)
+            """, data.name.strip(), username, job_ids, node_ids,
+                [f"Patch Explorer: {len(per_node[n])} updates" for n in node_ids],
+                [json.dumps({"kb_ids": per_node[n], "reboot_policy": data.reboot_policy,
+                             "deployment_id": str(deployment_id)}) for n in node_ids])
+            await conn.execute("""
+                INSERT INTO job_instances (id, job_id, node_id, status, queued_at)
+                SELECT gen_random_uuid(), j, n, 'pending', NOW() FROM unnest($1::uuid[], $2::uuid[]) AS t(j, n)
+            """, job_ids, node_ids)
+    agent_wait.notify(node_ids, "jobs")
+    return {"deployment_id": str(deployment_id), "job_ids": [str(j) for j in job_ids],
+            "message": f"Deployment created with {len(all_kbs)} updates on {len(node_ids)} nodes",
+            "updates_count": len(data.updates), "nodes_count": len(node_ids)}
 
 
 # ---------------------------------------------------------------------------
@@ -447,18 +462,11 @@ async def explorer_deployment_status(deployment_id: str):
             return {"error": "Deployment not found"}
 
         results = await conn.fetch("""
-            SELECT pdr.node_id, pdr.status, pdr.started_at, pdr.completed_at, pdr.error_message,
-                   n.hostname
+            SELECT COALESCE(pdr.node_id::text, pdr.legacy_node_id) AS node_id, pdr.status, pdr.started_at,
+                   pdr.completed_at, pdr.error_message, n.hostname
             FROM patch_deployment_results pdr
-            LEFT JOIN nodes n ON n.id::text = pdr.node_id
+            LEFT JOIN nodes n ON n.id = pdr.node_id
             WHERE pdr.deployment_id = $1::uuid
-        """, deployment_id)
-
-        # Check associated job status
-        job = await conn.fetchrow("""
-            SELECT j.id, j.status FROM jobs j
-            WHERE j.command_data::jsonb->>'deployment_id' = $1
-            ORDER BY j.created_at DESC LIMIT 1
         """, deployment_id)
 
         total = len(results)
@@ -467,10 +475,8 @@ async def explorer_deployment_status(deployment_id: str):
         pending = total - completed - failed
 
         overall = "completed" if pending == 0 and failed == 0 else "failed" if pending == 0 and failed > 0 else "running" if completed > 0 or failed > 0 else "pending"
-        if job and job["status"]:
-            js = job["status"].lower()
-            if js in ("completed", "failed"):
-                overall = js
+        # (jobs has no status column - the status read here made this route fail; the job results
+        # update the per-node rows above)
 
         return {
             "deployment_id": deployment_id,
@@ -599,10 +605,10 @@ async def deploy_stream(deployment_id: str):
                         return
 
                     results = await conn.fetch("""
-                        SELECT pdr.node_id, pdr.status, pdr.started_at, pdr.completed_at,
-                               pdr.error_message, n.hostname
+                        SELECT COALESCE(pdr.node_id::text, pdr.legacy_node_id) AS node_id, pdr.status,
+                               pdr.started_at, pdr.completed_at, pdr.error_message, n.hostname
                         FROM patch_deployment_results pdr
-                        LEFT JOIN nodes n ON n.id::text = pdr.node_id
+                        LEFT JOIN nodes n ON n.id = pdr.node_id
                         WHERE pdr.deployment_id = $1::uuid
                     """, deployment_id)
 
@@ -697,7 +703,7 @@ async def verify_deployment(deployment_id: str, request: Request):
         # Get nodes from deployment results
         results = await conn.fetch("""
             SELECT DISTINCT pdr.node_id FROM patch_deployment_results pdr
-            WHERE pdr.deployment_id = $1::uuid
+            WHERE pdr.deployment_id = $1::uuid AND pdr.node_id IS NOT NULL
         """, deployment_id)
         node_ids = [r["node_id"] for r in results]
 
@@ -747,10 +753,10 @@ async def deployment_history(limit: int = Query(50, le=200), offset: int = Query
     async with get_pool().acquire() as conn:
         deps = await conn.fetch("""
             SELECT pd.id, pd.name, pd.reboot_policy, pd.created_by, pd.created_at,
-                   COUNT(pdr.node_id) AS node_count,
-                   COUNT(pdr.node_id) FILTER (WHERE pdr.status IN ('installed', 'completed')) AS completed_count,
-                   COUNT(pdr.node_id) FILTER (WHERE pdr.status = 'failed') AS failed_count,
-                   COUNT(pdr.node_id) FILTER (WHERE pdr.status = 'pending') AS pending_count
+                   COUNT(pdr.id) AS node_count,
+                   COUNT(pdr.id) FILTER (WHERE pdr.status IN ('installed', 'completed')) AS completed_count,
+                   COUNT(pdr.id) FILTER (WHERE pdr.status = 'failed') AS failed_count,
+                   COUNT(pdr.id) FILTER (WHERE pdr.status = 'pending') AS pending_count
             FROM patch_deployments pd
             LEFT JOIN patch_deployment_results pdr ON pdr.deployment_id = pd.id
             GROUP BY pd.id

@@ -347,6 +347,9 @@
       "installFailed": "Die Installation der Updates ist fehlgeschlagen",
       "timeout": "Der Agent hat sich noch nicht zurückgemeldet – das Ergebnis erscheint unter Jobs",
       "notCreated": "Es konnte kein Job erstellt werden (Berechtigung?)",
+      "installRefused": "Die Updates wurden nicht installiert",
+      "approval": {"summary": "{approved} von {total} freigegeben", "rulesLink": "Freigaberegeln", "catalogLink": "Patch-Katalog", "notApproved": "Noch nicht freigegeben ({count}): {items}", "approveNote": "Mit der Installation werden sie nur für diesen Node freigegeben - das Audit-Log hält es fest. Gruppen, Ringe und die Flotte brauchen weiter eine Regel oder eine Katalogfreigabe.", "onlyApproved": "Nur die {count} freigegebenen Updates werden installiert; die anderen brauchen zuerst eine Freigabe.", "noneApproved": "Keines davon ist freigegeben - jemand, der Updates freigeben darf, muss sie zuerst freigeben.", "approveAndInstall": "Für diesen Node freigeben und installieren", "approvedForNode": "für diesen Node freigegeben von {by}, {time} ({state})", "byYou": "dir", "stateInstalling": "wird installiert", "stateFailed": "Installation fehlgeschlagen", "summaryWithNode": "{approved} von {total} freigegeben ({forNode} für diesen Node von {by}, {time} - {state})"},
+      "searchRefused": "Die Update-Suche wurde nicht gestartet",
       "rebootRequired": "Neustart erforderlich",
       "installSelected": "Ausgewählte installieren ({count})",
       "installSelectedConfirmTitle": "Ausgewählte Updates installieren?",
@@ -1392,6 +1395,18 @@
   "sidebar": {
     "expand": "Seitenleiste ausklappen",
     "collapse": "Seitenleiste einklappen"
+  },
+  "patchDeployment": {
+    "target": "Ziel",
+    "chooseTarget": "Bereitstellungsring wählen …",
+    "ringWithoutGroup": "{name} (keine Gruppe - dem Ring zuerst eine zuweisen)",
+    "allNodes": "Alle Windows-Nodes",
+    "targetHint": "Nur Windows-Nodes sind Ziel. Ein Ring ohne Gruppe kann nicht verwendet werden; alle Nodes ist eine eigene Wahl und braucht eine Bestätigung.",
+    "nodeCount": "Installiert auf {count} Windows-Nodes.",
+    "skipped": "{count} weitere Nodes des Ziels werden übersprungen (kein Windows).",
+    "counting": "Nodes werden gezählt …",
+    "previewFailed": "Das Ziel konnte nicht geprüft werden",
+    "confirmAll": "Ja, auf allen {count} Windows-Nodes der Flotte installieren"
   },
   "routes": {
     "node": "Node {name}",

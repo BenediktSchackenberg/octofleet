@@ -347,6 +347,9 @@
       "installFailed": "La instalación de las actualizaciones ha fallado",
       "timeout": "El agente aún no ha respondido: el resultado aparecerá en Trabajos",
       "notCreated": "No se pudo crear el trabajo (¿permiso?)",
+      "installRefused": "Las actualizaciones no se instalaron",
+      "approval": {"summary": "{approved} de {total} aprobadas", "rulesLink": "Reglas de aprobación", "catalogLink": "Catálogo de parches", "notApproved": "Aún no aprobadas ({count}): {items}", "approveNote": "Al instalarlas se aprueban solo para este nodo - el registro de auditoría lo guarda. Los grupos, anillos y la flota siguen necesitando una regla o una aprobación en el catálogo.", "onlyApproved": "Solo se instalan las {count} actualizaciones aprobadas; las demás necesitan primero una aprobación.", "noneApproved": "Ninguna está aprobada todavía - alguien con permiso para aprobar actualizaciones debe aprobarlas primero.", "approveAndInstall": "Aprobar para este nodo e instalar", "approvedForNode": "aprobadas para este nodo por {by}, {time} ({state})", "byYou": "ti", "stateInstalling": "instalando", "stateFailed": "instalación fallida", "summaryWithNode": "{approved} de {total} aprobadas ({forNode} para este nodo por {by}, {time} - {state})"},
+      "searchRefused": "La búsqueda de actualizaciones no se inició",
       "rebootRequired": "Reinicio necesario",
       "installSelected": "Instalar seleccionadas ({count})",
       "installSelectedConfirmTitle": "¿Instalar las actualizaciones seleccionadas?",
@@ -1392,6 +1395,18 @@
   "sidebar": {
     "expand": "Expandir barra lateral",
     "collapse": "Contraer barra lateral"
+  },
+  "patchDeployment": {
+    "target": "Destino",
+    "chooseTarget": "Elija un anillo de implementación …",
+    "ringWithoutGroup": "{name} (sin grupo - asigne uno al anillo primero)",
+    "allNodes": "Todos los nodos Windows",
+    "targetHint": "Solo se usan nodos Windows. Un anillo sin grupo no se puede usar; todos los nodos es una opción propia y pide una confirmación.",
+    "nodeCount": "Se instala en {count} nodos Windows.",
+    "skipped": "Se omiten {count} nodos más del destino (no son Windows).",
+    "counting": "Contando los nodos …",
+    "previewFailed": "No se pudo comprobar el destino",
+    "confirmAll": "Sí, instalar en los {count} nodos Windows de la flota"
   },
   "routes": {
     "node": "Nodo {name}",

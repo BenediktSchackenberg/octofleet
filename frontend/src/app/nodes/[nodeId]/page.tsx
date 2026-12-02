@@ -23,8 +23,8 @@ import { NodeLaps } from "@/components/node-laps";
 import { PatchScanStatus, usePatchScan } from "@/components/patch-scan-status";
 import { AvailableUpdates, UpdateRebootBadge, relevantUpdateCount, useAvailableUpdates } from "@/components/available-updates";
 import { RebootButton, useNodeRebootStatus } from "@/components/reboot-dialog";
-import { UpdateActions } from "@/components/node-update-actions";
-import { UPDATE_COLS, installedUpdateType, type RebootBehavior, latestInstallEntry } from "@/lib/update-tables";
+import { UpdateActions, useLinuxApprovedPackages } from "@/components/node-update-actions";
+import { UPDATE_COLS, installedUpdateType, resultVariant, type RebootBehavior, latestInstallEntry } from "@/lib/update-tables";
 import {
   Activity, ArrowLeft, Bug, CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Cog, Copy, Cpu, Crown, Download, Ellipsis, FolderTree, HeartPulse, History, LayoutDashboard, LoaderCircle, MemoryStick, Monitor, Network, Package, Play, ScrollText, Shield, SquareChevronRight, SquareTerminal, Tag, Trash2,
 } from "lucide-react";
@@ -469,6 +469,8 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
   // updates), red if the last update search failed
   const patchScan = usePatchScan(nodeId, updateSearchKey);
   const availableUpdates = useAvailableUpdates(nodeId, updateSearchKey);
+  // Linux: which pending updates the approval rules approve (the Updates tab says it before an install)
+  const linuxApproved = useLinuxApprovedPackages(node ? String(node.id) : undefined, updateSearchKey);
   // pacman installs all updates at once (Arch supports no partial upgrades): no package selection
   const canSelectPackages = hasPermission("jobs:create") && linuxUpdates?.packageManager !== "pacman";
   // Phased updates (Ubuntu releases them to a share of machines; apt holds them back here for now)
@@ -1101,6 +1103,8 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                     rebootBehavior={Object.fromEntries((availableUpdates ?? []).filter((u) => u.kb_id)
                       .map((u) => [u.kb_id as string, (u.reboot_behavior ?? "unknown") as RebootBehavior]))}
                     rebootPending={patchScan?.reboot_pending === true}
+                    approvedIds={availableUpdates ? availableUpdates.filter((u) => u.kb_id && u.approved).map((u) => u.kb_id as string) : undefined}
+                    canApprove={hasPermission("packages:write")}
                     selected={selectedKbs}
                     onChanged={async () => { await refreshInventory(); setSelectedKbs([]); setUpdateSearchKey((k) => k + 1); }} />
                 ) : undefined} />
@@ -1114,6 +1118,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                     allIds={installablePackages}
                     rebootBehavior={Object.fromEntries((linuxUpdates.updates ?? []).map((p) => [p.name, p.reboot_behavior ?? "unknown"]))}
                     rebootPending={linuxUpdates.rebootRequired === true}
+                    approvedIds={linuxApproved} canApprove={hasPermission("packages:write")}
                     onChanged={async () => { await refreshInventory(); setSelectedPackages([]); setUpdateSearchKey((k) => k + 1); }} />
                 ) : undefined}>
               {/* one line of facts: package manager and security updates, a reboot the node waits for */}

@@ -14,8 +14,9 @@ import agent_wait
 import alert_notify
 import job_failures
 import job_results
+import patch_approval
 from auth import CurrentUser, require_permission, require_user_permission
-from dependencies import get_db, not_found, sanitize_for_postgres, verify_api_key
+from dependencies import get_db, log_audit, not_found, sanitize_for_postgres, verify_api_key
 from json_columns import decode_json
 from node_ref import node_uuid as resolve_node_uuid
 
@@ -456,6 +457,7 @@ async def create_job(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db),
     priority = job_int(data, "priority", 5, 0)
     timeout_seconds = job_int(data, "timeoutSeconds", 300, 1)
     scheduled_at, expires_at = job_time(data, "scheduledAt"), job_time(data, "expiresAt")
+    command_data = data.get("commandData")
     async with db.acquire() as conn:
         if target_type == "device" and target_id:
             # pages pass the node's UUID; scripts and older callers its agent ID or hostname
@@ -468,13 +470,22 @@ async def create_job(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db),
                 target_id = str(uuid.UUID(str(target_id)))
             except ValueError:
                 raise HTTPException(status_code=400, detail="targetId: a group UUID") from None
+        approved_for_node: list = []
+        if data.get("commandType") == "patch_install":
+            # Updates are installed only when approved - as on every other install path (patch_approval) -
+            # and by users who may deploy updates there (packages:deploy), not with jobs:create alone
+            if not _user.has_permission("packages:deploy"):
+                raise HTTPException(status_code=403, detail="Permission denied: packages:deploy")
+            command_data, approved_for_node = await patch_approval.checked_install_payload(
+                conn, command_data, target_id if target_type == "device" else None,
+                can_approve=_user.has_permission("packages:write"))
         job_uuid = uuid.uuid4()
         await conn.execute("""
             INSERT INTO jobs (id, name, description, target_type, target_id, target_tag, command_type, command_data,
                               priority, scheduled_at, expires_at, timeout_seconds, created_by)
             VALUES ($1, $2, $3, $4, $5::uuid, $6, $7, $8::jsonb, $9, $10, $11, $12, $13)
         """, job_uuid, data.get("name"), data.get("description"), target_type, target_id,
-            target_tag if target_type == "tag" else None, data.get("commandType"), json.dumps(data.get("commandData")),
+            target_tag if target_type == "tag" else None, data.get("commandType"), json.dumps(command_data),
             priority, scheduled_at, expires_at, timeout_seconds, "api")
 
         # Create job_instances for target nodes
@@ -503,6 +514,11 @@ async def create_job(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db),
             """, job_uuid, nid)
         agent_wait.notify(node_ids, "jobs")
 
+        if approved_for_node:
+            # one node, by hand: the installation approved what the catalog / the rules did not
+            await log_audit(conn, uuid.UUID(_user.id) if _user.id != "system" else None, "patch.approved_for_node",
+                            "node", str(node_ids[0]) if node_ids else None,
+                            {"job_id": str(job_uuid), "count": len(approved_for_node), "updates": approved_for_node[:200]})
         return {"id": str(job_uuid), "status": "created", "instances": len(node_ids)}
 
 @router.delete("/jobs/{job_id}")
