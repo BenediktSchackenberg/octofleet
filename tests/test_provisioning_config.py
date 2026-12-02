@@ -21,6 +21,9 @@ from provisioning_config import ENV_NAMES, ProvisioningConfig, export_environmen
 from routers import provisioning, provisioning_iso, provisioning_settings
 from routers.provisioning_linux_boot import generate_grub_entry, generate_linux_boot_script
 from routers import provisioning_vm
+from provisioning_tokens import token_for_task
+import password_policy
+import logging_config
 
 
 class Database:
@@ -28,7 +31,7 @@ class Database:
         self.value = None
         self.author = None
         self.statements = []
-        self.task = {"id": "test-task", "os_type": "linux", "os_version": "24.04",
+        self.task = {"id": "test-task", "status": "pending", "os_type": "linux", "os_version": "24.04",
                      "hostname": "test-client", "wim_path": "/images/windows/install.wim",
                      "wim_index": 1, "ipxe_template": "#!ipxe\nset pxe ${PXE_SERVER}\nset api ${API_SERVER}\n${IMAGE_PATH}"}
 
@@ -81,7 +84,7 @@ def test_save_reload_and_boot_use_same_configuration(application, config):
         assert client.put("/api/v1/provisioning/config", json=config.model_dump()).status_code == 200
         assert db.author == "test-admin"
         assert client.get("/api/v1/provisioning/config").json() == config.model_dump()
-        response = asyncio.run(provisioning.get_pxe_script("00:11:22:33:44:55", db))
+        response = asyncio.run(provisioning.get_pxe_script("00:11:22:33:44:55", token_for_task("test-task"), db))
         script = response.body.decode()
         assert "https://pxe.branch.test:9443/boot/" not in script  # iPXE uses the base variable
         assert "set pxe-server https://pxe.branch.test:9443/boot" in script
@@ -167,7 +170,8 @@ def test_readonly_and_anonymous_users_cannot_save_or_export(application, config)
 def test_generic_settings_cannot_bypass_validation():
     # Load the real legacy handlers without starting main.py and its schedulers.
     source = ast.parse((ROOT / "backend/main.py").read_text(encoding="utf-8"))
-    namespace = {"HTTPException": HTTPException, "Body": Body, "SETTINGS_KEY": "provisioning"}
+    namespace = {"HTTPException": HTTPException, "Body": Body, "SETTINGS_KEY": "provisioning",
+                 "password_policy": password_policy, "logging_config": logging_config}
     for name in ("get_setting", "update_setting", "delete_setting"):
         func = next(node for node in source.body if isinstance(node, ast.AsyncFunctionDef) and node.name == name)
         func.decorator_list = []
@@ -180,7 +184,7 @@ def test_generic_settings_cannot_bypass_validation():
 def test_missing_boot_configuration_does_not_advance_task_state():
     db = Database()
     with pytest.raises(HTTPException) as error:
-        asyncio.run(provisioning.get_pxe_script("00:11:22:33:44:55", db))
+        asyncio.run(provisioning.get_pxe_script("00:11:22:33:44:55", token_for_task("test-task"), db))
     assert error.value.status_code == 503
     assert db.statements == []
 
@@ -189,7 +193,7 @@ def test_windows_template_uses_saved_urls(config):
     db = Database()
     db.value = config.model_dump_json()
     db.task["os_type"] = "windows"
-    script = asyncio.run(provisioning.get_pxe_script("00:11:22:33:44:55", db)).body.decode()
+    script = asyncio.run(provisioning.get_pxe_script("00:11:22:33:44:55", token_for_task("test-task"), db)).body.decode()
     assert "set pxe https://pxe.branch.test:9443/boot" in script
     assert "set api https://api.branch.test" in script
 
@@ -199,7 +203,7 @@ def test_invalid_image_version_does_not_advance_task(config):
     db.value = config.model_dump_json()
     db.task["os_version"] = "../../etc"
     with pytest.raises(HTTPException):
-        asyncio.run(provisioning.get_pxe_script("00:11:22:33:44:55", db))
+        asyncio.run(provisioning.get_pxe_script("00:11:22:33:44:55", token_for_task("test-task"), db))
     assert db.statements == []
 
 
@@ -239,18 +243,20 @@ def test_generated_vm_job_uses_configured_or_task_storage(config, windows, expli
 
 @pytest.mark.parametrize("variant", ["v2", "v3", "v4"])
 def test_linux_template_variants(config, variant):
-    script = generate_linux_boot_script("24.04", "test-client", "00:11:22:33:44:55", variant=variant, config=config)
+    script = generate_linux_boot_script("24.04", "test-client", "00:11:22:33:44:55", variant=variant, config=config, token="example-task-token")
     assert "set nfs-path /exports/linux-24.04" in script
     assert "set nfs-server nfs.branch.test" in script
     assert "set pxe-server https://pxe.branch.test:9443/boot" in script
     assert "${pxe-server}" in script  # retain runtime iPXE variables
+    assert "/autoinstall/00-11-22-33-44-55/example-task-token/" in script
 
 
 def test_grub_uses_configured_scheme_port_and_base_path(config):
-    script = generate_grub_entry("24.04", "test-client", "00:11:22:33:44:55", config=config)
+    script = generate_grub_entry("24.04", "test-client", "00:11:22:33:44:55", config=config, token="example-task-token")
     assert "(https,pxe.branch.test:9443)/boot/ubuntu-live/24.04" in script
     assert "nfsroot=nfs.branch.test:/exports/linux-24.04" in script
     assert "https://pxe.branch.test:9443/boot/autoinstall/" in script
+    assert "/autoinstall/00-11-22-33-44-55/example-task-token/" in script
 
 
 def test_version_cannot_escape_the_nfs_root(config):

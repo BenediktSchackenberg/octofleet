@@ -8,11 +8,10 @@ autoinstall:
   identity:
     hostname: ${HOSTNAME}
     username: octofleet
-    # Password: octofleet (change in production!)
-    password: "$6$rounds=4096$salt$iqcgL5FX/a5Zq8e8Vz7x3FJsYJNBjrNhZNpzNgS1XHnWz/vZF8PUy3gH8rN5X3bN7qY4fJ5nM2kP9sL1hT6wK."
+    password: "!"
   ssh:
-    install-server: true
-    allow-pw: true
+    install-server: false
+    allow-pw: false
   storage:
     layout:
       name: lvm
@@ -21,6 +20,7 @@ autoinstall:
     - jq
     - net-tools
   late-commands:
+    - curtin in-target --target=/target -- passwd -l octofleet
     # E19-09: Install Octofleet Linux Agent
     - curtin in-target --target=/target -- mkdir -p /opt/octofleet-agent
     - |
@@ -28,8 +28,8 @@ autoinstall:
       #!/bin/bash
       # Octofleet Linux Agent Installer (Autoinstall)
       
-      API_URL="${API_URL:-http://192.168.0.5:8080}"
-      API_KEY="${API_KEY:-octofleet-inventory-dev-key}"
+      : "${API_URL:?Set API_URL for the agent installer}"
+      : "${API_KEY:?Set API_KEY for the agent installer}"
       
       mkdir -p /opt/octofleet-agent
       cd /opt/octofleet-agent

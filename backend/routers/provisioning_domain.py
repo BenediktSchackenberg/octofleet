@@ -4,6 +4,7 @@ Supports offline (djoin) and online domain join methods
 """
 
 import base64
+import re
 from typing import Optional
 
 # PowerShell script to generate offline domain join blob
@@ -226,7 +227,8 @@ def generate_autounattend(
     djoin_blob: Optional[str] = None,
     install_agent: bool = True,
     agent_api_url: str = "",
-    custom_scripts: list = None
+    custom_scripts: list = None,
+    provisioning_token: str = "",
 ) -> str:
     """
     Generate a complete Autounattend.xml for Windows deployment
@@ -276,11 +278,14 @@ def generate_autounattend(
         </SynchronousCommand>'''
             command_order += 1
     
-    # Callback to Octofleet when done
-    first_logon_commands += f'''
+    # Omit the callback unless the answer file has a task-specific credential.
+    if provisioning_token:
+        if not re.fullmatch(r"[0-9a-f]{64}", provisioning_token):
+            raise ValueError("Invalid provisioning task token")
+        first_logon_commands += f'''
         <SynchronousCommand wcm:action="add">
           <Order>{command_order}</Order>
-          <CommandLine>powershell.exe -ExecutionPolicy Bypass -Command "Invoke-RestMethod -Method POST -Uri '{agent_api_url}/api/v1/pxe/callback' -ContentType 'application/json' -Body (ConvertTo-Json @{{hostname='%COMPUTERNAME%';step='oobe_complete';message='First logon completed'}})"</CommandLine>
+          <CommandLine>powershell.exe -ExecutionPolicy Bypass -Command "Invoke-RestMethod -Method POST -Uri '{agent_api_url}/api/v1/pxe/callback' -Headers @{{'X-Provisioning-Token'='{provisioning_token}'}} -ContentType 'application/json' -Body (ConvertTo-Json @{{hostname='%COMPUTERNAME%';step='oobe_complete';message='First logon completed'}})"</CommandLine>
           <Description>Notify Octofleet of completion</Description>
         </SynchronousCommand>'''
     

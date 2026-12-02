@@ -18,7 +18,7 @@ from dependencies import _permissions_for_scopes, verify_api_key
 from main import app
 
 # The names of the dependencies that check a permission or an API key scope
-PERMISSION_CHECKS = {"permission_checker", "scope_checker", "checker"}
+PERMISSION_CHECKS = {"permission_checker", "scope_checker", "checker", "require_provisioning_token"}
 
 # Any signed-in user, for their own account only
 OWN_ACCOUNT_ROUTES = {

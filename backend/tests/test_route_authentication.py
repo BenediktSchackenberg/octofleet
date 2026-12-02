@@ -13,19 +13,14 @@ from auth import CurrentUser, get_current_user
 from dependencies import verify_api_key
 from main import app
 
-AUTH_DEPENDENCIES = {"verify_api_key", "verify_api_key_or_query", "require_auth", "permission_checker", "scope_checker"}
+AUTH_DEPENDENCIES = {"verify_api_key", "verify_api_key_or_query", "require_auth", "permission_checker", "scope_checker", "require_provisioning_token"}
 
-# Open on purpose. Machine callbacks during provisioning have no agent key yet – a per-task token
-# would be the next step; auth/setup only works while no user exists; registration creates pending
-# nodes that need approval.
+# Setup only works while no user exists; registration creates pending nodes that need approval.
 OPEN_BY_DESIGN = {
     ("POST", "/api/v1/auth/login"),
     ("POST", "/api/v1/auth/setup"),
     ("POST", "/api/v1/nodes/register"),
     ("POST", "/api/v1/discovered-systems/register"),
-    ("POST", "/api/v1/pxe/callback"),
-    ("POST", "/api/v1/provisioning/tasks/{mac}/status"),
-    ("POST", "/api/v1/provisioning/tasks/{task_id}/events"),
 }
 
 ID = "00000000-0000-0000-0000-000000000000"

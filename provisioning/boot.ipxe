@@ -21,7 +21,7 @@ echo
 # Versuche MAC-spezifisches Boot-Script zu laden
 :check_config
 echo Checking for provisioning task...
-chain ${pxe-server}/api/v1/pxe/${mac:hexhyp} && goto boot_done ||
+chain ${pxe-server}/api/v1/pxe/${mac:hexhyp}?token=${provisioning-token} && goto boot_done ||
 
 # Kein Task gefunden - zeige Menü
 :menu

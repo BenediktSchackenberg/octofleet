@@ -12,6 +12,14 @@ See [Provisioning configuration](PROVISIONING-CONFIGURATION.md) for required pat
 
 Point the existing DHCP server at the PXE host and select `undionly.kpxe` (BIOS) or `ipxe.efi` (UEFI). ProxyDHCP is optional and must be configured explicitly in the menu. The examples below illustrate a network layout; replace their example addresses with your configuration.
 
+## Protected task boot
+
+Each provisioning task has a task-specific credential. An operator with `nodes:write` can reveal its **protected boot URL** with the eye button in the Provisioning queue or through `GET /api/v1/provisioning/tasks/{task_id}/bootstrap`. Assign that URL to the intended machine in your iPXE/DHCP configuration, or `chain` it from the iPXE shell. The generic `boot.ipxe` also accepts an iPXE variable named `provisioning-token` and uses it when chaining the MAC-specific script. Booting solely by MAC no longer starts a task.
+
+The Ubuntu NoCloud URL in the protected boot script carries the token through to `user-data` and `meta-data`. WinPE and installer status callbacks must send `X-Provisioning-Token: <token>` on `POST /api/v1/provisioning/tasks/{mac}/status`, `POST /api/v1/provisioning/tasks/{task_id}/events`, and `POST /api/v1/pxe/callback`. Windows iPXE templates may use `${PROVISIONING_TOKEN}` to pass it to their scripts. The token stops working when the task completes or fails. Keep boot URLs private and use HTTPS for the PXE/API path; installer command lines and upstream proxies can otherwise expose them.
+
+Ubuntu autoinstall locks the local `octofleet` password and disables SSH password login. Set public keys under **Settings → Provisioning → Ubuntu SSH-Schlüssel** before provisioning if you need SSH access. The SSH server is installed only when keys are configured; key-authenticated operators can use passwordless `sudo`. Existing machines installed with the old shared password need their password changed or their account locked separately.
+
 ## Architecture Overview
 
 ```
@@ -31,7 +39,7 @@ PXE Client (BIOS/UEFI)
 
 1. **New machine boots** → DHCP tells it where the PXE server is
 2. **iPXE loads** via TFTP → shows boot menu
-3. **Auto-provision mode**: iPXE queries Octofleet API by MAC address
+3. **Auto-provision mode**: iPXE presents the task boot token and MAC address to the Octofleet API
 4. If a **provisioning task** exists for that MAC → boots the assigned template
 5. If no task → shows manual menu (select OS interactively)
 6. **Octofleet tracks** progress via provisioning events API

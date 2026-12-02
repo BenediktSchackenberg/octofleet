@@ -137,6 +137,7 @@ from routers.provisioning import pxe_router
 # E7: Alerting imports
 # E19: Provisioning imports
 from routers.provisioning import router as provisioning_router
+from provisioning_tokens import require_provisioning_token, verify_provisioning_token
 from routers.provisioning_iso import iso_router as provisioning_iso_router
 from routers.provisioning_settings import router as provisioning_settings_router
 from routers.provisioning_vm import vm_router as provisioning_vm_router
@@ -411,7 +412,7 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
     # The traceback follows from uvicorn (Starlette re-raises after this answer); this line names the request
-    logging_config.log.error("Unhandled %s on %s %s: %s", type(exc).__name__, request.method, request.url.path,
+    logging_config.log.error("Unhandled %s on %s %s: %s", type(exc).__name__, request.method, logging_config.safe_path(request.url.path),
                              str(exc)[:300])
     return JSONResponse(
         status_code=500,
@@ -3629,7 +3630,9 @@ class TaskEventCreate(BaseModel):
 
 
 @app.post("/api/v1/provisioning/tasks/{task_id}/events", tags=["Provisioning"])
-async def create_task_event(task_id: str, event: TaskEventCreate, db: asyncpg.Pool = Depends(get_db)):
+async def create_task_event(task_id: str, event: TaskEventCreate,
+                            token: str = Depends(require_provisioning_token),
+                            db: asyncpg.Pool = Depends(get_db)):
     """
     Receive status callback from provisioning client.
     Called by WinPE/installer scripts during deployment.
@@ -3638,6 +3641,7 @@ async def create_task_event(task_id: str, event: TaskEventCreate, db: asyncpg.Po
     task = await db.fetchrow("SELECT id, status FROM provisioning_tasks WHERE id = $1", task_id)
     if not task:
         raise not_found("Task not found")
+    verify_provisioning_token(task, token)
     
     # Map event to task status
     event_to_status = {
@@ -4143,7 +4147,8 @@ async def get_linux_agent():
         headers={"Content-Disposition": "attachment; filename=agent.sh"}
     )
 
-@app.get("/api/v1/provisioning/autoinstall/{hostname}", tags=["Provisioning"])
+@app.get("/api/v1/provisioning/autoinstall/{hostname}", tags=["Provisioning"],
+         dependencies=[Depends(require_user_permission("nodes:write"))])
 async def get_autoinstall_config(
     hostname: str,
     api_url: Optional[str] = None,
@@ -4161,6 +4166,12 @@ async def get_autoinstall_config(
             raise ValueError("API URL is required")
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
+    ssh_keys = infrastructure.ubuntu_ssh_authorized_keys
+    ssh_keys_yaml = "\n" + "\n".join(f"      - {json.dumps(key)}" for key in ssh_keys) if ssh_keys else "[]"
+    sudo_late_command = (
+        "    - curtin in-target --target=/target -- sh -c 'echo \"octofleet ALL=(ALL) NOPASSWD:ALL\" > /etc/sudoers.d/90-octofleet && chmod 0440 /etc/sudoers.d/90-octofleet'\n"
+        if ssh_keys else ""
+    )
     
     template = """#cloud-config
 autoinstall:
@@ -4171,10 +4182,11 @@ autoinstall:
   identity:
     hostname: {hostname}
     username: octofleet
-    password: "$6$rounds=4096$salt$iqcgL5FX/a5Zq8e8Vz7x3FJsYJNBjrNhZNpzNgS1XHnWz/vZF8PUy3gH8rN5X3bN7qY4fJ5nM2kP9sL1hT6wK."
+    password: "!"
   ssh:
-    install-server: true
-    allow-pw: true
+    install-server: {ssh_server}
+    authorized-keys: {ssh_keys_yaml}
+    allow-pw: false
   storage:
     layout:
       name: lvm
@@ -4183,6 +4195,8 @@ autoinstall:
     - jq
     - net-tools
   late-commands:
+    - curtin in-target --target=/target -- passwd -l octofleet
+{sudo_late_command}
     - curtin in-target --target=/target -- mkdir -p /opt/octofleet-agent
     - |
       curl -fsSL "{api_url}/api/v1/provisioning/linux-agent" -o /target/opt/octofleet-agent/agent.sh
@@ -4213,7 +4227,10 @@ autoinstall:
     config = template.format(
         hostname=hostname,
         api_url=api_url,
-        api_key=api_key
+        api_key=api_key,
+        ssh_server=str(bool(ssh_keys)).lower(),
+        ssh_keys_yaml=ssh_keys_yaml,
+        sudo_late_command=sudo_late_command,
     )
     
     from fastapi.responses import PlainTextResponse

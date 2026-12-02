@@ -24,7 +24,7 @@ echo =============================================
 echo
 
 echo Loading kernel with arguments...
-kernel ${{pxe-server}}/ubuntu-live/{version}/casper/vmlinuz boot=casper netboot=nfs nfsroot=${{nfs-server}}:${{nfs-path}},tcp,vers=3 ip=dhcp BOOTIF=01-${{mac:hexhyp}} autoinstall ds=nocloud-net;s=${{pxe-server}}/autoinstall/{mac_safe}/ --- || goto failed
+kernel ${{pxe-server}}/ubuntu-live/{version}/casper/vmlinuz boot=casper netboot=nfs nfsroot=${{nfs-server}}:${{nfs-path}},tcp,vers=3 ip=dhcp BOOTIF=01-${{mac:hexhyp}} autoinstall ds=nocloud-net;s=${{pxe-server}}/autoinstall/{mac_safe}/{token}/ --- || goto failed
 
 echo Loading initrd...
 initrd ${{pxe-server}}/ubuntu-live/{version}/casper/initrd || goto failed
@@ -60,7 +60,7 @@ echo Loading kernel...
 kernel ${{pxe-server}}/ubuntu-live/{version}/casper/vmlinuz || goto failed
 
 echo Setting kernel arguments...
-imgargs vmlinuz boot=casper netboot=nfs nfsroot=${{nfs-server}}:${{nfs-path}},tcp,vers=3 ip=dhcp BOOTIF=01-${{mac:hexhyp}} autoinstall ds=nocloud-net;s=${{pxe-server}}/autoinstall/{mac_safe}/ ---
+imgargs vmlinuz boot=casper netboot=nfs nfsroot=${{nfs-server}}:${{nfs-path}},tcp,vers=3 ip=dhcp BOOTIF=01-${{mac:hexhyp}} autoinstall ds=nocloud-net;s=${{pxe-server}}/autoinstall/{mac_safe}/{token}/ ---
 
 echo Loading initrd...
 initrd ${{pxe-server}}/ubuntu-live/{version}/casper/initrd || goto failed
@@ -96,7 +96,7 @@ echo Loading initrd...
 initrd --name initrd ${{pxe-server}}/ubuntu-live/{version}/casper/initrd || goto failed
 
 echo Loading kernel with arguments...
-kernel ${{pxe-server}}/ubuntu-live/{version}/casper/vmlinuz initrd=initrd boot=casper netboot=nfs nfsroot=${{nfs-server}}:${{nfs-path}},tcp,vers=3 ip=dhcp BOOTIF=01-${{mac:hexhyp}} autoinstall ds=nocloud-net;s=${{pxe-server}}/autoinstall/{mac_safe}/ --- || goto failed
+kernel ${{pxe-server}}/ubuntu-live/{version}/casper/vmlinuz initrd=initrd boot=casper netboot=nfs nfsroot=${{nfs-server}}:${{nfs-path}},tcp,vers=3 ip=dhcp BOOTIF=01-${{mac:hexhyp}} autoinstall ds=nocloud-net;s=${{pxe-server}}/autoinstall/{mac_safe}/{token}/ --- || goto failed
 
 echo
 echo Booting with NFS: ${{nfs-server}}:${{nfs-path}}
@@ -119,7 +119,7 @@ menuentry "Octofleet - {hostname} (Ubuntu {version})" {{
         nfsroot={nfs_server}:{nfs_path},tcp,vers=3 \\
         ip=dhcp \\
         autoinstall \\
-        ds=nocloud-net;s={pxe_server}/autoinstall/{mac_safe}/ \\
+        ds=nocloud-net;s={pxe_server}/autoinstall/{mac_safe}/{token}/ \\
         ---
     
     echo "Loading initrd..."
@@ -141,7 +141,8 @@ def generate_linux_boot_script(
     mac: str,
     pxe_server: str = "",
     variant: str = "v2",
-    config: ProvisioningConfig | None = None
+    config: ProvisioningConfig | None = None,
+    token: str = "",
 ) -> str:
     """Generate iPXE boot script for Ubuntu NFS boot.
     
@@ -152,6 +153,8 @@ def generate_linux_boot_script(
         pxe_server: PXE server URL
         variant: Which iPXE syntax to use (v2, v3, v4)
     """
+    if not token:
+        raise ValueError("A provisioning task token is required")
     config = config or ProvisioningConfig(**environment_values())
     config.require("nfs_server")
     pxe_server = pxe_server or config.pxe_server_url
@@ -171,6 +174,7 @@ def generate_linux_boot_script(
         version=version,
         hostname=hostname,
         mac_safe=mac_safe,
+        token=token,
         pxe_server=pxe_server,
         nfs_server=config.nfs_host,
         nfs_path=config.nfs_path(version),
@@ -182,9 +186,12 @@ def generate_grub_entry(
     hostname: str,
     mac: str,
     pxe_server: str = "",
-    config: ProvisioningConfig | None = None
+    config: ProvisioningConfig | None = None,
+    token: str = "",
 ) -> str:
     """Generate GRUB menu entry for Ubuntu NFS boot."""
+    if not token:
+        raise ValueError("A provisioning task token is required")
     config = config or ProvisioningConfig(**environment_values())
     config.require("nfs_server")
     pxe_server = pxe_server or config.pxe_server_url
@@ -196,6 +203,7 @@ def generate_grub_entry(
         version=version,
         hostname=hostname,
         mac_safe=mac_safe,
+        token=token,
         pxe_server=pxe_server,
         grub_server=f"({urlsplit(pxe_server).scheme},{urlsplit(pxe_server).netloc}){urlsplit(pxe_server).path}",
         nfs_server=config.nfs_host,

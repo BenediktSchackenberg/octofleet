@@ -1,6 +1,7 @@
 "use client";
 import { useTabParam } from "@/hooks/useTabParam";
 import { apiClient } from "@/lib/api-client";
+import { useAuth } from "@/lib/auth-context";
 
 import { useState, useEffect } from "react";
 import {
@@ -583,6 +584,8 @@ function NewJobModal({
 }
 
 export default function ProvisioningPage() {
+  const { hasPermission } = useAuth();
+  const canRevealBootUrl = hasPermission("nodes:write");
   const [showNewJob, setShowNewJob] = useState(false);
   const [activeTab, setActiveTab] = useTabParam<"queue" | "templates" | "images">("queue", ["queue", "templates", "images"]);
   const [tasks, setTasks] = useState<ProvisioningTask[]>([]);
@@ -590,6 +593,7 @@ export default function ProvisioningPage() {
   const [templates, setTemplates] = useState<ProvisioningTemplate[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [bootstrap, setBootstrap] = useState<{ taskId: string; bootUrl: string } | null>(null);
 
   // Fetch data from API
   const loadData = async () => {
@@ -604,6 +608,7 @@ export default function ProvisioningPage() {
       setTasks(tasksData);
       setImages(imagesData);
       setTemplates(templatesData);
+      setBootstrap(current => current && tasksData.some(task => task.id === current.taskId && task.status !== "completed" && task.status !== "failed") ? current : null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load data");
     } finally {
@@ -622,9 +627,23 @@ export default function ProvisioningPage() {
     if (!confirm("Are you sure you want to delete this task?")) return;
     try {
       await fetchApi(`/api/v1/provisioning/tasks/${taskId}`, { method: "DELETE" });
+      setBootstrap(current => current?.taskId === taskId ? null : current);
       loadData();
     } catch (err) {
       alert("Failed to delete task");
+    }
+  };
+
+  const handleShowBootstrap = async (taskId: string) => {
+    if (bootstrap?.taskId === taskId) {
+      setBootstrap(null);
+      return;
+    }
+    try {
+      const data = await fetchApi<{ boot_url: string }>(`/provisioning/tasks/${taskId}/bootstrap`);
+      setBootstrap({ taskId, bootUrl: data.boot_url });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not get boot URL");
     }
   };
 
@@ -771,9 +790,16 @@ export default function ProvisioningPage() {
 
                     {/* Actions */}
                     <div className="flex items-center gap-2">
-                      <button className="p-2 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-white transition-colors">
-                        <Eye className="h-5 w-5" />
-                      </button>
+                      {canRevealBootUrl && task.status !== "completed" && task.status !== "failed" && (
+                        <button
+                          onClick={() => handleShowBootstrap(task.id)}
+                          title="Show protected boot URL"
+                          aria-label={`Show boot URL for ${task.hostname || task.mac_address}`}
+                          className="p-2 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-white transition-colors"
+                        >
+                          <Eye className="h-5 w-5" />
+                        </button>
+                      )}
                       {task.status === "failed" && (
                         <button className="p-2 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-amber-400 transition-colors">
                           <RefreshCw className="h-5 w-5" />
@@ -787,6 +813,12 @@ export default function ProvisioningPage() {
                       </button>
                     </div>
                   </div>
+                  {bootstrap?.taskId === task.id && (
+                    <div className="mt-4 rounded-lg border border-amber-700/50 bg-amber-950/30 p-3 text-sm">
+                      <p className="text-amber-200">Protected boot URL. Give it only to this machine's PXE boot configuration.</p>
+                      <code className="mt-2 block break-all select-all text-zinc-200">{bootstrap.bootUrl}</code>
+                    </div>
+                  )}
                 </div>
               ))
             )}

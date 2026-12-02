@@ -21,6 +21,7 @@ when it is changed. The backend runs as one process; with several workers each w
 import json
 import logging
 import logging.handlers
+import re
 import os
 import queue
 import sys
@@ -262,8 +263,14 @@ class AccessLogMiddleware:
             ms = (time.perf_counter() - start) * 1000
             if should_log(status, ms):
                 client = scope.get("client")
-                access_logger.info("%s %s %d %.1f ms %s", scope.get("method", "-"), scope.get("path", "-"), status, ms,
+                access_logger.info("%s %s %d %.1f ms %s", scope.get("method", "-"), safe_path(scope.get("path", "-")), status, ms,
                                    client[0] if client else "-")
+
+
+def safe_path(path: str) -> str:
+    """Keep the route visible while hiding NoCloud's token path segment."""
+    return re.sub(r"(/api/v1/pxe/autoinstall/[^/]+/)[^/]+(?=/|$)",
+                  r"\1[redacted]", path)
 
 
 # --- Rejected requests -------------------------------------------------------------------------------
@@ -358,7 +365,7 @@ def log_rejected(request, exc, status: int = 422, now: Optional[float] = None) -
     (Expecting ',' delimiter)` when the node is not known. Never the body or the rejected values; rate-limited per node (or
     client address), route and reason. Never raises."""
     try:
-        path = request.url.path
+        path = safe_path(request.url.path)
         route = getattr(request.scope.get("route"), "path", None) or path
         body = getattr(exc, "body", None)
         node = _node_of(request, body)

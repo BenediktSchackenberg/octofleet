@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import vulnerability_cache
 from routers import patches
 
-NOW = datetime(2026, 11, 26, 12, 0, tzinfo=timezone.utc)
+NOW = datetime.now(timezone.utc)
 
 
 def row(os_family="linux", pending=0, security=0, reboot="none", search="succeeded", searched_days_ago=1, online=True):

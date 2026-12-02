@@ -28,13 +28,9 @@ PUBLIC_READ_ROUTES = {
     ("GET", "/api/v1/agent/releases/linux/latest"),
     ("GET", "/api/v1/agent/releases/linux/{filename}"),
     ("GET", "/api/v1/onboarding/install-script"),
-    # PXE boot and unattended installs: machines being installed have no credentials
+    # Generic PXE boot and agent installers contain no task secrets.
     ("GET", "/api/v1/pxe"),
-    ("GET", "/api/v1/pxe/{mac}"),
-    ("GET", "/api/v1/pxe/autoinstall/{mac}/user-data"),
-    ("GET", "/api/v1/pxe/autoinstall/{mac}/meta-data"),
     ("GET", "/api/v1/provisioning/linux-agent"),
-    ("GET", "/api/v1/provisioning/autoinstall/{hostname}"),
     # A node that registered itself polls here until an admin approves it; it has no key yet, only
     # its pending ID and the one-time registration secret, which the route checks
     # (PendingNodeRegistration.cs, pending_registration.py)

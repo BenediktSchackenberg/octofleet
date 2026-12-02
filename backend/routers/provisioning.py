@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field, validator
 
 from auth import require_permission, require_user_permission
 from provisioning_config import load_config
+from provisioning_tokens import require_provisioning_token, token_for_task, verify_provisioning_token
 
 router = APIRouter(prefix="/api/v1/provisioning", tags=["provisioning"])
 
@@ -439,8 +440,30 @@ async def delete_task(task_id: str, conn = Depends(get_db)):
         raise HTTPException(404, "Task not found")
     return {"status": "deleted"}
 
+
+@router.get("/tasks/{task_id}/bootstrap", dependencies=[Depends(require_user_permission("nodes:write"))])
+async def get_task_bootstrap(task_id: str, response: Response, conn = Depends(get_db)):
+    """Return the boot credential only to an authorized operator."""
+    task = await conn.fetchrow(
+        "SELECT id, mac_address, status FROM provisioning_tasks WHERE id = $1", task_id
+    )
+    if not task:
+        raise HTTPException(404, "Task not found")
+    if str(task["status"]) in {"completed", "failed"}:
+        raise HTTPException(403, "Provisioning task is closed")
+    config = await load_config(conn)
+    config.require("pxe_server_url")
+    token = token_for_task(task["id"])
+    mac = task["mac_address"].lower().replace(":", "-")
+    response.headers["Cache-Control"] = "no-store"
+    return {
+        "token": token,
+        "boot_url": f"{config.pxe_server_url}/api/v1/pxe/{mac}?token={token}",
+    }
+
 @router.post("/tasks/{mac}/status")
-async def update_task_status(mac: str, update: ProvisioningStatusUpdate, conn = Depends(get_db)):
+async def update_task_status(mac: str, update: ProvisioningStatusUpdate,
+                             token: str = Depends(require_provisioning_token), conn = Depends(get_db)):
     """Update provisioning task status (called by WinPE during deployment)"""
     
     # Normalize MAC
@@ -453,6 +476,7 @@ async def update_task_status(mac: str, update: ProvisioningStatusUpdate, conn = 
     )
     if not task:
         raise HTTPException(404, f"No task found for MAC {mac}")
+    verify_provisioning_token(task, token)
     
     # Update status
     progress = 0
@@ -492,7 +516,7 @@ async def update_task_status(mac: str, update: ProvisioningStatusUpdate, conn = 
 pxe_router = APIRouter(prefix="/api/v1/pxe", tags=["pxe"])
 
 @pxe_router.get("/{mac}")
-async def get_pxe_script(mac: str, conn = Depends(get_db)):
+async def get_pxe_script(mac: str, token: str = Depends(require_provisioning_token), conn = Depends(get_db)):
     """
     Generate iPXE script for a specific MAC address.
     Called by boot.ipxe to get machine-specific boot config.
@@ -517,6 +541,7 @@ async def get_pxe_script(mac: str, conn = Depends(get_db)):
             content="#!ipxe\necho No provisioning task for ${mac}\nexit\n",
             media_type="text/plain"
         )
+    verify_provisioning_token(task, token)
     
     config = await load_config(conn)
     config.require('pxe_server_url')
@@ -579,7 +604,7 @@ echo Starting Ubuntu Live with NFS root...
 echo NFS: ${{nfs-server}}:{nfs_path}
 echo
 
-imgargs vmlinuz initrd=initrd boot=casper netboot=nfs nfsroot=${{nfs-server}}:{nfs_path},tcp,vers=3 ip=dhcp autoinstall "ds=nocloud-net;s=${{pxe-server}}/autoinstall/{mac_safe}/" ---
+imgargs vmlinuz initrd=initrd boot=casper netboot=nfs nfsroot=${{nfs-server}}:{nfs_path},tcp,vers=3 ip=dhcp autoinstall "ds=nocloud-net;s=${{pxe-server}}/autoinstall/{mac_safe}/{token}/" ---
 
 boot
 
@@ -604,6 +629,7 @@ shell
     script = script.replace('${MAC}', mac_safe)
     script = script.replace('${IMAGE_PATH}', task['wim_path'])
     script = script.replace('${IMAGE_INDEX}', str(task['wim_index']))
+    script = script.replace('${PROVISIONING_TOKEN}', token)
     
     return Response(content=script, media_type="text/plain")
 
@@ -667,7 +693,8 @@ STEP_PROGRESS = {
 }
 
 @pxe_router.post("/callback")
-async def pxe_callback(request: PXECallbackRequest, conn = Depends(get_db)):
+async def pxe_callback(request: PXECallbackRequest,
+                       token: str = Depends(require_provisioning_token), conn = Depends(get_db)):
     """
     Callback endpoint for WinPE/Windows to report deployment progress.
     Called from startnet.cmd and SetupComplete.cmd
@@ -689,6 +716,7 @@ async def pxe_callback(request: PXECallbackRequest, conn = Depends(get_db)):
     
     if not task:
         return {"status": "ignored", "message": "No active task found"}
+    verify_provisioning_token(task, token)
     
     # Calculate progress
     progress = STEP_PROGRESS.get(request.step, 0)
@@ -752,8 +780,10 @@ async def pxe_callback(request: PXECallbackRequest, conn = Depends(get_db)):
     }
 
 
-@pxe_router.get("/autoinstall/{mac}/user-data")
-async def get_autoinstall_userdata(mac: str, conn = Depends(get_db)):
+@pxe_router.get("/autoinstall/{mac}/{token}/user-data")
+async def get_autoinstall_userdata(mac: str, token: str,
+                                   credential: str = Depends(require_provisioning_token),
+                                   conn = Depends(get_db)):
     """
     Generate cloud-init user-data for Ubuntu autoinstall.
     """
@@ -768,11 +798,16 @@ async def get_autoinstall_userdata(mac: str, conn = Depends(get_db)):
     
     if not task:
         raise HTTPException(404, "Task not found")
+    verify_provisioning_token(task, credential)
     
     hostname = task.get('hostname', 'ubuntu-server')
-    # SHA512 hash of "octofleet"
-    password_hash = "$6$2Y0REkDr5wNb9Wk6$jEDTFTSXQcc6pLRdS8BXEaZlkJu7.5vw00vO4c/3l0FEDPCW8/6SctvDFdI0tkimZdnTC3ncqoWzJeh934Uuv."
-    
+    config = await load_config(conn)
+    ssh_keys = config.ubuntu_ssh_authorized_keys
+    ssh_keys_yaml = "\n" + "\n".join(f"      - {json.dumps(key)}" for key in ssh_keys) if ssh_keys else "[]"
+    sudo_late_command = (
+        "    - curtin in-target --target=/target -- sh -c 'echo \"octofleet ALL=(ALL) NOPASSWD:ALL\" > /etc/sudoers.d/90-octofleet && chmod 0440 /etc/sudoers.d/90-octofleet'\n"
+        if ssh_keys else ""
+    )
     # Generate autoinstall config
     userdata = f"""#cloud-config
 autoinstall:
@@ -786,10 +821,11 @@ autoinstall:
   identity:
     hostname: {hostname}
     username: octofleet
-    password: "{password_hash}"
+    password: "!"
   ssh:
-    install-server: true
-    allow-pw: true
+    install-server: {str(bool(ssh_keys)).lower()}
+    authorized-keys: {ssh_keys_yaml}
+    allow-pw: false
   storage:
     layout:
       name: lvm
@@ -797,28 +833,33 @@ autoinstall:
   packages:
     - curl
     - wget
-    - openssh-server
     - htop
     - vim
   late-commands:
-    - curtin in-target --target=/target -- systemctl enable ssh
+    - curtin in-target --target=/target -- passwd -l octofleet
+{sudo_late_command}
 """
     
     return Response(content=userdata, media_type="text/yaml")
 
 
-@pxe_router.get("/autoinstall/{mac}/meta-data")
-async def get_autoinstall_metadata(mac: str, conn = Depends(get_db)):
+@pxe_router.get("/autoinstall/{mac}/{token}/meta-data")
+async def get_autoinstall_metadata(mac: str, token: str,
+                                   credential: str = Depends(require_provisioning_token),
+                                   conn = Depends(get_db)):
     """
     Generate cloud-init meta-data for Ubuntu autoinstall.
     """
     mac = mac.upper().replace('-', ':')
     
     task = await conn.fetchrow("""
-        SELECT hostname FROM provisioning_tasks WHERE mac_address = $1
+        SELECT id, hostname, status FROM provisioning_tasks WHERE mac_address = $1
     """, mac)
     
-    hostname = task['hostname'] if task else 'ubuntu-server'
+    if not task:
+        raise HTTPException(404, "Task not found")
+    verify_provisioning_token(task, credential)
+    hostname = task['hostname'] or 'ubuntu-server'
     
     metadata = f"""instance-id: {mac.replace(':', '')}
 local-hostname: {hostname}

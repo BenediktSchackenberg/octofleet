@@ -27,6 +27,7 @@ const sections: { title: string; description: string; fields: Field[] }[] = [
     fields: [
       { key: "nfs_server", label: "NFS-Server", help: "Hostname oder IP-Adresse des Servers, der die Live-Umgebung exportiert.", placeholder: "nfs.example.net" },
       { key: "nfs_export_path", label: "NFS-Exportpfad", help: "Absoluter Pfad auf dem NFS-Server. {version} wird beispielsweise durch 24.04 ersetzt.", placeholder: "/exports/ubuntu-{version}" },
+      { key: "ubuntu_ssh_authorized_keys", label: "Ubuntu SSH-Schlüssel", help: "Öffentliche SSH-Schlüssel, einer pro Zeile. Ohne Schlüssel bleibt SSH deaktiviert und das lokale Passwort gesperrt.", placeholder: "ssh-ed25519 AAAA... admin@example.net", type: "textarea" },
     ],
   },
   {
@@ -66,7 +67,7 @@ const sections: { title: string; description: string; fields: Field[] }[] = [
 type Configuration = Record<string, string | number | string[]>;
 type Form = Record<string, string>;
 const toForm = (config: Configuration): Form => Object.fromEntries(
-  Object.entries(config).map(([key, value]) => [key, Array.isArray(value) ? value.join(", ") : String(value)])
+  Object.entries(config).map(([key, value]) => [key, Array.isArray(value) ? value.join(key === "ubuntu_ssh_authorized_keys" ? "\n" : ", ") : String(value)])
 );
 
 function errorText(error: unknown, fallback: string): string {
@@ -118,7 +119,8 @@ export default function ProvisioningSettingsPage() {
     setExportFile(null);
     setError("");
     setMessage("");
-    const payload = { ...form, http_port: Number(form.http_port), dns_servers: form.dns_servers.split(",").map(v => v.trim()).filter(Boolean) };
+    const payload = { ...form, http_port: Number(form.http_port), dns_servers: form.dns_servers.split(",").map(v => v.trim()).filter(Boolean),
+      ubuntu_ssh_authorized_keys: form.ubuntu_ssh_authorized_keys.split("\n").map(v => v.trim()).filter(Boolean) };
     const result = await apiClient.request<Configuration>("/provisioning/config", {
       method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload), showErrorToast: false,
     });
@@ -168,10 +170,16 @@ export default function ProvisioningSettingsPage() {
                 {section.fields.map(field => (
                   <div key={field.key}>
                     <label htmlFor={field.key} className="block text-sm font-medium mb-2">{field.label}</label>
-                    <input id={field.key} type={field.type || "text"} value={form[field.key] || ""} placeholder={field.placeholder}
-                      min={field.type === "number" ? 1 : undefined} max={field.type === "number" ? 65535 : undefined}
-                      aria-describedby={`${field.key}-help`} onChange={event => { setForm({ ...form, [field.key]: event.target.value }); setMessage(""); setExportFile(null); }}
-                      className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                    {field.type === "textarea" ? (
+                      <textarea id={field.key} value={form[field.key] || ""} placeholder={field.placeholder} rows={4}
+                        aria-describedby={`${field.key}-help`} onChange={event => { setForm({ ...form, [field.key]: event.target.value }); setMessage(""); setExportFile(null); }}
+                        className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                    ) : (
+                      <input id={field.key} type={field.type || "text"} value={form[field.key] || ""} placeholder={field.placeholder}
+                        min={field.type === "number" ? 1 : undefined} max={field.type === "number" ? 65535 : undefined}
+                        aria-describedby={`${field.key}-help`} onChange={event => { setForm({ ...form, [field.key]: event.target.value }); setMessage(""); setExportFile(null); }}
+                        className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                    )}
                     <p id={`${field.key}-help`} className="text-xs text-zinc-400 mt-2">{field.help}</p>
                   </div>
                 ))}

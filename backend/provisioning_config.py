@@ -38,6 +38,7 @@ class ProvisioningConfig(BaseModel):
     api_upstream_url: str = ""
     nfs_server: str = ""
     nfs_export_path: str = "/mnt/ubuntu-{version}"
+    ubuntu_ssh_authorized_keys: list[str] = Field(default_factory=list)
     dns_servers: list[str] = Field(default_factory=list)
     iso_path: str = "/mnt/isos"
     images_path: str = "/srv/images"
@@ -110,6 +111,16 @@ class ProvisioningConfig(BaseModel):
         if len(value) > 6:
             raise ValueError("At most six DNS servers are supported")
         return list(dict.fromkeys(str(ipaddress.ip_address(item)) for item in value))
+
+    @field_validator("ubuntu_ssh_authorized_keys")
+    @classmethod
+    def validate_ssh_keys(cls, value: list[str]) -> list[str]:
+        if len(value) > 10 or any(
+            not re.fullmatch(r"(?:ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521)) [A-Za-z0-9+/]+={0,3}(?: [^\r\n]{1,128})?", key)
+            for key in value
+        ):
+            raise ValueError("Use at most ten SSH public keys, one per line")
+        return list(dict.fromkeys(value))
 
     @field_validator("pxe_interface")
     @classmethod

@@ -458,7 +458,13 @@ See [SECURITY-CENTER.md](SECURITY-CENTER.md) for feature details.
 | GET | `/api/v1/provisioning/tasks` | JWT (`nodes:read`) | List provisioning tasks |
 | POST | `/api/v1/provisioning/tasks` | User: `nodes:write` | Create provisioning task |
 | DELETE | `/api/v1/provisioning/tasks/{task_id}` | User: `nodes:write` | Delete task |
-| GET | `/api/v1/pxe/{mac}` | No | PXE boot script for MAC address |
+| GET | `/api/v1/provisioning/tasks/{task_id}/bootstrap` | User: `nodes:write` | Get task token and protected boot URL |
+| GET | `/api/v1/pxe/{mac}?token=…` | Task token | PXE boot script for MAC address |
+| GET | `/api/v1/pxe/autoinstall/{mac}/{token}/user-data` | Task token | Ubuntu autoinstall configuration |
+| GET | `/api/v1/pxe/autoinstall/{mac}/{token}/meta-data` | Task token | Ubuntu NoCloud metadata |
+| POST | `/api/v1/provisioning/tasks/{mac}/status` | `X-Provisioning-Token` | Update task status |
+| POST | `/api/v1/provisioning/tasks/{task_id}/events` | `X-Provisioning-Token` | Add task event |
+| POST | `/api/v1/pxe/callback` | `X-Provisioning-Token` | WinPE progress callback |
 | GET | `/api/v1/provisioning/iso/scan` | JWT (`settings:read`) | Scan for ISOs |
 | POST | `/api/v1/provisioning/iso/mount` | User: `settings:write` | Mount ISO |
 | POST | `/api/v1/provisioning/vm/create` | User: `nodes:write` | Create VM |
