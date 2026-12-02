@@ -1172,7 +1172,7 @@
     "eventlog": "Windows event log",
     "eventlogDescription": "System, security and application events",
     "noEvents": "No events collected",
-    "noEventsHint": "Run an event log collection job",
+    "noEventsHint": "Nothing reported in the last 24 hours - the agent sends new events on its own.",
     "criticalError": "Critical/Error",
     "warnings": "Warnings",
     "time": "Time",

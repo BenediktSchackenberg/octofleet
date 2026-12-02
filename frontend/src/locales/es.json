@@ -1172,7 +1172,7 @@
     "eventlog": "Registro de eventos de Windows",
     "eventlogDescription": "Eventos de sistema, seguridad y aplicación",
     "noEvents": "No se han recopilado eventos",
-    "noEventsHint": "Ejecute un trabajo de recopilación del registro de eventos",
+    "noEventsHint": "Nada informado en las últimas 24 horas: el agente envía los eventos nuevos por sí mismo.",
     "criticalError": "Crítico/Error",
     "warnings": "Advertencias",
     "time": "Hora",

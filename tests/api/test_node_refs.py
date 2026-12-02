@@ -74,7 +74,20 @@ def registered():
     r = requests.get(f"{API_URL}/api/v1/nodes/{agent_id}", headers=HEADERS, timeout=10)
     assert r.status_code == 200, r.text
     assert r.json()["hostname"] == hostname
-    return r.json()["id"], agent_id, hostname
+    node_uuid = r.json()["id"]
+    # Data the agent reports under its agent ID: a route that matches only one reference answers
+    # differently by UUID (an empty node hid that - the Events tab showed 0 events)
+    r = requests.post(f"{API_URL}/api/v1/nodes/{agent_id}/eventlog", headers=HEADERS, timeout=10, json={"events": [
+        {"logName": "System", "eventId": 7036, "level": 4, "levelName": "Information", "source": "refs",
+         "message": "refs test event", "recordId": 1}]})
+    assert r.status_code == 200 and r.json()["inserted"] == 1, r.text
+    r = requests.post(f"{API_URL}/api/v1/agents/{agent_id}/health", headers=HEADERS, timeout=10,
+                      json={"queueDepth": 0, "droppedEvents": 0})
+    assert r.status_code == 200, r.text
+    r = requests.post(f"{API_URL}/api/v1/agents/{agent_id}/capabilities", headers=HEADERS, timeout=10,
+                      json={"sensors": {"eventlog": True}, "agent_version": "0.0.0-refs", "os_type": "windows"})
+    assert r.status_code == 200, r.text
+    return node_uuid, agent_id, hostname
 
 
 def test_the_schema_has_node_routes():
@@ -151,3 +164,17 @@ def test_the_node_page_finds_a_node_by_hostname(registered):
     r = requests.get(f"{API_URL}/api/v1/nodes/{hostname}", headers=HEADERS, timeout=10)
     assert r.status_code == 200, r.text
     assert (r.json()["id"], r.json()["node_id"]) == (node_uuid, agent_id)
+
+
+def test_the_events_tab_finds_the_events_by_uuid(registered):
+    """The node page asks by UUID; the agent stored its events under its agent ID (0 events before)."""
+    node_uuid, agent_id, hostname = registered
+    for ref in (node_uuid, agent_id, hostname):
+        r = requests.get(f"{API_URL}/api/v1/nodes/{ref}/eventlog", headers=HEADERS, timeout=10)
+        assert r.status_code == 200, r.text
+        assert [e["message"] for e in r.json()["events"]] == ["refs test event"], ref
+    for route in ("/api/v1/agents/{ref}/health/history", "/api/v1/agents/{ref}/capabilities"):
+        r = requests.get(API_URL + route.format(ref=node_uuid), headers=HEADERS, timeout=10)
+        assert r.status_code == 200, f"{route}: {r.status_code} {r.text}"
+    r = requests.get(f"{API_URL}/api/v1/nodes/no-such-node-refs/eventlog", headers=HEADERS, timeout=10)
+    assert r.status_code == 404, r.text
