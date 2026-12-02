@@ -15,7 +15,7 @@ import alert_notify
 import job_failures
 import job_results
 from auth import CurrentUser, require_permission, require_user_permission
-from dependencies import get_db, not_found, verify_api_key
+from dependencies import get_db, not_found, sanitize_for_postgres, verify_api_key
 from json_columns import decode_json
 from node_ref import node_uuid as resolve_node_uuid
 
@@ -544,6 +544,7 @@ async def submit_job_result(instance_id: str, data: Dict[str, Any], db: asyncpg.
     the job_failed alert on failure and processes VM creation and patch deployment results
     (job_results.py). A failed instance is not retried automatically. 404 for an unknown instance.
     """
+    data = sanitize_for_postgres(data)  # no NUL or lone surrogates for PostgreSQL text/jsonb
     try:
         uuid.UUID(instance_id)
     except ValueError:

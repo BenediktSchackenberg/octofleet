@@ -8,6 +8,7 @@ import asyncpg
 from fastapi import Depends, Header, HTTPException, Request, status
 
 from app.core.config import settings
+from storable_text import storable
 
 # Config
 DATABASE_URL = settings.DATABASE_URL
@@ -327,16 +328,9 @@ def require_scope(scope: str):
 
 
 def sanitize_for_postgres(value: Any) -> Any:
-    """Remove null bytes and other problematic characters from strings"""
-    if value is None:
-        return None
-    if isinstance(value, str):
-        return value.replace('\x00', '').replace('\u0000', '')
-    if isinstance(value, dict):
-        return {k: sanitize_for_postgres(v) for k, v in value.items()}
-    if isinstance(value, list):
-        return [sanitize_for_postgres(item) for item in value]
-    return value
+    """`value` with NUL, lone surrogates (in every string, nested ones and dict keys included) and
+    non-finite floats removed: PostgreSQL text/jsonb cannot store them (storable_text.py)."""
+    return storable(value)
 
 
 def parse_datetime(value: str | None) -> Any:

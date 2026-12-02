@@ -10,7 +10,7 @@ import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from auth import require_permission, require_user_permission
-from dependencies import get_db, not_found, verify_api_key
+from dependencies import get_db, not_found, sanitize_for_postgres, verify_api_key
 
 router = APIRouter(prefix="/api/v1/metering", dependencies=[Depends(verify_api_key)])
 
@@ -583,6 +583,7 @@ async def list_usage(
 @router.post("/usage/submit", dependencies=[Depends(require_permission("inventory:write"))])
 async def submit_usage(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db)):
     """Agent submits usage data: {nodeId, entries: [{softwareName, lastUsed, usageCount}]}"""
+    data = sanitize_for_postgres(data)  # no NUL or lone surrogates for PostgreSQL text/jsonb
     node_id = UUID(data["nodeId"])
     entries = data.get("entries", [])
     async with db.acquire() as conn:

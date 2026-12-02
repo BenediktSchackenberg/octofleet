@@ -9,7 +9,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException
 
 from auth import require_permission, require_user_permission
-from dependencies import get_db, verify_api_key
+from dependencies import get_db, sanitize_for_postgres, verify_api_key
 from mssql_module import EDITIONS as MSSQL_EDITIONS
 from mssql_module import MSSQL_DOWNLOADS, MssqlInstallRequest
 
@@ -299,6 +299,7 @@ def _parse_microsoft_updates_html(html: str):
 @router.post("/backup-history", dependencies=[Depends(require_permission("inventory:write"))])
 async def submit_backup_history(records: List[Dict[str, Any]], db: asyncpg.Pool = Depends(get_db)):
     """Agent submits backup history records."""
+    records = sanitize_for_postgres(records)  # no NUL or lone surrogates for PostgreSQL text/jsonb
     inserted = 0
     async with db.acquire() as conn:
         for r in records:
