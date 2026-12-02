@@ -22,10 +22,12 @@ import {
   Area,
   ComposedChart,
 } from "recharts";
-import { RefreshCw, Cpu, MemoryStick, HardDrive, Network, Wifi, WifiOff, Play, Pause, Trash2, Search, BarChart3, ScrollText, Cog, Bot, Zap } from "lucide-react";
+import { RefreshCw, Cpu, MemoryStick, HardDrive, Network, Wifi, WifiOff, Play, Pause, Trash2, Search, BarChart3, ScrollText, Cog, Bot, Zap, Check, Copy } from "lucide-react";
 import { INLINE_ICON } from "@/components/ui/inline-icon";
 import { API_BASE } from '@/lib/api-config';
 import { formatDateTime, formatTime } from "@/lib/format";
+import { copyText } from "@/lib/clipboard";
+import { toTsv } from "@/lib/download";
 
 
 
@@ -329,6 +331,26 @@ export function PerformanceTab({ nodeId, highlight, overviewExtra, eventLog = tr
   const currentDisk = metrics?.disk ?? 0;
   const currentNetIn = metrics?.netIn ?? 0;
   const currentNetOut = metrics?.netOut ?? 0;
+
+  // Copy for troubleshooting: one entry with its whole message, or the rows shown as tab-separated text
+  const [copiedLog, setCopiedLog] = useState<string | null>(null);
+  const copyLog = async (key: string, text: string) => {
+    if (await copyText(text)) {
+      setCopiedLog(key);
+      setTimeout(() => setCopiedLog(c => (c === key ? null : c)), 1500);
+    }
+  };
+  const logText = (log: LogEntry) => [
+    `${t("nodeTools.col.time")}: ${log.timestamp ?? ""}`,
+    `${t("nodeTools.col.level")}: ${log.levelName ?? log.level}`,
+    `${t("nodeTools.col.log")}: ${log.logName}`,
+    `${t("nodeTools.col.eventId")}: ${log.eventId}`,
+    `${t("nodeTools.col.source")}: ${log.source ?? ""}`,
+    `${t("nodeTools.col.message")}: ${log.message ?? ""}`,
+  ].join("\n");
+  const logRowsText = (rows: LogEntry[]) => toTsv(
+    ["time", "level", "log", "eventId", "source", "message"].map(c => t(`nodeTools.col.${c}`)),
+    rows.map(l => [l.timestamp ?? "", l.levelName ?? l.level, l.logName, l.eventId, l.source ?? "", l.message ?? ""]));
 
   const filteredLogs = logs.filter(log => {
     if (!logFilter) return true;
@@ -663,6 +685,11 @@ export function PerformanceTab({ nodeId, highlight, overviewExtra, eventLog = tr
                     className="pl-8 w-64"
                   />
                 </div>
+                <Button variant="outline" size="sm" data-testid="logs-copy-rows" title={t("nodeTools.copyRowsHelp")}
+                  disabled={filteredLogs.length === 0} onClick={() => copyLog("rows", logRowsText(filteredLogs.slice(-100).reverse()))}>
+                  {copiedLog === "rows" ? <Check className="h-4 w-4" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />}
+                  {copiedLog === "rows" ? t("nodeTools.copied") : t("nodeTools.copyRows")}
+                </Button>
                 <Button variant="outline" size="sm" onClick={() => setLogs([])}>
                   <Trash2 className="h-4 w-4" />
                 </Button>
@@ -678,6 +705,7 @@ export function PerformanceTab({ nodeId, highlight, overviewExtra, eventLog = tr
                     <TableHead className="w-[100px]">{t("nodeTools.col.level")}</TableHead>
                     <TableHead className="w-[150px]">{t("nodeTools.col.source")}</TableHead>
                     <TableHead>{t("nodeTools.col.message")}</TableHead>
+                    <TableHead className="w-10"><span className="sr-only">{t("nodeTools.copyEvent")}</span></TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -688,7 +716,14 @@ export function PerformanceTab({ nodeId, highlight, overviewExtra, eventLog = tr
                       </TableCell>
                       <TableCell>{getLevelBadge(log.level, log.levelName)}</TableCell>
                       <TableCell className="text-xs truncate max-w-[150px]">{log.source}</TableCell>
-                      <TableCell className="text-xs truncate max-w-[400px]">{log.message}</TableCell>
+                      <TableCell className="text-xs truncate max-w-[400px]" title={log.message ?? undefined}>{log.message}</TableCell>
+                      <TableCell className="p-1">
+                        <button type="button" onClick={() => copyLog(`log-${i}`, logText(log))} data-testid="logs-copy"
+                          aria-label={t("nodeTools.copyEvent")} title={t("nodeTools.copyEvent")}
+                          className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground">
+                          {copiedLog === `log-${i}` ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
+                        </button>
+                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>

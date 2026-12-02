@@ -32,6 +32,18 @@ A logon (4624) and the special privileges given at that logon (4672) are one row
 
 Click a row for its details. *Older* and *Newer* page through the list, 50 rows a page.
 
+## Copy and export (troubleshooting)
+
+- **One event:** open its row; *Copy* puts the event on the clipboard as text (time, severity, source, node, event and ID, user, then every detail field with the whole message), *Copy JSON* the event as the API returns it.
+- **The rows shown:** *Copy rows* puts the rows of this page (current filters) on the clipboard as tab-separated text with a header line: time, severity, source, node, event, event ID, user and the details in full (the table cuts them). It pastes into a ticket, a chat or a spreadsheet; tabs and line breaks inside a message become spaces, and a cell a spreadsheet would run as a formula (`=`, `+`, `-`, `@`) starts with an apostrophe.
+- **Everything the filters match:** *CSV* or *JSON* downloads the current view, newest first, at most 50,000 events, streamed by the server.
+
+Copying works over plain HTTP too (the browser's clipboard API needs HTTPS; the page falls back to the older copy command).
+
+## On the node page
+
+A node's **Events** tab is this search for that one node (asked by the node's UUID): the same filters without the node filter, paging, copy and export. *Performance → Logs* is the live view of the Windows event log while the page is open; each row has a copy button (the entry with its whole message) and *Copy rows* copies the rows shown.
+
 ## When a search stops
 
 A search reads each source newest first until it has a page of matches. Without matches it reads the whole time range; on a large fleet that can take long, so each source stops after 5 seconds and the page says **Search stopped - narrow the time or the nodes**. A shorter time range or a node filter makes the search fast again (the node filter uses an index). *Cancel* stops waiting for a search.
