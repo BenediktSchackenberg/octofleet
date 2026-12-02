@@ -12,5 +12,6 @@
     <!-- Reading Windows Update COM objects (passed as dynamic): tested with plain .NET fakes. -->
     <Compile Include="../../src/OctofleetAgent.Service/WindowsUpdateItems.cs" Link="WindowsUpdateItems.cs" />
     <Compile Include="../../src/OctofleetAgent.Service/Inventory/HotfixDates.cs" Link="HotfixDates.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/Inventory/CbsPackages.cs" Link="CbsPackages.cs" />
   </ItemGroup>
 </Project>

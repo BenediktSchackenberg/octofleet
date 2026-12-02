@@ -227,7 +227,11 @@ test('Updates tab: installed updates with their history title, repeated Store up
   expect((await request.post(`${API_URL}/api/v1/inventory/hotfixes`, { headers, data: {
     hostname, nodeId: hostname,
     hotfixes: [{ hotfixId: 'KB5132061', description: 'Security Update', installedOn: '2026-11-12' },
-               { hotfixId: 'KB5132688', description: 'Security Update', installedOn: '2026-11-12' }],
+               { hotfixId: 'KB5132688', description: 'Security Update', installedOn: '2026-11-12' },
+               { hotfixId: 'KB5054156', description: 'Update', installedOn: '2025-11-30', kind: 'enablement',
+                 title: 'Feature Update for Windows 11 25H2 via Enablement Package (KB5054156)' },
+               { hotfixId: 'KB5132689', description: 'Security Update', installedOn: '2026-11-12', kind: 'servicingStack',
+                 title: 'Servicing Stack 10.0.26100.9971' }],
     updateHistory: [
       { updateId: 'cu', kbId: 'KB5132061', title: '2026-11 Cumulative Update for Windows 11 Version 25H2 for x64-based Systems (KB5132061)',
         installedOn: '2026-11-12T03:10:00Z', operation: 'Installation', resultCode: 'Succeeded' },
@@ -252,8 +256,15 @@ test('Updates tab: installed updates with their history title, repeated Store up
   // no history entry: the description, muted, with the reason in the hover text
   const ssu = panel.locator('tr', { hasText: 'KB5132688' });
   await expect(ssu.getByRole('cell', { name: 'Security Update' }).first()).toHaveAttribute('title', /no entry for it/);
-  // ...with Microsoft's KB article
-  await expect(ssu.getByRole('link', { name: 'KB article' })).toHaveAttribute('href', 'https://support.microsoft.com/help/5132688');
+  // ...with its search in the Microsoft Update Catalog (finds servicing stack updates too)
+  await expect(ssu.getByRole('link', { name: 'Update Catalog' })).toHaveAttribute('href', 'https://www.catalog.update.microsoft.com/Search.aspx?q=KB5132688');
+  // a KB whose servicing package the agent read: its name and kind
+  const ekb = panel.locator('tr', { hasText: 'KB5054156' });
+  await expect(ekb).toContainText('Feature Update for Windows 11 25H2 via Enablement Package (KB5054156)');
+  await expect(ekb.locator('td').nth(3)).toHaveText('Enablement package');
+  const ssu2 = panel.locator('tr', { hasText: 'KB5132689' });
+  await expect(ssu2).toContainText('Servicing Stack 10.0.26100.9971');
+  await expect(ssu2.locator('td').nth(3)).toHaveText('Servicing stack');
   const rows = panel.locator('tr', { hasText: 'Microsoft.WindowsAppRuntime.2' });
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText('8x');

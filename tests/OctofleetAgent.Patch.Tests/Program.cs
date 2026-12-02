@@ -204,6 +204,52 @@ foreach (var culture in new[] { "de-DE", "en-US", "" })
 }
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 
+// Names of installed KBs from Component Based Servicing (manifests as on a German Windows 11 26H2, 2026-12-02)
+const string NS = "urn:schemas-microsoft-com:asm.v3";
+string Mum(string identity, string? displayName, string kb, string releaseType) =>
+    $"<?xml version=\"1.0\" encoding=\"utf-8\"?><assembly xmlns=\"{NS}\" manifestVersion=\"1.0\" description=\"Fix for {kb}\"" +
+    (displayName == null ? "" : $" displayName=\"{displayName}\"") + " company=\"Microsoft Corporation\" copyright=\"Microsoft Corporation\">" +
+    $"<assemblyIdentity name=\"{identity}\" version=\"10.0.26100.1\" processorArchitecture=\"amd64\" language=\"neutral\" publicKeyToken=\"31bf3856ad364e35\"/>" +
+    $"<package identifier=\"{kb}\" releaseType=\"{releaseType}\" restart=\"possible\"><update name=\"x\"/></package></assembly>";
+var ssuKey = "Package_for_ServicingStack_9971~31bf3856ad364e35~amd64~~26100.9971.1.11";
+var ekbKey = "Package_for_KB5054156~31bf3856ad364e35~amd64~~26100.6717.1.4";
+var ekb2Key = "Package_for_KB5121794~31bf3856ad364e35~amd64~~26100.9544.1.2";
+var netKey = "Package_for_DotNetRollup_481~31bf3856ad364e35~amd64~~10.0.10008.1";
+var lcuOld = "Package_for_RollupFix~31bf3856ad364e35~amd64~~26100.9711.1.30";
+Assert(CbsPackages.IsCandidate(ssuKey) && CbsPackages.IsCandidate(ekbKey) && CbsPackages.IsCandidate(netKey) && CbsPackages.IsCandidate(lcuOld), "KB-level packages are candidates");
+Assert(!CbsPackages.IsCandidate("Package_10_for_KB5127694~31bf3856ad364e35~amd64~~10.0.10008.1"), "parts of a KB package are not");
+Assert(!CbsPackages.IsCandidate("Package_for_KB5054156~31bf3856ad364e35~amd64~de-DE~26100.6717.1.4"), "language variants are not");
+Assert(!CbsPackages.IsCandidate("DesktopEditions-Layer-Data-VersionInfo-Dynamic-26141-EKB-Wrapper-Package~31bf3856ad364e35~amd64~~10.0.26100.9711"), "enablement wrappers without a KB are not");
+var manifests = new Dictionary<string, string?>
+{
+    [ssuKey + ".mum"] = Mum("Package_for_ServicingStack_9971", "Servicing Stack 10.0.26100.9971", "KB5132688", "Security Update"),
+    [ekbKey + ".mum"] = Mum("Package_for_KB5054156", "Feature Update for Windows 11 25H2 via Enablement Package (KB5054156)", "KB5054156", "Update"),
+    [ekb2Key + ".mum"] = Mum("Package_for_KB5121794", "Feature Enablement for Windows (Ge) 26H2 - KB5121794", "KB5121794", "Update"),
+    [netKey + ".mum"] = Mum("Package_for_DotNetRollup_481", "default", "KB5127694", "Update"),
+    [lcuOld + ".mum"] = Mum("Package_for_RollupFix", "default", "KB5127648", "Security Update"),
+};
+var cbs = CbsPackages.Resolve(new (string, int?, string?)[]
+{
+    (ssuKey, 112, ssuKey + ".mum"), (ekbKey, 112, ekbKey + ".mum"), (ekb2Key, 112, ekb2Key + ".mum"), (netKey, 112, netKey + ".mum"),
+    (lcuOld, 80, lcuOld + ".mum"),                                   // superseded: not installed
+    ("Package_for_KB5000001~31bf3856ad364e35~amd64~~1.0", 112, null), // no InstallName
+    ("Package_for_KB5000002~31bf3856ad364e35~amd64~~1.0", 112, @"..\..\Windows\win.ini"), // never a path
+    ("Package_for_KB5000003~31bf3856ad364e35~amd64~~1.0", 112, "missing.mum"),
+}, name => manifests.TryGetValue(name, out var x) ? x : throw new FileNotFoundException(name));
+Assert(cbs["KB5132688"] == new CbsPackageInfo("KB5132688", "Servicing Stack 10.0.26100.9971", "servicingStack", "Security Update"), "the servicing stack update by its package identifier");
+Assert(cbs["KB5054156"].Title == "Feature Update for Windows 11 25H2 via Enablement Package (KB5054156)" && cbs["KB5054156"].Kind == "enablement", "an enablement package with its name");
+Assert(cbs["kb5121794"].Kind == "enablement", "the 26H2 enablement package; lookup ignores case");
+Assert(cbs["KB5127694"].Title == null && cbs["KB5127694"].Kind == "dotnet", "\"default\" is no title; the .NET rollup by its key");
+Assert(!cbs.ContainsKey("KB5127648"), "a superseded package is not installed");
+Assert(cbs.Count == 4, "no entries for packages without a manifest, with a path, or missing");
+Assert(CbsPackages.FromManifest(ssuKey, "<!DOCTYPE x [<!ENTITY e SYSTEM \"file:///c:/windows/win.ini\">]><assembly>&e;</assembly>") == null, "a manifest with a DTD is refused");
+Assert(CbsPackages.FromManifest(ssuKey, "not xml") == null && CbsPackages.FromManifest(ssuKey, null) == null, "broken or missing manifests give nothing");
+Assert(CbsPackages.FromManifest(ssuKey, Mum("x", "Servicing Stack", "ServicingStack 10.0", "Update")) == null, "an identifier that is not a KB gives nothing");
+var many = Enumerable.Range(0, 200).Select(i => ($"Package_for_KB{5100000 + i}~31bf3856ad364e35~amd64~~1.0", (int?)112, (string?)$"m{i}.mum"));
+int reads = 0;
+CbsPackages.Resolve(many, n => { reads++; return Mum("p", "t", "KB5100000", "Update"); });
+Assert(reads == CbsPackages.MaxPackages, "at most MaxPackages manifests are read");
+
 Console.WriteLine("Patch install result tests passed");
 
 static void Assert(bool condition, string message)

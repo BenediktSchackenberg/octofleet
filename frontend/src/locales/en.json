@@ -988,7 +988,7 @@
   "nodeDetail": {
     "hotfixNoTitle": "Windows reports only this description for the update; the Windows Update history has no entry for it (e.g. installed with a cumulative update or offline).",
     "historyRepeated": "{count}x",
-    "kbArticle": "KB article",
+    "kbCatalog": "Update Catalog",
     "historyShowAll": "Show all ({count})",
     "historyShowLess": "Show fewer",
     "historyRepeatedHint": "Entries without a KB with the same title, day and result, shown once",
@@ -1355,7 +1355,8 @@
       "security": "Security update",
       "update": "Update",
       "driver": "Driver",
-      "feature": "Feature update"
+      "feature": "Feature update",
+      "enablement": "Enablement package"
     },
     "updatesTab": {
       "failed": "The last update search failed"

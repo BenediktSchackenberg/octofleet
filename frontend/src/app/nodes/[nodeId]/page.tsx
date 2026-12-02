@@ -25,7 +25,7 @@ import { InstallOutcomes } from "@/components/install-outcomes";
 import { AvailableUpdates, UpdateRebootBadge, relevantUpdateCount, useAvailableUpdates } from "@/components/available-updates";
 import { RebootButton, useNodeRebootStatus } from "@/components/reboot-dialog";
 import { UpdateActions, useLinuxApprovedPackages } from "@/components/node-update-actions";
-import { UPDATE_COLS, installedUpdateType, historyUpdateType, kbArticleUrl, type RebootBehavior, latestInstallEntry, groupHistory } from "@/lib/update-tables";
+import { UPDATE_COLS, installedUpdateType, historyUpdateType, hotfixUpdateType, kbCatalogUrl, type RebootBehavior, latestInstallEntry, groupHistory } from "@/lib/update-tables";
 import {
   Activity, ArrowLeft, Bug, CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Cog, Copy, Cpu, Crown, Download, Ellipsis, ExternalLink, FolderTree, HeartPulse, History, LayoutDashboard, LoaderCircle, MemoryStick, Monitor, Network, Package, Play, ScrollText, Shield, SquareChevronRight, SquareTerminal, Tag, Trash2,
 } from "lucide-react";
@@ -1243,14 +1243,14 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                                 ? <TableCell className="truncate" title={hf.title || entry?.title}>{hf.title || entry?.title}</TableCell>
                                 : <TableCell className="truncate text-muted-foreground" title={t("nodeDetail.hotfixNoTitle")}>
                                     {hf.description || '-'}
-                                    {kbArticleUrl(hf.hotfixId) && (
-                                      <a href={kbArticleUrl(hf.hotfixId)!} target="_blank" rel="noopener noreferrer"
+                                    {kbCatalogUrl(hf.hotfixId) && (
+                                      <a href={kbCatalogUrl(hf.hotfixId)!} target="_blank" rel="noopener noreferrer"
                                         className="ml-2 inline-flex items-center gap-1 text-primary hover:underline">
-                                        {t("nodeDetail.kbArticle")}<ExternalLink className="h-3 w-3" aria-hidden="true" />
+                                        {t("nodeDetail.kbCatalog")}<ExternalLink className="h-3 w-3" aria-hidden="true" />
                                       </a>
                                     )}
                                   </TableCell>}
-                              <TableCell>{t(`nodeDetail.installedUpdateType.${installedUpdateType(hf.title || entry?.title, hf.description)}`)}</TableCell>
+                              <TableCell>{t(`nodeDetail.installedUpdateType.${hotfixUpdateType(hf.kind, hf.title || entry?.title, hf.description)}`)}</TableCell>
                               <TableCell>{formatLocalDate(hf.installedOn)}</TableCell>
                               <TableCell>
                                 <StateText tone={result?.ok === false ? "bad" : undefined}>

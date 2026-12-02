@@ -55,11 +55,19 @@ export function historyUpdateType(entry: { category?: string | null; title?: str
   return installedUpdateType(title);
 }
 
-/** Microsoft's page for a KB (support.microsoft.com redirects to the article), for hotfixes Windows
- *  reports without a title */
-export function kbArticleUrl(kb: string): string | null {
-  const number = /^KB(\d+)$/i.exec(kb.trim())?.[1];
-  return number ? `https://support.microsoft.com/help/${number}` : null;
+/** The Microsoft Update Catalog's search for a KB, for hotfixes nobody has a title for. The catalog finds
+ *  every KB Windows Update ships (servicing stack updates and enablement packages too); the
+ *  support.microsoft.com/help/<number> pages exist only for KBs with an article. */
+export function kbCatalogUrl(kb: string): string | null {
+  const id = /^KB\d+$/i.exec(kb.trim())?.[0];
+  return id ? `https://www.catalog.update.microsoft.com/Search.aspx?q=${id.toUpperCase()}` : null;
+}
+
+/** Type of an installed KB: the kind of its servicing package the agent read (servicing stack, enablement
+ *  package, cumulative update, .NET rollup), else from its title or the hotfix description */
+export function hotfixUpdateType(kind: string | null | undefined, title: string | undefined, description?: string | undefined): string {
+  if (kind === "servicingStack" || kind === "enablement" || kind === "cumulative" || kind === "dotnet") return kind;
+  return installedUpdateType(title, description);
 }
 
 export type RebootBehavior = "never" | "always" | "can" | "unknown";
