@@ -315,10 +315,16 @@ class PatchFlowDb(unittest.IsolatedAsyncioTestCase):
         operator = CurrentUser("u-2", "op", ["jobs:create"], False)
         code, _ = await self.refused(self.job({"kb_ids": [self.ok_kb]}, user=operator))
         self.assertEqual(code, 403)
-        code, _ = await self.refused(self.job({"kb_ids": [self.ok_kb]}, target_id="WIN-0"))
-        self.assertEqual(code, 400)  # not a UUID: 400, not 500
+        with mock.patch.object(jobs_router.agent_wait, "notify"):
+            created = await self.job({"kb_ids": [self.ok_kb]}, target_id="WIN-0")
+        self.assertEqual(created["instances"], 1)
+        async with self.pool.acquire() as conn:
+            target = await conn.fetchval("SELECT target_id FROM jobs WHERE id = $1", uuid.UUID(created["id"]))
+        self.assertEqual(target, self.win[0])  # hostname resolves to the same UUID as the node page
         code, _ = await self.refused(self.job({"kb_ids": [self.ok_kb]}, target_id=str(uuid.uuid4())))
         self.assertEqual(code, 404)
+        code, _ = await self.refused(self.job({"kb_ids": [self.ok_kb], "all": True}, target_id=str(self.linux)))
+        self.assertEqual(code, 400)  # a Linux all-upgrade cannot pass the Windows KB check
         code, _ = await self.refused(self.job({"all": True}, "all"))
         self.assertEqual(code, 400)  # Linux approval is per node
 

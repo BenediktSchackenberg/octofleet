@@ -16,7 +16,7 @@ test.beforeEach(async ({ page }) => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith('/auth/me')) return json(route, user);
     if (path.endsWith('/auth/permissions')) return json(route, { permissions: ['*'] });
-    if (path.endsWith('/nodes/review-node')) return json(route, node);
+    if (path.endsWith(`/nodes/${node.id}`)) return json(route, node);
     if (path.endsWith('/nodes/tree')) return route.fulfill({ status: 404, json: { detail: 'No fleet tree in this fixture' } });
     if (path.endsWith('/nodes/pick')) return json(route, { nodes: [], matched: 0, total: 1 });
     if (path.endsWith('/nodes')) return json(route, { nodes: [node], total: 1 });
@@ -74,7 +74,7 @@ async function vulnerabilities(page: Page, failSecondPageOnce = false) {
 for (const view of ['cves', 'groups']) {
   test(`${view}: reads beyond 1000 CVEs using bounded pages, without duplicates`, async ({ page }) => {
     const requests = await vulnerabilities(page);
-    await page.goto(`/nodes/review-node?tab=vulnerabilities&view=${view}`);
+    await page.goto(`/nodes/${node.id}?tab=vulnerabilities&view=${view}`);
     if (view === 'groups') await page.getByRole('cell', { name: /^linux 6.8/ }).click();
     const rows = page.getByRole('link', { name: /^CVE-2026-/ });
     await expect(rows).toHaveCount(100);
@@ -99,7 +99,7 @@ for (const view of ['cves', 'groups']) {
 
 test('a failed next page preserves the CVEs and retries the same offset', async ({ page }) => {
   const requests = await vulnerabilities(page, true);
-  await page.goto('/nodes/review-node?tab=vulnerabilities&view=cves');
+  await page.goto(`/nodes/${node.id}?tab=vulnerabilities&view=cves`);
   const rows = page.getByRole('link', { name: /^CVE-2026-/ });
   await expect(rows).toHaveCount(100);
   const more = page.getByRole('button', { name: /^Show \d+ more/ });
@@ -114,14 +114,14 @@ test('a failed next page preserves the CVEs and retries the same offset', async 
 });
 
 test('a retired Linux Logs bookmark opens Performance Overview', async ({ page }) => {
-  await page.goto('/nodes/review-node?tab=performance&perf=logs');
+  await page.goto(`/nodes/${node.id}?tab=performance&perf=logs`);
   await expect(page.getByRole('button', { name: 'Overview', exact: true })).toHaveClass(/border-primary/);
   await expect(page).not.toHaveURL(/perf=logs/);
 });
 
 test('Windows keeps its Performance Logs tab and bookmark', async ({ page }) => {
-  await page.route('**/api/v1/nodes/review-node', (route) => json(route, { ...node, os_name: 'Microsoft Windows Server 2022' }));
-  await page.goto('/nodes/review-node?tab=performance&perf=logs');
+  await page.route(`**/api/v1/nodes/${node.id}`, (route) => json(route, { ...node, os_name: 'Microsoft Windows Server 2022' }));
+  await page.goto(`/nodes/${node.id}?tab=performance&perf=logs`);
   await expect(page.getByRole('button', { name: /^Logs \(/ })).toHaveClass(/border-primary/);
   await expect(page).toHaveURL(/perf=logs/);
 });
