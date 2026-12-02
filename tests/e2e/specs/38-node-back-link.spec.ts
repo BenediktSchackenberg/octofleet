@@ -28,4 +28,17 @@ test('node page: back link to the list the user came from', async ({ page, reque
   await backToBranch.click();
   await expect(page).toHaveURL(/\/nodes\?group=unassigned$/);
   await expect(page.getByRole('heading', { name: 'Not in a group' })).toBeVisible();
+
+  // opened another way while the remembered list does not have this node (a Windows node, the list was the
+  // Linux branch): back to its own place in the tree, not to a list it was never in
+  const windowsHost = `e2e-back-win-${Date.now()}`;
+  expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers, data: {
+    hostname: windowsHost, nodeId: windowsHost, system: { os: { name: 'Microsoft Windows 11 Pro' } } } })).ok()).toBeTruthy();
+  await page.goto(`/nodes?group=unassigned&os=Linux`, { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('heading', { name: /^Not in a group › Linux/ })).toBeVisible();
+  await page.goto(`/nodes/${windowsHost}`, { waitUntil: 'domcontentloaded' });
+  const ownPlace = page.getByRole('link', { name: /^Not in a group › Windows/ }).filter({ has: page.locator('svg.lucide-arrow-left') });
+  await expect(ownPlace).toBeVisible();
+  await expect(ownPlace).toHaveAttribute('href', /^\/nodes\?group=unassigned&os=Windows/);
+  await expect(page.getByRole('link', { name: /Linux/ }).filter({ has: page.locator('svg.lucide-arrow-left') })).toHaveCount(0);
 });

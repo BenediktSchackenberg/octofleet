@@ -17,6 +17,7 @@ Borrowed, on purpose:
 6. **Icons, not emojis.** lucide icons; OS marks with `OsIcon`.
 7. **Empty is one line.** No full-size "No data" boxes. A section that cannot have data on a node (Event log on Linux, Browsers) is left out; one that may have data later shows one line.
 8. **Link by ID, show the name.** A link or URL filter to anything that can be renamed - a node (hostname and agent ID), a tag, a group, a job - carries its UUID; the name is the link text. Old links by name keep working: the page resolves them and moves to the UUID URL (node pages do).
+9. **A back link names where it leads, and leads where the item is.** The node page's back link returns to the list the user came from (its branch of the Fleet tree, its filters) only when the node is in that list; a node opened another way (by URL, search, a link elsewhere) links to its own place in the tree ("workstations › Windows › Windows 11 26H2") - never to a list it is not in.
 
 ## Building blocks
 
