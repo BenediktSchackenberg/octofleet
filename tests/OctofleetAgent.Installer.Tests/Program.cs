@@ -1,3 +1,4 @@
+using System.Linq;
 using System;
 using System.Collections.Generic;
 using System.Web.Script.Serialization;
@@ -82,6 +83,28 @@ internal static class Program
         var escaped = Read(ConfigFile.Merge(null, "", "a\"b\\c", "Büro \"3\"", "", out replaced));
         Assert((string)escaped["InventoryApiKey"] == "a\"b\\c" && (string)escaped["DisplayName"] == "Büro \"3\"",
             "quotes, backslashes and umlauts are written as valid JSON");
+
+        // The custom action must run on Windows without .NET 3.5 (Windows 11, Server 2025 as delivered): its
+        // CustomAction.config names the 4.0 runtime and the project packs it (released MSIs up to 0.9.2 failed with
+        // 1603, "Failed to get requested CLR info. Error code 0x80131700")
+        var repo = new System.IO.DirectoryInfo(AppContext.BaseDirectory);
+        while (repo != null && !System.IO.Directory.Exists(System.IO.Path.Combine(repo.FullName, "installer", "CustomActions"))) repo = repo.Parent;
+        Assert(repo != null, "the repository's installer folder is found");
+        if (repo != null)
+        {
+            var caDir = System.IO.Path.Combine(repo.FullName, "installer", "CustomActions");
+            var configPath = System.IO.Path.Combine(caDir, "CustomAction.config");
+            Assert(System.IO.File.Exists(configPath), "installer/CustomActions/CustomAction.config exists");
+            if (System.IO.File.Exists(configPath))
+            {
+                var config = System.Xml.Linq.XDocument.Load(configPath);
+                var runtimes = config.Descendants("supportedRuntime").Select(e => (string)e.Attribute("version")).ToList();
+                Assert(runtimes.Count > 0 && runtimes[0] == "v4.0", "CustomAction.config asks for the .NET Framework 4 runtime first");
+            }
+            var csproj = System.Xml.Linq.XDocument.Load(System.IO.Path.Combine(caDir, "CustomActions.csproj"));
+            Assert(csproj.Descendants().Any(e => e.Name.LocalName == "Content" && (string)e.Attribute("Include") == "CustomAction.config"),
+                "the custom action project packs CustomAction.config (Content item)");
+        }
 
         Console.WriteLine(failures == 0 ? "All installer config tests passed" : $"{failures} installer config test(s) failed");
         return failures == 0 ? 0 : 1;

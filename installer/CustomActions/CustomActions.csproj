@@ -14,6 +14,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Packed into CustomActions.CA.dll (WixToolset.Dtf.CustomAction packs every Content item): tells SfxCA to
+         load .NET Framework 4 - without it the custom action needs .NET 3.5 and fails on a fresh Windows -->
+    <Content Include="CustomAction.config" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- JavaScriptSerializer: part of .NET Framework, so the custom action needs no extra DLL -->
     <Reference Include="System.Web.Extensions" />
   </ItemGroup>

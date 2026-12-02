@@ -10,5 +10,6 @@
     <!-- Compile only the config merge: no Windows Installer session, nothing is installed. -->
     <Compile Include="../../installer/CustomActions/ConfigFile.cs" Link="ConfigFile.cs" />
     <Reference Include="System.Web.Extensions" />
+    <Reference Include="System.Xml.Linq" />
   </ItemGroup>
 </Project>
