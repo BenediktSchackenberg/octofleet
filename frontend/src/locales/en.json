@@ -1408,6 +1408,14 @@
     "previewFailed": "The target could not be checked",
     "confirmAll": "Yes, install on all {count} Windows nodes of the fleet"
   },
+  "provisioningSecurity": {
+    "bootUrlError": "Could not get boot URL",
+    "showBootUrl": "Show protected boot URL",
+    "showBootUrlFor": "Show boot URL for {name}",
+    "bootUrlWarning": "Protected boot URL. Give it only to this machine's PXE boot configuration.",
+    "sshKeysLabel": "Ubuntu SSH keys",
+    "sshKeysHelp": "Public SSH keys, one per line. Without keys, SSH stays disabled and the local password remains locked."
+  },
   "routes": {
     "node": "Node {name}",
     "package": "Package {name}",

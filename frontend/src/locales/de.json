@@ -1408,6 +1408,14 @@
     "previewFailed": "Das Ziel konnte nicht geprüft werden",
     "confirmAll": "Ja, auf allen {count} Windows-Nodes der Flotte installieren"
   },
+  "provisioningSecurity": {
+    "bootUrlError": "Boot-URL konnte nicht abgerufen werden",
+    "showBootUrl": "Geschützte Boot-URL anzeigen",
+    "showBootUrlFor": "Boot-URL für {name} anzeigen",
+    "bootUrlWarning": "Geschützte Boot-URL. Nur in der PXE-Bootkonfiguration dieses Geräts verwenden.",
+    "sshKeysLabel": "Ubuntu SSH-Schlüssel",
+    "sshKeysHelp": "Öffentliche SSH-Schlüssel, einer pro Zeile. Ohne Schlüssel bleibt SSH deaktiviert und das lokale Passwort gesperrt."
+  },
   "routes": {
     "node": "Node {name}",
     "package": "Paket {name}",

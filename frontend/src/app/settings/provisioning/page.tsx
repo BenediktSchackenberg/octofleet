@@ -5,9 +5,10 @@ import Link from "next/link";
 import { ArrowLeft, Download, Loader2, Save } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
+import { useI18n } from "@/lib/i18n-context";
 
 type Field = { key: string; label: string; help: string; placeholder?: string; type?: string };
-const sections: { title: string; description: string; fields: Field[] }[] = [
+const sections = (t: (key: string) => string): { title: string; description: string; fields: Field[] }[] => [
   {
     title: "Server und Netzwerk",
     description: "Adressen, die von den zu installierenden Geräten erreichbar sein müssen.",
@@ -27,7 +28,7 @@ const sections: { title: string; description: string; fields: Field[] }[] = [
     fields: [
       { key: "nfs_server", label: "NFS-Server", help: "Hostname oder IP-Adresse des Servers, der die Live-Umgebung exportiert.", placeholder: "nfs.example.net" },
       { key: "nfs_export_path", label: "NFS-Exportpfad", help: "Absoluter Pfad auf dem NFS-Server. {version} wird beispielsweise durch 24.04 ersetzt.", placeholder: "/exports/ubuntu-{version}" },
-      { key: "ubuntu_ssh_authorized_keys", label: "Ubuntu SSH-Schlüssel", help: "Öffentliche SSH-Schlüssel, einer pro Zeile. Ohne Schlüssel bleibt SSH deaktiviert und das lokale Passwort gesperrt.", placeholder: "ssh-ed25519 AAAA... admin@example.net", type: "textarea" },
+      { key: "ubuntu_ssh_authorized_keys", label: t("provisioningSecurity.sshKeysLabel"), help: t("provisioningSecurity.sshKeysHelp"), placeholder: "ssh-ed25519 AAAA... admin@example.net", type: "textarea" }, // i18n-ignore: SSH key example
     ],
   },
   {
@@ -78,6 +79,7 @@ function errorText(error: unknown, fallback: string): string {
 }
 
 export default function ProvisioningSettingsPage() {
+  const { t } = useI18n();
   const { hasPermission } = useAuth();
   const canRead = hasPermission("settings:read");
   const canWrite = hasPermission("settings:write");
@@ -162,7 +164,7 @@ export default function ProvisioningSettingsPage() {
         <button onClick={() => { setLoading(true); setReload(value => value + 1); }} className="rounded bg-zinc-800 px-4 py-2">Erneut laden</button>
       ) : (
         <form onSubmit={save} className="space-y-6">
-          {sections.map(section => (
+          {sections(t).map(section => (
             <fieldset key={section.title} disabled={!canWrite || saving} className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-5 disabled:opacity-70">
               <legend className="px-2 font-semibold">{section.title}</legend>
               <p className="text-sm text-zinc-400 mb-5">{section.description}</p>

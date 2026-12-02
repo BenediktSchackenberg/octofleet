@@ -1408,6 +1408,14 @@
     "previewFailed": "No se pudo comprobar el destino",
     "confirmAll": "Sí, instalar en los {count} nodos Windows de la flota"
   },
+  "provisioningSecurity": {
+    "bootUrlError": "No se pudo obtener la URL de arranque",
+    "showBootUrl": "Mostrar la URL de arranque protegida",
+    "showBootUrlFor": "Mostrar la URL de arranque de {name}",
+    "bootUrlWarning": "URL de arranque protegida. Úsala solo en la configuración de arranque PXE de este equipo.",
+    "sshKeysLabel": "Claves SSH de Ubuntu",
+    "sshKeysHelp": "Claves SSH públicas, una por línea. Sin claves, SSH permanece desactivado y la contraseña local bloqueada."
+  },
   "routes": {
     "node": "Nodo {name}",
     "package": "Paquete {name}",
