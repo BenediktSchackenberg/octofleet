@@ -66,7 +66,10 @@ export function AvailableUpdates({ updates, selected, onSelectedChange, actions 
   const selectable = updates.map((u) => u.kb_id).filter((kb): kb is string => !!kb);
   const chosen = selected ?? [];
   return (
-    <Section title={t("nodeDetail.availableUpdates", { count: updates.length })} icon={Download} action={actions}>
+    <Section title={(updates.some((u) => u.definition)
+      // the same numbers as the search line and the tab: updates that need attention, Defender signatures apart
+      ? t("nodeDetail.availableUpdatesWithDefinitions", { count: relevantUpdateCount(updates), definitions: updates.filter((u) => u.definition).length })
+      : t("nodeDetail.availableUpdates", { count: updates.length }))} icon={Download} action={actions}>
         {updates.length === 0 ? (
           <p className="text-sm text-muted-foreground">{t("nodeDetail.availableUpdatesNone")}</p>
         ) : (
