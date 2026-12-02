@@ -38,6 +38,8 @@ Policy settings (the Updates tab's *Update client*, LAPS on the Security tab) ar
 
 A list inside a tab that is filtered by state or severity (the node's *Vulnerabilities*) gets its own row of `line` tabs with the counts below the page's tabs – *By update*, *All CVEs*, *Critical*, *High*, … – and the tab is the filter, kept in the URL. A count tab is coloured only when it has entries (critical red, high amber). Large lists are filtered and paged by the server, not loaded whole. What does not count (older kernels that are not running) is a section of its own after the list, not dimmed rows in it.
 
+A tab whose parts are long or rarely needed gets the same row of `line` tabs as views (a Windows node's Updates tab: *Available and installed*, *History* with its count, *Update client*; a view is never named like a page tab), kept in the URL with their own parameter (`?updates=history`) that is removed when another page tab opens. A long list in such a view gets a search box above it; a list the page already holds and that is bounded (the update history, at most 2000 entries) is searched in the browser, the newest 50 rows first.
+
 ## Spacing
 
 | Between | Space |

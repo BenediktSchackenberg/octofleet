@@ -988,6 +988,15 @@
   "nodeDetail": {
     "hotfixNoTitle": "Windows reports only this description for the update; the Windows Update history has no entry for it (e.g. installed with a cumulative update or offline).",
     "historyRepeated": "{count}x",
+    "historySearch": "Search the history: title, KB, type or result",
+    "historyNoMatch": "No history entry matches the search.",
+    "historyNone": "The agent has sent no Windows Update history for this node.",
+    "updatesViews": {
+      "label": "Updates views",
+      "updates": "Available and installed",
+      "history": "History",
+      "client": "Update client"
+    },
     "kbCatalog": "Update Catalog",
     "historyShowAll": "Show all ({count})",
     "historyShowLess": "Show fewer",
@@ -1365,7 +1374,7 @@
     "availableUpdateSeverity": "Severity",
     "availableUpdateFound": "Found on",
     "definitionUpdate": "Defender signatures",
-    "windowsUpdateHistory": "Installed updates and history",
+    "windowsUpdateHistory": "Installed updates",
     "noUpdateHistory": "No installed updates reported yet.",
     "sections": {
       "sensors": "Event sensors"

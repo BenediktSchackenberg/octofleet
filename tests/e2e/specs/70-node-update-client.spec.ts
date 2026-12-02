@@ -33,7 +33,7 @@ test('Update client: automatic updates off by policy is the first thing on a wor
     windowsServices: services('Manual'), rebootPending: false, configMgrClient: false, wsusServer: false,
     groupPolicyObjects: [], groupPolicyCacheRead: false, osBuild: 26100, osDisplayVersion: '24H2', osEdition: 'Professional', errors: [],
   });
-  await page.goto(`/nodes/${name}?tab=updates`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`/nodes/${name}?tab=updates&updates=client`, { waitUntil: 'domcontentloaded' });
   const section = page.getByTestId('node-update-client');
   const warnings = page.getByTestId('update-client-warnings');
   await expect(warnings.locator('li').first()).toContainText('Automatic updates are turned off by policy (Local Group Policy)');
@@ -42,10 +42,8 @@ test('Update client: automatic updates off by policy is the first thing on a wor
   await expect(section.locator('[data-setting="disableWindowsUpdateAccess"]')).toContainText('installations by Octofleet still work');
   // "last search": Octofleet's own above, any search in the section - two labels, not one fact twice
   await expect(section).toContainText('Last successful search (Windows, Octofleet or another tool)');
-  // the section comes before the installed updates and the history (hundreds of rows)
-  const historyBox = await page.getByText('Installed updates and history').boundingBox();
-  const sectionBox = await section.boundingBox();
-  if (historyBox) expect(sectionBox!.y).toBeLessThan(historyBox.y);
+  // its own view of the Updates tab
+  await expect(page.getByRole('tab', { name: 'Update client' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByTestId('update-client-source')).toContainText('Microsoft Update');
   // the warnings come before the facts and the policies
   const warnBox = await warnings.boundingBox();
@@ -85,7 +83,7 @@ test('Update client: a WSUS server by domain Group Policy, settings in words', a
     windowsServices: services('Automatic'), rebootPending: true, configMgrClient: false, wsusServer: true,
     groupPolicyObjects: ['Server updates'], groupPolicyCacheRead: true, osBuild: 20348, osEdition: 'ServerStandard', errors: [],
   });
-  await page.goto(`/nodes/${name}?tab=updates`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`/nodes/${name}?tab=updates&updates=client`, { waitUntil: 'domcontentloaded' });
   const section = page.getByTestId('node-update-client');
   await expect(page.getByTestId('update-client-source')).toHaveText('WSUS https://updates.example.test:8531 - no internet fallback');
   await expect(page.getByTestId('update-client-warnings')).toHaveCount(0);
@@ -104,6 +102,6 @@ test('Update client: a WSUS server by domain Group Policy, settings in words', a
 test('Update client: an older agent says which agent it needs', async ({ page, request }) => {
   const name = `e2e-wucfg-old-${Date.now()}`;
   await push(request, name, 'Microsoft Windows Server 2019 Standard');
-  await page.goto(`/nodes/${name}?tab=updates`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`/nodes/${name}?tab=updates&updates=client`, { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('node-update-client')).toContainText('Needs agent 0.9.50');
 });

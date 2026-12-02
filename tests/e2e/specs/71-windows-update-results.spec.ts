@@ -75,7 +75,7 @@ test('Windows Updates tab: stale list, search first, Defender left out, readable
     route.fulfill({ json: { instances: [{ status: 'success', stdout: output, stderr: '' }] } }));
 
   await page.goto(`/nodes/${hostname}?tab=updates`, { waitUntil: 'domcontentloaded' });
-  const panel = page.getByRole('tabpanel');
+  const panel = page.getByRole('tabpanel').first();
   await expect(panel.getByTestId('patch-scan-age')).toHaveText('- 7 h ago, may be out of date');
   await expect(panel.getByTestId('patch-scan-age')).toHaveClass(/text-amber-500/);
 
@@ -112,7 +112,7 @@ test('Windows Updates tab: a fresh list is not marked and installs without searc
     await route.fulfill({ status: 403, json: { detail: 'test stops here' } });
   });
   await page.goto(`/nodes/${hostname}?tab=updates`, { waitUntil: 'domcontentloaded' });
-  const panel = page.getByRole('tabpanel');
+  const panel = page.getByRole('tabpanel').first();
   await expect(panel.getByTestId('patch-scan-age')).toHaveText(/^- \d+ min ago$/);
   await panel.getByRole('button', { name: /^Install updates/ }).click();
   const dialog = page.getByRole('dialog');
@@ -201,7 +201,7 @@ test('Updates tab: an update without a KB shows "-" (its ID as hover text), type
   await expect(outcomes.getByTestId('kb-none')).toHaveAttribute('title', DRIVER);
 
   await row.getByRole('checkbox', { name: `Select ${TITLE}` }).check();
-  await page.getByRole('tabpanel').getByRole('button', { name: 'Install selected (1)' }).click();
+  await page.getByRole('tabpanel').first().getByRole('button', { name: 'Install selected (1)' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText(TITLE);
   await expect(dialog).not.toContainText(DRIVER);
@@ -241,16 +241,16 @@ test('Updates tab: installed updates with their history title, repeated Store up
         operation: 'Installation', resultCode: 'Succeeded' },
       { updateId: 'drv-2', title: 'Lenovo System Driver Update (26.9.0.9)', installedOn: '2026-10-23T03:11:00Z',
         operation: 'Installation', resultCode: 'Succeeded' },
-      // more than the 20 rows shown at first
-      ...Array.from({ length: 25 }, (_, i) => ({
+      // more than the 50 rows shown at first
+      ...Array.from({ length: 60 }, (_, i) => ({
         updateId: `edge-${i}`, title: `Microsoft Edge-Stable Channel Version 1${String(i).padStart(2, '0')} Update for x64 based Editions`,
-        installedOn: `2026-09-${String(i + 1).padStart(2, '0')}T03:10:00Z`, operation: 'Installation', resultCode: 'Succeeded',
+        installedOn: new Date(Date.UTC(2026, 8, 1) + i * 3600_000).toISOString(), operation: 'Installation', resultCode: 'Succeeded',
       })),
     ],
   } })).ok()).toBeTruthy();
   await page.addInitScript(() => localStorage.setItem('locale', 'en'));
   await page.goto(`/nodes/${hostname}?tab=updates`, { waitUntil: 'domcontentloaded' });
-  const panel = page.getByRole('tabpanel');
+  const panel = page.getByRole('tabpanel').first();
   const cu = panel.locator('tr', { hasText: 'KB5132061' }).first();
   await expect(cu).toContainText('2026-11 Cumulative Update for Windows 11');
   // no history entry: the description, muted, with the reason in the hover text
@@ -265,6 +265,10 @@ test('Updates tab: installed updates with their history title, repeated Store up
   const ssu2 = panel.locator('tr', { hasText: 'KB5132689' });
   await expect(ssu2).toContainText('Servicing Stack 10.0.26100.9971');
   await expect(ssu2.locator('td').nth(3)).toHaveText('Servicing stack');
+  // the history is its own view (?updates=history), searchable
+  await expect(panel.locator('tr', { hasText: 'Microsoft.WindowsAppRuntime.2' })).toHaveCount(0);
+  await page.getByRole('tab', { name: /^History/ }).click();
+  await expect(page).toHaveURL(/[?&]updates=history/);
   const rows = panel.locator('tr', { hasText: 'Microsoft.WindowsAppRuntime.2' });
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText('8x');
@@ -272,11 +276,25 @@ test('Updates tab: installed updates with their history title, repeated Store up
   for (const title of ['Microsoft - HIDClass', 'Lenovo System Driver Update']) {
     await expect(panel.locator('tr', { hasText: title }).locator('td').nth(3)).toHaveText('Driver');
   }
-  await expect(panel.locator('tr', { hasText: 'Version 124 Update' }).first().locator('td').nth(3)).toHaveText('Update');
-  // the newest 20 rows, all on request
-  await expect(panel.locator('tr', { hasText: 'Microsoft Edge-Stable Channel' })).toHaveCount(16);
+  await expect(panel.locator('tr', { hasText: 'Version 159 Update' }).first().locator('td').nth(3)).toHaveText('Update');
+  // the newest 50 rows, all on request
+  const edge = panel.locator('tr', { hasText: 'Microsoft Edge-Stable Channel' });
+  await expect(edge).toHaveCount(46);
   await panel.getByRole('button', { name: /Show all \(/ }).click();
-  await expect(panel.locator('tr', { hasText: 'Microsoft Edge-Stable Channel' })).toHaveCount(25);
+  await expect(edge).toHaveCount(60);
   await panel.getByRole('button', { name: 'Show fewer' }).click();
-  await expect(panel.locator('tr', { hasText: 'Microsoft Edge-Stable Channel' })).toHaveCount(16);
+  await expect(edge).toHaveCount(46);
+  // search by type (the shown label), by KB, and nothing found
+  const search = panel.getByRole('textbox', { name: /Search the history/ });
+  await search.fill('driver');
+  await expect(panel.locator('tbody tr')).toHaveCount(2);
+  await search.fill('kb5132061');
+  await expect(panel.locator('tbody tr')).toHaveCount(1);
+  await search.fill('no-such-update');
+  await expect(panel.getByText('No history entry matches the search.')).toBeVisible();
+  // a link opens the view; another node tab leaves no ?updates= behind
+  await page.goto(`/nodes/${hostname}?tab=updates&updates=history`, { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('tab', { name: /^History/ })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('tab', { name: 'Security' }).click();
+  await expect(page).not.toHaveURL(/updates=/);
 });

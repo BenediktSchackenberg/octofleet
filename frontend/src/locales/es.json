@@ -988,6 +988,15 @@
   "nodeDetail": {
     "hotfixNoTitle": "Windows solo informa esta descripción para la actualización; el historial de Windows Update no tiene ninguna entrada (p. ej., instalada con una actualización acumulativa o sin conexión).",
     "historyRepeated": "{count}x",
+    "historySearch": "Buscar en el historial: título, KB, tipo o resultado",
+    "historyNoMatch": "Ninguna entrada del historial coincide con la búsqueda.",
+    "historyNone": "El agente no ha enviado historial de Windows Update para este nodo.",
+    "updatesViews": {
+      "label": "Vistas de actualizaciones",
+      "updates": "Disponibles e instaladas",
+      "history": "Historial",
+      "client": "Cliente de actualizaciones"
+    },
     "kbCatalog": "Catálogo de Update",
     "historyShowAll": "Mostrar todo ({count})",
     "historyShowLess": "Mostrar menos",
@@ -1365,7 +1374,7 @@
     "availableUpdateSeverity": "Gravedad",
     "availableUpdateFound": "Detectada el",
     "definitionUpdate": "Firmas de Defender",
-    "windowsUpdateHistory": "Actualizaciones instaladas e historial",
+    "windowsUpdateHistory": "Actualizaciones instaladas",
     "noUpdateHistory": "Aún no se han informado actualizaciones instaladas.",
     "sections": {
       "sensors": "Sensores de eventos"

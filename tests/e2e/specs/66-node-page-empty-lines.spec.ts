@@ -29,9 +29,9 @@ test('node page: App Control, Updates and Sensors without empty boxes', async ({
 
   // Updates: sections with a line above the title, no cards
   await page.getByRole('tab', { name: /^Updates/ }).click();
-  const updates = page.getByRole('tabpanel');
+  const updates = page.getByRole('tabpanel').first();
   await expect(updates.getByRole('heading', { level: 2, name: 'Available updates (0)' })).toBeVisible();
-  await expect(updates.getByRole('heading', { level: 2, name: 'Installed updates and history' })).toBeVisible();
+  await expect(updates.getByRole('heading', { level: 2, name: 'Installed updates', exact: true })).toBeVisible();
   await expect(updates.locator('[data-slot="card"]')).toHaveCount(0);
 
   // Sensors on Linux: one line

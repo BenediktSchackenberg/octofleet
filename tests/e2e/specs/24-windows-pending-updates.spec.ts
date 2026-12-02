@@ -19,7 +19,7 @@ test('Windows Updates tab: available updates and the pending highlight without D
   await page.goto(`/nodes/${hostname}?tab=updates`, { waitUntil: 'domcontentloaded' });
   await page.evaluate(() => localStorage.setItem('locale', 'en'));
   await page.reload({ waitUntil: 'domcontentloaded' });
-  const panel = page.getByRole('tabpanel');
+  const panel = page.getByRole('tabpanel').first();
   await expect(panel.getByText('Available updates (1)')).toBeVisible();
   await expect(panel.getByText('Defender signatures', { exact: true })).toBeVisible();
   const tab = page.getByRole('tab', { name: /Updates/ });
@@ -37,7 +37,7 @@ test('Windows Updates tab: available updates and the pending highlight without D
   await expect(panel.getByText('Pending updates: 1')).toBeVisible();
   // the tab counts the pending updates like on Linux, not the installed ones and the history
   await expect(tab).toHaveText(/Updates \(1\)/);
-  await expect(panel.getByText('Installed updates and history')).toBeVisible();
+  await expect(panel.getByText('Installed updates', { exact: true })).toBeVisible();
 
   // Search and install from the tab: a selected KB, the reboot choice in the confirmation
   await expect(panel.getByRole('button', { name: /Search for updates/ })).toBeEnabled();

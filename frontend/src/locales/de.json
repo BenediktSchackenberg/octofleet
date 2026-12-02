@@ -988,6 +988,15 @@
   "nodeDetail": {
     "hotfixNoTitle": "Windows meldet für dieses Update nur diese Beschreibung; der Windows-Update-Verlauf hat keinen Eintrag dazu (z. B. mit einem kumulativen Update oder offline installiert).",
     "historyRepeated": "{count}x",
+    "historySearch": "Verlauf durchsuchen: Titel, KB, Typ oder Ergebnis",
+    "historyNoMatch": "Kein Eintrag im Verlauf passt zur Suche.",
+    "historyNone": "Der Agent hat für diesen Node keinen Windows-Update-Verlauf gesendet.",
+    "updatesViews": {
+      "label": "Ansichten der Updates",
+      "updates": "Verfügbar und installiert",
+      "history": "Verlauf",
+      "client": "Update-Client"
+    },
     "kbCatalog": "Update-Katalog",
     "historyShowAll": "Alle anzeigen ({count})",
     "historyShowLess": "Weniger anzeigen",
@@ -1365,7 +1374,7 @@
     "availableUpdateSeverity": "Schweregrad",
     "availableUpdateFound": "Gefunden am",
     "definitionUpdate": "Defender-Signaturen",
-    "windowsUpdateHistory": "Installierte Updates und Verlauf",
+    "windowsUpdateHistory": "Installierte Updates",
     "noUpdateHistory": "Noch keine installierten Updates gemeldet.",
     "sections": {
       "sensors": "Ereignissensoren"
