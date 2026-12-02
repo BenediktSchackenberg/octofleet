@@ -37,6 +37,13 @@ CATALOG_PAGE = "/patches"
 LINUX_RULES_PAGE = "/patches/linux-rules"
 
 
+
+# Reboot policies of a Windows/Linux install - only what the agents implement.
+# user_choice is not offered: no agent implements it (Windows and Linux treated it as no_reboot - a
+# deployment meant to restart never did); it comes with the restart experience (notify, postpone, deadline)
+REBOOT_POLICIES = ("no_reboot", "schedule", "force")
+REBOOT_POLICY_ERROR = "reboot_policy: no_reboot, schedule or force - user_choice (the user decides when to restart) is not supported yet: the agents would not restart at all; it comes with the restart experience"
+
 def refuse(message: str, unapproved: Iterable[str], page: str = CATALOG_PAGE) -> HTTPException:
     """409 with a readable message, the updates that are not approved and the page where they are
     approved (the UI shows all three)."""
