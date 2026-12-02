@@ -42,7 +42,7 @@ class FleetSummaryCacheTests(unittest.IsolatedAsyncioTestCase):
         self.rows = AsyncMock(return_value=ROWS)
         pool = MagicMock()
         pool.acquire.return_value.__aenter__.return_value = AsyncMock()
-        self.patches = [patch("routers.patches._fleet_rows", self.rows), patch("routers.patches.get_pool", return_value=pool)]
+        self.patches = [patch("routers.patches._fleet_state", self.rows), patch("routers.patches.get_pool", return_value=pool)]
         for p in self.patches:
             p.start()
 
