@@ -18,6 +18,7 @@ import {
 import { RebootChoice, useRebootChoice } from "@/components/reboot-choice";
 import { RebootDialog, type RebootJobState } from "@/components/reboot-dialog";
 import { useAuth } from "@/lib/auth-context";
+import { SearchInput } from "@/components/ui/search-input";
 
 export type FleetReboot = "pending" | "needed" | "maybe" | "unknown" | "none";
 
@@ -345,8 +346,7 @@ export default function FleetUpdatesPage() {
 
         {/* Filter bar - kept in the URL */}
         <div className="flex flex-wrap items-center gap-2">
-          <input type="search" value={search} onChange={(e) => onSearch(e.target.value)}
-            placeholder={t("fleetUpdates.search")} aria-label={t("fleetUpdates.search")} className={`${select} w-64`} />
+          <SearchInput value={search} onChange={onSearch} label={t("fleetUpdates.search")} className="w-64" testId="fleet-updates-search" />
           <select value={f.os} onChange={(e) => update({ os: e.target.value as Filters["os"] })} className={select}
             aria-label={t("fleetUpdates.os")}>
             <option value="">{t("fleetUpdates.allSystems")}</option>

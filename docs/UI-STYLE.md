@@ -66,6 +66,7 @@ A tab whose parts are long or rarely needed gets the same row of `line` tabs as 
 - **Title and one line** saying what the list shows; the one main action (*New job*) on the right.
 - **States as tabs with their counts** (`line` variant), instead of count tiles: the count is in the tab, the tab is the filter. *Failed* is red when there is one.
 - **One filter row** below: search, type, time range – kept in the URL.
+- **Search fields** are the shared `SearchInput` (`components/ui/search-input.tsx`; `ListSearch` above paged lists uses it): a magnifier on the left and, once something is typed, an **x** on the right that empties the field (Escape does the same) - the browser's own x of `type="search"` is hidden, it is barely visible in dark mode and missing in Firefox. Emptying it shows the whole list again and removes the query from the URL where the list keeps it there. A search the server runs is not filtered again in the browser.
 - **The shared table.** The state as coloured text with its icon (`JobStateText`), a type in words with the raw value only as a fallback, the target with its kind's icon. A row opens the object's page; no side panel that repeats it.
 - **Filtered by one object** (a node), the title says so (*Jobs on srv-01*) and the columns show that object's own state and result.
 - **A list of tasks lists only what someone acts on.** States (critical CVEs, offline nodes) are one line each above it, linking to the page that lists them – as on the Tasks page.

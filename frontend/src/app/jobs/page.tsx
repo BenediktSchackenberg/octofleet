@@ -14,6 +14,7 @@ import { formatDateTime } from "@/lib/format";
 import { TASK_WINDOW_HOURS } from "@/lib/tasks";
 import { JobStateText, JobTarget, firstLine, useJobTypeLabel } from "@/components/job-ui";
 import { CreateJobDialog } from "@/components/create-job-dialog";
+import { SearchInput } from "@/components/ui/search-input";
 
 /** The Jobs list (docs/UI-STYLE.md): the states as tabs with their counts, one filter row, the shared
  *  table. A row opens the job's page. With ?node= each job's state is that node's own run of it. */
@@ -270,14 +271,7 @@ export default function JobsPage() {
 
         {/* Filters - kept in the URL */}
         <div className="mt-4 mb-3 flex flex-wrap items-center gap-2">
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => onSearch(e.target.value)}
-            placeholder={t("jobsPage.filters.search")}
-            aria-label={t("jobsPage.filters.search")}
-            className={`${field} w-64`}
-          />
+          <SearchInput value={search} onChange={onSearch} label={t("jobsPage.filters.search")} className="w-64" testId="jobs-search" />
           <select value={f.type} onChange={(e) => update({ type: e.target.value })} className={field} aria-label={t("jobsPage.filters.type")}>
             <option value="">{t("jobsPage.filters.allTypes")}</option>
             {commandTypes.map((type) => (<option key={type} value={type}>{typeLabel(type)}</option>))}

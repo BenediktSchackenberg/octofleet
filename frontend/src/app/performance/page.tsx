@@ -4,12 +4,12 @@ import Link from "next/link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { 
-  RefreshCw, Cpu, MemoryStick, HardDrive, Activity, Search, X, Star, StarOff,
+  RefreshCw, Cpu, MemoryStick, HardDrive, Activity, X, Star, StarOff,
   ChevronDown, ChevronRight, Clock, AlertTriangle, CheckCircle, XCircle, Eye, EyeOff,
   Terminal, RotateCcw, ExternalLink, Server, Monitor
 } from "lucide-react";
@@ -21,6 +21,8 @@ import {
   type NodeMetrics, type NodeTimeseries, type GroupByMode, type SortMode, type StatusFilter, type TimeRange,
 } from "@/hooks/usePerformanceDashboard";
 import { formatTime } from "@/lib/format";
+import { SearchInput } from "@/components/ui/search-input";
+import { useI18n } from "@/lib/i18n-context";
 
 // ============== Components ==============
 
@@ -314,6 +316,7 @@ function NodeDetailsDrawer({
 
 // ============== Main Page ==============
 export default function PerformancePage() {
+  const { t } = useI18n();
   const {
     loading, lastRefresh,
     search, setSearch, groupBy, setGroupBy, statusFilter, setStatusFilter,
@@ -357,14 +360,8 @@ export default function PerformancePage() {
           <CardContent className="py-3">
             <div className="flex flex-wrap items-center gap-3">
               {/* Search */}
-              <div className="relative">
-                <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                <Input 
-                  placeholder="Search..." 
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  className="pl-8 w-[180px] h-9"
-                />
+              <div>
+                <SearchInput value={search} onChange={setSearch} label={t("common.search")} className="w-[180px]" testId="performance-search" />
                 {search && (
                   <button onClick={() => setSearch("")} className="absolute right-2 top-1/2 -translate-y-1/2">
                     <X className="h-4 w-4 text-muted-foreground" />
