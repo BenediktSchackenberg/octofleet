@@ -4,6 +4,7 @@ import { useTabParam } from "@/hooks/useTabParam";
 import { useState, useEffect } from 'react';
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
+import { useAuth } from "@/lib/auth-context";
 import Link from 'next/link';
 import {
   Shield, Package, CheckCircle, XCircle, AlertTriangle, Clock,
@@ -45,6 +46,9 @@ interface Deployment {
 }
 
 export default function PatchesPage() {
+  const { hasPermission } = useAuth();
+  const canWrite = hasPermission("packages:write");
+  const canDeploy = hasPermission("packages:deploy");
   const [tab, setTab] = useTabParam<'catalog' | 'rings' | 'deployments' | 'compliance'>('catalog', ['catalog', 'rings', 'deployments', 'compliance']);
   const [compliance, setCompliance] = useState<ComplianceData|null>(null);
   const [patches, setPatches] = useState<PatchItem[]>([]);
@@ -157,9 +161,11 @@ export default function PatchesPage() {
           <button onClick={fetchAll} className="px-3 py-2 bg-card border border-border rounded-lg hover:bg-muted transition-colors">
             <RefreshCw className="h-4 w-4" />
           </button>
-          <Link href="/patches/deployments/new" className="px-4 py-2 bg-cyan-600 text-white rounded-lg hover:bg-cyan-700 transition-colors flex items-center gap-2">
-            <Plus className="h-4 w-4" /> New Deployment
-          </Link>
+          {canDeploy && (
+            <Link href="/patches/deployments/new" className="px-4 py-2 bg-cyan-600 text-white rounded-lg hover:bg-cyan-700 transition-colors flex items-center gap-2">
+              <Plus className="h-4 w-4" /> New Deployment
+            </Link>
+          )}
         </div>
       </div>
 
@@ -259,10 +265,10 @@ export default function PatchesPage() {
                       ) : <span className="text-muted-foreground">{t("patchesPage.noNodes")}</span>}
                     </td>
                     <td className="p-3 flex gap-2">
-                      {!p.is_approved && !p.is_excluded && (
+                      {canWrite && !p.is_approved && !p.is_excluded && (
                         <button onClick={() => approvePatch(p.id)} className="text-xs px-2 py-1 bg-green-600/20 text-green-400 rounded hover:bg-green-600/30">Approve</button>
                       )}
-                      {!p.is_excluded && (
+                      {canWrite && !p.is_excluded && (
                         <button onClick={() => excludePatch(p.id)} className="text-xs px-2 py-1 bg-red-600/20 text-red-400 rounded hover:bg-red-600/30">Exclude</button>
                       )}
                     </td>
@@ -278,7 +284,7 @@ export default function PatchesPage() {
       {/* Rings Tab */}
       {tab === 'rings' && (
         <div className="space-y-4">
-          {!showRingForm ? (
+          {!canWrite ? null : !showRingForm ? (
             <button onClick={() => setShowRingForm(true)} className="flex items-center gap-2 bg-cyan-600 hover:bg-cyan-500 text-white px-4 py-2 rounded-lg text-sm font-medium">
               <Plus className="h-4 w-4" /> New Ring
             </button>
@@ -319,7 +325,7 @@ export default function PatchesPage() {
                 {r.description && <p className="text-sm text-muted-foreground mt-2">{r.description}</p>}
                 {r.node_group_id && <div className="text-xs mt-2"><span className="bg-cyan-500/20 text-cyan-400 px-2 py-0.5 rounded">{groups.find(g=>g.id===r.node_group_id)?.name || 'Group'}</span></div>}
                 <div className="text-xs text-muted-foreground mt-2">Delay: {r.delay_hours}h after previous ring</div>
-                <button onClick={() => deleteRing(r.id)} className="mt-2 text-xs text-red-400 hover:text-red-300">Delete</button>
+                {canWrite && <button onClick={() => deleteRing(r.id)} className="mt-2 text-xs text-red-400 hover:text-red-300">Delete</button>}
               </div>
             ))}
             {rings.length === 0 && <div className="col-span-3 text-center text-muted-foreground py-8">No rings configured. Create rings to organize patch rollouts.</div>}

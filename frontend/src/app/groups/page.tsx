@@ -10,6 +10,7 @@ import { LoadingSpinner } from "@/components/ui-components";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ChevronDown, ChevronRight, FolderPlus, FolderTree, Pencil, Plus, Sparkles, Tag, Trash2 } from "lucide-react";
 import { useI18n } from "@/lib/i18n-context";
+import { useAuth } from "@/lib/auth-context";
 import { TagsManager } from "@/components/tags-manager";
 import { ListPager, ListSearch, PAGE_SIZE, matchesWords } from "@/components/list-pager";
 import { GroupFormDialog, MAX_GROUP_LEVELS, groupLevel, passGroupNotice, takeGroupNotice, type GroupFormValue } from "@/components/group-form-dialog";
@@ -53,6 +54,8 @@ function treeRows(groups: Group[], collapsed: Set<string>, roots?: Set<string>):
 
 export default function GroupsPage() {
   const { t } = useI18n();
+  const { hasPermission } = useAuth();
+  const canWrite = hasPermission("groups:write");
   const router = useRouter();
   const [groups, setGroups] = useState<Group[]>([]);
   const [tags, setTags] = useState<TagInfo[]>([]);
@@ -132,9 +135,11 @@ export default function GroupsPage() {
           <h1 className="text-2xl font-semibold">{t("groupsPage.title")}</h1>
           <p className="text-sm text-muted-foreground">{t("groupsPage.summary", { groups: groups.length, tags: tags.length })}</p>
         </div>
-        <Button size="sm" onClick={() => setCreating({ parentId: null })}>
-          <Plus aria-hidden="true" /> {t("groupsPage.create")}
-        </Button>
+        {canWrite && (
+          <Button size="sm" onClick={() => setCreating({ parentId: null })}>
+            <Plus aria-hidden="true" /> {t("groupsPage.create")}
+          </Button>
+        )}
       </div>
 
       {notice && <p role="status" className="text-sm text-muted-foreground">{notice}</p>}
@@ -187,6 +192,7 @@ export default function GroupsPage() {
                       <TableCell className="text-right tabular-nums">{group.member_count}</TableCell>
                       <TableCell className="max-w-md truncate text-muted-foreground" title={group.description ?? undefined}>{group.description || "-"}</TableCell>
                       <TableCell className="text-right whitespace-nowrap">
+                        {canWrite && (<>
                         <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); setCreating({ parentId: group.id }); }}
                           disabled={groupLevel(groups, group.id) >= MAX_GROUP_LEVELS}
                           aria-label={t("groupsPage.addSubgroup", { name: group.name })}
@@ -201,6 +207,7 @@ export default function GroupsPage() {
                           aria-label={t("groupsPage.delete", { name: group.name })} title={t("groupsPage.delete", { name: group.name })}>
                           <Trash2 aria-hidden="true" />
                         </Button>
+                        </>)}
                       </TableCell>
                     </TableRow>
                   );

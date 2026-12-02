@@ -18,6 +18,7 @@ import type { GroupRule } from "@/components/group-rule-builder";
 import { formatDateTime } from "@/lib/format";
 import { useRecentlyOpened } from "@/hooks/useRecentlyOpened";
 import { useI18n } from "@/lib/i18n-context";
+import { useAuth } from "@/lib/auth-context";
 
 interface GroupMember {
   id: string;
@@ -60,6 +61,8 @@ const CONTACT_TEXT = { online: "text-green-500", away: "text-amber-500", offline
  *  sections - the rule (dynamic groups), sub-groups and members - each in the shared table. */
 export default function GroupDetailPage() {
   const { t } = useI18n();
+  const { hasPermission } = useAuth();
+  const canWrite = hasPermission("groups:write");
   const g = (key: string, params?: Record<string, string | number>) => t(`groupDetail.${key}`, params);
   const params = useParams();
   const router = useRouter();
@@ -145,7 +148,7 @@ export default function GroupDetailPage() {
             {notice && <p role="status" className="mt-2 text-sm text-green-500">{notice}</p>}
           </div>
           {/* a short action bar; deleting in red, last */}
-          <div className="flex flex-wrap gap-2">
+          {canWrite && <div className="flex flex-wrap gap-2">
             {group.is_dynamic && (
               <Button size="sm" variant="outline" onClick={handleEvaluate} disabled={evaluating}>
                 <RefreshCw className={evaluating ? "animate-spin" : ""} aria-hidden="true" />{evaluating ? g("evaluating") : g("evaluate")}
@@ -153,23 +156,23 @@ export default function GroupDetailPage() {
             )}
             <Button size="sm" variant="outline" onClick={() => setEditing(true)}><Pencil aria-hidden="true" />{t("common.edit")}</Button>
             <Button size="sm" variant="outline" className="text-red-500" onClick={() => setDeleting(true)}><Trash2 aria-hidden="true" />{t("common.delete")}</Button>
-          </div>
+          </div>}
         </div>
       </header>
 
       {/* the rule of a dynamic group, as words */}
       {group.is_dynamic && group.dynamic_rule && (
         <Section title={g("ruleTitle")} icon={ListFilter}
-          action={<Button size="sm" variant="ghost" onClick={() => setEditing(true)}>{g("editRule")}</Button>}>
+          action={canWrite ? <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>{g("editRule")}</Button> : undefined}>
           <RuleText rule={group.dynamic_rule} />
         </Section>
       )}
 
       <Section title={g("subgroups", { count: children.length })} icon={FolderTree}
-        action={<Button size="sm" variant="outline" onClick={() => setCreatingChild(true)}
+        action={canWrite ? <Button size="sm" variant="outline" onClick={() => setCreatingChild(true)}
           disabled={(group.parents?.length ?? 0) + 1 >= MAX_GROUP_LEVELS}
           title={(group.parents?.length ?? 0) + 1 >= MAX_GROUP_LEVELS ? t("groupForm.depthHint", { levels: MAX_GROUP_LEVELS }) : undefined}>
-          <FolderPlus aria-hidden="true" />{g("addSubgroup")}</Button>}>
+          <FolderPlus aria-hidden="true" />{g("addSubgroup")}</Button> : undefined}>
         {children.length === 0 ? (
           <p className="text-sm text-muted-foreground">{g("noSubgroups")}</p>
         ) : (
@@ -201,7 +204,7 @@ export default function GroupDetailPage() {
       </Section>
 
       <Section title={g("membersCount", { count: group.members.length })} icon={Users}
-        action={!group.is_dynamic ? <AddDevicesDialog groupId={groupId} existingMemberIds={group.members.map((m) => m.id)} onMembersAdded={fetchGroup} /> : undefined}>
+        action={!group.is_dynamic && canWrite ? <AddDevicesDialog groupId={groupId} existingMemberIds={group.members.map((m) => m.id)} onMembersAdded={fetchGroup} /> : undefined}>
         <p className="mb-3 text-sm text-muted-foreground">{group.is_dynamic ? g("membersDynamic") : g("membersStatic")}</p>
         {group.members.length === 0 ? (
           <p className="text-sm text-muted-foreground">{group.is_dynamic ? g("noMembersDynamic") : g("noMembersStatic")}</p>
@@ -215,7 +218,7 @@ export default function GroupDetailPage() {
                 <TableHead>{t("nodes.os")}</TableHead>
                 <TableHead>{t("nodes.lastSeen")}</TableHead>
                 <TableHead>{t("groupDetail.columns.membership")}</TableHead>
-                {!group.is_dynamic && <TableHead />}
+                {!group.is_dynamic && canWrite && <TableHead />}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -245,7 +248,7 @@ export default function GroupDetailPage() {
                       {m.direct ? t("groupDetail.directSince", { date: formatDateTime(m.assigned_at) })
                         : t("groupDetail.viaGroups", { groups: m.via.join(", ") })}
                     </TableCell>
-                    {!group.is_dynamic && (
+                    {!group.is_dynamic && canWrite && (
                       <TableCell className="text-right">
                         {m.direct && <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); handleRemoveMember(m.id); }}
                           aria-label={g("removeMember", { name: m.hostname })}>{g("remove")}</Button>}

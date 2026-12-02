@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
+import { useAuth } from "@/lib/auth-context";
 import { PasswordRuleList } from "@/components/PasswordRuleList";
 import { checkPassword, firstBrokenRule, translatePasswordError, usePasswordRules } from "@/lib/password-rules";
 
@@ -198,6 +199,8 @@ export default function UsersPage() {
 
 function UsersTab({ users, roles, refresh }: { users: User[]; roles: Role[]; refresh: () => void }) {
   const { t } = useI18n();
+  const { hasPermission } = useAuth();
+  const canWrite = hasPermission("users:write");
   const [showCreate, setShowCreate] = useState(false);
   const [newUser, setNewUser] = useState({ username: "", password: "", email: "", display_name: "" });
   const rules = usePasswordRules();
@@ -263,7 +266,7 @@ function UsersTab({ users, roles, refresh }: { users: User[]; roles: Role[]; ref
           <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
           <Input placeholder="Search users..." value={search} onChange={e => setSearch(e.target.value)} className="pl-9" />
         </div>
-        <Dialog open={showCreate} onOpenChange={setShowCreate}>
+        {canWrite && <Dialog open={showCreate} onOpenChange={setShowCreate}>
           <DialogTrigger asChild>
             <Button><Plus className="h-4 w-4 mr-2" /> Create User</Button>
           </DialogTrigger>
@@ -296,7 +299,7 @@ function UsersTab({ users, roles, refresh }: { users: User[]; roles: Role[]; ref
               <Button onClick={createUser} disabled={!newUser.username || !newUser.password || firstBrokenRule(newUserChecks) !== null}>Create</Button>
             </DialogFooter>
           </DialogContent>
-        </Dialog>
+        </Dialog>}
       </div>
 
       {/* Users Table */}
@@ -334,7 +337,7 @@ function UsersTab({ users, roles, refresh }: { users: User[]; roles: Role[]; ref
                     </div>
                   </TableCell>
                   <TableCell>
-                    <Badge variant={user.isActive ? "default" : "destructive"} className="cursor-pointer" onClick={e => { e.stopPropagation(); toggleActive(user.id, user.isActive); }}>
+                    <Badge variant={user.isActive ? "default" : "destructive"} className={canWrite ? "cursor-pointer" : undefined} onClick={canWrite ? e => { e.stopPropagation(); toggleActive(user.id, user.isActive); } : undefined}>
                       {user.isActive ? <><Unlock className="h-3 w-3 mr-1" />Active</> : <><Lock className="h-3 w-3 mr-1" />Disabled</>}
                     </Badge>
                   </TableCell>
@@ -344,7 +347,7 @@ function UsersTab({ users, roles, refresh }: { users: User[]; roles: Role[]; ref
                     <Button variant="ghost" size="sm" asChild title={t("audit.actionsByUser")}>
                       <Link href={`/audit?user=${user.id}`}><ScrollText className="h-4 w-4" /></Link>
                     </Button>
-                    <Button variant="ghost" size="sm" onClick={() => deleteUser(user.id)} className="text-red-500 hover:text-red-400"><Trash2 className="h-4 w-4" /></Button>
+                    {canWrite && <Button variant="ghost" size="sm" onClick={() => deleteUser(user.id)} className="text-red-500 hover:text-red-400"><Trash2 className="h-4 w-4" /></Button>}
                   </TableCell>
                 </TableRow>
               ))}
@@ -375,6 +378,8 @@ function UserDetailPanel({ user, roles, refresh, assignRole, removeRole }: {
   const [mustChangePassword, setMustChangePassword] = useState(true);
   const [resetting, setResetting] = useState(false);
   const { t } = useI18n();
+  const { hasPermission } = useAuth();
+  const canWrite = hasPermission("users:write");
   const rules = usePasswordRules();
   const resetChecks = checkPassword(rules, resetPassword, { username: user.username, history: true });
 
@@ -415,7 +420,7 @@ function UserDetailPanel({ user, roles, refresh, assignRole, removeRole }: {
           <div><span className="text-muted-foreground">Last Login</span><p>{formatDate(user.lastLogin)}</p></div>
         </div>
 
-        <div className="space-y-3 border-t border-zinc-800 pt-4">
+        {canWrite && <div className="space-y-3 border-t border-zinc-800 pt-4">
           <h3 className="text-sm font-medium">Reset password</h3>
           <p className="text-xs text-muted-foreground">This revokes all existing sessions for this user. Share the temporary password through a secure channel.</p>
           <Input type="password" autoComplete="new-password" placeholder="New password" value={resetPassword}
@@ -426,7 +431,7 @@ function UserDetailPanel({ user, roles, refresh, assignRole, removeRole }: {
             Require change at next sign-in
           </label>
           <Button onClick={resetAccountPassword} disabled={resetting || !resetPassword || firstBrokenRule(resetChecks) !== null}>Reset password</Button>
-        </div>
+        </div>}
 
         {/* Global Roles */}
         <div>
@@ -438,10 +443,10 @@ function UserDetailPanel({ user, roles, refresh, assignRole, removeRole }: {
                 <Badge
                   key={role.id}
                   variant={has ? "default" : "outline"}
-                  className={`cursor-pointer ${has ? "" : "opacity-50"}`}
-                  onClick={() => has ? removeRole(user.id, role.name) : assignRole(user.id, role.name)}
+                  className={`${canWrite ? "cursor-pointer" : ""} ${has ? "" : "opacity-50"}`}
+                  onClick={canWrite ? () => has ? removeRole(user.id, role.name) : assignRole(user.id, role.name) : undefined}
                 >
-                  {has ? <X className="h-3 w-3 mr-1" /> : <Plus className="h-3 w-3 mr-1" />}
+                  {canWrite && (has ? <X className="h-3 w-3 mr-1" /> : <Plus className="h-3 w-3 mr-1" />)}
                   {role.name}
                 </Badge>
               );
@@ -476,6 +481,8 @@ function UserDetailPanel({ user, roles, refresh, assignRole, removeRole }: {
 // ═════════════════════════════════════════════════════════════════════
 
 function RolesTab({ roles, refresh }: { roles: Role[]; refresh: () => void }) {
+  const { hasPermission } = useAuth();
+  const canWrite = hasPermission("roles:write");
   const [showCreate, setShowCreate] = useState(false);
   const [editRole, setEditRole] = useState<Role | null>(null);
   const [newRole, setNewRole] = useState({ name: "", description: "", permissions: [] as string[] });
@@ -524,7 +531,7 @@ function RolesTab({ roles, refresh }: { roles: Role[]; refresh: () => void }) {
     <>
       <div className="flex items-center justify-between mb-4">
         <p className="text-sm text-muted-foreground">{roles.length} roles</p>
-        <Dialog open={showCreate} onOpenChange={setShowCreate}>
+        {canWrite && <Dialog open={showCreate} onOpenChange={setShowCreate}>
           <DialogTrigger asChild>
             <Button><Plus className="h-4 w-4 mr-2" /> Create Role</Button>
           </DialogTrigger>
@@ -545,12 +552,12 @@ function RolesTab({ roles, refresh }: { roles: Role[]; refresh: () => void }) {
               <Button onClick={createRole} disabled={!newRole.name}>Create</Button>
             </DialogFooter>
           </DialogContent>
-        </Dialog>
+        </Dialog>}
       </div>
 
       <div className="grid gap-4 md:grid-cols-2">
         {roles.map(role => (
-          <Card key={role.id} className="cursor-pointer hover:border-primary/50 transition-colors" onClick={() => !role.isSystem && setEditRole(role)}>
+          <Card key={role.id} className={canWrite ? "cursor-pointer hover:border-primary/50 transition-colors" : undefined} onClick={() => canWrite && !role.isSystem && setEditRole(role)}>
             <CardHeader className="pb-2">
               <div className="flex items-center justify-between">
                 <CardTitle className="text-base flex items-center gap-2">
@@ -558,7 +565,7 @@ function RolesTab({ roles, refresh }: { roles: Role[]; refresh: () => void }) {
                 </CardTitle>
                 <div className="flex items-center gap-2">
                   {role.isSystem && <Badge variant="outline">System</Badge>}
-                  {!role.isSystem && (
+                  {canWrite && !role.isSystem && (
                     <Button variant="ghost" size="sm" onClick={e => { e.stopPropagation(); deleteRole(role.id); }} className="text-red-500 hover:text-red-400">
                       <Trash2 className="h-4 w-4" />
                     </Button>

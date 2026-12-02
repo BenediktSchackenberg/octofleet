@@ -6,6 +6,7 @@ import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft, Pause, Play, XCircle, CheckCircle, Clock, AlertTriangle, RefreshCw } from 'lucide-react';
 import { formatDateTime } from "@/lib/format";
+import { useAuth } from "@/lib/auth-context";
 
 interface DeploymentDetail {
   id: string; name: string; status: string; ring_name: string;
@@ -21,6 +22,8 @@ interface DeploymentDetail {
 
 export default function DeploymentDetailPage() {
   const params = useParams();
+  const { hasPermission } = useAuth();
+  const canDeploy = hasPermission("packages:deploy");
   const id = params.id as string;
   const [dep, setDep] = useState<DeploymentDetail|null>(null);
   const [loading, setLoading] = useState(true);
@@ -72,17 +75,17 @@ export default function DeploymentDetailPage() {
             dep.status === 'cancelled' ? 'bg-red-500/10 text-red-400' :
             'bg-muted text-muted-foreground'
           }`}>{dep.status}</span>
-          {dep.status === 'in_progress' && (
+          {canDeploy && dep.status === 'in_progress' && (
             <button onClick={() => doAction('pause')} className="px-3 py-1.5 bg-yellow-600/20 text-yellow-400 rounded-lg text-sm flex items-center gap-1">
               <Pause className="h-4 w-4" /> Pause
             </button>
           )}
-          {dep.status === 'paused' && (
+          {canDeploy && dep.status === 'paused' && (
             <button onClick={() => doAction('resume')} className="px-3 py-1.5 bg-blue-600/20 text-blue-400 rounded-lg text-sm flex items-center gap-1">
               <Play className="h-4 w-4" /> Resume
             </button>
           )}
-          {['pending','in_progress','paused'].includes(dep.status) && (
+          {canDeploy && ['pending','in_progress','paused'].includes(dep.status) && (
             <button onClick={() => doAction('cancel')} className="px-3 py-1.5 bg-red-600/20 text-red-400 rounded-lg text-sm flex items-center gap-1">
               <XCircle className="h-4 w-4" /> Cancel
             </button>

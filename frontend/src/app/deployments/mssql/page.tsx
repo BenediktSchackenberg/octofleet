@@ -13,6 +13,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Database, Server, HardDrive, Play, CheckCircle, XCircle, Clock, Loader2, RefreshCw, Plus, Link, Trash2 } from "lucide-react";
 import { useI18n } from "@/lib/i18n-context";
+import { useAuth } from "@/lib/auth-context";
 
 
 
@@ -88,6 +89,8 @@ const statusColors: Record<string, string> = {
 
 export default function MssqlAssignmentsPage() {
   const { t } = useI18n();
+  const { hasPermission } = useAuth();
+  const canWrite = hasPermission("settings:write");
   const statusLabel = (status: string) => (status in statusColors ? t(`mssqlDeployments.status.${status}`) : status);
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [configs, setConfigs] = useState<MssqlConfig[]>([]);
@@ -249,12 +252,14 @@ export default function MssqlAssignmentsPage() {
 
         {/* Assignments Tab */}
         <TabsContent value="assignments" className="space-y-4">
-          <div className="flex justify-end">
-            <Button onClick={() => setShowNewAssignment(true)}>
-              <Link className="h-4 w-4 mr-2" />
-              {t("mssqlDeployments.newAssignment")}
-            </Button>
-          </div>
+          {canWrite && (
+            <div className="flex justify-end">
+              <Button onClick={() => setShowNewAssignment(true)}>
+                <Link className="h-4 w-4 mr-2" />
+                {t("mssqlDeployments.newAssignment")}
+              </Button>
+            </div>
+          )}
 
           {/* New Assignment Form */}
           {showNewAssignment && (
@@ -417,7 +422,7 @@ export default function MssqlAssignmentsPage() {
                     </Table>
 
                     {/* Actions */}
-                    <div className="flex gap-2">
+                    {canWrite && <div className="flex gap-2">
                       <Button 
                         onClick={() => handleReconcile(selectedAssignment.id)}
                         disabled={reconciling === selectedAssignment.id}
@@ -436,7 +441,7 @@ export default function MssqlAssignmentsPage() {
                       >
                         <Trash2 className="h-4 w-4" />
                       </Button>
-                    </div>
+                    </div>}
                   </div>
                 ) : (
                   <p className="text-muted-foreground text-center py-8">
@@ -450,12 +455,14 @@ export default function MssqlAssignmentsPage() {
 
         {/* Configs Tab */}
         <TabsContent value="configs" className="space-y-4">
-          <div className="flex justify-end">
-            <Button onClick={() => setShowNewConfig(true)}>
-              <Plus className="h-4 w-4 mr-2" />
-              {t("mssqlDeployments.newProfile")}
-            </Button>
-          </div>
+          {canWrite && (
+            <div className="flex justify-end">
+              <Button onClick={() => setShowNewConfig(true)}>
+                <Plus className="h-4 w-4 mr-2" />
+                {t("mssqlDeployments.newProfile")}
+              </Button>
+            </div>
+          )}
 
           {/* New Config Form */}
           {showNewConfig && (

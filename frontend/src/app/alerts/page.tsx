@@ -10,6 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Bell, Plus, Trash2, TestTube, Check, X } from "lucide-react";
 import { StandardPage } from "@/components/ui/StandardPage";
 import { useI18n } from "@/lib/i18n-context";
+import { useAuth } from "@/lib/auth-context";
 import { formatDateTime } from "@/lib/format";
 
 
@@ -57,6 +58,8 @@ const HISTORY_STATUSES = ['sent', 'failed', 'throttled'];
 
 export default function AlertsPage() {
   const { t } = useI18n();
+  const { hasPermission } = useAuth();
+  const canWrite = hasPermission("alerts:write");
   const eventName = (type: string) =>
     EVENT_TYPES.some(e => e.value === type) ? t(`alertsPage.events.${type}`) : type.replace('_', ' ');
   const eventLabel = (type: string) => {
@@ -170,9 +173,11 @@ export default function AlertsPage() {
                 <CardTitle>📡 {t("alertsPage.channels")}</CardTitle>
                 <CardDescription>{t("alertsPage.channelsText")}</CardDescription>
               </div>
-              <Button size="sm" onClick={() => setShowNewChannel(true)}>
-                <Plus className="h-4 w-4 mr-1" /> {t("alertsPage.addDiscord")}
-              </Button>
+              {canWrite && (
+                <Button size="sm" onClick={() => setShowNewChannel(true)}>
+                  <Plus className="h-4 w-4 mr-1" /> {t("alertsPage.addDiscord")}
+                </Button>
+              )}
             </div>
           </CardHeader>
           <CardContent>
@@ -216,12 +221,16 @@ export default function AlertsPage() {
                       <Badge variant={ch.enabled ? 'default' : 'secondary'}>
                         {ch.enabled ? t("common.active") : t("alertsPage.disabled")}
                       </Badge>
-                      <Button size="icon" variant="ghost" onClick={() => testChannel(ch.id)}>
-                        <TestTube className="h-4 w-4" />
-                      </Button>
-                      <Button size="icon" variant="ghost" onClick={() => deleteChannel(ch.id)}>
-                        <Trash2 className="h-4 w-4 text-red-500" />
-                      </Button>
+                      {canWrite && (
+                        <>
+                          <Button size="icon" variant="ghost" onClick={() => testChannel(ch.id)}>
+                            <TestTube className="h-4 w-4" />
+                          </Button>
+                          <Button size="icon" variant="ghost" onClick={() => deleteChannel(ch.id)}>
+                            <Trash2 className="h-4 w-4 text-red-500" />
+                          </Button>
+                        </>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -238,9 +247,11 @@ export default function AlertsPage() {
                 <CardTitle>📋 {t("alertsPage.rules")}</CardTitle>
                 <CardDescription>{t("alertsPage.rulesText")}</CardDescription>
               </div>
-              <Button size="sm" onClick={() => setShowNewRule(true)} disabled={channels.length === 0}>
-                <Plus className="h-4 w-4 mr-1" /> {t("alertsPage.addRule")}
-              </Button>
+              {canWrite && (
+                <Button size="sm" onClick={() => setShowNewRule(true)} disabled={channels.length === 0}>
+                  <Plus className="h-4 w-4 mr-1" /> {t("alertsPage.addRule")}
+                </Button>
+              )}
             </div>
           </CardHeader>
           <CardContent>
@@ -298,9 +309,11 @@ export default function AlertsPage() {
                       <Badge variant={rule.enabled ? 'default' : 'secondary'}>
                         {rule.enabled ? t("common.active") : t("alertsPage.disabled")}
                       </Badge>
-                      <Button size="icon" variant="ghost" onClick={() => deleteRule(rule.id)}>
-                        <Trash2 className="h-4 w-4 text-red-500" />
-                      </Button>
+                      {canWrite && (
+                        <Button size="icon" variant="ghost" onClick={() => deleteRule(rule.id)}>
+                          <Trash2 className="h-4 w-4 text-red-500" />
+                        </Button>
+                      )}
                     </div>
                   </div>
                 ))}

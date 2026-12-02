@@ -1,6 +1,7 @@
 "use client";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
+import { useAuth } from "@/lib/auth-context";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -125,6 +126,8 @@ const field = "h-8 rounded-md border border-input bg-background px-2 text-sm";
 
 export default function JobsPage() {
   const { t } = useI18n();
+  const { hasPermission } = useAuth();
+  const canCreate = hasPermission("jobs:create");
   const router = useRouter();
   const typeLabel = useJobTypeLabel();
   const [jobs, setJobs] = useState<Job[]>([]);
@@ -245,9 +248,11 @@ export default function JobsPage() {
               </>
             )}
           </div>
-          <Button size="sm" onClick={() => setShowCreate(true)}>
-            <Plus aria-hidden="true" />{t("jobsPage.newJob")}
-          </Button>
+          {canCreate && (
+            <Button size="sm" onClick={() => setShowCreate(true)}>
+              <Plus aria-hidden="true" />{t("jobsPage.newJob")}
+            </Button>
+          )}
         </div>
 
         {/* The states as tabs: each count once, in its tab. Failed is red when there is one. */}
@@ -294,7 +299,7 @@ export default function JobsPage() {
           // Empty is one line
           <p className="border-t py-3 text-sm text-muted-foreground">
             {filtered || forNode ? t("jobsPage.noMatches") : t("jobsPage.empty")}{" "}
-            {!filtered && !forNode && (
+            {!filtered && !forNode && canCreate && (
               <button type="button" className="underline hover:text-foreground" onClick={() => setShowCreate(true)}>{t("jobsPage.newJob")}</button>
             )}
           </p>

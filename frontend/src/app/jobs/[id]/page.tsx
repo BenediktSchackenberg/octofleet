@@ -1,6 +1,7 @@
 "use client";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
+import { useAuth } from "@/lib/auth-context";
 
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
@@ -140,6 +141,9 @@ function CommandView({ type, data }: { type: string; data: unknown }) {
 
 export default function JobDetailPage() {
   const { t } = useI18n();
+  const { hasPermission } = useAuth();
+  const canExecute = hasPermission("jobs:execute");
+  const canCancel = hasPermission("jobs:cancel");
   const params = useParams();
   const router = useRouter();
   const typeLabel = useJobTypeLabel();
@@ -252,12 +256,12 @@ export default function JobDetailPage() {
             {job.description && <p className="mt-1 text-sm text-muted-foreground">{job.description}</p>}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {c.failed > 0 && (
+            {c.failed > 0 && canExecute && (
               <Button variant="outline" size="sm" onClick={retryAllFailed} disabled={busy !== null}>
                 <RotateCcw aria-hidden="true" />{t("jobDetail.retryAllFailed", { count: c.failed })}
               </Button>
             )}
-            {unfinished ? (
+            {!canCancel ? null : unfinished ? (
               <Button variant="outline" size="sm" className="text-red-500 hover:text-red-500" onClick={() => cancelOrDelete(true)} disabled={busy !== null}>
                 <Square aria-hidden="true" />{t("jobsPage.detail.cancel")}
               </Button>
@@ -341,7 +345,7 @@ export default function JobDetailPage() {
                             <TableCell className="whitespace-nowrap text-muted-foreground">{formatDuration(run.durationMs) || "-"}</TableCell>
                             <TableCell className="text-muted-foreground">{run.attempt ?? "-"}</TableCell>
                             <TableCell className="text-right">
-                              {(run.status === "failed" || run.status === "cancelled") && (
+                              {(run.status === "failed" || run.status === "cancelled") && canExecute && (
                                 <Button variant="ghost" size="sm" disabled={busy !== null}
                                   onClick={(e) => { e.stopPropagation(); retryRun(run.id); }}>
                                   <RotateCcw aria-hidden="true" />{t("jobsPage.detail.retry")}

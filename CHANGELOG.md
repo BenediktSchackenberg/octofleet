@@ -38,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **Repository upload.** *Upload* on the repository page sent the file as JSON (`{}`), which the server refused; it now sends `multipart/form-data`. The server could not store any file either: it writes to `/data/repo`, which the backend image did not have and its user could not create (500). The image now creates it, and `docker-compose.yml` keeps the files in a new volume `repo_data`. The file's name as sent is cut to its last part (a name like `../../x` was joined into the storage path).
+- **The UI hides what the user cannot do.** Jobs, groups and tags, packages, the repository, deployments (also SQL Server), alerts, patches, users and roles, and API keys showed their create, edit, delete, run and cancel buttons to every user who could open the page (e.g. the viewer role), which then failed with 403. Each action now checks the permission its route requires (`packages:write`, `packages:deploy`, `groups:write`, `jobs:create`/`jobs:execute`/`jobs:cancel`, `deployments:write`, `alerts:write`, `users:write`, `roles:write`, `api-keys:write`, `settings:write`); the server still enforces them.
 
 ## [0.9.1] - 2026-11-30
 
