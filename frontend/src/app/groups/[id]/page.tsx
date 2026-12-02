@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Section } from "@/components/ui/facts";
 import { OsIcon } from "@/components/ui/os-icon";
 import { AddDevicesDialog } from "@/components/add-devices-dialog";
+import { statusFromLastSeen } from "@/lib/node-status";
 import { GroupFormDialog, MAX_GROUP_LEVELS, passGroupNotice, takeGroupNotice } from "@/components/group-form-dialog";
 import { GroupDeleteDialog } from "@/components/group-delete-dialog";
 import type { GroupRule } from "@/components/group-rule-builder";
@@ -51,8 +52,7 @@ interface GroupDetail {
 
 /** online / away / offline by last contact, as everywhere (5 minutes, an hour) */
 function contact(lastSeen: string): "online" | "away" | "offline" {
-  const minutes = (Date.now() - new Date(lastSeen).getTime()) / 60000;
-  return minutes < 5 ? "online" : minutes < 60 ? "away" : "offline";
+  return statusFromLastSeen(lastSeen, Date.now());
 }
 const CONTACT_TEXT = { online: "text-green-500", away: "text-amber-500", offline: "text-muted-foreground" } as const;
 

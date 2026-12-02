@@ -80,9 +80,9 @@ test('fixes: the summary opens the updates offered now; an update says on how ma
   await page.goto('/vulnerabilities', { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: '1 nodes · 1 vulnerable updates' }).click();
   await expect(page).toHaveURL(/tab=software&view=offered/);
-  await expect(page.getByRole('tab', { name: /^Update offered/ })).toHaveAttribute('data-state', 'active');
+  await expect(page.getByRole('tab', { name: /^Update available/ })).toHaveAttribute('data-state', 'active');
   await page.getByRole('row', { name: new RegExp(UPDATE.software_name) }).click();
   await expect(page.getByText('The fix is offered on 1 of 1 nodes')).toBeVisible();
-  await expect(page.getByRole('columnheader', { name: 'Fix offered on' })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Nodes with the fix' })).toBeVisible();
   await expect(page.getByRole('cell', { name: '2.0-2' }).last()).toBeVisible();
 });

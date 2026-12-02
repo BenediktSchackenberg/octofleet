@@ -11,6 +11,13 @@ export const STATUS_LABEL: Record<NodeStatus, string> = { online: "common.online
 export const STATUS_VARIANT: Record<NodeStatus, string> = { online: "success", away: "warning", offline: "danger" };
 export const STATUS_DOT: Record<NodeStatus, string> = { online: "bg-green-500 animate-pulse", away: "bg-yellow-500", offline: "bg-zinc-500" };
 
+/** The status from the last contact, by the server's rule (node_status.py: 5 minutes, an hour); `now` in ms */
+export function statusFromLastSeen(lastSeen: string | null | undefined, now: number): NodeStatus {
+  if (!lastSeen) return "offline";
+  const minutes = (now - new Date(lastSeen).getTime()) / 60000;
+  return minutes < 5 ? "online" : minutes < 60 ? "away" : "offline";
+}
+
 export function isNodeStatus(value: string | null | undefined): value is NodeStatus {
   return (NODE_STATUSES as readonly string[]).includes(value ?? "");
 }

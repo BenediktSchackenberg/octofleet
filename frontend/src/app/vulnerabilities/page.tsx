@@ -322,7 +322,7 @@ export default function VulnerabilitiesPage() {
               ? <span className="text-muted-foreground">{p("noOffered")}</span>
               : <button type="button" className="text-green-500 hover:underline" onClick={() => { setUpdatesView("offered"); setActiveTab("software"); }}>
                   {p("updateOfferedValue", { nodes: fixOffered.nodes, updates: fixOffered.updates })}
-                </button>],
+                </button>, p("updateOfferedHelp")],
           ]} />
           <FactGroup title={p("fleetGroup")} items={[
             [p("affectedNodes"), String(summary?.affected_nodes ?? 0)],
@@ -447,10 +447,12 @@ export default function VulnerabilitiesPage() {
                     <TableRow>
                       <TableHead>{p("colUpdate")}</TableHead>
                       <TableHead className="text-right">{p("cves")}</TableHead>
-                      <TableHead>{p("colBySeverity")}</TableHead>
-                      <TableHead>{p("maxCvss")}</TableHead>
+                      <TableHead title={p("colBySeverityHelp")} className="cursor-help underline decoration-dotted underline-offset-4">{p("colBySeverity")}</TableHead>
+                      <TableHead title={p("maxCvssHelp")} className="cursor-help underline decoration-dotted underline-offset-4">{p("maxCvss")}</TableHead>
                       <TableHead className="text-right">{p("nodes")}</TableHead>
-                      {updatesView === "offered" && <TableHead className="text-right">{p("colOffered")}</TableHead>}
+                      {updatesView === "offered" && (
+                        <TableHead title={p("colOfferedHelp")} className="cursor-help text-right underline decoration-dotted underline-offset-4">{p("colOffered")}</TableHead>
+                      )}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -481,7 +483,10 @@ export default function VulnerabilitiesPage() {
                           <TableCell className="font-mono"><CvssScore score={sw.max_cvss} vector={sw.max_cvss_vector} /></TableCell>
                           <TableCell className="text-right">{sw.affected_nodes}</TableCell>
                           {updatesView === "offered" && (
-                            <TableCell className="text-right text-green-500">{(sw as SoftwareVulnInfo & { update_offered_nodes?: number }).update_offered_nodes ?? 0}</TableCell>
+                            <TableCell className="text-right text-green-500" data-testid="update-offered-nodes"
+                              title={p("offeredOf", { offered: (sw as SoftwareVulnInfo & { update_offered_nodes?: number }).update_offered_nodes ?? 0, nodes: sw.affected_nodes })}>
+                              {(sw as SoftwareVulnInfo & { update_offered_nodes?: number }).update_offered_nodes ?? 0}
+                            </TableCell>
                           )}
                         </TableRow>,
                         expanded && (

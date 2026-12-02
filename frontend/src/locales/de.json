@@ -464,7 +464,8 @@
       "clearSearch": "Suche leeren",
       "updateCves": "CVEs ({count})",
       "updateCves": "CVEs ({count})",
-      "fixOfferedColumn": "Fix angeboten auf",
+      "fixOfferedColumn": "Nodes mit Fix",
+      "fixOfferedHelp": "Nodes, deren Paketverwaltung jetzt eine Version anbietet, die diese CVE behebt. Die übrigen haben veraltete Paketlisten oder keine behobene Version in ihren Repositories.",
       "offeredVersion": "Angebotene Version",
       "fixesColumn": "Behebt",
       "fixOfferedLine": "Der Fix wird auf {fix} von {total} Nodes angeboten – ihr Paketmanager würde ihn jetzt installieren.",
@@ -872,12 +873,17 @@
     "updatesHint": "Die 20 Updates mit den meisten CVEs. Öffne eines für seine CVEs und die betroffenen Nodes.",
     "lookUpHint": "Diese CVE in der ganzen Flotte nachschlagen",
     "fixesGroup": "Fixes",
-    "updateOffered": "Update angeboten",
+    "updateOffered": "Update verfügbar",
     "updateOfferedValue": "{nodes} Nodes · {updates} verwundbare Updates",
     "noOffered": "Keinem Node wird ein Update für ein verwundbares Paket angeboten.",
     "viewMostCves": "Meiste CVEs",
-    "viewOffered": "Update angeboten",
-    "colOffered": "Angeboten auf",
+    "viewOffered": "Update verfügbar",
+    "colOffered": "Nodes mit Update",
+    "colOfferedHelp": "Nodes, deren Paketverwaltung eine neuere Version dieses Updates anbietet. Die übrigen mit der verwundbaren Version haben veraltete Paketlisten oder keine neuere Version in ihren Repositories.",
+    "offeredOf": "{offered} von {nodes} Nodes wird ein Update angeboten; die übrigen haben veraltete Paketlisten oder keine neuere Version in ihren Repositories.",
+    "updateOfferedHelp": "Nodes, deren Paketverwaltung eine neuere Version eines verwundbaren Updates anbietet, und wie viele solche Updates es gibt.",
+    "colBySeverityHelp": "Schweregrad, wie die Distribution die CVE einstuft (Priorität von Ubuntu, Debian und Alpine), sonst aus dem CVSS-Wert. Eine Distribution kann eine CVE mit CVSS 9,1 als Mittel einstufen.",
+    "maxCvssHelp": "Der höchste CVSS-Basiswert der CVEs dieses Updates (NVD-Bereiche: ab 9,0 kritisch, ab 7,0 hoch, ab 4,0 mittel).",
     "offeredHint": "Verwundbare Updates, für die der Paketmanager der Nodes jetzt ein Update anbietet. Öffne eines, um zu sehen, welche CVEs die angebotene Version behebt."
   },
   "vulnerabilityScan": {
@@ -1269,7 +1275,8 @@
         "notRunning": "Konfiguriert, läuft nicht",
         "unknown": "Unbekannt"
       },
-      "notReported": "Dieser Agent meldet App Control, AppLocker und virtualisierungsbasierte Sicherheit noch nicht."
+      "notReported": "Dieser Agent meldet App Control, AppLocker und virtualisierungsbasierte Sicherheit noch nicht.",
+      "notReportedSome": "Von diesem Agent nicht gemeldet: {names}."
     },
     "cookieWarnings": {
       "notSecure": "Einige kritische Cookies sind nicht als Secure markiert (anfällig für Man-in-the-Middle-Angriffe)",
@@ -1331,6 +1338,7 @@
     "availableUpdateFound": "Gefunden am",
     "definitionUpdate": "Defender-Signaturen",
     "windowsUpdateHistory": "Installierte Updates und Verlauf",
+    "noUpdateHistory": "Noch keine installierten Updates gemeldet.",
     "sections": {
       "sensors": "Ereignissensoren"
     },
@@ -3602,6 +3610,7 @@
   "sensors": {
     "intro": "Der Windows-Agent kann sicherheitsrelevante Vorgänge auf dem Node beobachten – Dateiänderungen, Prozessstarts, Netzwerkverbindungen, Registry-Änderungen, Anmeldungen und Dienständerungen – und sendet sie als Ereignisse an Sicherheit → Ereignisse. Hier steht, ob das funktioniert: welche Sensoren laufen, ob sich Ereignisse stauen oder verworfen werden und was es kostet. Was beobachtet wird, steht in den Überwachungsprofilen.",
     "none": "Dieser Node hat keine Sensoren gemeldet. Windows-Agenten melden sie, sobald ein Überwachungsprofil zugewiesen ist; ein Linux-Node erscheint hier, wenn er welche meldet (z. B. mit Auditing).",
+    "noneLinux": "Dieser Linux-Node meldet keine Ereignis-Sensoren (der Linux-Agent hat noch keine).",
     "agent": "Agent",
     "runsAs": "Läuft als",
     "admin": "Administrator",

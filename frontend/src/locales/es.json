@@ -464,7 +464,8 @@
       "clearSearch": "Borrar la búsqueda",
       "updateCves": "CVEs ({count})",
       "updateCves": "CVEs ({count})",
-      "fixOfferedColumn": "Corrección ofrecida en",
+      "fixOfferedColumn": "Nodos con la corrección",
+      "fixOfferedHelp": "Nodos cuyo gestor de paquetes ofrece ahora una versión que corrige este CVE. Los demás tienen listas de paquetes antiguas o ninguna versión corregida en sus repositorios.",
       "offeredVersion": "Versión ofrecida",
       "fixesColumn": "Corrige",
       "fixOfferedLine": "La corrección se ofrece en {fix} de {total} nodos: su gestor de paquetes la instalaría ahora.",
@@ -872,12 +873,17 @@
     "updatesHint": "Las 20 actualizaciones con más CVEs. Abra una para ver sus CVEs y los nodos afectados.",
     "lookUpHint": "Buscar esta CVE en toda la flota",
     "fixesGroup": "Correcciones",
-    "updateOffered": "Actualización ofrecida",
+    "updateOffered": "Actualización disponible",
     "updateOfferedValue": "{nodes} nodos · {updates} actualizaciones vulnerables",
     "noOffered": "No se ofrece a ningún nodo una actualización para un paquete vulnerable.",
     "viewMostCves": "Más CVEs",
-    "viewOffered": "Actualización ofrecida",
-    "colOffered": "Ofrecida en",
+    "viewOffered": "Actualización disponible",
+    "colOffered": "Nodos con actualización",
+    "colOfferedHelp": "Nodos cuyo gestor de paquetes ofrece una versión más nueva de esta actualización. Los demás con la versión vulnerable tienen listas de paquetes antiguas o ninguna versión más nueva en sus repositorios.",
+    "offeredOf": "A {offered} de {nodes} nodos se les ofrece una actualización; los demás tienen listas de paquetes antiguas o ninguna versión más nueva en sus repositorios.",
+    "updateOfferedHelp": "Nodos cuyo gestor de paquetes ofrece una versión más nueva de una actualización vulnerable, y cuántas actualizaciones de ese tipo hay.",
+    "colBySeverityHelp": "Gravedad según la distribución califica el CVE (prioridad de Ubuntu, Debian y Alpine), si no a partir de la puntuación CVSS. Una distribución puede calificar como Media un CVE con CVSS 9,1.",
+    "maxCvssHelp": "La puntuación base CVSS más alta de los CVE de esta actualización (rangos NVD: desde 9,0 crítica, desde 7,0 alta, desde 4,0 media).",
     "offeredHint": "Actualizaciones vulnerables para las que el gestor de paquetes de los nodos ofrece ahora una actualización. Abra una para ver qué CVEs corrige la versión ofrecida."
   },
   "vulnerabilityScan": {
@@ -1269,7 +1275,8 @@
         "notRunning": "Configurado, no en ejecución",
         "unknown": "Desconocido"
       },
-      "notReported": "Este agente aún no informa de App Control, AppLocker ni la seguridad basada en virtualización."
+      "notReported": "Este agente aún no informa de App Control, AppLocker ni la seguridad basada en virtualización.",
+      "notReportedSome": "No informado por este agente: {names}."
     },
     "cookieWarnings": {
       "notSecure": "Algunas cookies críticas no están marcadas como Secure (vulnerables a ataques de intermediario)",
@@ -1331,6 +1338,7 @@
     "availableUpdateFound": "Detectada el",
     "definitionUpdate": "Firmas de Defender",
     "windowsUpdateHistory": "Actualizaciones instaladas e historial",
+    "noUpdateHistory": "Aún no se han informado actualizaciones instaladas.",
     "sections": {
       "sensors": "Sensores de eventos"
     },
@@ -3602,6 +3610,7 @@
   "sensors": {
     "intro": "El agente de Windows puede vigilar la actividad relevante para la seguridad del nodo – cambios de archivos, inicios de procesos, conexiones de red, cambios del registro, inicios de sesión y cambios de servicios – y la envía como eventos a Seguridad → Eventos. Aquí se ve si funciona: qué sensores están activos, si los eventos se acumulan o se descartan y cuánto cuesta. Lo que se vigila se define en los perfiles de supervisión.",
     "none": "Este nodo no ha informado de sensores. Los agentes de Windows los informan al asignarles un perfil de supervisión; un nodo Linux aparece aquí si informa alguno (p. ej. con auditoría).",
+    "noneLinux": "Este nodo Linux no informa de sensores de eventos (el agente de Linux aún no tiene ninguno).",
     "agent": "Agente",
     "runsAs": "Se ejecuta como",
     "admin": "Administrador",

@@ -24,7 +24,7 @@ import { PatchScanStatus, usePatchScan } from "@/components/patch-scan-status";
 import { AvailableUpdates, UpdateRebootBadge, relevantUpdateCount, useAvailableUpdates } from "@/components/available-updates";
 import { RebootButton, useNodeRebootStatus } from "@/components/reboot-dialog";
 import { UpdateActions } from "@/components/node-update-actions";
-import { UPDATE_COLS, installedUpdateType, resultVariant, type RebootBehavior, latestInstallEntry } from "@/lib/update-tables";
+import { UPDATE_COLS, installedUpdateType, type RebootBehavior, latestInstallEntry } from "@/lib/update-tables";
 import {
   Activity, ArrowLeft, Bug, CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Cog, Copy, Cpu, Crown, Download, Ellipsis, FolderTree, HeartPulse, History, LayoutDashboard, LoaderCircle, MemoryStick, Monitor, Network, Package, Play, ScrollText, Shield, SquareChevronRight, SquareTerminal, Tag, Trash2,
 } from "lucide-react";
@@ -1106,34 +1106,8 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                 ) : undefined} />
             )}
             {linuxUpdates ? (
-            <Card>
-              <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-2">
-                <div className="space-y-1.5">
-                  <CardTitle className="flex flex-wrap items-center gap-2">
-                    {t("nodes.updates.packageUpdates", { count: totalUpdatesCount })}
-                    {linuxUpdates.rebootRequired && (
-                      <Badge variant="destructive" title={linuxUpdates.rebootPackages?.join(", ") || undefined}>
-                        {t("nodes.updates.rebootRequired")}
-                      </Badge>
-                    )}
-                    {linuxUpdates.rebootRequired && node && (
-                      <RebootButton size="sm" nodeId={String(node.id)} hostname={node.hostname || nodeId} />
-                    )}
-                  </CardTitle>
-                  <CardDescription>
-                    {t("nodes.updates.summary", { manager: linuxUpdates.packageManager ?? "", security: linuxUpdates.securityUpdates || 0 })}
-                    {phasedPackages.length > 0 && (
-                      <span className="block">{t("nodes.updates.phasedNote", { count: phasedPackages.length })}</span>
-                    )}
-                    {linuxUpdates.packageManager === "pacman" && (
-                      <span className="block">
-                        {t("nodes.updates.pacmanAllAtOnce")}{" "}
-                        {t(linuxUpdates.securitySource === "arch-audit" ? "nodes.updates.pacmanSecurityArchAudit" : "nodes.updates.pacmanNoSecurity")}
-                      </span>
-                    )}
-                  </CardDescription>
-                </div>
-                {hasPermission("jobs:create") && (
+            <Section title={t("nodes.updates.packageUpdates", { count: totalUpdatesCount })} icon={Download}
+              action={hasPermission("jobs:create") ? (
                   <UpdateActions os="linux" nodeUuid={node ? String(node.id) : undefined}
                     updateCount={Math.max(0, totalUpdatesCount - phasedPackages.length)}
                     packageManager={linuxUpdates.packageManager} selected={selectedPackages}
@@ -1141,9 +1115,29 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                     rebootBehavior={Object.fromEntries((linuxUpdates.updates ?? []).map((p) => [p.name, p.reboot_behavior ?? "unknown"]))}
                     rebootPending={linuxUpdates.rebootRequired === true}
                     onChanged={async () => { await refreshInventory(); setSelectedPackages([]); setUpdateSearchKey((k) => k + 1); }} />
+                ) : undefined}>
+              {/* one line of facts: package manager and security updates, a reboot the node waits for */}
+              <div className="mb-4 space-y-1 text-sm text-muted-foreground">
+                <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  {t("nodes.updates.summary", { manager: linuxUpdates.packageManager ?? "", security: linuxUpdates.securityUpdates || 0 })}
+                  {linuxUpdates.rebootRequired && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span title={linuxUpdates.rebootPackages?.join(", ") || undefined}>
+                        <StateText tone="bad">{t("nodes.updates.rebootRequired")}</StateText>
+                      </span>
+                      {node && <RebootButton size="sm" nodeId={String(node.id)} hostname={node.hostname || nodeId} />}
+                    </>
+                  )}
+                </p>
+                {phasedPackages.length > 0 && <p>{t("nodes.updates.phasedNote", { count: phasedPackages.length })}</p>}
+                {linuxUpdates.packageManager === "pacman" && (
+                  <p>
+                    {t("nodes.updates.pacmanAllAtOnce")}{" "}
+                    {t(linuxUpdates.securitySource === "arch-audit" ? "nodes.updates.pacmanSecurityArchAudit" : "nodes.updates.pacmanNoSecurity")}
+                  </p>
                 )}
-              </CardHeader>
-              <CardContent>
+              </div>
                 {(linuxUpdates.updates?.length || 0) > 0 ? (
                   <Table className="table-fixed">
                     <TableHeader>
@@ -1176,13 +1170,13 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                           <TableCell className="font-mono">
                             <span className="inline-flex flex-wrap items-center gap-2">
                               {pkg.name}
-                              {pkg.security && <Badge variant="destructive">{t("nodes.updates.securityBadge")}</Badge>}
+                              {pkg.security && <span className="font-sans text-xs"><StateText tone="bad">{t("nodes.updates.securityBadge")}</StateText></span>}
                               {pkg.phased && (
-                                <Badge variant="outline" className="border-sky-500/40 text-sky-400" title={t("nodes.updates.phasedHint")}>
+                                <span className="font-sans text-xs text-muted-foreground" title={t("nodes.updates.phasedHint")}>
                                   {pkg.phasedPercent != null
                                     ? t("nodes.updates.phasedBadgePercent", { percent: pkg.phasedPercent })
                                     : t("nodes.updates.phasedBadge")}
-                                </Badge>
+                                </span>
                               )}
                               <UpdateRebootBadge behavior={pkg.reboot_behavior} />
                             </span>
@@ -1194,14 +1188,14 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                     </TableBody>
                   </Table>
                 ) : (
-                  <p className="text-muted-foreground">{t("nodes.updates.none")}</p>
+                  <p className="text-sm text-muted-foreground">{t("nodes.updates.none")}</p>
                 )}
-              </CardContent>
-            </Card>
+            </Section>
             ) : (
-            <Card>
-              <CardHeader><CardTitle>{t("nodeDetail.windowsUpdateHistory")}</CardTitle></CardHeader>
-              <CardContent>
+            <Section title={t("nodeDetail.windowsUpdateHistory")} icon={History}>
+                {hotfixes.hotfixes.length === 0 && hotfixes.updateHistory.length === 0 && (
+                  <p className="text-sm text-muted-foreground">{t("nodeDetail.noUpdateHistory")}</p>
+                )}
                 {hotfixes.hotfixes.length > 0 && (
                   <>
                     <h3 className="mb-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">{t("nodeDetail.hotfixes", { count: hotfixes.hotfixes.length })}</h3>
@@ -1226,14 +1220,14 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                           return (
                             <TableRow key={i}>
                               <TableCell />
-                              <TableCell><Badge variant="outline">{hf.hotfixId}</Badge></TableCell>
+                              <TableCell className="font-mono">{hf.hotfixId}</TableCell>
                               <TableCell className="truncate" title={entry?.title}>{entry?.title || hf.description || '-'}</TableCell>
-                              <TableCell><Badge variant="secondary">{t(`nodeDetail.installedUpdateType.${installedUpdateType(entry?.title, hf.description)}`)}</Badge></TableCell>
+                              <TableCell>{t(`nodeDetail.installedUpdateType.${installedUpdateType(entry?.title, hf.description)}`)}</TableCell>
                               <TableCell>{formatLocalDate(hf.installedOn)}</TableCell>
                               <TableCell>
-                                <Badge variant={resultVariant(result ? result.ok : true)}>
+                                <StateText tone={result?.ok === false ? "bad" : undefined}>
                                   {result ? t(`nodeDetail.updateResult.${result.key}`) : t("nodeDetail.installedUpdateInstalled")}
-                                </Badge>
+                                </StateText>
                               </TableCell>
                             </TableRow>
                           );
@@ -1261,17 +1255,17 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                         {hotfixes.updateHistory?.slice(0, 50).map((upd: any, i: number) => (
                           <TableRow key={i}>
                             <TableCell />
-                            <TableCell><Badge variant="outline">{upd.kbId || upd.kb || '-'}</Badge></TableCell>
+                            <TableCell className="font-mono">{upd.kbId || upd.kb || '-'}</TableCell>
                             <TableCell className="truncate" title={upd.title}>{upd.title || '-'}</TableCell>
-                            <TableCell><Badge variant="secondary">{t(`nodeDetail.installedUpdateType.${installedUpdateType(upd.title)}`)}</Badge></TableCell>
+                            <TableCell>{t(`nodeDetail.installedUpdateType.${installedUpdateType(upd.title)}`)}</TableCell>
                             <TableCell>{formatDate(upd.installedOn ?? upd.installedDate)}</TableCell>
                             <TableCell>
                               {(() => {
                                 const result = UPDATE_RESULTS[String(upd.resultCode ?? "")];
                                 return (
-                                  <Badge variant={resultVariant(result?.ok)}>
+                                  <StateText tone={result?.ok === false ? "bad" : undefined}>
                                     {result ? t(`nodeDetail.updateResult.${result.key}`) : (upd.resultCode ?? "-")}
-                                  </Badge>
+                                  </StateText>
                                 );
                               })()}
                             </TableCell>
@@ -1281,8 +1275,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                     </Table>
                   </>
                 )}
-              </CardContent>
-            </Card>
+            </Section>
             )}
           </TabsContent>
 
@@ -1508,8 +1501,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
           <TabsContent value="sensors" className="space-y-14">
             <Section id="sensors" title={t("nodeDetail.sections.sensors")} icon={HeartPulse}
               action={<Link href="/security/profiles" className="text-xs text-primary hover:underline">{t("nodeDetail.sensorsConfigure")}</Link>}>
-              <p className="mb-4 max-w-3xl text-sm text-muted-foreground">{t("sensors.intro")}</p>
-              <MonitoringHealthPanel nodeId={nodeId} />
+              <MonitoringHealthPanel nodeId={nodeId} linux={isLinuxNode} />
             </Section>
           </TabsContent>
         </Tabs>

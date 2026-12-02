@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Card, CardContent } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { StateText } from "@/components/ui/facts";
 import { apiClient } from "@/lib/api-client";
 import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
@@ -54,25 +53,27 @@ export function PatchScanStatus({ scan, pending, definitions = 0 }: {
       ? t("patchScan.sourceWindowsUpdate")
       : t("patchScan.sourcePackageManager", { manager: scan.source });
 
+  // one line of facts above the update lists (style guide: no box; state as coloured text)
   return (
-    <Card>
-      <CardContent className="pt-6 text-sm space-y-1">
+    <div className="space-y-1 text-sm" data-testid="patch-scan-status">
         {!scan ? (
           <p className="text-muted-foreground">{t("patchScan.none")}</p>
         ) : (
           <>
-            <div className="flex flex-wrap items-center gap-2">
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <span className="text-muted-foreground">{t("patchScan.last")}</span>
               <span>{formatDateTime(scan.scanned_at)}</span>
-              <Badge variant={scan.status === "failed" ? "destructive" : scan.status === "partial" ? "secondary" : "default"}>
+              <span aria-hidden="true" className="text-muted-foreground">·</span>
+              <StateText tone={scan.status === "failed" ? "bad" : scan.status === "partial" ? "warn" : "good"}>
                 {t(`patchScan.status.${scan.status}`)}
-              </Badge>
+              </StateText>
+              <span aria-hidden="true" className="text-muted-foreground">·</span>
               <span className="text-muted-foreground">{source}</span>
-              {scan.status !== "failed" && <span>{t("patchScan.updates", { count: pending ?? scan.update_count ?? 0 })}</span>}
+              {scan.status !== "failed" && <><span aria-hidden="true" className="text-muted-foreground">·</span><span>{t("patchScan.updates", { count: pending ?? scan.update_count ?? 0 })}</span></>}
               {scan.status !== "failed" && definitions > 0 && (
                 <span className="text-muted-foreground">{t("patchScan.definitions", { count: definitions })}</span>
               )}
-            </div>
+            </p>
             {scan.status === "failed" && (
               <p className="text-destructive">
                 {t("patchScan.failedKeep")} {scan.error && <span className="font-mono">{scan.error}</span>}
@@ -80,7 +81,6 @@ export function PatchScanStatus({ scan, pending, definitions = 0 }: {
             )}
           </>
         )}
-      </CardContent>
-    </Card>
+    </div>
   );
 }
