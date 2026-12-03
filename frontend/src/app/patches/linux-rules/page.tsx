@@ -239,7 +239,7 @@ export default function LinuxRulesPage() {
         {/* What the enabled rules approve now (from the server's cache), as facts - no tiles */}
         <div className="max-w-xl">
           <FactGroup title={t("linuxRules.totalsTitle")} items={(["approved", "waiting", "excluded", "nodes"] as const).map(
-            (key): [string, React.ReactNode, string] => [t(`linuxRules.totals.${key}`), String(totals?.[key] ?? 0), t(`linuxRules.totalsHint.${key}`)])} />
+            (key): [string, React.ReactNode, string] => [t(`linuxRules.totals.${key}`), String(totals?.[key] ?? 0), t(`linuxRules.totalsHint.${key}`)])} wrap />
         </div>
         {!!totals?.evaluating && (
           <p className="flex items-center gap-2 text-sm text-muted-foreground">

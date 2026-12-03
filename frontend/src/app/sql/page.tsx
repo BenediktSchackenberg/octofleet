@@ -373,7 +373,7 @@ export default function SqlPage() {
                 <h2 className="text-lg font-medium">{tx("deploymentProfiles")}</h2>
                 <button
                   onClick={() => { resetConfigForm(); setShowConfigModal(true); }}
-                  className="border bg-background px-3 py-1.5 text-sm rounded-md hover:bg-muted"
+                  className="inline-flex items-center gap-1.5 whitespace-nowrap border bg-background px-3 py-1.5 text-sm rounded-md hover:bg-muted"
                 >
                   <Plus className="h-4 w-4" aria-hidden="true" />{tx('newConfig')}
                 </button>
@@ -455,7 +455,7 @@ export default function SqlPage() {
                 <h2 className="text-lg font-medium">{tx("groupAssignments")}</h2>
                 <button
                   onClick={() => setShowAssignModal(true)}
-                  className="border bg-background px-3 py-1.5 text-sm rounded-md hover:bg-muted"
+                  className="inline-flex items-center gap-1.5 whitespace-nowrap border bg-background px-3 py-1.5 text-sm rounded-md hover:bg-muted"
                 >
                   <Plus className="h-4 w-4" aria-hidden="true" />{tx('assignToGroup')}
                 </button>
