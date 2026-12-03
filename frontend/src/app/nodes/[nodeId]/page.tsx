@@ -44,6 +44,7 @@ import { NodeRemovalBanner, RemoveNodeButton } from "@/components/node-removal";
 import { NodeVulnerabilities, useNodeVulnerabilitySummary } from "@/components/node-vulnerabilities";
 import { formatDate, formatDateTime as formatDateTimeIntl, formatLocalDate, formatNumber } from "@/lib/format";
 import { copyText } from "@/lib/clipboard";
+import { EventSearch } from "@/components/events/event-search";
 import { toast } from "sonner";
 
 type Translate = ReturnType<typeof useI18n>["t"];
@@ -671,7 +672,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
             <TabsTrigger value="services"><Cog aria-hidden="true" />{t("nodeServices.tab")}</TabsTrigger>
             {/* the Windows event log: Linux nodes have none (unless entries came in) */}
             {(!isLinuxNode || events.length > 0) && (
-              <TabsTrigger value="events"><ScrollText aria-hidden="true" />{t("nodes.events")} ({events.length})</TabsTrigger>
+              <TabsTrigger value="events"><ScrollText aria-hidden="true" />{t("nodes.events")}</TabsTrigger>
             )}
             <TabsTrigger value="software"><Package aria-hidden="true" />{t("nodes.software")} ({software.length})</TabsTrigger>
             <TabsTrigger value="updates"
@@ -1447,56 +1448,10 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
 
           {/* Events Tab */}
           <TabsContent value="events" className="space-y-14">
-            {/* style guide: a section, the counts as one line, the shared table with the level as coloured text */}
-            <Section title={t("nodeDetail.eventlog")} icon={ScrollText}>
-              <p className="mb-4 text-sm text-muted-foreground">{t("nodeDetail.eventlogDescription")}</p>
-              {events.length === 0 ? (
-                <div className="text-sm text-muted-foreground">
-                  <p>{t("nodeDetail.noEvents")}</p>
-                  <p className="mt-1">{t("nodeDetail.noEventsHint")}</p>
-                </div>
-              ) : (() => {
-                const errors = events.filter((e) => e.level <= 2).length;
-                const warnings = events.filter((e) => e.level === 3).length;
-                const security = events.filter((e) => e.logName === "Security").length;
-                return (
-                  <>
-                    <p className="mb-3 text-sm">
-                      <span className={errors > 0 ? "text-red-500" : "text-muted-foreground"}>{t("nodeDetail.eventsErrors", { count: errors })}</span>
-                      <span className="text-muted-foreground"> · </span>
-                      <span className={warnings > 0 ? "text-amber-600 dark:text-amber-500" : "text-muted-foreground"}>{t("nodeDetail.eventsWarnings", { count: warnings })}</span>
-                      <span className="text-muted-foreground"> · {t("nodeDetail.eventsSecurity", { count: security })} · {t("nodeDetail.eventsTotal", { count: events.length })}</span>
-                    </p>
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>{t("nodeDetail.time")}</TableHead>
-                          <TableHead>{t("nodeDetail.level")}</TableHead>
-                          <TableHead>{t("nodeDetail.eventLogColumn")}</TableHead>
-                          <TableHead>{t("nodeDetail.eventId")}</TableHead>
-                          <TableHead>{t("nodeDetail.source")}</TableHead>
-                          <TableHead>{t("nodeDetail.message")}</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {events.slice(0, 100).map((event) => (
-                          <TableRow key={event.id}>
-                            <TableCell className="whitespace-nowrap text-muted-foreground">{formatDateTimeIntl(event.eventTime)}</TableCell>
-                            <TableCell className={event.level <= 2 ? "text-red-500" : event.level === 3 ? "text-amber-600 dark:text-amber-500" : "text-muted-foreground"}>
-                              {event.levelName || `L${event.level}`}
-                            </TableCell>
-                            <TableCell>{event.logName}</TableCell>
-                            <TableCell className="tabular-nums">{event.eventId}</TableCell>
-                            <TableCell className="max-w-[16rem] truncate" title={event.source}>{event.source}</TableCell>
-                            <TableCell className="max-w-[32rem] truncate" title={event.message}>{event.message}</TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                    {events.length > 100 && <p className="mt-2 text-xs text-muted-foreground">{t("nodeDetail.eventsShown", { shown: 100, total: events.length })}</p>}
-                  </>
-                );
-              })()}
+            {/* The Events page's search for this node: security events, the Windows event log and file
+                audit, with filters, paging, copy (one event, the rows shown) and export */}
+            <Section title={t("nodeDetail.eventsAll")} icon={ScrollText}>
+              <EventSearch fixedNode={String(node?.id ?? nodeId)} />
             </Section>
           </TabsContent>
 
