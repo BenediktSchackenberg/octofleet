@@ -4007,6 +4007,7 @@
       "localGpo": "Lokale Gruppenrichtlinie",
       "mdm": "Intune / MDM",
       "local": "Einstellungen-App",
+      "wua": "Windows-Update-Client",
       "unknown": "Lokal oder unbekannt"
     },
     "sourceKinds": {

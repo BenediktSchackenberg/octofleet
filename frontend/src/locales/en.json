@@ -4007,6 +4007,7 @@
       "localGpo": "Local Group Policy",
       "mdm": "Intune / MDM",
       "local": "Settings app",
+      "wua": "Windows Update client",
       "unknown": "Local or unknown"
     },
     "sourceKinds": {

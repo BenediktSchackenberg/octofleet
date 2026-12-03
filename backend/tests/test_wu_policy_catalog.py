@@ -89,8 +89,8 @@ def test_every_name_value_meaning_and_warning_has_a_text(lang):
             if str(v) not in uc["values"].get(s.id, {}):
                 missing.append(f"values.{s.id}.{v}")
     for extra in cat.UX_SETTINGS.values():
-        if extra not in uc["settings"]:
-            missing.append(f"settings.{extra}")
+        if extra[0] not in uc["settings"]:
+            missing.append(f"settings.{extra[0]}")
     for key in ("autoUpdatesOff", "autoUpdatesOffLocal", "wuAccessDisabled", "serviceDisabled", "wsusWithoutUrl",
                 "wsusWithoutStatusServer", "dualScan", "partsNotReadable", "componentsMissing"):
         if key not in uc["warnings"]:

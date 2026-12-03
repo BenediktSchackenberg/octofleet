@@ -4007,6 +4007,7 @@
       "localGpo": "Directiva de grupo local",
       "mdm": "Intune / MDM",
       "local": "Aplicación Configuración",
+      "wua": "Cliente de Windows Update",
       "unknown": "Local o desconocido"
     },
     "sourceKinds": {
