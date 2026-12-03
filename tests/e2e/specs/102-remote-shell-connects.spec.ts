@@ -22,6 +22,8 @@ test('Remote shell: Start shell connects to the server and shows no measuring te
   // the server accepts it and answers with the session's state
   await ws.waitForEvent('framereceived', { predicate: (f) => String(f.payload).includes('"type": "info"') || String(f.payload).includes('"type":"info"') });
   await expect(page.getByText('Connecting to')).toBeVisible();
+  // the title names the node, not its UUID
+  await expect(page.getByRole('heading', { name: `Remote shell: ${hostname}` })).toBeVisible();
   await page.waitForTimeout(1500);
   await expect(page.getByText('WebSocket connection failed')).toHaveCount(0);
   expect(ws.isClosed()).toBe(false);
@@ -30,4 +32,8 @@ test('Remote shell: Start shell connects to the server and shows no measuring te
   await expect(measure).toBeAttached();
   await expect(measure).toBeHidden();
   await page.getByRole('button', { name: 'Stop shell' }).click();
+  // the user's own Stop is no error: no red banner with the server's reason code
+  await expect(page.getByRole('button', { name: 'Start shell' })).toBeVisible();
+  await page.waitForTimeout(1500);
+  await expect(page.getByText('user_stopped')).toHaveCount(0);
 });

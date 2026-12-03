@@ -209,9 +209,12 @@ export default function ShellPage() {
         
       case 'closed':
         setStatus('closed');
-        setError(msg.reason || t("nodeTools.sessionClosed"));
-        xtermRef.current?.writeln('');
-        xtermRef.current?.writeln(`\x1b[1;33mSession closed: ${msg.reason}\x1b[0m`);
+        // a Stop by the user is no error; any other reason (timeout, agent gone) is shown
+        if (msg.reason !== 'user_stopped') {
+          setError(msg.reason || t("nodeTools.sessionClosed"));
+          xtermRef.current?.writeln('');
+          xtermRef.current?.writeln(`\x1b[1;33mSession closed: ${msg.reason}\x1b[0m`);
+        }
         break;
         
       case 'ping':
@@ -281,7 +284,7 @@ export default function ShellPage() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold flex items-center gap-2">
-          <Monitor className="size-6" aria-hidden="true" />{t("nodeTools.shellPage.title", { node: nodeId })}
+          <Monitor className="size-6" aria-hidden="true" />{t("nodeTools.shellPage.title", { node: nodeName || nodeId })}
         </h1>
         
         <div className="flex items-center gap-4">
