@@ -195,7 +195,8 @@ async def get_screen_session(session_id: str, _=Depends(require_permission("term
         "created_at": session.created_at.isoformat(),
         "started_at": session.started_at.isoformat() if session.started_at else None,
         "frames_sent": session.frames_sent,
-        "bytes_sent": session.bytes_sent
+        "bytes_sent": session.bytes_sent,
+        "close_reason": session.close_reason
     }
 
 
@@ -250,7 +251,9 @@ async def screen_viewer_websocket(websocket: WebSocket, session_id: str):
     Protocol:
     - Server sends: {"type": "frame", "data": "<base64 jpeg>"} 
     - Server sends: {"type": "info", "resolution": "1920x1080", "fps": 15}
-    - Server sends: {"type": "closed", "reason": "..."}
+    - Server sends: {"type": "closed", "reason": "..."} when the session ends - reason user_request,
+      timeout (the agent did not connect within 60 s), agent_disconnected or shutdown - also right after
+      connecting to a session that has ended already. Closing the viewer socket ends the session.
     """
     # Auth check before accept (with session ownership validation)
     user_payload = await _validate_ws_token_with_ownership(
@@ -266,6 +269,12 @@ async def screen_viewer_websocket(websocket: WebSocket, session_id: str):
     if not session:
         logger.warning(f"Viewer tried to connect to non-existent session {session_id}")
         await websocket.send_json({"type": "error", "message": "Session not found"})
+        await websocket.close()
+        return
+    
+    if session.state == ScreenSessionState.CLOSED:
+        # timed out or ended before this viewer came: say why instead of an "info" the page waits on
+        await websocket.send_json({"type": "closed", "reason": session.close_reason or "closed"})
         await websocket.close()
         return
     
@@ -308,7 +317,12 @@ async def screen_viewer_websocket(websocket: WebSocket, session_id: str):
         logger.error(f"Viewer WebSocket error for {session_id}: {e}")
     finally:
         logger.info(f"Viewer WebSocket cleanup for session {session_id}")
-        session.viewer_ws = None
+        if session.viewer_ws is websocket:
+            session.viewer_ws = None
+            # the page is gone (tab closed, navigated away): end the session, so the agent stops capturing
+            # the user's screen and the node can be viewed again (a second start answered 409 before)
+            if session.state in (ScreenSessionState.PENDING, ScreenSessionState.ACTIVE):
+                await screen_session_manager.close_session(session_id, "viewer_disconnected")
 
 
 @router.websocket("/api/v1/screen/ws/agent/{session_id}")
@@ -388,17 +402,8 @@ async def screen_agent_websocket(websocket: WebSocket, session_id: str, api_key:
         logger.error(f"Agent WebSocket error: {e}")
     finally:
         session.agent_ws = None
+        # tells the viewer ({"type": "closed", "reason": "agent_disconnected"}) unless the session ended before
         await screen_session_manager.close_session(session_id, "agent_disconnected")
-        
-        # Notify viewer
-        if session.viewer_ws:
-            try:
-                await session.viewer_ws.send_json({
-                    "type": "closed",
-                    "reason": "Agent disconnected"
-                })
-            except:
-                pass
 
 
 @router.post("/api/v1/shell/start/{node_id}")

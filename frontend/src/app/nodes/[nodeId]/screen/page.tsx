@@ -43,10 +43,17 @@ export default function ScreenViewerPage() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const frameCountRef = useRef(0);
   const lastFrameTimeRef = useRef(Date.now());
+  // the socket's handlers outlive the render that made them: they read the state from refs
+  const statusRef = useRef(status);
+  statusRef.current = status;
+  const stoppingRef = useRef(false);   // the user's own Stop: its close is no error
+  const closedToldRef = useRef(false); // the server said why the session ended
   
   const startSession = async () => {
     setStatus('connecting');
     setError(null);
+    stoppingRef.current = false;
+    closedToldRef.current = false;
     
     try {
       const token = localStorage.getItem('token');
@@ -88,8 +95,11 @@ export default function ScreenViewerPage() {
     };
     
     ws.onclose = () => {
-      if (status === 'streaming') {
+      // closed without a "closed" message (server restart, network): say so instead of waiting forever
+      if (wsRef.current !== ws || stoppingRef.current || closedToldRef.current) return;
+      if (['connecting', 'pending', 'streaming'].includes(statusRef.current)) {
         setStatus('closed');
+        setError(t("nodeTools.screenPage.connectionLost"));
       }
     };
   };
@@ -128,8 +138,10 @@ export default function ScreenViewerPage() {
         break;
         
       case 'closed':
+        closedToldRef.current = true;
+        if (stoppingRef.current) break;   // our own Stop
         setStatus('closed');
-        setError(msg.reason || t("nodeTools.sessionClosed"));
+        setError(closeReasonText(msg.reason));
         break;
         
       case 'ping':
@@ -137,6 +149,18 @@ export default function ScreenViewerPage() {
         break;
     }
   }, [t]);
+
+  // the server's reason codes (screen_session.close_session) as sentences; unknown ones as they are
+  const closeReasonText = (reason?: string) => {
+    switch (reason) {
+      case 'timeout': return t("nodeTools.screenPage.closedTimeout");
+      case 'agent_disconnected':
+      case 'Agent disconnected': return t("nodeTools.screenPage.closedAgent");
+      case 'user_request': return t("nodeTools.screenPage.closedStopped");
+      case 'shutdown': return t("nodeTools.screenPage.closedShutdown");
+      default: return reason || t("nodeTools.sessionClosed");
+    }
+  };
   
   const renderFrame = (base64: string, width: number, height: number) => {
     const canvas = canvasRef.current;
@@ -160,6 +184,7 @@ export default function ScreenViewerPage() {
   };
   
   const stopSession = async () => {
+    stoppingRef.current = true;
     if (sessionId) {
       try {
         const token = localStorage.getItem('token');

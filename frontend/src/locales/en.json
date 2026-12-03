@@ -1901,7 +1901,12 @@
       "clickStart": "Click \"Start viewing\" to begin screen sharing",
       "agentRequirement": "The agent must be online and at v0.4.24 or later",
       "hintCompression": "Screen sharing uses JPEG compression. Quality and FPS affect bandwidth usage.",
-      "hintEncrypted": "All data is transmitted over an encrypted WebSocket connection."
+      "hintEncrypted": "All data is transmitted over an encrypted WebSocket connection.",
+      "closedTimeout": "The agent did not start the screen session within a minute. Someone must be signed in on the node (the screen helper runs in their session); the agent log (ScreenStreamService) says why.",
+      "closedAgent": "The agent ended the screen session.",
+      "closedStopped": "The screen session was stopped.",
+      "closedShutdown": "The server was restarted; start the session again.",
+      "connectionLost": "The connection to the server was lost."
     },
     "shellPage": {
       "title": "Remote shell: {node}",

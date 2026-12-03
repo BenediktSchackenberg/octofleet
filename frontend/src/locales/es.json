@@ -1901,7 +1901,12 @@
       "clickStart": "Haga clic en \"Iniciar visualización\" para compartir la pantalla",
       "agentRequirement": "El agente debe estar en línea y en v0.4.24 o posterior",
       "hintCompression": "Compartir pantalla usa compresión JPEG. La calidad y los FPS determinan el ancho de banda.",
-      "hintEncrypted": "Todos los datos se transmiten por una conexión WebSocket cifrada."
+      "hintEncrypted": "Todos los datos se transmiten por una conexión WebSocket cifrada.",
+      "closedTimeout": "El agente no inició la sesión de pantalla en un minuto. Alguien debe haber iniciado sesión en el nodo (el asistente de pantalla se ejecuta en su sesión); el registro del agente (ScreenStreamService) indica el motivo.",
+      "closedAgent": "El agente finalizó la sesión de pantalla.",
+      "closedStopped": "La sesión de pantalla se detuvo.",
+      "closedShutdown": "El servidor se reinició; vuelva a iniciar la sesión.",
+      "connectionLost": "Se perdió la conexión con el servidor."
     },
     "shellPage": {
       "title": "Shell remota: {node}",

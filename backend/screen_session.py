@@ -15,6 +15,13 @@ from typing import Any, Dict, Optional
 
 logger = logging.getLogger(__name__)
 
+# A session the agent has not connected to within this time is closed ("timeout"): no user signed in on
+# the node, the screen helper did not start, or the agent is offline. Checked every CLEANUP_SECONDS.
+PENDING_TIMEOUT_SECONDS = 60
+CLEANUP_SECONDS = 10
+# Closed sessions stay listed this long (GET /screen/session/{id} still answers with the reason)
+CLOSED_KEEP_SECONDS = 300
+
 
 class ScreenSessionState(str, Enum):
     PENDING = "pending"      # Waiting for agent to connect
@@ -42,6 +49,8 @@ class ScreenSession:
     # Stats
     frames_sent: int = 0
     bytes_sent: int = 0
+    # Why the session ended: user_request, timeout, agent_disconnected, viewer_disconnected, shutdown
+    close_reason: Optional[str] = None
     
     # WebSocket connections
     agent_ws: Any = None
@@ -71,7 +80,7 @@ class ScreenSessionManager:
                 pass
         # Close all sessions
         for session in list(self.sessions.values()):
-            await self.close_session(session.id)
+            await self.close_session(session.id, "shutdown")
         logger.info("ScreenSessionManager stopped")
     
     async def create_session(
@@ -142,28 +151,40 @@ class ScreenSessionManager:
         return True
     
     async def close_session(self, session_id: str, reason: str = "user_request") -> bool:
-        """Close a screen session."""
+        """Close a screen session and tell its viewer why.
+
+        The viewer gets {"type": "closed", "reason": ...} before its socket closes, so the page can say
+        what happened - before, a session that timed out while the page waited for the agent closed the
+        socket without a word and the page kept waiting. Closing a closed session again changes nothing.
+        """
         session = self.sessions.get(session_id)
         if not session:
             return False
+        if session.state == ScreenSessionState.CLOSED:
+            return True
         
         session.state = ScreenSessionState.CLOSED
         session.ended_at = datetime.utcnow()
+        session.close_reason = reason
         
         # Clean up WebSocket connections
         if session.agent_ws:
             try:
                 await session.agent_ws.close()
-            except:
+            except Exception:
                 pass
         if session.viewer_ws:
             try:
+                await session.viewer_ws.send_json({"type": "closed", "reason": reason})
+            except Exception:
+                pass
+            try:
                 await session.viewer_ws.close()
-            except:
+            except Exception:
                 pass
         
-        # Remove from node mapping
-        if session.node_id in self.node_sessions:
+        # Remove from node mapping (only if it still points to this session)
+        if self.node_sessions.get(session.node_id) == session_id:
             del self.node_sessions[session.node_id]
         
         logger.info(f"Screen session closed: {session_id}, reason: {reason}, frames: {session.frames_sent}")
@@ -185,29 +206,33 @@ class ScreenSessionManager:
                 "created_at": session.created_at.isoformat(),
                 "started_at": session.started_at.isoformat() if session.started_at else None,
                 "frames_sent": session.frames_sent,
-                "bytes_sent": session.bytes_sent
+                "bytes_sent": session.bytes_sent,
+                "close_reason": session.close_reason
             })
         return sessions
     
+    async def expire(self, now: Optional[datetime] = None) -> int:
+        """Close pending sessions older than PENDING_TIMEOUT_SECONDS and forget closed sessions after
+        CLOSED_KEEP_SECONDS. Returns how many pending sessions timed out."""
+        now = now or datetime.utcnow()
+        timed_out = 0
+        for session_id, session in list(self.sessions.items()):
+            if session.state == ScreenSessionState.PENDING:
+                if now - session.created_at > timedelta(seconds=PENDING_TIMEOUT_SECONDS):
+                    logger.warning(f"Closing stale pending session {session_id}")
+                    await self.close_session(session_id, "timeout")
+                    timed_out += 1
+            elif session.state == ScreenSessionState.CLOSED:
+                if session.ended_at and now - session.ended_at > timedelta(seconds=CLOSED_KEEP_SECONDS):
+                    del self.sessions[session_id]
+        return timed_out
+
     async def _cleanup_loop(self):
         """Periodically clean up stale sessions."""
         while True:
             try:
-                await asyncio.sleep(60)  # Check every minute
-                now = datetime.utcnow()
-                
-                for session_id, session in list(self.sessions.items()):
-                    # Close pending sessions after 60 seconds (give agent time to connect)
-                    if session.state == ScreenSessionState.PENDING:
-                        if now - session.created_at > timedelta(seconds=60):
-                            logger.warning(f"Closing stale pending session {session_id}")
-                            await self.close_session(session_id, "timeout")
-                    
-                    # Remove closed sessions after 5 minutes
-                    elif session.state == ScreenSessionState.CLOSED:
-                        if session.ended_at and now - session.ended_at > timedelta(minutes=5):
-                            del self.sessions[session_id]
-                            
+                await asyncio.sleep(CLEANUP_SECONDS)
+                await self.expire()
             except asyncio.CancelledError:
                 break
             except Exception as e:
