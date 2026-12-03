@@ -667,7 +667,7 @@ _DEPLOY_NODES = """
      WHERE n.os_name ILIKE '%windows%'
        AND (n.removal_state IS NULL OR n.removal_state NOT IN ('removed', 'uninstalling'))
 """
-DEPLOY_REBOOT_POLICIES = ("no_reboot", "schedule", "force", "user_choice")
+DEPLOY_REBOOT_POLICIES = patch_approval.REBOOT_POLICIES
 MAX_DEPLOY_PATCHES = 100
 
 
@@ -742,7 +742,7 @@ async def create_patch_deployment(data: dict, request: Request):
     patches = patch_approval.string_list(data.get("patches"), "patches", MAX_DEPLOY_PATCHES)
     policy = data.get("reboot_policy", "no_reboot")
     if policy not in DEPLOY_REBOOT_POLICIES:
-        raise HTTPException(status_code=400, detail=f"reboot_policy: one of {', '.join(DEPLOY_REBOOT_POLICIES)}")
+        raise HTTPException(status_code=400, detail=patch_approval.REBOOT_POLICY_ERROR)
     schedule = None
     if policy == "schedule":
         try:

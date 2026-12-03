@@ -83,6 +83,8 @@ jobs:
         run: dotnet run --project tests/OctofleetAgent.Wake.Tests -c Release
       - name: Test the MSI's config handling (keep the config, write only passed properties)
         run: dotnet run --project tests/OctofleetAgent.Installer.Tests -c Release
+      - name: Agent installation method (MSI or script, Group Policy deployments)
+        run: dotnet run --project tests/OctofleetAgent.AgentInstall.Tests -c Release
       - name: Test isolated release packaging
         shell: pwsh
         run: ./tests/windows/Release-Package.Tests.ps1

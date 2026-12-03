@@ -290,7 +290,7 @@ class DeployRequest(BaseModel):
 
 MAX_DEPLOY_UPDATES = 5000
 MAX_DEPLOY_NODES = 500
-EXPLORER_REBOOT_POLICIES = ("no_reboot", "schedule", "force", "user_choice")
+EXPLORER_REBOOT_POLICIES = patch_approval.REBOOT_POLICIES
 
 
 @router.post("/api/v1/patches/explorer/deploy", dependencies=[Depends(require_user_permission("packages:deploy"))])
@@ -304,7 +304,7 @@ async def explorer_deploy(data: DeployRequest, request: Request):
     if not data.updates or len(data.updates) > MAX_DEPLOY_UPDATES:
         raise HTTPException(status_code=400, detail=f"updates: 1-{MAX_DEPLOY_UPDATES} entries")
     if data.reboot_policy not in EXPLORER_REBOOT_POLICIES:
-        raise HTTPException(status_code=400, detail=f"reboot_policy: one of {', '.join(EXPLORER_REBOOT_POLICIES)}")
+        raise HTTPException(status_code=400, detail=patch_approval.REBOOT_POLICY_ERROR)
     if not data.name.strip() or len(data.name) > 200:
         raise HTTPException(status_code=400, detail="name: 1-200 characters")
     try:

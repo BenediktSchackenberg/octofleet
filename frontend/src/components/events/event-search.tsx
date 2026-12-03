@@ -10,6 +10,7 @@ import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
 import { ClearButton } from "@/components/ui/clear-button";
 import { formatDateTime } from "@/lib/format";
+import { toTsv } from "@/lib/download";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { JsonDetails } from "@/components/JsonDetails";
 import {
@@ -206,6 +207,12 @@ export function EventSearch({ fixedNode, syncUrl = false }: { fixedNode?: string
   ];
 
   const events = result?.events ?? [];
+  // The rows shown (this page, the current filters) as tab-separated text: for a ticket or a
+  // spreadsheet; the node is named even on a node page, the details in full (the table cuts them)
+  const rowsText = () => toTsv(
+    ["time", "severity", "source", "node", "event", "eventId", "user", "details"].map(c => t(`eventsPage.columns.${c}`)),
+    events.map(e => [e.ts, t(`eventsPage.severities.${e.severity}`), sourceLabel(t, e), e.hostname || e.nodeId,
+      eventLabel(t, e), e.eventId ?? "", e.user ?? "", summary(e)]));
   const chip = (on: boolean) =>
     `rounded-md border px-2 py-1 text-xs transition-colors ${on ? "border-foreground/40 bg-muted text-foreground" : "border-border text-muted-foreground hover:text-foreground"}`;
 
@@ -305,6 +312,12 @@ export function EventSearch({ fixedNode, syncUrl = false }: { fixedNode?: string
             </button>
           ))}
           <div className="ml-auto flex items-center gap-1">
+            <button type="button" onClick={() => copyEvent("rows", rowsText())} disabled={events.length === 0}
+              data-testid="events-copy-rows" title={t("eventsPage.copyRowsHelp")}
+              className="flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-sm text-muted-foreground hover:text-foreground disabled:opacity-50">
+              {copied === "rows" ? <Check className="h-4 w-4" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />}
+              {copied === "rows" ? t("eventsPage.copiedRows", { count: events.length }) : t("eventsPage.copyRows")}
+            </button>
             {(["csv", "json"] as const).map(format => (
               <button key={format} type="button" onClick={() => exportView(format)} disabled={exporting !== null}
                 data-testid={`events-export-${format}`} title={t("eventsPage.exportHelp")}

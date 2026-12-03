@@ -479,6 +479,11 @@
     },
     "removal": {
       "button": "Eliminar nodo…",
+      "installedBy": "Instalado mediante:",
+      "msiRemoved": "el paquete MSI se desinstala primero con Windows Installer",
+      "reinstallTitle": "Windows vuelve a instalar el agente después de quitarlo:",
+      "reinstallHint": "Quite primero el agente de estas implementaciones; si no, vuelve en la próxima actualización de directivas o reinicio.",
+      "failedDetail": "Motivo: {detail}",
       "title": "Eliminar {hostname}",
       "description": "El agente se elimina a sí mismo del equipo: servicio, carpetas de programa y datos, registros.",
       "uninstallOnly": "Desinstalar agente",
@@ -1080,6 +1085,7 @@
     "changesRecorded": "Cambios registrados",
     "lastSeen": "Visto por última vez",
     "agentVersion": "Versión del agente",
+    "installedBy": "Instalado mediante",
     "processor": "Procesador",
     "cores": "Núcleos",
     "threads": "Hilos",
@@ -1171,6 +1177,7 @@
     "moreDomains": "… y {count} dominios más",
     "eventlog": "Registro de eventos de Windows",
     "eventlogDescription": "Eventos de sistema, seguridad y aplicación",
+    "eventsAll": "Eventos de seguridad, registro de eventos y auditoría de archivos",
     "noEvents": "No se han recopilado eventos",
     "noEventsHint": "Nada informado en las últimas 24 horas: el agente envía los eventos nuevos por sí mismo.",
     "criticalError": "Crítico/Error",
@@ -1198,6 +1205,7 @@
     "serviceStates": "🟢 {active} activos / 🔴 {failed} con error / ⚫ {inactive} inactivos",
     "service": "Servicio",
     "availableUpdates": "Actualizaciones disponibles ({count})",
+    "availableUpdatesWithDefinitions": "Actualizaciones disponibles ({count} + {definitions} firmas de Defender)",
     "morePackages": "+{count} paquetes más",
     "diskHealth": "Estado de los discos (SMART)",
     "device": "Dispositivo",
@@ -1752,6 +1760,10 @@
     "noNetworkData": "Sin datos de red",
     "noAgentLogs": "Sin logs del agente",
     "filterLogs": "Filtrar logs...",
+    "copyRows": "Copiar filas",
+    "copyRowsHelp": "Copiar las filas mostradas (con el filtro, las más recientes primero) como texto separado por tabulaciones: se pega en un ticket o una hoja de cálculo",
+    "copyEvent": "Copiar este evento con el mensaje completo",
+    "copied": "Copiado",
     "linkUp": "Activa",
     "linkDown": "Inactiva",
     "speed": "Velocidad",
@@ -1774,6 +1786,8 @@
       "screen": "Pantalla"
     },
     "col": {
+      "log": "Registro",
+      "eventId": "ID de evento",
       "time": "Hora",
       "level": "Nivel",
       "source": "Origen",
@@ -3527,6 +3541,9 @@
     "exportFailed": "Error al exportar",
     "copy": "Copiar",
     "copyJson": "Copiar JSON",
+    "copyRows": "Copiar filas",
+    "copiedRows": "Copiado ({count})",
+    "copyRowsHelp": "Copiar las filas mostradas (esta página, filtros actuales) como texto separado por tabulaciones con los detalles completos: se pega en un ticket o una hoja de cálculo",
     "copied": "Copiado",
     "export": { "csv": "CSV", "json": "JSON" },
     "title": "Eventos",
@@ -3675,5 +3692,6 @@
         "what": "servicios de Windows cambiados"
       }
     }
-  }
+  },
+  "agentInstallation": {"method": {"msi": "MSI", "script": "Script de instalación", "unknown": "Desconocido (marca MSI sin paquete)"}, "msiVersion": "MSI {version}", "inGpo": "en la GPO {gpo}", "applyOnce": "(aplicado una vez)", "deployedBy": "implementado mediante {list}", "kinds": {"gpoSoftwareInstallation": "Instalación de software por directiva de grupo", "gppScheduledTask": "Preferencias de directiva de grupo: tarea programada", "gppFile": "Preferencias de directiva de grupo: archivo", "startupScript": "Script de inicio de directiva de grupo", "intune": "Intune"}}
 }

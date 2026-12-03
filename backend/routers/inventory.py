@@ -8,6 +8,7 @@ from typing import Any, Dict
 import asyncpg
 from fastapi import APIRouter, Depends, Request
 
+import agent_installation
 import linux_rules
 import linux_updates
 import security_hardening
@@ -225,7 +226,10 @@ async def get_system(node_id: str, db: asyncpg.Pool = Depends(get_db)):
     async with db.acquire() as conn:
         node = await conn.fetchrow("SELECT id, os_name, os_version, os_build FROM nodes WHERE node_id = $1 OR id::text = $1", node_id)
         if not node: raise not_found("Node", node_id)
-        row = await conn.fetchrow("SELECT users, services, startup_items, scheduled_tasks, computer_name, domain, workgroup, domain_role, is_domain_joined, uptime_hours, uptime_formatted, last_boot_time, updated_at FROM system_current WHERE node_id = $1", node['id'])
+        row = await conn.fetchrow("SELECT users, services, startup_items, scheduled_tasks, computer_name, domain, workgroup, domain_role, is_domain_joined, uptime_hours, uptime_formatted, last_boot_time, agent_installation, updated_at FROM system_current WHERE node_id = $1", node['id'])
+        installation = row['agent_installation'] if row else None
+        if isinstance(installation, str):
+            installation = json.loads(installation)
         return {"data": {
             "osName": node['os_name'], "osVersion": node['os_version'], "osBuild": node['os_build'],
             "computerName": row['computer_name'] if row else None, "domain": row['domain'] if row else None,
@@ -233,7 +237,8 @@ async def get_system(node_id: str, db: asyncpg.Pool = Depends(get_db)):
             "isDomainJoined": row['is_domain_joined'] if row else None, "uptimeHours": row['uptime_hours'] if row else None,
             "uptimeFormatted": row['uptime_formatted'] if row else None, "lastBootTime": row['last_boot_time'].isoformat() if row and row['last_boot_time'] else None,
             "users": json.loads(row['users']) if row and row['users'] else [], "services": json.loads(row['services']) if row and row['services'] else [],
-            "startupItems": json.loads(row['startup_items']) if row and row['startup_items'] else [], "scheduledTasks": json.loads(row['scheduled_tasks']) if row and row['scheduled_tasks'] else []
+            "startupItems": json.loads(row['startup_items']) if row and row['startup_items'] else [], "scheduledTasks": json.loads(row['scheduled_tasks']) if row and row['scheduled_tasks'] else [],
+            "agentInstallation": installation,
         }}
 
 @router.get("/security/{node_id}", dependencies=_auth)
@@ -426,13 +431,15 @@ async def submit_system(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db)
     os_build = os_build_from(os_info)
     uuid = await upsert_node(db, node_id_str, hostname, os_name=os_info.get("name"), os_version=os_info.get("version"), os_build=os_build)
     last_boot_time = last_boot_from(os_info.get("lastBootTime"))
+    installation = agent_installation.normalize(data.get("agentInstallation"))
     async with db.acquire() as conn:
         agent_version = os_info.get("agentVersion")
+        # agent_installation: kept as it is when a report has none (an older agent, a partial report)
         await conn.execute("""
-            INSERT INTO system_current (node_id, users, services, startup_items, scheduled_tasks, os_name, os_version, os_build, computer_name, domain, workgroup, domain_role, is_domain_joined, uptime_hours, uptime_formatted, last_boot_time, agent_version, updated_at)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, NOW())
-            ON CONFLICT (node_id) DO UPDATE SET users = $2, services = $3, startup_items = $4, scheduled_tasks = $5, os_name = $6, os_version = $7, os_build = $8, computer_name = $9, domain = $10, workgroup = $11, domain_role = $12, is_domain_joined = $13, uptime_hours = $14, uptime_formatted = $15, last_boot_time = $16, agent_version = $17, updated_at = NOW()
-        """, uuid, json.dumps(data.get("users", [])), json.dumps(data.get("services", [])), json.dumps(data.get("startupItems", [])), json.dumps(data.get("scheduledTasks", [])), os_info.get("name"), os_info.get("version"), os_build, os_info.get("computerName"), os_info.get("domain"), os_info.get("workgroup"), os_info.get("domainRole"), os_info.get("isDomainJoined"), os_info.get("uptimeHours"), os_info.get("uptimeFormatted"), last_boot_time, agent_version)
+            INSERT INTO system_current (node_id, users, services, startup_items, scheduled_tasks, os_name, os_version, os_build, computer_name, domain, workgroup, domain_role, is_domain_joined, uptime_hours, uptime_formatted, last_boot_time, agent_version, agent_installation, updated_at)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18::jsonb, NOW())
+            ON CONFLICT (node_id) DO UPDATE SET users = $2, services = $3, startup_items = $4, scheduled_tasks = $5, os_name = $6, os_version = $7, os_build = $8, computer_name = $9, domain = $10, workgroup = $11, domain_role = $12, is_domain_joined = $13, uptime_hours = $14, uptime_formatted = $15, last_boot_time = $16, agent_version = $17, agent_installation = COALESCE($18::jsonb, system_current.agent_installation), updated_at = NOW()
+        """, uuid, json.dumps(data.get("users", [])), json.dumps(data.get("services", [])), json.dumps(data.get("startupItems", [])), json.dumps(data.get("scheduledTasks", [])), os_info.get("name"), os_info.get("version"), os_build, os_info.get("computerName"), os_info.get("domain"), os_info.get("workgroup"), os_info.get("domainRole"), os_info.get("isDomainJoined"), os_info.get("uptimeHours"), os_info.get("uptimeFormatted"), last_boot_time, agent_version, json.dumps(installation) if installation else None)
         if agent_version: await conn.execute("UPDATE nodes SET agent_version = $1 WHERE id = $2", agent_version, uuid)
     await update_dynamic_device_groupships(db, uuid, {"hostname": hostname, "os_name": os_info.get("name", ""), "os_version": os_info.get("version", ""), "os_build": os_build or "", "agent_version": agent_version or "", "domain": os_info.get("domain", ""), "is_domain_joined": os_info.get("isDomainJoined", False)})
     return {"status": "ok", "node_id": str(uuid), "type": "system"}
@@ -454,6 +461,8 @@ async def ensure_schema(pool: asyncpg.Pool) -> None:
                 await conn.execute(f"ALTER TABLE security_current ADD COLUMN IF NOT EXISTS {column} jsonb")
             # 'x86' for 32-bit Windows programs (remediation: winget --architecture x86)
             await conn.execute("ALTER TABLE software_current ADD COLUMN IF NOT EXISTS architecture text")
+            # how the Windows agent was installed (MSI or script) and what deploys it (agent_installation.py)
+            await conn.execute("ALTER TABLE system_current ADD COLUMN IF NOT EXISTS agent_installation jsonb")
             await linux_updates.ensure_schema(conn)
             await linux_rules.ensure_schema(conn)
             browser_pk = await conn.fetchval("""

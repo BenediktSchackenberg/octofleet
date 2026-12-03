@@ -479,6 +479,11 @@
     },
     "removal": {
       "button": "Remove node…",
+      "installedBy": "Installed by:",
+      "msiRemoved": "the MSI package is uninstalled with Windows Installer first",
+      "reinstallTitle": "Windows installs the agent again after the removal:",
+      "reinstallHint": "Take the agent out of these deployments first, otherwise it comes back at the next policy refresh or restart.",
+      "failedDetail": "Reason: {detail}",
       "title": "Remove {hostname}",
       "description": "The agent removes itself from the machine: service, program and data folders, logs.",
       "uninstallOnly": "Uninstall agent",
@@ -1080,6 +1085,7 @@
     "changesRecorded": "Changes recorded",
     "lastSeen": "Last seen",
     "agentVersion": "Agent version",
+    "installedBy": "Installed by",
     "processor": "Processor",
     "cores": "Cores",
     "threads": "Threads",
@@ -1171,6 +1177,7 @@
     "moreDomains": "… and {count} more domains",
     "eventlog": "Windows event log",
     "eventlogDescription": "System, security and application events",
+    "eventsAll": "Security events, event log and file audit",
     "noEvents": "No events collected",
     "noEventsHint": "Nothing reported in the last 24 hours - the agent sends new events on its own.",
     "criticalError": "Critical/Error",
@@ -1198,6 +1205,7 @@
     "serviceStates": "🟢 {active} active / 🔴 {failed} failed / ⚫ {inactive} inactive",
     "service": "Service",
     "availableUpdates": "Available updates ({count})",
+    "availableUpdatesWithDefinitions": "Available updates ({count} + {definitions} Defender signatures)",
     "morePackages": "+{count} more packages",
     "diskHealth": "Disk health (SMART)",
     "device": "Device",
@@ -1752,6 +1760,10 @@
     "noNetworkData": "No network data",
     "noAgentLogs": "No agent logs",
     "filterLogs": "Filter logs...",
+    "copyRows": "Copy rows",
+    "copyRowsHelp": "Copy the rows shown (filter applied, newest first) as tab-separated text - pastes into a ticket or a spreadsheet",
+    "copyEvent": "Copy this event with its whole message",
+    "copied": "Copied",
     "linkUp": "Up",
     "linkDown": "Down",
     "speed": "Speed",
@@ -1774,6 +1786,8 @@
       "screen": "Screen"
     },
     "col": {
+      "log": "Log",
+      "eventId": "Event ID",
       "time": "Time",
       "level": "Level",
       "source": "Source",
@@ -3527,6 +3541,9 @@
     "exportFailed": "Export failed",
     "copy": "Copy",
     "copyJson": "Copy JSON",
+    "copyRows": "Copy rows",
+    "copiedRows": "Copied ({count})",
+    "copyRowsHelp": "Copy the rows shown (this page, current filters) as tab-separated text with the details in full - pastes into a ticket or a spreadsheet",
     "copied": "Copied",
     "export": { "csv": "CSV", "json": "JSON" },
     "title": "Events",
@@ -3675,5 +3692,6 @@
         "what": "Windows services changed"
       }
     }
-  }
+  },
+  "agentInstallation": {"method": {"msi": "MSI", "script": "Install script", "unknown": "Unknown (MSI marker without a package)"}, "msiVersion": "MSI {version}", "inGpo": "in GPO {gpo}", "applyOnce": "(applied once)", "deployedBy": "deployed by {list}", "kinds": {"gpoSoftwareInstallation": "Group Policy software installation", "gppScheduledTask": "Group Policy Preferences scheduled task", "gppFile": "Group Policy Preferences file", "startupScript": "Group Policy startup script", "intune": "Intune"}}
 }

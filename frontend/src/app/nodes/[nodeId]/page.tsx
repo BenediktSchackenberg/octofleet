@@ -29,7 +29,7 @@ import {
   Activity, ArrowLeft, Bug, CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Cog, Copy, Cpu, Crown, Download, Ellipsis, FolderTree, HeartPulse, History, LayoutDashboard, LoaderCircle, MemoryStick, Monitor, Network, Package, Play, ScrollText, Shield, SquareChevronRight, SquareTerminal, Tag, Trash2,
 } from "lucide-react";
 import { useFleetTree } from "@/components/fleet/FleetTree";
-import { lastNodesList, scopeFromSearch, scopeLabel } from "@/lib/fleet-scope";
+import { lastNodesList, scopeFromSearch, scopeLabel, ALL_NODES, scopeHref, scopeNodeIds, scopeOfNode } from "@/lib/fleet-scope";
 import { MonitoringHealthPanel } from "@/components/monitoring-health-panel";
 import { FavoriteButton } from "@/components/FavoriteButton";
 import { SearchSelect, groupOptions } from "@/components/search-select";
@@ -40,10 +40,11 @@ import { hwNumber, hwText } from "@/lib/hardware";
 import { RECOVERY_MIN_FREE_MB, partitionWarningKey, systemPartitionNotes, systemPartitionRows, volumeRows, winreState } from "@/lib/volumes";
 import { adapterRows } from "@/lib/network";
 import { useRecentlyOpened } from "@/hooks/useRecentlyOpened";
-import { NodeRemovalBanner, RemoveNodeButton } from "@/components/node-removal";
+import { NodeRemovalBanner, RemoveNodeButton, deploymentText, installMethodText, type AgentInstallation } from "@/components/node-removal";
 import { NodeVulnerabilities, useNodeVulnerabilitySummary } from "@/components/node-vulnerabilities";
 import { formatDate, formatDateTime as formatDateTimeIntl, formatLocalDate, formatNumber } from "@/lib/format";
 import { copyText } from "@/lib/clipboard";
+import { EventSearch } from "@/components/events/event-search";
 import { toast } from "sonner";
 
 type Translate = ReturnType<typeof useI18n>["t"];
@@ -269,8 +270,9 @@ function useNodeJobCounts(nodeId: string): { total: number | null; failed: numbe
  *  node), tags, move to a group (a second view with the groups), remove the node */
 /** The header's overflow menu. `onChanged` reloads the page (removal); `onNodeChanged` only the node
  *  record (tags, group), so an open dialog stays open. */
-function ActionsMenu({ nodeId, node, canRemove, onChanged, onNodeChanged }: {
+function ActionsMenu({ nodeId, node, canRemove, onChanged, onNodeChanged, installation }: {
   nodeId: string; node: NodeDetails | null; canRemove: boolean; onChanged: () => void; onNodeChanged: () => void;
+  installation?: AgentInstallation | null;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -362,7 +364,7 @@ function ActionsMenu({ nodeId, node, canRemove, onChanged, onNodeChanged }: {
       )}
       {node && canRemove && (
         <RemoveNodeButton nodeId={nodeId} hostname={node.hostname || nodeId} removal={node} onChanged={onChanged}
-          open={removeOpen} onOpenChange={setRemoveOpen} trigger={false} />
+          installation={installation} open={removeOpen} onOpenChange={setRemoveOpen} trigger={false} />
       )}
     </>
   );
@@ -562,7 +564,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
     <main className="min-h-screen bg-background p-6">
       <div className="max-w-7xl">
         {/* Back to the Nodes list the user came from, with its branch, status and sort */}
-        <BackToNodes />
+        <BackToNodes nodeId={node?.id ?? null} />
         {/* Header: name and state, the facts in one line; the actions in one bar (remote tools in a menu) */}
         <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 mt-2 mb-4">
           <div className="min-w-0">
@@ -647,7 +649,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
             </Button>
             {node && !node.removalState && <RebootButton size="sm" nodeId={String(node.id)} hostname={node.hostname || nodeId} />}
             <ActionsMenu nodeId={nodeId} node={node} canRemove={!!node && !node.removalState && hasPermission("nodes:delete")}
-              onChanged={fetchNodeDetails} onNodeChanged={refreshNode} />
+              onChanged={fetchNodeDetails} onNodeChanged={refreshNode} installation={sysData.agentInstallation} />
           </div>
         </div>
 
@@ -671,7 +673,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
             <TabsTrigger value="services"><Cog aria-hidden="true" />{t("nodeServices.tab")}</TabsTrigger>
             {/* the Windows event log: Linux nodes have none (unless entries came in) */}
             {(!isLinuxNode || events.length > 0) && (
-              <TabsTrigger value="events"><ScrollText aria-hidden="true" />{t("nodes.events")} ({events.length})</TabsTrigger>
+              <TabsTrigger value="events"><ScrollText aria-hidden="true" />{t("nodes.events")}</TabsTrigger>
             )}
             <TabsTrigger value="software"><Package aria-hidden="true" />{t("nodes.software")} ({software.length})</TabsTrigger>
             <TabsTrigger value="updates"
@@ -925,6 +927,15 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                   <FactGroup title={t("nodeDetail.groups.identification")} items={[
                     [t("nodeDetail.nodeId"), <span className="inline-flex items-center gap-1">{node.node_id}<CopyButton text={node.node_id} /></span>],
                     [t("nodeDetail.agentVersion"), node.agent_version || null],
+                    // how the Windows agent was installed and what deploys it (MSI or install script; Group Policy, Intune)
+                    [t("nodeDetail.installedBy"), sysData.agentInstallation ? (
+                      <span data-testid="agent-installed-by" title={(sysData.agentInstallation.evidence ?? []).join("\n")}>
+                        {installMethodText(t, sysData.agentInstallation)}
+                        {sysData.agentInstallation.deployedBy.length > 0 && (
+                          <span className="text-muted-foreground"> - {t("agentInstallation.deployedBy", { list: sysData.agentInstallation.deployedBy.map((d) => deploymentText(t, d)).join("; ") })}</span>
+                        )}
+                      </span>
+                    ) : null],
                   ]} />
                   <FactGroup title={t("nodeDetail.groups.activity")} items={[
                     [t("nodeDetail.firstSeen"), formatDateTime(node.first_seen)],
@@ -1447,56 +1458,10 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
 
           {/* Events Tab */}
           <TabsContent value="events" className="space-y-14">
-            {/* style guide: a section, the counts as one line, the shared table with the level as coloured text */}
-            <Section title={t("nodeDetail.eventlog")} icon={ScrollText}>
-              <p className="mb-4 text-sm text-muted-foreground">{t("nodeDetail.eventlogDescription")}</p>
-              {events.length === 0 ? (
-                <div className="text-sm text-muted-foreground">
-                  <p>{t("nodeDetail.noEvents")}</p>
-                  <p className="mt-1">{t("nodeDetail.noEventsHint")}</p>
-                </div>
-              ) : (() => {
-                const errors = events.filter((e) => e.level <= 2).length;
-                const warnings = events.filter((e) => e.level === 3).length;
-                const security = events.filter((e) => e.logName === "Security").length;
-                return (
-                  <>
-                    <p className="mb-3 text-sm">
-                      <span className={errors > 0 ? "text-red-500" : "text-muted-foreground"}>{t("nodeDetail.eventsErrors", { count: errors })}</span>
-                      <span className="text-muted-foreground"> · </span>
-                      <span className={warnings > 0 ? "text-amber-600 dark:text-amber-500" : "text-muted-foreground"}>{t("nodeDetail.eventsWarnings", { count: warnings })}</span>
-                      <span className="text-muted-foreground"> · {t("nodeDetail.eventsSecurity", { count: security })} · {t("nodeDetail.eventsTotal", { count: events.length })}</span>
-                    </p>
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>{t("nodeDetail.time")}</TableHead>
-                          <TableHead>{t("nodeDetail.level")}</TableHead>
-                          <TableHead>{t("nodeDetail.eventLogColumn")}</TableHead>
-                          <TableHead>{t("nodeDetail.eventId")}</TableHead>
-                          <TableHead>{t("nodeDetail.source")}</TableHead>
-                          <TableHead>{t("nodeDetail.message")}</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {events.slice(0, 100).map((event) => (
-                          <TableRow key={event.id}>
-                            <TableCell className="whitespace-nowrap text-muted-foreground">{formatDateTimeIntl(event.eventTime)}</TableCell>
-                            <TableCell className={event.level <= 2 ? "text-red-500" : event.level === 3 ? "text-amber-600 dark:text-amber-500" : "text-muted-foreground"}>
-                              {event.levelName || `L${event.level}`}
-                            </TableCell>
-                            <TableCell>{event.logName}</TableCell>
-                            <TableCell className="tabular-nums">{event.eventId}</TableCell>
-                            <TableCell className="max-w-[16rem] truncate" title={event.source}>{event.source}</TableCell>
-                            <TableCell className="max-w-[32rem] truncate" title={event.message}>{event.message}</TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                    {events.length > 100 && <p className="mt-2 text-xs text-muted-foreground">{t("nodeDetail.eventsShown", { shown: 100, total: events.length })}</p>}
-                  </>
-                );
-              })()}
+            {/* The Events page's search for this node: security events, the Windows event log and file
+                audit, with filters, paging, copy (one event, the rows shown) and export */}
+            <Section title={t("nodeDetail.eventsAll")} icon={ScrollText}>
+              <EventSearch fixedNode={String(node?.id ?? nodeId)} />
             </Section>
           </TabsContent>
 
@@ -1516,16 +1481,24 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
 }
 
 /** "← Not in a group › Linux › Ubuntu 24.04 LTS": back to the Nodes list as the user left it (the list
- * remembers its query per browser tab); "← All nodes" when the page was opened directly. */
-function BackToNodes() {
+ * remembers its query per browser tab) - when this node is in that list. A node opened another way (by
+ * URL, search, a link elsewhere) that is not in the remembered list links to its own place in the tree
+ * instead of a list it was never in ("Windows Server 2025" above a Windows 11 workstation); "← All nodes"
+ * when nothing is remembered. */
+function BackToNodes({ nodeId }: { nodeId: string | null }) {
   const { t } = useI18n();
   const { tree } = useFleetTree();
   // read after hydration: the server renders the fallback, so the first client render matches it
   const query = useSyncExternalStore(() => () => {}, lastNodesList, () => "");
-  const label = scopeLabel(tree, scopeFromSearch(query), { unassigned: t("fleetTree.unassigned"), unknownGroup: t("fleetTree.unknownGroup") })
+  const remembered = scopeFromSearch(query);
+  const inList = scopeNodeIds(tree, remembered);  // null: all nodes, or the tree not loaded yet
+  const own = nodeId && inList && !inList.has(nodeId) ? scopeOfNode(tree, nodeId) : null;
+  const scope = own ?? (nodeId && inList && !inList.has(nodeId) ? ALL_NODES : remembered);
+  const href = own ? scopeHref(own) : scope === ALL_NODES ? "/nodes" : query ? `/nodes?${query}` : "/nodes";
+  const label = scopeLabel(tree, scope, { unassigned: t("fleetTree.unassigned"), unknownGroup: t("fleetTree.unknownGroup") })
     ?? t("fleetTree.allNodes");
   return (
-    <Link href={query ? `/nodes?${query}` : "/nodes"}
+    <Link href={href}
       className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
       <ArrowLeft className="h-4 w-4" aria-hidden="true" />{label}
     </Link>

@@ -444,10 +444,19 @@ async def query_events(
 
 
 async def resolve_exact_node_first(conn, value: str) -> list:
-    """The Events page's node filter: a name without * or ? that is exactly a node's name (node ID
-    or hostname, not case-sensitive, HOST$ = HOST) means that node; otherwise as resolve_node_filter
+    """The Events page's node filter: a node's UUID, or a name without * or ? that is exactly a
+    node's name (node ID or hostname, not case-sensitive, HOST$ = HOST) means that node; otherwise as resolve_node_filter
     (part of the name). Typing a full name would else also match every longer name (srv-1 ->
     srv-10 ... srv-1999) and read all their events."""
+    try:
+        node_uuid = UUID(value.strip())
+    except (ValueError, AttributeError):
+        node_uuid = None
+    if node_uuid is not None:
+        # A node page's Events tab: the node by its UUID, its events by its agent ID and hostname
+        row = await conn.fetchrow("SELECT node_id, hostname FROM nodes WHERE id = $1", node_uuid)
+        if row:
+            return sorted({v for v in (row["node_id"], row["hostname"]) if v})
     name, _ = node_filter_pattern(value)
     if name is not None and "*" not in name and "?" not in name:
         rows = await conn.fetch(

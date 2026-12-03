@@ -3,7 +3,7 @@ import { apiClient } from "@/lib/api-client";
 
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
-import { API_BASE } from '@/lib/api-config';
+import { API_URL } from '@/lib/api-config';
 import { PageHeader } from "@/components/ui/PageHeader";
 import { copyText } from "@/lib/clipboard";
 import { useAuth } from "@/lib/auth-context";
@@ -72,12 +72,14 @@ export default function RepoPage() {
     }
   };
 
+  // the statistics once; the file list in the effect below (it ran here as well, on every keystroke: two requests)
   useEffect(() => {
-    Promise.all([fetchFiles(), fetchStats()]).finally(() => setLoading(false));
-  }, [fetchFiles]);
+    void fetchStats();
+  }, []);
 
+  // the file list: right away on load and for a filter, 300 ms after the last keystroke in the search
   useEffect(() => {
-    const timer = setTimeout(fetchFiles, 300);
+    const timer = setTimeout(() => { void fetchFiles().finally(() => setLoading(false)); }, searchQuery ? 300 : 0);
     return () => clearTimeout(timer);
   }, [searchQuery, typeFilter, categoryFilter, fetchFiles]);
 
@@ -298,14 +300,14 @@ export default function RepoPage() {
                   <td className="px-6 py-4">
                     <div className="flex gap-2">
                       <a
-                        href={`${API_BASE}${file.downloadUrl}`}
+                        href={`${API_URL}${file.downloadUrl}`}
                         className="text-blue-400 hover:underline text-sm"
                         download
                       >
                         ⬇️ Download
                       </a>
                       <button
-                        onClick={() => void copyText(`${API_BASE}${file.downloadUrl}`)}
+                        onClick={() => void copyText(`${API_URL}${file.downloadUrl}`)}
                         className="text-muted-foreground hover:text-foreground text-sm"
                       >
                         📋 Copy URL
