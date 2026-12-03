@@ -9,6 +9,10 @@
   <ItemGroup>
     <!-- Compile only the config merge: no Windows Installer session, nothing is installed. -->
     <Compile Include="../../installer/CustomActions/ConfigFile.cs" Link="ConfigFile.cs" />
+    <!-- The data handed to the deferred custom action (BuildData); no Windows Installer session is opened -->
+    <Compile Include="../../installer/CustomActions/CustomActions.cs" Link="CustomActions.cs" />
+    <PackageReference Include="WixToolset.Dtf.WindowsInstaller" Version="5.0.2" />
     <Reference Include="System.Web.Extensions" />
+    <Reference Include="System.Xml.Linq" />
   </ItemGroup>
 </Project>

@@ -4,7 +4,12 @@
 
 For a single machine the one-liner from *Add Device* in the console (`Install-OctofleetAgent.ps1`) is still the quickest way; see [docs/AGENT-SETUP.md](../docs/AGENT-SETUP.md).
 
+Requirements: Windows 10/11 or Windows Server 2016 and later, 64-bit. The installer's custom action runs on the .NET Framework 4.8 that comes with Windows - .NET 3.5 is not needed (MSIs up to 0.9.2 needed it, see below).
+
 ## Silent install
+
+The MSI has no setup dialog. A double-click installs the agent without `SERVER_URL` and `API_KEY`: no configuration is written and the agent connects to no server. Always pass the properties.
+
 
 Run as Administrator (or from a deployment tool, which runs as SYSTEM):
 
@@ -36,6 +41,8 @@ What the MSI does:
 - **Over a script install**: the MSI takes over the existing service (`OctofleetNodeAgent`, or `Octofleet Agent` of older scripts) and the program folder, and keeps the config – no re-enrolment.
 - **Repair**: `msiexec /fa OctofleetAgent-v0.8.2.msi /qn`.
 - **Uninstall**: `msiexec /x OctofleetAgent-v0.8.2.msi /qn` (or the product code, or *Programs and Features*). Removes the service, the program files and the registry key; `C:\ProgramData\Octofleet` (config, encrypted key, device identity) and the logs in `C:\Windows\Logs\Octofleet` stay, so a reinstall is the same node. **Remove node** in the console (`uninstall-agent` job) and `scripts/Uninstall-OctofleetAgent.ps1` uninstall the MSI and then remove those too.
+
+**MSIs up to 0.9.2 fail on a Windows without .NET 3.5** (Windows 11 and Server 2025 as delivered): the log shows `SFXCA: Failed to get requested CLR info. Error code 0x80131700` and `CustomAction WriteConfigFile returned actual error code 1603`. The custom action had no `CustomAction.config`, so it asked for the .NET 2.0/3.5 runtime. Fixed from the next release; until then turn on .NET 3.5 (`DISM /Online /Enable-Feature /FeatureName:NetFx3 /All`) or use `Install-OctofleetAgent.ps1`.
 
 Return codes are Windows Installer's: `0` success, `3010` success – reboot required, `1641` success – reboot started, `1603` failure (see the `/l*v` log), `1618` another installation is running.
 

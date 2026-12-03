@@ -10,6 +10,30 @@ namespace OctofleetAgent.Installer.CustomActions
 {
     public class CustomActions
     {
+        /// <summary>The properties WriteConfigFile gets (CustomActionData of the deferred action)</summary>
+        public static readonly string[] PassedProperties = { "SERVER_URL", "API_KEY", "DISPLAY_NAME", "PUSH_INTERVAL", "CONFIGDIR" };
+
+        /// <summary>
+        /// Immediate, right before WriteConfigFile is scheduled: passes the public properties to the deferred
+        /// action. DTF's CustomActionData escapes ";" in a value (";;"); the former SetProperty template did not,
+        /// so DISPLAY_NAME="Berlin; room 2" arrived as "Berlin". Nothing is logged (the key is among them).
+        /// </summary>
+        [CustomAction]
+        public static ActionResult PrepareWriteConfigFile(Session session)
+        {
+            session["WriteConfigFile"] = BuildData(name => session[name]).ToString();
+            return ActionResult.Success;
+        }
+
+        /// <summary>The CustomActionData for WriteConfigFile from a property reader (testable without a session)</summary>
+        public static CustomActionData BuildData(Func<string, string> property)
+        {
+            var data = new CustomActionData();
+            foreach (var name in PassedProperties)
+                data[name] = property(name) ?? "";
+            return data;
+        }
+
         /// <summary>
         /// Deferred, as SYSTEM, before the service starts: restricts C:\ProgramData\Octofleet to
         /// SYSTEM and Administrators (as the install script and the service do) and writes the
