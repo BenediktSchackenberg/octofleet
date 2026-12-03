@@ -29,7 +29,7 @@ import {
   Activity, ArrowLeft, Bug, CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Cog, Copy, Cpu, Crown, Download, Ellipsis, FolderTree, HeartPulse, History, LayoutDashboard, LoaderCircle, MemoryStick, Monitor, Network, Package, Play, ScrollText, Shield, SquareChevronRight, SquareTerminal, Tag, Trash2,
 } from "lucide-react";
 import { useFleetTree } from "@/components/fleet/FleetTree";
-import { lastNodesList, scopeFromSearch, scopeLabel } from "@/lib/fleet-scope";
+import { lastNodesList, scopeFromSearch, scopeLabel, ALL_NODES, scopeHref, scopeNodeIds, scopeOfNode } from "@/lib/fleet-scope";
 import { MonitoringHealthPanel } from "@/components/monitoring-health-panel";
 import { FavoriteButton } from "@/components/FavoriteButton";
 import { SearchSelect, groupOptions } from "@/components/search-select";
@@ -562,7 +562,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
     <main className="min-h-screen bg-background p-6">
       <div className="max-w-7xl">
         {/* Back to the Nodes list the user came from, with its branch, status and sort */}
-        <BackToNodes />
+        <BackToNodes nodeId={node?.id ?? null} />
         {/* Header: name and state, the facts in one line; the actions in one bar (remote tools in a menu) */}
         <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 mt-2 mb-4">
           <div className="min-w-0">
@@ -1516,16 +1516,24 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
 }
 
 /** "← Not in a group › Linux › Ubuntu 24.04 LTS": back to the Nodes list as the user left it (the list
- * remembers its query per browser tab); "← All nodes" when the page was opened directly. */
-function BackToNodes() {
+ * remembers its query per browser tab) - when this node is in that list. A node opened another way (by
+ * URL, search, a link elsewhere) that is not in the remembered list links to its own place in the tree
+ * instead of a list it was never in ("Windows Server 2025" above a Windows 11 workstation); "← All nodes"
+ * when nothing is remembered. */
+function BackToNodes({ nodeId }: { nodeId: string | null }) {
   const { t } = useI18n();
   const { tree } = useFleetTree();
   // read after hydration: the server renders the fallback, so the first client render matches it
   const query = useSyncExternalStore(() => () => {}, lastNodesList, () => "");
-  const label = scopeLabel(tree, scopeFromSearch(query), { unassigned: t("fleetTree.unassigned"), unknownGroup: t("fleetTree.unknownGroup") })
+  const remembered = scopeFromSearch(query);
+  const inList = scopeNodeIds(tree, remembered);  // null: all nodes, or the tree not loaded yet
+  const own = nodeId && inList && !inList.has(nodeId) ? scopeOfNode(tree, nodeId) : null;
+  const scope = own ?? (nodeId && inList && !inList.has(nodeId) ? ALL_NODES : remembered);
+  const href = own ? scopeHref(own) : scope === ALL_NODES ? "/nodes" : query ? `/nodes?${query}` : "/nodes";
+  const label = scopeLabel(tree, scope, { unassigned: t("fleetTree.unassigned"), unknownGroup: t("fleetTree.unknownGroup") })
     ?? t("fleetTree.allNodes");
   return (
-    <Link href={query ? `/nodes?${query}` : "/nodes"}
+    <Link href={href}
       className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
       <ArrowLeft className="h-4 w-4" aria-hidden="true" />{label}
     </Link>

@@ -107,6 +107,23 @@ export function scopeNodeIds(tree: FleetTreeSummary | null, scope: FleetScope): 
   return new Set(branch ? branch.releases.flatMap((r) => r.node_ids) : []);
 }
 
+/** Where a node sits in the tree: its group (the first one without sub-groups that lists it), OS family and
+ *  release, or the "not in a group" branch; null when the tree does not list it (yet) */
+export function scopeOfNode(tree: FleetTreeSummary | null, nodeId: string): FleetScope | null {
+  if (!tree) return null;
+  const find = (branch: TreeBranch, group: string): FleetScope | null => {
+    for (const f of branch.os) for (const r of f.releases)
+      if (r.node_ids.includes(nodeId)) return { group, os: f.family, release: r.name };
+    return null;
+  };
+  const groups = [...tree.groups].sort((a, b) => Number(!!a.has_sub_groups) - Number(!!b.has_sub_groups));
+  for (const g of groups) {
+    const scope = find(g, g.id);
+    if (scope) return scope;
+  }
+  return find(tree.unassigned, UNASSIGNED);
+}
+
 /** The group's name for a scope ("unassigned" and unknown IDs give null) */
 export function scopeGroupName(tree: FleetTreeSummary | null, scope: FleetScope): string | null {
   if (!tree || !scope.group || scope.group === UNASSIGNED) return null;

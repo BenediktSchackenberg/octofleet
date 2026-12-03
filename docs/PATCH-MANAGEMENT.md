@@ -301,7 +301,7 @@ The built-in `viewer` role can read; `operator` and `admin` can also change, dep
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/api/v1/patches/deployments` | List deployments |
-| POST | `/api/v1/patches/deployments` | Create deployment: `name`, `patches` (approved catalog entry IDs, up to 100), exactly one target (`ring_id` with a group, `group_id`, `node_ids` or `all_nodes: true` with `expected_node_count`), `reboot_policy`; `dry_run: true` returns `node_count`/`skipped` without creating it. 400 without a target or for a ring without a group, 409 for unapproved patches or a changed fleet |
+| POST | `/api/v1/patches/deployments` | Create deployment: `name`, `patches` (approved catalog entry IDs, up to 100), exactly one target (`ring_id` with a group, `group_id`, `node_ids` or `all_nodes: true` with `expected_node_count`), `reboot_policy` (`no_reboot`, `schedule`, `force` - `user_choice` is refused: no agent implements it yet); `dry_run: true` returns `node_count`/`skipped` without creating it. 400 without a target or for a ring without a group, 409 for unapproved patches or a changed fleet |
 | GET | `/api/v1/patches/deployments/{id}` | Get deployment details |
 | POST | `/api/v1/patches/deployments/{id}/pause` | Pause deployment |
 | POST | `/api/v1/patches/deployments/{id}/resume` | Resume deployment |

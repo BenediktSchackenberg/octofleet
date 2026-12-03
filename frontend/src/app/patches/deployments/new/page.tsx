@@ -155,7 +155,6 @@ export default function NewDeploymentPage() {
               <option value="no_reboot">No Reboot</option>
               <option value="schedule">Schedule Reboot</option>
               <option value="force">Force Reboot</option>
-              <option value="user_choice">User Choice</option>
             </select>
           </div>
           <div className="flex justify-between">
