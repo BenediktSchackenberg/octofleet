@@ -83,6 +83,7 @@ This document describes the high-level architecture of Octofleet, how its compon
 - **Features:**
   - Hardware/software/security inventory collection
   - Job polling and execution (PowerShell)
+  - Remote shell (`Shell/`): PowerShell or cmd in a Windows pseudo console (ConPTY, Windows 10 1809 / Server 2019 and later; P/Invoke, no extra package) inside a job object that ends the whole process tree on stop, lost connection or agent shutdown; the page's `resize` reaches the console. Older Windows: redirected streams, as before
   - Performance metrics (CPU, RAM, disk, network)
   - File audit (NTFS change journal / ReadDirectoryChanges)
   - Screen sharing helper (separate process in user session)
