@@ -5,6 +5,7 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { ArrowLeft, Clock, Plus, Trash2 } from "lucide-react";
 import { useI18n } from "@/lib/i18n-context";
+import { formatTimeOfDay } from "@/lib/format";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -135,7 +136,7 @@ export default function MaintenanceWindowsPage() {
                   <div className="font-medium">{w.name}</div>
                   {w.description && <div className="text-muted-foreground">{w.description}</div>}
                 </TableCell>
-                <TableCell className="tabular-nums">{w.start_time} - {w.end_time} <span className="text-muted-foreground">{w.timezone}</span></TableCell>
+                <TableCell className="tabular-nums">{formatTimeOfDay(w.start_time)} - {formatTimeOfDay(w.end_time)} <span className="text-muted-foreground">{w.timezone}</span></TableCell>
                 <TableCell>{w.days_of_week.map((d) => m(`day.${d}`)).join(", ")}</TableCell>
                 <TableCell>{w.is_active
                   ? <span className="text-green-600 dark:text-green-500">{m("active")}</span>

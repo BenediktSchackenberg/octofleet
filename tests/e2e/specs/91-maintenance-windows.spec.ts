@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 
 // Maintenance windows: English texts (the page was German only), the shared table and dialog,
-// create, deactivate and delete a window.
+// create, deactivate and delete a window. Times without seconds, in the user's 12/24-hour setting.
 test('maintenance windows: create, deactivate, delete in the shared table', async ({ page }) => {
   const name = `e2e-window-${Date.now().toString(36)}`;
   await page.goto('/', { waitUntil: 'domcontentloaded' });
@@ -17,6 +17,11 @@ test('maintenance windows: create, deactivate, delete in the shared table', asyn
   const row = page.getByRole('row', { name: new RegExp(name) });
   await expect(row).toContainText('Sat');
   await expect(row).toContainText('Active');
+  await expect(row).toContainText('10:00 PM - 6:00 AM'); // the default 22:00-06:00, English is 12-hour
+  await expect(row).not.toContainText(':00:00');
+  await page.evaluate(() => localStorage.setItem('timeFormat', '24h'));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('row', { name: new RegExp(name) })).toContainText('22:00 - 06:00');
   await row.getByRole('button', { name: 'Deactivate' }).click();
   await expect(row).toContainText('Inactive');
   page.once('dialog', (d) => d.accept());

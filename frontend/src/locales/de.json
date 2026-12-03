@@ -5046,5 +5046,8 @@
       "delivery": "Übermittlungsoptimierung",
       "other": "Weitere Werte"
     }
+  },
+  "provisioningAdminPage": {
+    "noImages": "Noch keine Betriebssystem-Images. \"Add Image\" legt eines an; Jobs wählen aus diesen Images."
   }
 }

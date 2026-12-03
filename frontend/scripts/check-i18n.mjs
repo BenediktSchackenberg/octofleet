@@ -13,7 +13,7 @@
  * Separately, and without a baseline: dates and numbers formatted with the browser's
  * toLocaleString(), toLocaleDateString() or toLocaleTimeString(). They ignore the user's language
  * and date/time settings; src/lib/format.ts has formatDateTime, formatDate, formatLocalDate,
- * formatTime and formatNumber for that. Any such line fails the check.
+ * formatTime, formatTimeOfDay (a time of day like "22:00:00") and formatNumber for that. Any such line fails the check.
  *
  * The counts per file are compared with i18n-baseline.json, which holds the existing
  * backlog. The check fails only if a file has more such lines than its baseline.

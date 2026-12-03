@@ -5046,5 +5046,8 @@
       "delivery": "Optimización de distribución",
       "other": "Otros valores"
     }
+  },
+  "provisioningAdminPage": {
+    "noImages": "Aún no hay imágenes de sistema operativo. \"Add Image\" añade una; los trabajos eligen entre estas imágenes."
   }
 }

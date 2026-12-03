@@ -5046,5 +5046,8 @@
       "delivery": "Delivery Optimization",
       "other": "Other values"
     }
+  },
+  "provisioningAdminPage": {
+    "noImages": "No OS images yet. \"Add Image\" adds one; jobs choose from these images."
   }
 }
