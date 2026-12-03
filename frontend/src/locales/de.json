@@ -993,6 +993,15 @@
   "nodeDetail": {
     "hotfixNoTitle": "Windows meldet für dieses Update nur diese Beschreibung; der Windows-Update-Verlauf hat keinen Eintrag dazu (z. B. mit einem kumulativen Update oder offline installiert).",
     "historyRepeated": "{count}x",
+    "historySearch": "Verlauf durchsuchen: Titel, KB, Typ oder Ergebnis",
+    "historyNoMatch": "Kein Eintrag im Verlauf passt zur Suche.",
+    "historyNone": "Der Agent hat für diesen Node keinen Windows-Update-Verlauf gesendet.",
+    "updatesViews": {
+      "label": "Ansichten der Updates",
+      "updates": "Verfügbar und installiert",
+      "history": "Verlauf",
+      "client": "Update-Client"
+    },
     "kbCatalog": "Update-Katalog",
     "historyShowAll": "Alle anzeigen ({count})",
     "historyShowLess": "Weniger anzeigen",
@@ -1373,7 +1382,7 @@
     "availableUpdateSeverity": "Schweregrad",
     "availableUpdateFound": "Gefunden am",
     "definitionUpdate": "Defender-Signaturen",
-    "windowsUpdateHistory": "Installierte Updates und Verlauf",
+    "windowsUpdateHistory": "Installierte Updates",
     "noUpdateHistory": "Noch keine installierten Updates gemeldet.",
     "sections": {
       "sensors": "Ereignissensoren"
@@ -2189,7 +2198,7 @@
     "ageMinutes": "vor {count} Min.",
     "ageHours": "vor {count} Std.",
     "ageDays": "vor {count} Tagen",
-    "last": "Letzte Update-Suche:",
+    "last": "Letzte Suche durch Octofleet:",
     "sourceWsus": "über WSUS {server}",
     "sourceWindowsUpdate": "über Windows Update",
     "updates": "Ausstehende Updates: {count}",
@@ -3741,6 +3750,325 @@
       "already_installed": "Bereits installiert",
       "replaced": "Durch ein neueres Update ersetzt",
       "not_offered": "Von Windows Update nicht mehr angeboten"
+    }
+  },
+  "updateClient": {
+    "title": "Update-Client",
+    "needsAgent": "Benötigt Agent {version} - der Agent dieses Knotens meldet nicht, wie sein Windows Update-Client konfiguriert ist.",
+    "notLoaded": "Die Konfiguration des Update-Clients konnte nicht geladen werden.",
+    "whereItSearches": "Wo er sucht",
+    "policies": "Richtlinien",
+    "state": "Zustand",
+    "source": "Quelle",
+    "defaultService": "Standard für automatische Updates",
+    "services": "Registrierte Updatedienste",
+    "managed": "verwaltet",
+    "default": "Standard",
+    "perClass": "Quelle je Updateklasse",
+    "targetGroup": "Zielgruppe",
+    "noPolicies": "Keine Windows Update-Richtlinie gesetzt - es gelten die Standardwerte von Windows.",
+    "legacy": "veraltet unter Windows 11",
+    "legacyHint": "Microsoft führt diese Einstellung unter Windows 11 als veraltet oder nicht wirksam",
+    "registry": "Registrierung",
+    "groupPolicy": "Gruppenrichtlinie",
+    "csp": "CSP",
+    "docs": "Microsoft-Dokumentation",
+    "origin": "Gesetzt durch",
+    "groupNotSet": "Nichts gesetzt - Windows-Standard",
+    "until": "bis {time}",
+    "wufbApplied": "Windows Update for Business (wie Windows es anwendet)",
+    "wufbConfigured": "Konfiguriert",
+    "wufbNotConfigured": "Nicht konfiguriert",
+    "wufbDualScan": "Dual Scan aktiv",
+    "copyRaw": "Rohwerte kopieren",
+    "copiedRaw": "Kopiert ({count})",
+    "copyRawHelp": "Jeder Wert, den der Agent gelesen hat - Richtlinien, Einstellungen-App und eigene Werte von Windows Update - als Registrierungspfad = Wert (Herkunft), für ein Ticket oder den Support",
+    "automaticUpdating": "Automatische Updates",
+    "setBy": "durch {origin}",
+    "updatingStates": {
+      "off": "Aus",
+      "notifyDownload": "Ein - vor dem Herunterladen benachrichtigen",
+      "notifyInstall": "Ein - automatisch herunterladen, vor der Installation benachrichtigen",
+      "notifyRestart": "Ein - automatisch herunterladen, vor Installation und Neustart benachrichtigen",
+      "scheduled": "Ein - automatisch herunterladen und installieren (geplant)",
+      "automatic": "Ein - automatisch herunterladen und installieren",
+      "notConfigured": "Nicht konfiguriert - Windows entscheidet"
+    },
+    "components": "Windows-Update-Komponenten",
+    "componentsAvailable": "Vorhanden",
+    "componentsMissing": "Fehlen",
+    "notificationLevel": "Benachrichtigungsstufe",
+    "lastSearch": "Letzte erfolgreiche Suche (Windows, Octofleet oder ein anderes Tool)",
+    "lastInstall": "Letzte erfolgreiche Installation (Windows, Octofleet oder ein anderes Tool)",
+    "never": "Nie",
+    "clientServices": "Dienste",
+    "serviceState": "{state}, Start {startType}",
+    "notInstalled": "nicht installiert",
+    "deliveryOptimization": "Übermittlungsoptimierung",
+    "notSet": "Nicht gesetzt (Standard)",
+    "rebootPending": "Neustart ausstehend",
+    "configMgr": "ConfigMgr-Client",
+    "configMgrManages": "Installiert - ConfigMgr verwaltet die Updates",
+    "wsusServer": "WSUS-Server",
+    "wsusServerYes": "Dieser Knoten ist ein WSUS-Server",
+    "operatingSystem": "Betriebssystem",
+    "gpos": "Gruppenrichtlinienobjekte (Registrierung)",
+    "gpoCacheMissing": "Die Dateien der Domänen-GPOs liegen nicht auf dem Knoten: ihre Werte sind mit 'vermutlich' markiert.",
+    "none": "Keine",
+    "settings": {
+      "wuServer": "Update-Server (WSUS)",
+      "wuStatusServer": "Statistikserver (WSUS)",
+      "updateServiceUrlAlternate": "Alternativer Downloadserver",
+      "useWuServer": "WSUS-Server verwenden",
+      "targetGroupEnabled": "Clientseitige Zielzuordnung",
+      "targetGroup": "Zielgruppe",
+      "doNotConnectToWindowsUpdateInternetLocations": "Windows Update-Internetadressen",
+      "disableDualScan": "Dual Scan",
+      "sourceQualityUpdates": "Quelle für Qualitätsupdates",
+      "sourceFeatureUpdates": "Quelle für Funktionsupdates",
+      "sourceDriverUpdates": "Quelle für Treiberupdates",
+      "sourceOtherUpdates": "Quelle für andere Updates",
+      "detectionFrequencyEnabled": "Eigenes Suchintervall",
+      "detectionFrequency": "Suchintervall",
+      "acceptTrustedPublisherCerts": "Signierte Updates vom Intranetserver",
+      "allowMuUpdateService": "Updates für andere Microsoft-Produkte",
+      "excludeWuDriversInQualityUpdate": "Treiber mit Windows-Updates",
+      "noAutoUpdate": "Automatische Updates",
+      "allowAutoUpdate": "Verhalten der automatischen Updates",
+      "auOptions": "Option für automatische Updates",
+      "scheduledInstallDay": "Geplanter Installationstag",
+      "scheduledInstallTime": "Geplante Installationszeit",
+      "scheduledInstallEveryWeek": "Jede Woche",
+      "autoInstallMinorUpdates": "Kleinere Updates sofort installieren",
+      "allowAutoDownloadOnMetered": "Download über getaktete Verbindungen",
+      "updateNotificationLevel": "Update-Benachrichtigungen",
+      "setUpdateNotificationLevel": "Benachrichtigungsoptionen gesetzt",
+      "deferQualityUpdates": "Qualitätsupdates zurückstellen",
+      "deferQualityUpdatesPeriodInDays": "Zurückstellung Qualitätsupdates",
+      "pauseQualityUpdatesStartTime": "Qualitätsupdates angehalten seit",
+      "deferFeatureUpdates": "Funktionsupdates zurückstellen",
+      "deferFeatureUpdatesPeriodInDays": "Zurückstellung Funktionsupdates",
+      "pauseFeatureUpdatesStartTime": "Funktionsupdates angehalten seit",
+      "branchReadinessLevel": "Veröffentlichungskanal",
+      "targetReleaseVersion": "Zielversion festgelegt",
+      "productVersion": "Zielprodukt",
+      "targetReleaseVersionInfo": "Zielversion",
+      "managePreviewBuilds": "Vorabversionen verwaltet",
+      "managePreviewBuildsPolicyValue": "Vorabversionen",
+      "disableWufbSafeguards": "Schutzmaßnahmen für Funktionsupdates",
+      "setActiveHours": "Nutzungszeit festgelegt",
+      "activeHoursStart": "Beginn der Nutzungszeit",
+      "activeHoursEnd": "Ende der Nutzungszeit",
+      "activeHoursMaxRange": "Maximale Nutzungszeit",
+      "setComplianceDeadline": "Stichtage festgelegt",
+      "deadlineQualityUpdates": "Stichtag für Qualitätsupdates",
+      "deadlineFeatureUpdates": "Stichtag für Funktionsupdates",
+      "deadlineGracePeriod": "Toleranzzeitraum",
+      "deadlineGracePeriodFeatureUpdates": "Toleranzzeitraum für Funktionsupdates",
+      "deadlineNoAutoReboot": "Neustart vor dem Stichtag",
+      "noAutoRebootWithLoggedOnUsers": "Neustart mit angemeldeten Benutzern",
+      "alwaysAutoRebootAtScheduledTime": "Immer zur geplanten Zeit neu starten",
+      "rebootRelaunchTimeout": "Neustart-Erinnerung",
+      "rebootWarningTimeout": "Neustartverzögerung",
+      "noAuShutdownOption": "'Updates installieren und herunterfahren' ausblenden",
+      "disableWindowsUpdateAccess": "Zugriff auf Windows Update",
+      "setDisableUxWuAccess": "Windows Update-Funktionen für Benutzer",
+      "setDisablePauseUxAccess": "Updates anhalten",
+      "elevateNonAdmins": "Benachrichtigungen für Nicht-Administratoren",
+      "doDownloadMode": "Downloadmodus der Übermittlungsoptimierung",
+      "uxActiveHoursStart": "Beginn der Nutzungszeit (Einstellungen-App)",
+      "uxActiveHoursEnd": "Ende der Nutzungszeit (Einstellungen-App)",
+      "uxPauseUpdatesUntil": "Updates angehalten (Einstellungen-App)",
+      "uxLatestAsSoonAsAvailable": "Die neuesten Updates erhalten, sobald sie verfügbar sind (Einstellungen-App)",
+      "uxMeteredDownload": "Updates über getaktete Verbindungen herunterladen (Einstellungen-App)",
+      "uxOtherMicrosoftProducts": "Updates für andere Microsoft-Produkte (Einstellungen-App)"
+    },
+    "values": {
+      "useWuServer": {
+        "0": "Aus - Windows Update",
+        "1": "Ein - sucht auf dem WSUS-Server"
+      },
+      "doNotConnectToWindowsUpdateInternetLocations": {
+        "0": "Erlaubt",
+        "1": "Gesperrt - nur der Intranetserver"
+      },
+      "disableDualScan": {
+        "0": "Erlaubt (Zurückstellungsrichtlinien können Windows Update durchsuchen)",
+        "1": "Aus - Zurückstellungsrichtlinien durchsuchen nie Windows Update"
+      },
+      "sourceQualityUpdates": {
+        "0": "Windows Update",
+        "1": "WSUS"
+      },
+      "sourceFeatureUpdates": {
+        "0": "Windows Update",
+        "1": "WSUS"
+      },
+      "sourceDriverUpdates": {
+        "0": "Windows Update",
+        "1": "WSUS"
+      },
+      "sourceOtherUpdates": {
+        "0": "Windows Update",
+        "1": "WSUS"
+      },
+      "allowMuUpdateService": {
+        "0": "Nur Windows",
+        "1": "Auch andere Microsoft-Produkte (Microsoft Update)"
+      },
+      "excludeWuDriversInQualityUpdate": {
+        "0": "Enthalten",
+        "1": "Ausgeschlossen"
+      },
+      "noAutoUpdate": {
+        "0": "Ein",
+        "1": "Aus - automatische Updates deaktiviert"
+      },
+      "allowAutoUpdate": {
+        "0": "Vor dem Download benachrichtigen",
+        "1": "Automatisch installieren, für Neustartplanung benachrichtigen",
+        "2": "Automatisch installieren und neu starten (Standard)",
+        "3": "Zu geplanter Zeit installieren und neu starten",
+        "4": "Ohne Benutzereingriff installieren und neu starten",
+        "5": "Aus - automatische Updates deaktiviert"
+      },
+      "auOptions": {
+        "2": "2 - Vor Download und Installation benachrichtigen",
+        "3": "3 - Automatisch herunterladen, vor Installation benachrichtigen",
+        "4": "4 - Automatisch herunterladen und Installation planen",
+        "5": "5 - Lokalen Administrator die Einstellung wählen lassen",
+        "7": "7 - Automatisch herunterladen, zur Installation und zum Neustart benachrichtigen"
+      },
+      "scheduledInstallDay": {
+        "0": "Täglich",
+        "1": "Sonntag",
+        "2": "Montag",
+        "3": "Dienstag",
+        "4": "Mittwoch",
+        "5": "Donnerstag",
+        "6": "Freitag",
+        "7": "Samstag"
+      },
+      "updateNotificationLevel": {
+        "0": "Standardbenachrichtigungen",
+        "1": "Aus außer Neustartwarnungen",
+        "2": "Aus einschließlich Neustartwarnungen"
+      },
+      "branchReadinessLevel": {
+        "2": "Windows Insider - Dev",
+        "4": "Windows Insider - Beta",
+        "8": "Windows Insider - Release Preview",
+        "16": "Semi-Annual Channel (Targeted, eingestellt)",
+        "32": "General Availability Channel",
+        "64": "Release Preview nur für Qualitätsupdates",
+        "128": "Windows Insider - Canary"
+      },
+      "managePreviewBuildsPolicyValue": {
+        "0": "Aus",
+        "1": "Aus, sobald die nächste Version veröffentlicht ist",
+        "2": "Ein"
+      },
+      "disableWufbSafeguards": {
+        "0": "Ein",
+        "1": "Aus - auch bei bekannten Problemen angeboten"
+      },
+      "deadlineNoAutoReboot": {
+        "0": "Darf vor dem Stichtag außerhalb der Nutzungszeit neu starten",
+        "1": "Kein automatischer Neustart bis Stichtag und Toleranzzeitraum abgelaufen sind"
+      },
+      "noAutoRebootWithLoggedOnUsers": {
+        "0": "Startet automatisch neu",
+        "1": "Kein automatischer Neustart, solange Benutzer angemeldet sind"
+      },
+      "disableWindowsUpdateAccess": {
+        "0": "Erlaubt",
+        "1": "Ausgeschaltet - Benutzer und Windows selbst bekommen keine Updates; Installationen durch Octofleet funktionieren weiter"
+      },
+      "setDisableUxWuAccess": {
+        "0": "Erlaubt",
+        "1": "Entfernt - Benutzer können nicht suchen, herunterladen oder installieren"
+      },
+      "setDisablePauseUxAccess": {
+        "0": "Erlaubt",
+        "1": "Entfernt - Benutzer können Updates nicht anhalten"
+      },
+      "doDownloadMode": {
+        "0": "Nur HTTP, kein Peering",
+        "1": "LAN (Peers im selben Netzwerk)",
+        "2": "Gruppe (Peers in derselben Gruppe)",
+        "3": "Internet (auch Peers im Internet)",
+        "99": "Einfach (kein Peering, kein Clouddienst)",
+        "100": "Umgehen (BITS)"
+      }
+    },
+    "origins": {
+      "gpo": "Gruppenrichtlinie (Domäne)",
+      "gpoProbable": "Gruppenrichtlinie (vermutlich)",
+      "localGpo": "Lokale Gruppenrichtlinie",
+      "mdm": "Intune / MDM",
+      "local": "Einstellungen-App",
+      "unknown": "Lokal oder unbekannt"
+    },
+    "sourceKinds": {
+      "wsus": "WSUS {url}",
+      "configMgr": "ConfigMgr (Softwareupdatepunkt {url})",
+      "wufb": "Windows Update for Business",
+      "microsoftUpdate": "Microsoft Update (Windows und andere Microsoft-Produkte)",
+      "windowsUpdate": "Windows Update",
+      "other": "{name}",
+      "unknown": "Unbekannt"
+    },
+    "fallback": {
+      "none": "kein Rückgriff auf das Internet",
+      "dualScan": "kann auch Windows Update durchsuchen (Dual Scan)",
+      "blocked": "Windows Update-Internetadressen gesperrt"
+    },
+    "classes": {
+      "quality": "Qualitätsupdates",
+      "feature": "Funktionsupdates",
+      "driver": "Treiber",
+      "other": "Andere Updates"
+    },
+    "classSources": {
+      "wsus": "WSUS",
+      "windowsUpdate": "Windows Update"
+    },
+    "warnings": {
+      "updatesPaused": "Updates sind in der Einstellungen-App bis {until} angehalten: der Knoten installiert bis dahin nichts von selbst.",
+      "autoUpdatesOff": "Automatische Updates sind per Richtlinie ausgeschaltet ({origin}): der Knoten installiert nichts von selbst.",
+      "autoUpdatesOffLocal": "Automatische Updates sind auf dem Knoten aus (keine Richtlinie setzt das): der Knoten installiert nichts von selbst.",
+      "componentsMissing": "Die Windows-Update-Komponenten, die automatische Updates brauchen, fehlen auf dem Knoten oder sind nicht nutzbar.",
+      "wuAccessDisabled": "Windows Update ist per Richtlinie ({origin}) für Benutzer und für Windows selbst ausgeschaltet: Updates kommen nur über Octofleet (oder ein anderes Tool).",
+      "serviceDisabled": "Der Windows Update-Dienst (wuauserv) ist deaktiviert.",
+      "wsusWithoutUrl": "'WSUS-Server verwenden' ist an, aber kein WSUS-Server gesetzt ({origin}).",
+      "wsusWithoutStatusServer": "Ein WSUS-Server ist ohne Statistikserver gesetzt: WSUS erhält von diesem Knoten keine Installationsberichte.",
+      "dualScan": "WSUS mit Zurückstellungsrichtlinien und ohne 'Do not allow update deferral policies to cause scans against Windows Update': der Knoten kann auch Windows Update durchsuchen (Dual Scan).",
+      "partsNotReadable": "Einige Teile konnten auf dem Knoten nicht gelesen werden: {errors}"
+    },
+    "notificationLevels": {
+      "0": "Nicht konfiguriert",
+      "1": "Deaktiviert",
+      "2": "Vor dem Download benachrichtigen",
+      "3": "Vor der Installation benachrichtigen",
+      "4": "Geplante Installation"
+    },
+    "flag": {
+      "0": "Deaktiviert",
+      "1": "Aktiviert"
+    },
+    "units": {
+      "days": "{n} Tage",
+      "hours": "{n} Stunden",
+      "minutes": "{n} Minuten"
+    },
+    "groups": {
+      "source": "Suche und Quelle",
+      "automatic": "Automatische Updates",
+      "deferral": "Zurückstellungen und Versionen",
+      "restart": "Neustarts",
+      "access": "Benutzerzugriff",
+      "delivery": "Übermittlungsoptimierung",
+      "other": "Weitere Werte"
     }
   }
 }

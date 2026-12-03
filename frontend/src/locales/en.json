@@ -993,6 +993,15 @@
   "nodeDetail": {
     "hotfixNoTitle": "Windows reports only this description for the update; the Windows Update history has no entry for it (e.g. installed with a cumulative update or offline).",
     "historyRepeated": "{count}x",
+    "historySearch": "Search the history: title, KB, type or result",
+    "historyNoMatch": "No history entry matches the search.",
+    "historyNone": "The agent has sent no Windows Update history for this node.",
+    "updatesViews": {
+      "label": "Updates views",
+      "updates": "Available and installed",
+      "history": "History",
+      "client": "Update client"
+    },
     "kbCatalog": "Update Catalog",
     "historyShowAll": "Show all ({count})",
     "historyShowLess": "Show fewer",
@@ -1373,7 +1382,7 @@
     "availableUpdateSeverity": "Severity",
     "availableUpdateFound": "Found on",
     "definitionUpdate": "Defender signatures",
-    "windowsUpdateHistory": "Installed updates and history",
+    "windowsUpdateHistory": "Installed updates",
     "noUpdateHistory": "No installed updates reported yet.",
     "sections": {
       "sensors": "Event sensors"
@@ -2189,7 +2198,7 @@
     "ageMinutes": "{count} min ago",
     "ageHours": "{count} h ago",
     "ageDays": "{count} days ago",
-    "last": "Last update search:",
+    "last": "Last search by Octofleet:",
     "sourceWsus": "via WSUS {server}",
     "sourceWindowsUpdate": "via Windows Update",
     "updates": "Pending updates: {count}",
@@ -3741,6 +3750,325 @@
       "already_installed": "Already installed",
       "replaced": "Replaced by a newer update",
       "not_offered": "No longer offered by Windows Update"
+    }
+  },
+  "updateClient": {
+    "title": "Update client",
+    "needsAgent": "Needs agent {version} - this node's agent does not report how its Windows Update client is configured.",
+    "notLoaded": "The update client configuration could not be loaded.",
+    "whereItSearches": "Where it searches",
+    "policies": "Policies",
+    "state": "State",
+    "source": "Source",
+    "defaultService": "Default for Automatic Updates",
+    "services": "Registered update services",
+    "managed": "managed",
+    "default": "default",
+    "perClass": "Source per update class",
+    "targetGroup": "Target group",
+    "noPolicies": "No Windows Update policy is set - Windows' defaults apply.",
+    "legacy": "legacy on Windows 11",
+    "legacyHint": "Microsoft documents this setting as legacy or not applicable on Windows 11",
+    "registry": "Registry",
+    "groupPolicy": "Group Policy",
+    "csp": "CSP",
+    "docs": "Microsoft documentation",
+    "origin": "Set by",
+    "groupNotSet": "Nothing set - Windows default",
+    "until": "until {time}",
+    "wufbApplied": "Windows Update for Business (as Windows applies it)",
+    "wufbConfigured": "Configured",
+    "wufbNotConfigured": "Not configured",
+    "wufbDualScan": "dual scan active",
+    "copyRaw": "Copy raw values",
+    "copiedRaw": "Copied ({count})",
+    "copyRawHelp": "Every value the agent read - policies, the Settings app and Windows Update's own values - as registry path = value (origin), for a ticket or support",
+    "automaticUpdating": "Automatic updating",
+    "setBy": "by {origin}",
+    "updatingStates": {
+      "off": "Off",
+      "notifyDownload": "On - notify before download",
+      "notifyInstall": "On - download automatically, notify before installation",
+      "notifyRestart": "On - download automatically, notify before installation and restart",
+      "scheduled": "On - download and install automatically (scheduled)",
+      "automatic": "On - download and install automatically",
+      "notConfigured": "Not configured - Windows decides"
+    },
+    "components": "Windows Update components",
+    "componentsAvailable": "Available",
+    "componentsMissing": "Missing",
+    "notificationLevel": "Notification level",
+    "lastSearch": "Last successful search (Windows, Octofleet or another tool)",
+    "lastInstall": "Last successful installation (Windows, Octofleet or another tool)",
+    "never": "Never",
+    "clientServices": "Services",
+    "serviceState": "{state}, start {startType}",
+    "notInstalled": "not installed",
+    "deliveryOptimization": "Delivery Optimization",
+    "notSet": "Not set (default)",
+    "rebootPending": "Reboot pending",
+    "configMgr": "ConfigMgr client",
+    "configMgrManages": "Installed - ConfigMgr manages the updates",
+    "wsusServer": "WSUS server",
+    "wsusServerYes": "This node is a WSUS server",
+    "operatingSystem": "Operating system",
+    "gpos": "Group Policy objects (registry)",
+    "gpoCacheMissing": "The domain GPOs' files are not cached on the node: their values are marked 'probably'.",
+    "none": "None",
+    "settings": {
+      "wuServer": "Update server (WSUS)",
+      "wuStatusServer": "Statistics server (WSUS)",
+      "updateServiceUrlAlternate": "Alternate download server",
+      "useWuServer": "Use the WSUS server",
+      "targetGroupEnabled": "Client-side targeting",
+      "targetGroup": "Target group",
+      "doNotConnectToWindowsUpdateInternetLocations": "Windows Update internet locations",
+      "disableDualScan": "Dual scan",
+      "sourceQualityUpdates": "Source for quality updates",
+      "sourceFeatureUpdates": "Source for feature updates",
+      "sourceDriverUpdates": "Source for driver updates",
+      "sourceOtherUpdates": "Source for other updates",
+      "detectionFrequencyEnabled": "Custom search interval",
+      "detectionFrequency": "Search interval",
+      "acceptTrustedPublisherCerts": "Signed updates from the intranet server",
+      "allowMuUpdateService": "Updates for other Microsoft products",
+      "excludeWuDriversInQualityUpdate": "Drivers with Windows updates",
+      "noAutoUpdate": "Automatic updates",
+      "allowAutoUpdate": "Automatic update behaviour",
+      "auOptions": "Automatic update option",
+      "scheduledInstallDay": "Scheduled installation day",
+      "scheduledInstallTime": "Scheduled installation time",
+      "scheduledInstallEveryWeek": "Every week",
+      "autoInstallMinorUpdates": "Install minor updates immediately",
+      "allowAutoDownloadOnMetered": "Download over metered connections",
+      "updateNotificationLevel": "Update notifications",
+      "setUpdateNotificationLevel": "Notification options set",
+      "deferQualityUpdates": "Defer quality updates",
+      "deferQualityUpdatesPeriodInDays": "Quality update deferral",
+      "pauseQualityUpdatesStartTime": "Quality updates paused since",
+      "deferFeatureUpdates": "Defer feature updates",
+      "deferFeatureUpdatesPeriodInDays": "Feature update deferral",
+      "pauseFeatureUpdatesStartTime": "Feature updates paused since",
+      "branchReadinessLevel": "Release channel",
+      "targetReleaseVersion": "Target version set",
+      "productVersion": "Target product",
+      "targetReleaseVersionInfo": "Target version",
+      "managePreviewBuilds": "Preview builds managed",
+      "managePreviewBuildsPolicyValue": "Preview builds",
+      "disableWufbSafeguards": "Safeguards for feature updates",
+      "setActiveHours": "Active hours set",
+      "activeHoursStart": "Active hours start",
+      "activeHoursEnd": "Active hours end",
+      "activeHoursMaxRange": "Active hours range",
+      "setComplianceDeadline": "Deadlines set",
+      "deadlineQualityUpdates": "Deadline for quality updates",
+      "deadlineFeatureUpdates": "Deadline for feature updates",
+      "deadlineGracePeriod": "Grace period",
+      "deadlineGracePeriodFeatureUpdates": "Grace period for feature updates",
+      "deadlineNoAutoReboot": "Restart before the deadline",
+      "noAutoRebootWithLoggedOnUsers": "Restart with signed-in users",
+      "alwaysAutoRebootAtScheduledTime": "Always restart at the scheduled time",
+      "rebootRelaunchTimeout": "Restart reminder",
+      "rebootWarningTimeout": "Restart delay",
+      "noAuShutdownOption": "Hide 'Install updates and shut down'",
+      "disableWindowsUpdateAccess": "Access to Windows Update",
+      "setDisableUxWuAccess": "Windows Update features for users",
+      "setDisablePauseUxAccess": "Pausing updates",
+      "elevateNonAdmins": "Notifications for non-administrators",
+      "doDownloadMode": "Delivery Optimization download mode",
+      "uxActiveHoursStart": "Active hours start (Settings app)",
+      "uxActiveHoursEnd": "Active hours end (Settings app)",
+      "uxPauseUpdatesUntil": "Updates paused (Settings app)",
+      "uxLatestAsSoonAsAvailable": "Get the latest updates as soon as they're available (Settings app)",
+      "uxMeteredDownload": "Download updates over metered connections (Settings app)",
+      "uxOtherMicrosoftProducts": "Updates for other Microsoft products (Settings app)"
+    },
+    "values": {
+      "useWuServer": {
+        "0": "Off - Windows Update",
+        "1": "On - searches the WSUS server"
+      },
+      "doNotConnectToWindowsUpdateInternetLocations": {
+        "0": "Allowed",
+        "1": "Blocked - only the intranet server"
+      },
+      "disableDualScan": {
+        "0": "Allowed (deferral policies may search Windows Update)",
+        "1": "Off - deferral policies never search Windows Update"
+      },
+      "sourceQualityUpdates": {
+        "0": "Windows Update",
+        "1": "WSUS"
+      },
+      "sourceFeatureUpdates": {
+        "0": "Windows Update",
+        "1": "WSUS"
+      },
+      "sourceDriverUpdates": {
+        "0": "Windows Update",
+        "1": "WSUS"
+      },
+      "sourceOtherUpdates": {
+        "0": "Windows Update",
+        "1": "WSUS"
+      },
+      "allowMuUpdateService": {
+        "0": "Windows only",
+        "1": "Also other Microsoft products (Microsoft Update)"
+      },
+      "excludeWuDriversInQualityUpdate": {
+        "0": "Included",
+        "1": "Excluded"
+      },
+      "noAutoUpdate": {
+        "0": "On",
+        "1": "Off - automatic updates disabled"
+      },
+      "allowAutoUpdate": {
+        "0": "Notify before downloading",
+        "1": "Install automatically, notify to schedule the restart",
+        "2": "Install and restart automatically (default)",
+        "3": "Install and restart at a scheduled time",
+        "4": "Install and restart without user control",
+        "5": "Off - automatic updates disabled"
+      },
+      "auOptions": {
+        "2": "2 - Notify for download and auto install",
+        "3": "3 - Auto download and notify for install",
+        "4": "4 - Auto download and schedule the install",
+        "5": "5 - Allow local admin to choose setting",
+        "7": "7 - Auto download, notify to install, notify to restart"
+      },
+      "scheduledInstallDay": {
+        "0": "Every day",
+        "1": "Sunday",
+        "2": "Monday",
+        "3": "Tuesday",
+        "4": "Wednesday",
+        "5": "Thursday",
+        "6": "Friday",
+        "7": "Saturday"
+      },
+      "updateNotificationLevel": {
+        "0": "Default notifications",
+        "1": "Off except restart warnings",
+        "2": "Off including restart warnings"
+      },
+      "branchReadinessLevel": {
+        "2": "Windows Insider - Dev",
+        "4": "Windows Insider - Beta",
+        "8": "Windows Insider - Release Preview",
+        "16": "Semi-Annual Channel (Targeted, retired)",
+        "32": "General Availability Channel",
+        "64": "Release Preview of quality updates only",
+        "128": "Windows Insider - Canary"
+      },
+      "managePreviewBuildsPolicyValue": {
+        "0": "Off",
+        "1": "Off once the next release is public",
+        "2": "On"
+      },
+      "disableWufbSafeguards": {
+        "0": "On",
+        "1": "Off - offered despite known issues"
+      },
+      "deadlineNoAutoReboot": {
+        "0": "May restart outside active hours before the deadline",
+        "1": "No automatic restart until deadline and grace period end"
+      },
+      "noAutoRebootWithLoggedOnUsers": {
+        "0": "Restarts automatically",
+        "1": "No automatic restart while users are signed in"
+      },
+      "disableWindowsUpdateAccess": {
+        "0": "Allowed",
+        "1": "Turned off - users and Windows itself get no updates; installations by Octofleet still work"
+      },
+      "setDisableUxWuAccess": {
+        "0": "Allowed",
+        "1": "Removed - users cannot search, download or install"
+      },
+      "setDisablePauseUxAccess": {
+        "0": "Allowed",
+        "1": "Removed - users cannot pause updates"
+      },
+      "doDownloadMode": {
+        "0": "HTTP only, no peering",
+        "1": "LAN (peers on the same network)",
+        "2": "Group (peers in the same group)",
+        "3": "Internet (also peers on the internet)",
+        "99": "Simple (no peering, no cloud service)",
+        "100": "Bypass (BITS)"
+      }
+    },
+    "origins": {
+      "gpo": "Group Policy (domain)",
+      "gpoProbable": "Group Policy (probably)",
+      "localGpo": "Local Group Policy",
+      "mdm": "Intune / MDM",
+      "local": "Settings app",
+      "unknown": "Local or unknown"
+    },
+    "sourceKinds": {
+      "wsus": "WSUS {url}",
+      "configMgr": "ConfigMgr (Software Update Point {url})",
+      "wufb": "Windows Update for Business",
+      "microsoftUpdate": "Microsoft Update (Windows and other Microsoft products)",
+      "windowsUpdate": "Windows Update",
+      "other": "{name}",
+      "unknown": "Unknown"
+    },
+    "fallback": {
+      "none": "no internet fallback",
+      "dualScan": "may also search Windows Update (dual scan)",
+      "blocked": "Windows Update internet locations blocked"
+    },
+    "classes": {
+      "quality": "Quality updates",
+      "feature": "Feature updates",
+      "driver": "Drivers",
+      "other": "Other updates"
+    },
+    "classSources": {
+      "wsus": "WSUS",
+      "windowsUpdate": "Windows Update"
+    },
+    "warnings": {
+      "updatesPaused": "Updates are paused in the Settings app until {until}: the node installs nothing by itself until then.",
+      "autoUpdatesOff": "Automatic updates are turned off by policy ({origin}): the node installs nothing by itself.",
+      "autoUpdatesOffLocal": "Automatic Updates are off on the node (no policy sets it): the node installs nothing by itself.",
+      "componentsMissing": "The Windows Update components that automatic updating needs are missing or not usable on the node.",
+      "wuAccessDisabled": "Windows Update is turned off for users and for Windows itself by policy ({origin}): updates come only through Octofleet (or another tool).",
+      "serviceDisabled": "The Windows Update service (wuauserv) is disabled.",
+      "wsusWithoutUrl": "'Use the WSUS server' is on, but no WSUS server is set ({origin}).",
+      "wsusWithoutStatusServer": "A WSUS server is set without a statistics server: WSUS gets no installation reports from this node.",
+      "dualScan": "WSUS with deferral policies and without 'Do not allow update deferral policies to cause scans against Windows Update': the node may also search Windows Update (dual scan).",
+      "partsNotReadable": "Some parts could not be read on the node: {errors}"
+    },
+    "notificationLevels": {
+      "0": "Not configured",
+      "1": "Disabled",
+      "2": "Notify before download",
+      "3": "Notify before installation",
+      "4": "Scheduled installation"
+    },
+    "flag": {
+      "0": "Disabled",
+      "1": "Enabled"
+    },
+    "units": {
+      "days": "{n} days",
+      "hours": "{n} hours",
+      "minutes": "{n} minutes"
+    },
+    "groups": {
+      "source": "Search and source",
+      "automatic": "Automatic updates",
+      "deferral": "Deferrals and versions",
+      "restart": "Restarts",
+      "access": "User access",
+      "delivery": "Delivery Optimization",
+      "other": "Other values"
     }
   }
 }

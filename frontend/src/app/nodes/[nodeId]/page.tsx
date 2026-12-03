@@ -20,6 +20,7 @@ import { PerformanceTab } from "@/components/performance-tab";
 import { NodeServices } from "@/components/node-services";
 import { NodeAppControl } from "@/components/node-app-control";
 import { NodeLaps } from "@/components/node-laps";
+import { NodeUpdateClient } from "@/components/node-update-client";
 import { PatchScanStatus, isSearchStale, usePatchScan } from "@/components/patch-scan-status";
 import { InstallOutcomes } from "@/components/install-outcomes";
 import { AvailableUpdates, UpdateRebootBadge, relevantUpdateCount, useAvailableUpdates } from "@/components/available-updates";
@@ -67,8 +68,8 @@ const UPDATE_RESULTS: Record<string, { key: string; ok: boolean }> = {
  */
 // Copy to clipboard component
 
-// Rows of the Windows Update history shown before "Show all"
-const HISTORY_ROWS = 20;
+// Rows of the Windows Update history shown before "Show all" (a node has up to 2000)
+const HISTORY_ROWS = 50;
 
 // Card title icons: one size and colour on the whole page (they replace emojis)
 const TITLE_ICON = "h-4 w-4 shrink-0 text-muted-foreground";
@@ -382,6 +383,8 @@ function formatLinkSpeed(mbps: number | null | undefined): string | null {
 }
 
 // in the order of the tab row: the machine, then software and risk
+// Views of a Windows node's Updates tab (?updates=…): the updates, the Windows Update history, the client
+const UPDATES_VIEWS = ["updates", "history", "client"] as const;
 const NODE_TABS = ["overview", "performance", "services", "events", "software", "updates", "vulnerabilities", "security", "sensors"] as const;
 // tabs folded into others (old links and bookmarks open the tab that holds their content now)
 const RETIRED_NODE_TABS = {
@@ -470,8 +473,9 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
   const [selectedPackages, setSelectedPackages] = useState<string[]>([]);
   // Windows KB IDs selected on the Updates tab
   const [selectedKbs, setSelectedKbs] = useState<string[]>([]);
-  // The Windows Update history: the newest rows, all on request (a node has hundreds)
+  // The Windows Update history: the newest rows, all on request (a node has hundreds); searchable
   const [showAllHistory, setShowAllHistory] = useState(false);
+  const [historyQuery, setHistoryQuery] = useState("");
   // The Updates tab in color: amber with pending updates (Linux: the package list; Windows: the
   // available updates without Defender signature updates - the tab's count there is the installed
   // updates), red if the last update search failed
@@ -519,6 +523,11 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
   // The open tab is kept in ?tab=… (reload, links such as a node's vulnerabilities)
   const searchParams = useSearchParams();
   const [activeTab, setActiveTab] = useTabParam("overview", NODE_TABS, "tab", RETIRED_NODE_TABS);
+  const [updatesView, setUpdatesView] = useTabParam("updates", UPDATES_VIEWS, "updates");
+  // The Updates tab's view only while that tab is open: no ?updates=… left in the URL of another tab
+  useEffect(() => {
+    if (activeTab !== "updates" && updatesView !== "updates") setUpdatesView("updates");
+  }, [activeTab, updatesView, setUpdatesView]);
   useEffect(() => {
     const tab = searchParams.get("tab");
     if (tab) setActiveTab(tab);
@@ -533,6 +542,18 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
     if (!needle) return software;
     return software.filter((sw: any) => [sw.name, sw.version, sw.publisher].some((v) => String(v ?? "").toLowerCase().includes(needle)));
   }, [software, softwareQuery]);
+  // Windows Update history: grouped (repeated Store updates as one row), searched by title, KB, type and result
+  const historyRows = useMemo(() => {
+    const rows = groupHistory<any>(hotfixes.updateHistory ?? []);
+    const needle = historyQuery.trim().toLowerCase();
+    if (!needle) return rows;
+    return rows.filter(({ entry }) => {
+      const result = UPDATE_RESULTS[String(entry.resultCode ?? "")];
+      return [entry.title, entry.kbId, entry.kb, t(`nodeDetail.installedUpdateType.${historyUpdateType(entry)}`),
+        result ? t(`nodeDetail.updateResult.${result.key}`) : entry.resultCode]
+        .some((v) => String(v ?? "").toLowerCase().includes(needle));
+    });
+  }, [hotfixes.updateHistory, historyQuery, t]);
   // Linux packages have no publisher or install date: only show columns some entry fills
   const showPublisher = software.some((sw: any) => sw.publisher);
   const showInstallDate = software.some((sw: any) => sw.installDate);
@@ -1098,7 +1119,21 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
           </TabsContent>
 
           {/* Updates Tab */}
-          <TabsContent value="updates" className="space-y-14">
+          <TabsContent value="updates">
+            {/* Windows: three views - the updates, the Windows Update history (hundreds of entries,
+                searchable) and how the Windows Update client is configured; in the URL as ?updates=… */}
+            <Tabs value={!linuxUpdates && !isLinuxNode ? updatesView : "updates"} onValueChange={setUpdatesView}>
+            {!linuxUpdates && !isLinuxNode && (
+              <TabsList variant="line" aria-label={t("nodeDetail.updatesViews.label")}
+                className="mb-8 flex w-full flex-wrap justify-start gap-x-1 gap-y-0 border-b p-0 group-data-[orientation=horizontal]/tabs:h-auto [&>[data-slot=tabs-trigger]]:flex-none">
+                <TabsTrigger value="updates">{t("nodeDetail.updatesViews.updates")}</TabsTrigger>
+                <TabsTrigger value="history">
+                  {t("nodeDetail.updatesViews.history")} <span className="text-muted-foreground">{hotfixes.updateHistory.length}</span>
+                </TabsTrigger>
+                <TabsTrigger value="client">{t("nodeDetail.updatesViews.client")}</TabsTrigger>
+              </TabsList>
+            )}
+            <TabsContent value="updates" className="space-y-14">
             {/* The agent's last update search: WSUS / Windows Update, or the package lists on Linux */}
             <PatchScanStatus scan={patchScan} pending={pendingUpdates}
               definitions={linuxUpdates ? 0 : (availableUpdates ?? []).filter((u) => u.definition).length} />
@@ -1220,7 +1255,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
             </Section>
             ) : (
             <Section title={t("nodeDetail.windowsUpdateHistory")} icon={History}>
-                {hotfixes.hotfixes.length === 0 && hotfixes.updateHistory.length === 0 && (
+                {hotfixes.hotfixes.length === 0 && (
                   <p className="text-sm text-muted-foreground">{t("nodeDetail.noUpdateHistory")}</p>
                 )}
                 {hotfixes.hotfixes.length > 0 && (
@@ -1276,9 +1311,21 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                   </>
                 )}
                 
-                {hotfixes.updateHistory.length > 0 && (
+                {/* What Octofleet's installations did per KB: also "already installed" / "replaced",
+                    which the Windows Update history cannot show */}
+                <InstallOutcomes nodeId={nodeId} refreshKey={updateSearchKey} />
+            </Section>
+            )}
+            </TabsContent>
+            {/* Windows Update history: every entry the agent sent, searchable */}
+            <TabsContent value="history">
+              <section aria-label={t("nodeDetail.updatesViews.history")}>
+                {hotfixes.updateHistory.length === 0 ? (
+                  <p className="text-muted-foreground">{t("nodeDetail.historyNone")}</p>
+                ) : (
                   <>
-                    <h3 className="mt-10 mb-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">{t("nodeDetail.updateHistory", { count: hotfixes.updateHistory.length })}</h3>
+                    <Input value={historyQuery} onChange={(e) => { setHistoryQuery(e.target.value); setShowAllHistory(false); }}
+                      placeholder={t("nodeDetail.historySearch")} aria-label={t("nodeDetail.historySearch")} className="mb-4 max-w-md" />
                     <Table className="table-fixed">
                       <TableHeader>
                         <TableRow>
@@ -1293,7 +1340,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                       <TableBody>
                         {/* Entries without a KB that repeat with the same title, day and result (Store app
                             updates) are one row with a count */}
-                        {groupHistory<any>(hotfixes.updateHistory ?? []).slice(0, showAllHistory ? undefined : HISTORY_ROWS).map(({ entry: upd, count }, i: number) => (
+                        {historyRows.slice(0, showAllHistory ? undefined : HISTORY_ROWS).map(({ entry: upd, count }, i: number) => (
                           <TableRow key={i}>
                             <TableCell />
                             <TableCell className="font-mono">{upd.kbId || upd.kb || '-'}</TableCell>
@@ -1317,19 +1364,24 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                         ))}
                       </TableBody>
                     </Table>
-                    {groupHistory<any>(hotfixes.updateHistory ?? []).length > HISTORY_ROWS && (
+                    {historyQuery.trim() !== "" && historyRows.length === 0 && (
+                      <p className="mt-3 text-muted-foreground">{t("nodeDetail.historyNoMatch")}</p>
+                    )}
+                    {historyRows.length > HISTORY_ROWS && (
                       <Button variant="ghost" size="sm" className="mt-2" onClick={() => setShowAllHistory((v) => !v)}>
                         {showAllHistory ? t("nodeDetail.historyShowLess")
-                          : t("nodeDetail.historyShowAll", { count: groupHistory<any>(hotfixes.updateHistory ?? []).length })}
+                          : t("nodeDetail.historyShowAll", { count: historyRows.length })}
                       </Button>
                     )}
                   </>
                 )}
-                {/* What Octofleet's installations did per KB: also "already installed" / "replaced",
-                    which the Windows Update history cannot show */}
-                <InstallOutcomes nodeId={nodeId} refreshKey={updateSearchKey} />
-            </Section>
-            )}
+              </section>
+            </TabsContent>
+            {/* Windows: how the Windows Update client is configured (policies with their origin, services, state) */}
+            <TabsContent value="client">
+              {!linuxUpdates && !isLinuxNode && <NodeUpdateClient nodeId={nodeId} />}
+            </TabsContent>
+            </Tabs>
           </TabsContent>
 
           {/* Security Tab */}

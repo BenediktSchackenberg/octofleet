@@ -993,6 +993,15 @@
   "nodeDetail": {
     "hotfixNoTitle": "Windows solo informa esta descripción para la actualización; el historial de Windows Update no tiene ninguna entrada (p. ej., instalada con una actualización acumulativa o sin conexión).",
     "historyRepeated": "{count}x",
+    "historySearch": "Buscar en el historial: título, KB, tipo o resultado",
+    "historyNoMatch": "Ninguna entrada del historial coincide con la búsqueda.",
+    "historyNone": "El agente no ha enviado historial de Windows Update para este nodo.",
+    "updatesViews": {
+      "label": "Vistas de actualizaciones",
+      "updates": "Disponibles e instaladas",
+      "history": "Historial",
+      "client": "Cliente de actualizaciones"
+    },
     "kbCatalog": "Catálogo de Update",
     "historyShowAll": "Mostrar todo ({count})",
     "historyShowLess": "Mostrar menos",
@@ -1373,7 +1382,7 @@
     "availableUpdateSeverity": "Gravedad",
     "availableUpdateFound": "Detectada el",
     "definitionUpdate": "Firmas de Defender",
-    "windowsUpdateHistory": "Actualizaciones instaladas e historial",
+    "windowsUpdateHistory": "Actualizaciones instaladas",
     "noUpdateHistory": "Aún no se han informado actualizaciones instaladas.",
     "sections": {
       "sensors": "Sensores de eventos"
@@ -2189,7 +2198,7 @@
     "ageMinutes": "hace {count} min",
     "ageHours": "hace {count} h",
     "ageDays": "hace {count} días",
-    "last": "Última búsqueda de actualizaciones:",
+    "last": "Última búsqueda de Octofleet:",
     "sourceWsus": "mediante WSUS {server}",
     "sourceWindowsUpdate": "mediante Windows Update",
     "updates": "Actualizaciones pendientes: {count}",
@@ -3741,6 +3750,325 @@
       "already_installed": "Ya instalada",
       "replaced": "Reemplazada por una actualización más reciente",
       "not_offered": "Windows Update ya no la ofrece"
+    }
+  },
+  "updateClient": {
+    "title": "Cliente de actualizaciones",
+    "needsAgent": "Necesita el agente {version}: el agente de este nodo no informa de cómo está configurado su cliente de Windows Update.",
+    "notLoaded": "No se pudo cargar la configuración del cliente de actualizaciones.",
+    "whereItSearches": "Dónde busca",
+    "policies": "Directivas",
+    "state": "Estado",
+    "source": "Origen",
+    "defaultService": "Predeterminado para las actualizaciones automáticas",
+    "services": "Servicios de actualización registrados",
+    "managed": "administrado",
+    "default": "predeterminado",
+    "perClass": "Origen por clase de actualización",
+    "targetGroup": "Grupo de destino",
+    "noPolicies": "No hay ninguna directiva de Windows Update: se aplican los valores predeterminados de Windows.",
+    "legacy": "heredada en Windows 11",
+    "legacyHint": "Microsoft documenta esta opción como heredada o no aplicable en Windows 11",
+    "registry": "Registro",
+    "groupPolicy": "Directiva de grupo",
+    "csp": "CSP",
+    "docs": "Documentación de Microsoft",
+    "origin": "Definido por",
+    "groupNotSet": "Nada definido - predeterminado de Windows",
+    "until": "hasta {time}",
+    "wufbApplied": "Windows Update para empresas (como lo aplica Windows)",
+    "wufbConfigured": "Configurado",
+    "wufbNotConfigured": "No configurado",
+    "wufbDualScan": "análisis dual activo",
+    "copyRaw": "Copiar valores sin procesar",
+    "copiedRaw": "Copiado ({count})",
+    "copyRawHelp": "Cada valor que leyó el agente - directivas, la aplicación Configuración y los valores propios de Windows Update - como ruta del registro = valor (origen), para un ticket o soporte",
+    "automaticUpdating": "Actualización automática",
+    "setBy": "por {origin}",
+    "updatingStates": {
+      "off": "Desactivada",
+      "notifyDownload": "Activada - notificar antes de descargar",
+      "notifyInstall": "Activada - descargar automáticamente, notificar antes de instalar",
+      "notifyRestart": "Activada - descargar automáticamente, notificar antes de instalar y reiniciar",
+      "scheduled": "Activada - descargar e instalar automáticamente (programado)",
+      "automatic": "Activada - descargar e instalar automáticamente",
+      "notConfigured": "No configurada - Windows decide"
+    },
+    "components": "Componentes de Windows Update",
+    "componentsAvailable": "Disponibles",
+    "componentsMissing": "Faltan",
+    "notificationLevel": "Nivel de notificación",
+    "lastSearch": "Última búsqueda correcta (Windows, Octofleet u otra herramienta)",
+    "lastInstall": "Última instalación correcta (Windows, Octofleet u otra herramienta)",
+    "never": "Nunca",
+    "clientServices": "Servicios",
+    "serviceState": "{state}, inicio {startType}",
+    "notInstalled": "no instalado",
+    "deliveryOptimization": "Optimización de distribución",
+    "notSet": "No definido (predeterminado)",
+    "rebootPending": "Reinicio pendiente",
+    "configMgr": "Cliente de ConfigMgr",
+    "configMgrManages": "Instalado: ConfigMgr administra las actualizaciones",
+    "wsusServer": "Servidor WSUS",
+    "wsusServerYes": "Este nodo es un servidor WSUS",
+    "operatingSystem": "Sistema operativo",
+    "gpos": "Objetos de directiva de grupo (registro)",
+    "gpoCacheMissing": "Los archivos de los GPO de dominio no están en caché en el nodo: sus valores se marcan como 'probablemente'.",
+    "none": "Ninguno",
+    "settings": {
+      "wuServer": "Servidor de actualizaciones (WSUS)",
+      "wuStatusServer": "Servidor de estadísticas (WSUS)",
+      "updateServiceUrlAlternate": "Servidor de descarga alternativo",
+      "useWuServer": "Usar el servidor WSUS",
+      "targetGroupEnabled": "Destino del lado del cliente",
+      "targetGroup": "Grupo de destino",
+      "doNotConnectToWindowsUpdateInternetLocations": "Ubicaciones de Windows Update en Internet",
+      "disableDualScan": "Análisis doble (dual scan)",
+      "sourceQualityUpdates": "Origen de las actualizaciones de calidad",
+      "sourceFeatureUpdates": "Origen de las actualizaciones de características",
+      "sourceDriverUpdates": "Origen de las actualizaciones de controladores",
+      "sourceOtherUpdates": "Origen de otras actualizaciones",
+      "detectionFrequencyEnabled": "Intervalo de búsqueda propio",
+      "detectionFrequency": "Intervalo de búsqueda",
+      "acceptTrustedPublisherCerts": "Actualizaciones firmadas del servidor de intranet",
+      "allowMuUpdateService": "Actualizaciones de otros productos de Microsoft",
+      "excludeWuDriversInQualityUpdate": "Controladores con las actualizaciones de Windows",
+      "noAutoUpdate": "Actualizaciones automáticas",
+      "allowAutoUpdate": "Comportamiento de las actualizaciones automáticas",
+      "auOptions": "Opción de actualizaciones automáticas",
+      "scheduledInstallDay": "Día de instalación programado",
+      "scheduledInstallTime": "Hora de instalación programada",
+      "scheduledInstallEveryWeek": "Cada semana",
+      "autoInstallMinorUpdates": "Instalar actualizaciones menores de inmediato",
+      "allowAutoDownloadOnMetered": "Descarga en conexiones de uso medido",
+      "updateNotificationLevel": "Notificaciones de actualizaciones",
+      "setUpdateNotificationLevel": "Opciones de notificación definidas",
+      "deferQualityUpdates": "Aplazar actualizaciones de calidad",
+      "deferQualityUpdatesPeriodInDays": "Aplazamiento de actualizaciones de calidad",
+      "pauseQualityUpdatesStartTime": "Actualizaciones de calidad en pausa desde",
+      "deferFeatureUpdates": "Aplazar actualizaciones de características",
+      "deferFeatureUpdatesPeriodInDays": "Aplazamiento de actualizaciones de características",
+      "pauseFeatureUpdatesStartTime": "Actualizaciones de características en pausa desde",
+      "branchReadinessLevel": "Canal de publicación",
+      "targetReleaseVersion": "Versión de destino definida",
+      "productVersion": "Producto de destino",
+      "targetReleaseVersionInfo": "Versión de destino",
+      "managePreviewBuilds": "Compilaciones preliminares administradas",
+      "managePreviewBuildsPolicyValue": "Compilaciones preliminares",
+      "disableWufbSafeguards": "Medidas de protección de actualizaciones de características",
+      "setActiveHours": "Horas activas definidas",
+      "activeHoursStart": "Inicio de las horas activas",
+      "activeHoursEnd": "Fin de las horas activas",
+      "activeHoursMaxRange": "Rango de horas activas",
+      "setComplianceDeadline": "Fechas límite definidas",
+      "deadlineQualityUpdates": "Fecha límite de actualizaciones de calidad",
+      "deadlineFeatureUpdates": "Fecha límite de actualizaciones de características",
+      "deadlineGracePeriod": "Período de gracia",
+      "deadlineGracePeriodFeatureUpdates": "Período de gracia de actualizaciones de características",
+      "deadlineNoAutoReboot": "Reinicio antes de la fecha límite",
+      "noAutoRebootWithLoggedOnUsers": "Reinicio con usuarios conectados",
+      "alwaysAutoRebootAtScheduledTime": "Reiniciar siempre a la hora programada",
+      "rebootRelaunchTimeout": "Recordatorio de reinicio",
+      "rebootWarningTimeout": "Retraso del reinicio",
+      "noAuShutdownOption": "Ocultar 'Instalar actualizaciones y apagar'",
+      "disableWindowsUpdateAccess": "Acceso a Windows Update",
+      "setDisableUxWuAccess": "Funciones de Windows Update para usuarios",
+      "setDisablePauseUxAccess": "Pausar actualizaciones",
+      "elevateNonAdmins": "Notificaciones para no administradores",
+      "doDownloadMode": "Modo de descarga de Optimización de distribución",
+      "uxActiveHoursStart": "Inicio de las horas activas (Configuración)",
+      "uxActiveHoursEnd": "Fin de las horas activas (Configuración)",
+      "uxPauseUpdatesUntil": "Actualizaciones en pausa (aplicación Configuración)",
+      "uxLatestAsSoonAsAvailable": "Obtener las actualizaciones más recientes en cuanto estén disponibles (aplicación Configuración)",
+      "uxMeteredDownload": "Descargar actualizaciones en conexiones de uso medido (aplicación Configuración)",
+      "uxOtherMicrosoftProducts": "Actualizaciones de otros productos de Microsoft (aplicación Configuración)"
+    },
+    "values": {
+      "useWuServer": {
+        "0": "Desactivado - Windows Update",
+        "1": "Activado - busca en el servidor WSUS"
+      },
+      "doNotConnectToWindowsUpdateInternetLocations": {
+        "0": "Permitido",
+        "1": "Bloqueado - solo el servidor de intranet"
+      },
+      "disableDualScan": {
+        "0": "Permitido (las directivas de aplazamiento pueden buscar en Windows Update)",
+        "1": "Desactivado - las directivas de aplazamiento nunca buscan en Windows Update"
+      },
+      "sourceQualityUpdates": {
+        "0": "Windows Update",
+        "1": "WSUS"
+      },
+      "sourceFeatureUpdates": {
+        "0": "Windows Update",
+        "1": "WSUS"
+      },
+      "sourceDriverUpdates": {
+        "0": "Windows Update",
+        "1": "WSUS"
+      },
+      "sourceOtherUpdates": {
+        "0": "Windows Update",
+        "1": "WSUS"
+      },
+      "allowMuUpdateService": {
+        "0": "Solo Windows",
+        "1": "También otros productos de Microsoft (Microsoft Update)"
+      },
+      "excludeWuDriversInQualityUpdate": {
+        "0": "Incluidos",
+        "1": "Excluidos"
+      },
+      "noAutoUpdate": {
+        "0": "Activadas",
+        "1": "Desactivadas - actualizaciones automáticas deshabilitadas"
+      },
+      "allowAutoUpdate": {
+        "0": "Notificar antes de descargar",
+        "1": "Instalar automáticamente, notificar para programar el reinicio",
+        "2": "Instalar y reiniciar automáticamente (predeterminado)",
+        "3": "Instalar y reiniciar a una hora programada",
+        "4": "Instalar y reiniciar sin control del usuario",
+        "5": "Desactivadas - actualizaciones automáticas deshabilitadas"
+      },
+      "auOptions": {
+        "2": "2 - Notificar para descargar e instalar",
+        "3": "3 - Descargar automáticamente y notificar para instalar",
+        "4": "4 - Descargar automáticamente y programar la instalación",
+        "5": "5 - Permitir que el administrador local elija",
+        "7": "7 - Descargar automáticamente, notificar para instalar y reiniciar"
+      },
+      "scheduledInstallDay": {
+        "0": "Todos los días",
+        "1": "Domingo",
+        "2": "Lunes",
+        "3": "Martes",
+        "4": "Miércoles",
+        "5": "Jueves",
+        "6": "Viernes",
+        "7": "Sábado"
+      },
+      "updateNotificationLevel": {
+        "0": "Notificaciones predeterminadas",
+        "1": "Desactivadas salvo avisos de reinicio",
+        "2": "Desactivadas incluidos los avisos de reinicio"
+      },
+      "branchReadinessLevel": {
+        "2": "Windows Insider - Dev",
+        "4": "Windows Insider - Beta",
+        "8": "Windows Insider - Release Preview",
+        "16": "Semi-Annual Channel (Targeted, retirado)",
+        "32": "General Availability Channel",
+        "64": "Release Preview solo para actualizaciones de calidad",
+        "128": "Windows Insider - Canary"
+      },
+      "managePreviewBuildsPolicyValue": {
+        "0": "Desactivadas",
+        "1": "Desactivadas cuando se publique la próxima versión",
+        "2": "Activadas"
+      },
+      "disableWufbSafeguards": {
+        "0": "Activadas",
+        "1": "Desactivadas - se ofrecen pese a problemas conocidos"
+      },
+      "deadlineNoAutoReboot": {
+        "0": "Puede reiniciar fuera de las horas activas antes de la fecha límite",
+        "1": "Sin reinicio automático hasta que terminen la fecha límite y el período de gracia"
+      },
+      "noAutoRebootWithLoggedOnUsers": {
+        "0": "Reinicia automáticamente",
+        "1": "Sin reinicio automático mientras haya usuarios conectados"
+      },
+      "disableWindowsUpdateAccess": {
+        "0": "Permitido",
+        "1": "Desactivado - ni los usuarios ni Windows reciben actualizaciones; las instalaciones de Octofleet siguen funcionando"
+      },
+      "setDisableUxWuAccess": {
+        "0": "Permitido",
+        "1": "Quitado - los usuarios no pueden buscar, descargar ni instalar"
+      },
+      "setDisablePauseUxAccess": {
+        "0": "Permitido",
+        "1": "Quitado - los usuarios no pueden pausar actualizaciones"
+      },
+      "doDownloadMode": {
+        "0": "Solo HTTP, sin intercambio entre pares",
+        "1": "LAN (pares en la misma red)",
+        "2": "Grupo (pares del mismo grupo)",
+        "3": "Internet (también pares en Internet)",
+        "99": "Simple (sin pares ni servicio en la nube)",
+        "100": "Omitir (BITS)"
+      }
+    },
+    "origins": {
+      "gpo": "Directiva de grupo (dominio)",
+      "gpoProbable": "Directiva de grupo (probablemente)",
+      "localGpo": "Directiva de grupo local",
+      "mdm": "Intune / MDM",
+      "local": "Aplicación Configuración",
+      "unknown": "Local o desconocido"
+    },
+    "sourceKinds": {
+      "wsus": "WSUS {url}",
+      "configMgr": "ConfigMgr (punto de actualización de software {url})",
+      "wufb": "Windows Update para empresas",
+      "microsoftUpdate": "Microsoft Update (Windows y otros productos de Microsoft)",
+      "windowsUpdate": "Windows Update",
+      "other": "{name}",
+      "unknown": "Desconocido"
+    },
+    "fallback": {
+      "none": "sin recurso a Internet",
+      "dualScan": "puede buscar también en Windows Update (dual scan)",
+      "blocked": "ubicaciones de Windows Update en Internet bloqueadas"
+    },
+    "classes": {
+      "quality": "Actualizaciones de calidad",
+      "feature": "Actualizaciones de características",
+      "driver": "Controladores",
+      "other": "Otras actualizaciones"
+    },
+    "classSources": {
+      "wsus": "WSUS",
+      "windowsUpdate": "Windows Update"
+    },
+    "warnings": {
+      "updatesPaused": "Las actualizaciones están en pausa en la aplicación Configuración hasta {until}: el nodo no instala nada por sí mismo hasta entonces.",
+      "autoUpdatesOff": "Las actualizaciones automáticas están desactivadas por directiva ({origin}): el nodo no instala nada por sí mismo.",
+      "autoUpdatesOffLocal": "Las actualizaciones automáticas están desactivadas en el nodo (ninguna directiva lo define): el nodo no instala nada por sí mismo.",
+      "componentsMissing": "Faltan en el nodo los componentes de Windows Update que necesita la actualización automática, o no se pueden usar.",
+      "wuAccessDisabled": "Windows Update está desactivado para los usuarios y para Windows por directiva ({origin}): las actualizaciones solo llegan a través de Octofleet (u otra herramienta).",
+      "serviceDisabled": "El servicio Windows Update (wuauserv) está deshabilitado.",
+      "wsusWithoutUrl": "'Usar el servidor WSUS' está activado, pero no hay ningún servidor WSUS definido ({origin}).",
+      "wsusWithoutStatusServer": "Hay un servidor WSUS sin servidor de estadísticas: WSUS no recibe informes de instalación de este nodo.",
+      "dualScan": "WSUS con directivas de aplazamiento y sin 'Do not allow update deferral policies to cause scans against Windows Update': el nodo puede buscar también en Windows Update (dual scan).",
+      "partsNotReadable": "Algunas partes no se pudieron leer en el nodo: {errors}"
+    },
+    "notificationLevels": {
+      "0": "No configurado",
+      "1": "Desactivado",
+      "2": "Notificar antes de descargar",
+      "3": "Notificar antes de instalar",
+      "4": "Instalación programada"
+    },
+    "flag": {
+      "0": "Deshabilitado",
+      "1": "Habilitado"
+    },
+    "units": {
+      "days": "{n} días",
+      "hours": "{n} horas",
+      "minutes": "{n} minutos"
+    },
+    "groups": {
+      "source": "Búsqueda y origen",
+      "automatic": "Actualizaciones automáticas",
+      "deferral": "Aplazamientos y versiones",
+      "restart": "Reinicios",
+      "access": "Acceso de los usuarios",
+      "delivery": "Optimización de distribución",
+      "other": "Otros valores"
     }
   }
 }

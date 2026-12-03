@@ -55,6 +55,8 @@ jobs:
         run: dotnet run --project tests/OctofleetAgent.KeyProtection.Tests -c Release
       - name: Test LAPS policy precedence
         run: dotnet run --project tests/OctofleetAgent.Laps.Tests -c Release
+      - name: Test the Windows Update client configuration (policies and their origin, update services)
+        run: dotnet run --project tests/OctofleetAgent.UpdateClient.Tests -c Release
       - name: Test Security event filtering and process origin
         run: dotnet run --project tests/OctofleetAgent.EventLog.Tests -c Release
       - name: Test agent update source lookup and GitHub fallback
