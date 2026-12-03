@@ -20,18 +20,19 @@ test('Windows Updates tab: available updates and the pending highlight without D
   await page.evaluate(() => localStorage.setItem('locale', 'en'));
   await page.reload({ waitUntil: 'domcontentloaded' });
   const panel = page.getByRole('tabpanel');
-  await expect(panel.getByText('Available updates (1)')).toBeVisible();
+  // the heading counts like the status line and the tab: the Defender update apart
+  await expect(panel.getByText('Available updates (0 + 1 Defender signatures)')).toBeVisible();
   await expect(panel.getByText('Defender signatures', { exact: true })).toBeVisible();
   const tab = page.getByRole('tab', { name: /Updates/ });
   await expect(tab).not.toHaveClass(/text-amber-500/);
   // The status line counts like the tab: none pending, the Defender update separately
   await expect(panel.getByText('Pending updates: 0')).toBeVisible();
-  await expect(panel.getByText('+ 1 Defender signatures')).toBeVisible();
+  await expect(panel.getByText('+ 1 Defender signatures', { exact: true })).toBeVisible();
 
   // A cumulative update as well: the tab turns amber, counting only that one
   expect((await report([defender, { kb_id: 'KB5130001', title: '2026-11 Cumulative Update for Microsoft server operating system', severity: 'critical', category: 'security', reboot_behavior: 'always' }])).ok()).toBeTruthy();
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await expect(panel.getByText('Available updates (2)')).toBeVisible();
+  await expect(panel.getByText('Available updates (1 + 1 Defender signatures)')).toBeVisible();
   await expect(tab).toHaveClass(/text-amber-500/);
   await expect(tab).toHaveAttribute('title', 'Pending updates: 1');
   await expect(panel.getByText('Pending updates: 1')).toBeVisible();

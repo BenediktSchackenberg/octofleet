@@ -1198,6 +1198,7 @@
     "serviceStates": "🟢 {active} activos / 🔴 {failed} con error / ⚫ {inactive} inactivos",
     "service": "Servicio",
     "availableUpdates": "Actualizaciones disponibles ({count})",
+    "availableUpdatesWithDefinitions": "Actualizaciones disponibles ({count} + {definitions} firmas de Defender)",
     "morePackages": "+{count} paquetes más",
     "diskHealth": "Estado de los discos (SMART)",
     "device": "Dispositivo",
