@@ -85,3 +85,32 @@ def test_needs_a_user():
 def test_malformed_task_id_is_a_404(method):
     r = getattr(requests, method)(f"{API_URL}/api/v1/provisioning/tasks/not-a-uuid", headers=_headers(), timeout=10)
     assert r.status_code == 404, r.text
+
+
+def test_image_delete_deactivates_an_image_in_use_and_deletes_a_free_one(image_and_template):
+    """The in-use check counted provisioning_tasks.image_name, a column the table does not have: every image
+    delete was a 500. An image a task points to is deactivated, a free one deleted; update works."""
+    images = requests.get(f"{API_URL}/api/v1/provisioning/images", headers=_headers(), timeout=10).json()
+    image_id = next(i["id"] for i in images if i["name"] == image_and_template)
+    # update and the soft delete set updated_at, a column the image table lacked (both were a 500)
+    r = requests.put(f"{API_URL}/api/v1/provisioning/images/{image_id}", headers=_headers(), timeout=10,
+                     json={"display_name": "API renamed"})
+    assert r.status_code == 200 and r.json()["display_name"] == "API renamed", r.text
+    r = requests.post(f"{API_URL}/api/v1/provisioning/tasks", headers=_headers(), timeout=10, json={
+        "mac_address": _mac(), "platform": "kvm-libvirt", "image_name": image_and_template})
+    assert r.status_code == 200, r.text
+    task_id = r.json()["id"]
+    r = requests.delete(f"{API_URL}/api/v1/provisioning/images/{image_id}", headers=_headers(), timeout=10)
+    assert r.status_code == 200 and r.json()["status"] == "deactivated", r.text
+    requests.delete(f"{API_URL}/api/v1/provisioning/tasks/{task_id}", headers=_headers(), timeout=10)
+    r = requests.delete(f"{API_URL}/api/v1/provisioning/images/{image_id}", headers=_headers(), timeout=10)
+    assert r.status_code == 200 and r.json()["status"] == "deleted", r.text
+    r = requests.delete(f"{API_URL}/api/v1/provisioning/images/{image_id}", headers=_headers(), timeout=10)
+    assert r.status_code == 404, r.text
+
+
+@pytest.mark.parametrize("method", ["put", "delete"])
+def test_malformed_image_id_is_a_404(method):
+    r = getattr(requests, method)(f"{API_URL}/api/v1/provisioning/images/not-a-uuid", headers=_headers(), timeout=10,
+                                  json={"display_name": "x"})
+    assert r.status_code == 404, r.text

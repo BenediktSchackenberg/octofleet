@@ -1618,7 +1618,8 @@ CREATE TABLE IF NOT EXISTS public.provisioning_images (
     architecture text DEFAULT 'x64',
     size_bytes bigint,
     is_active boolean DEFAULT true,
-    created_at timestamptz DEFAULT now()
+    created_at timestamptz DEFAULT now(),
+    updated_at timestamptz DEFAULT now()
 );
 
 CREATE TABLE IF NOT EXISTS public.provisioning_tasks (

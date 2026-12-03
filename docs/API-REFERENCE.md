@@ -470,6 +470,8 @@ See [SECURITY-CENTER.md](SECURITY-CENTER.md) for feature details.
 |--------|------|------|-------------|
 | GET | `/api/v1/provisioning/images` | JWT (`settings:read`) | List OS images |
 | POST | `/api/v1/provisioning/images` | User: `settings:write` | Add OS image |
+| PUT | `/api/v1/provisioning/images/{image_id}` | User: `settings:write` | Update OS image (404 unknown or malformed ID) |
+| DELETE | `/api/v1/provisioning/images/{image_id}` | User: `settings:write` | Delete OS image; an image a task uses is deactivated instead (404 unknown or malformed ID) |
 | GET | `/api/v1/provisioning/tasks` | JWT (`nodes:read`) | List provisioning tasks |
 | POST | `/api/v1/provisioning/tasks` | User: `nodes:write` | Create provisioning task: `mac_address`, `hostname`, `platform` (`hyperv-gen2`, `kvm-libvirt`, `vmware`, `baremetal-uefi`, `baremetal-bios`; anything else is a 400 that lists them), `image_name` (404 unknown image or no template for the platform, 409 an active task for the MAC) |
 | GET | `/api/v1/provisioning/tasks/{task_id}` | JWT (`nodes:read`) | One task; 404 for an unknown or malformed ID |

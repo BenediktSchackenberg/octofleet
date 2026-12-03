@@ -84,10 +84,22 @@ def _check_task_id(task_id: str) -> None:
         raise HTTPException(status_code=404, detail="Task not found")
 
 
+def _check_image_id(image_id: str) -> None:
+    """An image ID that is no UUID is no image (404) - the database refused it with a 500"""
+    try:
+        uuid.UUID(image_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Image not found")
+
+
 async def ensure_schema(pool) -> None:
     """platform_type gets the platforms the code uses (existing installations created it with windows/linux/
     macos, which no code sends; those stay, enum values cannot be dropped, the API refuses them)."""
     async with pool.acquire() as conn:
+        if await conn.fetchval("SELECT to_regclass('public.provisioning_images') IS NOT NULL"):
+            # image update and the soft delete set updated_at; the image table never had it (both were a 500).
+            # A default of now() is stored once, not written into every row: no rewrite.
+            await conn.execute("ALTER TABLE provisioning_images ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW()")
         if not await conn.fetchval("SELECT 1 FROM pg_type WHERE typname = 'platform_type'"):
             return
         for platform in PLATFORMS:
@@ -235,6 +247,7 @@ async def create_image(image: ProvisioningImageCreate, conn = Depends(get_db)):
 @router.put("/images/{image_id}", response_model=ProvisioningImageOut, dependencies=[Depends(require_user_permission("settings:write"))])
 async def update_image(image_id: str, image: ProvisioningImageUpdate, conn = Depends(get_db)):
     """Update an OS image entry"""
+    _check_image_id(image_id)
     # Build dynamic update query
     updates = []
     values = []
@@ -267,11 +280,10 @@ async def update_image(image_id: str, image: ProvisioningImageUpdate, conn = Dep
 @router.delete("/images/{image_id}", dependencies=[Depends(require_user_permission("settings:write"))])
 async def delete_image(image_id: str, conn = Depends(get_db)):
     """Delete an OS image entry (or deactivate if in use)"""
-    # Check if image is referenced by any tasks
-    in_use = await conn.fetchval(
-        "SELECT COUNT(*) FROM provisioning_tasks WHERE image_name = (SELECT name FROM provisioning_images WHERE id = $1)",
-        image_id
-    )
+    _check_image_id(image_id)
+    # Tasks point to their image by image_id (the foreign key); the count asked for image_name, a column
+    # the task table does not have, so every delete was a 500
+    in_use = await conn.fetchval("SELECT COUNT(*) FROM provisioning_tasks WHERE image_id = $1", image_id)
     
     if in_use and in_use > 0:
         # Soft delete - just deactivate
