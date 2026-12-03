@@ -194,7 +194,7 @@ public class FileAuditCollector : BackgroundService
                 // Check aggregation - if same event happened many times, create summary
                 var dedupKey = $"{evt.Op}:{evt.Path}";
                 var aggCount = _aggregation.TryRemove(dedupKey, out var c) ? c : 1;
-                
+
                 var eventObj = new Dictionary<string, object?>
                 {
                     ["event_type"] = evt.Op,
@@ -211,13 +211,13 @@ public class FileAuditCollector : BackgroundService
                     },
                     ["success"] = true
                 };
-                
+
                 if (aggCount > 5)
                 {
                     eventObj["metadata"] = new { aggregated_count = aggCount, message = $"{aggCount} {evt.Op} events on {evt.Path} in {AggregationWindowMs}ms window" };
                     eventObj["severity"] = "info";
                 }
-                
+
                 batch.Add(eventObj);
             }
             return batch;
