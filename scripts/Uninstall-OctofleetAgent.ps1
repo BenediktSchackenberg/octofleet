@@ -47,8 +47,7 @@ function Get-AgentMsiProducts {
         @($wi.GetType().InvokeMember("RelatedProducts", "GetProperty", $null, $wi, [object[]]@([string]$UpgradeCode)) |
             ForEach-Object { [string]$_ } | Where-Object { $_ })
     } catch {
-        Write-Log "WARNING: Windows Installer could not be asked: $($_.Exception.Message)"
-        @()
+        throw "Windows Installer could not be queried: $($_.Exception.Message)"
     }
 }
 
@@ -80,7 +79,11 @@ if ($DelaySeconds -gt 0) {
 # rules of GPO/Intune/ConfigMgr do not keep a stale entry. Windows Installer decides; the marker
 # the MSI writes is the fallback (a package removed by hand: msiexec answers 1605). The steps
 # below remove what the MSI leaves behind (config, logs) and what a script install left.
-$products = @(Get-AgentMsiProducts)
+try { $products = @(Get-AgentMsiProducts) }
+catch {
+    Send-Result "failed" "unknown" "$($_.Exception.Message)"
+    throw
+}
 $marker = Get-ItemProperty -Path "HKLM:\SOFTWARE\Octofleet\Agent" -ErrorAction SilentlyContinue
 if ($products.Count -eq 0 -and $marker.InstallSource -eq "msi" -and $marker.ProductCode -match '^\{[0-9A-Fa-f-]{36}\}$') {
     $products = @([string]$marker.ProductCode)
@@ -159,7 +162,11 @@ if (Get-Process -Name "OctofleetAgent.Service" -ErrorAction SilentlyContinue) {
     $allRemoved = $false
 }
 
-$leftover = @(Get-AgentMsiProducts)
+try { $leftover = @(Get-AgentMsiProducts) }
+catch {
+    Send-Result "failed" $method "$($_.Exception.Message)"
+    throw
+}
 if ($leftover.Count -gt 0) {
     Write-Log "WARNING: Windows Installer still has the agent MSI $($leftover -join ', ')"
     $allRemoved = $false

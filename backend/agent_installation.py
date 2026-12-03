@@ -35,14 +35,17 @@ def normalize(raw: Any) -> Optional[dict]:
     product = _text(raw.get("productCode"))
     version = _text(raw.get("msiVersion"))
     deployed = []
-    for d in raw.get("deployedBy") or []:
+    deployments = raw.get("deployedBy")
+    for d in deployments if isinstance(deployments, list) else []:
         if not isinstance(d, dict) or d.get("kind") not in DEPLOYMENT_KINDS:
             continue
         deployed.append({"kind": d["kind"], "name": _text(d.get("name")), "gpo": _text(d.get("gpo")),
                          "applyOnce": _flag(d.get("applyOnce")), "comesBack": _flag(d.get("comesBack"))})
         if len(deployed) >= MAX_DEPLOYMENTS:
             break
-    lines = lambda key: [t for t in (_text(v) for v in (raw.get(key) or [])[:MAX_LINES]) if t]  # noqa: E731
+    def lines(key: str) -> list[str]:
+        values = raw.get(key)
+        return [t for t in (_text(v) for v in values[:MAX_LINES]) if t] if isinstance(values, list) else []
     return {
         "method": method if method in METHODS else "unknown",
         "productCode": product if product and _GUID.match(product) else None,

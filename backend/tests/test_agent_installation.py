@@ -36,3 +36,10 @@ def test_bounds_and_missing_report():
     assert len(ai.normalize({"method": "script", "evidence": ["e"] * 50})["evidence"]) == ai.MAX_LINES
     assert ai.normalize(None) is None and ai.normalize("msi") is None
     assert ai.reinstalls(None) == []
+
+
+def test_malformed_collections_do_not_reject_inventory():
+    out = ai.normalize({"method": "script", "deployedBy": 42, "evidence": "not a list", "errors": {"x": 1}})
+    assert out["deployedBy"] == []
+    assert out["evidence"] == []
+    assert out["errors"] == []
