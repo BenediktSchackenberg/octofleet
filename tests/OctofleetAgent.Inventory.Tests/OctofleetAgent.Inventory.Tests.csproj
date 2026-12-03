@@ -25,6 +25,7 @@
     <Compile Include="../../src/OctofleetAgent.Service/Inventory/SecureBootCertificates.cs" Link="SecureBootCertificates.cs" />
     <!-- The LAPS policy rules SecurityCollector uses -->
     <Compile Include="../../src/OctofleetAgent.Service/Inventory/LapsPolicy.cs" Link="LapsPolicy.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/Inventory/LapsAccount.cs" Link="LapsAccount.cs" />
     <!-- The Windows Update client configuration, reported with the security section -->
     <Compile Include="../../src/OctofleetAgent.Service/Inventory/UpdateClientConfig.cs" Link="UpdateClientConfig.cs" />
     <Compile Include="../../src/OctofleetAgent.Service/Inventory/UpdateClientCollector.cs" Link="UpdateClientCollector.cs" />

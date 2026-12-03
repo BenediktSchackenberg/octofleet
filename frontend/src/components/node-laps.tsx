@@ -3,6 +3,7 @@
 
 import { FactGroup, StateText } from "@/components/ui/facts";
 import { useI18n } from "@/lib/i18n-context";
+import { formatDateTime } from "@/lib/format";
 
 /** The node's LAPS policy as the server stores it (security_hardening.laps); null for agents that do not report it */
 export interface LapsData {
@@ -26,6 +27,14 @@ export interface LapsData {
   legacyCseInstalled: boolean;
   legacyIgnored: boolean;
   error: string | null;
+  // Agents from 0.9.56: the managed account as Windows has it and the newest LAPS problem event of the last
+  // 7 days; missing (older agents) or null (not checked) shows nothing
+  managedAccountName?: string | null;
+  managedAccountBuiltIn?: boolean | null;
+  managedAccountExists?: boolean | null;
+  managedAccountEnabled?: boolean | null;
+  lastIssueEventId?: number | null;
+  lastIssueEventTime?: string | null;
 }
 
 /** Windows LAPS' defaults for settings the policy does not set (Microsoft Learn, "Configure policy
@@ -56,13 +65,29 @@ export function NodeLaps({ laps }: { laps?: LapsData | null }) {
   }
   const yesNo = (v: boolean) => (v ? t("common.yes") : t("common.no"));
   const passphrase = (laps.passwordComplexity ?? 0) >= 6;
+  // What needs action comes first: LAPS rotates a password nobody can use, or finds no account
+  const accountProblem = managed && laps.managedAccountExists === false ? l("accountNotFound")
+    : managed && laps.managedAccountEnabled === false ? l("accountDisabled") : null;
+  const accountName = laps.managedAccountBuiltIn && laps.managedAccountName
+    ? l("builtInAdminNamed", { name: laps.managedAccountName })
+    : (laps.administratorAccountName ?? laps.managedAccountName ?? l("builtInAdmin"));
 
   return (
     <div data-testid="node-laps" className="min-w-0">
       <FactGroup title="LAPS" items={[ // i18n-ignore
-        [t("common.status"), <StateText tone={TONE[laps.state]}>{l(`state.${laps.state}`)}</StateText>],
+        [t("common.status"), accountProblem
+          ? <span data-testid="laps-account-problem"><StateText tone="warn">{accountProblem}</StateText> · {l(`state.${laps.state}`)}</span>
+          : <StateText tone={TONE[laps.state]}>{l(`state.${laps.state}`)}</StateText>],
         [l("source"), laps.policySource ? l(`sources.${laps.policySource}`) : null],
-        [l("account"), managed ? (laps.administratorAccountName ?? l("builtInAdmin")) : null],
+        [l("account"), managed ? accountName : null],
+        [l("accountState"), managed && laps.managedAccountExists !== false && laps.managedAccountEnabled !== null && laps.managedAccountEnabled !== undefined
+          ? <StateText tone={laps.managedAccountEnabled ? undefined : "warn"}>{laps.managedAccountEnabled ? l("accountEnabled") : l("accountDisabledShort")}</StateText> : null],
+        [l("lastProblem"), laps.lastIssueEventId
+          ? <span className="whitespace-normal" title={l("lastProblemHint")}>
+              <StateText tone="warn">{l("lastProblemEvent", { id: laps.lastIssueEventId })}</StateText>
+              {laps.lastIssueEventTime ? ` · ${formatDateTime(laps.lastIssueEventTime)}` : ""}
+              {laps.lastIssueEventId === 10067 && laps.managedAccountEnabled === false ? ` - ${l("event10067")}` : ""}
+            </span> : null],
         [l("passwordAge"), managed ? setting(laps.passwordAgeDays, DEFAULTS.passwordAgeDays, (d) => l("days", { days: d })) : null],
         [l("password"), managed ? [
           setting(laps.passwordComplexity, DEFAULTS.passwordComplexity, (c) => (c >= 1 && c <= 8 ? l(`complexity.${c}`) : String(c))),
@@ -83,7 +108,9 @@ export function NodeLaps({ laps }: { laps?: LapsData | null }) {
               {laps.legacyCseInstalled ? l("installed") : l("notInstalled")}
             </StateText> : null],
         [l("note"), laps.legacyIgnored ? <span className="whitespace-normal text-amber-500">{l("legacyIgnored")}</span>
+          : accountProblem ? <span className="whitespace-normal">{laps.managedAccountExists === false ? l("accountNotFoundHint") : l("accountDisabledHint")}</span>
           : laps.state === "windowsLapsOff" ? <span className="whitespace-normal">{l("offHint")}</span>
+          : laps.state === "notConfigured" ? <span className="whitespace-normal">{l("notConfiguredHint")}</span>
           : laps.error ? <span className="text-muted-foreground" title={laps.error}>{t("nodeDetail.hardening.probeFailed")}</span> : null],
       ]} />
     </div>

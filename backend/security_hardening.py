@@ -6,6 +6,7 @@ The Windows agent's security section (SecurityCollector) sends them nearly as Wi
 the node's Security tab shows. Anything missing or unexpected is "unknown"; a section the agent did not send
 at all (older agents) is None.
 """
+from datetime import datetime, timezone
 from typing import Any, Optional
 
 UNKNOWN = "unknown"
@@ -195,5 +196,26 @@ def laps(sec: dict) -> Optional[dict]:
     for key in ("legacyPolicy", "legacyCseInstalled", "legacyIgnored"):
         out[key] = info.get(key) is True
     out["error"] = text(info.get("error"))
+    # The managed account and the newest LAPS problem event (agents from 0.9.56; older ones send none, and
+    # these stay None so the page shows nothing new)
+    out["managedAccountName"] = text(info.get("managedAccountName"))
+    for key in ("managedAccountBuiltIn", "managedAccountExists", "managedAccountEnabled"):
+        out[key] = info.get(key) if isinstance(info.get(key), bool) else None
+    event_id = info.get("lastIssueEventId")
+    out["lastIssueEventId"] = event_id if isinstance(event_id, int) and not isinstance(event_id, bool) and 10000 <= event_id <= 10999 else None
+    out["lastIssueEventTime"] = _iso_time(info.get("lastIssueEventTime")) if out["lastIssueEventId"] else None
     return out
+
+
+def _iso_time(value) -> Optional[str]:
+    """An ISO 8601 time from the agent, normalised to UTC; None for anything else."""
+    if not isinstance(value, str) or len(value) > 40:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 

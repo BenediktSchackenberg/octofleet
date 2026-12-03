@@ -1060,7 +1060,20 @@
       "notInstalled": "Nicht installiert",
       "note": "Hinweis",
       "legacyIgnored": "Zusätzlich ist eine Legacy-LAPS-Richtlinie gesetzt - Windows LAPS ignoriert sie.",
-      "offHint": "Die Richtlinie sichert das Kennwort nirgends (BackupDirectory 0 oder nicht gesetzt), daher verwaltet Windows LAPS es nicht."
+      "offHint": "Die Richtlinie sichert das Kennwort nirgends (BackupDirectory 0 oder nicht gesetzt), daher verwaltet Windows LAPS es nicht.",
+      "notConfiguredHint": "Keine LAPS-Richtlinie erreicht dieses Gerät: Keiner der Windows-LAPS-Richtlinienschlüssel (Intune, Gruppenrichtlinie, lokale Konfiguration) hat einen Wert, und keine Legacy-LAPS-Richtlinie ist gesetzt. Das lokale Administratorkennwort wird nicht verwaltet.",
+      "accountDisabled": "Verwaltetes Konto deaktiviert",
+      "accountNotFound": "Verwaltetes Konto nicht gefunden",
+      "accountDisabledHint": "Das Konto, dessen Kennwort LAPS verwaltet, ist deaktiviert: LAPS wechselt ein Kennwort, mit dem sich niemand anmelden kann. Das Konto aktivieren oder die Richtlinie auf ein aktives Konto zeigen lassen (AdministratorAccountName).",
+      "accountNotFoundHint": "Die Richtlinie nennt ein Konto, das es auf diesem Gerät nicht gibt; LAPS verwaltet daher kein Kennwort. Das Konto anlegen oder den Namen in der Richtlinie korrigieren (AdministratorAccountName).",
+      "builtInAdminNamed": "Integrierter Administrator ({name})",
+      "accountState": "Kontostatus",
+      "accountEnabled": "Aktiviert",
+      "accountDisabledShort": "Deaktiviert",
+      "lastProblem": "Letztes LAPS-Problem",
+      "lastProblemEvent": "Ereignis {id}",
+      "lastProblemHint": "Das neueste Problem-Ereignis der letzten 7 Tage im LAPS-Log (Anwendungs- und Dienstprotokolle > Microsoft > Windows > LAPS > Operational)",
+      "event10067": "das verwaltete Konto ist deaktiviert"
     },
     "secureBoot": { "on": "Ein", "off": "Aus", "kek2023": "KEK-Zertifikat 2023", "db2023": "Windows UEFI CA 2023", "pca2011Revoked": "Boot-Manager von 2011 gesperrt", "updateStatus": "Zertifikatsupdate", "bootManager": "Boot-Manager signiert von", "issue": "Hinweis" },
     "copy": {

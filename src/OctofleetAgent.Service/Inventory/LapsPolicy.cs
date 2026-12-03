@@ -52,6 +52,19 @@ public class LapsInfo
     /// <summary>A Windows LAPS policy and a legacy one are both set: Windows LAPS ignores the legacy one</summary>
     public bool LegacyIgnored { get; set; }
     public string? Error { get; set; }
+
+    // The managed account as Windows has it (LapsPolicy.AccountToCheck; null: not checked - no LAPS
+    // manages a password, automatic account management, or older agents). Never its password.
+    /// <summary>The account's name: the configured one, else the built-in administrator's (RID 500, its name is localised)</summary>
+    public string? ManagedAccountName { get; set; }
+    /// <summary>The account is the built-in administrator (no account name configured)</summary>
+    public bool? ManagedAccountBuiltIn { get; set; }
+    public bool? ManagedAccountExists { get; set; }
+    /// <summary>false: the account is disabled - LAPS rotates a password nobody can use to sign in</summary>
+    public bool? ManagedAccountEnabled { get; set; }
+    /// <summary>The newest problem event of the LAPS log in the last 7 days (LapsPolicy.IssueEventIds); null: none or no log</summary>
+    public int? LastIssueEventId { get; set; }
+    public DateTime? LastIssueEventTime { get; set; }
 }
 
 /// <summary>Turns the values of the LAPS registry keys into <see cref="LapsInfo"/> (no Windows API, testable anywhere).</summary>
@@ -126,6 +139,62 @@ public static class LapsPolicy
             info.PasswordExpirationProtectionEnabled = Flag(legacy, "PwdExpirationProtectionEnabled");
         }
         return info;
+    }
+
+    /// <summary>The Windows LAPS log (Event Viewer: Applications and Services Logs > Microsoft > Windows > LAPS > Operational)</summary>
+    public const string EventLog = "Microsoft-Windows-LAPS/Operational";
+    /// <summary>How far back the agent looks for a problem event</summary>
+    public const int IssueEventDays = 7;
+
+    /// <summary>
+    /// The LAPS events that say something is wrong. From Microsoft Learn, "Windows LAPS troubleshooting
+    /// guidance" and "Use Windows LAPS event logs" (read 2026-12-03): 10005 policy processing failed, 10006
+    /// encryption needs domain functional level 2016, 10011 AD query failed, 10012 schema not extended, 10013
+    /// the managed account was not found, 10017 AD password update failed, 10019 the local account's password
+    /// update failed, 10025 / 10026 / 10032 / 10059 Entra discovery, authentication or failure code, 10027 no
+    /// acceptable password, 10028 Entra password update failed, 10034 / 10035 encryption principal ambiguous or
+    /// unknown, 10043 / 10048 / 10049 post-authentication reset or reboot failed, 10056 no writable domain
+    /// controller, 10057 LDAP bind failed, 10065 insufficient rights. 10067 is not in Microsoft's lists; Windows
+    /// logs it when the managed account is disabled (seen on Windows 11 nodes with the built-in administrator
+    /// disabled).
+    /// </summary>
+    public static readonly int[] IssueEventIds =
+    {
+        10005, 10006, 10011, 10012, 10013, 10017, 10019, 10025, 10026, 10027, 10028, 10032, 10034, 10035,
+        10043, 10048, 10049, 10056, 10057, 10059, 10065, 10067,
+    };
+
+    /// <summary>The event log query for the newest problem event: these IDs, the last <paramref name="days"/> days</summary>
+    public static string IssueQuery(int days = IssueEventDays) =>
+        $"*[System[({string.Join(" or ", IssueEventIds.Select(id => $"EventID={id}"))}) and TimeCreated[timediff(@SystemTime) <= {(long)days * 86_400_000}]]]";
+
+    /// <summary>
+    /// Which account to check for a policy: (the configured name, false), or (null, true) for the built-in
+    /// administrator; null when there is nothing to check - no LAPS manages a password (not configured, or a
+    /// Windows LAPS policy without a backup directory) or Windows LAPS manages the account itself (automatic
+    /// account management creates and enables it).
+    /// </summary>
+    public static (string? Name, bool BuiltIn)? AccountToCheck(LapsInfo info)
+    {
+        if (info.State is not ("windowsLapsAd" or "windowsLapsEntra" or "legacy"))
+            return null;
+        if (info.State != "legacy" && info.AutomaticAccountManagementEnabled == true)
+            return null;
+        return info.AdministratorAccountName is { } name ? (name, false) : (null, true);
+    }
+
+    /// <summary>The newest problem event of the last <see cref="IssueEventDays"/> days, from events read newest first (bounded)</summary>
+    public static (int Id, DateTime Time)? NewestIssue(IEnumerable<(int Id, DateTime TimeUtc)> events, DateTime nowUtc)
+    {
+        (int Id, DateTime Time)? newest = null;
+        foreach (var (id, time) in events)
+        {
+            if (Array.IndexOf(IssueEventIds, id) < 0 || nowUtc - time > TimeSpan.FromDays(IssueEventDays))
+                continue;
+            if (newest == null || time > newest.Value.Time)
+                newest = (id, time);
+        }
+        return newest;
     }
 
     /// <summary>A REG_DWORD (int), REG_QWORD (long) or a number in a string; null otherwise</summary>

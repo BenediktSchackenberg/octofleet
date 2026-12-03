@@ -1060,7 +1060,20 @@
       "notInstalled": "Not installed",
       "note": "Note",
       "legacyIgnored": "A legacy LAPS policy is set as well - Windows LAPS ignores it.",
-      "offHint": "The policy backs the password up nowhere (BackupDirectory 0 or not set), so Windows LAPS does not manage it."
+      "offHint": "The policy backs the password up nowhere (BackupDirectory 0 or not set), so Windows LAPS does not manage it.",
+      "notConfiguredHint": "No LAPS policy reaches this device: none of the Windows LAPS policy keys (Intune, Group Policy, local configuration) has a value, and no legacy LAPS policy is set. The local administrator password is not managed.",
+      "accountDisabled": "Managed account disabled",
+      "accountNotFound": "Managed account not found",
+      "accountDisabledHint": "The account whose password LAPS manages is disabled: LAPS rotates a password nobody can use to sign in. Enable the account, or point the policy at an enabled one (AdministratorAccountName).",
+      "accountNotFoundHint": "The policy names an account that does not exist on this device, so LAPS manages no password. Create the account or correct the name in the policy (AdministratorAccountName).",
+      "builtInAdminNamed": "Built-in administrator ({name})",
+      "accountState": "Account state",
+      "accountEnabled": "Enabled",
+      "accountDisabledShort": "Disabled",
+      "lastProblem": "Last LAPS problem",
+      "lastProblemEvent": "Event {id}",
+      "lastProblemHint": "The newest problem event of the last 7 days in the LAPS log (Applications and Services Logs > Microsoft > Windows > LAPS > Operational)",
+      "event10067": "the managed account is disabled"
     },
     "secureBoot": { "on": "On", "off": "Off", "kek2023": "KEK 2023 certificate", "db2023": "Windows UEFI CA 2023", "pca2011Revoked": "2011 boot managers revoked", "updateStatus": "Certificate update", "bootManager": "Boot manager signed by", "issue": "Note" },
     "copy": {

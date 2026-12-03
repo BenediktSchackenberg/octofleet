@@ -128,6 +128,30 @@ class LapsTests(unittest.TestCase):
         self.assertIsNone(laps({}))
         self.assertIsNone(laps({"laps": "on"}))
 
+    def test_managed_account_and_last_problem_event_are_kept(self):
+        info = laps({"laps": {"state": "windowsLapsAd", "managedAccountName": "Administrator", "managedAccountBuiltIn": True,
+                              "managedAccountExists": True, "managedAccountEnabled": False,
+                              "lastIssueEventId": 10067, "lastIssueEventTime": "2026-12-03T04:12:30.5+01:00"}})
+        self.assertEqual(info["managedAccountName"], "Administrator")
+        self.assertEqual((info["managedAccountBuiltIn"], info["managedAccountExists"], info["managedAccountEnabled"]), (True, True, False))
+        self.assertEqual(info["lastIssueEventId"], 10067)
+        self.assertEqual(info["lastIssueEventTime"], "2026-12-03T03:12:30.500000Z")
+
+    def test_older_agents_and_bad_values_give_no_account_state(self):
+        old = laps({"laps": {"state": "windowsLapsAd"}})   # 0.9.55 and older
+        for key in ("managedAccountName", "managedAccountBuiltIn", "managedAccountExists", "managedAccountEnabled",
+                    "lastIssueEventId", "lastIssueEventTime"):
+            self.assertIn(key, old)
+            self.assertIsNone(old[key], key)
+        bad = laps({"laps": {"state": "windowsLapsAd", "managedAccountEnabled": "no", "managedAccountExists": 0,
+                             "lastIssueEventId": True, "lastIssueEventTime": "yesterday"}})
+        self.assertIsNone(bad["managedAccountEnabled"])
+        self.assertIsNone(bad["managedAccountExists"])
+        self.assertIsNone(bad["lastIssueEventId"])
+        self.assertIsNone(laps({"laps": {"lastIssueEventId": 4624, "lastIssueEventTime": "2026-12-03T04:00:00Z"}})["lastIssueEventId"])
+        no_time = laps({"laps": {"lastIssueEventId": 10013, "lastIssueEventTime": "yesterday"}})
+        self.assertEqual((no_time["lastIssueEventId"], no_time["lastIssueEventTime"]), (10013, None))
+
 
 if __name__ == "__main__":
     unittest.main()

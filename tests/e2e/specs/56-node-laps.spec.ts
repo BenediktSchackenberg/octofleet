@@ -29,3 +29,46 @@ test('node page: LAPS on the Security tab', async ({ page, request }) => {
   await expect(group).toContainText('Windows LAPS ignores it');
   await page.evaluate(() => localStorage.removeItem('locale'));
 });
+
+// LAPS that manages a disabled account (Windows logs event 10067): the password nobody can use is rotated,
+// and the Security tab said "Windows LAPS (Active Directory)" in green. Agents from 0.9.56 report the account.
+async function pushLaps(request: import('@playwright/test').APIRequestContext, name: string, laps: Record<string, unknown>) {
+  const headers = { ...(await getAuthHeaders()), 'Content-Type': 'application/json' };
+  expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers, data: {
+    hostname: name, nodeId: name, security: { laps }, system: { os: { name: 'Microsoft Windows 11 Enterprise' } },
+  } })).ok()).toBeTruthy();
+  const node = await (await request.get(`${API_URL}/api/v1/nodes/${name}`, { headers })).json();
+  return node.id as string;
+}
+
+test('node page: LAPS warns when the managed account is disabled', async ({ page, request }) => {
+  const id = await pushLaps(request, `e2e-laps-off-${Date.now()}`, {
+    state: 'windowsLapsAd', policySource: 'gpo', backupDirectory: 2, administratorAccountName: null,
+    managedAccountName: 'Administrator', managedAccountBuiltIn: true, managedAccountExists: true, managedAccountEnabled: false,
+    lastIssueEventId: 10067, lastIssueEventTime: new Date(Date.now() - 3600_000).toISOString(),
+  });
+  await page.addInitScript(() => localStorage.setItem('locale', 'en'));
+  await page.goto(`/nodes/${id}?tab=security`, { waitUntil: 'domcontentloaded' });
+  const group = page.getByTestId('node-laps');
+  await expect(group.getByTestId('laps-account-problem')).toContainText('Managed account disabled');
+  await expect(group).toContainText('Built-in administrator (Administrator)');
+  await expect(group).toContainText('Event 10067');
+  await expect(group).toContainText('the managed account is disabled');
+  await expect(group).toContainText('LAPS rotates a password nobody can use');
+});
+
+test('node page: LAPS from an older agent shows nothing new; no policy says why', async ({ page, request }) => {
+  const old = await pushLaps(request, `e2e-laps-old-${Date.now()}`, { state: 'windowsLapsAd', policySource: 'gpo', backupDirectory: 2 });
+  await page.addInitScript(() => localStorage.setItem('locale', 'en'));
+  await page.goto(`/nodes/${old}?tab=security`, { waitUntil: 'domcontentloaded' });
+  const group = page.getByTestId('node-laps');
+  await expect(group).toContainText('Windows LAPS (Active Directory)');
+  await expect(group).toContainText('Built-in administrator');
+  await expect(group).not.toContainText('Managed account');
+  await expect(group).not.toContainText('Account state');
+  await expect(group).not.toContainText('Last LAPS problem');
+
+  const none = await pushLaps(request, `e2e-laps-none-${Date.now()}`, { state: 'notConfigured' });
+  await page.goto(`/nodes/${none}?tab=security`, { waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('node-laps')).toContainText('No LAPS policy reaches this device');
+});
