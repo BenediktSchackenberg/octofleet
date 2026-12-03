@@ -383,3 +383,19 @@ def test_windows_names_by_build():
     assert cat.windows_name(26100, "ServerDatacenter") == "Windows Server 2025"
     assert cat.windows_name(17763, None, "Microsoft Windows Server 2019 Standard") == "Windows Server 2019"
     assert cat.windows_name(None) is None
+
+
+def test_malformed_collections_do_not_reject_inventory():
+    stored = cat.normalize({"updateClient": {
+        "policies": [{"key": ["AU"], "name": "NoAutoUpdate", "value": 1}],
+        "services": 42,
+        "windowsServices": "wuauserv",
+        "groupPolicyObjects": {"unexpected": "object"},
+        "errors": True,
+    }})
+    assert stored is not None
+    assert stored["policies"] == []
+    assert stored["services"] == []
+    assert stored["windowsServices"] == []
+    assert stored["groupPolicyObjects"] == []
+    assert stored["errors"] == []

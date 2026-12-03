@@ -294,6 +294,11 @@ def _scalar(value):
     return _text(value)
 
 
+def _items(value, limit: int) -> list:
+    """Use only JSON arrays; malformed collection fields must not reject the inventory report."""
+    return value[:limit] if isinstance(value, list) else []
+
+
 def normalize(sec: dict) -> Optional[dict]:
     """The `updateClient` part of the Windows agent's security section, kept with known keys and types only and
     bounded (MAX_POLICIES values, texts clipped); None from agents that do not report it (before 0.9.50)."""
@@ -301,17 +306,17 @@ def normalize(sec: dict) -> Optional[dict]:
     if not isinstance(info, dict):
         return None
     policies = []
-    for p in (info.get("policies") or [])[:MAX_POLICIES]:
+    for p in _items(info.get("policies"), MAX_POLICIES):
         if not isinstance(p, dict):
             continue
         key, name = p.get("key"), _text(p.get("name"), 256)
-        if key not in KEY_PATHS or not name:
+        if not isinstance(key, str) or key not in KEY_PATHS or not name:
             continue
         origin = p.get("origin")
         policies.append({"key": key, "name": name, "value": _scalar(p.get("value")),
                          "origin": origin if origin in ORIGINS else "unknown"})
     services = []
-    for s in (info.get("services") or [])[:20]:
+    for s in _items(info.get("services"), 20):
         if isinstance(s, dict):
             services.append({"name": _text(s.get("name"), 128), "serviceId": _text(s.get("serviceId"), 64),
                              "isDefaultAUService": _bool(s.get("isDefaultAUService")), "isManaged": _bool(s.get("isManaged")),
@@ -322,7 +327,7 @@ def normalize(sec: dict) -> Optional[dict]:
         auto = {"serviceEnabled": _bool(au.get("serviceEnabled")), "notificationLevel": _int(au.get("notificationLevel")),
                 "lastSearchSuccess": _text(au.get("lastSearchSuccess"), 40), "lastInstallSuccess": _text(au.get("lastInstallSuccess"), 40)}
     win_services = []
-    for s in (info.get("windowsServices") or [])[:10]:
+    for s in _items(info.get("windowsServices"), 10):
         if isinstance(s, dict) and _text(s.get("name"), 64):
             win_services.append({"name": _text(s.get("name"), 64), "installed": s.get("installed") is True,
                                  "state": _text(s.get("state"), 32), "startType": _text(s.get("startType"), 32)})
@@ -330,11 +335,11 @@ def normalize(sec: dict) -> Optional[dict]:
         "policies": policies, "services": services, "autoUpdate": auto, "windowsServices": win_services,
         "rebootPending": _bool(info.get("rebootPending")),
         "configMgrClient": info.get("configMgrClient") is True, "wsusServer": info.get("wsusServer") is True,
-        "groupPolicyObjects": [t for t in (_text(g, 256) for g in (info.get("groupPolicyObjects") or [])[:50]) if t],
+        "groupPolicyObjects": [t for t in (_text(g, 256) for g in _items(info.get("groupPolicyObjects"), 50)) if t],
         "groupPolicyCacheRead": info.get("groupPolicyCacheRead") is True,
         "osBuild": _int(info.get("osBuild")), "osDisplayVersion": _text(info.get("osDisplayVersion"), 32),
         "osEdition": _text(info.get("osEdition"), 64),
-        "errors": [t for t in (_text(e, 300) for e in (info.get("errors") or [])[:20]) if t],
+        "errors": [t for t in (_text(e, 300) for e in _items(info.get("errors"), 20)) if t],
     }
 
 
