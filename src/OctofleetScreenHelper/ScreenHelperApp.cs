@@ -235,15 +235,17 @@ public class ScreenHelperApp : ApplicationContext
             {
                 stopwatch.Restart();
                 
-                var frameData = CaptureFrame();
-                if (frameData != null)
+                var frame = CaptureFrame();
+                if (frame != null)
                 {
+                    // the image's own size: the page sizes its canvas by it (the limits drew a 1280x1024
+                    // screen into a 1920x1080 canvas, with a black band)
                     await SendResponseAsync(new
                     {
                         type = "frame",
-                        data = Convert.ToBase64String(frameData),
-                        width = _maxWidth,
-                        height = _maxHeight
+                        data = Convert.ToBase64String(frame.Value.Data),
+                        width = frame.Value.Width,
+                        height = frame.Value.Height
                     });
                     _framesSent++;
                     
@@ -277,7 +279,7 @@ public class ScreenHelperApp : ApplicationContext
         _currentSessionId = null;
     }
     
-    private byte[]? CaptureFrame()
+    private (byte[] Data, int Width, int Height)? CaptureFrame()
     {
         try
         {
@@ -343,7 +345,7 @@ public class ScreenHelperApp : ApplicationContext
                     outputBitmap.Save(ms, ImageFormat.Jpeg);
                 }
                 
-                return ms.ToArray();
+                return (ms.ToArray(), targetWidth, targetHeight);
             }
             finally
             {
