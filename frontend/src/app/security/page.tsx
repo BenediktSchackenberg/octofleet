@@ -92,7 +92,7 @@ export default function SecurityPage() {
                 [t("securityOverview.securityEvents"), countLink(data.events_24h ?? 0, "/events")],
                 [t("securityOverview.fileEvents"), countLink(data.file_events_24h ?? 0, "/events?source=file")],
                 [t("securityOverview.activeMonitoring"), countLink(data.active_monitoring ?? 0, "/security/profiles"), t("securityOverview.activeMonitoringHint")],
-              ]} />
+              ]} wrap />
               <div className="min-w-0">
                 <h3 className="mb-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">{t("securityOverview.topTypes")}</h3>
                 {(data.top_event_types ?? []).length === 0 ? (
