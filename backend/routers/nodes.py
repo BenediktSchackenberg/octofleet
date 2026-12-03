@@ -1,7 +1,7 @@
 import json
 import re
 from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional
 from uuid import UUID
 
 import asyncpg
@@ -439,7 +439,7 @@ async def get_node_detail(node_id: str, db: asyncpg.Pool = Depends(get_db)):
             SELECT id, node_id, hostname, os_name, os_version, os_build, 
                    first_seen, last_seen, is_online, agent_version, created_at, updated_at,
                    removal_state, removal_requested_at, removal_requested_by, removal_delete_after,
-                   uninstalled_at
+                   uninstalled_at, removal_detail
             FROM nodes WHERE id = $1
         """, uid) if uid else None
         
@@ -494,6 +494,10 @@ class UninstallRequest(BaseModel):
 
 class UninstallConfirmation(BaseModel):
     confirmationToken: str = Field(min_length=40, max_length=128)
+    # how the agent's uninstall ended (agents before 0.9.54 send only the token: removed)
+    result: Literal["removed", "failed"] = "removed"
+    method: Optional[Literal["msi", "script", "unknown"]] = None
+    detail: Optional[str] = Field(default=None, max_length=500)
 
 
 @pending_router.post("/nodes/{node_id}/uninstall/complete", dependencies=[Depends(require_permission("inventory:write"))])
@@ -504,7 +508,7 @@ async def confirm_node_uninstall(node_id: str, data: UninstallConfirmation,
     if isinstance(auth, dict) and not set(auth.get("scopes", [])) & {"agent", "admin"}:
         raise HTTPException(status_code=403, detail="Agent API key required")
     async with db.acquire() as conn:
-        if not await node_removal.confirm_uninstall(conn, node_id, data.confirmationToken):
+        if not await node_removal.confirm_uninstall(conn, node_id, data.confirmationToken, data.result, data.method, data.detail):
             raise HTTPException(status_code=403, detail="Invalid uninstall confirmation")
     return {"status": "confirmed"}
 

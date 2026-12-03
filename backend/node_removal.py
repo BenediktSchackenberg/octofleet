@@ -57,7 +57,8 @@ async def ensure_schema(conn) -> None:
             ADD COLUMN IF NOT EXISTS removal_job_id UUID,
             ADD COLUMN IF NOT EXISTS removal_token_hash TEXT,
             ADD COLUMN IF NOT EXISTS removal_confirmed_at TIMESTAMPTZ,
-            ADD COLUMN IF NOT EXISTS uninstalled_at TIMESTAMPTZ
+            ADD COLUMN IF NOT EXISTS uninstalled_at TIMESTAMPTZ,
+            ADD COLUMN IF NOT EXISTS removal_detail TEXT
     """)
     # Allow the job type in the jobs command_type check, keeping the existing values
     await ensure_command_types(conn, (UNINSTALL_COMMAND,))
@@ -80,6 +81,8 @@ def removal_info(row) -> dict:
         "removalDeleteAfter": bool(row.get("removal_delete_after")),
         "uninstalledAt": row["uninstalled_at"].isoformat() if row.get("uninstalled_at") else None,
         "canDelete": state == UNINSTALLED,
+        # why the agent could not be removed (from its uninstall, e.g. msiexec's exit code)
+        "removalDetail": row.get("removal_detail") if state == FAILED else None,
         "forceDeleteAfter": force_after.isoformat() if force_after and state in (PENDING, FAILED) else None,
     }
 
@@ -232,8 +235,10 @@ async def delete_node(conn, node, user, forced: bool = False) -> dict:
     return {"status": "deleted", "removedRows": removed}
 
 
-async def confirm_uninstall(conn, node_ref: str, token: str) -> bool:
-    """Accept one completion signal from the detached uninstall process."""
+async def confirm_uninstall(conn, node_ref: str, token: str, result: str = "removed",
+                            method: Optional[str] = None, detail: Optional[str] = None) -> bool:
+    """Accept one completion signal from the detached uninstall process: "removed", or "failed" (the
+    agent stays installed - e.g. msiexec could not remove the MSI - so the node is kept, never deleted)."""
     async with conn.transaction():
         node = await find_node(conn, node_ref)
         if not node or node["removal_state"] != PENDING or not node["removal_token_hash"]:
@@ -241,12 +246,18 @@ async def confirm_uninstall(conn, node_ref: str, token: str) -> bool:
         received_hash = hashlib.sha256(token.encode()).hexdigest()
         if not hmac.compare_digest(received_hash, node["removal_token_hash"]):
             return False
+        details = {"hostname": node["hostname"], "method": method}
+        if result == "failed":
+            await conn.execute(
+                """UPDATE nodes SET removal_state = $2, removal_token_hash = NULL, removal_detail = $3,
+                          updated_at = NOW() WHERE id = $1""", node["id"], FAILED, detail)
+            await _audit(conn, _System, "node.uninstall_failed", node["id"], {**details, "detail": detail})
+            return True
         await conn.execute(
-            """UPDATE nodes SET removal_confirmed_at = NOW(), removal_token_hash = NULL
+            """UPDATE nodes SET removal_confirmed_at = NOW(), removal_token_hash = NULL, removal_detail = NULL
                WHERE id = $1""", node["id"]
         )
-        await _audit(conn, _System, "node.uninstall_confirmed", node["id"],
-                     {"hostname": node["hostname"]})
+        await _audit(conn, _System, "node.uninstall_confirmed", node["id"], details)
     return True
 
 

@@ -479,6 +479,11 @@
     },
     "removal": {
       "button": "Eliminar nodo…",
+      "installedBy": "Instalado mediante:",
+      "msiRemoved": "el paquete MSI se desinstala primero con Windows Installer",
+      "reinstallTitle": "Windows vuelve a instalar el agente después de quitarlo:",
+      "reinstallHint": "Quite primero el agente de estas implementaciones; si no, vuelve en la próxima actualización de directivas o reinicio.",
+      "failedDetail": "Motivo: {detail}",
       "title": "Eliminar {hostname}",
       "description": "El agente se elimina a sí mismo del equipo: servicio, carpetas de programa y datos, registros.",
       "uninstallOnly": "Desinstalar agente",
@@ -1080,6 +1085,7 @@
     "changesRecorded": "Cambios registrados",
     "lastSeen": "Visto por última vez",
     "agentVersion": "Versión del agente",
+    "installedBy": "Instalado mediante",
     "processor": "Procesador",
     "cores": "Núcleos",
     "threads": "Hilos",
@@ -3686,5 +3692,6 @@
         "what": "servicios de Windows cambiados"
       }
     }
-  }
+  },
+  "agentInstallation": {"method": {"msi": "MSI", "script": "Script de instalación", "unknown": "Desconocido (marca MSI sin paquete)"}, "msiVersion": "MSI {version}", "inGpo": "en la GPO {gpo}", "applyOnce": "(aplicado una vez)", "deployedBy": "implementado mediante {list}", "kinds": {"gpoSoftwareInstallation": "Instalación de software por directiva de grupo", "gppScheduledTask": "Preferencias de directiva de grupo: tarea programada", "gppFile": "Preferencias de directiva de grupo: archivo", "startupScript": "Script de inicio de directiva de grupo", "intune": "Intune"}}
 }

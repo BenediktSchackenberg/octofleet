@@ -517,7 +517,18 @@ For machines the console cannot reach, run the uninstall script on the machine a
 sudo ./linux-agent/uninstall.sh
 ```
 
-Both remove the service, the program and data directories and the logs; on Windows also the screen helper task and the `DOTNET_BUNDLE_EXTRACT_BASE_DIR` machine variable. An agent installed by the MSI is uninstalled with `msiexec /x` first, so *Programs and Features* has no stale entry. `msiexec /x` alone (or your deployment tool) keeps the config and logs.
+Both remove the service, the program and data directories and the logs; on Windows also the screen helper task and the `DOTNET_BUNDLE_EXTRACT_BASE_DIR` machine variable. `msiexec /x` alone (or your deployment tool) keeps the config and logs.
+
+**Installed by MSI or script (Windows, agent 0.9.54+).** The node page shows *Installed by*: **MSI** (Windows Installer has a product of the agent MSI's UpgradeCode - the answer does not depend on the registry marker the MSI writes), **Install script**, or **Unknown** (the marker is there but the package is gone). It also names what deploys the agent: a Group Policy *software installation* (the GPO's assigned package with the agent's product code), a Group Policy *Preferences* scheduled task or file that names the agent - with *applied once* when "Apply once and do not reapply" is set -, a Group Policy *startup script*, or *Intune* (the MSI under EnterpriseDesktopAppManagement). The evidence is in the hover text.
+
+The removal follows the method:
+
+- **MSI**: `msiexec /x {product code}` first, so *Programs and Features* and the detection of GPO/Intune/ConfigMgr have no stale entry. While another installation runs (1618), it waits and tries again for up to 5 minutes. If `msiexec` fails, **nothing is removed by hand** (the MSI would stay registered while its files are gone): the agent tells the server, the node is kept, and the node page shows *Uninstall failed* with the reason (exit code, log on the machine).
+- **Install script**: the steps above.
+- Success is reported only when Windows Installer has no agent MSI any more and the service, the folders and the processes are gone.
+- The logs stay on the machine in SYSTEM's temp folder: `octofleet-uninstall.log` and, for an MSI, `octofleet-msi-uninstall.log` (the `msiexec /l*v` log) - `C:\Windows\SystemTemp` on Windows 11 24H2 and Windows Server 2025, `C:\Windows\Temp` on older Windows. The temporary copy of the uninstall script removes itself.
+
+**Deployments that install the agent again.** *Remove node…* warns when a deployment would bring the agent back: a Group Policy software installation while the computer is in the GPO's scope, a Preferences task without *apply once*, Intune while the app is assigned. Take the agent out of these first. A Preferences task applied once (a common way to install an agent one time) does not come back and is only named.
 
 ---
 

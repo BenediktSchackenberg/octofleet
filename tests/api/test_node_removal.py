@@ -151,3 +151,39 @@ def test_failed_uninstall_can_be_cancelled(hostname):
     r = requests.delete(f"{API_URL}/api/v1/nodes/{hostname}/uninstall", headers=HEADERS, timeout=10)
     assert r.status_code == 200, r.text
     assert _node(hostname).json()["removalState"] is None
+
+
+def test_a_failed_msi_removal_keeps_the_node(hostname):
+    """The agent's uninstall could not remove the MSI (msiexec failed): the server is told, the node is kept
+    with the reason - it is not deleted although "delete after uninstall" was chosen."""
+    requests.post(f"{API_URL}/api/v1/nodes/{hostname}/uninstall", headers=HEADERS,
+                  json={"deleteAfterUninstall": True}, timeout=10).raise_for_status()
+    payload = _agent_reports_job_result(hostname, success=True)
+    url = f"{API_URL}/api/v1/nodes/{payload['confirmationNodeId']}/uninstall/complete"
+    detail = "msiexec /x {ACE97BAD-499A-4AEC-9057-CCAC812CE31E} ended with 1603; the agent stays installed"
+    r = requests.post(url, headers=AGENT_HEADERS, timeout=10, json={
+        "confirmationToken": payload["confirmationToken"], "result": "failed", "method": "msi", "detail": detail})
+    assert r.status_code == 200, r.text
+    node = _node(hostname).json()
+    assert node["removalState"] == "uninstall_failed" and node["removalDetail"] == detail
+    time.sleep(5)  # the removal task runs: the node stays
+    assert _node(hostname).status_code == 200
+    # the token was used once
+    assert requests.post(url, headers=AGENT_HEADERS, timeout=10, json={"confirmationToken": payload["confirmationToken"]}).status_code == 403
+    # the failed removal can be withdrawn like any other
+    requests.delete(f"{API_URL}/api/v1/nodes/{hostname}/uninstall", headers=HEADERS, timeout=10).raise_for_status()
+
+
+def test_the_removal_report_takes_a_method_and_refuses_unknown_values(hostname):
+    requests.post(f"{API_URL}/api/v1/nodes/{hostname}/uninstall", headers=HEADERS,
+                  json={"deleteAfterUninstall": False}, timeout=10).raise_for_status()
+    payload = _agent_reports_job_result(hostname, success=True)
+    url = f"{API_URL}/api/v1/nodes/{payload['confirmationNodeId']}/uninstall/complete"
+    for bad in ({"result": "maybe"}, {"method": "exe"}, {"detail": "x" * 501}):
+        r = requests.post(url, headers=AGENT_HEADERS, timeout=10, json={"confirmationToken": payload["confirmationToken"], **bad})
+        assert r.status_code == 422, (bad, r.status_code)
+    r = requests.post(url, headers=AGENT_HEADERS, timeout=10, json={
+        "confirmationToken": payload["confirmationToken"], "result": "removed", "method": "script", "detail": ""})
+    assert r.status_code == 200, r.text
+    _wait_for(lambda: _node(hostname).json()["removalState"] == "uninstalled", "the node to be marked uninstalled")
+    assert _node(hostname).json()["removalDetail"] is None

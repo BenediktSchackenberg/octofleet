@@ -464,7 +464,8 @@ CREATE TABLE public.nodes (
     removal_job_id uuid,
     removal_token_hash text,
     removal_confirmed_at timestamp with time zone,
-    uninstalled_at timestamp with time zone
+    uninstalled_at timestamp with time zone,
+    removal_detail text
 );
 CREATE TABLE public.notification_channels (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
@@ -733,7 +734,8 @@ CREATE TABLE public.system_current (
     uptime_hours double precision,
     uptime_formatted character varying(50),
     last_boot_time timestamp without time zone,
-    agent_version text
+    agent_version text,
+    agent_installation jsonb
 );
 CREATE TABLE public.system_settings (
     key text NOT NULL,

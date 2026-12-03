@@ -40,7 +40,7 @@ import { hwNumber, hwText } from "@/lib/hardware";
 import { RECOVERY_MIN_FREE_MB, partitionWarningKey, systemPartitionNotes, systemPartitionRows, volumeRows, winreState } from "@/lib/volumes";
 import { adapterRows } from "@/lib/network";
 import { useRecentlyOpened } from "@/hooks/useRecentlyOpened";
-import { NodeRemovalBanner, RemoveNodeButton } from "@/components/node-removal";
+import { NodeRemovalBanner, RemoveNodeButton, deploymentText, installMethodText, type AgentInstallation } from "@/components/node-removal";
 import { NodeVulnerabilities, useNodeVulnerabilitySummary } from "@/components/node-vulnerabilities";
 import { formatDate, formatDateTime as formatDateTimeIntl, formatLocalDate, formatNumber } from "@/lib/format";
 import { copyText } from "@/lib/clipboard";
@@ -270,8 +270,9 @@ function useNodeJobCounts(nodeId: string): { total: number | null; failed: numbe
  *  node), tags, move to a group (a second view with the groups), remove the node */
 /** The header's overflow menu. `onChanged` reloads the page (removal); `onNodeChanged` only the node
  *  record (tags, group), so an open dialog stays open. */
-function ActionsMenu({ nodeId, node, canRemove, onChanged, onNodeChanged }: {
+function ActionsMenu({ nodeId, node, canRemove, onChanged, onNodeChanged, installation }: {
   nodeId: string; node: NodeDetails | null; canRemove: boolean; onChanged: () => void; onNodeChanged: () => void;
+  installation?: AgentInstallation | null;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -363,7 +364,7 @@ function ActionsMenu({ nodeId, node, canRemove, onChanged, onNodeChanged }: {
       )}
       {node && canRemove && (
         <RemoveNodeButton nodeId={nodeId} hostname={node.hostname || nodeId} removal={node} onChanged={onChanged}
-          open={removeOpen} onOpenChange={setRemoveOpen} trigger={false} />
+          installation={installation} open={removeOpen} onOpenChange={setRemoveOpen} trigger={false} />
       )}
     </>
   );
@@ -648,7 +649,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
             </Button>
             {node && !node.removalState && <RebootButton size="sm" nodeId={String(node.id)} hostname={node.hostname || nodeId} />}
             <ActionsMenu nodeId={nodeId} node={node} canRemove={!!node && !node.removalState && hasPermission("nodes:delete")}
-              onChanged={fetchNodeDetails} onNodeChanged={refreshNode} />
+              onChanged={fetchNodeDetails} onNodeChanged={refreshNode} installation={sysData.agentInstallation} />
           </div>
         </div>
 
@@ -926,6 +927,15 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                   <FactGroup title={t("nodeDetail.groups.identification")} items={[
                     [t("nodeDetail.nodeId"), <span className="inline-flex items-center gap-1">{node.node_id}<CopyButton text={node.node_id} /></span>],
                     [t("nodeDetail.agentVersion"), node.agent_version || null],
+                    // how the Windows agent was installed and what deploys it (MSI or install script; Group Policy, Intune)
+                    [t("nodeDetail.installedBy"), sysData.agentInstallation ? (
+                      <span data-testid="agent-installed-by" title={(sysData.agentInstallation.evidence ?? []).join("\n")}>
+                        {installMethodText(t, sysData.agentInstallation)}
+                        {sysData.agentInstallation.deployedBy.length > 0 && (
+                          <span className="text-muted-foreground"> - {t("agentInstallation.deployedBy", { list: sysData.agentInstallation.deployedBy.map((d) => deploymentText(t, d)).join("; ") })}</span>
+                        )}
+                      </span>
+                    ) : null],
                   ]} />
                   <FactGroup title={t("nodeDetail.groups.activity")} items={[
                     [t("nodeDetail.firstSeen"), formatDateTime(node.first_seen)],

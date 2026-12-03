@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- Plain net8.0: the detection reads through IAgentInstallSource, so this runs anywhere. -->
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Only the detection: no registry, no COM, no files of the machine. -->
+    <Compile Include="../../src/OctofleetAgent.Service/Inventory/AgentInstallation.cs" Link="AgentInstallation.cs" />
+  </ItemGroup>
+</Project>
