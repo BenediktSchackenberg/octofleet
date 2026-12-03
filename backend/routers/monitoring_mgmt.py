@@ -20,6 +20,7 @@ import event_ingest
 import event_search
 import findings_query
 import monitoring_defaults
+import node_ref
 import retention
 from app.db.nodes import os_build_from
 from auth import CurrentUser, require_any_permission, require_permission, require_user_permission
@@ -766,13 +767,14 @@ async def report_agent_capabilities(node_id: str, req: Request):
 @router.get("/api/v1/agents/{node_id}/capabilities", dependencies=[Depends(require_user_permission("nodes:read"))])
 async def get_agent_capabilities(node_id: str):
     async with get_pool().acquire() as conn:
-        # Try by node_id directly, then resolve hostname→UUID
-        row = await conn.fetchrow("SELECT * FROM agent_capabilities WHERE node_id = $1", node_id)
+        # Agents report under their agent ID; pages ask by the node's UUID. Older agents reported
+        # under the hostname - that is the fallback.
+        agent = await node_ref.agent_id(conn, node_id) or node_id
+        row = await conn.fetchrow("SELECT * FROM agent_capabilities WHERE node_id = $1", agent)
         if not row:
-            # Frontend sends UUID but agent registers with hostname - try reverse lookup
-            resolved = await conn.fetchval("SELECT hostname FROM nodes WHERE id::text = $1", node_id)
-            if resolved:
-                row = await conn.fetchrow("SELECT * FROM agent_capabilities WHERE node_id = $1", resolved)
+            hostname = await conn.fetchval("SELECT hostname FROM nodes WHERE node_id = $1", agent)
+            if hostname and hostname != agent:
+                row = await conn.fetchrow("SELECT * FROM agent_capabilities WHERE node_id = $1", hostname)
         if not row:
             raise HTTPException(status_code=404, detail="No capabilities reported for this node")
         return _parse_json_fields(dict(row))
@@ -876,13 +878,14 @@ async def ingest_normalized_events(req: Request):
 
 @router.get("/api/v1/agents/{node_id}/health/history", dependencies=[Depends(require_user_permission("nodes:read"))])
 async def get_agent_health_history(node_id: str, limit: int = 50):
-    """Get recent health reports for a node."""
+    """Get recent health reports for a node (by UUID, agent ID or hostname; stored under the agent ID)."""
     async with get_pool().acquire() as conn:
+        agent = await node_ref.agent_id(conn, node_id) or node_id
         rows = await conn.fetch("""
             SELECT ts, payload FROM events_normalized
             WHERE node_id = $1 AND event_type = 'agent.health'
             ORDER BY ts DESC LIMIT $2
-        """, node_id, limit)
+        """, agent, limit)
         return {"history": [{"ts": str(r["ts"]), **json.loads(r["payload"])} if isinstance(r["payload"], str) else {"ts": str(r["ts"]), **r["payload"]} for r in rows]}
 
 

@@ -78,6 +78,7 @@ import linux_rules
 import logging_config
 import monitoring_defaults
 import msrc
+import node_ref
 import node_reboot
 import node_removal
 import password_policy
@@ -957,11 +958,15 @@ async def get_node_eventlog(
     offset: int = 0,
     db: asyncpg.Pool = Depends(get_db)
 ):
-    """Get eventlog entries for a node with filtering"""
+    """Get eventlog entries for a node with filtering. The node by UUID, agent ID or hostname: events
+    are stored under the agent ID, pages ask by the node's UUID."""
     async with db.acquire() as conn:
+        agent = await node_ref.agent_id(conn, node_id)
+        if agent is None:
+            raise not_found("Node", node_id)
         # Build query with filters
         conditions = ["node_id = $1", "collected_at > NOW() - $2 * INTERVAL '1 hour'"]
-        params = [node_id, hours]
+        params = [agent, hours]
         param_idx = 3
         
         if log_name:

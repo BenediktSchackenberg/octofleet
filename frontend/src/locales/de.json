@@ -1172,7 +1172,7 @@
     "eventlog": "Windows-Ereignisprotokoll",
     "eventlogDescription": "System-, Sicherheits- und Anwendungsereignisse",
     "noEvents": "Keine Events gesammelt",
-    "noEventsHint": "Führe einen Eventlog-Collection-Job aus",
+    "noEventsHint": "In den letzten 24 Stunden nichts gemeldet - der Agent sendet neue Ereignisse von selbst.",
     "criticalError": "Kritisch/Fehler",
     "warnings": "Warnungen",
     "time": "Zeit",
