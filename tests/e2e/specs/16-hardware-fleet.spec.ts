@@ -35,8 +35,8 @@ test('hardware fleet page: one row per host, worst status, VM disks without SMAR
   await page.goto('/hardware', { waitUntil: 'domcontentloaded' });
 
   await expect(page.getByRole('heading', { name: /Hardware fleet overview/ })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Disks (4 on 3 hosts)' })).toBeVisible();
-  const rows = page.locator('section', { has: page.getByRole('heading', { name: 'Disks (4 on 3 hosts)' }) }).locator('tbody tr');
+  await expect(page.getByRole('heading', { name: 'Disks (4, hosts: 3)' })).toBeVisible();
+  const rows = page.locator('section', { has: page.getByRole('heading', { name: 'Disks (4, hosts: 3)' }) }).locator('tbody tr');
   await expect(rows).toHaveCount(3);
   // a host with a problem disk first, then alphabetically (unknown, virtual and healthy do not change the order)
   await expect(rows.nth(0)).toContainText('e2e-pc');
