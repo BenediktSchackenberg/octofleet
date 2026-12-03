@@ -442,7 +442,7 @@ def _is_no_upgrade_output(output: str) -> bool:
 
 
 @router.post("/api/v1/remediation/jobs/{job_id}/result", dependencies=[Depends(require_permission("jobs:poll"))])
-async def submit_remediation_result(job_id: int, data: Dict[str, Any]):
+async def submit_remediation_result(job_id: int, data: Dict[str, Any], request: Request = None):
     """
     Agent endpoint: Submit remediation job result.
     
@@ -474,6 +474,8 @@ async def submit_remediation_result(job_id: int, data: Dict[str, Any]):
     if not job:
         logger.warning("Result for unknown remediation job %s", job_id)
         raise HTTPException(status_code=404, detail="Remediation job not found")
+    if request is not None and job.get("node_id"):  # for the agent monitor (the path has the job, not the node)
+        request.state.agent_node = str(job["node_id"])
     (logger.warning if status == "failed" else logger.info)(
         "Remediation job %s on node %s: %s, exit code %s", job_id, job.get("node_id", "-"), status, exit_code)
     

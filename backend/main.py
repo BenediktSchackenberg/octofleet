@@ -367,8 +367,11 @@ _AGENT_POST_PATTERNS = [
     (_re.compile(r"/api/v1/live-data$"), "live-data"),
     (_re.compile(r"/api/v1/inventory/full$"), "inventory-push"),
     (_re.compile(r"/api/v1/agents/([^/]+)/health"), "health-report"),
-    (_re.compile(r"/api/v1/remediation/jobs/(\d+)/result"), "remediation-result"),
-    (_re.compile(r"/api/v1/jobs/instances/([^/]+)/result"), "job-result"),
+    # The result paths carry the job (instance) ID, not the node: their handlers put the node on
+    # request.state.agent_node (from the row they update). Taking the ID from the path made every
+    # job result a new 'not registered' agent named after the instance.
+    (_re.compile(r"/api/v1/remediation/jobs/\d+/result"), "remediation-result"),
+    (_re.compile(r"/api/v1/jobs/instances/[^/]+/result"), "job-result"),
 ]
 
 import time as _time
@@ -404,7 +407,8 @@ async def agent_activity_middleware(request: Request, call_next):
         log_agent_activity(path.rsplit("/", 1)[-1], "poll", path, ip, response.status_code)
 
     # Track POST endpoints (health, live data, inventory, results). Live data and the inventory carry
-    # the node in the body: their handlers put it on request.state.agent_node.
+    # the node in the body, the results know it from their job: their handlers put it on
+    # request.state.agent_node (a refused request without a node is counted once, as "unknown").
     elif request.method == "POST":
         for pattern, action in _AGENT_POST_PATTERNS:
             m = pattern.search(path)

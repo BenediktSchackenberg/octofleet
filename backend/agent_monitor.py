@@ -158,6 +158,8 @@ class AgentMonitor:
                 if node_uuid is None:
                     self._unregistered += 1
         node = self.directory.nodes.get(node_uuid) if node_uuid else None
+        if node is not None and name.lower() == node.id.lower():
+            name = node.hostname  # the server's own name for the node (job results), not one the agent used
         if node is not None and name.lower() != node.hostname.lower() and len(act.names) < 5:
             act.names.add(name)
         is_error = status_code >= 400
