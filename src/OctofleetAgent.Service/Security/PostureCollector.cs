@@ -252,7 +252,12 @@ public class PostureCollector : BackgroundService
                     CreateNoWindow = true
                 };
                 var output = ProcessRunner.Run(psi)?.Stdout ?? "";
-                config["firewallEnabled"] = output.Contains("ON");
+                // the state from the registry: netsh's text is localised ("EIN" on a German Windows)
+                config["firewallEnabled"] = (object?)PostureReads.FirewallEnabled((key, value) =>
+                {
+                    using var k = Registry.LocalMachine.OpenSubKey(key);
+                    return k?.GetValue(value);
+                }) ?? "unknown";
                 config["firewallDetails"] = output.Trim();
             }
             catch { config["firewallEnabled"] = "unknown"; }
@@ -281,21 +286,26 @@ public class PostureCollector : BackgroundService
             }
             catch { config["localAdmins"] = new List<string>(); }
 
-            // Guest account enabled?
+            // Guest account enabled? By its well-known RID 501: the name is localised ("Gast")
             try
             {
-                using var key = Registry.LocalMachine.OpenSubKey(@"SAM\SAM");
-                // SAM is usually not readable, try net user
-                var psi = new ProcessStartInfo
+                var accounts = new List<(string? Sid, bool? Disabled)>();
+                using (var searcher = new System.Management.ManagementObjectSearcher(
+                    "SELECT SID, Disabled FROM Win32_UserAccount WHERE LocalAccount = TRUE"))
+                using (var results = searcher.Get())
                 {
-                    FileName = "net",
-                    Arguments = "user Guest",
-                    RedirectStandardOutput = true,
-                    UseShellExecute = false,
-                    CreateNoWindow = true
-                };
-                var output = ProcessRunner.Run(psi)?.Stdout ?? "";
-                config["guestAccount"] = output.Contains("Account active               Yes");
+                    foreach (System.Management.ManagementObject account in results)
+                    {
+                        using (account)
+                        {
+                            string? sid = null; bool? disabled = null;
+                            try { sid = account["SID"]?.ToString(); } catch { }
+                            try { disabled = account["Disabled"] is bool d ? d : null; } catch { }
+                            accounts.Add((sid, disabled));
+                        }
+                    }
+                }
+                config["guestAccount"] = (object?)PostureReads.GuestEnabled(accounts) ?? "unknown";
             }
             catch { config["guestAccount"] = "unknown"; }
 

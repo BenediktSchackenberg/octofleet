@@ -344,9 +344,26 @@ public class LiveDataPoller : BackgroundService
         {
             ConsoleUI.LastLiveDataPush = DateTime.Now;
             ConsoleUI.InventoryApiConnected = true;
+            if (_unknownNode)
+            {
+                _unknownNode = false;
+                _logger.LogInformation("The server knows node {NodeId} again - live data resumed", _nodeId);
+            }
             ApplyPacing(await response.Content.ReadAsStringAsync(ct));
             _logger.LogDebug("Pushed live data: {ProcessCount} processes, Mem={Mem}%, Disk={Disk}%", 
                 processes.Count, memory, disk);
+        }
+        else if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            // The server does not know this node (removed, re-registering, or the server's node list was
+            // just replaced): expected for a while, not an error. Said once; the pushes slow down to
+            // UnknownNodeDelay until the server knows the node again.
+            ConsoleUI.InventoryApiConnected = true;
+            if (!_unknownNode)
+                _logger.LogInformation("The server does not know node {NodeId} (live data answered 404: removed or not registered yet) - " +
+                                       "pausing live data, trying again every {Minutes} min", _nodeId, (int)UnknownNodeDelay.TotalMinutes);
+            _unknownNode = true;
+            _interval = UnknownNodeDelay;
         }
         else
         {
@@ -354,6 +371,10 @@ public class LiveDataPoller : BackgroundService
             _logger.LogWarning("Failed to push live data: {Status}", response.StatusCode);
         }
     }
+
+    /// <summary>The server answered 404 for this node: pushes slow down until it knows the node again</summary>
+    private bool _unknownNode;
+    private static readonly TimeSpan UnknownNodeDelay = TimeSpan.FromMinutes(5);
 
     /// <summary>The server's answer says when to come back: {"watched": true|false, "intervalSeconds": n}.
     /// An answer without them (an older server) keeps the old pace: everything every 5 s.</summary>

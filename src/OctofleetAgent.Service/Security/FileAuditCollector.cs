@@ -21,8 +21,10 @@ public class FileAuditCollector : BackgroundService
     private readonly ILogger<FileAuditCollector> _logger;
     private ConnectionProblems? _uploadProblems;
     // A batch the server could not take (not reachable, timeout, 5xx/429): sent first next time
-    private List<object>? _pendingBatch;
     private ConnectionProblems UploadProblems => _uploadProblems ??= new ConnectionProblems(_logger, "Uploading file audit events");
+    private EventBatchUploader? _uploader;
+    private EventBatchUploader Uploader => _uploader ??= new EventBatchUploader(_logger, "Uploading file audit events", MaxBatchSize,
+        ex => UploadProblems.Report(ex), () => UploadProblems.Success());
     private readonly List<FileSystemWatcher> _watchers = new();
     private readonly ConcurrentQueue<FileAuditEvent> _eventQueue = new();
     private readonly ConcurrentDictionary<string, int> _aggregation = new(); // path -> count for mass ops
@@ -82,7 +84,7 @@ public class FileAuditCollector : BackgroundService
         {
             await Task.Delay(FlushIntervalMs, stoppingToken);
             
-            if (_pendingBatch is not null || !_eventQueue.IsEmpty)
+            if (Uploader.HasPending || !_eventQueue.IsEmpty)
             {
                 await FlushEventsAsync(config);
             }
@@ -181,79 +183,45 @@ public class FileAuditCollector : BackgroundService
         });
     }
 
+    // One batch per flush; refused batches are retried, split and finally dropped (EventBatchUploader)
     private async Task FlushEventsAsync(ServiceConfig config)
     {
-        // the batch kept after a failed upload first; check the size before taking an event out of
-        // the queue (the other order dropped one event with every full batch)
-        var batch = _pendingBatch ?? new List<object>();
-        _pendingBatch = null;
-        var count = batch.Count;
-        
-        while (count < MaxBatchSize && _eventQueue.TryDequeue(out var evt))
+        await Uploader.FlushAsync(max =>
         {
-            // Check aggregation - if same event happened many times, create summary
-            var dedupKey = $"{evt.Op}:{evt.Path}";
-            var aggCount = _aggregation.TryRemove(dedupKey, out var c) ? c : 1;
-            
-            var eventObj = new Dictionary<string, object?>
+            var batch = new List<object>();
+            while (batch.Count < max && _eventQueue.TryDequeue(out var evt))
             {
-                ["event_type"] = evt.Op,
-                ["node_id"] = Environment.MachineName,
-                ["timestamp"] = evt.Timestamp.ToString("o"),
-                ["user"] = new { username = evt.UserName },
-                ["process"] = evt.ProcessName != null ? new { name = evt.ProcessName } : null,
-                ["file"] = new
-                {
-                    path = evt.Path,
-                    old_path = evt.OldPath,
-                    size = evt.FileSize,
-                    hash_after = evt.HashAfter
-                },
-                ["success"] = true
-            };
-            
-            if (aggCount > 5)
-            {
-                eventObj["metadata"] = new { aggregated_count = aggCount, message = $"{aggCount} {evt.Op} events on {evt.Path} in {AggregationWindowMs}ms window" };
-                eventObj["severity"] = "info";
-            }
-            
-            batch.Add(eventObj);
-            count++;
-        }
-        
-        if (batch.Count == 0) return;
+                // Check aggregation - if same event happened many times, create summary
+                var dedupKey = $"{evt.Op}:{evt.Path}";
+                var aggCount = _aggregation.TryRemove(dedupKey, out var c) ? c : 1;
 
-        try
-        {
-            using var client = AgentHttp.Create(TimeSpan.FromSeconds(10));
-            client.DefaultRequestHeaders.Add("X-API-Key", config.InventoryApiKey);
-            
-            var payload = JsonSerializer.Serialize(new { events = batch });
-            var response = await client.PostAsync(
-                $"{config.InventoryApiUrl.TrimEnd('/')}/api/v1/ingest/events/normalized",
-                new StringContent(payload, System.Text.Encoding.UTF8, "application/json"));
-            
-            if (response.IsSuccessStatusCode)
-            {
-                UploadProblems.Success();
-                _logger.LogDebug("Flushed {Count} file audit events", batch.Count);
+                var eventObj = new Dictionary<string, object?>
+                {
+                    ["event_type"] = evt.Op,
+                    ["node_id"] = Environment.MachineName,
+                    ["timestamp"] = evt.Timestamp.ToString("o"),
+                    ["user"] = new { username = evt.UserName },
+                    ["process"] = evt.ProcessName != null ? new { name = evt.ProcessName } : null,
+                    ["file"] = new
+                    {
+                        path = evt.Path,
+                        old_path = evt.OldPath,
+                        size = evt.FileSize,
+                        hash_after = evt.HashAfter
+                    },
+                    ["success"] = true
+                };
+
+                if (aggCount > 5)
+                {
+                    eventObj["metadata"] = new { aggregated_count = aggCount, message = $"{aggCount} {evt.Op} events on {evt.Path} in {AggregationWindowMs}ms window" };
+                    eventObj["severity"] = "info";
+                }
+
+                batch.Add(eventObj);
             }
-            else if (AgentHttp.IsRetryable(response.StatusCode))
-            {
-                _pendingBatch = batch;
-                UploadProblems.Report(new HttpRequestException($"HTTP {(int)response.StatusCode} {response.StatusCode}", null, response.StatusCode));
-            }
-            else
-            {
-                _logger.LogWarning("Failed to flush file audit events: {Status} - {Count} events dropped", response.StatusCode, batch.Count);
-            }
-        }
-        catch (Exception ex)
-        {
-            if (AgentHttp.IsTransient(ex)) _pendingBatch = batch;
-            if (!UploadProblems.Report(ex)) _logger.LogWarning(ex, "Error flushing file audit events - {Count} events dropped", batch.Count);
-        }
+            return batch;
+        }, json => EventUpload.PostAsync(config, json));
     }
 
     private async Task ReportCapabilitiesAsync(ServiceConfig config)
@@ -304,7 +272,7 @@ public class FileAuditCollector : BackgroundService
             var health = new
             {
                 queue_depth = _eventQueue.Count,
-                drop_count = _droppedCount,
+                drop_count = _droppedCount + Uploader.Dropped,
                 watcher_count = _watchers.Count,
                 last_upload = DateTime.UtcNow.ToString("o"),
                 cpu_overhead_estimate = "low"

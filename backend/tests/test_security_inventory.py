@@ -58,7 +58,7 @@ class StoreSecurityTests(unittest.IsolatedAsyncioTestCase):
         args = conn.execute.call_args.args
         self.assertIn("INSERT INTO security_current", args[0])
         (uuid, antivirus, defender, firewall, tpm, uac, uac_enabled, bitlocker, secure_boot, local_admins, linux,
-         app_control, applocker, vbs, audit, secure_boot_certs, laps) = args[1:]
+         app_control, applocker, vbs, audit, secure_boot_certs, laps, update_client) = args[1:]
         self.assertEqual(uuid, node_uuid)
         self.assertEqual(json.loads(defender)["signatureVersion"], "1.2.3")
         self.assertEqual(json.loads(antivirus)["products"], [])
@@ -71,6 +71,16 @@ class StoreSecurityTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(json.loads(vbs)["services"]["hvci"], "running")
         self.assertEqual(json.loads(secure_boot_certs)["certificates"][0]["name"], "Microsoft Corporation KEK CA 2011")
         self.assertIsNone(laps)  # an agent that does not report LAPS
+        self.assertIsNone(update_client)  # nor the Windows Update client (before 0.9.50)
+
+    async def test_update_client_is_stored_normalised(self):
+        conn = AsyncMock()
+        sec = {**AGENT_SECURITY, "updateClient": {"policies": [{"key": "AU", "name": "NoAutoUpdate", "value": 1, "origin": "localGpo"},
+                                                               {"key": "Elsewhere", "name": "X", "value": 1, "origin": "gpo"}]}}
+        with patch("routers.inventory.upsert_node", AsyncMock(return_value=uuid4())):
+            await store_security(_pool(conn), "HOST", "HOST", sec)
+        stored = json.loads(conn.execute.call_args.args[-1])
+        self.assertEqual(stored["policies"], [{"key": "AU", "name": "NoAutoUpdate", "value": 1, "origin": "localGpo"}])
 
     async def test_linux_section_is_kept_as_sent(self):
         conn = AsyncMock()
@@ -81,7 +91,7 @@ class StoreSecurityTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(json.loads(linux), LINUX_SECURITY)
         self.assertEqual(json.loads(firewall), {"type": "ufw", "status": "inactive"})
         self.assertEqual((tpm, uac_enabled, local_admins), (None, None, None))
-        self.assertEqual(args[12:], (None, None, None, None, None, None))  # no App Control, AppLocker, VBS, audit, Secure Boot certificates, LAPS
+        self.assertEqual(args[12:], (None, None, None, None, None, None, None))  # no App Control, AppLocker, VBS, audit, Secure Boot certificates, LAPS, update client
 
 
 class GetSecurityTests(unittest.TestCase):

@@ -10,5 +10,7 @@
     <!-- Compile only the value rules and the AppLocker parsing: no Windows API, never the service. -->
     <Compile Include="../../src/OctofleetAgent.Service/Inventory/SecurityProbes.cs" Link="SecurityProbes.cs" />
     <Compile Include="../../src/OctofleetAgent.Service/Inventory/SecurityValues.cs" Link="SecurityValues.cs" />
+    <!-- Posture facts by value (firewall per profile, guest by RID): no registry, no WMI here. -->
+    <Compile Include="../../src/OctofleetAgent.Service/Security/PostureReads.cs" Link="PostureReads.cs" />
   </ItemGroup>
 </Project>

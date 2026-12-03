@@ -2,6 +2,7 @@
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
 import { useAuth } from "@/lib/auth-context";
+import { parsePatchResult, patchResultSentence } from "@/lib/patch-result";
 
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
@@ -137,6 +138,27 @@ function CommandView({ type, data }: { type: string; data: unknown }) {
   }
   if (Object.keys(d).length === 0) return <p className="text-sm text-muted-foreground">{t("jobDetail.noCommandData")}</p>;
   return <JsonDetails value={data} />;
+}
+
+/** A Windows update installation's output: one sentence from the agent's result object (installed,
+ *  already installed, replaced, failed with Windows' hint); the raw output behind "Show raw". Outputs
+ *  without a result object (Linux, older agents' errors) stay as they are. */
+function PatchOutput({ output }: { output: string }) {
+  const { t } = useI18n();
+  const [raw, setRaw] = useState(false);
+  const result = parsePatchResult(output);
+  const pre = <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded-md bg-muted/40 p-3 font-mono text-xs">{output}</pre>;
+  if (!result) return pre;
+  return (
+    <div className="space-y-2" data-testid="patch-output">
+      <p className="text-sm">{patchResultSentence(result, t)}</p>
+      {result.note && <p className="text-sm text-muted-foreground">{result.note}</p>}
+      <Button variant="link" size="sm" className="px-0" aria-expanded={raw} onClick={() => setRaw((v) => !v)}>
+        {raw ? t("jobDetail.hideRaw") : t("jobDetail.showRaw")}
+      </Button>
+      {raw && pre}
+    </div>
+  );
 }
 
 export default function JobDetailPage() {
@@ -386,7 +408,9 @@ export default function JobDetailPage() {
                                 <div>
                                   <h4 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">{t("jobDetail.output")}</h4>
                                   {run.stdout?.trim()
-                                    ? <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded-md bg-muted/40 p-3 font-mono text-xs">{run.stdout}</pre>
+                                    ? job.commandType === "patch_install"
+                                      ? <PatchOutput output={run.stdout} />
+                                      : <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded-md bg-muted/40 p-3 font-mono text-xs">{run.stdout}</pre>
                                     : <p className="text-sm text-muted-foreground">{t("jobDetail.noOutput")}</p>}
                                 </div>
                               </TableCell>

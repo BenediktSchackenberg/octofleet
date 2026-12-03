@@ -29,7 +29,7 @@ test('Linux updates: last search, reboot flag, search and install with confirmat
   await page.evaluate(() => localStorage.setItem('locale', 'en'));
   await page.reload({ waitUntil: 'domcontentloaded' });
 
-  await expect(page.getByText('Last update search:')).toBeVisible();
+  await expect(page.getByText('Last search by Octofleet:')).toBeVisible();
   await expect(page.getByText('With errors')).toBeVisible();
   await expect(page.getByText('via apt')).toBeVisible();
   await expect(page.getByText('Package updates (2)')).toBeVisible();

@@ -595,7 +595,8 @@ async def submit_job_result(instance_id: str, data: Dict[str, Any], db: asyncpg.
             if success and job and (job["name"] or "").startswith("Create VM:"):
                 await job_results.apply_vm_creation(conn, row["job_id"], stdout)
             if job and job["command_type"] == "patch_install":
-                await job_results.apply_patch_install(conn, job["command_data"], row["node_id"], success, stdout)
+                await job_results.apply_patch_install(conn, job["command_data"], row["node_id"], success, stdout,
+                                                      instance_id)
         except Exception:  # the result itself is stored; the agent does not send it again
             logger.exception("Processing the result of job instance %s failed", instance_id)
         if not success and job:

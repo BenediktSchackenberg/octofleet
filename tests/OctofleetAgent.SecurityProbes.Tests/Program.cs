@@ -1,5 +1,6 @@
 using System.Text;
 using OctofleetAgent.Service.Inventory;
+using OctofleetAgent.Service.Security;
 using Part = OctofleetAgent.Service.Inventory.SecurityProbes.Part;
 
 // The security inventory inside the agent (NativeSecurityProbes): the WMI and firmware values turned into
@@ -66,6 +67,30 @@ Assert(empty.Available && empty.Error == null && empty.Collections.Count == 0 &&
     "no AppLocker policy key: the empty policy, as the cmdlet answered on both test nodes (<AppLockerPolicy Version=\"1\" />)");
 var broken = SecurityProbes.AppLocker(new Part("<AppLockerPolicy>", ""), null);
 Assert(!broken.Available && broken.Error != null, "broken XML: an error, no exception");
+
+// --- Posture by value, not by localised command output (German Windows: netsh "EIN", account "Gast") ---
+object? Reg(Dictionary<string, object?> values, string key, string value) => values.TryGetValue($@"{key}\{value}", out var v) ? v : null;
+var localOn = new Dictionary<string, object?> { [$@"{PostureReads.FirewallLocalKey}\PublicProfile\EnableFirewall"] = 1 };
+Assert(PostureReads.FirewallEnabled((k, v) => Reg(localOn, k, v)) == true, "firewall on in one local profile: on");
+var policyOff = new Dictionary<string, object?>
+{
+    [$@"{PostureReads.FirewallLocalKey}\DomainProfile\EnableFirewall"] = 1,
+    [$@"{PostureReads.FirewallLocalKey}\StandardProfile\EnableFirewall"] = 1,
+    [$@"{PostureReads.FirewallLocalKey}\PublicProfile\EnableFirewall"] = 1,
+    [$@"{PostureReads.FirewallPolicyKey}\DomainProfile\EnableFirewall"] = 0,
+    [$@"{PostureReads.FirewallPolicyKey}\PrivateProfile\EnableFirewall"] = 0,
+    [$@"{PostureReads.FirewallPolicyKey}\PublicProfile\EnableFirewall"] = 0,
+};
+Assert(PostureReads.FirewallEnabled((k, v) => Reg(policyOff, k, v)) == false, "Group Policy turns every profile off: off (policy wins over local)");
+var allOff = new Dictionary<string, object?> { [$@"{PostureReads.FirewallLocalKey}\DomainProfile\EnableFirewall"] = 0, [$@"{PostureReads.FirewallLocalKey}\PublicProfile\EnableFirewall"] = "0" };
+Assert(PostureReads.FirewallEnabled((k, v) => Reg(allOff, k, v)) == false, "every readable profile off: off");
+Assert(PostureReads.FirewallEnabled((_, _) => null) == null, "nothing readable: unknown, not off");
+Assert(PostureReads.FirewallEnabled((k, _) => k.Contains("Policies") ? throw new UnauthorizedAccessException() : 1) == true, "an unreadable policy key costs only itself");
+Assert(PostureReads.FirewallEnabled((_, _) => "EIN") == null, "a text value (no number) is not taken as on");
+Assert(PostureReads.GuestEnabled(new (string?, bool?)[] { ("S-1-5-21-1-2-3-500", false), ("S-1-5-21-1-2-3-501", true) }) == false, "the guest account (RID 501, named Gast) disabled");
+Assert(PostureReads.GuestEnabled(new (string?, bool?)[] { ("S-1-5-21-1-2-3-501", false) }) == true, "the guest account enabled");
+Assert(PostureReads.GuestEnabled(new (string?, bool?)[] { ("S-1-5-21-1-2-3-5010", false), ("S-1-5-32-501", false), (null, false) }) == false, "RID 5010 or a non-account SID is not the guest; none: false");
+Assert(PostureReads.GuestEnabled(new (string?, bool?)[] { ("S-1-5-21-1-2-3-501", null) }) == null, "state unreadable: unknown");
 
 if (failures > 0) { Console.Error.WriteLine($"{failures} security probe check(s) failed."); return 1; }
 Console.WriteLine("All security probe checks passed.");

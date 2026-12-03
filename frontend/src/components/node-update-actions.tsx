@@ -18,7 +18,8 @@ import { formatTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
 import { runNodeJob, type NodeJobResult } from "@/lib/node-jobs";
 import { RebootChoice, useRebootChoice } from "@/components/reboot-choice";
-import type { RebootBehavior } from "@/lib/update-tables";
+import { updateName, type RebootBehavior } from "@/lib/update-tables";
+import { parsePatchResult, patchResultSentence } from "@/lib/patch-result";
 
 // How long the page waits for the agent. timeoutSeconds is the agent's limit, sent as the payload's
 // timeout (POST /jobs keeps the job's default of 300 s). Windows: the update search has its own
@@ -45,10 +46,14 @@ function tail(text?: string, lines = 4): string | undefined {
  * - Windows: the KB IDs in `selected`, or all of `allIds`.
  * The confirmation asks what happens when an update needs a reboot (no reboot, at a set time, in one
  * minute) - on both systems.
+ * Windows: "all" leaves out Defender signature updates (`allIds` does not hold them; Defender updates
+ * them itself several times a day) and says so; with a list older than 6 h (`staleSearch`) the agent
+ * searches first and installs then, in the same job (`search_first`); `updateIds` (Windows Update's
+ * IDs) let the agent tell an update a newer one replaced meanwhile.
  * `onChanged` reloads the node's data once the agent has answered.
  */
 export function UpdateActions({ os, nodeUuid, updateCount, packageManager, selected, allIds = [], rebootBehavior = {},
-  rebootPending = false, approvedIds, canApprove = false, onChanged }: {
+  rebootPending = false, approvedIds, canApprove = false, updateIds = {}, titles = {}, staleSearch = false, definitionCount = 0, onChanged }: {
   os: Os;
   nodeUuid: string | undefined;
   updateCount: number;
@@ -65,6 +70,14 @@ export function UpdateActions({ os, nodeUuid, updateCount, packageManager, selec
   approvedIds?: string[];
   /** The user may approve (packages:write): unapproved updates can be approved for this node only */
   canApprove?: boolean;
+  /** Windows: Windows Update's ID per KB (from the update search) */
+  updateIds?: Record<string, string>;
+  /** Windows: titles per key - updates without a KB ("UPDATE-...") are named by their title in texts */
+  titles?: Record<string, string>;
+  /** Windows: the update list is older than 6 h - the installation searches first */
+  staleSearch?: boolean;
+  /** Windows: Defender signature updates on the list, not part of "all" */
+  definitionCount?: number;
   onChanged: () => void | Promise<void>;
 }) {
   const { t } = useI18n();
@@ -84,13 +97,18 @@ export function UpdateActions({ os, nodeUuid, updateCount, packageManager, selec
     const by = (b: RebootBehavior) => ids.filter((id) => (rebootBehavior[id] ?? "unknown") === b);
     const always = by("always"), can = by("can"), unknown = by("unknown");
     const kind = always.length ? "needed" : can.length ? "maybe" : unknown.length ? "unknown" : "none";
-    const list = (kind === "needed" ? always : kind === "maybe" ? can : []).join(", ");
+    const list = (kind === "needed" ? always : kind === "maybe" ? can : []).map((id) => updateName(id, titles)).join(", ");
     return { kind, list, offer: rebootPending || kind !== "none" };
   }
 
   function installData(items: string[], timeout: number, approve = false): Record<string, unknown> {
     // No reboot choice shown (no update needs one, none pending): never reboot
-    const target = os === "linux" ? (items.length ? { packages: items } : { all: true }) : { kb_ids: items.length ? items : allIds };
+    const kbs = items.length ? items : allIds;
+    const target = os === "linux" ? (items.length ? { packages: items } : { all: true }) : {
+      kb_ids: kbs,
+      update_ids: Object.fromEntries(kbs.filter((kb) => updateIds[kb]).map((kb) => [kb, updateIds[kb]])),
+      ...(staleSearch ? { search_first: true } : {}),
+    };
     return { ...target, ...reboot.payload(rebootOutlook(items).offer), timeout, ...(approve ? { approveForNode: true } : {}) };
   }
 
@@ -104,17 +122,12 @@ export function UpdateActions({ os, nodeUuid, updateCount, packageManager, selec
     return { unapproved: ids.filter((id) => !approved.has(id)), approvedItems: ids.filter((id) => approved.has(id)) };
   }
 
-  /** The toast text of a finished Windows installation (the agent answers with JSON) */
-  function windowsSummary(output?: string): string | undefined {
-    try {
-      const r = JSON.parse(output || "") as { installed?: string[]; failed?: string[]; reboot_required?: boolean; search_after?: string };
-      return [
-        t("nodes.updates.windowsResult", { installed: (r.installed ?? []).join(", ") || "-", failed: (r.failed ?? []).join(", ") || "-" }),
-        r.reboot_required ? t(`nodes.updates.windowsReboot.${reboot.policy}`) : null,
-      ].filter(Boolean).join(" · ");
-    } catch {
-      return tail(output, 1);
-    }
+  /** The toast text of a finished Windows installation: one sentence from the agent's result object
+   *  (the output starts with the agent's header line); the last line of the output without one */
+  function windowsSummary(output?: string, fallback?: string): string | undefined {
+    const result = parsePatchResult(output);
+    if (!result) return tail(fallback ?? output, 1);
+    return patchResultSentence(result, t, t(`nodes.updates.windowsReboot.${reboot.policy}`), titles);
   }
 
   /** The toast of a finished Linux installation: what was really installed. The agent ends with
@@ -141,7 +154,7 @@ export function UpdateActions({ os, nodeUuid, updateCount, packageManager, selec
     try {
       result = await runNodeJob(nodeUuid, {
         name: kind === "scan" ? "Search for updates"
-          : items.length ? `Install updates: ${items.join(", ")}`.slice(0, 200) : "Install updates",
+          : items.length ? `Install updates: ${items.map((kb) => updateName(kb, titles)).join(", ")}`.slice(0, 200) : "Install updates",
         commandType: kind === "scan" ? "patch_scan" : "patch_install",
         commandData: kind === "scan" ? { timeout: limits.timeoutSeconds } : installData(items, limits.timeoutSeconds, approve),
       }, limits.waitMs);
@@ -152,13 +165,16 @@ export function UpdateActions({ os, nodeUuid, updateCount, packageManager, selec
     }
     if (result.status === "success" && kind === "install" && os === "linux") {
       linuxInstallToast(result.output);
+    } else if (result.status === "success" && kind === "install" && parsePatchResult(result.output)?.installed.length === 0) {
+      // Windows had installed or replaced all of them meanwhile: nothing to do, not an error
+      toast.info(t("nodes.updates.result.nothingNeeded"), { description: windowsSummary(result.output) });
     } else if (result.status === "success") {
       toast.success(t(kind === "scan" ? "nodes.updates.searchDone" : "nodes.updates.installDone"),
         { description: kind === "install" ? (os === "windows" ? windowsSummary(result.output) : tail(result.output, 2)) : undefined });
     } else if (result.status === "failed") {
       // one line per message (step, error, inventory) - they ran together without punctuation
       toast.error(t(kind === "scan" ? "nodes.updates.searchFailed" : "nodes.updates.installFailed"),
-        { description: <div className="whitespace-pre-line">{(os === "windows" && kind === "install" ? windowsSummary(result.detail) : tail(result.detail)) ?? ""}</div> });
+        { description: <div className="whitespace-pre-line">{(os === "windows" && kind === "install" ? windowsSummary(result.output, result.detail) : tail(result.detail)) ?? ""}</div> });
     } else if (result.status === "refused") {
       toast.error(t(kind === "scan" ? "nodes.updates.searchRefused" : "nodes.updates.installRefused"),
         { description: result.detail, duration: 15000 });
@@ -213,7 +229,7 @@ export function UpdateActions({ os, nodeUuid, updateCount, packageManager, selec
         {running === "scan" ? <><Loader2 className="animate-spin" aria-hidden="true" />{t("nodes.updates.searching")}</>
           : <><Search aria-hidden="true" />{t("nodes.updates.search")}</>}
       </Button>
-      <Button variant="outline" size="sm" disabled={!nodeUuid || running !== null || updateCount === 0}
+      <Button variant="outline" size="sm" disabled={!nodeUuid || running !== null || (updateCount === 0 && selected.length === 0)}
         onClick={() => setConfirming([...selected])}>
         {running === "install" ? <><Loader2 className="animate-spin" aria-hidden="true" />{t("nodes.updates.installing")}</>
           : <><Download aria-hidden="true" />{selected.length ? t("nodes.updates.installSelected", { count: selected.length })
@@ -227,7 +243,7 @@ export function UpdateActions({ os, nodeUuid, updateCount, packageManager, selec
             </DialogTitle>
             <DialogDescription>
               {os === "windows"
-                ? t("nodes.updates.installConfirmTextWindows", { count, updates: (confirming?.length ? confirming : allIds).join(", ") })
+                ? t("nodes.updates.installConfirmTextWindows", { count, updates: (confirming?.length ? confirming : allIds).map((kb) => updateName(kb, titles)).join(", ") })
                 : confirming?.length
                   ? t("nodes.updates.installSelectedConfirmText", { manager, packages: confirming.join(", ") })
                   : t("nodes.updates.installConfirmText", { count: updateCount, manager })}
@@ -241,13 +257,19 @@ export function UpdateActions({ os, nodeUuid, updateCount, packageManager, selec
               {os === "linux" && outlook.kind !== "unknown" && ` ${t("nodes.updates.rebootOutlook.estimated")}`}
             </p>
           </div>
+          {os === "windows" && (staleSearch || (!confirming?.length && definitionCount > 0)) && (
+            <div className="space-y-1 text-sm text-muted-foreground">
+              {staleSearch && <p className="text-amber-500">{t("nodes.updates.searchFirstNote")}</p>}
+              {!confirming?.length && definitionCount > 0 && <p>{t("nodes.updates.definitionsLeftOut", { count: definitionCount })}</p>}
+            </div>
+          )}
           <RebootChoice choice={reboot} offer={outlook.offer} windows={os === "windows"} />
           {/* Not approved yet: approve for this node (who may approve), else only the approved ones */}
           {mustApprove && (
             <div className="space-y-1 text-sm" role="note">
               <p className="text-amber-500">
                 {t("nodes.updates.approval.notApproved", { count: approval.unapproved.length,
-                  items: approval.unapproved.slice(0, 20).join(", ") + (approval.unapproved.length > 20 ? ", ..." : "") })}
+                  items: approval.unapproved.slice(0, 20).map((kb) => updateName(kb, titles)).join(", ") + (approval.unapproved.length > 20 ? ", ..." : "") })}
               </p>
               <p className="text-muted-foreground">
                 {canApprove ? t("nodes.updates.approval.approveNote")

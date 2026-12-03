@@ -298,7 +298,9 @@ CREATE TABLE public.hotfixes_current (
     description text,
     installed_on date,
     updated_at timestamp with time zone DEFAULT now(),
-    installed_by character varying(255)
+    installed_by character varying(255),
+    title text,
+    kind text
 );
 CREATE TABLE public.job_assignments (
     id integer NOT NULL,

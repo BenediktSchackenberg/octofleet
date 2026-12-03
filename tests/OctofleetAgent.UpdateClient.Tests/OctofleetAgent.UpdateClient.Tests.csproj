@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- Plain net8.0: the update client rules read through IUpdateClientSource, so this runs anywhere. -->
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Compile only the rules (and the registry value helpers they use): never read a real registry or COM. -->
+    <Compile Include="../../src/OctofleetAgent.Service/Inventory/UpdateClientConfig.cs" Link="UpdateClientConfig.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/Inventory/LapsPolicy.cs" Link="LapsPolicy.cs" />
+  </ItemGroup>
+</Project>

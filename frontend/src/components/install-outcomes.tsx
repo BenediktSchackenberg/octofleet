@@ -1,0 +1,94 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { apiClient } from "@/lib/api-client";
+import { formatDate, formatDateTime } from "@/lib/format";
+import { useI18n } from "@/lib/i18n-context";
+import { UPDATE_COLS, isKblessKey } from "@/lib/update-tables";
+
+export interface InstallOutcome {
+  kb_id: string;
+  outcome: "installed" | "failed" | "already_installed" | "replaced" | "not_offered";
+  replaced_by: string | null;
+  installed_at: string | null;
+  hresult: string | null;
+  hint: string | null;
+  /** The update's title from the patch catalog (shown for updates without a KB) */
+  title?: string | null;
+  recorded_at: string;
+  job_id: string | null;
+}
+
+const PAGE = 20;
+
+/**
+ * What the node's update installations from Octofleet did per KB (GET /patches/install-outcomes):
+ * installed, failed (with Windows' code and hint), already installed (Windows had installed it
+ * before the job ran), replaced (by a newer update), no longer offered. The Windows Update history
+ * has no entry for the last three. Nothing is shown before the first installation.
+ */
+export function InstallOutcomes({ nodeId, refreshKey = 0 }: { nodeId: string; refreshKey?: number }) {
+  const { t } = useI18n();
+  const [data, setData] = useState<{ total: number; outcomes: InstallOutcome[] } | null>(null);
+  const [limit, setLimit] = useState(PAGE);
+  useEffect(() => {
+    apiClient.get<{ total: number; outcomes: InstallOutcome[] }>(
+      `/patches/install-outcomes/${encodeURIComponent(nodeId)}?limit=${limit}`, { showErrorToast: false })
+      .then((res) => setData(res ?? null))
+      .catch(() => setData(null));
+  }, [nodeId, refreshKey, limit]);
+  if (!data || data.total === 0) return null;
+  const word = (o: InstallOutcome) => {
+    if (o.outcome === "replaced") return o.replaced_by ? t("installOutcomes.replacedBy", { kb: o.replaced_by }) : t("installOutcomes.outcome.replaced");
+    if (o.outcome === "already_installed" && o.installed_at) return t("installOutcomes.alreadyOn", { date: formatDate(o.installed_at) });
+    return t(`installOutcomes.outcome.${o.outcome}`);
+  };
+  return (
+    <div data-testid="install-outcomes">
+      <h3 className="mt-10 mb-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+        {t("installOutcomes.title", { count: data.total })}
+      </h3>
+      <Table className="table-fixed">
+        <TableHeader>
+          <TableRow>
+            <TableHead className={UPDATE_COLS.select} />
+            <TableHead className={UPDATE_COLS.kb}>KB{/* i18n-ignore */}</TableHead>
+            <TableHead>{t("installOutcomes.result")}</TableHead>
+            <TableHead className="w-52">{t("installOutcomes.when")}</TableHead>
+            <TableHead className="w-28">{t("installOutcomes.job")}</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {data.outcomes.map((o, i) => (
+            <TableRow key={`${o.kb_id}-${o.recorded_at}-${i}`}>
+              <TableCell />
+              <TableCell className="font-mono text-xs">
+                {isKblessKey(o.kb_id) ? <span data-testid="kb-none" className="text-muted-foreground" title={o.kb_id}>-</span> : o.kb_id}
+              </TableCell>
+              <TableCell className="truncate" title={o.hint ?? undefined}>
+                {isKblessKey(o.kb_id) && <span className="mr-2">{o.title || o.kb_id}</span>}
+                <span className={o.outcome === "failed" ? "text-red-500" : o.outcome === "installed" ? "" : "text-muted-foreground"}>
+                  {word(o)}
+                </span>
+                {o.outcome === "failed" && o.hresult && <span className="ml-2 font-mono text-xs text-muted-foreground">{o.hresult}</span>}
+                {o.outcome === "failed" && o.hint && <span className="ml-2 text-xs text-muted-foreground">{o.hint}</span>}
+              </TableCell>
+              <TableCell className="whitespace-nowrap text-muted-foreground">{formatDateTime(o.recorded_at)}</TableCell>
+              <TableCell>
+                {o.job_id ? <Link className="text-primary hover:underline" href={`/jobs/${o.job_id}`}>{t("installOutcomes.openJob")}</Link> : "-"}
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+      {data.total > data.outcomes.length && limit < 200 && (
+        <Button variant="link" size="sm" className="mt-2 px-0" onClick={() => setLimit((l) => Math.min(200, l + PAGE * 5))}>
+          {t("installOutcomes.more", { shown: data.outcomes.length, total: data.total })}
+        </Button>
+      )}
+    </div>
+  );
+}

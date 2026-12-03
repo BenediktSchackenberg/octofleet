@@ -14,6 +14,7 @@ import agent_wait
 import linux_rules
 import node_reboot
 import patch_approval
+import patch_outcomes
 from auth import require_permission, require_user_permission
 from dependencies import get_pool, sanitize_for_postgres
 
@@ -179,6 +180,12 @@ async def migrate_deployment_result_nodes(conn) -> dict | None:
     return result
 
 
+DRIVER_SEVERITY_REPAIR = """
+    UPDATE patch_catalog SET severity = NULL WHERE category = 'driver' AND severity IS NOT NULL;
+    UPDATE node_available_updates SET severity = NULL WHERE category = 'driver' AND severity IS NOT NULL;
+"""
+
+
 async def ensure_schema(pool) -> None:
     """Tables added after the initial schema (existing installations)."""
     async with pool.acquire() as conn:
@@ -187,6 +194,11 @@ async def ensure_schema(pool) -> None:
         # whether Windows waits for a reboot (scan), whether an update needs one (never/always/can)
         await conn.execute("ALTER TABLE node_patch_scans ADD COLUMN IF NOT EXISTS reboot_pending BOOLEAN")
         await conn.execute("ALTER TABLE node_available_updates ADD COLUMN IF NOT EXISTS reboot_behavior TEXT")
+        # the update's UpdateID: the agent finds an update that a newer one replaced by it (patch_install update_ids)
+        await conn.execute("ALTER TABLE node_available_updates ADD COLUMN IF NOT EXISTS update_id TEXT")
+        await patch_outcomes.ensure_schema(conn)
+        # drivers have no MSRC severity: older agents and the scan import stored the default "moderate"
+        await conn.execute(DRIVER_SEVERITY_REPAIR)
         # 'not_required' entries; counts per patch and status (catalog list, compliance)
         await conn.execute(ENTRY_STATUS_CHECK_DDL)
         await conn.execute(
@@ -336,7 +348,7 @@ async def import_patches(data: dict):
                     INSERT INTO patch_catalog (kb_id, title, description, severity, category)
                     VALUES ($1,$2,$3,$4,$5) RETURNING id
                 """, p.get("kb_id"), p.get("title",""), p.get("description"),
-                    p.get("severity","moderate"), p.get("category","security"))
+                    patch_severity(p), patch_category(p))
                 patch_id = row["id"]
                 imported += 1
             reported_ids.append(patch_id)
@@ -370,14 +382,42 @@ async def import_patches(data: dict):
         for p in patches:
             await conn.execute("""
                 INSERT INTO node_available_updates (node_id, kb_id, title, severity, category, source,
-                                                    is_reboot_required, reboot_behavior)
-                VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8)
+                                                    is_reboot_required, reboot_behavior, update_id)
+                VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9)
             """, node_uuid, p.get("kb_id"), p.get("title", ""),
-                p.get("severity", "moderate"), p.get("category", "security"), source,
-                reboot_behavior(p) == "always", reboot_behavior(p))
+                patch_severity(p), patch_category(p), source,
+                reboot_behavior(p) == "always", reboot_behavior(p), update_id(p))
         if scan is not None:
             await record_scan(conn, node_uuid, scan, len(patches))
     return {"imported": imported, "total": len(patches), "resolved": resolved}
+
+
+PATCH_SEVERITIES = ("critical", "important", "moderate", "low")
+PATCH_CATEGORIES = ("security", "feature", "driver")
+
+
+def patch_category(patch: dict) -> str:
+    """driver / feature / security as the agent classifies the update; anything else (or nothing, from
+    the catalog import) is "security" as before - patch_catalog accepts only these three"""
+    value = patch.get("category")
+    return value if value in PATCH_CATEGORIES else "security"
+
+
+def patch_severity(patch: dict):
+    """The MSRC severity the agent reports, None when it reports none (agents from 0.9.51) or an unknown
+    value. Drivers never have one: older agents sent "moderate" as their default for every update without
+    a severity, so a driver's severity is always dropped - none is made up."""
+    value = patch.get("severity")
+    value = value.strip().lower() if isinstance(value, str) else None
+    if patch_category(patch) == "driver":
+        return None
+    return value if value in PATCH_SEVERITIES else None
+
+
+def update_id(patch: dict):
+    """The update's Windows Update ID as the agent reports it (a GUID), None otherwise"""
+    value = patch.get("update_id")
+    return value if isinstance(value, str) and re.fullmatch(r"[0-9A-Fa-f-]{8,64}", value) else None
 
 
 def reboot_behavior(patch: dict):
@@ -436,11 +476,11 @@ async def get_node_approval(node_id: str):
 async def get_available_updates(node_id: str):
     """The updates the node's last successful update search found (node_id or UUID), newest first.
     `definition` marks Microsoft Defender signature updates, `approved` an update the patch catalog
-    approves (Operate -> Patches)."""
+    approves (Operate -> Patches); `update_id` is Windows Update's ID (null from agents before 0.9.50)."""
     async with get_pool().acquire() as conn:
         rows = await conn.fetch("""
             SELECT u.kb_id, u.title, u.severity, u.category, u.source, u.is_reboot_required, u.reboot_behavior,
-                   u.discovered_at,
+                   u.discovered_at, u.update_id,
                    EXISTS (SELECT 1 FROM patch_catalog c WHERE c.kb_id = u.kb_id AND c.is_approved
                                                          AND NOT COALESCE(c.is_excluded, false)) AS approved
             FROM node_available_updates u JOIN nodes n ON n.id = u.node_id
@@ -452,6 +492,33 @@ async def get_available_updates(node_id: str):
         "is_reboot_required": bool(r["is_reboot_required"]),
         "discovered_at": r["discovered_at"].isoformat() if r["discovered_at"] else None,
         "definition": is_definition_update(r["kb_id"], r["title"]),
+    } for r in rows]}
+
+
+@router.get("/api/v1/patches/install-outcomes/{node_id}", dependencies=[Depends(require_user_permission("packages:read"))])
+async def get_install_outcomes(node_id: str, limit: int = 50, offset: int = 0):
+    """What the node's update installations from Octofleet did per KB, newest first (node_id or UUID):
+    `outcome` installed / failed / already_installed / replaced (`replaced_by`) / not_offered, the
+    `installed_at` Windows reported for an earlier installation, `hresult`/`hint` of a failure, and the
+    job instance, `title` from the patch catalog (names updates without a KB). `limit` 1-200, `offset` >= 0; 404 for an unknown node."""
+    if not 1 <= limit <= 200 or offset < 0:
+        raise HTTPException(status_code=422, detail="limit: 1-200, offset: >= 0")
+    async with get_pool().acquire() as conn:
+        node = await conn.fetchval("SELECT id FROM nodes WHERE node_id = $1 OR id::text = $1 LIMIT 1", node_id)
+        if node is None:
+            raise HTTPException(status_code=404, detail="Node not found")
+        total = await conn.fetchval("SELECT COUNT(*) FROM patch_install_outcomes WHERE node_id = $1", node)
+        rows = await conn.fetch("""
+            SELECT o.kb_id, o.outcome, o.replaced_by, o.installed_at, o.hresult, o.hint, o.recorded_at,
+                   o.instance_id::text AS instance_id, ji.job_id::text AS job_id, pc.title
+            FROM patch_install_outcomes o LEFT JOIN job_instances ji ON ji.id = o.instance_id
+            LEFT JOIN LATERAL (SELECT c.title FROM patch_catalog c WHERE c.kb_id = o.kb_id LIMIT 1) pc ON TRUE
+            WHERE o.node_id = $1 ORDER BY o.id DESC LIMIT $2 OFFSET $3
+        """, node, limit, offset)
+    return {"total": total, "outcomes": [{
+        **dict(r),
+        "installed_at": r["installed_at"].isoformat() if r["installed_at"] else None,
+        "recorded_at": r["recorded_at"].isoformat(),
     } for r in rows]}
 
 
@@ -869,7 +936,7 @@ async def get_pending_patches(node_id: str):
             JOIN patch_catalog pc ON pc.id = pdr.patch_id
             WHERE pdr.node_id = (SELECT n.id FROM nodes n WHERE n.node_id = $1 OR n.id::text = $1 LIMIT 1)
               AND pdr.status='pending' AND pd.status='in_progress'
-            ORDER BY pc.severity DESC
+            ORDER BY pc.severity DESC NULLS LAST
         """, node_id)
         return [dict(r) for r in rows]
 
@@ -1467,6 +1534,25 @@ async def _create_node_job(conn, node_uuid: str, name: str, command_type: str, d
     return str(job_id)
 
 
+# An update list older than this may be out of date (Windows installs and replaces updates by itself):
+# an installation then searches first (patch_install "search_first"). The node page says so too.
+STALE_SEARCH = timedelta(hours=6)
+
+
+def search_is_stale(searched_at, now: datetime) -> bool:
+    """Whether the last update search (ISO string or datetime; None = never) is older than STALE_SEARCH"""
+    if searched_at is None:
+        return True
+    if isinstance(searched_at, str):
+        try:
+            searched_at = datetime.fromisoformat(searched_at.replace("Z", "+00:00"))
+        except ValueError:
+            return True
+    if searched_at.tzinfo is None:
+        searched_at = searched_at.replace(tzinfo=timezone.utc)
+    return now - searched_at > STALE_SEARCH
+
+
 def _node_ids(data: dict) -> list:
     ids = data.get("node_ids")
     if not isinstance(ids, list) or not ids or not all(isinstance(i, str) for i in ids):
@@ -1573,7 +1659,7 @@ async def fleet_install(data: dict, request: Request):
                     conn, node_uuid, "Install approved updates", "patch_install", payload, username)})
                 continue
             available = await conn.fetch("""
-                SELECT u.kb_id, u.title FROM node_available_updates u
+                SELECT u.kb_id, u.title, u.update_id FROM node_available_updates u
                  WHERE u.node_id = $1::uuid AND u.kb_id IS NOT NULL""", node_uuid)
             wanted = [r for r in available if include_definitions or not is_definition_update(r["kb_id"], r["title"])]
             # the shared approval check (patch_approval): only approved KBs go into the payload
@@ -1582,7 +1668,10 @@ async def fleet_install(data: dict, request: Request):
             if not kb_ids:
                 skipped.append({"node": node_uuid, "reason": "not_approved" if wanted else "no pending updates"})
                 continue
-            payload = {"kb_ids": kb_ids, "timeout": 1800, **reboot}
+            payload = {"kb_ids": kb_ids, "timeout": 1800, **reboot,
+                       "update_ids": {r["kb_id"]: r["update_id"] for r in wanted if r["kb_id"] in kb_ids and r["update_id"]}}
+            if search_is_stale(row["last_search"]["at"], datetime.now(timezone.utc)):
+                payload["search_first"] = True
             jobs.append({"node": node_uuid, "job_id": await _create_node_job(
                 conn, node_uuid, "Install updates", "patch_install", payload, username)})
     return {"jobs": jobs, "skipped": skipped}

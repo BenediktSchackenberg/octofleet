@@ -9,10 +9,13 @@ import asyncpg
 from fastapi import APIRouter, Depends, Request
 
 import agent_installation
+import hotfix_dates
+
 import linux_rules
 import linux_updates
 import security_hardening
 import vulnerability_cache
+import wu_policy_catalog
 from alerting import update_node_health
 from app.db.nodes import os_build_from, update_dynamic_device_groupships, upsert_node
 from auth import require_permission, require_user_permission
@@ -209,8 +212,42 @@ async def get_hotfixes(node_id: str, db: asyncpg.Pool = Depends(get_db)):
     async with db.acquire() as conn:
         node = await conn.fetchrow("SELECT id FROM nodes WHERE node_id = $1 OR id::text = $1", node_id)
         if not node: raise not_found("Node", node_id)
-        hotfix_rows = await conn.fetch('SELECT kb_id as "hotfixId", description, installed_on as "installedOn", installed_by as "installedBy" FROM hotfixes_current WHERE node_id = $1 ORDER BY installed_on DESC', node['id'])
-        update_rows = await conn.fetch('SELECT split_part(update_id, chr(64), 1) as "updateId", kb_id as "kbId", title, description, installed_on as "installedOn", operation, result_code as "resultCode", support_url as "supportUrl", categories FROM update_history WHERE node_id = $1 ORDER BY installed_on DESC', node['id'])
+        # The title of a hotfix (Win32_QuickFixEngineering has only "Update" / "Security Update"): this
+        # node's Windows Update history for the same KB, else the name of its servicing package the agent
+        # read (servicing stack, enablement package), else any node's history (a KB installed with a
+        # cumulative update or offline has no history entry here, but often on another node), else the
+        # patch catalog; null when none knows it. Each fallback is one index lookup (idx_update_history_kb,
+        # idx_patch_catalog_kb), only for hotfixes without a title on this node. `kind` from the package.
+        hotfix_rows = await conn.fetch("""
+            SELECT h.kb_id AS "hotfixId", h.description, h.installed_on AS "installedOn", h.installed_by AS "installedBy",
+                   h.kind,
+                   COALESCE(t.title, h.title,
+                     (SELECT u.title FROM update_history u
+                      WHERE u.kb_id = h.kb_id AND u.title IS NOT NULL AND u.title <> '' LIMIT 1),
+                     (SELECT c.title FROM patch_catalog c
+                      WHERE c.kb_id = h.kb_id AND c.title IS NOT NULL AND c.title <> '' LIMIT 1)) AS title
+            FROM hotfixes_current h
+            LEFT JOIN LATERAL (
+                SELECT u.title FROM update_history u
+                WHERE u.node_id = h.node_id AND u.kb_id = h.kb_id AND u.title IS NOT NULL AND u.title <> ''
+                ORDER BY u.installed_on DESC NULLS LAST LIMIT 1) t ON true
+            WHERE h.node_id = $1 ORDER BY h.installed_on DESC NULLS LAST, h.kb_id
+        """, node['id'])
+        # The history has no classification for most entries (drivers come with no category at all):
+        # an entry the agent listed as available before carries the catalog's category (driver,
+        # feature) by its key ("UPDATE-" and the first 8 characters of its update ID, or its KB)
+        update_rows = await conn.fetch("""
+            SELECT split_part(u.update_id, chr(64), 1) AS "updateId", u.kb_id AS "kbId", u.title, u.description,
+                   u.installed_on AS "installedOn", u.operation, u.result_code AS "resultCode",
+                   u.support_url AS "supportUrl", u.categories, c.category
+            FROM update_history u
+            LEFT JOIN LATERAL (
+                SELECT pc.category FROM patch_catalog pc
+                WHERE pc.kb_id = COALESCE(u.kb_id, 'UPDATE-' || left(split_part(u.update_id, chr(64), 1), 8))
+                  AND pc.category IN ('driver', 'feature')
+                LIMIT 1) c ON true
+            WHERE u.node_id = $1 ORDER BY u.installed_on DESC
+        """, node['id'])
         
         update_history = []
         for row in update_rows:
@@ -270,6 +307,17 @@ async def get_security(node_id: str, db: asyncpg.Pool = Depends(get_db)):
             "secureBootIssues": secure_boot_issues(row["secure_boot"], section("secure_boot_certs")),
             "updatedAt": row["updated_at"].isoformat() if row["updated_at"] else None,
         }}
+
+@router.get("/update-client/{node_id}", dependencies=_auth)
+async def get_update_client(node_id: str, db: asyncpg.Pool = Depends(get_db)):
+    """How the node's Windows Update client is configured (the Updates tab's *Update client* section): where it
+    searches, warnings, every policy value with its Group Policy / CSP name, meaning and origin, the state.
+    `available: false` with `requiredAgent` when the agent does not report it yet (wu_policy_catalog)."""
+    async with db.acquire() as conn:
+        node = await conn.fetchrow("SELECT id, os_name, os_build FROM nodes WHERE node_id = $1 OR id::text = $1", node_id)
+        if not node: raise not_found("Node", node_id)
+        stored = await conn.fetchval("SELECT update_client FROM security_current WHERE node_id = $1", node["id"])
+    return {"data": wu_policy_catalog.translate(json.loads(stored) if stored else None, node["os_name"], node["os_build"])}
 
 @router.get("/network/{node_id}", dependencies=_auth)
 async def get_network(node_id: str, db: asyncpg.Pool = Depends(get_db)):
@@ -372,6 +420,9 @@ async def submit_software(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_d
         await vulnerability_cache.mark_software_change(conn, uuid, before, await vulnerability_cache.software_state(conn, uuid))
     return {"status": "ok", "node_id": str(uuid), "type": "software", "count": len(programs)}
 
+# Kinds of an installed KB the Windows agent reads from its servicing package
+HOTFIX_KINDS = ("servicingStack", "enablement", "cumulative", "dotnet")
+
 @router.post("/hotfixes", dependencies=[Depends(require_permission("inventory:write"))])
 async def submit_hotfixes(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db)):
     """Submit hotfix inventory"""
@@ -387,7 +438,10 @@ async def submit_hotfixes(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_d
             if isinstance(hf, dict):
                 kb_id = hf.get("kbId") or hf.get("hotfixId") or ""
                 if not kb_id: continue
-                await conn.execute("INSERT INTO hotfixes_current (node_id, kb_id, description, installed_on, installed_by, updated_at) VALUES ($1, $2, $3, $4, $5, NOW()) ON CONFLICT (node_id, kb_id) DO UPDATE SET description = EXCLUDED.description, installed_on = EXCLUDED.installed_on, installed_by = EXCLUDED.installed_by, updated_at = NOW()", uuid, kb_id, hf.get("description"), parse_datetime(hf.get("installedOn")), hf.get("installedBy"))
+                # title/kind: from the KB's servicing package (agent 0.9.52+), e.g. "Servicing Stack 10.0.26100.9971"
+                title = hf.get("title") if isinstance(hf.get("title"), str) and hf.get("title").strip() else None
+                kind = hf.get("kind") if hf.get("kind") in HOTFIX_KINDS else None
+                await conn.execute("INSERT INTO hotfixes_current (node_id, kb_id, description, installed_on, installed_by, title, kind, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, NOW()) ON CONFLICT (node_id, kb_id) DO UPDATE SET description = EXCLUDED.description, installed_on = EXCLUDED.installed_on, installed_by = EXCLUDED.installed_by, title = EXCLUDED.title, kind = EXCLUDED.kind, updated_at = NOW()", uuid, kb_id, hf.get("description"), hotfix_dates.installed_on(hf.get("installedOn")), hf.get("installedBy"), title[:300] if title else None, kind)
             elif isinstance(hf, str) and hf:
                 await conn.execute("INSERT INTO hotfixes_current (node_id, kb_id, description, installed_on, installed_by, updated_at) VALUES ($1, $2, $3, $4, $5, NOW()) ON CONFLICT (node_id, kb_id) DO UPDATE SET updated_at = NOW()", uuid, hf, None, None, None)
         await conn.execute("DELETE FROM update_history WHERE node_id = $1", uuid)
@@ -452,19 +506,48 @@ def _dict(value):
 LINUX_SECURITY_KEYS = ("ssh", "sudoUsers", "loginUsers", "mandatoryAccessControl")
 
 
+HISTORY_KB_INDEX = "idx_update_history_kb"
+
+
+async def ensure_indexes(pool: asyncpg.Pool) -> None:
+    """The Updates tab's title lookup by KB over all nodes' history, built in the background after
+    startup without blocking the agents' writes (CONCURRENTLY; an index left invalid by an
+    interrupted build is dropped and built again). Until then the lookup works, only slower."""
+    try:
+        async with pool.acquire() as conn:
+            await conn.execute("SET max_parallel_maintenance_workers = 0")
+            valid = await conn.fetchval(
+                "SELECT i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname = $1",
+                HISTORY_KB_INDEX)
+            if valid:
+                return
+            if valid is False:
+                await conn.execute(f"DROP INDEX CONCURRENTLY IF EXISTS {HISTORY_KB_INDEX}")
+            await conn.execute(f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {HISTORY_KB_INDEX} "
+                               "ON update_history (kb_id) WHERE kb_id IS NOT NULL")
+    except Exception as exc:  # pragma: no cover - the lookup works without it, only slower
+        logging.getLogger(__name__).error("inventory: creating %s failed: %s", HISTORY_KB_INDEX, exc)
+
+
 async def ensure_schema(pool: asyncpg.Pool) -> None:
     """Columns added after the initial schema (existing installations)."""
     async with pool.acquire() as conn:
         async with conn.transaction():
             await conn.execute("ALTER TABLE security_current ADD COLUMN IF NOT EXISTS linux jsonb")
-            for column in ("app_control", "applocker", "vbs", "audit", "secure_boot_certs", "laps"):
+            for column in ("app_control", "applocker", "vbs", "audit", "secure_boot_certs", "laps", "update_client"):
                 await conn.execute(f"ALTER TABLE security_current ADD COLUMN IF NOT EXISTS {column} jsonb")
             # 'x86' for 32-bit Windows programs (remediation: winget --architecture x86)
             await conn.execute("ALTER TABLE software_current ADD COLUMN IF NOT EXISTS architecture text")
             # how the Windows agent was installed (MSI or script) and what deploys it (agent_installation.py)
             await conn.execute("ALTER TABLE system_current ADD COLUMN IF NOT EXISTS agent_installation jsonb")
+            # the name and kind of an installed KB from its servicing package (Windows agent 0.9.52+)
+            await conn.execute("ALTER TABLE hotfixes_current ADD COLUMN IF NOT EXISTS title text")
+            await conn.execute("ALTER TABLE hotfixes_current ADD COLUMN IF NOT EXISTS kind text")
+
             await linux_updates.ensure_schema(conn)
             await linux_rules.ensure_schema(conn)
+            # hotfix dates stored with month and day swapped by agents before 0.9.50
+            await hotfix_dates.repair(conn)
             browser_pk = await conn.fetchval("""
                 SELECT pg_get_constraintdef(oid) FROM pg_constraint
                 WHERE conrelid = 'browser_current'::regclass AND contype = 'p'
@@ -494,15 +577,16 @@ async def store_security(db: asyncpg.Pool, node_id_str: str, hostname: str, sec:
         await conn.execute("""
             INSERT INTO security_current (node_id, antivirus, defender, firewall, tpm, uac, uac_enabled, bitlocker,
                                           secure_boot, local_admins, linux, app_control, applocker, vbs, audit,
-                                          secure_boot_certs, laps, updated_at)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, NOW())
+                                          secure_boot_certs, laps, update_client, updated_at)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, NOW())
             ON CONFLICT (node_id) DO UPDATE SET
                 antivirus = EXCLUDED.antivirus, defender = EXCLUDED.defender, firewall = EXCLUDED.firewall,
                 tpm = EXCLUDED.tpm, uac = EXCLUDED.uac, uac_enabled = EXCLUDED.uac_enabled,
                 bitlocker = EXCLUDED.bitlocker, secure_boot = EXCLUDED.secure_boot,
                 local_admins = EXCLUDED.local_admins, linux = EXCLUDED.linux, app_control = EXCLUDED.app_control,
                 applocker = EXCLUDED.applocker, vbs = EXCLUDED.vbs, audit = EXCLUDED.audit,
-                secure_boot_certs = EXCLUDED.secure_boot_certs, laps = EXCLUDED.laps, updated_at = NOW()
+                secure_boot_certs = EXCLUDED.secure_boot_certs, laps = EXCLUDED.laps,
+                update_client = EXCLUDED.update_client, updated_at = NOW()
         """, uuid, as_json(antivirus), as_json(antivirus.get("windowsDefender")), as_json(sec.get("firewall")),
             as_json(sec.get("tpm")), as_json(uac or None), uac.get("enabled") if uac else None,
             as_json(sec.get("bitlocker")), secure_boot.get("enabled") if secure_boot else None,
@@ -510,7 +594,7 @@ async def store_security(db: asyncpg.Pool, node_id_str: str, hostname: str, sec:
             as_json(security_hardening.applocker(sec)), as_json(security_hardening.vbs(sec)),
             as_json(security_hardening.audit(sec)),
             as_json(_dict(secure_boot.get("certificates")) or None) if secure_boot else None,
-            as_json(security_hardening.laps(sec)))
+            as_json(security_hardening.laps(sec)), as_json(wu_policy_catalog.normalize(sec)))
     return uuid
 
 
@@ -714,7 +798,7 @@ async def submit_full(request: Request, data: Dict[str, Any], db: asyncpg.Pool =
     # Security, network and browser are stored on their own: a problem in one section must not fail
     # the whole push (the agent would then report nothing at all)
     sections = (
-        ("security", store_security, ("antivirus", "firewall", "tpm", "uac", "bitlocker", "localAdmins", "secureBoot", "deviceGuard", "appControl", "appLocker", "laps", *LINUX_SECURITY_KEYS)),
+        ("security", store_security, ("antivirus", "firewall", "tpm", "uac", "bitlocker", "localAdmins", "secureBoot", "deviceGuard", "appControl", "appLocker", "laps", "updateClient", *LINUX_SECURITY_KEYS)),
         ("network", store_network, ("networkInterfaces", "connections", "openPorts", "interfaces")),
         ("browser", store_browser, ("users",)),
     )
