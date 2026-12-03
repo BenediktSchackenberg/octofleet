@@ -32,6 +32,8 @@ Each release also has `OctofleetAgent-vX.Y.Z.msi`: a Windows Installer package t
 msiexec /i OctofleetAgent-v0.8.2.msi SERVER_URL=https://octofleet.example.com API_KEY=<agent key> /qn /l*v C:\Windows\Temp\octofleet-install.log
 ```
 
+The MSI has no setup dialog: installed without `SERVER_URL` and `API_KEY` (a double-click) it writes no configuration and the agent connects to no server - always pass the properties. The 0.9.x MSIs (up to 0.9.2) fail with 1603 on a Windows without .NET 3.5 (Windows 11 and Server 2025 as delivered); see [installer/README.md](../installer/README.md) for the workaround.
+
 Optional: `DISPLAY_NAME`, `PUSH_INTERVAL` (minutes), `SCREEN_HELPER=1` (the screen helper is off by default). Upgrades (install the new MSI), repair (`msiexec /fa`) and uninstall (`msiexec /x`) keep `C:\ProgramData\Octofleet\service-config.json`; properties passed to `msiexec` replace only their own values. The MSI installs over a script install without re-enrolment. An agent installed by the MSI does **not** update itself: deploy the new MSI. Properties, return codes and step-by-step examples for **Intune** (LOB or Win32 app with product code detection), **ConfigMgr** and **GPO** (transform with the properties): [installer/README.md](../installer/README.md).
 
 ### Manual Install

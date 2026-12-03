@@ -130,13 +130,18 @@
                   Return="check"
                   HideTarget="yes" />
 
-    <SetProperty Id="WriteConfigFile"
-                 Value="SERVER_URL=[SERVER_URL];API_KEY=[API_KEY];DISPLAY_NAME=[DISPLAY_NAME];PUSH_INTERVAL=[PUSH_INTERVAL];CONFIGDIR=[CONFIGDIR]"
-                 Before="WriteConfigFile"
-                 Sequence="execute"
-                 Condition="NOT REMOVE~=&quot;ALL&quot;" />
+    <!-- Immediate: hands the properties to WriteConfigFile as CustomActionData, built with DTF's class so a
+         value with ";" (e.g. DISPLAY_NAME="Berlin; room 2") stays whole - a SetProperty template does not
+         escape it and the rest of the value was lost. WriteConfigFile's data is hidden (HideTarget, and the
+         property is in MsiHiddenProperties), so the key is not logged. -->
+    <CustomAction Id="PrepareWriteConfigFile"
+                  BinaryRef="CustomActionsDll"
+                  DllEntry="PrepareWriteConfigFile"
+                  Execute="immediate"
+                  Return="check" />
 
     <InstallExecuteSequence>
+      <Custom Action="PrepareWriteConfigFile" Before="WriteConfigFile" Condition="NOT REMOVE~=&quot;ALL&quot;" />
       <Custom Action="WriteConfigFile" Before="StartServices" Condition="NOT REMOVE~=&quot;ALL&quot;" />
     </InstallExecuteSequence>
   </Fragment>
