@@ -15,8 +15,9 @@ public static class PatchInstaller
 
     public static async Task<PatchInstallResult> InstallPatchesAsync(
         List<string> kbIds, string rebootPolicy, string? rebootScheduleTime,
-        ILogger logger, CancellationToken ct)
+        ILogger logger, CancellationToken ct, IReadOnlyDictionary<string, string>? updateIds = null)
     {
+        updateIds ??= new Dictionary<string, string>();
         logger.LogInformation("PatchInstaller: Installing {Count} patches: {KBs}", kbIds.Count, string.Join(", ", kbIds));
 
         var result = new PatchInstallResult();
@@ -56,12 +57,16 @@ public static class PatchInstaller
                 dynamic toDownload = Activator.CreateInstance(updateCollType!)!;
                 dynamic toInstall = Activator.CreateInstance(updateCollType!)!;
 
-                var matched = new Dictionary<string, string>(); // kb -> title
-                foreach (dynamic update in searchResult.Updates)
+                var matched = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); // kb -> title
+                var offered = new List<KnownUpdate>();
+                foreach (object updateObject in searchResult.Updates)
                 {
-                    string title = update.Title?.ToString() ?? "";
-                    string? kb = UpdateKey(update);
-                    if (kb != null && kbSet.Contains(kb))
+                    dynamic update = updateObject;
+                    string? title = WindowsUpdateItems.Read(() => WindowsUpdateItems.Text((object?)update.Title), null, "Title");
+                    string? id = WindowsUpdateItems.UpdateId(updateObject);
+                    string? kb = WindowsUpdateItems.UpdateKey(title, id);
+                    offered.Add(new KnownUpdate(kb, id, WindowsUpdateItems.SupersededIds(updateObject)));
+                    if (kb != null && kbSet.Contains(kb) && !matched.ContainsKey(kb))
                     {
                         // Accept EULA if needed
                         try { if (!update.EulaAccepted) update.AcceptEula(); }
@@ -69,26 +74,34 @@ public static class PatchInstaller
 
                         toDownload.Add(update);
                         toInstall.Add(update);
-                        matched[kb] = title;
+                        matched[kb] = title ?? "";
+                        result.AddTitle(kb, title);
                         logger.LogInformation("PatchInstaller: Matched {KB} - {Title}", kb, title);
                     }
                 }
 
-                // Report unmatched
-                foreach (var kb in kbSet)
+                // Requested updates the search no longer offers: the list was older than what Windows did
+                // meanwhile. Installed, replaced or gone - not an installation error.
+                var missing = kbSet.Where(kb => !matched.ContainsKey(kb)).ToList();
+                if (missing.Count > 0)
                 {
-                    if (!matched.ContainsKey(kb))
+                    logger.LogInformation("PatchInstaller: not offered any more: {KBs} - checking installed updates and the history",
+                        string.Join(", ", missing));
+                    var outcomes = PatchInstallCheck.ClassifyMissing(missing, updateIds,
+                        InstalledUpdates((object)searcher, logger), offered, ReadHistory((object)searcher, logger, 1000));
+                    foreach (var (kb, outcome) in outcomes)
                     {
-                        result.FailedKBs.Add(kb);
-                        logger.LogWarning("PatchInstaller: KB {KB} not found in available updates", kb);
+                        result.Outcomes[kb] = outcome;
+                        logger.LogInformation("PatchInstaller: {KB}: {Outcome}{By}", kb, outcome.Outcome,
+                            outcome.ReplacedBy != null ? $" by {outcome.ReplacedBy}" : "");
                     }
+                    result.Note = PatchInstallCheck.Describe(outcomes);
                 }
 
                 if ((int)toInstall.Count == 0)
                 {
-                    result.ErrorMessage = result.FailedKBs.Count > 0
-                        ? $"None of the requested KBs found in available updates: {string.Join(", ", result.FailedKBs)}"
-                        : "No matching updates to install";
+                    // Nothing left to install: every requested update is accounted for
+                    PatchInstallCheck.FillOutcomes(result);
                     return;
                 }
 
@@ -104,6 +117,7 @@ public static class PatchInstaller
                 {
                     result.ErrorMessage = $"Download failed with result code {dlResultCode}";
                     foreach (var kb in matched.Keys) result.FailedKBs.Add(kb);
+                    PatchInstallCheck.FillOutcomes(result);
                     return;
                 }
                 logger.LogInformation("PatchInstaller: Download complete (code {Code})", dlResultCode);
@@ -120,9 +134,11 @@ public static class PatchInstaller
 
                 for (int i = 0; i < (int)toInstall.Count; i++)
                 {
-                    dynamic upd = toInstall.Item(i);
-                    string title = upd.Title?.ToString() ?? "";
-                    string? kb = UpdateKey(upd);
+                    object updObject = toInstall.Item(i);
+                    dynamic upd = updObject;
+                    string? kb = WindowsUpdateItems.UpdateKey(
+                        WindowsUpdateItems.Read(() => WindowsUpdateItems.Text((object?)upd.Title), null, "Title"),
+                        WindowsUpdateItems.UpdateId(updObject));
                     if (kb == null) continue;
 
                     dynamic updateResult = installResult.GetUpdateResult(i);
@@ -144,11 +160,11 @@ public static class PatchInstaller
                 // The installer can report success while the update history records a failure (e.g.
                 // 0x800F0823: Windows installed a newer servicing stack first; the update is offered
                 // again after the restart) - the history decides
-                PatchInstallCheck.ApplyHistory(result, ReadHistory(searcher, logger), installStart.AddMinutes(-1));
+                PatchInstallCheck.ApplyHistory(result, ReadHistory((object)searcher, logger, 50), installStart.AddMinutes(-1));
                 foreach (var kb in result.FailedKBs)
                     if (result.Details.TryGetValue(kb, out var d) && d.Source == "history")
                         logger.LogWarning("PatchInstaller: {KB} reported as installed, but the update history says failed (0x{HResult:X8})", kb, d.HResult);
-                result.Success = result.FailedKBs.Count == 0;
+                PatchInstallCheck.FillOutcomes(result);
                 logger.LogInformation("PatchInstaller: Done. Installed={Installed}, Failed={Failed}, RebootRequired={Reboot}",
                     result.InstalledKBs.Count, result.FailedKBs.Count, result.RebootRequired);
             }
@@ -222,50 +238,62 @@ public static class PatchInstaller
         }
     }
 
-    /// <summary>The newest 50 entries of the Windows Update history (empty if it cannot be read)</summary>
-    private static List<PatchHistoryEntry> ReadHistory(dynamic searcher, ILogger logger)
+    /// <summary>The newest <paramref name="max"/> entries of the Windows Update history (what could be read)</summary>
+    private static List<PatchHistoryEntry> ReadHistory(object searcherObject, ILogger logger, int max)
     {
+        // object, not dynamic: a call with a dynamic argument is bound at run time and returns dynamic
+        dynamic searcher = searcherObject;
         var entries = new List<PatchHistoryEntry>();
         try
         {
             int count = (int)searcher.GetTotalHistoryCount();
             if (count == 0) return entries;
-            dynamic history = searcher.QueryHistory(0, Math.Min(count, 50));
+            dynamic history = searcher.QueryHistory(0, Math.Min(count, max));
             for (int i = 0; i < (int)history.Count; i++)
             {
-                dynamic entry = history.Item(i);
-                string title = entry.Title?.ToString() ?? "";
-                // IUpdateHistoryEntry.Date is UTC
-                entries.Add(new PatchHistoryEntry(ExtractKbId(title), DateTime.SpecifyKind((DateTime)entry.Date, DateTimeKind.Utc),
-                    (int)entry.Operation, (int)entry.ResultCode, (int)entry.HResult));
+                try
+                {
+                    dynamic entry = history.Item(i);
+                    string? title = WindowsUpdateItems.Read(() => WindowsUpdateItems.Text((object?)entry.Title), null, "Title");
+                    string? updateId = WindowsUpdateItems.Read(() => WindowsUpdateItems.Text((object?)entry.UpdateIdentity.UpdateID), null, "UpdateID");
+                    // IUpdateHistoryEntry.Date is UTC
+                    entries.Add(new PatchHistoryEntry(WindowsUpdateItems.ExtractKbId(title),
+                        DateTime.SpecifyKind((DateTime)entry.Date, DateTimeKind.Utc),
+                        (int)entry.Operation, (int)entry.ResultCode, (int)entry.HResult, updateId));
+                }
+                catch (Exception ex)
+                {
+                    logger.LogDebug("PatchInstaller: history entry {Index} not readable: {Error}", i, ex.Message);
+                }
             }
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "PatchInstaller: could not read the update history");
+            logger.LogWarning("PatchInstaller: could not read the update history: {Error}", ex.Message);
         }
         return entries;
     }
 
-    private static string? ExtractKbId(string title)
+    /// <summary>The installed updates Windows Update knows (search IsInstalled=1); empty if the search fails</summary>
+    private static List<KnownUpdate> InstalledUpdates(object searcherObject, ILogger logger)
     {
-        var match = System.Text.RegularExpressions.Regex.Match(title, @"KB(\d+)",
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-        return match.Success ? $"KB{match.Groups[1].Value}" : null;
-    }
-
-    // The scanner lists updates without a KB as UPDATE-<first eight characters of UpdateID>.
-    // Accept that key when the user selects such an update on the node page.
-    private static string? UpdateKey(dynamic update)
-    {
-        string title = update.Title?.ToString() ?? "";
-        var kb = ExtractKbId(title);
-        if (kb != null) return kb;
+        dynamic searcher = searcherObject;
+        var installed = new List<KnownUpdate>();
         try
         {
-            string? id = update.Identity.UpdateID?.ToString();
-            return string.IsNullOrEmpty(id) ? null : $"UPDATE-{id[..Math.Min(8, id.Length)]}";
+            dynamic found = searcher.Search("IsInstalled=1");
+            foreach (object updateObject in found.Updates)
+            {
+                dynamic update = updateObject;
+                string? title = WindowsUpdateItems.Read(() => WindowsUpdateItems.Text((object?)update.Title), null, "Title");
+                string? id = WindowsUpdateItems.UpdateId(updateObject);
+                installed.Add(new KnownUpdate(WindowsUpdateItems.UpdateKey(title, id), id, WindowsUpdateItems.SupersededIds(updateObject)));
+            }
         }
-        catch { return null; }
+        catch (Exception ex)
+        {
+            logger.LogWarning("PatchInstaller: search for installed updates failed: {Error}", ex.Message);
+        }
+        return installed;
     }
 }

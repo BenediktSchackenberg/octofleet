@@ -1150,6 +1150,15 @@ if ($svc) {{
         if (payload.TryGetProperty("reboot_schedule_time", out var rst))
             rebootScheduleTime = rst.GetString();
 
+        // The page's list was older than 6 h: search first (the fresh list goes to the server), then install
+        bool searchFirst = payload.TryGetProperty("search_first", out var sf) && sf.ValueKind == JsonValueKind.True;
+        // UpdateID per KB as the server knows it from the last search: finds an update a newer one replaced
+        var updateIds = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (payload.TryGetProperty("update_ids", out var ids) && ids.ValueKind == JsonValueKind.Object)
+            foreach (var p in ids.EnumerateObject())
+                if (p.Value.ValueKind == JsonValueKind.String && p.Value.GetString() is string id && id.Length > 0)
+                    updateIds[p.Name] = id;
+
         if (kbIds.Count == 0)
         {
             return new CommandResult
@@ -1172,7 +1181,24 @@ if ($svc) {{
         {
             try
             {
-                var r = await PatchInstaller.InstallPatchesAsync(kbIds, rebootPolicy, rebootScheduleTime, _patchInstallLogger, CancellationToken.None);
+                string? searchBefore = null;
+                if (searchFirst)
+                {
+                    try
+                    {
+                        await new PatchScanner(_patchScanLogger, _config).RunOnDemandScanAsync(CancellationToken.None);
+                        searchBefore = "succeeded";
+                    }
+                    catch (Exception ex)
+                    {
+                        // The installation searches again itself; a failed report of the list does not stop it
+                        _logger.LogWarning("Update search before the installation failed: {Error}", ex.Message);
+                        searchBefore = $"failed: {ex.Message}";
+                    }
+                }
+                var r = await PatchInstaller.InstallPatchesAsync(kbIds, rebootPolicy, rebootScheduleTime, _patchInstallLogger,
+                    CancellationToken.None, updateIds);
+                r.SearchBefore = searchBefore;
 
                 // Keep the guard until the follow-up search has refreshed the update list.
                 try

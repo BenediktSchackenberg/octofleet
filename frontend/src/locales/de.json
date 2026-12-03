@@ -316,6 +316,23 @@
     "noNodes": "Keine Nodes gefunden",
     "deleteConfirm": "Node wirklich löschen?",
     "updates": {
+      "result": {
+        "installedOne": "1 Update installiert: {list}",
+        "installedMany": "{count} Updates installiert: {list}",
+        "already": "{list} bereits installiert",
+        "replaced": "{kb} ersetzt durch {by}",
+        "replacedUnknown": "{kb} durch ein neueres Update ersetzt",
+        "notOffered": "{list} wird von Windows Update nicht mehr angeboten",
+        "failed": "{kb} fehlgeschlagen",
+        "failedCode": "{kb} fehlgeschlagen ({code})",
+        "failedHint": "{kb} fehlgeschlagen ({code}): {hint}",
+        "nothing": "Nichts installiert",
+        "rebootRequired": "Neustart erforderlich",
+        "noReboot": "kein Neustart nötig",
+        "nothingNeeded": "Keine Installation nötig"
+      },
+      "searchFirstNote": "Die Update-Liste ist älter als 6 Stunden: Der Agent sucht zuerst nach Updates und installiert dann die, die Windows noch anbietet. Inzwischen installierte oder ersetzte Updates werden gemeldet, nicht als Fehler.",
+      "definitionsLeftOut": "{count} Defender-Signaturupdates sind nicht enthalten: Defender installiert sie mehrmals täglich selbst. Zum Installieren einzeln auswählen.",
       "packageUpdates": "Paket-Updates ({count})",
       "summary": "Paketmanager: {manager} · Sicherheitsupdates: {security}",
       "pacmanAllAtOnce": "pacman installiert alle Updates auf einmal (Arch unterstützt keine Teil-Upgrades).",
@@ -365,7 +382,6 @@
         "schedule": "Neu starten um",
         "force": "Neu starten, wenn die Installation fertig ist (eine Minute danach)"
       },
-      "windowsResult": "Installiert: {installed} · fehlgeschlagen: {failed}",
       "windowsReboot": {
         "no_reboot": "Neustart erforderlich",
         "schedule": "Neustart geplant",
@@ -975,6 +991,12 @@
     }
   },
   "nodeDetail": {
+    "hotfixNoTitle": "Windows meldet für dieses Update nur diese Beschreibung; der Windows-Update-Verlauf hat keinen Eintrag dazu (z. B. mit einem kumulativen Update oder offline installiert).",
+    "historyRepeated": "{count}x",
+    "kbCatalog": "Update-Katalog",
+    "historyShowAll": "Alle anzeigen ({count})",
+    "historyShowLess": "Weniger anzeigen",
+    "historyRepeatedHint": "Einträge ohne KB mit gleichem Titel, Tag und Ergebnis, einmal angezeigt",
     "laps": {
       "state": {
         "windowsLapsAd": "Windows LAPS (Active Directory)",
@@ -1339,7 +1361,10 @@
       "servicingStack": "Servicing Stack",
       "dotnet": ".NET",
       "security": "Sicherheitsupdate",
-      "update": "Update"
+      "update": "Update",
+      "driver": "Treiber",
+      "feature": "Funktionsupdate",
+      "enablement": "Aktivierungspaket"
     },
     "updatesTab": {
       "failed": "Die letzte Update-Suche ist fehlgeschlagen"
@@ -2159,6 +2184,11 @@
     }
   },
   "patchScan": {
+    "age": "- {age}",
+    "stale": "- {age}, möglicherweise veraltet",
+    "ageMinutes": "vor {count} Min.",
+    "ageHours": "vor {count} Std.",
+    "ageDays": "vor {count} Tagen",
     "last": "Letzte Update-Suche:",
     "sourceWsus": "über WSUS {server}",
     "sourceWindowsUpdate": "über Windows Update",
@@ -2246,6 +2276,8 @@
     }
   },
   "jobDetail": {
+    "showRaw": "Rohdaten anzeigen",
+    "hideRaw": "Rohdaten ausblenden",
     "notFound": "Job nicht gefunden",
     "connectionFailed": "Verbindung zum Server fehlgeschlagen",
     "retryAllFailed": "Alle fehlgeschlagenen wiederholen ({count})",
@@ -3693,5 +3725,22 @@
       }
     }
   },
-  "agentInstallation": {"method": {"msi": "MSI", "script": "Installationsskript", "unknown": "Unbekannt (MSI-Kennung ohne Paket)"}, "msiVersion": "MSI {version}", "inGpo": "in GPO {gpo}", "applyOnce": "(einmal angewendet)", "deployedBy": "verteilt per {list}", "kinds": {"gpoSoftwareInstallation": "Gruppenrichtlinien-Softwareinstallation", "gppScheduledTask": "Gruppenrichtlinien-Einstellungen: geplante Aufgabe", "gppFile": "Gruppenrichtlinien-Einstellungen: Datei", "startupScript": "Gruppenrichtlinien-Startskript", "intune": "Intune"}}
+  "agentInstallation": {"method": {"msi": "MSI", "script": "Installationsskript", "unknown": "Unbekannt (MSI-Kennung ohne Paket)"}, "msiVersion": "MSI {version}", "inGpo": "in GPO {gpo}", "applyOnce": "(einmal angewendet)", "deployedBy": "verteilt per {list}", "kinds": {"gpoSoftwareInstallation": "Gruppenrichtlinien-Softwareinstallation", "gppScheduledTask": "Gruppenrichtlinien-Einstellungen: geplante Aufgabe", "gppFile": "Gruppenrichtlinien-Einstellungen: Datei", "startupScript": "Gruppenrichtlinien-Startskript", "intune": "Intune"}},
+  "installOutcomes": {
+    "title": "Installationen aus Octofleet ({count})",
+    "result": "Ergebnis",
+    "when": "Wann",
+    "job": "Job",
+    "openJob": "Job öffnen",
+    "more": "Mehr anzeigen ({shown} von {total})",
+    "replacedBy": "Ersetzt durch {kb}",
+    "alreadyOn": "Bereits installiert (am {date})",
+    "outcome": {
+      "installed": "Installiert",
+      "failed": "Fehlgeschlagen",
+      "already_installed": "Bereits installiert",
+      "replaced": "Durch ein neueres Update ersetzt",
+      "not_offered": "Von Windows Update nicht mehr angeboten"
+    }
+  }
 }

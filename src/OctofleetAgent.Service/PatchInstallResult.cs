@@ -7,7 +7,18 @@ namespace OctofleetAgent.Service;
 public record PatchDetail(int ResultCode, int HResult, string Source);
 
 /// <summary>An entry of the Windows Update history (IUpdateHistoryEntry); Operation 1 = installation</summary>
-public record PatchHistoryEntry(string? Kb, DateTime DateUtc, int Operation, int ResultCode, int HResult);
+public record PatchHistoryEntry(string? Kb, DateTime DateUtc, int Operation, int ResultCode, int HResult, string? UpdateId = null);
+
+/// <summary>An update Windows knows (installed, or offered by the search): its key (KB or UPDATE-...),
+/// its UpdateID and the update IDs it replaces (IUpdate.SupersededUpdateIDs)</summary>
+public record KnownUpdate(string? Key, string? UpdateId, IReadOnlyList<string> Supersedes);
+
+/// <summary>
+/// What happened to one requested update: installed, failed, already_installed (Windows installed it
+/// before, e.g. by itself after the list was read), replaced (a newer update supersedes it; ReplacedBy
+/// when Windows says which) or not_offered (Windows no longer offers it and nothing says why).
+/// </summary>
+public record PatchOutcome(string Outcome, string? ReplacedBy = null, DateTime? DateUtc = null);
 
 public class PatchInstallResult
 {
@@ -20,6 +31,23 @@ public class PatchInstallResult
     public string? ErrorMessage { get; set; }
     /// <summary>Result of the update search after the installation (null: not run)</summary>
     public string? SearchAfter { get; set; }
+    /// <summary>Result of the update search before the installation (payload "search_first"; null: not run)</summary>
+    public string? SearchBefore { get; set; }
+    /// <summary>Per requested update: what happened to it</summary>
+    public Dictionary<string, PatchOutcome> Outcomes { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Requested updates that needed no installation (already installed, replaced, no longer offered), in words</summary>
+    public string? Note { get; set; }
+    /// <summary>Titles of requested updates without a KB ("UPDATE-..." keys), so the server and the UI can
+    /// name them by title instead of the key</summary>
+    public Dictionary<string, string> Titles { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Keeps the title of a KB-less update (key "UPDATE-..."); KB updates are named by their KB</summary>
+    public void AddTitle(string key, string? title)
+    {
+        if (!key.StartsWith("UPDATE-", StringComparison.OrdinalIgnoreCase) || string.IsNullOrWhiteSpace(title) || Titles.Count >= 200) return;
+        var text = title.Trim();
+        Titles[key] = text.Length > 200 ? text[..200] : text;
+    }
 
     public string ToJson() => JsonSerializer.Serialize(new
     {
@@ -28,6 +56,15 @@ public class PatchInstallResult
         reboot_required = RebootRequired,
         error = ErrorMessage,
         search_after = SearchAfter,
+        search_before = SearchBefore,
+        note = Note,
+        titles = Titles,
+        outcomes = Outcomes.ToDictionary(o => o.Key, o => new
+        {
+            outcome = o.Value.Outcome,
+            replaced_by = o.Value.ReplacedBy,
+            date = o.Value.DateUtc?.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture),
+        }),
         details = Details.ToDictionary(d => d.Key, d => new
         {
             result_code = d.Value.ResultCode,
@@ -68,6 +105,87 @@ public static class PatchInstallCheck
         }
         if (messages.Count > 0)
             result.ErrorMessage = string.Join("; ", new[] { result.ErrorMessage }.Where(m => !string.IsNullOrEmpty(m)).Concat(messages));
+        result.Success = result.FailedKBs.Count == 0;
+    }
+
+    /// <summary>
+    /// Requested updates the fresh search no longer offers: the list on the server was older than what
+    /// Windows did meanwhile (it installs updates by itself, and a newer cumulative update replaces the
+    /// older one). Not an installation error:
+    /// - Windows reports it as installed (search IsInstalled=1, by KB or UpdateID), or the update history
+    ///   has a successful installation of it -> already_installed (with the history's date);
+    /// - an installed or offered update supersedes it -> replaced (by that update);
+    /// - otherwise -> not_offered.
+    /// <paramref name="requestedIds"/>: the UpdateID per key when the server knows it (payload update_ids);
+    /// keys "UPDATE-xxxxxxxx" also match by that UpdateID prefix.
+    /// </summary>
+    public static Dictionary<string, PatchOutcome> ClassifyMissing(IEnumerable<string> missing,
+        IReadOnlyDictionary<string, string> requestedIds, IEnumerable<KnownUpdate> installed,
+        IEnumerable<KnownUpdate> offered, IEnumerable<PatchHistoryEntry> history)
+    {
+        var installedList = installed.ToList();
+        var offeredList = offered.ToList();
+        var historyList = history.ToList();
+        var outcomes = new Dictionary<string, PatchOutcome>(StringComparer.OrdinalIgnoreCase);
+        foreach (var key in missing)
+        {
+            requestedIds.TryGetValue(key, out var requestedId);
+            var prefix = key.StartsWith("UPDATE-", StringComparison.OrdinalIgnoreCase) ? key.Substring(7) : null;
+            bool SameUpdate(string? k, string? id) =>
+                string.Equals(k, key, StringComparison.OrdinalIgnoreCase)
+                || (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(requestedId) && string.Equals(id, requestedId, StringComparison.OrdinalIgnoreCase))
+                || (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(prefix) && id.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+
+            var lastSuccess = historyList
+                .Where(h => h.Operation == 1 && (h.ResultCode == 2 || h.ResultCode == 3) && SameUpdate(h.Kb, h.UpdateId))
+                .OrderByDescending(h => h.DateUtc)
+                .FirstOrDefault();
+            if (installedList.Any(u => SameUpdate(u.Key, u.UpdateId)) || lastSuccess != null)
+            {
+                outcomes[key] = new PatchOutcome("already_installed", null, lastSuccess?.DateUtc);
+                continue;
+            }
+
+            // Superseded: by the UpdateID the server sent, or (UPDATE- keys) by its prefix
+            bool Replaces(KnownUpdate u) => u.Supersedes.Any(id =>
+                (!string.IsNullOrEmpty(requestedId) && string.Equals(id, requestedId, StringComparison.OrdinalIgnoreCase))
+                || (!string.IsNullOrEmpty(prefix) && id.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)));
+            var newer = installedList.FirstOrDefault(Replaces) ?? offeredList.FirstOrDefault(Replaces);
+            outcomes[key] = newer != null
+                ? new PatchOutcome("replaced", newer.Key)
+                : new PatchOutcome("not_offered");
+        }
+        return outcomes;
+    }
+
+    /// <summary>The note for requested updates that needed no installation, e.g.
+    /// "KB1 already installed; KB2 replaced by KB3; KB4 no longer offered by Windows Update"</summary>
+    public static string? Describe(IReadOnlyDictionary<string, PatchOutcome> outcomes)
+    {
+        var parts = new List<string>();
+        foreach (var (key, o) in outcomes.OrderBy(o => o.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            switch (o.Outcome)
+            {
+                case "already_installed":
+                    parts.Add(o.DateUtc is DateTime d ? $"{key} already installed ({d:yyyy-MM-dd})" : $"{key} already installed");
+                    break;
+                case "replaced":
+                    parts.Add(o.ReplacedBy != null ? $"{key} replaced by {o.ReplacedBy}" : $"{key} replaced by a newer update");
+                    break;
+                case "not_offered":
+                    parts.Add($"{key} no longer offered by Windows Update");
+                    break;
+            }
+        }
+        return parts.Count == 0 ? null : string.Join("; ", parts);
+    }
+
+    /// <summary>Installed and failed updates get their outcome too (the others were classified before)</summary>
+    public static void FillOutcomes(PatchInstallResult result)
+    {
+        foreach (var kb in result.InstalledKBs) result.Outcomes[kb] = new PatchOutcome("installed");
+        foreach (var kb in result.FailedKBs) result.Outcomes[kb] = new PatchOutcome("failed");
         result.Success = result.FailedKBs.Count == 0;
     }
 

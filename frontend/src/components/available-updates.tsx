@@ -8,7 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { apiClient } from "@/lib/api-client";
 import { formatDate } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
-import { UPDATE_COLS, installedUpdateType } from "@/lib/update-tables";
+import { UPDATE_COLS, availableUpdateType, isKblessKey } from "@/lib/update-tables";
 
 /** An update's reboot marker, the same on Windows (reported by Windows Update) and Linux (estimated by
  *  the server from the package name): "Needs a reboot" / "May need a reboot", nothing otherwise */
@@ -23,7 +23,8 @@ export function UpdateRebootBadge({ behavior }: { behavior?: string | null }) {
 export interface AvailableUpdate {
   kb_id: string | null;
   title: string;
-  severity: string;
+  /** MSRC severity; null when Microsoft gives none (drivers, most non-security updates) */
+  severity: string | null;
   category: string;
   source: string | null;
   is_reboot_required: boolean;
@@ -34,6 +35,8 @@ export interface AvailableUpdate {
   definition: boolean;
   /** Approved for installation by the patch catalog (Operate -> Patches) */
   approved?: boolean;
+  /** Windows Update's ID of the update (agents from 0.9.50) */
+  update_id?: string | null;
 }
 
 /** The updates the node's last successful update search found (Windows), reloaded on `refreshKey` */
@@ -69,7 +72,7 @@ export function AvailableUpdates({ updates, selected, onSelectedChange, actions 
     <Section title={(updates.some((u) => u.definition)
       // the same numbers as the search line and the tab: updates that need attention, Defender signatures apart
       ? t("nodeDetail.availableUpdatesWithDefinitions", { count: relevantUpdateCount(updates), definitions: updates.filter((u) => u.definition).length })
-      : t("nodeDetail.availableUpdates", { count: updates.length }))} icon={Download} action={actions}>
+      : t("nodeDetail.availableUpdates", { count: updates.length }))} icon={Download} action={actions} testId="available-updates">
         {updates.length === 0 ? (
           <p className="text-sm text-muted-foreground">{t("nodeDetail.availableUpdatesNone")}</p>
         ) : (
@@ -96,14 +99,18 @@ export function AvailableUpdates({ updates, selected, onSelectedChange, actions 
                   {(
                     <TableCell>
                       {onSelectedChange && u.kb_id && (
-                        <Checkbox aria-label={t("nodes.updates.selectPackage", { name: u.kb_id })}
+                        <Checkbox aria-label={t("nodes.updates.selectPackage", { name: isKblessKey(u.kb_id) ? u.title : u.kb_id })}
                           checked={chosen.includes(u.kb_id)}
                           onCheckedChange={(checked) => onSelectedChange(checked
                             ? [...chosen.filter((kb) => kb !== u.kb_id), u.kb_id!] : chosen.filter((kb) => kb !== u.kb_id))} />
                       )}
                     </TableCell>
                   )}
-                  <TableCell className="font-mono">{u.kb_id ?? "-"}</TableCell>
+                  <TableCell className="font-mono">
+                    {/* an update without a KB: its key is no KB (and wider than the column) - "-", the ID as hover text */}
+                    {u.kb_id && !isKblessKey(u.kb_id) ? u.kb_id
+                      : <span data-testid="kb-none" className="text-muted-foreground" title={u.update_id ?? u.kb_id ?? undefined}>-</span>}
+                  </TableCell>
                   <TableCell>
                     <div className="flex min-w-0 items-center gap-2">
                       <span className="truncate" title={u.title}>{u.title}</span>
@@ -111,10 +118,12 @@ export function AvailableUpdates({ updates, selected, onSelectedChange, actions 
                       <UpdateRebootBadge behavior={u.is_reboot_required ? "always" : u.reboot_behavior} />
                     </div>
                   </TableCell>
-                  <TableCell>{t(`nodeDetail.installedUpdateType.${installedUpdateType(u.title)}`)}</TableCell>
+                  <TableCell>{t(`nodeDetail.installedUpdateType.${availableUpdateType(u)}`)}</TableCell>
                   <TableCell>{formatDate(u.discovered_at)}</TableCell>
                   <TableCell>
-                    <StateText tone={u.severity === "critical" || u.severity === "important" ? "bad" : undefined}>{u.severity}</StateText>
+                    {u.severity
+                      ? <StateText tone={u.severity === "critical" || u.severity === "important" ? "bad" : undefined}>{u.severity}</StateText>
+                      : <span className="text-muted-foreground">-</span>}
                   </TableCell>
                 </TableRow>
               ))}

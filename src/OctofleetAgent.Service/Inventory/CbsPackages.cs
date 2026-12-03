@@ -1,0 +1,117 @@
+using System.Text.RegularExpressions;
+using System.Xml;
+
+namespace OctofleetAgent.Service.Inventory;
+
+/// <summary>What a KB's servicing package says about itself: its name and kind.</summary>
+/// <param name="Kb">The KB the package installs (its manifest's package identifier)</param>
+/// <param name="Title">The manifest's display name ("Servicing Stack 10.0.26100.9971", "Feature Update for
+/// Windows 11 25H2 via Enablement Package (KB5054156)"); null when it has none ("default")</param>
+/// <param name="Kind">servicingStack, enablement, cumulative, dotnet - or null</param>
+/// <param name="ReleaseType">The manifest's releaseType ("Security Update", "Update", "Feature Pack")</param>
+public record CbsPackageInfo(string Kb, string? Title, string? Kind, string? ReleaseType);
+
+/// <summary>
+/// Names of installed KBs from Component Based Servicing. Win32_QuickFixEngineering lists a servicing stack
+/// update or an enablement package only as "Update" / "Security Update", and the Windows Update history often
+/// has no entry for them (installed with a cumulative update or offline). Their package does name them:
+/// the key under <c>Component Based Servicing\Packages</c> (<c>Package_for_KB5054156~...</c>,
+/// <c>Package_for_ServicingStack_9971~...</c>, <c>Package_for_RollupFix~...</c>,
+/// <c>Package_for_DotNetRollup_481~...</c>) and its manifest (<c>C:\Windows\servicing\Packages\*.mum</c>):
+/// <c>assembly/@displayName</c> and <c>package/@identifier</c> (the KB), <c>@releaseType</c>.
+/// The manifests are written in English by Microsoft, on every Windows language. A node has a handful of
+/// these packages (6 on a Windows 11 workstation, out of ~5000 keys): only their manifests are read.
+/// This class only parses; reading the registry and the files is in HotfixCollector.
+/// </summary>
+public static class CbsPackages
+{
+    /// <summary>CBS state "installed" (CurrentState 112 = 0x70)</summary>
+    public const int Installed = 112;
+
+    /// <summary>At most this many packages are read, and manifests up to this size</summary>
+    public const int MaxPackages = 64;
+    public const int MaxManifestBytes = 1024 * 1024;
+
+    // The KB-level packages only: "Package_for_..." (not "Package_10_for_KB..." parts, not language packs)
+    private static readonly Regex Candidate = new(@"^Package_for_(KB\d+|RollupFix|ServicingStack(_\d+)?|DotNetRollup[^~]*)~",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex LanguageVariant = new(@"~[a-z]{2,3}-[A-Za-z]{2,4}~", RegexOptions.CultureInvariant);
+    private static readonly Regex KbNumber = new(@"^KB\d{6,8}$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>Whether a key under Component Based Servicing\Packages is a KB's own package</summary>
+    public static bool IsCandidate(string? keyName) =>
+        !string.IsNullOrEmpty(keyName) && Candidate.IsMatch(keyName) && !LanguageVariant.IsMatch(keyName);
+
+    /// <summary>The package's kind from its key name, else from its display name</summary>
+    public static string? Kind(string keyName, string? displayName)
+    {
+        if (keyName.StartsWith("Package_for_ServicingStack", StringComparison.OrdinalIgnoreCase)) return "servicingStack";
+        if (keyName.StartsWith("Package_for_RollupFix", StringComparison.OrdinalIgnoreCase)) return "cumulative";
+        if (keyName.StartsWith("Package_for_DotNetRollup", StringComparison.OrdinalIgnoreCase)) return "dotnet";
+        if (displayName != null && displayName.Contains("Enablement", StringComparison.OrdinalIgnoreCase)) return "enablement";
+        return null;
+    }
+
+    /// <summary>The package from its key name and manifest XML; null when the manifest names no KB.
+    /// No DTD, no external entities; only the first assembly and package element are read.</summary>
+    public static CbsPackageInfo? FromManifest(string keyName, string? xml)
+    {
+        if (string.IsNullOrWhiteSpace(xml)) return null;
+        string? displayName = null, identifier = null, releaseType = null;
+        bool assemblySeen = false;
+        try
+        {
+            var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, IgnoreComments = true };
+            using var reader = XmlReader.Create(new StringReader(xml), settings);
+            while (reader.Read())
+            {
+                if (reader.NodeType != XmlNodeType.Element) continue;
+                if (!assemblySeen && reader.LocalName == "assembly")
+                {
+                    assemblySeen = true;
+                    displayName = reader.GetAttribute("displayName");
+                }
+                else if (assemblySeen && reader.LocalName == "package")
+                {
+                    identifier = reader.GetAttribute("identifier");
+                    releaseType = reader.GetAttribute("releaseType");
+                    break;
+                }
+            }
+        }
+        catch (XmlException)
+        {
+            return null;
+        }
+        if (identifier == null || !KbNumber.IsMatch(identifier.Trim())) return null;
+        var title = string.IsNullOrWhiteSpace(displayName) || displayName.Trim().Equals("default", StringComparison.OrdinalIgnoreCase)
+            ? null : displayName.Trim();
+        return new CbsPackageInfo(identifier.Trim().ToUpperInvariant(), title, Kind(keyName, title), string.IsNullOrWhiteSpace(releaseType) ? null : releaseType.Trim());
+    }
+
+    /// <summary>KB -> package, from the installed candidate packages. <paramref name="packages"/> gives each key's
+    /// name, CurrentState and InstallName; <paramref name="readManifest"/> the manifest's text by InstallName (null
+    /// when missing or too large). A KB with several packages keeps the one with a title.</summary>
+    public static Dictionary<string, CbsPackageInfo> Resolve(IEnumerable<(string Name, int? State, string? InstallName)> packages,
+        Func<string, string?> readManifest)
+    {
+        var result = new Dictionary<string, CbsPackageInfo>(StringComparer.OrdinalIgnoreCase);
+        int read = 0;
+        foreach (var (name, state, installName) in packages)
+        {
+            if (read >= MaxPackages) break;
+            if (state != Installed || !IsCandidate(name) || string.IsNullOrWhiteSpace(installName)) continue;
+            // InstallName is a file name in the servicing folder, never a path
+            if (installName.IndexOfAny(new[] { '\\', '/', ':' }) >= 0 || !installName.EndsWith(".mum", StringComparison.OrdinalIgnoreCase)) continue;
+            read++;
+            string? xml;
+            try { xml = readManifest(installName); }
+            catch (Exception) { continue; }
+            var info = FromManifest(name, xml);
+            if (info == null) continue;
+            if (!result.TryGetValue(info.Kb, out var known) || (known.Title == null && info.Title != null))
+                result[info.Kb] = info;
+        }
+        return result;
+    }
+}

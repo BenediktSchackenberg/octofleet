@@ -8,11 +8,11 @@ import type { LucideIcon } from "lucide-react";
 
 /** A section of a tab: a line above its title - stronger than the rows' hairlines - marks where a topic
  *  starts; an optional link on the right */
-export function Section({ id, title, icon: Icon, action, children }: {
-  id?: string; title: string; icon?: LucideIcon; action?: React.ReactNode; children: React.ReactNode;
+export function Section({ id, title, icon: Icon, action, children, testId }: {
+  id?: string; title: string; icon?: LucideIcon; action?: React.ReactNode; children: React.ReactNode; testId?: string;
 }) {
   return (
-    <section id={id} className="scroll-mt-4 border-t border-foreground/25 pt-6 first:border-t-0 first:pt-1">
+    <section id={id} data-testid={testId} className="scroll-mt-4 border-t border-foreground/25 pt-6 first:border-t-0 first:pt-1">
       <div className="mb-3 flex items-center justify-between gap-4">
         <h2 className="flex items-center gap-2 text-base font-semibold">
           {Icon && <Icon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />}{title}

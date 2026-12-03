@@ -19,6 +19,22 @@ export interface PatchScan {
   reboot_pending?: boolean | null;
 }
 
+/** An update list older than this may be out of date: Windows installs and replaces updates by itself
+ *  (the server uses the same 6 h for "search first" in the Fleet updates installation) */
+export const STALE_SEARCH_MS = 6 * 60 * 60 * 1000;
+
+/** Hours since the last update search; null without one */
+export function searchAgeHours(scan: PatchScan | null | undefined, now = Date.now()): number | null {
+  const at = scan?.scanned_at ? Date.parse(scan.scanned_at) : NaN;
+  return Number.isNaN(at) ? null : Math.max(0, (now - at) / 3_600_000);
+}
+
+/** Whether the last update search is older than 6 h (or there is none) */
+export function isSearchStale(scan: PatchScan | null | undefined, now = Date.now()): boolean {
+  const age = searchAgeHours(scan, now);
+  return age === null || age * 3_600_000 > STALE_SEARCH_MS;
+}
+
 /**
  * The node's last update search (undefined while loading, null if there is none). A change of
  * `refreshKey` loads it again.
@@ -47,6 +63,10 @@ export function PatchScanStatus({ scan, pending, definitions = 0 }: {
 }) {
   const { t } = useI18n();
   if (scan === undefined) return null;
+  const age = searchAgeHours(scan);
+  const stale = !!scan && isSearchStale(scan);
+  const ageText = age === null ? "" : age < 1 ? t("patchScan.ageMinutes", { count: Math.max(1, Math.round(age * 60)) })
+    : age < 48 ? t("patchScan.ageHours", { count: Math.floor(age) }) : t("patchScan.ageDays", { count: Math.floor(age / 24) });
   const source = scan?.source === "wsus"
     ? t("patchScan.sourceWsus", { server: scan.server ?? "?" })
     : !scan?.source || scan.source === "windows_update"
@@ -63,6 +83,9 @@ export function PatchScanStatus({ scan, pending, definitions = 0 }: {
             <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <span className="text-muted-foreground">{t("patchScan.last")}</span>
               <span>{formatDateTime(scan.scanned_at)}</span>
+              <span className={stale ? "text-amber-500" : "text-muted-foreground"} data-testid="patch-scan-age">
+                {t(stale ? "patchScan.stale" : "patchScan.age", { age: ageText })}
+              </span>
               <span aria-hidden="true" className="text-muted-foreground">·</span>
               <StateText tone={scan.status === "failed" ? "bad" : scan.status === "partial" ? "warn" : "good"}>
                 {t(`patchScan.status.${scan.status}`)}

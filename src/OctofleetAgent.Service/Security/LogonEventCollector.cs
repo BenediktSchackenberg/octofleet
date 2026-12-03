@@ -13,8 +13,10 @@ public class LogonEventCollector : BackgroundService
     private readonly ILogger<LogonEventCollector> _logger;
     private ConnectionProblems? _uploadProblems;
     // A batch the server could not take (not reachable, timeout, 5xx/429): sent first next time
-    private List<object>? _pendingBatch;
     private ConnectionProblems UploadProblems => _uploadProblems ??= new ConnectionProblems(_logger, "Uploading logon events");
+    private EventBatchUploader? _uploader;
+    private EventBatchUploader Uploader => _uploader ??= new EventBatchUploader(_logger, "Uploading logon events", MaxBatchSize,
+        ex => UploadProblems.Report(ex), () => UploadProblems.Success());
     private readonly ConcurrentQueue<Dictionary<string, object?>> _eventQueue = new();
     private readonly ConcurrentDictionary<string, List<DateTime>> _failedLogonTracker = new();
 
@@ -97,7 +99,7 @@ public class LogonEventCollector : BackgroundService
             // Cleanup old brute force tracking
             CleanupFailedLogonTracker();
 
-            if (_pendingBatch is not null || !_eventQueue.IsEmpty)
+            if (Uploader.HasPending || !_eventQueue.IsEmpty)
                 await FlushEventsAsync(config);
 
             if ((DateTime.UtcNow - lastHealth).TotalMinutes >= 5)
@@ -227,38 +229,15 @@ public class LogonEventCollector : BackgroundService
         }
     }
 
+    // One batch per flush; refused batches are retried, split and finally dropped (EventBatchUploader)
     private async Task FlushEventsAsync(ServiceConfig config)
     {
-        // the batch kept after a failed upload first; check the size before taking an event out of
-        // the queue (the other order dropped one event with every full batch)
-        var batch = _pendingBatch ?? new List<object>();
-        _pendingBatch = null;
-        int count = batch.Count;
-        while (count < MaxBatchSize && _eventQueue.TryDequeue(out var evt)) { batch.Add(evt); count++; }
-        if (batch.Count == 0) return;
-        try
+        await Uploader.FlushAsync(max =>
         {
-            using var client = AgentHttp.Create(TimeSpan.FromSeconds(10));
-            client.DefaultRequestHeaders.Add("X-API-Key", config.InventoryApiKey);
-            var payload = JsonSerializer.Serialize(new { events = batch });
-            var resp = await client.PostAsync(
-                $"{config.InventoryApiUrl.TrimEnd('/')}/api/v1/ingest/events/normalized",
-                new StringContent(payload, System.Text.Encoding.UTF8, "application/json"));
-            if (resp.IsSuccessStatusCode)
-                UploadProblems.Success();
-            else if (AgentHttp.IsRetryable(resp.StatusCode))
-            {
-                _pendingBatch = batch;
-                UploadProblems.Report(new HttpRequestException($"HTTP {(int)resp.StatusCode} {resp.StatusCode}", null, resp.StatusCode));
-            }
-            else
-                _logger.LogWarning("Failed to flush logon events: {Status} - {Count} events dropped", resp.StatusCode, batch.Count);
-        }
-        catch (Exception ex)
-        {
-            if (AgentHttp.IsTransient(ex)) _pendingBatch = batch;
-            if (!UploadProblems.Report(ex)) _logger.LogWarning(ex, "Error flushing logon events - {Count} events dropped", batch.Count);
-        }
+            var batch = new List<object>();
+            while (batch.Count < max && _eventQueue.TryDequeue(out var evt)) batch.Add(evt);
+            return batch;
+        }, json => EventUpload.PostAsync(config, json));
     }
 
     private async Task ReportHealthAsync(ServiceConfig config)
@@ -272,7 +251,7 @@ public class LogonEventCollector : BackgroundService
                 ["event_type"] = "agent.health",
                 ["node_id"] = Environment.MachineName,
                 ["timestamp"] = DateTime.UtcNow.ToString("o"),
-                ["metadata"] = new { sensor = "logon_events", queue_depth = _eventQueue.Count, drop_count = _droppedCount }
+                ["metadata"] = new { sensor = "logon_events", queue_depth = _eventQueue.Count, drop_count = _droppedCount + Uploader.Dropped }
             };
             var payload = JsonSerializer.Serialize(new { events = new[] { health } });
             await client.PostAsync(

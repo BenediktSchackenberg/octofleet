@@ -9,6 +9,7 @@
   <ItemGroup>
     <!-- Compile only the connection handling: never start the service. -->
     <Compile Include="../../src/OctofleetAgent.Service/AgentHttp.cs" Link="AgentHttp.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/Security/EventBatchUploader.cs" Link="EventBatchUploader.cs" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="8.0.0" />
   </ItemGroup>
 </Project>

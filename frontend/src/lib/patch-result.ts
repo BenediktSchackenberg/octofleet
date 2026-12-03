@@ -1,0 +1,115 @@
+/**
+ * The Windows agent's patch_install result. The job output is the agent's header line
+ * ("=== MAIN COMMAND ===") followed by one JSON object; pre/post scripts may add lines. Read here for the
+ * toast after an installation and for the job page, which show one sentence instead of the JSON.
+ */
+
+import { updateName } from "@/lib/update-tables";
+
+export type PatchOutcomeKind = "installed" | "failed" | "already_installed" | "replaced" | "not_offered";
+
+export interface PatchInstallResult {
+  installed: string[];
+  failed: string[];
+  rebootRequired: boolean;
+  error: string | null;
+  note: string | null;
+  /** Per KB: what happened (agents from 0.9.50; derived from installed/failed for older ones) */
+  outcomes: Record<string, { outcome: PatchOutcomeKind; replacedBy: string | null; date: string | null }>;
+  /** Per failed KB: Windows' HRESULT and hint */
+  details: Record<string, { hresult: string | null; hint: string | null }>;
+  /** Titles of requested updates without a KB ("UPDATE-..." keys; agents from 0.9.51) */
+  titles: Record<string, string>;
+}
+
+const KINDS: PatchOutcomeKind[] = ["installed", "failed", "already_installed", "replaced", "not_offered"];
+
+function strings(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string" && v.length > 0) : [];
+}
+
+function text(value: unknown): string | null {
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+/** The result object of a patch_install output: the last line that parses as a JSON object; null if none */
+export function parsePatchResult(output?: string | null): PatchInstallResult | null {
+  if (!output) return null;
+  const lines = output.trim().split(/\r?\n/).reverse();
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line.startsWith("{")) continue;
+    let value: unknown;
+    try {
+      value = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (!value || typeof value !== "object" || Array.isArray(value)) continue;
+    const r = value as Record<string, unknown>;
+    if (!("installed" in r) && !("failed" in r) && !("outcomes" in r)) continue;
+    const installed = strings(r.installed), failed = strings(r.failed);
+    const outcomes: PatchInstallResult["outcomes"] = {};
+    for (const kb of installed) outcomes[kb] = { outcome: "installed", replacedBy: null, date: null };
+    for (const kb of failed) outcomes[kb] = { outcome: "failed", replacedBy: null, date: null };
+    if (r.outcomes && typeof r.outcomes === "object" && !Array.isArray(r.outcomes)) {
+      for (const [kb, o] of Object.entries(r.outcomes as Record<string, unknown>)) {
+        const entry = o as Record<string, unknown> | null;
+        const kind = entry?.outcome as PatchOutcomeKind;
+        if (!entry || !KINDS.includes(kind)) continue;
+        outcomes[kb] = { outcome: kind, replacedBy: text(entry.replaced_by), date: text(entry.date) };
+      }
+    }
+    const details: PatchInstallResult["details"] = {};
+    if (r.details && typeof r.details === "object" && !Array.isArray(r.details)) {
+      for (const [kb, d] of Object.entries(r.details as Record<string, unknown>)) {
+        const entry = d as Record<string, unknown> | null;
+        if (entry) details[kb] = { hresult: text(entry.hresult), hint: text(entry.hint) };
+      }
+    }
+    const titles: PatchInstallResult["titles"] = {};
+    if (r.titles && typeof r.titles === "object" && !Array.isArray(r.titles)) {
+      for (const [kb, title] of Object.entries(r.titles as Record<string, unknown>)) {
+        if (text(title)) titles[kb] = title as string;
+      }
+    }
+    return { installed, failed, rebootRequired: r.reboot_required === true, error: text(r.error), note: text(r.note), outcomes, details, titles };
+  }
+  return null;
+}
+
+type T = (key: string, params?: Record<string, string | number>) => string;
+
+/**
+ * One readable sentence, e.g. "3 updates installed: KB5007651, KB890830, KB2267602 - no reboot needed",
+ * "KB5130001 replaced by KB5132061; KB890830 already installed", failures with Windows' code and hint.
+ * An update without a KB is named by its title (the result's titles, else `titles` - e.g. the node's
+ * update list), its key only when no title is known.
+ * `rebootText` says what happens about a required reboot (the chosen reboot policy).
+ */
+export function patchResultSentence(result: PatchInstallResult, t: T, rebootText?: string,
+  titles?: Record<string, string | null | undefined>): string {
+  const name = (kb: string) => updateName(kb, { ...titles, ...result.titles });
+  const by = (kind: PatchOutcomeKind) => Object.entries(result.outcomes).filter(([, o]) => o.outcome === kind).map(([kb, o]) => [name(kb), o] as const);
+  const parts: string[] = [];
+  const installed = by("installed").map(([kb]) => kb);
+  if (installed.length === 1) parts.push(t("nodes.updates.result.installedOne", { list: installed[0] }));
+  else if (installed.length > 1) parts.push(t("nodes.updates.result.installedMany", { count: installed.length, list: installed.join(", ") }));
+  const already = by("already_installed").map(([kb]) => kb);
+  if (already.length) parts.push(t("nodes.updates.result.already", { list: already.join(", ") }));
+  for (const [kb, o] of by("replaced")) {
+    parts.push(o.replacedBy ? t("nodes.updates.result.replaced", { kb, by: name(o.replacedBy) }) : t("nodes.updates.result.replacedUnknown", { kb }));
+  }
+  const gone = by("not_offered").map(([kb]) => kb);
+  if (gone.length) parts.push(t("nodes.updates.result.notOffered", { list: gone.join(", ") }));
+  for (const [key] of Object.entries(result.outcomes).filter(([, o]) => o.outcome === "failed")) {
+    const d = result.details[key];
+    const kb = name(key);
+    parts.push(d?.hint
+      ? t("nodes.updates.result.failedHint", { kb, code: d.hresult ?? "?", hint: d.hint })
+      : d?.hresult ? t("nodes.updates.result.failedCode", { kb, code: d.hresult }) : t("nodes.updates.result.failed", { kb }));
+  }
+  if (!parts.length) parts.push(result.error ?? t("nodes.updates.result.nothing"));
+  const reboot = result.rebootRequired ? (rebootText ?? t("nodes.updates.result.rebootRequired")) : t("nodes.updates.result.noReboot");
+  return `${parts.join("; ")} - ${reboot}`;
+}

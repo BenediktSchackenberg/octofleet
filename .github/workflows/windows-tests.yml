@@ -59,9 +59,9 @@ jobs:
         run: dotnet run --project tests/OctofleetAgent.EventLog.Tests -c Release
       - name: Test agent update source lookup and GitHub fallback
         run: dotnet run --project tests/OctofleetAgent.Update.Tests -c Release
-      - name: Test patch installation results against the update history
+      - name: Test patch installation results (update history, updates no longer offered), reading update COM objects, hotfix dates
         run: dotnet run --project tests/OctofleetAgent.Patch.Tests -c Release
-      - name: Test the connection handling (transient errors, rate-limited warnings, backoff)
+      - name: Test the connection handling (transient errors, rate-limited warnings, backoff) and the security event batch uploads
         run: dotnet run --project tests/OctofleetAgent.Http.Tests -c Release
       - name: Test the spread of the scheduled inventory push
         run: dotnet run --project tests/OctofleetAgent.Schedule.Tests -c Release

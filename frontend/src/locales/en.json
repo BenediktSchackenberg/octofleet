@@ -316,6 +316,23 @@
     "noNodes": "No nodes found",
     "deleteConfirm": "Are you sure you want to delete this node?",
     "updates": {
+      "result": {
+        "installedOne": "1 update installed: {list}",
+        "installedMany": "{count} updates installed: {list}",
+        "already": "{list} already installed",
+        "replaced": "{kb} replaced by {by}",
+        "replacedUnknown": "{kb} replaced by a newer update",
+        "notOffered": "{list} no longer offered by Windows Update",
+        "failed": "{kb} failed",
+        "failedCode": "{kb} failed ({code})",
+        "failedHint": "{kb} failed ({code}): {hint}",
+        "nothing": "Nothing installed",
+        "rebootRequired": "reboot required",
+        "noReboot": "no reboot needed",
+        "nothingNeeded": "No installation needed"
+      },
+      "searchFirstNote": "The update list is more than 6 hours old: the agent searches for updates first, then installs the ones Windows still offers. Updates installed or replaced meanwhile are reported, not failed.",
+      "definitionsLeftOut": "{count} Defender signature updates are not included: Defender installs them itself several times a day. Select them to install them anyway.",
       "packageUpdates": "Package updates ({count})",
       "summary": "Package manager: {manager} · security updates: {security}",
       "pacmanAllAtOnce": "pacman installs all updates at once (Arch supports no partial upgrades).",
@@ -365,7 +382,6 @@
         "schedule": "Reboot at",
         "force": "Reboot when the installation is done (one minute later)"
       },
-      "windowsResult": "Installed: {installed} · failed: {failed}",
       "windowsReboot": {
         "no_reboot": "reboot required",
         "schedule": "reboot scheduled",
@@ -975,6 +991,12 @@
     }
   },
   "nodeDetail": {
+    "hotfixNoTitle": "Windows reports only this description for the update; the Windows Update history has no entry for it (e.g. installed with a cumulative update or offline).",
+    "historyRepeated": "{count}x",
+    "kbCatalog": "Update Catalog",
+    "historyShowAll": "Show all ({count})",
+    "historyShowLess": "Show fewer",
+    "historyRepeatedHint": "Entries without a KB with the same title, day and result, shown once",
     "laps": {
       "state": {
         "windowsLapsAd": "Windows LAPS (Active Directory)",
@@ -1339,7 +1361,10 @@
       "servicingStack": "Servicing stack",
       "dotnet": ".NET",
       "security": "Security update",
-      "update": "Update"
+      "update": "Update",
+      "driver": "Driver",
+      "feature": "Feature update",
+      "enablement": "Enablement package"
     },
     "updatesTab": {
       "failed": "The last update search failed"
@@ -2159,6 +2184,11 @@
     }
   },
   "patchScan": {
+    "age": "- {age}",
+    "stale": "- {age}, may be out of date",
+    "ageMinutes": "{count} min ago",
+    "ageHours": "{count} h ago",
+    "ageDays": "{count} days ago",
     "last": "Last update search:",
     "sourceWsus": "via WSUS {server}",
     "sourceWindowsUpdate": "via Windows Update",
@@ -2246,6 +2276,8 @@
     }
   },
   "jobDetail": {
+    "showRaw": "Show raw",
+    "hideRaw": "Hide raw",
     "notFound": "Job not found",
     "connectionFailed": "Could not reach the server",
     "retryAllFailed": "Retry all failed ({count})",
@@ -3693,5 +3725,22 @@
       }
     }
   },
-  "agentInstallation": {"method": {"msi": "MSI", "script": "Install script", "unknown": "Unknown (MSI marker without a package)"}, "msiVersion": "MSI {version}", "inGpo": "in GPO {gpo}", "applyOnce": "(applied once)", "deployedBy": "deployed by {list}", "kinds": {"gpoSoftwareInstallation": "Group Policy software installation", "gppScheduledTask": "Group Policy Preferences scheduled task", "gppFile": "Group Policy Preferences file", "startupScript": "Group Policy startup script", "intune": "Intune"}}
+  "agentInstallation": {"method": {"msi": "MSI", "script": "Install script", "unknown": "Unknown (MSI marker without a package)"}, "msiVersion": "MSI {version}", "inGpo": "in GPO {gpo}", "applyOnce": "(applied once)", "deployedBy": "deployed by {list}", "kinds": {"gpoSoftwareInstallation": "Group Policy software installation", "gppScheduledTask": "Group Policy Preferences scheduled task", "gppFile": "Group Policy Preferences file", "startupScript": "Group Policy startup script", "intune": "Intune"}},
+  "installOutcomes": {
+    "title": "Installations from Octofleet ({count})",
+    "result": "Result",
+    "when": "When",
+    "job": "Job",
+    "openJob": "Open job",
+    "more": "Show more ({shown} of {total})",
+    "replacedBy": "Replaced by {kb}",
+    "alreadyOn": "Already installed (on {date})",
+    "outcome": {
+      "installed": "Installed",
+      "failed": "Failed",
+      "already_installed": "Already installed",
+      "replaced": "Replaced by a newer update",
+      "not_offered": "No longer offered by Windows Update"
+    }
+  }
 }

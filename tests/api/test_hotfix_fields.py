@@ -68,3 +68,75 @@ def test_update_history_keeps_each_result():
     assert [(e["updateId"], e["resultCode"], e["installedOn"][:10]) for e in history] == [
         ("cu-1", "Succeeded", "2026-11-15"), ("cu-1", "Failed", "2026-11-15"), ("app-1", "Succeeded", "2026-11-15")]
 
+
+
+def test_hotfix_title_from_another_node_and_history_category_from_the_catalog():
+    """A hotfix without a history entry on its node gets the title another node's history has for the
+    KB; a history entry without a KB gets the category (driver) its key has in the patch catalog."""
+    tag = uuid.uuid4().hex[:8]
+    kb = f"KB9{int(tag, 16) % 10**6:06d}"
+    other, node = f"hotfix-title-a-{tag}", f"hotfix-title-b-{tag}"
+    driver_id = f"{tag}-1111-4222-8333-944455556666"
+    title = f"2026-11 Servicing Stack Update for Windows 11 ({kb})"
+    r = requests.post(f"{API_URL}/api/v1/inventory/hotfixes", headers=HEADERS, timeout=30, json={
+        "hostname": other, "nodeId": other, "hotfixes": [],
+        "updateHistory": [{"updateId": f"ssu-{tag}", "kbId": kb, "title": title,
+                           "installedOn": "2026-11-12T03:00:00Z", "operation": "Installation", "resultCode": "Succeeded"}],
+    })
+    assert r.status_code == 200, r.text
+    r = requests.post(f"{API_URL}/api/v1/inventory/hotfixes", headers=HEADERS, timeout=30, json={
+        "hostname": node, "nodeId": node,
+        "hotfixes": [{"hotfixId": kb, "description": "Security Update", "installedOn": "2026-11-12"},
+                     {"hotfixId": "KB1", "description": "Update", "installedOn": "2026-11-12"}],
+        "updateHistory": [{"updateId": f"{driver_id}@200", "title": "Lenovo - System - 26.10.0.6",
+                           "installedOn": "2026-11-20T03:00:00Z", "operation": "Installation", "resultCode": "Succeeded"},
+                          {"updateId": f"edge-{tag}", "title": "Microsoft Edge-Stable Channel Version 156 Update",
+                           "installedOn": "2026-11-19T03:00:00Z", "operation": "Installation", "resultCode": "Succeeded"}],
+    })
+    assert r.status_code == 200, r.text
+    r = requests.post(f"{API_URL}/api/v1/patches/scan-results", headers=HEADERS, timeout=30, json={
+        "node_id": node, "scan": {"status": "succeeded", "source": "windows_update", "result_code": 2},
+        "patches": [{"kb_id": f"UPDATE-{tag}", "title": "Lenovo - System - 26.10.0.6", "category": "driver",
+                     "update_id": driver_id}],
+    })
+    assert r.status_code == 200, r.text
+
+    r = requests.get(f"{API_URL}/api/v1/inventory/hotfixes/{node}", headers=user_headers(), timeout=10)
+    assert r.status_code == 200, r.text
+    data = r.json()["data"]
+    by_kb = {h["hotfixId"]: h for h in data["hotfixes"]}
+    assert by_kb[kb]["title"] == title
+    assert by_kb["KB1"]["title"] is None
+    by_title = {e["title"]: e for e in data["updateHistory"]}
+    assert by_title["Lenovo - System - 26.10.0.6"]["category"] == "driver"
+    assert by_title["Microsoft Edge-Stable Channel Version 156 Update"]["category"] is None
+
+
+def test_hotfix_name_and_kind_from_the_servicing_package():
+    """The agent (0.9.52+) sends the name and kind of a KB's servicing package: a servicing stack update or an
+    enablement package gets its name; the node's own history title still wins; an unknown kind is dropped."""
+    tag = uuid.uuid4().hex[:8]
+    node = f"hotfix-cbs-{tag}"
+    r = requests.post(f"{API_URL}/api/v1/inventory/hotfixes", headers=HEADERS, timeout=30, json={
+        "hostname": node, "nodeId": node,
+        "hotfixes": [
+            {"hotfixId": "KB5132688", "description": "Security Update", "installedOn": "2026-11-12",
+             "title": "Servicing Stack 10.0.26100.9971", "kind": "servicingStack"},
+            {"hotfixId": "KB5054156", "description": "Update", "installedOn": "2025-11-30",
+             "title": "Feature Update for Windows 11 25H2 via Enablement Package (KB5054156)", "kind": "enablement"},
+            {"hotfixId": "KB5132061", "description": "Security Update", "installedOn": "2026-11-12",
+             "title": "package name", "kind": "cumulative"},
+            {"hotfixId": "KB5000009", "description": "Update", "installedOn": "2026-11-12", "title": "  ", "kind": "<script>"},
+        ],
+        "updateHistory": [{"updateId": f"cu-{tag}", "kbId": "KB5132061", "title": "2026-11 Security Update (KB5132061) (26300.9974)",
+                           "installedOn": "2026-11-12T03:00:00Z", "operation": "Installation", "resultCode": "Succeeded"}],
+    })
+    assert r.status_code == 200, r.text
+    r = requests.get(f"{API_URL}/api/v1/inventory/hotfixes/{node}", headers=user_headers(), timeout=10)
+    assert r.status_code == 200, r.text
+    by_kb = {h["hotfixId"]: h for h in r.json()["data"]["hotfixes"]}
+    assert by_kb["KB5132688"]["title"] == "Servicing Stack 10.0.26100.9971" and by_kb["KB5132688"]["kind"] == "servicingStack"
+    assert by_kb["KB5054156"]["kind"] == "enablement" and "Enablement Package" in by_kb["KB5054156"]["title"]
+    assert by_kb["KB5132061"]["title"] == "2026-11 Security Update (KB5132061) (26300.9974)", "the node's history title wins"
+    assert by_kb["KB5132061"]["kind"] == "cumulative"
+    assert by_kb["KB5000009"]["kind"] is None, "an unknown kind is not stored"

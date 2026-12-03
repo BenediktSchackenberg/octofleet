@@ -10,6 +10,9 @@ public class HotfixInfo
     public string? InstalledOn { get; set; }
     public string? InstalledBy { get; set; }
     public string? Source { get; set; }  // "WMI" or "UpdateHistory"
+    /// <summary>From the KB's servicing package (CbsPackages): its display name and kind, when it has one</summary>
+    public string? Title { get; set; }
+    public string? Kind { get; set; }
 }
 
 public class UpdateHistoryEntry
@@ -63,7 +66,7 @@ public static class HotfixCollector
                     {
                         KbId = hotfixId,
                         Description = obj["Description"]?.ToString(),
-                        InstalledOn = ParseDate(obj["InstalledOn"]?.ToString()),
+                        InstalledOn = HotfixDates.Parse(obj["InstalledOn"]?.ToString()),
                         InstalledBy = obj["InstalledBy"]?.ToString(),
                         Source = "WMI"
                     });
@@ -78,6 +81,29 @@ public static class HotfixCollector
             {
                 Log.Warning("Hotfix query (Win32_QuickFixEngineering) failed: {Error}", ex.Message);
                 result.Error = ex.Message;
+            }
+
+            // 1b. Names of the KBs from their servicing packages (servicing stack, enablement package):
+            //     Win32_QuickFixEngineering says only "Update" / "Security Update" for them
+            if (result.Hotfixes.Count > 0)
+            {
+                try
+                {
+                    var packages = ReadCbsPackages();
+                    foreach (var h in result.Hotfixes)
+                    {
+                        if (h.KbId != null && packages.TryGetValue(h.KbId, out var info))
+                        {
+                            h.Title = info.Title;
+                            h.Kind = info.Kind;
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    // optional: the hotfixes are sent without names
+                    Log.Debug("Hotfix names from Component Based Servicing not read: {Error}", ex.Message);
+                }
             }
 
             // 2. Collect Windows Update History via COM
@@ -193,6 +219,32 @@ public static class HotfixCollector
         return updates.OrderByDescending(u => u.InstalledOn).ToList();
     }
 
+    private const string CbsPackagesKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\Packages";
+
+    /// <summary>The installed KB packages of Component Based Servicing: key names (one enumeration of ~5000
+    /// names), then CurrentState/InstallName and the manifest only of the few KB-level packages.</summary>
+    private static Dictionary<string, CbsPackageInfo> ReadCbsPackages()
+    {
+        using var root = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(CbsPackagesKey);
+        if (root == null) return new Dictionary<string, CbsPackageInfo>();
+        var servicing = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "servicing", "Packages");
+        IEnumerable<(string, int?, string?)> Candidates()
+        {
+            foreach (var name in root.GetSubKeyNames())
+            {
+                if (!CbsPackages.IsCandidate(name)) continue;
+                using var key = root.OpenSubKey(name);
+                if (key == null) continue;
+                yield return (name, key.GetValue("CurrentState") as int?, key.GetValue("InstallName") as string);
+            }
+        }
+        return CbsPackages.Resolve(Candidates(), installName =>
+        {
+            var file = new FileInfo(Path.Combine(servicing, installName));
+            return file.Exists && file.Length <= CbsPackages.MaxManifestBytes ? File.ReadAllText(file.FullName) : null;
+        });
+    }
+
     /// <summary>History entries read at most (newest first) and per QueryHistory call.</summary>
     private const int MaxHistoryEntries = 2000;
     private const int HistoryBlock = 500;
@@ -240,24 +292,12 @@ public static class HotfixCollector
         {
             if (date == null) return null;
             DateTime dt = (DateTime)date;
-            return dt.ToString("yyyy-MM-dd HH:mm:ss");
+            // invariant: a Thai or Arabic default calendar would write another year, the time separator differs
+            return dt.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
         }
         catch
         {
             return null;
         }
-    }
-
-    private static string? ParseDate(string? dateStr)
-    {
-        if (string.IsNullOrEmpty(dateStr)) return null;
-        
-        // WMI sometimes returns dates in different formats
-        if (DateTime.TryParse(dateStr, out var date))
-        {
-            return date.ToString("yyyy-MM-dd");
-        }
-        
-        return dateStr;
     }
 }

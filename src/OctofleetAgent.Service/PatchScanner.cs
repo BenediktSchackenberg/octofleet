@@ -234,100 +234,25 @@ public class PatchScanner : BackgroundService
 
                 _logger.LogDebug("Found {Count} updates in search result", (int)searchResult.Updates.Count);
 
-                foreach (dynamic update in searchResult.Updates)
+                // Each update is read on its own (WindowsUpdateItems): an unreadable property costs that
+                // property, and only an update without a title and an UpdateID is left out
+                int skipped = 0;
+                foreach (object update in searchResult.Updates)
                 {
                     try
                     {
-                        string title = update.Title?.ToString() ?? "Unknown Update";
-                        string? kbId = ExtractKbId(title);
-                        string? description = null;
-                        try { description = update.Description?.ToString(); } catch (Exception ex) { _logger.LogDebug("Update {Title}: Description not readable: {Error}", title, ex.Message); }
-
-                        // Determine severity from MsrcSeverity
-                        string severity = "moderate";
-                        try
-                        {
-                            string? msrcSeverity = update.MsrcSeverity?.ToString();
-                            if (!string.IsNullOrEmpty(msrcSeverity))
-                            {
-                                severity = msrcSeverity.ToLowerInvariant() switch
-                                {
-                                    "critical" => "critical",
-                                    "important" => "important",
-                                    "moderate" => "moderate",
-                                    "low" => "low",
-                                    _ => "moderate"
-                                };
-                            }
-                        }
-                        catch (Exception ex) { _logger.LogDebug("Update {Title}: MsrcSeverity not readable: {Error}", title, ex.Message); }
-
-                        // Get categories
-                        string category = "security";
-                        try
-                        {
-                            foreach (dynamic cat in update.Categories)
-                            {
-                                string catName = cat.Name?.ToString()?.ToLowerInvariant() ?? "";
-                                if (catName.Contains("driver"))
-                                {
-                                    category = "driver";
-                                    break;
-                                }
-                                else if (catName.Contains("feature") || catName.Contains("upgrade"))
-                                {
-                                    category = "feature";
-                                    break;
-                                }
-                                else if (catName.Contains("security"))
-                                {
-                                    category = "security";
-                                    break;
-                                }
-                            }
-                        }
-                        catch (Exception ex) { _logger.LogDebug("Update {Title}: categories not readable: {Error}", title, ex.Message); }
-
-                        // Get download size
-                        long downloadSize = 0;
-                        try { downloadSize = (long)update.MaxDownloadSize; } catch (Exception ex) { _logger.LogDebug("Update {Title}: MaxDownloadSize not readable: {Error}", title, ex.Message); }
-
-                        // Check if it's mandatory/auto-select
-                        bool isMandatory = false;
-                        try { isMandatory = (bool)update.IsMandatory; } catch (Exception ex) { _logger.LogDebug("Update {Title}: IsMandatory not readable: {Error}", title, ex.Message); }
-
-                        bool autoSelectOnWebSites = false;
-                        try { autoSelectOnWebSites = (bool)update.AutoSelectOnWebSites; } catch (Exception ex) { _logger.LogDebug("Update {Title}: AutoSelectOnWebSites not readable: {Error}", title, ex.Message); }
-
-                        // Whether installing it needs a reboot: 0 never, 1 always, 2 can request one
-                        string rebootBehavior = "unknown";
-                        try
-                        {
-                            rebootBehavior = (int)update.InstallationBehavior.RebootBehavior switch
-                            {
-                                0 => "never", 1 => "always", 2 => "can", _ => "unknown"
-                            };
-                        }
-                        catch (Exception ex) { _logger.LogDebug("Update {Title}: RebootBehavior not readable: {Error}", title, ex.Message); }
-
-                        patches.Add(new PendingPatch
-                        {
-                            RebootBehavior = rebootBehavior,
-                            KbId = kbId ?? $"UPDATE-{update.Identity.UpdateID?.ToString()?[..8]}",
-                            Title = title,
-                            Description = description,
-                            Severity = severity,
-                            Category = category,
-                            DownloadSizeBytes = downloadSize,
-                            IsMandatory = isMandatory || autoSelectOnWebSites,
-                            UpdateId = update.Identity?.UpdateID?.ToString()
-                        });
+                        var patch = WindowsUpdateItems.ReadPending(update, message => _logger.LogDebug("{Message}", message));
+                        if (patch != null) patches.Add(patch);
+                        else skipped++;
                     }
                     catch (Exception ex)
                     {
-                        _logger.LogWarning(ex, "Failed to parse update entry");
+                        skipped++;
+                        _logger.LogWarning("Update entry not readable: {Error}", ex.Message);
                     }
                 }
+                if (skipped > 0)
+                    _logger.LogWarning("{Count} update(s) of the search result had neither a title nor an UpdateID and are not listed", skipped);
             }
             catch (Exception ex)
             {
@@ -415,13 +340,6 @@ public class PatchScanner : BackgroundService
         }
     }
 
-    private static string? ExtractKbId(string title)
-    {
-        var match = System.Text.RegularExpressions.Regex.Match(title, @"KB(\d+)",
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-        return match.Success ? $"KB{match.Groups[1].Value}" : null;
-    }
-
     /// <summary>Result of one Windows Update search, reported to the server with the updates.</summary>
     private sealed class ScanOutcome
     {
@@ -435,20 +353,6 @@ public class PatchScanner : BackgroundService
         public string? Server { get; set; }
         public double DurationSeconds { get; set; }
         public List<PendingPatch> Patches { get; } = new();
-    }
-
-    private class PendingPatch
-    {
-        public string KbId { get; set; } = "";
-        public string Title { get; set; } = "";
-        public string? Description { get; set; }
-        public string Severity { get; set; } = "moderate";
-        public string Category { get; set; } = "security";
-        public long DownloadSizeBytes { get; set; }
-        public bool IsMandatory { get; set; }
-        public string? UpdateId { get; set; }
-        /// <summary>never, always, can (may request one) or unknown</summary>
-        public string RebootBehavior { get; set; } = "unknown";
     }
 
     /// <summary>Whether Windows waits for a reboot (Microsoft.Update.SystemInfo); null if unknown</summary>
