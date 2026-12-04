@@ -10,7 +10,6 @@ import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/button";
-import { Section } from "@/components/ui/facts";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -65,6 +64,10 @@ async function fetchApi<T>(endpoint: string, options?: RequestInit): Promise<T> 
 
 type T = (key: string, vars?: Record<string, string | number>) => string;
 const FIELD = "w-full rounded-md border bg-background px-3 py-2 text-sm";
+
+function Heading({ children }: { children: React.ReactNode }) {
+  return <legend className="mb-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">{children}</legend>;
+}
 const STATUSES = ["pending", "queued", "booting", "installing", "completed", "failed"];
 const STATUS_TEXT: Record<string, string> = {
   pending: "text-amber-600 dark:text-amber-500", queued: "text-amber-600 dark:text-amber-500",
@@ -149,10 +152,6 @@ function NewJobDialog({ isOpen, onClose, onCreated, images, templates, t }: {
     onCreated();
     onClose();
   };
-
-  const Heading = ({ children }: { children: React.ReactNode }) => (
-    <legend className="mb-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">{children}</legend>
-  );
 
   return (
     <Dialog open={isOpen} onOpenChange={(o) => { if (!o) onClose(); }}>
@@ -278,9 +277,9 @@ export default function ProvisioningPage() {
   };
 
   useEffect(() => {
-    loadData();
+    const initial = setTimeout(loadData, 0);
     const interval = setInterval(loadData, 10000);
-    return () => clearInterval(interval);
+    return () => { clearTimeout(initial); clearInterval(interval); };
   }, []);
 
   const handleDeleteTask = async (task: ProvisioningTask) => {
