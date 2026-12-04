@@ -343,7 +343,46 @@ public class ScreenStreamService : BackgroundService
             _webSocket = null;
         }
 
+        // The helper ends with its session once the pipe is closed. Wait for it, so that the next session
+        // starts a new helper instead of picking up one on its way out; one that does not end in time (an
+        // older helper, a capture stuck in Windows) is stopped.
+        await StopHelperAsync(TimeSpan.FromSeconds(6));
+
         _logger.LogInformation("Screen streaming stopped - ready for new session");
+    }
+
+    private async Task StopHelperAsync(TimeSpan timeout)
+    {
+        var helpers = System.Diagnostics.Process.GetProcessesByName("OctofleetScreenHelper");
+        try
+        {
+            using var cts = new CancellationTokenSource(timeout);
+            foreach (var helper in helpers)
+            {
+                try { await helper.WaitForExitAsync(cts.Token); }
+                catch (OperationCanceledException) { break; }
+                catch (Exception) { }  // gone already, or no access
+            }
+            foreach (var helper in helpers)
+            {
+                try
+                {
+                    if (helper.HasExited) continue;
+                    _logger.LogWarning("Screen helper (PID {Pid}) did not end with its session - stopping it", helper.Id);
+                    helper.Kill();
+                    helper.WaitForExit(3000);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning("Could not stop the screen helper: {Message}", ex.Message);
+                }
+            }
+        }
+        finally
+        {
+            foreach (var helper in helpers)
+                helper.Dispose();
+        }
     }
 
     private async Task SendWebSocketJsonAsync(object data, CancellationToken cancellationToken)
