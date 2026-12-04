@@ -83,6 +83,7 @@ This document describes the high-level architecture of Octofleet, how its compon
 - **Features:**
   - Hardware/software/security inventory collection
   - Job polling and execution (PowerShell)
+  - Remote shell (`Shell/`): PowerShell or cmd in a Windows pseudo console (ConPTY, Windows 10 1809 / Server 2019 and later; P/Invoke, no extra package) inside a job object that ends the whole process tree on stop, lost connection or agent shutdown; the page's `resize` reaches the console. Older Windows: redirected streams, as before
   - Performance metrics (CPU, RAM, disk, network)
   - File audit (NTFS change journal / ReadDirectoryChanges)
   - Screen sharing helper (`OctofleetScreenHelper.exe`, a separate process in the signed-in user's session): the service (session 0) starts it with `CreateProcessAsUser` in the console session, else in an active remote session, with the user's environment minus `DOTNET_BUNDLE_EXTRACT_BASE_DIR` (the machine-wide extraction folder only SYSTEM and administrators may write; the helper unpacks into the user's `%TEMP%\.net` instead). A helper in another session is stopped; there is no SYSTEM fallback. The service reads the frames from the helper over the named pipe `octofleet-screen`

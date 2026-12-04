@@ -187,6 +187,10 @@ export default function ShellPage() {
           setStatus('active');
           xtermRef.current?.writeln('\x1b[1;32m✓ Connected!\x1b[0m');
           xtermRef.current?.writeln('');
+          // the agent's pseudo console starts at 120x30: give it the terminal's real size at once (else only
+          // a window resize sent it)
+          const term = xtermRef.current;
+          if (term) wsRef.current?.send(JSON.stringify({ type: 'resize', cols: term.cols, rows: term.rows }));
         }
         break;
         

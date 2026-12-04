@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- Plain net8.0: the shell protocol and the redirected fallback run anywhere; ConPTY itself needs Windows. -->
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Compile only the protocol and the fallback shell: never start the service. -->
+    <Compile Include="../../src/OctofleetAgent.Service/Shell/ShellProtocol.cs" Link="ShellProtocol.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/Shell/ShellProcess.cs" Link="ShellProcess.cs" />
+  </ItemGroup>
+</Project>

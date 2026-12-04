@@ -83,6 +83,8 @@ jobs:
         run: dotnet run --project tests/OctofleetAgent.Sensors.Tests -c Release
       - name: Test the reboot job (payload, shutdown.exe arguments)
         run: dotnet run --project tests/OctofleetAgent.Reboot.Tests -c Release
+      - name: Test the remote shell (pseudo console messages, resize bounds, UTF-8 output, fallback shell cleanup)
+        run: dotnet run --project tests/OctofleetAgent.Shell.Tests -c Release
       - name: Test the Secure Boot certificates (boot manager signatures, issuers)
         run: dotnet run --project tests/OctofleetAgent.SecureBoot.Tests -c Release
       - name: Test the agent wake (long-poll pacing and answers)
