@@ -38,7 +38,7 @@ import {
 } from "lucide-react";
 import {
   useQueryEngine,
-  OP_LABELS, CRON_PRESETS, cronToHuman, formatTime,
+  OP_LABELS, CRON_PRESETS, formatTime,
   type QueryResult, type DashboardWidget, type TabId,
 } from "@/hooks/useQueryEngine";
 import { StandardPage } from "@/components/ui/StandardPage";
@@ -51,6 +51,10 @@ import { formatNumber } from "@/lib/format";
 export default function QueryEnginePage() {
   const { t } = useI18n();
   const tq = (key: string, vars?: Record<string, string | number>) => t(`queryPage.${key}`, vars);
+  const cronLabel = (cron: string) => {
+    const i = CRON_PRESETS.findIndex((p) => p.value === cron);
+    return i >= 0 ? tq(`cron.${i}`) : cron;
+  };
   const q = useQueryEngine();
   const {
     schema, templates, expandedCat, setExpandedCat, expandedTable, setExpandedTable,
@@ -323,7 +327,7 @@ export default function QueryEnginePage() {
                   {/* Table + Join */}
                   <div className="grid grid-cols-3 gap-4">
                     <div>
-                      <label className="text-xs text-muted-foreground mb-1 block">FROM</label>
+                      <label className="text-xs text-muted-foreground mb-1 block">FROM</label>{/* i18n-ignore: SQL keyword */}
                       <select
                         value={selectedTable}
                         onChange={(e) => {
@@ -343,7 +347,7 @@ export default function QueryEnginePage() {
                       </select>
                     </div>
                     <div>
-                      <label className="text-xs text-muted-foreground mb-1 block">JOIN {tq("optional")}</label>
+                      <label className="text-xs text-muted-foreground mb-1 block">JOIN {tq("optional")}</label>{/* i18n-ignore: SQL keyword */}
                       <select
                         value={selectedJoin}
                         onChange={(e) => setSelectedJoin(e.target.value)}
@@ -361,7 +365,7 @@ export default function QueryEnginePage() {
                       </select>
                     </div>
                     <div>
-                      <label className="text-xs text-muted-foreground mb-1 block">LIMIT</label>
+                      <label className="text-xs text-muted-foreground mb-1 block">LIMIT</label>{/* i18n-ignore: SQL keyword */}
                       <select
                         value={limit}
                         onChange={(e) => setLimit(Number(e.target.value))}
@@ -378,7 +382,7 @@ export default function QueryEnginePage() {
 
                   {/* Selected Columns */}
                   <div>
-                    <label className="text-xs text-muted-foreground mb-1 block">SELECT {tq("selectHint")}</label>
+                    <label className="text-xs text-muted-foreground mb-1 block">SELECT {tq("selectHint")}</label>{/* i18n-ignore: SQL keyword */}
                     <div className="flex flex-wrap gap-1.5 min-h-[32px] bg-muted rounded p-2">
                       {selectedColumns.length === 0 && (
                         <span className="text-xs text-muted-foreground italic">{tq("allColumns")}</span>
@@ -401,7 +405,7 @@ export default function QueryEnginePage() {
                   {/* Where Clauses */}
                   <div>
                     <div className="flex items-center justify-between mb-2">
-                      <label className="text-xs text-muted-foreground">WHERE</label>
+                      <label className="text-xs text-muted-foreground">WHERE</label>{/* i18n-ignore: SQL keyword */}
                       <button
                         onClick={addWhere}
                         className="text-xs text-primary hover:underline flex items-center gap-1"
@@ -455,7 +459,7 @@ export default function QueryEnginePage() {
                   {/* Order + Group */}
                   <div className="grid grid-cols-3 gap-4">
                     <div>
-                      <label className="text-xs text-muted-foreground mb-1 block">ORDER BY</label>
+                      <label className="text-xs text-muted-foreground mb-1 block">ORDER BY</label>{/* i18n-ignore: SQL keyword */}
                       <select
                         value={orderBy}
                         onChange={(e) => setOrderBy(e.target.value)}
@@ -481,7 +485,7 @@ export default function QueryEnginePage() {
                       </select>
                     </div>
                     <div>
-                      <label className="text-xs text-muted-foreground mb-1 block">GROUP BY</label>
+                      <label className="text-xs text-muted-foreground mb-1 block">GROUP BY</label>{/* i18n-ignore: SQL keyword */}
                       <input
                         type="text"
                         value={groupBy}
@@ -518,13 +522,13 @@ export default function QueryEnginePage() {
                           onClick={exportCsv}
                           className="flex items-center gap-2 bg-muted hover:bg-muted text-foreground px-4 py-2.5 rounded-lg text-sm transition-colors"
                         >
-                          <Download className="h-4 w-4" /> CSV
+                          <Download className="h-4 w-4" /> CSV{/* i18n-ignore: file format name */}
                         </button>
                         <button
                           onClick={copyJson}
                           className="flex items-center gap-2 bg-muted hover:bg-muted text-foreground px-4 py-2.5 rounded-lg text-sm transition-colors"
                         >
-                          <Copy className="h-4 w-4" /> JSON
+                          <Copy className="h-4 w-4" /> JSON{/* i18n-ignore: file format name */}
                         </button>
                       </>
                     )}
@@ -649,10 +653,10 @@ export default function QueryEnginePage() {
                                     title={display}
                                   >
                                     {val === null || val === undefined ? (
-                                      <span className="text-muted-foreground/70 italic">null</span>
+                                      <span className="text-muted-foreground/70 italic">null{/* i18n-ignore: JSON literal value */}</span>
                                     ) : typeof val === "boolean" ? (
                                       <span className={val ? "text-green-400" : "text-red-400"}>
-                                        {val ? "true" : "false"}
+                                        {val ? "true" : "false"}{/* i18n-ignore: JSON literal value */}
                                       </span>
                                     ) : (
                                       display.length > 80 ? display.slice(0, 80) + "…" : display
@@ -787,9 +791,9 @@ export default function QueryEnginePage() {
                     </div>
                     <p className="text-xs text-muted-foreground">{tpl.description}</p>
                     <div className="mt-2 text-[10px] font-mono text-muted-foreground/70">
-                      FROM {tpl.query.from}
-                      {tpl.query.join && ` JOIN ${tpl.query.join}`}
-                      {tpl.query.where && ` WHERE ${tq("filters", { count: tpl.query.where.length })}`}
+                      FROM {tpl.query.from}{/* i18n-ignore: SQL keyword */}
+                      {tpl.query.join && ` JOIN ${tpl.query.join}`}{/* i18n-ignore: SQL keyword */}
+                      {tpl.query.where && ` WHERE ${tq("filters", { count: tpl.query.where.length })}`}{/* i18n-ignore: SQL keyword */}
                     </div>
                   </button>
                 ))}
@@ -825,10 +829,10 @@ export default function QueryEnginePage() {
                                 "bg-zinc-500/20 text-muted-foreground"
                               }`}>{h.status}</span>
                               <code className="text-xs font-mono text-muted-foreground truncate">
-                                FROM {h.query_dsl.from}
-                                {h.query_dsl.join && ` JOIN ${h.query_dsl.join}`}
-                                {h.query_dsl.where && ` WHERE ${tq("filters", { count: h.query_dsl.where.length })}`}
-                                {h.query_dsl.select && ` SELECT ${tq("cols", { count: h.query_dsl.select.length })}`}
+                                FROM {h.query_dsl.from}{/* i18n-ignore: SQL keyword */}
+                                {h.query_dsl.join && ` JOIN ${h.query_dsl.join}`}{/* i18n-ignore: SQL keyword */}
+                                {h.query_dsl.where && ` WHERE ${tq("filters", { count: h.query_dsl.where.length })}`}{/* i18n-ignore: SQL keyword */}
+                                {h.query_dsl.select && ` SELECT ${tq("cols", { count: h.query_dsl.select.length })}`}{/* i18n-ignore: SQL keyword */}
                               </code>
                             </div>
                             <div className="flex items-center gap-3 text-xs text-muted-foreground/70 flex-shrink-0 ml-4">
@@ -859,7 +863,7 @@ export default function QueryEnginePage() {
                                 className="text-[10px] text-muted-foreground/70 hover:text-muted-foreground flex items-center gap-1"
                               >
                                 {expandedHistorySql === h.id ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
-                                SQL
+                                SQL{/* i18n-ignore: SQL keyword */}
                               </button>
                               {expandedHistorySql === h.id && (
                                 <pre className="mt-1 text-[10px] font-mono text-muted-foreground bg-muted rounded p-2 overflow-x-auto">{h.sql}</pre>
@@ -1029,8 +1033,8 @@ export default function QueryEnginePage() {
                       <div>
                         <label className="text-xs text-muted-foreground mb-1 block">{tq("schedules.format")}</label>
                         <select value={scheduleForm.output_format} onChange={e => setScheduleForm({ ...scheduleForm, output_format: e.target.value })} className="w-full bg-background border rounded-md px-3 py-2 text-sm text-foreground">
-                          <option value="JSON">JSON</option>
-                          <option value="CSV">CSV</option>
+                          <option value="JSON">JSON</option>{/* i18n-ignore: file format name */}
+                          <option value="CSV">CSV</option>{/* i18n-ignore: file format name */}
                           <option value="Email">{tq("schedules.email")}</option>
                         </select>
                       </div>
@@ -1061,7 +1065,7 @@ export default function QueryEnginePage() {
                                 {s.saved_query_name && <span className="text-xs text-muted-foreground/70">→ {s.saved_query_name}</span>}
                               </div>
                               <div className="flex items-center gap-4 text-[10px] text-muted-foreground/70 mt-0.5">
-                                <span className="inline-flex items-center gap-1"><Clock className="h-3 w-3" aria-hidden="true" />{s.cron_human || cronToHuman(s.cron_expression)}</span>
+                                <span className="inline-flex items-center gap-1"><Clock className="h-3 w-3" aria-hidden="true" />{cronLabel(s.cron_expression)}</span>
                                 <span>{tq("schedules.formatValue", { format: s.output_format || "JSON" })}</span>
                                 {s.next_run && <span>{tq("next", { time: formatTime(s.next_run) })}</span>}
                                 {s.last_run && <span>{tq("last", { time: formatTime(s.last_run) })}</span>}

@@ -77,26 +77,30 @@ interface Delivery {
   executionStatus?: string;
 }
 
-const TABS: Array<{ id: TabKey; label: string; icon: React.ReactNode }> = [
-  { id: "dashboard", label: "Executive Dashboard", icon: <TrendingUp className="h-4 w-4" /> },
-  { id: "catalog", label: "Report Catalog", icon: <FileText className="h-4 w-4" /> },
-  { id: "schedules", label: "Scheduled Reports", icon: <Calendar className="h-4 w-4" /> },
-  { id: "history", label: "History", icon: <Clock className="h-4 w-4" /> },
+// Labels: reportsPage.tabs.<id>
+const TABS: Array<{ id: TabKey; icon: React.ReactNode }> = [
+  { id: "dashboard", icon: <TrendingUp className="h-4 w-4" /> },
+  { id: "catalog", icon: <FileText className="h-4 w-4" /> },
+  { id: "schedules", icon: <Calendar className="h-4 w-4" /> },
+  { id: "history", icon: <Clock className="h-4 w-4" /> },
 ];
 
+// The catalog's categories as the server sends them; labels: reportsPage.categories.<name>
 const CATEGORIES = ["All", "Fleet", "Security", "Compliance", "Operations", "Executive"];
+const EXECUTION_STATES = ["completed", "running", "failed", "pending"];
+const DELIVERY_METHODS = ["email", "download"];
 
 const fmtDate = (value?: string | null) => (value ? formatDateTime(value) : "-");
 const fmtBytes = (b?: number | null) => (!b ? "-" : b < 1024 ? `${b} B` : b < 1024 ** 2 ? `${(b / 1024).toFixed(1)} KB` : `${(b / 1024 ** 2).toFixed(1)} MB`);
-const cronHint = (cron: string) => {
-  if (cron === "0 8 * * *") return "Täglich um 08:00";
-  if (cron === "0 8 * * 1") return "Wöchentlich montags";
-  if (cron === "0 8 1 * *") return "Monatlich am 1.";
-  return "Custom";
-};
+// The presets of the schedule dialog; labels: reportsPage.cronHint.<name>
+const CRON_PRESETS: Record<string, string> = { "0 8 * * *": "daily", "0 8 * * 1": "weekly", "0 8 1 * *": "monthly" };
 
 export default function ReportsPage() {
   const { t } = useI18n();
+  const categoryLabel = (c: string) => (CATEGORIES.includes(c) ? t(`reportsPage.categories.${c}`) : c);
+  const stateLabel = (s: string) => (EXECUTION_STATES.includes(s) ? t(`reportsPage.states.${s}`) : s);
+  const deliveryLabel = (m: string) => (DELIVERY_METHODS.includes(m) ? t(`reportsPage.delivery.${m}`) : m);
+  const cronHint = (cron: string) => t(`reportsPage.cronHint.${CRON_PRESETS[cron] || "custom"}`);
   const [tab, setTab] = useTabParam<TabKey>("dashboard", ["dashboard", "catalog", "schedules", "history"]);
   const [loading, setLoading] = useState(true);
   const [dashboard, setDashboard] = useState<ExecutiveDashboardData | null>(null);
@@ -192,7 +196,7 @@ export default function ReportsPage() {
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
     } catch (e) {
-      toast.error("Download fehlgeschlagen");
+      toast.error(t("reportsPage.toast.downloadFailed"));
     }
   };
 
@@ -209,18 +213,18 @@ export default function ReportsPage() {
       return;
     }
 
-    toast.info("Report wird generiert...");
+    toast.info(t("reportsPage.toast.generating"));
     for (let i = 0; i < 20; i++) {
       await new Promise((r) => setTimeout(r, 1500));
       const exec = await apiClient.get<Execution>(`/reports/executions/${created.id}`, { camelCase: true, showErrorToast: false });
       if (!exec) continue;
       if (exec.status === "completed") {
-        toast.success("Report fertig - Download startet");
+        toast.success(t("reportsPage.toast.ready"));
         await downloadFile(exec.id, runFormat, runDialog.name);
         break;
       }
       if (exec.status === "failed") {
-        toast.error("Report fehlgeschlagen");
+        toast.error(t("reportsPage.toast.failed"));
         break;
       }
     }
@@ -234,7 +238,7 @@ export default function ReportsPage() {
   const createSchedule = async () => {
     const body = {
       report_id: scheduleForm.reportId,
-      name: scheduleForm.name || "Scheduled Report",
+      name: scheduleForm.name || t("reportsPage.defaultScheduleName"),
       cron_expression: scheduleForm.cron,
       output_format: scheduleForm.outputFormat,
       delivery_method: scheduleForm.deliveryMethod,
@@ -244,7 +248,7 @@ export default function ReportsPage() {
     };
     const res = await apiClient.post("/reports/schedules", body);
     if (res) {
-      toast.success("Schedule erstellt");
+      toast.success(t("reportsPage.toast.scheduleCreated"));
       setScheduleDialog(false);
       const sched = await apiClient.get<Schedule[]>("/reports/schedules", { camelCase: true });
       if (sched) setSchedules(sched);
@@ -253,14 +257,14 @@ export default function ReportsPage() {
 
   const runNow = async (id: string) => {
     const ok = await apiClient.post(`/reports/schedules/${id}/run-now`, {});
-    if (ok) toast.success("Run now gestartet");
+    if (ok) toast.success(t("reportsPage.toast.runStarted"));
   };
 
   const toggleSchedule = async (s: Schedule) => {
     const updated = await apiClient.put<Schedule>(`/reports/schedules/${s.id}`, { enabled: !s.enabled }, { camelCase: true });
     if (updated) {
       setSchedules((prev) => prev.map((x) => (x.id === s.id ? updated : x)));
-      toast.success(`Schedule ${updated.enabled ? "aktiviert" : "deaktiviert"}`);
+      toast.success(updated.enabled ? t("reportsPage.toast.scheduleEnabled") : t("reportsPage.toast.scheduleDisabled"));
     }
   };
 
@@ -295,9 +299,9 @@ export default function ReportsPage() {
       </div>
 
       <div className="flex flex-wrap gap-2">
-        {TABS.map((t) => (
-          <Button key={t.id} variant={tab === t.id ? "default" : "outline"} onClick={() => setTab(t.id)}>
-            {t.icon}<span className="ml-2">{t.label}</span>
+        {TABS.map((tb) => (
+          <Button key={tb.id} variant={tab === tb.id ? "default" : "outline"} onClick={() => setTab(tb.id)}>
+            {tb.icon}<span className="ml-2">{t(`reportsPage.tabs.${tb.id}`)}</span>
           </Button>
         ))}
       </div>
@@ -309,7 +313,7 @@ export default function ReportsPage() {
           {tab === "catalog" && (
             <div className="space-y-4">
               <div className="flex flex-wrap gap-2">
-                {CATEGORIES.map((c) => <Button key={c} variant={selectedCategory === c ? "default" : "outline"} onClick={() => setSelectedCategory(c)}>{c}</Button>)}
+                {CATEGORIES.map((c) => <Button key={c} variant={selectedCategory === c ? "default" : "outline"} onClick={() => setSelectedCategory(c)}>{categoryLabel(c)}</Button>)}
                 <SearchInput value={search} onChange={setSearch} label={t("common.search")} className="max-w-sm" testId="reports-search" />
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
@@ -321,12 +325,12 @@ export default function ReportsPage() {
                     </CardHeader>
                     <CardContent>
                       <div className="flex items-center justify-between">
-                        <Badge>{r.category}</Badge>
+                        <Badge>{categoryLabel(r.category)}</Badge>
                         <div className="flex gap-1">{r.outputFormats?.map((f) => <Badge key={f} variant="outline">{f.toUpperCase()}</Badge>)}</div>
                       </div>
                       <div className="flex gap-2 mt-3">
-                        <Button className="flex-1" onClick={() => openRun(r)}><Play className="h-4 w-4 mr-2" />Generate</Button>
-                        <Button variant="outline" className="flex-1" onClick={() => { setScheduleDialog(true); setScheduleForm((x) => ({ ...x, reportId: r.id, outputFormat: r.outputFormats?.[0] || "pdf", name: `${r.name} Schedule` })); }}><Calendar className="h-4 w-4 mr-2" />Schedule</Button>
+                        <Button className="flex-1" onClick={() => openRun(r)}><Play className="h-4 w-4 mr-2" />{t("reportsPage.generate")}</Button>
+                        <Button variant="outline" className="flex-1" onClick={() => { setScheduleDialog(true); setScheduleForm((x) => ({ ...x, reportId: r.id, outputFormat: r.outputFormats?.[0] || "pdf", name: t("reportsPage.scheduleNameFor", { name: r.name }) })); }}><Calendar className="h-4 w-4 mr-2" />{t("reportsPage.schedule")}</Button>
                       </div>
                     </CardContent>
                   </Card>
@@ -337,24 +341,24 @@ export default function ReportsPage() {
 
           {tab === "schedules" && (
             <div className="space-y-4">
-              <div className="flex justify-end"><Button onClick={() => setScheduleDialog(true)}><Calendar className="h-4 w-4 mr-2" />New Schedule</Button></div>
+              <div className="flex justify-end"><Button onClick={() => setScheduleDialog(true)}><Calendar className="h-4 w-4 mr-2" />{t("reportsPage.newSchedule")}</Button></div>
               <Card>
                 <CardContent className="p-0">
                   <Table>
-                    <TableHeader><TableRow><TableHead>Report</TableHead><TableHead>Cron</TableHead><TableHead>Delivery</TableHead><TableHead>Last</TableHead><TableHead>Next</TableHead><TableHead>Enabled</TableHead><TableHead /></TableRow></TableHeader>
+                    <TableHeader><TableRow><TableHead>{t("reportsPage.col.report")}</TableHead><TableHead>{t("reportsPage.col.cron")}</TableHead><TableHead>{t("reportsPage.col.delivery")}</TableHead><TableHead>{t("reportsPage.col.lastRun")}</TableHead><TableHead>{t("reportsPage.col.nextRun")}</TableHead><TableHead>{t("reportsPage.col.enabled")}</TableHead><TableHead /></TableRow></TableHeader>
                     <TableBody>
                       {schedules.map((s) => (
                         <Fragment key={s.id}>
                           <TableRow>
                             <TableCell>{s.reportName || s.reportId}</TableCell>
                             <TableCell><code>{s.cronExpression}</code><div className="text-xs text-zinc-400">{cronHint(s.cronExpression)}</div></TableCell>
-                            <TableCell className="capitalize flex items-center gap-1">{s.deliveryMethod === "email" && <Mail className="h-3 w-3" />}{s.deliveryMethod}</TableCell>
+                            <TableCell className="flex items-center gap-1">{s.deliveryMethod === "email" && <Mail className="h-3 w-3" />}{deliveryLabel(s.deliveryMethod)}</TableCell>
                             <TableCell>{fmtDate(s.lastRunAt)}</TableCell>
                             <TableCell>{fmtDate(s.nextRunAt)}</TableCell>
-                            <TableCell><input type="checkbox" checked={s.enabled} onChange={() => toggleSchedule(s)} /></TableCell>
+                            <TableCell><input type="checkbox" aria-label={t("reportsPage.col.enabled")} checked={s.enabled} onChange={() => toggleSchedule(s)} /></TableCell>
                             <TableCell className="space-x-2">
-                              <Button size="sm" variant="outline" onClick={() => runNow(s.id)}>Run now</Button>
-                              <Button size="sm" variant="ghost" onClick={() => loadDeliveries(s.id)}>History</Button>
+                              <Button size="sm" variant="outline" onClick={() => runNow(s.id)}>{t("reportsPage.runNow")}</Button>
+                              <Button size="sm" variant="ghost" onClick={() => loadDeliveries(s.id)}>{t("reportsPage.deliveries")}</Button>
                             </TableCell>
                           </TableRow>
                           {deliveries[s.id]?.length ? (
@@ -364,8 +368,8 @@ export default function ReportsPage() {
                                   {deliveries[s.id].slice(0, 10).map((d) => (
                                     <div key={d.id} className="flex justify-between border-b border-zinc-800 py-1">
                                       <span>{fmtDate(d.deliveredAt)}</span>
-                                      <span>{d.deliveryStatus}</span>
-                                      <span className="text-zinc-400">{d.executionStatus}</span>
+                                      <span>{stateLabel(d.deliveryStatus)}</span>
+                                      <span className="text-zinc-400">{d.executionStatus ? stateLabel(d.executionStatus) : ""}</span>
                                       <span className="text-red-400">{d.errorMessage || ""}</span>
                                     </div>
                                   ))}
@@ -385,12 +389,12 @@ export default function ReportsPage() {
           {tab === "history" && (
             <div className="space-y-4">
               <div className="flex flex-wrap gap-2">
-                <Select value={historyStatus} onValueChange={setHistoryStatus}><SelectTrigger className="w-[160px]"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">All Status</SelectItem><SelectItem value="completed">Completed</SelectItem><SelectItem value="running">Running</SelectItem><SelectItem value="failed">Failed</SelectItem></SelectContent></Select>
-                <Select value={historyReport} onValueChange={setHistoryReport}><SelectTrigger className="w-[220px]"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">All Reports</SelectItem>{reports.map((r) => <SelectItem key={r.id} value={r.id}>{r.name}</SelectItem>)}</SelectContent></Select>
-                <Button variant="outline" onClick={() => toast.info("Bulk delete kommt als nächster Schritt")}>Bulk delete old</Button>
+                <Select value={historyStatus} onValueChange={setHistoryStatus}><SelectTrigger className="w-[160px]"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">{t("reportsPage.allStates")}</SelectItem><SelectItem value="completed">{t("reportsPage.states.completed")}</SelectItem><SelectItem value="running">{t("reportsPage.states.running")}</SelectItem><SelectItem value="failed">{t("reportsPage.states.failed")}</SelectItem></SelectContent></Select>
+                <Select value={historyReport} onValueChange={setHistoryReport}><SelectTrigger className="w-[220px]"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">{t("reportsPage.allReports")}</SelectItem>{reports.map((r) => <SelectItem key={r.id} value={r.id}>{r.name}</SelectItem>)}</SelectContent></Select>
+                <Button variant="outline" onClick={() => toast.info(t("reportsPage.toast.bulkDeleteSoon"))}>{t("reportsPage.bulkDelete")}</Button>
               </div>
-              <Card><CardContent className="p-0"><Table><TableHeader><TableRow><TableHead>Report</TableHead><TableHead>Status</TableHead><TableHead>Format</TableHead><TableHead>Size</TableHead><TableHead>Generated</TableHead><TableHead /></TableRow></TableHeader><TableBody>{paged.map((e) => <TableRow key={e.id}><TableCell>{e.reportName || e.reportId}</TableCell><TableCell><Badge>{e.status}</Badge></TableCell><TableCell>{e.outputFormat}</TableCell><TableCell>{fmtBytes(e.fileSizeBytes)}</TableCell><TableCell>{fmtDate(e.createdAt)}</TableCell><TableCell>{e.status === "completed" ? <Button size="sm" variant="outline" onClick={() => downloadFile(e.id, e.outputFormat || "pdf", e.reportName || "report")}><Download className="h-4 w-4" /></Button> : null}</TableCell></TableRow>)}</TableBody></Table></CardContent></Card>
-              <div className="flex justify-end gap-2"><Button variant="outline" disabled={historyPage <= 1} onClick={() => setHistoryPage((p) => p - 1)}>Prev</Button><Button variant="outline" disabled={historyPage * 20 >= historyFiltered.length} onClick={() => setHistoryPage((p) => p + 1)}>Next</Button></div>
+              <Card><CardContent className="p-0"><Table><TableHeader><TableRow><TableHead>{t("reportsPage.col.report")}</TableHead><TableHead>{t("common.status")}</TableHead><TableHead>{t("reportsPage.col.format")}</TableHead><TableHead>{t("reportsPage.col.size")}</TableHead><TableHead>{t("reportsPage.col.generated")}</TableHead><TableHead /></TableRow></TableHeader><TableBody>{paged.map((e) => <TableRow key={e.id}><TableCell>{e.reportName || e.reportId}</TableCell><TableCell><Badge>{stateLabel(e.status)}</Badge></TableCell><TableCell>{e.outputFormat?.toUpperCase()}</TableCell><TableCell>{fmtBytes(e.fileSizeBytes)}</TableCell><TableCell>{fmtDate(e.createdAt)}</TableCell><TableCell>{e.status === "completed" ? <Button size="sm" variant="outline" onClick={() => downloadFile(e.id, e.outputFormat || "pdf", e.reportName || "report")} aria-label={t("reportsPage.download")}><Download className="h-4 w-4" /></Button> : null}</TableCell></TableRow>)}</TableBody></Table></CardContent></Card>
+              <div className="flex justify-end gap-2"><Button variant="outline" disabled={historyPage <= 1} onClick={() => setHistoryPage((p) => p - 1)}>{t("common.previous")}</Button><Button variant="outline" disabled={historyPage * 20 >= historyFiltered.length} onClick={() => setHistoryPage((p) => p + 1)}>{t("common.next")}</Button></div>
             </div>
           )}
         </motion.div>
@@ -398,30 +402,30 @@ export default function ReportsPage() {
 
       <Dialog open={!!runDialog} onOpenChange={(v) => !v && setRunDialog(null)}>
         <DialogContent>
-          <DialogHeader><DialogTitle>Run Report</DialogTitle><DialogDescription>{runDialog?.name}</DialogDescription></DialogHeader>
+          <DialogHeader><DialogTitle>{t("reportsPage.runTitle")}</DialogTitle><DialogDescription>{runDialog?.name}</DialogDescription></DialogHeader>
           <div className="space-y-3">
-            <div><Label>Output format</Label><Select value={runFormat} onValueChange={setRunFormat}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="pdf">PDF</SelectItem><SelectItem value="csv">CSV</SelectItem></SelectContent></Select></div>
+            <div><Label>{t("reportsPage.outputFormat")}</Label><Select value={runFormat} onValueChange={setRunFormat}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="pdf">PDF</SelectItem><SelectItem value="csv">CSV</SelectItem></SelectContent></Select></div>{/* i18n-ignore: file format names */}
             {runDialog?.parameters?.map((p) => (
               <div key={p.name}><Label>{p.label || p.name}</Label><Input value={runParams[p.name] || ""} onChange={(e) => setRunParams((prev) => ({ ...prev, [p.name]: e.target.value }))} /></div>
             ))}
           </div>
-          <DialogFooter><Button variant="outline" onClick={() => setRunDialog(null)}>Cancel</Button><Button onClick={executeReport} disabled={running}><Play className="h-4 w-4 mr-2" />Generate</Button></DialogFooter>
+          <DialogFooter><Button variant="outline" onClick={() => setRunDialog(null)}>{t("common.cancel")}</Button><Button onClick={executeReport} disabled={running}><Play className="h-4 w-4 mr-2" />{t("reportsPage.generate")}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
 
       <Dialog open={scheduleDialog} onOpenChange={setScheduleDialog}>
         <DialogContent>
-          <DialogHeader><DialogTitle>New Schedule</DialogTitle><DialogDescription>Create recurring report delivery</DialogDescription></DialogHeader>
+          <DialogHeader><DialogTitle>{t("reportsPage.newSchedule")}</DialogTitle><DialogDescription>{t("reportsPage.newScheduleText")}</DialogDescription></DialogHeader>
           <div className="space-y-3">
-            <div><Label>Report</Label><Select value={scheduleForm.reportId} onValueChange={(v) => setScheduleForm((s) => ({ ...s, reportId: v }))}><SelectTrigger><SelectValue placeholder="Select report" /></SelectTrigger><SelectContent>{reports.map((r) => <SelectItem value={r.id} key={r.id}>{r.name}</SelectItem>)}</SelectContent></Select></div>
-            <div><Label>Name</Label><Input value={scheduleForm.name} onChange={(e) => setScheduleForm((s) => ({ ...s, name: e.target.value }))} /></div>
-            <div><Label>Cron Expression</Label><Input value={scheduleForm.cron} onChange={(e) => setScheduleForm((s) => ({ ...s, cron: e.target.value }))} /></div>
-            <div className="flex gap-2"><Button type="button" variant="outline" onClick={() => setScheduleForm((s) => ({ ...s, cron: "0 8 * * *" }))}>Daily</Button><Button type="button" variant="outline" onClick={() => setScheduleForm((s) => ({ ...s, cron: "0 8 * * 1" }))}>Weekly</Button><Button type="button" variant="outline" onClick={() => setScheduleForm((s) => ({ ...s, cron: "0 8 1 * *" }))}>Monthly</Button></div>
-            <div><Label>Output</Label><Select value={scheduleForm.outputFormat} onValueChange={(v) => setScheduleForm((s) => ({ ...s, outputFormat: v }))}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="pdf">PDF</SelectItem><SelectItem value="csv">CSV</SelectItem></SelectContent></Select></div>
-            <div><Label>Delivery</Label><Select value={scheduleForm.deliveryMethod} onValueChange={(v) => setScheduleForm((s) => ({ ...s, deliveryMethod: v }))}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="email">Email</SelectItem><SelectItem value="download">Download</SelectItem></SelectContent></Select></div>
-            {scheduleForm.deliveryMethod === "email" && <div><Label>Email</Label><Input type="email" value={scheduleForm.email} onChange={(e) => setScheduleForm((s) => ({ ...s, email: e.target.value }))} /></div>}
+            <div><Label>{t("reportsPage.col.report")}</Label><Select value={scheduleForm.reportId} onValueChange={(v) => setScheduleForm((s) => ({ ...s, reportId: v }))}><SelectTrigger><SelectValue placeholder={t("reportsPage.selectReport")} /></SelectTrigger><SelectContent>{reports.map((r) => <SelectItem value={r.id} key={r.id}>{r.name}</SelectItem>)}</SelectContent></Select></div>
+            <div><Label>{t("common.name")}</Label><Input value={scheduleForm.name} onChange={(e) => setScheduleForm((s) => ({ ...s, name: e.target.value }))} /></div>
+            <div><Label>{t("reportsPage.cronExpression")}</Label><Input value={scheduleForm.cron} onChange={(e) => setScheduleForm((s) => ({ ...s, cron: e.target.value }))} /></div>
+            <div className="flex gap-2"><Button type="button" variant="outline" onClick={() => setScheduleForm((s) => ({ ...s, cron: "0 8 * * *" }))}>{t("reportsPage.daily")}</Button><Button type="button" variant="outline" onClick={() => setScheduleForm((s) => ({ ...s, cron: "0 8 * * 1" }))}>{t("reportsPage.weekly")}</Button><Button type="button" variant="outline" onClick={() => setScheduleForm((s) => ({ ...s, cron: "0 8 1 * *" }))}>{t("reportsPage.monthly")}</Button></div>
+            <div><Label>{t("reportsPage.outputFormat")}</Label><Select value={scheduleForm.outputFormat} onValueChange={(v) => setScheduleForm((s) => ({ ...s, outputFormat: v }))}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="pdf">PDF</SelectItem><SelectItem value="csv">CSV</SelectItem></SelectContent></Select></div>{/* i18n-ignore: file format names */}
+            <div><Label>{t("reportsPage.col.delivery")}</Label><Select value={scheduleForm.deliveryMethod} onValueChange={(v) => setScheduleForm((s) => ({ ...s, deliveryMethod: v }))}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="email">{t("reportsPage.delivery.email")}</SelectItem><SelectItem value="download">{t("reportsPage.delivery.download")}</SelectItem></SelectContent></Select></div>
+            {scheduleForm.deliveryMethod === "email" && <div><Label>{t("reportsPage.emailAddress")}</Label><Input type="email" value={scheduleForm.email} onChange={(e) => setScheduleForm((s) => ({ ...s, email: e.target.value }))} /></div>}
           </div>
-          <DialogFooter><Button variant="outline" onClick={() => setScheduleDialog(false)}>Cancel</Button><Button onClick={createSchedule}>Create</Button></DialogFooter>
+          <DialogFooter><Button variant="outline" onClick={() => setScheduleDialog(false)}>{t("common.cancel")}</Button><Button onClick={createSchedule}>{t("common.create")}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

@@ -51,12 +51,18 @@ export const TIME_RANGES: { value: TimeRange; label: string; bucket: number }[] 
   { value: "168", label: "7d", bucket: 120 },
 ];
 
-export const AUTO_REFRESH_OPTIONS = [
-  { value: "0", label: "Off" },
+// label null: "off", translated on the page
+export const AUTO_REFRESH_OPTIONS: { value: string; label: string | null }[] = [
+  { value: "0", label: null },
   { value: "10", label: "10s" },
   { value: "30", label: "30s" },
   { value: "60", label: "60s" },
 ];
+
+/** Group key of nodes without a group, OS or tag; the page shows a translated label for it. */
+export const NO_GROUP_KEY = "\u0000none";
+/** Group key of the pinned nodes, listed first. */
+export const PINNED_GROUP_KEY = "\u0000pinned";
 
 // ─── Helpers ─────────────────────────────────────────────────────────
 
@@ -212,13 +218,13 @@ export function usePerformanceDashboard() {
 
     const groups: Record<string, NodeMetrics[]> = {};
     const pinned = sorted.filter(n => pinnedNodes.has(n.nodeId));
-    if (pinned.length > 0) { groups["⭐ Pinned"] = pinned; }
+    if (pinned.length > 0) { groups[PINNED_GROUP_KEY] = pinned; }
 
     sorted.filter(n => !pinnedNodes.has(n.nodeId)).forEach(node => {
       let key: string;
-      if (groupBy === "group") { key = node.groupName || "Ungrouped"; }
-      else if (groupBy === "os") { key = node.osName?.split(" ")[0] || "Unknown OS"; }
-      else { key = node.tags?.[0] || "Untagged"; }
+      if (groupBy === "group") { key = node.groupName || NO_GROUP_KEY; }
+      else if (groupBy === "os") { key = node.osName?.split(" ")[0] || NO_GROUP_KEY; }
+      else { key = node.tags?.[0] || NO_GROUP_KEY; }
       if (!groups[key]) groups[key] = [];
       groups[key].push(node);
     });

@@ -25,6 +25,7 @@ import {
   ResponsiveContainer,
 } from "recharts";
 import { chartTooltip } from "@/lib/chart-theme";
+import { useI18n } from "@/lib/i18n-context";
 
 // ─── Types ───────────────────────────────────────────────────────────
 
@@ -73,9 +74,9 @@ interface Distributions {
 // ─── Helpers ─────────────────────────────────────────────────────────
 
 const STATUS_COLORS = {
-  green: { bg: "bg-emerald-500", text: "text-emerald-400", hex: "#10b981", label: "Grün" },
-  yellow: { bg: "bg-amber-500", text: "text-amber-400", hex: "#f59e0b", label: "Gelb" },
-  red: { bg: "bg-red-500", text: "text-red-400", hex: "#ef4444", label: "Rot" },
+  green: { bg: "bg-emerald-500", text: "text-emerald-400", hex: "#10b981" },
+  yellow: { bg: "bg-amber-500", text: "text-amber-400", hex: "#f59e0b" },
+  red: { bg: "bg-red-500", text: "text-red-400", hex: "#ef4444" },
 };
 
 function formatRpo(seconds: number | null): string {
@@ -101,6 +102,8 @@ function overallStatus(s: AmpelSummary): "green" | "yellow" | "red" {
 // ─── Component ───────────────────────────────────────────────────────
 
 export default function BackupAmpelPage() {
+  const { t } = useI18n();
+  const statusLabel = (key: keyof typeof STATUS_COLORS) => t(`backupAmpel.status.${key}`);
   const [report, setReport] = useState<AmpelReport | null>(null);
   const [distributions, setDistributions] = useState<Distributions | null>(null);
   const [loading, setLoading] = useState(true);
@@ -125,9 +128,9 @@ export default function BackupAmpelPage() {
 
   const pieData = s
     ? [
-        { name: "Grün", value: s.green, color: STATUS_COLORS.green.hex },
-        { name: "Gelb", value: s.yellow, color: STATUS_COLORS.yellow.hex },
-        { name: "Rot", value: s.red, color: STATUS_COLORS.red.hex },
+        { name: statusLabel("green"), value: s.green, color: STATUS_COLORS.green.hex },
+        { name: statusLabel("yellow"), value: s.yellow, color: STATUS_COLORS.yellow.hex },
+        { name: statusLabel("red"), value: s.red, color: STATUS_COLORS.red.hex },
       ].filter((d) => d.value > 0)
     : [];
 
@@ -137,12 +140,12 @@ export default function BackupAmpelPage() {
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
           <ShieldCheck className="h-8 w-8 text-zinc-400" />
-          <h1 className="text-2xl font-bold">Backup Ampel Report</h1>
+          <h1 className="text-2xl font-bold">{t("backupAmpel.title")}</h1>
           {s && (
             <Badge
               className={`${STATUS_COLORS[os].bg} text-white ml-2`}
             >
-              {STATUS_COLORS[os].label}
+              {statusLabel(os)}
             </Badge>
           )}
         </div>
@@ -152,7 +155,7 @@ export default function BackupAmpelPage() {
           className="flex items-center gap-2 px-3 py-2 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-sm"
         >
           <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
-          Aktualisieren
+          {t("common.refresh")}
         </button>
       </div>
 
@@ -160,15 +163,15 @@ export default function BackupAmpelPage() {
       <div className="flex flex-wrap gap-4 text-sm text-zinc-400">
         <span className="flex items-center gap-1.5">
           <span className="w-3 h-3 rounded-full bg-emerald-500" />
-          Grün: Full ≤24h &amp; Log ≤15min
+          {t("backupAmpel.rule.green")}
         </span>
         <span className="flex items-center gap-1.5">
           <span className="w-3 h-3 rounded-full bg-amber-500" />
-          Gelb: Full ≤48h &amp; Log ≤30min
+          {t("backupAmpel.rule.yellow")}
         </span>
         <span className="flex items-center gap-1.5">
           <span className="w-3 h-3 rounded-full bg-red-500" />
-          Rot: Alles andere / keine Backups
+          {t("backupAmpel.rule.red")}
         </span>
       </div>
 
@@ -180,7 +183,7 @@ export default function BackupAmpelPage() {
               <CardContent className="pt-4 pb-4 text-center">
                 <div className={`text-3xl font-bold ${STATUS_COLORS[key].text}`}>{s[key]}</div>
                 <div className="text-xs text-zinc-500 mt-1">
-                  {STATUS_COLORS[key].label} · {pct(s[key])}%
+                  {statusLabel(key)} · {pct(s[key])}%
                 </div>
               </CardContent>
             </Card>
@@ -190,13 +193,13 @@ export default function BackupAmpelPage() {
               <div className="text-3xl font-bold text-zinc-200">
                 {s.backedUpDatabases}/{s.totalDatabases}
               </div>
-              <div className="text-xs text-zinc-500 mt-1">Datenbanken gesichert</div>
+              <div className="text-xs text-zinc-500 mt-1">{t("backupAmpel.backedUp")}</div>
             </CardContent>
           </Card>
           <Card className="bg-zinc-900 border-zinc-800">
             <CardContent className="pt-4 pb-4 text-center">
               <div className="text-3xl font-bold text-blue-400">{s.volumeGb24h}</div>
-              <div className="text-xs text-zinc-500 mt-1">Volumen (24h) GB</div>
+              <div className="text-xs text-zinc-500 mt-1">{t("backupAmpel.volume")}</div>
             </CardContent>
           </Card>
         </div>
@@ -205,10 +208,10 @@ export default function BackupAmpelPage() {
       {/* Charts Row */}
       {distributions && s && (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {/* Ampel-Verteilung Donut */}
+          {/* Traffic light distribution donut */}
           <Card className="bg-zinc-900 border-zinc-800">
             <CardHeader className="pb-2">
-              <CardTitle className="text-sm text-zinc-400">Ampel-Verteilung</CardTitle>
+              <CardTitle className="text-sm text-zinc-400">{t("backupAmpel.distribution")}</CardTitle>
             </CardHeader>
             <CardContent className="flex justify-center">
               <ResponsiveContainer width={200} height={200}>
@@ -235,7 +238,7 @@ export default function BackupAmpelPage() {
           {/* RPO Distribution */}
           <Card className="bg-zinc-900 border-zinc-800">
             <CardHeader className="pb-2">
-              <CardTitle className="text-sm text-zinc-400">RPO-Verteilung</CardTitle>
+              <CardTitle className="text-sm text-zinc-400">{t("backupAmpel.rpoDistribution")}</CardTitle>
             </CardHeader>
             <CardContent>
               <ResponsiveContainer width="100%" height={200}>
@@ -245,7 +248,7 @@ export default function BackupAmpelPage() {
                   <Tooltip
                     {...chartTooltip}
                   />
-                  <Bar dataKey="count" fill="#3b82f6" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="count" name={t("backupAmpel.databases")} fill="#3b82f6" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </CardContent>
@@ -254,7 +257,7 @@ export default function BackupAmpelPage() {
           {/* Full Backup Age */}
           <Card className="bg-zinc-900 border-zinc-800">
             <CardHeader className="pb-2">
-              <CardTitle className="text-sm text-zinc-400">Alter Full-Backups</CardTitle>
+              <CardTitle className="text-sm text-zinc-400">{t("backupAmpel.fullAge")}</CardTitle>
             </CardHeader>
             <CardContent>
               <ResponsiveContainer width="100%" height={200}>
@@ -264,7 +267,7 @@ export default function BackupAmpelPage() {
                   <Tooltip
                     {...chartTooltip}
                   />
-                  <Bar dataKey="count" fill="#8b5cf6" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="count" name={t("backupAmpel.databases")} fill="#8b5cf6" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </CardContent>
@@ -275,27 +278,27 @@ export default function BackupAmpelPage() {
       {/* Instance Table */}
       <Card className="bg-zinc-900 border-zinc-800">
         <CardHeader>
-          <CardTitle className="text-sm text-zinc-400">Instanz-Übersicht</CardTitle>
+          <CardTitle className="text-sm text-zinc-400">{t("backupAmpel.instances")}</CardTitle>
         </CardHeader>
         <CardContent>
           <Table>
             <TableHeader>
               <TableRow className="border-zinc-800">
-                <TableHead className="text-zinc-400">STATUS</TableHead>
-                <TableHead className="text-zinc-400">INSTANZ</TableHead>
-                <TableHead className="text-zinc-400">VERSION</TableHead>
-                <TableHead className="text-zinc-400">DBS</TableHead>
-                <TableHead className="text-zinc-400">LETZTE FULL</TableHead>
-                <TableHead className="text-zinc-400">LETZTE LOG</TableHead>
-                <TableHead className="text-zinc-400">RPO</TableHead>
-                <TableHead className="text-zinc-400">LOG (24h)</TableHead>
+                <TableHead className="text-zinc-400">{t("common.status")}</TableHead>
+                <TableHead className="text-zinc-400">{t("backupAmpel.col.instance")}</TableHead>
+                <TableHead className="text-zinc-400">{t("backupAmpel.col.version")}</TableHead>
+                <TableHead className="text-zinc-400">{t("backupAmpel.databases")}</TableHead>
+                <TableHead className="text-zinc-400">{t("backupAmpel.col.lastFull")}</TableHead>
+                <TableHead className="text-zinc-400">{t("backupAmpel.col.lastLog")}</TableHead>
+                <TableHead className="text-zinc-400">{t("backupAmpel.col.rpo")}</TableHead>
+                <TableHead className="text-zinc-400">{t("backupAmpel.col.logs24h")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {!report || report.instances.length === 0 ? (
                 <TableRow className="border-zinc-800">
                   <TableCell colSpan={8} className="text-center text-zinc-500 py-8">
-                    Keine Daten verfügbar
+                    {t("backupAmpel.noData")}
                   </TableCell>
                 </TableRow>
               ) : (
