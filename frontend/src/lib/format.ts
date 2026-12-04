@@ -136,6 +136,17 @@ export function formatTime(value: DateInput, options?: Intl.DateTimeFormatOption
   return date ? format(date, options ?? DEFAULT_TIME) : fallback;
 }
 
+/**
+ * A time of day without a date, as the database's TIME columns give it ("22:00:00", "06:30"),
+ * in the user's language and 12/24-hour setting without seconds: "22:00" or "10:00 PM".
+ * Anything else is shown as it is.
+ */
+export function formatTimeOfDay(value: string | null | undefined, fallback = "-"): string {
+  const m = typeof value === "string" ? /^(\d{1,2}):(\d{2})(?::\d{2}(?:\.\d+)?)?$/.exec(value.trim()) : null;
+  if (!m) return value || fallback;
+  return format(new Date(2000, 0, 1, Number(m[1]), Number(m[2])), { hour: "numeric", minute: "2-digit" });
+}
+
 /** Number with the language's grouping and decimal separators. */
 export function formatNumber(value: number | null | undefined, options?: Intl.NumberFormatOptions, fallback = "-"): string {
   if (value === null || value === undefined || Number.isNaN(value)) return fallback;

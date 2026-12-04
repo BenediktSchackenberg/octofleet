@@ -1,9 +1,17 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { Navbar } from '@/components/Navbar';
+import { useCallback, useEffect, useState } from 'react';
+import { RefreshCw, Radar } from 'lucide-react';
 import { formatDateTime } from "@/lib/format";
 import { apiClient } from "@/lib/api-client";
+import { useI18n } from "@/lib/i18n-context";
+import { useTabParam } from "@/hooks/useTabParam";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { ListPager } from "@/components/list-pager";
+
 interface DiscoveredSystem {
   id: string;
   mac_address: string;
@@ -20,190 +28,143 @@ interface DiscoveredSystem {
   tags: string[] | null;
 }
 
+const STATUSES = ['discovered', 'pending', 'provisioning', 'provisioned', 'ignored'] as const;
+const TABS = ['all', ...STATUSES] as const;
+const PAGE = 100;
+
+// States as coloured text: waiting for someone amber, in progress blue, done green, ignored grey
+const STATUS_TEXT: Record<string, string> = {
+  discovered: 'text-amber-600 dark:text-amber-500',
+  pending: 'text-blue-600 dark:text-blue-400',
+  provisioning: 'text-blue-600 dark:text-blue-400',
+  provisioned: 'text-green-600 dark:text-green-500',
+  ignored: 'text-muted-foreground',
+};
+
 export default function DiscoveredSystemsPage() {
+  const { t } = useI18n();
+  const [tab, setTab] = useTabParam<typeof TABS[number]>('all', TABS, 'status');
   const [systems, setSystems] = useState<DiscoveredSystem[]>([]);
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [statusFilter, setStatusFilter] = useState<string>('');
 
-  const fetchSystems = async () => {
-    try {
-      const params = new URLSearchParams();
-      if (statusFilter) params.append('status', statusFilter);
-      
-      const res = await apiClient.request<{ systems?: DiscoveredSystem[] }>(`/discovered-systems?${params}`, { showErrorToast: false });
-      if (!res.ok) throw new Error(res.error || 'Failed to fetch systems');
+  const fetchSystems = useCallback(async () => {
+    const params = new URLSearchParams({ limit: String(PAGE), offset: String(page * PAGE) });
+    if (tab !== 'all') params.append('status', tab);
+    const res = await apiClient.request<{ systems?: DiscoveredSystem[]; total?: number; counts?: Record<string, number> }>(
+      `/discovered-systems?${params}`, { showErrorToast: false });
+    if (res.ok) {
       setSystems(res.data?.systems || []);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unknown error');
-    } finally {
-      setLoading(false);
+      setTotal(res.data?.total ?? 0);
+      setCounts(res.data?.counts ?? {});
+      setError(null);
+    } else {
+      setError(t('discoveredPage.loadError'));
     }
-  };
+    setLoading(false);
+  }, [tab, page, t]);
 
   useEffect(() => {
     fetchSystems();
     const interval = setInterval(fetchSystems, 30000);
     return () => clearInterval(interval);
-  }, [statusFilter]);
+  }, [fetchSystems]);
 
   const updateStatus = async (id: string, status: string) => {
-    try {
-      await apiClient.patch(`/discovered-systems/${id}`, { status });
-      fetchSystems();
-    } catch (err) {
-      console.error('Failed to update status:', err);
-    }
+    await apiClient.patch(`/discovered-systems/${id}`, { status });
+    fetchSystems();
   };
 
-  const deleteSystem = async (id: string) => {
-    if (!confirm('Delete this system from the registry?')) return;
-    try {
-      await apiClient.delete(`/discovered-systems/${id}`);
-      fetchSystems();
-    } catch (err) {
-      console.error('Failed to delete:', err);
-    }
+  const deleteSystem = async (system: DiscoveredSystem) => {
+    if (!confirm(t('discoveredPage.confirmDelete', { mac: system.mac_address }))) return;
+    await apiClient.delete(`/discovered-systems/${system.id}`);
+    fetchSystems();
   };
 
-  const getStatusBadge = (status: string) => {
-    const colors: Record<string, string> = {
-      discovered: 'bg-blue-500/20 text-blue-400',
-      pending: 'bg-yellow-500/20 text-yellow-400',
-      provisioning: 'bg-purple-500/20 text-purple-400',
-      provisioned: 'bg-green-500/20 text-green-400',
-      ignored: 'bg-muted/500/20 text-muted-foreground'
-    };
-    return colors[status] || 'bg-muted/500/20 text-muted-foreground';
-  };
-
-  const formatDate = (date: string) => {
-    return formatDateTime(date, {
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit'
-    });
-  };
+  const allCount = Object.values(counts).reduce((a, b) => a + b, 0);
+  const statusLabel = (s: string) => (STATUSES as readonly string[]).includes(s) ? t(`discoveredPage.status.${s}`) : s;
 
   return (
-    <div className="min-h-screen bg-zinc-900">
-      <Navbar />
-      <div className="container mx-auto px-4 py-8">
-<div className="flex justify-between items-center mb-6">
-          <div>
-            <h1 className="text-2xl font-bold text-white">Discovered Systems</h1>
-            <p className="text-muted-foreground">Systems detected via PXE boot</p>
-          </div>
-          
-          <div className="flex gap-4">
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="bg-zinc-800 text-white rounded px-3 py-2 border border-border"
-            >
-              <option value="">All Status</option>
-              <option value="discovered">Discovered</option>
-              <option value="pending">Pending</option>
-              <option value="provisioning">Provisioning</option>
-              <option value="provisioned">Provisioned</option>
-              <option value="ignored">Ignored</option>
-            </select>
-            
-            <button
-              onClick={fetchSystems}
-              className="bg-purple-600 hover:bg-purple-700 text-white px-4 py-2 rounded"
-            >
-              Refresh
-            </button>
-          </div>
-        </div>
+    <div className="p-6 space-y-6">
+      <PageHeader
+        title={t('discoveredPage.title')}
+        description={t('discoveredPage.description')}
+        actions={
+          <Button size="sm" variant="outline" onClick={() => fetchSystems()}>
+            <RefreshCw aria-hidden="true" />{t('common.refresh')}
+          </Button>
+        }
+      />
 
-        {loading ? (
-          <div className="text-center py-12 text-muted-foreground">Loading...</div>
-        ) : error ? (
-          <div className="text-center py-12 text-red-400">{error}</div>
-        ) : systems.length === 0 ? (
-          <div className="text-center py-12">
-            <div className="text-6xl mb-4">🔍</div>
-            <h2 className="text-xl text-muted-foreground mb-2">No systems discovered yet</h2>
-            <p className="text-muted-foreground">Systems will appear here when they boot via PXE</p>
-          </div>
-        ) : (
-          <div className="bg-zinc-800 rounded-lg overflow-hidden">
-            <table className="w-full">
-              <thead className="bg-zinc-700">
-                <tr>
-                  <th className="px-4 py-3 text-left text-muted-foreground">MAC Address</th>
-                  <th className="px-4 py-3 text-left text-muted-foreground">IP</th>
-                  <th className="px-4 py-3 text-left text-muted-foreground">Hostname</th>
-                  <th className="px-4 py-3 text-left text-muted-foreground">Boot Mode</th>
-                  <th className="px-4 py-3 text-left text-muted-foreground">Boots</th>
-                  <th className="px-4 py-3 text-left text-muted-foreground">Last Seen</th>
-                  <th className="px-4 py-3 text-left text-muted-foreground">Status</th>
-                  <th className="px-4 py-3 text-left text-muted-foreground">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {systems.map((system) => (
-                  <tr key={system.id} className="border-t border-border hover:bg-zinc-800">
-                    <td className="px-4 py-3 font-mono text-sm text-white">
-                      {system.mac_address}
-                    </td>
-                    <td className="px-4 py-3 text-muted-foreground">
-                      {system.ip_address || '-'}
-                    </td>
-                    <td className="px-4 py-3 text-muted-foreground">
-                      {system.hostname || '-'}
-                    </td>
-                    <td className="px-4 py-3 text-muted-foreground">
-                      {system.boot_mode || '-'}
-                    </td>
-                    <td className="px-4 py-3 text-muted-foreground">
-                      {system.boot_count}
-                    </td>
-                    <td className="px-4 py-3 text-muted-foreground text-sm">
-                      {formatDate(system.last_seen)}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className={`px-2 py-1 rounded text-xs ${getStatusBadge(system.status)}`}>
-                        {system.status}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex gap-2">
-                        {system.status === 'discovered' && (
-                          <>
-                            <button
-                              onClick={() => updateStatus(system.id, 'pending')}
-                              className="text-xs bg-purple-600 hover:bg-purple-700 text-white px-2 py-1 rounded"
-                            >
-                              Provision
-                            </button>
-                            <button
-                              onClick={() => updateStatus(system.id, 'ignored')}
-                              className="text-xs bg-zinc-600 hover:bg-zinc-700 text-white px-2 py-1 rounded"
-                            >
-                              Ignore
-                            </button>
-                          </>
-                        )}
-                        <button
-                          onClick={() => deleteSystem(system.id)}
-                          className="text-xs bg-red-600 hover:bg-red-700 text-white px-2 py-1 rounded"
-                        >
-                          Delete
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+      {/* the state is the filter: one tab per state with its count, kept in the URL */}
+      <Tabs value={tab} onValueChange={(v) => { setTab(v); setPage(0); }}>
+        <TabsList variant="line" aria-label={t('discoveredPage.statusFilter')}>
+          {TABS.map((s) => (
+            <TabsTrigger key={s} value={s} className={s === 'discovered' && (counts.discovered ?? 0) > 0 ? 'text-amber-600 dark:text-amber-500' : ''}>
+              {s === 'all' ? t('discoveredPage.all') : statusLabel(s)}{' '}
+              <span className="text-muted-foreground">{s === 'all' ? allCount : counts[s] ?? 0}</span>
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
+
+      {loading ? (
+        <p className="text-sm text-muted-foreground">{t('common.loading')}</p>
+      ) : error ? (
+        <p role="alert" className="text-sm text-red-500">{error}</p>
+      ) : systems.length === 0 ? (
+        <p className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Radar className="h-4 w-4" aria-hidden="true" />
+          {tab === 'all' ? t('discoveredPage.empty') : t('discoveredPage.emptyStatus', { status: statusLabel(tab) })}
+        </p>
+      ) : (
+        <>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t('discoveredPage.mac')}</TableHead>
+                <TableHead>{t('discoveredPage.ip')}</TableHead>
+                <TableHead>{t('discoveredPage.hostname')}</TableHead>
+                <TableHead>{t('discoveredPage.hardware')}</TableHead>
+                <TableHead>{t('discoveredPage.bootMode')}</TableHead>
+                <TableHead className="text-right">{t('discoveredPage.boots')}</TableHead>
+                <TableHead>{t('discoveredPage.lastSeen')}</TableHead>
+                <TableHead>{t('discoveredPage.statusColumn')}</TableHead>
+                <TableHead><span className="sr-only">{t('common.actions')}</span></TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {systems.map((system) => (
+                <TableRow key={system.id}>
+                  <TableCell className="font-mono">{system.mac_address}</TableCell>
+                  <TableCell>{system.ip_address || '-'}</TableCell>
+                  <TableCell>{system.hostname || '-'}</TableCell>
+                  <TableCell className="text-muted-foreground">{[system.manufacturer, system.model].filter(Boolean).join(' ') || '-'}</TableCell>
+                  <TableCell>{system.boot_mode || '-'}</TableCell>
+                  <TableCell className="text-right tabular-nums">{system.boot_count}</TableCell>
+                  <TableCell>{formatDateTime(system.last_seen)}</TableCell>
+                  <TableCell><span className={STATUS_TEXT[system.status] ?? ''}>{statusLabel(system.status)}</span></TableCell>
+                  <TableCell className="text-right">
+                    <div className="flex justify-end gap-2">
+                      {system.status === 'discovered' && (
+                        <>
+                          <Button size="sm" variant="outline" onClick={() => updateStatus(system.id, 'pending')}>{t('discoveredPage.provision')}</Button>
+                          <Button size="sm" variant="outline" onClick={() => updateStatus(system.id, 'ignored')}>{t('discoveredPage.ignore')}</Button>
+                        </>
+                      )}
+                      <Button size="sm" variant="outline" className="text-red-600 dark:text-red-500" onClick={() => deleteSystem(system)}>{t('common.delete')}</Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+          <ListPager page={page} total={total} onPage={setPage} size={PAGE} />
+        </>
+      )}
     </div>
   );
 }

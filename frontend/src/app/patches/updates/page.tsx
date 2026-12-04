@@ -10,6 +10,7 @@ import { formatDateTime } from "@/lib/format";
 import { StandardPage } from "@/components/ui/StandardPage";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -300,15 +301,15 @@ export default function FleetUpdatesPage() {
     (f.dir || (["pending", "security", "last_search"].includes(sort) ? "desc" : "asc")) === "desc" ? " ↓" : " ↑";
   const select = "rounded-md border border-input bg-background px-3 py-2 text-sm";
 
-  // Icons as on the dashboard (lucide), coloured like the state they count
-  const cards: { key: "nodes" | Flag; Icon: LucideIcon; color: string }[] = [
-    { key: "nodes", Icon: Monitor, color: "text-muted-foreground" },
-    { key: "pending", Icon: Download, color: "text-amber-500" },
-    { key: "security", Icon: ShieldAlert, color: "text-red-500" },
-    { key: "reboot", Icon: RotateCw, color: "text-amber-500" },
-    { key: "failed", Icon: XCircle, color: "text-red-500" },
-    { key: "stale", Icon: Clock, color: "text-muted-foreground" },
-    { key: "offline", Icon: WifiOff, color: "text-muted-foreground" },
+  // One icon per state tab (lucide, as on the dashboard)
+  const cards: { key: "nodes" | Flag; Icon: LucideIcon }[] = [
+    { key: "nodes", Icon: Monitor },
+    { key: "pending", Icon: Download },
+    { key: "security", Icon: ShieldAlert },
+    { key: "reboot", Icon: RotateCw },
+    { key: "failed", Icon: XCircle },
+    { key: "stale", Icon: Clock },
+    { key: "offline", Icon: WifiOff },
   ];
 
   const Head = ({ sort, label, className }: { sort: Sort; label: string; className?: string }) => (
@@ -327,22 +328,25 @@ export default function FleetUpdatesPage() {
       onRetry={load}
     >
       <div className="space-y-4">
-        {/* Cards: count over all nodes and switch the filters on and off */}
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
-          {cards.map((card) => {
-            const active = card.key === "nodes" ? !f.flags.length : f.flags.includes(card.key);
-            return (
-              <button key={card.key} type="button" aria-pressed={active}
-                onClick={() => card.key === "nodes" ? update({ flags: [] }) : toggle(card.key)}
-                title={t(`fleetUpdates.cardHint.${card.key}`, { days: STALE_DAYS })}
-                className={`rounded-lg border bg-card p-3 text-left transition-colors ${active ? "border-primary" : "hover:border-muted-foreground/40"}`}>
-                <card.Icon className={`h-5 w-5 ${card.color}`} aria-hidden="true" />
-                <div className="text-2xl font-bold">{counts?.[card.key] ?? 0}</div>
-                <div className="text-sm text-muted-foreground">{t(`fleetUpdates.cards.${card.key}`, { days: STALE_DAYS })}</div>
-              </button>
-            );
-          })}
-        </div>
+        {/* States as line tabs with their counts (over all nodes): the tab is the filter, kept in the URL.
+            An older link with several states keeps them; then no tab is marked. */}
+        <Tabs value={!f.flags.length ? "nodes" : f.flags.length === 1 ? f.flags[0] : ""}
+          onValueChange={(v) => update({ flags: v === "nodes" ? [] : [v as Flag] })}>
+          <TabsList variant="line" aria-label={t("fleetUpdates.statesLabel")} className="flex-wrap">
+            {cards.map((card) => {
+              const n = counts?.[card.key] ?? 0;
+              const alert = n > 0 && (card.key === "security" || card.key === "failed");
+              return (
+                <TabsTrigger key={card.key} value={card.key} title={t(`fleetUpdates.cardHint.${card.key}`, { days: STALE_DAYS })}
+                  className={alert ? "text-red-600 dark:text-red-500" : ""}>
+                  <card.Icon aria-hidden="true" />
+                  {t(`fleetUpdates.cards.${card.key}`, { days: STALE_DAYS })}
+                  <span className="text-muted-foreground">{n}</span>
+                </TabsTrigger>
+              );
+            })}
+          </TabsList>
+        </Tabs>
 
         {/* Filter bar - kept in the URL */}
         <div className="flex flex-wrap items-center gap-2">
@@ -385,9 +389,9 @@ export default function FleetUpdatesPage() {
         )}
 
         {nodes.length === 0 ? (
-          <div className="py-12 text-center text-muted-foreground">{t(filtered ? "fleetUpdates.noMatches" : "fleetUpdates.empty")}</div>
+          <p className="text-sm text-muted-foreground">{t(filtered ? "fleetUpdates.noMatches" : "fleetUpdates.empty")}</p>
         ) : (
-          <div className="rounded-lg border">
+          <div>
             <Table className="table-fixed">
               <TableHeader>
                 <TableRow>

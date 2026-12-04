@@ -5,6 +5,12 @@ import { apiClient } from "@/lib/api-client";
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { PageHeader } from "@/components/ui/PageHeader";
+import { Boxes, LayoutTemplate, Plus } from "lucide-react";
+import { useI18n } from "@/lib/i18n-context";
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 interface ServiceClass {
   id: string;
@@ -28,15 +34,19 @@ interface Service {
 
 
 
-const statusColors: Record<string, string> = {
-  provisioning: 'bg-yellow-500/20 text-yellow-400',
-  healthy: 'bg-green-500/20 text-green-400',
-  degraded: 'bg-orange-500/20 text-orange-400',
-  failed: 'bg-red-500/20 text-red-400',
-  stopped: 'bg-muted text-foreground',
+const STATUS_TEXT: Record<string, string> = {
+  provisioning: 'text-blue-600 dark:text-blue-400',
+  healthy: 'text-green-600 dark:text-green-500',
+  degraded: 'text-amber-600 dark:text-amber-500',
+  failed: 'text-red-600 dark:text-red-500',
+  stopped: 'text-muted-foreground',
 };
+const STATUSES = ['provisioning', 'healthy', 'degraded', 'failed', 'stopped'];
+type T = (key: string, vars?: Record<string, string | number>) => string;
+const FIELD = "w-full rounded-md border bg-background px-3 py-2 text-sm";
 
 export default function ServicesPage() {
+  const { t } = useI18n();
   const [services, setServices] = useState<Service[]>([]);
   const [serviceClasses, setServiceClasses] = useState<ServiceClass[]>([]);
   const [loading, setLoading] = useState(true);
@@ -49,366 +59,174 @@ export default function ServicesPage() {
   }, []);
 
   const fetchData = async () => {
-    try {
-      const [servicesData, classesData] = await Promise.all([
-        apiClient.get<{ services: Service[] }>(`/services`, { showErrorToast: false }),
-        apiClient.get<{ serviceClasses: ServiceClass[] }>(`/service-classes`, { showErrorToast: false }),
-      ]);
-      
-      setServices(servicesData?.services || []);
-      setServiceClasses(classesData?.serviceClasses || []);
-    } catch (error) {
-      console.error('Failed to fetch data:', error);
-    } finally {
-      setLoading(false);
-    }
+    const [servicesData, classesData] = await Promise.all([
+      apiClient.get<{ services: Service[] }>(`/services`, { showErrorToast: false }).catch(() => null),
+      apiClient.get<{ serviceClasses: ServiceClass[] }>(`/service-classes`, { showErrorToast: false }).catch(() => null),
+    ]);
+    setServices(servicesData?.services || []);
+    setServiceClasses(classesData?.serviceClasses || []);
+    setLoading(false);
   };
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center min-h-screen">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-500"></div>
-      </div>
-    );
-  }
+  const statusLabel = (s: string) => STATUSES.includes(s) ? t(`servicesPage.status.${s}`) : s;
 
   return (
-    <div className="p-6">
-      {/* Header */}
+    <div className="p-6 space-y-8">
       <PageHeader
-        title="Service Orchestration"
-        description="Manage services and service templates"
-        actions={
-          <div className="space-x-2">
-            {activeTab === 'services' ? (
-              <button
-                onClick={() => setShowCreateModal(true)}
-                className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
-              >
-                + New Service
-              </button>
-            ) : (
-              <button
-                onClick={() => setShowCreateClassModal(true)}
-                className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
-              >
-                + New Template
-              </button>
-            )}
-          </div>
-        }
+        title={t("servicesPage.title")}
+        description={t("servicesPage.description")}
+        actions={activeTab === 'services'
+          ? <Button size="sm" variant="outline" onClick={() => setShowCreateModal(true)}><Plus aria-hidden="true" />{t("servicesPage.newService")}</Button>
+          : <Button size="sm" variant="outline" onClick={() => setShowCreateClassModal(true)}><Plus aria-hidden="true" />{t("servicesPage.newTemplate")}</Button>}
       />
 
-      {/* Tabs */}
-      <div className="border-b mb-6">
-        <nav className="flex space-x-8">
-          <button
-            onClick={() => setActiveTab('services')}
-            className={`py-2 px-1 border-b-2 font-medium ${
-              activeTab === 'services'
-                ? 'border-blue-500 text-blue-400'
-                : 'border-transparent text-muted-foreground hover:text-foreground'
-            }`}
-          >
-            Services ({services.length})
-          </button>
-          <button
-            onClick={() => setActiveTab('classes')}
-            className={`py-2 px-1 border-b-2 font-medium ${
-              activeTab === 'classes'
-                ? 'border-blue-500 text-blue-400'
-                : 'border-transparent text-muted-foreground hover:text-foreground'
-            }`}
-          >
-            Templates ({serviceClasses.length})
-          </button>
-        </nav>
-      </div>
+      <Tabs value={activeTab} onValueChange={setActiveTab}>
+        <TabsList variant="line">
+          <TabsTrigger value="services"><Boxes aria-hidden="true" />{t("servicesPage.tabs.services")} <span className="text-muted-foreground">{services.length}</span></TabsTrigger>
+          <TabsTrigger value="classes"><LayoutTemplate aria-hidden="true" />{t("servicesPage.tabs.templates")} <span className="text-muted-foreground">{serviceClasses.length}</span></TabsTrigger>
+        </TabsList>
+      </Tabs>
 
-      {/* Services Tab */}
-      {activeTab === 'services' && (
-        <div className="grid gap-4">
-          {services.length === 0 ? (
-            <div className="text-center py-12 bg-muted/50 rounded-lg">
-              <p className="text-muted-foreground mb-4">No services configured yet</p>
-              <button
-                onClick={() => setShowCreateModal(true)}
-                className="text-blue-400 hover:underline"
-              >
-                Create your first service →
-              </button>
-            </div>
-          ) : (
-            services.map((service) => (
-              <Link
-                key={service.id}
-                href={`/services/${service.id}`}
-                className="block bg-card rounded-lg border p-4 hover:shadow-md transition-shadow"
-              >
-                <div className="flex justify-between items-start">
-                  <div>
-                    <h3 className="font-semibold text-lg">{service.name}</h3>
-                    <p className="text-muted-foreground text-sm">{service.description || 'No description'}</p>
-                    <p className="text-muted-foreground text-xs mt-1">Template: {service.class_name}</p>
-                  </div>
-                  <div className="text-right">
-                    <span className={`px-2 py-1 rounded text-xs font-medium ${statusColors[service.status] || 'bg-muted'}`}>
-                      {service.status}
-                    </span>
-                    <p className="text-muted-foreground text-sm mt-2">
-                      {service.active_nodes} node{service.active_nodes !== 1 ? 's' : ''}
-                    </p>
-                  </div>
-                </div>
-              </Link>
-            ))
-          )}
-        </div>
+      {loading ? (
+        <p className="text-sm text-muted-foreground">{t("common.loading")}</p>
+      ) : activeTab === 'services' ? (
+        services.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{t("servicesPage.noServices")}</p>
+        ) : (
+          <Table>
+            <TableHeader><TableRow>
+              <TableHead>{t("servicesPage.name")}</TableHead><TableHead>{t("servicesPage.template")}</TableHead>
+              <TableHead>{t("servicesPage.state")}</TableHead><TableHead className="text-right">{t("servicesPage.nodes")}</TableHead>
+            </TableRow></TableHeader>
+            <TableBody>
+              {services.map((service) => (
+                <TableRow key={service.id} className="align-top">
+                  <TableCell className="whitespace-normal">
+                    <Link href={`/services/${service.id}`} className="font-medium text-primary hover:underline">{service.name}</Link>
+                    {service.description && <div className="text-muted-foreground">{service.description}</div>}
+                  </TableCell>
+                  <TableCell>{service.class_name}</TableCell>
+                  <TableCell><span className={STATUS_TEXT[service.status] ?? ''}>{statusLabel(service.status)}</span></TableCell>
+                  <TableCell className="text-right tabular-nums">{service.active_nodes}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )
+      ) : (
+        serviceClasses.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{t("servicesPage.noTemplates")}</p>
+        ) : (
+          <Table>
+            <TableHeader><TableRow>
+              <TableHead>{t("servicesPage.name")}</TableHead><TableHead>{t("servicesPage.type")}</TableHead>
+              <TableHead className="text-right">{t("servicesPage.nodeRange")}</TableHead><TableHead className="text-right">{t("servicesPage.usedBy")}</TableHead>
+            </TableRow></TableHeader>
+            <TableBody>
+              {serviceClasses.map((sc) => (
+                <TableRow key={sc.id} className="align-top">
+                  <TableCell className="whitespace-normal">
+                    <div className="font-medium">{sc.name}</div>
+                    {sc.description && <div className="text-muted-foreground">{sc.description}</div>}
+                  </TableCell>
+                  <TableCell>{sc.service_type === 'cluster' ? t("servicesPage.cluster") : sc.service_type === 'single' ? t("servicesPage.single") : sc.service_type}</TableCell>
+                  <TableCell className="text-right tabular-nums">{sc.min_nodes}-{sc.max_nodes}</TableCell>
+                  <TableCell className="text-right tabular-nums">{sc.service_count}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )
       )}
 
-      {/* Service Classes Tab */}
-      {activeTab === 'classes' && (
-        <div className="grid gap-4 md:grid-cols-2">
-          {serviceClasses.length === 0 ? (
-            <div className="col-span-2 text-center py-12 bg-muted/50 rounded-lg">
-              <p className="text-muted-foreground mb-4">No service templates yet</p>
-              <button
-                onClick={() => setShowCreateClassModal(true)}
-                className="text-blue-400 hover:underline"
-              >
-                Create your first template →
-              </button>
-            </div>
-          ) : (
-            serviceClasses.map((sc) => (
-              <div
-                key={sc.id}
-                className="bg-card rounded-lg border p-4 hover:shadow-md transition-shadow"
-              >
-                <div className="flex justify-between items-start">
-                  <div>
-                    <h3 className="font-semibold">{sc.name}</h3>
-                    <p className="text-muted-foreground text-sm">{sc.description || 'No description'}</p>
-                  </div>
-                  <span className={`px-2 py-1 rounded text-xs font-medium ${
-                    sc.service_type === 'cluster' ? 'bg-purple-500/20 text-purple-400' : 'bg-blue-500/20 text-blue-400'
-                  }`}>
-                    {sc.service_type}
-                  </span>
-                </div>
-                <div className="mt-3 flex items-center text-sm text-muted-foreground">
-                  <span>Nodes: {sc.min_nodes}-{sc.max_nodes}</span>
-                  <span className="mx-2">•</span>
-                  <span>{sc.service_count} service{sc.service_count !== 1 ? 's' : ''} using this</span>
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-      )}
-
-      {/* Create Service Modal */}
-      {showCreateModal && (
-        <CreateServiceModal
-          serviceClasses={serviceClasses}
-          onClose={() => setShowCreateModal(false)}
-          onCreated={() => {
-            setShowCreateModal(false);
-            fetchData();
-          }}
-        />
-      )}
-
-      {/* Create Class Modal */}
-      {showCreateClassModal && (
-        <CreateClassModal
-          onClose={() => setShowCreateClassModal(false)}
-          onCreated={() => {
-            setShowCreateClassModal(false);
-            fetchData();
-          }}
-        />
-      )}
+      <CreateServiceModal open={showCreateModal} serviceClasses={serviceClasses} t={t}
+        onClose={() => setShowCreateModal(false)} onCreated={() => { setShowCreateModal(false); fetchData(); }} />
+      <CreateClassModal open={showCreateClassModal} t={t}
+        onClose={() => setShowCreateClassModal(false)} onCreated={() => { setShowCreateClassModal(false); fetchData(); }} />
     </div>
   );
 }
 
-function CreateServiceModal({
-  serviceClasses,
-  onClose,
-  onCreated,
-}: {
-  serviceClasses: ServiceClass[];
-  onClose: () => void;
-  onCreated: () => void;
+function CreateServiceModal({ open, serviceClasses, onClose, onCreated, t }: {
+  open: boolean; serviceClasses: ServiceClass[]; onClose: () => void; onCreated: () => void; t: T;
 }) {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [classId, setClassId] = useState(serviceClasses[0]?.id || '');
+  const [classId, setClassId] = useState('');
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const chosen = classId || serviceClasses[0]?.id || '';
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
-    
-    try {
-      const res = await apiClient.post(`/services`, { name, description, classId }, { showErrorToast: false });
-      
-      if (res) {
-        onCreated();
-      } else {
-        alert('Failed to create service');
-      }
-    } catch (error) {
-      alert('Error creating service');
-    } finally {
-      setSaving(false);
-    }
+    const res = await apiClient.richPost(`/services`, { name, description, classId: chosen }, { showErrorToast: false });
+    setSaving(false);
+    if (res.ok) { setName(''); setDescription(''); setError(null); onCreated(); }
+    else setError(res.error || t("servicesPage.createError"));
   };
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-      <div className="bg-card rounded-lg p-6 w-full max-w-md">
-        <h2 className="text-xl font-bold mb-4">Create Service</h2>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium mb-1">Template</label>
-            <select
-              value={classId}
-              onChange={(e) => setClassId(e.target.value)}
-              className="w-full border rounded-lg p-2"
-              required
-            >
-              {serviceClasses.map((sc) => (
-                <option key={sc.id} value={sc.id}>{sc.name}</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-sm font-medium mb-1">Name</label>
-            <input
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="w-full border rounded-lg p-2"
-              placeholder="my-web-service"
-              required
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-medium mb-1">Description</label>
-            <textarea
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              className="w-full border rounded-lg p-2"
-              placeholder="Optional description..."
-              rows={2}
-            />
-          </div>
-          <div className="flex justify-end space-x-2 pt-4">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 border rounded-lg hover:bg-muted/50"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={saving || !classId}
-              className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50"
-            >
-              {saving ? 'Creating...' : 'Create'}
-            </button>
-          </div>
+    <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent>
+        <DialogHeader><DialogTitle>{t("servicesPage.newService")}</DialogTitle></DialogHeader>
+        <form onSubmit={handleSubmit} className="space-y-4 text-sm">
+          <label className="grid gap-1">{t("servicesPage.template")}
+            <select value={chosen} onChange={(e) => setClassId(e.target.value)} className={FIELD} required>
+              {serviceClasses.map((sc) => <option key={sc.id} value={sc.id}>{sc.name}</option>)}
+            </select></label>
+          <label className="grid gap-1">{t("servicesPage.name")}
+            <input name="name" type="text" value={name} onChange={(e) => setName(e.target.value)} className={FIELD} placeholder="my-web-service" required /></label>{/* i18n-ignore */}
+          <label className="grid gap-1">{t("servicesPage.descriptionLabel")}
+            <textarea value={description} onChange={(e) => setDescription(e.target.value)} className={FIELD} rows={2} /></label>
+          {error && <p role="alert" className="text-red-500">{error}</p>}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
+            <Button type="submit" disabled={saving || !chosen}>{saving ? t("servicesPage.creating") : t("common.create")}</Button>
+          </DialogFooter>
         </form>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
-function CreateClassModal({
-  onClose,
-  onCreated,
-}: {
-  onClose: () => void;
-  onCreated: () => void;
-}) {
+function CreateClassModal({ open, onClose, onCreated, t }: { open: boolean; onClose: () => void; onCreated: () => void; t: T }) {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [serviceType, setServiceType] = useState('single');
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
-    
-    try {
-      const res = await apiClient.post(`/service-classes`, { name, description, serviceType }, { showErrorToast: false });
-      
-      if (res) {
-        onCreated();
-      } else {
-        alert('Failed to create template');
-      }
-    } catch (error) {
-      alert('Error creating template');
-    } finally {
-      setSaving(false);
-    }
+    const res = await apiClient.richPost(`/service-classes`, { name, description, serviceType }, { showErrorToast: false });
+    setSaving(false);
+    if (res.ok) { setName(''); setDescription(''); setError(null); onCreated(); }
+    else setError(res.error || t("servicesPage.createError"));
   };
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-      <div className="bg-card rounded-lg p-6 w-full max-w-md">
-        <h2 className="text-xl font-bold mb-4">Create Service Template</h2>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium mb-1">Name</label>
-            <input
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="w-full border rounded-lg p-2"
-              placeholder="nginx-webserver"
-              required
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-medium mb-1">Type</label>
-            <select
-              value={serviceType}
-              onChange={(e) => setServiceType(e.target.value)}
-              className="w-full border rounded-lg p-2"
-            >
-              <option value="single">Single Node</option>
-              <option value="cluster">Cluster</option>
-            </select>
-          </div>
-          <div>
-            <label className="block text-sm font-medium mb-1">Description</label>
-            <textarea
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              className="w-full border rounded-lg p-2"
-              placeholder="What this service template provides..."
-              rows={2}
-            />
-          </div>
-          <div className="flex justify-end space-x-2 pt-4">
-            <button type="button" onClick={onClose} className="px-4 py-2 border rounded-lg hover:bg-muted/50">
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50"
-            >
-              {saving ? 'Creating...' : 'Create'}
-            </button>
-          </div>
+    <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent>
+        <DialogHeader><DialogTitle>{t("servicesPage.newTemplate")}</DialogTitle></DialogHeader>
+        <form onSubmit={handleSubmit} className="space-y-4 text-sm">
+          <label className="grid gap-1">{t("servicesPage.name")}
+            <input name="name" type="text" value={name} onChange={(e) => setName(e.target.value)} className={FIELD} placeholder="nginx-webserver" required /></label>{/* i18n-ignore */}
+          <label className="grid gap-1">{t("servicesPage.type")}
+            <select value={serviceType} onChange={(e) => setServiceType(e.target.value)} className={FIELD}>
+              <option value="single">{t("servicesPage.single")}</option>
+              <option value="cluster">{t("servicesPage.cluster")}</option>
+            </select></label>
+          <label className="grid gap-1">{t("servicesPage.descriptionLabel")}
+            <textarea value={description} onChange={(e) => setDescription(e.target.value)} className={FIELD} rows={2} /></label>
+          {error && <p role="alert" className="text-red-500">{error}</p>}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
+            <Button type="submit" disabled={saving}>{saving ? t("servicesPage.creating") : t("common.create")}</Button>
+          </DialogFooter>
         </form>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }

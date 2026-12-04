@@ -45,6 +45,12 @@ import {
   Activity,
 } from "lucide-react";
 import { formatDateTime } from "@/lib/format";
+import { translate } from "@/lib/i18n-context";
+import { useI18n } from "@/lib/i18n-context";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { OsIcon } from "@/components/ui/os-icon";
+import { FactGroup } from "@/components/ui/facts";
 
 // ─── Types ───────────────────────────────────────────────────────────
 
@@ -174,12 +180,12 @@ interface ValidationResult {
 // ─── Helpers ─────────────────────────────────────────────────────────
 
 const REPO_TYPES = [
-  { value: "apt", label: "APT (Debian/Ubuntu)", icon: "🐧" },
-  { value: "yum", label: "YUM/DNF (RHEL/CentOS)", icon: "🎩" },
-  { value: "chocolatey", label: "Chocolatey", icon: "🍫" },
-  { value: "nuget", label: "NuGet", icon: "📦" },
-  { value: "winget", label: "WinGet", icon: "🪟" },
-  { value: "generic", label: "Generic", icon: "📁" },
+  { value: "apt", label: "APT (Debian/Ubuntu)" }, // i18n-ignore
+  { value: "yum", label: "YUM/DNF (RHEL/CentOS)" }, // i18n-ignore
+  { value: "chocolatey", label: "Chocolatey" }, // i18n-ignore
+  { value: "nuget", label: "NuGet" }, // i18n-ignore
+  { value: "winget", label: "WinGet" }, // i18n-ignore
+  { value: "generic", label: "Generic" },
 ];
 
 const POLICY_TYPES = [
@@ -200,15 +206,14 @@ function formatSize(bytes: number | null | undefined): string {
   return `${size.toFixed(i > 0 ? 1 : 0)} ${units[i]}`;
 }
 
+/** "3 hours ago" in the reader's language, "never" without a date */
 function timeAgo(date: string | null): string {
-  if (!date) return "Never";
-  const diff = Date.now() - new Date(date).getTime();
-  const mins = Math.floor(diff / 60000);
-  if (mins < 60) return `${mins}m ago`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  return `${days}d ago`;
+  if (!date) return translate("contentPage.never");
+  const minutes = Math.max(0, Math.floor((Date.now() - new Date(date).getTime()) / 60000));
+  if (minutes < 60) return translate("time.minutesAgo", { minutes });
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return translate("time.hoursAgo", { hours });
+  return translate("time.daysAgo", { days: Math.floor(hours / 24) });
 }
 
 function formatDate(date: string | null): string {
@@ -216,15 +221,17 @@ function formatDate(date: string | null): string {
   return formatDateTime(date);
 }
 
-function repoTypeIcon(type: string): string {
-  return REPO_TYPES.find((t) => t.value === type)?.icon || "📁";
+/** The repository type's mark: the OS for OS repositories, a package otherwise */
+function RepoTypeIcon({ type }: { type: string }) {
+  const os = type === "winget" || type === "chocolatey" || type === "nuget" ? "windows" : ["apt", "yum"].includes(type) ? "linux" : null;
+  return os ? <OsIcon os={os} /> : <Package className="inline h-4 w-4 text-muted-foreground" aria-hidden="true" />;
 }
 
 const statusColors: Record<string, { bg: string; text: string }> = {
   pending: { bg: "bg-amber-500/20", text: "text-amber-400" },
   approved: { bg: "bg-green-500/20", text: "text-green-400" },
   rejected: { bg: "bg-red-500/20", text: "text-red-400" },
-  cancelled: { bg: "bg-zinc-500/20", text: "text-zinc-400" },
+  cancelled: { bg: "bg-zinc-500/20", text: "text-muted-foreground" },
 };
 
 const actionColors: Record<string, { bg: string; text: string }> = {
@@ -247,6 +254,8 @@ const enforcementColors: Record<string, { bg: string; text: string }> = {
 type TabId = "pipeline" | "repositories" | "snapshots" | "items" | "approvals" | "policies" | "auditlog";
 
 export default function ContentLifecyclePage() {
+  const { t } = useI18n();
+  const tx = (key: string, vars?: Record<string, string | number>) => t(`contentPage.${key}`, vars);
   const [activeTab, setActiveTab] = useTabParam<TabId>("pipeline", ["pipeline", "repositories", "snapshots", "items", "approvals", "policies", "auditlog"]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -325,7 +334,7 @@ export default function ContentLifecyclePage() {
       headers: { "Content-Type": "application/json", ...(opts?.headers ?? {}) },
       showErrorToast: false,
     });
-    if (!res.ok) throw new Error(res.error || "API request failed");
+    if (!res.ok) throw new Error(res.error || translate("contentPage.requestFailed"));
     return res.data;
   }, []);
 
@@ -450,7 +459,7 @@ export default function ContentLifecyclePage() {
   };
 
   const deleteRepo = async (id: string) => {
-    if (!confirm("Delete this repository and all its content?")) return;
+    if (!confirm(tx("confirmDeleteRepo"))) return;
     try { await api(`/repositories/${id}`, { method: "DELETE" }); loadRepos(); setSelectedRepo(null); } catch (e: any) { setError(e.message); }
   };
 
@@ -486,7 +495,7 @@ export default function ContentLifecyclePage() {
   };
 
   const deleteSnapshot = async (id: string) => {
-    if (!confirm("Delete this snapshot?")) return;
+    if (!confirm(tx("confirmDeleteSnapshot"))) return;
     try { await api(`/snapshots/${id}`, { method: "DELETE" }); loadSnapshots(); } catch (e: any) { setError(e.message); }
   };
 
@@ -509,7 +518,7 @@ export default function ContentLifecyclePage() {
   };
 
   const rollback = async (envId: string) => {
-    if (!confirm("Rollback to previous snapshot?")) return;
+    if (!confirm(tx("confirmRollback"))) return;
     try { await api(`/environments/${envId}/rollback`, { method: "POST" }); loadDashboard(); } catch (e: any) { setError(e.message); }
   };
 
@@ -551,7 +560,7 @@ export default function ContentLifecyclePage() {
   const createPolicy = async () => {
     try {
       let config;
-      try { config = JSON.parse(policyForm.config); } catch { setError("Invalid JSON in config"); return; }
+      try { config = JSON.parse(policyForm.config); } catch { setError(tx("invalidJson")); return; }
       await api("/policies", {
         method: "POST",
         body: JSON.stringify({ ...policyForm, config }),
@@ -570,7 +579,7 @@ export default function ContentLifecyclePage() {
   };
 
   const deletePolicy = async (id: string) => {
-    if (!confirm("Delete this policy?")) return;
+    if (!confirm(tx("confirmDeletePolicy"))) return;
     try { await api(`/policies/${id}`, { method: "DELETE" }); loadPolicies(); } catch (e: any) { setError(e.message); }
   };
 
@@ -616,45 +625,28 @@ export default function ContentLifecyclePage() {
   const rulesMap = new Map(approvalRules.map((r) => [r.environmentId, r]));
 
   return (
-    <main className="min-h-screen bg-zinc-950 text-zinc-100">
-      <div className="max-w-[1600px] mx-auto p-6">
-        {/* Header */}
-        <div className="flex items-center justify-between mb-6">
-          <div>
-            <h1 className="text-3xl font-bold flex items-center gap-3">
-              <Layers className="h-8 w-8 text-amber-400" />
-              Content Lifecycle
-            </h1>
-            <p className="text-zinc-400 mt-1">Repository management, snapshots & environment promotion</p>
-          </div>
-        </div>
+    <div className="p-6">
+      <div>
+        <PageHeader title={tx("title")} description={tx("pageDescription")} />
 
-        {/* Tabs */}
-        <div className="flex gap-1 mb-6 bg-zinc-900 rounded-lg p-1 w-fit">
-          {([
-            { id: "pipeline" as TabId, label: "Pipeline", icon: GitBranch },
-            { id: "repositories" as TabId, label: "Repositories", icon: Database },
-            { id: "snapshots" as TabId, label: "Snapshots", icon: Camera },
-            { id: "items" as TabId, label: "Browse", icon: Package },
-            { id: "approvals" as TabId, label: "Approvals", icon: ClipboardCheck },
-            { id: "policies" as TabId, label: "Policies", icon: Shield },
-            { id: "auditlog" as TabId, label: "Audit Log", icon: ScrollText },
-          ]).map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              className={`flex items-center gap-2 px-4 py-2 rounded-md text-sm font-medium transition-colors ${
-                activeTab === tab.id ? "bg-amber-500/20 text-amber-400" : "text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800"
-              }`}
-            >
-              <tab.icon className="h-4 w-4" />
-              {tab.label}
-            </button>
-          ))}
-        </div>
+        <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as TabId)} className="mb-6">
+          <TabsList variant="line">
+            {([
+              { id: "pipeline" as TabId, icon: GitBranch },
+              { id: "repositories" as TabId, icon: Database },
+              { id: "snapshots" as TabId, icon: Camera },
+              { id: "items" as TabId, icon: Package },
+              { id: "approvals" as TabId, icon: ClipboardCheck },
+              { id: "policies" as TabId, icon: Shield },
+              { id: "auditlog" as TabId, icon: ScrollText },
+            ]).map((tab) => (
+              <TabsTrigger key={tab.id} value={tab.id}><tab.icon aria-hidden="true" />{tx(`tabs.${tab.id}`)}</TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
 
         {error && (
-          <div className="bg-red-500/10 border border-red-500/30 rounded-lg p-3 mb-4 flex items-center gap-2">
+          <div className="mb-4 flex items-center gap-2">
             <AlertTriangle className="h-4 w-4 text-red-400" />
             <span className="text-sm text-red-400">{error}</span>
             <button onClick={() => setError(null)} className="ml-auto text-red-400 hover:text-red-300"><X className="h-4 w-4" /></button>
@@ -666,37 +658,29 @@ export default function ContentLifecyclePage() {
           <div className="space-y-6">
             {/* KPI Cards */}
             {dashboard && (
-              <div className="grid grid-cols-4 gap-4">
-                {[
-                  { label: "Repositories", value: dashboard.repositoryCount, icon: Database, color: "amber" },
-                  { label: "Content Items", value: dashboard.itemCount, icon: Package, color: "blue" },
-                  { label: "Snapshots", value: dashboard.snapshotCount, icon: Camera, color: "violet" },
-                  { label: "Total Size", value: formatSize(dashboard.totalSize), icon: Archive, color: "emerald" },
-                ].map((kpi) => (
-                  <div key={kpi.label} className="bg-zinc-900 border border-zinc-800 rounded-lg p-4">
-                    <div className="flex items-center gap-2 mb-2">
-                      <kpi.icon className={`h-4 w-4 text-${kpi.color}-400`} />
-                      <span className="text-xs text-zinc-500">{kpi.label}</span>
-                    </div>
-                    <div className="text-2xl font-bold">{kpi.value}</div>
-                  </div>
-                ))}
+              <div className="max-w-xl">
+                <FactGroup title={tx("contentTitle")} items={[
+                  [tx("kpi.repositories"), String(dashboard.repositoryCount)],
+                  [tx("kpi.items"), String(dashboard.itemCount)],
+                  [tx("kpi.snapshots"), String(dashboard.snapshotCount)],
+                  [tx("kpi.size"), formatSize(dashboard.totalSize)],
+                ]} />
               </div>
             )}
 
             {/* Environment Pipeline */}
-            <div className="bg-zinc-900 border border-zinc-800 rounded-lg overflow-hidden">
-              <div className="px-4 py-3 border-b border-zinc-800 flex items-center justify-between">
+            <div className="overflow-hidden border-t border-foreground/25">
+              <div className="px-4 py-3 border-b border-border flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <GitBranch className="h-4 w-4 text-amber-400" />
-                  <span className="text-sm font-semibold">Environment Pipeline</span>
+                  <span className="text-sm font-semibold">{tx("environmentPipeline")}</span>
                 </div>
                 <div className="flex gap-2">
-                  <button onClick={() => { setShowRequestPromotion(true); loadSnapshots(); }} className="flex items-center gap-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 px-3 py-1.5 rounded text-xs font-medium">
-                    <ClipboardCheck className="h-3.5 w-3.5" /> Request Promotion
+                  <button onClick={() => { setShowRequestPromotion(true); loadSnapshots(); }} className="flex items-center gap-1.5 bg-muted hover:bg-muted text-foreground px-3 py-1.5 rounded text-xs font-medium">
+                    <ClipboardCheck className="h-3.5 w-3.5" /> {tx("requestPromotion")}
                   </button>
-                  <button onClick={() => { setShowPromote(true); loadSnapshots(); }} className="flex items-center gap-1.5 bg-amber-600 hover:bg-amber-500 text-white px-3 py-1.5 rounded text-xs font-medium">
-                    <Rocket className="h-3.5 w-3.5" /> Promote
+                  <button onClick={() => { setShowPromote(true); loadSnapshots(); }} className="flex items-center gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground px-3 py-1.5 rounded text-xs font-medium">
+                    <Rocket className="h-3.5 w-3.5" /> {tx("promote")}
                   </button>
                 </div>
               </div>
@@ -705,73 +689,73 @@ export default function ContentLifecyclePage() {
                 <div className="flex items-center gap-4">
                   {environments.map((env, i) => (
                     <div key={env.id} className="flex items-center gap-4 flex-1">
-                      <div className="flex-1 bg-zinc-800/50 border border-zinc-700 rounded-lg p-4 relative">
+                      <div className="flex-1 bg-muted/50 border border-border rounded-lg p-4 relative">
                         <div className="flex items-center gap-2 mb-3">
                           <div className="w-3 h-3 rounded-full" style={{ backgroundColor: env.color }} />
                           <span className="font-semibold">{env.name}</span>
                           {(pendingCounts[env.id] || 0) > 0 && (
-                            <span className="bg-amber-500/20 text-amber-400 px-2 py-0.5 rounded text-xs">{pendingCounts[env.id]} pending</span>
+                            <span className="text-xs text-amber-600 dark:text-amber-500">{tx("pendingCount", { count: pendingCounts[env.id] })}</span>
                           )}
                           {(policyCounts[env.id] || 0) > 0 && (
-                            <span className="bg-blue-500/20 text-blue-400 px-2 py-0.5 rounded text-xs">{policyCounts[env.id]} policies</span>
+                            <span className="text-xs text-muted-foreground">{tx("policyCount", { count: policyCounts[env.id] })}</span>
                           )}
                         </div>
                         {env.activeSnapshotName || env.activeSnapshotId ? (
                           <div className="space-y-2">
                             <div className="flex items-center gap-2">
-                              <Camera className="h-3.5 w-3.5 text-zinc-500" />
-                              <span className="text-sm text-zinc-300">{env.activeSnapshotName || env.activeSnapshotId?.slice(0, 8)}</span>
+                              <Camera className="h-3.5 w-3.5 text-muted-foreground" />
+                              <span className="text-sm text-foreground">{env.activeSnapshotName || env.activeSnapshotId?.slice(0, 8)}</span>
                             </div>
                             {env.promotedAt && (
                               <div className="flex items-center gap-2">
-                                <Clock className="h-3.5 w-3.5 text-zinc-500" />
-                                <span className="text-xs text-zinc-500">{timeAgo(env.promotedAt)}</span>
+                                <Clock className="h-3.5 w-3.5 text-muted-foreground" />
+                                <span className="text-xs text-muted-foreground">{timeAgo(env.promotedAt)}</span>
                               </div>
                             )}
                             <div className="flex items-center gap-2 mt-2">
-                              <button onClick={() => rollback(env.id)} className="flex items-center gap-1 text-xs text-zinc-500 hover:text-amber-400">
-                                <RotateCcw className="h-3 w-3" /> Rollback
+                              <button onClick={() => rollback(env.id)} className="flex items-center gap-1 text-xs text-muted-foreground hover:text-amber-400">
+                                <RotateCcw className="h-3 w-3" /> {tx("rollback")}
                               </button>
                               {env.activeSnapshotId && (
                                 <button
                                   onClick={() => validateEnvironment(env.id, env.activeSnapshotId!)}
                                   disabled={validatingEnvId === env.id}
-                                  className="flex items-center gap-1 text-xs text-zinc-500 hover:text-blue-400"
+                                  className="flex items-center gap-1 text-xs text-muted-foreground hover:text-blue-400"
                                 >
-                                  {validatingEnvId === env.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <ShieldCheck className="h-3 w-3" />} Validate
+                                  {validatingEnvId === env.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <ShieldCheck className="h-3 w-3" />} {tx("validate")}
                                 </button>
                               )}
                               {rulesMap.has(env.id) && (
                                 <button
                                   onClick={() => { setShowRequestPromotion(true); setRequestForm({ ...requestForm, environment_id: env.id }); loadSnapshots(); }}
-                                  className="flex items-center gap-1 text-xs text-zinc-500 hover:text-amber-400"
+                                  className="flex items-center gap-1 text-xs text-muted-foreground hover:text-amber-400"
                                 >
-                                  <ClipboardCheck className="h-3 w-3" /> Request
+                                  <ClipboardCheck className="h-3 w-3" /> {tx("request")}
                                 </button>
                               )}
                             </div>
                           </div>
                         ) : (
                           <div>
-                            <p className="text-xs text-zinc-600 mb-2">No snapshot promoted</p>
+                            <p className="text-xs text-muted-foreground/70 mb-2">{tx("noSnapshotPromoted")}</p>
                             {rulesMap.has(env.id) && (
                               <button
                                 onClick={() => { setShowRequestPromotion(true); setRequestForm({ ...requestForm, environment_id: env.id }); loadSnapshots(); }}
-                                className="flex items-center gap-1 text-xs text-zinc-500 hover:text-amber-400"
+                                className="flex items-center gap-1 text-xs text-muted-foreground hover:text-amber-400"
                               >
-                                <ClipboardCheck className="h-3 w-3" /> Request Promotion
+                                <ClipboardCheck className="h-3 w-3" /> {tx("requestPromotion")}
                               </button>
                             )}
                           </div>
                         )}
                         {rulesMap.has(env.id) && (
-                          <div className="mt-2 text-xs text-zinc-600 flex items-center gap-1">
-                            <Shield className="h-3 w-3" /> {rulesMap.get(env.id)!.requiredApprovals} approval{rulesMap.get(env.id)!.requiredApprovals !== 1 ? "s" : ""} required
+                          <div className="mt-2 text-xs text-muted-foreground/70 flex items-center gap-1">
+                            <Shield className="h-3 w-3" /> {tx("approvalsNeeded", { count: rulesMap.get(env.id)!.requiredApprovals })}
                           </div>
                         )}
                       </div>
                       {i < environments.length - 1 && (
-                        <ArrowRight className="h-5 w-5 text-zinc-600 flex-shrink-0" />
+                        <ArrowRight className="h-5 w-5 text-muted-foreground/70 flex-shrink-0" />
                       )}
                     </div>
                   ))}
@@ -785,16 +769,16 @@ export default function ContentLifecyclePage() {
                 <div className="flex items-center justify-between mb-3">
                   <h3 className="text-sm font-semibold flex items-center gap-2">
                     {validationResult.passed ? <CheckCircle2 className="h-4 w-4 text-green-400" /> : <XCircle className="h-4 w-4 text-red-400" />}
-                    Validation {validationResult.passed ? "Passed" : "Failed"}
+                    {validationResult.passed ? tx("validationPassed") : tx("validationFailed")}
                   </h3>
-                  <button onClick={() => setValidationResult(null)} className="text-zinc-500 hover:text-zinc-300"><X className="h-4 w-4" /></button>
+                  <button onClick={() => setValidationResult(null)} className="text-muted-foreground hover:text-foreground"><X className="h-4 w-4" /></button>
                 </div>
                 <div className="space-y-1">
                   {validationResult.results.map((r, i) => (
                     <div key={i} className="flex items-center gap-2 text-sm">
                       {r.passed ? <Check className="h-3.5 w-3.5 text-green-400" /> : <X className="h-3.5 w-3.5 text-red-400" />}
-                      <span className="text-zinc-300">{r.policyName}</span>
-                      <span className="text-xs text-zinc-500">{r.message}</span>
+                      <span className="text-foreground">{r.policyName}</span>
+                      <span className="text-xs text-muted-foreground">{r.message}</span>
                     </div>
                   ))}
                 </div>
@@ -804,41 +788,41 @@ export default function ContentLifecyclePage() {
             {/* Repos by Type + Recent Promotions */}
             {dashboard && (
               <div className="grid grid-cols-2 gap-6">
-                <div className="bg-zinc-900 border border-zinc-800 rounded-lg overflow-hidden">
-                  <div className="px-4 py-3 border-b border-zinc-800 flex items-center gap-2">
+                <div className="overflow-hidden border-t border-foreground/25">
+                  <div className="px-4 py-3 border-b border-border flex items-center gap-2">
                     <Database className="h-4 w-4 text-amber-400" />
-                    <span className="text-sm font-semibold">Repositories by Type</span>
+                    <span className="text-sm font-semibold">{tx("repositoriesByType")}</span>
                   </div>
-                  <div className="divide-y divide-zinc-800/50">
+                  <div className="divide-y divide-border/50">
                     {(dashboard.reposByType || []).map((r, i) => (
                       <div key={i} className="flex items-center justify-between px-4 py-2.5">
-                        <span className="text-sm">{repoTypeIcon(r.type)} {r.type}</span>
+                        <span className="text-sm"><RepoTypeIcon type={r.type} /> {r.type}</span>
                         <span className="text-sm font-mono text-amber-400">{r.count}</span>
                       </div>
                     ))}
                     {(!dashboard.reposByType || dashboard.reposByType.length === 0) && (
-                      <p className="text-sm text-zinc-600 text-center py-4">No repositories created yet</p>
+                      <p className="text-sm text-muted-foreground/70 text-center py-4">{tx("noRepositoriesCreatedYet")}</p>
                     )}
                   </div>
                 </div>
 
-                <div className="bg-zinc-900 border border-zinc-800 rounded-lg overflow-hidden">
-                  <div className="px-4 py-3 border-b border-zinc-800 flex items-center gap-2">
+                <div className="overflow-hidden border-t border-foreground/25">
+                  <div className="px-4 py-3 border-b border-border flex items-center gap-2">
                     <History className="h-4 w-4 text-emerald-400" />
-                    <span className="text-sm font-semibold">Recent Promotions</span>
+                    <span className="text-sm font-semibold">{tx("recentPromotions")}</span>
                   </div>
-                  <div className="divide-y divide-zinc-800/50">
+                  <div className="divide-y divide-border/50">
                     {(dashboard.recentPromotions || []).map((p, i) => (
                       <div key={i} className="flex items-center justify-between px-4 py-2.5">
                         <div>
                           <span className="text-xs bg-emerald-500/20 text-emerald-400 px-2 py-0.5 rounded mr-2">{p.environment}</span>
-                          <span className="text-sm text-zinc-300">{p.snapshot}</span>
+                          <span className="text-sm text-foreground">{p.snapshot}</span>
                         </div>
-                        <span className="text-xs text-zinc-500">{timeAgo(p.promotedAt)}</span>
+                        <span className="text-xs text-muted-foreground">{timeAgo(p.promotedAt)}</span>
                       </div>
                     ))}
                     {(!dashboard.recentPromotions || dashboard.recentPromotions.length === 0) && (
-                      <p className="text-sm text-zinc-600 text-center py-4">No promotions yet</p>
+                      <p className="text-sm text-muted-foreground/70 text-center py-4">{tx("noPromotionsYet")}</p>
                     )}
                   </div>
                 </div>
@@ -860,34 +844,34 @@ export default function ContentLifecyclePage() {
             <div className={selectedRepo ? "col-span-5" : "col-span-12"}>
               <div className="flex items-center gap-3 mb-4">
                 <div className="relative flex-1">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-500" />
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                   <input
                     type="text"
                     value={repoSearch}
                     onChange={(e) => setRepoSearch(e.target.value)}
-                    placeholder="Search repositories..."
-                    className="w-full bg-zinc-900 border border-zinc-800 rounded-lg pl-10 pr-4 py-2.5 text-sm text-zinc-200"
+                    placeholder={tx("searchRepositories")}
+                    className="w-full rounded-md border bg-background py-2 pl-10 pr-4 text-sm"
                   />
                 </div>
-                <button onClick={() => setShowRepoForm(true)} className="flex items-center gap-2 bg-amber-600 hover:bg-amber-500 text-white px-4 py-2.5 rounded-lg text-sm font-medium">
-                  <Plus className="h-4 w-4" /> New Repo
+                <button onClick={() => setShowRepoForm(true)} className="flex items-center gap-2 bg-primary hover:bg-primary/90 text-primary-foreground px-4 py-2.5 rounded-lg text-sm font-medium">
+                  <Plus className="h-4 w-4" /> {tx("newRepo")}
                 </button>
               </div>
 
               {showRepoForm && (
-                <div className="bg-zinc-900 border border-amber-500/30 rounded-lg p-4 mb-4 space-y-3">
-                  <h3 className="text-sm font-semibold">New Repository</h3>
+                <div className="mb-4 space-y-3 border-t border-foreground/25 pt-4">
+                  <h3 className="text-sm font-semibold">{tx("newRepository")}</h3>
                   <div className="grid grid-cols-2 gap-3">
-                    <input type="text" placeholder="Name" value={repoForm.name} onChange={(e) => setRepoForm({ ...repoForm, name: e.target.value })} className="bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm text-zinc-200" />
-                    <select value={repoForm.repo_type} onChange={(e) => setRepoForm({ ...repoForm, repo_type: e.target.value })} className="bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm text-zinc-200">
-                      {REPO_TYPES.map((t) => <option key={t.value} value={t.value}>{t.icon} {t.label}</option>)}
+                    <input type="text" placeholder={tx("name")} value={repoForm.name} onChange={(e) => setRepoForm({ ...repoForm, name: e.target.value })} className="bg-background border rounded-md px-3 py-2 text-sm text-foreground" />
+                    <select value={repoForm.repo_type} onChange={(e) => setRepoForm({ ...repoForm, repo_type: e.target.value })} className="bg-background border rounded-md px-3 py-2 text-sm text-foreground">
+                      {REPO_TYPES.map((rt) => <option key={rt.value} value={rt.value}>{rt.value === "generic" ? tx("repoGeneric") : rt.label}</option>)}
                     </select>
-                    <input type="text" placeholder="Upstream URL (optional)" value={repoForm.upstream_url} onChange={(e) => setRepoForm({ ...repoForm, upstream_url: e.target.value })} className="bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm text-zinc-200 col-span-2" />
-                    <input type="text" placeholder="Description" value={repoForm.description} onChange={(e) => setRepoForm({ ...repoForm, description: e.target.value })} className="bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm text-zinc-200 col-span-2" />
+                    <input type="text" placeholder={tx("upstreamUrlOptional")} value={repoForm.upstream_url} onChange={(e) => setRepoForm({ ...repoForm, upstream_url: e.target.value })} className="bg-background border rounded-md px-3 py-2 text-sm text-foreground col-span-2" />
+                    <input type="text" placeholder={tx("description")} value={repoForm.description} onChange={(e) => setRepoForm({ ...repoForm, description: e.target.value })} className="bg-background border rounded-md px-3 py-2 text-sm text-foreground col-span-2" />
                   </div>
                   <div className="flex gap-2">
-                    <button onClick={saveRepo} className="bg-amber-600 hover:bg-amber-500 text-white px-4 py-2 rounded text-sm">Create</button>
-                    <button onClick={() => setShowRepoForm(false)} className="bg-zinc-800 hover:bg-zinc-700 text-zinc-300 px-4 py-2 rounded text-sm">Cancel</button>
+                    <button onClick={saveRepo} className="bg-primary hover:bg-primary/90 text-primary-foreground px-4 py-2 rounded text-sm">{tx("create")}</button>
+                    <button onClick={() => setShowRepoForm(false)} className="bg-muted hover:bg-muted text-foreground px-4 py-2 rounded text-sm">{tx("cancel")}</button>
                   </div>
                 </div>
               )}
@@ -897,42 +881,42 @@ export default function ContentLifecyclePage() {
                   <div
                     key={r.id}
                     onClick={() => setSelectedRepo(r)}
-                    className={`bg-zinc-900 border rounded-lg p-4 cursor-pointer transition-colors ${
-                      selectedRepo?.id === r.id ? "border-amber-500/50 bg-amber-500/5" : "border-zinc-800 hover:border-zinc-700"
+                    className={`bg-card border rounded-lg p-4 cursor-pointer transition-colors ${
+                      selectedRepo?.id === r.id ? "border-amber-500/50 bg-amber-500/5" : "border-border hover:border-border"
                     }`}
                   >
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-3">
-                        <span className="text-xl">{repoTypeIcon(r.repoType)}</span>
+                        <span className="text-xl"><RepoTypeIcon type={r.repoType} /></span>
                         <div>
-                          <div className="font-medium text-zinc-200">{r.name}</div>
-                          <div className="text-xs text-zinc-500">{r.description || r.repoType}</div>
+                          <div className="font-medium text-foreground">{r.name}</div>
+                          <div className="text-xs text-muted-foreground">{r.description || r.repoType}</div>
                         </div>
                       </div>
                       <div className="flex items-center gap-3 text-right">
                         <div>
                           <div className="text-sm font-mono">{r.itemCount ?? 0}</div>
-                          <div className="text-xs text-zinc-600">items</div>
+                          <div className="text-xs text-muted-foreground/70">{tx("items")}</div>
                         </div>
                         <div>
                           <div className="text-sm font-mono">{formatSize(r.totalSize)}</div>
-                          <div className="text-xs text-zinc-600">size</div>
+                          <div className="text-xs text-muted-foreground/70">{tx("size")}</div>
                         </div>
                         <div className="flex gap-1">
                           {r.syncEnabled && (
-                            <button onClick={(e) => { e.stopPropagation(); syncRepo(r.id); }} className="text-zinc-500 hover:text-amber-400 p-1" title="Sync">
+                            <button onClick={(e) => { e.stopPropagation(); syncRepo(r.id); }} className="text-muted-foreground hover:text-amber-400 p-1" title={tx("sync")}>
                               <FolderSync className="h-4 w-4" />
                             </button>
                           )}
-                          <button onClick={(e) => { e.stopPropagation(); deleteRepo(r.id); }} className="text-zinc-500 hover:text-red-400 p-1">
+                          <button onClick={(e) => { e.stopPropagation(); deleteRepo(r.id); }} className="text-muted-foreground hover:text-red-400 p-1">
                             <Trash2 className="h-4 w-4" />
                           </button>
                         </div>
                       </div>
                     </div>
                     {r.lastSyncedAt && (
-                      <div className="mt-2 flex items-center gap-1.5 text-xs text-zinc-600">
-                        <RefreshCw className="h-3 w-3" /> Synced {timeAgo(r.lastSyncedAt)}
+                      <div className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground/70">
+                        <RefreshCw className="h-3 w-3" /> {tx("synced", { time: timeAgo(r.lastSyncedAt) })}
                       </div>
                     )}
                   </div>
@@ -940,8 +924,8 @@ export default function ContentLifecyclePage() {
                 {filteredRepos.length === 0 && (
                   <div className="py-12 text-center">
                     <Database className="h-12 w-12 text-zinc-700 mx-auto mb-3" />
-                    <p className="text-zinc-500">No repositories yet</p>
-                    <p className="text-xs text-zinc-600 mt-1">Create a repository to start managing content</p>
+                    <p className="text-muted-foreground">{tx("noRepositoriesYet")}</p>
+                    <p className="text-xs text-muted-foreground/70 mt-1">{tx("createARepositoryToStartManaging")}</p>
                   </div>
                 )}
               </div>
@@ -950,70 +934,70 @@ export default function ContentLifecyclePage() {
             {/* Repo Detail / Items */}
             {selectedRepo && (
               <div className="col-span-7">
-                <div className="bg-zinc-900 border border-zinc-800 rounded-lg overflow-hidden">
-                  <div className="px-4 py-3 border-b border-zinc-800 flex items-center justify-between">
+                <div className="overflow-hidden border-t border-foreground/25">
+                  <div className="px-4 py-3 border-b border-border flex items-center justify-between">
                     <div className="flex items-center gap-2">
-                      <span className="text-lg">{repoTypeIcon(selectedRepo.repoType)}</span>
+                      <span className="text-lg"><RepoTypeIcon type={selectedRepo.repoType} /></span>
                       <span className="font-semibold">{selectedRepo.name}</span>
-                      <span className="text-xs text-zinc-500">- {items.length} items</span>
+                      <span className="text-xs text-muted-foreground">- {tx("itemCount", { count: items.length })}</span>
                     </div>
                     <div className="flex gap-2">
-                      <button onClick={() => setShowItemForm(true)} className="flex items-center gap-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 px-3 py-1.5 rounded text-xs">
-                        <Plus className="h-3.5 w-3.5" /> Add Item
+                      <button onClick={() => setShowItemForm(true)} className="flex items-center gap-1.5 bg-muted hover:bg-muted text-foreground px-3 py-1.5 rounded text-xs">
+                        <Plus className="h-3.5 w-3.5" /> {tx("addItem")}
                       </button>
-                      <button onClick={() => setSelectedRepo(null)} className="text-zinc-500 hover:text-zinc-300 p-1">
+                      <button onClick={() => setSelectedRepo(null)} className="text-muted-foreground hover:text-foreground p-1">
                         <X className="h-4 w-4" />
                       </button>
                     </div>
                   </div>
 
                   {showItemForm && (
-                    <div className="p-4 border-b border-zinc-800 bg-zinc-800/30 space-y-3">
+                    <div className="p-4 border-b border-border bg-muted/30 space-y-3">
                       <div className="grid grid-cols-3 gap-3">
-                        <input type="text" placeholder="Package name" value={itemForm.name} onChange={(e) => setItemForm({ ...itemForm, name: e.target.value })} className="bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm text-zinc-200" />
-                        <input type="text" placeholder="Version" value={itemForm.version} onChange={(e) => setItemForm({ ...itemForm, version: e.target.value })} className="bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm text-zinc-200" />
-                        <input type="text" placeholder="Architecture (x64, arm64...)" value={itemForm.architecture} onChange={(e) => setItemForm({ ...itemForm, architecture: e.target.value })} className="bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm text-zinc-200" />
+                        <input type="text" placeholder={tx("packageName")} value={itemForm.name} onChange={(e) => setItemForm({ ...itemForm, name: e.target.value })} className="bg-background border rounded-md px-3 py-2 text-sm text-foreground" />
+                        <input type="text" placeholder={tx("version")} value={itemForm.version} onChange={(e) => setItemForm({ ...itemForm, version: e.target.value })} className="bg-background border rounded-md px-3 py-2 text-sm text-foreground" />
+                        <input type="text" placeholder={tx("architectureX64Arm64")} value={itemForm.architecture} onChange={(e) => setItemForm({ ...itemForm, architecture: e.target.value })} className="bg-background border rounded-md px-3 py-2 text-sm text-foreground" />
                       </div>
                       <div className="flex gap-2">
-                        <button onClick={saveItem} className="bg-amber-600 hover:bg-amber-500 text-white px-4 py-2 rounded text-sm">Add</button>
-                        <button onClick={() => setShowItemForm(false)} className="bg-zinc-800 hover:bg-zinc-700 text-zinc-300 px-4 py-2 rounded text-sm">Cancel</button>
+                        <button onClick={saveItem} className="bg-primary hover:bg-primary/90 text-primary-foreground px-4 py-2 rounded text-sm">{tx("add")}</button>
+                        <button onClick={() => setShowItemForm(false)} className="bg-muted hover:bg-muted text-foreground px-4 py-2 rounded text-sm">{tx("cancel")}</button>
                       </div>
                     </div>
                   )}
 
                   <div className="p-2">
                     <div className="relative mb-2">
-                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-zinc-500" />
+                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
                       <input
                         type="text"
                         value={itemSearch}
                         onChange={(e) => setItemSearch(e.target.value)}
-                        placeholder="Filter items..."
-                        className="w-full bg-zinc-800 border border-zinc-700 rounded pl-9 pr-3 py-1.5 text-xs text-zinc-200"
+                        placeholder={tx("filterItems")}
+                        className="w-full bg-background border rounded-md pl-9 pr-3 py-1.5 text-xs text-foreground"
                       />
                     </div>
                   </div>
 
                   <div className="max-h-[600px] overflow-y-auto">
                     <table className="w-full text-sm">
-                      <thead className="bg-zinc-800/50 sticky top-0">
+                      <thead className="bg-muted/50 sticky top-0">
                         <tr>
-                          <th className="px-4 py-2 text-left text-xs text-zinc-400">Package</th>
-                          <th className="px-4 py-2 text-left text-xs text-zinc-400">Version</th>
-                          <th className="px-4 py-2 text-left text-xs text-zinc-400">Arch</th>
-                          <th className="px-4 py-2 text-right text-xs text-zinc-400">Size</th>
-                          <th className="px-4 py-2 text-right text-xs text-zinc-400"></th>
+                          <th className="px-4 py-2 text-left text-xs text-muted-foreground">{tx("package")}</th>
+                          <th className="px-4 py-2 text-left text-xs text-muted-foreground">{tx("version")}</th>
+                          <th className="px-4 py-2 text-left text-xs text-muted-foreground">{tx("arch")}</th>
+                          <th className="px-4 py-2 text-right text-xs text-muted-foreground">{tx("size2")}</th>
+                          <th className="px-4 py-2 text-right text-xs text-muted-foreground"></th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-zinc-800/50">
+                      <tbody className="divide-y divide-border/50">
                         {filteredItems.map((item) => (
-                          <tr key={item.id} className="hover:bg-zinc-800/30">
-                            <td className="px-4 py-2 text-zinc-200">{item.name}</td>
-                            <td className="px-4 py-2 font-mono text-xs text-zinc-400">{item.version}</td>
-                            <td className="px-4 py-2 text-xs text-zinc-500">{item.architecture || "-"}</td>
-                            <td className="px-4 py-2 text-right text-xs text-zinc-500">{formatSize(item.fileSize)}</td>
+                          <tr key={item.id} className="hover:bg-muted/30">
+                            <td className="px-4 py-2 text-foreground">{item.name}</td>
+                            <td className="px-4 py-2 font-mono text-xs text-muted-foreground">{item.version}</td>
+                            <td className="px-4 py-2 text-xs text-muted-foreground">{item.architecture || "-"}</td>
+                            <td className="px-4 py-2 text-right text-xs text-muted-foreground">{formatSize(item.fileSize)}</td>
                             <td className="px-4 py-2 text-right">
-                              <button onClick={() => deleteItem(item.id)} className="text-zinc-600 hover:text-red-400 p-1"><Trash2 className="h-3.5 w-3.5" /></button>
+                              <button onClick={() => deleteItem(item.id)} className="text-muted-foreground/70 hover:text-red-400 p-1"><Trash2 className="h-3.5 w-3.5" /></button>
                             </td>
                           </tr>
                         ))}
@@ -1022,7 +1006,7 @@ export default function ContentLifecyclePage() {
                     {filteredItems.length === 0 && (
                       <div className="py-8 text-center">
                         <Package className="h-8 w-8 text-zinc-700 mx-auto mb-2" />
-                        <p className="text-xs text-zinc-600">No items in this repository</p>
+                        <p className="text-xs text-muted-foreground/70">{tx("noItemsInThisRepository")}</p>
                       </div>
                     )}
                   </div>
@@ -1037,68 +1021,68 @@ export default function ContentLifecyclePage() {
           <div className="space-y-4">
             <div className="flex items-center justify-between">
               <div className="flex gap-2">
-                <button onClick={() => { setShowSnapshotForm(true); loadRepos(); }} className="flex items-center gap-2 bg-amber-600 hover:bg-amber-500 text-white px-4 py-2.5 rounded-lg text-sm font-medium">
-                  <Camera className="h-4 w-4" /> Create Snapshot
+                <button onClick={() => { setShowSnapshotForm(true); loadRepos(); }} className="flex items-center gap-2 bg-primary hover:bg-primary/90 text-primary-foreground px-4 py-2.5 rounded-lg text-sm font-medium">
+                  <Camera className="h-4 w-4" /> {tx("createSnapshot")}
                 </button>
-                <button onClick={() => { setShowDiff(true); }} className="flex items-center gap-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 px-4 py-2.5 rounded-lg text-sm">
-                  <GitCompare className="h-4 w-4" /> Compare
+                <button onClick={() => { setShowDiff(true); }} className="flex items-center gap-2 bg-muted hover:bg-muted text-foreground px-4 py-2.5 rounded-lg text-sm">
+                  <GitCompare className="h-4 w-4" /> {tx("compare")}
                 </button>
               </div>
             </div>
 
             {showSnapshotForm && (
-              <div className="bg-zinc-900 border border-amber-500/30 rounded-lg p-4 space-y-3">
-                <h3 className="text-sm font-semibold">Create Snapshot</h3>
+              <div className="space-y-3 border-t border-foreground/25 pt-4">
+                <h3 className="text-sm font-semibold">{tx("createSnapshot")}</h3>
                 <div className="grid grid-cols-3 gap-3">
-                  <select value={snapshotForm.repository_id} onChange={(e) => setSnapshotForm({ ...snapshotForm, repository_id: e.target.value })} className="bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm text-zinc-200">
-                    <option value="">Select repository...</option>
+                  <select value={snapshotForm.repository_id} onChange={(e) => setSnapshotForm({ ...snapshotForm, repository_id: e.target.value })} className="bg-background border rounded-md px-3 py-2 text-sm text-foreground">
+                    <option value="">{tx("selectRepository")}</option>
                     {repos.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
                   </select>
-                  <input type="text" placeholder="Snapshot name" value={snapshotForm.name} onChange={(e) => setSnapshotForm({ ...snapshotForm, name: e.target.value })} className="bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm text-zinc-200" />
-                  <input type="text" placeholder="Description" value={snapshotForm.description} onChange={(e) => setSnapshotForm({ ...snapshotForm, description: e.target.value })} className="bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm text-zinc-200" />
+                  <input type="text" placeholder={tx("snapshotName")} value={snapshotForm.name} onChange={(e) => setSnapshotForm({ ...snapshotForm, name: e.target.value })} className="bg-background border rounded-md px-3 py-2 text-sm text-foreground" />
+                  <input type="text" placeholder={tx("description")} value={snapshotForm.description} onChange={(e) => setSnapshotForm({ ...snapshotForm, description: e.target.value })} className="bg-background border rounded-md px-3 py-2 text-sm text-foreground" />
                 </div>
                 <div className="flex gap-2">
-                  <button onClick={createSnapshot} className="bg-amber-600 hover:bg-amber-500 text-white px-4 py-2 rounded text-sm">Create</button>
-                  <button onClick={() => setShowSnapshotForm(false)} className="bg-zinc-800 hover:bg-zinc-700 text-zinc-300 px-4 py-2 rounded text-sm">Cancel</button>
+                  <button onClick={createSnapshot} className="bg-primary hover:bg-primary/90 text-primary-foreground px-4 py-2 rounded text-sm">{tx("create")}</button>
+                  <button onClick={() => setShowSnapshotForm(false)} className="bg-muted hover:bg-muted text-foreground px-4 py-2 rounded text-sm">{tx("cancel")}</button>
                 </div>
               </div>
             )}
 
             {showDiff && (
-              <div className="bg-zinc-900 border border-violet-500/30 rounded-lg p-4 space-y-3">
-                <h3 className="text-sm font-semibold">Compare Snapshots</h3>
+              <div className="space-y-3 border-t border-foreground/25 pt-4">
+                <h3 className="text-sm font-semibold">{tx("compareSnapshots")}</h3>
                 <div className="grid grid-cols-3 gap-3">
-                  <select value={diffSnapshot1} onChange={(e) => setDiffSnapshot1(e.target.value)} className="bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm text-zinc-200">
-                    <option value="">Snapshot A...</option>
+                  <select value={diffSnapshot1} onChange={(e) => setDiffSnapshot1(e.target.value)} className="bg-background border rounded-md px-3 py-2 text-sm text-foreground">
+                    <option value="">{tx("snapshotA")}</option>
                     {snapshots.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.repositoryName})</option>)}
                   </select>
-                  <select value={diffSnapshot2} onChange={(e) => setDiffSnapshot2(e.target.value)} className="bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm text-zinc-200">
-                    <option value="">Snapshot B...</option>
+                  <select value={diffSnapshot2} onChange={(e) => setDiffSnapshot2(e.target.value)} className="bg-background border rounded-md px-3 py-2 text-sm text-foreground">
+                    <option value="">{tx("snapshotB")}</option>
                     {snapshots.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.repositoryName})</option>)}
                   </select>
                   <div className="flex gap-2">
-                    <button onClick={runDiff} disabled={!diffSnapshot1 || !diffSnapshot2} className="bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-white px-4 py-2 rounded text-sm">Compare</button>
-                    <button onClick={() => { setShowDiff(false); setDiffResult(null); }} className="bg-zinc-800 hover:bg-zinc-700 text-zinc-300 px-4 py-2 rounded text-sm">Close</button>
+                    <button onClick={runDiff} disabled={!diffSnapshot1 || !diffSnapshot2} className="bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-white px-4 py-2 rounded text-sm">{tx("compare")}</button>
+                    <button onClick={() => { setShowDiff(false); setDiffResult(null); }} className="bg-muted hover:bg-muted text-foreground px-4 py-2 rounded text-sm">{tx("close")}</button>
                   </div>
                 </div>
                 {diffResult && (
                   <div className="grid grid-cols-2 gap-4 mt-3">
                     <div>
-                      <h4 className="text-xs text-green-400 font-medium mb-2">+ Added ({diffResult.added.length})</h4>
+                      <h4 className="text-xs text-green-600 dark:text-green-500 font-medium mb-2">{tx("added", { count: diffResult.added.length })}</h4>
                       <div className="space-y-1 max-h-48 overflow-y-auto">
                         {diffResult.added.map((i) => (
-                          <div key={i.id} className="text-xs text-zinc-300 bg-green-500/10 rounded px-2 py-1">{i.name} {i.version}</div>
+                          <div key={i.id} className="text-xs text-foreground bg-green-500/10 rounded px-2 py-1">{i.name} {i.version}</div>
                         ))}
-                        {diffResult.added.length === 0 && <p className="text-xs text-zinc-600">No additions</p>}
+                        {diffResult.added.length === 0 && <p className="text-xs text-muted-foreground/70">{tx("noAdditions")}</p>}
                       </div>
                     </div>
                     <div>
-                      <h4 className="text-xs text-red-400 font-medium mb-2">− Removed ({diffResult.removed.length})</h4>
+                      <h4 className="text-xs text-red-600 dark:text-red-500 font-medium mb-2">{tx("removed", { count: diffResult.removed.length })}</h4>
                       <div className="space-y-1 max-h-48 overflow-y-auto">
                         {diffResult.removed.map((i) => (
-                          <div key={i.id} className="text-xs text-zinc-300 bg-red-500/10 rounded px-2 py-1">{i.name} {i.version}</div>
+                          <div key={i.id} className="text-xs text-foreground bg-red-500/10 rounded px-2 py-1">{i.name} {i.version}</div>
                         ))}
-                        {diffResult.removed.length === 0 && <p className="text-xs text-zinc-600">No removals</p>}
+                        {diffResult.removed.length === 0 && <p className="text-xs text-muted-foreground/70">{tx("noRemovals")}</p>}
                       </div>
                     </div>
                   </div>
@@ -1109,30 +1093,30 @@ export default function ContentLifecyclePage() {
             {/* Snapshot List */}
             <div className="grid grid-cols-3 gap-4">
               {snapshots.map((s) => (
-                <div key={s.id} className="bg-zinc-900 border border-zinc-800 rounded-lg p-4 hover:border-zinc-700 transition-colors">
+                <div key={s.id} className="border-b py-3">
                   <div className="flex items-center justify-between mb-3">
                     <div className="flex items-center gap-2">
                       <Camera className="h-4 w-4 text-violet-400" />
                       <span className="font-medium">{s.name}</span>
                     </div>
-                    <button onClick={() => deleteSnapshot(s.id)} className="text-zinc-600 hover:text-red-400 p-1">
+                    <button onClick={() => deleteSnapshot(s.id)} className="text-muted-foreground/70 hover:text-red-400 p-1">
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
                   </div>
-                  {s.repositoryName && <p className="text-xs text-zinc-500 mb-2">{s.repositoryName}</p>}
-                  <div className="flex items-center gap-4 text-xs text-zinc-400">
-                    <span>{s.itemCount} items</span>
+                  {s.repositoryName && <p className="text-xs text-muted-foreground mb-2">{s.repositoryName}</p>}
+                  <div className="flex items-center gap-4 text-xs text-muted-foreground">
+                    <span>{tx("itemCount", { count: s.itemCount })}</span>
                     <span>{formatSize(s.totalSize)}</span>
-                    <span className={`px-1.5 py-0.5 rounded ${s.snapshotType === "auto" ? "bg-blue-500/20 text-blue-400" : "bg-zinc-800 text-zinc-400"}`}>{s.snapshotType}</span>
+                    <span className={`px-1.5 py-0.5 rounded ${s.snapshotType === "auto" ? "bg-blue-500/20 text-blue-400" : "bg-muted text-muted-foreground"}`}>{s.snapshotType}</span>
                   </div>
-                  <div className="mt-2 text-xs text-zinc-600">
+                  <div className="mt-2 text-xs text-muted-foreground/70">
                     {timeAgo(s.createdAt)} {s.createdBy && `by ${s.createdBy}`}
                   </div>
                   <button
                     onClick={() => { setSelectedSnapshot(s); loadSnapshotDetail(s.id); }}
                     className="mt-3 flex items-center gap-1 text-xs text-amber-400 hover:text-amber-300"
                   >
-                    <Eye className="h-3 w-3" /> View Items
+                    <Eye className="h-3 w-3" /> {tx("viewItems")}
                   </button>
                 </div>
               ))}
@@ -1141,38 +1125,38 @@ export default function ContentLifecyclePage() {
             {snapshots.length === 0 && (
               <div className="py-12 text-center">
                 <Camera className="h-12 w-12 text-zinc-700 mx-auto mb-3" />
-                <p className="text-zinc-500">No snapshots yet</p>
-                <p className="text-xs text-zinc-600 mt-1">Create a snapshot to freeze a repository&apos;s state</p>
+                <p className="text-muted-foreground">{tx("noSnapshotsYet")}</p>
+                <p className="text-xs text-muted-foreground/70 mt-1">{tx("createASnapshotToFreezeA")}</p>
               </div>
             )}
 
             {/* Snapshot Detail Modal */}
             {selectedSnapshot && (
-              <div className="bg-zinc-900 border border-violet-500/30 rounded-lg p-4">
+              <div className="border-t border-foreground/25 pt-4">
                 <div className="flex items-center justify-between mb-3">
                   <h3 className="text-sm font-semibold flex items-center gap-2">
                     <Camera className="h-4 w-4 text-violet-400" />
-                    {selectedSnapshot.name} - {snapshotItems.length} items
+                    {selectedSnapshot.name} - {tx("itemCount", { count: snapshotItems.length })}
                   </h3>
-                  <button onClick={() => setSelectedSnapshot(null)} className="text-zinc-500 hover:text-zinc-300"><X className="h-4 w-4" /></button>
+                  <button onClick={() => setSelectedSnapshot(null)} className="text-muted-foreground hover:text-foreground"><X className="h-4 w-4" /></button>
                 </div>
                 <div className="max-h-64 overflow-y-auto">
                   <table className="w-full text-xs">
-                    <thead className="bg-zinc-800/50">
+                    <thead className="bg-muted/50">
                       <tr>
-                        <th className="px-3 py-1.5 text-left text-zinc-400">Package</th>
-                        <th className="px-3 py-1.5 text-left text-zinc-400">Version</th>
-                        <th className="px-3 py-1.5 text-left text-zinc-400">Arch</th>
-                        <th className="px-3 py-1.5 text-right text-zinc-400">Size</th>
+                        <th className="px-3 py-1.5 text-left text-muted-foreground">{tx("package")}</th>
+                        <th className="px-3 py-1.5 text-left text-muted-foreground">{tx("version")}</th>
+                        <th className="px-3 py-1.5 text-left text-muted-foreground">{tx("arch")}</th>
+                        <th className="px-3 py-1.5 text-right text-muted-foreground">{tx("size2")}</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-zinc-800/50">
+                    <tbody className="divide-y divide-border/50">
                       {snapshotItems.map((item) => (
                         <tr key={item.id}>
-                          <td className="px-3 py-1.5 text-zinc-200">{item.name}</td>
-                          <td className="px-3 py-1.5 font-mono text-zinc-400">{item.version}</td>
-                          <td className="px-3 py-1.5 text-zinc-500">{item.architecture || "-"}</td>
-                          <td className="px-3 py-1.5 text-right text-zinc-500">{formatSize(item.fileSize)}</td>
+                          <td className="px-3 py-1.5 text-foreground">{item.name}</td>
+                          <td className="px-3 py-1.5 font-mono text-muted-foreground">{item.version}</td>
+                          <td className="px-3 py-1.5 text-muted-foreground">{item.architecture || "-"}</td>
+                          <td className="px-3 py-1.5 text-right text-muted-foreground">{formatSize(item.fileSize)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -1186,9 +1170,9 @@ export default function ContentLifecyclePage() {
         {/* ═══ Browse Tab ═══ */}
         {activeTab === "items" && (
           <div className="space-y-4">
-            <p className="text-sm text-zinc-400">Select a repository in the Repositories tab to browse its content.</p>
-            <button onClick={() => setActiveTab("repositories")} className="flex items-center gap-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 px-4 py-2.5 rounded-lg text-sm">
-              <Database className="h-4 w-4" /> Go to Repositories
+            <p className="text-sm text-muted-foreground">{tx("selectARepositoryInTheRepositories")}</p>
+            <button onClick={() => setActiveTab("repositories")} className="flex items-center gap-2 bg-muted hover:bg-muted text-foreground px-4 py-2.5 rounded-lg text-sm">
+              <Database className="h-4 w-4" /> {tx("goToRepositories")}
             </button>
           </div>
         )}
@@ -1204,7 +1188,7 @@ export default function ContentLifecyclePage() {
                     key={f}
                     onClick={() => setApprovalFilter(f)}
                     className={`px-3 py-1.5 rounded text-xs font-medium transition-colors ${
-                      approvalFilter === f ? "bg-amber-500/20 text-amber-400" : "bg-zinc-800 text-zinc-400 hover:text-zinc-200"
+                      approvalFilter === f ? "bg-amber-500/20 text-amber-400" : "bg-muted text-muted-foreground hover:text-foreground"
                     }`}
                   >
                     {f.charAt(0).toUpperCase() + f.slice(1)}
@@ -1213,29 +1197,29 @@ export default function ContentLifecyclePage() {
               </div>
               <button
                 onClick={() => { setShowRequestPromotion(true); loadSnapshots(); }}
-                className="flex items-center gap-2 bg-amber-600 hover:bg-amber-500 text-white px-4 py-2.5 rounded-lg text-sm font-medium"
+                className="flex items-center gap-2 bg-primary hover:bg-primary/90 text-primary-foreground px-4 py-2.5 rounded-lg text-sm font-medium"
               >
-                <Rocket className="h-4 w-4" /> Request Promotion
+                <Rocket className="h-4 w-4" /> {tx("requestPromotion")}
               </button>
             </div>
 
             {/* Approval Rules */}
             {approvalRules.length > 0 && (
-              <div className="bg-zinc-900 border border-zinc-800 rounded-lg overflow-hidden">
-                <div className="px-4 py-3 border-b border-zinc-800 flex items-center gap-2">
+              <div className="overflow-hidden border-t border-foreground/25">
+                <div className="px-4 py-3 border-b border-border flex items-center gap-2">
                   <Shield className="h-4 w-4 text-amber-400" />
-                  <span className="text-sm font-semibold">Approval Rules</span>
+                  <span className="text-sm font-semibold">{tx("approvalRules")}</span>
                 </div>
-                <div className="divide-y divide-zinc-800/50">
+                <div className="divide-y divide-border/50">
                   {approvalRules.map((rule) => (
                     <div key={rule.environmentId} className="flex items-center justify-between px-4 py-3">
-                      <span className="text-sm text-zinc-200">{rule.environmentName || rule.environmentId}</span>
+                      <span className="text-sm text-foreground">{rule.environmentName || rule.environmentId}</span>
                       <div className="flex items-center gap-3">
                         <span className="text-xs bg-amber-500/20 text-amber-400 px-2 py-0.5 rounded">
-                          {rule.requiredApprovals} approval{rule.requiredApprovals !== 1 ? "s" : ""} required
+                          {tx("approvalsNeeded", { count: rule.requiredApprovals })}
                         </span>
                         {rule.allowSelfApproval && (
-                          <span className="text-xs bg-zinc-500/20 text-zinc-400 px-2 py-0.5 rounded">Self-approve OK</span>
+                          <span className="text-xs bg-zinc-500/20 text-muted-foreground px-2 py-0.5 rounded">{tx("selfApproveOk")}</span>
                         )}
                       </div>
                     </div>
@@ -1249,27 +1233,27 @@ export default function ContentLifecyclePage() {
               {filteredRequests.map((req) => {
                 const sc = statusColors[req.status] || statusColors.cancelled;
                 return (
-                  <div key={req.id} className="bg-zinc-900 border border-zinc-800 rounded-lg p-4">
+                  <div key={req.id} className="border-t border-foreground/25 pt-4">
                     <div className="flex items-center justify-between mb-2">
                       <div className="flex items-center gap-3">
                         <span className={`${sc.bg} ${sc.text} px-2 py-0.5 rounded text-xs font-medium`}>
                           {req.status}
                         </span>
-                        <span className="text-sm font-medium text-zinc-200">{req.environmentName || req.environmentId}</span>
-                        <ArrowRight className="h-3.5 w-3.5 text-zinc-600" />
-                        <span className="text-sm text-zinc-300">{req.snapshotName || req.snapshotId?.slice(0, 8)}</span>
+                        <span className="text-sm font-medium text-foreground">{req.environmentName || req.environmentId}</span>
+                        <ArrowRight className="h-3.5 w-3.5 text-muted-foreground/70" />
+                        <span className="text-sm text-foreground">{req.snapshotName || req.snapshotId?.slice(0, 8)}</span>
                       </div>
-                      <span className="text-xs text-zinc-500">{timeAgo(req.createdAt)}</span>
+                      <span className="text-xs text-muted-foreground">{timeAgo(req.createdAt)}</span>
                     </div>
-                    <div className="flex items-center gap-4 text-xs text-zinc-500">
-                      <span>Requested by {req.requestedBy}</span>
-                      {req.comment && <span className="text-zinc-400">"{req.comment}"</span>}
+                    <div className="flex items-center gap-4 text-xs text-muted-foreground">
+                      <span>{tx("requestedBy", { name: req.requestedBy })}</span>
+                      {req.comment && <span className="text-muted-foreground">"{req.comment}"</span>}
                     </div>
                     {req.reviewedBy && (
-                      <div className="mt-1 text-xs text-zinc-500">
-                        Reviewed by {req.reviewedBy} {req.reviewedAt && `• ${timeAgo(req.reviewedAt)}`}
-                        {req.reviewComment && <span className="text-zinc-400 ml-1">"{req.reviewComment}"</span>}
-                        {req.rejectionReason && <span className="text-red-400 ml-1">Reason: {req.rejectionReason}</span>}
+                      <div className="mt-1 text-xs text-muted-foreground">
+                        {tx("reviewedBy", { name: req.reviewedBy })} {req.reviewedAt && `· ${timeAgo(req.reviewedAt)}`}
+                        {req.reviewComment && <span className="text-muted-foreground ml-1">"{req.reviewComment}"</span>}
+                        {req.rejectionReason && <span className="text-red-600 dark:text-red-500 ml-1">{tx("reason", { reason: req.rejectionReason })}</span>}
                       </div>
                     )}
                     {req.status === "pending" && (
@@ -1278,19 +1262,19 @@ export default function ContentLifecyclePage() {
                           onClick={() => { setApproveModal({ id: req.id, action: "approve" }); setReviewInput(""); }}
                           className="flex items-center gap-1.5 bg-green-600 hover:bg-green-500 text-white px-3 py-1.5 rounded text-xs font-medium"
                         >
-                          <Check className="h-3.5 w-3.5" /> Approve
+                          <Check className="h-3.5 w-3.5" /> {tx("approve")}
                         </button>
                         <button
                           onClick={() => { setApproveModal({ id: req.id, action: "reject" }); setReviewInput(""); }}
                           className="flex items-center gap-1.5 bg-red-600 hover:bg-red-500 text-white px-3 py-1.5 rounded text-xs font-medium"
                         >
-                          <Ban className="h-3.5 w-3.5" /> Reject
+                          <Ban className="h-3.5 w-3.5" /> {tx("reject")}
                         </button>
                         <button
                           onClick={() => cancelRequest(req.id)}
-                          className="flex items-center gap-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 px-3 py-1.5 rounded text-xs"
+                          className="flex items-center gap-1.5 bg-muted hover:bg-muted text-foreground px-3 py-1.5 rounded text-xs"
                         >
-                          <X className="h-3.5 w-3.5" /> Cancel
+                          <X className="h-3.5 w-3.5" /> {tx("cancel")}
                         </button>
                       </div>
                     )}
@@ -1300,8 +1284,8 @@ export default function ContentLifecyclePage() {
               {filteredRequests.length === 0 && (
                 <div className="py-12 text-center">
                   <ClipboardCheck className="h-12 w-12 text-zinc-700 mx-auto mb-3" />
-                  <p className="text-zinc-500">No promotion requests</p>
-                  <p className="text-xs text-zinc-600 mt-1">Request a promotion to get started</p>
+                  <p className="text-muted-foreground">{tx("noPromotionRequests")}</p>
+                  <p className="text-xs text-muted-foreground/70 mt-1">{tx("requestAPromotionToGetStarted")}</p>
                 </div>
               )}
             </div>
@@ -1312,40 +1296,40 @@ export default function ContentLifecyclePage() {
         {activeTab === "policies" && (
           <div className="space-y-6">
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-zinc-400">{policies.length} Policies</h2>
+              <h2 className="text-sm font-semibold text-muted-foreground">{tx("policyCount", { count: policies.length })}</h2>
               <button
                 onClick={() => setShowPolicyForm(true)}
-                className="flex items-center gap-2 bg-amber-600 hover:bg-amber-500 text-white px-4 py-2.5 rounded-lg text-sm font-medium"
+                className="flex items-center gap-2 bg-primary hover:bg-primary/90 text-primary-foreground px-4 py-2.5 rounded-lg text-sm font-medium"
               >
-                <Plus className="h-4 w-4" /> Create Policy
+                <Plus className="h-4 w-4" /> {tx("createPolicy")}
               </button>
             </div>
 
             {showPolicyForm && (
-              <div className="bg-zinc-900 border border-amber-500/30 rounded-lg p-4 space-y-3">
-                <h3 className="text-sm font-semibold">New Policy</h3>
+              <div className="space-y-3 border-t border-foreground/25 pt-4">
+                <h3 className="text-sm font-semibold">{tx("newPolicy")}</h3>
                 <div className="grid grid-cols-2 gap-3">
-                  <input type="text" placeholder="Policy name" value={policyForm.name} onChange={(e) => setPolicyForm({ ...policyForm, name: e.target.value })} className="bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm text-zinc-200" />
-                  <select value={policyForm.policy_type} onChange={(e) => setPolicyForm({ ...policyForm, policy_type: e.target.value })} className="bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm text-zinc-200">
-                    {POLICY_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+                  <input type="text" placeholder={tx("policyName")} value={policyForm.name} onChange={(e) => setPolicyForm({ ...policyForm, name: e.target.value })} className="bg-background border rounded-md px-3 py-2 text-sm text-foreground" />
+                  <select value={policyForm.policy_type} onChange={(e) => setPolicyForm({ ...policyForm, policy_type: e.target.value })} className="bg-background border rounded-md px-3 py-2 text-sm text-foreground">
+                    {POLICY_TYPES.map((pt) => <option key={pt.value} value={pt.value}>{tx(`policyTypes.${pt.value}`)}</option>)}
                   </select>
-                  <input type="text" placeholder="Description" value={policyForm.description} onChange={(e) => setPolicyForm({ ...policyForm, description: e.target.value })} className="bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm text-zinc-200 col-span-2" />
+                  <input type="text" placeholder={tx("description")} value={policyForm.description} onChange={(e) => setPolicyForm({ ...policyForm, description: e.target.value })} className="bg-background border rounded-md px-3 py-2 text-sm text-foreground col-span-2" />
                   <textarea
-                    placeholder='Config JSON, e.g. {"min_days": 7}'
+                    placeholder='{"min_days": 7}' /* i18n-ignore */
                     value={policyForm.config}
                     onChange={(e) => setPolicyForm({ ...policyForm, config: e.target.value })}
                     rows={3}
-                    className="bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm text-zinc-200 font-mono col-span-2"
+                    className="bg-background border rounded-md px-3 py-2 text-sm text-foreground font-mono col-span-2"
                   />
-                  <select value={policyForm.enforcement_mode} onChange={(e) => setPolicyForm({ ...policyForm, enforcement_mode: e.target.value })} className="bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm text-zinc-200">
-                    <option value="enforce">Enforce</option>
-                    <option value="warn">Warn</option>
-                    <option value="audit">Audit</option>
+                  <select value={policyForm.enforcement_mode} onChange={(e) => setPolicyForm({ ...policyForm, enforcement_mode: e.target.value })} className="bg-background border rounded-md px-3 py-2 text-sm text-foreground">
+                    <option value="enforce">{tx("enforce")}</option>
+                    <option value="warn">{tx("warn")}</option>
+                    <option value="audit">{tx("audit")}</option>
                   </select>
                 </div>
                 <div className="flex gap-2">
-                  <button onClick={createPolicy} className="bg-amber-600 hover:bg-amber-500 text-white px-4 py-2 rounded text-sm">Create</button>
-                  <button onClick={() => setShowPolicyForm(false)} className="bg-zinc-800 hover:bg-zinc-700 text-zinc-300 px-4 py-2 rounded text-sm">Cancel</button>
+                  <button onClick={createPolicy} className="bg-primary hover:bg-primary/90 text-primary-foreground px-4 py-2 rounded text-sm">{tx("create")}</button>
+                  <button onClick={() => setShowPolicyForm(false)} className="bg-muted hover:bg-muted text-foreground px-4 py-2 rounded text-sm">{tx("cancel")}</button>
                 </div>
               </div>
             )}
@@ -1354,11 +1338,11 @@ export default function ContentLifecyclePage() {
               {policies.map((policy) => {
                 const ec = enforcementColors[policy.enforcementMode] || enforcementColors.audit;
                 return (
-                  <div key={policy.id} className="bg-zinc-900 border border-zinc-800 rounded-lg p-4">
+                  <div key={policy.id} className="border-t border-foreground/25 pt-4">
                     <div className="flex items-center justify-between mb-2">
                       <div className="flex items-center gap-3">
                         <Shield className="h-4 w-4 text-amber-400" />
-                        <span className="font-medium text-zinc-200">{policy.name}</span>
+                        <span className="font-medium text-foreground">{policy.name}</span>
                         <span className="bg-violet-500/20 text-violet-400 px-2 py-0.5 rounded text-xs">{policy.policyType}</span>
                         <span className={`${ec.bg} ${ec.text} px-2 py-0.5 rounded text-xs`}>{policy.enforcementMode}</span>
                       </div>
@@ -1366,23 +1350,23 @@ export default function ContentLifecyclePage() {
                         <button
                           onClick={() => togglePolicy(policy)}
                           className={`px-3 py-1 rounded text-xs font-medium ${
-                            policy.enabled ? "bg-green-500/20 text-green-400" : "bg-zinc-700 text-zinc-500"
+                            policy.enabled ? "bg-green-500/20 text-green-400" : "bg-muted text-muted-foreground"
                           }`}
                         >
-                          {policy.enabled ? "Enabled" : "Disabled"}
+                          {policy.enabled ? tx("enabled") : tx("disabled")}
                         </button>
                         <button
                           onClick={() => { setAssignModal(policy); setAssignEnvId(""); }}
-                          className="text-zinc-500 hover:text-amber-400 p-1" title="Assign to environment"
+                          className="text-muted-foreground hover:text-amber-400 p-1" title={tx("assignToEnvironment")}
                         >
                           <Plus className="h-4 w-4" />
                         </button>
-                        <button onClick={() => deletePolicy(policy.id)} className="text-zinc-500 hover:text-red-400 p-1">
+                        <button onClick={() => deletePolicy(policy.id)} className="text-muted-foreground hover:text-red-400 p-1">
                           <Trash2 className="h-4 w-4" />
                         </button>
                       </div>
                     </div>
-                    {policy.description && <p className="text-xs text-zinc-500 mb-2">{policy.description}</p>}
+                    {policy.description && <p className="text-xs text-muted-foreground mb-2">{policy.description}</p>}
                     {policy.assignedEnvironments && policy.assignedEnvironments.length > 0 && (
                       <div className="flex flex-wrap gap-1.5 mt-2">
                         {policy.assignedEnvironments.map((env) => (
@@ -1401,8 +1385,8 @@ export default function ContentLifecyclePage() {
               {policies.length === 0 && (
                 <div className="py-12 text-center">
                   <Shield className="h-12 w-12 text-zinc-700 mx-auto mb-3" />
-                  <p className="text-zinc-500">No policies defined</p>
-                  <p className="text-xs text-zinc-600 mt-1">Create a policy to enforce content rules</p>
+                  <p className="text-muted-foreground">{tx("noPoliciesDefined")}</p>
+                  <p className="text-xs text-muted-foreground/70 mt-1">{tx("createAPolicyToEnforceContent")}</p>
                 </div>
               )}
             </div>
@@ -1415,54 +1399,54 @@ export default function ContentLifecyclePage() {
             {/* Filters */}
             <div className="flex items-center gap-3 flex-wrap">
               <div className="flex items-center gap-2">
-                <Filter className="h-4 w-4 text-zinc-500" />
-                <select value={auditFilterEnv} onChange={(e) => setAuditFilterEnv(e.target.value)} className="bg-zinc-900 border border-zinc-800 rounded px-3 py-2 text-sm text-zinc-200">
-                  <option value="">All environments</option>
+                <Filter className="h-4 w-4 text-muted-foreground" />
+                <select value={auditFilterEnv} onChange={(e) => setAuditFilterEnv(e.target.value)} className="rounded-md border bg-background px-3 py-2 text-sm">
+                  <option value="">{tx("allEnvironments")}</option>
                   {environments.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
                 </select>
               </div>
-              <select value={auditFilterAction} onChange={(e) => setAuditFilterAction(e.target.value)} className="bg-zinc-900 border border-zinc-800 rounded px-3 py-2 text-sm text-zinc-200">
-                <option value="">All actions</option>
+              <select value={auditFilterAction} onChange={(e) => setAuditFilterAction(e.target.value)} className="rounded-md border bg-background px-3 py-2 text-sm">
+                <option value="">{tx("allActions")}</option>
                 {["promoted", "rolled_back", "request_created", "approved", "rejected", "policy_violated"].map((a) => (
                   <option key={a} value={a}>{a}</option>
                 ))}
               </select>
-              <input type="date" value={auditFilterFrom} onChange={(e) => setAuditFilterFrom(e.target.value)} className="bg-zinc-900 border border-zinc-800 rounded px-3 py-2 text-sm text-zinc-200" placeholder="From" />
-              <input type="date" value={auditFilterTo} onChange={(e) => setAuditFilterTo(e.target.value)} className="bg-zinc-900 border border-zinc-800 rounded px-3 py-2 text-sm text-zinc-200" placeholder="To" />
-              <button onClick={loadAuditLog} className="bg-zinc-800 hover:bg-zinc-700 text-zinc-300 px-3 py-2 rounded text-sm">Apply</button>
+              <input type="date" value={auditFilterFrom} onChange={(e) => setAuditFilterFrom(e.target.value)} className="rounded-md border bg-background px-3 py-2 text-sm" placeholder={tx("from")} />
+              <input type="date" value={auditFilterTo} onChange={(e) => setAuditFilterTo(e.target.value)} className="rounded-md border bg-background px-3 py-2 text-sm" placeholder={tx("to")} />
+              <button onClick={loadAuditLog} className="bg-muted hover:bg-muted text-foreground px-3 py-2 rounded text-sm">{tx("apply")}</button>
             </div>
 
             {/* Log Entries */}
             <div className="space-y-2">
               {auditLog.map((entry) => {
-                const ac = actionColors[entry.actionType] || { bg: "bg-zinc-500/20", text: "text-zinc-400" };
+                const ac = actionColors[entry.actionType] || { bg: "bg-zinc-500/20", text: "text-muted-foreground" };
                 return (
-                  <div key={entry.id} className="bg-zinc-900 border border-zinc-800 rounded-lg px-4 py-3 flex items-center gap-4">
+                  <div key={entry.id} className="flex items-center gap-4 border-b py-3">
                     <span className={`${ac.bg} ${ac.text} px-2 py-0.5 rounded text-xs font-medium whitespace-nowrap`}>
                       {entry.actionType}
                     </span>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 text-sm">
-                        {entry.environmentName && <span className="text-zinc-300">{entry.environmentName}</span>}
+                        {entry.environmentName && <span className="text-foreground">{entry.environmentName}</span>}
                         {entry.snapshotName && (
                           <>
-                            <ArrowRight className="h-3 w-3 text-zinc-600" />
-                            <span className="text-zinc-400">{entry.snapshotName}</span>
+                            <ArrowRight className="h-3 w-3 text-muted-foreground/70" />
+                            <span className="text-muted-foreground">{entry.snapshotName}</span>
                           </>
                         )}
                       </div>
-                      {entry.details && <p className="text-xs text-zinc-600 truncate">{entry.details}</p>}
+                      {entry.details && <p className="text-xs text-muted-foreground/70 truncate">{entry.details}</p>}
                     </div>
-                    <span className="text-xs text-zinc-500 whitespace-nowrap">{entry.actor}</span>
-                    <span className="text-xs text-zinc-600 whitespace-nowrap">{formatDate(entry.createdAt)}</span>
+                    <span className="text-xs text-muted-foreground whitespace-nowrap">{entry.actor}</span>
+                    <span className="text-xs text-muted-foreground/70 whitespace-nowrap">{formatDate(entry.createdAt)}</span>
                   </div>
                 );
               })}
               {auditLog.length === 0 && (
                 <div className="py-12 text-center">
                   <ScrollText className="h-12 w-12 text-zinc-700 mx-auto mb-3" />
-                  <p className="text-zinc-500">No audit log entries</p>
-                  <p className="text-xs text-zinc-600 mt-1">Promotion actions will appear here</p>
+                  <p className="text-muted-foreground">{tx("noAuditLogEntries")}</p>
+                  <p className="text-xs text-muted-foreground/70 mt-1">{tx("promotionActionsWillAppearHere")}</p>
                 </div>
               )}
             </div>
@@ -1472,30 +1456,30 @@ export default function ContentLifecyclePage() {
         {/* ═══ Promote Modal ═══ */}
         {showPromote && (
           <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50" onClick={() => setShowPromote(false)}>
-            <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-6 w-[480px] space-y-4" onClick={(e) => e.stopPropagation()}>
+            <div className="bg-card border border-border rounded-xl p-6 w-[480px] space-y-4" onClick={(e) => e.stopPropagation()}>
               <h2 className="text-lg font-semibold flex items-center gap-2">
                 <Rocket className="h-5 w-5 text-amber-400" />
-                Promote Snapshot
+                {tx("promoteSnapshot")}
               </h2>
               <div className="space-y-3">
                 <div>
-                  <label className="text-xs text-zinc-400 block mb-1">Target Environment</label>
-                  <select value={promoteEnvId} onChange={(e) => setPromoteEnvId(e.target.value)} className="w-full bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm text-zinc-200">
-                    <option value="">Select environment...</option>
+                  <label className="text-xs text-muted-foreground block mb-1">{tx("targetEnvironment")}</label>
+                  <select value={promoteEnvId} onChange={(e) => setPromoteEnvId(e.target.value)} className="w-full bg-background border rounded-md px-3 py-2 text-sm text-foreground">
+                    <option value="">{tx("selectEnvironment")}</option>
                     {environments.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
                   </select>
                 </div>
                 <div>
-                  <label className="text-xs text-zinc-400 block mb-1">Snapshot</label>
-                  <select value={promoteSnapshotId} onChange={(e) => setPromoteSnapshotId(e.target.value)} className="w-full bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm text-zinc-200">
-                    <option value="">Select snapshot...</option>
-                    {snapshots.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.repositoryName}) - {s.itemCount} items</option>)}
+                  <label className="text-xs text-muted-foreground block mb-1">{tx("snapshot")}</label>
+                  <select value={promoteSnapshotId} onChange={(e) => setPromoteSnapshotId(e.target.value)} className="w-full bg-background border rounded-md px-3 py-2 text-sm text-foreground">
+                    <option value="">{tx("selectSnapshot")}</option>
+                    {snapshots.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.repositoryName}) - {tx("itemCount", { count: s.itemCount })}</option>)}
                   </select>
                 </div>
               </div>
               <div className="flex gap-2 justify-end">
-                <button onClick={() => setShowPromote(false)} className="bg-zinc-800 hover:bg-zinc-700 text-zinc-300 px-4 py-2 rounded text-sm">Cancel</button>
-                <button onClick={promote} disabled={!promoteEnvId || !promoteSnapshotId} className="bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white px-4 py-2 rounded text-sm">Promote</button>
+                <button onClick={() => setShowPromote(false)} className="bg-muted hover:bg-muted text-foreground px-4 py-2 rounded text-sm">{tx("cancel")}</button>
+                <button onClick={promote} disabled={!promoteEnvId || !promoteSnapshotId} className="bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white px-4 py-2 rounded text-sm">{tx("promote")}</button>
               </div>
             </div>
           </div>
@@ -1504,34 +1488,34 @@ export default function ContentLifecyclePage() {
         {/* ═══ Request Promotion Modal ═══ */}
         {showRequestPromotion && (
           <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50" onClick={() => setShowRequestPromotion(false)}>
-            <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-6 w-[480px] space-y-4" onClick={(e) => e.stopPropagation()}>
+            <div className="bg-card border border-border rounded-xl p-6 w-[480px] space-y-4" onClick={(e) => e.stopPropagation()}>
               <h2 className="text-lg font-semibold flex items-center gap-2">
                 <ClipboardCheck className="h-5 w-5 text-amber-400" />
-                Request Promotion
+                {tx("requestPromotion")}
               </h2>
               <div className="space-y-3">
                 <div>
-                  <label className="text-xs text-zinc-400 block mb-1">Target Environment</label>
-                  <select value={requestForm.environment_id} onChange={(e) => setRequestForm({ ...requestForm, environment_id: e.target.value })} className="w-full bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm text-zinc-200">
-                    <option value="">Select environment...</option>
+                  <label className="text-xs text-muted-foreground block mb-1">{tx("targetEnvironment")}</label>
+                  <select value={requestForm.environment_id} onChange={(e) => setRequestForm({ ...requestForm, environment_id: e.target.value })} className="w-full bg-background border rounded-md px-3 py-2 text-sm text-foreground">
+                    <option value="">{tx("selectEnvironment")}</option>
                     {environments.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
                   </select>
                 </div>
                 <div>
-                  <label className="text-xs text-zinc-400 block mb-1">Snapshot</label>
-                  <select value={requestForm.snapshot_id} onChange={(e) => setRequestForm({ ...requestForm, snapshot_id: e.target.value })} className="w-full bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm text-zinc-200">
-                    <option value="">Select snapshot...</option>
-                    {snapshots.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.repositoryName}) - {s.itemCount} items</option>)}
+                  <label className="text-xs text-muted-foreground block mb-1">{tx("snapshot")}</label>
+                  <select value={requestForm.snapshot_id} onChange={(e) => setRequestForm({ ...requestForm, snapshot_id: e.target.value })} className="w-full bg-background border rounded-md px-3 py-2 text-sm text-foreground">
+                    <option value="">{tx("selectSnapshot")}</option>
+                    {snapshots.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.repositoryName}) - {tx("itemCount", { count: s.itemCount })}</option>)}
                   </select>
                 </div>
                 <div>
-                  <label className="text-xs text-zinc-400 block mb-1">Comment</label>
-                  <input type="text" value={requestForm.comment} onChange={(e) => setRequestForm({ ...requestForm, comment: e.target.value })} placeholder="Why should this be promoted?" className="w-full bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm text-zinc-200" />
+                  <label className="text-xs text-muted-foreground block mb-1">{tx("comment")}</label>
+                  <input type="text" value={requestForm.comment} onChange={(e) => setRequestForm({ ...requestForm, comment: e.target.value })} placeholder={tx("whyShouldThisBePromoted")} className="w-full bg-background border rounded-md px-3 py-2 text-sm text-foreground" />
                 </div>
               </div>
               <div className="flex gap-2 justify-end">
-                <button onClick={() => setShowRequestPromotion(false)} className="bg-zinc-800 hover:bg-zinc-700 text-zinc-300 px-4 py-2 rounded text-sm">Cancel</button>
-                <button onClick={requestPromotion} disabled={!requestForm.environment_id || !requestForm.snapshot_id} className="bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white px-4 py-2 rounded text-sm">Submit Request</button>
+                <button onClick={() => setShowRequestPromotion(false)} className="bg-muted hover:bg-muted text-foreground px-4 py-2 rounded text-sm">{tx("cancel")}</button>
+                <button onClick={requestPromotion} disabled={!requestForm.environment_id || !requestForm.snapshot_id} className="bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white px-4 py-2 rounded text-sm">{tx("submitRequest")}</button>
               </div>
             </div>
           </div>
@@ -1540,35 +1524,35 @@ export default function ContentLifecyclePage() {
         {/* ═══ Approve/Reject Modal ═══ */}
         {approveModal && (
           <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50" onClick={() => setApproveModal(null)}>
-            <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-6 w-[420px] space-y-4" onClick={(e) => e.stopPropagation()}>
+            <div className="bg-card border border-border rounded-xl p-6 w-[420px] space-y-4" onClick={(e) => e.stopPropagation()}>
               <h2 className="text-lg font-semibold flex items-center gap-2">
                 {approveModal.action === "approve" ? (
-                  <><CheckCircle2 className="h-5 w-5 text-green-400" /> Approve Request</>
+                  <><CheckCircle2 className="h-5 w-5 text-green-400" /> {tx("approveRequest")}</>
                 ) : (
-                  <><XCircle className="h-5 w-5 text-red-400" /> Reject Request</>
+                  <><XCircle className="h-5 w-5 text-red-400" /> {tx("rejectRequest")}</>
                 )}
               </h2>
               <div>
-                <label className="text-xs text-zinc-400 block mb-1">
-                  {approveModal.action === "approve" ? "Comment (optional)" : "Reason for rejection"}
+                <label className="text-xs text-muted-foreground block mb-1">
+                  {approveModal.action === "approve" ? tx("commentOptional") : tx("rejectReason")}
                 </label>
                 <input
                   type="text"
                   value={reviewInput}
                   onChange={(e) => setReviewInput(e.target.value)}
-                  placeholder={approveModal.action === "approve" ? "Looks good..." : "Reason..."}
-                  className="w-full bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm text-zinc-200"
+                  placeholder={approveModal.action === "approve" ? tx("commentPlaceholder") : tx("reasonPlaceholder")}
+                  className="w-full bg-background border rounded-md px-3 py-2 text-sm text-foreground"
                 />
               </div>
               <div className="flex gap-2 justify-end">
-                <button onClick={() => setApproveModal(null)} className="bg-zinc-800 hover:bg-zinc-700 text-zinc-300 px-4 py-2 rounded text-sm">Cancel</button>
+                <button onClick={() => setApproveModal(null)} className="bg-muted hover:bg-muted text-foreground px-4 py-2 rounded text-sm">{tx("cancel")}</button>
                 <button
                   onClick={handleApproveReject}
                   className={`text-white px-4 py-2 rounded text-sm ${
                     approveModal.action === "approve" ? "bg-green-600 hover:bg-green-500" : "bg-red-600 hover:bg-red-500"
                   }`}
                 >
-                  {approveModal.action === "approve" ? "Approve" : "Reject"}
+                  {approveModal.action === "approve" ? tx("approve") : tx("reject")}
                 </button>
               </div>
             </div>
@@ -1578,25 +1562,25 @@ export default function ContentLifecyclePage() {
         {/* ═══ Assign Policy Modal ═══ */}
         {assignModal && (
           <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50" onClick={() => setAssignModal(null)}>
-            <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-6 w-[420px] space-y-4" onClick={(e) => e.stopPropagation()}>
+            <div className="bg-card border border-border rounded-xl p-6 w-[420px] space-y-4" onClick={(e) => e.stopPropagation()}>
               <h2 className="text-lg font-semibold flex items-center gap-2">
                 <Shield className="h-5 w-5 text-amber-400" />
-                Assign &quot;{assignModal.name}&quot; to Environment
+                {tx("assignTo", { name: assignModal.name })}
               </h2>
-              <select value={assignEnvId} onChange={(e) => setAssignEnvId(e.target.value)} className="w-full bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm text-zinc-200">
-                <option value="">Select environment...</option>
+              <select value={assignEnvId} onChange={(e) => setAssignEnvId(e.target.value)} className="w-full bg-background border rounded-md px-3 py-2 text-sm text-foreground">
+                <option value="">{tx("selectEnvironment")}</option>
                 {environments.filter((e) => !(assignModal.assignedEnvironments || []).some((ae) => ae.id === e.id)).map((e) => (
                   <option key={e.id} value={e.id}>{e.name}</option>
                 ))}
               </select>
               <div className="flex gap-2 justify-end">
-                <button onClick={() => setAssignModal(null)} className="bg-zinc-800 hover:bg-zinc-700 text-zinc-300 px-4 py-2 rounded text-sm">Cancel</button>
-                <button onClick={() => assignPolicy(assignModal.id, assignEnvId)} disabled={!assignEnvId} className="bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white px-4 py-2 rounded text-sm">Assign</button>
+                <button onClick={() => setAssignModal(null)} className="bg-muted hover:bg-muted text-foreground px-4 py-2 rounded text-sm">{tx("cancel")}</button>
+                <button onClick={() => assignPolicy(assignModal.id, assignEnvId)} disabled={!assignEnvId} className="bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white px-4 py-2 rounded text-sm">{tx("assign")}</button>
               </div>
             </div>
           </div>
         )}
       </div>
-    </main>
+    </div>
   );
 }

@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import { useTabParam } from "@/hooks/useTabParam";
+import { toast } from "sonner";
 import { apiClient, ApiResponse } from "@/lib/api-client";
 import { localeTag } from "@/lib/format";
 
@@ -127,8 +129,12 @@ export function catCompliance(c: CatalogEntry): string | undefined { return c.co
 
 export type MeteringTab = "dashboard" | "catalog" | "licenses" | "rules" | "usage" | "reports";
 
-export function useMetering() {
-  const [activeTab, setActiveTab] = useState<MeteringTab>("dashboard");
+const METERING_TABS: readonly MeteringTab[] = ["dashboard", "catalog", "licenses", "rules", "usage", "reports"];
+
+/** `t` translates the hook's own messages (confirmations, the auto-discover result) */
+export function useMetering(t: (key: string, vars?: Record<string, string | number>) => string) {
+  // the tab is kept in the URL (?tab=), so a reload or Back opens it again
+  const [activeTab, setActiveTab] = useTabParam<MeteringTab>("dashboard", METERING_TABS);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -223,7 +229,7 @@ export function useMetering() {
         });
         setCompliance(comp);
       } else {
-        setError(dashRes.error || compRes.error || "Failed to load dashboard");
+        setError(dashRes.error || compRes.error || t("metering.loadError"));
       }
     } catch (e: unknown) { setError(e instanceof Error ? e.message : String(e)); }
     setLoading(false);
@@ -295,7 +301,7 @@ export function useMetering() {
   };
 
   const deleteCatalog = async (id: string) => {
-    if (!confirm("Delete this catalog entry and all associated licenses/rules?")) return;
+    if (!confirm(t("metering.confirmDeleteCatalog"))) return;
     const res = await api(`/catalog/${id}`, { method: "DELETE" });
     if (res.ok) { loadCatalog(); } else if (res.error) { setError(res.error); }
   };
@@ -306,7 +312,7 @@ export function useMetering() {
     if (res.ok && res.data) {
       setError(null);
       loadCatalog();
-      alert(`Auto-discovered ${res.data.created || 0} new software entries!`);
+      toast.success(t("metering.discovered", { count: res.data.created || 0 }));
     } else if (res.error) { setError(res.error); }
     setLoading(false);
   };
@@ -329,7 +335,7 @@ export function useMetering() {
   };
 
   const deleteLicense = async (id: string) => {
-    if (!confirm("Delete this license?")) return;
+    if (!confirm(t("metering.confirmDeleteLicense"))) return;
     const res = await api(`/licenses/${id}`, { method: "DELETE" });
     if (res.ok) { loadLicenses(); } else if (res.error) { setError(res.error); }
   };

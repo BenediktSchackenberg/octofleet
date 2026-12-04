@@ -1,4 +1,8 @@
 "use client";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { Section } from "@/components/ui/facts";
+import { Button } from "@/components/ui/button";
+import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { ScrollText, Save } from "lucide-react";
@@ -69,53 +73,48 @@ export default function LoggingSettingsPage() {
   }
 
   const dirty = !!draft && !!saved && !sameSetting(draft, saved);
+  const FIELD = "rounded-md border bg-background px-2 py-1";
   return (
-    <div className="min-h-screen bg-zinc-950 text-white">
-      <div className="max-w-3xl mx-auto p-6 space-y-6">
-        <div className="flex items-center gap-3">
-          <ScrollText className="h-8 w-8 text-blue-400" />
-          <div>
-            <h1 className="text-2xl font-bold">{t("loggingPage.title")}</h1>
-            <p className="text-zinc-400 text-sm">{t("loggingPage.subtitle")}</p>
-          </div>
-        </div>
+    <div className="p-6 space-y-10">
+      <PageHeader title={t("loggingPage.title")} description={t("loggingPage.subtitle")} />
         {!draft ? (
-          <div className="flex justify-center py-20"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-500"></div></div>
+          <p className="text-sm text-muted-foreground">{t("common.loading")}</p>
         ) : (
-          <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5 space-y-6 text-sm">
+          <Section title={t("loggingPage.settingsTitle")} icon={ScrollText}>
+          <div className="max-w-3xl space-y-6 text-sm">
             <label className="block space-y-1">
               <span className="font-medium">{t("loggingPage.level")}</span>
               <select value={draft.level} disabled={!canEdit} onChange={(e) => setDraft({ ...draft, level: e.target.value as Level })}
-                className="block rounded border border-zinc-700 bg-zinc-800 px-2 py-1">
+                className={`block ${FIELD}`}>
                 {LEVELS.map((l) => <option key={l} value={l}>{t(`loggingPage.levels.${l}`)}</option>)}
               </select>
-              <span className="block text-xs text-zinc-500">{t("loggingPage.levelHint")}</span>
+              <span className="block text-xs text-muted-foreground">{t("loggingPage.levelHint")}</span>
             </label>
 
             {componentNames.length > 0 && (
               <div className="space-y-2">
                 <div>
                   <span className="font-medium">{t("loggingPage.components")}</span>
-                  <span className="block text-xs text-zinc-500">{t("loggingPage.componentsHint")}</span>
+                  <span className="block text-xs text-muted-foreground">{t("loggingPage.componentsHint")}</span>
                 </div>
-                <table className="w-full">
-                  <tbody>
+                <Table>
+                  <TableBody>
                     {componentNames.map((c) => (
-                      <tr key={c} className="border-t border-zinc-800">
-                        <td className="py-1.5 pr-3 align-top"><code className="text-blue-300">[{c}]</code></td>
-                        <td className="py-1.5 pr-3 text-zinc-400">{t(`loggingPage.componentInfo.${c}`)}</td>
-                        <td className="py-1.5 text-right">
+                      <TableRow key={c}>
+                        <TableCell className="align-top"><code>[{c}]</code></TableCell>
+                        <TableCell className="whitespace-normal text-muted-foreground">{t(`loggingPage.componentInfo.${c}`)}</TableCell>
+                        <TableCell className="text-right">
                           <select value={draft.components[c] ?? ""} disabled={!canEdit} aria-label={c}
                             onChange={(e) => setComponentLevel(c, e.target.value)}
-                            className="rounded border border-zinc-700 bg-zinc-800 px-2 py-1">
+                            className={FIELD}>
                             <option value="">{t("loggingPage.sameAsLevel")}</option>
                             {LEVELS.map((l) => <option key={l} value={l}>{t(`loggingPage.componentLevels.${l}`)}</option>)}
                           </select>
-                        </td>
-                      </tr>
+                        </TableCell>
+                      </TableRow>
                     ))}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
               </div>
             )}
 
@@ -130,24 +129,23 @@ export default function LoggingSettingsPage() {
                     <input type="number" min={10} max={600000} value={draft.slow_ms} disabled={!canEdit}
                       aria-label={t("loggingPage.slowMs")}
                       onChange={(e) => setDraft({ ...draft, slow_ms: Number(e.target.value) })}
-                      className="w-24 rounded border border-zinc-700 bg-zinc-800 px-2 py-1" />
+                      className={`w-24 ${FIELD}`} />
                   )}
                   {a === "errors_slow" && draft.access_log === "errors_slow" && <span>{t("loggingPage.slowMsUnit")}</span>}
                 </label>
               ))}
-              <span className="block text-xs text-zinc-500">{t("loggingPage.accessHint")}</span>
+              <span className="block text-xs text-muted-foreground">{t("loggingPage.accessHint")}</span>
             </fieldset>
 
-            <p className="text-xs text-zinc-500">{t("loggingPage.rotationHint")}</p>
+            <p className="text-xs text-muted-foreground">{t("loggingPage.rotationHint")}</p>
             {canEdit && (
-              <button type="button" onClick={save} disabled={!dirty || saving}
-                className="inline-flex items-center gap-2 rounded bg-blue-600 px-3 py-1.5 disabled:opacity-50">
-                <Save className="h-4 w-4" /> {saving ? t("loggingPage.saving") : t("common.save")}
-              </button>
+              <Button type="button" size="sm" onClick={save} disabled={!dirty || saving}>
+                <Save aria-hidden="true" /> {saving ? t("loggingPage.saving") : t("common.save")}
+              </Button>
             )}
           </div>
+          </Section>
         )}
-      </div>
     </div>
   );
 }

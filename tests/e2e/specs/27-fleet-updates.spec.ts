@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { API_URL, getAuthHeaders } from './helpers';
 
 // Fleet updates: Windows and Linux nodes in one list with pending updates, reboot and last search; the
-// cards filter, the filters live in the URL and Back returns to the previous filter; a node leads to
+// state tabs filter, the filters live in the URL and Back returns to the previous filter; a node leads to
 // its Updates tab
 test('Fleet updates: list, filters with Back, link to the Updates tab', async ({ page, request }) => {
   const tag = `e2e-fleet-${Date.now()}`;
@@ -38,8 +38,9 @@ test('Fleet updates: list, filters with Back, link to the Updates tab', async ({
   await expect(rows.filter({ hasText: linux })).toContainText('Reboot pending');
   await expect(rows.filter({ hasText: idle })).toContainText('Not searched yet');
 
-  // A card filters; the filter is in the URL and Back returns to the list without it
-  await page.getByRole('button', { name: /Reboot pending or needed/ }).click();
+  // A state tab filters; the filter is in the URL and Back returns to the list without it
+  await page.getByRole('tab', { name: /Reboot pending or needed/ }).click();
+  await expect(page.getByRole('tab', { name: /Reboot pending or needed/ })).toHaveAttribute('aria-selected', 'true');
   await expect(page).toHaveURL(/reboot=1/);
   await expect(page.getByText('Shown: 1')).toBeVisible();
   await expect(rows.filter({ hasText: idle })).toHaveCount(0);
@@ -57,7 +58,7 @@ test('Fleet updates: list, filters with Back, link to the Updates tab', async ({
   await expect(page.getByRole('tab', { name: /Updates/ })).toHaveAttribute('aria-selected', 'true');
 });
 
-// Icons, not emojis: the cards, the bulk buttons and the reboot row button use the same icon set as
+// Icons, not emojis: the state tabs, the bulk buttons and the reboot row button use the same icon set as
 // the dashboard (emojis looked different on every system and clashed with the dark theme)
 test('Fleet updates: icons instead of emojis', async ({ page, request }) => {
   const hostname = `e2e-fleet-icons-${Date.now()}`;
@@ -72,10 +73,11 @@ test('Fleet updates: icons instead of emojis', async ({ page, request }) => {
   const row = page.getByRole('row').filter({ hasText: hostname });
   await expect(row).toContainText('Reboot pending');
 
-  // seven cards, each with an icon
-  const cards = page.locator('div[class*="lg:grid-cols-7"] > button[aria-pressed]');
-  await expect(cards).toHaveCount(7);
-  for (let i = 0; i < 7; i++) await expect(cards.nth(i).locator('svg')).toHaveCount(1);
+  // seven state tabs (line tabs, no count tiles), each with an icon
+  const tabs = page.getByRole('tablist', { name: 'State' }).getByRole('tab');
+  await expect(tabs).toHaveCount(7);
+  for (let i = 0; i < 7; i++) await expect(tabs.nth(i).locator('svg')).toHaveCount(1);
+  await expect(page.getByRole('tab', { name: /Reboot pending or needed/ })).toHaveAttribute('aria-selected', 'true');
   // the row's Reboot button and the bulk buttons after ticking the node
   await expect(row.getByRole('button', { name: /Reboot/ }).locator('svg')).toHaveCount(1);
   await row.getByRole('checkbox').check();

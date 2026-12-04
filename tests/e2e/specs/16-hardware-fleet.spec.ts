@@ -35,8 +35,8 @@ test('hardware fleet page: one row per host, worst status, VM disks without SMAR
   await page.goto('/hardware', { waitUntil: 'domcontentloaded' });
 
   await expect(page.getByRole('heading', { name: /Hardware fleet overview/ })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Disks (4 on 3 hosts)' })).toBeVisible();
-  const rows = page.locator('tbody tr');
+  await expect(page.getByRole('heading', { name: 'Disks (4, hosts: 3)' })).toBeVisible();
+  const rows = page.locator('section', { has: page.getByRole('heading', { name: 'Disks (4, hosts: 3)' }) }).locator('tbody tr');
   await expect(rows).toHaveCount(3);
   // a host with a problem disk first, then alphabetically (unknown, virtual and healthy do not change the order)
   await expect(rows.nth(0)).toContainText('e2e-pc');
@@ -48,26 +48,29 @@ test('hardware fleet page: one row per host, worst status, VM disks without SMAR
   await expect(pcRow).toContainText('Disk 1');
   await expect(pcRow).toContainText('1512 GB');
   await expect(pcRow).toContainText('SSD (NVMe), HDD (SATA)');
-  await expect(pcRow.locator('td').last().getByText('Warning', { exact: true })).toHaveClass(/text-yellow-400/);
+  await expect(pcRow.locator('td').last().getByText('Warning', { exact: true })).toHaveClass(/text-amber-/);
   await expect(pcRow.locator('li', { hasText: 'Disk 1' }).getByText('Warning', { exact: true })).toBeVisible();
   await expect(pcRow.locator('li', { hasText: 'Disk 0' })).not.toContainText('Healthy');
   // the problem disk line takes its status colour; sizes are right-aligned
-  await expect(pcRow.locator('li', { hasText: 'Disk 1' })).toHaveClass(/text-yellow-300/);
-  await expect(pcRow.locator('li', { hasText: 'Disk 0' })).not.toHaveClass(/text-yellow-300/);
+  await expect(pcRow.locator('li', { hasText: 'Disk 1' })).toHaveClass(/text-amber-/);
+  await expect(pcRow.locator('li', { hasText: 'Disk 0' })).not.toHaveClass(/text-amber-/);
   await expect(pcRow.getByRole('cell', { name: '1512 GB' })).toHaveClass(/text-right/);
 
   const vmRow = rows.nth(2);
   await expect(vmRow).toContainText('sda');
   await expect(vmRow).not.toContainText('()');
-  await expect(vmRow.getByText('Virtual – no SMART', { exact: true })).toHaveClass(/text-sky-300/);
+  await expect(vmRow.getByText('Virtual – no SMART', { exact: true })).toHaveClass(/text-muted-foreground/);
   await expect(vmRow).not.toContainText('Unknown');
   await expect(vmRow.getByRole('link', { name: 'e2e-vm' })).toHaveAttribute('href', '/nodes/n1#hardware');
 
-  await expect(rows.nth(1).getByText('Unknown', { exact: true })).toHaveClass(/text-zinc-400/);
+  await expect(rows.nth(1).getByText('Unknown', { exact: true })).toHaveClass(/text-muted-foreground/);
 
-  await expect(page.getByText('1 Virtual – no SMART')).toBeVisible();
-  // Disk types counts kinds of disk (SSD, HDD, virtual), like CPU types - not the 4 disks
-  const typesCard = page.locator('div', { has: page.getByRole('heading', { name: 'Disk types' }) }).last();
-  await expect(typesCard.locator('p').first()).toHaveText('3');
+  // the fleet's numbers as fact groups (no tiles): disks by health, disks by type
+  const disksGroup = page.locator('div', { has: page.getByRole('heading', { name: 'Disks', exact: true }) }).last();
+  await expect(disksGroup.locator('dl > div', { hasText: 'Virtual – no SMART' })).toContainText('1');
+  await expect(disksGroup.locator('dl > div', { hasText: 'Warning' })).toContainText('1');
+  const typesGroup = page.locator('div', { has: page.getByRole('heading', { name: 'Disk types' }) }).last();
+  await expect(typesGroup.locator('dl > div', { hasText: 'HDD' })).toContainText('2');
+  await expect(typesGroup.locator('dl > div', { hasText: 'SSD' })).toContainText('1');
   await expect(page.getByText('Drive C: is 96% full')).toBeVisible();
 });

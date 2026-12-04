@@ -1,20 +1,19 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
-import { OsDistributionChart } from "@/components/OsDistributionChart";
 import { getAuthHeader } from "@/lib/auth-context";
 import { apiClient } from "@/lib/api-client";
 import { JOB_FAILURES_PATH } from "@/lib/tasks";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { Section, StateText } from "@/components/ui/facts";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
-import { Package, Briefcase, FolderTree, RefreshCw, Activity, AlertCircle, Monitor, Shield, ShieldAlert, TrendingUp, Plus, Bug, Bell as BellIcon, Zap, Star, Clock, Download, Database } from "lucide-react";
+import { Briefcase, RefreshCw, Activity, AlertCircle, Monitor, Shield, ShieldAlert, TrendingUp, Bug, Bell as BellIcon, Zap, Star, Clock, Download, Database, type LucideIcon } from "lucide-react";
 import { useFavorites } from "@/hooks/useFavorites";
 import { useRecentlyOpened } from "@/hooks/useRecentlyOpened";
 import { useAuth } from "@/lib/auth-context";
 import { RoleDashboard, type DashboardRole } from "@/components/dashboard/RoleDashboard";
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, AreaChart, Area } from "recharts";
+import { ResponsiveContainer, AreaChart, Area } from "recharts";
 import { toast } from "sonner";
 import { formatLocalDate, formatNumber, formatTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
@@ -29,62 +28,19 @@ function Skeleton({ className = "" }: { className?: string }) {
 
 function DashboardSkeleton() {
   return (
-    <div>
-      {/* Header Skeleton */}
-      <div className="flex items-center justify-between mb-6">
-        <div>
-          <Skeleton className="h-8 w-32 mb-2" />
-          <Skeleton className="h-4 w-48" />
+    <div className="space-y-10">
+      <div>
+        <Skeleton className="mb-2 h-8 w-64" />
+        <Skeleton className="h-4 w-48" />
+      </div>
+      {[1, 2].map((i) => (
+        <div key={i} className="space-y-3 border-t pt-6">
+          <Skeleton className="h-5 w-40" />
+          <div className="grid gap-x-10 gap-y-4 md:grid-cols-2 2xl:grid-cols-4">
+            {[1, 2, 3, 4].map((j) => <Skeleton key={j} className="h-28 w-full" />)}
+          </div>
         </div>
-        <Skeleton className="h-10 w-24" />
-      </div>
-
-      {/* KPI Cards Skeleton */}
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4 mb-8">
-        {[1, 2, 3, 4].map((i) => (
-          <Card key={i}>
-            <CardHeader className="pb-2">
-              <Skeleton className="h-4 w-20 mb-2" />
-              <Skeleton className="h-10 w-16" />
-            </CardHeader>
-          </Card>
-        ))}
-      </div>
-
-      {/* Metrics Skeleton */}
-      <div className="grid gap-4 md:grid-cols-3 mb-8">
-        {[1, 2, 3].map((i) => (
-          <Card key={i}>
-            <CardHeader className="pb-2">
-              <Skeleton className="h-4 w-32 mb-2" />
-              <Skeleton className="h-8 w-20" />
-            </CardHeader>
-            <CardContent>
-              <Skeleton className="h-2 w-full" />
-            </CardContent>
-          </Card>
-        ))}
-      </div>
-
-      {/* Charts Skeleton */}
-      <div className="grid gap-4 md:grid-cols-2 mb-8">
-        <Card>
-          <CardHeader>
-            <Skeleton className="h-5 w-40" />
-          </CardHeader>
-          <CardContent>
-            <Skeleton className="h-48 w-full" />
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <Skeleton className="h-5 w-40" />
-          </CardHeader>
-          <CardContent>
-            <Skeleton className="h-48 w-full" />
-          </CardContent>
-        </Card>
-      </div>
+      ))}
     </div>
   );
 }
@@ -239,15 +195,16 @@ export default function HomePage() {
       apiClient.get<{ pending: any[] }>("/pending-nodes"),
       apiClient.get<{ findings: any[]; total: number }>("/security/findings?severity=critical&limit=1"),
       apiClient.get<{ total?: number }>(`${JOB_FAILURES_PATH}&limit=1`, { showErrorToast: false }),
-      apiClient.get<{ nodes: any[] }>("/nodes"),
+      // the server's node status counts (the whole node list is not needed for one number)
+      apiClient.get<DashboardSummary>("/dashboard/summary", { showErrorToast: false }),
     ]);
     if (results[0].status === "fulfilled" && results[0].value?.pending) c.approvals = results[0].value.pending.length;
     if (results[1].status === "fulfilled" && results[1].value) c.findings = results[1].value.total || results[1].value.findings?.length || 0;
     // Open job failures of the last 7 days - the same number as on the Tasks page the widget links to
     if (results[2].status === "fulfilled") c.failedJobs = results[2].value?.total || 0;
-    if (results[3].status === "fulfilled" && results[3].value?.nodes) {
-      // Offline by the server's node status (no contact for an hour) - the Fleet status card's number
-      c.offline = results[3].value.nodes.filter((n: any) => n.status === "offline").length;
+    if (results[3].status === "fulfilled" && results[3].value?.counts) {
+      // Offline by the server's node status (no contact for an hour) - the Fleet status group's number
+      c.offline = results[3].value.counts.offline;
     }
     setTaskCounts(c);
   }
@@ -298,588 +255,295 @@ export default function HomePage() {
     if (data) setTimeseries(data);
   }
 
+  const perfNodes = (Array.isArray(metrics?.nodes) ? metrics.nodes : [])
+    .filter((n) => n.cpuPercent !== null || n.ramPercent !== null)
+    .sort((a, b) => Math.max(b.cpuPercent || 0, b.ramPercent || 0, b.diskPercent || 0) - Math.max(a.cpuPercent || 0, a.ramPercent || 0, a.diskPercent || 0));
+  const PERF_ROWS = 8;
+
+  // Security events of the last 7 days by kind
+  const eventKinds: Record<string, string> = {
+    logon: t("dashboard.eventTypes.logon"), network: t("nodes.network"), process: t("nodeDetail.process"),
+    service: t("nodeDetail.service"), file: t("dashboard.eventTypes.file"),
+  };
+  const eventGroups: Record<string, number> = {};
+  (eventStats?.stats ?? []).forEach((s) => {
+    const key = Object.keys(eventKinds).find((p) => (s.event_type || "").toLowerCase().startsWith(p)) || "other";
+    eventGroups[key] = (eventGroups[key] || 0) + (s.count || 0);
+  });
+  const eventTotal = Object.values(eventGroups).reduce((x, y) => x + y, 0);
+
+  const sparks = timeseries && timeseries.timeseries?.length > 0 ? ([
+    ["cpu", "CPU", "var(--chart-1)"], ["ram", "RAM", "var(--chart-2)"], ["disk", t("dashboard.disk"), "var(--chart-4)"],
+  ] as const) : [];
+
   return (
-    <div className="h-full flex flex-col bg-background">
-      {/* Main Content */}
-      <div className="flex-1 flex overflow-hidden">
-        {/* Main Area */}
-        <main className="flex-1 overflow-y-auto p-6">
-          {
-            /* Dashboard Overview */
-            loading ? (
-              <DashboardSkeleton />
-            ) : (
-            <RoleDashboard role={((): DashboardRole => { const r = user?.roles?.[0]; return r === "admin" || r === "operator" || r === "auditor" || r === "viewer" ? r : "admin"; })()}>
-            <div>
-              {/* Header */}
-              <div className="flex items-center justify-between mb-8">
-                <div>
-                  <h2 className="text-3xl font-extrabold tracking-tight text-foreground">{greeting}{user?.username ? `, ${user.username}` : ""}</h2>
-                  <p className="text-muted-foreground flex items-center gap-2">
-                    <Monitor className="h-4 w-4" /> {t("dashboard.fleetOverview")}
-                  </p>
-                </div>
-                <div className="flex gap-2">
-                  <Button variant="outline" size="sm" className="shadow-sm" onClick={() => { fetchSummary(); fetchMetrics(); fetchTimeseries(); fetchSqlCatalog(); fetchTaskCounts(); fetchFleetUpdates(); }}>
-                    <RefreshCw className="h-4 w-4 mr-2" /> {t("common.refresh")}
-                  </Button>
-                </div>
-              </div>
-
-              {/* Today's Tasks Widget */}
-              {taskCounts && (taskCounts.approvals + taskCounts.findings + taskCounts.failedJobs + taskCounts.offline > 0) && (
-                <Card className="mb-6 border-zinc-800 bg-zinc-900/50">
-                  <CardContent className="p-4 flex items-center gap-4 flex-wrap">
-                    <AlertCircle className="h-5 w-5 text-orange-400" />
-                    <span className="text-sm font-medium text-foreground">{t("dashboard.todayTasks")}</span>
-                    <div className="flex items-center gap-3 flex-wrap text-sm">
-                      {taskCounts.approvals > 0 && (
-                        <Link href="/tasks?tab=approvals" className="text-orange-400 hover:underline">{t(taskCounts.approvals === 1 ? "dashboard.pendingApprovalsOne" : "dashboard.pendingApprovalsOther", { count: taskCounts.approvals })}</Link>
-                      )}
-                      {taskCounts.findings > 0 && (
-                        <Link href="/security/findings" className="text-red-400 hover:underline">{t(taskCounts.findings === 1 ? "dashboard.criticalFindingsOne" : "dashboard.criticalFindingsOther", { count: taskCounts.findings })}</Link>
-                      )}
-                      {taskCounts.failedJobs > 0 && (
-                        <Link href="/tasks?tab=jobs" className="text-yellow-400 hover:underline">{t(taskCounts.failedJobs === 1 ? "dashboard.failedJobsOne" : "dashboard.failedJobsOther", { count: taskCounts.failedJobs })}</Link>
-                      )}
-                      {taskCounts.offline > 0 && (
-                        <Link href="/nodes?status=offline" className="text-zinc-400 hover:underline">{t(taskCounts.offline === 1 ? "dashboard.offlineDevicesOne" : "dashboard.offlineDevicesOther", { count: taskCounts.offline })}</Link>
-                      )}
-                    </div>
-                    <Link href="/tasks" className="ml-auto text-xs text-muted-foreground hover:text-foreground">{t("dashboard.viewAll")}</Link>
-                  </CardContent>
-                </Card>
-              )}
-
-              {/* Quick Actions */}
-              {isAdmin() && (
-                <div className="flex flex-wrap gap-3 mb-6">
-                  <Link href="/jobs?new=true" className="flex items-center gap-2 px-4 py-2 rounded-lg border border-zinc-700 text-sm text-zinc-300 hover:bg-zinc-800 hover:text-white transition-colors">
-                    <Zap className="h-4 w-4" /> {t("dashboard.newJob")}
-                  </Link>
-                  <button
-                    onClick={async () => {
-                      const res = await apiClient.post("/vulnerabilities/scan", {});
-                      if (res) toast.success(t("dashboard.scanStarted"));
-                    }}
-                    className="flex items-center gap-2 px-4 py-2 rounded-lg border border-zinc-700 text-sm text-zinc-300 hover:bg-zinc-800 hover:text-white transition-colors"
-                  >
-                    <Bug className="h-4 w-4" /> {t("dashboard.scanVulnerabilities")}
-                  </button>
-                  <Link href="/alerts" className="flex items-center gap-2 px-4 py-2 rounded-lg border border-zinc-700 text-sm text-zinc-300 hover:bg-zinc-800 hover:text-white transition-colors">
-                    <BellIcon className="h-4 w-4" /> {t("dashboard.viewAlerts")}
-                  </Link>
-                </div>
-              )}
-
-              {/* Favorites */}
-              <div className="mb-6">
-                <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground mb-2 flex items-center gap-1.5">
-                  <Star className="h-3.5 w-3.5" /> {t("dashboard.favorites")}
-                </h3>
-                {favorites.length > 0 ? (
-                  <div className="flex flex-wrap gap-2">
-                    {favorites.map((fav) => (
-                      <Link
-                        key={`${fav.type}-${fav.id}`}
-                        href={fav.href}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-yellow-500/20 bg-yellow-500/5 text-sm text-yellow-200 hover:bg-yellow-500/10 hover:border-yellow-500/40 transition-colors"
-                      >
-                        <Star className="h-3 w-3 fill-yellow-400 text-yellow-400" />
-                        {fav.label}
-                      </Link>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-sm text-muted-foreground/50">⭐ {t("dashboard.favoritesHint")}</p>
-                )}
-              </div>
-
-              {/* Recently Opened */}
-              {recent.length > 0 && (
-                <div className="mb-6">
-                  <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground mb-2 flex items-center gap-1.5">
-                    <Clock className="h-3.5 w-3.5" /> {t("dashboard.recentlyOpened")}
-                  </h3>
-                  <div className="flex flex-wrap gap-2">
-                    {recent.slice(0, 8).map((item, i) => (
-                      <Link
-                        key={i}
-                        href={item.href}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-zinc-700 bg-zinc-800/50 text-sm text-zinc-300 hover:bg-zinc-700/50 hover:border-zinc-600 transition-colors"
-                      >
-                        {routeLabel(item.href, t, item.name)}
-                      </Link>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Bento Grid */}
-              <div className="grid grid-cols-12 gap-6">
-                
-                {/* Critical threats - 3 cols: critical and high as rows, each to the nodes with such CVEs */}
-                <Card className="col-span-12 md:col-span-3 border-destructive/10 bg-gradient-to-br from-card to-destructive/5 shadow-md">
-                  <CardHeader className="pb-3">
-                    <CardDescription className="flex items-center justify-between gap-2 text-xs font-bold uppercase tracking-widest text-destructive">
-                      <span className="flex items-center gap-2"><ShieldAlert className="h-3.5 w-3.5" /> {t("dashboard.criticalThreats")}</span>
-                      <Link href="/vulnerabilities" className={CARD_LINK}>{t("dashboard.showVulnerabilities")}</Link>
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent className="pt-0 space-y-2">
-                    {([
-                      ["critical", "dashboard.critical", "bg-destructive/10 border-destructive/20 hover:border-destructive/50", "text-destructive"],
-                      ["high", "dashboard.highRisk", "bg-orange-500/10 border-orange-500/20 hover:border-orange-500/50", "text-orange-500"],
-                    ] as const).map(([severity, label, box, text]) => (
-                      <Link
-                        key={severity}
-                        href={`/vulnerabilities?tab=nodes&severity=${severity}`}
-                        className={`flex items-center justify-between rounded-xl border px-4 py-3 transition-colors ${box}`}
-                      >
-                        <span className={`text-xs font-bold uppercase tracking-wider ${text} opacity-80`}>{t(label)}</span>
-                        <span className={`text-3xl font-black ${text}`}>{summary?.vulnerabilities?.[severity] || 0}</span>
-                      </Link>
-                    ))}
-                    <VulnerabilitySummaryFreshness
-                      asOf={summary?.vulnerabilities?.as_of}
-                      scanCompletedAt={summary?.vulnerabilities?.scan_completed_at}
-                      refreshing={summary?.vulnerabilities?.refreshing}
-                      pendingNodes={summary?.vulnerabilities?.pending_nodes}
-                      onRefreshed={fetchSummary}
-                      className="justify-center flex-wrap pt-1"
-                    />
-                  </CardContent>
-                </Card>
-
-                {/* Updates - 3 cols: the Fleet updates counts; the rows link to the page with that filter */}
-                {fleetUpdates && (
-                  <Card className="col-span-12 md:col-span-3 border-sky-500/10 bg-gradient-to-br from-card to-sky-500/5 shadow-md">
-                    <CardHeader className="pb-3">
-                      <CardDescription className="flex items-center justify-between gap-2 text-xs font-bold uppercase tracking-widest text-sky-500">
-                        <span className="flex items-center gap-2"><Download className="h-3.5 w-3.5" /> {t("dashboard.updates.title")}</span>
-                        <Link href="/patches/updates" className={CARD_LINK}>{t("dashboard.updates.show")}</Link>
-                      </CardDescription>
-                    </CardHeader>
-                    <CardContent className="pt-0">
-                      <Link href="/patches/updates" className="block hover:text-primary transition-colors" title={t("dashboard.updates.currentHint")}>
-                        <span className="text-5xl font-black tracking-tighter">{fleetUpdates.current}</span>
-                        <span className="text-xl font-bold text-muted-foreground"> / {fleetUpdates.nodes}</span>
-                      </Link>
-                      <div className="text-xs text-muted-foreground mb-3" title={t("dashboard.updates.currentHint")}>{t("dashboard.updates.current")}</div>
-                      <div className="flex flex-col gap-2">
-                        {UPDATE_ROWS.filter(([key, , always]) => always || fleetUpdates[key] > 0).map(([key, dot]) => (
-                          <Link
-                            key={key}
-                            href={`/patches/updates?${key}=1`}
-                            className="flex items-center justify-between text-sm px-3 py-1.5 bg-background/50 rounded-lg border border-border/50 hover:border-primary/40 hover:bg-primary/5 transition-colors"
-                          >
-                            <div className="flex items-center gap-2">
-                              <span className={`w-2 h-2 rounded-full ${dot}`} />
-                              <span className="text-muted-foreground">{t(`dashboard.updates.${key}`)}</span>
-                            </div>
-                            <span className="font-bold">{fleetUpdates[key]}</span>
-                          </Link>
-                        ))}
-                      </div>
-                      <div className="text-[11px] text-muted-foreground mt-3 text-center">
-                        {t("dashboard.updates.asOf", { time: formatTime(fleetUpdates.as_of) })}
-                      </div>
-                    </CardContent>
-                  </Card>
-                )}
-
-                {/* Performance - 6 cols, spans 2 rows */}
-                <Card className="col-span-12 md:col-span-6 md:row-span-2 border-border/50 shadow-lg bg-card/50 backdrop-blur-sm">
-                  <CardHeader className="pb-4">
-                    <div className="flex items-center justify-between">
-                      <CardDescription className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-muted-foreground">
-                        <TrendingUp className="h-3.5 w-3.5" /> {t("dashboard.fleetPerformance")}
-                      </CardDescription>
-                      <Link href="/performance" className={CARD_LINK}>
-                        {t("dashboard.detailedAnalytics")}
-                      </Link>
-                    </div>
-                  </CardHeader>
-                  <CardContent className="pt-0">
-                    {timeseries && timeseries.timeseries?.length > 0 ? (
-                      <div className="space-y-6">
-                        {/* Fleet Sparklines */}
-                        <div className="grid grid-cols-3 gap-4 pb-6 border-b border-border/50">
-                          {/* CPU Sparkline */}
-                          <div className="bg-background/40 p-3 rounded-xl border border-border/30">
-                            <div className="flex items-center justify-between mb-2">
-                              <span className="text-[10px] font-bold uppercase text-muted-foreground">CPU</span>{/* i18n-ignore */}
-                              <span className="text-lg font-black text-primary">{timeseries.current?.cpu?.toFixed(0) || 0}%</span>
-                            </div>
-                            <div className="h-12">
-                              <ResponsiveContainer width="100%" height="100%">
-                                <AreaChart data={timeseries.timeseries} margin={{ top: 0, right: 0, left: 0, bottom: 0 }}>
-                                  <defs>
-                                    <linearGradient id="colorCpu" x1="0" y1="0" x2="0" y2="1">
-                                      <stop offset="5%" stopColor="var(--primary)" stopOpacity={0.3}/>
-                                      <stop offset="95%" stopColor="var(--primary)" stopOpacity={0}/>
-                                    </linearGradient>
-                                  </defs>
-                                  <Area type="monotone" dataKey="cpu" stroke="var(--primary)" fill="url(#colorCpu)" strokeWidth={2} dot={false} />
-                                </AreaChart>
-                              </ResponsiveContainer>
-                            </div>
-                          </div>
-                          {/* RAM Sparkline */}
-                          <div className="bg-background/40 p-3 rounded-xl border border-border/30">
-                            <div className="flex items-center justify-between mb-2">
-                              <span className="text-[10px] font-bold uppercase text-muted-foreground">RAM</span>{/* i18n-ignore */}
-                              <span className="text-lg font-black text-green-500">{timeseries.current?.ram?.toFixed(0) || 0}%</span>
-                            </div>
-                            <div className="h-12">
-                              <ResponsiveContainer width="100%" height="100%">
-                                <AreaChart data={timeseries.timeseries} margin={{ top: 0, right: 0, left: 0, bottom: 0 }}>
-                                  <Area type="monotone" dataKey="ram" stroke="#22c55e" fill="#22c55e" fillOpacity={0.15} strokeWidth={2} dot={false} />
-                                </AreaChart>
-                              </ResponsiveContainer>
-                            </div>
-                          </div>
-                          {/* Disk Sparkline */}
-                          <div className="bg-background/40 p-3 rounded-xl border border-border/30">
-                            <div className="flex items-center justify-between mb-2">
-                              <span className="text-[10px] font-bold uppercase text-muted-foreground">{t("dashboard.disk")}</span>
-                              <span className="text-lg font-black text-purple-500">{timeseries.current?.disk?.toFixed(0) || 0}%</span>
-                            </div>
-                            <div className="h-12">
-                              <ResponsiveContainer width="100%" height="100%">
-                                <AreaChart data={timeseries.timeseries} margin={{ top: 0, right: 0, left: 0, bottom: 0 }}>
-                                  <Area type="monotone" dataKey="disk" stroke="#a855f7" fill="#a855f7" fillOpacity={0.15} strokeWidth={2} dot={false} />
-                                </AreaChart>
-                              </ResponsiveContainer>
-                            </div>
-                          </div>
-                        </div>
-                        {/* Per-node hotspot matrix */}
-                        <div className="space-y-2">
-                          <div className="grid grid-cols-[1fr_75px_75px_75px_80px] gap-2 text-[10px] font-black uppercase tracking-widest text-muted-foreground/70 px-2">
-                            <span>{t("dashboard.nodeColumn")}</span>
-                            <span className="text-center">CPU</span>{/* i18n-ignore */}
-                            <span className="text-center">RAM</span>{/* i18n-ignore */}
-                            <span className="text-center">{t("dashboard.disk")}</span>
-                            <span className="text-right">{t("common.status")}</span>
-                          </div>
-                          {/* No inner scroll: the busiest rows first, the rest behind "Show all" (the card grows) */}
-                          {(() => {
-                            const perfNodes = (Array.isArray(metrics?.nodes) ? metrics.nodes : [])
-                              .filter((n: any) => n.cpuPercent !== null || n.ramPercent !== null)
-                              .sort((a: any, b: any) => Math.max(b.cpuPercent || 0, b.ramPercent || 0, b.diskPercent || 0) - Math.max(a.cpuPercent || 0, a.ramPercent || 0, a.diskPercent || 0));
-                            const PERF_ROWS = 8;
-                            return (<>
-                          <div className="space-y-1">
-                            {(showAllPerf ? perfNodes : perfNodes.slice(0, PERF_ROWS))
-                              .map((node: any, i: number) => {
-                                const cpu = node.cpuPercent || 0;
-                                const ram = node.ramPercent || 0;
-                                const disk = node.diskPercent || 0;
-                                const worst = worstMetric({ cpu, ram, disk });
-                                const status = worst.level;
-                                const why = status === "ok" ? undefined : t("dashboard.perfWhy", {
-                                  metric: t(`dashboard.perfMetric.${worst.metric}`), value: Math.round(worst.value),
-                                  threshold: status === "crit" ? CRIT_PERCENT : WARN_PERCENT,
-                                });
-                                
-                                const HeatBar = ({ value, colorClass }: { value: number; colorClass: string }) => (
-                                  <div className="flex items-center justify-center gap-1.5">
-                                    <span className="font-mono text-[11px] w-6 text-right tabular-nums">{Math.round(value)}</span>
-                                    <div className="flex gap-0.5 h-3 items-center">
-                                      {[1, 2, 3, 4, 5].map((step) => {
-                                        const threshold = step * 20;
-                                        const isActive = value >= threshold - 10;
-                                        return (
-                                          <div 
-                                            key={step} 
-                                            className={`w-1.5 h-full rounded-[1px] transition-colors ${isActive ? colorClass : 'bg-muted/30'}`} 
-                                          />
-                                        );
-                                      })}
-                                    </div>
-                                  </div>
-                                );
-                                
-                                return (
-                                  <Link
-                                    key={i}
-                                    href={performanceHref(node.nodeId, worst)}
-                                    title={why}
-                                    className="grid grid-cols-[1fr_75px_75px_75px_80px] gap-2 items-center py-2 px-2 hover:bg-primary/5 rounded-lg border border-transparent hover:border-primary/10 transition-all cursor-pointer group"
-                                  >
-                                    <span className="font-bold text-xs truncate group-hover:text-primary transition-colors">{node.hostname}</span>
-                                    <HeatBar value={cpu} colorClass="bg-blue-500 shadow-[0_0_8px_rgba(59,130,246,0.4)]" />
-                                    <HeatBar value={ram} colorClass="bg-green-500 shadow-[0_0_8px_rgba(34,197,94,0.4)]" />
-                                    <HeatBar value={disk} colorClass="bg-purple-500 shadow-[0_0_8px_rgba(168,85,247,0.4)]" />
-                                    <div className="text-right">
-                                      {status === 'crit' ? (
-                                        <Badge className="bg-red-500/10 text-red-500 border-red-500/20 text-[9px] font-bold uppercase py-0 px-1.5">{t("dashboard.critical")}</Badge>
-                                      ) : status === 'warn' ? (
-                                        <Badge className="bg-yellow-500/10 text-yellow-600 border-yellow-500/20 text-[9px] font-bold uppercase py-0 px-1.5">{t("common.warning")}</Badge>
-                                      ) : (
-                                        <span className="text-[10px] font-bold text-muted-foreground/50 uppercase">{t("dashboard.healthy")}</span>
-                                      )}
-                                    </div>
-                                  </Link>
-                                );
-                              })}
-                          </div>
-                          {perfNodes.length > PERF_ROWS && (
-                            <button type="button" onClick={() => setShowAllPerf((v) => !v)}
-                              className="mt-2 w-full text-center text-xs font-semibold text-primary hover:underline">
-                              {showAllPerf ? t("dashboard.showLess") : t("dashboard.showAllCount", { count: perfNodes.length })}
-                            </button>
-                          )}
-                            </>);
-                          })()}
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="flex flex-col items-center justify-center py-12 text-muted-foreground bg-muted/10 rounded-xl border border-dashed border-border">
-                        <Activity className="h-8 w-8 mb-2 opacity-20" />
-                        <p className="text-sm font-medium">{t("dashboard.noPerformanceData")}</p>
-                        <p className="text-xs opacity-50">{t("dashboard.checkAgents")}</p>
-                      </div>
-                    )}
-                  </CardContent>
-                </Card>
-                {/* Fleet status - 3 cols: links into Fleet -> Nodes, filtered by the same status */}
-                <Card className="col-span-12 md:col-span-3 border-primary/10 bg-gradient-to-br from-card to-primary/5 shadow-md">
-                  <CardHeader className="pb-3">
-                    <CardDescription className="flex items-center justify-between gap-2 text-xs font-bold uppercase tracking-widest text-primary">
-                      <span className="flex items-center gap-2"><Monitor className="h-3.5 w-3.5" /> {t("dashboard.fleetStatus")}</span>
-                      <Link href="/nodes" className={CARD_LINK}>{t("dashboard.showNodes")}</Link>
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent className="pt-0">
-                    <Link href="/nodes" className="block text-6xl font-black mb-4 tracking-tighter hover:text-primary transition-colors" title={t("dashboard.showNodes")}>
-                      {summary?.counts.total || 0}
-                    </Link>
-                    <div className="flex flex-col gap-2">
-                      {([
-                        ["online", "common.online", "bg-green-500 animate-pulse"],
-                        ["away", "nodeDetail.away", "bg-yellow-500"],
-                        ["offline", "common.offline", "bg-zinc-500"],
-                      ] as const).filter(([status]) => status !== "away" || (summary?.counts.away ?? 0) > 0).map(([status, label, dot]) => (
-                        <Link
-                          key={status}
-                          href={`/nodes?status=${status}`}
-                          className="flex items-center justify-between text-sm px-3 py-1.5 bg-background/50 rounded-lg border border-border/50 hover:border-primary/40 hover:bg-primary/5 transition-colors"
-                        >
-                          <div className="flex items-center gap-2">
-                            <span className={`w-2 h-2 rounded-full ${dot}`} />
-                            <span className="text-muted-foreground">{t(label)}</span>
-                          </div>
-                          <span className="font-bold">{summary?.counts[status] || 0}</span>
-                        </Link>
-                      ))}
-                    </div>
-                  </CardContent>
-                </Card>
-
-                {/* Jobs 24h - 3 cols */}
-                <Card className="col-span-6 md:col-span-3 border-green-500/10 bg-gradient-to-br from-card to-green-500/5 shadow-md hover:shadow-green-500/5 transition-all">
-                  <CardHeader className="pb-3">
-                    <CardDescription className="flex items-center justify-between gap-2 text-xs font-bold uppercase tracking-widest text-green-600">
-                      <span className="flex items-center gap-2"><Briefcase className="h-3.5 w-3.5" /> {t("dashboard.jobs24h")}</span>
-                      <Link href="/jobs?range=24h" className={CARD_LINK}>{t("dashboard.showJobs")}</Link>
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent className="pt-0">
-                    <div className="flex items-end gap-6 mb-4">
-                      <Link href="/jobs?status=success&range=24h" className="group">
-                        <div className="text-4xl font-black text-green-500 group-hover:scale-110 transition-transform origin-left">{jobCounts?.success ?? 0}</div>
-                        <div className="text-[10px] uppercase font-bold text-muted-foreground tracking-tighter">{t("common.success")}</div>
-                      </Link>
-                      <Link href="/jobs?status=failed&range=24h" className="group">
-                        <div className="text-3xl font-bold text-red-500 group-hover:scale-110 transition-transform origin-left">{jobCounts?.failed ?? 0}</div>
-                        <div className="text-[10px] uppercase font-bold text-muted-foreground tracking-tighter">{t("dashboard.failed")}</div>
-                      </Link>
-                    </div>
-                    {(jobCounts?.running ?? 0) > 0 && (
-                      <Link href="/jobs?status=running" className="inline-flex items-center gap-1.5 px-2 py-1 bg-yellow-500/10 text-yellow-600 rounded-md text-[10px] font-bold uppercase border border-yellow-500/20 hover:bg-yellow-500/20">
-                        <Activity className="h-3 w-3 animate-spin" /> {t("dashboard.runningCount", { count: jobCounts?.running ?? 0 })}
-                      </Link>
-                    )}
-                  </CardContent>
-                </Card>
-
-                {/* SQL Server - 3 cols */}
-                <Card className="col-span-6 md:col-span-3 border-blue-500/10 bg-gradient-to-br from-card to-blue-500/5 shadow-md">
-                  <CardHeader className="pb-3">
-                    <div className="flex items-center justify-between">
-                      <CardDescription className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-blue-400">
-                        <Database className="h-3.5 w-3.5" /> {t("dashboard.sqlLifecycle")}
-                      </CardDescription>
-                      <Link href="/sql" className={CARD_LINK}>
-                        {t("dashboard.manage")}
-                      </Link>
-                    </div>
-                  </CardHeader>
-                  <CardContent className="pt-0">
-                    {sqlCatalog && sqlCatalog.total > 0 ? (
-                      <div>
-                        <div className="text-4xl font-black mb-1">{sqlCatalog.total}</div>
-                        <div className="text-[10px] uppercase font-bold text-muted-foreground mb-3">{t("dashboard.syncableCus")}</div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {sqlCatalog.versions.slice(0, 3).map((v) => (
-                            <Badge key={v.version} variant="outline" className="text-[9px] font-bold bg-background/50 border-blue-500/20">
-                              {v.version} • CU{v.latestCu}
-                            </Badge>
-                          ))}
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="flex flex-col items-center justify-center py-4 text-muted-foreground/40">
-                        <Package className="h-8 w-8 mb-1 opacity-20" />
-                        <span className="text-[10px] font-bold uppercase">{t("dashboard.noCus")}</span>
-                      </div>
-                    )}
-                  </CardContent>
-                </Card>
-
-                {/* Security Events - 3 cols */}
-                <Card className="col-span-6 md:col-span-3 border-purple-500/10 bg-gradient-to-br from-card to-purple-500/5 shadow-md hover:shadow-purple-500/5 transition-all">
-                  <CardHeader className="pb-3">
-                    <div className="flex items-center justify-between">
-                      <CardDescription className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-purple-400">
-                        <Shield className="h-3.5 w-3.5" /> {t("dashboard.securityEvents")}
-                      </CardDescription>
-                      <Link href="/events?source=security" className={CARD_LINK}>
-                        {t("dashboard.details")}
-                      </Link>
-                    </div>
-                  </CardHeader>
-                  <CardContent className="pt-0">
-                    {eventStats && eventStats.stats.length > 0 ? (() => {
-                      const prefixMap: Record<string, { label: string; color: string }> = {
-                        logon: { label: t("dashboard.eventTypes.logon"), color: "#a78bfa" },
-                        network: { label: t("nodes.network"), color: "#60a5fa" },
-                        process: { label: t("nodeDetail.process"), color: "#34d399" },
-                        service: { label: t("nodeDetail.service"), color: "#fbbf24" },
-                        file: { label: t("dashboard.eventTypes.file"), color: "#f87171" },
-                      };
-                      const grouped: Record<string, number> = {};
-                      (eventStats.stats || []).forEach((s) => {
-                        const key = Object.keys(prefixMap).find((p) => (s.event_type || "").toLowerCase().startsWith(p)) || "other";
-                        grouped[key] = (grouped[key] || 0) + (s.count || 0);
-                      });
-                      const total = Object.values(grouped).reduce((a, b) => a + b, 0) || 0;
-                      const entries = Object.entries(prefixMap).filter(([k]) => grouped[k]);
-                      return (
-                        <div>
-                          <div className="text-4xl font-black mb-0.5">{formatNumber(total)}</div>
-                          <div className="text-[10px] uppercase font-bold text-muted-foreground mb-3">{t("dashboard.last7days")}</div>
-                          {/* Proportion bar */}
-                          <div className="flex h-2 rounded-full overflow-hidden mb-3 bg-muted/30">
-                            {entries.map(([key, meta]) => (
-                              <div
-                                key={key}
-                                style={{ width: `${total > 0 ? ((grouped[key] || 0) / total) * 100 : 0}%`, backgroundColor: meta.color }}
-                                className="transition-all"
-                                title={`${meta.label}: ${formatNumber(grouped[key])}`}
-                              />
-                            ))}
-                          </div>
-                          <div className="space-y-1">
-                            {entries.map(([key, meta]) => (
-                              <div key={key} className="flex items-center justify-between text-[11px]">
-                                <div className="flex items-center gap-1.5">
-                                  <div className="w-2 h-2 rounded-full" style={{ backgroundColor: meta.color }} />
-                                  <span className="font-medium text-muted-foreground">{meta.label}</span>
-                                </div>
-                                <span className="font-bold font-mono">{formatNumber(grouped[key] || 0)}</span>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      );
-                    })() : (
-                      <div className="flex flex-col items-center justify-center py-4 text-muted-foreground/40">
-                        <Shield className="h-8 w-8 mb-1 opacity-20" />
-                        <span className="text-[10px] font-bold uppercase">{t("dashboard.noEvents")}</span>
-                      </div>
-                    )}
-                  </CardContent>
-                </Card>
-
-                {/* Recent Alerts - 6 cols */}
-                <Card className="col-span-12 md:col-span-6 border-border/50 shadow-md">
-                  <CardHeader className="pb-3">
-                    <div className="flex items-center justify-between">
-                      <CardDescription className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-muted-foreground">
-                        <AlertCircle className="h-3.5 w-3.5" /> {t("dashboard.fleetIncidents")}
-                      </CardDescription>
-                      <Link href="/alerts" className={CARD_LINK}>
-                        {t("dashboard.incidentLog")}
-                      </Link>
-                    </div>
-                  </CardHeader>
-                  <CardContent className="pt-0">
-                    <div className="space-y-1">
-                      {recentAlerts.length > 0 ? recentAlerts.slice(0, 4).map((alert: any) => (
-                        <div key={alert.id} className="flex items-center justify-between py-2 px-2 hover:bg-muted/30 rounded-lg transition-colors border-b border-border/10 last:border-0">
-                          <div className="flex items-center gap-3">
-                            <div className={`w-2 h-2 rounded-full shadow-[0_0_8px] ${
-                              alert.event_type === 'node_offline' ? 'bg-red-500 shadow-red-500/50' :
-                              alert.event_type === 'node_online' ? 'bg-green-500 shadow-green-500/50' :
-                              alert.event_type === 'job_failed' ? 'bg-orange-500 shadow-orange-500/50' :
-                              'bg-blue-500 shadow-blue-500/50'
-                            }`} />
-                            <span className="text-xs font-medium truncate max-w-[280px]">{alert.message || alert.event_type}</span>
-                          </div>
-                          <span className="text-[10px] font-bold font-mono text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
-                            {formatTime(alert.sent_at, { hour: '2-digit', minute: '2-digit' })}
-                          </span>
-                        </div>
-                      )) : (
-                        <div className="text-center py-6 text-xs text-muted-foreground/50 italic font-medium uppercase tracking-widest">
-                          {t("dashboard.noIncidents")}
-                        </div>
-                      )}
-                    </div>
-                  </CardContent>
-                </Card>
-
-                {/* System Health - 6 cols */}
-                <Card className="col-span-12 md:col-span-6 border-border/50 shadow-md">
-                  <CardHeader className="pb-3">
-                    <CardDescription className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-muted-foreground">
-                      <Activity className="h-3.5 w-3.5" /> {t("dashboard.infrastructureHealth")}
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent className="pt-0">
-                    <div className="grid grid-cols-2 gap-4">
-                      <div className="flex items-center justify-between p-3 bg-muted/20 rounded-xl border border-border/30">
-                        <div className="flex items-center gap-3">
-                          <div className={`w-3 h-3 rounded-full ${systemHealth?.status === 'ok' ? 'bg-green-500 shadow-[0_0_10px_rgba(34,197,94,0.5)]' : 'bg-red-500 animate-ping'}`} />
-                          <span className="text-xs font-bold uppercase tracking-tighter">Core API</span>{/* i18n-ignore */}
-                        </div>
-                        <Badge variant="outline" className={`text-[10px] font-black uppercase ${systemHealth?.status === 'ok' ? 'text-green-600 border-green-500/20' : 'text-red-400 border-red-500/20'}`}>
-                          {systemHealth?.status || t("common.offline")}
-                        </Badge>
-                      </div>
-                      <div className="flex items-center justify-between p-3 bg-muted/20 rounded-xl border border-border/30">
-                        <div className="flex items-center gap-3">
-                          <div className={`w-3 h-3 rounded-full ${systemHealth?.database === 'connected' ? 'bg-green-500 shadow-[0_0_10px_rgba(34,197,94,0.5)]' : 'bg-red-500 animate-ping'}`} />
-                          <span className="text-xs font-bold uppercase tracking-tighter">{t("dashboard.database")}</span>
-                        </div>
-                        <Badge variant="outline" className={`text-[10px] font-black uppercase ${systemHealth?.database === 'connected' ? 'text-green-600 border-green-500/20' : 'text-red-400 border-red-500/20'}`}>
-                          {systemHealth?.database === 'connected' ? t("common.online") : t("common.error")}
-                        </Badge>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-
-              </div>
-            </div>
-            </RoleDashboard>
-            )
-          }
-        </main>
+    loading ? (
+      <div className="p-6"><DashboardSkeleton /></div>
+    ) : (
+    <div className="p-6">
+    <RoleDashboard role={((): DashboardRole => { const r = user?.roles?.[0]; return r === "admin" || r === "operator" || r === "auditor" || r === "viewer" ? r : "admin"; })()}>
+    <div className="mt-6 space-y-10">
+      {/* Header: the greeting, one line, at most four small actions */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold text-foreground">{greeting}{user?.username ? `, ${user.username}` : ""}</h1>
+          <p className="mt-1 text-sm text-muted-foreground">{t("dashboard.fleetOverview")}</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {isAdmin() && (
+            <>
+              <Button asChild size="sm" variant="outline"><Link href="/jobs?new=true"><Zap aria-hidden="true" />{t("dashboard.newJob")}</Link></Button>
+              <Button size="sm" variant="outline" onClick={async () => {
+                const res = await apiClient.post("/vulnerabilities/scan", {});
+                if (res) toast.success(t("dashboard.scanStarted"));
+              }}><Bug aria-hidden="true" />{t("dashboard.scanVulnerabilities")}</Button>
+              <Button asChild size="sm" variant="outline"><Link href="/alerts"><BellIcon aria-hidden="true" />{t("dashboard.viewAlerts")}</Link></Button>
+            </>
+          )}
+          <Button variant="outline" size="sm" onClick={() => { fetchSummary(); fetchMetrics(); fetchTimeseries(); fetchSqlCatalog(); fetchTaskCounts(); fetchFleetUpdates(); fetchJobCounts(); }}>
+            <RefreshCw aria-hidden="true" /> {t("common.refresh")}
+          </Button>
+        </div>
       </div>
+
+      {/* What needs someone: one line, as on the Tasks page */}
+      {taskCounts && (taskCounts.approvals + taskCounts.findings + taskCounts.failedJobs + taskCounts.offline > 0) && (
+        <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+          <span className="flex items-center gap-2 font-medium"><AlertCircle className="h-4 w-4 text-amber-500" aria-hidden="true" />{t("dashboard.todayTasks")}</span>
+          {taskCounts.approvals > 0 && (
+            <Link href="/tasks?tab=approvals" className="text-amber-600 hover:underline dark:text-amber-500">{t(taskCounts.approvals === 1 ? "dashboard.pendingApprovalsOne" : "dashboard.pendingApprovalsOther", { count: taskCounts.approvals })}</Link>
+          )}
+          {taskCounts.findings > 0 && (
+            <Link href="/security/findings" className="text-red-600 hover:underline dark:text-red-500">{t(taskCounts.findings === 1 ? "dashboard.criticalFindingsOne" : "dashboard.criticalFindingsOther", { count: taskCounts.findings })}</Link>
+          )}
+          {taskCounts.failedJobs > 0 && (
+            <Link href="/tasks?tab=jobs" className="text-red-600 hover:underline dark:text-red-500">{t(taskCounts.failedJobs === 1 ? "dashboard.failedJobsOne" : "dashboard.failedJobsOther", { count: taskCounts.failedJobs })}</Link>
+          )}
+          {taskCounts.offline > 0 && (
+            <Link href="/nodes?status=offline" className="text-muted-foreground hover:underline">{t(taskCounts.offline === 1 ? "dashboard.offlineDevicesOne" : "dashboard.offlineDevicesOther", { count: taskCounts.offline })}</Link>
+          )}
+          <Link href="/tasks" className="text-muted-foreground hover:text-foreground">{t("dashboard.viewAll")}</Link>
+        </p>
+      )}
+
+      {/* Favourites and recently opened: one line each */}
+      <div className="space-y-3 text-sm">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="flex w-40 items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground"><Star className="h-3.5 w-3.5" aria-hidden="true" />{t("dashboard.favorites")}</span>
+          {favorites.length > 0 ? favorites.map((fav) => (
+            <Link key={`${fav.type}-${fav.id}`} href={fav.href} className="inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 hover:bg-muted">
+              <Star className="h-3 w-3 fill-amber-400 text-amber-400" aria-hidden="true" />{fav.label}
+            </Link>
+          )) : <span className="text-muted-foreground">{t("dashboard.favoritesHint")}</span>}
+        </div>
+        {recent.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="flex w-40 items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground"><Clock className="h-3.5 w-3.5" aria-hidden="true" />{t("dashboard.recentlyOpened")}</span>
+            {recent.slice(0, 8).map((item, i) => (
+              <Link key={i} href={item.href} className="rounded-md border px-2 py-0.5 hover:bg-muted">{routeLabel(item.href, t, item.name)}</Link>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* The fleet's numbers once, as groups of facts; every count links to the list it counts.
+          First "is my fleet safe and current?" (threats, updates), then nodes and jobs. */}
+      <Section title={t("dashboard.fleetTitle")} icon={Monitor}>
+        <div className="grid gap-x-10 gap-y-9 md:grid-cols-2 2xl:grid-cols-4">
+          <LinkGroup title={t("dashboard.criticalThreats")} icon={ShieldAlert} href="/vulnerabilities" linkText={t("dashboard.showVulnerabilities")}
+            rows={[
+              [t("dashboard.critical"), summary?.vulnerabilities?.critical || 0, "/vulnerabilities?tab=nodes&severity=critical", "bad"],
+              [t("dashboard.highRisk"), summary?.vulnerabilities?.high || 0, "/vulnerabilities?tab=nodes&severity=high", "warn"],
+            ]}
+            footer={<VulnerabilitySummaryFreshness asOf={summary?.vulnerabilities?.as_of} scanCompletedAt={summary?.vulnerabilities?.scan_completed_at}
+              refreshing={summary?.vulnerabilities?.refreshing} pendingNodes={summary?.vulnerabilities?.pending_nodes} onRefreshed={fetchSummary} className="flex-wrap" />} />
+          {fleetUpdates && (
+            <LinkGroup title={t("dashboard.updates.title")} icon={Download} href="/patches/updates" linkText={t("dashboard.updates.show")}
+              rows={[
+                [t("dashboard.updates.current"), `${fleetUpdates.current} / ${fleetUpdates.nodes}`, "/patches/updates", undefined, t("dashboard.updates.currentHint")],
+                ...UPDATE_ROWS.filter(([key, , always]) => always || fleetUpdates[key] > 0).map(([key]): GroupRow =>
+                  [t(`dashboard.updates.${key}`), fleetUpdates[key], `/patches/updates?${key}=1`, key === "security" || key === "failed" ? "bad" : key === "stale" ? undefined : "warn"]),
+              ]}
+              footer={<span>{t("dashboard.updates.asOf", { time: formatTime(fleetUpdates.as_of) })}</span>} />
+          )}
+          <LinkGroup title={t("dashboard.fleetStatus")} icon={Monitor} href="/nodes" linkText={t("dashboard.showNodes")}
+            rows={[
+              [t("dashboard.nodesTotal"), summary?.counts.total || 0, "/nodes"],
+              [t("common.online"), summary?.counts.online || 0, "/nodes?status=online", "good"],
+              ...((summary?.counts.away ?? 0) > 0 ? [[t("nodeDetail.away"), summary?.counts.away || 0, "/nodes?status=away", "warn"] as GroupRow] : []),
+              [t("common.offline"), summary?.counts.offline || 0, "/nodes?status=offline"],
+            ]} />
+          <LinkGroup title={t("dashboard.jobs24h")} icon={Briefcase} href="/jobs?range=24h" linkText={t("dashboard.showJobs")}
+            rows={[
+              [t("common.success"), jobCounts?.success ?? 0, "/jobs?status=success&range=24h", "good"],
+              [t("dashboard.failed"), jobCounts?.failed ?? 0, "/jobs?status=failed&range=24h", "bad"],
+              ...((jobCounts?.running ?? 0) > 0 ? [[t("dashboard.running"), jobCounts?.running ?? 0, "/jobs?status=running", "warn"] as GroupRow] : []),
+            ]} />
+        </div>
+      </Section>
+
+      {/* Performance: the fleet's current load and the busiest nodes */}
+      <Section title={t("dashboard.fleetPerformance")} icon={TrendingUp}
+        action={<Link href="/performance" className={CARD_LINK}>{t("dashboard.detailedAnalytics")}</Link>}>
+        {sparks.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{t("dashboard.noPerformanceData")} - {t("dashboard.checkAgents")}</p>
+        ) : (
+          <div className="space-y-6">
+            <div className="grid gap-x-10 gap-y-4 sm:grid-cols-3">
+              {sparks.map(([key, label, color]) => (
+                <div key={key} className="min-w-0">
+                  <div className="mb-1 flex items-baseline justify-between text-sm">
+                    <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</span>
+                    <span className="tabular-nums font-medium">{timeseries?.current?.[key]?.toFixed(0) || 0}%</span>
+                  </div>
+                  <div className="h-10 border-b">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <AreaChart data={timeseries!.timeseries} margin={{ top: 0, right: 0, left: 0, bottom: 0 }}>
+                        <Area type="monotone" dataKey={key} stroke={color} fill={color} fillOpacity={0.15} strokeWidth={1.5} dot={false} isAnimationActive={false} />
+                      </AreaChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+              ))}
+            </div>
+            {perfNodes.length > 0 && (
+              <div>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>{t("dashboard.nodeColumn")}</TableHead>
+                      <TableHead className="text-right">CPU</TableHead>{/* i18n-ignore */}
+                      <TableHead className="text-right">RAM</TableHead>{/* i18n-ignore */}
+                      <TableHead className="text-right">{t("dashboard.disk")}</TableHead>
+                      <TableHead>{t("common.status")}</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {(showAllPerf ? perfNodes : perfNodes.slice(0, PERF_ROWS)).map((node) => {
+                      const cpu = node.cpuPercent || 0, ram = node.ramPercent || 0, disk = node.diskPercent || 0;
+                      const worst = worstMetric({ cpu, ram, disk });
+                      const why = worst.level === "ok" ? undefined : t("dashboard.perfWhy", {
+                        metric: t(`dashboard.perfMetric.${worst.metric}`), value: Math.round(worst.value),
+                        threshold: worst.level === "crit" ? CRIT_PERCENT : WARN_PERCENT,
+                      });
+                      const pct = (v: number) => <span className={v >= CRIT_PERCENT ? "text-red-600 dark:text-red-500" : v >= WARN_PERCENT ? "text-amber-600 dark:text-amber-500" : ""}>{Math.round(v)}%</span>;
+                      return (
+                        <TableRow key={node.nodeId}>
+                          <TableCell><Link href={performanceHref(node.nodeId, worst)} className="text-primary hover:underline" title={why}>{node.hostname}</Link></TableCell>
+                          <TableCell className="text-right tabular-nums">{pct(cpu)}</TableCell>
+                          <TableCell className="text-right tabular-nums">{pct(ram)}</TableCell>
+                          <TableCell className="text-right tabular-nums">{pct(disk)}</TableCell>
+                          <TableCell title={why}>
+                            {worst.level === "crit" ? <StateText tone="bad">{t("dashboard.critical")}</StateText>
+                              : worst.level === "warn" ? <StateText tone="warn">{t("common.warning")}</StateText>
+                              : <span className="text-muted-foreground">{t("dashboard.healthy")}</span>}
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+                {perfNodes.length > PERF_ROWS && (
+                  <button type="button" onClick={() => setShowAllPerf((v) => !v)} className="mt-2 text-sm text-primary hover:underline">
+                    {showAllPerf ? t("dashboard.showLess") : t("dashboard.showAllCount", { count: perfNodes.length })}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </Section>
+
+      {/* Activity and the server itself */}
+      <Section title={t("dashboard.activityTitle")} icon={Activity}>
+        <div className="grid gap-x-10 gap-y-9 xl:grid-cols-2">
+          <div className="min-w-0">
+            <GroupHeading title={t("dashboard.fleetIncidents")} icon={AlertCircle} href="/alerts" linkText={t("dashboard.incidentLog")} />
+            {recentAlerts.length === 0 ? (
+              <p className="border-t py-1.5 text-sm text-muted-foreground">{t("dashboard.noIncidents")}</p>
+            ) : (
+              <ul className="border-t text-sm">
+                {recentAlerts.slice(0, 5).map((alert: any) => (
+                  <li key={alert.id} className="flex items-center justify-between gap-3 border-b py-1.5">
+                    <span className={`truncate ${alert.event_type === "node_offline" || alert.event_type === "job_failed" ? "text-red-600 dark:text-red-500" : alert.event_type === "node_online" ? "text-green-600 dark:text-green-500" : ""}`}>
+                      {alert.message || alert.event_type}
+                    </span>
+                    <span className="shrink-0 tabular-nums text-muted-foreground">{formatTime(alert.sent_at, { hour: "2-digit", minute: "2-digit" })}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <div className="space-y-9">
+            <LinkGroup title={t("dashboard.securityEvents")} icon={Shield} href="/events?source=security" linkText={t("dashboard.details")}
+              rows={eventTotal === 0 ? [[t("dashboard.last7days"), t("dashboard.noEvents")]] : [
+                [t("dashboard.last7days"), formatNumber(eventTotal)],
+                ...Object.keys(eventKinds).filter((k) => eventGroups[k]).map((k): GroupRow => [eventKinds[k], formatNumber(eventGroups[k])]),
+              ]} />
+            <div className="grid gap-x-10 gap-y-9 sm:grid-cols-2">
+              <LinkGroup title={t("dashboard.infrastructureHealth")} icon={Activity}
+                rows={[
+                  ["Core API", systemHealth?.status === "ok" ? t("common.online") : (systemHealth?.status || t("common.offline")), undefined, systemHealth ? (systemHealth.status === "ok" ? "good" : "bad") : undefined],
+                  [t("dashboard.database"), systemHealth?.database === "connected" ? t("common.online") : t("common.error"), undefined, systemHealth ? (systemHealth.database === "connected" ? "good" : "bad") : undefined],
+                ]} />
+              <LinkGroup title={t("dashboard.sqlLifecycle")} icon={Database} href="/sql" linkText={t("dashboard.manage")}
+                rows={sqlCatalog && sqlCatalog.total > 0 ? [
+                  [t("dashboard.syncableCus"), String(sqlCatalog.total)],
+                  ...sqlCatalog.versions.slice(0, 3).map((v): GroupRow => [v.version, `CU${v.latestCu}`]),
+                ] : [[t("dashboard.syncableCus"), t("dashboard.noCus")]]} />
+            </div>
+          </div>
+        </div>
+      </Section>
+    </div>
+    </RoleDashboard>
+    </div>
+    )
+  );
+}
+
+/** label, value, link to what it counts, tone of the value, hover text */
+type GroupRow = [label: string, value: number | string, href?: string, tone?: "good" | "bad" | "warn", hint?: string];
+
+const TONE: Record<string, string> = {
+  good: "text-green-600 dark:text-green-500", bad: "text-red-600 dark:text-red-500", warn: "text-amber-600 dark:text-amber-500",
+};
+
+/** A group's title with an optional link on the right ("Show updates →") */
+function GroupHeading({ title, icon: Icon, href, linkText }: { title: string; icon: LucideIcon; href?: string; linkText?: string }) {
+  return (
+    <div className="mb-1.5 flex items-center justify-between gap-3">
+      <h3 className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+        <Icon className="h-3.5 w-3.5" aria-hidden="true" />{title}
+      </h3>
+      {href && linkText && <Link href={href} className={CARD_LINK}>{linkText}</Link>}
+    </div>
+  );
+}
+
+/** A group of counts, each row a link to the list it counts (a count of 0 is grey, not coloured) */
+function LinkGroup({ title, icon, href, linkText, rows, footer }: {
+  title: string; icon: LucideIcon; href?: string; linkText?: string; rows: GroupRow[]; footer?: React.ReactNode;
+}) {
+  return (
+    <div className="min-w-0">
+      <GroupHeading title={title} icon={icon} href={href} linkText={linkText} />
+      <dl className="border-t text-sm">
+        {rows.map(([label, value, rowHref, tone, hint]) => {
+          const zero = value === 0;
+          const content = (
+            <>
+              <dt className="truncate text-muted-foreground" title={hint}>{label}</dt>
+              <dd data-count className={`tabular-nums font-medium ${zero ? "text-muted-foreground" : tone ? TONE[tone] : ""}`}>{typeof value === "number" ? formatNumber(value) : value}</dd>
+            </>
+          );
+          const cls = "grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 border-b py-1.5";
+          return rowHref
+            ? <Link key={label} href={rowHref} className={`${cls} hover:bg-muted/40`}>{content}</Link>
+            : <div key={label} className={cls}>{content}</div>;
+        })}
+      </dl>
+      {footer && <div className="mt-1.5 text-xs text-muted-foreground">{footer}</div>}
     </div>
   );
 }

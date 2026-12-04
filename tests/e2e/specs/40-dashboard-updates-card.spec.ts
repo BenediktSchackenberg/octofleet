@@ -17,7 +17,7 @@ test('Dashboard: Updates card and Critical threats rows link to the filtered pag
   await expect(page.getByRole('link', { name: 'Show updates →' })).toHaveAttribute('href', '/patches/updates');
   const pending = page.locator('a[href="/patches/updates?pending=1"]');
   await expect(pending).toContainText('Pending updates');
-  await expect(pending.locator('span.font-bold')).toHaveText(String(summary.pending));
+  await expect(pending.locator('[data-count]')).toHaveText(String(summary.pending));
   await expect(page.locator('a[href="/patches/updates?security=1"]')).toContainText('Security updates');
   await expect(page.locator('a[href="/patches/updates?reboot=1"]')).toContainText('Reboot needed');
 

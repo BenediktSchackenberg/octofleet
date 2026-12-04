@@ -5,7 +5,13 @@ import Link from "next/link";
 import { apiClient } from "@/lib/api-client";
 import { hwText } from "@/lib/hardware";
 import { useI18n } from "@/lib/i18n-context";
-import { AlertTriangle, CircleAlert, CircleCheck, CircleHelp, CircleX, HardDrive, Info, Monitor, Server } from "lucide-react";
+import { AlertTriangle, CircleAlert, CircleX, HardDrive, Info, Server } from "lucide-react";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { FactGroup, FactGroups, Section, StateText } from "@/components/ui/facts";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+
+/** Issues shown at once; the rest open below */
+const ISSUES_SHOWN = 10;
 
 interface FleetHardware {
   nodeCount: number;
@@ -86,20 +92,19 @@ function deviceLabel(deviceId: string | null | undefined, t: (key: string, vars?
   return deviceId.replace(/^\/dev\//, "");
 }
 
-const HEALTH_STYLE: Record<Health, string> = {
-  healthy: "bg-green-500/20 text-green-400",
-  warning: "bg-yellow-500/20 text-yellow-400",
-  unhealthy: "bg-red-500/20 text-red-400",
-  virtual: "bg-sky-500/15 text-sky-300",
-  unknown: "bg-zinc-500/20 text-zinc-400",
+// States as coloured text (style guide: quiet by default, colour carries state)
+const HEALTH_TEXT: Record<Health, string> = {
+  healthy: "text-green-600 dark:text-green-500",
+  warning: "text-amber-600 dark:text-amber-500",
+  unhealthy: "text-red-600 dark:text-red-500",
+  virtual: "text-muted-foreground",
+  unknown: "text-muted-foreground",
 };
 
-const ICON = "inline h-4 w-4 align-[-2px]";
+// A disk with a problem: its line in the host row takes the colour of its status
+const PROBLEM_TEXT: Partial<Record<Health, string>> = { warning: HEALTH_TEXT.warning, unhealthy: HEALTH_TEXT.unhealthy };
 
 // A host's status is its worst disk's: a problem first, then what cannot be judged, then fine
-// A disk with a problem: its line in the host row takes the colour of its status
-const PROBLEM_TEXT: Partial<Record<Health, string>> = { warning: "text-yellow-300", unhealthy: "text-red-400" };
-
 const HEALTH_RANK: Record<Health, number> = { unhealthy: 4, warning: 3, unknown: 2, virtual: 1, healthy: 0 };
 
 type FleetDisk = FleetHardware["physicalDisks"][number];
@@ -153,191 +158,149 @@ export default function FleetHardwarePage() {
     fetchData();
   }, []);
 
-  if (loading) {
+  if (loading || error || !data) {
     return (
-      <main className="min-h-screen bg-zinc-950 text-zinc-100 p-8">
-        <div className="max-w-7xl mx-auto">
-          <p className="text-zinc-400">{t("hardwareFleet.loading")}</p>
-        </div>
-      </main>
+      <div className="p-6">
+        <PageHeader title={t("hardwareFleet.title")} />
+        {loading ? <p className="text-sm text-muted-foreground">{t("hardwareFleet.loading")}</p>
+          : error ? <p role="alert" className="text-sm text-red-500">{error}</p>
+          : <p className="text-sm text-muted-foreground">{t("hardwareFleet.noData")}</p>}
+      </div>
     );
   }
 
-  if (error) {
-    return (
-      <main className="min-h-screen bg-zinc-950 text-zinc-100 p-8">
-        <div className="max-w-7xl mx-auto">
-          <p className="text-red-400">{error}</p>
-        </div>
-      </main>
-    );
-  }
-
-  if (!data) {
-    return (
-      <main className="min-h-screen bg-zinc-950 text-zinc-100 p-8">
-        <div className="max-w-7xl mx-auto">
-          <p className="text-zinc-400">{t("hardwareFleet.noData")}</p>
-        </div>
-      </main>
-    );
-  }
-
-  // Safe access
-  const storage = data.storage || { totalTB: 0, usedTB: 0, usedPercent: 0 };
+  const storage = data.storage || { totalTB: 0, usedTB: 0, freeTB: 0, usedPercent: 0 };
   const pdh = { virtual: 0, ...(data.physicalDiskHealth || { healthy: 0, warning: 0, unhealthy: 0, unknown: 0 }) };
   const dt = { virtual: 0, ...(data.diskTypes || { ssd: 0, hdd: 0, unknown: 0 }) };
   const cpuTypes = data.cpuTypes || [];
   const physicalDisks = data.physicalDisks || [];
   const hosts = disksByHost(physicalDisks);
   const issues = data.issues || [];
+  const usedTone = storage.usedPercent > 80 ? "bad" : storage.usedPercent > 60 ? "warn" : undefined;
+  const count = (n: number, tone?: "good" | "bad" | "warn") => n > 0 ? <StateText tone={tone}>{n}</StateText> : <span className="text-muted-foreground">0</span>;
+
+  const issueRow = (issue: FleetIssue, i: number) => (
+    <TableRow key={i}>
+      <TableCell className="w-6 pr-0">
+        {issue.severity === "critical"
+          ? <CircleX className="h-4 w-4 text-red-500" aria-label={t("hardwareFleet.severity.critical")} />
+          : issue.severity === "info"
+            ? <Info className="h-4 w-4 text-sky-500" aria-label={t("hardwareFleet.severity.info")} />
+            : <CircleAlert className="h-4 w-4 text-amber-500" aria-label={t("hardwareFleet.severity.warning")} />}
+      </TableCell>
+      <TableCell><Link href={`/nodes/${issue.nodeId}#hardware`} className="text-primary hover:underline">{issue.hostname}</Link></TableCell>
+      <TableCell className="whitespace-normal">{issueText(t, issue)}</TableCell>
+    </TableRow>
+  );
 
   return (
-    <main className="min-h-screen bg-zinc-950 text-zinc-100 p-8">
-      <div className="max-w-7xl mx-auto">
-<h1 className="text-3xl font-bold mb-2 flex items-center gap-3"><Server className="h-7 w-7 text-zinc-400" aria-hidden="true" />{t("hardwareFleet.title")}</h1>
-        <p className="text-zinc-400 mb-6">{t("hardwareFleet.nodesRecorded", { count: data.nodeCount })}</p>
+    <div className="p-6 space-y-10">
+      <PageHeader title={t("hardwareFleet.title")} description={t("hardwareFleet.nodesRecorded", { count: data.nodeCount })} />
 
-        {/* Issues Banner */}
-        {issues.length > 0 && (
-          <div className="mb-6 p-4 bg-yellow-500/10 border border-yellow-500 rounded-lg">
-            <h3 className="text-yellow-400 font-semibold mb-2 flex items-center gap-2"><AlertTriangle className="h-4 w-4" aria-hidden="true" />{t("hardwareFleet.issues", { count: issues.length })}</h3>
-            <div className="space-y-2">
-              {issues.slice(0, 5).map((issue, i) => (
-                <div key={i} className="flex items-center gap-2 text-sm">
-                  {issue.severity === "critical"
-                    ? <CircleX className="h-4 w-4 text-red-400 shrink-0" aria-hidden="true" />
-                    : issue.severity === "info"
-                      ? <Info className="h-4 w-4 text-sky-400 shrink-0" aria-hidden="true" />
-                      : <CircleAlert className="h-4 w-4 text-yellow-400 shrink-0" aria-hidden="true" />}
-                  <Link href={`/nodes/${issue.nodeId}`} className="text-blue-400 hover:underline">
-                    {issue.hostname}
-                  </Link>
-                  <span className="text-zinc-400">{issueText(t, issue)}</span>
-                </div>
-              ))}
-            </div>
+      {/* The fleet's numbers once, as groups of facts */}
+      <Section title={t("hardwareFleet.summaryTitle")} icon={Server}>
+        <FactGroups>
+          <div className="space-y-9">
+            <FactGroup title={t("hardwareFleet.totalStorage")} items={[
+              [t("hardwareFleet.capacity"), `${storage.totalTB?.toFixed(1) || 0} TB`],
+              [t("hardwareFleet.usedLabel"), <StateText key="u" tone={usedTone}>{`${storage.usedTB?.toFixed(1) || 0} TB (${storage.usedPercent || 0}%)`}</StateText>],
+            ]} />
+            <FactGroup title={t("hardwareFleet.cpuTypes")} items={cpuTypes.length
+              ? cpuTypes.map((cpu): [string, React.ReactNode] => [cpu.name, t("hardwareFleet.cpuCount", { count: cpu.count })])
+              : [[t("hardwareFleet.noCpus"), "-"]]} />
           </div>
+          <div className="space-y-9">
+            <FactGroup title={t("hardwareFleet.physicalDisks")} items={[
+              [t("hardwareFleet.health.healthy"), count(pdh.healthy, "good")],
+              [t("hardwareFleet.health.warning"), count(pdh.warning, "warn")],
+              [t("hardwareFleet.health.unhealthy"), count(pdh.unhealthy, "bad")],
+              [t("hardwareFleet.health.virtual"), pdh.virtual > 0 ? <span title={t("hardwareFleet.health.virtualHint")}>{pdh.virtual}</span> : null, t("hardwareFleet.health.virtualHint")],
+              [t("hardwareFleet.health.unknown"), pdh.unknown > 0 ? String(pdh.unknown) : null],
+            ]} />
+            {/* how many disks of each kind */}
+            <FactGroup title={t("hardwareFleet.diskTypes")} items={[
+              ["SSD", String(dt.ssd)],
+              ["HDD", String(dt.hdd)],
+              [t("hardwareFleet.virtual"), dt.virtual > 0 ? String(dt.virtual) : null],
+              [t("hardwareFleet.unknownType"), dt.unknown > 0 ? String(dt.unknown) : null],
+            ]} />
+          </div>
+        </FactGroups>
+      </Section>
+
+      {issues.length > 0 && (
+        <Section title={t("hardwareFleet.issues", { count: issues.length })} icon={AlertTriangle}>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="w-6 pr-0"><span className="sr-only">{t("hardwareFleet.status")}</span></TableHead>
+                <TableHead>{t("hardwareFleet.host")}</TableHead>
+                <TableHead>{t("hardwareFleet.issueColumn")}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>{issues.slice(0, ISSUES_SHOWN).map(issueRow)}</TableBody>
+          </Table>
+          {issues.length > ISSUES_SHOWN && (
+            <details className="mt-2">
+              <summary className="cursor-pointer text-sm text-muted-foreground">{t("hardwareFleet.moreIssues", { count: issues.length - ISSUES_SHOWN })}</summary>
+              <Table><TableBody>{issues.slice(ISSUES_SHOWN).map(issueRow)}</TableBody></Table>
+            </details>
+          )}
+        </Section>
+      )}
+
+      <Section title={t("hardwareFleet.physicalDisksByHost", { count: physicalDisks.length, hosts: hosts.length })} icon={HardDrive}>
+        {physicalDisks.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{t("hardwareFleet.noDisks")}</p>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t("hardwareFleet.host")}</TableHead>
+                <TableHead>{t("hardwareFleet.physicalDisks")}</TableHead>
+                <TableHead className="text-right">{t("hardwareFleet.size")}</TableHead>
+                <TableHead>{t("hardwareFleet.type")}</TableHead>
+                <TableHead>{t("hardwareFleet.status")}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {hosts.map((host) => {
+                const types = [...new Set(host.disks.map((d) => diskType(d, t)))];
+                const mixed = host.disks.some((d) => d.state !== host.worst);
+                return (
+                  <TableRow key={host.nodeId} className="align-top">
+                    <TableCell>
+                      <Link href={`/nodes/${host.nodeId}#hardware`} className="text-primary hover:underline">{host.hostname}</Link>
+                    </TableCell>
+                    <TableCell className="whitespace-normal">
+                      <ul className="space-y-0.5">
+                        {host.disks.map((disk, i) => (
+                          <li key={i} className={PROBLEM_TEXT[disk.state] ?? ""}>
+                            <span className="font-medium" title={disk.deviceId ?? undefined}>{deviceLabel(disk.deviceId, t) ?? "-"}</span>
+                            <span className="text-muted-foreground"> · </span>{disk.model}
+                            <span className="text-muted-foreground tabular-nums"> · {disk.sizeGB?.toFixed(0)} GB</span>
+                            {mixed && disk.state !== "healthy" && disk.state !== "virtual" && (
+                              <span className={`ml-2 text-xs ${HEALTH_TEXT[disk.state]}`}>{t(`hardwareFleet.health.${disk.state}`)}</span>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">{host.totalGB.toFixed(0)} GB</TableCell>
+                    <TableCell>{types.join(", ")}</TableCell>
+                    <TableCell>
+                      <span className={HEALTH_TEXT[host.worst]} data-health={host.worst}
+                        title={host.worst === "virtual" ? t("hardwareFleet.health.virtualHint") : undefined}>
+                        {t(`hardwareFleet.health.${host.worst}`)}
+                      </span>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
         )}
-
-        {/* Stats Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-          {/* Storage */}
-          <div className="bg-zinc-900 border border-zinc-800 rounded-lg p-4">
-            <h3 className="text-zinc-400 text-sm">{t("hardwareFleet.totalStorage")}</h3>
-            <p className="text-2xl font-bold">{storage.totalTB?.toFixed(1) || 0} TB</p>
-            <div className="mt-2 h-2 bg-zinc-800 rounded-full overflow-hidden">
-              <div 
-                className={`h-full ${storage.usedPercent > 80 ? 'bg-red-500' : storage.usedPercent > 60 ? 'bg-yellow-500' : 'bg-green-500'}`}
-                style={{ width: `${storage.usedPercent || 0}%` }}
-              />
-            </div>
-            <p className="text-xs text-zinc-500 mt-1">{t("hardwareFleet.used", { used: storage.usedTB?.toFixed(1) || 0, percent: storage.usedPercent || 0 })}</p>
-          </div>
-
-          {/* Physical Disk Health */}
-          <div className="bg-zinc-900 border border-zinc-800 rounded-lg p-4">
-            <h3 className="text-zinc-400 text-sm">{t("hardwareFleet.physicalDisks")}</h3>
-            <p className="text-2xl font-bold flex items-center gap-2">
-              {pdh.unhealthy > 0 ? <CircleX className="h-6 w-6 text-red-400" aria-hidden="true" />
-                : pdh.warning > 0 ? <CircleAlert className="h-6 w-6 text-yellow-400" aria-hidden="true" />
-                : pdh.unknown > 0 ? <CircleHelp className="h-6 w-6" aria-hidden="true" />
-                : <CircleCheck className="h-6 w-6 text-green-400" aria-hidden="true" />}
-              {pdh.healthy + pdh.warning + pdh.unhealthy + pdh.virtual + pdh.unknown}
-            </p>
-            <div className="text-xs text-zinc-500 mt-2 space-y-1">
-              <div><CircleCheck className={`${ICON} text-green-400`} aria-hidden="true" /> {pdh.healthy} {t("hardwareFleet.health.healthy")}</div>
-              <div><CircleAlert className={`${ICON} text-yellow-400`} aria-hidden="true" /> {pdh.warning} {t("hardwareFleet.health.warning")}</div>
-              <div><CircleX className={`${ICON} text-red-400`} aria-hidden="true" /> {pdh.unhealthy} {t("hardwareFleet.health.unhealthy")}</div>
-              {pdh.virtual > 0 && <div title={t("hardwareFleet.health.virtualHint")}><Monitor className={`${ICON} text-sky-300`} aria-hidden="true" /> {pdh.virtual} {t("hardwareFleet.health.virtual")}</div>}
-              {pdh.unknown > 0 && <div><CircleHelp className={ICON} aria-hidden="true" /> {pdh.unknown} {t("hardwareFleet.health.unknown")}</div>}
-            </div>
-          </div>
-
-          {/* Disk Types */}
-          <div className="bg-zinc-900 border border-zinc-800 rounded-lg p-4">
-            <h3 className="text-zinc-400 text-sm">{t("hardwareFleet.diskTypes")}</h3>
-            {/* how many kinds of disk (like CPU types), not how many disks - that is the Disks card */}
-            <p className="text-2xl font-bold">{[dt.ssd, dt.hdd, dt.virtual, dt.unknown].filter((n) => n > 0).length}</p>
-            <div className="text-xs text-zinc-500 mt-2 space-y-1">
-              <div><HardDrive className={ICON} aria-hidden="true" /> {dt.ssd} SSD</div>{/* i18n-ignore */}
-              <div><HardDrive className={ICON} aria-hidden="true" /> {dt.hdd} HDD</div>{/* i18n-ignore */}
-              {dt.virtual > 0 && <div><Monitor className={ICON} aria-hidden="true" /> {dt.virtual} {t("hardwareFleet.virtual")}</div>}
-              {dt.unknown > 0 && <div><CircleHelp className={ICON} aria-hidden="true" /> {dt.unknown} {t("hardwareFleet.unknownType")}</div>}
-            </div>
-          </div>
-
-          {/* CPU Types */}
-          <div className="bg-zinc-900 border border-zinc-800 rounded-lg p-4">
-            <h3 className="text-zinc-400 text-sm">{t("hardwareFleet.cpuTypes")}</h3>
-            <p className="text-2xl font-bold">{cpuTypes.length}</p>
-            <div className="text-xs text-zinc-500 mt-2 space-y-1 max-h-20 overflow-y-auto">
-              {cpuTypes.slice(0, 3).map((cpu, i) => (
-                <div key={i} className="truncate">{cpu.count}x {cpu.name}</div>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {/* Physical Disks Table */}
-        {physicalDisks.length > 0 && (
-          <div className="bg-zinc-900 border border-zinc-800 rounded-lg overflow-hidden">
-            <div className="p-4 border-b border-zinc-800">
-              <h3 className="font-semibold flex items-center gap-2"><HardDrive className="h-4 w-4 text-zinc-400" aria-hidden="true" />{t("hardwareFleet.physicalDisksByHost", { count: physicalDisks.length, hosts: hosts.length })}</h3>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead className="bg-zinc-800/50">
-                  <tr className="text-left text-sm text-zinc-400">
-                    <th className="p-3">{t("hardwareFleet.host")}</th>
-                    <th className="p-3">{t("hardwareFleet.physicalDisks")}</th>
-                    <th className="p-3 text-right">{t("hardwareFleet.size")}</th>
-                    <th className="p-3">{t("hardwareFleet.type")}</th>
-                    <th className="p-3">{t("hardwareFleet.status")}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-zinc-800">
-                  {hosts.map((host) => {
-                    const types = [...new Set(host.disks.map((d) => diskType(d, t)))];
-                    const mixed = host.disks.some((d) => d.state !== host.worst);
-                    return (
-                    <tr key={host.nodeId} className="hover:bg-zinc-800/30 align-top">
-                      <td className="p-3">
-                        <Link href={`/nodes/${host.nodeId}#hardware`} className="text-blue-400 hover:underline">
-                          {host.hostname}
-                        </Link>
-                      </td>
-                      <td className="p-3 text-sm text-zinc-300">
-                        <ul className="space-y-0.5">
-                          {host.disks.map((disk, i) => (
-                            <li key={i} className={PROBLEM_TEXT[disk.state] ?? ""}>
-                              <span className="font-medium" title={disk.deviceId ?? undefined}>{deviceLabel(disk.deviceId, t) ?? "–"}</span>
-                              <span className="text-zinc-500"> · </span>{disk.model}
-                              <span className="text-zinc-500 tabular-nums"> · {disk.sizeGB?.toFixed(0)} GB</span>
-                              {mixed && disk.state !== "healthy" && disk.state !== "virtual" && (
-                                <span className={`ml-2 px-1.5 rounded text-xs ${HEALTH_STYLE[disk.state]}`}>{t(`hardwareFleet.health.${disk.state}`)}</span>
-                              )}
-                            </li>
-                          ))}
-                        </ul>
-                      </td>
-                      <td className="p-3 text-sm whitespace-nowrap text-right tabular-nums">{host.totalGB.toFixed(0)} GB</td>
-                      <td className="p-3 text-sm">{types.join(", ")}</td>
-                      <td className="p-3">
-                        <span className={`px-2 py-1 rounded text-xs whitespace-nowrap ${HEALTH_STYLE[host.worst]}`}
-                          title={host.worst === "virtual" ? t("hardwareFleet.health.virtualHint") : undefined}>
-                          {t(`hardwareFleet.health.${host.worst}`)}
-                        </span>
-                      </td>
-                    </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-      </div>
-    </main>
+      </Section>
+    </div>
   );
 }

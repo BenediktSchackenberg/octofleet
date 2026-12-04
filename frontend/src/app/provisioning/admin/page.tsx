@@ -1,6 +1,7 @@
 "use client";
 import { useTabParam } from "@/hooks/useTabParam";
 import { apiClient } from "@/lib/api-client";
+import { useI18n } from "@/lib/i18n-context";
 
 import { useState, useEffect } from "react";
 import {
@@ -271,6 +272,7 @@ function ImageModal({
 // Main Admin Page
 // ============================================
 export default function ProvisioningAdminPage() {
+  const { t } = useI18n();
   const [activeTab, setActiveTab] = useTabParam<"isos" | "images" | "templates" | "nfs">("isos", ["isos", "images", "templates", "nfs"]);
   const [images, setImages] = useState<ProvisioningImage[]>([]);
   const [templates, setTemplates] = useState<ProvisioningTemplate[]>([]);
@@ -572,6 +574,11 @@ export default function ProvisioningAdminPage() {
             {isLoading ? (
               <div className="flex justify-center py-12">
                 <Loader2 className="h-8 w-8 animate-spin text-amber-500" />
+              </div>
+            ) : images.length === 0 ? (
+              <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-8 text-center" data-testid="images-empty">
+                <Monitor className="h-12 w-12 text-zinc-600 mx-auto mb-4" />
+                <p className="text-zinc-400">{t("provisioningAdminPage.noImages")}</p>
               </div>
             ) : (
               <div className="bg-zinc-900 border border-zinc-800 rounded-xl overflow-hidden">
