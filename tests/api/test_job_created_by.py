@@ -66,4 +66,3 @@ def test_the_request_cannot_name_another_creator(node, username, write_key):
     spoof = {"createdBy": "someone-else", "created_by": "someone-else"}
     assert created_by(create(ADMIN, node, **spoof)) == username
     assert created_by(create(write_key, node, **spoof)) == "api"
-
