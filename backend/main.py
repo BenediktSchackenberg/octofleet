@@ -327,7 +327,14 @@ async def lifespan(app: FastAPI):
     yield
     # Shutdown
     node_health_task.cancel()
-    await reports_shutdown()
+    try:
+        await node_health_task
+    except asyncio.CancelledError:
+        pass
+    try:
+        await reports_shutdown()
+    except Exception:
+        logging.getLogger(__name__).exception("Report scheduler did not stop cleanly")
     await shell_session_manager.stop()
     await screen_session_manager.stop()
     removal_task.cancel()

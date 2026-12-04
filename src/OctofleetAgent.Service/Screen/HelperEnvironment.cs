@@ -39,8 +39,12 @@ public static class HelperEnvironment
     }
 
     /// <summary>A Windows environment block of the variables: each ends with \0, the block with another \0.</summary>
-    public static string ToBlock(IEnumerable<string> variables) =>
-        string.Concat(variables.Where(v => !string.IsNullOrEmpty(v)).Select(v => v + "\0")) + "\0";
+    public static string ToBlock(IEnumerable<string> variables)
+    {
+        var entries = string.Concat(variables.Where(v => !string.IsNullOrEmpty(v))
+            .OrderBy(v => v, StringComparer.OrdinalIgnoreCase).Select(v => v + "\0"));
+        return entries.Length == 0 ? "\0\0" : entries + "\0";
+    }
 
     /// <summary>
     /// Which running helpers to use or stop for a viewer of <paramref name="activeSession"/>. Only a helper in

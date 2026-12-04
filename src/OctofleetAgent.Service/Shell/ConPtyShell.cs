@@ -96,12 +96,17 @@ public sealed class ConPtyShell : IShellProcess
             si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
             si.lpAttributeList = attributes;
 
-            var commandLine = new StringBuilder(string.IsNullOrEmpty(arguments) ? fileName : $"{fileName} {arguments}");
+            // CreateProcess with a null application name searches for the first command-line token.
+            // The agent runs as SYSTEM, so use a known Windows executable instead of a searched name.
+            var executable = fileName.Equals("cmd.exe", StringComparison.OrdinalIgnoreCase)
+                ? Path.Combine(Environment.SystemDirectory, "cmd.exe")
+                : Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
+            var commandLine = new StringBuilder(string.IsNullOrEmpty(arguments) ? $"\"{executable}\"" : $"\"{executable}\" {arguments}");
             // suspended until it is in the job, so nothing it starts can escape the job
-            if (!CreateProcessW(null, commandLine, IntPtr.Zero, IntPtr.Zero, false,
+            if (!CreateProcessW(executable, commandLine, IntPtr.Zero, IntPtr.Zero, false,
                     EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT, IntPtr.Zero,
                     workingDirectory, ref si, out pi))
-                throw new IOException($"CreateProcess {fileName} failed ({Marshal.GetLastWin32Error()})");
+                throw new IOException($"CreateProcess {executable} failed ({Marshal.GetLastWin32Error()})");
             if (!AssignProcessToJobObject(job, pi.hProcess))
             {
                 var error = Marshal.GetLastWin32Error();

@@ -28,7 +28,8 @@ Assert(block == "A=1\0B=äöü ß\0\0", "the block: each variable ends with \\0,
 Assert(HelperEnvironment.Parse(block).SequenceEqual(new[] { "A=1", "B=äöü ß" }), "parsing gives the variables back");
 Assert(HelperEnvironment.Parse("\0").Count == 0 && HelperEnvironment.Parse("").Count == 0, "an empty block has no variables");
 Assert(HelperEnvironment.Parse("A=1\0\0B=2\0\0").SequenceEqual(new[] { "A=1" }), "the first empty entry ends the block");
-Assert(HelperEnvironment.ToBlock(HelperEnvironment.ForUserSession(Array.Empty<string>())) == "\0", "no variables: a valid empty block");
+Assert(HelperEnvironment.ToBlock(HelperEnvironment.ForUserSession(Array.Empty<string>())) == "\0\0", "no variables: a valid empty block");
+Assert(HelperEnvironment.ToBlock(new[] { "Z=1", "A=2" }) == "A=2\0Z=1\0\0", "variables are sorted for CreateProcessAsUser");
 
 // the running helper: reuse the one in the active session, stop the others
 var (reuse, stop) = HelperEnvironment.ChooseHelper(2, new (int, int?)[] { (100, 0), (200, 2), (300, 3) });

@@ -321,7 +321,7 @@ async def screen_viewer_websocket(websocket: WebSocket, session_id: str):
         await websocket.send_json({"type": "closed", "reason": session.close_reason or "closed"})
         await websocket.close()
         return
-    
+
     session.viewer_ws = websocket
     logger.info(f"Viewer connected to screen session {session_id}, state={session.state}")
     

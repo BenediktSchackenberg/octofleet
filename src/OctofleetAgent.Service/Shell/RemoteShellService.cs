@@ -125,7 +125,7 @@ public class RemoteShellService : BackgroundService
         _isSessionActive = true;
         _sessionCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var sessionToken = _sessionCts.Token;
-        
+
         try
         {
             // Connect WebSocket to backend
@@ -205,7 +205,7 @@ public class RemoteShellService : BackgroundService
                 _logger.LogWarning("Pseudo console not available ({Message}) - starting the shell with redirected streams", ex.Message);
             }
         }
-        
+
         try
         {
             var shell = RedirectedShell.Start(fileName, args, workingDirectory);

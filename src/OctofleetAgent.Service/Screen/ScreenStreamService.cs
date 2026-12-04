@@ -321,26 +321,48 @@ public class ScreenStreamService : BackgroundService
 
         // Tell the helper to stop, but never wait long: a helper blocked on writing frames nobody reads
         // would block this write too. Closing the pipe stops it either way.
-        if (_ipcClient != null)
+        var ipcClient = _ipcClient;
+        _ipcClient = null;
+        if (ipcClient != null)
         {
-            if (!await ScreenSessionLink.WithinAsync(_ipcClient.StopCaptureAsync(), StopStepTimeout))
-                _logger.LogWarning("Screen helper did not take the stop in time - closing the pipe");
-            _ipcClient.Dispose();
-            _ipcClient = null;
+            try
+            {
+                if (!await ScreenSessionLink.WithinAsync(ipcClient.StopCaptureAsync(), StopStepTimeout))
+                    _logger.LogWarning("Screen helper did not take the stop in time - closing the pipe");
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning("Could not send the screen helper stop: {Message}", ex.Message);
+            }
+            finally
+            {
+                ipcClient.Dispose();
+            }
         }
 
         // Close the WebSocket; abort it when the close handshake does not finish in time
-        if (_webSocket != null)
+        var webSocket = _webSocket;
+        _webSocket = null;
+        if (webSocket != null)
         {
-            if (_webSocket.State == WebSocketState.Open)
+            try
             {
-                var close = _webSocket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "Streaming stopped", CancellationToken.None);
-                if (!await ScreenSessionLink.WithinAsync(close, StopStepTimeout))
-                    _logger.LogWarning("Screen WebSocket did not close in time - aborting it");
+                if (webSocket.State == WebSocketState.Open)
+                {
+                    var close = webSocket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "Streaming stopped", CancellationToken.None);
+                    if (!await ScreenSessionLink.WithinAsync(close, StopStepTimeout))
+                        _logger.LogWarning("Screen WebSocket did not close in time - aborting it");
+                }
             }
-            _webSocket.Abort();
-            _webSocket.Dispose();
-            _webSocket = null;
+            catch (Exception ex)
+            {
+                _logger.LogWarning("Could not close the screen WebSocket: {Message}", ex.Message);
+            }
+            finally
+            {
+                webSocket.Abort();
+                webSocket.Dispose();
+            }
         }
 
         // The helper ends with its session once the pipe is closed. Wait for it, so that the next session

@@ -42,9 +42,6 @@ export default function ScreenViewerPage() {
   const wsRef = useRef<WebSocket | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const frameTotalRef = useRef(0);  // frames drawn in this session; the stats read it once a second
-  // the socket's handlers outlive the render that made them: they read the state from refs
-  const statusRef = useRef(status);
-  statusRef.current = status;
   const stoppingRef = useRef(false);   // the user's own Stop: its close is no error
   const closedToldRef = useRef(false); // the server said why the session ended
   
@@ -98,10 +95,8 @@ export default function ScreenViewerPage() {
     ws.onclose = () => {
       // closed without a "closed" message (server restart, network): say so instead of waiting forever
       if (wsRef.current !== ws || stoppingRef.current || closedToldRef.current) return;
-      if (['connecting', 'pending', 'streaming'].includes(statusRef.current)) {
-        setStatus('closed');
-        setError(t("nodeTools.screenPage.connectionLost"));
-      }
+      setStatus('closed');
+      setError(t("nodeTools.screenPage.connectionLost"));
     };
   };
   
