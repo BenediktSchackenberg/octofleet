@@ -16,23 +16,17 @@ This guide covers installing and configuring the Octofleet agent on Windows and 
 
 ### Quick Install (One-liner)
 
-Run this in an **elevated PowerShell** (Run as Administrator):
-
-```powershell
-irm https://github.com/BenediktSchackenberg/octofleet/releases/latest/download/Install-OctofleetAgent.ps1 | iex
-```
-
-The installer will prompt you for the server URL and API key interactively.
+Open **Nodes → Add Device** in the Octofleet web UI, choose **Windows**, and copy its installation command. Run it in an **elevated PowerShell** (Run as Administrator). The command supplies your server URL and API key; keep it private. Running the public installer script alone does not prompt for these values.
 
 ### MSI (GPO, Intune, ConfigMgr)
 
 Each release also has `OctofleetAgent-vX.Y.Z.msi`: a Windows Installer package that shows up in *Programs and Features* and installs silently with the server URL and agent key as properties:
 
 ```powershell
-msiexec /i OctofleetAgent-v0.8.2.msi SERVER_URL=https://octofleet.example.com API_KEY=<agent key> /qn /l*v C:\Windows\Temp\octofleet-install.log
+msiexec /i OctofleetAgent-v0.9.4.msi SERVER_URL=https://octofleet.example.com API_KEY=<agent key> /qn /l*v C:\Windows\Temp\octofleet-install.log
 ```
 
-The MSI has no setup dialog: installed without `SERVER_URL` and `API_KEY` (a double-click) it writes no configuration and the agent connects to no server - always pass the properties. The 0.9.x MSIs (up to 0.9.2) fail with 1603 on a Windows without .NET 3.5 (Windows 11 and Server 2025 as delivered); see [installer/README.md](../installer/README.md) for the workaround.
+The MSI has no setup dialog: installed without `SERVER_URL` and `API_KEY` (a double-click) it writes no configuration and the agent connects to no server - always pass the properties. MSIs up to v0.9.2 also required .NET 3.5; v0.9.3 and later use the .NET Framework 4 custom-action runtime. See [installer/README.md](../installer/README.md).
 
 Optional: `DISPLAY_NAME`, `PUSH_INTERVAL` (minutes), `SCREEN_HELPER=0` (leaves out the screen helper, which is installed by default). Upgrades (install the new MSI), repair (`msiexec /fa`) and uninstall (`msiexec /x`) keep `C:\ProgramData\Octofleet\service-config.json`; properties passed to `msiexec` replace only their own values. The MSI installs over a script install without re-enrolment. An agent installed by the MSI does **not** update itself: deploy the new MSI. Properties, return codes and step-by-step examples for **Intune** (LOB or Win32 app with product code detection), **ConfigMgr** and **GPO** (transform with the properties): [installer/README.md](../installer/README.md).
 
@@ -272,16 +266,14 @@ sc.exe delete OctofleetNodeAgent
 
 ### Install
 
-```bash
-# Clone the repo (or download just the agent script)
-git clone https://github.com/BenediktSchackenberg/octofleet.git
-cd octofleet
+Use **Nodes → Add Device** in the web UI for a command containing your server URL and API key. To install manually, download the script first and run it with those values:
 
-# Copy the agent files
-sudo mkdir -p /opt/octofleet-agent
-sudo cp backend/agent.sh /opt/octofleet-agent/
-sudo chmod +x /opt/octofleet-agent/agent.sh
+```bash
+curl -fsSL https://raw.githubusercontent.com/BenediktSchackenberg/octofleet/main/linux-agent/install.sh -o ~/octofleet-install.sh
+sudo bash ~/octofleet-install.sh --api-url https://octofleet.example.com --api-key YOUR_API_KEY
 ```
+
+The script installs `linux-agent/agent.sh` as a systemd service. Replace the example URL and key; do not put a real key in shared command logs.
 
 ### Configuration
 

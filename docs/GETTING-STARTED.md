@@ -54,14 +54,9 @@ Nodes are the endpoints (servers, workstations) that Octofleet manages. You have
 
 ### Option A: Windows Agent
 
-Open PowerShell as Administrator and run:
+In Octofleet, open **Nodes → Add Device**, choose **Windows**, and copy the command for your server. Run it in PowerShell as Administrator. The generated command includes the server URL and API key; keep it private. The agent installs as a Windows service and starts sending inventory data automatically.
 
-```powershell
-iwr "https://raw.githubusercontent.com/BenediktSchackenberg/octofleet/main/Install-OctofleetAgent.ps1" -OutFile "$env:TEMP\install.ps1"
-& "$env:TEMP\install.ps1" -GatewayUrl "http://your-server:8080" -GatewayToken "your-api-key"
-```
-
-The agent installs as a Windows service and starts sending inventory data automatically.
+For GPO, Intune or ConfigMgr, use the signed MSI from the [latest release](https://github.com/BenediktSchackenberg/octofleet/releases/latest) and follow the [MSI deployment guide](../installer/README.md).
 
 ### Option B: Linux Agent
 
