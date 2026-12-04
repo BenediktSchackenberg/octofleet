@@ -30,6 +30,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDateTime } from "@/lib/format";
+import { SearchInput } from "@/components/ui/search-input";
 
 type TabKey = "dashboard" | "catalog" | "schedules" | "history";
 
@@ -309,7 +310,7 @@ export default function ReportsPage() {
             <div className="space-y-4">
               <div className="flex flex-wrap gap-2">
                 {CATEGORIES.map((c) => <Button key={c} variant={selectedCategory === c ? "default" : "outline"} onClick={() => setSelectedCategory(c)}>{c}</Button>)}
-                <Input className="max-w-sm" placeholder="Search report..." value={search} onChange={(e) => setSearch(e.target.value)} />
+                <SearchInput value={search} onChange={setSearch} label={t("common.search")} className="max-w-sm" testId="reports-search" />
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                 {filteredReports.map((r) => (
