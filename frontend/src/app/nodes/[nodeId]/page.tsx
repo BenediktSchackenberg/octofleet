@@ -245,7 +245,7 @@ function RemoteMenu({ nodeId, screenSupported }: { nodeId: string; screenSupport
         <div role="menu" className="absolute left-0 z-20 mt-1 min-w-40 rounded-md border bg-popover p-1 shadow-md">
           {items.map(({ href, Icon, label }) => href.endsWith("/screen") && !screenSupported ? (
             <div key={href} role="menuitem" aria-disabled="true" data-testid="remote-screen-unavailable"
-              className="flex max-w-64 cursor-not-allowed items-start gap-2 rounded px-2 py-1.5 text-sm text-muted-foreground">
+              className="flex w-72 cursor-not-allowed items-start gap-2 rounded px-2 py-1.5 text-sm text-muted-foreground">
               <Icon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <span>{label}<span className="block text-xs">{t("nodeDetail.screenUnavailableLinux")}</span></span>
             </div>
