@@ -1187,6 +1187,7 @@
     "backToDashboard": "← Volver al panel",
     "notFound": "Nodo no encontrado",
     "screen": "Pantalla",
+    "screenUnavailableLinux": "No disponible: el agente de Linux se ejecuta como servicio sin escritorio y no captura la pantalla.",
     "collectInventory": "Obtener inventario",
     "startJob": "Iniciar trabajo",
     "generateReport": "Generar informe",
@@ -2035,6 +2036,8 @@
       "noHistory": "No hay datos históricos"
     },
     "screenPage": {
+      "unavailableTitle": "La vista de pantalla no está disponible en este nodo",
+      "unavailableLinux": "El agente de Linux se ejecuta como servicio sin sesión de escritorio y no captura la pantalla. La vista de pantalla funciona en nodos Windows. Ejecuta comandos en este nodo en el Terminal.",
       "title": "Vista de pantalla: {node}",
       "frames": "{count} fotogramas",
       "clickStart": "Haga clic en \"Iniciar visualización\" para compartir la pantalla",

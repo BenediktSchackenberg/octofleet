@@ -1187,6 +1187,7 @@
     "backToDashboard": "← Back to the dashboard",
     "notFound": "Node not found",
     "screen": "Screen",
+    "screenUnavailableLinux": "Not available: the Linux agent runs as a service without a desktop and does not capture the screen.",
     "collectInventory": "Collect inventory",
     "startJob": "Start job",
     "generateReport": "Generate report",
@@ -2035,6 +2036,8 @@
       "noHistory": "No historical data available"
     },
     "screenPage": {
+      "unavailableTitle": "Screen viewing is not available on this node",
+      "unavailableLinux": "The Linux agent runs as a service without a desktop session and does not capture the screen. Screen viewing works on Windows nodes. Run commands on this node in the Terminal.",
       "title": "Screen view: {node}",
       "frames": "{count} frames",
       "clickStart": "Click \"Start viewing\" to begin screen sharing",

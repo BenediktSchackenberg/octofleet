@@ -68,3 +68,44 @@ def test_screen_session_by_uuid_goes_to_the_agent_id_and_is_audited(registered):
 def test_unknown_node_is_404(kind):
     r = requests.post(f"{API_URL}/api/v1/{kind}/start/no-such-node-{uuid.uuid4().hex[:8]}", headers=HEADERS, timeout=10)
     assert r.status_code == 404, r.text
+
+
+def _system_node(os_name, agent_version):
+    """A node registered through the system inventory with the given OS and agent version; its UUID."""
+    suffix = uuid.uuid4().hex[:8]
+    node = f"screen-cap-{suffix}"
+    os_info = {"agentVersion": agent_version}
+    if os_name:
+        os_info["name"] = os_name
+    r = requests.post(f"{API_URL}/api/v1/inventory/system", headers=HEADERS, timeout=30,
+                      json={"hostname": node, "nodeId": node, "os": os_info})
+    assert r.status_code == 200, r.text
+    r = requests.get(f"{API_URL}/api/v1/nodes/{node}", headers=HEADERS, timeout=10)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+@pytest.mark.parametrize("os_name, agent_version", [
+    ("Ubuntu 24.04.3 LTS", "0.5.48-linux"),
+    ("Rocky Linux 9.6 (Blue Onyx)", "0.5.48-linux"),
+    (None, "0.5.48-linux"),  # the agent version alone already says Linux
+])
+def test_screen_is_refused_for_a_linux_agent(os_name, agent_version):
+    node = _system_node(os_name, agent_version)
+    assert node["remote"] == {"screen": False}
+    r = requests.post(f"{API_URL}/api/v1/screen/start/{node['id']}", headers=HEADERS, timeout=10)
+    assert r.status_code == 409, r.text
+    detail = r.json()["detail"]
+    assert detail["reason"] == "linux_agent"
+    assert "Linux agent" in detail["message"]
+    # no session was left behind for the agent to poll
+    r = requests.get(f"{API_URL}/api/v1/screen/pending/{node['node_id']}", headers=HEADERS, timeout=10)
+    assert r.status_code == 200 and r.json()["pending"] is False, r.text
+
+
+def test_screen_is_offered_for_a_windows_agent():
+    node = _system_node("Microsoft Windows 11 Pro", "0.9.60")
+    assert node["remote"] == {"screen": True}
+    r = requests.post(f"{API_URL}/api/v1/screen/start/{node['id']}", headers=HEADERS, timeout=10)
+    assert r.status_code == 200, r.text
+    requests.delete(f"{API_URL}/api/v1/screen/session/{r.json()['session_id']}", headers=HEADERS, timeout=10)

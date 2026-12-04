@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The long-poll of linux-agent/agent.sh (#283): one request the server holds until there is work for
-# the node, instead of the terminal, screen and job polls. Tests the request and its answers, the
+# the node, instead of the terminal and job polls. Tests the request and its answers, the
 # fallback to the usual polls when the server has no long-poll (404), the spread reconnects after
 # errors, and the idle request rate. curl is a fake command answering from a list; sleep only records.
 set -u
@@ -65,10 +65,12 @@ answers '500 {"detail":"error"}'; once
 check "500: an error" [ "$RC" = 1 -a "$OUT" = "HTTP 500" ]
 answers; once
 check "server not reachable: an error" [ "$RC" = 1 -a "$OUT" = "HTTP 000" ]
+# No screen sessions on Linux, also with a capture tool installed (agents before 0.5.48 asked for
+# them when scrot & co. were found, then never sent a picture)
 SCREEN_CAPTURE_TOOL=scrot
-answers '200 {"wake":["screen"]}'; once
-check "with a screen capture tool: screen sessions too" [ "$OUT" = "screen" ]
-check "... and asked for" grep -q 'kinds=jobs,terminal,screen&' "$WORK/calls"
+answers '200 {"wake":["screen","jobs"]}'; once
+check "screen sessions are never taken, also with a capture tool installed" [ "$OUT" = "jobs" ]
+check "... nor asked for" grep -q 'kinds=jobs,terminal&' "$WORK/calls"
 SCREEN_CAPTURE_TOOL=""
 
 # 2. Reconnects after errors: spread, growing, capped
@@ -118,34 +120,29 @@ unset -f sleep
 
 # 4. Idle request rate and wake-up delay. The main loop: one round per second; the long-poll comes back
 # empty after the server's hold time (55 s minus up to 10 % jitter, as in agent_wait.hold_seconds)
-simulate_idle() {  # simulate_idle SECONDS SCREEN(0/1): prints the requests of an idle agent
+simulate_idle() {  # simulate_idle SECONDS: prints the requests of an idle agent
     local now job_every=$LONG_POLL_FALLBACK_INTERVAL idle_every=$LONG_POLL_FALLBACK_INTERVAL
-    local last_poll=$(( -RANDOM % 600 )) terminal_due=$(( RANDOM % 600 )) screen_due=$(( RANDOM % 600 )) wait_due=0
+    local last_poll=$(( -RANDOM % 600 )) terminal_due=$(( RANDOM % 600 )) wait_due=0
     for (( now = 0; now < $1; now++ )); do
         (( now >= wait_due )) && { echo wait; wait_due=$(( now + 50 + RANDOM % 6 )); }
         (( now - last_poll >= job_every )) && { echo jobs; last_poll=$now; }
-        (( $2 && now >= screen_due )) && { echo screen; screen_due=$(( now + $(poll_pace "$now" 0 "$idle_every") )); }
         (( now >= terminal_due )) && { echo terminal; terminal_due=$(( now + $(poll_pace "$now" 0 "$idle_every") )); }
     done
 }
-hour=$(simulate_idle 3600 0 | wc -l)
-hour_screen=$(simulate_idle 3600 1 | wc -l)
+hour=$(simulate_idle 3600 | wc -l)
 per_min=$(awk -v n="$hour" 'BEGIN { printf "%.1f", n / 60 }')
-per_min_screen=$(awk -v n="$hour_screen" 'BEGIN { printf "%.1f", n / 60 }')
-echo "idle: $hour requests per hour = $per_min/min ($per_min_screen/min with a screen capture tool);" \
-     "before: 13/min (12 terminal + 1 job poll), 25/min with a screen capture tool"
+echo "idle: $hour requests per hour = $per_min/min; before: 13/min (12 terminal + 1 job poll)"
 check "idle: at most 1.5 requests per minute (jobs + terminal)" [ "$hour" -le 90 ]
-check "idle: at most 1.7 requests per minute with screen" [ "$hour_screen" -le 102 ]
-check "idle: 10,000 nodes send fewer than 300 requests per second" [ $(( hour_screen * 10000 / 3600 )) -lt 300 ]
+check "idle: 10,000 nodes send fewer than 300 requests per second" [ $(( hour * 10000 / 3600 )) -lt 300 ]
 
 check "a wake-up runs the job poll in the same round" grep -q '\[\[ -e "$wake_dir/jobs" \]\] && last_poll=0' "$AGENT"
 check "... and the terminal poll" grep -q '\[\[ -e "$wake_dir/terminal" \]\] && terminal_due=0' "$AGENT"
-check "... and the screen poll" grep -q '\[\[ -e "$wake_dir/screen" \]\] && screen_due=0' "$AGENT"
+check "no screen poll on Linux (no capture, no route for frames)" bash -c '! grep -q "screen/pending\|screen/frame\|wake_dir/screen" "$1"' _ "$AGENT"
 check "the main loop sleeps 1 s per round: a wake-up waits at most 1 s" grep -q '^        sleep 1$' "$AGENT"
 check "fallback: the usual intervals while the long-poll is not active" \
     grep -q 'job_every=$JOB_POLL_INTERVAL idle_every=$POLL_IDLE_INTERVAL' "$AGENT"
 check "the job poll uses that interval" grep -q 'if (( now - last_poll >= job_every )); then' "$AGENT"
-check "terminal and screen polls use it" [ "$(grep -c 'poll_pace "$now" "$[a-z]*_active_until" "$idle_every"' "$AGENT")" = 2 ]
+check "the terminal poll uses it" [ "$(grep -c 'poll_pace "$now" "$[a-z]*_active_until" "$idle_every"' "$AGENT")" = 1 ]
 check "the long-poll runs in the background" grep -q 'long_poll_loop "$wake_dir" &' "$AGENT"
 check "LONG_POLL=false turns it off" grep -q '^LONG_POLL="${LONG_POLL:-true}"' "$AGENT"
 check "the default fallback interval is 10 minutes" grep -q '^LONG_POLL_FALLBACK_INTERVAL="${LONG_POLL_FALLBACK_INTERVAL:-600}"' "$AGENT"

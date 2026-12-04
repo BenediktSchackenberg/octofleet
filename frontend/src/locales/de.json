@@ -1187,6 +1187,7 @@
     "backToDashboard": "← Zurück zum Dashboard",
     "notFound": "Node nicht gefunden",
     "screen": "Bildschirm",
+    "screenUnavailableLinux": "Nicht verfügbar: Der Linux-Agent läuft als Dienst ohne Desktop und nimmt den Bildschirm nicht auf.",
     "collectInventory": "Inventory abrufen",
     "startJob": "Job starten",
     "generateReport": "Bericht erstellen",
@@ -2035,6 +2036,8 @@
       "noHistory": "Keine Verlaufsdaten vorhanden"
     },
     "screenPage": {
+      "unavailableTitle": "Bildschirmansicht ist auf diesem Node nicht verfügbar",
+      "unavailableLinux": "Der Linux-Agent läuft als Dienst ohne Desktop-Sitzung und nimmt den Bildschirm nicht auf. Die Bildschirmansicht funktioniert auf Windows-Nodes. Befehle auf diesem Node im Terminal ausführen.",
       "title": "Bildschirmansicht: {node}",
       "frames": "{count} Bilder",
       "clickStart": "Auf „Anzeige starten“ klicken, um die Bildschirmfreigabe zu beginnen",
