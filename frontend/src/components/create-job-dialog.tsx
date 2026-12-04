@@ -125,7 +125,9 @@ export function CreateJobDialog({ onClose, onCreated, initialNode }: {
     try {
       const version = versions.find((v) => v.id === versionId);
       const commandData: Record<string, unknown> = jobType === "run"
-        ? { command: command.split(" "), timeout: 300 }
+        // one command line, as typed: the agents run a string in a shell (Windows: PowerShell, Linux: bash -c).
+        // Split at spaces it became an argument list, and the Windows agent started its first word as a program.
+        ? { command, timeout: 300 }
         : { packageId, versionId, packageName: selectedPackage?.displayName || selectedPackage?.name, version: version?.version };
       const body: Record<string, unknown> = {
         name: name || (jobType === "install_package"
@@ -209,7 +211,9 @@ export function CreateJobDialog({ onClose, onCreated, initialNode }: {
             <div>
               <Label htmlFor="job-command">{t("jobsPage.create.command")}</Label>
               <input id="job-command" name="command" type="text" value={command} onChange={(e) => setCommand(e.target.value)}
-                placeholder={t("jobsPage.create.commandPlaceholder")} className={`${field} font-mono`} required />
+                placeholder={t("jobsPage.create.commandPlaceholder")} className={`${field} font-mono`} required
+                aria-describedby="job-command-help" />
+              <p id="job-command-help" className="mt-1 text-xs text-muted-foreground">{t("jobsPage.create.commandHelp")}</p>
             </div>
           ) : (
             <>

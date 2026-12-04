@@ -180,6 +180,8 @@ See [Agent setup](AGENT-SETUP.md#what-the-windows-agent-reports-about-security) 
 | GET | `/api/v1/smart-install/packages` | JWT (`packages:read`) | List available smart-install packages |
 | POST | `/api/v1/smart-install` | User: `jobs:create` | Install a Chocolatey package (`package`: alias from `/smart-install/packages` or package name; 400 for other characters than letters, digits and `. _ + -`) on Windows nodes (`targets`: node IDs, UUIDs or hostnames), installing Chocolatey first where missing; one `run` job per node, unknown nodes listed as errors in `results` |
 
+`commandType: run` - `commandData.command` is either one command line (a string, as *Jobs -> New job* sends it), which the agent runs in a shell (Windows: `powershell.exe -NoProfile -NonInteractive -Command`, Linux: `bash -c`), or a program and its arguments (an array), started without a shell. The server stores it unchanged.
+
 ### Packages & Deployments
 
 | Method | Path | Auth | Description |
