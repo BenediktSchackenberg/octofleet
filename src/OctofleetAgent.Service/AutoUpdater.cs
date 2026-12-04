@@ -395,9 +395,10 @@ try {{
     }}
     Start-Sleep -Seconds 3
     
-    # Kill any remaining processes (retry loop)
+    # Kill any remaining processes (retry loop) - the screen helper too: it runs in a user's session,
+    # outside the service, and a running helper locks its file (the update then stopped halfway)
     for ($i = 0; $i -lt 3; $i++) {{
-        $procs = Get-Process -Name 'OctofleetAgent*' -ErrorAction SilentlyContinue
+        $procs = Get-Process -Name 'OctofleetAgent*', 'OctofleetScreenHelper' -ErrorAction SilentlyContinue
         if ($procs) {{
             Log ""Killing $($procs.Count) remaining process(es)...""
             $procs | Stop-Process -Force -ErrorAction SilentlyContinue
@@ -426,6 +427,7 @@ try {{
     
     # Backup old version (keep last 2)
     $backupDir = Join-Path $targetPath 'backups'
+    $backupPath = $null
     if (-not (Test-Path $backupDir)) {{ New-Item -ItemType Directory -Path $backupDir -Force | Out-Null }}
     
     if (Test-Path $testExe) {{
@@ -450,8 +452,22 @@ try {{
     
     # Copy new files
     Log 'Installing new version...'
-    Copy-Item -Path (Join-Path $sourcePath '*') -Destination $targetPath -Force -Recurse
+    try {{
+        Copy-Item -Path (Join-Path $sourcePath '*') -Destination $targetPath -Force -Recurse -ErrorAction Stop
+    }} catch {{
+        # never leave a mix of two versions: put the previous one back, then report the failure
+        Log ""Copy failed: $_""
+        if ($backupPath -and (Test-Path $backupPath)) {{
+            Copy-Item -Path (Join-Path $backupPath '*') -Destination $targetPath -Force -ErrorAction SilentlyContinue
+            Log 'Previous version restored from the backup'
+        }}
+        throw
+    }}
     Log ""Files copied""
+
+    # The agent starts the screen helper for each screen session, and the helper ends with it. Older
+    # installers also started it at every logon (HKLM Run), where it stayed and locked its file.
+    Remove-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run' -Name 'OctofleetScreenHelper' -ErrorAction SilentlyContinue
     
     # Restore config if it existed
     if ($configBackup) {{
