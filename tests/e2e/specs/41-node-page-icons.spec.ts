@@ -91,7 +91,7 @@ test('Node page: tabs and sub-pages use icons instead of emojis', async ({ page,
     await expect(page.getByRole('button', { name: start }).locator('svg')).toHaveCount(1);
     await noEmoji(page);
   }
-  // Screen on this Linux node: the reason instead of a Start button (see 104-linux-screen-unavailable)
+  // Screen on this Linux node: the reason instead of a Start button (see 106-linux-screen-unavailable)
   await page.goto(`/nodes/${hostname}/screen`, { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { name: `Screen view: ${hostname}` }).locator('svg')).toHaveCount(1);
   await expect(page.getByTestId('screen-unavailable')).toBeVisible();

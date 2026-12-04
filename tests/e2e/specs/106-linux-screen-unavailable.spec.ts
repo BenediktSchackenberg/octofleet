@@ -39,6 +39,15 @@ test('Remote -> Screen: not offered on a Linux node, with the reason; offered on
   await expect(notice.getByRole('link', { name: /Remote terminal/ })).toHaveAttribute('href', `/nodes/${linuxNode.id}/terminal`);
   await expect(page.getByRole('button', { name: 'Start viewing' })).toHaveCount(0);
 
+  // the Live view has no Screen tab of its own any more (it asked routes that do not exist); an old
+  // link to it opens the screen page, which gives the reason here
+  await page.goto(`/nodes/${linuxNode.id}/live`, { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('button', { name: /^Overview/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Screen', exact: true })).toHaveCount(0);
+  await page.goto(`/nodes/${linuxNode.id}/live?tab=screen`, { waitUntil: 'domcontentloaded' });
+  await expect(page).toHaveURL(new RegExp(`/nodes/${linuxNode.id}/screen$`));
+  await expect(page.getByTestId('screen-unavailable')).toBeVisible();
+
   // German texts too
   await page.evaluate(() => localStorage.setItem('locale', 'de'));
   await page.reload({ waitUntil: 'domcontentloaded' });
