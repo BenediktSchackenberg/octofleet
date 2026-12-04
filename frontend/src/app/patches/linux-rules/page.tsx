@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Scale } from "lucide-react";
+import { AlertTriangle, Info, Loader2, Scale } from "lucide-react";
+import { FactGroup } from "@/components/ui/facts";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
@@ -235,36 +236,35 @@ export default function LinuxRulesPage() {
       ) : undefined}
     >
       <div className="space-y-6">
-        {/* What the enabled rules approve now (from the server's cache) */}
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {(["approved", "waiting", "excluded", "nodes"] as const).map((key) => (
-            <div key={key} className="rounded-lg border bg-card p-3" title={t(`linuxRules.totalsHint.${key}`)}>
-              <div className="text-2xl font-bold">{totals?.[key] ?? 0}</div>
-              <div className="text-sm text-muted-foreground">{t(`linuxRules.totals.${key}`)}</div>
-            </div>
-          ))}
+        {/* What the enabled rules approve now (from the server's cache), as facts - no tiles */}
+        <div className="max-w-xl">
+          <FactGroup title={t("linuxRules.totalsTitle")} items={(["approved", "waiting", "excluded", "nodes"] as const).map(
+            (key): [string, React.ReactNode, string] => [t(`linuxRules.totals.${key}`), String(totals?.[key] ?? 0), t(`linuxRules.totalsHint.${key}`)])} wrap />
         </div>
         {!!totals?.evaluating && (
-          <p className="text-sm text-muted-foreground">⏳ {t("linuxRules.evaluating", { count: totals.evaluating })}</p>
+          <p className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />{t("linuxRules.evaluating", { count: totals.evaluating })}
+          </p>
         )}
         <p className="text-sm text-muted-foreground">
           {t("linuxRules.howItWorks")}{" "}
           <Link href="/patches/updates?os=linux" className="text-blue-500 hover:underline">{t("linuxRules.toFleet")}</Link>
         </p>
         {example && (
-          <div className="rounded-lg border border-blue-500/40 bg-blue-500/5 p-3 text-sm">{t("linuxRules.exampleHint", { name: example.name })}</div>
+          <p className="flex items-start gap-2 text-sm"><Info className="mt-0.5 h-4 w-4 shrink-0 text-blue-500" aria-hidden="true" />{t("linuxRules.exampleHint", { name: example.name })}</p>
         )}
         {noSecurity.length > 0 && (
-          <div className="rounded-lg border border-amber-500/40 bg-amber-500/5 p-3 text-sm text-amber-600 dark:text-amber-400">
+          <p className="flex items-start gap-2 text-sm text-amber-600 dark:text-amber-500">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             {t("linuxRules.noSecurityData", { releases: noSecurity.map((r) => `${r.release} (${r.package_manager ?? "?"})`).join(", ") })}
-          </div>
+          </p>
         )}
 
         {/* The rules */}
         {rules.length === 0 ? (
-          <div className="py-12 text-center text-muted-foreground">{t("linuxRules.empty")}</div>
+          <p className="text-sm text-muted-foreground">{t("linuxRules.empty")}</p>
         ) : (
-          <div className="rounded-lg border">
+          <div>
             <Table className="table-fixed">
               <TableHeader>
                 <TableRow>
@@ -286,9 +286,9 @@ export default function LinuxRulesPage() {
                     <TableCell className="whitespace-normal">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-medium">{rule.name}</span>
-                        <Badge variant="outline" className={rule.action === "exclude" ? "border-red-500/50 text-red-500" : "border-green-500/50 text-green-500"}>
+                        <span className={`text-xs ${rule.action === "exclude" ? "text-red-600 dark:text-red-500" : "text-green-600 dark:text-green-500"}`}>
                           {t(`linuxRules.action.${rule.action}`)}
-                        </Badge>
+                        </span>
                       </div>
                       {rule.description && <div className="text-xs text-muted-foreground">{rule.description}</div>}
                     </TableCell>
@@ -296,7 +296,7 @@ export default function LinuxRulesPage() {
                     <TableCell className="whitespace-normal text-sm">{match(rule)}</TableCell>
                     <TableCell className="whitespace-normal text-sm">
                       {rule.action === "approve" ? age(rule.min_age_hours) : "–"}
-                      {rule.expedite && <div><Badge variant="outline" className="border-amber-500/50 text-amber-500">{t("linuxRules.expedite")}</Badge></div>}
+                      {rule.expedite && <div className="text-xs text-amber-600 dark:text-amber-500">{t("linuxRules.expedite")}</div>}
                     </TableCell>
                     <TableCell className="text-right">
                       {canWrite && (
@@ -316,8 +316,8 @@ export default function LinuxRulesPage() {
         )}
 
         {/* Deployment rings: delay and pause for the rules */}
-        <div className="space-y-2">
-          <h2 className="text-lg font-semibold">{t("linuxRules.rings.title")}</h2>
+        <div className="space-y-2 border-t border-foreground/25 pt-6">
+          <h2 className="text-base font-semibold">{t("linuxRules.rings.title")}</h2>
           <p className="text-sm text-muted-foreground">
             {t("linuxRules.rings.text")}{" "}
             <Link href="/patches?tab=rings" className="text-blue-500 hover:underline">{t("linuxRules.rings.manage")}</Link>
@@ -325,7 +325,7 @@ export default function LinuxRulesPage() {
           {rings.length === 0 ? (
             <p className="text-sm text-muted-foreground">{t("linuxRules.rings.none")}</p>
           ) : (
-            <div className="rounded-lg border">
+            <div>
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -344,7 +344,7 @@ export default function LinuxRulesPage() {
                       <TableCell>{age(ring.delay_hours)}</TableCell>
                       <TableCell>
                         {ring.paused
-                          ? <Badge variant="outline" className="border-amber-500/50 text-amber-500">{t("linuxRules.rings.pausedState")}</Badge>
+                          ? <span className="text-amber-600 dark:text-amber-500">{t("linuxRules.rings.pausedState")}</span>
                           : <span className="text-muted-foreground">{t("linuxRules.rings.activeState")}</span>}
                       </TableCell>
                       <TableCell className="text-right">
@@ -364,18 +364,18 @@ export default function LinuxRulesPage() {
 
         {/* Releases the agents report, and whether they have security data */}
         {releases.length > 0 && (
-          <div className="space-y-2">
-            <h2 className="text-lg font-semibold">{t("linuxRules.releases.title")}</h2>
-            <div className="flex flex-wrap gap-2 text-sm">
+          <div className="space-y-2 border-t border-foreground/25 pt-6">
+            <h2 className="text-base font-semibold">{t("linuxRules.releases.title")}</h2>
+            <ul className="space-y-1 text-sm">
               {releases.map((r) => (
-                <Badge key={`${r.release}-${r.package_manager}`} variant="outline"
-                  className={r.security_data ? undefined : "border-amber-500/50 text-amber-500"}
+                <li key={`${r.release}-${r.package_manager}`}
+                  className={r.security_data ? undefined : "text-amber-600 dark:text-amber-500"}
                   title={r.security_data ? undefined : t("linuxRules.releases.noSecurity")}>
                   {t("linuxRules.releases.item", { release: r.release, manager: r.package_manager ?? "?", count: r.nodes })}
                   {!r.security_data && ` · ${t("linuxRules.releases.noSecurityShort")}`}
-                </Badge>
+                </li>
               ))}
-            </div>
+            </ul>
           </div>
         )}
       </div>

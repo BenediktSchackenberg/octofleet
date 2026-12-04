@@ -8,7 +8,7 @@ import { useNodeDetails, type NodeDetails } from "@/hooks/useNodeDetails";
 import { FactGroup, FactGroups, Section, StateText } from "@/components/ui/facts";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
+import { SearchInput } from "@/components/ui/search-input";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -1077,8 +1077,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                 <CardTitle>{t("nodeDetail.installedSoftware", { count: software.length })}</CardTitle>
               </CardHeader>
               <CardContent className="space-y-3">
-                <Input value={softwareQuery} onChange={(e) => setSoftwareQuery(e.target.value)}
-                  placeholder={t("nodeDetail.softwareSearch")} aria-label={t("nodeDetail.softwareSearch")} className="max-w-md" />
+                <SearchInput value={softwareQuery} onChange={setSoftwareQuery} label={t("nodeDetail.softwareSearch")} testId="software-search" />
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -1324,8 +1323,8 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                   <p className="text-muted-foreground">{t("nodeDetail.historyNone")}</p>
                 ) : (
                   <>
-                    <Input value={historyQuery} onChange={(e) => { setHistoryQuery(e.target.value); setShowAllHistory(false); }}
-                      placeholder={t("nodeDetail.historySearch")} aria-label={t("nodeDetail.historySearch")} className="mb-4 max-w-md" />
+                    <SearchInput value={historyQuery} onChange={(value) => { setHistoryQuery(value); setShowAllHistory(false); }}
+                      label={t("nodeDetail.historySearch")} className="mb-4" testId="history-search" />
                     <Table className="table-fixed">
                       <TableHeader>
                         <TableRow>

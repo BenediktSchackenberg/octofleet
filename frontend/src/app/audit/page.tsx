@@ -5,12 +5,10 @@ import Link from "next/link";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
 import { formatDateTime, formatNumber } from "@/lib/format";
-import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { LoadingSpinner } from "@/components/ui-components";
 import { JsonDetails, summarizeJson } from "@/components/JsonDetails";
 import { ChevronRight, Download, RefreshCw, X } from "lucide-react";
 
@@ -47,20 +45,20 @@ const EMPTY: Filters = { action: "", user: "", resource_type: "", resource_id: "
 const RESOURCE_TYPES = ["node", "user", "user,role", "role", "job", "group", "system_settings"];
 const LIMIT = 50;
 
+// Actions as coloured text (style guide: colour carries state): red for failures and deletions,
+// green for logins, amber for changes, plain for the rest
 const ACTION_COLORS: [string, string][] = [
-  ["fail", "bg-red-500/20 text-red-400"],
-  ["delete", "bg-red-500/20 text-red-400"],
-  ["login", "bg-green-500/20 text-green-400"],
-  ["create", "bg-blue-500/20 text-blue-400"],
-  ["update", "bg-yellow-500/20 text-yellow-400"],
-  ["changed", "bg-yellow-500/20 text-yellow-400"],
-  ["reboot", "bg-orange-500/20 text-orange-400"],
-  ["uninstall", "bg-purple-500/20 text-purple-400"],
+  ["fail", "text-red-600 dark:text-red-500"],
+  ["delete", "text-red-600 dark:text-red-500"],
+  ["login", "text-green-600 dark:text-green-500"],
+  ["update", "text-amber-600 dark:text-amber-500"],
+  ["changed", "text-amber-600 dark:text-amber-500"],
+  ["reboot", "text-amber-600 dark:text-amber-500"],
 ];
 
 function actionColor(action: string): string {
   const a = action.toLowerCase();
-  return ACTION_COLORS.find(([key]) => a.includes(key))?.[1] ?? "bg-zinc-500/20 text-zinc-400";
+  return ACTION_COLORS.find(([key]) => a.includes(key))?.[1] ?? "";
 }
 
 /** Where a resource's page is, if it has one */
@@ -169,7 +167,7 @@ export default function AuditPage() {
     <div className="p-6 space-y-6">
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div>
-          <h1 className="text-2xl font-bold">{t("audit.title")}</h1>
+          <h1 className="text-2xl font-semibold">{t("audit.title")}</h1>
           <p className="text-muted-foreground text-sm">{t("audit.subtitle")}</p>
         </div>
         <div className="flex items-center gap-2">
@@ -185,8 +183,8 @@ export default function AuditPage() {
         </div>
       </div>
 
-      <Card>
-        <CardContent className="pt-6">
+      {/* one filter row, kept in the URL */}
+      <div>
           <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 lg:grid-cols-5">
             <div>
               <label className="text-xs text-muted-foreground block mb-1">{t("audit.action")}</label>
@@ -222,15 +220,13 @@ export default function AuditPage() {
               </Badge>
             </div>
           )}
-        </CardContent>
-      </Card>
+      </div>
 
-      <Card>
-        <CardContent className="pt-6">
+      <div>
           {loading && !entries.length ? (
-            <div className="flex justify-center py-12"><LoadingSpinner size="lg" /></div>
+            <p className="text-sm text-muted-foreground">{t("common.loading")}</p>
           ) : !entries.length ? (
-            <div className="text-center py-12 text-muted-foreground">{t("audit.noEntries")}</div>
+            <p className="text-sm text-muted-foreground">{t("audit.noEntries")}</p>
           ) : (
             <>
               <Table>
@@ -254,7 +250,7 @@ export default function AuditPage() {
                         <TableRow className="cursor-pointer" onClick={() => setExpanded(expanded === e.id ? null : e.id)}>
                           <TableCell className="text-sm whitespace-nowrap">{formatDateTime(e.timestamp)}</TableCell>
                           <TableCell className="text-sm">{e.username || <span className="text-muted-foreground">{t("audit.system")}</span>}</TableCell>
-                          <TableCell><Badge className={`${actionColor(e.action)} text-xs`}>{e.action}</Badge></TableCell>
+                          <TableCell><span className={`font-mono text-xs ${actionColor(e.action)}`}>{e.action}</span></TableCell>
                           <TableCell className="text-sm">
                             {e.resource_type && (
                               <span title={e.resource_id ?? undefined}>
@@ -281,7 +277,7 @@ export default function AuditPage() {
                   })}
                 </TableBody>
               </Table>
-              <div className="flex items-center justify-between mt-4 pt-4 border-t">
+              <div className="flex items-center justify-between mt-3">
                 <span className="text-sm text-muted-foreground">
                   {capped ? t("audit.entriesCapped", { count: formatNumber(total) }) : t("audit.entries", { count: formatNumber(total) })}
                   {" · "}{t("audit.page", { page: page + 1, pages: totalPages })}
@@ -293,8 +289,7 @@ export default function AuditPage() {
               </div>
             </>
           )}
-        </CardContent>
-      </Card>
+      </div>
     </div>
   );
 }

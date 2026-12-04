@@ -56,6 +56,8 @@ WEBSOCKETS_CHECKING_CREDENTIALS = {
     "/api/v1/screen/ws/{session_id}",
     "/api/v1/screen/ws/agent/{session_id}",
 }
+# viewer websockets that also take the token as the first message ({"type": "auth", "token": ...})
+WEBSOCKETS_WITH_AUTH_MESSAGE = {"/api/v1/shell/ws/{session_id}"}
 
 ID = "00000000-0000-0000-0000-000000000000"
 READ_PERMISSIONS = ("nodes:read", "eventlog:read", "alerts:read", "settings:read",
@@ -138,10 +140,18 @@ class ReadRouteAuthenticationTests(unittest.TestCase):
         self.assertEqual({route.path for route in websocket_routes(app)}, WEBSOCKETS_CHECKING_CREDENTIALS)
         client = TestClient(app)
         try:
-            for path in WEBSOCKETS_CHECKING_CREDENTIALS:
+            for path in WEBSOCKETS_CHECKING_CREDENTIALS - WEBSOCKETS_WITH_AUTH_MESSAGE:
                 with self.assertRaises(WebSocketDisconnect, msg=path):
                     with client.websocket_connect(path.replace("{session_id}", ID)):
                         pass
+            # these accept the connection to read the token from the first message: anything else closes it
+            for path in WEBSOCKETS_WITH_AUTH_MESSAGE:
+                for first in ({"type": "input", "data": "whoami"}, {"type": "auth"}, {"type": "auth", "token": 1}):
+                    with client.websocket_connect(path.replace("{session_id}", ID)) as ws:
+                        ws.send_json(first)
+                        with self.assertRaises(WebSocketDisconnect, msg=(path, first)) as closed:
+                            ws.receive_json()
+                        self.assertEqual(closed.exception.code, 1008, (path, first))
         finally:
             client.close()
 

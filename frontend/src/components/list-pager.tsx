@@ -1,5 +1,5 @@
 "use client";
-import { Search } from "lucide-react";
+import { SearchInput } from "@/components/ui/search-input";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n-context";
 import { formatNumber } from "@/lib/format";
@@ -14,15 +14,9 @@ export function matchesWords(text: string, query: string): boolean {
   return words.every((w) => hay.includes(w));
 }
 
-/** The search field above such a list */
+/** The search field above such a list (the shared SearchInput: with the x that empties it) */
 export function ListSearch({ value, onChange, label }: { value: string; onChange: (value: string) => void; label: string }) {
-  return (
-    <div className="relative w-full max-w-xs">
-      <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-      <input type="search" value={value} onChange={(e) => onChange(e.target.value)} aria-label={label} placeholder={label}
-        className="h-9 w-full rounded-md border bg-background pl-8 pr-3 text-sm" />
-    </div>
-  );
+  return <SearchInput value={value} onChange={onChange} label={label} className="max-w-xs" />;
 }
 
 /** "51-100 of 3,000" with Previous and Next; nothing when everything fits on one page */

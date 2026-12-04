@@ -1,33 +1,9 @@
 "use client";
+/* eslint-disable react/jsx-key -- fact rows are [label, value] tuples, each value rendered once */
 
 import {
-  Package,
-  Shield,
-  ShieldAlert,
-  ShieldCheck,
-  ShieldX,
-  DollarSign,
-  TrendingDown,
-  BarChart3,
-  PieChart,
-  Plus,
-  Trash2,
-  Edit,
-  Search,
-  RefreshCw,
-  Download,
-  AlertTriangle,
-  CheckCircle2,
-  XCircle,
-  Loader2,
-  Zap,
-  Server,
-  Tag,
-  FileText,
-  Eye,
-  Wand2,
-  TestTube,
-  X,
+  BarChart3, CheckCircle2, DollarSign, Download, Edit, FileText, Package, PieChart, Plus,
+  Search, ShieldAlert, TestTube, Trash2, TrendingDown, Wand2, X, Zap, Loader2,
 } from "lucide-react";
 import {
   useMetering,
@@ -35,28 +11,41 @@ import {
   CATEGORIES, LICENSE_TYPES,
   type TrueUpEntry,
 } from "@/hooks/useMetering";
-import { formatLocalDate } from "@/lib/format";
+import { formatLocalDate, formatNumber } from "@/lib/format";
+import { useI18n } from "@/lib/i18n-context";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { Button } from "@/components/ui/button";
+import { FactGroup, FactGroups, Section } from "@/components/ui/facts";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
-// ─── Helpers (JSX) ───────────────────────────────────────────────────
+type T = (key: string, vars?: Record<string, string | number>) => string;
+const FIELD = "h-9 rounded-md border bg-background px-3 text-sm";
 
-function complianceBadge(status?: string) {
-  const s = status?.replace(/([A-Z])/g, '_$1').toLowerCase();
+/** The licence state of an application as coloured text */
+function ComplianceText({ status, t }: { status?: string; t: T }) {
+  const s = status?.replace(/([A-Z])/g, "_$1").toLowerCase();
   switch (s) {
-    case "compliant":
-      return <span className="flex items-center gap-1 text-xs bg-green-500/20 text-green-400 px-2 py-0.5 rounded"><CheckCircle2 className="h-3 w-3" />Compliant</span>;
-    case "over_licensed":
-      return <span className="flex items-center gap-1 text-xs bg-blue-500/20 text-blue-400 px-2 py-0.5 rounded"><TrendingDown className="h-3 w-3" />Over-licensed</span>;
-    case "under_licensed":
-      return <span className="flex items-center gap-1 text-xs bg-red-500/20 text-red-400 px-2 py-0.5 rounded"><ShieldAlert className="h-3 w-3" />Under-licensed</span>;
-    default:
-      return <span className="text-xs bg-zinc-500/20 text-zinc-400 px-2 py-0.5 rounded">Untracked</span>;
+    case "compliant": return <span className="text-green-600 dark:text-green-500">{t("metering.state.compliant")}</span>;
+    case "over_licensed": return <span className="text-blue-600 dark:text-blue-400">{t("metering.state.overLicensed")}</span>;
+    case "under_licensed": return <span className="text-red-600 dark:text-red-500">{t("metering.state.underLicensed")}</span>;
+    default: return <span className="text-muted-foreground">{t("metering.state.untracked")}</span>;
   }
 }
 
-// ─── Component ───────────────────────────────────────────────────────
+/** A small headed list inside a section (title in the group-title style) */
+function SubList({ title, empty, children }: { title: string; empty?: string | false; children: React.ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <h3 className="mb-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">{title}</h3>
+      {empty ? <p className="border-t py-1.5 text-sm text-muted-foreground">{empty}</p> : children}
+    </div>
+  );
+}
 
 export default function SoftwareMeteringPage() {
-  const m = useMetering();
+  const { t } = useI18n();
+  const m = useMetering(t);
   const {
     activeTab, setActiveTab, loading, error, setError,
     dashboard, compliance,
@@ -71,515 +60,346 @@ export default function SoftwareMeteringPage() {
     exportTrueUpCsv,
   } = m;
 
+  const licenseType = (v: string) => LICENSE_TYPES.some((x) => x.value === v) ? t(`metering.licenseTypes.${v}`) : v;
+  const category = (c: string) => CATEGORIES.includes(c) ? t(`metering.categories.${c}`) : c;
+  const allCatalog = Array.isArray(catalog) ? catalog : [];
+  const TABS = [
+    { id: "dashboard", icon: BarChart3 }, { id: "catalog", icon: Package }, { id: "licenses", icon: FileText },
+    { id: "rules", icon: Wand2 }, { id: "usage", icon: TrendingDown }, { id: "reports", icon: PieChart },
+  ] as const;
+
   return (
-    <main className="min-h-screen bg-zinc-950 text-zinc-100">
-      <div className="max-w-[1600px] mx-auto p-6">
-        {/* Header */}
-        <div className="flex items-center justify-between mb-6">
-          <div>
-            <h1 className="text-3xl font-bold flex items-center gap-3">
-              <Package className="h-8 w-8 text-violet-400" />
-              Software Metering & Licenses
-            </h1>
-            <p className="text-zinc-400 mt-1">Track usage, manage licenses, save money</p>
-          </div>
-        </div>
+    <div className="p-6 space-y-8">
+      <PageHeader title={t("metering.title")} description={t("metering.description")} />
 
-        {/* Tabs */}
-        <div className="flex gap-1 mb-6 bg-zinc-900 rounded-lg p-1 w-fit">
-          {([
-            { id: "dashboard", label: "Dashboard", icon: BarChart3 },
-            { id: "catalog", label: "Software Catalog", icon: Package },
-            { id: "licenses", label: "Licenses", icon: FileText },
-            { id: "rules", label: "Normalization", icon: Wand2 },
-            { id: "usage", label: "Reclamation", icon: TrendingDown },
-            { id: "reports", label: "True-Up Report", icon: PieChart },
-          ] as const).map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              className={`flex items-center gap-2 px-4 py-2 rounded-md text-sm font-medium transition-colors ${
-                activeTab === tab.id ? "bg-violet-500/20 text-violet-400" : "text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800"
-              }`}
-            >
-              <tab.icon className="h-4 w-4" />
-              {tab.label}
-            </button>
+      <Tabs value={activeTab} onValueChange={setActiveTab}>
+        <TabsList variant="line">
+          {TABS.map((tab) => (
+            <TabsTrigger key={tab.id} value={tab.id}><tab.icon aria-hidden="true" />{t(`metering.tabs.${tab.id}`)}</TabsTrigger>
           ))}
-        </div>
+        </TabsList>
+      </Tabs>
 
-        {error && (
-          <div className="bg-red-500/10 border border-red-500/30 rounded-lg p-3 mb-4 flex items-center gap-2">
-            <AlertTriangle className="h-4 w-4 text-red-400" />
-            <span className="text-sm text-red-400">{error}</span>
-            <button onClick={() => setError(null)} className="ml-auto text-red-400 hover:text-red-300"><X className="h-4 w-4" /></button>
-          </div>
-        )}
+      {error && (
+        <p role="alert" className="flex items-center gap-2 text-sm text-red-500">
+          {error}
+          <button type="button" onClick={() => setError(null)} aria-label={t("widgets.close")} className="hover:text-red-400"><X className="h-4 w-4" /></button>
+        </p>
+      )}
+      {loading && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />{t("common.loading")}</p>}
 
-        {/* ═══ Dashboard Tab ═══ */}
-        {activeTab === "dashboard" && (
-          <div className="space-y-6">
-            {/* KPI Cards */}
-            {compliance && (
-              <div className="grid grid-cols-6 gap-4">
-                {[
-                  { label: "Compliant", value: compliance.compliant, icon: ShieldCheck, color: "green" },
-                  { label: "Over-licensed", value: compliance.overLicensed ?? compliance.over_licensed ?? 0, icon: TrendingDown, color: "blue" },
-                  { label: "Under-licensed", value: compliance.underLicensed ?? compliance.under_licensed ?? 0, icon: ShieldAlert, color: "red" },
-                  { label: "Untracked", value: compliance.untracked, icon: ShieldX, color: "zinc" },
-                  { label: "Total Cost", value: formatCurrency(compliance.totalCost ?? compliance.total_cost ?? 0), icon: DollarSign, color: "amber" },
-                  { label: "Potential Savings", value: formatCurrency(compliance.potentialSavings ?? compliance.potential_savings ?? 0), icon: TrendingDown, color: "emerald" },
-                ].map((kpi) => (
-                  <div key={kpi.label} className="bg-zinc-900 border border-zinc-800 rounded-lg p-4">
-                    <div className="flex items-center gap-2 mb-2">
-                      <kpi.icon className={`h-4 w-4 ${({
-                        green: "text-green-400", blue: "text-blue-400", red: "text-red-400",
-                        zinc: "text-zinc-400", amber: "text-amber-400", emerald: "text-emerald-400",
-                      } as Record<string, string>)[kpi.color] || "text-zinc-400"}`} />
-                      <span className="text-xs text-zinc-500">{kpi.label}</span>
-                    </div>
-                    <div className="text-2xl font-bold">{kpi.value}</div>
-                  </div>
-                ))}
-              </div>
-            )}
+      {/* ═══ Overview ═══ */}
+      {activeTab === "dashboard" && (
+        <div className="space-y-14">
+          {compliance && (
+            <Section title={t("metering.licencesTitle")} icon={ShieldAlert}>
+              <FactGroups>
+                <FactGroup title={t("metering.byState")} items={[
+                  [t("metering.state.compliant"), <span className="text-green-600 dark:text-green-500">{formatNumber(compliance.compliant)}</span>],
+                  [t("metering.state.overLicensed"), formatNumber(compliance.overLicensed ?? compliance.over_licensed ?? 0)],
+                  [t("metering.state.underLicensed"), <span className={(compliance.underLicensed ?? compliance.under_licensed ?? 0) > 0 ? "text-red-600 dark:text-red-500" : ""}>{formatNumber(compliance.underLicensed ?? compliance.under_licensed ?? 0)}</span>],
+                  [t("metering.state.untracked"), formatNumber(compliance.untracked)],
+                ]} />
+                <FactGroup title={t("metering.costs")} items={[
+                  [t("metering.totalCost"), formatCurrency(compliance.totalCost ?? compliance.total_cost ?? 0)],
+                  [t("metering.savings"), <span className="text-green-600 dark:text-green-500">{formatCurrency(compliance.potentialSavings ?? compliance.potential_savings ?? 0)}</span>],
+                ]} />
+              </FactGroups>
+            </Section>
+          )}
 
-            {dashboard && (
-              <div className="grid grid-cols-2 gap-6">
-                {/* Top Installed */}
-                <div className="bg-zinc-900 border border-zinc-800 rounded-lg overflow-hidden">
-                  <div className="px-4 py-3 border-b border-zinc-800 flex items-center gap-2">
-                    <Package className="h-4 w-4 text-violet-400" />
-                    <span className="text-sm font-semibold">Top Installed Software</span>
-                  </div>
-                  <div className="divide-y divide-zinc-800/50">
+          {dashboard && (
+            <Section title={t("metering.usageTitle")} icon={Package}>
+              <div className="grid gap-x-10 gap-y-9 xl:grid-cols-2">
+                <SubList title={t("metering.topInstalled")} empty={(dashboard.top_installed || []).length === 0 && t("metering.noSoftware")}>
+                  <Table><TableBody>
                     {(dashboard.top_installed || []).slice(0, 10).map((s, i) => (
-                      <div key={i} className="flex items-center justify-between px-4 py-2">
-                        <div>
-                          <span className="text-sm text-zinc-200">{s.name}</span>
-                          <span className="text-xs text-zinc-600 ml-2">{s.publisher}</span>
-                        </div>
-                        <span className="text-sm font-mono text-violet-400">{s.count || s.nodeCount} nodes</span>
-                      </div>
+                      <TableRow key={i}>
+                        <TableCell className="whitespace-normal">{s.name} <span className="text-muted-foreground">{s.publisher}</span></TableCell>
+                        <TableCell className="text-right tabular-nums">{t("metering.nodes", { count: s.count || s.nodeCount || 0 })}</TableCell>
+                      </TableRow>
                     ))}
-                  </div>
-                </div>
-
-                {/* Cost by Category */}
-                <div className="bg-zinc-900 border border-zinc-800 rounded-lg overflow-hidden">
-                  <div className="px-4 py-3 border-b border-zinc-800 flex items-center gap-2">
-                    <DollarSign className="h-4 w-4 text-amber-400" />
-                    <span className="text-sm font-semibold">Cost by Category</span>
-                  </div>
-                  <div className="p-4 space-y-3">
-                    {(dashboard.cost_by_category || []).map((c, i) => {
-                      const maxCost = Math.max(...(dashboard.cost_by_category || []).map((x) => x.cost), 1);
-                      return (
-                        <div key={i}>
-                          <div className="flex justify-between text-xs mb-1">
-                            <span className="text-zinc-300">{c.category}</span>
-                            <span className="text-zinc-400">{formatCurrency(c.cost)}</span>
-                          </div>
-                          <div className="h-2 bg-zinc-800 rounded-full overflow-hidden">
-                            <div className="h-full bg-amber-500/60 rounded-full" style={{ width: `${(c.cost / maxCost) * 100}%` }} />
-                          </div>
-                        </div>
-                      );
-                    })}
-                    {(!dashboard.cost_by_category || dashboard.cost_by_category.length === 0) && (
-                      <p className="text-sm text-zinc-600 text-center py-4">No license costs tracked yet</p>
-                    )}
-                  </div>
-                </div>
-
-                {/* Reclamation Candidates */}
-                <div className="bg-zinc-900 border border-zinc-800 rounded-lg overflow-hidden">
-                  <div className="px-4 py-3 border-b border-zinc-800 flex items-center gap-2">
-                    <TrendingDown className="h-4 w-4 text-emerald-400" />
-                    <span className="text-sm font-semibold">Unused Software (Reclaim Candidates)</span>
-                  </div>
-                  <div className="divide-y divide-zinc-800/50">
+                  </TableBody></Table>
+                </SubList>
+                <SubList title={t("metering.costByCategory")} empty={(dashboard.cost_by_category || []).length === 0 && t("metering.noCosts")}>
+                  <Table><TableBody>
+                    {(dashboard.cost_by_category || []).map((c, i) => (
+                      <TableRow key={i}><TableCell>{category(c.category)}</TableCell><TableCell className="text-right tabular-nums">{formatCurrency(c.cost)}</TableCell></TableRow>
+                    ))}
+                  </TableBody></Table>
+                </SubList>
+                <SubList title={t("metering.unused")} empty={(dashboard.top_unused || []).length === 0 && t("metering.noUsage")}>
+                  <Table><TableBody>
                     {(dashboard.top_unused || []).slice(0, 8).map((s, i) => (
-                      <div key={i} className="flex items-center justify-between px-4 py-2">
-                        <span className="text-sm text-zinc-200">{s.name}</span>
-                        <div className="text-right">
-                          <span className="text-xs text-red-400">{s.days_unused}d unused</span>
-                          <span className="text-xs text-zinc-600 ml-2">{s.node_count} nodes</span>
-                        </div>
-                      </div>
+                      <TableRow key={i}>
+                        <TableCell className="whitespace-normal">{s.name}</TableCell>
+                        <TableCell className="text-right text-amber-600 tabular-nums dark:text-amber-500">{t("metering.daysUnused", { days: s.days_unused })}</TableCell>
+                        <TableCell className="text-right tabular-nums text-muted-foreground">{t("metering.nodes", { count: s.node_count })}</TableCell>
+                      </TableRow>
                     ))}
-                    {(!dashboard.top_unused || dashboard.top_unused.length === 0) && (
-                      <p className="text-sm text-zinc-600 text-center py-4">No usage data yet - agents need to report</p>
-                    )}
-                  </div>
-                </div>
-
-                {/* Recent Changes */}
-                <div className="bg-zinc-900 border border-zinc-800 rounded-lg overflow-hidden">
-                  <div className="px-4 py-3 border-b border-zinc-800 flex items-center gap-2">
-                    <RefreshCw className="h-4 w-4 text-cyan-400" />
-                    <span className="text-sm font-semibold">Recent Software Changes</span>
-                  </div>
-                  <div className="divide-y divide-zinc-800/50">
+                  </TableBody></Table>
+                </SubList>
+                <SubList title={t("metering.recentChanges")} empty={(dashboard.recent_changes || []).length === 0 && t("metering.noChanges")}>
+                  <Table><TableBody>
                     {(dashboard.recent_changes || []).slice(0, 8).map((c, i) => (
-                      <div key={i} className="flex items-center justify-between px-4 py-2">
-                        <div>
-                          <span className={`text-xs px-1.5 py-0.5 rounded mr-2 ${c.change_type === "install" ? "bg-green-500/20 text-green-400" : "bg-red-500/20 text-red-400"}`}>
-                            {c.change_type}
-                          </span>
-                          <span className="text-sm text-zinc-200">{c.name}</span>
-                        </div>
-                        <div className="text-right">
-                          <span className="text-xs text-zinc-500">{c.node}</span>
-                          <span className="text-xs text-zinc-600 ml-2">{formatLocalDate(c.date)}</span>
-                        </div>
-                      </div>
+                      <TableRow key={i}>
+                        <TableCell><span className={c.change_type === "install" ? "text-green-600 dark:text-green-500" : "text-red-600 dark:text-red-500"}>
+                          {c.change_type === "install" ? t("metering.installed") : c.change_type === "uninstall" ? t("metering.removed") : c.change_type}</span></TableCell>
+                        <TableCell className="whitespace-normal">{c.name}</TableCell>
+                        <TableCell className="text-muted-foreground">{c.node}</TableCell>
+                        <TableCell className="text-right text-muted-foreground">{formatLocalDate(c.date)}</TableCell>
+                      </TableRow>
                     ))}
-                    {(!dashboard.recent_changes || dashboard.recent_changes.length === 0) && (
-                      <p className="text-sm text-zinc-600 text-center py-4">No recent changes detected</p>
-                    )}
-                  </div>
-                </div>
+                  </TableBody></Table>
+                </SubList>
               </div>
-            )}
+            </Section>
+          )}
+        </div>
+      )}
 
-            {loading && (
-              <div className="flex items-center justify-center py-12">
-                <Loader2 className="h-8 w-8 animate-spin text-violet-400" />
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* ═══ Catalog Tab ═══ */}
-        {activeTab === "catalog" && (
-          <div className="space-y-4">
-            <div className="flex items-center gap-3">
-              <div className="relative flex-1">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-500" />
-                <input
-                  type="text"
-                  value={catalogSearch}
-                  onChange={(e) => setCatalogSearch(e.target.value)}
-                  placeholder="Search software..."
-                  className="w-full bg-zinc-900 border border-zinc-800 rounded-lg pl-10 pr-4 py-2.5 text-sm text-zinc-200"
-                />
-              </div>
-              <button onClick={autoDiscover} disabled={loading} className="flex items-center gap-2 bg-violet-600 hover:bg-violet-500 text-white px-4 py-2.5 rounded-lg text-sm font-medium">
-                {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Zap className="h-4 w-4" />}
-                Auto-Discover
-              </button>
-              <button onClick={() => { setShowCatalogForm(true); setEditingCatalog(null); setCatalogForm({ canonical_name: "", publisher: "", category: "Other", notes: "" }); }} className="flex items-center gap-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 px-4 py-2.5 rounded-lg text-sm">
-                <Plus className="h-4 w-4" /> Add
-              </button>
+      {/* ═══ Catalog ═══ */}
+      {activeTab === "catalog" && (
+        <div className="space-y-6">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative w-full max-w-sm">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+              <input type="search" value={catalogSearch} onChange={(e) => setCatalogSearch(e.target.value)}
+                placeholder={t("metering.searchCatalog")} aria-label={t("metering.searchCatalog")} className={`${FIELD} w-full pl-8`} />
             </div>
+            <Button size="sm" variant="outline" className="h-9" onClick={autoDiscover} disabled={loading}><Zap aria-hidden="true" />{t("metering.autoDiscover")}</Button>
+            <Button size="sm" variant="outline" className="h-9" onClick={() => { setShowCatalogForm(true); setEditingCatalog(null); setCatalogForm({ canonical_name: "", publisher: "", category: "Other", notes: "" }); }}>
+              <Plus aria-hidden="true" />{t("metering.addEntry")}
+            </Button>
+          </div>
 
-            {/* Catalog Form */}
-            {showCatalogForm && (
-              <div className="bg-zinc-900 border border-violet-500/30 rounded-lg p-4 space-y-3">
-                <h3 className="text-sm font-semibold">{editingCatalog ? "Edit" : "New"} Catalog Entry</h3>
-                <div className="grid grid-cols-4 gap-3">
-                  <input type="text" placeholder="Software Name" value={catalogForm.canonical_name} onChange={(e) => setCatalogForm({ ...catalogForm, canonical_name: e.target.value })} className="bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm text-zinc-200" />
-                  <input type="text" placeholder="Publisher" value={catalogForm.publisher} onChange={(e) => setCatalogForm({ ...catalogForm, publisher: e.target.value })} className="bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm text-zinc-200" />
-                  <select value={catalogForm.category} onChange={(e) => setCatalogForm({ ...catalogForm, category: e.target.value })} className="bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm text-zinc-200">
-                    {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
-                  </select>
-                  <input type="text" placeholder="Notes" value={catalogForm.notes} onChange={(e) => setCatalogForm({ ...catalogForm, notes: e.target.value })} className="bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm text-zinc-200" />
-                </div>
-                <div className="flex gap-2">
-                  <button onClick={saveCatalog} className="bg-violet-600 hover:bg-violet-500 text-white px-4 py-2 rounded text-sm">Save</button>
-                  <button onClick={() => setShowCatalogForm(false)} className="bg-zinc-800 hover:bg-zinc-700 text-zinc-300 px-4 py-2 rounded text-sm">Cancel</button>
-                </div>
+          {showCatalogForm && (
+            <Section title={editingCatalog ? t("metering.editEntry") : t("metering.newEntry")}>
+              <div className="grid max-w-4xl gap-3 sm:grid-cols-4">
+                <label className="grid gap-1 text-sm">{t("metering.software")}<input className={FIELD} value={catalogForm.canonical_name} onChange={(e) => setCatalogForm({ ...catalogForm, canonical_name: e.target.value })} /></label>
+                <label className="grid gap-1 text-sm">{t("metering.publisher")}<input className={FIELD} value={catalogForm.publisher} onChange={(e) => setCatalogForm({ ...catalogForm, publisher: e.target.value })} /></label>
+                <label className="grid gap-1 text-sm">{t("metering.category")}
+                  <select className={FIELD} value={catalogForm.category} onChange={(e) => setCatalogForm({ ...catalogForm, category: e.target.value })}>
+                    {CATEGORIES.map((c) => <option key={c} value={c}>{category(c)}</option>)}
+                  </select></label>
+                <label className="grid gap-1 text-sm">{t("metering.notes")}<input className={FIELD} value={catalogForm.notes} onChange={(e) => setCatalogForm({ ...catalogForm, notes: e.target.value })} /></label>
               </div>
-            )}
+              <div className="mt-3 flex gap-2">
+                <Button size="sm" onClick={saveCatalog}>{t("common.save")}</Button>
+                <Button size="sm" variant="outline" onClick={() => setShowCatalogForm(false)}>{t("common.cancel")}</Button>
+              </div>
+            </Section>
+          )}
 
-            {/* Catalog Table */}
-            <div className="bg-zinc-900 border border-zinc-800 rounded-lg overflow-hidden">
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead className="bg-zinc-800/50">
-                    <tr>
-                      <th className="px-4 py-2.5 text-left text-xs text-zinc-400 font-medium">Software</th>
-                      <th className="px-4 py-2.5 text-left text-xs text-zinc-400 font-medium">Publisher</th>
-                      <th className="px-4 py-2.5 text-left text-xs text-zinc-400 font-medium">Category</th>
-                      <th className="px-4 py-2.5 text-center text-xs text-zinc-400 font-medium">Installed</th>
-                      <th className="px-4 py-2.5 text-center text-xs text-zinc-400 font-medium">Licensed</th>
-                      <th className="px-4 py-2.5 text-center text-xs text-zinc-400 font-medium">Compliance</th>
-                      <th className="px-4 py-2.5 text-right text-xs text-zinc-400 font-medium">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-zinc-800/50">
-                    {filteredCatalog.map((c) => (
-                      <tr key={c.id} className="hover:bg-zinc-800/30">
-                        <td className="px-4 py-2.5 text-zinc-200 font-medium">{catName(c)}</td>
-                        <td className="px-4 py-2.5 text-zinc-400">{c.publisher || "-"}</td>
-                        <td className="px-4 py-2.5"><span className="text-xs bg-zinc-800 text-zinc-400 px-2 py-0.5 rounded">{c.category}</span></td>
-                        <td className="px-4 py-2.5 text-center font-mono">{catNodes(c) ?? "-"}</td>
-                        <td className="px-4 py-2.5 text-center font-mono">{catLicenses(c) ?? "-"}</td>
-                        <td className="px-4 py-2.5 text-center">{complianceBadge(catCompliance(c))}</td>
-                        <td className="px-4 py-2.5 text-right">
-                          <button onClick={() => { setEditingCatalog(c); setCatalogForm({ canonical_name: catName(c), publisher: c.publisher || "", category: c.category, notes: c.notes || "" }); setShowCatalogForm(true); }} className="text-zinc-500 hover:text-zinc-300 p-1"><Edit className="h-3.5 w-3.5" /></button>
-                          <button onClick={() => deleteCatalog(c.id)} className="text-zinc-500 hover:text-red-400 p-1 ml-1"><Trash2 className="h-3.5 w-3.5" /></button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+          {filteredCatalog.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{t("metering.emptyCatalog")}</p>
+          ) : (
+            <Table>
+              <TableHeader><TableRow>
+                <TableHead>{t("metering.software")}</TableHead><TableHead>{t("metering.publisher")}</TableHead><TableHead>{t("metering.category")}</TableHead>
+                <TableHead className="text-right">{t("metering.installedCol")}</TableHead><TableHead className="text-right">{t("metering.licensedCol")}</TableHead>
+                <TableHead>{t("metering.compliance")}</TableHead><TableHead><span className="sr-only">{t("common.actions")}</span></TableHead>
+              </TableRow></TableHeader>
+              <TableBody>
+                {filteredCatalog.map((c) => (
+                  <TableRow key={c.id}>
+                    <TableCell className="font-medium">{catName(c)}</TableCell>
+                    <TableCell className="text-muted-foreground">{c.publisher || "-"}</TableCell>
+                    <TableCell>{category(c.category)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{catNodes(c) ?? "-"}</TableCell>
+                    <TableCell className="text-right tabular-nums">{catLicenses(c) ?? "-"}</TableCell>
+                    <TableCell><ComplianceText status={catCompliance(c)} t={t} /></TableCell>
+                    <TableCell className="text-right">
+                      <Button size="sm" variant="ghost" aria-label={t("metering.editNamed", { name: catName(c) })} onClick={() => { setEditingCatalog(c); setCatalogForm({ canonical_name: catName(c), publisher: c.publisher || "", category: c.category, notes: c.notes || "" }); setShowCatalogForm(true); }}><Edit aria-hidden="true" /></Button>
+                      <Button size="sm" variant="ghost" className="text-red-600 dark:text-red-500" aria-label={t("metering.deleteNamed", { name: catName(c) })} onClick={() => deleteCatalog(c.id)}><Trash2 aria-hidden="true" /></Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </div>
+      )}
+
+      {/* ═══ Licences ═══ */}
+      {activeTab === "licenses" && (
+        <div className="space-y-6">
+          <div><Button size="sm" variant="outline" onClick={() => setShowLicenseForm(true)}><Plus aria-hidden="true" />{t("metering.addLicense")}</Button></div>
+          {showLicenseForm && (
+            <Section title={t("metering.newLicense")}>
+              <div className="grid max-w-4xl gap-3 sm:grid-cols-3">
+                <label className="grid gap-1 text-sm">{t("metering.software")}
+                  <select className={FIELD} value={licenseForm.catalog_id} onChange={(e) => setLicenseForm({ ...licenseForm, catalog_id: e.target.value })}>
+                    <option value="">{t("metering.chooseSoftware")}</option>
+                    {allCatalog.map((c) => <option key={c.id} value={c.id}>{catName(c)}</option>)}
+                  </select></label>
+                <label className="grid gap-1 text-sm">{t("metering.type")}
+                  <select className={FIELD} value={licenseForm.license_type} onChange={(e) => setLicenseForm({ ...licenseForm, license_type: e.target.value })}>
+                    {LICENSE_TYPES.map((x) => <option key={x.value} value={x.value}>{licenseType(x.value)}</option>)}
+                  </select></label>
+                <label className="grid gap-1 text-sm">{t("metering.totalLicenses")}<input type="number" min={0} className={FIELD} value={licenseForm.total_licenses} onChange={(e) => setLicenseForm({ ...licenseForm, total_licenses: e.target.value })} /></label>
+                <label className="grid gap-1 text-sm">{t("metering.costPerLicense")}<input type="number" min={0} step="0.01" className={FIELD} value={licenseForm.cost_per_license} onChange={(e) => setLicenseForm({ ...licenseForm, cost_per_license: e.target.value })} /></label>
+                <label className="grid gap-1 text-sm">{t("metering.vendor")}<input className={FIELD} value={licenseForm.vendor} onChange={(e) => setLicenseForm({ ...licenseForm, vendor: e.target.value })} /></label>
+                <label className="grid gap-1 text-sm">{t("metering.contract")}<input className={FIELD} value={licenseForm.contract_id} onChange={(e) => setLicenseForm({ ...licenseForm, contract_id: e.target.value })} /></label>
+                <label className="grid gap-1 text-sm">{t("metering.expires")}<input type="date" className={FIELD} value={licenseForm.expires_at} onChange={(e) => setLicenseForm({ ...licenseForm, expires_at: e.target.value })} /></label>
+                <label className="grid gap-1 text-sm sm:col-span-2">{t("metering.notes")}<input className={FIELD} value={licenseForm.notes} onChange={(e) => setLicenseForm({ ...licenseForm, notes: e.target.value })} /></label>
               </div>
-              {filteredCatalog.length === 0 && (
-                <div className="py-12 text-center">
-                  <Package className="h-12 w-12 text-zinc-700 mx-auto mb-3" />
-                  <p className="text-zinc-500">No software in catalog yet</p>
-                  <p className="text-xs text-zinc-600 mt-1">Click "Auto-Discover" to populate from inventory</p>
+              <div className="mt-3 flex gap-2">
+                <Button size="sm" onClick={saveLicense}>{t("common.save")}</Button>
+                <Button size="sm" variant="outline" onClick={() => setShowLicenseForm(false)}>{t("common.cancel")}</Button>
+              </div>
+            </Section>
+          )}
+          {licenses.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{t("metering.emptyLicenses")}</p>
+          ) : (
+            <Table>
+              <TableHeader><TableRow>
+                <TableHead>{t("metering.software")}</TableHead><TableHead>{t("metering.type")}</TableHead>
+                <TableHead className="text-right">{t("metering.licensesCol")}</TableHead><TableHead className="text-right">{t("metering.installedCol")}</TableHead>
+                <TableHead className="text-right">{t("metering.costCol")}</TableHead><TableHead>{t("metering.vendor")}</TableHead><TableHead>{t("metering.expires")}</TableHead>
+                <TableHead><span className="sr-only">{t("common.actions")}</span></TableHead>
+              </TableRow></TableHeader>
+              <TableBody>
+                {licenses.map((l) => (
+                  <TableRow key={l.id}>
+                    <TableCell>{l.catalog_name || l.catalog_id}</TableCell>
+                    <TableCell>{licenseType(l.license_type)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{l.total_licenses ?? "∞"}</TableCell>
+                    <TableCell className="text-right tabular-nums">{l.installed_count ?? "-"}</TableCell>
+                    <TableCell className="text-right tabular-nums">{formatCurrency(l.cost_per_license, l.currency)}</TableCell>
+                    <TableCell className="text-muted-foreground">{l.vendor || "-"}</TableCell>
+                    <TableCell className="text-muted-foreground">{l.expires_at ? formatLocalDate(l.expires_at) : "-"}</TableCell>
+                    <TableCell className="text-right">
+                      <Button size="sm" variant="ghost" className="text-red-600 dark:text-red-500" aria-label={t("metering.deleteNamed", { name: l.catalog_name || String(l.catalog_id) })} onClick={() => deleteLicense(l.id)}><Trash2 aria-hidden="true" /></Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </div>
+      )}
+
+      {/* ═══ Normalisation rules ═══ */}
+      {activeTab === "rules" && (
+        <div className="space-y-6">
+          <p className="text-sm text-muted-foreground">{t("metering.rulesHint")}</p>
+          <div><Button size="sm" variant="outline" onClick={() => setShowRuleForm(true)}><Plus aria-hidden="true" />{t("metering.addRule")}</Button></div>
+          {showRuleForm && (
+            <Section title={t("metering.newRule")}>
+              <div className="grid max-w-4xl gap-3 sm:grid-cols-4">
+                <label className="grid gap-1 text-sm">{t("metering.pattern")}<input className={FIELD} placeholder="%Chrome%" value={ruleForm.pattern} onChange={(e) => setRuleForm({ ...ruleForm, pattern: e.target.value })} /></label>{/* i18n-ignore */}
+                <label className="grid gap-1 text-sm">{t("metering.matchType")}
+                  <select className={FIELD} value={ruleForm.match_type} onChange={(e) => setRuleForm({ ...ruleForm, match_type: e.target.value })}>
+                    <option value="like">{t("metering.match.like")}</option>
+                    <option value="regex">{t("metering.match.regex")}</option>
+                    <option value="exact">{t("metering.match.exact")}</option>
+                  </select></label>
+                <label className="grid gap-1 text-sm">{t("metering.mapsTo")}
+                  <select className={FIELD} value={ruleForm.catalog_id} onChange={(e) => setRuleForm({ ...ruleForm, catalog_id: e.target.value })}>
+                    <option value="">{t("metering.chooseSoftware")}</option>
+                    {allCatalog.map((c) => <option key={c.id} value={c.id}>{catName(c)}</option>)}
+                  </select></label>
+                <label className="grid gap-1 text-sm">{t("metering.priority")}<input type="number" className={FIELD} value={ruleForm.priority} onChange={(e) => setRuleForm({ ...ruleForm, priority: e.target.value })} /></label>
+              </div>
+              <div className="mt-3 flex gap-2">
+                <Button size="sm" onClick={saveRule}>{t("common.save")}</Button>
+                <Button size="sm" variant="outline" onClick={testRule}><TestTube aria-hidden="true" />{t("metering.test")}</Button>
+                <Button size="sm" variant="outline" onClick={() => { setShowRuleForm(false); setRuleTestResult(null); }}>{t("common.cancel")}</Button>
+              </div>
+              {ruleTestResult && (
+                <div className="mt-4">
+                  <h3 className="mb-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">{t("metering.matches", { count: ruleTestResult.length })}</h3>
+                  {ruleTestResult.length === 0
+                    ? <p className="text-sm text-muted-foreground">{t("metering.noMatches")}</p>
+                    : <ul className="max-h-40 overflow-y-auto border-t font-mono text-xs">{ruleTestResult.map((x, i) => <li key={i} className="border-b py-1">{x}</li>)}</ul>}
                 </div>
               )}
-            </div>
-          </div>
-        )}
+            </Section>
+          )}
+          {rules.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{t("metering.emptyRules")}</p>
+          ) : (
+            <Table>
+              <TableHeader><TableRow>
+                <TableHead>{t("metering.pattern")}</TableHead><TableHead>{t("metering.matchType")}</TableHead><TableHead>{t("metering.mapsTo")}</TableHead>
+                <TableHead className="text-right">{t("metering.priority")}</TableHead><TableHead><span className="sr-only">{t("common.actions")}</span></TableHead>
+              </TableRow></TableHeader>
+              <TableBody>
+                {rules.map((r) => (
+                  <TableRow key={r.id}>
+                    <TableCell className="font-mono">{r.pattern}</TableCell>
+                    <TableCell>{["like", "regex", "exact"].includes(r.match_type) ? t(`metering.match.${r.match_type}`) : r.match_type}</TableCell>
+                    <TableCell>{r.catalog_name || r.catalog_id}</TableCell>
+                    <TableCell className="text-right tabular-nums">{r.priority}</TableCell>
+                    <TableCell className="text-right">
+                      <Button size="sm" variant="ghost" className="text-red-600 dark:text-red-500" aria-label={t("metering.deleteNamed", { name: r.pattern })} onClick={() => deleteRule(r.id)}><Trash2 aria-hidden="true" /></Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </div>
+      )}
 
-        {/* ═══ Licenses Tab ═══ */}
-        {activeTab === "licenses" && (
-          <div className="space-y-4">
-            <div className="flex justify-end">
-              <button onClick={() => setShowLicenseForm(true)} className="flex items-center gap-2 bg-violet-600 hover:bg-violet-500 text-white px-4 py-2.5 rounded-lg text-sm font-medium">
-                <Plus className="h-4 w-4" /> Add License
-              </button>
-            </div>
+      {/* ═══ Reclamation ═══ */}
+      {activeTab === "usage" && (
+        <div className="space-y-6">
+          <p className="text-sm text-muted-foreground">{t("metering.reclaimHint")}</p>
+          {reclaimCandidates.length === 0 ? (
+            <p className="flex items-center gap-2 text-sm text-muted-foreground"><CheckCircle2 className="h-4 w-4 text-green-500" aria-hidden="true" />{t("metering.noReclaim")}</p>
+          ) : (
+            <Table>
+              <TableHeader><TableRow>
+                <TableHead>{t("metering.software")}</TableHead><TableHead>{t("metering.node")}</TableHead>
+                <TableHead className="text-right">{t("metering.daysUnusedCol")}</TableHead><TableHead className="text-right">{t("metering.licenseCost")}</TableHead>
+              </TableRow></TableHeader>
+              <TableBody>
+                {reclaimCandidates.map((r, i) => (
+                  <TableRow key={i}>
+                    <TableCell>{r.catalog_name || r.software_name}</TableCell>
+                    <TableCell className="text-muted-foreground">{r.node_hostname}</TableCell>
+                    <TableCell className="text-right tabular-nums text-amber-600 dark:text-amber-500">{r.days_unused}</TableCell>
+                    <TableCell className="text-right tabular-nums">{formatCurrency(r.license_cost)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </div>
+      )}
 
-            {showLicenseForm && (
-              <div className="bg-zinc-900 border border-violet-500/30 rounded-lg p-4 space-y-3">
-                <h3 className="text-sm font-semibold">New License</h3>
-                <div className="grid grid-cols-3 gap-3">
-                  <select value={licenseForm.catalog_id} onChange={(e) => setLicenseForm({ ...licenseForm, catalog_id: e.target.value })} className="bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm text-zinc-200">
-                    <option value="">Select software...</option>
-                    {(Array.isArray(catalog) ? catalog : []).map((c) => <option key={c.id} value={c.id}>{catName(c)}</option>)}
-                  </select>
-                  <select value={licenseForm.license_type} onChange={(e) => setLicenseForm({ ...licenseForm, license_type: e.target.value })} className="bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm text-zinc-200">
-                    {LICENSE_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
-                  </select>
-                  <input type="number" placeholder="Total licenses" value={licenseForm.total_licenses} onChange={(e) => setLicenseForm({ ...licenseForm, total_licenses: e.target.value })} className="bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm text-zinc-200" />
-                  <input type="number" step="0.01" placeholder="Cost per license" value={licenseForm.cost_per_license} onChange={(e) => setLicenseForm({ ...licenseForm, cost_per_license: e.target.value })} className="bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm text-zinc-200" />
-                  <input type="text" placeholder="Vendor" value={licenseForm.vendor} onChange={(e) => setLicenseForm({ ...licenseForm, vendor: e.target.value })} className="bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm text-zinc-200" />
-                  <input type="text" placeholder="Contract ID" value={licenseForm.contract_id} onChange={(e) => setLicenseForm({ ...licenseForm, contract_id: e.target.value })} className="bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm text-zinc-200" />
-                  <input type="date" placeholder="Expires" value={licenseForm.expires_at} onChange={(e) => setLicenseForm({ ...licenseForm, expires_at: e.target.value })} className="bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm text-zinc-200" />
-                  <input type="text" placeholder="Notes" value={licenseForm.notes} onChange={(e) => setLicenseForm({ ...licenseForm, notes: e.target.value })} className="bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm text-zinc-200 col-span-2" />
-                </div>
-                <div className="flex gap-2">
-                  <button onClick={saveLicense} className="bg-violet-600 hover:bg-violet-500 text-white px-4 py-2 rounded text-sm">Save</button>
-                  <button onClick={() => setShowLicenseForm(false)} className="bg-zinc-800 hover:bg-zinc-700 text-zinc-300 px-4 py-2 rounded text-sm">Cancel</button>
-                </div>
-              </div>
-            )}
-
-            <div className="bg-zinc-900 border border-zinc-800 rounded-lg overflow-hidden">
-              <table className="w-full text-sm">
-                <thead className="bg-zinc-800/50">
-                  <tr>
-                    <th className="px-4 py-2.5 text-left text-xs text-zinc-400">Software</th>
-                    <th className="px-4 py-2.5 text-left text-xs text-zinc-400">Type</th>
-                    <th className="px-4 py-2.5 text-center text-xs text-zinc-400">Licenses</th>
-                    <th className="px-4 py-2.5 text-center text-xs text-zinc-400">Installed</th>
-                    <th className="px-4 py-2.5 text-right text-xs text-zinc-400">Cost</th>
-                    <th className="px-4 py-2.5 text-left text-xs text-zinc-400">Vendor</th>
-                    <th className="px-4 py-2.5 text-left text-xs text-zinc-400">Expires</th>
-                    <th className="px-4 py-2.5 text-right text-xs text-zinc-400">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-zinc-800/50">
-                  {licenses.map((l) => (
-                    <tr key={l.id} className="hover:bg-zinc-800/30">
-                      <td className="px-4 py-2.5 text-zinc-200">{l.catalog_name || l.catalog_id}</td>
-                      <td className="px-4 py-2.5"><span className="text-xs bg-zinc-800 text-zinc-400 px-2 py-0.5 rounded">{l.license_type}</span></td>
-                      <td className="px-4 py-2.5 text-center font-mono">{l.total_licenses ?? "∞"}</td>
-                      <td className="px-4 py-2.5 text-center font-mono">{l.installed_count ?? "-"}</td>
-                      <td className="px-4 py-2.5 text-right font-mono">{formatCurrency(l.cost_per_license, l.currency)}</td>
-                      <td className="px-4 py-2.5 text-zinc-400">{l.vendor || "-"}</td>
-                      <td className="px-4 py-2.5 text-zinc-400">{l.expires_at ? formatLocalDate(l.expires_at) : "-"}</td>
-                      <td className="px-4 py-2.5 text-right">
-                        <button onClick={() => deleteLicense(l.id)} className="text-zinc-500 hover:text-red-400 p-1"><Trash2 className="h-3.5 w-3.5" /></button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              {licenses.length === 0 && (
-                <div className="py-12 text-center">
-                  <FileText className="h-12 w-12 text-zinc-700 mx-auto mb-3" />
-                  <p className="text-zinc-500">No licenses defined yet</p>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* ═══ Normalization Rules Tab ═══ */}
-        {activeTab === "rules" && (
-          <div className="space-y-4">
-            <div className="flex justify-end">
-              <button onClick={() => setShowRuleForm(true)} className="flex items-center gap-2 bg-violet-600 hover:bg-violet-500 text-white px-4 py-2.5 rounded-lg text-sm font-medium">
-                <Plus className="h-4 w-4" /> Add Rule
-              </button>
-            </div>
-
-            {showRuleForm && (
-              <div className="bg-zinc-900 border border-violet-500/30 rounded-lg p-4 space-y-3">
-                <h3 className="text-sm font-semibold">New Normalization Rule</h3>
-                <p className="text-xs text-zinc-500">Map software name patterns to catalog entries. Use % as wildcard for LIKE patterns.</p>
-                <div className="grid grid-cols-4 gap-3">
-                  <input type="text" placeholder="Pattern (e.g. %Chrome%)" value={ruleForm.pattern} onChange={(e) => setRuleForm({ ...ruleForm, pattern: e.target.value })} className="bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm text-zinc-200" />
-                  <select value={ruleForm.match_type} onChange={(e) => setRuleForm({ ...ruleForm, match_type: e.target.value })} className="bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm text-zinc-200">
-                    <option value="like">LIKE (% wildcard)</option>
-                    <option value="regex">Regex</option>
-                    <option value="exact">Exact Match</option>
-                  </select>
-                  <select value={ruleForm.catalog_id} onChange={(e) => setRuleForm({ ...ruleForm, catalog_id: e.target.value })} className="bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm text-zinc-200">
-                    <option value="">Map to catalog entry...</option>
-                    {(Array.isArray(catalog) ? catalog : []).map((c) => <option key={c.id} value={c.id}>{catName(c)}</option>)}
-                  </select>
-                  <input type="number" placeholder="Priority" value={ruleForm.priority} onChange={(e) => setRuleForm({ ...ruleForm, priority: e.target.value })} className="bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm text-zinc-200" />
-                </div>
-                <div className="flex gap-2">
-                  <button onClick={saveRule} className="bg-violet-600 hover:bg-violet-500 text-white px-4 py-2 rounded text-sm">Save</button>
-                  <button onClick={testRule} className="flex items-center gap-1 bg-amber-600 hover:bg-amber-500 text-white px-4 py-2 rounded text-sm"><TestTube className="h-3.5 w-3.5" />Test</button>
-                  <button onClick={() => { setShowRuleForm(false); setRuleTestResult(null); }} className="bg-zinc-800 hover:bg-zinc-700 text-zinc-300 px-4 py-2 rounded text-sm">Cancel</button>
-                </div>
-                {ruleTestResult && (
-                  <div className="bg-zinc-800 rounded p-3 mt-2">
-                    <p className="text-xs text-zinc-400 mb-2">Matches ({ruleTestResult.length}):</p>
-                    <div className="max-h-32 overflow-y-auto space-y-1">
-                      {ruleTestResult.map((m, i) => <div key={i} className="text-xs text-zinc-300 font-mono">{m}</div>)}
-                      {ruleTestResult.length === 0 && <p className="text-xs text-zinc-600">No matches found</p>}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            <div className="bg-zinc-900 border border-zinc-800 rounded-lg overflow-hidden">
-              <table className="w-full text-sm">
-                <thead className="bg-zinc-800/50">
-                  <tr>
-                    <th className="px-4 py-2.5 text-left text-xs text-zinc-400">Pattern</th>
-                    <th className="px-4 py-2.5 text-left text-xs text-zinc-400">Type</th>
-                    <th className="px-4 py-2.5 text-left text-xs text-zinc-400">Maps To</th>
-                    <th className="px-4 py-2.5 text-center text-xs text-zinc-400">Priority</th>
-                    <th className="px-4 py-2.5 text-right text-xs text-zinc-400">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-zinc-800/50">
-                  {rules.map((r) => (
-                    <tr key={r.id} className="hover:bg-zinc-800/30">
-                      <td className="px-4 py-2.5 font-mono text-cyan-400">{r.pattern}</td>
-                      <td className="px-4 py-2.5"><span className="text-xs bg-zinc-800 text-zinc-400 px-2 py-0.5 rounded">{r.match_type}</span></td>
-                      <td className="px-4 py-2.5 text-zinc-200">{r.catalog_name || r.catalog_id}</td>
-                      <td className="px-4 py-2.5 text-center font-mono">{r.priority}</td>
-                      <td className="px-4 py-2.5 text-right">
-                        <button onClick={() => deleteRule(r.id)} className="text-zinc-500 hover:text-red-400 p-1"><Trash2 className="h-3.5 w-3.5" /></button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              {rules.length === 0 && (
-                <div className="py-12 text-center">
-                  <Wand2 className="h-12 w-12 text-zinc-700 mx-auto mb-3" />
-                  <p className="text-zinc-500">No normalization rules yet</p>
-                  <p className="text-xs text-zinc-600 mt-1">Rules map software variants (e.g. "Google Chrome", "Chrome") to a single catalog entry</p>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* ═══ Reclamation Tab ═══ */}
-        {activeTab === "usage" && (
-          <div className="space-y-4">
-            <div className="bg-zinc-900 border border-amber-500/30 rounded-lg p-4">
-              <div className="flex items-center gap-2 mb-2">
-                <TrendingDown className="h-5 w-5 text-amber-400" />
-                <h2 className="text-lg font-semibold">License Reclamation</h2>
-              </div>
-              <p className="text-xs text-zinc-500">Software installed but unused for 90+ days. Reclaim these licenses to save costs.</p>
-            </div>
-
-            <div className="bg-zinc-900 border border-zinc-800 rounded-lg overflow-hidden">
-              <table className="w-full text-sm">
-                <thead className="bg-zinc-800/50">
-                  <tr>
-                    <th className="px-4 py-2.5 text-left text-xs text-zinc-400">Software</th>
-                    <th className="px-4 py-2.5 text-left text-xs text-zinc-400">Node</th>
-                    <th className="px-4 py-2.5 text-center text-xs text-zinc-400">Days Unused</th>
-                    <th className="px-4 py-2.5 text-right text-xs text-zinc-400">License Cost</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-zinc-800/50">
-                  {reclaimCandidates.map((r, i) => (
-                    <tr key={i} className="hover:bg-zinc-800/30">
-                      <td className="px-4 py-2.5 text-zinc-200">{r.catalog_name || r.software_name}</td>
-                      <td className="px-4 py-2.5 text-zinc-400">{r.node_hostname}</td>
-                      <td className="px-4 py-2.5 text-center"><span className="text-xs bg-red-500/20 text-red-400 px-2 py-0.5 rounded">{r.days_unused}d</span></td>
-                      <td className="px-4 py-2.5 text-right font-mono">{formatCurrency(r.license_cost)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              {reclaimCandidates.length === 0 && (
-                <div className="py-12 text-center">
-                  <CheckCircle2 className="h-12 w-12 text-green-500/30 mx-auto mb-3" />
-                  <p className="text-zinc-500">No reclamation candidates found</p>
-                  <p className="text-xs text-zinc-600 mt-1">All tracked software appears to be in use</p>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* ═══ True-Up Report Tab ═══ */}
-        {activeTab === "reports" && (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-semibold">True-Up Report</h2>
-              <button onClick={exportTrueUpCsv} className="flex items-center gap-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 px-4 py-2 rounded-lg text-sm">
-                <Download className="h-4 w-4" /> Export CSV
-              </button>
-            </div>
-
-            <div className="bg-zinc-900 border border-zinc-800 rounded-lg overflow-hidden">
-              <table className="w-full text-sm">
-                <thead className="bg-zinc-800/50">
-                  <tr>
-                    <th className="px-4 py-2.5 text-left text-xs text-zinc-400">Software</th>
-                    <th className="px-4 py-2.5 text-center text-xs text-zinc-400">Purchased</th>
-                    <th className="px-4 py-2.5 text-center text-xs text-zinc-400">Installed</th>
-                    <th className="px-4 py-2.5 text-center text-xs text-zinc-400">Used</th>
-                    <th className="px-4 py-2.5 text-center text-xs text-zinc-400">Status</th>
-                    <th className="px-4 py-2.5 text-right text-xs text-zinc-400">Total Cost</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-zinc-800/50">
-                  {(trueUp || []).map((r: TrueUpEntry, i: number) => (
-                    <tr key={i} className="hover:bg-zinc-800/30">
-                      <td className="px-4 py-2.5 text-zinc-200 font-medium">{r.name}</td>
-                      <td className="px-4 py-2.5 text-center font-mono">{r.purchased ?? "∞"}</td>
-                      <td className="px-4 py-2.5 text-center font-mono">{r.installed}</td>
-                      <td className="px-4 py-2.5 text-center font-mono">{r.used ?? "-"}</td>
-                      <td className="px-4 py-2.5 text-center">{complianceBadge(r.status)}</td>
-                      <td className="px-4 py-2.5 text-right font-mono">{formatCurrency(r.total_cost)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              {(!trueUp || trueUp.length === 0) && (
-                <div className="py-12 text-center">
-                  <PieChart className="h-12 w-12 text-zinc-700 mx-auto mb-3" />
-                  <p className="text-zinc-500">No licensed software to report on</p>
-                  <p className="text-xs text-zinc-600 mt-1">Add licenses in the Licenses tab first</p>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-      </div>
-    </main>
+      {/* ═══ True-up ═══ */}
+      {activeTab === "reports" && (
+        <Section title={t("metering.trueUp")} icon={DollarSign}
+          action={<Button size="sm" variant="outline" onClick={exportTrueUpCsv}><Download aria-hidden="true" />{t("metering.exportCsv")}</Button>}>
+          {(!trueUp || trueUp.length === 0) ? (
+            <p className="text-sm text-muted-foreground">{t("metering.emptyTrueUp")}</p>
+          ) : (
+            <Table>
+              <TableHeader><TableRow>
+                <TableHead>{t("metering.software")}</TableHead><TableHead className="text-right">{t("metering.purchased")}</TableHead>
+                <TableHead className="text-right">{t("metering.installedCol")}</TableHead><TableHead className="text-right">{t("metering.used")}</TableHead>
+                <TableHead>{t("metering.compliance")}</TableHead><TableHead className="text-right">{t("metering.totalCost")}</TableHead>
+              </TableRow></TableHeader>
+              <TableBody>
+                {(trueUp || []).map((r: TrueUpEntry, i: number) => (
+                  <TableRow key={i}>
+                    <TableCell className="font-medium">{r.name}</TableCell>
+                    <TableCell className="text-right tabular-nums">{r.purchased ?? "∞"}</TableCell>
+                    <TableCell className="text-right tabular-nums">{r.installed}</TableCell>
+                    <TableCell className="text-right tabular-nums">{r.used ?? "-"}</TableCell>
+                    <TableCell><ComplianceText status={r.status} t={t} /></TableCell>
+                    <TableCell className="text-right tabular-nums">{formatCurrency(r.total_cost)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </Section>
+      )}
+    </div>
   );
 }

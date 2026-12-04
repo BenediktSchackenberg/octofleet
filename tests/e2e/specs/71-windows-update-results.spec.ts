@@ -285,7 +285,7 @@ test('Updates tab: installed updates with their history title, repeated Store up
   await panel.getByRole('button', { name: 'Show fewer' }).click();
   await expect(edge).toHaveCount(46);
   // search by type (the shown label), by KB, and nothing found
-  const search = panel.getByRole('textbox', { name: /Search the history/ });
+  const search = panel.getByRole('searchbox', { name: /Search the history/ });
   await search.fill('driver');
   await expect(panel.locator('tbody tr')).toHaveCount(2);
   await search.fill('kb5132061');

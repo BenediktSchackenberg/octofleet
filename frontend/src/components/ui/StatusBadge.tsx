@@ -3,7 +3,7 @@ const STATUS_STYLES: Record<string, string> = {
   warning: 'bg-[var(--status-warning-bg)] text-amber-400 border-amber-500/20',
   danger: 'bg-[var(--status-danger-bg)] text-red-400 border-red-500/20',
   info: 'bg-[var(--status-info-bg)] text-blue-400 border-blue-500/20',
-  neutral: 'bg-zinc-800/50 text-zinc-400 border-zinc-700',
+  neutral: 'bg-muted/50 text-muted-foreground border-border',
 };
 
 interface StatusBadgeProps { variant: string; children: React.ReactNode; dot?: boolean; }

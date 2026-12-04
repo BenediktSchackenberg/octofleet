@@ -166,7 +166,7 @@ See [Agent setup](AGENT-SETUP.md#what-the-windows-agent-reports-about-security) 
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| POST | `/api/v1/jobs` | User: `jobs:create` | Create a job (`targetType`: `device`/`group` with `targetId` = node or group UUID; a device also by agent ID or hostname, resolved to UUID; `tag` with `targetTag` = tag name, or `all`); optional `priority`, `scheduledAt` / `expiresAt`, `timeoutSeconds`. `commandType: patch_install` also needs `packages:deploy` and checks approval: Windows `kb_ids` / `patches` against the catalog, Linux `packages` or `all: true` (one node only) against Linux rules. `approveForNode: true` needs `packages:write`, approves only for that node, and is audited as `patch.approved_for_node`; excluded updates stay excluded. Mixed Windows/Linux selections are rejected; unapproved updates return 409 with `detail.unapproved` and `detail.approve_page`. |
+| POST | `/api/v1/jobs` | User: `jobs:create` | Create a job (`targetType`: `device`/`group` with `targetId` = node or group UUID; a device also by agent ID or hostname, resolved to UUID; `tag` with `targetTag` = tag name, or `all`); optional `priority`, `scheduledAt` / `expiresAt`, `timeoutSeconds`. `commandType: patch_install` also needs `packages:deploy` and checks approval: Windows `kb_ids` / `patches` against the catalog, Linux `packages` or `all: true` (one node only) against Linux rules. `approveForNode: true` needs `packages:write`, approves only for that node, and is audited as `patch.approved_for_node`; excluded updates stay excluded. Mixed Windows/Linux selections are rejected; unapproved updates return 409 with `detail.unapproved` and `detail.approve_page`. The job's `created_by` is the signed-in user's name, `api` for an API key (not taken from the request). |
 | GET | `/api/v1/jobs` | User: `jobs:read` | List jobs, newest first, with `total`; `node` (node ID, UUID or hostname) returns only the jobs that run on that node (targeted at it, at its group or at all nodes) - their state, the status filter and the counts are then that node's own run of each job, each job has `node_result` (`status`, `exit_code`, `started_at`, `finished_at`, `error` of a failed run) and the response `node` (`id`, `node_id`, `hostname`); `status` = `failed` (a failed instance; newest failure first, with `last_failed_at` and `last_error`), `running`, `pending`, `success` (all instances succeeded) or `cancelled`; `since_hours` = created within that many hours (with `status=failed`: failed within them); `command_type`; `q` (part of the name); `limit`/`offset`. Also returns `counts` (`total`, `running`, `pending`, `success`, `failed`, `cancelled` for the same filters except `status`) and `command_types` |
 | GET | `/api/v1/jobs/failures` | User: `jobs:read` | Failed job runs of the last `since_hours` (default 168), one entry per node and job type (and job name for `run`, `script` and package jobs), newest failure first: `failures` (count), `first_failed_at`, `last_failed_at`, the last failed `job_id`/`job_name`, `reason` (error message, else error output, else the last output lines), `hostname`, `node_id`. An entry is `resolved` (with `last_success_at`) when a later run of the same kind succeeded on that node; resolved entries only with `include_resolved=true`. `total` (open) and `resolved` count all entries; `limit` (≤ 1000)/`offset` |
 | GET | `/api/v1/jobs/{job_id}` | User: `jobs:read` | Get job details with its instances (each with the node's `hostname` and `node_uuid` - `node_id` is what the run was queued for, a UUID or an agent ID); `command_data` is the JSON object the job was created with, `target_name` the target node's hostname or group's name, `instance_counts` the runs per state (`total`, `failed`, `running` incl. queued, `pending`, `success`, `cancelled`). Without `limit` all instances, oldest first; with `limit` (≤ 1000), `offset` and `instance_status` (`failed`, `running`, `pending`, `success`, `cancelled`) one page of them, failed first, and `instances_total` |
@@ -179,6 +179,8 @@ See [Agent setup](AGENT-SETUP.md#what-the-windows-agent-reports-about-security) 
 | POST | `/api/v1/jobs/{job_id}/retry-failed` | User: `jobs:execute` | Retry all failed runs of a job at once (back to pending, attempt 1, output cleared); returns `retried` |
 | GET | `/api/v1/smart-install/packages` | JWT (`packages:read`) | List available smart-install packages |
 | POST | `/api/v1/smart-install` | User: `jobs:create` | Install a Chocolatey package (`package`: alias from `/smart-install/packages` or package name; 400 for other characters than letters, digits and `. _ + -`) on Windows nodes (`targets`: node IDs, UUIDs or hostnames), installing Chocolatey first where missing; one `run` job per node, unknown nodes listed as errors in `results` |
+
+`commandType: run` - `commandData.command` is either one command line (a string, as *Jobs -> New job* sends it), which the agent runs in a shell (Windows: `powershell.exe -NoProfile -NonInteractive -Command`, Linux: `bash -c`), or a program and its arguments (an array), started without a shell. The server stores it unchanged.
 
 ### Packages & Deployments
 
@@ -324,18 +326,18 @@ See [SECURITY-CENTER.md](SECURITY-CENTER.md) for feature details.
 |--------|------|------|-------------|
 | GET | `/api/v1/security/dashboard` | User: `eventlog:read` | Security dashboard overview |
 | GET | `/api/v1/security/rules` | JWT (`settings:read`) | List behavior rules |
-| POST | `/api/v1/security/rules` | User: `settings:write` | Create behavior rule |
-| PUT | `/api/v1/security/rules/{rule_id}` | User: `settings:write` | Update rule |
-| DELETE | `/api/v1/security/rules/{rule_id}` | User: `settings:write` | Delete rule |
+| POST | `/api/v1/security/rules` | User: `settings:write` | Create behavior rule: `name` (required), `ruleType` threshold/pattern/time, `severity` critical/high/medium/low, `cooldownSeconds` 0-2592000, `conditions` object, `actions` list, `enabled` bool (400 otherwise) |
+| PUT | `/api/v1/security/rules/{rule_id}` | User: `settings:write` | Replace a rule (same fields and checks as POST); a non-UUID ID 422, unknown 404 |
+| DELETE | `/api/v1/security/rules/{rule_id}` | User: `settings:write` | Delete rule; a non-UUID ID 422, unknown 404 |
 | POST | `/api/v1/security/rules/evaluate` | User: `settings:write` | Evaluate rules against events |
 | GET | `/api/v1/security/findings` | JWT (`alerts:read`) | List security findings |
 | GET | `/api/v1/security/findings/summary` | JWT (`alerts:read`) | Findings summary |
 | POST | `/api/v1/security/findings` | User: `alerts:write` | Create finding manually |
 | PUT | `/api/v1/security/findings/{finding_id}` | User: `alerts:write` | Update finding status |
 | GET | `/api/v1/security/policies` | User: `compliance:read` | List security policies |
-| POST | `/api/v1/security/policies` | User: `settings:write` | Create policy |
-| PUT | `/api/v1/security/policies/{policy_id}` | User: `settings:write` | Update policy |
-| DELETE | `/api/v1/security/policies/{policy_id}` | User: `settings:write` | Delete policy |
+| POST | `/api/v1/security/policies` | User: `settings:write` | Create policy: `name` (required), `description`, `definition` object, `enabled` bool, `severity` critical/high/medium/low/info (400 otherwise); `created_by` is the logged-in user |
+| PUT | `/api/v1/security/policies/{policy_id}` | User: `settings:write` | Change the given fields (same checks), version + 1; a non-UUID ID 422, unknown 404 |
+| DELETE | `/api/v1/security/policies/{policy_id}` | User: `settings:write` | Delete policy; a non-UUID ID 422, unknown 404 |
 | GET | `/api/v1/security/activity/files` | JWT (`eventlog:read`) | File activity log |
 | GET | `/api/v1/security/activity/users` | JWT (`eventlog:read`) | User activity log |
 | GET | `/api/v1/security/activity/export` | JWT (`eventlog:read`) | Export activity data |
@@ -387,7 +389,7 @@ See [SECURITY-CENTER.md](SECURITY-CENTER.md) for feature details.
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
 | GET | `/api/v1/evidence/exports` | User: `compliance:read` | List evidence exports |
-| POST | `/api/v1/evidence/export` | User: `compliance:read` | Create evidence export |
+| POST | `/api/v1/evidence/export` | User: `compliance:read` | Record an evidence export (`scope` text, `filter` object; 400 otherwise); the creator and the access audit entry are the logged-in user |
 | GET | `/api/v1/retention` | User: `compliance:read` | Retention settings per data type with the TimescaleDB jobs, stored size and oldest data; `kind` `rows` (the Windows event log, `windows_event_log`): no jobs, `index_ready`, `last_purge_at`, `last_purge_deleted` |
 | PUT | `/api/v1/retention/{category}` | `settings:write` | Change `keep_days`, `compress_after_days` (`null` = off; must be `null` for `windows_event_log`), `legal_hold`; upgrades require explicit `management_enabled: true` before policies are applied (see [Security Center](SECURITY-CENTER.md#retention--legal-hold)) |
 
@@ -398,7 +400,7 @@ See [SECURITY-CENTER.md](SECURITY-CENTER.md) for feature details.
 | GET | `/api/v1/audit` | `audit:read` | Audit log (`audit_log`), newest first. Filters: `action` (part of it, any case), `user` (user ID or name; `user_id` is accepted too), `resource_type` (one or several, comma-separated, e.g. `user,role`), `resource_id`, `date_from`/`date_to` (ISO 8601), `limit` (≤ 500)/`offset`. Each entry has `details` as a JSON object and `resource_name` (node hostname, user, job, group or role name; for deleted nodes and users the name the entry recorded). `total` follows the filters and is counted up to 10,000 (`total_capped: true` above) |
 | GET | `/api/v1/audit-log` | `audit:read` | The same as `/api/v1/audit` (older path) |
 | GET | `/api/v1/audit-log/stats` | `audit:read` | Entries per day (30 days), top users, resource types and actions |
-| GET | `/api/v1/audit/ui-events` | User: `eventlog:read` | UI interaction audit log |
+| GET | `/api/v1/audit/ui-events` | User: `eventlog:read` | Access audit (who viewed or exported what), newest first: `actor`, `action`, `since` (ISO date, 422 otherwise), `limit` 1-500 (100), `offset` >= 0; answers `events` and `total` |
 
 ### Metrics & Performance
 
@@ -435,6 +437,7 @@ See [SECURITY-CENTER.md](SECURITY-CENTER.md) for feature details.
 | POST | `/api/v1/terminal/session/{session_id}/input` | API Key | Send input to session |
 | GET | `/api/v1/terminal/session/{session_id}/output` | API Key | Get session output |
 | WS | `/api/v1/terminal/ws/{session_id}` | Session token (`?token=`) | WebSocket terminal stream; the token is checked like on HTTP requests (revoked by logout or password change, inactive user, pending password change: rejected) |
+| WS | `/api/v1/shell/ws/{session_id}` | Session token (`?token=`, or the first message `{"type": "auth", "token": "..."}`, which keeps it out of the URL) | Remote shell of a session from `POST /api/v1/shell/start/{node}` (its owner or an administrator). With the token as first message the connection is accepted first; a missing, invalid or not-`auth` first message, or none within 10 s, closes it with 1008 |
 | GET | `/api/v1/terminal/pending/{node_id}` | Agent: `terminal:pending` | Agent: pending commands; `active` is true while a terminal page for the node is open (output asked for within 30 s) or commands came – the agent then polls fast, otherwise about every 5 s |
 | POST | `/api/v1/terminal/output/{session_id}` | Agent key | Agent: command output |
 
@@ -470,10 +473,15 @@ See [SECURITY-CENTER.md](SECURITY-CENTER.md) for feature details.
 |--------|------|------|-------------|
 | GET | `/api/v1/provisioning/images` | JWT (`settings:read`) | List OS images |
 | POST | `/api/v1/provisioning/images` | User: `settings:write` | Add OS image |
+| PUT | `/api/v1/provisioning/images/{image_id}` | User: `settings:write` | Update OS image (404 unknown or malformed ID) |
+| DELETE | `/api/v1/provisioning/images/{image_id}` | User: `settings:write` | Delete OS image; an image a task uses is deactivated instead (404 unknown or malformed ID) |
 | GET | `/api/v1/provisioning/tasks` | JWT (`nodes:read`) | List provisioning tasks |
-| POST | `/api/v1/provisioning/tasks` | User: `nodes:write` | Create provisioning task |
-| DELETE | `/api/v1/provisioning/tasks/{task_id}` | User: `nodes:write` | Delete task |
+| POST | `/api/v1/provisioning/tasks` | User: `nodes:write` | Create provisioning task: `mac_address`, `hostname`, `platform` (`hyperv-gen2`, `kvm-libvirt`, `vmware`, `baremetal-uefi`, `baremetal-bios`; anything else is a 400 that lists them), `image_name` (404 unknown image or no template for the platform, 409 an active task for the MAC) |
+| GET | `/api/v1/provisioning/tasks/{task_id}` | JWT (`nodes:read`) | One task; 404 for an unknown or malformed ID |
+| DELETE | `/api/v1/provisioning/tasks/{task_id}` | User: `nodes:write` | Delete task; 404 for an unknown or malformed ID |
 | GET | `/api/v1/provisioning/tasks/{task_id}/bootstrap` | User: `nodes:write` | Get task token and protected boot URL |
+| GET | `/api/v1/provisioning/templates` | JWT (`settings:read`) | The iPXE templates per platform (the page's platform choice) |
+| POST / PUT / DELETE | `/api/v1/provisioning/templates[/{platform}]` | User: `settings:write` | Create, change, delete a template; the platform as for tasks (400 with the allowed values otherwise) |
 | GET | `/api/v1/pxe/{mac}?token=…` | Task token | PXE boot script for MAC address |
 | GET | `/api/v1/pxe/autoinstall/{mac}/{token}/user-data` | Task token | Ubuntu autoinstall configuration |
 | GET | `/api/v1/pxe/autoinstall/{mac}/{token}/meta-data` | Task token | Ubuntu NoCloud metadata |
@@ -483,7 +491,7 @@ See [SECURITY-CENTER.md](SECURITY-CENTER.md) for feature details.
 | GET | `/api/v1/provisioning/iso/scan` | JWT (`settings:read`) | Scan for ISOs |
 | POST | `/api/v1/provisioning/iso/mount` | User: `settings:write` | Mount ISO |
 | POST | `/api/v1/provisioning/vm/create` | User: `nodes:write` | Create VM |
-| GET | `/api/v1/discovered-systems` | JWT (`nodes:read`) | List discovered systems |
+| GET | `/api/v1/discovered-systems` | JWT (`nodes:read`) | List discovered systems, newest first: `status`, `limit` 1-500 (100), `offset` >= 0; answers `systems`, `total` (of the filter) and `counts` per status |
 | POST | `/api/v1/discovered-systems/{system_id}/provision` | User: `nodes:write` | Provision discovered system |
 
 ### Exports & Reports
@@ -516,7 +524,7 @@ See [SECURITY-CENTER.md](SECURITY-CENTER.md) for feature details.
 | PUT | `/api/v1/settings/{key}` | API Key | Update setting |
 | DELETE | `/api/v1/settings/{key}` | API Key | Delete setting |
 | GET | `/api/v1/maintenance-windows` | User: `settings:read` | List maintenance windows |
-| POST | `/api/v1/maintenance-windows` | API Key | Create maintenance window |
+| POST | `/api/v1/maintenance-windows` | User: `settings:write` | Create maintenance window: `name`, `startTime`/`endTime` as times (`22:00`), `daysOfWeek` 1 (Monday) to 7 (Sunday); 400 otherwise |
 | PUT | `/api/v1/maintenance-windows/{window_id}` | API Key | Update window |
 | DELETE | `/api/v1/maintenance-windows/{window_id}` | API Key | Delete window |
 | GET | `/api/v1/maintenance-windows/check/{node_id}` | User: `settings:read` | Check if node is in maintenance |

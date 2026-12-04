@@ -84,7 +84,7 @@ function Segmented<T extends string>({ value, options, onChange }: {
   value: T; options: { value: T; label: string; icon?: ReactNode }[]; onChange: (value: T) => void;
 }) {
   return (
-    <div className="inline-flex rounded-lg border border-zinc-700 bg-zinc-900 p-0.5" role="tablist">
+    <div className="inline-flex rounded-lg border border-border bg-card p-0.5" role="tablist">
       {options.map((o) => (
         <button
           key={o.value}
@@ -93,7 +93,7 @@ function Segmented<T extends string>({ value, options, onChange }: {
           aria-selected={value === o.value}
           onClick={() => onChange(o.value)}
           className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
-            value === o.value ? "bg-purple-500/15 text-purple-300" : "text-zinc-400 hover:text-zinc-200"
+            value === o.value ? "bg-purple-500/15 text-purple-300" : "text-muted-foreground hover:text-foreground"
           }`}
         >
           {o.icon}
@@ -162,7 +162,7 @@ export function OnboardingDialog({ trigger, open, onOpenChange }: OnboardingDial
     <button
       type="button"
       onClick={() => setShowKey((v) => !v)}
-      className="inline-flex items-center gap-1 text-xs text-zinc-400 hover:text-zinc-200"
+      className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
     >
       {showKey ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
       {showKey ? t("onboarding.hideKey") : t("onboarding.showKey")}
@@ -220,10 +220,10 @@ export function OnboardingDialog({ trigger, open, onOpenChange }: OnboardingDial
               <div className="mt-1.5">{keyToggle}</div>
             </Step>
             <Step n={3} title={t("onboarding.done")}>
-              <p className="text-xs text-zinc-500">{t("onboarding.appearsSoon")}</p>
+              <p className="text-xs text-muted-foreground">{t("onboarding.appearsSoon")}</p>
             </Step>
-            <p className="bg-zinc-800/50 border border-zinc-700 rounded-lg p-3 text-xs text-zinc-400">
-              <strong className="text-zinc-300">{t("onboarding.whatThisDoes")}</strong> {t("onboarding.windows.whatText")}
+            <p className="bg-muted/50 border border-border rounded-lg p-3 text-xs text-muted-foreground">
+              <strong className="text-foreground">{t("onboarding.whatThisDoes")}</strong> {t("onboarding.windows.whatText")}
             </p>
           </div>
         )}
@@ -245,7 +245,7 @@ export function OnboardingDialog({ trigger, open, onOpenChange }: OnboardingDial
               />
             </Step>
             <Step n={3} title={t("onboarding.manualSteps.step3")}>
-              <p className="text-xs text-zinc-400">
+              <p className="text-xs text-muted-foreground">
                 {t("onboarding.manualSteps.step3Before")}{" "}
                 <a href="https://github.com/BenediktSchackenberg/octofleet/releases/latest" target="_blank" rel="noopener noreferrer" className="text-purple-400 hover:underline">GitHub Releases{/* i18n-ignore */}</a>{" "}
                 {t("onboarding.manualSteps.step3After")}
@@ -259,12 +259,12 @@ export function OnboardingDialog({ trigger, open, onOpenChange }: OnboardingDial
                 onCopy={(v) => copyToClipboard(v, "restart")}
               />
             </Step>
-            <div className="bg-zinc-800/50 border border-zinc-700 rounded-lg p-3">
+            <div className="bg-muted/50 border border-border rounded-lg p-3">
               <div className="flex items-center justify-between gap-2 mb-2">
-                <p className="text-xs text-zinc-400 font-medium">{t("onboarding.manualSteps.preview")}</p>
+                <p className="text-xs text-muted-foreground font-medium">{t("onboarding.manualSteps.preview")}</p>
                 {keyToggle}
               </div>
-              <pre className="text-xs font-mono text-zinc-300 whitespace-pre-wrap break-all">
+              <pre className="text-xs font-mono text-foreground whitespace-pre-wrap break-all">
                 {mask(JSON.stringify({
                   ...config,
                   InventoryApiUrl: config.InventoryApiUrl || "http://your-server:8080",
@@ -278,7 +278,7 @@ export function OnboardingDialog({ trigger, open, onOpenChange }: OnboardingDial
         {os === "linux" && (
           <div className="space-y-4">
             <Step n={1} title={t("onboarding.linux.step1")}>
-              <p className="text-xs text-zinc-500">{t("onboarding.linux.requirements")}</p>
+              <p className="text-xs text-muted-foreground">{t("onboarding.linux.requirements")}</p>
             </Step>
             <Step n={2} title={t("onboarding.runCommand")}>
               <CodeLine
@@ -290,10 +290,10 @@ export function OnboardingDialog({ trigger, open, onOpenChange }: OnboardingDial
               <div className="mt-1.5">{keyToggle}</div>
             </Step>
             <Step n={3} title={t("onboarding.done")}>
-              <p className="text-xs text-zinc-500">{t("onboarding.appearsSoon")}</p>
+              <p className="text-xs text-muted-foreground">{t("onboarding.appearsSoon")}</p>
             </Step>
-            <p className="bg-zinc-800/50 border border-zinc-700 rounded-lg p-3 text-xs text-zinc-400">
-              <strong className="text-zinc-300">{t("onboarding.whatThisDoes")}</strong> {t("onboarding.linux.whatText")}
+            <p className="bg-muted/50 border border-border rounded-lg p-3 text-xs text-muted-foreground">
+              <strong className="text-foreground">{t("onboarding.whatThisDoes")}</strong> {t("onboarding.linux.whatText")}
             </p>
           </div>
         )}

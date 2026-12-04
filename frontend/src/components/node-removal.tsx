@@ -256,7 +256,7 @@ export function NodeRemovalBanner({ nodeId, hostname, removal, onChanged }: Prop
   return (
     <div className={`mb-6 rounded-md border p-4 flex flex-wrap items-start justify-between gap-3 ${state === "uninstalled" ? "border-zinc-500 bg-zinc-500/10" : "border-amber-500 bg-amber-500/10"}`}>
       <div className="flex gap-3 min-w-0">
-        <AlertTriangle className={`h-5 w-5 mt-0.5 shrink-0 ${state === "uninstalled" ? "text-zinc-400" : "text-amber-500"}`} />
+        <AlertTriangle className={`h-5 w-5 mt-0.5 shrink-0 ${state === "uninstalled" ? "text-muted-foreground" : "text-amber-500"}`} />
         <div className="space-y-1 min-w-0">
           <p className="font-medium">{message}</p>
           {state === "uninstall_failed" && removal.removalDetail && (
@@ -319,7 +319,7 @@ export function NodeRemovalStatus({ nodeId, state, onChanged }: { nodeId: string
   };
 
   const style =
-    state === "uninstalled" ? "bg-zinc-500/20 text-zinc-300" : state === "uninstall_failed" ? "bg-red-500/20 text-red-400" : "bg-amber-500/20 text-amber-400";
+    state === "uninstalled" ? "bg-zinc-500/20 text-foreground" : state === "uninstall_failed" ? "bg-red-500/20 text-red-400" : "bg-amber-500/20 text-amber-400";
   const label =
     state === "uninstalled" ? "nodes.removal.badgeUninstalled" : state === "uninstall_failed" ? "nodes.removal.badgeFailed" : "nodes.removal.badgePending";
 
@@ -327,7 +327,7 @@ export function NodeRemovalStatus({ nodeId, state, onChanged }: { nodeId: string
     <span className="mt-2 flex flex-wrap items-center gap-2">
       <span className={`inline-block rounded px-2 py-0.5 text-xs ${style}`}>{t(label)}</span>
       {state !== "uninstalled" && hasPermission("nodes:delete") && (
-        <button type="button" disabled={busy} onClick={cancel} className="text-xs text-zinc-400 underline hover:text-zinc-200 disabled:opacity-50">
+        <button type="button" disabled={busy} onClick={cancel} className="text-xs text-muted-foreground underline hover:text-foreground disabled:opacity-50">
           {t("nodes.removal.cancel")}
         </button>
       )}

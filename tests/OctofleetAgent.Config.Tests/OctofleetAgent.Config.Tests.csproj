@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- net8.0-windows for the key protection ServiceConfig links; the tests never encrypt (CanProtect is false
+         outside SYSTEM), never read or write the real config file and run on Linux too. -->
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/OctofleetAgent.Service/ServiceConfig.cs" Link="ServiceConfig.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/AgentKeyProtection.cs" Link="AgentKeyProtection.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/PushSchedule.cs" Link="PushSchedule.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/ComponentLogs.cs" Link="ComponentLogs.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/RepoResolver.cs" Link="RepoResolver.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/AgentHttp.cs" Link="AgentHttp.cs" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="8.0.0" />
+    <PackageReference Include="Serilog" Version="4.0.0" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
+  </ItemGroup>
+</Project>

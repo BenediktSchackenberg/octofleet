@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 import asyncpg
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
 
 import agent_wait
@@ -438,6 +438,11 @@ def job_int(data: Dict[str, Any], key: str, default: int, minimum: int) -> int:
     return value
 
 
+def job_creator(user: CurrentUser) -> str:
+    """The jobs.created_by of a job a request creates: the signed-in user's name, "api" for an API key."""
+    return "api" if user.via_api_key else user.username
+
+
 @router.post("/jobs")
 async def create_job(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db),
                      _user: CurrentUser = Depends(require_user_permission("jobs:create"))):
@@ -486,7 +491,7 @@ async def create_job(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db),
             VALUES ($1, $2, $3, $4, $5::uuid, $6, $7, $8::jsonb, $9, $10, $11, $12, $13)
         """, job_uuid, data.get("name"), data.get("description"), target_type, target_id,
             target_tag if target_type == "tag" else None, data.get("commandType"), json.dumps(command_data),
-            priority, scheduled_at, expires_at, timeout_seconds, "api")
+            priority, scheduled_at, expires_at, timeout_seconds, job_creator(_user))
 
         # Create job_instances for target nodes
         node_ids = []
@@ -552,7 +557,8 @@ async def cancel_or_delete_job(job_id: str, db: asyncpg.Pool = Depends(get_db),
 # @agent_router.get("/jobs/pending/{node_id}") is in main.py
 
 @agent_router.post("/jobs/instances/{instance_id}/result", dependencies=[Depends(require_permission("jobs:poll"))])
-async def submit_job_result(instance_id: str, data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db)):
+async def submit_job_result(instance_id: str, data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db),
+                            request: Request = None):
     """Agent endpoint: the result of a job instance.
 
     Stores status, exit code, output (cut to 50,000 characters each), `errorMessage` and the
@@ -585,6 +591,8 @@ async def submit_job_result(instance_id: str, data: Dict[str, Any], db: asyncpg.
         if not row:
             logger.warning("Result for unknown job instance %s", instance_id)
             raise not_found("Job instance", instance_id)
+        if request is not None:  # for the agent monitor (the path has the instance, not the node)
+            request.state.agent_node = str(row["node_id"])
         (logger.info if success else logger.warning)(
             "Job instance %s on node %s: %s, exit code %s%s", instance_id, row["node_id"], status, exit_code,
             f", {duration_ms} ms" if duration_ms is not None else "")

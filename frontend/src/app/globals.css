@@ -160,6 +160,50 @@
   --ring: oklch(0.4 0.2 260);
 }
 
+/*
+ * Light mode for pages that still use hard-coded dark colours.
+ * Shared components and restyled pages use the theme tokens (bg-background, bg-card, bg-muted,
+ * border-border, text-foreground, text-muted-foreground). Older pages were written for the dark
+ * theme only, with zinc colours, white text and light (300/400) state colours. Until each page is
+ * moved to the tokens, the light theme turns the zinc scale around, so those pages read as
+ * light pages instead of dark islands with unreadable text, and darkens light state colours.
+ * Remove a rule here when no page needs it any more (docs/UI-STYLE.md, "Colours").
+ */
+.light {
+  --color-zinc-950: oklch(0.985 0 0);
+  --color-zinc-900: oklch(1 0 0);
+  --color-zinc-800: oklch(0.94 0.003 286);
+  --color-zinc-700: oklch(0.88 0.005 286);
+  --color-zinc-600: oklch(0.7 0.012 286);
+  --color-zinc-400: oklch(0.442 0.017 285.786);
+  --color-zinc-300: oklch(0.37 0.013 285.805);
+  --color-zinc-200: oklch(0.274 0.006 286.033);
+  --color-zinc-100: oklch(0.21 0.006 285.885);
+  --color-zinc-50: oklch(0.141 0.005 285.823);
+}
+/* white text on the page or a zinc box (a heading, a value) - not on or in a coloured button or badge */
+.light .text-white:not(:is([class*="bg-red-"],[class*="bg-orange-"],[class*="bg-amber-"],[class*="bg-yellow-"],[class*="bg-lime-"],[class*="bg-green-"],[class*="bg-emerald-"],[class*="bg-teal-"],[class*="bg-cyan-"],[class*="bg-sky-"],[class*="bg-blue-"],[class*="bg-indigo-"],[class*="bg-violet-"],[class*="bg-purple-"],[class*="bg-fuchsia-"],[class*="bg-pink-"],[class*="bg-rose-"],[class*="bg-primary"],[class*="bg-destructive"],[class*="bg-gradient"],[class*="bg-black"])):not(:is([class*="bg-red-"],[class*="bg-orange-"],[class*="bg-amber-"],[class*="bg-yellow-"],[class*="bg-lime-"],[class*="bg-green-"],[class*="bg-emerald-"],[class*="bg-teal-"],[class*="bg-cyan-"],[class*="bg-sky-"],[class*="bg-blue-"],[class*="bg-indigo-"],[class*="bg-violet-"],[class*="bg-purple-"],[class*="bg-fuchsia-"],[class*="bg-pink-"],[class*="bg-rose-"],[class*="bg-primary"],[class*="bg-destructive"],[class*="bg-gradient"],[class*="bg-black"]) *),
+.light .hover\:text-white:not(:is([class*="bg-red-"],[class*="bg-orange-"],[class*="bg-amber-"],[class*="bg-yellow-"],[class*="bg-lime-"],[class*="bg-green-"],[class*="bg-emerald-"],[class*="bg-teal-"],[class*="bg-cyan-"],[class*="bg-sky-"],[class*="bg-blue-"],[class*="bg-indigo-"],[class*="bg-violet-"],[class*="bg-purple-"],[class*="bg-fuchsia-"],[class*="bg-pink-"],[class*="bg-rose-"],[class*="bg-primary"],[class*="bg-destructive"],[class*="bg-gradient"],[class*="bg-black"])):not(:is([class*="bg-red-"],[class*="bg-orange-"],[class*="bg-amber-"],[class*="bg-yellow-"],[class*="bg-lime-"],[class*="bg-green-"],[class*="bg-emerald-"],[class*="bg-teal-"],[class*="bg-cyan-"],[class*="bg-sky-"],[class*="bg-blue-"],[class*="bg-indigo-"],[class*="bg-violet-"],[class*="bg-purple-"],[class*="bg-fuchsia-"],[class*="bg-pink-"],[class*="bg-rose-"],[class*="bg-primary"],[class*="bg-destructive"],[class*="bg-gradient"],[class*="bg-black"]) *):hover {
+  color: var(--foreground);
+}
+.light .text-red-300, .light .text-red-400 { color: oklch(50.5% 0.213 27.518); } /* red-700 */
+.light .text-orange-300, .light .text-orange-400 { color: oklch(55.3% 0.195 38.402); } /* orange-700 */
+.light .text-amber-300, .light .text-amber-400 { color: oklch(55.5% 0.163 48.998); } /* amber-700 */
+.light .text-yellow-300, .light .text-yellow-400 { color: oklch(55.4% 0.135 66.442); } /* yellow-700 */
+.light .text-lime-300, .light .text-lime-400 { color: oklch(53.2% 0.157 131.589); } /* lime-700 */
+.light .text-green-300, .light .text-green-400 { color: oklch(52.7% 0.154 150.069); } /* green-700 */
+.light .text-emerald-300, .light .text-emerald-400 { color: oklch(50.8% 0.118 165.612); } /* emerald-700 */
+.light .text-teal-300, .light .text-teal-400 { color: oklch(51.1% 0.096 186.391); } /* teal-700 */
+.light .text-cyan-300, .light .text-cyan-400 { color: oklch(52% 0.105 223.128); } /* cyan-700 */
+.light .text-sky-300, .light .text-sky-400 { color: oklch(50% 0.134 242.749); } /* sky-700 */
+.light .text-blue-300, .light .text-blue-400 { color: oklch(48.8% 0.243 264.376); } /* blue-700 */
+.light .text-indigo-300, .light .text-indigo-400 { color: oklch(45.7% 0.24 277.023); } /* indigo-700 */
+.light .text-violet-300, .light .text-violet-400 { color: oklch(49.1% 0.27 292.581); } /* violet-700 */
+.light .text-purple-300, .light .text-purple-400 { color: oklch(49.6% 0.265 301.924); } /* purple-700 */
+.light .text-fuchsia-300, .light .text-fuchsia-400 { color: oklch(51.8% 0.253 323.949); } /* fuchsia-700 */
+.light .text-pink-300, .light .text-pink-400 { color: oklch(52.5% 0.223 3.958); } /* pink-700 */
+.light .text-rose-300, .light .text-rose-400 { color: oklch(51.4% 0.222 16.935); } /* rose-700 */
+
 /* Hide scrollbar for nav */
 .scrollbar-hide {
   -ms-overflow-style: none;

@@ -2,45 +2,68 @@
 import { apiClient } from "@/lib/api-client";
 import { useState, useEffect } from "react";
 import { useAuth } from "@/lib/auth-context";
-import { Download, Plus, Package } from "lucide-react";
+import { Plus } from "lucide-react";
+import { useI18n } from "@/lib/i18n-context";
 import { formatDateTime } from "@/lib/format";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { Button } from "@/components/ui/button";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
 interface Export { id: string; scope: string; filter_criteria: Record<string, unknown>; manifest_hash: string; created_by: string; created_at: string; }
 
 export default function EvidencePage() {
-  const [exports, setExports] = useState<Export[]>([]);
-  const [loading, setLoading] = useState(true);
-  const { token, user } = useAuth();
+  const { t } = useI18n();
+  const [exports, setExports] = useState<Export[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const { token } = useAuth();
 
   async function fetchExports() {
     const data = await apiClient.get<{ exports: Export[] }>(`/evidence/exports`, { showErrorToast: false });
     setExports(data?.exports || []);
-    setLoading(false);
   }
   useEffect(() => { if (token) fetchExports(); }, [token]);
 
   async function createExport() {
-    await apiClient.post(`/evidence/export`, { scope: "manual", created_by: user?.username || "admin", filter: { type: "full_export", timestamp: new Date().toISOString() } }, { showErrorToast: false });
+    // the server records the logged-in user as the creator
+    const res = await apiClient.richPost(`/evidence/export`, { scope: "manual", filter: { type: "full_export", timestamp: new Date().toISOString() } }, { showErrorToast: false });
+    setError(res.ok ? null : res.error || t("evidencePage.createError"));
     fetchExports();
   }
 
   return (
-    <div className="min-h-screen bg-zinc-950 text-white">
-      <div className="max-w-[1920px] mx-auto p-6">
-<div className="flex items-center justify-between mb-6">
-          <div className="flex items-center gap-3"><Download className="h-8 w-8 text-cyan-400" /><div><h1 className="text-2xl font-bold">Evidence & Exports</h1><p className="text-zinc-400 text-sm">Create audit-ready evidence packs for compliance</p></div></div>
-          <button onClick={createExport} className="flex items-center gap-2 px-4 py-2 bg-cyan-600 hover:bg-cyan-700 rounded-lg text-sm font-medium"><Plus className="h-4 w-4" /> New Export</button>
-        </div>
-        {loading ? <div className="flex justify-center py-20"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-cyan-500"></div></div> :
-        exports.length === 0 ? <div className="text-center py-20"><Package className="h-16 w-16 text-zinc-700 mx-auto mb-4" /><h3 className="text-lg font-semibold">No exports yet</h3><p className="text-zinc-400 text-sm mt-2">Create an evidence pack for audit or compliance needs</p></div> :
-        <div className="space-y-3">{exports.map(e => (
-          <div key={e.id} className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 flex items-center gap-4">
-            <Package className="h-8 w-8 text-cyan-400" />
-            <div className="flex-1"><div className="font-semibold">{e.scope}</div><div className="text-zinc-400 text-xs">by {e.created_by} · {formatDateTime(e.created_at)}</div></div>
-            {e.manifest_hash && <span className="text-xs font-mono text-zinc-500">{e.manifest_hash.substring(0, 16)}...</span>}
-          </div>
-        ))}</div>}
-      </div>
+    <div className="p-6 space-y-6">
+      <PageHeader
+        title={t("evidencePage.title")}
+        description={t("evidencePage.description")}
+        actions={<Button size="sm" variant="outline" onClick={createExport}><Plus aria-hidden="true" />{t("evidencePage.newExport")}</Button>}
+      />
+      {error && <p role="alert" className="text-sm text-red-500">{error}</p>}
+      {exports === null ? (
+        <p className="text-sm text-muted-foreground">{t("common.loading")}</p>
+      ) : exports.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{t("evidencePage.empty")}</p>
+      ) : (
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>{t("evidencePage.created")}</TableHead>
+              <TableHead>{t("evidencePage.scope")}</TableHead>
+              <TableHead>{t("evidencePage.createdBy")}</TableHead>
+              <TableHead>{t("evidencePage.manifest")}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {exports.map((e) => (
+              <TableRow key={e.id}>
+                <TableCell>{formatDateTime(e.created_at)}</TableCell>
+                <TableCell>{e.scope}</TableCell>
+                <TableCell>{e.created_by || "-"}</TableCell>
+                <TableCell className="font-mono text-xs text-muted-foreground" title={e.manifest_hash ?? undefined}>{e.manifest_hash ? `${e.manifest_hash.substring(0, 16)}…` : "-"}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
     </div>
   );
 }

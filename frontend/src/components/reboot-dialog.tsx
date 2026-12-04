@@ -259,7 +259,7 @@ export function RebootDialog({ nodes, open, onOpenChange, onDone }: {
             <input type="radio" name="reboot-when" checked={when === "in"} onChange={() => setWhen("in")} />
             {t("reboot.inMinutesLabel")}
             <select value={minutes} onChange={(e) => { setMinutes(Number(e.target.value)); setWhen("in"); }}
-              aria-label={t("reboot.inMinutesLabel")} className="rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-white">
+              aria-label={t("reboot.inMinutesLabel")} className="rounded border border-border bg-muted px-2 py-1 text-foreground">
               {MINUTES.map((m) => <option key={m} value={m}>{t("reboot.minutes", { count: m })}</option>)}
             </select>
           </label>
@@ -267,7 +267,7 @@ export function RebootDialog({ nodes, open, onOpenChange, onDone }: {
             <input type="radio" name="reboot-when" checked={when === "at"} onChange={() => setWhen("at")} />
             {t("reboot.atLabel")}
             <select value={day} onChange={(e) => { setDay(Number(e.target.value)); setWhen("at"); }} aria-label={t("nodes.updates.rebootDay")}
-              className="rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-white">
+              className="rounded border border-border bg-muted px-2 py-1 text-foreground">
               {Array.from({ length: DAYS }, (_, d) => (
                 <option key={d} value={d}>
                   {d === 0 ? t("nodes.updates.today") : d === 1 ? t("nodes.updates.tomorrow")
@@ -276,7 +276,7 @@ export function RebootDialog({ nodes, open, onOpenChange, onDone }: {
               ))}
             </select>
             <select value={minute} onChange={(e) => { setMinute(Number(e.target.value)); setWhen("at"); }} aria-label={t("nodes.updates.rebootAt")}
-              className="rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-white">
+              className="rounded border border-border bg-muted px-2 py-1 text-foreground">
               {REBOOT_TIMES.map((m) => <option key={m} value={m}>{formatTime(rebootDate(0, m), { hour: "2-digit", minute: "2-digit" })}</option>)}
             </select>
           </label>
@@ -287,7 +287,7 @@ export function RebootDialog({ nodes, open, onOpenChange, onDone }: {
           <span className="font-medium">{t("reboot.message")}</span>
           <input type="text" value={message} maxLength={200} onChange={(e) => setMessage(e.target.value)}
             placeholder={t("reboot.messagePlaceholder")}
-            className="w-full rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-white" />
+            className="w-full rounded border border-border bg-muted px-2 py-1 text-foreground" />
           <span className="block text-xs text-muted-foreground">{t("reboot.messageHint")}</span>
         </label>
 
@@ -302,7 +302,7 @@ export function RebootDialog({ nodes, open, onOpenChange, onDone }: {
             <span>{t("reboot.typeCount", { count: rebootable.length })}</span>
             <input type="text" inputMode="numeric" value={typedCount} onChange={(e) => setTypedCount(e.target.value)}
               aria-label={t("reboot.typeCount", { count: rebootable.length })}
-              className="w-24 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-white" />
+              className="w-24 rounded border border-border bg-muted px-2 py-1 text-foreground" />
           </label>
         )}
 

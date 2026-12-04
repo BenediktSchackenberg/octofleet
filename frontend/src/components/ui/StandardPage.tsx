@@ -34,13 +34,13 @@ export function StandardPage({
       <div className="flex flex-col gap-4 p-6 animate-pulse">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="h-8 w-8 rounded bg-zinc-800" />
-            <div className="h-8 w-48 rounded bg-zinc-800" />
+            <div className="h-8 w-8 rounded bg-muted" />
+            <div className="h-8 w-48 rounded bg-muted" />
           </div>
-          <div className="h-9 w-32 rounded bg-zinc-800" />
+          <div className="h-9 w-32 rounded bg-muted" />
         </div>
-        <div className="h-10 w-full rounded bg-zinc-800" />
-        <div className="flex-1 h-64 rounded bg-zinc-800" />
+        <div className="h-10 w-full rounded bg-muted" />
+        <div className="flex-1 h-64 rounded bg-muted" />
       </div>
     )
   }
@@ -49,11 +49,11 @@ export function StandardPage({
     return (
       <div className="flex flex-col items-center justify-center gap-4 p-6 min-h-[400px]">
         <AlertCircle className="h-12 w-12 text-red-500" />
-        <p className="text-zinc-400 text-center max-w-md">{error}</p>
+        <p className="text-muted-foreground text-center max-w-md">{error}</p>
         {onRetry && (
           <button
             onClick={onRetry}
-            className="flex items-center gap-2 px-4 py-2 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 transition-colors"
+            className="flex items-center gap-2 px-4 py-2 rounded bg-muted hover:bg-muted text-foreground transition-colors"
           >
             <RefreshCw className="h-4 w-4" />
             {t("widgets.retry")}
@@ -68,11 +68,11 @@ export function StandardPage({
       {/* Header */}
       <div className="flex items-center justify-between flex-wrap gap-4">
         <div className="flex items-center gap-3">
-          {icon && <span className="text-zinc-400">{icon}</span>}
+          {icon && <span className="text-muted-foreground">{icon}</span>}
           <div>
-            <h1 className="text-2xl font-semibold text-zinc-100">{title}</h1>
+            <h1 className="text-2xl font-semibold text-foreground">{title}</h1>
             {description && (
-              <p className="text-sm text-zinc-400 mt-0.5">{description}</p>
+              <p className="text-sm text-muted-foreground mt-0.5">{description}</p>
             )}
           </div>
         </div>

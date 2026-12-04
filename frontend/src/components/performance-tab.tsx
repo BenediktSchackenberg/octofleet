@@ -9,7 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button";
 import { Section } from "@/components/ui/facts";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
+
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
   LineChart,
@@ -22,13 +22,14 @@ import {
   Area,
   ComposedChart,
 } from "recharts";
-import { RefreshCw, Cpu, MemoryStick, HardDrive, Network, Wifi, WifiOff, Play, Pause, Trash2, Search, BarChart3, ScrollText, Cog, Bot, Zap, Check, Copy } from "lucide-react";
+import { chartTooltip } from "@/lib/chart-theme";
+import { RefreshCw, Cpu, MemoryStick, HardDrive, Network, Wifi, WifiOff, Play, Pause, Trash2, BarChart3, ScrollText, Cog, Bot, Zap, Check, Copy } from "lucide-react";
 import { INLINE_ICON } from "@/components/ui/inline-icon";
 import { API_BASE } from '@/lib/api-config';
 import { formatDateTime, formatTime } from "@/lib/format";
 import { copyText } from "@/lib/clipboard";
 import { toTsv } from "@/lib/download";
-
+import { SearchInput } from "@/components/ui/search-input";
 
 
 interface LiveMetrics {
@@ -553,7 +554,7 @@ export function PerformanceTab({ nodeId, highlight, overviewExtra, eventLog = tr
                       />
                       <YAxis domain={[0, 100]} tick={{ fontSize: 10 }} />
                       <Tooltip
-                        contentStyle={{ backgroundColor: "hsl(var(--background))", border: "1px solid hsl(var(--border))" }}
+                        {...chartTooltip}
                         formatter={(value: number | undefined) => value !== undefined ? `${value.toFixed(1)}%` : ""}
                       />
                       <Area type="monotone" dataKey="cpu" name="CPU" stroke="#3b82f6" fill="#3b82f6" fillOpacity={0.3} isAnimationActive={false} />
@@ -676,14 +677,8 @@ export function PerformanceTab({ nodeId, highlight, overviewExtra, eventLog = tr
             <div className="flex items-center justify-between">
               <CardTitle className="text-lg">{t("nodeTools.performance.windowsEventLogs")}</CardTitle>
               <div className="flex items-center gap-2">
-                <div className="relative">
-                  <Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
-                  <Input
-                    placeholder={t("nodeTools.filterLogs")}
-                    value={logFilter}
-                    onChange={(e) => setLogFilter(e.target.value)}
-                    className="pl-8 w-64"
-                  />
+                <div>
+                  <SearchInput value={logFilter} onChange={setLogFilter} label={t("nodeTools.filterLogs")} className="w-64" testId="agent-log-filter" />
                 </div>
                 <Button variant="outline" size="sm" data-testid="logs-copy-rows" title={t("nodeTools.copyRowsHelp")}
                   disabled={filteredLogs.length === 0} onClick={() => copyLog("rows", logRowsText(filteredLogs.slice(-100).reverse()))}>

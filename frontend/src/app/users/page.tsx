@@ -19,15 +19,13 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
 import { motion, AnimatePresence } from "framer-motion";
-import {
-  Shield, Users, ScrollText, Lock, Unlock, Plus, Pencil, Trash2,
-  Search, Filter, User as UserIcon, Eye, X
-} from "lucide-react";
+import { Shield, Users, ScrollText, Lock, Unlock, Plus, Pencil, Trash2, Filter, User as UserIcon, Eye, X } from "lucide-react";
 import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
 import { useAuth } from "@/lib/auth-context";
 import { PasswordRuleList } from "@/components/PasswordRuleList";
 import { checkPassword, firstBrokenRule, translatePasswordError, usePasswordRules } from "@/lib/password-rules";
+import { SearchInput } from "@/components/ui/search-input";
 
 /** The audit log page, filtered to users and roles */
 const USERS_AUDIT_HREF = "/audit?resource_type=user,role";
@@ -262,10 +260,7 @@ function UsersTab({ users, roles, refresh }: { users: User[]; roles: Role[]; ref
     <>
       {/* Toolbar */}
       <div className="flex items-center justify-between mb-4">
-        <div className="relative w-64">
-          <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-          <Input placeholder="Search users..." value={search} onChange={e => setSearch(e.target.value)} className="pl-9" />
-        </div>
+        <SearchInput value={search} onChange={setSearch} label={t("common.search")} className="w-64" testId="users-search" />
         {canWrite && <Dialog open={showCreate} onOpenChange={setShowCreate}>
           <DialogTrigger asChild>
             <Button><Plus className="h-4 w-4 mr-2" /> Create User</Button>

@@ -24,6 +24,7 @@ import {
   Tooltip,
   ResponsiveContainer,
 } from "recharts";
+import { chartTooltip } from "@/lib/chart-theme";
 
 // ─── Types ───────────────────────────────────────────────────────────
 
@@ -224,8 +225,7 @@ export default function BackupAmpelPage() {
                     ))}
                   </Pie>
                   <Tooltip
-                    contentStyle={{ backgroundColor: "#27272a", border: "none", borderRadius: 8 }}
-                    itemStyle={{ color: "#e4e4e7" }}
+                    {...chartTooltip}
                   />
                 </PieChart>
               </ResponsiveContainer>
@@ -243,8 +243,7 @@ export default function BackupAmpelPage() {
                   <XAxis dataKey="label" tick={{ fill: "#a1a1aa", fontSize: 11 }} />
                   <YAxis tick={{ fill: "#a1a1aa", fontSize: 11 }} allowDecimals={false} />
                   <Tooltip
-                    contentStyle={{ backgroundColor: "#27272a", border: "none", borderRadius: 8 }}
-                    itemStyle={{ color: "#e4e4e7" }}
+                    {...chartTooltip}
                   />
                   <Bar dataKey="count" fill="#3b82f6" radius={[4, 4, 0, 0]} />
                 </BarChart>
@@ -263,8 +262,7 @@ export default function BackupAmpelPage() {
                   <XAxis dataKey="label" tick={{ fill: "#a1a1aa", fontSize: 11 }} />
                   <YAxis tick={{ fill: "#a1a1aa", fontSize: 11 }} allowDecimals={false} />
                   <Tooltip
-                    contentStyle={{ backgroundColor: "#27272a", border: "none", borderRadius: 8 }}
-                    itemStyle={{ color: "#e4e4e7" }}
+                    {...chartTooltip}
                   />
                   <Bar dataKey="count" fill="#8b5cf6" radius={[4, 4, 0, 0]} />
                 </BarChart>

@@ -75,6 +75,8 @@ jobs:
         run: dotnet run --project tests/OctofleetAgent.Partitions.Tests -c Release
       - name: Test the self-registration (one-time secret, register again when lost)
         run: dotnet run --project tests/OctofleetAgent.Registration.Tests -c Release
+      - name: Test the service config file (no computed keys written, older files still load)
+        run: dotnet run --project tests/OctofleetAgent.Config.Tests -c Release
       - name: Test reading the sensor settings (profile, fleet defaults, older servers)
         run: dotnet run --project tests/OctofleetAgent.Sensors.Tests -c Release
       - name: Test the reboot job (payload, shutdown.exe arguments)

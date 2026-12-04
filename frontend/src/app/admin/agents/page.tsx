@@ -3,7 +3,11 @@ import { apiClient } from "@/lib/api-client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { LoadingSpinner } from "@/components/ui-components";
-import { Card, CardContent } from "@/components/ui/card";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { ColorDot } from "@/components/ui/inline-icon";
 import {
   Activity,
   AlertTriangle,
@@ -211,49 +215,41 @@ export default function AgentMonitorPage() {
 
   return (
     <div className="p-6 space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-3xl font-bold flex items-center gap-3">
-            <Activity className="h-8 w-8 text-green-500" />
-            {t("agentMonitor.title")}
-          </h1>
-          <p className="text-muted-foreground mt-1">{t("agentMonitor.subtitle")}</p>
-        </div>
-        <div className="flex items-center gap-3">
-          <div className={`h-3 w-3 rounded-full ${failed ? "bg-red-500" : paused ? "bg-yellow-500" : "bg-green-500 animate-pulse"}`} />
-          <span className="text-sm text-muted-foreground">
-            {failed ? t("agentMonitor.notReachable") : paused ? t("agentMonitor.paused")
-              : t("agentMonitor.updatedAt", { time: updatedAt ? formatTime(updatedAt, { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "-" })}
-          </span>
-          <button
-            onClick={() => setPaused((p) => !p)}
-            className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm hover:bg-muted"
-          >
-            {paused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
-            {paused ? t("agentMonitor.resume") : t("agentMonitor.pause")}
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        title={t("agentMonitor.title")}
+        description={t("agentMonitor.subtitle")}
+        actions={
+          <div className="flex items-center gap-3">
+            <span className={`flex items-center gap-1.5 text-sm ${failed ? "text-red-600 dark:text-red-500" : "text-muted-foreground"}`}>
+              <ColorDot className={failed ? "bg-red-500" : paused ? "bg-amber-500" : "bg-green-500"} />
+              {failed ? t("agentMonitor.notReachable") : paused ? t("agentMonitor.paused")
+                : t("agentMonitor.updatedAt", { time: updatedAt ? formatTime(updatedAt, { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "-" })}
+            </span>
+            <Button size="sm" variant="outline" onClick={() => setPaused((p) => !p)}>
+              {paused ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}
+              {paused ? t("agentMonitor.resume") : t("agentMonitor.pause")}
+            </Button>
+          </div>
+        }
+      />
 
-      {/* Summary cards: all agents, independent of the filters */}
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
-        {[
-          { icon: Wifi, color: "text-green-500", value: summary?.active ?? 0, label: t("agentMonitor.cards.active"), onClick: () => { setStatusFilter("active"); setOffset(0); } },
-          { icon: Monitor, color: "text-blue-500", value: summary?.total ?? 0, label: t("agentMonitor.cards.total"), onClick: () => { setStatusFilter(""); setOffset(0); } },
-          { icon: AlertTriangle, color: "text-red-500", value: summary?.with_errors ?? 0, label: t("agentMonitor.cards.withErrors"), onClick: () => { setStatusFilter("errors"); setOffset(0); } },
-          { icon: Cpu, color: "text-yellow-500", value: summary?.running_jobs ?? 0, label: t("agentMonitor.cards.runningJobs") },
-          { icon: Wrench, color: "text-purple-500", value: summary?.remediation ?? 0, label: t("agentMonitor.cards.remediation") },
-        ].map((c) => (
-          <Card key={c.label} className={c.onClick ? "cursor-pointer hover:bg-muted/30" : ""} onClick={c.onClick}>
-            <CardContent className="p-4 flex items-center gap-3">
-              <c.icon className={`h-8 w-8 ${c.color}`} />
-              <div>
-                <div className="text-2xl font-bold">{formatNumber(c.value)}</div>
-                <div className="text-xs text-muted-foreground">{c.label}</div>
-              </div>
-            </CardContent>
-          </Card>
-        ))}
+      {/* The agents by state as line tabs with their counts (all agents, independent of the search);
+          the tab is the list's filter. Running jobs and remediation are one line of facts. */}
+      <div className="space-y-2">
+        <Tabs value={statusFilter === "" || statusFilter === "active" || statusFilter === "errors" ? (statusFilter || "all") : "other"}
+          onValueChange={(v) => { if (v !== "other") { setStatusFilter(v === "all" ? "" : v); setOffset(0); } }}>
+          <TabsList variant="line" aria-label={t("agentMonitor.statusFilter")}>
+            <TabsTrigger value="all"><Monitor aria-hidden="true" />{t("agentMonitor.cards.total")} <span className="text-muted-foreground">{formatNumber(summary?.total ?? 0)}</span></TabsTrigger>
+            <TabsTrigger value="active"><Wifi aria-hidden="true" />{t("agentMonitor.cards.active")} <span className="text-muted-foreground">{formatNumber(summary?.active ?? 0)}</span></TabsTrigger>
+            <TabsTrigger value="errors" className={(summary?.with_errors ?? 0) > 0 ? "text-red-600 dark:text-red-500" : ""}>
+              <AlertTriangle aria-hidden="true" />{t("agentMonitor.cards.withErrors")} <span className="text-muted-foreground">{formatNumber(summary?.with_errors ?? 0)}</span>
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+        <p className="flex flex-wrap gap-x-6 text-sm text-muted-foreground">
+          <span className="flex items-center gap-1.5"><Cpu className="h-4 w-4" aria-hidden="true" />{t("agentMonitor.cards.runningJobs")}: <span className="text-foreground tabular-nums">{formatNumber(summary?.running_jobs ?? 0)}</span></span>
+          <span className="flex items-center gap-1.5"><Wrench className="h-4 w-4" aria-hidden="true" />{t("agentMonitor.cards.remediation")}: <span className="text-foreground tabular-nums">{formatNumber(summary?.remediation ?? 0)}</span></span>
+        </p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -307,8 +303,9 @@ export default function AgentMonitorPage() {
               <button
                 key={key}
                 onClick={() => selectAgent(agent)}
-                className={`w-full text-left px-3 py-2.5 rounded-lg transition-all ${
-                  isSelected ? "bg-primary text-primary-foreground ring-2 ring-primary" : "bg-card border hover:bg-muted/50"
+                aria-pressed={isSelected}
+                className={`w-full border-b px-2 py-2 text-left transition-colors ${
+                  isSelected ? "bg-muted" : "hover:bg-muted/40"
                 }`}
                 title={t("agentMonitor.filterByAgent")}
               >
@@ -317,9 +314,9 @@ export default function AgentMonitorPage() {
                     <div className={`h-2.5 w-2.5 shrink-0 rounded-full ${sc.dot} ${sc.pulse ? "animate-pulse" : ""}`} />
                     <span className="font-semibold text-sm truncate">{agent.hostname}</span>
                   </div>
-                  <span className={`text-xs shrink-0 ${isSelected ? "opacity-80" : sc.text}`}>{formatAgo(agent.seconds_ago)}</span>
+                  <span className={`text-xs shrink-0 ${sc.text}`}>{formatAgo(agent.seconds_ago)}</span>
                 </div>
-                <div className={`flex flex-wrap items-center gap-x-3 gap-y-0.5 mt-1 text-xs ${isSelected ? "opacity-80" : "text-muted-foreground"}`}>
+                <div className={`flex flex-wrap items-center gap-x-3 gap-y-0.5 mt-1 text-xs ${"text-muted-foreground"}`}>
                   {agent.registered
                     ? <span>{agent.agent_version ? `v${agent.agent_version}` : t("agentMonitor.noVersion")}</span>
                     : <span className="text-orange-500">{t("agentMonitor.notRegistered")}</span>}
@@ -330,12 +327,12 @@ export default function AgentMonitorPage() {
                     <span className="flex items-center gap-1" title={t("agentMonitor.cards.remediation")}><Shield className="h-3 w-3" /> {agent.pending_remediation + agent.running_remediation}</span>
                   )}
                   {agent.errors > 0 && (
-                    <span className={isSelected ? "" : "text-red-500"}>{t("agentMonitor.errorCount", { count: formatNumber(agent.errors) })}</span>
+                    <span className={"text-red-600 dark:text-red-500"}>{t("agentMonitor.errorCount", { count: formatNumber(agent.errors) })}</span>
                   )}
                   <span className="ml-auto">{t("agentMonitor.requestCount", { count: formatNumber(agent.requests) })}</span>
                 </div>
                 {others.length > 0 && (
-                  <div className={`mt-0.5 text-xs truncate ${isSelected ? "opacity-80" : "text-muted-foreground"}`}>
+                  <div className={`mt-0.5 text-xs truncate ${"text-muted-foreground"}`}>
                     {t("agentMonitor.alsoReportsAs", { names: others.join(", ") })}
                   </div>
                 )}
@@ -403,40 +400,35 @@ export default function AgentMonitorPage() {
             </span>
           </div>
           <p className="text-xs text-muted-foreground">{bufferNote}</p>
-          <Card>
-            <CardContent className="p-0">
-              <div className="h-[calc(100vh-420px)] min-h-[400px] overflow-y-auto">
+          <div className="h-[calc(100vh-380px)] min-h-[400px] overflow-y-auto">
                 {events.length === 0 ? (
-                  <div className="text-center py-16 text-muted-foreground">
-                    <Activity className="h-12 w-12 mx-auto mb-3 opacity-30" />
-                    <p>{node ? t("agentMonitor.noActivityFor", { name: node.label }) : t("agentMonitor.noActivity")}</p>
-                  </div>
+                  <p className="text-sm text-muted-foreground">{node ? t("agentMonitor.noActivityFor", { name: node.label }) : t("agentMonitor.noActivity")}</p>
                 ) : (
-                  <table className="w-full text-sm">
-                    <thead className="sticky top-0 bg-card border-b z-10">
-                      <tr className="text-xs text-muted-foreground">
-                        <th className="text-left py-2 px-3 w-[90px]">{t("agentMonitor.columns.time")}</th>
-                        <th className="w-[30px]"></th>
-                        <th className="text-left py-2 px-3">{t("agentMonitor.columns.agent")}</th>
-                        <th className="text-left py-2 px-3">{t("agentMonitor.columns.action")}</th>
-                        <th className="text-left py-2 px-3">{t("agentMonitor.columns.ip")}</th>
-                        <th className="text-right py-2 px-3 w-[60px]">{t("agentMonitor.columns.status")}</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border">
+                  <Table>
+                    <TableHeader className="sticky top-0 z-10 bg-background">
+                      <TableRow>
+                        <TableHead className="w-[90px]">{t("agentMonitor.columns.time")}</TableHead>
+                        <TableHead className="w-[30px]"><span className="sr-only">{t("agentMonitor.columns.action")}</span></TableHead>
+                        <TableHead>{t("agentMonitor.columns.agent")}</TableHead>
+                        <TableHead>{t("agentMonitor.columns.action")}</TableHead>
+                        <TableHead>{t("agentMonitor.columns.ip")}</TableHead>
+                        <TableHead className="w-[60px] text-right">{t("agentMonitor.columns.status")}</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
                       {events.map((evt, idx) => {
                         const IconComp = ACTION_ICONS[evt.action] || Activity;
                         const isError = evt.status_code >= 400;
                         const key = evt.node_id || evt.reported_name;
                         return (
-                          <tr key={`${evt.ts}-${idx}`} className={`hover:bg-muted/50 transition-colors ${isError ? "bg-red-500/5" : ""}`}>
-                            <td className="py-1.5 px-3 font-mono text-xs text-muted-foreground">
+                          <TableRow key={`${evt.ts}-${idx}`}>
+                            <TableCell className="font-mono text-xs text-muted-foreground">
                               {formatTime(new Date(evt.timestamp), { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
-                            </td>
-                            <td className="py-1.5 px-1">
+                            </TableCell>
+                            <TableCell className="px-1">
                               <IconComp className={`h-3.5 w-3.5 ${isError ? "text-red-500" : "text-muted-foreground"}`} />
-                            </td>
-                            <td className="py-1.5 px-3">
+                            </TableCell>
+                            <TableCell>
                               <button
                                 onClick={() => setNode(node?.key === key ? null : { key, label: evt.hostname })}
                                 className="font-medium hover:text-primary transition-colors text-left"
@@ -445,31 +437,23 @@ export default function AgentMonitorPage() {
                                 {evt.hostname}
                               </button>
                               {!evt.node_id && <span className="ml-2 text-xs text-orange-500">{t("agentMonitor.notRegistered")}</span>}
-                            </td>
-                            <td className="py-1.5 px-3">
-                              <span className={`inline-flex px-2 py-0.5 rounded text-xs font-medium ${
-                                isError ? "bg-red-500/10 text-red-500" :
-                                evt.action.includes("result") ? "bg-green-500/10 text-green-500" :
-                                evt.action.includes("health") || evt.action.includes("live") || evt.action.includes("inventory") ? "bg-blue-500/10 text-blue-500" :
-                                evt.action.includes("remediation") ? "bg-purple-500/10 text-purple-500" :
-                                "bg-muted text-muted-foreground"
-                              }`}>
+                            </TableCell>
+                            <TableCell>
+                              <span className={isError ? "text-red-600 dark:text-red-500" : evt.action.includes("result") ? "text-green-600 dark:text-green-500" : ""}>
                                 {actionLabel(evt.action)}
                               </span>
-                            </td>
-                            <td className="py-1.5 px-3 text-xs text-muted-foreground font-mono">{evt.ip}</td>
-                            <td className="py-1.5 px-3 text-right">
-                              <span className={`text-xs font-mono ${isError ? "text-red-500 font-bold" : "text-muted-foreground"}`}>{evt.status_code}</span>
-                            </td>
-                          </tr>
+                            </TableCell>
+                            <TableCell className="font-mono text-xs text-muted-foreground">{evt.ip}</TableCell>
+                            <TableCell className="text-right">
+                              <span className={`font-mono text-xs ${isError ? "text-red-600 dark:text-red-500" : "text-muted-foreground"}`}>{evt.status_code}</span>
+                            </TableCell>
+                          </TableRow>
                         );
                       })}
-                    </tbody>
-                  </table>
+                    </TableBody>
+                  </Table>
                 )}
-              </div>
-            </CardContent>
-          </Card>
+          </div>
         </div>
       </div>
     </div>
