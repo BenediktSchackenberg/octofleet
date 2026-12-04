@@ -1185,8 +1185,8 @@ async def _register_schedule_job(schedule: dict):
     report_scheduler.add_job(run_schedule_job, trigger=trigger, id=job_id, kwargs={"schedule_id": schedule["id"]}, replace_existing=True)
 
 
-@router.on_event("startup")
 async def reports_startup():
+    """Called from main.lifespan(): router startup hooks do not run when the app has a lifespan."""
     global report_scheduler
     pool = get_pool()
     if not pool:
@@ -1218,7 +1218,6 @@ async def reports_startup():
     report_scheduler.start()
 
 
-@router.on_event("shutdown")
 async def reports_shutdown():
     global report_scheduler
     if report_scheduler and report_scheduler.running:

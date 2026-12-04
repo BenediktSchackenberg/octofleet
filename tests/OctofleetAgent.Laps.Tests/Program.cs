@@ -71,6 +71,36 @@ Assert(LapsPolicy.Int(Values(("x", 5L)), "x") == 5 && LapsPolicy.Int(Values(("x"
 Assert(LapsPolicy.Int(Values(("x", new byte[] { 1 })), "x") == null && LapsPolicy.Int(Values(("x", "abc")), "x") == null, "binary or text: no number");
 Assert(LapsPolicy.Flag(Values(("x", 0)), "x") == false && LapsPolicy.Flag(Values(), "x") == null, "flags: 0 is false, missing is unknown");
 
+// the managed account to check: configured name, else the built-in administrator (RID 500); nothing when no
+// LAPS manages a password or Windows LAPS manages the account itself
+Assert(LapsPolicy.AccountToCheck(ad) == (null, true), "Windows LAPS (AD), no name: the built-in administrator");
+var named = LapsPolicy.FromRegistry(new Dictionary<string, IReadOnlyDictionary<string, object?>?> { [LapsPolicy.CspRoot] = Values(("BackupDirectory", 1), ("AdministratorAccountName", " LapsAdmin ")) }, false);
+Assert(LapsPolicy.AccountToCheck(named) == ("LapsAdmin", false), "Windows LAPS (Entra) with a name: that account");
+var legacyNamed = LapsPolicy.FromRegistry(new Dictionary<string, IReadOnlyDictionary<string, object?>?> { [LapsPolicy.LegacyRoot] = Values(("AdmPwdEnabled", 1), ("AdminAccountName", "LocalAdm")) }, true);
+Assert(LapsPolicy.AccountToCheck(legacyNamed) == ("LocalAdm", false), "legacy LAPS: its AdminAccountName");
+Assert(LapsPolicy.AccountToCheck(none) == null, "not configured: nothing to check");
+var backupOff = LapsPolicy.FromRegistry(new Dictionary<string, IReadOnlyDictionary<string, object?>?> { [LapsPolicy.GpoRoot] = Values(("BackupDirectory", 0)) }, false);
+Assert(backupOff.State == "windowsLapsOff" && LapsPolicy.AccountToCheck(backupOff) == null, "Windows LAPS without a backup directory: nothing to check");
+var automatic = LapsPolicy.FromRegistry(new Dictionary<string, IReadOnlyDictionary<string, object?>?> { [LapsPolicy.GpoRoot] = Values(("BackupDirectory", 2), ("AutomaticAccountManagementEnabled", 1)) }, false);
+Assert(LapsPolicy.AccountToCheck(automatic) == null, "automatic account management: Windows LAPS creates and enables the account itself");
+Assert(none.ManagedAccountEnabled == null && none.LastIssueEventId == null, "the registry alone sets no account state and no event");
+
+// the newest problem event of the last 7 days
+var now = new DateTime(2026, 12, 3, 22, 0, 0, DateTimeKind.Utc);
+var events = new[] { (10004, now.AddHours(-1)), (10067, now.AddHours(-2)), (10013, now.AddDays(-3)), (10067, now.AddDays(-8)) };
+Assert(LapsPolicy.NewestIssue(events, now) == (10067, now.AddHours(-2)), "10067 two hours ago: the newest problem (10004, a success, is not one)");
+Assert(LapsPolicy.NewestIssue(new[] { (10067, now.AddDays(-8)) }, now) == null, "older than 7 days: none");
+Assert(LapsPolicy.NewestIssue(new[] { (10004, now), (10018, now) }, now) == null, "only successes: none");
+Assert(LapsPolicy.NewestIssue(new[] { (10017, now.AddDays(-1)), (10028, now.AddMinutes(-5)) }, now) == (10028, now.AddMinutes(-5)), "the newest wins, not the first");
+Assert(LapsPolicy.NewestIssue(Array.Empty<(int, DateTime)>(), now) == null, "no events: none");
+foreach (var id in new[] { 10005, 10013, 10017, 10019, 10027, 10028, 10043, 10067 })
+    Assert(LapsPolicy.IssueEventIds.Contains(id), $"{id} is a problem event");
+foreach (var id in new[] { 10003, 10004, 10018, 10020, 10021, 10022, 10029, 10041, 10044 })
+    Assert(!LapsPolicy.IssueEventIds.Contains(id), $"{id} (start, success, configuration) is no problem");
+var query = LapsPolicy.IssueQuery();
+Assert(query.Contains("EventID=10067") && query.Contains("EventID=10005") && query.Contains("timediff(@SystemTime) <= 604800000"), "the query: the problem IDs, the last 7 days");
+Assert(LapsPolicy.EventLog == "Microsoft-Windows-LAPS/Operational", "the LAPS operational log");
+
 if (failures > 0) { Console.Error.WriteLine($"{failures} LAPS policy check(s) failed."); return 1; }
 Console.WriteLine("All LAPS policy checks passed.");
 return 0;

@@ -23,7 +23,8 @@ public class RemoteShellService : BackgroundService
     private readonly string _nodeId;
     
     private ClientWebSocket? _webSocket;
-    private Process? _shellProcess;
+    private IShellProcess? _shellProcess;
+    private readonly SemaphoreSlim _sendLock = new(1, 1);
     private CancellationTokenSource? _sessionCts;
     private bool _isSessionActive;
     
@@ -124,7 +125,7 @@ public class RemoteShellService : BackgroundService
         _isSessionActive = true;
         _sessionCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var sessionToken = _sessionCts.Token;
-        
+
         try
         {
             // Connect WebSocket to backend
@@ -144,7 +145,7 @@ public class RemoteShellService : BackgroundService
             var configJson = Encoding.UTF8.GetString(buffer, 0, result.Count);
             _logger.LogDebug("Received config: {Config}", configJson);
             
-            // Start shell process
+            // Start shell process (a pseudo console where Windows has one)
             _shellProcess = StartShellProcess(shellType);
             
             if (_shellProcess == null)
@@ -156,7 +157,8 @@ public class RemoteShellService : BackgroundService
             // Send ready
             await SendWebSocketJsonAsync(new { type = "ready" }, sessionToken);
             
-            _logger.LogInformation("🖥️ Remote shell ACTIVE - session {SessionId}, shell={ShellType}", sessionId, shellType);
+            _logger.LogInformation("🖥️ Remote shell ACTIVE - session {SessionId}, shell={ShellType}, {Mode}", sessionId, shellType,
+                _shellProcess.Mode == ShellMode.PseudoConsole ? "pseudo console" : "redirected streams");
             
             // Start tasks for bidirectional communication
             var readOutputTask = ReadShellOutputAsync(sessionToken);
@@ -183,42 +185,32 @@ public class RemoteShellService : BackgroundService
         }
     }
     
-    private Process? StartShellProcess(string shellType)
+    private IShellProcess? StartShellProcess(string shellType)
     {
-        var (fileName, args) = shellType.ToLower() switch
-        {
-            "powershell" => ("powershell.exe", "-NoLogo -NoProfile -ExecutionPolicy Bypass"),
-            "cmd" => ("cmd.exe", "/Q"),
-            "bash" => ("/bin/bash", "--login"),
-            "sh" => ("/bin/sh", ""),
-            _ => ("powershell.exe", "-NoLogo -NoProfile")
-        };
+        var (fileName, args) = ShellProtocol.CommandLine(shellType);
+        var workingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var mode = ShellProtocol.ChooseMode(OperatingSystem.IsWindows(), Environment.OSVersion.Version.Build, shellType);
         
+        if (mode == ShellMode.PseudoConsole && OperatingSystem.IsWindows())
+        {
+            try
+            {
+                var shell = ConPtyShell.Start(fileName, args, workingDirectory, ShellProtocol.DefaultCols, ShellProtocol.DefaultRows);
+                _logger.LogInformation("Started shell process in a pseudo console: {FileName} (PID={Pid})", fileName, shell.ProcessId);
+                return shell;
+            }
+            catch (Exception ex) when (ex is IOException or EntryPointNotFoundException or DllNotFoundException or System.ComponentModel.Win32Exception or ArgumentException)
+            {
+                // ConPTY missing or refused: the shell still works, without a console
+                _logger.LogWarning("Pseudo console not available ({Message}) - starting the shell with redirected streams", ex.Message);
+            }
+        }
+
         try
         {
-            var psi = new ProcessStartInfo
-            {
-                FileName = fileName,
-                Arguments = args,
-                UseShellExecute = false,
-                RedirectStandardInput = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                CreateNoWindow = true,
-                WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)
-            };
-            
-            // Set environment for better terminal experience
-            psi.Environment["TERM"] = "xterm-256color";
-            
-            var process = Process.Start(psi);
-            
-            if (process != null)
-            {
-                _logger.LogInformation("Started shell process: {FileName} (PID={Pid})", fileName, process.Id);
-            }
-            
-            return process;
+            var shell = RedirectedShell.Start(fileName, args, workingDirectory);
+            _logger.LogInformation("Started shell process: {FileName} (PID={Pid})", fileName, shell.ProcessId);
+            return shell;
         }
         catch (Exception ex)
         {
@@ -229,46 +221,20 @@ public class RemoteShellService : BackgroundService
     
     private async Task ReadShellOutputAsync(CancellationToken cancellationToken)
     {
-        if (_shellProcess == null) return;
+        var shell = _shellProcess;
+        if (shell == null) return;
         
         try
         {
-            var outputBuffer = new char[4096];
-            var errorBuffer = new char[4096];
-            
-            // Read both stdout and stderr
-            var stdoutTask = Task.Run(async () =>
-            {
-                while (!cancellationToken.IsCancellationRequested && !_shellProcess.HasExited)
-                {
-                    var read = await _shellProcess.StandardOutput.ReadAsync(outputBuffer, 0, outputBuffer.Length);
-                    if (read > 0)
-                    {
-                        var output = new string(outputBuffer, 0, read);
-                        await SendOutputAsync(output, cancellationToken);
-                    }
-                }
-            }, cancellationToken);
-            
-            var stderrTask = Task.Run(async () =>
-            {
-                while (!cancellationToken.IsCancellationRequested && !_shellProcess.HasExited)
-                {
-                    var read = await _shellProcess.StandardError.ReadAsync(errorBuffer, 0, errorBuffer.Length);
-                    if (read > 0)
-                    {
-                        var output = new string(errorBuffer, 0, read);
-                        await SendOutputAsync(output, cancellationToken);
-                    }
-                }
-            }, cancellationToken);
-            
-            await _shellProcess.WaitForExitAsync(cancellationToken);
+            var pump = shell.PumpOutputAsync(output => SendOutputAsync(output, cancellationToken), cancellationToken);
+            var exitCode = await shell.WaitForExitAsync(cancellationToken);
+            // the last output first (a pseudo console's ends when the console closes: wait briefly)
+            await Task.WhenAny(pump, Task.Delay(TimeSpan.FromSeconds(1), cancellationToken));
             
             // Send exit code
-            await SendWebSocketJsonAsync(new { type = "exit", code = _shellProcess.ExitCode }, cancellationToken);
+            await SendWebSocketJsonAsync(new { type = "exit", code = exitCode }, cancellationToken);
             
-            _logger.LogInformation("Shell process exited with code {ExitCode}", _shellProcess.ExitCode);
+            _logger.LogInformation("Shell process exited with code {ExitCode}", exitCode);
         }
         catch (OperationCanceledException)
         {
@@ -282,15 +248,16 @@ public class RemoteShellService : BackgroundService
     
     private async Task ReadWebSocketInputAsync(CancellationToken cancellationToken)
     {
-        if (_webSocket == null || _shellProcess == null) return;
+        var shell = _shellProcess;
+        if (_webSocket == null || shell == null) return;
         
         try
         {
-            var buffer = new byte[4096];
+            var buffer = new byte[16 * 1024];
+            var assembler = new MessageAssembler();
             
             while (!cancellationToken.IsCancellationRequested && 
-                   _webSocket.State == WebSocketState.Open &&
-                   !_shellProcess.HasExited)
+                   _webSocket.State == WebSocketState.Open)
             {
                 var result = await _webSocket.ReceiveAsync(buffer, cancellationToken);
                 
@@ -300,29 +267,30 @@ public class RemoteShellService : BackgroundService
                     break;
                 }
                 
-                var json = Encoding.UTF8.GetString(buffer, 0, result.Count);
-                using var doc = JsonDocument.Parse(json);
-                var root = doc.RootElement;
+                // a message can come in several frames (a long paste); a bad one is skipped, never ends the session
+                var json = assembler.Add(buffer.AsSpan(0, result.Count), result.EndOfMessage, out var complete);
+                if (!complete)
+                    continue;
+                var message = json == null ? null : ShellProtocol.Parse(json);
+                if (message == null)
+                {
+                    _logger.LogWarning("Ignored a shell message that is not valid JSON or too large");
+                    continue;
+                }
                 
-                var type = root.GetProperty("type").GetString();
-                
-                switch (type)
+                switch (message.Type)
                 {
                     case "input":
-                        var input = root.GetProperty("data").GetString();
-                        if (!string.IsNullOrEmpty(input))
-                        {
-                            await _shellProcess.StandardInput.WriteAsync(input);
-                            await _shellProcess.StandardInput.FlushAsync();
-                        }
+                        if (!string.IsNullOrEmpty(message.Data))
+                            await shell.WriteInputAsync(message.Data, cancellationToken);
                         break;
                         
                     case "resize":
-                        // Terminal resize - not directly supported in .NET Process
-                        // Would need ConPTY for proper support
-                        _logger.LogDebug("Resize request: {Cols}x{Rows}", 
-                            root.GetProperty("cols").GetInt32(),
-                            root.GetProperty("rows").GetInt32());
+                        var size = ShellProtocol.ResizeTo(message);
+                        if (size == null)
+                            _logger.LogDebug("Ignored a resize without a valid size");
+                        else if (!shell.Resize(size.Value.Cols, size.Value.Rows))
+                            _logger.LogDebug("Resize to {Cols}x{Rows} not supported without a pseudo console", size.Value.Cols, size.Value.Rows);
                         break;
                         
                     case "stop":
@@ -338,6 +306,10 @@ public class RemoteShellService : BackgroundService
         catch (WebSocketException ex)
         {
             _logger.LogWarning("WebSocket error while reading input: {Message}", ex.Message);
+        }
+        catch (IOException ex)
+        {
+            _logger.LogInformation("Shell input closed: {Message}", ex.Message);   // the shell has ended
         }
         catch (Exception ex)
         {
@@ -377,22 +349,18 @@ public class RemoteShellService : BackgroundService
             _sessionCts = null;
         }
         
-        // Kill shell process
+        // End the shell and every process it started (pseudo console: its job object and conhost)
         if (_shellProcess != null)
         {
             try
             {
-                if (!_shellProcess.HasExited)
-                {
-                    _shellProcess.Kill(true);
-                    _logger.LogDebug("Shell process killed");
-                }
+                _shellProcess.Dispose();
+                _logger.LogDebug("Shell process ended");
             }
             catch (Exception ex)
             {
-                _logger.LogWarning("Error killing shell process: {Message}", ex.Message);
+                _logger.LogWarning("Error ending shell process: {Message}", ex.Message);
             }
-            _shellProcess.Dispose();
             _shellProcess = null;
         }
         
@@ -424,6 +392,17 @@ public class RemoteShellService : BackgroundService
         
         var json = JsonSerializer.Serialize(data);
         var bytes = Encoding.UTF8.GetBytes(json);
-        await _webSocket.SendAsync(bytes, WebSocketMessageType.Text, true, cancellationToken);
+        // output, ready and exit come from different tasks; a websocket takes one send at a time
+        await _sendLock.WaitAsync(cancellationToken);
+        try
+        {
+            var socket = _webSocket;
+            if (socket?.State == WebSocketState.Open)
+                await socket.SendAsync(bytes, WebSocketMessageType.Text, true, cancellationToken);
+        }
+        finally
+        {
+            _sendLock.Release();
+        }
     }
 }

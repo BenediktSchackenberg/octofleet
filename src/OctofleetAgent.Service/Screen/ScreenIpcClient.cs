@@ -18,6 +18,8 @@ public class ScreenIpcClient : IDisposable
     private readonly string _pipeName;
     private NamedPipeClientStream? _pipeClient;
     private bool _disposed;
+    // reused for every read; a frame is put together from as many reads as it needs (PipeMessages)
+    private readonly byte[] _readBuffer = new byte[64 * 1024];
     
     public event Func<ScreenFrame, Task>? OnFrame;
     public event Action<string>? OnError;
@@ -47,6 +49,9 @@ public class ScreenIpcClient : IDisposable
                 PipeOptions.Asynchronous);
             
             await _pipeClient.ConnectAsync(timeoutMs, cancellationToken);
+            // the helper writes one message per frame: read them as messages, not as a byte stream
+            if (OperatingSystem.IsWindows())
+                _pipeClient.ReadMode = PipeTransmissionMode.Message;
             _logger.LogInformation("Connected to screen helper via pipe: {PipeName}", _pipeName);
             return true;
         }
@@ -142,6 +147,11 @@ public class ScreenIpcClient : IDisposable
                     OnDisconnected?.Invoke();
                     break;
                 }
+                if (response.Length == 0)
+                {
+                    _logger.LogWarning("Dropped a screen helper message larger than {Max} bytes", PipeMessages.MaxMessageBytes);
+                    continue;
+                }
                 
                 using var doc = JsonDocument.Parse(response);
                 var root = doc.RootElement;
@@ -207,13 +217,12 @@ public class ScreenIpcClient : IDisposable
         if (_pipeClient?.IsConnected != true)
             return null;
         
-        var buffer = new byte[1024 * 1024]; // 1MB buffer for frames
-        var bytesRead = await _pipeClient.ReadAsync(buffer, 0, buffer.Length, cancellationToken);
-        
-        if (bytesRead == 0)
-            return null;
-        
-        return Encoding.UTF8.GetString(buffer, 0, bytesRead);
+        var pipe = _pipeClient;
+        // a whole message, however many reads it takes (one read returned part of a frame, or two)
+        var message = await PipeMessages.ReadMessageAsync(pipe,
+            () => !OperatingSystem.IsWindows() || pipe.IsMessageComplete, _readBuffer, PipeMessages.MaxMessageBytes,
+            cancellationToken);
+        return message == null ? null : Encoding.UTF8.GetString(message);
     }
     
     /// <summary>

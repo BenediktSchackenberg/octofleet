@@ -1144,7 +1144,20 @@
       "notInstalled": "No instalada",
       "note": "Nota",
       "legacyIgnored": "También hay una directiva de LAPS heredado - Windows LAPS la ignora.",
-      "offHint": "La directiva no guarda la contraseña en ningún sitio (BackupDirectory 0 o sin definir), así que Windows LAPS no la administra."
+      "offHint": "La directiva no guarda la contraseña en ningún sitio (BackupDirectory 0 o sin definir), así que Windows LAPS no la administra.",
+      "notConfiguredHint": "Ninguna directiva de LAPS llega a este dispositivo: ninguna de las claves de directiva de Windows LAPS (Intune, directiva de grupo, configuración local) tiene un valor y no hay ninguna directiva de LAPS heredado. La contraseña del administrador local no se administra.",
+      "accountDisabled": "Cuenta administrada deshabilitada",
+      "accountNotFound": "Cuenta administrada no encontrada",
+      "accountDisabledHint": "La cuenta cuya contraseña administra LAPS está deshabilitada: LAPS cambia una contraseña con la que nadie puede iniciar sesión. Habilite la cuenta o haga que la directiva use una cuenta habilitada (AdministratorAccountName).",
+      "accountNotFoundHint": "La directiva nombra una cuenta que no existe en este dispositivo, así que LAPS no administra ninguna contraseña. Cree la cuenta o corrija el nombre en la directiva (AdministratorAccountName).",
+      "builtInAdminNamed": "Administrador integrado ({name})",
+      "accountState": "Estado de la cuenta",
+      "accountEnabled": "Habilitada",
+      "accountDisabledShort": "Deshabilitada",
+      "lastProblem": "Último problema de LAPS",
+      "lastProblemEvent": "Evento {id}",
+      "lastProblemHint": "El evento de problema más reciente de los últimos 7 días en el registro de LAPS (Registros de aplicaciones y servicios > Microsoft > Windows > LAPS > Operational)",
+      "event10067": "la cuenta administrada está deshabilitada"
     },
     "secureBoot": {
       "on": "Activado",
@@ -2027,7 +2040,12 @@
       "clickStart": "Haga clic en \"Iniciar visualización\" para compartir la pantalla",
       "agentRequirement": "El agente debe estar en línea y en v0.4.24 o posterior",
       "hintCompression": "Compartir pantalla usa compresión JPEG. La calidad y los FPS determinan el ancho de banda.",
-      "hintEncrypted": "Todos los datos se transmiten por una conexión WebSocket cifrada."
+      "hintEncrypted": "Todos los datos se transmiten por una conexión WebSocket cifrada.",
+      "closedTimeout": "El agente no inició la sesión de pantalla en un minuto. Alguien debe haber iniciado sesión en el nodo (el asistente de pantalla se ejecuta en su sesión); el registro del agente (ScreenStreamService) indica el motivo.",
+      "closedAgent": "El agente finalizó la sesión de pantalla.",
+      "closedStopped": "La sesión de pantalla se detuvo.",
+      "closedShutdown": "El servidor se reinició; vuelva a iniciar la sesión.",
+      "connectionLost": "Se perdió la conexión con el servidor."
     },
     "shellPage": {
       "title": "Shell remota: {node}",
