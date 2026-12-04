@@ -2027,7 +2027,12 @@
       "clickStart": "Auf „Anzeige starten“ klicken, um die Bildschirmfreigabe zu beginnen",
       "agentRequirement": "Der Agent muss online sein und mindestens v0.4.24 haben",
       "hintCompression": "Die Bildschirmfreigabe nutzt JPEG-Kompression. Qualität und FPS bestimmen die Bandbreite.",
-      "hintEncrypted": "Alle Daten werden über eine verschlüsselte WebSocket-Verbindung übertragen."
+      "hintEncrypted": "Alle Daten werden über eine verschlüsselte WebSocket-Verbindung übertragen.",
+      "closedTimeout": "Der Agent hat die Bildschirmsitzung nicht innerhalb einer Minute gestartet. Auf dem Node muss jemand angemeldet sein (der Screen-Helper läuft in dessen Sitzung); das Agent-Log (ScreenStreamService) nennt den Grund.",
+      "closedAgent": "Der Agent hat die Bildschirmsitzung beendet.",
+      "closedStopped": "Die Bildschirmsitzung wurde beendet.",
+      "closedShutdown": "Der Server wurde neu gestartet; bitte die Sitzung erneut starten.",
+      "connectionLost": "Die Verbindung zum Server wurde unterbrochen."
     },
     "shellPage": {
       "title": "Remote-Shell: {node}",

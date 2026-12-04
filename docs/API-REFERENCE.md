@@ -441,6 +441,16 @@ See [SECURITY-CENTER.md](SECURITY-CENTER.md) for feature details.
 | GET | `/api/v1/terminal/pending/{node_id}` | Agent: `terminal:pending` | Agent: pending commands; `active` is true while a terminal page for the node is open (output asked for within 30 s) or commands came – the agent then polls fast, otherwise about every 5 s |
 | POST | `/api/v1/terminal/output/{session_id}` | Agent key | Agent: command output |
 
+### Remote Screen
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| POST | `/api/v1/screen/start/{node}` | User: `terminal:write` | Start a screen session (`quality`, `max_fps`, `resolution`, `monitor`); the node by UUID, agent ID or hostname (404 when unknown); 409 while the node has a pending or active session. The session is pending until the agent connects and closes with reason `timeout` when it has not within 60 s |
+| GET | `/api/v1/screen/session/{session_id}` | User: `terminal:read` | The session: `state` (`pending`, `active`, `closed`), counters and `close_reason` (`user_request`, `timeout`, `agent_disconnected`, `viewer_disconnected`, `shutdown`; null while open). Closed sessions are kept for 5 minutes |
+| DELETE | `/api/v1/screen/session/{session_id}` | User: `terminal:write` | Stop the session (reason `user_request`) |
+| WS | `/api/v1/screen/ws/{session_id}` | Session token (`?token=`) | The viewer: `info` (the session's state), the agent's `frame` messages (base64 JPEG, `width`, `height`), and `{"type": "closed", "reason": ...}` when the session ends - also at once when it has ended before the viewer connected. Closing the viewer's socket ends the session (`viewer_disconnected`), so the agent stops capturing |
+| GET | `/api/v1/screen/pending/{node_id}` | Agent: `terminal:pending` | Agent: the node's pending screen session, or `{"pending": false}` |
+
 ### Event Log (Windows)
 
 | Method | Path | Auth | Description |
