@@ -173,8 +173,9 @@ public static class SecurityCollector
     }
 
     /// <summary>The LAPS policy from the registry: the Windows LAPS roots, the legacy policy and whether the
-    /// legacy client side extension is installed (its registered DLL exists). No WMI, no PowerShell, and
-    /// never a password (the state key and Active Directory are not read).</summary>
+    /// legacy client side extension is installed (its registered DLL exists); then the managed account's
+    /// state and the newest LAPS problem event (LapsAccount). No WMI, no PowerShell, and never a password
+    /// (the state key and Active Directory are not read).</summary>
     private static LapsInfo GetLapsInfo()
     {
         try
@@ -184,7 +185,11 @@ public static class SecurityCollector
             keys[LapsPolicy.LegacyRoot] = ReadRegistryValues(LapsPolicy.LegacyRoot);
             var dll = LapsPolicy.Text(ReadRegistryValues(LapsPolicy.LegacyCseKey), "DllName");
             var cseInstalled = dll != null && File.Exists(Environment.ExpandEnvironmentVariables(dll));
-            return LapsPolicy.FromRegistry(keys, cseInstalled);
+            var info = LapsPolicy.FromRegistry(keys, cseInstalled);
+            // the managed account (exists, enabled) and the newest problem in the LAPS log
+            if (OperatingSystem.IsWindows())
+                LapsAccount.Read(info, (part, error) => Log.Debug("LAPS {Part} not readable: {Error}", part, error));
+            return info;
         }
         catch (Exception ex)
         {
