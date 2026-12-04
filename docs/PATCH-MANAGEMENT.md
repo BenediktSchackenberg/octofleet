@@ -53,16 +53,24 @@ Each node that was offered a catalog update gets an **entry** for it (`patch_cat
 
 A successful search that no longer offers an update marks the entry `not_required` (before, the entry was deleted, so an installed update left no trace and the catalog showed it without any node). The node's update history (sent with the inventory) then marks it `installed` when it shows a successful install of the KB after the entry was detected – in either order: the Windows agent searches right after an installation and sends the history afterwards. A catalog KB the history shows installed on a node without an entry gets an `installed` one, but only for installs after Octofleet first saw the KB (the MSRT, KB890830, keeps its KB every month). An update offered again (next month's MSRT) waits again (`detected`).
 
-The patches page (*Patches*, `/patches`) counts two things and names them apart:
+The patches page (*Patches*, `/patches`) counts two things and names them apart, in its summary:
 
-| Card | Unit | Counts |
+| Group | Unit | Counts |
 |---|---|---|
-| *Updates in catalog* | updates (like the table) | all catalog updates; approved and excluded ones below |
-| *Awaiting approval* | updates | needed on at least one node, neither approved nor excluded; below: needed in all |
-| *Not installed* | node × update | entries still needed; failed ones below |
-| *Compliance* | node × update | (installed + no longer needed) / all entries except excluded ones; MTTP = average time from detected to installed |
+| *Catalog* | updates (like the table) | all catalog updates, approved, excluded, *Awaiting approval* (needed on at least one node, neither approved nor excluded; with how many are needed in all), active deployments |
+| *Per node and update* | node × update | *Compliance* = (installed + no longer needed) / all entries except excluded ones; installed, no longer needed, not installed (still needed), failed; MTTP = average time from detected to installed |
 
 The table's *Approval* column is the catalog decision (approved / not approved / excluded) – not whether a node has the update; the *Nodes* column shows per update how many nodes still need it, have it installed, failed, or no longer need it.
+
+#### Taking a decision back
+
+Each row of the catalog has the action that fits its state: *Approve* and *Exclude* (not approved), *Withdraw approval* and *Exclude* (approved), *Withdraw exclusion* (excluded).
+
+- **Withdraw approval** sets the update back to *not approved* and stops what was queued because of the approval. Before it does, the confirmation shows the server's count (a dry run): how many queued installations it stops, how many of those also hold other updates (the agent installs one list per job, so such an installation is cancelled as a whole - install the other updates again from *Fleet updates*), and how many already run and finish. Queued means created but not fetched by the agent (`pending`); once the agent has it, Windows Update is not stopped halfway. Installations by catalog ID (deployments) and by KB (Fleet updates, Patch Explorer, node page) are both found - by KB only while no other approved catalog entry has the same KB. A deployment's results of the cancelled installations become `excluded`, as when a deployment is cancelled, and a deployment with nothing left pending is completed. The cancel is one set-based statement, however many nodes.
+- **Exclude** on an approved update does the same stop (and asks the same way); on any update it marks the node entries still waiting as `excluded` - installed ones keep their state.
+- **Withdraw exclusion** sets the update back to *not approved*; its excluded node entries wait again (`detected`) until the next update search resolves them.
+
+Approve, exclude and both withdrawals are audited (who, when, which update, what was stopped); doing one twice changes nothing and writes no second entry. The model: WSUS (an approved update can be set back to *Not approved*, a declined one taken back), ConfigMgr (disabling a deployment stops clients that have not started it; running installations finish) and Intune (pausing an update ring stops new installations, running ones finish).
 
 ### Patch Rings
 
@@ -265,8 +273,10 @@ The built-in `viewer` role can read; `operator` and `admin` can also change, dep
 | POST | `/api/v1/patches/catalog` | Create patch manually |
 | POST | `/api/v1/patches/catalog/import` | Import patches from agent scan |
 | GET | `/api/v1/patches/catalog/{patch_id}` | Get patch details with affected nodes |
-| PATCH | `/api/v1/patches/catalog/{patch_id}/approve` | Approve patch for deployment |
-| PATCH | `/api/v1/patches/catalog/{patch_id}/exclude` | Exclude patch from deployment |
+| PATCH | `/api/v1/patches/catalog/{patch_id}/approve` | Approve the update (audited) |
+| PATCH | `/api/v1/patches/catalog/{patch_id}/exclude` | Exclude the update; an approved one's queued installations are cancelled (`dry_run` counts) |
+| PATCH | `/api/v1/patches/catalog/{patch_id}/withdraw-approval` | Take an approval back and cancel the queued installations (`dry_run` counts) |
+| PATCH | `/api/v1/patches/catalog/{patch_id}/withdraw-exclusion` | Take an exclusion back: the node entries wait again |
 
 ### Compliance
 
