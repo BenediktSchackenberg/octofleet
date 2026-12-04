@@ -153,6 +153,7 @@ from routers.provisioning_vm import vm_router as provisioning_vm_router
 from routers.query_engine import router as query_router
 from routers.rbac import router as rbac_router
 from routers.remediation import router as remediation_router
+from routers.reports import reports_shutdown, reports_startup
 from routers.reports import router as reports_router
 from routers.security import router as security_router
 from routers.services_mgmt import router as services_mgmt_router
@@ -314,8 +315,21 @@ async def lifespan(app: FastAPI):
             print("Standard roles created")
 
     print("✅ Database pool created")
+    # FastAPI ignores @app.on_event / @router.on_event handlers once lifespan= is set, so everything that
+    # must run in the background is started (and stopped) here.
+    await screen_session_manager.start()
+    await shell_session_manager.start()
+    node_health_task = asyncio.create_task(node_health_monitor_task())
+    try:
+        await reports_startup()
+    except Exception:  # scheduled reports must not keep the API from starting
+        logging.getLogger(__name__).exception("Report scheduler did not start")
     yield
     # Shutdown
+    node_health_task.cancel()
+    await reports_shutdown()
+    await shell_session_manager.stop()
+    await screen_session_manager.stop()
     removal_task.cancel()
     agent_monitor_task.cancel()
     retention_purge_task.cancel()
@@ -3133,33 +3147,9 @@ async def get_metrics_history(
 # E17: Screen Mirroring Endpoints
 # =============================================================================
 
+# Screen (E17) and shell (E19) sessions: their managers are started and stopped in lifespan()
 from screen_session import screen_session_manager
-
-
-@app.on_event("startup")
-async def start_screen_manager():
-    await screen_session_manager.start()
-
-@app.on_event("shutdown")
-async def stop_screen_manager():
-    await screen_session_manager.stop()
-
-
-# =============================================================================
-# REMOTE SHELL (E19)
-# =============================================================================
-
 from shell_session import shell_session_manager
-
-
-@app.on_event("startup")
-async def start_shell_manager():
-    await shell_session_manager.start()
-
-@app.on_event("shutdown")
-async def stop_shell_manager():
-    await shell_session_manager.stop()
-
 
 # === Remediation Live SSE ===
 
@@ -3379,10 +3369,7 @@ async def node_health_monitor_task():
         await check_node_health_and_alert()
         await asyncio.sleep(120)  # Check every 2 minutes
 
-@app.on_event("startup")
-async def start_node_health_monitor():
-    """Start the node health monitor on app startup."""
-    asyncio.create_task(node_health_monitor_task())
+# node_health_monitor_task is started in lifespan()
 
 
 # =============================================================================
