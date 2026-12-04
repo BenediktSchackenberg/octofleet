@@ -133,6 +133,11 @@ Get-Process -Name "OctofleetAgent.Service", "OctofleetScreenHelper" -ErrorAction
     Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
 }
 
+if (Get-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" -Name "OctofleetScreenHelper" -ErrorAction SilentlyContinue) {
+    Write-Log "Removing the Screen Helper logon entry (HKLM Run)"
+    Remove-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" -Name "OctofleetScreenHelper" -ErrorAction SilentlyContinue
+}
+
 schtasks.exe /Query /TN "OctofleetScreenHelper" 2>$null | Out-Null
 if ($LASTEXITCODE -eq 0) {
     Write-Log "Removing scheduled task 'OctofleetScreenHelper'"

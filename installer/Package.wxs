@@ -51,12 +51,12 @@
              Level="1" AllowAbsent="no" Display="expand">
       <ComponentGroupRef Id="AgentComponents" />
 
-      <!-- Off by default; SCREEN_HELPER=1 or ADDLOCAL=ScreenHelper installs it. An upgrade keeps
+      <!-- On by default (remote screen view needs it); SCREEN_HELPER=0 leaves it out. An upgrade keeps
            the choice of the installed version. -->
       <Feature Id="ScreenHelper" Title="Screen helper"
                Description="Remote screen view and control from the console. The agent starts it in the user's session when a screen session is opened."
-               Level="1000">
-        <Level Value="1" Condition="SCREEN_HELPER = &quot;1&quot;" />
+               Level="1">
+        <Level Value="0" Condition="SCREEN_HELPER = &quot;0&quot;" />
         <ComponentRef Id="ScreenHelperExe" />
       </Feature>
     </Feature>

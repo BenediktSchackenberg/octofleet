@@ -23,7 +23,7 @@ msiexec /i OctofleetAgent-v0.8.2.msi SERVER_URL=https://octofleet.example.com AP
 | `API_KEY` | on the first install | Agent key from *Add Device* → `InventoryApiKey`. Hidden: `/l*v` logs `**********` instead of the key |
 | `DISPLAY_NAME` | no | Node name shown in the console (default: computer name) |
 | `PUSH_INTERVAL` | no | Minutes between scheduled inventory pushes (default: 60, spread over the interval) |
-| `SCREEN_HELPER` | no | `1` installs the screen helper (remote screen view and control). Off by default |
+| `SCREEN_HELPER` | no | `0` leaves out the screen helper (no remote screen view on this computer). Installed by default; the agent starts it in the signed-in user's session for each screen session, and it ends with the session. An upgrade keeps the choice of the installed version |
 
 All properties are *secure*, so managed installs (GPO, Intune, ConfigMgr) pass them to the installation. Values must not contain `;`. An invalid `SERVER_URL` (not `http://` or `https://`) or `PUSH_INTERVAL` fails the installation (1603) instead of leaving an unconfigured agent.
 

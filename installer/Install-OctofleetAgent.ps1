@@ -19,7 +19,8 @@
     Installation directory. Default: C:\Program Files\Octofleet
 
 .PARAMETER NoScreenHelper
-    Skip installing the Screen Helper auto-start registry entry.
+    Leave out the Screen Helper (no remote screen view on this computer). By default it is installed;
+    the agent starts it in the user's session for each screen session, and it ends with the session.
 
 .PARAMETER Force
     Force reinstallation even if already installed.
@@ -202,6 +203,8 @@ function Install-OctofleetAgent {
         Stop-Service -Name $ServiceName -Force -ErrorAction SilentlyContinue
         Start-Sleep -Seconds 2
     }
+    # a running screen helper (user session) locks its file
+    Get-Process -Name "OctofleetScreenHelper" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     
     # Extract
     Write-Status "Extracting to $InstallPath..."
@@ -265,26 +268,16 @@ function Install-OctofleetAgent {
     & $exePath start
     Start-Sleep -Seconds 2
     
-    # Configure Screen Helper auto-start
+    # Screen Helper: the agent starts it in the user's session for each screen session, and it ends with
+    # the session - no auto-start at logon (older versions put it in HKLM Run, where it stayed running)
     $screenHelperExe = Join-Path $InstallPath "OctofleetScreenHelper.exe"
-    if ((Test-Path $screenHelperExe) -and -not $NoScreenHelper) {
-        Write-Status "Configuring Screen Helper auto-start..."
-        
-        # Add to HKLM Run key (will start for all users at login)
-        $runKey = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run"
-        Set-ItemProperty -Path $runKey -Name "OctofleetScreenHelper" -Value "`"$screenHelperExe`"" -Type String
-        Write-Status "Screen Helper will auto-start at user login" "Success"
-        
-        # Try to start Screen Helper now if a user is logged in
-        $explorerProcess = Get-Process -Name "explorer" -ErrorAction SilentlyContinue
-        if ($explorerProcess) {
-            Write-Status "Starting Screen Helper for current user..."
-            # Start in user context via explorer shell
-            Start-Process -FilePath $screenHelperExe -WindowStyle Hidden -ErrorAction SilentlyContinue
-        }
+    Remove-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" -Name "OctofleetScreenHelper" -ErrorAction SilentlyContinue
+    if ($NoScreenHelper -and (Test-Path $screenHelperExe)) {
+        Remove-Item -Path $screenHelperExe -Force -ErrorAction SilentlyContinue
+        Write-Status "Screen Helper left out (-NoScreenHelper)"
     }
     elseif (-not (Test-Path $screenHelperExe)) {
-        Write-Status "Screen Helper not found in release - skipping auto-start config" "Warning"
+        Write-Status "Screen Helper not found in release - no remote screen view" "Warning"
     }
     
     # Verify
@@ -295,8 +288,8 @@ function Install-OctofleetAgent {
         Write-Host "Service Status: Running"
         Write-Host "Install Path:   $InstallPath"
         Write-Host "Config File:    $configPath"
-        if ((Test-Path $screenHelperExe) -and -not $NoScreenHelper) {
-            Write-Host "Screen Helper:  Auto-start enabled"
+        if (Test-Path $screenHelperExe) {
+            Write-Host "Screen Helper:  installed (started for each screen session)"
         }
         Write-Host ""
         Write-Host "NEXT STEP: Approve this node in the Octofleet Web UI:" -ForegroundColor Yellow
