@@ -26,6 +26,9 @@ public class ScreenStreamService : BackgroundService
     private ScreenIpcClient? _ipcClient;
     private CancellationTokenSource? _sessionCts;
     private bool _isStreaming;
+    // one stop at a time: a lost connection, the helper and the session's end can all ask for it
+    private readonly SemaphoreSlim _stopLock = new(1, 1);
+    private static readonly TimeSpan StopStepTimeout = TimeSpan.FromSeconds(2);
     
     private const int PollIntervalSeconds = 5;
     private readonly ConnectionProblems _problems;
@@ -197,7 +200,20 @@ public class ScreenStreamService : BackgroundService
             // Step 4: Tell helper to start capturing
             await _ipcClient.StartCaptureAsync(sessionId, quality, maxFps, monitorIndex, sessionToken);
             
-            _logger.LogInformation("🖥️ Screen sharing ACTIVE - session {SessionId}", sessionId);
+            _logger.LogInformation("Screen sharing active - session {SessionId}", sessionId);
+
+            // Keep reading the WebSocket for the whole session: only a running ReceiveAsync answers the
+            // server's pings (else it closes the socket after its ping timeout), and the server's stop
+            // arrives here. When it ends, the session ends.
+            var sessionCts = _sessionCts;  // this session only: a late end must not cancel the next one
+            _ = ScreenSessionLink.ReceiveUntilEndAsync(_webSocket, sessionToken).ContinueWith(t =>
+            {
+                if (sessionToken.IsCancellationRequested)
+                    return;
+                _logger.LogInformation("Screen session {SessionId} ended by the server ({Reason})", sessionId, t.Result);
+                try { sessionCts.Cancel(); }
+                catch (ObjectDisposedException) { }
+            }, TaskScheduler.Default);
             
             // Step 5: Forward frames from helper to backend
             int consecutiveErrors = 0;
@@ -232,7 +248,7 @@ public class ScreenStreamService : BackgroundService
                     if (consecutiveErrors >= maxConsecutiveErrors)
                     {
                         _logger.LogError("Too many frame errors ({Count}), stopping screen streaming", consecutiveErrors);
-                        _ = StopStreaming();
+                        CancelSession();
                     }
                 }
             };
@@ -240,7 +256,7 @@ public class ScreenStreamService : BackgroundService
             _ipcClient.OnDisconnected += () =>
             {
                 _logger.LogWarning("Screen helper disconnected");
-                _ = StopStreaming();
+                CancelSession();
             };
             
             // Run receive loop until cancelled or disconnected
@@ -264,70 +280,72 @@ public class ScreenStreamService : BackgroundService
         }
     }
     
+    /// <summary>Ends the running session; StartStreaming's finally then stops it once.</summary>
+    private void CancelSession()
+    {
+        try { _sessionCts?.Cancel(); }
+        catch (ObjectDisposedException) { }
+    }
+
     private async Task StopStreaming()
+    {
+        await _stopLock.WaitAsync();
+        try
+        {
+            await StopStreamingLocked();
+        }
+        finally
+        {
+            _stopLock.Release();
+        }
+    }
+
+    private async Task StopStreamingLocked()
     {
         if (!_isStreaming && _ipcClient == null && _webSocket == null)
         {
             _logger.LogDebug("StopStreaming called but already stopped");
             return;
         }
-        
+
         _logger.LogInformation("Stopping screen streaming...");
         _isStreaming = false;
-        
+
         // Cancel the session token to stop all async operations
         if (_sessionCts != null)
         {
-            try
-            {
-                _sessionCts.Cancel();
-            }
-            catch { }
+            CancelSession();
             _sessionCts.Dispose();
             _sessionCts = null;
         }
-        
-        // Stop IPC client
+
+        // Tell the helper to stop, but never wait long: a helper blocked on writing frames nobody reads
+        // would block this write too. Closing the pipe stops it either way.
         if (_ipcClient != null)
         {
-            try
-            {
-                await _ipcClient.StopCaptureAsync();
-                _logger.LogDebug("IPC capture stopped");
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning("Error stopping IPC capture: {Message}", ex.Message);
-            }
+            if (!await ScreenSessionLink.WithinAsync(_ipcClient.StopCaptureAsync(), StopStepTimeout))
+                _logger.LogWarning("Screen helper did not take the stop in time - closing the pipe");
             _ipcClient.Dispose();
             _ipcClient = null;
         }
-        
-        // Close WebSocket
+
+        // Close the WebSocket; abort it when the close handshake does not finish in time
         if (_webSocket != null)
         {
             if (_webSocket.State == WebSocketState.Open)
             {
-                try
-                {
-                    await _webSocket.CloseAsync(
-                        WebSocketCloseStatus.NormalClosure, 
-                        "Streaming stopped", 
-                        CancellationToken.None);
-                    _logger.LogDebug("WebSocket closed");
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning("Error closing WebSocket: {Message}", ex.Message);
-                }
+                var close = _webSocket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "Streaming stopped", CancellationToken.None);
+                if (!await ScreenSessionLink.WithinAsync(close, StopStepTimeout))
+                    _logger.LogWarning("Screen WebSocket did not close in time - aborting it");
             }
+            _webSocket.Abort();
             _webSocket.Dispose();
             _webSocket = null;
         }
-        
+
         _logger.LogInformation("Screen streaming stopped - ready for new session");
     }
-    
+
     private async Task SendWebSocketJsonAsync(object data, CancellationToken cancellationToken)
     {
         if (_webSocket?.State != WebSocketState.Open)

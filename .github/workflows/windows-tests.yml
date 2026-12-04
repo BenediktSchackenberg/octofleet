@@ -83,6 +83,8 @@ jobs:
         run: dotnet run --project tests/OctofleetAgent.SecureBoot.Tests -c Release
       - name: Test the agent wake (long-poll pacing and answers)
         run: dotnet run --project tests/OctofleetAgent.Wake.Tests -c Release
+      - name: Test the screen session link (reads for the whole session, ends on stop, bounded stop)
+        run: dotnet run --project tests/OctofleetAgent.ScreenSession.Tests -c Release
       - name: Test the MSI's config handling (keep the config, write only passed properties)
         run: dotnet run --project tests/OctofleetAgent.Installer.Tests -c Release
       - name: Agent installation method (MSI or script, Group Policy deployments)
