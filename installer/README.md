@@ -1,6 +1,6 @@
 # Octofleet Agent – Windows installer (MSI)
 
-`OctofleetAgent-v<version>.msi` installs the Windows agent like `Install-OctofleetAgent.ps1` does, but as a Windows Installer package: listed under *Programs and Features*, silent install with the server URL and agent key as properties, major upgrade, repair, uninstall and standard return codes – deployable with GPO, Intune and ConfigMgr without a wrapper. Each release attaches the MSI next to the ZIP, with its SHA256 in `OctofleetAgent-v<version>.msi.sha256.txt`. The MSI is not signed yet ([#332](https://github.com/BenediktSchackenberg/octofleet/issues/332)).
+`OctofleetAgent-v<version>.msi` installs the Windows agent like `Install-OctofleetAgent.ps1` does, but as a Windows Installer package: listed under *Programs and Features*, silent install with the server URL and agent key as properties, major upgrade, repair, uninstall and standard return codes – deployable with GPO, Intune and ConfigMgr without a wrapper. Each release attaches the MSI next to the ZIP, with its SHA256 in `OctofleetAgent-v<version>.msi.sha256.txt`. The v0.9.4 MSI is Certum signed.
 
 For a single machine the one-liner from *Add Device* in the console (`Install-OctofleetAgent.ps1`) is still the quickest way; see [docs/AGENT-SETUP.md](../docs/AGENT-SETUP.md).
 
@@ -14,7 +14,7 @@ The MSI has no setup dialog. A double-click installs the agent without `SERVER_U
 Run as Administrator (or from a deployment tool, which runs as SYSTEM):
 
 ```powershell
-msiexec /i OctofleetAgent-v0.8.2.msi SERVER_URL=https://octofleet.example.com API_KEY=<agent key> /qn /l*v C:\Windows\Temp\octofleet-install.log
+msiexec /i OctofleetAgent-v0.9.4.msi SERVER_URL=https://octofleet.example.com API_KEY=<agent key> /qn /l*v C:\Windows\Temp\octofleet-install.log
 ```
 
 | Property | Required | Description |
@@ -25,7 +25,7 @@ msiexec /i OctofleetAgent-v0.8.2.msi SERVER_URL=https://octofleet.example.com AP
 | `PUSH_INTERVAL` | no | Minutes between scheduled inventory pushes (default: 60, spread over the interval) |
 | `SCREEN_HELPER` | no | `0` leaves out the screen helper (no remote screen view on this computer). Installed by default; the agent starts it in the signed-in user's session for each screen session, and it ends with the session. An upgrade keeps the choice of the installed version |
 
-All properties are *secure*, so managed installs (GPO, Intune, ConfigMgr) pass them to the installation. Values must not contain `;`. An invalid `SERVER_URL` (not `http://` or `https://`) or `PUSH_INTERVAL` fails the installation (1603) instead of leaving an unconfigured agent.
+All properties are *secure*, so managed installs (GPO, Intune, ConfigMgr) pass them to the installation. Values containing `;` are passed through to the configuration. An invalid `SERVER_URL` (not `http://` or `https://`) or `PUSH_INTERVAL` fails the installation (1603) instead of leaving an unconfigured agent.
 
 What the MSI does:
 
@@ -39,10 +39,10 @@ What the MSI does:
 - **Configuration is kept**: the config is not part of the package. Upgrade and repair leave it as it is; properties passed to `msiexec` replace only their own values (e.g. a new `API_KEY` keeps server URL, node name and all other settings). The node stays the same node with its history.
 - **Self-update is off** for MSI installs: the agent logs *"Self-update is off: the agent was installed by the Octofleet Agent MSI"* and leaves its files to Windows Installer, so the version in *Programs and Features* and the detection rules of your deployment tool stay right. Deploy the new MSI to upgrade. Script installs keep updating themselves.
 - **Over a script install**: the MSI takes over the existing service (`OctofleetNodeAgent`, or `Octofleet Agent` of older scripts) and the program folder, and keeps the config – no re-enrolment.
-- **Repair**: `msiexec /fa OctofleetAgent-v0.8.2.msi /qn`.
-- **Uninstall**: `msiexec /x OctofleetAgent-v0.8.2.msi /qn` (or the product code, or *Programs and Features*). Removes the service, the program files and the registry key; `C:\ProgramData\Octofleet` (config, encrypted key, device identity) and the logs in `C:\Windows\Logs\Octofleet` stay, so a reinstall is the same node. **Remove node** in the console (`uninstall-agent` job) and `scripts/Uninstall-OctofleetAgent.ps1` uninstall the MSI and then remove those too.
+- **Repair**: `msiexec /fa OctofleetAgent-v0.9.4.msi /qn`.
+- **Uninstall**: `msiexec /x OctofleetAgent-v0.9.4.msi /qn` (or the product code, or *Programs and Features*). Removes the service, the program files and the registry key; `C:\ProgramData\Octofleet` (config, encrypted key, device identity) and the logs in `C:\Windows\Logs\Octofleet` stay, so a reinstall is the same node. **Remove node** in the console (`uninstall-agent` job) and `scripts/Uninstall-OctofleetAgent.ps1` uninstall the MSI and then remove those too.
 
-**MSIs up to 0.9.2 fail on a Windows without .NET 3.5** (Windows 11 and Server 2025 as delivered): the log shows `SFXCA: Failed to get requested CLR info. Error code 0x80131700` and `CustomAction WriteConfigFile returned actual error code 1603`. The custom action had no `CustomAction.config`, so it asked for the .NET 2.0/3.5 runtime. Fixed from the next release; until then turn on .NET 3.5 (`DISM /Online /Enable-Feature /FeatureName:NetFx3 /All`) or use `Install-OctofleetAgent.ps1`.
+**MSIs up to 0.9.2 fail on a Windows without .NET 3.5** (Windows 11 and Server 2025 as delivered): the log shows `SFXCA: Failed to get requested CLR info. Error code 0x80131700` and `CustomAction WriteConfigFile returned actual error code 1603`. The custom action had no `CustomAction.config`, so it asked for the .NET 2.0/3.5 runtime. This is fixed in v0.9.3 and later. For older packages, enable .NET 3.5 or use `Install-OctofleetAgent.ps1`.
 
 Return codes are Windows Installer's: `0` success, `3010` success – reboot required, `1641` success – reboot started, `1603` failure (see the `/l*v` log), `1618` another installation is running.
 
@@ -52,7 +52,7 @@ The product code changes with every version; read it from the MSI for detection 
 
 ```powershell
 $wi = New-Object -ComObject WindowsInstaller.Installer
-$db = $wi.GetType().InvokeMember('OpenDatabase', 'InvokeMethod', $null, $wi, @("$PWD\OctofleetAgent-v0.8.2.msi", 0))
+$db = $wi.GetType().InvokeMember('OpenDatabase', 'InvokeMethod', $null, $wi, @("$PWD\OctofleetAgent-v0.9.4.msi", 0))
 $view = $db.GetType().InvokeMember('OpenView', 'InvokeMethod', $null, $db, @("SELECT Value FROM Property WHERE Property='ProductCode'"))
 $view.GetType().InvokeMember('Execute', 'InvokeMethod', $null, $view, $null)
 $record = $view.GetType().InvokeMember('Fetch', 'InvokeMethod', $null, $view, $null)
@@ -65,7 +65,7 @@ On an installed machine: `HKLM\SOFTWARE\Octofleet\Agent\ProductCode`.
 
 - **Line-of-business app (MSI)**: upload the MSI, command-line arguments `SERVER_URL=https://octofleet.example.com API_KEY=<agent key>`, install context *Device*. Intune detects the app by its product code.
 - **Win32 app** (`.intunewin` made with the Win32 Content Prep Tool):
-  - Install: `msiexec /i OctofleetAgent-v0.8.2.msi SERVER_URL=https://octofleet.example.com API_KEY=<agent key> /qn`
+  - Install: `msiexec /i OctofleetAgent-v0.9.4.msi SERVER_URL=https://octofleet.example.com API_KEY=<agent key> /qn`
   - Uninstall: `msiexec /x {product code} /qn`
   - Install behavior: *System*; return codes: Intune's defaults (0, 1707, 3010, 1641, 1618)
   - Detection rule: *MSI*, the product code, optionally *MSI product version check* ≥ the version
@@ -74,7 +74,7 @@ On an installed machine: `HKLM\SOFTWARE\Octofleet\Agent\ProductCode`.
 ### Configuration Manager (ConfigMgr / SCCM)
 
 - Create an **Application** with a *Windows Installer (\*.msi file)* deployment type; ConfigMgr reads the product code and creates the detection method.
-- Installation program: `msiexec /i "OctofleetAgent-v0.8.2.msi" SERVER_URL=https://octofleet.example.com API_KEY=<agent key> /qn /l*v "%windir%\Temp\octofleet-install.log"`
+- Installation program: `msiexec /i "OctofleetAgent-v0.9.4.msi" SERVER_URL=https://octofleet.example.com API_KEY=<agent key> /qn /l*v "%windir%\Temp\octofleet-install.log"`
 - Uninstall program: `msiexec /x {product code} /qn`; installation behavior *Install for system*.
 - New versions: a new application that supersedes the previous one (not uninstalling it).
 
@@ -91,13 +91,13 @@ Built in CI by `.github/workflows/release.yml` (Windows runner, WiX v5 SDK from 
 
 ```powershell
 # Publishes the agent and the screen helper, checks them, builds ZIP and MSI
-.\scripts\Build-Release.ps1 -Version 0.8.2 -OutputPath .\release -Msi
+.\scripts\Build-Release.ps1 -Version 0.9.4 -OutputPath .\release -Msi
 ```
 
 or, with an existing publish folder:
 
 ```powershell
-dotnet build installer\OctofleetAgent.Installer.wixproj -c Release -p:Version=0.8.2 -p:AgentPublishDir=<publish folder> -o .\release\msi
+dotnet build installer\OctofleetAgent.Installer.wixproj -c Release -p:Version=0.9.4 -p:AgentPublishDir=<publish folder> -o .\release\msi
 ```
 
 The version comes from the release tag; the files carry the same file version, so Windows Installer replaces them on upgrade. `UpgradeCode` `{E8F9D4A2-7B3C-4E5F-9A1D-2C6B8F0E3D7A}` must never change. Stay on WiX v5: v6 and later add the Open Source Maintenance Fee. The custom action that writes the config (`CustomActions/`) is tested by `dotnet run --project tests/OctofleetAgent.Installer.Tests`.
