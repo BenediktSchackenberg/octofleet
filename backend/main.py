@@ -140,6 +140,7 @@ from routers.password_policy import router as password_policy_router
 from routers.patch_explorer import router as patch_explorer_router
 from routers.patches import ensure_schema as ensure_patches_schema
 from routers.patches import router as patches_router
+from routers.provisioning import ensure_schema as ensure_provisioning_schema
 from routers.provisioning import pxe_router
 
 # E7: Alerting imports
@@ -222,6 +223,8 @@ async def lifespan(app: FastAPI):
     await pending_registration.ensure_schema(db_pool)
     await discovered_systems.ensure_schema(db_pool)
     await query_schema.ensure_schema(db_pool)
+    # provisioning platforms: the values the templates and tasks use (task create was a 500)
+    await ensure_provisioning_schema(db_pool)
     # the stored log level and access log (defaults: info, every request)
     await logging_config.load(db_pool)
     # Rebuilds nodes waiting for the vulnerability cache (on the first start: all of them)
