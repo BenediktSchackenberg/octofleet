@@ -85,7 +85,7 @@ This document describes the high-level architecture of Octofleet, how its compon
   - Job polling and execution (PowerShell)
   - Performance metrics (CPU, RAM, disk, network)
   - File audit (NTFS change journal / ReadDirectoryChanges)
-  - Screen sharing helper (separate process in user session)
+  - Screen sharing helper (`OctofleetScreenHelper.exe`, a separate process in the signed-in user's session): the service (session 0) starts it with `CreateProcessAsUser` in the console session, else in an active remote session, with the user's environment minus `DOTNET_BUNDLE_EXTRACT_BASE_DIR` (the machine-wide extraction folder only SYSTEM and administrators may write; the helper unpacks into the user's `%TEMP%\.net` instead). A helper in another session is stopped; there is no SYSTEM fallback. The service reads the frames from the helper over the named pipe `octofleet-screen`
   - Self-update from GitHub Releases
 - **Communication:** HTTP REST to backend API, authenticated via API key
 

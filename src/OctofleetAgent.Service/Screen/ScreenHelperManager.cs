@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -33,61 +35,130 @@ public class ScreenHelperManager
     /// </summary>
     public async Task<bool> EnsureHelperRunningAsync(CancellationToken cancellationToken = default)
     {
-        // Check if already running (tracked by us)
-        if (IsHelperRunning)
+        var sessions = GetCandidateSessions();
+        if (sessions.Count == 0)
         {
-            _logger.LogDebug("Screen helper already running (PID: {Pid})", _helperProcess?.Id);
-            return true;
+            _logger.LogWarning("No user is signed in on this computer - the screen helper runs in the user's session, so there is no screen to show");
+            return false;
         }
-        
-        // Check if helper is already running externally (started by user or previous session)
-        // This check comes FIRST so we can use a manually started helper during development
-        var existingHelpers = Process.GetProcessesByName("OctofleetScreenHelper");
-        if (existingHelpers.Length > 0)
+
+        // A helper that runs already is used only when it is in the active session (it sees that desktop);
+        // one anywhere else holds the pipe and the helper's global mutex and is stopped
+        var running = Process.GetProcessesByName("OctofleetScreenHelper");
+        try
         {
-            _logger.LogInformation("Screen helper already running externally (PID: {Pid})", existingHelpers[0].Id);
-            return true;
+            var (reuse, stop) = HelperEnvironment.ChooseHelper(sessions[0],
+                running.Select(p => (p.Id, SessionOf(p))));
+            foreach (var pid in stop)
+            {
+                var other = running.First(p => p.Id == pid);
+                _logger.LogInformation("Stopping the screen helper in session {Session} (PID {Pid}): the active session is {Active}",
+                    SessionOf(other)?.ToString() ?? "?", pid, sessions[0]);
+                try { other.Kill(); other.WaitForExit(3000); } catch (Exception ex) { _logger.LogWarning("Could not stop it: {Message}", ex.Message); }
+            }
+            if (reuse != null)
+            {
+                _logger.LogDebug("Screen helper already running in session {Session} (PID: {Pid})", sessions[0], reuse);
+                _helperProcess ??= running.First(p => p.Id == reuse);
+                return true;
+            }
         }
-        
-        // Check if helper executable exists (only needed if we have to start it ourselves)
+        finally
+        {
+            foreach (var p in running)
+                if (!ReferenceEquals(p, _helperProcess))
+                    p.Dispose();
+        }
+        _helperProcess = null;
+
         if (!File.Exists(_helperPath))
         {
             _logger.LogWarning("Screen helper not found at: {Path}", _helperPath);
             return false;
         }
-        
-        // Get active user session
-        var sessionId = GetActiveUserSessionId();
-        if (sessionId == null)
+
+        // The console session first; when nobody is signed in there (logon screen), an active remote session
+        foreach (var sessionId in sessions)
         {
-            _logger.LogWarning("No active user session found - cannot start screen helper");
-            return false;
-        }
-        
-        _logger.LogInformation("Starting screen helper in session {SessionId}", sessionId);
-        
-        try
-        {
-            // Try method 1: CreateProcessAsUser (requires duplication of user token)
-            if (await TryStartWithCreateProcessAsUserAsync(sessionId.Value, cancellationToken))
+            _logger.LogInformation("Starting screen helper in session {SessionId}", sessionId);
+            try
             {
-                return true;
+                if (await TryStartWithCreateProcessAsUserAsync(sessionId, cancellationToken))
+                    return true;
             }
-            
-            // Try method 2: Scheduled task (fallback)
-            if (await TryStartWithScheduledTaskAsync(cancellationToken))
+            catch (OperationCanceledException)
             {
-                return true;
+                throw;
             }
-            
-            _logger.LogError("Failed to start screen helper - all methods failed");
-            return false;
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error starting screen helper");
+            }
         }
-        catch (Exception ex)
+        // No fallback that starts it as SYSTEM (an older agent used a scheduled task): that helper ran in
+        // session 0, saw no desktop, and blocked the helper for the user's session
+        _logger.LogError("Failed to start the screen helper in the user's session");
+        return false;
+    }
+
+    private static int? SessionOf(Process process)
+    {
+        try { return process.SessionId; } catch { return null; }   // the process has exited, or no access
+    }
+
+    private static List<int> GetCandidateSessions()
+    {
+        var sessions = new List<(int, bool)>();
+        if (WTSEnumerateSessions(IntPtr.Zero, 0, 1, out var sessionInfo, out var count))
         {
-            _logger.LogError(ex, "Error starting screen helper");
-            return false;
+            try
+            {
+                var dataSize = Marshal.SizeOf<WTS_SESSION_INFO>();
+                for (int i = 0; i < count; i++)
+                {
+                    var info = Marshal.PtrToStructure<WTS_SESSION_INFO>(sessionInfo + (i * dataSize));
+                    sessions.Add((info.SessionId, info.State == WTS_CONNECTSTATE_CLASS.WTSActive));
+                }
+            }
+            finally
+            {
+                WTSFreeMemory(sessionInfo);
+            }
         }
+        return HelperEnvironment.CandidateSessions(WTSGetActiveConsoleSessionId(), sessions);
+    }
+
+    /// <summary>The user's environment block without the variables that break the helper (see HelperEnvironment).</summary>
+    private static IntPtr UserEnvironmentBlock(IntPtr token)
+    {
+        List<string> variables;
+        if (CreateEnvironmentBlock(out var envBlock, token, false))
+        {
+            try
+            {
+                variables = new List<string>();
+                var offset = 0;
+                while (true)
+                {
+                    var entry = Marshal.PtrToStringUni(envBlock + offset);
+                    if (string.IsNullOrEmpty(entry))
+                        break;
+                    variables.Add(entry);
+                    offset += (entry.Length + 1) * 2;
+                }
+            }
+            finally
+            {
+                DestroyEnvironmentBlock(envBlock);
+            }
+        }
+        else
+        {
+            // the service's own variables then; still without the extraction folder
+            variables = Environment.GetEnvironmentVariables().Cast<System.Collections.DictionaryEntry>()
+                .Select(e => $"{e.Key}={e.Value}").ToList();
+        }
+        return Marshal.StringToHGlobalUni(HelperEnvironment.ToBlock(HelperEnvironment.ForUserSession(variables)));
     }
     
     private async Task<bool> TryStartWithCreateProcessAsUserAsync(int sessionId, CancellationToken cancellationToken)
@@ -98,7 +169,7 @@ public class ScreenHelperManager
             if (!WTSQueryUserToken((uint)sessionId, out var userToken))
             {
                 var error = Marshal.GetLastWin32Error();
-                _logger.LogWarning("WTSQueryUserToken failed with error {Error}", error);
+                _logger.LogWarning("WTSQueryUserToken failed with error {Error} (1008: nobody is signed in on session {Session})", error, sessionId);
                 return false;
             }
             
@@ -126,12 +197,7 @@ public class ScreenHelperManager
                     
                     var pi = new PROCESS_INFORMATION();
                     
-                    // Create environment block
-                    if (!CreateEnvironmentBlock(out var envBlock, duplicatedToken, false))
-                    {
-                        _logger.LogWarning("CreateEnvironmentBlock failed");
-                        envBlock = IntPtr.Zero;
-                    }
+                    var envBlock = UserEnvironmentBlock(duplicatedToken);
                     
                     try
                     {
@@ -167,15 +233,22 @@ public class ScreenHelperManager
                         
                         // Wait a bit for it to initialize
                         await Task.Delay(1000, cancellationToken);
+
+                        // A helper that ends at once will not answer: say so instead of five pipe timeouts
+                        if (_helperProcess is { HasExited: true })
+                        {
+                            _logger.LogError("The screen helper exited right after its start (exit code {Code}); the Application event log (source .NET Runtime) says why",
+                                _helperProcess.ExitCode);
+                            _helperProcess.Dispose();
+                            _helperProcess = null;
+                            return false;
+                        }
                         
                         return true;
                     }
                     finally
                     {
-                        if (envBlock != IntPtr.Zero)
-                        {
-                            DestroyEnvironmentBlock(envBlock);
-                        }
+                        Marshal.FreeHGlobal(envBlock);
                         if (pi.hProcess != IntPtr.Zero)
                         {
                             CloseHandle(pi.hProcess);
@@ -196,82 +269,15 @@ public class ScreenHelperManager
                 CloseHandle(userToken);
             }
         }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "CreateProcessAsUser method failed");
             return false;
         }
-    }
-    
-    private async Task<bool> TryStartWithScheduledTaskAsync(CancellationToken cancellationToken)
-    {
-        try
-        {
-            var taskName = "OctofleetScreenHelper";
-            
-            // Create scheduled task that runs immediately
-            var createResult = await RunProcessAsync(
-                "schtasks.exe",
-                $"/Create /TN \"{taskName}\" /TR \"\\\"{_helperPath}\\\"\" /SC ONCE /ST 00:00 /F /RL HIGHEST",
-                cancellationToken);
-            
-            if (createResult != 0)
-            {
-                _logger.LogWarning("Failed to create scheduled task");
-                return false;
-            }
-            
-            // Run the task
-            var runResult = await RunProcessAsync(
-                "schtasks.exe",
-                $"/Run /TN \"{taskName}\"",
-                cancellationToken);
-            
-            if (runResult != 0)
-            {
-                _logger.LogWarning("Failed to run scheduled task");
-                return false;
-            }
-            
-            _logger.LogInformation("Screen helper started via scheduled task");
-            
-            // Wait a bit and find the process
-            await Task.Delay(2000, cancellationToken);
-            
-            var helpers = Process.GetProcessesByName("OctofleetScreenHelper");
-            if (helpers.Length > 0)
-            {
-                _helperProcess = helpers[0];
-                return true;
-            }
-            
-            return true;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Scheduled task method failed");
-            return false;
-        }
-    }
-    
-    private static async Task<int> RunProcessAsync(string fileName, string arguments, CancellationToken cancellationToken)
-    {
-        using var process = new Process
-        {
-            StartInfo = new ProcessStartInfo
-            {
-                FileName = fileName,
-                Arguments = arguments,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true
-            }
-        };
-        
-        process.Start();
-        await process.WaitForExitAsync(cancellationToken);
-        return process.ExitCode;
     }
     
     /// <summary>
@@ -293,41 +299,6 @@ public class ScreenHelperManager
         {
             _logger.LogWarning(ex, "Error stopping screen helper");
         }
-    }
-    
-    /// <summary>
-    /// Get the session ID of the active user (console or RDP).
-    /// </summary>
-    private static int? GetActiveUserSessionId()
-    {
-        var sessionId = WTSGetActiveConsoleSessionId();
-        if (sessionId != 0xFFFFFFFF)
-        {
-            return (int)sessionId;
-        }
-        
-        // No console session, try to find an active RDP session
-        if (WTSEnumerateSessions(IntPtr.Zero, 0, 1, out var sessionInfo, out var count))
-        {
-            try
-            {
-                var dataSize = Marshal.SizeOf<WTS_SESSION_INFO>();
-                for (int i = 0; i < count; i++)
-                {
-                    var info = Marshal.PtrToStructure<WTS_SESSION_INFO>(sessionInfo + (i * dataSize));
-                    if (info.State == WTS_CONNECTSTATE_CLASS.WTSActive)
-                    {
-                        return info.SessionId;
-                    }
-                }
-            }
-            finally
-            {
-                WTSFreeMemory(sessionInfo);
-            }
-        }
-        
-        return null;
     }
     
     #region Native Interop
