@@ -1,12 +1,13 @@
 "use client";
+/* eslint-disable react/jsx-key -- fact rows are [label, value] tuples, each value rendered once */
 import { apiClient } from "@/lib/api-client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { LoadingSpinner } from "@/components/ui-components";
-import { Shield, ShieldCheck, ShieldAlert, AlertTriangle, Plus, Play, ArrowRight, TrendingUp } from "lucide-react";
+import { Shield, ShieldCheck, Plus, Play } from "lucide-react";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { Button } from "@/components/ui/button";
+import { FactGroup, FactGroups, Section, StateText } from "@/components/ui/facts";
 import { useI18n } from "@/lib/i18n-context";
 import { formatDateTime, formatLocalDate } from "@/lib/format";
 
@@ -92,141 +93,110 @@ export default function ComplianceDashboard() {
     }
   };
 
-  if (loading) return <div className="flex items-center justify-center h-64"><LoadingSpinner /></div>;
+  if (loading) {
+    return (
+      <div className="p-6">
+        <PageHeader title={t("complianceDashboard.title")} />
+        <p className="text-sm text-muted-foreground">{t("common.loading")}</p>
+      </div>
+    );
+  }
 
-  const severityColor: Record<string, string> = {
-    critical: "bg-red-500", high: "bg-orange-500", medium: "bg-yellow-500", low: "bg-blue-500", info: "bg-gray-500",
+  const SEVERITY_TEXT: Record<string, string> = {
+    critical: "text-red-600 dark:text-red-500", high: "text-orange-600 dark:text-orange-500", medium: "text-amber-600 dark:text-amber-500",
   };
+  const pct = summary?.compliance_pct ?? 0;
+  const drifts = summary?.drifts_by_severity ?? {};
+  const driftRows = SEVERITY_KEYS.filter((s) => (drifts[s] ?? 0) > 0).map((s): [string, React.ReactNode] => [
+    severityLabel(s), <span className={SEVERITY_TEXT[s] ?? ""}>{drifts[s]}</span>,
+  ]);
 
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold dark:text-white">{t("complianceDashboard.title")}</h1>
-        <div className="flex gap-2">
-          <button onClick={evaluateAll} disabled={!!evaluating}
-            className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50">
-            <Play className="w-4 h-4" /> {evaluating === "all" ? t("complianceDashboard.evaluating") : t("complianceDashboard.evaluateAll")}
-          </button>
-          <Link href="/compliance/baselines/new"
-            className="flex items-center gap-2 px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700">
-            <Plus className="w-4 h-4" /> {t("complianceDashboard.createBaseline")}
-          </Link>
-        </div>
-      </div>
+    <div className="p-6 space-y-10">
+      <PageHeader
+        title={t("complianceDashboard.title")}
+        description={t("complianceDashboard.description")}
+        actions={<>
+          <Button size="sm" variant="outline" onClick={evaluateAll} disabled={!!evaluating || baselines.length === 0}>
+            <Play aria-hidden="true" />{evaluating === "all" ? t("complianceDashboard.evaluating") : t("complianceDashboard.evaluateAll")}
+          </Button>
+          <Button size="sm" variant="outline" asChild>
+            <Link href="/compliance/baselines/new"><Plus aria-hidden="true" />{t("complianceDashboard.createBaseline")}</Link>
+          </Button>
+        </>}
+      />
 
-      {/* Summary Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <Card className="dark:bg-zinc-900 dark:border-zinc-700">
-          <CardHeader className="pb-2"><CardTitle className="text-sm text-gray-500 dark:text-gray-400">{t("complianceDashboard.totalBaselines")}</CardTitle></CardHeader>
-          <CardContent><div className="text-3xl font-bold dark:text-white">{summary?.total_baselines ?? 0}</div></CardContent>
-        </Card>
-        <Card className="dark:bg-zinc-900 dark:border-zinc-700">
-          <CardHeader className="pb-2"><CardTitle className="text-sm text-gray-500 dark:text-gray-400">{t("compliance.compliance")}</CardTitle></CardHeader>
-          <CardContent>
-            <div className="text-3xl font-bold dark:text-white flex items-center gap-2">
-              {summary?.compliance_pct ?? 0}%
-              {(summary?.compliance_pct ?? 0) >= 80 ? <ShieldCheck className="w-6 h-6 text-green-500" /> : <ShieldAlert className="w-6 h-6 text-red-500" />}
-            </div>
-          </CardContent>
-        </Card>
-        <Card className="dark:bg-zinc-900 dark:border-zinc-700">
-          <CardHeader className="pb-2"><CardTitle className="text-sm text-gray-500 dark:text-gray-400">{t("complianceDashboard.openDrifts")}</CardTitle></CardHeader>
-          <CardContent>
-            <div className="text-3xl font-bold dark:text-white">{summary?.total_open_drifts ?? 0}</div>
-            <div className="flex gap-1 mt-1">
-              {summary?.drifts_by_severity && Object.entries(summary.drifts_by_severity).map(([sev, count]) => (
-                <Badge key={sev} className={`${severityColor[sev] || "bg-gray-500"} text-white text-xs`}>{severityLabel(sev)}: {count}</Badge>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-        <Card className="dark:bg-zinc-900 dark:border-zinc-700">
-          <CardHeader className="pb-2"><CardTitle className="text-sm text-gray-500 dark:text-gray-400">{t("complianceDashboard.lastEvaluation")}</CardTitle></CardHeader>
-          <CardContent>
-            <div className="text-lg dark:text-white">
-              {summary?.last_evaluation ? formatDateTime(summary.last_evaluation) : t("time.never")}
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+      {/* The fleet's state once: compliance and open drifts as facts, the trend below them */}
+      <Section title={t("compliance.compliance")} icon={Shield}
+        action={<Link href="/compliance/drift" className="text-sm text-primary hover:underline">{t("complianceDashboard.viewDrift")} →</Link>}>
+        <FactGroups>
+          <FactGroup title={t("complianceDashboard.baselines")} items={[
+            [t("complianceDashboard.totalBaselines"), String(summary?.total_baselines ?? 0)],
+            [t("compliance.compliance"), <StateText tone={pct >= 80 ? "good" : pct >= 50 ? "warn" : "bad"}>{pct}%</StateText>],
+            [t("complianceDashboard.lastEvaluation"), summary?.last_evaluation ? formatDateTime(summary.last_evaluation) : t("time.never")],
+          ]} />
+          <FactGroup title={t("complianceDashboard.openDrifts")} items={driftRows.length ? [
+            ...driftRows,
+            [t("complianceDashboard.allOpen"), <Link href="/compliance/drift" className="hover:underline">{summary?.total_open_drifts ?? 0}</Link>],
+          ] : [[t("complianceDashboard.allOpen"), "0"]]} />
+        </FactGroups>
 
-      {/* Quick Links */}
-      <div className="flex gap-2">
-        <Link href="/compliance/drift" className="text-blue-500 hover:underline flex items-center gap-1">
-          <AlertTriangle className="w-4 h-4" /> {t("complianceDashboard.viewDrift")} <ArrowRight className="w-3 h-3" />
-        </Link>
-      </div>
-
-      {/* Compliance Trends */}
-      {trends.length > 0 && (
-        <Card className="dark:bg-zinc-900 dark:border-zinc-700">
-          <CardHeader>
-            <CardTitle className="dark:text-white flex items-center gap-2">
-              <TrendingUp className="w-5 h-5 text-blue-500" /> {t("complianceDashboard.trend")}
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="h-32 flex items-end gap-1">
+        {trends.length > 0 && (
+          <div className="mt-10">
+            <h3 className="mb-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">{t("complianceDashboard.trend")}</h3>
+            <div className="flex h-32 items-end gap-1 border-b">
               {trends.map((point, i) => (
-                <div key={i} className="flex-1 flex flex-col items-center gap-1" title={`${formatLocalDate(point.date)}: ${point.pct}% (${point.compliant}/${point.total})`}>
-                  <div className="w-full rounded-t"
-                    style={{
-                      height: `${Math.max(4, point.pct * 1.2)}px`,
-                      backgroundColor: point.pct >= 80 ? '#22c55e' : point.pct >= 50 ? '#eab308' : '#ef4444',
-                    }}
-                  />
-                  {i % Math.max(1, Math.floor(trends.length / 7)) === 0 && (
-                    <span className="text-[9px] text-gray-500 dark:text-gray-500">{formatLocalDate(point.date, { month: "2-digit", day: "2-digit" })}</span>
-                  )}
+                <div key={i} className="flex flex-1 flex-col items-center gap-1" title={`${formatLocalDate(point.date)}: ${point.pct}% (${point.compliant}/${point.total})`}>
+                  <div className={`w-full rounded-t ${point.pct >= 80 ? "bg-green-500" : point.pct >= 50 ? "bg-amber-500" : "bg-red-500"}`}
+                    style={{ height: `${Math.max(4, point.pct * 1.2)}px` }} />
                 </div>
               ))}
             </div>
-          </CardContent>
-        </Card>
-      )}
+            <div className="mt-1 flex justify-between text-xs text-muted-foreground">
+              <span>{formatLocalDate(trends[0].date)}</span>
+              <span>{formatLocalDate(trends[trends.length - 1].date)}</span>
+            </div>
+          </div>
+        )}
+      </Section>
 
-      {/* Baselines Table */}
-      <Card className="dark:bg-zinc-900 dark:border-zinc-700">
-        <CardHeader><CardTitle className="dark:text-white">{t("complianceDashboard.baselines")}</CardTitle></CardHeader>
-        <CardContent>
-          {baselines.length === 0 ? (
-            <p className="text-gray-500 dark:text-gray-400 text-center py-8">{t("complianceDashboard.noBaselines")}</p>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow className="dark:border-zinc-700">
-                  <TableHead className="dark:text-gray-400">{t("common.name")}</TableHead>
-                  <TableHead className="dark:text-gray-400">{t("compliance.columns.type")}</TableHead>
-                  <TableHead className="dark:text-gray-400">{t("compliance.columns.rules")}</TableHead>
-                  <TableHead className="dark:text-gray-400">{t("compliance.columns.assignments")}</TableHead>
-                  <TableHead className="dark:text-gray-400">{t("compliance.columns.version")}</TableHead>
-                  <TableHead className="dark:text-gray-400">{t("common.actions")}</TableHead>
+      <Section title={t("complianceDashboard.baselinesCount", { count: baselines.length })} icon={ShieldCheck}>
+        {baselines.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{t("complianceDashboard.noBaselines")}</p>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t("common.name")}</TableHead>
+                <TableHead>{t("compliance.columns.type")}</TableHead>
+                <TableHead className="text-right">{t("compliance.columns.rules")}</TableHead>
+                <TableHead className="text-right">{t("compliance.columns.assignments")}</TableHead>
+                <TableHead className="text-right">{t("compliance.columns.version")}</TableHead>
+                <TableHead><span className="sr-only">{t("common.actions")}</span></TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {baselines.map((b) => (
+                <TableRow key={b.id} className="align-top">
+                  <TableCell className="whitespace-normal">
+                    <Link href={`/compliance/baselines/${b.id}`} className="font-medium text-primary hover:underline">{b.name}</Link>
+                    {b.description && <div className="text-muted-foreground">{b.description}</div>}
+                  </TableCell>
+                  <TableCell>{typeLabel(b.baseline_type)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{b.rule_count}</TableCell>
+                  <TableCell className="text-right tabular-nums">{b.assignment_count}</TableCell>
+                  <TableCell className="text-right tabular-nums">{b.version}</TableCell>
+                  <TableCell className="text-right">
+                    <Button size="sm" variant="outline" onClick={() => evaluateBaseline(b.id)} disabled={!!evaluating}>
+                      {evaluating === b.id ? t("complianceDashboard.evaluating") : t("complianceDashboard.evaluate")}
+                    </Button>
+                  </TableCell>
                 </TableRow>
-              </TableHeader>
-              <TableBody>
-                {baselines.map((b) => (
-                  <TableRow key={b.id} className="dark:border-zinc-700">
-                    <TableCell>
-                      <Link href={`/compliance/baselines/${b.id}`} className="text-blue-500 hover:underline font-medium">{b.name}</Link>
-                      {b.description && <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{b.description}</p>}
-                    </TableCell>
-                    <TableCell><Badge variant="outline" className="dark:border-zinc-600 dark:text-gray-300">{typeLabel(b.baseline_type)}</Badge></TableCell>
-                    <TableCell className="dark:text-gray-300">{b.rule_count}</TableCell>
-                    <TableCell className="dark:text-gray-300">{b.assignment_count}</TableCell>
-                    <TableCell className="dark:text-gray-300">v{b.version}</TableCell>
-                    <TableCell>
-                      <button onClick={() => evaluateBaseline(b.id)} disabled={!!evaluating}
-                        className="text-xs px-2 py-1 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50">
-                        {evaluating === b.id ? "..." : t("complianceDashboard.evaluate")}
-                      </button>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
-        </CardContent>
-      </Card>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </Section>
     </div>
   );
 }

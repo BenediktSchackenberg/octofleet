@@ -1,12 +1,13 @@
 "use client";
+/* eslint-disable react/jsx-key -- fact rows are [label, value] tuples, each value rendered once */
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { LoadingSpinner } from "@/components/ui-components";
-import { Play, Trash2, ShieldCheck, ShieldAlert, Zap } from "lucide-react";
+import { ArrowLeft, Play, Trash2, ShieldCheck, Zap } from "lucide-react";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { Button } from "@/components/ui/button";
+import { FactGroup, Section, StateText } from "@/components/ui/facts";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
 import { formatDateTime } from "@/lib/format";
@@ -70,129 +71,102 @@ export default function BaselineDetail() {
     } finally { setRemediating(false); }
   };
 
-  if (loading) return <div className="flex items-center justify-center h-64"><LoadingSpinner /></div>;
-  if (!baseline) return <div className="p-6 dark:text-white">{t("baselineDetail.notFound")}</div>;
+  if (loading) return <p className="p-6 text-sm text-muted-foreground">{t("common.loading")}</p>;
+  if (!baseline) return <p className="p-6 text-sm text-muted-foreground">{t("baselineDetail.notFound")}</p>;
 
   const latestEvals = evaluations.slice(0, 20);
   const compliancePct = latestEvals.length > 0
     ? Math.round(latestEvals.filter((e) => e.compliant).length / latestEvals.length * 100) : 0;
+  const SEV: Record<string, string> = { critical: "text-red-600 dark:text-red-500", high: "text-orange-600 dark:text-orange-500", medium: "text-amber-600 dark:text-amber-500" };
 
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <Link href="/compliance" className="text-blue-500 hover:underline text-sm">← {t("compliance.back")}</Link>
-          <h1 className="text-2xl font-bold dark:text-white mt-1">{baseline.name}</h1>
-          <p className="text-gray-500 dark:text-gray-400">{baseline.description}</p>
-        </div>
-        <div className="flex gap-2 items-center">
-          <Badge variant="outline" className="dark:border-zinc-600 dark:text-gray-300">{typeLabel(baseline.baseline_type)}</Badge>
-          <Badge variant="outline" className="dark:border-zinc-600 dark:text-gray-300">v{baseline.version}</Badge>
-          <button onClick={evaluate} disabled={evaluating}
-            className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50">
-            <Play className="w-4 h-4" /> {evaluating ? t("baselineDetail.evaluating") : t("baselineDetail.evaluate")}
-          </button>
-          <button onClick={remediateAll} disabled={remediating}
-            className="flex items-center gap-2 px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 disabled:opacity-50">
-            <Zap className="w-4 h-4" /> {remediating ? t("baselineDetail.remediating") : t("baselineDetail.remediateAll")}
-          </button>
-        </div>
+    <div className="p-6 space-y-10">
+      <div className="space-y-2">
+        <Link href="/compliance" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="h-4 w-4" aria-hidden="true" />{t("compliance.back")}</Link>
+        <PageHeader title={baseline.name} description={baseline.description || undefined}
+          actions={<>
+            <Button size="sm" variant="outline" onClick={evaluate} disabled={evaluating}><Play aria-hidden="true" />{evaluating ? t("baselineDetail.evaluating") : t("baselineDetail.evaluate")}</Button>
+            <Button size="sm" variant="outline" onClick={remediateAll} disabled={remediating}><Zap aria-hidden="true" />{remediating ? t("baselineDetail.remediating") : t("baselineDetail.remediateAll")}</Button>
+          </>} />
       </div>
 
-      {/* Compliance Gauge */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <Card className="dark:bg-zinc-900 dark:border-zinc-700">
-          <CardHeader className="pb-2"><CardTitle className="text-sm dark:text-gray-400">{t("compliance.compliance")}</CardTitle></CardHeader>
-          <CardContent>
-            <div className="flex items-center gap-3">
-              <div className="text-4xl font-bold dark:text-white">{compliancePct}%</div>
-              {compliancePct >= 80 ? <ShieldCheck className="w-8 h-8 text-green-500" /> : <ShieldAlert className="w-8 h-8 text-red-500" />}
-            </div>
-          </CardContent>
-        </Card>
-        <Card className="dark:bg-zinc-900 dark:border-zinc-700">
-          <CardHeader className="pb-2"><CardTitle className="text-sm dark:text-gray-400">{t("compliance.columns.rules")}</CardTitle></CardHeader>
-          <CardContent><div className="text-4xl font-bold dark:text-white">{baseline.rules.length}</div></CardContent>
-        </Card>
-        <Card className="dark:bg-zinc-900 dark:border-zinc-700">
-          <CardHeader className="pb-2"><CardTitle className="text-sm dark:text-gray-400">{t("compliance.columns.assignments")}</CardTitle></CardHeader>
-          <CardContent><div className="text-4xl font-bold dark:text-white">{baseline.assignments.length}</div></CardContent>
-        </Card>
-      </div>
+      <Section title={t("compliance.compliance")} icon={ShieldCheck}>
+        <div className="max-w-xl">
+          <FactGroup title={t("compliance.compliance")} items={[
+            [t("compliance.compliance"), <StateText tone={compliancePct >= 80 ? "good" : "bad"}>{compliancePct}%</StateText>],
+            [t("compliance.columns.type"), typeLabel(baseline.baseline_type)],
+            [t("compliance.columns.version"), String(baseline.version)],
+            [t("compliance.columns.rules"), String(baseline.rules.length)],
+            [t("compliance.columns.assignments"), String(baseline.assignments.length)],
+          ]} />
+        </div>
+      </Section>
 
       {/* Rules */}
-      <Card className="dark:bg-zinc-900 dark:border-zinc-700">
-        <CardHeader><CardTitle className="dark:text-white">{t("compliance.columns.rules")}</CardTitle></CardHeader>
-        <CardContent>
+      <Section title={t("compliance.columns.rules")}>
           <Table>
             <TableHeader>
-              <TableRow className="dark:border-zinc-700">
-                <TableHead className="dark:text-gray-400">{t("common.name")}</TableHead>
-                <TableHead className="dark:text-gray-400">{t("compliance.columns.type")}</TableHead>
-                <TableHead className="dark:text-gray-400">{t("baselineDetail.expected")}</TableHead>
-                <TableHead className="dark:text-gray-400">{t("compliance.columns.severity")}</TableHead>
-                <TableHead className="dark:text-gray-400">{t("common.actions")}</TableHead>
+              <TableRow>
+                <TableHead>{t("common.name")}</TableHead>
+                <TableHead>{t("compliance.columns.type")}</TableHead>
+                <TableHead>{t("baselineDetail.expected")}</TableHead>
+                <TableHead>{t("compliance.columns.severity")}</TableHead>
+                <TableHead>{t("common.actions")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {baseline.rules.map((r: any) => (
-                <TableRow key={r.id} className="dark:border-zinc-700">
-                  <TableCell className="dark:text-white font-medium">{r.rule_name}</TableCell>
-                  <TableCell><Badge variant="outline" className="dark:border-zinc-600 dark:text-gray-300">{typeLabel(r.rule_type)}</Badge></TableCell>
-                  <TableCell className="dark:text-gray-300 text-xs font-mono">{JSON.stringify(r.expected_value)}</TableCell>
+                <TableRow key={r.id}>
+                  <TableCell>{r.rule_name}</TableCell>
+                  <TableCell>{typeLabel(r.rule_type)}</TableCell>
+                  <TableCell>{JSON.stringify(r.expected_value)}</TableCell>
                   <TableCell>
-                    <Badge className={`text-white text-xs ${r.severity === "critical" ? "bg-red-500" : r.severity === "high" ? "bg-orange-500" : r.severity === "medium" ? "bg-yellow-500" : "bg-blue-500"}`}>
-                      {severityLabel(r.severity)}
-                    </Badge>
+                    <span className={SEV[r.severity] ?? ""}>{severityLabel(r.severity)}</span>
                   </TableCell>
                   <TableCell>
-                    <button onClick={() => deleteRule(r.id)} className="text-red-500 hover:text-red-700"><Trash2 className="w-4 h-4" /></button>
+                    <Button size="sm" variant="ghost" className="text-red-600 dark:text-red-500" onClick={() => deleteRule(r.id)} aria-label={t("common.delete")}><Trash2 aria-hidden="true" /></Button>
                   </TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
-        </CardContent>
-      </Card>
+      </Section>
 
       {/* Evaluation History */}
-      <Card className="dark:bg-zinc-900 dark:border-zinc-700">
-        <CardHeader><CardTitle className="dark:text-white">{t("baselineDetail.history")}</CardTitle></CardHeader>
-        <CardContent>
+      <Section title={t("baselineDetail.history")}>
           {evaluations.length === 0 ? (
-            <p className="text-gray-500 dark:text-gray-400 text-center py-4">{t("baselineDetail.noEvaluations")}</p>
+            <p className="text-sm text-muted-foreground">{t("baselineDetail.noEvaluations")}</p>
           ) : (
             <Table>
               <TableHeader>
-                <TableRow className="dark:border-zinc-700">
-                  <TableHead className="dark:text-gray-400">{t("compliance.columns.node")}</TableHead>
-                  <TableHead className="dark:text-gray-400">{t("baselineDetail.date")}</TableHead>
-                  <TableHead className="dark:text-gray-400">{t("common.status")}</TableHead>
-                  <TableHead className="dark:text-gray-400">{t("baselineDetail.passed")}</TableHead>
-                  <TableHead className="dark:text-gray-400">{t("baselineDetail.failed")}</TableHead>
-                  <TableHead className="dark:text-gray-400">{t("baselineDetail.skipped")}</TableHead>
+                <TableRow>
+                  <TableHead>{t("compliance.columns.node")}</TableHead>
+                  <TableHead>{t("baselineDetail.date")}</TableHead>
+                  <TableHead>{t("common.status")}</TableHead>
+                  <TableHead>{t("baselineDetail.passed")}</TableHead>
+                  <TableHead>{t("baselineDetail.failed")}</TableHead>
+                  <TableHead>{t("baselineDetail.skipped")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {evaluations.map((ev) => (
-                  <TableRow key={ev.id} className="dark:border-zinc-700">
-                    <TableCell className="dark:text-gray-300 font-mono text-xs">{ev.node_id?.toString().slice(0, 8)}...</TableCell>
-                    <TableCell className="dark:text-gray-300">{formatDateTime(ev.evaluated_at)}</TableCell>
+                  <TableRow key={ev.id}>
+                    <TableCell>{ev.node_id?.toString().slice(0, 8)}...</TableCell>
+                    <TableCell>{formatDateTime(ev.evaluated_at)}</TableCell>
                     <TableCell>
                       {ev.compliant
-                        ? <Badge className="bg-green-500 text-white">{t("baselineDetail.compliant")}</Badge>
-                        : <Badge className="bg-red-500 text-white">{t("baselineDetail.nonCompliant")}</Badge>}
+                        ? <StateText tone="good">{t("baselineDetail.compliant")}</StateText>
+                        : <StateText tone="bad">{t("baselineDetail.nonCompliant")}</StateText>}
                     </TableCell>
-                    <TableCell className="text-green-500">{ev.passed}</TableCell>
-                    <TableCell className="text-red-500">{ev.failed}</TableCell>
-                    <TableCell className="text-gray-500">{ev.skipped}</TableCell>
+                    <TableCell className="tabular-nums">{ev.passed}</TableCell>
+                    <TableCell className="tabular-nums">{ev.failed}</TableCell>
+                    <TableCell className="tabular-nums text-muted-foreground">{ev.skipped}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
             </Table>
           )}
-        </CardContent>
-      </Card>
+      </Section>
     </div>
   );
 }

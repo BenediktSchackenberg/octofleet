@@ -1,10 +1,17 @@
 "use client";
 import { useTabParam } from "@/hooks/useTabParam";
 import { apiClient } from "@/lib/api-client";
-import { useState, useEffect } from "react";
+import { useCallback, useState, useEffect } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
-import { Eye, Plus, Edit, Trash2, Shield, Link2, Monitor, Server, Users, X, CheckCircle } from "lucide-react";
+import { AlertTriangle, Plus, Edit, Trash2, Shield, Link2, Monitor, Users } from "lucide-react";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { Button } from "@/components/ui/button";
+import { Section } from "@/components/ui/facts";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { SearchSelect, type SearchOption } from "@/components/search-select";
 import { formatLocalDate } from "@/lib/format";
 
 interface Profile {
@@ -30,7 +37,9 @@ interface Assignment {
   created_at: string;
 }
 
-interface Node { id: string; hostname: string; os_name?: string; }
+interface Node { id: string; hostname: string; node_id?: string; }
+interface PickedNode { id: string; node_id: string; hostname: string | null; os_name: string | null }
+interface PickAnswer { nodes: PickedNode[]; total: number; matched: number }
 interface Group { id: string; name: string; }
 
 function parseSensors(s: unknown): Record<string, boolean> {
@@ -59,14 +68,6 @@ function parsePaths(p: unknown): string[] {
 
 const defaultSensors = ["file_audit", "process_monitor", "network_monitor", "network_connections", "registry_monitor", "logon_events", "service_changes"];
 
-const SENSOR_LABELS: Record<string, string> = {
-  file_audit: "File Audit",
-  process_monitor: "Process Monitor",
-  network_monitor: "Network Monitor",
-  registry_monitor: "Registry Monitor",
-  logon_events: "Logon Events",
-  service_changes: "Service Changes",
-};
 
 export default function MonitoringProfilesPage() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
@@ -89,7 +90,15 @@ export default function MonitoringProfilesPage() {
   const [savingDefaults, setSavingDefaults] = useState(false);
 
   const sensorLabel = (sensor: string) =>
-    sensor === "network_connections" ? t("monitoringProfiles.networkConnections") : SENSOR_LABELS[sensor] || sensor;
+    sensor === "network_connections" ? t("monitoringProfiles.networkConnections")
+      : defaultSensors.includes(sensor) ? t(`monitoringProfiles.sensors.${sensor}`) : sensor.replace(/_/g, " ");
+  // the node picker of the assign dialog searches the server, 20 at a time
+  const [nodeHits, setNodeHits] = useState<{ options: SearchOption[]; more: number }>({ options: [], more: 0 });
+  const searchNodes = useCallback((q: string) => {
+    apiClient.get<PickAnswer>(`/nodes/pick?limit=20&q=${encodeURIComponent(q.trim())}`, { showErrorToast: false })
+      .then((res) => res && setNodeHits({ options: res.nodes.map((n) => ({ id: n.id, label: n.hostname || n.node_id, hint: n.os_name ?? undefined })), more: Math.max(0, res.matched - res.nodes.length) }))
+      .catch(() => undefined);
+  }, []);
 
   async function fetchDefaults() {
     const data = await apiClient.get<{ sensors: Record<string, boolean>; sampling?: { performance_seconds?: number } }>("/monitoring/defaults", { showErrorToast: false });
@@ -120,16 +129,19 @@ export default function MonitoringProfilesPage() {
   }
 
   async function fetchAll() {
-    const [profData, assignData, nodeData, groupData] = await Promise.all([
+    const [profData, assignData, groupData] = await Promise.all([
       apiClient.get<{ profiles: Profile[] }>("/monitoring/profiles", { showErrorToast: false }),
       apiClient.get<{ assignments: Assignment[] }>("/monitoring/assignments", { showErrorToast: false }),
-      apiClient.get<{ nodes: Node[] }>("/nodes", { showErrorToast: false }),
       apiClient.get<{ groups: Group[] }>("/groups", { showErrorToast: false }),
     ]);
+    const list = assignData?.assignments || [];
     setProfiles(profData?.profiles || []);
-    setAssignments(assignData?.assignments || []);
-    setNodes(nodeData?.nodes || []);
+    setAssignments(list);
     setGroups(groupData?.groups || []);
+    // the names of the assigned nodes only (never the whole fleet's node list)
+    const ids = [...new Set(list.filter((a) => a.target_type === "node").map((a) => a.target_id))].slice(0, 200);
+    const found = await Promise.all(ids.map((id) => apiClient.get<PickAnswer>(`/nodes/pick?id=${encodeURIComponent(id)}`, { showErrorToast: false }).catch(() => null)));
+    setNodes(found.flatMap((r) => r?.nodes ?? []).map((n) => ({ id: n.id, hostname: n.hostname || n.node_id, node_id: n.node_id })));
     setLoading(false);
   }
 
@@ -162,7 +174,7 @@ export default function MonitoringProfilesPage() {
   }
 
   async function handleDelete(id: string) {
-    if (!confirm("Delete this profile?")) return;
+    if (!confirm(t("monitoringProfiles.confirmDelete"))) return;
     await apiClient.delete(`/monitoring/profiles/${id}`);
     fetchAll();
   }
@@ -183,7 +195,7 @@ export default function MonitoringProfilesPage() {
   }
 
   async function handleUnassign(id: string) {
-    if (!confirm("Remove this assignment?")) return;
+    if (!confirm(t("monitoringProfiles.confirmUnassign"))) return;
     await apiClient.delete(`/monitoring/assignments/${id}`);
     fetchAll();
   }
@@ -210,7 +222,7 @@ export default function MonitoringProfilesPage() {
 
   function getTargetName(type: string, id: string): string {
     if (type === "node") {
-      const n = nodes.find(n => n.id === id || n.hostname === id);
+      const n = nodes.find(n => n.id === id || n.hostname === id || n.node_id === id);
       return n?.hostname || id;
     }
     const g = groups.find(g => g.id === id);
@@ -219,332 +231,238 @@ export default function MonitoringProfilesPage() {
 
   const profileAssignments = (profileId: string) => assignments.filter(a => a.profile_id === profileId);
 
+  const FIELD = "w-full rounded-md border bg-background px-3 py-2 text-sm";
+
   return (
-    <div className="min-h-screen bg-zinc-950 text-white">
-      <div className="max-w-[1920px] mx-auto p-6">
-        {/* Header */}
-        <div className="flex items-center justify-between mb-6">
-          <div className="flex items-center gap-3">
-            <Eye className="h-8 w-8 text-purple-400" />
-            <div>
-              <h1 className="text-2xl font-bold">Monitoring Profiles</h1>
-              <p className="text-zinc-400 text-sm">Configure monitoring sensors and assign to nodes or groups</p>
-            </div>
-          </div>
-          <button onClick={openCreate}
-            className="flex items-center gap-2 px-4 py-2 bg-purple-600 hover:bg-purple-700 rounded-lg text-sm font-medium transition-colors">
-            <Plus className="h-4 w-4" /> New Profile
-          </button>
-        </div>
+    <div className="p-6 space-y-8">
+      <PageHeader title={t("monitoringProfiles.title")} description={t("monitoringProfiles.description")}
+        actions={<Button size="sm" variant="outline" onClick={openCreate}><Plus aria-hidden="true" />{t("monitoringProfiles.newProfile")}</Button>} />
 
-        {/* Tabs */}
-        <div className="flex gap-1 mb-6 bg-zinc-900 rounded-lg p-1 w-fit">
-          <button onClick={() => setTab("profiles")}
-            className={`px-4 py-2 rounded-md text-sm font-medium transition-colors ${tab === "profiles" ? "bg-zinc-700 text-white" : "text-zinc-400 hover:text-white"}`}>
-            <Shield className="h-4 w-4 inline mr-1.5" />Profiles ({profiles.length})
-          </button>
-          <button onClick={() => setTab("assignments")}
-            className={`px-4 py-2 rounded-md text-sm font-medium transition-colors ${tab === "assignments" ? "bg-zinc-700 text-white" : "text-zinc-400 hover:text-white"}`}>
-            <Link2 className="h-4 w-4 inline mr-1.5" />Assignments ({assignments.length})
-          </button>
-        </div>
+      <Tabs value={tab} onValueChange={setTab}>
+        <TabsList variant="line">
+          <TabsTrigger value="profiles"><Shield aria-hidden="true" />{t("monitoringProfiles.tabs.profiles")} <span className="text-muted-foreground">{profiles.length}</span></TabsTrigger>
+          <TabsTrigger value="assignments"><Link2 aria-hidden="true" />{t("monitoringProfiles.tabs.assignments")} <span className="text-muted-foreground">{assignments.length}</span></TabsTrigger>
+        </TabsList>
+      </Tabs>
 
-        {/* Fleet-wide default for sensors a profile does not set */}
-        {tab === "profiles" && fleetDefaults && (
-          <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <div className="font-semibold text-sm">{t("monitoringProfiles.fleetDefault.title")}</div>
-              <div className="text-xs text-zinc-400 mt-1">{t("monitoringProfiles.fleetDefault.connectionsHelp")}</div>
-            </div>
-            <button onClick={() => setConnectionsDefault(!fleetDefaults.network_connections)} disabled={savingDefaults}
-              className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors disabled:opacity-50 ${fleetDefaults.network_connections ? "bg-green-500/20 text-green-300 border border-green-500/30" : "bg-zinc-800 text-zinc-400 hover:text-white"}`}>
-              {fleetDefaults.network_connections ? t("monitoringProfiles.fleetDefault.connectionsOn") : t("monitoringProfiles.fleetDefault.connectionsOff")}
-            </button>
-          </div>
-        )}
-        {/* Fleet-wide performance data interval while nobody watches the live view */}
-        {tab === "profiles" && fleetDefaults && (
-          <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3" data-testid="fleet-performance-default">
-            <div>
-              <div className="font-semibold text-sm">{t("monitoringProfiles.performance.fleetTitle")}</div>
-              <div className="text-xs text-zinc-400 mt-1">{t("monitoringProfiles.performance.help", { min: PERF_MIN, max: PERF_MAX, def: PERF_DEFAULT })}</div>
-            </div>
-            <form className="flex items-center gap-2 shrink-0" onSubmit={e => { e.preventDefault(); savePerformanceDefault(); }}>
-              <input value={fleetPerfInput} onChange={e => setFleetPerfInput(e.target.value)} inputMode="numeric"
-                placeholder={String(PERF_DEFAULT)} aria-label={t("monitoringProfiles.performance.fleetTitle")} data-testid="fleet-performance-seconds"
-                className={`w-24 px-2 py-1.5 bg-zinc-800 border rounded-lg text-sm ${perfValid(fleetPerfInput) ? "border-zinc-700" : "border-red-500"}`} />
-              <span className="text-xs text-zinc-400">{t("monitoringProfiles.performance.seconds")}</span>
-              <button type="submit" disabled={savingDefaults || !perfValid(fleetPerfInput) || fleetPerfInput.trim() === (fleetPerf != null ? String(fleetPerf) : "")}
-                className="px-3 py-1.5 rounded-lg text-xs font-bold bg-purple-600 hover:bg-purple-700 disabled:opacity-50">{t("monitoringProfiles.performance.save")}</button>
-            </form>
-          </div>
-        )}
+      {/* Fleet defaults: one settings table row per setting */}
+      {tab === "profiles" && fleetDefaults && (
+        <Section title={t("monitoringProfiles.fleetDefault.title")}>
+          <Table>
+            <TableBody>
+              <TableRow>
+                <TableCell className="whitespace-normal">
+                  <div className="font-medium">{t("monitoringProfiles.networkConnections")}</div>
+                  <div className="text-muted-foreground">{t("monitoringProfiles.fleetDefault.connectionsHelp")}</div>
+                </TableCell>
+                <TableCell className="text-right">
+                  <Button size="sm" variant="outline" onClick={() => setConnectionsDefault(!fleetDefaults.network_connections)} disabled={savingDefaults}
+                    className={fleetDefaults.network_connections ? "text-green-600 dark:text-green-500" : ""}>
+                    {fleetDefaults.network_connections ? t("monitoringProfiles.fleetDefault.connectionsOn") : t("monitoringProfiles.fleetDefault.connectionsOff")}
+                  </Button>
+                </TableCell>
+              </TableRow>
+              <TableRow data-testid="fleet-performance-default">
+                <TableCell className="whitespace-normal">
+                  <div className="font-medium">{t("monitoringProfiles.performance.fleetTitle")}</div>
+                  <div className="text-muted-foreground">{t("monitoringProfiles.performance.help", { min: PERF_MIN, max: PERF_MAX, def: PERF_DEFAULT })}</div>
+                </TableCell>
+                <TableCell className="text-right">
+                  <form className="inline-flex items-center gap-2" onSubmit={e => { e.preventDefault(); savePerformanceDefault(); }}>
+                    <input value={fleetPerfInput} onChange={e => setFleetPerfInput(e.target.value)} inputMode="numeric"
+                      placeholder={String(PERF_DEFAULT)} aria-label={t("monitoringProfiles.performance.fleetTitle")} data-testid="fleet-performance-seconds"
+                      aria-invalid={!perfValid(fleetPerfInput)}
+                      className={`h-8 w-20 rounded-md border bg-background px-2 text-sm ${perfValid(fleetPerfInput) ? "" : "border-red-500"}`} />
+                    <span className="text-muted-foreground">{t("monitoringProfiles.performance.seconds")}</span>
+                    <Button type="submit" size="sm" disabled={savingDefaults || !perfValid(fleetPerfInput) || fleetPerfInput.trim() === (fleetPerf != null ? String(fleetPerf) : "")}>
+                      {t("monitoringProfiles.performance.save")}
+                    </Button>
+                  </form>
+                </TableCell>
+              </TableRow>
+            </TableBody>
+          </Table>
+        </Section>
+      )}
 
-        {/* Create/Edit Modal */}
-        {showCreate && (
-          <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onClick={() => setShowCreate(false)}>
-            <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-6 w-full max-w-lg max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
-              <h2 className="text-lg font-bold mb-4">{editProfile ? "Edit Profile" : "New Monitoring Profile"}</h2>
-              <form onSubmit={handleSubmit} className="space-y-4">
-                <div>
-                  <label className="text-sm text-zinc-400">Name</label>
-                  <input value={form.name} onChange={e => setForm({...form, name: e.target.value})} required
-                    className="w-full mt-1 px-3 py-2 bg-zinc-800 border border-zinc-700 rounded-lg text-sm focus:border-purple-500 focus:outline-none" placeholder="e.g. Production Servers" />
-                </div>
-                <div>
-                  <label className="text-sm text-zinc-400">Description</label>
-                  <textarea value={form.description} onChange={e => setForm({...form, description: e.target.value})}
-                    className="w-full mt-1 px-3 py-2 bg-zinc-800 border border-zinc-700 rounded-lg text-sm focus:border-purple-500 focus:outline-none" rows={2} placeholder="What this profile monitors..." />
-                </div>
-                <div>
-                  <label className="text-sm text-zinc-400 mb-2 block">Sensors</label>
-                  <div className="grid grid-cols-2 gap-2">
-                    {defaultSensors.map(sensor => (
-                      <label key={sensor} className={`flex items-center gap-2 p-2 rounded-lg border cursor-pointer transition-colors ${
-                        form.sensors[sensor] ? "bg-green-500/10 border-green-500/30 text-green-300" : "bg-zinc-800 border-zinc-700 text-zinc-400"
-                      }`}>
-                        <input type="checkbox" checked={form.sensors[sensor] || false}
-                          onChange={e => setForm({...form, sensors: {...form.sensors, [sensor]: e.target.checked}})}
-                          className="rounded accent-green-500" />
-                        <span className="text-sm">{sensorLabel(sensor)}</span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
-                <div>
-                  <label className="text-sm text-zinc-400" htmlFor="profile-performance-seconds">{t("monitoringProfiles.performance.profileLabel")}</label>
-                  <input id="profile-performance-seconds" value={form.performance_seconds} inputMode="numeric"
-                    onChange={e => setForm({...form, performance_seconds: e.target.value})}
-                    placeholder={t("monitoringProfiles.performance.profilePlaceholder", { def: fleetPerf ?? PERF_DEFAULT })}
-                    className={`w-full mt-1 px-3 py-2 bg-zinc-800 border rounded-lg text-sm focus:outline-none ${perfValid(form.performance_seconds) ? "border-zinc-700 focus:border-purple-500" : "border-red-500"}`} />
-                  <p className="text-xs text-zinc-500 mt-1">{t("monitoringProfiles.performance.profileHelp", { min: PERF_MIN, max: PERF_MAX })}</p>
-                </div>
-                <div>
-                  <label className="text-sm text-zinc-400">Include Paths <span className="text-zinc-600">(one per line)</span></label>
-                  <textarea value={form.include_paths} onChange={e => setForm({...form, include_paths: e.target.value})}
-                    placeholder={"C:\\Users\\**\\Documents\\**\n/home/*/Documents/**"}
-                    className="w-full mt-1 px-3 py-2 bg-zinc-800 border border-zinc-700 rounded-lg text-sm font-mono focus:border-purple-500 focus:outline-none" rows={3} />
-                </div>
-                <div>
-                  <label className="text-sm text-zinc-400">Exclude Paths <span className="text-zinc-600">(one per line)</span></label>
-                  <textarea value={form.exclude_paths} onChange={e => setForm({...form, exclude_paths: e.target.value})}
-                    placeholder={"C:\\Windows\\Temp\\**\n/tmp/**"}
-                    className="w-full mt-1 px-3 py-2 bg-zinc-800 border border-zinc-700 rounded-lg text-sm font-mono focus:border-purple-500 focus:outline-none" rows={3} />
-                </div>
-                <div className="flex gap-3 justify-end pt-2">
-                  <button type="button" onClick={() => setShowCreate(false)}
-                    className="px-4 py-2 text-sm text-zinc-400 hover:text-white transition-colors">Cancel</button>
-                  <button type="submit"
-                    className="px-4 py-2 bg-purple-600 hover:bg-purple-700 rounded-lg text-sm font-medium transition-colors">
-                    {editProfile ? "Update" : "Create"}
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        )}
-
-        {/* Assign Modal */}
-        {showAssign && (
-          <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onClick={() => setShowAssign(null)}>
-            <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-6 w-full max-w-md" onClick={e => e.stopPropagation()}>
-              <div className="flex items-center justify-between mb-4">
-                <h2 className="text-lg font-bold">Assign Profile</h2>
-                <button onClick={() => setShowAssign(null)} className="text-zinc-500 hover:text-white"><X className="h-5 w-5" /></button>
-              </div>
-              <p className="text-sm text-zinc-400 mb-4">
-                Assign <span className="text-purple-300 font-medium">{showAssign.name}</span> to a node or group
-              </p>
-              <form onSubmit={handleAssign} className="space-y-4">
-                {/* Type toggle */}
-                <div className="flex gap-2">
-                  <button type="button" onClick={() => { setAssignType("node"); setAssignTarget(""); }}
-                    className={`flex-1 p-3 rounded-lg border text-sm font-medium transition-colors ${
-                      assignType === "node" ? "bg-blue-500/10 border-blue-500/30 text-blue-300" : "bg-zinc-800 border-zinc-700 text-zinc-400"
-                    }`}>
-                    <Monitor className="h-4 w-4 inline mr-1.5" /> Single Node
-                  </button>
-                  <button type="button" onClick={() => { setAssignType("group"); setAssignTarget(""); }}
-                    className={`flex-1 p-3 rounded-lg border text-sm font-medium transition-colors ${
-                      assignType === "group" ? "bg-blue-500/10 border-blue-500/30 text-blue-300" : "bg-zinc-800 border-zinc-700 text-zinc-400"
-                    }`}>
-                    <Users className="h-4 w-4 inline mr-1.5" /> Group
-                  </button>
-                </div>
-
-                {/* Target selector */}
-                <div>
-                  <label className="text-sm text-zinc-400 mb-1 block">
-                    {assignType === "node" ? "Select Node" : "Select Group"}
+      {/* Create / edit */}
+      <Dialog open={showCreate} onOpenChange={setShowCreate}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto">
+          <DialogHeader><DialogTitle>{editProfile ? t("monitoringProfiles.editProfile") : t("monitoringProfiles.newProfile")}</DialogTitle></DialogHeader>
+          <form onSubmit={handleSubmit} className="space-y-4 text-sm">
+            <label className="grid gap-1">{t("monitoringProfiles.name")}
+              <input value={form.name} onChange={e => setForm({...form, name: e.target.value})} required className={FIELD} placeholder={t("monitoringProfiles.namePlaceholder")} /></label>
+            <label className="grid gap-1">{t("monitoringProfiles.descriptionLabel")}
+              <textarea value={form.description} onChange={e => setForm({...form, description: e.target.value})} className={FIELD} rows={2} /></label>
+            <fieldset>
+              <legend className="mb-1">{t("monitoringProfiles.sensorsLabel")}</legend>
+              <div className="grid grid-cols-2 gap-x-4 gap-y-1">
+                {defaultSensors.map(sensor => (
+                  <label key={sensor} className="flex items-center gap-2">
+                    <input type="checkbox" checked={form.sensors[sensor] || false}
+                      onChange={e => setForm({...form, sensors: {...form.sensors, [sensor]: e.target.checked}})} />
+                    {sensorLabel(sensor)}
                   </label>
-                  <select value={assignTarget} onChange={e => setAssignTarget(e.target.value)} required
-                    className="w-full px-3 py-2 bg-zinc-800 border border-zinc-700 rounded-lg text-sm focus:border-purple-500 focus:outline-none">
-                    <option value="">Choose...</option>
-                    {assignType === "node"
-                      ? nodes.map(n => <option key={n.id} value={n.id}>{n.hostname}</option>)
-                      : groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)
-                    }
-                  </select>
-                </div>
+                ))}
+              </div>
+            </fieldset>
+            <div className="grid gap-1">
+              <label htmlFor="profile-performance-seconds">{t("monitoringProfiles.performance.profileLabel")}</label>
+              <input id="profile-performance-seconds" value={form.performance_seconds} inputMode="numeric"
+                onChange={e => setForm({...form, performance_seconds: e.target.value})}
+                placeholder={t("monitoringProfiles.performance.profilePlaceholder", { def: fleetPerf ?? PERF_DEFAULT })}
+                className={`${FIELD} ${perfValid(form.performance_seconds) ? "" : "border-red-500"}`} />
+              <p className="text-xs text-muted-foreground">{t("monitoringProfiles.performance.profileHelp", { min: PERF_MIN, max: PERF_MAX })}</p>
+            </div>
+            <label className="grid gap-1">{t("monitoringProfiles.includePaths")}
+              <textarea value={form.include_paths} onChange={e => setForm({...form, include_paths: e.target.value})}
+                placeholder={"C:\\Users\\**\\Documents\\**\n/home/*/Documents/**"} className={`${FIELD} font-mono`} rows={3} /></label>
+            <label className="grid gap-1">{t("monitoringProfiles.excludePaths")}
+              <textarea value={form.exclude_paths} onChange={e => setForm({...form, exclude_paths: e.target.value})}
+                placeholder={"C:\\Windows\\Temp\\**\n/tmp/**"} className={`${FIELD} font-mono`} rows={3} /></label>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setShowCreate(false)}>{t("common.cancel")}</Button>
+              <Button type="submit">{editProfile ? t("common.save") : t("common.create")}</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
-                {/* Already assigned hint */}
-                {assignTarget && profileAssignments(showAssign.id).some(a => a.target_id === assignTarget) && (
-                  <div className="text-amber-400 text-xs flex items-center gap-1.5 p-2 bg-amber-500/10 rounded-lg">
-                    ⚠️ This target already has this profile assigned
-                  </div>
-                )}
-
-                <div className="flex gap-3 justify-end pt-2">
-                  <button type="button" onClick={() => setShowAssign(null)}
-                    className="px-4 py-2 text-sm text-zinc-400 hover:text-white transition-colors">Cancel</button>
-                  <button type="submit"
-                    className="px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded-lg text-sm font-medium transition-colors">
-                    Assign
+      {/* Assign */}
+      <Dialog open={!!showAssign} onOpenChange={(open) => { if (!open) setShowAssign(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("monitoringProfiles.assignTitle", { name: showAssign?.name ?? "" })}</DialogTitle>
+          </DialogHeader>
+          {showAssign && (
+            <form onSubmit={handleAssign} className="space-y-4 text-sm">
+              <div role="radiogroup" aria-label={t("monitoringProfiles.targetType")} className="inline-flex rounded-md border p-0.5">
+                {(["node", "group"] as const).map((type) => (
+                  <button key={type} type="button" role="radio" aria-checked={assignType === type}
+                    onClick={() => { setAssignType(type); setAssignTarget(""); if (type === "node") searchNodes(""); }}
+                    className={`flex items-center gap-1.5 rounded px-3 py-1 ${assignType === type ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground"}`}>
+                    {type === "node" ? <Monitor className="h-4 w-4" aria-hidden="true" /> : <Users className="h-4 w-4" aria-hidden="true" />}
+                    {t(`monitoringProfiles.target.${type}`)}
                   </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        )}
+                ))}
+              </div>
+              {assignType === "node" ? (
+                <SearchSelect options={nodeHits.options} value={assignTarget || null} onChange={(id) => setAssignTarget(id ?? "")}
+                  onQuery={searchNodes} more={nodeHits.more} label={t("monitoringProfiles.target.node")} placeholder={t("monitoringProfiles.chooseNode")} />
+              ) : (
+                <label className="grid gap-1">{t("monitoringProfiles.target.group")}
+                  <select value={assignTarget} onChange={e => setAssignTarget(e.target.value)} required className={FIELD}>
+                    <option value="">{t("monitoringProfiles.chooseGroup")}</option>
+                    {groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
+                  </select></label>
+              )}
+              {assignTarget && profileAssignments(showAssign.id).some(a => a.target_id === assignTarget) && (
+                <p className="flex items-center gap-2 text-amber-600 dark:text-amber-500"><AlertTriangle className="h-4 w-4" aria-hidden="true" />{t("monitoringProfiles.alreadyAssigned")}</p>
+              )}
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={() => setShowAssign(null)}>{t("common.cancel")}</Button>
+                <Button type="submit" disabled={!assignTarget}>{t("monitoringProfiles.assign")}</Button>
+              </DialogFooter>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
 
-        {loading ? (
-          <div className="flex justify-center py-20">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-purple-500"></div>
-          </div>
-        ) : tab === "profiles" ? (
-          /* Profiles Tab */
-          profiles.length === 0 ? (
-            <div className="text-center py-20">
-              <Shield className="h-16 w-16 text-zinc-700 mx-auto mb-4" />
-              <h3 className="text-lg font-semibold mb-2">No monitoring profiles yet</h3>
-              <p className="text-zinc-400 text-sm mb-4">Create your first profile to start monitoring your fleet</p>
-              <button onClick={openCreate}
-                className="px-4 py-2 bg-purple-600 hover:bg-purple-700 rounded-lg text-sm font-medium transition-colors">
-                Create First Profile
-              </button>
-            </div>
+      {loading ? (
+        <p className="text-sm text-muted-foreground">{t("common.loading")}</p>
+      ) : tab === "profiles" ? (
+        <Section title={t("monitoringProfiles.profilesTitle", { count: profiles.length })}>
+          {profiles.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{t("monitoringProfiles.emptyProfiles")}</p>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {profiles.map((p) => {
-                const sensors = parseSensors(p.sensors);
-                const pAssignments = profileAssignments(p.id);
-                const activeSensors = Object.entries(sensors).filter(([, v]) => v).length;
-                return (
-                  <div key={p.id} className="bg-zinc-900 border border-zinc-800 rounded-xl p-5 hover:border-purple-500/30 transition-colors">
-                    <div className="flex items-start justify-between mb-3">
-                      <div>
-                        <h3 className="font-semibold text-lg">{p.name}</h3>
-                        <p className="text-zinc-500 text-xs">v{p.version} • {activeSensors} sensors active</p>
-                        {typeof parseSampling(p.sampling).performance_seconds === "number" && (
-                          <p className="text-zinc-400 text-xs">{t("monitoringProfiles.performance.card", { seconds: Number(parseSampling(p.sampling).performance_seconds) })}</p>
-                        )}
-                      </div>
-                      <div className="flex gap-1">
-                        <button onClick={() => { setShowAssign(p); setAssignTarget(""); }} title="Assign to node/group"
-                          className="p-1.5 text-zinc-500 hover:text-blue-400 transition-colors">
-                          <Link2 className="h-4 w-4" />
-                        </button>
-                        <button onClick={() => openEdit(p)} title="Edit" className="p-1.5 text-zinc-500 hover:text-white transition-colors">
-                          <Edit className="h-4 w-4" />
-                        </button>
-                        <button onClick={() => handleDelete(p.id)} title="Delete" className="p-1.5 text-zinc-500 hover:text-red-400 transition-colors">
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </div>
-                    </div>
-                    {p.description && <p className="text-zinc-400 text-sm mb-3">{p.description}</p>}
-
-                    {/* Sensors */}
-                    <div className="flex flex-wrap gap-1.5 mb-3">
-                      {Object.entries(sensors).filter(([, v]) => v).map(([key]) => (
-                        <span key={key} className="px-2 py-0.5 bg-green-500/15 text-green-300 rounded text-xs">
-                          {SENSOR_LABELS[key] || key.replace(/_/g, " ")}
-                        </span>
-                      ))}
-                      {Object.entries(sensors).filter(([, v]) => !v).map(([key]) => (
-                        <span key={key} className="px-2 py-0.5 bg-zinc-800 text-zinc-500 rounded text-xs">
-                          {SENSOR_LABELS[key] || key.replace(/_/g, " ")}
-                        </span>
-                      ))}
-                    </div>
-
-                    {/* Assignments */}
-                    {pAssignments.length > 0 && (
-                      <div className="border-t border-zinc-800 pt-3 mt-3">
-                        <p className="text-xs text-zinc-500 mb-2">Assigned to:</p>
-                        <div className="flex flex-wrap gap-1.5">
-                          {pAssignments.map(a => (
-                            <span key={a.id} className="inline-flex items-center gap-1 px-2 py-0.5 bg-blue-500/10 text-blue-300 rounded text-xs">
-                              {a.target_type === "node" ? <Monitor className="h-3 w-3" /> : <Users className="h-3 w-3" />}
-                              {getTargetName(a.target_type, a.target_id)}
-                              <button onClick={() => handleUnassign(a.id)} className="ml-1 hover:text-red-400">
-                                <X className="h-3 w-3" />
-                              </button>
-                            </span>
-                          ))}
+            <Table>
+              <TableHeader><TableRow>
+                <TableHead>{t("monitoringProfiles.name")}</TableHead>
+                <TableHead>{t("monitoringProfiles.sensorsLabel")}</TableHead>
+                <TableHead>{t("monitoringProfiles.interval")}</TableHead>
+                <TableHead>{t("monitoringProfiles.assignedTo")}</TableHead>
+                <TableHead className="text-right">{t("monitoringProfiles.version")}</TableHead>
+                <TableHead>{t("monitoringProfiles.created")}</TableHead>
+                <TableHead><span className="sr-only">{t("common.actions")}</span></TableHead>
+              </TableRow></TableHeader>
+              <TableBody>
+                {profiles.map((p) => {
+                  const sensors = parseSensors(p.sensors);
+                  const on = Object.entries(sensors).filter(([, v]) => v).map(([k]) => sensorLabel(k));
+                  const perf = parseSampling(p.sampling).performance_seconds;
+                  const pAssignments = profileAssignments(p.id);
+                  return (
+                    <TableRow key={p.id} className="align-top">
+                      <TableCell className="whitespace-normal">
+                        <div className="font-medium">{p.name}</div>
+                        {p.description && <div className="text-muted-foreground">{p.description}</div>}
+                      </TableCell>
+                      <TableCell className="whitespace-normal">{on.length ? on.join(", ") : <span className="text-muted-foreground">{t("monitoringProfiles.noSensors")}</span>}</TableCell>
+                      <TableCell>{typeof perf === "number" ? t("monitoringProfiles.performance.card", { seconds: perf }) : <span className="text-muted-foreground">{t("monitoringProfiles.fleetInterval")}</span>}</TableCell>
+                      <TableCell className="whitespace-normal">
+                        {pAssignments.length === 0 ? <span className="text-muted-foreground">-</span> : pAssignments.map((a) => (
+                          <span key={a.id} className="mr-3 inline-flex items-center gap-1">
+                            {a.target_type === "node" ? <Monitor className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" /> : <Users className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />}
+                            {getTargetName(a.target_type, a.target_id)}
+                          </span>
+                        ))}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">{p.version}</TableCell>
+                      <TableCell>{formatLocalDate(p.created_at)}</TableCell>
+                      <TableCell className="text-right">
+                        <div className="flex justify-end gap-1">
+                          <Button size="sm" variant="outline" onClick={() => { setShowAssign(p); setAssignTarget(""); setAssignType("node"); searchNodes(""); }}>
+                            <Link2 aria-hidden="true" />{t("monitoringProfiles.assign")}
+                          </Button>
+                          <Button size="sm" variant="ghost" onClick={() => openEdit(p)} aria-label={t("monitoringProfiles.editNamed", { name: p.name })}><Edit aria-hidden="true" /></Button>
+                          <Button size="sm" variant="ghost" className="text-red-600 dark:text-red-500" onClick={() => handleDelete(p.id)} aria-label={t("monitoringProfiles.deleteNamed", { name: p.name })}><Trash2 aria-hidden="true" /></Button>
                         </div>
-                      </div>
-                    )}
-
-                    <div className="text-xs text-zinc-600 mt-3">
-                      Created {formatLocalDate(p.created_at)}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          )}
+        </Section>
+      ) : (
+        assignments.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{t("monitoringProfiles.emptyAssignments")}</p>
         ) : (
-          /* Assignments Tab */
-          assignments.length === 0 ? (
-            <div className="text-center py-20">
-              <Link2 className="h-16 w-16 text-zinc-700 mx-auto mb-4" />
-              <h3 className="text-lg font-semibold mb-2">No assignments yet</h3>
-              <p className="text-zinc-400 text-sm">Assign monitoring profiles to nodes or groups from the Profiles tab</p>
-            </div>
-          ) : (
-            <div className="bg-zinc-900 border border-zinc-800 rounded-xl overflow-hidden">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-zinc-800 text-zinc-500 text-xs uppercase tracking-wider">
-                    <th className="text-left p-4">Profile</th>
-                    <th className="text-left p-4">Type</th>
-                    <th className="text-left p-4">Target</th>
-                    <th className="text-left p-4">Status</th>
-                    <th className="text-left p-4">Created</th>
-                    <th className="text-right p-4">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {assignments.map(a => (
-                    <tr key={a.id} className="border-b border-zinc-800/50 hover:bg-zinc-800/30">
-                      <td className="p-4 font-medium">{a.profile_name || a.profile_id.slice(0, 8)}</td>
-                      <td className="p-4">
-                        <span className="inline-flex items-center gap-1 text-xs">
-                          {a.target_type === "node" ? <Monitor className="h-3 w-3 text-blue-400" /> : <Users className="h-3 w-3 text-purple-400" />}
-                          {a.target_type}
-                        </span>
-                      </td>
-                      <td className="p-4">{getTargetName(a.target_type, a.target_id)}</td>
-                      <td className="p-4">
-                        <span className={`px-2 py-0.5 rounded text-xs ${a.status === "active" ? "bg-green-500/15 text-green-400" : "bg-zinc-700 text-zinc-400"}`}>
-                          {a.status}
-                        </span>
-                      </td>
-                      <td className="p-4 text-zinc-400">{formatLocalDate(a.created_at)}</td>
-                      <td className="p-4 text-right">
-                        <button onClick={() => handleUnassign(a.id)} className="text-zinc-500 hover:text-red-400 transition-colors">
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )
-        )}
-      </div>
+          <Table>
+            <TableHeader><TableRow>
+              <TableHead>{t("monitoringProfiles.profile")}</TableHead>
+              <TableHead>{t("monitoringProfiles.targetType")}</TableHead>
+              <TableHead>{t("monitoringProfiles.targetCol")}</TableHead>
+              <TableHead>{t("monitoringProfiles.state")}</TableHead>
+              <TableHead>{t("monitoringProfiles.created")}</TableHead>
+              <TableHead><span className="sr-only">{t("common.actions")}</span></TableHead>
+            </TableRow></TableHeader>
+            <TableBody>
+              {assignments.map(a => (
+                <TableRow key={a.id}>
+                  <TableCell className="font-medium">{a.profile_name || a.profile_id.slice(0, 8)}</TableCell>
+                  <TableCell>
+                    <span className="inline-flex items-center gap-1">
+                      {a.target_type === "node" ? <Monitor className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" /> : <Users className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />}
+                      {a.target_type === "node" || a.target_type === "group" ? t(`monitoringProfiles.target.${a.target_type}`) : a.target_type}
+                    </span>
+                  </TableCell>
+                  <TableCell>{getTargetName(a.target_type, a.target_id)}</TableCell>
+                  <TableCell>{a.status === "active"
+                    ? <span className="text-green-600 dark:text-green-500">{t("monitoringProfiles.active")}</span>
+                    : <span className="text-muted-foreground">{a.status}</span>}</TableCell>
+                  <TableCell>{formatLocalDate(a.created_at)}</TableCell>
+                  <TableCell className="text-right">
+                    <Button size="sm" variant="ghost" className="text-red-600 dark:text-red-500" onClick={() => handleUnassign(a.id)}
+                      aria-label={t("monitoringProfiles.unassignNamed", { name: getTargetName(a.target_type, a.target_id) })}><Trash2 aria-hidden="true" /></Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )
+      )}
     </div>
   );
 }
