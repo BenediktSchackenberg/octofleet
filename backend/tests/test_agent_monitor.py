@@ -236,3 +236,17 @@ def test_10000_nodes_record_and_page_timing():
     assert page["summary"]["total"] == 10_000
     assert per_request_us < 100
     assert page_ms < 1000
+
+
+def test_a_result_named_by_the_node_uuid_is_no_other_name_of_the_agent():
+    """Job results are named by the node's UUID (the server's name for the node, from the instance):
+    they count for the node and are not listed as a name the agent reports as."""
+    m = make()
+    m.record("u-win", "job-result", "/api/v1/jobs/instances/x/result", now=NOW)
+    m.record("win-winhost01", "job-poll", "/api/v1/jobs/pending/win-winhost01", now=NOW)
+    act = m.activity["u-win"]
+    assert act.actions["job-result"].requests == 1
+    assert act.names == {"win-winhost01"}
+    assert not any(k.startswith("?") for k in m.activity)
+    result = next(e for e in m.events(node="u-win")["events"] if e["action"] == "job-result")
+    assert result["reported_name"] == "WINHOST01" and m.recent[0]["reported_name"] == "WINHOST01"

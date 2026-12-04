@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 import asyncpg
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
 
 import agent_wait
@@ -557,7 +557,8 @@ async def cancel_or_delete_job(job_id: str, db: asyncpg.Pool = Depends(get_db),
 # @agent_router.get("/jobs/pending/{node_id}") is in main.py
 
 @agent_router.post("/jobs/instances/{instance_id}/result", dependencies=[Depends(require_permission("jobs:poll"))])
-async def submit_job_result(instance_id: str, data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db)):
+async def submit_job_result(instance_id: str, data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db),
+                            request: Request = None):
     """Agent endpoint: the result of a job instance.
 
     Stores status, exit code, output (cut to 50,000 characters each), `errorMessage` and the
@@ -590,6 +591,8 @@ async def submit_job_result(instance_id: str, data: Dict[str, Any], db: asyncpg.
         if not row:
             logger.warning("Result for unknown job instance %s", instance_id)
             raise not_found("Job instance", instance_id)
+        if request is not None:  # for the agent monitor (the path has the instance, not the node)
+            request.state.agent_node = str(row["node_id"])
         (logger.info if success else logger.warning)(
             "Job instance %s on node %s: %s, exit code %s%s", instance_id, row["node_id"], status, exit_code,
             f", {duration_ms} ms" if duration_ms is not None else "")
