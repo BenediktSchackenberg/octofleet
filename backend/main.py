@@ -4336,7 +4336,7 @@ def _policy_fields(body: Any, partial: bool) -> Dict[str, Any]:
         out["enabled"] = enabled
     if "severity" in body or not partial:
         severity = body.get("severity", "medium")
-        if severity not in SECURITY_POLICY_SEVERITIES:
+        if not isinstance(severity, str) or severity not in SECURITY_POLICY_SEVERITIES:
             raise HTTPException(status_code=400, detail=f"severity must be one of {sorted(SECURITY_POLICY_SEVERITIES)}")
         out["severity"] = severity
     return out
@@ -4983,10 +4983,10 @@ def _behavior_rule_values(data: Dict[str, Any]) -> tuple:
     if not isinstance(name, str) or not name.strip():
         raise HTTPException(status_code=400, detail="name is required")
     rule_type = data.get("ruleType", "threshold")
-    if rule_type not in BEHAVIOR_RULE_TYPES:
+    if not isinstance(rule_type, str) or rule_type not in BEHAVIOR_RULE_TYPES:
         raise HTTPException(status_code=400, detail=f"ruleType must be one of {sorted(BEHAVIOR_RULE_TYPES)}")
     severity = data.get("severity", "medium")
-    if severity not in BEHAVIOR_RULE_SEVERITIES:
+    if not isinstance(severity, str) or severity not in BEHAVIOR_RULE_SEVERITIES:
         raise HTTPException(status_code=400, detail=f"severity must be one of {sorted(BEHAVIOR_RULE_SEVERITIES)}")
     cooldown = data.get("cooldownSeconds", 300)
     if isinstance(cooldown, bool) or not isinstance(cooldown, int) or not 0 <= cooldown <= 86400 * 30:
@@ -4998,19 +4998,26 @@ def _behavior_rule_values(data: Dict[str, Any]) -> tuple:
     enabled = data.get("enabled", True)
     if not isinstance(enabled, bool):
         raise HTTPException(status_code=400, detail="enabled must be true or false")
-    return (name.strip(), data.get("description"), rule_type, json.dumps(conditions), json.dumps(actions),
+    description = data.get("description")
+    if description is not None and not isinstance(description, str):
+        raise HTTPException(status_code=400, detail="description must be text")
+    return (name.strip(), description, rule_type, json.dumps(conditions), json.dumps(actions),
             severity, enabled, cooldown)
 
 
-@app.post("/api/v1/security/rules", dependencies=[Depends(require_user_permission("settings:write"))])
-async def create_behavior_rule(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db)):
+@app.post("/api/v1/security/rules")
+async def create_behavior_rule(
+    data: Dict[str, Any],
+    user: CurrentUser = Depends(require_user_permission("settings:write")),
+    db: asyncpg.Pool = Depends(get_db),
+):
     values = _behavior_rule_values(data)
     async with db.acquire() as conn:
         row = await conn.fetchrow("""
             INSERT INTO behavior_rules (name, description, rule_type, conditions, actions, severity, enabled, cooldown_seconds, created_by)
             VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6, $7, $8, $9)
             RETURNING id, created_at
-        """, *values, data.get("createdBy", "api"))
+        """, *values, user.username)
         return {"id": str(row["id"]), "createdAt": str(row["created_at"])}
 
 @app.put("/api/v1/security/rules/{rule_id}", dependencies=[Depends(require_user_permission("settings:write"))])

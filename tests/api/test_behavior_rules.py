@@ -31,6 +31,7 @@ def test_create_list_update_delete():
 @pytest.mark.parametrize("changes", [
     {"name": ""}, {"name": None}, {"ruleType": "magic"}, {"severity": "urgent"}, {"cooldownSeconds": -1},
     {"cooldownSeconds": "300"}, {"conditions": "{}"}, {"actions": {}}, {"enabled": "yes"},
+    {"ruleType": []}, {"severity": {}}, {"description": 5},
 ])
 def test_bad_rules_are_400(changes):
     body = {**rule(), **changes}

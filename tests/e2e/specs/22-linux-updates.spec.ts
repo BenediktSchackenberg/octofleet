@@ -71,9 +71,14 @@ test('Linux updates: last search, reboot flag, search and install with confirmat
   await page.getByRole('button', { name: /Search for updates/ }).click();
   await expect(page.getByRole('button', { name: /Searching/ })).toBeDisabled();
 
-  const jobs = await request.get(`${API_URL}/api/v1/jobs?node=${hostname}`, { headers });
-  expect(jobs.ok()).toBeTruthy();
-  const types = (await jobs.json()).jobs.map((j: { command_type: string }) => j.command_type);
+  // The button switches to "Searching" before the asynchronous POST has finished.
+  const jobTypes = async (): Promise<string[]> => {
+    const jobs = await request.get(`${API_URL}/api/v1/jobs?node=${hostname}`, { headers });
+    expect(jobs.ok()).toBeTruthy();
+    return (await jobs.json()).jobs.map((j: { command_type: string }) => j.command_type);
+  };
+  await expect.poll(jobTypes).toContain('patch_scan');
+  const types = await jobTypes();
   expect(types).toContain('patch_scan');
   expect(types.filter((type: string) => type === 'patch_install')).toHaveLength(0);
 });

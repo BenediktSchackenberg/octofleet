@@ -28,6 +28,7 @@ def test_create_toggle_delete():
 @pytest.mark.parametrize("body", [
     {}, {"name": ""}, {"name": "x", "severity": "urgent"}, {"name": "x", "definition": "{}"},
     {"name": "x", "enabled": "yes"}, {"name": "x", "description": 5},
+    {"name": "x", "severity": []},
 ])
 def test_bad_policies_are_400(body):
     assert create(**body).status_code == 400
