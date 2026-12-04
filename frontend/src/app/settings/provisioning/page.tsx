@@ -14,17 +14,17 @@ import { Section } from "@/components/ui/facts";
 type Field = { key: string; placeholder?: string; type?: string; label?: string; help?: string };
 const sections: { key: string; fields: Field[] }[] = [
   { key: "network", fields: [
-    { key: "pxe_server_url", placeholder: "http://pxe.example.net:9080", type: "url" },
-    { key: "api_server_url", placeholder: "https://octofleet.example.net", type: "url" },
-    { key: "api_upstream_url", placeholder: "http://backend:8080", type: "url" },
+    { key: "pxe_server_url", placeholder: "http://pxe.example.net:9080", type: "url" }, // i18n-ignore: example URL/host/path
+    { key: "api_server_url", placeholder: "https://octofleet.example.net", type: "url" }, // i18n-ignore: example URL/host/path
+    { key: "api_upstream_url", placeholder: "http://backend:8080", type: "url" }, // i18n-ignore: example URL/host/path
     { key: "dns_servers", placeholder: "10.20.0.10, 10.20.0.11" },
     { key: "http_port", type: "number" },
-    { key: "pxe_interface", placeholder: "eth0" },
+    { key: "pxe_interface", placeholder: "eth0" }, // i18n-ignore: example URL/host/path
     { key: "proxy_dhcp_subnet", placeholder: "10.20.0.0" },
   ] },
   { key: "nfs", fields: [
-    { key: "nfs_server", placeholder: "nfs.example.net" },
-    { key: "nfs_export_path", placeholder: "/exports/ubuntu-{version}" },
+    { key: "nfs_server", placeholder: "nfs.example.net" }, // i18n-ignore: example URL/host/path
+    { key: "nfs_export_path", placeholder: "/exports/ubuntu-{version}" }, // i18n-ignore: example URL/host/path
     // the SSH keys field came with the provisioning security fix; its texts are provisioningSecurity.*
     { key: "ubuntu_ssh_authorized_keys", type: "textarea", label: "provisioningSecurity.sshKeysLabel", help: "provisioningSecurity.sshKeysHelp", placeholder: "ssh-ed25519 AAAA... admin@example.net" }, // i18n-ignore: SSH key example, i18n keys
   ] },
