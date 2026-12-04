@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- Plain net8.0: reading the screen helper's messages needs no Windows, so this runs anywhere. -->
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Compile only the message reader: never start the service. -->
+    <Compile Include="../../src/OctofleetAgent.Service/Screen/PipeMessages.cs" Link="PipeMessages.cs" />
+  </ItemGroup>
+</Project>
