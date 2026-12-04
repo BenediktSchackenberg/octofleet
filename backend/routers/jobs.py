@@ -438,6 +438,11 @@ def job_int(data: Dict[str, Any], key: str, default: int, minimum: int) -> int:
     return value
 
 
+def job_creator(user: CurrentUser) -> str:
+    """The jobs.created_by of a job a request creates: the signed-in user's name, "api" for an API key."""
+    return "api" if user.via_api_key else user.username
+
+
 @router.post("/jobs")
 async def create_job(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db),
                      _user: CurrentUser = Depends(require_user_permission("jobs:create"))):
@@ -486,7 +491,7 @@ async def create_job(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db),
             VALUES ($1, $2, $3, $4, $5::uuid, $6, $7, $8::jsonb, $9, $10, $11, $12, $13)
         """, job_uuid, data.get("name"), data.get("description"), target_type, target_id,
             target_tag if target_type == "tag" else None, data.get("commandType"), json.dumps(command_data),
-            priority, scheduled_at, expires_at, timeout_seconds, "api")
+            priority, scheduled_at, expires_at, timeout_seconds, job_creator(_user))
 
         # Create job_instances for target nodes
         node_ids = []
