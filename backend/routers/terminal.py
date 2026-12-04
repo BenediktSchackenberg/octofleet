@@ -97,7 +97,51 @@ async def _validate_ws_token_with_ownership(
     payload = await _validate_ws_token(websocket, session_id)
     if payload is None:
         return None
-    # Verify session ownership
+    return await _session_owner_or_close(websocket, payload, session_id, get_session_fn, owner_field)
+
+
+# How long a viewer that sends its token as the first message has for it after the connection opens
+WS_AUTH_MESSAGE_SECONDS = 10
+
+
+async def _accept_with_token(websocket: WebSocket, session_id: str, get_session_fn,
+                             owner_field: str = "user_id") -> Optional[dict]:
+    """Authenticate a viewer websocket and accept it; the payload, or None after closing it.
+
+    The token comes from `?token=` (checked before accepting, as before) or - so it is not in the URL,
+    where proxies and access logs keep it - from the first message, `{"type": "auth", "token": ...}`,
+    which needs the connection accepted first. The shell page sends it that way; the server only read
+    the URL, closed the connection before accepting it, and the page said "WebSocket connection failed".
+    """
+    if websocket.query_params.get("token"):
+        payload = await _validate_ws_token_with_ownership(websocket, session_id, get_session_fn, owner_field)
+        if payload is not None:
+            await websocket.accept()
+        return payload
+    await websocket.accept()
+    try:
+        first = await asyncio.wait_for(websocket.receive_json(), timeout=WS_AUTH_MESSAGE_SECONDS)
+    except (asyncio.TimeoutError, ValueError, KeyError, WebSocketDisconnect):
+        first = None
+    token = first.get("token") if isinstance(first, dict) and first.get("type") == "auth" else None
+    payload = None
+    if isinstance(token, str) and token:
+        try:
+            payload = await _active_access_token(token)
+        except HTTPException:  # password change required
+            payload = None
+    if payload is None:
+        try:
+            await websocket.close(code=1008, reason="Authentication required" if token is None else "Invalid token")
+        except RuntimeError:  # the client is gone already
+            pass
+        return None
+    return await _session_owner_or_close(websocket, payload, session_id, get_session_fn, owner_field)
+
+
+async def _session_owner_or_close(websocket: WebSocket, payload: dict, session_id: str, get_session_fn,
+                                  owner_field: str) -> Optional[dict]:
+    """The payload if its user owns the session (or has every permission); else None after closing."""
     session = get_session_fn(session_id)
     if session:
         session_owner = getattr(session, owner_field, None)
@@ -490,20 +534,17 @@ async def shell_viewer_websocket(websocket: WebSocket, session_id: str):
     """
     WebSocket endpoint for browser viewers to interact with remote shell.
     
-    Protocol:
+    Protocol (the token as ?token= or as the first message, {"type": "auth", "token": "..."}):
     - Client sends: {"type": "input", "data": "ls -la\n"}
     - Server sends: {"type": "output", "data": "..."}
     - Server sends: {"type": "info", "state": "active"}
     - Server sends: {"type": "closed", "reason": "..."}
     """
-    # Auth check before accept (with session ownership validation)
-    user_payload = await _validate_ws_token_with_ownership(
-        websocket, session_id, shell_session_manager.get_session
-    )
+    # The token from ?token= (checked before accepting) or the first message (the shell page), with
+    # session ownership validation
+    user_payload = await _accept_with_token(websocket, session_id, shell_session_manager.get_session)
     if user_payload is None:
         return
-
-    await websocket.accept()
     logger.info(f"Shell viewer WebSocket connected for session {session_id}")
     
     session = shell_session_manager.get_session(session_id)
