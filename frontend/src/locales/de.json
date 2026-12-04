@@ -809,7 +809,9 @@
     "hoursAgo": "vor {hours} Stunden",
     "minutesAgo": "vor {minutes} Minuten",
     "secondsAgo": "vor {seconds} Sekunden",
-    "never": "Nie"
+    "never": "Nie",
+    "oneMinuteAgo": "vor 1 Minute",
+    "oneHourAgo": "vor 1 Stunde"
   },
   "vulnerabilitiesPage": {
     "title": "Schwachstellen",

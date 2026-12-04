@@ -809,7 +809,9 @@
     "hoursAgo": "hace {hours} horas",
     "minutesAgo": "hace {minutes} minutos",
     "secondsAgo": "hace {seconds} segundos",
-    "never": "Nunca"
+    "never": "Nunca",
+    "oneMinuteAgo": "hace 1 minuto",
+    "oneHourAgo": "hace 1 hora"
   },
   "vulnerabilitiesPage": {
     "title": "Vulnerabilidades",

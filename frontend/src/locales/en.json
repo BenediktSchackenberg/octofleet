@@ -809,7 +809,9 @@
     "hoursAgo": "{hours} hours ago",
     "minutesAgo": "{minutes} minutes ago",
     "secondsAgo": "{seconds} seconds ago",
-    "never": "Never"
+    "never": "Never",
+    "oneMinuteAgo": "1 minute ago",
+    "oneHourAgo": "1 hour ago"
   },
   "vulnerabilitiesPage": {
     "title": "Vulnerabilities",

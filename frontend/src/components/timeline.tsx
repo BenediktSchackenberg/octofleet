@@ -95,7 +95,9 @@ function formatRelativeTime(dateStr: string, t: Translate): string {
   const diffDays = Math.floor(diffHours / 24);
 
   if (diffMins < 1) return t('time.now');
+  if (diffMins === 1) return t('time.oneMinuteAgo');
   if (diffMins < 60) return t('time.minutesAgo', { minutes: diffMins });
+  if (diffHours === 1) return t('time.oneHourAgo');
   if (diffHours < 24) return t('time.hoursAgo', { hours: diffHours });
   if (diffDays === 1) return t('time.yesterday');
   if (diffDays < 7) return t('time.daysAgo', { days: diffDays });
