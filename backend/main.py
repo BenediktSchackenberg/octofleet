@@ -48,6 +48,7 @@ def _powershell_literal(value: str) -> str:
 
 
 from datetime import datetime, timedelta, timezone
+from datetime import time as dt_time
 
 import matplotlib
 
@@ -64,6 +65,7 @@ import agent_wait
 import alert_notify
 import audit_query
 import client_ip
+import discovered_systems
 import event_counts
 import event_recurring
 import event_search
@@ -83,6 +85,7 @@ import node_reboot
 import node_removal
 import password_policy
 import pending_registration
+import query_schema
 import remediation
 import retention
 import vulnerability
@@ -217,6 +220,8 @@ async def lifespan(app: FastAPI):
     async with db_pool.acquire() as conn:
         await eventlog_store.ensure_schema(conn)
     await pending_registration.ensure_schema(db_pool)
+    await discovered_systems.ensure_schema(db_pool)
+    await query_schema.ensure_schema(db_pool)
     # the stored log level and access log (defaults: info, every request)
     await logging_config.load(db_pool)
     # Rebuilds nodes waiting for the vulnerability cache (on the first start: all of them)
@@ -2131,7 +2136,16 @@ async def create_maintenance_window(data: dict):
     for f in required:
         if f not in data:
             raise HTTPException(400, f"Missing required field: {f}")
-    
+    # the columns are TIME: "22:00" from the page was passed as text and every create was a 500
+    try:
+        start_time = dt_time.fromisoformat(str(data["startTime"]))
+        end_time = dt_time.fromisoformat(str(data["endTime"]))
+    except ValueError:
+        raise HTTPException(400, "startTime and endTime must be times like 22:00")
+    days = data.get("daysOfWeek", [1, 2, 3, 4, 5])
+    if not isinstance(days, list) or not days or any(isinstance(d, bool) or not isinstance(d, int) or not 1 <= d <= 7 for d in days):
+        raise HTTPException(400, "daysOfWeek must be a non-empty list of 1 (Monday) to 7 (Sunday)")
+
     async with db_pool.acquire() as conn:
         window_id = await conn.fetchval("""
             INSERT INTO maintenance_windows (name, description, start_time, end_time, days_of_week, 
@@ -2139,8 +2153,8 @@ async def create_maintenance_window(data: dict):
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
             RETURNING id
         """, data["name"], data.get("description"),
-            data["startTime"], data["endTime"],
-            data.get("daysOfWeek", [1, 2, 3, 4, 5]),
+            start_time, end_time,
+            sorted(set(days)),
             data.get("timezone", "Europe/Berlin"),
             data.get("targetType", "all"),
             data.get("targetId"))
@@ -3848,11 +3862,12 @@ def create_bar_chart(data: dict, title: str, filename: str, xlabel: str = "", yl
 @app.get("/api/v1/discovered-systems", tags=["Provisioning"], dependencies=[Depends(require_permission("nodes:read"))])
 async def list_discovered_systems(
     status: Optional[str] = None,
-    limit: int = 100,
-    offset: int = 0,
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
     db: asyncpg.Pool = Depends(get_db)
 ):
-    """List all discovered systems from PXE boot registry"""
+    """List discovered systems from the PXE boot registry, newest first, with the count per status
+    (`counts`, the page's state tabs; one GROUP BY, independent of the filter)."""
     async with db.acquire() as conn:
         query = "SELECT * FROM discovered_systems WHERE 1=1"
         params = []
@@ -3867,13 +3882,14 @@ async def list_discovered_systems(
         params.extend([limit, offset])
         
         rows = await conn.fetch(query, *params)
-        total = await conn.fetchval("SELECT COUNT(*) FROM discovered_systems" + 
-                                    (" WHERE status = $1" if status else ""),
-                                    *([status] if status else []))
+        counts = {r["status"]: r["n"] for r in await conn.fetch(
+            "SELECT COALESCE(status, 'discovered') AS status, COUNT(*) AS n FROM discovered_systems GROUP BY 1")}
+        total = counts.get(status, 0) if status else sum(counts.values())
         
         return {
             "systems": [dict(row) for row in rows],
             "total": total,
+            "counts": counts,
             "limit": limit,
             "offset": offset
         }
@@ -3966,6 +3982,8 @@ async def update_discovered_system(
         params = [str(row["id"])]
         param_idx = 2
         
+        if "status" in data and data["status"] not in discovered_systems.STATUSES:
+            raise HTTPException(status_code=400, detail=f"status must be one of {list(discovered_systems.STATUSES)}")
         for field in ["status", "notes", "hostname"]:
             if field in data:
                 updates.append(f"{field} = ${param_idx}")
@@ -4292,21 +4310,62 @@ async def list_security_policies():
         rows = await conn.fetch("SELECT * FROM security_policies ORDER BY created_at DESC")
         return {"policies": [dict(r) for r in rows]}
 
-@app.post("/api/v1/security/policies", dependencies=[Depends(require_user_permission("settings:write"))])
-async def create_security_policy(req: Request):
-    body = await req.json()
+SECURITY_POLICY_SEVERITIES = {"critical", "high", "medium", "low", "info"}
+
+
+def _policy_fields(body: Any, partial: bool) -> Dict[str, Any]:
+    """The checked fields of a security policy (400 for a wrong type, not a 500)."""
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="expected a JSON object")
+    out: Dict[str, Any] = {}
+    if "name" in body or not partial:
+        name = body.get("name")
+        if not isinstance(name, str) or not name.strip():
+            raise HTTPException(status_code=400, detail="name is required")
+        out["name"] = name.strip()
+    if "description" in body:
+        if body["description"] is not None and not isinstance(body["description"], str):
+            raise HTTPException(status_code=400, detail="description must be text")
+        out["description"] = body["description"]
+    if "definition" in body or not partial:
+        definition = body.get("definition", {})
+        if not isinstance(definition, dict):
+            raise HTTPException(status_code=400, detail="definition must be an object")
+        out["definition"] = json.dumps(definition)
+    if "enabled" in body or not partial:
+        enabled = body.get("enabled", True)
+        if not isinstance(enabled, bool):
+            raise HTTPException(status_code=400, detail="enabled must be true or false")
+        out["enabled"] = enabled
+    if "severity" in body or not partial:
+        severity = body.get("severity", "medium")
+        if severity not in SECURITY_POLICY_SEVERITIES:
+            raise HTTPException(status_code=400, detail=f"severity must be one of {sorted(SECURITY_POLICY_SEVERITIES)}")
+        out["severity"] = severity
+    return out
+
+
+async def _json_body(req: Request) -> Any:
+    try:
+        return await req.json()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="invalid JSON")
+
+
+@app.post("/api/v1/security/policies")
+async def create_security_policy(req: Request, user=Depends(require_user_permission("settings:write"))):
+    f = _policy_fields(await _json_body(req), partial=False)
     async with db_pool.acquire() as conn:
         row = await conn.fetchrow("""
             INSERT INTO security_policies (name, description, definition, enabled, severity, created_by)
             VALUES ($1, $2, $3::jsonb, $4, $5, $6)
             RETURNING *
-        """, body["name"], body.get("description"), json.dumps(body.get("definition", {})),
-            body.get("enabled", True), body.get("severity", "medium"), body.get("created_by"))
+        """, f["name"], f.get("description"), f["definition"], f["enabled"], f["severity"], user.username)
         return dict(row)
 
 @app.put("/api/v1/security/policies/{policy_id}", dependencies=[Depends(require_user_permission("settings:write"))])
-async def update_security_policy(policy_id: str, req: Request):
-    body = await req.json()
+async def update_security_policy(policy_id: UUID, req: Request):
+    f = _policy_fields(await _json_body(req), partial=True)
     async with db_pool.acquire() as conn:
         row = await conn.fetchrow("""
             UPDATE security_policies SET
@@ -4317,18 +4376,18 @@ async def update_security_policy(policy_id: str, req: Request):
                 severity = COALESCE($6, severity),
                 version = version + 1,
                 updated_at = now()
-            WHERE id = $1::uuid RETURNING *
-        """, policy_id, body.get("name"), body.get("description"),
-            json.dumps(body.get("definition")) if "definition" in body else None,
-            body.get("enabled"), body.get("severity"))
+            WHERE id = $1 RETURNING *
+        """, policy_id, f.get("name"), f.get("description"), f.get("definition"), f.get("enabled"), f.get("severity"))
         if not row:
             raise HTTPException(status_code=404, detail="Policy not found")
         return dict(row)
 
 @app.delete("/api/v1/security/policies/{policy_id}", dependencies=[Depends(require_user_permission("settings:write"))])
-async def delete_security_policy(policy_id: str):
+async def delete_security_policy(policy_id: UUID):
     async with db_pool.acquire() as conn:
-        await conn.execute("DELETE FROM security_policies WHERE id = $1::uuid", policy_id)
+        result = await conn.execute("DELETE FROM security_policies WHERE id = $1", policy_id)
+        if result == "DELETE 0":
+            raise HTTPException(status_code=404, detail="Policy not found")
         return {"status": "deleted"}
 
 # --- Retention Config ---
@@ -4916,43 +4975,66 @@ async def list_behavior_rules(db: asyncpg.Pool = Depends(get_db)):
             "cooldownSeconds": r["cooldown_seconds"], "createdAt": str(r["created_at"])
         } for r in rows]}
 
+BEHAVIOR_RULE_TYPES = {"threshold", "pattern", "time"}
+BEHAVIOR_RULE_SEVERITIES = {"critical", "high", "medium", "low"}
+
+
+def _behavior_rule_values(data: Dict[str, Any]) -> tuple:
+    """The stored values of a behavior rule, checked: a name, a known type and severity, a whole
+    non-negative cooldown, conditions as an object and actions as a list (400 otherwise, not 500)."""
+    name = data.get("name")
+    if not isinstance(name, str) or not name.strip():
+        raise HTTPException(status_code=400, detail="name is required")
+    rule_type = data.get("ruleType", "threshold")
+    if rule_type not in BEHAVIOR_RULE_TYPES:
+        raise HTTPException(status_code=400, detail=f"ruleType must be one of {sorted(BEHAVIOR_RULE_TYPES)}")
+    severity = data.get("severity", "medium")
+    if severity not in BEHAVIOR_RULE_SEVERITIES:
+        raise HTTPException(status_code=400, detail=f"severity must be one of {sorted(BEHAVIOR_RULE_SEVERITIES)}")
+    cooldown = data.get("cooldownSeconds", 300)
+    if isinstance(cooldown, bool) or not isinstance(cooldown, int) or not 0 <= cooldown <= 86400 * 30:
+        raise HTTPException(status_code=400, detail="cooldownSeconds must be a whole number of seconds, 0 to 30 days")
+    conditions = data.get("conditions", {})
+    actions = data.get("actions", [])
+    if not isinstance(conditions, dict) or not isinstance(actions, list):
+        raise HTTPException(status_code=400, detail="conditions must be an object and actions a list")
+    enabled = data.get("enabled", True)
+    if not isinstance(enabled, bool):
+        raise HTTPException(status_code=400, detail="enabled must be true or false")
+    return (name.strip(), data.get("description"), rule_type, json.dumps(conditions), json.dumps(actions),
+            severity, enabled, cooldown)
+
+
 @app.post("/api/v1/security/rules", dependencies=[Depends(require_user_permission("settings:write"))])
 async def create_behavior_rule(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db)):
+    values = _behavior_rule_values(data)
     async with db.acquire() as conn:
         row = await conn.fetchrow("""
             INSERT INTO behavior_rules (name, description, rule_type, conditions, actions, severity, enabled, cooldown_seconds, created_by)
             VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6, $7, $8, $9)
             RETURNING id, created_at
-        """, data.get("name", ""), data.get("description"),
-            data.get("ruleType", "threshold"),
-            json.dumps(data.get("conditions", {})),
-            json.dumps(data.get("actions", [])),
-            data.get("severity", "medium"),
-            data.get("enabled", True),
-            data.get("cooldownSeconds", 300),
-            data.get("createdBy", "api"))
+        """, *values, data.get("createdBy", "api"))
         return {"id": str(row["id"]), "createdAt": str(row["created_at"])}
 
 @app.put("/api/v1/security/rules/{rule_id}", dependencies=[Depends(require_user_permission("settings:write"))])
-async def update_behavior_rule(rule_id: str, data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db)):
+async def update_behavior_rule(rule_id: UUID, data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db)):
+    values = _behavior_rule_values(data)
     async with db.acquire() as conn:
-        await conn.execute("""
+        result = await conn.execute("""
             UPDATE behavior_rules SET name=$2, description=$3, rule_type=$4, conditions=$5::jsonb,
                 actions=$6::jsonb, severity=$7, enabled=$8, cooldown_seconds=$9, updated_at=NOW()
-            WHERE id=$1::uuid
-        """, rule_id, data.get("name"), data.get("description"),
-            data.get("ruleType", "threshold"),
-            json.dumps(data.get("conditions", {})),
-            json.dumps(data.get("actions", [])),
-            data.get("severity", "medium"),
-            data.get("enabled", True),
-            data.get("cooldownSeconds", 300))
+            WHERE id=$1
+        """, rule_id, *values)
+        if result == "UPDATE 0":
+            raise HTTPException(status_code=404, detail="Rule not found")
         return {"updated": True}
 
 @app.delete("/api/v1/security/rules/{rule_id}", dependencies=[Depends(require_user_permission("settings:write"))])
-async def delete_behavior_rule(rule_id: str, db: asyncpg.Pool = Depends(get_db)):
+async def delete_behavior_rule(rule_id: UUID, db: asyncpg.Pool = Depends(get_db)):
     async with db.acquire() as conn:
-        await conn.execute("DELETE FROM behavior_rules WHERE id = $1::uuid", rule_id)
+        result = await conn.execute("DELETE FROM behavior_rules WHERE id = $1", rule_id)
+        if result == "DELETE 0":
+            raise HTTPException(status_code=404, detail="Rule not found")
         return {"deleted": True}
 
 @app.post("/api/v1/security/rules/evaluate", dependencies=[Depends(require_user_permission("settings:write"))])

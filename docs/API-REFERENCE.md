@@ -326,18 +326,18 @@ See [SECURITY-CENTER.md](SECURITY-CENTER.md) for feature details.
 |--------|------|------|-------------|
 | GET | `/api/v1/security/dashboard` | User: `eventlog:read` | Security dashboard overview |
 | GET | `/api/v1/security/rules` | JWT (`settings:read`) | List behavior rules |
-| POST | `/api/v1/security/rules` | User: `settings:write` | Create behavior rule |
-| PUT | `/api/v1/security/rules/{rule_id}` | User: `settings:write` | Update rule |
-| DELETE | `/api/v1/security/rules/{rule_id}` | User: `settings:write` | Delete rule |
+| POST | `/api/v1/security/rules` | User: `settings:write` | Create behavior rule: `name` (required), `ruleType` threshold/pattern/time, `severity` critical/high/medium/low, `cooldownSeconds` 0-2592000, `conditions` object, `actions` list, `enabled` bool (400 otherwise) |
+| PUT | `/api/v1/security/rules/{rule_id}` | User: `settings:write` | Replace a rule (same fields and checks as POST); a non-UUID ID 422, unknown 404 |
+| DELETE | `/api/v1/security/rules/{rule_id}` | User: `settings:write` | Delete rule; a non-UUID ID 422, unknown 404 |
 | POST | `/api/v1/security/rules/evaluate` | User: `settings:write` | Evaluate rules against events |
 | GET | `/api/v1/security/findings` | JWT (`alerts:read`) | List security findings |
 | GET | `/api/v1/security/findings/summary` | JWT (`alerts:read`) | Findings summary |
 | POST | `/api/v1/security/findings` | User: `alerts:write` | Create finding manually |
 | PUT | `/api/v1/security/findings/{finding_id}` | User: `alerts:write` | Update finding status |
 | GET | `/api/v1/security/policies` | User: `compliance:read` | List security policies |
-| POST | `/api/v1/security/policies` | User: `settings:write` | Create policy |
-| PUT | `/api/v1/security/policies/{policy_id}` | User: `settings:write` | Update policy |
-| DELETE | `/api/v1/security/policies/{policy_id}` | User: `settings:write` | Delete policy |
+| POST | `/api/v1/security/policies` | User: `settings:write` | Create policy: `name` (required), `description`, `definition` object, `enabled` bool, `severity` critical/high/medium/low/info (400 otherwise); `created_by` is the logged-in user |
+| PUT | `/api/v1/security/policies/{policy_id}` | User: `settings:write` | Change the given fields (same checks), version + 1; a non-UUID ID 422, unknown 404 |
+| DELETE | `/api/v1/security/policies/{policy_id}` | User: `settings:write` | Delete policy; a non-UUID ID 422, unknown 404 |
 | GET | `/api/v1/security/activity/files` | JWT (`eventlog:read`) | File activity log |
 | GET | `/api/v1/security/activity/users` | JWT (`eventlog:read`) | User activity log |
 | GET | `/api/v1/security/activity/export` | JWT (`eventlog:read`) | Export activity data |
@@ -389,7 +389,7 @@ See [SECURITY-CENTER.md](SECURITY-CENTER.md) for feature details.
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
 | GET | `/api/v1/evidence/exports` | User: `compliance:read` | List evidence exports |
-| POST | `/api/v1/evidence/export` | User: `compliance:read` | Create evidence export |
+| POST | `/api/v1/evidence/export` | User: `compliance:read` | Record an evidence export (`scope` text, `filter` object; 400 otherwise); the creator and the access audit entry are the logged-in user |
 | GET | `/api/v1/retention` | User: `compliance:read` | Retention settings per data type with the TimescaleDB jobs, stored size and oldest data; `kind` `rows` (the Windows event log, `windows_event_log`): no jobs, `index_ready`, `last_purge_at`, `last_purge_deleted` |
 | PUT | `/api/v1/retention/{category}` | `settings:write` | Change `keep_days`, `compress_after_days` (`null` = off; must be `null` for `windows_event_log`), `legal_hold`; upgrades require explicit `management_enabled: true` before policies are applied (see [Security Center](SECURITY-CENTER.md#retention--legal-hold)) |
 
@@ -400,7 +400,7 @@ See [SECURITY-CENTER.md](SECURITY-CENTER.md) for feature details.
 | GET | `/api/v1/audit` | `audit:read` | Audit log (`audit_log`), newest first. Filters: `action` (part of it, any case), `user` (user ID or name; `user_id` is accepted too), `resource_type` (one or several, comma-separated, e.g. `user,role`), `resource_id`, `date_from`/`date_to` (ISO 8601), `limit` (≤ 500)/`offset`. Each entry has `details` as a JSON object and `resource_name` (node hostname, user, job, group or role name; for deleted nodes and users the name the entry recorded). `total` follows the filters and is counted up to 10,000 (`total_capped: true` above) |
 | GET | `/api/v1/audit-log` | `audit:read` | The same as `/api/v1/audit` (older path) |
 | GET | `/api/v1/audit-log/stats` | `audit:read` | Entries per day (30 days), top users, resource types and actions |
-| GET | `/api/v1/audit/ui-events` | User: `eventlog:read` | UI interaction audit log |
+| GET | `/api/v1/audit/ui-events` | User: `eventlog:read` | Access audit (who viewed or exported what), newest first: `actor`, `action`, `since` (ISO date, 422 otherwise), `limit` 1-500 (100), `offset` >= 0; answers `events` and `total` |
 
 ### Metrics & Performance
 
@@ -486,7 +486,7 @@ See [SECURITY-CENTER.md](SECURITY-CENTER.md) for feature details.
 | GET | `/api/v1/provisioning/iso/scan` | JWT (`settings:read`) | Scan for ISOs |
 | POST | `/api/v1/provisioning/iso/mount` | User: `settings:write` | Mount ISO |
 | POST | `/api/v1/provisioning/vm/create` | User: `nodes:write` | Create VM |
-| GET | `/api/v1/discovered-systems` | JWT (`nodes:read`) | List discovered systems |
+| GET | `/api/v1/discovered-systems` | JWT (`nodes:read`) | List discovered systems, newest first: `status`, `limit` 1-500 (100), `offset` >= 0; answers `systems`, `total` (of the filter) and `counts` per status |
 | POST | `/api/v1/discovered-systems/{system_id}/provision` | User: `nodes:write` | Provision discovered system |
 
 ### Exports & Reports
@@ -519,7 +519,7 @@ See [SECURITY-CENTER.md](SECURITY-CENTER.md) for feature details.
 | PUT | `/api/v1/settings/{key}` | API Key | Update setting |
 | DELETE | `/api/v1/settings/{key}` | API Key | Delete setting |
 | GET | `/api/v1/maintenance-windows` | User: `settings:read` | List maintenance windows |
-| POST | `/api/v1/maintenance-windows` | API Key | Create maintenance window |
+| POST | `/api/v1/maintenance-windows` | User: `settings:write` | Create maintenance window: `name`, `startTime`/`endTime` as times (`22:00`), `daysOfWeek` 1 (Monday) to 7 (Sunday); 400 otherwise |
 | PUT | `/api/v1/maintenance-windows/{window_id}` | API Key | Update window |
 | DELETE | `/api/v1/maintenance-windows/{window_id}` | API Key | Delete window |
 | GET | `/api/v1/maintenance-windows/check/{node_id}` | User: `settings:read` | Check if node is in maintenance |

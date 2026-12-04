@@ -704,29 +704,36 @@ async def list_evidence_exports():
         return {"exports": [dict(r) for r in rows]}
 
 
-@router.post("/api/v1/evidence/export", dependencies=[Depends(require_user_permission("compliance:read"))])
-async def create_evidence_export(req: Request):
+@router.post("/api/v1/evidence/export")
+async def create_evidence_export(req: Request, user: CurrentUser = Depends(require_user_permission("compliance:read"))):
+    """Record an evidence export. The creator is the logged-in user (the body's `created_by` was
+    taken as is, so the access audit named whoever the client claimed to be)."""
     body = await req.json()
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="expected a JSON object")
+    scope = body.get("scope", "manual")
+    criteria = body.get("filter", {})
+    if not isinstance(scope, str) or not scope.strip() or not isinstance(criteria, dict):
+        raise HTTPException(status_code=400, detail="scope must be text and filter an object")
     async with get_pool().acquire() as conn:
-        # Create export record
         row = await conn.fetchrow("""
             INSERT INTO evidence_exports (scope, filter_criteria, created_by)
             VALUES ($1, $2::jsonb, $3)
             RETURNING *
-        """, body.get("scope", "manual"), json.dumps(body.get("filter", {})), body.get("created_by"))
-        # Log UI audit event
+        """, scope.strip(), json.dumps(criteria), user.username)
         await conn.execute("""
             INSERT INTO ui_audit_events (actor_user_id, action, object_type, object_id, details)
             VALUES ($1, 'evidence_export', 'evidence_exports', $2, $3::jsonb)
-        """, body.get("created_by", "system"), str(row["id"]), json.dumps({"scope": body.get("scope")}))
+        """, user.username, str(row["id"]), json.dumps({"scope": scope.strip()}))
         return dict(row)
 
 
 @router.get("/api/v1/audit/ui-events", dependencies=[Depends(require_user_permission("eventlog:read"))])
 async def query_ui_audit_events(
-    actor: str = None, action: str = None, since: str = None,
-    limit: int = 100, offset: int = 0
+    actor: str = None, action: str = None, since: Optional[datetime] = None,
+    limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0)
 ):
+    """Who viewed or exported what (newest first), one page; `total` counts the filter's events."""
     async with get_pool().acquire() as conn:
         conditions = []
         params = []
@@ -738,16 +745,17 @@ async def query_ui_audit_events(
             conditions.append(f"action = ${idx}")
             params.append(action); idx += 1
         if since:
-            conditions.append(f"ts >= ${idx}::timestamptz")
+            conditions.append(f"ts >= ${idx}")
             params.append(since); idx += 1
 
         where = "WHERE " + " AND ".join(conditions) if conditions else ""
+        total = await conn.fetchval(f"SELECT COUNT(*) FROM ui_audit_events {where}", *params)
         params.extend([limit, offset])
         rows = await conn.fetch(f"""
             SELECT * FROM ui_audit_events {where}
             ORDER BY ts DESC LIMIT ${idx} OFFSET ${idx+1}
         """, *params)
-        return {"events": [dict(r) for r in rows]}
+        return {"events": [dict(r) for r in rows], "total": total, "limit": limit, "offset": offset}
 
 
 @router.post("/api/v1/agents/{node_id}/capabilities", dependencies=[Depends(require_permission("inventory:write"))])
