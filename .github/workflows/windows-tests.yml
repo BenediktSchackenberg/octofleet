@@ -89,6 +89,8 @@ jobs:
         run: dotnet run --project tests/OctofleetAgent.Wake.Tests -c Release
       - name: Test the screen helper start (its environment in the user's session, which helper to use)
         run: dotnet run --project tests/OctofleetAgent.Screen.Tests -c Release
+      - name: Test the screen session link (reads for the whole session, ends on stop, bounded stop)
+        run: dotnet run --project tests/OctofleetAgent.ScreenSession.Tests -c Release
       - name: Test the MSI's config handling (keep the config, write only passed properties)
         run: dotnet run --project tests/OctofleetAgent.Installer.Tests -c Release
       - name: Agent installation method (MSI or script, Group Policy deployments)

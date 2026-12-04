@@ -26,6 +26,12 @@ public class ScreenHelperApp : ApplicationContext
     private bool _isStreaming;
     private int _framesSent;
     private Task? _pipeTask;
+    private Task? _streamTask;
+    // frames and answers are written from two loops; one write at a time, none longer than WriteTimeout
+    private readonly SemaphoreSlim _writeLock = new(1, 1);
+    private static readonly TimeSpan WriteTimeout = TimeSpan.FromSeconds(5);
+    // one helper per screen session: it ends when the agent leaves, or when no agent comes
+    private static readonly TimeSpan FirstConnectTimeout = TimeSpan.FromSeconds(60);
     
     // Capture settings (set by service)
     private int _quality = 50;
@@ -78,8 +84,9 @@ public class ScreenHelperApp : ApplicationContext
     {
         // Use fixed pipe name - must match ScreenIpcClient
         var pipeName = "octofleet-screen";
+        var started = System.Diagnostics.Stopwatch.StartNew();
         
-        while (!cancellationToken.IsCancellationRequested)
+        while (!cancellationToken.IsCancellationRequested && started.Elapsed < FirstConnectTimeout)
         {
             try
             {
@@ -109,11 +116,24 @@ public class ScreenHelperApp : ApplicationContext
                     0, 0,
                     pipeSecurity);
                 
-                await _pipeServer.WaitForConnectionAsync(cancellationToken);
+                using (var wait = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+                {
+                    wait.CancelAfter(FirstConnectTimeout);
+                    try
+                    {
+                        await _pipeServer.WaitForConnectionAsync(wait.Token);
+                    }
+                    catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                    {
+                        UpdateStatus("No service connection - exiting");
+                        break;
+                    }
+                }
                 UpdateStatus("Service connected");
                 
-                // Handle commands from service
+                // Handle commands from service; when the service leaves, the helper's work is done
                 await HandleServiceConnectionAsync(cancellationToken);
+                break;
             }
             catch (OperationCanceledException)
             {
@@ -130,6 +150,7 @@ public class ScreenHelperApp : ApplicationContext
                 _pipeServer = null;
             }
         }
+        ExitHelper();
     }
     
     private async Task HandleServiceConnectionAsync(CancellationToken cancellationToken)
@@ -160,6 +181,8 @@ public class ScreenHelperApp : ApplicationContext
         }
         
         StopStreaming();
+        if (_streamTask != null)
+            await Task.WhenAny(_streamTask, Task.Delay(WriteTimeout));
         UpdateStatus("Service disconnected");
     }
     
@@ -181,7 +204,14 @@ public class ScreenHelperApp : ApplicationContext
                     _maxWidth = root.TryGetProperty("maxWidth", out var mw) ? mw.GetInt32() : 1920;
                     _maxHeight = root.TryGetProperty("maxHeight", out var mh) ? mh.GetInt32() : 1080;
                     
-                    await StartStreamingAsync(cancellationToken);
+                    if (_streamTask is { IsCompleted: false })
+                    {
+                        await SendResponseAsync(new { type = "error", message = "Already streaming" });
+                        break;
+                    }
+                    // in the background: the command loop must keep reading, or the agent's stop
+                    // (and the end of the connection) would never be seen while frames are sent
+                    _streamTask = Task.Run(() => StartStreamingAsync(cancellationToken));
                     break;
                     
                 case "stop":
@@ -375,19 +405,50 @@ public class ScreenHelperApp : ApplicationContext
     
     private async Task SendResponseAsync(object data)
     {
-        if (_pipeServer?.IsConnected != true) return;
-        
+        var pipe = _pipeServer;
+        if (pipe?.IsConnected != true) return;
+
+        var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(data));
+        if (!await _writeLock.WaitAsync(WriteTimeout))
+        {
+            DropConnection(pipe);
+            return;
+        }
         try
         {
-            var json = JsonSerializer.Serialize(data);
-            var bytes = Encoding.UTF8.GetBytes(json);
-            await _pipeServer.WriteAsync(bytes, 0, bytes.Length);
-            await _pipeServer.FlushAsync();
+            // the agent reads every message; one it does not read within WriteTimeout means it is gone
+            using var timeout = new CancellationTokenSource(WriteTimeout);
+            await pipe.WriteAsync(bytes, timeout.Token);
         }
-        catch (IOException)
+        catch (OperationCanceledException)
+        {
+            DropConnection(pipe);
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
         {
             // Pipe broken, will be handled by read loop
         }
+        finally
+        {
+            _writeLock.Release();
+        }
+    }
+
+    /// <summary>Ends the connection to the agent: the read loop ends, and with it the helper.</summary>
+    private void DropConnection(NamedPipeServerStream pipe)
+    {
+        UpdateStatus("Service does not read - disconnecting");
+        try { pipe.Disconnect(); } catch { }
+    }
+
+    /// <summary>The session is over: stop, remove the tray icon and end the process.</summary>
+    private void ExitHelper()
+    {
+        StopStreaming();
+        try { _trayIcon.Visible = false; } catch { }
+        Application.Exit();
+        // should the message loop not end (Application.Exit from this thread), end the process anyway
+        _ = Task.Delay(TimeSpan.FromSeconds(5)).ContinueWith(_ => Environment.Exit(0));
     }
     
     private void UpdateStatus(string status)
