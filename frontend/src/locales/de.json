@@ -1662,6 +1662,13 @@
     "networkError": "Netzwerkfehler",
     "networkErrorDescription": "Verbindung zum Octofleet-Server fehlgeschlagen."
   },
+  "theme": {
+    "heading": "Darstellung",
+    "menuTitle": "Darstellung: hell, dunkel oder wie das System",
+    "light": "Hell",
+    "dark": "Dunkel",
+    "system": "System"
+  },
   "widgets": {
     "loadFailed": "Laden fehlgeschlagen",
     "export": {

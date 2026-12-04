@@ -66,7 +66,7 @@ export function RebootChoice({ choice, offer, windows }: {
             <>
               <select value={choice.day} onChange={(e) => choice.setDay(Number(e.target.value))}
                 aria-label={t("nodes.updates.rebootDay")}
-                className="rounded bg-zinc-800 border border-zinc-700 px-2 py-1 text-white">
+                className="rounded bg-muted border border-border px-2 py-1 text-foreground">
                 {Array.from({ length: REBOOT_DAYS }, (_, day) => (
                   <option key={day} value={day}>
                     {day === 0 ? t("nodes.updates.today") : day === 1 ? t("nodes.updates.tomorrow")
@@ -76,7 +76,7 @@ export function RebootChoice({ choice, offer, windows }: {
               </select>
               <select value={choice.minute} onChange={(e) => choice.setMinute(Number(e.target.value))}
                 aria-label={t("nodes.updates.rebootAt")}
-                className="rounded bg-zinc-800 border border-zinc-700 px-2 py-1 text-white">
+                className="rounded bg-muted border border-border px-2 py-1 text-foreground">
                 {REBOOT_TIMES.map((minute) => (
                   <option key={minute} value={minute}>{formatTime(rebootDate(0, minute), { hour: "2-digit", minute: "2-digit" })}</option>
                 ))}

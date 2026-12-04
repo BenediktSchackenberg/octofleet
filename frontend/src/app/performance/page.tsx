@@ -14,6 +14,7 @@ import {
   Terminal, RotateCcw, ExternalLink, Server, Monitor
 } from "lucide-react";
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
+import { chartTooltip } from "@/lib/chart-theme";
 import {
   usePerformanceDashboard,
   getWorstMetric, getNodeStatus, getHeatIntensity, secondsAgo,
@@ -258,7 +259,7 @@ function NodeDetailsDrawer({
                       <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
                       <XAxis dataKey="time" tickFormatter={(t) => formatTime(t, { hour: "2-digit", minute: "2-digit" })} tick={{ fontSize: 9 }} />
                       <YAxis domain={[0, 100]} tick={{ fontSize: 9 }} />
-                      <Tooltip />
+                      <Tooltip {...chartTooltip} />
                       <Area type="monotone" dataKey="cpu" stroke="#3b82f6" fill="#3b82f6" fillOpacity={0.2} strokeWidth={1.5} />
                       <Area type="monotone" dataKey="ram" stroke="#22c55e" fill="#22c55e" fillOpacity={0.2} strokeWidth={1.5} />
                       <Area type="monotone" dataKey="disk" stroke="#a855f7" fill="#a855f7" fillOpacity={0.2} strokeWidth={1.5} />

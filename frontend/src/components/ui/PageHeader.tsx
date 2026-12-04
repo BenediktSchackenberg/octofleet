@@ -9,8 +9,8 @@ export function PageHeader({ title, description, actions, filters }: PageHeaderP
     <div className="space-y-4 mb-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-[var(--text-primary)]">{title}</h1>
-          {description && <p className="text-sm text-[var(--text-secondary)] mt-1">{description}</p>}
+          <h1 className="text-2xl font-semibold text-foreground">{title}</h1>
+          {description && <p className="text-sm text-muted-foreground mt-1">{description}</p>}
         </div>
         {actions && <div className="flex items-center gap-2">{actions}</div>}
       </div>

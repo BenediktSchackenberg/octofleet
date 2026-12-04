@@ -11,19 +11,19 @@ interface BreadcrumbItem {
 export function Breadcrumb({ items }: { items: BreadcrumbItem[] }) {
   const { t } = useI18n();
   return (
-    <nav className="flex items-center gap-2 text-sm text-zinc-400 mb-4">
+    <nav className="flex items-center gap-2 text-sm text-muted-foreground mb-4">
       <Link href="/" className="hover:text-blue-400 transition-colors">
         🏠 {t("widgets.home")}
       </Link>
       {items.map((item, index) => (
         <span key={index} className="flex items-center gap-2">
-          <span className="text-zinc-600">/</span>
+          <span className="text-muted-foreground/70">/</span>
           {item.href ? (
             <Link href={item.href} className="hover:text-blue-400 transition-colors">
               {item.label}
             </Link>
           ) : (
-            <span className="text-zinc-200">{item.label}</span>
+            <span className="text-foreground">{item.label}</span>
           )}
         </span>
       ))}
@@ -45,11 +45,11 @@ export function PageHeader({
   return (
     <div className="flex items-center justify-between mb-6">
       <div>
-        <h1 className="text-2xl font-bold text-white flex items-center gap-2">
+        <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
           {icon && <span>{icon}</span>}
           {title}
         </h1>
-        {subtitle && <p className="text-zinc-400 text-sm mt-1">{subtitle}</p>}
+        {subtitle && <p className="text-muted-foreground text-sm mt-1">{subtitle}</p>}
       </div>
       {action && <div>{action}</div>}
     </div>
@@ -70,7 +70,7 @@ export function LoadingSpinner({ size = "md" }: { size?: "sm" | "md" | "lg" }) {
 
 export function LoadingPage() {
   return (
-    <div className="min-h-screen bg-zinc-950 text-zinc-100 flex items-center justify-center">
+    <div className="min-h-screen bg-background text-foreground flex items-center justify-center">
       <LoadingSpinner size="lg" />
     </div>
   );
@@ -90,8 +90,8 @@ export function EmptyState({
   return (
     <div className="text-center py-12">
       <div className="text-6xl mb-4">{icon}</div>
-      <h2 className="text-xl font-semibold text-white mb-2">{title}</h2>
-      {description && <p className="text-zinc-400 mb-4">{description}</p>}
+      <h2 className="text-xl font-semibold text-foreground mb-2">{title}</h2>
+      {description && <p className="text-muted-foreground mb-4">{description}</p>}
       {action}
     </div>
   );
@@ -105,7 +105,7 @@ export function Card({
   className?: string;
 }) {
   return (
-    <div className={`bg-zinc-900 rounded-lg border border-zinc-800 ${className}`}>
+    <div className={`bg-card rounded-lg border border-border ${className}`}>
       {children}
     </div>
   );
@@ -119,7 +119,7 @@ export function CardHeader({
   className?: string;
 }) {
   return (
-    <div className={`p-4 border-b border-zinc-800 ${className}`}>
+    <div className={`p-4 border-b border-border ${className}`}>
       {children}
     </div>
   );
@@ -144,7 +144,7 @@ export function StatusDot({ status }: { status: "online" | "offline" | "away" | 
     online: "bg-green-500",
     offline: "bg-zinc-500",
     away: "bg-yellow-500",
-    unknown: "bg-zinc-600",
+    unknown: "bg-muted-foreground/40",
   };
   
   return (
@@ -160,7 +160,7 @@ export function Badge({
   variant?: "default" | "success" | "warning" | "error" | "info";
 }) {
   const variants = {
-    default: "bg-zinc-700 text-zinc-300",
+    default: "bg-muted text-foreground",
     success: "bg-green-500/20 text-green-400",
     warning: "bg-yellow-500/20 text-yellow-400",
     error: "bg-red-500/20 text-red-400",

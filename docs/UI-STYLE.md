@@ -91,6 +91,22 @@ A fleet page is an overview; each object has its own page with everything about 
 - **What needs attention** is one coloured line in the first cell (amber: waits for an action; red: a value that cannot be saved, named the way the server checks it).
 - Read-only without the permission to change it: the inputs are disabled and the row has no *Save*.
 
+## Colours and themes
+
+Octofleet has a light and a dark theme (*Light*, *Dark*, *System* in the header). Pages use the theme tokens, never fixed dark colours:
+
+| Use | Token |
+|---|---|
+| Page background | `bg-background` (set on `body`; a page does not paint its own) |
+| A raised surface (menu, dialog, popover) | `bg-popover` / `bg-card` |
+| A quiet fill (hover, selected segment, code) | `bg-muted` |
+| Lines and frames | `border-border` (the default `border`) |
+| Text, secondary text | `text-foreground`, `text-muted-foreground` |
+| States | `text-green-600 dark:text-green-400` and the like, or `StateText` |
+| Chart tooltips | `chartTooltip` from `lib/chart-theme.ts` on every recharts `<Tooltip>` |
+
+The tokens are oklch colours: use them as `var(--x)`, never inside `hsl()`. `globals.css` still carries a fallback for pages written for the dark theme only (the zinc scale turned around in light mode); a restyled page does not rely on it.
+
 ## Texts
 
 Short and in sentence case. Every text goes through `t("…")` in en, de and es (see CONTRIBUTING.md). Explain a section in one sentence where its purpose is not obvious, as on the Sensors tab.

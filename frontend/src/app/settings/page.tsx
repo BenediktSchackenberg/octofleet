@@ -2,11 +2,12 @@
 import { apiClient } from "@/lib/api-client";
 
 import { useEffect, useState } from "react";
+import { ThemeChoice } from "@/components/ThemeToggle";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { LoadingSpinner } from "@/components/ui-components";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { Key, Users, Shield, Lock, Bell, Clock, Rocket, Bug, Save, Eye, EyeOff, Sun, Moon } from "lucide-react";
+import { Key, Users, Shield, Lock, Bell, Clock, Rocket, Bug, Save, Eye, EyeOff } from "lucide-react";
 import { API_BASE } from '@/lib/api-config';
 import { OnboardingDialog } from "@/components/onboarding-dialog";
 import { formatDateTime } from "@/lib/format";
@@ -35,9 +36,6 @@ export default function SettingsPage() {
   const [showOnboardingDialog, setShowOnboardingDialog] = useState(false);
   const [newToken, setNewToken] = useState<{token: string; installCommand: string} | null>(null);
 
-  // Theme State
-  const [theme, setTheme] = useState<"dark" | "light">("dark");
-
   // System Settings
   const [nvdApiKey, setNvdApiKey] = useState("");
   const [nvdApiKeyMasked, setNvdApiKeyMasked] = useState(true);
@@ -48,30 +46,6 @@ export default function SettingsPage() {
   const [description, setDescription] = useState("");
   const [expiresHours, setExpiresHours] = useState(24);
   const [maxUses, setMaxUses] = useState(10);
-
-  // Load theme from localStorage on mount
-  useEffect(() => {
-    const savedTheme = localStorage.getItem("octofleet-theme") as "dark" | "light" | null;
-    if (savedTheme) {
-      setTheme(savedTheme);
-      applyTheme(savedTheme);
-    } else {
-      // Default to dark
-      applyTheme("dark");
-    }
-  }, []);
-
-  function applyTheme(newTheme: "dark" | "light") {
-    document.documentElement.classList.remove("dark", "light");
-    document.documentElement.classList.add(newTheme);
-  }
-
-  function toggleTheme() {
-    const newTheme = theme === "dark" ? "light" : "dark";
-    setTheme(newTheme);
-    localStorage.setItem("octofleet-theme", newTheme);
-    applyTheme(newTheme);
-  }
 
   useEffect(() => {
     fetchTokens();
@@ -249,22 +223,7 @@ export default function SettingsPage() {
               <h3 className="font-medium">Theme</h3>
               <p className="text-sm text-zinc-500">Wechsle zwischen Dark und Light Mode</p>
             </div>
-            <button
-              onClick={toggleTheme}
-              className="flex items-center gap-3 px-4 py-2 bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 rounded-lg transition-colors"
-            >
-              {theme === "dark" ? (
-                <>
-                  <Moon className="h-5 w-5 text-blue-400" />
-                  <span>Dark Mode</span>
-                </>
-              ) : (
-                <>
-                  <Sun className="h-5 w-5 text-yellow-400" />
-                  <span>Light Mode</span>
-                </>
-              )}
-            </button>
+            <ThemeChoice />
           </div>
         </div>
 

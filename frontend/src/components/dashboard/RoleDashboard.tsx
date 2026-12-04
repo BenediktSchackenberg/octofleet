@@ -96,10 +96,10 @@ function RoleBanner({ role, onSwitch }: { role: DashboardRole; onSwitch: (r: Das
 
   return (
     <div className="mb-4 flex items-center gap-2 text-sm">
-      <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-zinc-800/60 border border-border/40">
-        <RoleIcon className="h-3.5 w-3.5 text-zinc-400" />
-        <span className="text-zinc-200 font-medium">{t("dashboard.viewingAs")} <span className="font-bold">{t(labelKey)}</span></span>
-        <span className="text-zinc-500">·</span>
+      <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-muted/60 border border-border/40">
+        <RoleIcon className="h-3.5 w-3.5 text-muted-foreground" />
+        <span className="text-foreground font-medium">{t("dashboard.viewingAs")} <span className="font-bold">{t(labelKey)}</span></span>
+        <span className="text-muted-foreground">·</span>
         <div className="relative">
           <button
             onClick={() => setOpen(!open)}
@@ -108,16 +108,16 @@ function RoleBanner({ role, onSwitch }: { role: DashboardRole; onSwitch: (r: Das
             {t("dashboard.switchRole")} <ChevronDown className={`h-3 w-3 transition-transform ${open ? "rotate-180" : ""}`} />
           </button>
           {open && (
-            <div className="absolute top-full left-0 mt-1 bg-zinc-900 border border-border rounded-lg shadow-xl z-50 min-w-[140px]">
+            <div className="absolute top-full left-0 mt-1 bg-card border border-border rounded-lg shadow-xl z-50 min-w-[140px]">
               {allRoles.filter(r => r !== role).map(r => {
                 const { labelKey: rl, icon: RI } = roleLabels[r];
                 return (
                   <button
                     key={r}
                     onClick={() => { onSwitch(r); setOpen(false); }}
-                    className="flex items-center gap-2 px-3 py-2 w-full text-left hover:bg-zinc-800 text-sm text-zinc-200 first:rounded-t-lg last:rounded-b-lg"
+                    className="flex items-center gap-2 px-3 py-2 w-full text-left hover:bg-muted text-sm text-foreground first:rounded-t-lg last:rounded-b-lg"
                   >
-                    <RI className="h-3.5 w-3.5 text-zinc-400" />
+                    <RI className="h-3.5 w-3.5 text-muted-foreground" />
                     {t(rl)}
                   </button>
                 );
@@ -281,7 +281,7 @@ function ViewerDashboard() {
       </div>
       <Card className="border-border/50 shadow-md">
         <CardContent className="p-6 text-center text-muted-foreground">
-          <Eye className="h-8 w-8 mx-auto mb-2 text-zinc-500" />
+          <Eye className="h-8 w-8 mx-auto mb-2 text-muted-foreground" />
           <p className="text-sm">{t("dashboard.readOnly")}</p>
         </CardContent>
       </Card>

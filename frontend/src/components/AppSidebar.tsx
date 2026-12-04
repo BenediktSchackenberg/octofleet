@@ -244,9 +244,9 @@ export function AppSidebar({ mobileOpen, onMobileClose }: { mobileOpen?: boolean
   const isMobile = typeof window !== "undefined" && window.innerWidth < 768;
 
   const sidebarContent = (
-    <div className="flex flex-col h-full w-full bg-zinc-900 border-r border-zinc-800">
+    <div className="flex flex-col h-full w-full bg-sidebar border-r border-border">
       {/* Header with logo and collapse toggle */}
-      <div className="flex items-center h-10 px-3 border-b border-zinc-800 shrink-0">
+      <div className="flex items-center h-10 px-3 border-b border-border shrink-0">
         {!collapsed && (
           <Link href="/" className="flex items-center gap-2 hover:opacity-80 transition-opacity">
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="22" height="22" style={{ imageRendering: "pixelated" }}>
@@ -276,13 +276,13 @@ export function AppSidebar({ mobileOpen, onMobileClose }: { mobileOpen?: boolean
         )}
         <div className="flex-1" />
         {mobileOpen ? (
-          <button onClick={onMobileClose} className="p-1 text-zinc-400 hover:text-white">
+          <button onClick={onMobileClose} className="p-1 text-muted-foreground hover:text-foreground">
             <X className="h-4 w-4" />
           </button>
         ) : (
           <button
             onClick={toggleCollapse}
-            className="p-1 text-zinc-400 hover:text-white transition-colors"
+            className="p-1 text-muted-foreground hover:text-foreground transition-colors"
             title={collapsed ? t("sidebar.expand") : t("sidebar.collapse")}
           >
             {collapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
@@ -307,7 +307,7 @@ export function AppSidebar({ mobileOpen, onMobileClose }: { mobileOpen?: boolean
               } ${
                 active
                   ? "bg-cyan-500/10 text-cyan-400"
-                  : "text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
+                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
               }`}
             >
               <Icon className="h-5 w-5 shrink-0" />
@@ -317,7 +317,7 @@ export function AppSidebar({ mobileOpen, onMobileClose }: { mobileOpen?: boolean
         })}
 
         {/* Divider */}
-        <div className="border-t border-zinc-800 my-2" />
+        <div className="border-t border-border my-2" />
 
         {/* Group items */}
         {navGroups.map((group) => {
@@ -342,7 +342,7 @@ export function AppSidebar({ mobileOpen, onMobileClose }: { mobileOpen?: boolean
               } ${
                 active
                   ? "bg-cyan-500/10 text-cyan-400"
-                  : "text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
+                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
               }`}
             >
               <Icon className="h-5 w-5 shrink-0" />
@@ -357,9 +357,9 @@ export function AppSidebar({ mobileOpen, onMobileClose }: { mobileOpen?: boolean
         {/* Sub-items for active section */}
         {activeSubItems.length > 0 && (
           <>
-            <div className="border-t border-zinc-800 my-2" />
+            <div className="border-t border-border my-2" />
             {!collapsed && activeGroup && (
-              <div className="px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+              <div className="px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                 {t(activeGroup.labelKey)}
               </div>
             )}
@@ -379,7 +379,7 @@ export function AppSidebar({ mobileOpen, onMobileClose }: { mobileOpen?: boolean
                   } ${
                     itemActive
                       ? "bg-cyan-500/10 text-cyan-400"
-                      : "text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
+                      : "text-muted-foreground hover:bg-muted hover:text-foreground"
                   }`}
                 >
                   <ItemIcon className="h-4 w-4 shrink-0" />

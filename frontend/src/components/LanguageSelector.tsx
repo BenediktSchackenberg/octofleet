@@ -13,7 +13,7 @@ function Option({ selected, onClick, children }: { selected: boolean; onClick: (
     <button
       onClick={onClick}
       aria-pressed={selected}
-      className={`w-full px-4 py-1.5 text-left text-sm hover:bg-zinc-800 ${selected ? "text-blue-400" : "text-zinc-300"}`}
+      className={`w-full px-4 py-1.5 text-left text-sm hover:bg-muted ${selected ? "text-blue-400" : "text-foreground"}`}
     >
       {children}
     </button>
@@ -21,7 +21,7 @@ function Option({ selected, onClick, children }: { selected: boolean; onClick: (
 }
 
 function Heading({ children }: { children: ReactNode }) {
-  return <div className="px-4 pt-2 pb-1 text-[11px] font-semibold uppercase tracking-wide text-zinc-500">{children}</div>;
+  return <div className="px-4 pt-2 pb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{children}</div>;
 }
 
 export function LanguageSelector() {
@@ -35,34 +35,34 @@ export function LanguageSelector() {
   return (
     <div className="relative group">
       <button
-        className="flex items-center gap-2 px-3 py-2 text-zinc-400 hover:text-white hover:bg-zinc-800 rounded-lg transition-colors"
+        className="flex items-center gap-2 px-3 py-2 text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors"
         title={t("dateTime.menuTitle")}
       >
         <Globe className="h-4 w-4" />
         <span className="hidden sm:inline text-sm">{locale.toUpperCase()}</span>
       </button>
-      <div className="absolute right-0 top-full mt-1 bg-zinc-900 border border-zinc-700 rounded-lg shadow-lg opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all z-50 min-w-48 py-1">
+      <div className="absolute right-0 top-full mt-1 bg-card border border-border rounded-lg shadow-lg opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all z-50 min-w-48 py-1">
         <Heading>{t("dateTime.language")}</Heading>
         {(Object.keys(LANGUAGES) as Array<keyof typeof LANGUAGES>).map((lang) => (
           <Option key={lang} selected={locale === lang} onClick={() => setLocale(lang)}>
             {LANGUAGES[lang]}
           </Option>
         ))}
-        <div className="my-1 border-t border-zinc-800" />
+        <div className="my-1 border-t border-border" />
         <Heading>{t("dateTime.time")}</Heading>
         {TIME_FORMATS.map((format) => (
           <Option key={format} selected={timeFormat === format} onClick={() => setTimeFormat(format)}>
             {timeLabel(format)}
           </Option>
         ))}
-        <div className="my-1 border-t border-zinc-800" />
+        <div className="my-1 border-t border-border" />
         <Heading>{t("dateTime.date")}</Heading>
         {DATE_ORDERS.map((order) => (
           <Option key={order} selected={dateOrder === order} onClick={() => setDateOrder(order)}>
             {dateLabel(order)}
           </Option>
         ))}
-        <div className="mt-1 border-t border-zinc-800 px-4 py-2 text-xs text-zinc-500">
+        <div className="mt-1 border-t border-border px-4 py-2 text-xs text-muted-foreground">
           {t("dateTime.example")}: {formatDateTime(SAMPLE, { day: "numeric", month: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}
         </div>
       </div>

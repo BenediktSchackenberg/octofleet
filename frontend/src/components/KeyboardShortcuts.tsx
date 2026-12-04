@@ -80,23 +80,23 @@ export function KeyboardShortcuts() {
             exit={{ opacity: 0, scale: 0.95, y: 12 }}
             transition={{ duration: 0.15 }}
             onClick={e => e.stopPropagation()}
-            className="bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl w-[420px] max-w-[90vw] overflow-hidden"
+            className="bg-card border border-border rounded-xl shadow-2xl w-[420px] max-w-[90vw] overflow-hidden"
           >
-            <div className="flex items-center justify-between px-5 py-4 border-b border-zinc-800">
-              <h2 className="text-sm font-bold text-zinc-100">{t("shortcuts.title")}</h2>
-              <button onClick={() => setOpen(false)} className="text-zinc-500 hover:text-white">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-border">
+              <h2 className="text-sm font-bold text-foreground">{t("shortcuts.title")}</h2>
+              <button onClick={() => setOpen(false)} className="text-muted-foreground hover:text-foreground">
                 <X className="h-4 w-4" />
               </button>
             </div>
             <div className="p-5 space-y-3">
               {shortcuts.map(s => (
                 <div key={s.descriptionKey} className="flex items-center justify-between">
-                  <span className="text-sm text-zinc-300">{t(s.descriptionKey)}</span>
+                  <span className="text-sm text-foreground">{t(s.descriptionKey)}</span>
                   <div className="flex gap-1">
                     {s.keys.map(k => (
                       <kbd
                         key={k}
-                        className="px-2 py-1 text-[11px] font-mono bg-zinc-800 border border-zinc-700 rounded text-zinc-300"
+                        className="px-2 py-1 text-[11px] font-mono bg-muted border border-border rounded text-foreground"
                       >
                         {k}
                       </kbd>
