@@ -17,8 +17,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Octofleet",
-  description: "Open-source endpoint management for Windows & Linux fleets",
+  title: "Octofleet", // i18n-ignore: product name
+  description: "Open-source endpoint management for Windows & Linux fleets", // i18n-ignore: HTML meta description of a server component, not shown on a page
   icons: {
     icon: "/octofleet-logo.svg",
   },

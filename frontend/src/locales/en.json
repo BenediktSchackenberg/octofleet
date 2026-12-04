@@ -5468,5 +5468,9 @@
   },
   "provisioningAdminPage": {
     "noImages": "No OS images yet. \"Add Image\" adds one; jobs choose from these images."
+  },
+  "errorPage": {
+    "title": "Something went wrong",
+    "retry": "Try again"
   }
 }
