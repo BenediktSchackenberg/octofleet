@@ -41,8 +41,7 @@ export default function ScreenViewerPage() {
   
   const wsRef = useRef<WebSocket | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const frameCountRef = useRef(0);
-  const lastFrameTimeRef = useRef(Date.now());
+  const frameTotalRef = useRef(0);  // frames drawn in this session; the stats read it once a second
   // the socket's handlers outlive the render that made them: they read the state from refs
   const statusRef = useRef(status);
   statusRef.current = status;
@@ -54,6 +53,8 @@ export default function ScreenViewerPage() {
     setError(null);
     stoppingRef.current = false;
     closedToldRef.current = false;
+    frameTotalRef.current = 0;
+    setStats({ frames: 0, fps: 0, latency: 0 });
     
     try {
       const token = localStorage.getItem('token');
@@ -115,20 +116,7 @@ export default function ScreenViewerPage() {
       case 'frame':
         if (msg.data) {
           renderFrame(msg.data, msg.width || 1920, msg.height || 1080);
-          
-          // Update stats
-          frameCountRef.current++;
-          const now = Date.now();
-          const elapsed = now - lastFrameTimeRef.current;
-          if (elapsed >= 1000) {
-            setStats(prev => ({
-              ...prev,
-              frames: frameCountRef.current,
-              fps: Math.round(frameCountRef.current / (elapsed / 1000))
-            }));
-            frameCountRef.current = 0;
-            lastFrameTimeRef.current = now;
-          }
+          frameTotalRef.current++;
         }
         break;
         
@@ -206,6 +194,19 @@ export default function ScreenViewerPage() {
     };
   }, []);
   
+  // Stats once a second while streaming: frames in this session and in the last second
+  useEffect(() => {
+    if (status !== 'streaming') return;
+    let last = frameTotalRef.current;
+    const interval = setInterval(() => {
+      const total = frameTotalRef.current;
+      const fps = total - last;  // computed here: the state updater runs later, after last moved on
+      setStats((prev) => ({ ...prev, frames: total, fps }));
+      last = total;
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [status]);
+
   // Keep-alive ping
   useEffect(() => {
     if (status !== 'streaming') return;
@@ -233,7 +234,7 @@ export default function ScreenViewerPage() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold flex items-center gap-2">
-          <Monitor className="size-6" aria-hidden="true" />{t("nodeTools.screenPage.title", { node: nodeId })}
+          <Monitor className="size-6" aria-hidden="true" />{t("nodeTools.screenPage.title", { node: nodeName })}
         </h1>
         
         <div className="flex items-center gap-4">
@@ -335,12 +336,20 @@ export default function ScreenViewerPage() {
               <p className="text-sm mt-2">{t("nodeTools.sessionId", { id: sessionId ?? "" })}</p>
             </div>
           </div>
-        ) : (
+        ) : status === 'streaming' ? (
           <canvas
             ref={canvasRef}
+            data-testid="screen-canvas"
             className="w-full h-auto"
             style={{ maxHeight: '80vh' }}
           />
+        ) : (
+          <div className="flex items-center justify-center h-96 text-muted-foreground" data-testid="screen-blank">
+            <div className="text-center">
+              <Monitor className="mx-auto mb-4 size-16" aria-hidden="true" />
+              <p>{t("nodeTools.screenPage.clickStart")}</p>
+            </div>
+          </div>
         )}
       </div>
       
