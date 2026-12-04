@@ -1566,7 +1566,20 @@
     "skipped": "Se omiten {count} nodos más del destino (no son Windows).",
     "counting": "Contando los nodos …",
     "previewFailed": "No se pudo comprobar el destino",
-    "confirmAll": "Sí, instalar en los {count} nodos Windows de la flota"
+    "confirmAll": "Sí, instalar en los {count} nodos Windows de la flota",
+    "backToPatches": "Volver a parches",
+    "stepPatches": "Seleccionar parches",
+    "stepTarget": "Elegir anillo y directiva",
+    "stepConfirm": "Confirmar",
+    "selectHint": "Seleccione los parches aprobados que desea implementar:",
+    "noApproved": "No hay parches aprobados. Apruebe parches primero.",
+    "name": "Nombre de la implementación",
+    "namePlaceholder": "p. ej. Actualizaciones de seguridad de marzo de 2026",
+    "summary": "Resumen de la implementación",
+    "patches": "Parches",
+    "selectedCount": "{count} seleccionados",
+    "creating": "Creando...",
+    "create": "Crear implementación"
   },
   "provisioningSecurity": {
     "bootUrlError": "No se pudo obtener la URL de arranque",
@@ -2110,7 +2123,127 @@
       "notInstalled": "No instaladas",
       "failed": "Con error"
     },
-    "complianceHelp": "Se cuenta por nodo y actualización (sin las excluidas). Cumple: instalada, o ya no ofrecida por la búsqueda de actualizaciones del nodo. Las instalaciones vienen del historial de actualizaciones del nodo, así que también cuenta una actualización instalada fuera de Octofleet."
+    "complianceHelp": "Se cuenta por nodo y actualización (sin las excluidas). Cumple: instalada, o ya no ofrecida por la búsqueda de actualizaciones del nodo. Las instalaciones vienen del historial de actualizaciones del nodo, así que también cuenta una actualización instalada fuera de Octofleet.",
+    "refresh": "Actualizar",
+    "severity": {
+      "critical": "Crítica",
+      "important": "Importante",
+      "moderate": "Moderada",
+      "low": "Baja"
+    },
+    "columns": {
+      "severity": "Gravedad",
+      "rebootPolicy": "Directiva de reinicio"
+    },
+    "approve": "Aprobar",
+    "exclude": "Excluir",
+    "noDeployments": "Aún no hay implementaciones",
+    "status": {
+      "pending": "Pendiente",
+      "in_progress": "En curso",
+      "running": "En ejecución",
+      "paused": "En pausa",
+      "completed": "Completado",
+      "cancelled": "Cancelado",
+      "failed": "Fallido",
+      "partial": "Parcial",
+      "empty": "Vacío",
+      "downloading": "Descargando",
+      "installing": "Instalando",
+      "installed": "Instalado",
+      "not_required": "Ya no necesario",
+      "detected": "Detectado",
+      "excluded": "Excluido"
+    },
+    "rebootPolicy": {
+      "no_reboot": "Sin reinicio",
+      "schedule": "Reinicio programado",
+      "force": "Reinicio forzado"
+    }
+  },
+  "patchDeploymentDetail": {
+    "notFound": "No se encontró la implementación.",
+    "meta": "Anillo: {ring} · Reinicio: {reboot} · Por: {user}",
+    "allNodes": "Todos los nodos",
+    "progress": "Progreso",
+    "total": "Total",
+    "columns": {
+      "node": "Nodo",
+      "patch": "Parche",
+      "completed": "Finalizado"
+    },
+    "rebootRequired": "Requiere reinicio"
+  },
+  "patchExplorer": {
+    "searchPlaceholder": "Buscar nodos, software...",
+    "filters": {
+      "all": "Mostrar todo",
+      "updates": "Con actualizaciones",
+      "critical": "Solo críticas"
+    },
+    "scanNow": "Escanear ahora",
+    "scanTriggered": "Escaneo de parches iniciado en {count} nodos",
+    "deployComplete": "Implementación completada: {installed} instaladas, {failed} fallidas",
+    "deployStarted": "Implementación iniciada",
+    "verifyTriggered": "Escaneo de verificación iniciado",
+    "defaultDeployName": "Implementación del Explorador de parches",
+    "deployNameDated": "Explorador de parches {date}",
+    "deployNameFor": "Implementar {title}",
+    "nodesCount": "{count} nodos",
+    "updatesCount": "{count} actualizaciones",
+    "criticalCount": "{count} críticas",
+    "importantCount": "{count} importantes",
+    "moderateCount": "{count} moderadas",
+    "lowCount": "{count} bajas",
+    "outdatedCount": "{count} desactualizados",
+    "failedCount": "{count} fallidos",
+    "clearFilter": "Quitar filtro",
+    "tabs": {
+      "byNode": "Por nodo",
+      "byUpdate": "Por actualización",
+      "history": "Historial"
+    },
+    "summary": "Resumen",
+    "completedOf": "{completed}/{total} completadas",
+    "selected": "{count} actualizaciones seleccionadas ({nodes} nodos)",
+    "deploy": "Implementar",
+    "confirmDeployment": "Confirmar implementación",
+    "welcome": "Recorra la flota por sistema operativo, seleccione nodos y actualizaciones e implemente parches - todo desde un mismo lugar.",
+    "totalUpdates": "Actualizaciones en total",
+    "nodeStatus": {
+      "current": "Al día",
+      "update": "Actualización disponible",
+      "outdated": "Desactualizado",
+      "critical": "Crítico"
+    },
+    "agent": "Agente {version}",
+    "softwareCount": "Software ({count})",
+    "columns": {
+      "installed": "Instalada",
+      "available": "Disponible",
+      "source": "Origen"
+    },
+    "updateHistory": "Historial de actualizaciones",
+    "updateHistoryLater": "El historial de actualizaciones estará disponible en una versión futura.",
+    "version": "Versión",
+    "kbArticle": "Artículo de KB",
+    "cves": "CVE",
+    "rebootRequired": "Requiere reinicio",
+    "node": "Nodo",
+    "update": "Actualización",
+    "deployThis": "Implementar esta actualización",
+    "otherNodes": "Otros nodos con este software",
+    "otherNodesLater": "El análisis entre nodos estará disponible en una versión futura.",
+    "affectedNodes": "Nodos afectados ({count})",
+    "deployToAll": "Implementar en los {count} nodos",
+    "nodeResults": "Resultados por nodo",
+    "verifyDeployment": "Verificar implementación",
+    "close": "Cerrar",
+    "resultType": {
+      "node": "Nodo",
+      "software": "Software",
+      "update": "Actualización"
+    }
   },
   "decodedPowerShell": {
     "title": "Comando de PowerShell codificado (-EncodedCommand), decodificado",

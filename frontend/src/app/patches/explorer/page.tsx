@@ -13,6 +13,8 @@ import {
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from 'recharts';
 import { chartTooltip } from "@/lib/chart-theme";
 import { formatDate, formatDateTime, formatLocalDate } from "@/lib/format";
+import { useI18n } from "@/lib/i18n-context";
+import { codeLabel } from "../patch-labels";
 
 // ─── Types ───────────────────────────────────────────────────────────
 
@@ -152,6 +154,8 @@ type SelectedItem =
   | { type: 'updateNode'; updateGroup: UpdateGroup; updateNode: UpdateNode };
 
 type FilterMode = 'all' | 'updates' | 'critical';
+// The reboot policies the server accepts (patch_approval.REBOOT_POLICIES)
+const REBOOT_POLICIES = ['no_reboot', 'schedule', 'force'] as const;
 type TreeMode = 'node' | 'update' | 'history';
 
 // ─── Status helpers ──────────────────────────────────────────────────
@@ -198,12 +202,13 @@ function OsIcon({ osName }: { osName: string }) {
 }
 
 function SeverityBadge({ severity }: { severity: string | null }) {
+  const { t } = useI18n();
   // drivers and most non-security updates have no MSRC severity: none is shown
   if (!severity) return <span className="text-muted-foreground">-</span>;
   const s = severity?.toLowerCase() || 'low';
   return (
     <span className={`px-1.5 py-0.5 text-[10px] font-medium rounded border ${SEVERITY_COLORS[s] || SEVERITY_COLORS.low}`}>
-      {severity}
+      {codeLabel(t, 'patchesPage.severity', severity)}
     </span>
   );
 }
@@ -232,6 +237,8 @@ function TriCheckbox({ state, disabled, onChange }: { state: 'none' | 'some' | '
 // ═══════════════════════════════════════════════════════════════════════
 
 export default function PatchExplorerPage() {
+  const { t } = useI18n();
+  const status = (code: string) => codeLabel(t, 'patchesPage.status', code);
   // ─── State ─────────────────────────────────────────────────────────
   const [groups, setGroups] = useState<OsGroup[]>([]);
   const [summary, setSummary] = useState<TreeSummary | null>(null);
@@ -341,7 +348,7 @@ export default function PatchExplorerPage() {
         // Auto-refresh after deployment completes
         const completedCount = status.progress.completed;
         const failedCount = status.progress.failed;
-        toast.success(`Deployment complete: ${completedCount} installed, ${failedCount} failed`);
+        toast.success(t("patchExplorer.deployComplete", { installed: completedCount, failed: failedCount }));
         // Clear software cache for affected nodes and re-fetch tree
         const affectedNodeIds = status.results.map(r => r.nodeId);
         setSoftwareCache(prev => {
@@ -364,7 +371,7 @@ export default function PatchExplorerPage() {
     };
 
     return () => es.close();
-  }, [activeDeploymentId, fetchTree, fetchStats, fetchUpdateTree, treeMode]);
+  }, [activeDeploymentId, fetchTree, fetchStats, fetchUpdateTree, treeMode, t]);
 
   const fetchNodes = useCallback(async (osName: string) => {
     if (nodesCache[osName]) return;
@@ -572,12 +579,12 @@ export default function PatchExplorerPage() {
 
     const data = await apiClient.post<{ deploymentId: string; jobId: string; message: string }>(
       '/patches/explorer/deploy',
-      { name: deployName || 'Patch Explorer Deployment', reboot_policy: rebootPolicy, updates: items },
+      { name: deployName || t("patchExplorer.defaultDeployName"), reboot_policy: rebootPolicy, updates: items },
       { camelCase: true }  // deployment_id -> deploymentId (the progress stream needs it)
     );
     setDeploying(false);
     if (data) {
-      toast.success(data.message || 'Deployment started');
+      toast.success(data.message || t("patchExplorer.deployStarted"));
       setShowDeploy(false);
       setActiveDeploymentId(data.deploymentId);
       if (treeMode === 'update') {
@@ -596,7 +603,7 @@ export default function PatchExplorerPage() {
       }, 5000);
       setTimeout(() => { clearInterval(poll); setDeployingIds(new Set()); }, 60000);
     }
-  }, [treeMode, checkedItems, checkedUpdateItems, updateTreeData, softwareCache, deployName, rebootPolicy]);
+  }, [treeMode, checkedItems, checkedUpdateItems, updateTreeData, softwareCache, deployName, rebootPolicy, t]);
 
   // ─── Search result click ──────────────────────────────────────────
 
@@ -638,7 +645,7 @@ export default function PatchExplorerPage() {
         <div className="flex items-center justify-between gap-4 mb-3">
           <div className="flex items-center gap-2">
             <TreePine className="w-5 h-5 text-emerald-500" />
-            <h1 className="text-lg font-semibold text-zinc-100">Patch Explorer</h1>
+            <h1 className="text-lg font-semibold text-zinc-100">{t("nav.patchExplorer")}</h1>
           </div>
           <div className="flex items-center gap-2">
             {/* Search */}
@@ -647,7 +654,7 @@ export default function PatchExplorerPage() {
                 <Search className="w-4 h-4 text-zinc-500" />
                 <input
                   className="bg-transparent text-sm text-zinc-200 placeholder-zinc-500 outline-none flex-1"
-                  placeholder="Search nodes, software..."
+                  placeholder={t("patchExplorer.searchPlaceholder")}
                   value={searchQuery}
                   onChange={e => setSearchQuery(e.target.value)}
                   onFocus={() => { if (searchResults.length > 0) setShowSearch(true); }}
@@ -672,7 +679,7 @@ export default function PatchExplorerPage() {
                           r.type === 'node' ? 'bg-blue-500/20 text-blue-400' :
                           r.type === 'software' ? 'bg-purple-500/20 text-purple-400' :
                           'bg-amber-500/20 text-amber-400'
-                        }`}>{r.type}</span>
+                        }`}>{codeLabel(t, 'patchExplorer.resultType', r.type)}</span>
                       </button>
                     ))}
                   </motion.div>
@@ -685,7 +692,7 @@ export default function PatchExplorerPage() {
               <button onClick={() => setShowFilter(!showFilter)}
                 className="flex items-center gap-1.5 px-3 py-1.5 bg-zinc-900 border border-zinc-700 rounded-lg text-sm text-zinc-300 hover:border-zinc-500 transition-colors"
               >
-                <Filter className="w-4 h-4" /> Filter
+                <Filter className="w-4 h-4" /> {t("common.filter")}
                 {filter !== 'all' && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
               </button>
               <AnimatePresence>
@@ -694,13 +701,13 @@ export default function PatchExplorerPage() {
                     initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }}
                     className="absolute top-full right-0 mt-1 bg-zinc-900 border border-zinc-700 rounded-lg shadow-xl z-50 w-48"
                   >
-                    {([['all', 'Show All'], ['updates', 'With Updates'], ['critical', 'Critical Only']] as const).map(([val, label]) => (
+                    {(['all', 'updates', 'critical'] as const).map(val => (
                       <button key={val} onClick={() => { setFilter(val); setShowFilter(false); }}
                         className={`flex items-center gap-2 px-3 py-2 w-full text-sm text-left transition-colors hover:bg-zinc-800
                           ${filter === val ? 'text-emerald-400' : 'text-zinc-300'}`}
                       >
                         {filter === val && <Check className="w-3 h-3" />}
-                        <span className={filter !== val ? 'ml-5' : ''}>{label}</span>
+                        <span className={filter !== val ? 'ml-5' : ''}>{t(`patchExplorer.filters.${val}`)}</span>
                       </button>
                     ))}
                   </motion.div>
@@ -708,7 +715,7 @@ export default function PatchExplorerPage() {
               </AnimatePresence>
             </div>
 
-            <button onClick={() => { fetchTree(); fetchStats(); }} className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-400 hover:text-zinc-200 hover:border-zinc-500 transition-colors">
+            <button onClick={() => { fetchTree(); fetchStats(); }} title={t("patchesPage.refresh")} aria-label={t("patchesPage.refresh")} className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-400 hover:text-zinc-200 hover:border-zinc-500 transition-colors">
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
             </button>
 
@@ -724,11 +731,11 @@ export default function PatchExplorerPage() {
                 }
                 if (allNodeIds.length === 0) return;
                 const res = await apiClient.post('/patches/explorer/scan', { node_ids: allNodeIds });
-                if (res) toast.success(`Patch scan triggered on ${allNodeIds.length} nodes`);
+                if (res) toast.success(t("patchExplorer.scanTriggered", { count: allNodeIds.length }));
               }}
               className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-medium transition-colors"
             >
-              <Search className="w-3.5 h-3.5" /> Scan Now
+              <Search className="w-3.5 h-3.5" /> {t("patchExplorer.scanNow")}
             </button>
           </div>
         </div>
@@ -736,18 +743,18 @@ export default function PatchExplorerPage() {
         {/* Summary bar */}
         {summary && (
           <div className="flex items-center gap-4 text-xs text-zinc-400">
-            <span className="flex items-center gap-1"><Server className="w-3 h-3" /> {summary.totalNodes} Nodes</span>
+            <span className="flex items-center gap-1"><Server className="w-3 h-3" /> {t("patchExplorer.nodesCount", { count: summary.totalNodes })}</span>
             <span className="w-px h-3 bg-zinc-700" />
-            <span className="flex items-center gap-1"><Package className="w-3 h-3" /> {summary.totalUpdates} Updates</span>
+            <span className="flex items-center gap-1"><Package className="w-3 h-3" /> {t("patchExplorer.updatesCount", { count: summary.totalUpdates })}</span>
             <span className="w-px h-3 bg-zinc-700" />
-            <span className="flex items-center gap-1 text-red-400"><Circle className="w-2 h-2 fill-red-500" /> {summary.critical} Critical</span>
+            <span className="flex items-center gap-1 text-red-400"><Circle className="w-2 h-2 fill-red-500" /> {t("patchExplorer.criticalCount", { count: summary.critical })}</span>
             <span className="w-px h-3 bg-zinc-700" />
-            <span className="flex items-center gap-1 text-amber-400"><Circle className="w-2 h-2 fill-amber-500" /> {summary.outdated} Outdated</span>
+            <span className="flex items-center gap-1 text-amber-400"><Circle className="w-2 h-2 fill-amber-500" /> {t("patchExplorer.outdatedCount", { count: summary.outdated })}</span>
             {filter !== 'all' && (
               <>
                 <span className="w-px h-3 bg-zinc-700" />
                 <button onClick={() => setFilter('all')} className="flex items-center gap-1 text-emerald-400 hover:text-emerald-300">
-                  <X className="w-3 h-3" /> Clear filter
+                  <X className="w-3 h-3" /> {t("patchExplorer.clearFilter")}
                 </button>
               </>
             )}
@@ -762,13 +769,13 @@ export default function PatchExplorerPage() {
           {/* Tab switcher */}
           <div className="flex border-b border-zinc-700 sticky top-0 bg-zinc-950 z-10">
             <button onClick={() => setTreeMode('node')} className={`px-4 py-2 text-sm font-medium transition-colors ${treeMode === 'node' ? 'text-cyan-400 border-b-2 border-cyan-400' : 'text-zinc-400 hover:text-zinc-200'}`}>
-              By Node
+              {t("patchExplorer.tabs.byNode")}
             </button>
             <button onClick={() => setTreeMode('update')} className={`px-4 py-2 text-sm font-medium transition-colors ${treeMode === 'update' ? 'text-cyan-400 border-b-2 border-cyan-400' : 'text-zinc-400 hover:text-zinc-200'}`}>
-              By Update
+              {t("patchExplorer.tabs.byUpdate")}
             </button>
             <button onClick={() => setTreeMode('history')} className={`px-4 py-2 text-sm font-medium transition-colors flex items-center gap-1.5 ${treeMode === 'history' ? 'text-cyan-400 border-b-2 border-cyan-400' : 'text-zinc-400 hover:text-zinc-200'}`}>
-              <History className="w-3.5 h-3.5" /> History
+              <History className="w-3.5 h-3.5" /> {t("patchExplorer.tabs.history")}
             </button>
           </div>
 
@@ -834,7 +841,7 @@ export default function PatchExplorerPage() {
                                     : <StatusDot status={node.status} />}
                                   <span className="text-sm text-zinc-300 flex-1 truncate font-mono">{node.hostname}</span>
                                   {node.updateCount > 0 && (
-                                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400">{node.updateCount} updates</span>
+                                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400">{t("patchExplorer.updatesCount", { count: node.updateCount })}</span>
                                   )}
                                   {node.isOnline
                                     ? <Wifi className="w-3 h-3 text-green-500" />
@@ -892,12 +899,12 @@ export default function PatchExplorerPage() {
               {/* Tree summary */}
               {summary && (
                 <div className="mt-4 mx-3 p-3 rounded-lg bg-zinc-900/50 border border-zinc-800">
-                  <div className="text-[10px] text-zinc-500 uppercase tracking-wider mb-2">Summary</div>
+                  <div className="text-[10px] text-zinc-500 uppercase tracking-wider mb-2">{t("patchExplorer.summary")}</div>
                   <div className="grid grid-cols-2 gap-1 text-xs text-zinc-400">
-                    <span>{summary.totalNodes} Nodes</span>
-                    <span>{summary.totalUpdates} Updates</span>
-                    <span className="text-red-400">{summary.critical} Critical</span>
-                    <span className="text-amber-400">{summary.outdated} Outdated</span>
+                    <span>{t("patchExplorer.nodesCount", { count: summary.totalNodes })}</span>
+                    <span>{t("patchExplorer.updatesCount", { count: summary.totalUpdates })}</span>
+                    <span className="text-red-400">{t("patchExplorer.criticalCount", { count: summary.critical })}</span>
+                    <span className="text-amber-400">{t("patchExplorer.outdatedCount", { count: summary.outdated })}</span>
                   </div>
                 </div>
               )}
@@ -966,12 +973,12 @@ export default function PatchExplorerPage() {
 
               {updateTreeData.summary && (
                 <div className="mt-4 mx-3 p-3 rounded-lg bg-zinc-900/50 border border-zinc-800">
-                  <div className="text-[10px] text-zinc-500 uppercase tracking-wider mb-2">Summary</div>
+                  <div className="text-[10px] text-zinc-500 uppercase tracking-wider mb-2">{t("patchExplorer.summary")}</div>
                   <div className="grid grid-cols-2 gap-1 text-xs text-zinc-400">
-                    <span>{updateTreeData.summary.totalUpdates} Updates</span>
-                    <span>{updateTreeData.summary.totalAffectedNodes} Nodes</span>
-                    <span className="text-red-400">{updateTreeData.summary.critical} Critical</span>
-                    <span className="text-amber-400">{updateTreeData.summary.important} Important</span>
+                    <span>{t("patchExplorer.updatesCount", { count: updateTreeData.summary.totalUpdates })}</span>
+                    <span>{t("patchExplorer.nodesCount", { count: updateTreeData.summary.totalAffectedNodes })}</span>
+                    <span className="text-red-400">{t("patchExplorer.criticalCount", { count: updateTreeData.summary.critical })}</span>
+                    <span className="text-amber-400">{t("patchExplorer.importantCount", { count: updateTreeData.summary.important })}</span>
                   </div>
                 </div>
               )}
@@ -988,7 +995,7 @@ export default function PatchExplorerPage() {
                 {deploymentHistory.length === 0 ? (
                   <div className="flex flex-col items-center justify-center h-40 text-zinc-500 text-sm">
                     <History className="w-8 h-8 mb-2 opacity-30" />
-                    No deployments yet
+                    {t("patchesPage.noDeployments")}
                   </div>
                 ) : deploymentHistory.map(dep => (
                   <button
@@ -1011,8 +1018,8 @@ export default function PatchExplorerPage() {
                       <div className="text-sm text-zinc-200 truncate">{dep.name}</div>
                       <div className="text-[10px] text-zinc-500 flex items-center gap-2">
                         <span>{formatLocalDate(dep.createdAt)}</span>
-                        <span>{dep.nodeCount} nodes</span>
-                        {dep.failedCount > 0 && <span className="text-red-400">{dep.failedCount} failed</span>}
+                        <span>{t("patchExplorer.nodesCount", { count: dep.nodeCount })}</span>
+                        {dep.failedCount > 0 && <span className="text-red-400">{t("patchExplorer.failedCount", { count: dep.failedCount })}</span>}
                       </div>
                     </div>
                     <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium shrink-0 ${
@@ -1021,7 +1028,7 @@ export default function PatchExplorerPage() {
                       dep.status === 'running' ? 'bg-blue-500/20 text-blue-400' :
                       dep.status === 'partial' ? 'bg-amber-500/20 text-amber-400' :
                       'bg-zinc-700 text-zinc-400'
-                    }`}>{dep.status}</span>
+                    }`}>{status(dep.status)}</span>
                   </button>
                 ))}
               </div>
@@ -1050,7 +1057,7 @@ export default function PatchExplorerPage() {
                         deployStatus.status === 'failed' ? 'bg-red-500/20 text-red-400' :
                         deployStatus.status === 'running' ? 'bg-blue-500/20 text-blue-400' :
                         'bg-zinc-700 text-zinc-400'
-                      }`}>{deployStatus.status}</span>
+                      }`}>{status(deployStatus.status)}</span>
                     </div>
                     {deployStatus.progress.pending === 0 && (
                       <button onClick={() => { setActiveDeploymentId(null); setDeployStatus(null); }} className="text-zinc-500 hover:text-zinc-300">
@@ -1066,8 +1073,8 @@ export default function PatchExplorerPage() {
                     />
                   </div>
                   <div className="text-xs text-zinc-500 mb-2">
-                    {deployStatus.progress.completed}/{deployStatus.progress.total} completed
-                    {deployStatus.progress.failed > 0 && <span className="text-red-400 ml-2">{deployStatus.progress.failed} failed</span>}
+                    {t("patchExplorer.completedOf", { completed: deployStatus.progress.completed, total: deployStatus.progress.total })}
+                    {deployStatus.progress.failed > 0 && <span className="text-red-400 ml-2">{t("patchExplorer.failedCount", { count: deployStatus.progress.failed })}</span>}
                   </div>
                   <div className="space-y-1">
                     {deployStatus.results.map(r => (
@@ -1083,7 +1090,7 @@ export default function PatchExplorerPage() {
                           r.status === 'failed' ? 'text-red-400' :
                           r.status === 'running' || r.status === 'installing' ? 'text-blue-400' :
                           'text-zinc-500'
-                        }`}>{r.status}</span>
+                        }`}>{status(r.status)}</span>
                         {r.errorMessage && <span className="text-red-400 truncate max-w-[200px]" title={r.errorMessage}>{r.errorMessage}</span>}
                       </div>
                     ))}
@@ -1098,14 +1105,14 @@ export default function PatchExplorerPage() {
                   onClose={() => setSelectedDeploymentDetail(null)}
                   onVerify={async () => {
                     const res = await apiClient.post<{ message: string }>(`/patches/explorer/verify/${selectedDeploymentDetail.deploymentId}`, {});
-                    if (res) toast.success(res.message || 'Verification scan triggered');
+                    if (res) toast.success(res.message || t("patchExplorer.verifyTriggered"));
                   }}
                 />
               )}
               {selectedItem.type === 'group' && <GroupDetail group={selectedItem.group} nodes={nodesCache[selectedItem.osName] || []} onSelectNode={(n) => setSelectedItem({ type: 'node', node: n })} />}
               {selectedItem.type === 'node' && <NodeDetail node={selectedItem.node} software={softwareCache[selectedItem.node.id] || []} deployingIds={deployingIds} onSelectSoftware={(sw) => setSelectedItem({ type: 'software', software: sw, node: selectedItem.node })} />}
               {selectedItem.type === 'software' && <SoftwareDetail software={selectedItem.software} node={selectedItem.node} onDeploy={(sw) => { setCheckedItems(new Set([sw.id])); setShowDeploy(true); }} />}
-              {selectedItem.type === 'updateGroup' && <UpdateGroupDetail updateGroup={selectedItem.updateGroup} onSelectNode={(un) => setSelectedItem({ type: 'updateNode', updateGroup: selectedItem.updateGroup, updateNode: un })} onDeployAll={() => { toggleUpdateGroupCheck(selectedItem.updateGroup); setDeployName(`Deploy ${selectedItem.updateGroup.title}`); setShowDeploy(true); }} />}
+              {selectedItem.type === 'updateGroup' && <UpdateGroupDetail updateGroup={selectedItem.updateGroup} onSelectNode={(un) => setSelectedItem({ type: 'updateNode', updateGroup: selectedItem.updateGroup, updateNode: un })} onDeployAll={() => { toggleUpdateGroupCheck(selectedItem.updateGroup); setDeployName(t("patchExplorer.deployNameFor", { title: selectedItem.updateGroup.title })); setShowDeploy(true); }} />}
               {selectedItem.type === 'updateNode' && <UpdateNodeDetail updateGroup={selectedItem.updateGroup} updateNode={selectedItem.updateNode} />}
             </motion.div>
           </AnimatePresence>
@@ -1123,13 +1130,13 @@ export default function PatchExplorerPage() {
             <div className="flex items-center gap-3">
               <span className="text-sm text-zinc-200">
                 <Check className="w-4 h-4 inline text-emerald-500 mr-1" />
-                {checkedSummary.count} Updates selected ({checkedSummary.nodeCount} Nodes)
+                {t("patchExplorer.selected", { count: checkedSummary.count, nodes: checkedSummary.nodeCount })}
               </span>
               <div className="flex items-center gap-1.5 text-[10px]">
-                {checkedSummary.critical > 0 && <span className="px-1.5 py-0.5 rounded bg-red-500/20 text-red-400">{checkedSummary.critical} Critical</span>}
-                {checkedSummary.important > 0 && <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-400">{checkedSummary.important} Important</span>}
-                {checkedSummary.moderate > 0 && <span className="px-1.5 py-0.5 rounded bg-yellow-500/20 text-yellow-400">{checkedSummary.moderate} Moderate</span>}
-                {checkedSummary.low > 0 && <span className="px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-400">{checkedSummary.low} Low</span>}
+                {checkedSummary.critical > 0 && <span className="px-1.5 py-0.5 rounded bg-red-500/20 text-red-400">{t("patchExplorer.criticalCount", { count: checkedSummary.critical })}</span>}
+                {checkedSummary.important > 0 && <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-400">{t("patchExplorer.importantCount", { count: checkedSummary.important })}</span>}
+                {checkedSummary.moderate > 0 && <span className="px-1.5 py-0.5 rounded bg-yellow-500/20 text-yellow-400">{t("patchExplorer.moderateCount", { count: checkedSummary.moderate })}</span>}
+                {checkedSummary.low > 0 && <span className="px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-400">{t("patchExplorer.lowCount", { count: checkedSummary.low })}</span>}
               </div>
             </div>
             <div className="flex items-center gap-3">
@@ -1138,16 +1145,13 @@ export default function PatchExplorerPage() {
                 onChange={e => setRebootPolicy(e.target.value)}
                 className="bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-1.5 text-sm text-zinc-300 outline-none"
               >
-                <option value="no_reboot">No Reboot</option>
-                <option value="after_each">After Each</option>
-                <option value="after_all">After All</option>
-                <option value="scheduled">Scheduled</option>
+                {REBOOT_POLICIES.map(policy => <option key={policy} value={policy}>{t(`patchesPage.rebootPolicy.${policy}`)}</option>)}
               </select>
               <button
-                onClick={() => { setDeployName(`Patch Explorer ${formatDate(new Date())}`); setShowDeploy(true); }}
+                onClick={() => { setDeployName(t("patchExplorer.deployNameDated", { date: formatDate(new Date()) })); setShowDeploy(true); }}
                 className="flex items-center gap-2 px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-sm font-medium transition-colors"
               >
-                <Rocket className="w-4 h-4" /> Deploy
+                <Rocket className="w-4 h-4" /> {t("patchExplorer.deploy")}
               </button>
             </div>
           </motion.div>
@@ -1168,11 +1172,11 @@ export default function PatchExplorerPage() {
               className="bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl w-full max-w-lg p-6"
             >
               <h2 className="text-lg font-semibold text-zinc-100 mb-4 flex items-center gap-2">
-                <Rocket className="w-5 h-5 text-emerald-500" /> Confirm Deployment
+                <Rocket className="w-5 h-5 text-emerald-500" /> {t("patchExplorer.confirmDeployment")}
               </h2>
 
               <div className="mb-4">
-                <label className="text-xs text-zinc-400 mb-1 block">Deployment Name</label>
+                <label className="text-xs text-zinc-400 mb-1 block">{t("patchDeployment.name")}</label>
                 <input
                   value={deployName}
                   onChange={e => setDeployName(e.target.value)}
@@ -1181,7 +1185,7 @@ export default function PatchExplorerPage() {
               </div>
 
               <div className="mb-4 text-xs text-zinc-400">
-                <span>Reboot Policy: <strong className="text-zinc-300">{rebootPolicy.replace(/_/g, ' ')}</strong></span>
+                <span>{t("patchesPage.columns.rebootPolicy")}: <strong className="text-zinc-300">{t(`patchesPage.rebootPolicy.${rebootPolicy}`)}</strong></span>
               </div>
 
               <div className="max-h-48 overflow-y-auto space-y-3 mb-4">
@@ -1190,7 +1194,7 @@ export default function PatchExplorerPage() {
                     <div className="flex items-center gap-2 mb-2">
                       <Monitor className="w-3.5 h-3.5 text-blue-400" />
                       <span className="text-sm text-zinc-200 font-mono">{node.hostname}</span>
-                      <span className="text-[10px] text-zinc-500">{software.length} updates</span>
+                      <span className="text-[10px] text-zinc-500">{t("patchExplorer.updatesCount", { count: software.length })}</span>
                     </div>
                     {software.map(sw => (
                       <div key={sw.id} className="flex items-center gap-2 pl-5 py-0.5">
@@ -1203,12 +1207,12 @@ export default function PatchExplorerPage() {
               </div>
 
               <div className="flex justify-end gap-3">
-                <button onClick={() => setShowDeploy(false)} className="px-4 py-2 text-sm text-zinc-400 hover:text-zinc-200 transition-colors">Cancel</button>
+                <button onClick={() => setShowDeploy(false)} className="px-4 py-2 text-sm text-zinc-400 hover:text-zinc-200 transition-colors">{t("common.cancel")}</button>
                 <button onClick={handleDeploy} disabled={deploying}
                   className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-sm font-medium transition-colors disabled:opacity-50"
                 >
                   {deploying ? <Loader2 className="w-4 h-4 animate-spin" /> : <Rocket className="w-4 h-4" />}
-                  Deploy
+                  {t("patchExplorer.deploy")}
                 </button>
               </div>
             </motion.div>
@@ -1224,18 +1228,19 @@ export default function PatchExplorerPage() {
 // ═══════════════════════════════════════════════════════════════════════
 
 function WelcomePanel({ stats }: { stats: StatsData | null }) {
+  const { t } = useI18n();
   const chartData = stats ? [
-    { name: 'Critical', value: stats.critical, color: '#ef4444' },
-    { name: 'Important', value: stats.important, color: '#f59e0b' },
-    { name: 'Moderate', value: stats.moderate, color: '#eab308' },
-    { name: 'Low', value: stats.low, color: '#3b82f6' },
+    { name: t("patchesPage.severity.critical"), value: stats.critical, color: '#ef4444' },
+    { name: t("patchesPage.severity.important"), value: stats.important, color: '#f59e0b' },
+    { name: t("patchesPage.severity.moderate"), value: stats.moderate, color: '#eab308' },
+    { name: t("patchesPage.severity.low"), value: stats.low, color: '#3b82f6' },
   ].filter(d => d.value > 0) : [];
 
   return (
     <div className="flex flex-col items-center justify-center h-full min-h-[400px] text-center">
       <TreePine className="w-12 h-12 text-emerald-500/30 mb-4" />
-      <h2 className="text-xl font-semibold text-zinc-200 mb-2">Patch Explorer</h2>
-      <p className="text-sm text-zinc-500 mb-8 max-w-sm">Browse your fleet by OS, select nodes and updates, then deploy patches - all from one place.</p>
+      <h2 className="text-xl font-semibold text-zinc-200 mb-2">{t("nav.patchExplorer")}</h2>
+      <p className="text-sm text-zinc-500 mb-8 max-w-sm">{t("patchExplorer.welcome")}</p>
 
       {stats && (
         <div className="flex items-center gap-8">
@@ -1251,12 +1256,12 @@ function WelcomePanel({ stats }: { stats: StatsData | null }) {
           </div>
           <div className="text-left space-y-2">
             <div className="text-2xl font-bold text-zinc-100">{stats.totalUpdates}</div>
-            <div className="text-xs text-zinc-500">Total Updates</div>
+            <div className="text-xs text-zinc-500">{t("patchExplorer.totalUpdates")}</div>
             <div className="space-y-1 text-xs">
-              <div className="flex items-center gap-2"><Circle className="w-2 h-2 fill-red-500 text-red-500" /> {stats.critical} Critical</div>
-              <div className="flex items-center gap-2"><Circle className="w-2 h-2 fill-amber-500 text-amber-500" /> {stats.important} Important</div>
-              <div className="flex items-center gap-2"><Circle className="w-2 h-2 fill-yellow-500 text-yellow-500" /> {stats.moderate} Moderate</div>
-              <div className="flex items-center gap-2"><Circle className="w-2 h-2 fill-blue-500 text-blue-500" /> {stats.low} Low</div>
+              <div className="flex items-center gap-2"><Circle className="w-2 h-2 fill-red-500 text-red-500" /> {t("patchExplorer.criticalCount", { count: stats.critical })}</div>
+              <div className="flex items-center gap-2"><Circle className="w-2 h-2 fill-amber-500 text-amber-500" /> {t("patchExplorer.importantCount", { count: stats.important })}</div>
+              <div className="flex items-center gap-2"><Circle className="w-2 h-2 fill-yellow-500 text-yellow-500" /> {t("patchExplorer.moderateCount", { count: stats.moderate })}</div>
+              <div className="flex items-center gap-2"><Circle className="w-2 h-2 fill-blue-500 text-blue-500" /> {t("patchExplorer.lowCount", { count: stats.low })}</div>
             </div>
           </div>
         </div>
@@ -1266,11 +1271,12 @@ function WelcomePanel({ stats }: { stats: StatsData | null }) {
 }
 
 function GroupDetail({ group, nodes, onSelectNode }: { group: OsGroup; nodes: NodeItem[]; onSelectNode: (n: NodeItem) => void }) {
+  const { t } = useI18n();
   const statusData = [
-    { name: 'Current', value: nodes.filter(n => n.status === 'current').length, color: '#06b6d4' },
-    { name: 'Update', value: nodes.filter(n => n.status === 'update').length, color: '#22c55e' },
-    { name: 'Outdated', value: nodes.filter(n => n.status === 'outdated').length, color: '#f59e0b' },
-    { name: 'Critical', value: nodes.filter(n => n.status === 'critical').length, color: '#ef4444' },
+    { name: t("patchExplorer.nodeStatus.current"), value: nodes.filter(n => n.status === 'current').length, color: '#06b6d4' },
+    { name: t("patchExplorer.nodeStatus.update"), value: nodes.filter(n => n.status === 'update').length, color: '#22c55e' },
+    { name: t("patchExplorer.nodeStatus.outdated"), value: nodes.filter(n => n.status === 'outdated').length, color: '#f59e0b' },
+    { name: t("patchExplorer.nodeStatus.critical"), value: nodes.filter(n => n.status === 'critical').length, color: '#ef4444' },
   ].filter(d => d.value > 0);
 
   return (
@@ -1282,9 +1288,9 @@ function GroupDetail({ group, nodes, onSelectNode }: { group: OsGroup; nodes: No
         <div>
           <h2 className="text-lg font-semibold text-zinc-100">{group.osName}</h2>
           <div className="flex items-center gap-3 text-xs text-zinc-500">
-            <span>{group.nodeCount} nodes</span>
-            <span>{group.totalUpdates} updates</span>
-            {group.criticalCount > 0 && <span className="text-red-400">{group.criticalCount} critical</span>}
+            <span>{t("patchExplorer.nodesCount", { count: group.nodeCount })}</span>
+            <span>{t("patchExplorer.updatesCount", { count: group.totalUpdates })}</span>
+            {group.criticalCount > 0 && <span className="text-red-400">{t("patchExplorer.criticalCount", { count: group.criticalCount })}</span>}
           </div>
         </div>
       </div>
@@ -1313,7 +1319,7 @@ function GroupDetail({ group, nodes, onSelectNode }: { group: OsGroup; nodes: No
               {node.isOnline ? <Wifi className="w-3 h-3 text-green-500 ml-auto" /> : <WifiOff className="w-3 h-3 text-red-500 ml-auto" />}
             </div>
             <div className="text-xs text-zinc-500">
-              {node.updateCount} updates {node.criticalCount > 0 && <span className="text-red-400">({node.criticalCount} critical)</span>}
+              {t("patchExplorer.updatesCount", { count: node.updateCount })} {node.criticalCount > 0 && <span className="text-red-400">({t("patchExplorer.criticalCount", { count: node.criticalCount })})</span>}
             </div>
           </button>
         ))}
@@ -1323,6 +1329,7 @@ function GroupDetail({ group, nodes, onSelectNode }: { group: OsGroup; nodes: No
 }
 
 function NodeDetail({ node, software, deployingIds, onSelectSoftware }: { node: NodeItem; software: SoftwareItem[]; deployingIds: Set<string>; onSelectSoftware: (sw: SoftwareItem) => void }) {
+  const { t } = useI18n();
   const [sortCol, setSortCol] = useState<string>('severity');
   const [sortAsc, setSortAsc] = useState(false);
 
@@ -1356,22 +1363,22 @@ function NodeDetail({ node, software, deployingIds, onSelectSoftware }: { node: 
             <span>{node.osName}</span>
             <span className={`flex items-center gap-1 ${node.isOnline ? 'text-green-400' : 'text-red-400'}`}>
               {node.isOnline ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
-              {node.isOnline ? 'Online' : 'Offline'}
+              {node.isOnline ? t("common.online") : t("common.offline")}
             </span>
-            <span>Agent {node.agentVersion}</span>
+            <span>{t("patchExplorer.agent", { version: node.agentVersion })}</span>
             <span><Clock className="w-3 h-3 inline" /> {formatDateTime(node.lastSeen)}</span>
           </div>
         </div>
-        <span className={`px-2 py-1 rounded-lg text-xs font-medium ${STATUS_BG[node.status] || ''}`}>{node.status}</span>
+        <span className={`px-2 py-1 rounded-lg text-xs font-medium ${STATUS_BG[node.status] || ''}`}>{codeLabel(t, 'patchExplorer.nodeStatus', node.status)}</span>
       </div>
 
-      <div className="mt-6 mb-2 text-xs font-medium text-zinc-400 uppercase tracking-wider">Software ({software.length})</div>
+      <div className="mt-6 mb-2 text-xs font-medium text-zinc-400 uppercase tracking-wider">{t("patchExplorer.softwareCount", { count: software.length })}</div>
 
       <div className="border border-zinc-800 rounded-lg overflow-hidden">
         <table className="w-full text-xs">
           <thead>
             <tr className="bg-zinc-900/80 text-zinc-500">
-              {[['status', 'Status'], ['name', 'Name'], ['installed', 'Installed'], ['available', 'Available'], ['severity', 'Severity'], ['source', 'Source']].map(([col, label]) => (
+              {[['status', t("common.status")], ['name', t("common.name")], ['installed', t("patchExplorer.columns.installed")], ['available', t("patchExplorer.columns.available")], ['severity', t("patchesPage.columns.severity")], ['source', t("patchExplorer.columns.source")]].map(([col, label]) => (
                 <th key={col} onClick={() => handleSort(col)} className="px-3 py-2 text-left cursor-pointer hover:text-zinc-300 transition-colors select-none">
                   {label} {sortCol === col && (sortAsc ? '↑' : '↓')}
                 </th>
@@ -1400,14 +1407,15 @@ function NodeDetail({ node, software, deployingIds, onSelectSoftware }: { node: 
       </div>
 
       <div className="mt-6 text-xs text-zinc-600">
-        <div className="uppercase tracking-wider font-medium mb-2">Update History</div>
-        <p className="text-zinc-500 italic">Update history will be available in a future release.</p>
+        <div className="uppercase tracking-wider font-medium mb-2">{t("patchExplorer.updateHistory")}</div>
+        <p className="text-zinc-500 italic">{t("patchExplorer.updateHistoryLater")}</p>
       </div>
     </div>
   );
 }
 
 function SoftwareDetail({ software: sw, node, onDeploy }: { software: SoftwareItem; node: NodeItem; onDeploy: (sw: SoftwareItem) => void }) {
+  const { t } = useI18n();
   return (
     <div>
       <div className="mb-6">
@@ -1421,7 +1429,7 @@ function SoftwareDetail({ software: sw, node, onDeploy }: { software: SoftwareIt
       </div>
 
       <div className="bg-zinc-900 border border-zinc-800 rounded-lg p-4 mb-4">
-        <div className="text-xs text-zinc-500 mb-2">Version</div>
+        <div className="text-xs text-zinc-500 mb-2">{t("patchExplorer.version")}</div>
         <div className="flex items-center gap-3">
           <span className="font-mono text-sm text-zinc-400 bg-zinc-800 px-2 py-1 rounded">{sw.installedVersion}</span>
           <ArrowRight className="w-4 h-4 text-emerald-500" />
@@ -1432,31 +1440,31 @@ function SoftwareDetail({ software: sw, node, onDeploy }: { software: SoftwareIt
       <div className="grid grid-cols-2 gap-3 mb-4">
         {sw.kbId && (
           <div className="bg-zinc-900 border border-zinc-800 rounded-lg p-3">
-            <div className="text-[10px] text-zinc-500 mb-1">KB Article</div>
+            <div className="text-[10px] text-zinc-500 mb-1">{t("patchExplorer.kbArticle")}</div>
             <div className="text-sm text-zinc-200 font-mono">{sw.kbId}</div>
           </div>
         )}
         <div className="bg-zinc-900 border border-zinc-800 rounded-lg p-3">
-          <div className="text-[10px] text-zinc-500 mb-1">Severity</div>
+          <div className="text-[10px] text-zinc-500 mb-1">{t("patchesPage.columns.severity")}</div>
           <SeverityBadge severity={sw.severity} />
         </div>
         <div className="bg-zinc-900 border border-zinc-800 rounded-lg p-3">
-          <div className="text-[10px] text-zinc-500 mb-1">CVEs</div>
+          <div className="text-[10px] text-zinc-500 mb-1">{t("patchExplorer.cves")}</div>
           <div className="flex items-center gap-1">
             <Bug className="w-3 h-3 text-red-400" />
             <span className="text-sm text-zinc-200">{sw.cveCount}</span>
           </div>
         </div>
         <div className="bg-zinc-900 border border-zinc-800 rounded-lg p-3">
-          <div className="text-[10px] text-zinc-500 mb-1">Source</div>
+          <div className="text-[10px] text-zinc-500 mb-1">{t("patchExplorer.columns.source")}</div>
           <div className="text-sm text-zinc-200">{sw.source}</div>
         </div>
         <div className="bg-zinc-900 border border-zinc-800 rounded-lg p-3">
-          <div className="text-[10px] text-zinc-500 mb-1">Reboot Required</div>
-          <div className="text-sm text-zinc-200">{sw.isRebootRequired ? 'Yes' : 'No'}</div>
+          <div className="text-[10px] text-zinc-500 mb-1">{t("patchExplorer.rebootRequired")}</div>
+          <div className="text-sm text-zinc-200">{sw.isRebootRequired ? t("common.yes") : t("common.no")}</div>
         </div>
         <div className="bg-zinc-900 border border-zinc-800 rounded-lg p-3">
-          <div className="text-[10px] text-zinc-500 mb-1">Node</div>
+          <div className="text-[10px] text-zinc-500 mb-1">{t("patchExplorer.node")}</div>
           <div className="text-sm text-zinc-200 font-mono">{node.hostname}</div>
         </div>
       </div>
@@ -1465,19 +1473,20 @@ function SoftwareDetail({ software: sw, node, onDeploy }: { software: SoftwareIt
         <button onClick={() => onDeploy(sw)}
           className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-sm font-medium transition-colors"
         >
-          <Rocket className="w-4 h-4" /> Deploy this update
+          <Rocket className="w-4 h-4" /> {t("patchExplorer.deployThis")}
         </button>
       )}
 
       <div className="mt-6 text-xs text-zinc-600">
-        <div className="uppercase tracking-wider font-medium mb-2">Other nodes with this software</div>
-        <p className="text-zinc-500 italic">Cross-node analysis will be available in a future release.</p>
+        <div className="uppercase tracking-wider font-medium mb-2">{t("patchExplorer.otherNodes")}</div>
+        <p className="text-zinc-500 italic">{t("patchExplorer.otherNodesLater")}</p>
       </div>
     </div>
   );
 }
 
 function UpdateGroupDetail({ updateGroup: ug, onSelectNode, onDeployAll }: { updateGroup: UpdateGroup; onSelectNode: (un: UpdateNode) => void; onDeployAll: () => void }) {
+  const { t } = useI18n();
   return (
     <div>
       <div className="mb-6">
@@ -1488,12 +1497,12 @@ function UpdateGroupDetail({ updateGroup: ug, onSelectNode, onDeployAll }: { upd
           <span className="px-1.5 py-0.5 text-[10px] font-medium rounded border border-zinc-600 text-zinc-400">{ug.source}</span>
           {ug.kbId && <span className="px-1.5 py-0.5 text-[10px] font-mono rounded bg-zinc-800 text-zinc-300">{ug.kbId}</span>}
           {ug.isRebootRequired && (
-            <span className="px-1.5 py-0.5 text-[10px] font-medium rounded bg-amber-500/20 text-amber-400 border border-amber-500/30">Reboot Required</span>
+            <span className="px-1.5 py-0.5 text-[10px] font-medium rounded bg-amber-500/20 text-amber-400 border border-amber-500/30">{t("patchExplorer.rebootRequired")}</span>
           )}
         </div>
       </div>
 
-      <div className="text-xs font-medium text-zinc-400 uppercase tracking-wider mb-3">Affected Nodes ({ug.nodeCount})</div>
+      <div className="text-xs font-medium text-zinc-400 uppercase tracking-wider mb-3">{t("patchExplorer.affectedNodes", { count: ug.nodeCount })}</div>
       <div className="grid grid-cols-2 gap-3 mb-6">
         {ug.nodes.map(un => (
           <button key={un.nodeId} onClick={() => onSelectNode(un)}
@@ -1514,13 +1523,14 @@ function UpdateGroupDetail({ updateGroup: ug, onSelectNode, onDeployAll }: { upd
       <button onClick={onDeployAll}
         className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-sm font-medium transition-colors"
       >
-        <Rocket className="w-4 h-4" /> Deploy to all {ug.nodeCount} nodes
+        <Rocket className="w-4 h-4" /> {t("patchExplorer.deployToAll", { count: ug.nodeCount })}
       </button>
     </div>
   );
 }
 
 function UpdateNodeDetail({ updateGroup: ug, updateNode: un }: { updateGroup: UpdateGroup; updateNode: UpdateNode }) {
+  const { t } = useI18n();
   return (
     <div>
       <div className="flex items-center gap-3 mb-6">
@@ -1533,14 +1543,14 @@ function UpdateNodeDetail({ updateGroup: ug, updateNode: un }: { updateGroup: Up
             <span>{un.osName}</span>
             <span className={`flex items-center gap-1 ${un.isOnline ? 'text-green-400' : 'text-red-400'}`}>
               {un.isOnline ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
-              {un.isOnline ? 'Online' : 'Offline'}
+              {un.isOnline ? t("common.online") : t("common.offline")}
             </span>
           </div>
         </div>
       </div>
 
       <div className="bg-zinc-900 border border-zinc-800 rounded-lg p-4 mb-4">
-        <div className="text-xs text-zinc-500 mb-1">Update</div>
+        <div className="text-xs text-zinc-500 mb-1">{t("patchExplorer.update")}</div>
         <div className="text-sm text-zinc-200 mb-2">{ug.title}</div>
         <div className="flex items-center gap-2 mb-2">
           <SeverityBadge severity={ug.severity} />
@@ -1557,6 +1567,8 @@ function UpdateNodeDetail({ updateGroup: ug, updateNode: un }: { updateGroup: Up
 }
 
 function DeploymentDetailPanel({ detail, onClose, onVerify }: { detail: DeploymentStatus; onClose: () => void; onVerify: () => void }) {
+  const { t } = useI18n();
+  const status = (code: string) => codeLabel(t, 'patchesPage.status', code);
   return (
     <div>
       <div className="flex items-center justify-between mb-6">
@@ -1569,16 +1581,16 @@ function DeploymentDetailPanel({ detail, onClose, onVerify }: { detail: Deployme
               detail.status === 'failed' ? 'bg-red-500/20 text-red-400' :
               detail.status === 'running' ? 'bg-blue-500/20 text-blue-400' :
               'bg-zinc-700 text-zinc-400'
-            }`}>{detail.status}</span>
+            }`}>{status(detail.status)}</span>
           </div>
         </div>
-        <button onClick={onClose} className="text-zinc-500 hover:text-zinc-300"><X className="w-4 h-4" /></button>
+        <button onClick={onClose} title={t("patchExplorer.close")} aria-label={t("patchExplorer.close")} className="text-zinc-500 hover:text-zinc-300"><X className="w-4 h-4" /></button>
       </div>
 
       {/* Progress */}
       <div className="bg-zinc-900 border border-zinc-800 rounded-lg p-4 mb-4">
         <div className="flex items-center justify-between text-xs text-zinc-400 mb-2">
-          <span>Progress</span>
+          <span>{t("patchDeploymentDetail.progress")}</span>
           <span>{detail.progress.completed + detail.progress.failed}/{detail.progress.total}</span>
         </div>
         <div className="w-full bg-zinc-800 rounded-full h-2 mb-3">
@@ -1587,14 +1599,14 @@ function DeploymentDetailPanel({ detail, onClose, onVerify }: { detail: Deployme
           />
         </div>
         <div className="grid grid-cols-3 gap-2 text-xs">
-          <div className="text-center"><span className="text-green-400 font-medium">{detail.progress.completed}</span><br /><span className="text-zinc-500">Completed</span></div>
-          <div className="text-center"><span className="text-red-400 font-medium">{detail.progress.failed}</span><br /><span className="text-zinc-500">Failed</span></div>
-          <div className="text-center"><span className="text-zinc-300 font-medium">{detail.progress.pending}</span><br /><span className="text-zinc-500">Pending</span></div>
+          <div className="text-center"><span className="text-green-400 font-medium">{detail.progress.completed}</span><br /><span className="text-zinc-500">{status("completed")}</span></div>
+          <div className="text-center"><span className="text-red-400 font-medium">{detail.progress.failed}</span><br /><span className="text-zinc-500">{status("failed")}</span></div>
+          <div className="text-center"><span className="text-zinc-300 font-medium">{detail.progress.pending}</span><br /><span className="text-zinc-500">{status("pending")}</span></div>
         </div>
       </div>
 
       {/* Per-node results */}
-      <div className="text-xs font-medium text-zinc-400 uppercase tracking-wider mb-3">Node Results</div>
+      <div className="text-xs font-medium text-zinc-400 uppercase tracking-wider mb-3">{t("patchExplorer.nodeResults")}</div>
       <div className="space-y-1 mb-6">
         {detail.results.map(r => (
           <div key={r.nodeId} className="flex items-center gap-2 bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2">
@@ -1609,7 +1621,7 @@ function DeploymentDetailPanel({ detail, onClose, onVerify }: { detail: Deployme
               r.status === 'failed' ? 'text-red-400' :
               r.status === 'running' || r.status === 'installing' ? 'text-blue-400' :
               'text-zinc-500'
-            }`}>{r.status}</span>
+            }`}>{status(r.status)}</span>
             {r.errorMessage && <span className="text-red-400 text-[10px] truncate max-w-[200px]" title={r.errorMessage}>{r.errorMessage}</span>}
           </div>
         ))}
@@ -1620,7 +1632,7 @@ function DeploymentDetailPanel({ detail, onClose, onVerify }: { detail: Deployme
         <button onClick={onVerify}
           className="flex items-center gap-2 px-4 py-2 bg-cyan-600 hover:bg-cyan-500 text-white rounded-lg text-sm font-medium transition-colors"
         >
-          <Search className="w-4 h-4" /> Verify Deployment
+          <Search className="w-4 h-4" /> {t("patchExplorer.verifyDeployment")}
         </button>
       )}
     </div>
