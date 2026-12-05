@@ -6175,5 +6175,9 @@
     "ungrouped": "No group",
     "unknownOs": "Unknown OS",
     "untagged": "No tag"
+  },
+  "errorPage": {
+    "title": "Something went wrong",
+    "retry": "Try again"
   }
 }

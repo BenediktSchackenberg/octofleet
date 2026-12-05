@@ -1,12 +1,4 @@
 {
-  "src/app/content/page.tsx": 7,
-  "src/app/error.tsx": 2,
-  "src/app/layout.tsx": 2,
-  "src/app/login/page.tsx": 2,
-  "src/app/nodes/error.tsx": 2,
-  "src/app/security/profiles/page.tsx": 2,
-  "src/app/settings/page.tsx": 1,
   "src/app/users/page.tsx": 21,
-  "src/components/node-vulnerabilities.tsx": 3,
   "src/lib/permissions.ts": 15
 }

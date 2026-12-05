@@ -6175,5 +6175,9 @@
     "ungrouped": "Ohne Gruppe",
     "unknownOs": "Unbekanntes Betriebssystem",
     "untagged": "Ohne Tag"
+  },
+  "errorPage": {
+    "title": "Etwas ist schiefgelaufen",
+    "retry": "Erneut versuchen"
   }
 }

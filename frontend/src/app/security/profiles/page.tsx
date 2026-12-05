@@ -316,10 +316,10 @@ export default function MonitoringProfilesPage() {
             </div>
             <label className="grid gap-1">{t("monitoringProfiles.includePaths")}
               <textarea value={form.include_paths} onChange={e => setForm({...form, include_paths: e.target.value})}
-                placeholder={"C:\\Users\\**\\Documents\\**\n/home/*/Documents/**"} className={`${FIELD} font-mono`} rows={3} /></label>
+                placeholder={"C:\\Users\\**\\Documents\\**\n/home/*/Documents/**"} className={`${FIELD} font-mono`} rows={3} /></label>{/* i18n-ignore: example paths */}
             <label className="grid gap-1">{t("monitoringProfiles.excludePaths")}
               <textarea value={form.exclude_paths} onChange={e => setForm({...form, exclude_paths: e.target.value})}
-                placeholder={"C:\\Windows\\Temp\\**\n/tmp/**"} className={`${FIELD} font-mono`} rows={3} /></label>
+                placeholder={"C:\\Windows\\Temp\\**\n/tmp/**"} className={`${FIELD} font-mono`} rows={3} /></label>{/* i18n-ignore: example paths */}
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setShowCreate(false)}>{t("common.cancel")}</Button>
               <Button type="submit">{editProfile ? t("common.save") : t("common.create")}</Button>

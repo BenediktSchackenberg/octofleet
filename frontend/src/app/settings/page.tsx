@@ -144,7 +144,7 @@ export default function SettingsPage() {
           </div>
           <p className="text-xs text-muted-foreground">
             {t("settingsPage.nvd.get")}{" "}
-            <a href="https://nvd.nist.gov/developers/request-an-api-key" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">nvd.nist.gov/developers/request-an-api-key</a>
+            <a href="https://nvd.nist.gov/developers/request-an-api-key" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">nvd.nist.gov/developers/request-an-api-key</a>{/* i18n-ignore: URL */}
           </p>
           {nvdApiKeySaved && (
             <p className="flex items-center gap-1.5 text-xs text-green-600 dark:text-green-500"><Check className="h-3.5 w-3.5" aria-hidden="true" />{t("settingsPage.nvd.configured")}</p>

@@ -6175,5 +6175,9 @@
     "ungrouped": "Sin grupo",
     "unknownOs": "Sistema operativo desconocido",
     "untagged": "Sin etiqueta"
+  },
+  "errorPage": {
+    "title": "Algo salió mal",
+    "retry": "Reintentar"
   }
 }
