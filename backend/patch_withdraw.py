@@ -151,4 +151,3 @@ def audit_user(user) -> Optional[uuid.UUID]:
 
 def audit_details(entry, **extra) -> dict:
     return {"kb_id": entry["kb_id"], "title": (entry["title"] or "")[:300], **extra}
-
