@@ -154,7 +154,7 @@ export default function UsersPage() {
   if (loading) {
     return (
       <div className="min-h-screen bg-background p-6">
-        <h1 className="text-2xl font-bold mb-6">Access Management</h1>
+        <h1 className="text-2xl font-bold mb-6">{t("users.pageTitle")}</h1>
         <div className="flex justify-center py-12"><LoadingSpinner size="lg" /></div>
       </div>
     );
@@ -163,14 +163,14 @@ export default function UsersPage() {
   return (
     <div className="min-h-screen bg-background p-6">
       <div className="mb-6">
-        <h1 className="text-2xl font-bold">Access Management</h1>
-        <p className="text-muted-foreground">Users, roles & permissions, audit log</p>
+        <h1 className="text-2xl font-bold">{t("users.pageTitle")}</h1>
+        <p className="text-muted-foreground">{t("users.pageSubtitle")}</p>
       </div>
 
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="mb-4">
-          <TabsTrigger value="users" className="gap-2"><Users className="h-4 w-4" /> Users</TabsTrigger>
-          <TabsTrigger value="roles" className="gap-2"><Shield className="h-4 w-4" /> Roles</TabsTrigger>
+          <TabsTrigger value="users" className="gap-2"><Users className="h-4 w-4" /> {t("users.title")}</TabsTrigger>
+          <TabsTrigger value="roles" className="gap-2"><Shield className="h-4 w-4" /> {t("users.roles")}</TabsTrigger>
         </TabsList>
         <Button variant="outline" size="sm" asChild className="ml-2 mb-4 align-top">
           <Link href={USERS_AUDIT_HREF}><ScrollText className="h-4 w-4 mr-2" /> {t("audit.usersAndRolesLink")}</Link>
@@ -225,7 +225,7 @@ function UsersTab({ users, roles, refresh }: { users: User[]; roles: Role[]; ref
   async function createUser() {
     const res = await apiClient.post("/users", newUser, { showErrorToast: true });
     if (res) {
-      toast.success("User created");
+      toast.success(t("users.userCreated"));
       setShowCreate(false);
       setNewUser({ username: "", password: "", email: "", display_name: "" });
       refresh();
@@ -233,26 +233,26 @@ function UsersTab({ users, roles, refresh }: { users: User[]; roles: Role[]; ref
   }
 
   async function deleteUser(userId: string) {
-    if (!confirm("Delete this user?")) return;
+    if (!confirm(t("users.deleteConfirm"))) return;
     const res = await apiClient.delete(`/users/${userId}`);
-    if (res) { toast.success("User deleted"); refresh(); }
+    if (res) { toast.success(t("users.userDeleted")); refresh(); }
   }
 
   async function toggleActive(userId: string, isActive: boolean) {
     await apiClient.put(`/users/${userId}`, { is_active: !isActive });
-    toast.success(isActive ? "User disabled" : "User enabled");
+    toast.success(isActive ? t("users.userDisabled") : t("users.userEnabled"));
     refresh();
   }
 
   async function assignRole(userId: string, roleName: string) {
     await apiClient.post(`/users/${userId}/roles/${roleName}`, {});
-    toast.success(`Role "${roleName}" assigned`);
+    toast.success(t("users.roleAssigned", { role: roleName }));
     refresh();
   }
 
   async function removeRole(userId: string, roleName: string) {
     await apiClient.delete(`/users/${userId}/roles/${roleName}`);
-    toast.success(`Role "${roleName}" removed`);
+    toast.success(t("users.roleRemoved", { role: roleName }));
     refresh();
   }
 
@@ -263,35 +263,35 @@ function UsersTab({ users, roles, refresh }: { users: User[]; roles: Role[]; ref
         <SearchInput value={search} onChange={setSearch} label={t("common.search")} className="w-64" testId="users-search" />
         {canWrite && <Dialog open={showCreate} onOpenChange={setShowCreate}>
           <DialogTrigger asChild>
-            <Button><Plus className="h-4 w-4 mr-2" /> Create User</Button>
+            <Button><Plus className="h-4 w-4 mr-2" /> {t("users.createUser")}</Button>
           </DialogTrigger>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Create New User</DialogTitle>
-              <DialogDescription>Add a new user account.</DialogDescription>
+              <DialogTitle>{t("users.createDialogTitle")}</DialogTitle>
+              <DialogDescription>{t("users.createDialogDescription")}</DialogDescription>
             </DialogHeader>
             <div className="grid gap-4 py-4">
               <div className="grid gap-2">
-                <Label>Username *</Label>
-                <Input value={newUser.username} onChange={e => setNewUser({ ...newUser, username: e.target.value })} placeholder="john.doe" />
+                <Label>{t("users.username")} *</Label>
+                <Input value={newUser.username} onChange={e => setNewUser({ ...newUser, username: e.target.value })} placeholder="john.doe" />{/* i18n-ignore: example user name */}
               </div>
               <div className="grid gap-2">
-                <Label>Password *</Label>
+                <Label>{t("users.password")} *</Label>
                 <Input type="password" autoComplete="new-password" value={newUser.password} onChange={e => setNewUser({ ...newUser, password: e.target.value })} />
                 <PasswordRuleList checks={newUserChecks} typed={newUser.password.length > 0} />
               </div>
               <div className="grid gap-2">
-                <Label>Email</Label>
-                <Input value={newUser.email} onChange={e => setNewUser({ ...newUser, email: e.target.value })} placeholder="john@example.com" />
+                <Label>{t("users.email")}</Label>
+                <Input value={newUser.email} onChange={e => setNewUser({ ...newUser, email: e.target.value })} placeholder="john@example.com" />{/* i18n-ignore: example email address */}
               </div>
               <div className="grid gap-2">
-                <Label>Display Name</Label>
+                <Label>{t("users.displayName")}</Label>
                 <Input value={newUser.display_name} onChange={e => setNewUser({ ...newUser, display_name: e.target.value })} />
               </div>
             </div>
             <DialogFooter>
-              <Button variant="outline" onClick={() => setShowCreate(false)}>Cancel</Button>
-              <Button onClick={createUser} disabled={!newUser.username || !newUser.password || firstBrokenRule(newUserChecks) !== null}>Create</Button>
+              <Button variant="outline" onClick={() => setShowCreate(false)}>{t("common.cancel")}</Button>
+              <Button onClick={createUser} disabled={!newUser.username || !newUser.password || firstBrokenRule(newUserChecks) !== null}>{t("common.create")}</Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>}
@@ -303,12 +303,12 @@ function UsersTab({ users, roles, refresh }: { users: User[]; roles: Role[]; ref
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className="cursor-pointer select-none" onClick={() => toggleSort("username")}>User {sortField === "username" && (sortDir === "asc" ? "↑" : "↓")}</TableHead>
-                <TableHead>Email</TableHead>
-                <TableHead>Roles</TableHead>
-                <TableHead className="cursor-pointer select-none" onClick={() => toggleSort("isActive")}>Status</TableHead>
-                <TableHead className="cursor-pointer select-none" onClick={() => toggleSort("lastLogin")}>Last Login</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+                <TableHead className="cursor-pointer select-none" onClick={() => toggleSort("username")}>{t("users.user")} {sortField === "username" && (sortDir === "asc" ? "↑" : "↓")}</TableHead>
+                <TableHead>{t("users.email")}</TableHead>
+                <TableHead>{t("users.roles")}</TableHead>
+                <TableHead className="cursor-pointer select-none" onClick={() => toggleSort("isActive")}>{t("users.status")}</TableHead>
+                <TableHead className="cursor-pointer select-none" onClick={() => toggleSort("lastLogin")}>{t("users.lastLogin")}</TableHead>
+                <TableHead className="text-right">{t("common.actions")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -321,19 +321,19 @@ function UsersTab({ users, roles, refresh }: { users: User[]; roles: Role[]; ref
                         <div className="font-medium">{user.displayName || user.username}</div>
                         <div className="text-xs text-muted-foreground">@{user.username}</div>
                       </div>
-                      {user.isSuperuser && <Badge variant="default" className="ml-2">Super</Badge>}
+                      {user.isSuperuser && <Badge variant="default" className="ml-2">{t("users.superuser")}</Badge>}
                     </div>
                   </TableCell>
                   <TableCell className="text-muted-foreground">{user.email || "-"}</TableCell>
                   <TableCell>
                     <div className="flex flex-wrap gap-1">
                       {user.roles.map(r => <Badge key={r} variant="default" className="text-xs">{r}</Badge>)}
-                      {user.roles.length === 0 && <span className="text-xs text-muted-foreground">No roles</span>}
+                      {user.roles.length === 0 && <span className="text-xs text-muted-foreground">{t("users.noRoles")}</span>}
                     </div>
                   </TableCell>
                   <TableCell>
                     <Badge variant={user.isActive ? "default" : "destructive"} className={canWrite ? "cursor-pointer" : undefined} onClick={canWrite ? e => { e.stopPropagation(); toggleActive(user.id, user.isActive); } : undefined}>
-                      {user.isActive ? <><Unlock className="h-3 w-3 mr-1" />Active</> : <><Lock className="h-3 w-3 mr-1" />Disabled</>}
+                      {user.isActive ? <><Unlock className="h-3 w-3 mr-1" />{t("users.active")}</> : <><Lock className="h-3 w-3 mr-1" />{t("users.disabled")}</>}
                     </Badge>
                   </TableCell>
                   <TableCell className="text-muted-foreground text-sm">{formatDate(user.lastLogin)}</TableCell>
@@ -388,7 +388,7 @@ function UserDetailPanel({ user, roles, refresh, assignRole, removeRole }: {
       });
       if (result.ok) {
         setResetPassword("");
-        toast.success("Password reset. Existing sessions were revoked.");
+        toast.success(t("users.passwordResetDone"));
         refresh();
       } else toast.error(translatePasswordError(t, result.error));
     } finally { setResetting(false); }
@@ -408,29 +408,29 @@ function UserDetailPanel({ user, roles, refresh, assignRole, removeRole }: {
       </SheetHeader>
       <div className="mt-6 space-y-6">
         <div className="grid grid-cols-2 gap-4 text-sm">
-          <div><span className="text-muted-foreground">Username</span><p className="font-medium">@{user.username}</p></div>
-          <div><span className="text-muted-foreground">Email</span><p className="font-medium">{user.email || "-"}</p></div>
-          <div><span className="text-muted-foreground">Status</span><p>{user.isActive ? "Active" : "Disabled"}</p></div>
-          <div><span className="text-muted-foreground">Created</span><p>{formatDate(user.createdAt)}</p></div>
-          <div><span className="text-muted-foreground">Last Login</span><p>{formatDate(user.lastLogin)}</p></div>
+          <div><span className="text-muted-foreground">{t("users.username")}</span><p className="font-medium">@{user.username}</p></div>
+          <div><span className="text-muted-foreground">{t("users.email")}</span><p className="font-medium">{user.email || "-"}</p></div>
+          <div><span className="text-muted-foreground">{t("users.status")}</span><p>{user.isActive ? t("users.active") : t("users.disabled")}</p></div>
+          <div><span className="text-muted-foreground">{t("users.created")}</span><p>{formatDate(user.createdAt)}</p></div>
+          <div><span className="text-muted-foreground">{t("users.lastLogin")}</span><p>{formatDate(user.lastLogin)}</p></div>
         </div>
 
         {canWrite && <div className="space-y-3 border-t border-zinc-800 pt-4">
-          <h3 className="text-sm font-medium">Reset password</h3>
-          <p className="text-xs text-muted-foreground">This revokes all existing sessions for this user. Share the temporary password through a secure channel.</p>
-          <Input type="password" autoComplete="new-password" placeholder="New password" value={resetPassword}
+          <h3 className="text-sm font-medium">{t("users.resetPassword")}</h3>
+          <p className="text-xs text-muted-foreground">{t("users.resetPasswordHint")}</p>
+          <Input type="password" autoComplete="new-password" placeholder={t("users.newPassword")} value={resetPassword}
             onChange={e => setResetPassword(e.target.value)} />
           <PasswordRuleList checks={resetChecks} typed={resetPassword.length > 0} />
           <label className="flex items-center gap-2 text-sm">
             <Checkbox checked={mustChangePassword} onCheckedChange={value => setMustChangePassword(value === true)} />
-            Require change at next sign-in
+            {t("users.requireChange")}
           </label>
-          <Button onClick={resetAccountPassword} disabled={resetting || !resetPassword || firstBrokenRule(resetChecks) !== null}>Reset password</Button>
+          <Button onClick={resetAccountPassword} disabled={resetting || !resetPassword || firstBrokenRule(resetChecks) !== null}>{t("users.resetPassword")}</Button>
         </div>}
 
         {/* Global Roles */}
         <div>
-          <h3 className="text-sm font-medium mb-2">Global Roles</h3>
+          <h3 className="text-sm font-medium mb-2">{t("users.globalRoles")}</h3>
           <div className="flex flex-wrap gap-2">
             {roles.map(role => {
               const has = user.roles.includes(role.name);
@@ -452,13 +452,13 @@ function UserDetailPanel({ user, roles, refresh, assignRole, removeRole }: {
         {/* Scoped Roles */}
         {scopes.length > 0 && (
           <div>
-            <h3 className="text-sm font-medium mb-2">Scoped Roles</h3>
+            <h3 className="text-sm font-medium mb-2">{t("users.scopedRoles")}</h3>
             <div className="space-y-2">
               {scopes.map(s => (
                 <div key={s.id} className="flex items-center justify-between bg-secondary rounded-md px-3 py-2 text-sm">
                   <div>
                     <Badge variant="default" className="mr-2">{s.roleName}</Badge>
-                    {s.groupName ? <span className="text-muted-foreground">→ {s.groupName}</span> : <span className="text-muted-foreground">Global</span>}
+                    {s.groupName ? <span className="text-muted-foreground">→ {s.groupName}</span> : <span className="text-muted-foreground">{t("users.global")}</span>}
                   </div>
                   <span className="text-xs text-muted-foreground">{formatDate(s.createdAt)}</span>
                 </div>

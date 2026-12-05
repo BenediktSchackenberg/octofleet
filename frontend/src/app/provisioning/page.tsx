@@ -225,7 +225,7 @@ function NewJobDialog({ isOpen, onClose, onCreated, images, templates, t }: {
               <fieldset className="space-y-2">
                 <Heading>{p("options")}</Heading>
                 <label className="flex items-center gap-2"><input type="checkbox" checked={domainJoin} onChange={(e) => setDomainJoin(e.target.checked)} />{p("joinDomain")}</label>
-                {domainJoin && <input value={domainName} onChange={(e) => setDomainName(e.target.value)} placeholder="corp.example" aria-label={p("domain")} className={FIELD} />}
+                {domainJoin && <input value={domainName} onChange={(e) => setDomainName(e.target.value)} placeholder="corp.example" aria-label={p("domain")} className={FIELD} />}{/* i18n-ignore: example domain */}
                 <label className="flex items-center gap-2"><input type="checkbox" checked={installAgent} onChange={(e) => setInstallAgent(e.target.checked)} />{p("installAgent")}</label>
                 {mode === "manual" && <label className="flex items-center gap-2"><input type="checkbox" checked={enableRdp} onChange={(e) => setEnableRdp(e.target.checked)} />{p("enableRdp")}</label>}
               </fieldset>
