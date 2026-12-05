@@ -4,6 +4,7 @@ import { useTabParam } from "@/hooks/useTabParam";
 import { useState, useEffect, useCallback } from 'react';
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
+import { isKblessKey } from "@/lib/update-tables";
 import { useAuth } from "@/lib/auth-context";
 import Link from 'next/link';
 import { toast } from "sonner";
@@ -122,7 +123,7 @@ export default function PatchesPage() {
 
   useEffect(() => { if (nodeFilter !== undefined) fetchAll(); }, [fetchAll, nodeFilter]);
 
-  const updateName = (p: PatchItem) => p.kb_id || p.title;
+  const updateName = (p: PatchItem) => (p.kb_id && !isKblessKey(p.kb_id) ? p.kb_id : p.title);
 
   /** PATCH a catalog action; a toast on failure. Returns the answer, or null when it failed. */
   const catalogAction = async <T,>(patch: PatchItem, action: string, body: object = {}): Promise<T | null> => {
@@ -278,7 +279,7 @@ export default function PatchesPage() {
                 <TableBody>
                   {patches.map(p => (
                     <TableRow key={p.id} data-testid={`patch-row-${p.kb_id || p.id}`}>
-                      <TableCell className="font-mono text-xs">{p.kb_id || <span className="text-muted-foreground">-</span>}</TableCell>
+                      <TableCell className="font-mono text-xs">{p.kb_id && !isKblessKey(p.kb_id) ? p.kb_id : <span className="text-muted-foreground">-</span>}</TableCell>
                       <TableCell className="max-w-md whitespace-normal">
                         <Link href={`/patches/catalog?id=${p.id}`} className="hover:underline">{p.title}</Link>
                       </TableCell>
