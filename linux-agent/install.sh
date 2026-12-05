@@ -34,38 +34,70 @@ REF="${OCTOFLEET_REF:-main}"
 
 usage() {
     cat <<USAGE
-Usage: install.sh --api-url URL --api-key KEY [--node-id NAME] [--ref GIT_REF]
+Usage: install.sh --api-url URL --api-key KEY [--node-id NAME] [--ref GIT_REF] [--ascii]
 
   --api-url   Octofleet API, e.g. http://your-server:8080 (without /api/v1)
   --api-key   Octofleet API key
   --node-id   Node identifier (default: hostname)
   --ref       Git ref to download agent files from (default: main)
+  --ascii     Plain ASCII output (also OCTOFLEET_ASCII=1), e.g. for a terminal
+              that is not set to UTF-8
 USAGE
 }
 
+# utf8_terminal: whether the output may use UTF-8 symbols (emoji, box lines). Only when the locale's
+# character set is UTF-8 (locale charmap, else LC_ALL, LC_CTYPE, LANG in that order) and plain ASCII
+# was not asked for: in a terminal set to another character set (PuTTY with Latin-1, a C/POSIX
+# locale, a serial console) the symbols came out as garbage.
+utf8_terminal() {
+    [[ "${OCTOFLEET_ASCII:-0}" == 1 ]] && return 1
+    local charmap
+    charmap=$(locale charmap 2>/dev/null) || charmap=""
+    if [[ -z "$charmap" ]]; then
+        charmap="${LC_ALL:-${LC_CTYPE:-${LANG:-}}}"
+        charmap="${charmap#*.}"
+        charmap="${charmap%%@*}"
+    fi
+    [[ "${charmap^^}" == UTF-8 || "${charmap^^}" == UTF8 ]]
+}
+
+# set_symbols: the marks of the output lines, UTF-8 or plain ASCII (see utf8_terminal)
+set_symbols() {
+    if utf8_terminal; then
+        RULE="═══════════════════════════════════════════════════════════"
+        S_ERR="❌" S_OK="✅" S_PKG="📦" S_DIR="📁" S_DOWN="⬇️ " S_NOTE="📝" S_GEAR="⚙️ "
+    else
+        RULE="==========================================================="
+        S_ERR="ERROR:" S_OK="OK:" S_PKG="-" S_DIR="-" S_DOWN="-" S_NOTE="-" S_GEAR="-"
+    fi
+}
+
 main() {
+for arg in "$@"; do [[ "$arg" == --ascii ]] && OCTOFLEET_ASCII=1; done
+set_symbols
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --api-url) API_URL="${2:-}"; shift 2 ;;
         --api-key) API_KEY="${2:-}"; shift 2 ;;
         --node-id) NODE_ID="${2:-}"; shift 2 ;;
         --ref)     REF="${2:-}"; shift 2 ;;
+        --ascii)   shift ;;
         -h|--help) usage; exit 0 ;;
-        *) echo "❌ Unknown option: $1" >&2; usage >&2; exit 1 ;;
+        *) echo "$S_ERR Unknown option: $1" >&2; usage >&2; exit 1 ;;
     esac
 done
 
-echo "═══════════════════════════════════════════════════════════"
+echo "$RULE"
 echo "   Octofleet Linux Agent Installer"
-echo "═══════════════════════════════════════════════════════════"
+echo "$RULE"
 
 if [[ "$EUID" -ne 0 ]]; then
-    echo "❌ Please run as root (sudo)" >&2
+    echo "$S_ERR Please run as root (sudo)" >&2
     exit 1
 fi
 
 if [[ -z "$API_URL" || -z "$API_KEY" ]]; then
-    echo "❌ --api-url and --api-key are required." >&2
+    echo "$S_ERR --api-url and --api-key are required." >&2
     echo "" >&2
     usage >&2
     exit 1
@@ -81,9 +113,21 @@ for cmd in curl jq bc; do
     command -v "$cmd" >/dev/null 2>&1 || missing+=("$cmd")
 done
 if [[ ${#missing[@]} -gt 0 ]]; then
-    echo "📦 Installing dependencies: ${missing[*]}"
+    echo "$S_PKG Installing dependencies: ${missing[*]}"
     if command -v apt-get >/dev/null 2>&1; then
-        apt-get update -qq && apt-get install -y -qq "${missing[@]}"
+        # Without questions and without debconf's notes ("delaying package configuration", "unable to
+        # initialize frontend"): no debconf dialog, keep changed config files, needrestart only lists.
+        # apt's output goes to a file and is shown only when it fails.
+        apt_log="$(mktemp)"
+        if ! { apt-get update -qq && DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l \
+                apt-get install -y -qq -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold \
+                "${missing[@]}"; } >"$apt_log" 2>&1; then
+            tail -n 20 "$apt_log" >&2
+            rm -f "$apt_log"
+            echo "$S_ERR Installing ${missing[*]} failed (apt-get output above)." >&2
+            exit 1
+        fi
+        rm -f "$apt_log"
     elif command -v dnf >/dev/null 2>&1; then
         dnf install -y -q "${missing[@]}"
     elif command -v yum >/dev/null 2>&1; then
@@ -91,11 +135,11 @@ if [[ ${#missing[@]} -gt 0 ]]; then
     elif command -v pacman >/dev/null 2>&1; then
         # Not -Sy: new package databases with an old system is a partial upgrade, which breaks Arch
         pacman -S --needed --noconfirm "${missing[@]}" || {
-            echo "❌ Installing ${missing[*]} failed. Update the system first (sudo pacman -Syu), then run the installer again." >&2
+            echo "$S_ERR Installing ${missing[*]} failed. Update the system first (sudo pacman -Syu), then run the installer again." >&2
             exit 1
         }
     else
-        echo "❌ Please install: ${missing[*]}" >&2
+        echo "$S_ERR Please install: ${missing[*]}" >&2
         exit 1
     fi
 fi
@@ -110,7 +154,7 @@ TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
 if [[ -n "$SCRIPT_DIR" && -f "$SCRIPT_DIR/agent.sh" && -f "$SCRIPT_DIR/octofleet-agent.service" ]]; then
-    echo "📁 Using agent files from $SCRIPT_DIR"
+    echo "$S_DIR Using agent files from $SCRIPT_DIR"
     cp "$SCRIPT_DIR/agent.sh" "$SCRIPT_DIR/octofleet-agent.service" "$TMP_DIR/"
 elif release=$(curl -fsS --max-time 15 "$API_URL/api/v1/agent/releases/linux/latest" 2>/dev/null); then
     # The server offers an agent: from here on, any failure stops the install
@@ -118,7 +162,7 @@ elif release=$(curl -fsS --max-time 15 "$API_URL/api/v1/agent/releases/linux/lat
     server_files="$API_URL/api/v1/agent/releases/linux"
     for file in agent.sh octofleet-agent.service; do
         if ! curl -fsS --max-time 120 "$server_files/$file" -o "$TMP_DIR/$file"; then
-            echo "❌ Download of $file from the Octofleet server failed" >&2
+            echo "$S_ERR Download of $file from the Octofleet server failed" >&2
             exit 1
         fi
     done
@@ -127,19 +171,19 @@ elif release=$(curl -fsS --max-time 15 "$API_URL/api/v1/agent/releases/linux/lat
         expected=$(jq -r --arg key "${check#*:}" '.[$key] // empty' <<< "$release")
         actual=$(sha256sum "$TMP_DIR/$file" | cut -d' ' -f1)
         if [[ -z "$expected" || "$actual" != "$expected" ]]; then
-            echo "❌ SHA256 check of $file from the Octofleet server failed (expected: ${expected:-none}, got: $actual)" >&2
+            echo "$S_ERR SHA256 check of $file from the Octofleet server failed (expected: ${expected:-none}, got: $actual)" >&2
             exit 1
         fi
     done
-    echo "⬇️  Using agent v$(jq -r '.version' <<< "$release") from the Octofleet server"
+    echo "$S_DOWN Using agent v$(jq -r '.version' <<< "$release") from the Octofleet server"
 else
-    echo "⬇️  Downloading agent files from GitHub ($REF)..."
+    echo "$S_DOWN Downloading agent files from GitHub ($REF)..."
     curl -fsSL "$REPO_RAW/$REF/linux-agent/agent.sh" -o "$TMP_DIR/agent.sh"
     curl -fsSL "$REPO_RAW/$REF/linux-agent/octofleet-agent.service" -o "$TMP_DIR/octofleet-agent.service"
 fi
 bash -n "$TMP_DIR/agent.sh"
 
-echo "📝 Installing agent to $INSTALL_DIR..."
+echo "$S_NOTE Installing agent to $INSTALL_DIR..."
 install -d -m 700 "$INSTALL_DIR"
 # Remove the embedded Python agent installed by earlier versions of this script
 rm -rf "$INSTALL_DIR/venv" "$INSTALL_DIR/agent.py"
@@ -171,7 +215,7 @@ chmod 600 "$INSTALL_DIR/config.env"
 # checks it again at every start
 "$INSTALL_DIR/agent.sh" logrotate || true
 
-echo "⚙️  Installing systemd service..."
+echo "$S_GEAR Installing systemd service..."
 install -m 644 "$TMP_DIR/octofleet-agent.service" "$SERVICE_FILE"
 systemctl daemon-reload
 systemctl enable "$SERVICE_NAME" >/dev/null
@@ -179,9 +223,9 @@ systemctl restart "$SERVICE_NAME"
 
 sleep 2
 echo ""
-echo "═══════════════════════════════════════════════════════════"
-echo "   ✅ Octofleet Linux Agent installed ($("$INSTALL_DIR/agent.sh" version 2>/dev/null | tail -1))"
-echo "═══════════════════════════════════════════════════════════"
+echo "$RULE"
+echo "   $S_OK Octofleet Linux Agent installed ($("$INSTALL_DIR/agent.sh" version 2>/dev/null | tail -1))"
+echo "$RULE"
 echo ""
 systemctl --no-pager status "$SERVICE_NAME" | head -5 || true
 echo ""

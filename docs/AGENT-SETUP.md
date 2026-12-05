@@ -275,6 +275,8 @@ sudo bash ~/octofleet-install.sh --api-url https://octofleet.example.com --api-k
 
 The script installs `linux-agent/agent.sh` as a systemd service. Replace the example URL and key; do not put a real key in shared command logs.
 
+The installer's output is plain ASCII unless the terminal is UTF-8 (`--ascii` forces it), and it installs missing dependencies without debconf or needrestart questions. The agent installs packages the same way in patch and remediation jobs (`DEBIAN_FRONTEND=noninteractive`, `NEEDRESTART_MODE=l`, `--force-confdef --force-confold`, a 120 s wait for the dpkg lock).
+
 ### Configuration
 
 Create `/opt/octofleet-agent/config.env`:
