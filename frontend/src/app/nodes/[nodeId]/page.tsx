@@ -47,7 +47,7 @@ import { NodeVulnerabilities, useNodeVulnerabilitySummary } from "@/components/n
 import { formatDate, formatDateTime as formatDateTimeIntl, formatLocalDate, formatNumber } from "@/lib/format";
 import { copyText } from "@/lib/clipboard";
 import { EventSearch } from "@/components/events/event-search";
-import { toast } from "sonner";
+import { jobToast } from "@/lib/job-toast";
 
 type Translate = ReturnType<typeof useI18n>["t"];
 
@@ -670,10 +670,12 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
               onClick={async () => {
                 if (!node) return;
                 const result = await collectInventory(String(node.id));
-                if (result.status === "collected") toast.success(t("nodeDetail.collect.collected"));
-                else if (result.status === "failed") toast.error(t("nodeDetail.collect.failed"), { description: result.detail });
-                else if (result.status === "timeout") toast.warning(t("nodeDetail.collect.timeout"));
-                else toast.info(t("nodeDetail.collect.notRequested"));
+                // The popup names the node: it can outlive this page
+                const target = { nodeUuid: String(node.id), nodeName: node.hostname || undefined, jobId: result.jobId };
+                if (result.status === "collected") jobToast(t, "success", t("nodeDetail.collect.collected"), target);
+                else if (result.status === "failed") jobToast(t, "error", t("nodeDetail.collect.failed"), target, { description: result.detail });
+                else if (result.status === "timeout") jobToast(t, "warning", t("nodeDetail.collect.timeout"), target);
+                else jobToast(t, "info", t("nodeDetail.collect.notRequested"), target);
               }}
               disabled={refreshing || collecting || !node}
               title={t("nodeDetail.collect.hint")}
@@ -1155,7 +1157,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
               <AvailableUpdates updates={availableUpdates}
                 selected={selectedKbs} onSelectedChange={hasPermission("jobs:create") ? setSelectedKbs : undefined}
                 actions={hasPermission("jobs:create") ? (
-                  <UpdateActions os="windows" nodeUuid={node ? String(node.id) : undefined}
+                  <UpdateActions os="windows" nodeUuid={node ? String(node.id) : undefined} nodeName={node?.hostname || undefined}
                     updateCount={(availableUpdates ?? []).filter((u) => u.kb_id && !u.definition).length}
                     allIds={(availableUpdates ?? []).filter((u) => !u.definition).map((u) => u.kb_id).filter((kb): kb is string => !!kb)}
                     definitionCount={(availableUpdates ?? []).filter((u) => u.kb_id && u.definition).length}
@@ -1175,7 +1177,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
             {linuxUpdates ? (
             <Section title={t("nodes.updates.packageUpdates", { count: totalUpdatesCount })} icon={Download}
               action={hasPermission("jobs:create") ? (
-                  <UpdateActions os="linux" nodeUuid={node ? String(node.id) : undefined}
+                  <UpdateActions os="linux" nodeUuid={node ? String(node.id) : undefined} nodeName={node?.hostname || undefined}
                     updateCount={Math.max(0, totalUpdatesCount - phasedPackages.length)}
                     packageManager={linuxUpdates.packageManager} selected={selectedPackages}
                     allIds={installablePackages}
