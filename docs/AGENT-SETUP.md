@@ -305,6 +305,7 @@ LOG_LEVEL=info
 | `API_KEY` | API key for authentication | - | **Yes** |
 | `NODE_ID` | Override node identifier | hostname | No |
 | `PUSH_INTERVAL` | Full inventory push interval (seconds). The push after the start comes a random 0–60 s after it, the first scheduled one at a random 50–150 % of the interval, then every interval ±10 %, so nodes started together do not push together. Jobs and *Collect inventory* push immediately. Older installs have `1800` in `config.env`, which stays (also when `install.sh` runs again) | `3600` | No |
+| `LIVE_DATA_INTERVAL` | Live data (CPU, memory, processes, network) is sent this often (seconds). The server knows a new node only from its first inventory push: when live data gets a 404 before a push has worked, the agent pushes the inventory at once (not after the random 0-60 s) and sends live data after it; a 404 later (the node was deleted on the server) pauses live data until the next inventory push works | `5` | No |
 | `PUSH_RETRY_INTERVAL` | First retry of a failed inventory push (seconds), e.g. while the server is still starting after a reboot; doubles with every further failure up to `PUSH_INTERVAL`, plus 0–50 % random jitter so a large fleet does not retry in lockstep | `60` | No |
 | `LOG_DIR` | Folder of the [logs](#logs), one file per component | `/var/log/octofleet-agent` | No |
 | `LOG_LEVEL` | Level of all components: `debug`, `info`, `warn` or `error`. `debug` logs more, e.g. the server's raw answer to a rejected inventory push | `info` | No |
