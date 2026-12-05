@@ -79,6 +79,7 @@ function ImageModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const { t } = useI18n();
   const isEdit = !!image;
   const [form, setForm] = useState({
     name: image?.name || "",
@@ -97,7 +98,7 @@ function ImageModal({
   const handleSubmit = async () => {
     setError(null);
     if (!form.name || !form.display_name || !form.wim_path) {
-      setError("Name, Display Name, and Path are required");
+      setError(t("provisioningAdminPage.requiredFields"));
       return;
     }
 
@@ -117,7 +118,7 @@ function ImageModal({
       onSaved();
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save");
+      setError(err instanceof Error ? err.message : t("provisioningAdminPage.saveFailed"));
     } finally {
       setIsSubmitting(false);
     }
@@ -128,7 +129,7 @@ function ImageModal({
       <div className="bg-zinc-900 border border-zinc-700 rounded-xl w-full max-w-xl">
         <div className="p-4 border-b border-zinc-700 flex items-center justify-between">
           <h2 className="text-lg font-bold text-white">
-            {isEdit ? "Edit Image" : "Add New Image"}
+            {isEdit ? t("provisioningAdminPage.editImage") : t("provisioningAdminPage.addNewImage")}
           </h2>
           <button onClick={onClose} className="text-zinc-400 hover:text-white">
             <X className="h-5 w-5" />
@@ -144,23 +145,23 @@ function ImageModal({
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm text-zinc-400 mb-1">Name (ID) *</label>
+              <label className="block text-sm text-zinc-400 mb-1">{t("provisioningAdminPage.nameId")} *</label>
               <input
                 type="text"
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
                 disabled={isEdit}
-                placeholder="win2025-standard"
+                placeholder="win2025-standard" // i18n-ignore: example image ID
                 className="w-full bg-zinc-800 border border-zinc-600 rounded-lg px-3 py-2 text-white disabled:opacity-50"
               />
             </div>
             <div>
-              <label className="block text-sm text-zinc-400 mb-1">Display Name *</label>
+              <label className="block text-sm text-zinc-400 mb-1">{t("provisioningAdminPage.displayName")} *</label>
               <input
                 type="text"
                 value={form.display_name}
                 onChange={(e) => setForm({ ...form, display_name: e.target.value })}
-                placeholder="Windows Server 2025 Standard"
+                placeholder="Windows Server 2025 Standard" // i18n-ignore: example product name
                 className="w-full bg-zinc-800 border border-zinc-600 rounded-lg px-3 py-2 text-white"
               />
             </div>
@@ -168,33 +169,33 @@ function ImageModal({
 
           <div>
             <label className="block text-sm text-zinc-400 mb-1">
-              Path to WIM/Kernel *
-              <span className="text-zinc-500 ml-2">(relative to PXE server /srv/images)</span>
+              {t("provisioningAdminPage.wimPath")} *
+              <span className="text-zinc-500 ml-2">{t("provisioningAdminPage.wimPathHint", { path: "/srv/images" })}</span>
             </label>
             <input
               type="text"
               value={form.wim_path}
               onChange={(e) => setForm({ ...form, wim_path: e.target.value })}
-              placeholder="/images/win2025/install.wim"
+              placeholder="/images/win2025/install.wim" // i18n-ignore: example path
               className="w-full bg-zinc-800 border border-zinc-600 rounded-lg px-3 py-2 text-white font-mono text-sm"
             />
           </div>
 
           <div className="grid grid-cols-4 gap-4">
             <div>
-              <label className="block text-sm text-zinc-400 mb-1">OS Type</label>
+              <label className="block text-sm text-zinc-400 mb-1">{t("provisioningAdminPage.osType")}</label>
               <select
                 value={form.os_type || ""}
                 onChange={(e) => setForm({ ...form, os_type: e.target.value })}
                 className="w-full bg-zinc-800 border border-zinc-600 rounded-lg px-3 py-2 text-white"
               >
-                <option value="windows-server">Windows Server</option>
-                <option value="windows">Windows Client</option>
-                <option value="linux">Linux</option>
+                <option value="windows-server">Windows Server</option>{/* i18n-ignore: product name */}
+                <option value="windows">{t("provisioningAdminPage.osWindowsClient")}</option>
+                <option value="linux">Linux</option>{/* i18n-ignore: product name */}
               </select>
             </div>
             <div>
-              <label className="block text-sm text-zinc-400 mb-1">Version</label>
+              <label className="block text-sm text-zinc-400 mb-1">{t("provisioningAdminPage.version")}</label>
               <input
                 type="text"
                 value={form.os_version || ""}
@@ -204,17 +205,17 @@ function ImageModal({
               />
             </div>
             <div>
-              <label className="block text-sm text-zinc-400 mb-1">Edition</label>
+              <label className="block text-sm text-zinc-400 mb-1">{t("provisioningAdminPage.edition")}</label>
               <input
                 type="text"
                 value={form.edition || ""}
                 onChange={(e) => setForm({ ...form, edition: e.target.value })}
-                placeholder="Standard"
+                placeholder="Standard" // i18n-ignore: Windows edition name
                 className="w-full bg-zinc-800 border border-zinc-600 rounded-lg px-3 py-2 text-white"
               />
             </div>
             <div>
-              <label className="block text-sm text-zinc-400 mb-1">WIM Index</label>
+              <label className="block text-sm text-zinc-400 mb-1">{t("provisioningAdminPage.wimIndex")}</label>
               <input
                 type="number"
                 value={form.wim_index}
@@ -234,15 +235,15 @@ function ImageModal({
                 onChange={(e) => setForm({ ...form, is_active: e.target.checked })}
                 className="rounded"
               />
-              <span className="text-zinc-300">Active</span>
+              <span className="text-zinc-300">{t("common.active")}</span>
             </label>
             <select
               value={form.architecture}
               onChange={(e) => setForm({ ...form, architecture: e.target.value })}
               className="bg-zinc-800 border border-zinc-600 rounded-lg px-3 py-2 text-white text-sm"
             >
-              <option value="amd64">amd64 (x64)</option>
-              <option value="arm64">arm64</option>
+              <option value="amd64">amd64 (x64)</option>{/* i18n-ignore: CPU architecture */}
+              <option value="arm64">arm64</option>{/* i18n-ignore: CPU architecture */}
             </select>
           </div>
         </div>
@@ -252,7 +253,7 @@ function ImageModal({
             onClick={onClose}
             className="px-4 py-2 rounded-lg border border-zinc-600 text-zinc-300 hover:bg-zinc-800"
           >
-            Cancel
+            {t("common.cancel")}
           </button>
           <button
             onClick={handleSubmit}
@@ -260,7 +261,7 @@ function ImageModal({
             className="px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-medium flex items-center gap-2"
           >
             {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-            {isEdit ? "Update" : "Create"}
+            {isEdit ? t("provisioningAdminPage.update") : t("common.create")}
           </button>
         </div>
       </div>
@@ -316,7 +317,7 @@ export default function ProvisioningAdminPage() {
       setIsoPath(data.iso_path);
     } catch (err) {
       console.error(err);
-      alert("Failed to scan ISOs");
+      alert(t("provisioningAdminPage.scanFailed"));
     } finally {
       setIsoLoading(false);
     }
@@ -335,7 +336,7 @@ export default function ProvisioningAdminPage() {
       await loadData();
     } catch (err) {
       setSetupStatus({ ...setupStatus, [iso.path]: "error" });
-      alert(`Setup failed: ${err}`);
+      alert(t("provisioningAdminPage.setupFailed", { error: String(err) }));
     }
   };
 
@@ -354,7 +355,7 @@ export default function ProvisioningAdminPage() {
 
   const handleMountNfs = async () => {
     if (!newNfs.server_path || !newNfs.mount_target) {
-      alert("Server path and mount target are required");
+      alert(t("provisioningAdminPage.nfsRequired"));
       return;
     }
     try {
@@ -366,19 +367,19 @@ export default function ProvisioningAdminPage() {
       setNewNfs({ server_path: "", mount_target: mountBase, add_to_fstab: true });
       await loadNfsMounts();
     } catch (err) {
-      alert(`Mount failed: ${err}`);
+      alert(t("provisioningAdminPage.mountFailed", { error: String(err) }));
     }
   };
 
   const handleUnmountNfs = async (target: string) => {
-    if (!confirm(`Unmount ${target}?`)) return;
+    if (!confirm(t("provisioningAdminPage.unmountConfirm", { target }))) return;
     try {
       await fetchApi(`/provisioning/iso/nfs/unmount?target=${encodeURIComponent(target)}`, {
         method: "POST",
       });
       await loadNfsMounts();
     } catch (err) {
-      alert(`Unmount failed: ${err}`);
+      alert(t("provisioningAdminPage.unmountFailed", { error: String(err) }));
     }
   };
 
@@ -395,12 +396,12 @@ export default function ProvisioningAdminPage() {
   }, []);
 
   const handleDeleteImage = async (id: string, name: string) => {
-    if (!confirm(`Delete image "${name}"?`)) return;
+    if (!confirm(t("provisioningAdminPage.deleteConfirm", { name }))) return;
     try {
       await fetchApi(`/provisioning/images/${id}`, { method: "DELETE" });
       loadData();
     } catch (err) {
-      alert("Failed to delete");
+      alert(t("provisioningAdminPage.deleteFailed"));
     }
   };
 
@@ -414,13 +415,13 @@ export default function ProvisioningAdminPage() {
             className="text-zinc-400 hover:text-white flex items-center gap-1 text-sm mb-2"
           >
             <ChevronLeft className="h-4 w-4" />
-            Back to Provisioning
+            {t("provisioningAdminPage.backToProvisioning")}
           </Link>
           <h1 className="text-2xl font-bold flex items-center gap-3">
             <HardDrive className="h-6 w-6 text-amber-500" />
-            Provisioning Admin
+            {t("provisioningAdminPage.title")}
           </h1>
-          <p className="text-zinc-400 text-sm mt-1">Manage OS images and platform templates</p>
+          <p className="text-zinc-400 text-sm mt-1">{t("provisioningAdminPage.subtitle")}</p>
         </div>
 
         {/* Tabs */}
@@ -432,7 +433,7 @@ export default function ProvisioningAdminPage() {
             }`}
           >
             <Disc className="h-4 w-4 inline mr-2" />
-            ISO Files ({isos.length})
+            {t("provisioningAdminPage.tabIsos", { count: isos.length })}
           </button>
           <button
             onClick={() => setActiveTab("images")}
@@ -440,7 +441,7 @@ export default function ProvisioningAdminPage() {
               activeTab === "images" ? "bg-amber-600 text-white" : "bg-zinc-800 text-zinc-400"
             }`}
           >
-            OS Images ({images.length})
+            {t("provisioningAdminPage.tabImages", { count: images.length })}
           </button>
           <button
             onClick={() => setActiveTab("templates")}
@@ -448,7 +449,7 @@ export default function ProvisioningAdminPage() {
               activeTab === "templates" ? "bg-amber-600 text-white" : "bg-zinc-800 text-zinc-400"
             }`}
           >
-            Templates ({templates.length})
+            {t("provisioningAdminPage.tabTemplates", { count: templates.length })}
           </button>
           <button
             onClick={() => setActiveTab("nfs")}
@@ -457,7 +458,7 @@ export default function ProvisioningAdminPage() {
             }`}
           >
             <Network className="h-4 w-4 inline mr-2" />
-            NFS Shares
+            {t("provisioningAdminPage.tabNfs")}
           </button>
         </div>
 
@@ -472,7 +473,7 @@ export default function ProvisioningAdminPage() {
                   type="text"
                   value={isoPath}
                   onChange={(e) => setIsoPath(e.target.value)}
-                  placeholder="/mnt/isos"
+                  placeholder="/mnt/isos" // i18n-ignore: example path
                   className="flex-1 bg-zinc-800 border border-zinc-600 rounded-lg px-3 py-2 text-white font-mono"
                 />
                 <button
@@ -481,11 +482,11 @@ export default function ProvisioningAdminPage() {
                   className="flex items-center gap-2 px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-white"
                 >
                   {isoLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
-                  Scan
+                  {t("provisioningAdminPage.scan")}
                 </button>
               </div>
               <p className="text-xs text-zinc-500 mt-2">
-                ISOs should be on an NFS share mounted to this path. Detected ISOs will be shown below.
+                {t("provisioningAdminPage.isoHint")}
               </p>
             </div>
 
@@ -497,7 +498,7 @@ export default function ProvisioningAdminPage() {
             ) : isos.length === 0 ? (
               <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-8 text-center">
                 <Disc className="h-12 w-12 text-zinc-600 mx-auto mb-4" />
-                <p className="text-zinc-400">No ISO files found in {isoPath}</p>
+                <p className="text-zinc-400">{isoPath ? t("provisioningAdminPage.noIsos", { path: isoPath }) : t("provisioningAdminPage.noIsosDefault")}</p>
               </div>
             ) : (
               <div className="space-y-3">
@@ -522,10 +523,10 @@ export default function ProvisioningAdminPage() {
                     <div className="flex-1">
                       <div className="font-medium text-white">{iso.name}</div>
                       <div className="text-sm text-zinc-500">
-                        {iso.size_human} • {iso.detected_os || 'Unknown OS'}
+                        {iso.size_human} • {iso.detected_os || t("provisioningAdminPage.unknownOs")}
                         {iso.mounted && iso.mount_target && (
                           <span className="text-green-400 ml-2">
-                            → Mounted at {iso.mount_target}
+                            → {t("provisioningAdminPage.mountedAt", { path: iso.mount_target })}
                           </span>
                         )}
                       </div>
@@ -534,7 +535,7 @@ export default function ProvisioningAdminPage() {
                       {iso.mounted ? (
                         <span className="px-3 py-1 rounded-full bg-green-500/20 text-green-400 text-sm flex items-center gap-1">
                           <Check className="h-4 w-4" />
-                          Mounted
+                          {t("provisioningAdminPage.mounted")}
                         </span>
                       ) : (
                         <button
@@ -547,7 +548,7 @@ export default function ProvisioningAdminPage() {
                           ) : (
                             <Play className="h-4 w-4" />
                           )}
-                          Setup
+                          {t("provisioningAdminPage.setup")}
                         </button>
                       )}
                     </div>
@@ -567,7 +568,7 @@ export default function ProvisioningAdminPage() {
                 className="flex items-center gap-2 px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-white"
               >
                 <Plus className="h-4 w-4" />
-                Add Image
+                {t("provisioningAdminPage.addImage")}
               </button>
             </div>
 
@@ -585,12 +586,12 @@ export default function ProvisioningAdminPage() {
                 <table className="w-full">
                   <thead className="bg-zinc-800 text-zinc-400 text-sm">
                     <tr>
-                      <th className="text-left px-4 py-3">Image</th>
-                      <th className="text-left px-4 py-3">Path</th>
-                      <th className="text-left px-4 py-3">Type</th>
-                      <th className="text-left px-4 py-3">Index</th>
-                      <th className="text-left px-4 py-3">Status</th>
-                      <th className="text-right px-4 py-3">Actions</th>
+                      <th className="text-left px-4 py-3">{t("provisioningAdminPage.colImage")}</th>
+                      <th className="text-left px-4 py-3">{t("provisioningAdminPage.colPath")}</th>
+                      <th className="text-left px-4 py-3">{t("provisioningAdminPage.colType")}</th>
+                      <th className="text-left px-4 py-3">{t("provisioningAdminPage.colIndex")}</th>
+                      <th className="text-left px-4 py-3">{t("common.status")}</th>
+                      <th className="text-right px-4 py-3">{t("common.actions")}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-zinc-800">
@@ -628,7 +629,7 @@ export default function ProvisioningAdminPage() {
                               ? "bg-green-500/20 text-green-400" 
                               : "bg-zinc-700 text-zinc-400"
                           }`}>
-                            {img.is_active ? "Active" : "Inactive"}
+                            {img.is_active ? t("common.active") : t("common.inactive")}
                           </span>
                         </td>
                         <td className="px-4 py-3 text-right">
@@ -661,9 +662,9 @@ export default function ProvisioningAdminPage() {
               <table className="w-full">
                 <thead className="bg-zinc-800 text-zinc-400 text-sm">
                   <tr>
-                    <th className="text-left px-4 py-3">Platform</th>
-                    <th className="text-left px-4 py-3">Drivers</th>
-                    <th className="text-left px-4 py-3">Notes</th>
+                    <th className="text-left px-4 py-3">{t("provisioningAdminPage.colPlatform")}</th>
+                    <th className="text-left px-4 py-3">{t("provisioningAdminPage.colDrivers")}</th>
+                    <th className="text-left px-4 py-3">{t("provisioningAdminPage.colNotes")}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-800">
@@ -674,7 +675,7 @@ export default function ProvisioningAdminPage() {
                         <div className="text-xs text-zinc-500 font-mono">{tmpl.platform}</div>
                       </td>
                       <td className="px-4 py-3 text-sm text-zinc-400">
-                        {tmpl.drivers.length > 0 ? tmpl.drivers.join(", ") : "None"}
+                        {tmpl.drivers.length > 0 ? tmpl.drivers.join(", ") : t("common.none")}
                       </td>
                       <td className="px-4 py-3 text-sm text-zinc-500">{tmpl.notes || "-"}</td>
                     </tr>
@@ -690,14 +691,14 @@ export default function ProvisioningAdminPage() {
           <div className="space-y-4">
             <div className="flex justify-between items-center">
               <p className="text-zinc-400 text-sm">
-                Mount NFS shares from your network storage to access ISO files.
+                {t("provisioningAdminPage.nfsHint")}
               </p>
               <button
                 onClick={() => setShowNfsModal(true)}
                 className="flex items-center gap-2 px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-white"
               >
                 <Plus className="h-4 w-4" />
-                Add NFS Share
+                {t("provisioningAdminPage.addNfsShare")}
               </button>
             </div>
 
@@ -708,8 +709,8 @@ export default function ProvisioningAdminPage() {
             ) : nfsMounts.length === 0 ? (
               <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-8 text-center">
                 <Network className="h-12 w-12 text-zinc-600 mx-auto mb-4" />
-                <p className="text-zinc-400">No NFS shares mounted</p>
-                <p className="text-zinc-500 text-sm mt-1">Add a share to get started</p>
+                <p className="text-zinc-400">{t("provisioningAdminPage.noNfs")}</p>
+                <p className="text-zinc-500 text-sm mt-1">{t("provisioningAdminPage.noNfsHint")}</p>
               </div>
             ) : (
               <div className="space-y-3">
@@ -762,29 +763,29 @@ export default function ProvisioningAdminPage() {
           <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50">
             <div className="bg-zinc-900 border border-zinc-700 rounded-xl w-full max-w-md">
               <div className="p-4 border-b border-zinc-700 flex items-center justify-between">
-                <h2 className="text-lg font-bold text-white">Add NFS Share</h2>
+                <h2 className="text-lg font-bold text-white">{t("provisioningAdminPage.addNfsShare")}</h2>
                 <button onClick={() => setShowNfsModal(false)} className="text-zinc-400 hover:text-white">
                   <X className="h-5 w-5" />
                 </button>
               </div>
               <div className="p-4 space-y-4">
                 <div>
-                  <label className="block text-sm text-zinc-400 mb-1">NFS Server:Path *</label>
+                  <label className="block text-sm text-zinc-400 mb-1">{t("provisioningAdminPage.nfsServerPath")} *</label>
                   <input
                     type="text"
                     value={newNfs.server_path}
                     onChange={(e) => setNewNfs({ ...newNfs, server_path: e.target.value })}
-                    placeholder="192.168.0.24:/mnt/user/isos"
+                    placeholder="nas.example.net:/exports/isos" // i18n-ignore: example NFS path
                     className="w-full bg-zinc-800 border border-zinc-600 rounded-lg px-3 py-2 text-white font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block text-sm text-zinc-400 mb-1">Mount Target *</label>
+                  <label className="block text-sm text-zinc-400 mb-1">{t("provisioningAdminPage.mountTarget")} *</label>
                   <input
                     type="text"
                     value={newNfs.mount_target}
                     onChange={(e) => setNewNfs({ ...newNfs, mount_target: e.target.value })}
-                    placeholder="/mnt/isos"
+                    placeholder="/mnt/isos" // i18n-ignore: example path
                     className="w-full bg-zinc-800 border border-zinc-600 rounded-lg px-3 py-2 text-white font-mono"
                   />
                 </div>
@@ -795,7 +796,7 @@ export default function ProvisioningAdminPage() {
                     onChange={(e) => setNewNfs({ ...newNfs, add_to_fstab: e.target.checked })}
                     className="rounded"
                   />
-                  <span className="text-zinc-300">Add to /etc/fstab (persistent across reboots)</span>
+                  <span className="text-zinc-300">{t("provisioningAdminPage.addToFstab", { file: "/etc/fstab" })}</span>
                 </label>
               </div>
               <div className="p-4 border-t border-zinc-700 flex justify-end gap-3">
@@ -803,13 +804,13 @@ export default function ProvisioningAdminPage() {
                   onClick={() => setShowNfsModal(false)}
                   className="px-4 py-2 rounded-lg border border-zinc-600 text-zinc-300 hover:bg-zinc-800"
                 >
-                  Cancel
+                  {t("common.cancel")}
                 </button>
                 <button
                   onClick={handleMountNfs}
                   className="px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-medium"
                 >
-                  Mount
+                  {t("provisioningAdminPage.mount")}
                 </button>
               </div>
             </div>
