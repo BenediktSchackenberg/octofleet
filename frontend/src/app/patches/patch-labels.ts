@@ -8,3 +8,8 @@ export function codeLabel(t: (key: string) => string, group: string, code: strin
   const text = t(key);
   return text === key ? code : text;
 }
+
+/** An OS name from the server; "Unknown" is the server's placeholder for a node without one (patch_explorer.py). */
+export function osLabel(t: (key: string) => string, osName: string | null | undefined): string {
+  return !osName || osName === "Unknown" ? t("common.unknown") : osName;
+}

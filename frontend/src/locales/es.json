@@ -1614,7 +1614,8 @@
     "securityMonitoring": "Supervisión de seguridad",
     "maintenanceWindows": "Ventanas de mantenimiento",
     "securitySettings": "Ajustes de seguridad",
-    "vulnerabilityMappings": "Asignaciones de vulnerabilidades"
+    "vulnerabilityMappings": "Asignaciones de vulnerabilidades",
+    "patchDeployments": "Despliegues de parches"
   },
   "palette": {
     "categories": {

@@ -15,7 +15,7 @@ import { chartTooltip } from "@/lib/chart-theme";
 import { formatDate, formatDateTime, formatLocalDate } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
 import { isKblessKey } from "@/lib/update-tables";
-import { codeLabel } from "../patch-labels";
+import { codeLabel, osLabel } from "../patch-labels";
 
 // ─── Types ───────────────────────────────────────────────────────────
 
@@ -290,8 +290,20 @@ export default function PatchExplorerPage() {
   }, []);
 
   const fetchStats = useCallback(async () => {
-    const data = await apiClient.get<StatsData>('/patches/explorer/stats');
-    if (data) setStats(data);
+    // The server sends total_updates and only critical/important as fields; moderate and low come from by_severity.
+    const data = await apiClient.get<{ totalNodes?: number; totalUpdates?: number; critical?: number; important?: number; bySeverity?: Record<string, number> }>(
+      '/patches/explorer/stats', { camelCase: true });
+    if (data) {
+      const by = data.bySeverity ?? {};
+      setStats({
+        totalNodes: data.totalNodes ?? 0,
+        totalUpdates: data.totalUpdates ?? 0,
+        critical: data.critical ?? by.critical ?? 0,
+        important: data.important ?? by.important ?? 0,
+        moderate: by.moderate ?? 0,
+        low: by.low ?? 0,
+      });
+    }
   }, []);
 
   useEffect(() => { fetchTree(); fetchStats(); }, [fetchTree, fetchStats]);
@@ -803,7 +815,7 @@ export default function PatchExplorerPage() {
                       {isExpanded ? <ChevronDown className="w-4 h-4 text-zinc-500" /> : <ChevronRight className="w-4 h-4 text-zinc-500" />}
                       <TriCheckbox state={groupCheck} onChange={() => toggleChecked(groupIds)} disabled={groupIds.length === 0} />
                       <OsIcon osName={group.osName} />
-                      <span className="text-sm text-zinc-200 flex-1 truncate">{group.osName}</span>
+                      <span className="text-sm text-zinc-200 flex-1 truncate">{osLabel(t, group.osName)}</span>
                       <span className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 font-medium">{group.nodeCount}</span>
                       <StatusDot status={group.status} />
                     </button>
@@ -1287,7 +1299,7 @@ function GroupDetail({ group, nodes, onSelectNode }: { group: OsGroup; nodes: No
           <OsIcon osName={group.osName} />
         </div>
         <div>
-          <h2 className="text-lg font-semibold text-zinc-100">{group.osName}</h2>
+          <h2 className="text-lg font-semibold text-zinc-100">{osLabel(t, group.osName)}</h2>
           <div className="flex items-center gap-3 text-xs text-zinc-500">
             <span>{t("patchExplorer.nodesCount", { count: group.nodeCount })}</span>
             <span>{t("patchExplorer.updatesCount", { count: group.totalUpdates })}</span>
@@ -1361,7 +1373,7 @@ function NodeDetail({ node, software, deployingIds, onSelectSoftware }: { node: 
         <div className="flex-1">
           <h2 className="text-lg font-semibold text-zinc-100 font-mono">{node.hostname}</h2>
           <div className="flex items-center gap-3 text-xs text-zinc-500">
-            <span>{node.osName}</span>
+            <span>{osLabel(t, node.osName)}</span>
             <span className={`flex items-center gap-1 ${node.isOnline ? 'text-green-400' : 'text-red-400'}`}>
               {node.isOnline ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
               {node.isOnline ? t("common.online") : t("common.offline")}
@@ -1513,7 +1525,7 @@ function UpdateGroupDetail({ updateGroup: ug, onSelectNode, onDeployAll }: { upd
               <span className="text-sm font-mono text-zinc-200 truncate">{un.hostname}</span>
               {un.isOnline ? <Wifi className="w-3 h-3 text-green-500 ml-auto" /> : <WifiOff className="w-3 h-3 text-red-500 ml-auto" />}
             </div>
-            <div className="text-xs text-zinc-500 truncate">{un.osName}</div>
+            <div className="text-xs text-zinc-500 truncate">{osLabel(t, un.osName)}</div>
             <div className="text-xs text-zinc-400 font-mono mt-1">
               {un.installedVersion} <ArrowRight className="w-3 h-3 inline text-emerald-500" /> {un.availableVersion}
             </div>
@@ -1541,7 +1553,7 @@ function UpdateNodeDetail({ updateGroup: ug, updateNode: un }: { updateGroup: Up
         <div>
           <h2 className="text-lg font-semibold text-zinc-100 font-mono">{un.hostname}</h2>
           <div className="flex items-center gap-3 text-xs text-zinc-500">
-            <span>{un.osName}</span>
+            <span>{osLabel(t, un.osName)}</span>
             <span className={`flex items-center gap-1 ${un.isOnline ? 'text-green-400' : 'text-red-400'}`}>
               {un.isOnline ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
               {un.isOnline ? t("common.online") : t("common.offline")}

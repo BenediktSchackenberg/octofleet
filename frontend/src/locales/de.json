@@ -1614,7 +1614,8 @@
     "securityMonitoring": "Sicherheitsüberwachung",
     "maintenanceWindows": "Wartungsfenster",
     "securitySettings": "Sicherheitseinstellungen",
-    "vulnerabilityMappings": "Schwachstellenzuordnungen"
+    "vulnerabilityMappings": "Schwachstellenzuordnungen",
+    "patchDeployments": "Patch-Deployments"
   },
   "palette": {
     "categories": {

@@ -1614,7 +1614,8 @@
     "securityMonitoring": "Security monitoring",
     "maintenanceWindows": "Maintenance windows",
     "securitySettings": "Security settings",
-    "vulnerabilityMappings": "Vulnerability mappings"
+    "vulnerabilityMappings": "Vulnerability mappings",
+    "patchDeployments": "Patch deployments"
   },
   "palette": {
     "categories": {
