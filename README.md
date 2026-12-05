@@ -29,6 +29,14 @@ Octofleet brings the work of running a fleet into one place: see what is install
 
 ## What changed recently
 
+The [v0.9.5 server release](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.9.5) brings nine more contributions from [@sabieler](https://github.com/sabieler):
+
+- **Linux agent:** live data waits for the first inventory push, the installer stays readable in non-UTF-8 terminals, and package installs do not stop for prompts. Screen viewing is now clearly unavailable on Linux instead of opening a session that cannot deliver frames. The server ships Linux agent `0.5.3-linux`.
+- **Patches:** an approval or exclusion can be withdrawn. Withdrawing approval stops installations still waiting for the agent, while installations already running finish. The UI shows the impact before confirming.
+- **Language:** patch, package, repository, report, performance and administration pages now follow the selected language more consistently. The remaining translation backlog is still tracked in [#188](https://github.com/BenediktSchackenberg/octofleet/issues/188).
+
+This release updates the server and Linux agent. The signed Windows agent ZIP and MSI remain at [v0.9.4](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.9.4).
+
 The [v0.9.4 release](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.9.4) brings together 19 contributions from [@sabieler](https://github.com/sabieler), plus integration fixes:
 
 - **Remote screen and shell:** sessions are cleaned up when they end, timeout and disconnects reach the browser, and the Windows helper starts in the right desktop session.
@@ -74,7 +82,7 @@ docker compose logs backend | grep "One-time admin password"
 
 Open **Nodes → Add Device** (or **Settings → Add Device**) in the web UI. Choose Windows or Linux and copy the command generated for *your* server. It includes the server address and agent key; treat it as a secret. The Windows command installs the service, and the Linux installer sets up a systemd service.
 
-For managed Windows deployments, download the signed MSI from the [latest release](https://github.com/BenediktSchackenberg/octofleet/releases/latest) and pass `SERVER_URL` and `API_KEY` to `msiexec`. MSI installations are upgraded through your deployment tool; the agent does not replace an installed MSI itself. See the [agent guide](docs/AGENT-SETUP.md) and [MSI deployment guide](installer/README.md).
+For managed Windows deployments, download the signed MSI from the [Windows agent v0.9.4 release](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.9.4) and pass `SERVER_URL` and `API_KEY` to `msiexec`. MSI installations are upgraded through your deployment tool; the agent does not replace an installed MSI itself. See the [agent guide](docs/AGENT-SETUP.md) and [MSI deployment guide](installer/README.md).
 
 ## How it fits together
 
@@ -94,8 +102,8 @@ The web UI, API and database run in Docker Compose. Windows and Linux agents rep
 
 | Package | Use |
 | --- | --- |
-| [Windows agent ZIP](https://github.com/BenediktSchackenberg/octofleet/releases/latest) | Installer-script deployments and server-first agent updates. |
-| [Windows agent MSI](https://github.com/BenediktSchackenberg/octofleet/releases/latest) | GPO, Intune and ConfigMgr deployments. |
+| [Windows agent ZIP](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.9.4) | Installer-script deployments and server-first agent updates. |
+| [Windows agent MSI](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.9.4) | GPO, Intune and ConfigMgr deployments. |
 | [Server bundle](https://github.com/BenediktSchackenberg/octofleet/releases/latest) | Offline Linux/amd64 Docker images and Compose overrides. |
 | [Linux agent](linux-agent/README.md) | systemd-based agent, installed from the repository or the Octofleet server. |
 
