@@ -14,6 +14,12 @@ import client_ip
 from auth import require_permission
 from dependencies import API_KEY, _active_access_token, get_pool, require_scope, verify_api_key
 from node_ref import agent_id as node_agent_id
+from node_ref import find_node
+from remote_capabilities import (
+    SCREEN_UNSUPPORTED_DETAIL,
+    SCREEN_UNSUPPORTED_REASON,
+    screen_supported,
+)
 from screen_session import ScreenSessionState, screen_session_manager
 from shell_session import ShellSessionState, shell_session_manager
 
@@ -176,9 +182,17 @@ async def start_screen_session(
     """
     Start a screen viewing session for a node.
     
-    The session enters PENDING state until the agent connects.
+    The session enters PENDING state until the agent connects. A node whose agent cannot capture the
+    screen (the Linux agent) gets 409 with reason "linux_agent" instead of a session nobody serves.
     """
-    node_id = await _agent_id_or_404(node_id)
+    async with get_pool().acquire() as conn:
+        row = await find_node(conn, node_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Node not found")
+    if not screen_supported(row["os_name"], row["agent_version"]):
+        raise HTTPException(status_code=409, detail={"reason": SCREEN_UNSUPPORTED_REASON,
+                                                     "message": SCREEN_UNSUPPORTED_DETAIL})
+    node_id = row["node_id"]
     try:
         session = await screen_session_manager.create_session(
             node_id=node_id.upper(),
