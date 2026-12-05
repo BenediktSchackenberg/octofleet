@@ -10,7 +10,6 @@
     owns its files: self-update is off, a new version comes as a new MSI.
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
-     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
      xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
 
   <Package Name="Octofleet Agent"
@@ -72,12 +71,10 @@
 
     <CustomActionRef Id="WriteConfigFile" />
 
-    <!-- Setup dialog for a double-click (full UI): WixUI_Minimal (welcome, license, progress, maintenance)
-         and, before the welcome page, ServerDlg asking for the server URL, the agent key and a display
-         name. Silent and basic installs (/qn, /qb - GPO, Intune, ConfigMgr) show no dialog and take the
-         properties as before; a full-UI install that passes SERVER_URL and API_KEY skips ServerDlg too. -->
-    <ui:WixUI Id="WixUI_Minimal" />
-    <UIRef Id="OctofleetServerDialog" />
+    <!-- Setup dialog for a double-click (full UI): OctofleetUI below - welcome, license, ServerDlg (server URL and
+         agent key, on a first install only), ready to install, progress, and the maintenance pages. Silent and basic
+         installs (/qn, /qb - GPO, Intune, ConfigMgr) show no dialog and take the properties as before. -->
+    <UIRef Id="OctofleetUI" />
     <WixVariable Id="WixUILicenseRtf" Value="License.rtf" />
 
   </Package>
@@ -164,9 +161,51 @@
   </Fragment>
 
   <Fragment>
-    <UI Id="OctofleetServerDialog">
-      <!-- Shown on a first install only: not for maintenance (Installed), an upgrade (WIX_UPGRADE_DETECTED: the
-           installed agent's configuration stays), a found configuration, or when both values were passed -->
+    <!-- WixUI_InstallDir of WiX 5.0.2 with ServerDlg in place of the folder page (the agent's folder is fixed):
+         Welcome -> License -> ServerDlg -> VerifyReady (Install). Back works on every page, so a typo in the URL or
+         key can be fixed before installing. ServerDlg is asked on a first install only (OCTO_ASK_SERVER, set once
+         before the first page, so filling in the page does not change the way back): not for maintenance
+         (Installed), an upgrade (WIX_UPGRADE_DETECTED: the installed agent's configuration stays), a found
+         configuration (EXISTING_CONFIG), or when both values were passed. -->
+    <SetProperty Id="OCTO_ASK_SERVER" Value="1" After="AppSearch" Sequence="ui"
+                 Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED AND NOT EXISTING_CONFIG AND NOT (SERVER_URL AND API_KEY)" />
+
+    <UI Id="OctofleetUI">
+      <TextStyle Id="WixUI_Font_Normal" FaceName="Tahoma" Size="8" />
+      <TextStyle Id="WixUI_Font_Bigger" FaceName="Tahoma" Size="12" />
+      <TextStyle Id="WixUI_Font_Title" FaceName="Tahoma" Size="9" Bold="yes" />
+      <Property Id="DefaultUIFont" Value="WixUI_Font_Normal" />
+      <Property Id="ARPNOMODIFY" Value="1" />
+
+      <DialogRef Id="ErrorDlg" />
+      <DialogRef Id="FatalError" />
+      <DialogRef Id="FilesInUse" />
+      <DialogRef Id="MsiRMFilesInUse" />
+      <DialogRef Id="PrepareDlg" />
+      <DialogRef Id="ProgressDlg" />
+      <DialogRef Id="ResumeDlg" />
+      <DialogRef Id="UserExit" />
+
+      <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999" />
+
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="LicenseAgreementDlg" Condition="NOT Installed" />
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Condition="Installed AND PATCH" />
+
+      <Publish Dialog="LicenseAgreementDlg" Control="Print" Event="DoAction" Value="WixUIPrintEula_X64" />
+      <Publish Dialog="LicenseAgreementDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" />
+      <Publish Dialog="LicenseAgreementDlg" Control="Next" Event="NewDialog" Value="ServerDlg" Condition="LicenseAccepted = &quot;1&quot; AND OCTO_ASK_SERVER" />
+      <Publish Dialog="LicenseAgreementDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Condition="LicenseAccepted = &quot;1&quot; AND NOT OCTO_ASK_SERVER" />
+
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="ServerDlg" Order="1" Condition="NOT Installed AND OCTO_ASK_SERVER" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="LicenseAgreementDlg" Order="1" Condition="NOT Installed AND NOT OCTO_ASK_SERVER" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg" Order="2" Condition="Installed AND NOT PATCH" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="2" Condition="Installed AND PATCH" />
+
+      <Publish Dialog="MaintenanceWelcomeDlg" Control="Next" Event="NewDialog" Value="MaintenanceTypeDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="RepairButton" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="RemoveButton" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="Back" Event="NewDialog" Value="MaintenanceWelcomeDlg" />
+
       <Dialog Id="ServerDlg" Width="370" Height="270" Title="[ProductName] Setup">
         <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="WixUI_Bmp_Banner" />
         <Control Id="Title" Type="Text" X="15" Y="6" Width="290" Height="15" Transparent="yes" NoPrefix="yes"
@@ -179,16 +218,17 @@
         <Control Id="UrlEdit" Type="Edit" X="20" Y="68" Width="330" Height="18" Property="SERVER_URL" Text="{1024}" />
         <Control Id="KeyLabel" Type="Text" X="20" Y="94" Width="330" Height="10" Text="&amp;Agent key:" />
         <Control Id="KeyEdit" Type="Edit" X="20" Y="106" Width="330" Height="18" Property="API_KEY" Password="yes" Text="{512}" />
-        <Control Id="NameLabel" Type="Text" X="20" Y="132" Width="330" Height="10" Text="&amp;Display name (optional; default: the computer name):" />
-        <Control Id="NameEdit" Type="Edit" X="20" Y="144" Width="330" Height="18" Property="DISPLAY_NAME" Text="{128}" />
-        <Control Id="Hint" Type="Text" X="20" Y="176" Width="330" Height="40" NoPrefix="yes"
-                 Text="The agent connects to the server when the installation ends. For many computers, deploy the MSI silently with SERVER_URL and API_KEY on the command line (see the installer documentation); no dialog is shown then." />
+        <Control Id="Hint" Type="Text" X="20" Y="138" Width="330" Height="50" NoPrefix="yes"
+                 Text="The agent connects to the server when the installation ends and appears under Nodes with the computer name. For many computers, deploy the MSI silently with SERVER_URL and API_KEY on the command line (see the installer documentation); no dialog is shown then." />
 
         <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)">
+          <Publish Event="NewDialog" Value="LicenseAgreementDlg" />
+        </Control>
         <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)">
           <Publish Event="SpawnDialog" Value="ServerInvalidDlg"
                    Condition="NOT SERVER_URL OR NOT API_KEY OR NOT (SERVER_URL ~&lt;&lt; &quot;http://&quot; OR SERVER_URL ~&lt;&lt; &quot;https://&quot;)" />
-          <Publish Event="EndDialog" Value="Return"
+          <Publish Event="NewDialog" Value="VerifyReadyDlg"
                    Condition="SERVER_URL AND API_KEY AND (SERVER_URL ~&lt;&lt; &quot;http://&quot; OR SERVER_URL ~&lt;&lt; &quot;https://&quot;)" />
         </Control>
         <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
@@ -203,12 +243,9 @@
           <Publish Event="EndDialog" Value="Return" />
         </Control>
       </Dialog>
-
-      <InstallUISequence>
-        <Show Dialog="ServerDlg" Before="WelcomeEulaDlg"
-              Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED AND NOT EXISTING_CONFIG AND NOT (SERVER_URL AND API_KEY)" />
-      </InstallUISequence>
     </UI>
+
+    <UIRef Id="WixUI_Common" />
   </Fragment>
 
 </Wix>

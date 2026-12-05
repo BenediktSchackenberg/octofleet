@@ -122,25 +122,40 @@ internal static class Program
             var wxs = System.Xml.Linq.XDocument.Load(System.IO.Path.Combine(installerDir, "Package.wxs"));
             System.Xml.Linq.XElement Find(string local, string id) =>
                 wxs.Descendants().FirstOrDefault(e => e.Name.LocalName == local && (string)e.Attribute("Id") == id);
-            Assert(wxs.Descendants().Any(e => e.Name.LocalName == "WixUI" && (string)e.Attribute("Id") == "WixUI_Minimal"),
-                "the MSI uses WixUI_Minimal");
-            var show = wxs.Descendants().FirstOrDefault(e => e.Name.LocalName == "Show" && (string)e.Attribute("Dialog") == "ServerDlg");
-            var condition = (string)show?.Attribute("Condition") ?? "";
-            Assert(show != null && condition.Contains("NOT Installed") && condition.Contains("NOT WIX_UPGRADE_DETECTED")
+            Assert(wxs.Descendants().Any(e => e.Name.LocalName == "UIRef" && (string)e.Attribute("Id") == "OctofleetUI")
+                && Find("UI", "OctofleetUI") != null, "the MSI uses its own UI set OctofleetUI");
+            var ask = wxs.Descendants().FirstOrDefault(e => e.Name.LocalName == "SetProperty" && (string)e.Attribute("Id") == "OCTO_ASK_SERVER");
+            var condition = (string)ask?.Attribute("Condition") ?? "";
+            Assert(ask != null && condition.Contains("NOT Installed") && condition.Contains("NOT WIX_UPGRADE_DETECTED")
                 && condition.Contains("NOT EXISTING_CONFIG") && condition.Contains("NOT (SERVER_URL AND API_KEY)"),
                 "ServerDlg only on a first install without an existing config and without both properties");
-            Assert(show != null && show.Parent?.Name.LocalName == "InstallUISequence",
-                "ServerDlg is in the UI sequence only (not shown by /qn or /qb installs)");
+            Assert(ask != null && (string)ask.Attribute("Sequence") == "ui",
+                "OCTO_ASK_SERVER is set in the UI sequence only (no dialog for /qn or /qb installs)");
+            System.Xml.Linq.XElement Pub(string dialog, string control, string value) =>
+                wxs.Descendants().FirstOrDefault(e => e.Name.LocalName == "Publish" && (string)e.Attribute("Dialog") == dialog
+                    && (string)e.Attribute("Control") == control && (string)e.Attribute("Value") == value);
+            var toServer = Pub("LicenseAgreementDlg", "Next", "ServerDlg");
+            Assert(toServer != null && ((string)toServer.Attribute("Condition") ?? "").Contains("LicenseAccepted")
+                && ((string)toServer.Attribute("Condition") ?? "").Contains("OCTO_ASK_SERVER"),
+                "the license page comes first and leads to ServerDlg once accepted");
+            Assert(Pub("VerifyReadyDlg", "Back", "ServerDlg") != null, "Back on the ready page returns to ServerDlg");
+            var serverBack = wxs.Descendants().FirstOrDefault(e => e.Name.LocalName == "Control" && (string)e.Attribute("Id") == "Back"
+                && e.Parent != null && (string)e.Parent.Attribute("Id") == "ServerDlg");
+            Assert(serverBack?.Elements().Any(e => (string)e.Attribute("Value") == "LicenseAgreementDlg") == true,
+                "Back on ServerDlg returns to the license page (a typo can be fixed)");
             var keyEdit = wxs.Descendants().FirstOrDefault(e => e.Name.LocalName == "Control" && (string)e.Attribute("Property") == "API_KEY");
             Assert(keyEdit != null && (string)keyEdit.Attribute("Password") == "yes", "the agent key field shows no characters");
             var apiKey = Find("Property", "API_KEY");
             Assert(apiKey != null && (string)apiKey.Attribute("Hidden") == "yes" && (string)apiKey.Attribute("Secure") == "yes",
                 "API_KEY stays hidden (not logged) and secure");
-            foreach (var name in new[] { "SERVER_URL", "API_KEY", "DISPLAY_NAME" })
+            foreach (var name in new[] { "SERVER_URL", "API_KEY" })
                 Assert(wxs.Descendants().Any(e => e.Name.LocalName == "Control" && (string)e.Attribute("Property") == name), $"the dialog sets {name}");
+            // DISPLAY_NAME does not change the name in the console (the server shows the computer name): not offered in the dialog
+            Assert(!wxs.Descendants().Any(e => e.Name.LocalName == "Control" && (string)e.Attribute("Property") == "DISPLAY_NAME"),
+                "the dialog has no display name field");
             var next = wxs.Descendants().FirstOrDefault(e => e.Name.LocalName == "Control" && (string)e.Attribute("Id") == "Next"
                 && e.Parent != null && (string)e.Parent.Attribute("Id") == "ServerDlg");
-            var leave = next?.Elements().FirstOrDefault(e => (string)e.Attribute("Event") == "EndDialog");
+            var leave = next?.Elements().FirstOrDefault(e => (string)e.Attribute("Event") == "NewDialog" && (string)e.Attribute("Value") == "VerifyReadyDlg");
             Assert(leave != null && ((string)leave.Attribute("Condition") ?? "").Contains("~<< \"http://\""),
                 "Next continues only with a server URL starting with http:// or https:// and a key");
             Assert(System.IO.File.Exists(System.IO.Path.Combine(installerDir, "License.rtf")), "the license page has installer/License.rtf");

@@ -8,7 +8,7 @@ Requirements: Windows 10/11 or Windows Server 2016 and later, 64-bit. The instal
 
 ## Double-click install
 
-A double-click (full UI) on a computer without the agent shows a setup page before the welcome and license pages: **Server URL** and **Agent key** (both from *Add Device* in the console) and an optional **Display name**. *Next* checks that the URL starts with `http://` or `https://` and that a key was entered; then the license page and *Install*. The values go through the same properties and custom action as a silent install. The page is not shown:
+A double-click (full UI) on a computer without the agent shows the welcome page, the license, a setup page for the **Server URL** and the **Agent key** (both from *Add Device* in the console), and *Install*. *Next* on the setup page checks that the URL starts with `http://` or `https://` and that a key was entered; *Back* works on every page. The node appears under *Nodes* with the computer name. The values go through the same properties and custom action as a silent install. The page is not shown:
 
 - for silent and basic installs (`/qn`, `/qb` - GPO, Intune, ConfigMgr): they never run the setup dialogs, so nothing changes for them and no property became required;
 - when `SERVER_URL` and `API_KEY` are passed on the command line;
@@ -30,7 +30,7 @@ msiexec /i OctofleetAgent-v0.9.4.msi SERVER_URL=https://octofleet.example.com AP
 |---|---|---|
 | `SERVER_URL` | on the first install | Octofleet server URL as in *Add Device* (e.g. `https://octofleet.example.com` or `http://192.168.0.5:8080`) → `InventoryApiUrl` |
 | `API_KEY` | on the first install | Agent key from *Add Device* → `InventoryApiKey`. Hidden: `/l*v` logs `**********` instead of the key |
-| `DISPLAY_NAME` | no | Node name shown in the console (default: computer name) |
+| `DISPLAY_NAME` | no | Name the agent reports to the old gateway and shows in its own console window (default: computer name). It does **not** rename the node in the Octofleet console, which shows the computer name |
 | `PUSH_INTERVAL` | no | Minutes between scheduled inventory pushes (default: 60, spread over the interval) |
 | `SCREEN_HELPER` | no | `0` leaves out the screen helper (no remote screen view on this computer). Installed by default; the agent starts it in the signed-in user's session for each screen session, and it ends with the session. An upgrade keeps the choice of the installed version |
 
