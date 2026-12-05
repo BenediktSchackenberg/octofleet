@@ -52,15 +52,23 @@ To obtain a JWT token, use the login endpoint. API keys are configured via envir
 | PUT | `/api/v1/users/{user_id}` | JWT | Update user |
 | POST | `/api/v1/users/{user_id}/password` | JWT (`users:write`) | Reset a user's password (`new_password`, `must_change_password`); revokes the user's sessions |
 | DELETE | `/api/v1/users/{user_id}` | JWT | Delete user |
-| POST | `/api/v1/users/{user_id}/roles/{role_name}` | API Key | Assign role to user |
-| DELETE | `/api/v1/users/{user_id}/roles/{role_name}` | API Key | Remove role from user |
-| GET | `/api/v1/roles` | API Key | List roles |
-| POST | `/api/v1/roles` | API Key | Create role |
-| DELETE | `/api/v1/roles/{role_id}` | API Key | Delete role |
+| POST | `/api/v1/users/{user_id}/roles/{role_name}` | JWT (`users:write`) | Assign role to user (only a role whose permissions the caller has) |
+| DELETE | `/api/v1/users/{user_id}/roles/{role_name}` | JWT (`users:write`) | Remove role from user |
+| GET | `/api/v1/roles` | JWT (`users:read`) | List roles |
+| POST | `/api/v1/roles` | JWT (`roles:write`) | Create role: `name` 1-50 characters, not a built-in name (403), not taken (409); only permissions the caller has |
+| GET | `/api/v1/roles/{role_id}` | JWT (`users:read`) | One role with its user count |
+| PUT | `/api/v1/roles/{role_id}` | JWT (`roles:write`) | Change a custom role (`name`, `description`, `permissions`); a taken name is 409; ends the sessions of the role's users |
+| DELETE | `/api/v1/roles/{role_id}` | JWT (`roles:write`) | Delete role |
+| GET | `/api/v1/roles/{role_id}/users` | JWT (`users:read`) | The users who have the role |
+| POST | `/api/v1/roles/{role_id}/scopes` | JWT (`roles:write`) | Group-scoped role assignment - not available yet: 501 (no schema creates the table, no route enforces a scope) |
+| DELETE | `/api/v1/roles/{role_id}/scopes/{scope_id}` | JWT (`roles:write`) | Remove a group-scoped assignment - 501, see above |
+| GET | `/api/v1/users/{user_id}/scopes` | JWT (`users:read`) | Group-scoped assignments of a user - an empty list while they are not available |
 | GET | `/api/v1/api-keys` | API Key | List API keys |
 | POST | `/api/v1/api-keys` | API Key | Create API key |
 | DELETE | `/api/v1/api-keys/{key_id}` | API Key | Soft-delete API key |
 | DELETE | `/api/v1/api-keys/{key_id}/permanent` | API Key | Permanently delete API key |
+
+Role and user routes answer 400 for an id that is not a UUID and 404 for an unknown one.
 
 ### Nodes
 

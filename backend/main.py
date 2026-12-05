@@ -173,9 +173,11 @@ from dependencies import (
     get_db,
     not_found,
     parse_datetime,
+    parse_uuid,
     require_permission_or_query,
     sanitize_for_postgres,
     set_db_pool,
+    valid_role_name,
     verify_api_key,
 )
 
@@ -1794,11 +1796,12 @@ async def assign_role(
     user: CurrentUser = Depends(require_user_permission("users:write"))
 ):
     """Assign role to user"""
+    user_uuid = parse_uuid(user_id, "user_id")
     async with db_pool.acquire() as conn, conn.transaction():
         role = await conn.fetchrow("SELECT id, permissions FROM roles WHERE name = $1 FOR UPDATE", role_name)
         if not role:
             raise not_found("Role", role_name)
-        await assert_manageable_user(conn, UUID(user_id), user)
+        await assert_manageable_user(conn, user_uuid, user)
         role_permissions = get_permissions_for_roles(
             [role_name], {role_name: list(role["permissions"])} if role["permissions"] else None
         )
@@ -1809,12 +1812,12 @@ async def assign_role(
             """INSERT INTO user_roles (user_id, role_id, assigned_by)
                VALUES ($1, $2, $3)
                ON CONFLICT DO NOTHING""",
-            UUID(user_id),
+            user_uuid,
             role["id"],
             UUID(user.id) if user.id != "system" else None
         )
         if assigned == "INSERT 0 1":
-            await revoke_user_sessions(conn, UUID(user_id))
+            await revoke_user_sessions(conn, user_uuid)
         return {"status": "role assigned"}
 
 
@@ -1825,19 +1828,20 @@ async def remove_role(
     user: CurrentUser = Depends(require_user_permission("users:write"))
 ):
     """Remove role from user"""
+    user_uuid = parse_uuid(user_id, "user_id")
     async with db_pool.acquire() as conn, conn.transaction():
         role = await conn.fetchrow("SELECT id FROM roles WHERE name = $1 FOR UPDATE", role_name)
         if not role:
             raise not_found("Role", role_name)
-        await assert_manageable_user(conn, UUID(user_id), user)
+        await assert_manageable_user(conn, user_uuid, user)
         
         removed = await conn.execute(
             "DELETE FROM user_roles WHERE user_id = $1 AND role_id = $2",
-            UUID(user_id),
+            user_uuid,
             role["id"]
         )
         if removed == "DELETE 1":
-            await revoke_user_sessions(conn, UUID(user_id))
+            await revoke_user_sessions(conn, user_uuid)
         return {"status": "role removed"}
 
 
@@ -1871,14 +1875,17 @@ async def create_role(
     user: CurrentUser = Depends(require_user_permission("roles:write"))
 ):
     """Create custom role"""
-    if data.name in ROLE_PERMISSIONS or not all(user.has_permission(p) for p in data.permissions):
+    name = valid_role_name(data.name)
+    if name in ROLE_PERMISSIONS or not all(user.has_permission(p) for p in data.permissions):
         raise HTTPException(status_code=403, detail="Cannot create a role with greater permissions")
     async with db_pool.acquire() as conn:
+        if await conn.fetchval("SELECT 1 FROM roles WHERE name = $1", name):
+            raise HTTPException(status_code=409, detail="A role with this name exists")
         role = await conn.fetchrow(
             """INSERT INTO roles (name, description, permissions, is_system)
                VALUES ($1, $2, $3, false)
                RETURNING id, name, description, permissions, is_system, created_at""",
-            data.name,
+            name,
             data.description,
             data.permissions
         )
@@ -1898,10 +1905,11 @@ async def delete_role(
     user: CurrentUser = Depends(require_user_permission("roles:write"))
 ):
     """Delete custom role (not system roles)"""
+    role_uuid = parse_uuid(role_id, "role_id")
     async with db_pool.acquire() as conn, conn.transaction():
         role = await conn.fetchrow(
             "SELECT name, permissions, is_system FROM roles WHERE id = $1 FOR UPDATE",
-            UUID(role_id)
+            role_uuid
         )
         if not role:
             raise not_found("Role", role_id)
@@ -1913,8 +1921,8 @@ async def delete_role(
         if not all(user.has_permission(permission) for permission in role_permissions):
             raise HTTPException(status_code=403, detail="Cannot delete a role with greater permissions")
         
-        await revoke_role_sessions(conn, UUID(role_id))
-        await conn.execute("DELETE FROM roles WHERE id = $1", UUID(role_id))
+        await revoke_role_sessions(conn, role_uuid)
+        await conn.execute("DELETE FROM roles WHERE id = $1", role_uuid)
         return {"status": "deleted"}
 
 

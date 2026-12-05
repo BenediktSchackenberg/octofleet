@@ -21,7 +21,7 @@ from auth import (
     require_user_permission,
     verify_password,
 )
-from dependencies import get_db, not_found
+from dependencies import get_db, not_found, parse_uuid
 from password_policy import (
     load_policy,
     password_expired,
@@ -263,10 +263,11 @@ async def reset_user_password(user_id: UUID, data: ResetPasswordRequest,
 @users_router.put("/{user_id}")
 async def update_user(user_id: str, data: UserUpdate, user: CurrentUser = Depends(require_user_permission("users:write")), db: asyncpg.Pool = Depends(get_db)):
     """Update user"""
+    user_uuid = parse_uuid(user_id, "user_id")
     async with db.acquire() as conn:
-        await assert_manageable_user(conn, UUID(user_id), user)
+        await assert_manageable_user(conn, user_uuid, user)
         updates = []
-        params = [UUID(user_id)]
+        params = [user_uuid]
         param_idx = 2
         if data.email is not None:
             updates.append(f"email = ${param_idx}"); params.append(data.email); param_idx += 1
@@ -283,10 +284,11 @@ async def update_user(user_id: str, data: UserUpdate, user: CurrentUser = Depend
 @users_router.delete("/{user_id}")
 async def delete_user(user_id: str, user: CurrentUser = Depends(require_user_permission("users:write")), db: asyncpg.Pool = Depends(get_db)):
     """Delete user"""
-    if user_id == user.id: raise HTTPException(status_code=400, detail="Cannot delete yourself")
+    user_uuid = parse_uuid(user_id, "user_id")
+    if str(user_uuid) == user.id: raise HTTPException(status_code=400, detail="Cannot delete yourself")
     async with db.acquire() as conn:
-        await assert_manageable_user(conn, UUID(user_id), user)
-        await conn.execute("DELETE FROM users WHERE id = $1", UUID(user_id))
+        await assert_manageable_user(conn, user_uuid, user)
+        await conn.execute("DELETE FROM users WHERE id = $1", user_uuid)
         return {"status": "deleted"}
 
 

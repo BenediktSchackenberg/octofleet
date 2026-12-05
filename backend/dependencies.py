@@ -70,6 +70,27 @@ def bad_request(message: str, field: str = None) -> APIError:
     )
 
 
+def parse_uuid(value, field: str) -> UUID:
+    """A path or body id as UUID; 400 (not a server error) when it is not one."""
+    if isinstance(value, UUID):
+        return value
+    try:
+        return UUID(str(value))
+    except (TypeError, ValueError, AttributeError):
+        raise bad_request(f"Invalid {field}", field)
+
+
+ROLE_NAME_MAX = 50  # roles.name is varchar(50)
+
+
+def valid_role_name(name: str) -> str:
+    """A role name to store: trimmed, not empty, at most 50 characters (400 otherwise)."""
+    name = (name or "").strip()
+    if not name or len(name) > ROLE_NAME_MAX:
+        raise bad_request(f"A role name needs 1 to {ROLE_NAME_MAX} characters", "name")
+    return name
+
+
 def conflict(message: str, resource: str = None) -> APIError:
     """Create a 409 Conflict error"""
     return APIError(
