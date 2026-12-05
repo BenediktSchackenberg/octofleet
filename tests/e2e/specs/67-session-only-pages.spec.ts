@@ -22,6 +22,7 @@ function expectSessionOnly(requests: Request[], path: string) {
 test('repository: upload and delete a file with the session only', async ({ page, request }) => {
   const requests = recordApiRequests(page);
   const name = `e2e-repo-${Date.now()}.ps1`;
+  await page.addInitScript(() => localStorage.setItem('locale', 'en'));
   await page.goto('/repo', { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: /Upload/ }).click();
   await page.locator('input[name="file"]').setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from('Write-Output "hi"\n') });

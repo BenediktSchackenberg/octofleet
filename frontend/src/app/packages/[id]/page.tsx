@@ -6,8 +6,10 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import { LoadingSpinner } from "@/components/ui-components";
 import { FavoriteButton } from "@/components/FavoriteButton";
-import { formatDate } from "@/lib/format";
+import { formatDate, formatNumber } from "@/lib/format";
 import { useAuth } from "@/lib/auth-context";
+import { useI18n } from "@/lib/i18n-context";
+import { PACKAGE_CATEGORIES, categoryLabel } from "@/lib/package-categories";
 
 
 
@@ -53,15 +55,28 @@ interface Package {
   versions: PackageVersion[];
 }
 
-const ruleTypeLabels: Record<string, string> = {
-  msi: "📦 MSI Product Code",
-  registry: "📋 Registry Key",
-  file: "📄 Datei",
-  service: "⚙️ Windows Service",
-  script: "📝 PowerShell Script",
+/** Icons of the detection rule types; the names are packageDetail.ruleTypes.<type>. */
+const ruleTypeIcons: Record<string, string> = {
+  msi: "📦",
+  registry: "📋",
+  file: "📄",
+  service: "⚙️",
+  script: "📝",
+};
+
+const categoryIcons: Record<string, string> = {
+  browser: "🌐",
+  runtime: "⚙️",
+  utility: "🔧",
+  security: "🔒",
+  office: "📄",
+  communication: "💬",
+  development: "💻",
+  media: "🎬",
 };
 
 function EditPackageDialog({ pkg, onClose, onUpdated }: { pkg: Package; onClose: () => void; onUpdated: () => void }) {
+  const { t } = useI18n();
   const [displayName, setDisplayName] = useState(pkg.displayName);
   const [vendor, setVendor] = useState(pkg.vendor || "");
   const [description, setDescription] = useState(pkg.description || "");
@@ -85,13 +100,13 @@ function EditPackageDialog({ pkg, onClose, onUpdated }: { pkg: Package; onClose:
         }, { showErrorToast: false });
 
       if (!data) {
-        throw new Error((data as any)?.detail || "Failed to update package");
+        throw new Error((data as any)?.detail || t("packageDetail.updatePackageFailed"));
       }
 
       onUpdated();
       onClose();
     } catch (err: any) {
-      setError(err instanceof Error ? err.message : "Unknown error");
+      setError(err instanceof Error ? err.message : t("packagesPage.unknownError"));
     } finally {
       setLoading(false);
     }
@@ -100,7 +115,7 @@ function EditPackageDialog({ pkg, onClose, onUpdated }: { pkg: Package; onClose:
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
       <div className="w-full max-w-lg rounded-lg bg-zinc-800 p-6">
-        <h2 className="mb-4 text-xl font-bold text-white">✏️ Paket bearbeiten</h2>
+        <h2 className="mb-4 text-xl font-bold text-white">✏️ {t("packageDetail.editPackage")}</h2>
 
         {error && (
           <div className="mb-4 rounded bg-red-500/20 p-3 text-red-400 text-sm">{error}</div>
@@ -108,7 +123,7 @@ function EditPackageDialog({ pkg, onClose, onUpdated }: { pkg: Package; onClose:
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-sm text-zinc-400">Anzeigename *</label>
+            <label className="block text-sm text-zinc-400">{t("packagesPage.displayName")} *</label>
             <input
               type="text"
               value={displayName}
@@ -120,7 +135,7 @@ function EditPackageDialog({ pkg, onClose, onUpdated }: { pkg: Package; onClose:
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm text-zinc-400">Hersteller</label>
+              <label className="block text-sm text-zinc-400">{t("packagesPage.vendor")}</label>
               <input
                 type="text"
                 value={vendor}
@@ -129,38 +144,33 @@ function EditPackageDialog({ pkg, onClose, onUpdated }: { pkg: Package; onClose:
               />
             </div>
             <div>
-              <label className="block text-sm text-zinc-400">Kategorie</label>
+              <label className="block text-sm text-zinc-400">{t("packagesPage.category")}</label>
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
                 className="mt-1 w-full rounded bg-zinc-700 px-3 py-2 text-white"
               >
-                <option value="">-- Auswählen --</option>
-                <option value="browser">🌐 Browser</option>
-                <option value="runtime">⚙️ Runtime</option>
-                <option value="utility">🔧 Utility</option>
-                <option value="security">🔒 Security</option>
-                <option value="office">📄 Office</option>
-                <option value="communication">💬 Communication</option>
-                <option value="development">💻 Development</option>
-                <option value="media">🎬 Media</option>
+                <option value="">{t("packagesPage.selectCategory")}</option>
+                {PACKAGE_CATEGORIES.map((c) => (
+                  <option key={c} value={c}>{`${categoryIcons[c]} ${t(`packagesPage.categoryNames.${c}`)}`}</option>
+                ))}
               </select>
             </div>
           </div>
 
           <div>
-            <label className="block text-sm text-zinc-400">Homepage URL</label>
+            <label className="block text-sm text-zinc-400">{t("packageDetail.homepageUrl")}</label>
             <input
               type="url"
               value={homepageUrl}
               onChange={(e) => setHomepageUrl(e.target.value)}
-              placeholder="https://..."
+              placeholder="https://..." /* i18n-ignore: URL example */
               className="mt-1 w-full rounded bg-zinc-700 px-3 py-2 text-white"
             />
           </div>
 
           <div>
-            <label className="block text-sm text-zinc-400">Beschreibung</label>
+            <label className="block text-sm text-zinc-400">{t("common.description")}</label>
             <textarea
               value={description}
               onChange={(e) => setDescription(e.target.value)}
@@ -171,14 +181,14 @@ function EditPackageDialog({ pkg, onClose, onUpdated }: { pkg: Package; onClose:
 
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" onClick={onClose} className="rounded bg-zinc-600 px-4 py-2 text-white hover:bg-zinc-500">
-              Abbrechen
+              {t("common.cancel")}
             </button>
             <button
               type="submit"
               disabled={loading || !displayName}
               className="rounded bg-blue-600 px-4 py-2 text-white hover:bg-blue-500 disabled:opacity-50"
             >
-              {loading ? "Speichere..." : "Speichern"}
+              {loading ? t("packageDetail.saving") : t("common.save")}
             </button>
           </div>
         </form>
@@ -188,6 +198,7 @@ function EditPackageDialog({ pkg, onClose, onUpdated }: { pkg: Package; onClose:
 }
 
 function EditVersionDialog({ packageId, version, onClose, onUpdated }: { packageId: string; version: PackageVersion; onClose: () => void; onUpdated: () => void }) {
+  const { t } = useI18n();
   const [installCommand, setInstallCommand] = useState(version.installCommand || "");
   const [uninstallCommand, setUninstallCommand] = useState("");
   const [silentInstall, setSilentInstall] = useState(version.silentInstall);
@@ -213,13 +224,13 @@ function EditVersionDialog({ packageId, version, onClose, onUpdated }: { package
         }, { showErrorToast: false });
 
       if (!data) {
-        throw new Error((data as any)?.detail || "Failed to update version");
+        throw new Error((data as any)?.detail || t("packageDetail.updateVersionFailed"));
       }
 
       onUpdated();
       onClose();
     } catch (err: any) {
-      setError(err instanceof Error ? err.message : "Unknown error");
+      setError(err instanceof Error ? err.message : t("packagesPage.unknownError"));
     } finally {
       setLoading(false);
     }
@@ -228,7 +239,7 @@ function EditVersionDialog({ packageId, version, onClose, onUpdated }: { package
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
       <div className="w-full max-w-lg rounded-lg bg-zinc-800 p-6">
-        <h2 className="mb-4 text-xl font-bold text-white">✏️ Version {version.version} bearbeiten</h2>
+        <h2 className="mb-4 text-xl font-bold text-white">✏️ {t("packageDetail.editVersion", { version: version.version })}</h2>
 
         {error && (
           <div className="mb-4 rounded bg-red-500/20 p-3 text-red-400 text-sm">{error}</div>
@@ -236,24 +247,24 @@ function EditVersionDialog({ packageId, version, onClose, onUpdated }: { package
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-sm text-zinc-400">Install Command</label>
+            <label className="block text-sm text-zinc-400">{t("packages.installCommand")}</label>
             <input
               type="text"
               value={installCommand}
               onChange={(e) => setInstallCommand(e.target.value)}
-              placeholder="{file} /S oder msiexec /i {file} /qn"
+              placeholder={t("packageDetail.installCommandPlaceholder")}
               className="mt-1 w-full rounded bg-zinc-700 px-3 py-2 text-white font-mono text-sm"
             />
-            <p className="mt-1 text-xs text-zinc-500">{"{file}"} wird durch den Pfad zur Datei ersetzt</p>
+            <p className="mt-1 text-xs text-zinc-500">{t("packageDetail.fileHint")}</p>
           </div>
 
           <div>
-            <label className="block text-sm text-zinc-400">Uninstall Command</label>
+            <label className="block text-sm text-zinc-400">{t("packages.uninstallCommand")}</label>
             <input
               type="text"
               value={uninstallCommand}
               onChange={(e) => setUninstallCommand(e.target.value)}
-              placeholder="msiexec /x {productCode} /qn"
+              placeholder="msiexec /x {productCode} /qn" /* i18n-ignore: command example */
               className="mt-1 w-full rounded bg-zinc-700 px-3 py-2 text-white font-mono text-sm"
             />
           </div>
@@ -266,7 +277,7 @@ function EditVersionDialog({ packageId, version, onClose, onUpdated }: { package
                 onChange={(e) => setSilentInstall(e.target.checked)}
                 className="rounded"
               />
-              🔇 Silent Install
+              🔇 {t("packageDetail.silentInstall")}
             </label>
             <label className="flex items-center gap-2 text-sm text-zinc-300">
               <input
@@ -275,7 +286,7 @@ function EditVersionDialog({ packageId, version, onClose, onUpdated }: { package
                 onChange={(e) => setRequiresAdmin(e.target.checked)}
                 className="rounded"
               />
-              🔐 Requires Admin
+              🔐 {t("packageDetail.requiresAdmin")}
             </label>
             <label className="flex items-center gap-2 text-sm text-zinc-300">
               <input
@@ -284,31 +295,31 @@ function EditVersionDialog({ packageId, version, onClose, onUpdated }: { package
                 onChange={(e) => setRequiresReboot(e.target.checked)}
                 className="rounded"
               />
-              🔄 Requires Reboot
+              🔄 {t("packageDetail.requiresReboot")}
             </label>
           </div>
 
           <div>
-            <label className="block text-sm text-zinc-400">Release Notes</label>
+            <label className="block text-sm text-zinc-400">{t("packageDetail.releaseNotes")}</label>
             <textarea
               value={releaseNotes}
               onChange={(e) => setReleaseNotes(e.target.value)}
               rows={3}
-              placeholder="Was ist neu in dieser Version..."
+              placeholder={t("packageDetail.releaseNotesPlaceholder")}
               className="mt-1 w-full rounded bg-zinc-700 px-3 py-2 text-white"
             />
           </div>
 
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" onClick={onClose} className="rounded bg-zinc-600 px-4 py-2 text-white hover:bg-zinc-500">
-              Abbrechen
+              {t("common.cancel")}
             </button>
             <button
               type="submit"
               disabled={loading}
               className="rounded bg-blue-600 px-4 py-2 text-white hover:bg-blue-500 disabled:opacity-50"
             >
-              {loading ? "Speichere..." : "Speichern"}
+              {loading ? t("packageDetail.saving") : t("common.save")}
             </button>
           </div>
         </form>
@@ -318,6 +329,7 @@ function EditVersionDialog({ packageId, version, onClose, onUpdated }: { package
 }
 
 function AddVersionDialog({ packageId, onClose, onCreated }: { packageId: string; onClose: () => void; onCreated: () => void }) {
+  const { t } = useI18n();
   const [version, setVersion] = useState("");
   const [filename, setFilename] = useState("");
   const [downloadUrl, setDownloadUrl] = useState("");
@@ -342,7 +354,7 @@ function AddVersionDialog({ packageId, onClose, onCreated }: { packageId: string
         }, { showErrorToast: false });
 
       if (!data) {
-        throw new Error((data as any)?.detail || "Failed to add version");
+        throw new Error((data as any)?.detail || t("packageDetail.addVersionFailed"));
       }
 
       onCreated();
@@ -357,7 +369,7 @@ function AddVersionDialog({ packageId, onClose, onCreated }: { packageId: string
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
       <div className="w-full max-w-lg rounded-lg bg-zinc-800 p-6">
-        <h2 className="mb-4 text-xl font-bold text-white">📦 Version hinzufügen</h2>
+        <h2 className="mb-4 text-xl font-bold text-white">📦 {t("packageDetail.addVersion")}</h2>
 
         {error && (
           <div className="mb-4 rounded bg-red-500/20 p-3 text-red-400 text-sm">{error}</div>
@@ -366,23 +378,23 @@ function AddVersionDialog({ packageId, onClose, onCreated }: { packageId: string
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm text-zinc-400">Version *</label>
+              <label className="block text-sm text-zinc-400">{t("packages.version")} *</label>
               <input
                 type="text"
                 value={version}
                 onChange={(e) => setVersion(e.target.value)}
-                placeholder="z.B. 25.01"
+                placeholder={t("packageDetail.versionPlaceholder")}
                 className="mt-1 w-full rounded bg-zinc-700 px-3 py-2 text-white"
                 required
               />
             </div>
             <div>
-              <label className="block text-sm text-zinc-400">Dateiname *</label>
+              <label className="block text-sm text-zinc-400">{t("packageDetail.filename")} *</label>
               <input
                 type="text"
                 value={filename}
                 onChange={(e) => setFilename(e.target.value)}
-                placeholder="z.B. 7z2501-x64.msi"
+                placeholder={t("packageDetail.filenamePlaceholder")}
                 className="mt-1 w-full rounded bg-zinc-700 px-3 py-2 text-white font-mono text-sm"
                 required
               />
@@ -390,37 +402,37 @@ function AddVersionDialog({ packageId, onClose, onCreated }: { packageId: string
           </div>
 
           <div>
-            <label className="block text-sm text-zinc-400">Download URL *</label>
+            <label className="block text-sm text-zinc-400">{t("packages.downloadUrl")} *</label>
             <input
               type="url"
               value={downloadUrl}
               onChange={(e) => setDownloadUrl(e.target.value)}
-              placeholder="https://www.7-zip.org/a/7z2501-x64.msi"
+              placeholder="https://downloads.example.com/app-25.01-x64.msi" /* i18n-ignore: URL example */
               className="mt-1 w-full rounded bg-zinc-700 px-3 py-2 text-white font-mono text-sm"
               required
             />
-            <p className="mt-1 text-xs text-zinc-500">Der Agent lädt die Datei von dieser URL herunter</p>
+            <p className="mt-1 text-xs text-zinc-500">{t("packageDetail.downloadHint")}</p>
           </div>
 
           <div>
-            <label className="block text-sm text-zinc-400">Install Command</label>
+            <label className="block text-sm text-zinc-400">{t("packages.installCommand")}</label>
             <input
               type="text"
               value={installCommand}
               onChange={(e) => setInstallCommand(e.target.value)}
-              placeholder="z.B. msiexec /i {file} /qn"
+              placeholder={t("packageDetail.installCommandExample")}
               className="mt-1 w-full rounded bg-zinc-700 px-3 py-2 text-white font-mono text-sm"
             />
-            <p className="mt-1 text-xs text-zinc-500">{"{file}"} wird durch den Pfad zur Datei ersetzt. Leer = automatisch (MSI/EXE)</p>
+            <p className="mt-1 text-xs text-zinc-500">{t("packageDetail.fileHintAuto")}</p>
           </div>
 
           <div>
-            <label className="block text-sm text-zinc-400">SHA256 Hash</label>
+            <label className="block text-sm text-zinc-400">{t("packageDetail.sha256Hash")}</label>
             <input
               type="text"
               value={sha256Hash}
               onChange={(e) => setSha256Hash(e.target.value)}
-              placeholder="Optional: Hash für Verifikation"
+              placeholder={t("packageDetail.sha256Placeholder")}
               className="mt-1 w-full rounded bg-zinc-700 px-3 py-2 text-white font-mono text-xs"
             />
           </div>
@@ -431,14 +443,14 @@ function AddVersionDialog({ packageId, onClose, onCreated }: { packageId: string
               onClick={onClose}
               className="rounded bg-zinc-600 px-4 py-2 text-white hover:bg-zinc-500"
             >
-              Abbrechen
+              {t("common.cancel")}
             </button>
             <button
               type="submit"
               disabled={loading || !version || !filename}
               className="rounded bg-green-600 px-4 py-2 text-white hover:bg-green-500 disabled:opacity-50"
             >
-              {loading ? "Speichere..." : "Version hinzufügen"}
+              {loading ? t("packageDetail.saving") : t("packageDetail.addVersion")}
             </button>
           </div>
         </form>
@@ -448,6 +460,7 @@ function AddVersionDialog({ packageId, onClose, onCreated }: { packageId: string
 }
 
 function AddRuleDialog({ packageId, versionId, onClose, onCreated }: { packageId: string; versionId: string; onClose: () => void; onCreated: () => void }) {
+  const { t } = useI18n();
   const [ruleType, setRuleType] = useState("msi");
   const [config, setConfig] = useState<Record<string, any>>({});
   const [loading, setLoading] = useState(false);
@@ -473,11 +486,11 @@ function AddRuleDialog({ packageId, versionId, onClose, onCreated }: { packageId
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
       <div className="w-full max-w-lg rounded-lg bg-zinc-800 p-6">
-        <h2 className="mb-4 text-xl font-bold text-white">🔍 Detection Rule hinzufügen</h2>
+        <h2 className="mb-4 text-xl font-bold text-white">🔍 {t("packageDetail.addDetectionRule")}</h2>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-sm text-zinc-400">Regel-Typ</label>
+            <label className="block text-sm text-zinc-400">{t("packageDetail.ruleType")}</label>
             <select
               value={ruleType}
               onChange={(e) => {
@@ -486,21 +499,21 @@ function AddRuleDialog({ packageId, versionId, onClose, onCreated }: { packageId
               }}
               className="mt-1 w-full rounded bg-zinc-700 px-3 py-2 text-white"
             >
-              <option value="msi">📦 MSI Product Code</option>
-              <option value="registry">📋 Registry Key</option>
-              <option value="file">📄 Datei existiert / Version</option>
-              <option value="service">⚙️ Windows Service</option>
+              <option value="msi">{`${ruleTypeIcons.msi} ${t("packageDetail.ruleTypes.msi")}`}</option>
+              <option value="registry">{`${ruleTypeIcons.registry} ${t("packageDetail.ruleTypes.registry")}`}</option>
+              <option value="file">{`${ruleTypeIcons.file} ${t("packageDetail.ruleTypes.fileOption")}`}</option>
+              <option value="service">{`${ruleTypeIcons.service} ${t("packageDetail.ruleTypes.service")}`}</option>
             </select>
           </div>
 
           {ruleType === "msi" && (
             <div>
-              <label className="block text-sm text-zinc-400">MSI Product Code (GUID)</label>
+              <label className="block text-sm text-zinc-400">{t("packageDetail.productCode")}</label>
               <input
                 type="text"
                 value={config.productCode || ""}
                 onChange={(e) => setConfig({ productCode: e.target.value })}
-                placeholder="{xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}"
+                placeholder="{xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}" /* i18n-ignore: GUID format */
                 className="mt-1 w-full rounded bg-zinc-700 px-3 py-2 text-white font-mono"
               />
             </div>
@@ -509,28 +522,28 @@ function AddRuleDialog({ packageId, versionId, onClose, onCreated }: { packageId
           {ruleType === "registry" && (
             <>
               <div>
-                <label className="block text-sm text-zinc-400">Registry Path</label>
+                <label className="block text-sm text-zinc-400">{t("packageDetail.registryPath")}</label>
                 <input
                   type="text"
                   value={config.path || ""}
                   onChange={(e) => setConfig({ ...config, path: e.target.value })}
-                  placeholder="HKLM\SOFTWARE\Microsoft\..."
+                  placeholder="HKLM\SOFTWARE\Vendor\..." /* i18n-ignore: registry path example */
                   className="mt-1 w-full rounded bg-zinc-700 px-3 py-2 text-white font-mono text-sm"
                 />
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm text-zinc-400">Value Name</label>
+                  <label className="block text-sm text-zinc-400">{t("packageDetail.valueName")}</label>
                   <input
                     type="text"
                     value={config.valueName || ""}
                     onChange={(e) => setConfig({ ...config, valueName: e.target.value })}
-                    placeholder="Version"
+                    placeholder="Version" /* i18n-ignore: registry value name example */
                     className="mt-1 w-full rounded bg-zinc-700 px-3 py-2 text-white"
                   />
                 </div>
                 <div>
-                  <label className="block text-sm text-zinc-400">Erwarteter Wert</label>
+                  <label className="block text-sm text-zinc-400">{t("packageDetail.expectedValue")}</label>
                   <input
                     type="text"
                     value={config.value || ""}
@@ -546,17 +559,17 @@ function AddRuleDialog({ packageId, versionId, onClose, onCreated }: { packageId
           {ruleType === "file" && (
             <>
               <div>
-                <label className="block text-sm text-zinc-400">Dateipfad</label>
+                <label className="block text-sm text-zinc-400">{t("packageDetail.filePath")}</label>
                 <input
                   type="text"
                   value={config.path || ""}
                   onChange={(e) => setConfig({ ...config, path: e.target.value })}
-                  placeholder="C:\Program Files\App\app.exe"
+                  placeholder="C:\Program Files\App\app.exe" /* i18n-ignore: file path example */
                   className="mt-1 w-full rounded bg-zinc-700 px-3 py-2 text-white font-mono text-sm"
                 />
               </div>
               <div>
-                <label className="block text-sm text-zinc-400">Min. Version (optional)</label>
+                <label className="block text-sm text-zinc-400">{t("packageDetail.minVersion")}</label>
                 <input
                   type="text"
                   value={config.minVersion || ""}
@@ -570,12 +583,12 @@ function AddRuleDialog({ packageId, versionId, onClose, onCreated }: { packageId
 
           {ruleType === "service" && (
             <div>
-              <label className="block text-sm text-zinc-400">Service Name</label>
+              <label className="block text-sm text-zinc-400">{t("packageDetail.serviceName")}</label>
               <input
                 type="text"
                 value={config.serviceName || ""}
                 onChange={(e) => setConfig({ serviceName: e.target.value })}
-                placeholder="wuauserv"
+                placeholder="wuauserv" /* i18n-ignore: Windows service name example */
                 className="mt-1 w-full rounded bg-zinc-700 px-3 py-2 text-white font-mono"
               />
             </div>
@@ -583,10 +596,10 @@ function AddRuleDialog({ packageId, versionId, onClose, onCreated }: { packageId
 
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" onClick={onClose} className="rounded bg-zinc-600 px-4 py-2 text-white hover:bg-zinc-500">
-              Abbrechen
+              {t("common.cancel")}
             </button>
             <button type="submit" disabled={loading} className="rounded bg-blue-600 px-4 py-2 text-white hover:bg-blue-500 disabled:opacity-50">
-              {loading ? "Speichere..." : "Regel hinzufügen"}
+              {loading ? t("packageDetail.saving") : t("packageDetail.addRule")}
             </button>
           </div>
         </form>
@@ -597,6 +610,7 @@ function AddRuleDialog({ packageId, versionId, onClose, onCreated }: { packageId
 
 export default function PackageDetailPage() {
   const { hasPermission } = useAuth();
+  const { t } = useI18n();
   const canWrite = hasPermission("packages:write");
   const params = useParams();
   const packageId = params.id as string;
@@ -663,7 +677,7 @@ export default function PackageDetailPage() {
         <div className="mx-auto max-w-5xl">
 <div className="text-center py-12">
             <div className="text-6xl mb-4">❌</div>
-            <h1 className="text-xl font-bold text-white">Paket nicht gefunden</h1>
+            <h1 className="text-xl font-bold text-white">{t("packageDetail.notFound")}</h1>
           </div>
         </div>
       </div>
@@ -677,7 +691,7 @@ export default function PackageDetailPage() {
 {/* Header */}
         <div className="mb-6">
           <Link href="/packages" className="text-zinc-400 hover:text-white text-sm">
-            ← Pakete
+            ← {t("packages.title")}
           </Link>
         </div>
 
@@ -704,7 +718,7 @@ export default function PackageDetailPage() {
                   onClick={() => setShowEditPackage(true)}
                   className="rounded bg-zinc-700 px-3 py-1.5 text-sm text-white hover:bg-zinc-600"
                 >
-                  ✏️ Bearbeiten
+                  ✏️ {t("common.edit")}
                 </button>
               )}
             </div>
@@ -713,7 +727,7 @@ export default function PackageDetailPage() {
             <div className="flex gap-2 mt-3">
               {pkg.category && (
                 <span className="rounded-full bg-zinc-700 px-3 py-1 text-sm text-zinc-300">
-                  {pkg.category}
+                  {categoryLabel(t, pkg.category)}
                 </span>
               )}
               <span className="rounded-full bg-zinc-700 px-3 py-1 text-sm text-zinc-300">
@@ -721,7 +735,7 @@ export default function PackageDetailPage() {
               </span>
               {pkg.homepageUrl && (
                 <a href={pkg.homepageUrl} target="_blank" className="rounded-full bg-blue-600/20 px-3 py-1 text-sm text-blue-400 hover:bg-blue-600/30">
-                  🔗 Homepage
+                  🔗 {t("packageDetail.homepage")}
                 </a>
               )}
             </div>
@@ -731,26 +745,26 @@ export default function PackageDetailPage() {
         {/* Versions */}
         <div className="rounded-lg bg-zinc-800 p-6">
           <div className="flex items-center justify-between mb-4">
-            <h2 className="text-xl font-semibold text-white">📦 Versionen ({pkg.versions.length})</h2>
+            <h2 className="text-xl font-semibold text-white">📦 {t("packageDetail.versionsCount", { count: formatNumber(pkg.versions.length) })}</h2>
             {canWrite && (
               <button
                 onClick={() => setShowAddVersion(true)}
                 className="rounded bg-green-600 px-3 py-1.5 text-sm text-white hover:bg-green-500"
               >
-                + Version hinzufügen
+                + {t("packageDetail.addVersion")}
               </button>
             )}
           </div>
 
           {pkg.versions.length === 0 ? (
             <div className="text-center py-8 text-zinc-400">
-              <p>Noch keine Versionen vorhanden.</p>
+              <p>{t("packageDetail.noVersions")}</p>
               {canWrite && (
                 <button
                   onClick={() => setShowAddVersion(true)}
                   className="mt-3 text-green-400 hover:underline"
                 >
-                  Erste Version hinzufügen →
+                  {t("packageDetail.addFirstVersion")} →
                 </button>
               )}
             </div>
@@ -766,12 +780,12 @@ export default function PackageDetailPage() {
                       <span className="font-mono text-white">v{ver.version}</span>
                       {ver.isLatest && (
                         <span className="rounded bg-green-600/30 px-2 py-0.5 text-xs text-green-400">
-                          Latest
+                          {t("packageDetail.latest")}
                         </span>
                       )}
                       {!ver.isActive && (
                         <span className="rounded bg-zinc-600 px-2 py-0.5 text-xs text-zinc-400">
-                          Inaktiv
+                          {t("common.inactive")}
                         </span>
                       )}
                     </div>
@@ -786,7 +800,7 @@ export default function PackageDetailPage() {
                     <div className="border-t border-zinc-600 p-4 space-y-4">
                       {/* Version Details */}
                       <div className="flex items-center justify-between">
-                        <h4 className="text-sm font-medium text-zinc-300">⚙️ Konfiguration</h4>
+                        <h4 className="text-sm font-medium text-zinc-300">⚙️ {t("packageDetail.configuration")}</h4>
                         {canWrite && (
                           <button
                             onClick={(e) => {
@@ -795,26 +809,28 @@ export default function PackageDetailPage() {
                             }}
                             className="text-xs text-blue-400 hover:underline"
                           >
-                            ✏️ Bearbeiten
+                            ✏️ {t("common.edit")}
                           </button>
                         )}
                       </div>
                       <div className="grid grid-cols-2 gap-4 text-sm">
                         <div>
-                          <span className="text-zinc-400">Install Command:</span>
-                          <code className="ml-2 text-green-400">{ver.installCommand || "(nicht gesetzt)"}</code>
+                          <span className="text-zinc-400">{t("packages.installCommand")}:</span>
+                          <code className="ml-2 text-green-400">{ver.installCommand || t("packageDetail.notSet")}</code>
                         </div>
                         <div>
-                          <span className="text-zinc-400">Flags:</span>
+                          <span className="text-zinc-400">{t("packageDetail.flags")}:</span>
                           <span className="ml-2 text-white">
-                            {ver.silentInstall && "🔇 Silent "}
-                            {ver.requiresAdmin && "🔐 Admin "}
-                            {ver.requiresReboot && "🔄 Reboot"}
+                            {[
+                              ver.silentInstall && `🔇 ${t("packageDetail.flagSilent")}`,
+                              ver.requiresAdmin && `🔐 ${t("packageDetail.flagAdmin")}`,
+                              ver.requiresReboot && `🔄 ${t("packageDetail.flagReboot")}`,
+                            ].filter(Boolean).join(" ")}
                           </span>
                         </div>
                         {ver.sha256Hash && (
                           <div className="col-span-2">
-                            <span className="text-zinc-400">SHA256:</span>
+                            <span className="text-zinc-400">SHA256:{/* i18n-ignore: hash algorithm name */}</span>
                             <code className="ml-2 text-xs text-zinc-300 break-all">{ver.sha256Hash}</code>
                           </div>
                         )}
@@ -823,7 +839,7 @@ export default function PackageDetailPage() {
                       {/* Detection Rules */}
                       <div>
                         <div className="flex items-center justify-between mb-2">
-                          <h4 className="text-sm font-medium text-zinc-300">🔍 Detection Rules</h4>
+                          <h4 className="text-sm font-medium text-zinc-300">🔍 {t("packageDetail.detectionRules")}</h4>
                           {canWrite && (
                             <button
                               onClick={(e) => {
@@ -832,7 +848,7 @@ export default function PackageDetailPage() {
                               }}
                               className="text-xs text-blue-400 hover:underline"
                             >
-                              + Regel hinzufügen
+                              + {t("packageDetail.addRule")}
                             </button>
                           )}
                         </div>
@@ -841,13 +857,13 @@ export default function PackageDetailPage() {
                           <div className="space-y-2">
                             {versionRules[ver.id].map((rule) => (
                               <div key={rule.id} className="flex items-center gap-2 rounded bg-zinc-600/50 px-3 py-2 text-sm">
-                                <span>{ruleTypeLabels[rule.type] || rule.type}</span>
+                                <span>{ruleTypeIcons[rule.type] ? `${ruleTypeIcons[rule.type]} ${t(`packageDetail.ruleTypes.${rule.type}`)}` : rule.type}</span>
                                 <code className="text-xs text-zinc-400">{JSON.stringify(rule.config)}</code>
                               </div>
                             ))}
                           </div>
                         ) : (
-                          <p className="text-sm text-zinc-500">Keine Regeln definiert.</p>
+                          <p className="text-sm text-zinc-500">{t("packageDetail.noRules")}</p>
                         )}
                       </div>
                     </div>
