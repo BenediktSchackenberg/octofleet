@@ -6,9 +6,18 @@ For a single machine the one-liner from *Add Device* in the console (`Install-Oc
 
 Requirements: Windows 10/11 or Windows Server 2016 and later, 64-bit. The installer's custom action runs on the .NET Framework 4.8 that comes with Windows - .NET 3.5 is not needed (MSIs up to 0.9.2 needed it, see below).
 
-## Silent install
+## Double-click install
 
-The MSI has no setup dialog. A double-click installs the agent without `SERVER_URL` and `API_KEY`: no configuration is written and the agent connects to no server. Always pass the properties.
+A double-click (full UI) on a computer without the agent shows a setup page before the welcome and license pages: **Server URL** and **Agent key** (both from *Add Device* in the console) and an optional **Display name**. *Next* checks that the URL starts with `http://` or `https://` and that a key was entered; then the license page and *Install*. The values go through the same properties and custom action as a silent install. The page is not shown:
+
+- for silent and basic installs (`/qn`, `/qb` - GPO, Intune, ConfigMgr): they never run the setup dialogs, so nothing changes for them and no property became required;
+- when `SERVER_URL` and `API_KEY` are passed on the command line;
+- for an upgrade of an MSI-installed agent, and when `C:\ProgramData\Octofleet\service-config.json` exists (a script install or an earlier MSI; seen when the installer runs elevated): the configuration is kept as it is;
+- for repair and uninstall (the maintenance pages).
+
+There is no *Test connection* button: the agent reports to the server when the installation ends, and the node appears under *Nodes*.
+
+## Silent install
 
 
 Run as Administrator (or from a deployment tool, which runs as SYSTEM):

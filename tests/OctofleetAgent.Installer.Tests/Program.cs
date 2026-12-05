@@ -115,6 +115,38 @@ internal static class Program
             var csproj = System.Xml.Linq.XDocument.Load(System.IO.Path.Combine(caDir, "CustomActions.csproj"));
             Assert(csproj.Descendants().Any(e => e.Name.LocalName == "Content" && (string)e.Attribute("Include") == "CustomAction.config"),
                 "the custom action project packs CustomAction.config (Content item)");
+
+            // The setup dialog for a double-click (ServerDlg): only on a first install with full UI that did not
+            // get both values; silent/basic installs (/qn, /qb) never run the UI sequence. API_KEY stays hidden.
+            var installerDir = System.IO.Path.Combine(repo.FullName, "installer");
+            var wxs = System.Xml.Linq.XDocument.Load(System.IO.Path.Combine(installerDir, "Package.wxs"));
+            System.Xml.Linq.XElement Find(string local, string id) =>
+                wxs.Descendants().FirstOrDefault(e => e.Name.LocalName == local && (string)e.Attribute("Id") == id);
+            Assert(wxs.Descendants().Any(e => e.Name.LocalName == "WixUI" && (string)e.Attribute("Id") == "WixUI_Minimal"),
+                "the MSI uses WixUI_Minimal");
+            var show = wxs.Descendants().FirstOrDefault(e => e.Name.LocalName == "Show" && (string)e.Attribute("Dialog") == "ServerDlg");
+            var condition = (string)show?.Attribute("Condition") ?? "";
+            Assert(show != null && condition.Contains("NOT Installed") && condition.Contains("NOT WIX_UPGRADE_DETECTED")
+                && condition.Contains("NOT EXISTING_CONFIG") && condition.Contains("NOT (SERVER_URL AND API_KEY)"),
+                "ServerDlg only on a first install without an existing config and without both properties");
+            Assert(show != null && show.Parent?.Name.LocalName == "InstallUISequence",
+                "ServerDlg is in the UI sequence only (not shown by /qn or /qb installs)");
+            var keyEdit = wxs.Descendants().FirstOrDefault(e => e.Name.LocalName == "Control" && (string)e.Attribute("Property") == "API_KEY");
+            Assert(keyEdit != null && (string)keyEdit.Attribute("Password") == "yes", "the agent key field shows no characters");
+            var apiKey = Find("Property", "API_KEY");
+            Assert(apiKey != null && (string)apiKey.Attribute("Hidden") == "yes" && (string)apiKey.Attribute("Secure") == "yes",
+                "API_KEY stays hidden (not logged) and secure");
+            foreach (var name in new[] { "SERVER_URL", "API_KEY", "DISPLAY_NAME" })
+                Assert(wxs.Descendants().Any(e => e.Name.LocalName == "Control" && (string)e.Attribute("Property") == name), $"the dialog sets {name}");
+            var next = wxs.Descendants().FirstOrDefault(e => e.Name.LocalName == "Control" && (string)e.Attribute("Id") == "Next"
+                && e.Parent != null && (string)e.Parent.Attribute("Id") == "ServerDlg");
+            var leave = next?.Elements().FirstOrDefault(e => (string)e.Attribute("Event") == "EndDialog");
+            Assert(leave != null && ((string)leave.Attribute("Condition") ?? "").Contains("~<< \"http://\""),
+                "Next continues only with a server URL starting with http:// or https:// and a key");
+            Assert(System.IO.File.Exists(System.IO.Path.Combine(installerDir, "License.rtf")), "the license page has installer/License.rtf");
+            var wixproj = System.Xml.Linq.XDocument.Load(System.IO.Path.Combine(installerDir, "OctofleetAgent.Installer.wixproj"));
+            var ui = wixproj.Descendants().FirstOrDefault(e => e.Name.LocalName == "PackageReference" && (string)e.Attribute("Include") == "WixToolset.UI.wixext");
+            Assert(ui != null && ((string)ui.Attribute("Version") ?? "").StartsWith("5."), "WixToolset.UI.wixext stays on WiX v5 (#332)");
         }
 
         Console.WriteLine(failures == 0 ? "All installer config tests passed" : $"{failures} installer config test(s) failed");

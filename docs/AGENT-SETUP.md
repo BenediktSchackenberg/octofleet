@@ -26,7 +26,7 @@ Each release also has `OctofleetAgent-vX.Y.Z.msi`: a Windows Installer package t
 msiexec /i OctofleetAgent-v0.9.4.msi SERVER_URL=https://octofleet.example.com API_KEY=<agent key> /qn /l*v C:\Windows\Temp\octofleet-install.log
 ```
 
-The MSI has no setup dialog: installed without `SERVER_URL` and `API_KEY` (a double-click) it writes no configuration and the agent connects to no server - always pass the properties. MSIs up to v0.9.2 also required .NET 3.5; v0.9.3 and later use the .NET Framework 4 custom-action runtime. See [installer/README.md](../installer/README.md).
+A double-click on a computer without the agent shows a setup page for the server URL, the agent key and an optional display name before the license page; silent and basic installs (`/qn`, `/qb`) show nothing and take the properties as before, and the page is skipped when both are passed, on upgrades and when a configuration exists. MSIs up to v0.9.2 also required .NET 3.5; v0.9.3 and later use the .NET Framework 4 custom-action runtime. See [installer/README.md](../installer/README.md).
 
 Optional: `DISPLAY_NAME`, `PUSH_INTERVAL` (minutes), `SCREEN_HELPER=0` (leaves out the screen helper, which is installed by default). Upgrades (install the new MSI), repair (`msiexec /fa`) and uninstall (`msiexec /x`) keep `C:\ProgramData\Octofleet\service-config.json`; properties passed to `msiexec` replace only their own values. The MSI installs over a script install without re-enrolment. An agent installed by the MSI does **not** update itself: deploy the new MSI. Properties, return codes and step-by-step examples for **Intune** (LOB or Win32 app with product code detection), **ConfigMgr** and **GPO** (transform with the properties): [installer/README.md](../installer/README.md).
 

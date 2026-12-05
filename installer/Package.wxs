@@ -10,6 +10,7 @@
     owns its files: self-update is off, a new version comes as a new MSI.
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
      xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
 
   <Package Name="Octofleet Agent"
@@ -39,6 +40,14 @@
     <Property Id="PUSH_INTERVAL" Secure="yes" />
     <Property Id="SCREEN_HELPER" Secure="yes" />
 
+    <!-- An existing configuration (script install or an earlier MSI): set when the folder is readable,
+         i.e. the installer runs elevated. Then a double-click keeps the configuration and asks nothing. -->
+    <Property Id="EXISTING_CONFIG">
+      <DirectorySearch Id="ExistingConfigDir" Path="[CommonAppDataFolder]Octofleet" Depth="0">
+        <FileSearch Name="service-config.json" />
+      </DirectorySearch>
+    </Property>
+
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="Octofleet" />
     </StandardDirectory>
@@ -62,6 +71,14 @@
     </Feature>
 
     <CustomActionRef Id="WriteConfigFile" />
+
+    <!-- Setup dialog for a double-click (full UI): WixUI_Minimal (welcome, license, progress, maintenance)
+         and, before the welcome page, ServerDlg asking for the server URL, the agent key and a display
+         name. Silent and basic installs (/qn, /qb - GPO, Intune, ConfigMgr) show no dialog and take the
+         properties as before; a full-UI install that passes SERVER_URL and API_KEY skips ServerDlg too. -->
+    <ui:WixUI Id="WixUI_Minimal" />
+    <UIRef Id="OctofleetServerDialog" />
+    <WixVariable Id="WixUILicenseRtf" Value="License.rtf" />
 
   </Package>
 
@@ -144,6 +161,54 @@
       <Custom Action="PrepareWriteConfigFile" Before="WriteConfigFile" Condition="NOT REMOVE~=&quot;ALL&quot;" />
       <Custom Action="WriteConfigFile" Before="StartServices" Condition="NOT REMOVE~=&quot;ALL&quot;" />
     </InstallExecuteSequence>
+  </Fragment>
+
+  <Fragment>
+    <UI Id="OctofleetServerDialog">
+      <!-- Shown on a first install only: not for maintenance (Installed), an upgrade (WIX_UPGRADE_DETECTED: the
+           installed agent's configuration stays), a found configuration, or when both values were passed -->
+      <Dialog Id="ServerDlg" Width="370" Height="270" Title="[ProductName] Setup">
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="WixUI_Bmp_Banner" />
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="290" Height="15" Transparent="yes" NoPrefix="yes"
+                 Text="{\WixUI_Font_Title}Connect to your Octofleet server" />
+        <Control Id="Description" Type="Text" X="25" Y="22" Width="280" Height="20" Transparent="yes" NoPrefix="yes"
+                 Text="Copy both values from Add Device in the Octofleet console." />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+
+        <Control Id="UrlLabel" Type="Text" X="20" Y="56" Width="330" Height="10" Text="&amp;Server URL (http:// or https://, e.g. https://octofleet.example.com):" />
+        <Control Id="UrlEdit" Type="Edit" X="20" Y="68" Width="330" Height="18" Property="SERVER_URL" Text="{1024}" />
+        <Control Id="KeyLabel" Type="Text" X="20" Y="94" Width="330" Height="10" Text="&amp;Agent key:" />
+        <Control Id="KeyEdit" Type="Edit" X="20" Y="106" Width="330" Height="18" Property="API_KEY" Password="yes" Text="{512}" />
+        <Control Id="NameLabel" Type="Text" X="20" Y="132" Width="330" Height="10" Text="&amp;Display name (optional; default: the computer name):" />
+        <Control Id="NameEdit" Type="Edit" X="20" Y="144" Width="330" Height="18" Property="DISPLAY_NAME" Text="{128}" />
+        <Control Id="Hint" Type="Text" X="20" Y="176" Width="330" Height="40" NoPrefix="yes"
+                 Text="The agent connects to the server when the installation ends. For many computers, deploy the MSI silently with SERVER_URL and API_KEY on the command line (see the installer documentation); no dialog is shown then." />
+
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)">
+          <Publish Event="SpawnDialog" Value="ServerInvalidDlg"
+                   Condition="NOT SERVER_URL OR NOT API_KEY OR NOT (SERVER_URL ~&lt;&lt; &quot;http://&quot; OR SERVER_URL ~&lt;&lt; &quot;https://&quot;)" />
+          <Publish Event="EndDialog" Value="Return"
+                   Condition="SERVER_URL AND API_KEY AND (SERVER_URL ~&lt;&lt; &quot;http://&quot; OR SERVER_URL ~&lt;&lt; &quot;https://&quot;)" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+      </Dialog>
+
+      <Dialog Id="ServerInvalidDlg" Width="260" Height="85" Title="[ProductName] Setup" NoMinimize="yes">
+        <Control Id="Text" Type="Text" X="20" Y="15" Width="220" Height="35" NoPrefix="yes"
+                 Text="Enter the server URL (starting with http:// or https://) and the agent key." />
+        <Control Id="OK" Type="PushButton" X="102" Y="58" Width="56" Height="17" Default="yes" Cancel="yes" Text="!(loc.WixUIOK)">
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+      </Dialog>
+
+      <InstallUISequence>
+        <Show Dialog="ServerDlg" Before="WelcomeEulaDlg"
+              Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED AND NOT EXISTING_CONFIG AND NOT (SERVER_URL AND API_KEY)" />
+      </InstallUISequence>
+    </UI>
   </Fragment>
 
 </Wix>
