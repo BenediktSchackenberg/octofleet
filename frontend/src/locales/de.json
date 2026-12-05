@@ -5468,5 +5468,9 @@
   },
   "provisioningAdminPage": {
     "noImages": "Noch keine Betriebssystem-Images. \"Add Image\" legt eines an; Jobs wählen aus diesen Images."
+  },
+  "errorPage": {
+    "title": "Etwas ist schiefgelaufen",
+    "retry": "Erneut versuchen"
   }
 }

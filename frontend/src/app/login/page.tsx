@@ -88,7 +88,7 @@ export default function LoginPage() {
               <rect x="24" y="18" width="2" height="4" fill="#a855f7"/>
             </svg>
           </div>
-          <CardTitle className="text-2xl bg-gradient-to-r from-purple-400 to-purple-600 bg-clip-text text-transparent">Octofleet</CardTitle>
+          <CardTitle className="text-2xl bg-gradient-to-r from-purple-400 to-purple-600 bg-clip-text text-transparent">Octofleet</CardTitle>{/* i18n-ignore: product name */}
           <CardDescription>{t("auth.loginSubtitle")}</CardDescription>
         </CardHeader>
         <CardContent>
@@ -112,7 +112,7 @@ export default function LoginPage() {
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   className="w-full pl-10 pr-4 py-2 bg-secondary border border-input rounded-md"
-                  placeholder="admin"
+                  placeholder="admin" // i18n-ignore: the default user name
                   required
                   autoFocus
                 />

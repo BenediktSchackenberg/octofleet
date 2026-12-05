@@ -401,7 +401,7 @@ export function UpdateCves({ unit, version, affectedNodes }: { unit: string; ver
           <TableRow>
             <TableHead>{t("nodes.vulnerabilities.cve")}</TableHead>
             <TableHead>{t("nodes.vulnerabilities.severityColumn")}</TableHead>
-            <TableHead className="text-right">CVSS</TableHead>
+            <TableHead className="text-right">CVSS</TableHead>{/* i18n-ignore: name of the scoring system */}
             <TableHead>{t("nodes.vulnerabilities.cvssVersion")}</TableHead>
             <TableHead>{t("nodes.vulnerabilities.fixedIn")}</TableHead>
             <TableHead className="text-right">{t("nodes.vulnerabilities.nodesColumn")}</TableHead>
@@ -610,7 +610,7 @@ function GroupCves({ nodeId, group }: { nodeId: string; group: VulnerabilityGrou
           <TableRow>
             <TableHead>{t("nodes.vulnerabilities.cve")}</TableHead>
             <TableHead>{t("nodes.vulnerabilities.severityColumn")}</TableHead>
-            <TableHead className="text-right">CVSS</TableHead>
+            <TableHead className="text-right">CVSS</TableHead>{/* i18n-ignore: name of the scoring system */}
             <TableHead>{t("nodes.vulnerabilities.cvssVersion")}</TableHead>
             <TableHead>{t("nodes.vulnerabilities.fixedIn")}</TableHead>
             <TableHead>{t("nodes.vulnerabilities.published")}</TableHead>
@@ -770,7 +770,7 @@ function CveList({ nodeId, severity, query, version, total, onShowAll }: {
           <TableRow>
             <TableHead>{t("nodes.vulnerabilities.cve")}</TableHead>
             <TableHead>{t("nodes.vulnerabilities.severityColumn")}</TableHead>
-            <TableHead className="text-right">CVSS</TableHead>
+            <TableHead className="text-right">CVSS</TableHead>{/* i18n-ignore: name of the scoring system */}
             <TableHead>{t("nodes.vulnerabilities.cvssVersion")}</TableHead>
             <TableHead>{t("nodes.vulnerabilities.update")}</TableHead>
             <TableHead>{t("nodes.vulnerabilities.fixedIn")}</TableHead>
