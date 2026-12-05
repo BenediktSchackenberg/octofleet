@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- **Auto-fix job list**: `GET /api/v1/remediation/jobs` and `/remediation/jobs/{id}` need a signed-in user (or personal key) with `jobs:read`; the agents never read them.
+
 ## [0.9.9] - 2026-12-09
 
 ### Changed
