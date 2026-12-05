@@ -39,7 +39,7 @@ test('patch deployment: explicit target, node count, all nodes only after confir
     await target.selectOption({ label: 'All Windows nodes' });
     await page.getByRole('button', { name: 'Next' }).click();
     await expect(page.getByTestId('deployment-node-count')).toContainText(/Installs on \d+ Windows nodes\./);
-    const create = page.getByRole('button', { name: /Create Deployment/ });
+    const create = page.getByRole('button', { name: /Create deployment/i });
     await expect(create).toBeDisabled();
     await expect(page.getByText(/Yes, install on all \d+ Windows nodes of the fleet/)).toBeVisible();
     await page.getByRole('button', { name: 'Back' }).click();
