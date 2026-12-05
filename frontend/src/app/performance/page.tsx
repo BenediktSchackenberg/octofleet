@@ -18,17 +18,25 @@ import { chartTooltip } from "@/lib/chart-theme";
 import {
   usePerformanceDashboard,
   getWorstMetric, getNodeStatus, getHeatIntensity, secondsAgo,
-  TIME_RANGES, AUTO_REFRESH_OPTIONS,
+  TIME_RANGES, AUTO_REFRESH_OPTIONS, NO_GROUP_KEY, PINNED_GROUP_KEY,
   type NodeMetrics, type NodeTimeseries, type GroupByMode, type SortMode, type StatusFilter, type TimeRange,
 } from "@/hooks/usePerformanceDashboard";
-import { formatTime } from "@/lib/format";
+import { formatNumber, formatTime } from "@/lib/format";
 import { SearchInput } from "@/components/ui/search-input";
 import { useI18n } from "@/lib/i18n-context";
 
 // ============== Components ==============
 
+type Metric = "cpu" | "ram" | "disk";
+
+/** CPU, RAM, disk in the selected language. */
+function useMetricLabel() {
+  const { t } = useI18n();
+  return (metric: Metric) => t(`performancePage.metric.${metric}`);
+}
+
 // Heat Cell Component
-function HeatCell({ value, metric }: { value: number | null; metric: "cpu" | "ram" | "disk" }) {
+function HeatCell({ value, metric }: { value: number | null; metric: Metric }) {
   const intensity = getHeatIntensity(value);
   const colors: Record<string, Record<number, string>> = {
     cpu: { 0: "bg-muted", 1: "bg-blue-200", 2: "bg-blue-400", 3: "bg-blue-600", 4: "bg-blue-800" },
@@ -59,18 +67,19 @@ function HeatCell({ value, metric }: { value: number | null; metric: "cpu" | "ra
 
 // Status Badge Component
 function StatusBadge({ status }: { status: "crit" | "warn" | "ok" | "offline" | "stale" }) {
-  const config: Record<typeof status, { label: string; className: string; icon: React.ReactNode }> = {
-    crit: { label: "CRIT", className: "bg-red-600 text-white", icon: <XCircle className="h-3 w-3" /> },
-    warn: { label: "WARN", className: "bg-yellow-500 text-black", icon: <AlertTriangle className="h-3 w-3" /> },
-    ok: { label: "OK", className: "bg-green-600 text-white", icon: <CheckCircle className="h-3 w-3" /> },
-    offline: { label: "OFF", className: "bg-muted/500 text-white", icon: <XCircle className="h-3 w-3" /> },
-    stale: { label: "STALE", className: "bg-zinc-500 text-white", icon: <Clock className="h-3 w-3" /> },
+  const { t } = useI18n();
+  const config: Record<typeof status, { className: string; icon: React.ReactNode }> = {
+    crit: { className: "bg-red-600 text-white", icon: <XCircle className="h-3 w-3" /> },
+    warn: { className: "bg-yellow-500 text-black", icon: <AlertTriangle className="h-3 w-3" /> },
+    ok: { className: "bg-green-600 text-white", icon: <CheckCircle className="h-3 w-3" /> },
+    offline: { className: "bg-muted/500 text-white", icon: <XCircle className="h-3 w-3" /> },
+    stale: { className: "bg-zinc-500 text-white", icon: <Clock className="h-3 w-3" /> },
   };
   const c = config[status];
   return (
     <Badge className={`${c.className} gap-1 text-xs px-1.5 py-0`}>
       {c.icon}
-      {c.label}
+      {t(`performancePage.status.${status}`)}
     </Badge>
   );
 }
@@ -89,6 +98,7 @@ function HotspotRow({
   onSelect: (nodeId: string, multi: boolean) => void;
   onPin: (nodeId: string) => void;
 }) {
+  const metricLabel = useMetricLabel();
   const worst = getWorstMetric(node);
   const status = getNodeStatus(node);
   
@@ -112,7 +122,7 @@ function HotspotRow({
       <HeatCell value={node.ram.avg} metric="ram" />
       <HeatCell value={node.disk.avg} metric="disk" />
       <Badge variant="outline" className="text-xs justify-center">
-        {worst.metric.toUpperCase()}
+        {metricLabel(worst.metric)}
       </Badge>
       <span className={`text-xs font-mono ${status === "stale" ? "text-yellow-600" : "text-muted-foreground"}`}>
         {secondsAgo(node.lastSeen)}
@@ -131,6 +141,7 @@ function NodeListRow({
   isSelected: boolean;
   onSelect: (nodeId: string) => void;
 }) {
+  const metricLabel = useMetricLabel();
   const worst = getWorstMetric(node);
   const status = getNodeStatus(node);
   
@@ -168,7 +179,7 @@ function NodeListRow({
       <ProgressBar value={node.cpu.avg} color="bg-blue-500" />
       <ProgressBar value={node.ram.avg} color="bg-green-500" />
       <ProgressBar value={node.disk.avg} color="bg-purple-500" />
-      <Badge variant="outline" className="text-xs justify-center">{worst.metric.toUpperCase()}</Badge>
+      <Badge variant="outline" className="text-xs justify-center">{metricLabel(worst.metric)}</Badge>
     </div>
   );
 }
@@ -183,6 +194,8 @@ function NodeDetailsDrawer({
   timeseries: NodeTimeseries | null;
   onClose: () => void;
 }) {
+  const { t } = useI18n();
+  const metricLabel = useMetricLabel();
   if (!node) return null;
   
   const status = getNodeStatus(node);
@@ -199,7 +212,7 @@ function NodeDetailsDrawer({
               <StatusBadge status={status} />
             </div>
           </SheetTitle>
-          <SheetDescription className="sr-only">Node performance details</SheetDescription>
+          <SheetDescription className="sr-only">{t("performancePage.drawerDescription")}</SheetDescription>
         </SheetHeader>
         
         <div className="mt-6 space-y-6">
@@ -216,7 +229,7 @@ function NodeDetailsDrawer({
           <div className="grid grid-cols-3 gap-4">
             <Card className={node.cpu.avg && node.cpu.avg > 85 ? "border-red-500" : ""}>
               <CardHeader className="pb-1 pt-3 px-3">
-                <CardDescription className="text-xs">CPU</CardDescription>
+                <CardDescription className="text-xs">{metricLabel("cpu")}</CardDescription>
                 <CardTitle className="text-2xl text-blue-500">
                   {node.cpu.avg?.toFixed(0) ?? "-"}%
                 </CardTitle>
@@ -224,7 +237,7 @@ function NodeDetailsDrawer({
             </Card>
             <Card className={node.ram.avg && node.ram.avg > 85 ? "border-red-500" : ""}>
               <CardHeader className="pb-1 pt-3 px-3">
-                <CardDescription className="text-xs">RAM</CardDescription>
+                <CardDescription className="text-xs">{metricLabel("ram")}</CardDescription>
                 <CardTitle className={`text-2xl ${worst.metric === "ram" ? "text-red-500" : "text-green-500"}`}>
                   {node.ram.avg?.toFixed(0) ?? "-"}%
                 </CardTitle>
@@ -232,7 +245,7 @@ function NodeDetailsDrawer({
             </Card>
             <Card className={node.disk.avg && node.disk.avg > 85 ? "border-red-500" : ""}>
               <CardHeader className="pb-1 pt-3 px-3">
-                <CardDescription className="text-xs">Disk</CardDescription>
+                <CardDescription className="text-xs">{metricLabel("disk")}</CardDescription>
                 <CardTitle className={`text-2xl ${worst.metric === "disk" ? "text-red-500" : "text-purple-500"}`}>
                   {node.disk.avg?.toFixed(0) ?? "-"}%
                 </CardTitle>
@@ -242,15 +255,15 @@ function NodeDetailsDrawer({
           
           {/* Worst Metric Highlight */}
           <div className="p-3 bg-muted rounded-lg">
-            <div className="text-sm text-muted-foreground">Worst Metric</div>
-            <div className="text-lg font-bold">{worst.metric.toUpperCase()} at {worst.value.toFixed(1)}%</div>
+            <div className="text-sm text-muted-foreground">{t("performancePage.worstMetric")}</div>
+            <div className="text-lg font-bold">{t("performancePage.worstValue", { metric: metricLabel(worst.metric), value: formatNumber(worst.value, { maximumFractionDigits: 1, minimumFractionDigits: 1 }) })}</div>
           </div>
           
           {/* Trend Chart */}
           {timeseries && timeseries.timeseries && timeseries.timeseries.length > 0 && (
             <Card>
               <CardHeader className="pb-2">
-                <CardTitle className="text-sm">Trend (60m)</CardTitle>
+                <CardTitle className="text-sm">{t("performancePage.trend")}</CardTitle>
               </CardHeader>
               <CardContent>
                 <div className="h-[150px]">
@@ -260,16 +273,16 @@ function NodeDetailsDrawer({
                       <XAxis dataKey="time" tickFormatter={(t) => formatTime(t, { hour: "2-digit", minute: "2-digit" })} tick={{ fontSize: 9 }} />
                       <YAxis domain={[0, 100]} tick={{ fontSize: 9 }} />
                       <Tooltip {...chartTooltip} />
-                      <Area type="monotone" dataKey="cpu" stroke="#3b82f6" fill="#3b82f6" fillOpacity={0.2} strokeWidth={1.5} />
-                      <Area type="monotone" dataKey="ram" stroke="#22c55e" fill="#22c55e" fillOpacity={0.2} strokeWidth={1.5} />
-                      <Area type="monotone" dataKey="disk" stroke="#a855f7" fill="#a855f7" fillOpacity={0.2} strokeWidth={1.5} />
+                      <Area type="monotone" dataKey="cpu" name={metricLabel("cpu")} stroke="#3b82f6" fill="#3b82f6" fillOpacity={0.2} strokeWidth={1.5} />
+                      <Area type="monotone" dataKey="ram" name={metricLabel("ram")} stroke="#22c55e" fill="#22c55e" fillOpacity={0.2} strokeWidth={1.5} />
+                      <Area type="monotone" dataKey="disk" name={metricLabel("disk")} stroke="#a855f7" fill="#a855f7" fillOpacity={0.2} strokeWidth={1.5} />
                     </AreaChart>
                   </ResponsiveContainer>
                 </div>
                 <div className="flex justify-center gap-4 mt-2 text-xs">
-                  <span className="flex items-center gap-1"><div className="w-3 h-3 bg-blue-500 rounded" /> CPU</span>
-                  <span className="flex items-center gap-1"><div className="w-3 h-3 bg-green-500 rounded" /> RAM</span>
-                  <span className="flex items-center gap-1"><div className="w-3 h-3 bg-purple-500 rounded" /> Disk</span>
+                  <span className="flex items-center gap-1"><div className="w-3 h-3 bg-blue-500 rounded" /> {metricLabel("cpu")}</span>
+                  <span className="flex items-center gap-1"><div className="w-3 h-3 bg-green-500 rounded" /> {metricLabel("ram")}</span>
+                  <span className="flex items-center gap-1"><div className="w-3 h-3 bg-purple-500 rounded" /> {metricLabel("disk")}</span>
                 </div>
               </CardContent>
             </Card>
@@ -278,15 +291,15 @@ function NodeDetailsDrawer({
           {/* Info */}
           <div className="space-y-2 text-sm">
             <div className="flex justify-between">
-              <span className="text-muted-foreground">OS</span>
+              <span className="text-muted-foreground">{t("performancePage.os")}</span>
               <span>{node.osName || "-"}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-muted-foreground">Last Seen</span>
-              <span>{secondsAgo(node.lastSeen)} ago</span>
+              <span className="text-muted-foreground">{t("performancePage.lastSeen")}</span>
+              <span>{node.lastSeen ? t("performancePage.ago", { time: secondsAgo(node.lastSeen) }) : "-"}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-muted-foreground">Data Points</span>
+              <span className="text-muted-foreground">{t("performancePage.dataPoints")}</span>
               <span>{node.dataPoints}</span>
             </div>
           </div>
@@ -295,17 +308,17 @@ function NodeDetailsDrawer({
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" size="sm" asChild>
               <Link href={`/nodes/${node.id}?tab=logs`}>
-                <Terminal className="h-4 w-4 mr-1" /> Logs
+                <Terminal className="h-4 w-4 mr-1" /> {t("performancePage.logs")}
               </Link>
             </Button>
             <Button variant="outline" size="sm" asChild>
               <Link href={`/nodes/${node.id}?tab=live`}>
-                <Activity className="h-4 w-4 mr-1" /> Live
+                <Activity className="h-4 w-4 mr-1" /> {t("performancePage.live")}
               </Link>
             </Button>
             <Button variant="outline" size="sm" asChild>
               <Link href={`/nodes/${node.id}`}>
-                <ExternalLink className="h-4 w-4 mr-1" /> Details
+                <ExternalLink className="h-4 w-4 mr-1" /> {t("performancePage.details")}
               </Link>
             </Button>
           </div>
@@ -318,6 +331,7 @@ function NodeDetailsDrawer({
 // ============== Main Page ==============
 export default function PerformancePage() {
   const { t } = useI18n();
+  const metricLabel = useMetricLabel();
   const {
     loading, lastRefresh,
     search, setSearch, groupBy, setGroupBy, statusFilter, setStatusFilter,
@@ -329,6 +343,12 @@ export default function PerformancePage() {
     fetchData, handleSelectNode, handlePinNode, toggleGroup,
   } = usePerformanceDashboard();
   
+  const groupLabel = (key: string) => {
+    if (key === PINNED_GROUP_KEY) return t("performancePage.pinned");
+    if (key !== NO_GROUP_KEY) return key;
+    return groupBy === "os" ? t("performancePage.unknownOs") : groupBy === "tags" ? t("performancePage.untagged") : t("performancePage.ungrouped");
+  };
+
   if (loading) {
     return (
       <main className="min-h-screen bg-background p-8">
@@ -346,11 +366,11 @@ export default function PerformancePage() {
         <div className="flex items-center justify-between mb-4 mt-3">
           <h1 className="text-2xl font-bold flex items-center gap-2">
             <Activity className="h-6 w-6 text-blue-500" />
-            PERFORMANCE
+            {t("nav.performance")}
           </h1>
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            {lastRefresh && <span>Updated {formatTime(lastRefresh)}</span>}
-            <Button variant="ghost" size="sm" onClick={fetchData}>
+            {lastRefresh && <span>{t("performancePage.updated", { time: formatTime(lastRefresh) })}</span>}
+            <Button variant="ghost" size="sm" onClick={fetchData} aria-label={t("common.refresh")} title={t("common.refresh")}>
               <RefreshCw className="h-4 w-4" />
             </Button>
           </div>
@@ -372,37 +392,37 @@ export default function PerformancePage() {
               
               {/* Group By */}
               <Select value={groupBy} onValueChange={(v) => setGroupBy(v as GroupByMode)}>
-                <SelectTrigger className="w-[130px] h-9">
+                <SelectTrigger className="h-9 w-auto min-w-[130px]">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="group">By Group</SelectItem>
-                  <SelectItem value="os">By OS</SelectItem>
-                  <SelectItem value="tags">By Tags</SelectItem>
+                  <SelectItem value="group">{t("performancePage.byGroup")}</SelectItem>
+                  <SelectItem value="os">{t("performancePage.byOs")}</SelectItem>
+                  <SelectItem value="tags">{t("performancePage.byTags")}</SelectItem>
                 </SelectContent>
               </Select>
               
               {/* Status Filter */}
               <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as StatusFilter)}>
-                <SelectTrigger className="w-[120px] h-9">
+                <SelectTrigger className="h-9 w-auto min-w-[120px]">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">All Status</SelectItem>
-                  <SelectItem value="online">Online</SelectItem>
-                  <SelectItem value="offline">Offline</SelectItem>
-                  <SelectItem value="crit">Critical</SelectItem>
-                  <SelectItem value="warn">Warning+</SelectItem>
+                  <SelectItem value="all">{t("performancePage.allStates")}</SelectItem>
+                  <SelectItem value="online">{t("common.online")}</SelectItem>
+                  <SelectItem value="offline">{t("common.offline")}</SelectItem>
+                  <SelectItem value="crit">{t("performancePage.critical")}</SelectItem>
+                  <SelectItem value="warn">{t("performancePage.warningUp")}</SelectItem>
                 </SelectContent>
               </Select>
               
               {/* Sort Mode */}
               <Select value={sortMode} onValueChange={(v) => setSortMode(v as SortMode)}>
-                <SelectTrigger className="w-[110px] h-9">
+                <SelectTrigger className="h-9 w-auto min-w-[110px]">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="worst">Worst ↓</SelectItem>
+                  <SelectItem value="worst">{t("performancePage.sortWorst")}</SelectItem>
                   <SelectItem value="alpha">A-Z</SelectItem>
                 </SelectContent>
               </Select>
@@ -414,44 +434,44 @@ export default function PerformancePage() {
                   checked={onlyAlerts} 
                   onCheckedChange={(c) => setOnlyAlerts(!!c)} 
                 />
-                <label htmlFor="onlyAlerts" className="text-sm cursor-pointer">Only Alerts</label>
+                <label htmlFor="onlyAlerts" className="text-sm cursor-pointer">{t("performancePage.onlyAlerts")}</label>
               </div>
               
               {/* Top N */}
               <Select value={String(topN)} onValueChange={(v) => setTopN(parseInt(v))}>
-                <SelectTrigger className="w-[90px] h-9">
+                <SelectTrigger className="h-9 w-auto min-w-[90px]">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="10">Top 10</SelectItem>
-                  <SelectItem value="25">Top 25</SelectItem>
-                  <SelectItem value="50">Top 50</SelectItem>
-                  <SelectItem value="100">Top 100</SelectItem>
+                  <SelectItem value="10">{t("performancePage.top", { count: 10 })}</SelectItem>
+                  <SelectItem value="25">{t("performancePage.top", { count: 25 })}</SelectItem>
+                  <SelectItem value="50">{t("performancePage.top", { count: 50 })}</SelectItem>
+                  <SelectItem value="100">{t("performancePage.top", { count: 100 })}</SelectItem>
                 </SelectContent>
               </Select>
               
               {/* Time Range */}
               <Select value={timeRange} onValueChange={(v) => setTimeRange(v as TimeRange)}>
-                <SelectTrigger className="w-[80px] h-9">
+                <SelectTrigger className="h-9 w-auto min-w-[80px]">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {TIME_RANGES.map(t => (
-                    <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
+                  {TIME_RANGES.map(r => (
+                    <SelectItem key={r.value} value={r.value}>{r.label}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
               
               {/* Auto Refresh */}
               <div className="flex items-center gap-1">
-                <span className="text-sm text-muted-foreground">Auto:</span>
+                <span className="text-sm text-muted-foreground">{t("performancePage.autoRefresh")}</span>
                 <Select value={autoRefresh} onValueChange={setAutoRefresh}>
-                  <SelectTrigger className="w-[70px] h-9">
+                  <SelectTrigger className="h-9 w-auto min-w-[70px]">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
                     {AUTO_REFRESH_OPTIONS.map(o => (
-                      <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
+                      <SelectItem key={o.value} value={o.value}>{o.label ?? t("performancePage.off")}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
@@ -464,7 +484,7 @@ export default function PerformancePage() {
         <Card className="mb-4">
           <CardHeader className="py-3">
             <div className="flex items-center justify-between">
-              <CardTitle className="text-base">OVERVIEW MATRIX (Hotspot Radar)</CardTitle>
+              <CardTitle className="text-base">{t("performancePage.matrixTitle")}</CardTitle>
               <div className="flex items-center gap-4 text-xs text-muted-foreground">
                 <span className="flex items-center gap-1">
                   <div className="flex gap-0.5">
@@ -503,12 +523,12 @@ export default function PerformancePage() {
             {/* Matrix Header */}
             <div className="grid grid-cols-[24px_1fr_80px_80px_80px_60px_50px] gap-2 items-center py-2 px-2 text-xs font-medium text-muted-foreground border-b-2">
               <div></div>
-              <div>NODE</div>
-              <div className="flex items-center gap-1"><Cpu className="h-3 w-3" /> CPU</div>
-              <div className="flex items-center gap-1"><MemoryStick className="h-3 w-3" /> RAM</div>
-              <div className="flex items-center gap-1"><HardDrive className="h-3 w-3" /> DISK</div>
-              <div>WORST</div>
-              <div>LAST</div>
+              <div>{t("performancePage.col.node")}</div>
+              <div className="flex items-center gap-1"><Cpu className="h-3 w-3" /> {metricLabel("cpu")}</div>
+              <div className="flex items-center gap-1"><MemoryStick className="h-3 w-3" /> {metricLabel("ram")}</div>
+              <div className="flex items-center gap-1"><HardDrive className="h-3 w-3" /> {metricLabel("disk")}</div>
+              <div>{t("performancePage.col.worst")}</div>
+              <div>{t("performancePage.col.last")}</div>
             </div>
             
             {/* Matrix Rows */}
@@ -524,7 +544,7 @@ export default function PerformancePage() {
                 />
               ))}
               {matrixNodes.length === 0 && (
-                <div className="py-8 text-center text-muted-foreground">No nodes match filters</div>
+                <div className="py-8 text-center text-muted-foreground">{t("performancePage.noMatch")}</div>
               )}
             </div>
             
@@ -535,10 +555,10 @@ export default function PerformancePage() {
                   selectedNodes.forEach(id => handlePinNode(id));
                   setSelectedNodes(new Set());
                 }}>
-                  <Star className="h-4 w-4 mr-1" /> Pin selected ({selectedNodes.size})
+                  <Star className="h-4 w-4 mr-1" /> {t("performancePage.pinSelected", { count: selectedNodes.size })}
                 </Button>
                 <Button variant="ghost" size="sm" onClick={() => setSelectedNodes(new Set())}>
-                  Reset selection
+                  {t("performancePage.resetSelection")}
                 </Button>
               </div>
             )}
@@ -548,17 +568,17 @@ export default function PerformancePage() {
         {/* Grouped Node List */}
         <Card>
           <CardHeader className="py-3">
-            <CardTitle className="text-base">DETAILS LIST (Work View)</CardTitle>
+            <CardTitle className="text-base">{t("performancePage.listTitle")}</CardTitle>
           </CardHeader>
           <CardContent className="pt-0">
             {/* List Header */}
             <div className="grid grid-cols-[80px_1fr_140px_140px_140px_60px] gap-3 items-center py-2 px-3 text-xs font-medium text-muted-foreground border-b-2">
-              <div>STATUS</div>
-              <div>NODE</div>
-              <div className="flex items-center gap-1"><Cpu className="h-3 w-3" /> CPU</div>
-              <div className="flex items-center gap-1"><MemoryStick className="h-3 w-3" /> RAM</div>
-              <div className="flex items-center gap-1"><HardDrive className="h-3 w-3" /> DISK</div>
-              <div>WORST</div>
+              <div>{t("common.status")}</div>
+              <div>{t("performancePage.col.node")}</div>
+              <div className="flex items-center gap-1"><Cpu className="h-3 w-3" /> {metricLabel("cpu")}</div>
+              <div className="flex items-center gap-1"><MemoryStick className="h-3 w-3" /> {metricLabel("ram")}</div>
+              <div className="flex items-center gap-1"><HardDrive className="h-3 w-3" /> {metricLabel("disk")}</div>
+              <div>{t("performancePage.col.worst")}</div>
             </div>
             
             {/* Groups */}
@@ -573,7 +593,7 @@ export default function PerformancePage() {
                     {collapsedGroups.has(groupName) 
                       ? <ChevronRight className="h-4 w-4" /> 
                       : <ChevronDown className="h-4 w-4" />}
-                    {groupName} ({groupNodes.length})
+                    {groupLabel(groupName)} ({groupNodes.length})
                   </button>
                   
                   {/* Group Nodes */}
@@ -589,7 +609,7 @@ export default function PerformancePage() {
               ))}
               
               {Object.keys(groupedNodes).length === 0 && (
-                <div className="py-8 text-center text-muted-foreground">No nodes match filters</div>
+                <div className="py-8 text-center text-muted-foreground">{t("performancePage.noMatch")}</div>
               )}
             </div>
           </CardContent>

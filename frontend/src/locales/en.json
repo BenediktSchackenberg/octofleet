@@ -809,7 +809,9 @@
     "hoursAgo": "{hours} hours ago",
     "minutesAgo": "{minutes} minutes ago",
     "secondsAgo": "{seconds} seconds ago",
-    "never": "Never"
+    "never": "Never",
+    "oneMinuteAgo": "1 minute ago",
+    "oneHourAgo": "1 hour ago"
   },
   "vulnerabilitiesPage": {
     "title": "Vulnerabilities",
@@ -5104,6 +5106,20 @@
       "2": "Daily (midnight)",
       "3": "Weekly (Mon)",
       "4": "Monthly (1st)"
+    },
+    "executeFailed": "The query failed",
+    "liveFailed": "The live query failed",
+    "tableGroups": {
+      "fleet": "Fleet",
+      "software": "Software",
+      "security": "Security",
+      "system": "System",
+      "metrics": "Metrics",
+      "events": "Events",
+      "groupstags": "Groups & tags",
+      "jobs": "Jobs",
+      "deployments": "Deployments",
+      "alerting": "Alerting"
     }
   },
   "contentPage": {
@@ -5468,5 +5484,265 @@
   },
   "provisioningAdminPage": {
     "noImages": "No OS images yet. \"Add Image\" adds one; jobs choose from these images."
+  },
+  "timeline": {
+    "changeTypes": {
+      "added": "Added",
+      "removed": "Removed",
+      "changed": "Changed",
+      "snapshot": "Snapshot"
+    },
+    "categories": {
+      "hardware": "Hardware",
+      "software": "Software",
+      "security": "Security",
+      "network": "Network",
+      "system": "System",
+      "browser": "Browser",
+      "updates": "Updates"
+    },
+    "old": "Old:",
+    "new": "New:",
+    "value": "Value:",
+    "was": "Was:",
+    "snapshotRecorded": "Full hardware snapshot recorded"
+  },
+  "securityActivity": {
+    "breadcrumb": "Activity",
+    "title": "Activity dashboards",
+    "exportCsv": "Export CSV",
+    "allNodes": "All nodes",
+    "lastHour": "Last hour",
+    "hours": "{count} hours",
+    "days": "{count} days",
+    "fileActivity": "File activity",
+    "userActivity": "User activity",
+    "operations": "Operations",
+    "topUsers": "Top users",
+    "noUserData": "No user data yet",
+    "topPaths": "Top paths",
+    "recentEvents": "Recent events",
+    "userSummary": "User summary",
+    "noUserActivity": "No user activity data yet",
+    "afterHours": "Activity outside working hours",
+    "eventCount": "{count} events",
+    "sensitive": "Access to sensitive paths",
+    "col": {
+      "time": "Time",
+      "node": "Node",
+      "type": "Type",
+      "path": "Path",
+      "user": "User",
+      "events": "Events",
+      "uniqueOps": "Distinct operations",
+      "uniqueFiles": "Distinct files",
+      "lastActive": "Last active",
+      "count": "Count"
+    }
+  },
+  "serviceDetail": {
+    "confirmRemoveNode": "Remove this node from the service?",
+    "removeNodeFailed": "Could not remove the node.",
+    "confirmDelete": "Delete this service? This cannot be undone.",
+    "deleteFailed": "Could not delete the service.",
+    "noNodesToReconcile": "No nodes are assigned to this service.",
+    "reconcileStarted": "Reconciliation started - jobs created: {count}",
+    "reconcileFailed": "Could not start the reconciliation.",
+    "notFound": "Service not found",
+    "backToServices": "Back to services",
+    "noDescription": "No description",
+    "template": "Template: {name}",
+    "reconciling": "Reconciling…",
+    "reconcile": "Reconcile",
+    "activeNodes": "Active nodes",
+    "configVersion": "Configuration version",
+    "totalNodes": "Nodes in total",
+    "assignedNodes": "Assigned nodes",
+    "addNode": "Add node",
+    "noNodes": "No nodes assigned yet",
+    "hostname": "Hostname",
+    "role": "Role",
+    "healthColumn": "Health",
+    "os": "OS",
+    "remove": "Remove",
+    "activityLog": "Activity log",
+    "noActivity": "No activity yet",
+    "onHost": "on {host}",
+    "addNodeFailed": "Could not add the node.",
+    "addNodeTitle": "Add a node to the service",
+    "allAssigned": "All nodes are already assigned to this service",
+    "close": "Close",
+    "node": "Node",
+    "adding": "Adding…",
+    "states": {
+      "provisioning": "Provisioning",
+      "healthy": "Healthy",
+      "degraded": "Degraded",
+      "failed": "Failed",
+      "stopped": "Stopped",
+      "pending": "Pending",
+      "active": "Active",
+      "draining": "Draining",
+      "reconciling": "Reconciling"
+    },
+    "health": {
+      "healthy": "Healthy",
+      "unhealthy": "Unhealthy",
+      "unknown": "Unknown"
+    }
+  },
+  "backupAmpel": {
+    "title": "Backup traffic light",
+    "status": {
+      "green": "Green",
+      "yellow": "Yellow",
+      "red": "Red"
+    },
+    "rule": {
+      "green": "Green: full backup ≤24h and log ≤15min",
+      "yellow": "Yellow: full backup ≤48h and log ≤30min",
+      "red": "Red: anything else or no backups"
+    },
+    "backedUp": "Databases backed up",
+    "volume": "Volume (24h) GB",
+    "distribution": "Traffic light distribution",
+    "rpoDistribution": "RPO distribution",
+    "fullAge": "Age of full backups",
+    "instances": "Instances",
+    "databases": "Databases",
+    "col": {
+      "instance": "Instance",
+      "version": "Version",
+      "lastFull": "Last full backup",
+      "lastLog": "Last log backup",
+      "rpo": "RPO",
+      "logs24h": "Log backups (24h)"
+    },
+    "noData": "No data available"
+  },
+  "reportsPage": {
+    "tabs": {
+      "dashboard": "Executive dashboard",
+      "catalog": "Report catalog",
+      "schedules": "Scheduled reports",
+      "history": "History"
+    },
+    "categories": {
+      "All": "All",
+      "Fleet": "Fleet",
+      "Security": "Security",
+      "Compliance": "Compliance",
+      "Operations": "Operations",
+      "Executive": "Executive"
+    },
+    "states": {
+      "completed": "Completed",
+      "running": "Running",
+      "failed": "Failed",
+      "pending": "Pending"
+    },
+    "delivery": {
+      "email": "Email",
+      "download": "Download"
+    },
+    "cronHint": {
+      "daily": "Daily at 08:00",
+      "weekly": "Weekly on Monday",
+      "monthly": "Monthly on the 1st",
+      "custom": "Custom"
+    },
+    "toast": {
+      "downloadFailed": "The download failed",
+      "generating": "Generating the report…",
+      "ready": "Report ready - the download starts",
+      "failed": "The report failed",
+      "scheduleCreated": "Schedule created",
+      "runStarted": "Run started",
+      "scheduleEnabled": "Schedule enabled",
+      "scheduleDisabled": "Schedule disabled",
+      "bulkDeleteSoon": "Deleting old reports in bulk is not available yet"
+    },
+    "defaultScheduleName": "Scheduled report",
+    "scheduleNameFor": "{name} schedule",
+    "generate": "Generate",
+    "schedule": "Schedule",
+    "newSchedule": "New schedule",
+    "newScheduleText": "Deliver a report regularly",
+    "col": {
+      "report": "Report",
+      "cron": "Cron",
+      "delivery": "Delivery",
+      "lastRun": "Last run",
+      "nextRun": "Next run",
+      "enabled": "Enabled",
+      "format": "Format",
+      "size": "Size",
+      "generated": "Generated"
+    },
+    "runNow": "Run now",
+    "deliveries": "Deliveries",
+    "allStates": "All states",
+    "allReports": "All reports",
+    "bulkDelete": "Delete old reports",
+    "download": "Download",
+    "runTitle": "Run report",
+    "outputFormat": "Output format",
+    "selectReport": "Select a report",
+    "cronExpression": "Cron expression",
+    "daily": "Daily",
+    "weekly": "Weekly",
+    "monthly": "Monthly",
+    "emailAddress": "Email address"
+  },
+  "performancePage": {
+    "metric": {
+      "cpu": "CPU",
+      "ram": "RAM",
+      "disk": "Disk"
+    },
+    "status": {
+      "crit": "Critical",
+      "warn": "Warning",
+      "ok": "OK",
+      "offline": "Offline",
+      "stale": "Stale"
+    },
+    "drawerDescription": "Performance details of the node",
+    "worstMetric": "Highest load",
+    "worstValue": "{metric} at {value}%",
+    "trend": "Trend (last hour)",
+    "os": "OS",
+    "lastSeen": "Last seen",
+    "ago": "{time} ago",
+    "dataPoints": "Data points",
+    "logs": "Logs",
+    "live": "Live",
+    "details": "Details",
+    "updated": "Updated {time}",
+    "byGroup": "By group",
+    "byOs": "By OS",
+    "byTags": "By tag",
+    "allStates": "All states",
+    "critical": "Critical",
+    "warningUp": "Warning and worse",
+    "sortWorst": "Highest load first",
+    "onlyAlerts": "Only alerts",
+    "top": "Top {count}",
+    "autoRefresh": "Auto refresh:",
+    "off": "Off",
+    "matrixTitle": "Overview (hotspots)",
+    "col": {
+      "node": "Node",
+      "worst": "Highest",
+      "last": "Last"
+    },
+    "noMatch": "No nodes match the filters",
+    "pinSelected": "Pin selected ({count})",
+    "resetSelection": "Clear the selection",
+    "listTitle": "Details by group",
+    "pinned": "Pinned",
+    "ungrouped": "No group",
+    "unknownOs": "Unknown OS",
+    "untagged": "No tag"
   }
 }
