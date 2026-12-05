@@ -14,6 +14,7 @@ import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from 'recharts';
 import { chartTooltip } from "@/lib/chart-theme";
 import { formatDate, formatDateTime, formatLocalDate } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
+import { isKblessKey } from "@/lib/update-tables";
 import { codeLabel } from "../patch-labels";
 
 // ─── Types ───────────────────────────────────────────────────────────
@@ -878,7 +879,7 @@ export default function PatchExplorerPage() {
                                               : <StatusDot status={sw.status} />}
                                             <span className={`text-xs flex-1 truncate ${isCurrent ? 'text-zinc-500' : 'text-zinc-300'}`}>{sw.name}</span>
                                             <span className="text-[10px] text-zinc-500 hidden xl:inline">{sw.installedVersion} → {sw.availableVersion}</span>
-                                            {sw.kbId && <span className="text-[9px] px-1 py-0.5 rounded bg-zinc-800 text-zinc-500">{sw.kbId}</span>}
+                                            {sw.kbId && !isKblessKey(sw.kbId) && <span className="text-[9px] px-1 py-0.5 rounded bg-zinc-800 text-zinc-500">{sw.kbId}</span>}
                                             <SeverityBadge severity={sw.severity} />
                                           </button>
                                         );
@@ -932,7 +933,7 @@ export default function PatchExplorerPage() {
                       <TriCheckbox state={groupCheck} onChange={() => toggleUpdateGroupCheck(ug)} />
                       <Circle className={`w-2.5 h-2.5 fill-current ${sevDot}`} />
                       <span className="text-sm text-zinc-200 flex-1 truncate">{ug.title}</span>
-                      {ug.kbId && <span className="text-[9px] px-1 py-0.5 rounded bg-zinc-800 text-zinc-500 shrink-0">{ug.kbId}</span>}
+                      {ug.kbId && !isKblessKey(ug.kbId) && <span className="text-[9px] px-1 py-0.5 rounded bg-zinc-800 text-zinc-500 shrink-0">{ug.kbId}</span>}
                       <span className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 font-medium shrink-0">{ug.nodeCount}</span>
                     </button>
 
@@ -1438,7 +1439,7 @@ function SoftwareDetail({ software: sw, node, onDeploy }: { software: SoftwareIt
       </div>
 
       <div className="grid grid-cols-2 gap-3 mb-4">
-        {sw.kbId && (
+        {sw.kbId && !isKblessKey(sw.kbId) && (
           <div className="bg-zinc-900 border border-zinc-800 rounded-lg p-3">
             <div className="text-[10px] text-zinc-500 mb-1">{t("patchExplorer.kbArticle")}</div>
             <div className="text-sm text-zinc-200 font-mono">{sw.kbId}</div>
@@ -1495,7 +1496,7 @@ function UpdateGroupDetail({ updateGroup: ug, onSelectNode, onDeployAll }: { upd
           <SeverityBadge severity={ug.severity} />
           <span className="px-1.5 py-0.5 text-[10px] font-medium rounded border border-zinc-600 text-zinc-400">{ug.category}</span>
           <span className="px-1.5 py-0.5 text-[10px] font-medium rounded border border-zinc-600 text-zinc-400">{ug.source}</span>
-          {ug.kbId && <span className="px-1.5 py-0.5 text-[10px] font-mono rounded bg-zinc-800 text-zinc-300">{ug.kbId}</span>}
+          {ug.kbId && !isKblessKey(ug.kbId) && <span className="px-1.5 py-0.5 text-[10px] font-mono rounded bg-zinc-800 text-zinc-300">{ug.kbId}</span>}
           {ug.isRebootRequired && (
             <span className="px-1.5 py-0.5 text-[10px] font-medium rounded bg-amber-500/20 text-amber-400 border border-amber-500/30">{t("patchExplorer.rebootRequired")}</span>
           )}
@@ -1554,7 +1555,7 @@ function UpdateNodeDetail({ updateGroup: ug, updateNode: un }: { updateGroup: Up
         <div className="text-sm text-zinc-200 mb-2">{ug.title}</div>
         <div className="flex items-center gap-2 mb-2">
           <SeverityBadge severity={ug.severity} />
-          {ug.kbId && <span className="text-[10px] font-mono text-zinc-400">{ug.kbId}</span>}
+          {ug.kbId && !isKblessKey(ug.kbId) && <span className="text-[10px] font-mono text-zinc-400">{ug.kbId}</span>}
         </div>
         <div className="flex items-center gap-3 mt-3">
           <span className="font-mono text-sm text-zinc-400 bg-zinc-800 px-2 py-1 rounded">{un.installedVersion}</span>

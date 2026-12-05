@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft, ArrowRight, Shield, CheckCircle } from 'lucide-react';
 import { useI18n } from "@/lib/i18n-context";
+import { isKblessKey } from "@/lib/update-tables";
 import { codeLabel } from "../../patch-labels";
 
 interface PatchItem { id: string; kb_id: string; title: string; severity: string; is_approved: boolean; }
@@ -112,7 +113,7 @@ export default function NewDeploymentPage() {
                   className="rounded border-border" />
                 <div className="flex-1">
                   <span className="text-foreground text-sm">{p.title}</span>
-                  {p.kb_id && <span className="ml-2 text-xs font-mono text-muted-foreground">{p.kb_id}</span>}
+                  {p.kb_id && !isKblessKey(p.kb_id) && <span className="ml-2 text-xs font-mono text-muted-foreground">{p.kb_id}</span>}
                 </div>
                 {p.severity && <span className={`text-xs px-2 py-0.5 rounded ${p.severity === 'critical' ? 'bg-red-500/10 text-red-400' : 'bg-yellow-500/10 text-yellow-400'}`}>{codeLabel(t, 'patchesPage.severity', p.severity)}</span>}
               </label>

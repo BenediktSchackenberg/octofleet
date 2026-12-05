@@ -8,6 +8,7 @@ import { ArrowLeft, Pause, Play, XCircle, CheckCircle, Clock, AlertTriangle, Ref
 import { formatDateTime } from "@/lib/format";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
+import { isKblessKey } from "@/lib/update-tables";
 import { codeLabel } from "../../patch-labels";
 
 interface DeploymentDetail {
@@ -125,7 +126,7 @@ export default function DeploymentDetailPage() {
             {dep.results.map(r => (
               <tr key={r.id} className="border-b border-border hover:bg-muted/50">
                 <td className="p-3 text-foreground">{r.hostname || r.node_id}</td>
-                <td className="p-3"><span className="text-foreground">{r.patch_title}</span>{r.kb_id && <span className="ml-1 text-xs font-mono text-muted-foreground">{r.kb_id}</span>}</td>
+                <td className="p-3"><span className="text-foreground">{r.patch_title}</span>{r.kb_id && !isKblessKey(r.kb_id) && <span className="ml-1 text-xs font-mono text-muted-foreground">{r.kb_id}</span>}</td>
                 <td className="p-3 flex items-center gap-1">{statusIcon(r.status)} {status(r.status)}{r.reboot_required && <AlertTriangle className="h-3 w-3 text-yellow-400 ml-1" aria-label={t("patchDeploymentDetail.rebootRequired")} />}</td>
                 <td className="p-3 text-muted-foreground text-xs">{r.completed_at ? formatDateTime(r.completed_at) : '-'}</td>
                 <td className="p-3 text-red-400 text-xs max-w-xs truncate">{r.error_message || ''}</td>
