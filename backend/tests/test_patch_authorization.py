@@ -20,6 +20,8 @@ USER_ROUTES = (
     ("POST", "/api/v1/patches/catalog/import", {}, "packages:write"),
     ("PATCH", f"/api/v1/patches/catalog/{ID}/approve", None, "packages:write"),
     ("PATCH", f"/api/v1/patches/catalog/{ID}/exclude", None, "packages:write"),
+    ("PATCH", f"/api/v1/patches/catalog/{ID}/withdraw-approval", None, "packages:write"),
+    ("PATCH", f"/api/v1/patches/catalog/{ID}/withdraw-exclusion", None, "packages:write"),
     ("GET", "/api/v1/patches/compliance", None, "compliance:read"),
     ("GET", "/api/v1/patches/compliance/nodes", None, "compliance:read"),
     ("GET", "/api/v1/patches/rings", None, "packages:read"),
