@@ -1346,11 +1346,28 @@ push_live_data() {
 EOF
 )
     
-    curl -sS -X POST \
+    local code
+    code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST \
         -H "Content-Type: application/json" \
         -H "X-API-Key: $API_KEY" \
         -d "$payload" \
-        "${API_URL}/api/v1/live-data" >/dev/null 2>&1 || debug LiveData "Live data push failed (curl exit $?)"
+        "${API_URL}/api/v1/live-data" 2>/dev/null) || { debug LiveData "Live data push failed (curl exit $?)"; return 1; }
+    case "$code" in
+        2??) return 0 ;;
+        # The server does not know the node yet: it learns about it from the first inventory push
+        404) return 4 ;;
+        *) debug LiveData "Live data push: HTTP $code"; return 1 ;;
+    esac
+}
+
+# live_after_push LIVE_RC PUSHED_ONCE: what the main loop does after a live data push. Prints
+# "pause push" when the server does not know the node (404) and no inventory push has worked since
+# the start - the node is new: push the inventory now, and no live data until it is in; "pause" for a
+# 404 after a push worked (the node was deleted on the server: no live data until the next push
+# works, instead of a 404 every LIVE_DATA_INTERVAL); nothing otherwise.
+live_after_push() {
+    (( $1 == 4 )) || return 0
+    if (( $2 == 0 )); then echo "pause push"; else echo "pause"; fi
 }
 
 # ============================================================================
@@ -2780,7 +2797,7 @@ run_service() {
     local push_first=1
     local push_rc
     local last_poll=0
-    local last_live=0
+    local last_live=0 live_paused=0 live_rc live_next
     local screen_due=0 screen_active_until=0
     local terminal_due=0 terminal_active_until=0
     local wake_dir="" job_every idle_every
@@ -2807,17 +2824,34 @@ run_service() {
     while true; do
         local now=$(date +%s)
         
-        # Push live data (every 5 seconds for real-time dashboard)
-        if (( now - last_live >= LIVE_DATA_INTERVAL )); then
-            push_live_data
+        # Push live data (every 5 seconds for real-time dashboard). A new node is not known to the
+        # server before its first inventory push: then the inventory goes first (live_after_push).
+        if (( ! live_paused && now - last_live >= LIVE_DATA_INTERVAL )); then
+            push_live_data; live_rc=$?
             last_live=$now
+            live_next=$(live_after_push "$live_rc" "$(( push_first == 0 ))")
+            if [[ "$live_next" == pause* ]]; then
+                live_paused=1
+                if [[ "$live_next" == *push ]]; then
+                    push_due=$now
+                    info LiveData "The server does not know this node yet: pushing the inventory first, live data after it"
+                else
+                    info LiveData "The server does not know this node (deleted?): live data paused until the next inventory push works"
+                fi
+            fi
         fi
         
         # Push inventory
         if (( now >= push_due )); then
             push_inventory; push_rc=$?
             push_due=$(next_push_time "$push_rc" "$now" "$push_failures" "$push_first")
-            if (( push_rc == 0 )); then push_failures=0; push_first=0; else push_failures=$(( push_failures + 1 )); fi
+            if (( push_rc == 0 )); then
+                push_failures=0; push_first=0
+                # the server knows the node now: live data again, at once
+                (( live_paused )) && { live_paused=0; last_live=0; }
+            else
+                push_failures=$(( push_failures + 1 ))
+            fi
         fi
         
         # While the long-poll works the server says when there is something: the polls run at once
