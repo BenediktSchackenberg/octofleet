@@ -128,7 +128,7 @@ async def update_role(
             raise HTTPException(400, "Cannot modify system roles")
         _check_role_permissions(role, user)
         if data.name in ROLE_PERMISSIONS:
-            raise HTTPException(403, "Cannot use a system role name")
+            raise HTTPException(409, "A built-in role has this name")
         _check_role_permissions({
             "name": data.name if data.name is not None else role["name"],
             "permissions": data.permissions if data.permissions is not None else role["permissions"],

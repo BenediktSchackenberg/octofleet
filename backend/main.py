@@ -1876,7 +1876,10 @@ async def create_role(
 ):
     """Create custom role"""
     name = valid_role_name(data.name)
-    if name in ROLE_PERMISSIONS or not all(user.has_permission(p) for p in data.permissions):
+    # A built-in name is a name conflict, not a permission problem (it said "greater permissions")
+    if name in ROLE_PERMISSIONS:
+        raise HTTPException(status_code=409, detail="A built-in role has this name")
+    if not all(user.has_permission(p) for p in data.permissions):
         raise HTTPException(status_code=403, detail="Cannot create a role with greater permissions")
     async with db_pool.acquire() as conn:
         if await conn.fetchval("SELECT 1 FROM roles WHERE name = $1", name):

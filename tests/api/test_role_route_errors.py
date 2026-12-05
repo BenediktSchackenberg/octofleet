@@ -1,5 +1,5 @@
 """Role and user routes answer 4xx for bad input: an id that is not a UUID (400), a role name that is
-taken (409) or too long (400), and the group-scope routes on a server without group-scoped roles (501
+taken or built-in (409) or too long (400), and the group-scope routes on a server without group-scoped roles (501
 for assign/remove, an empty list) - instead of a server error."""
 import os
 import uuid
@@ -46,6 +46,18 @@ def test_a_taken_role_name_is_409_on_create_and_rename():
     assert call("PUT", f"/roles/{oid}", json={"name": own}).status_code == 200
 
 
+@pytest.mark.parametrize("name", ["admin", "operator", "viewer", "auditor"])
+def test_a_built_in_role_name_is_409_with_its_reason(name):
+    # it was 403 "Cannot create a role with greater permissions", also for a role without permissions
+    r = call("POST", "/roles", json={"name": name, "permissions": []})
+    assert r.status_code == 409, r.text
+    assert "built-in" in r.json()["detail"]
+    _, rid = new_role()
+    r = call("PUT", f"/roles/{rid}", json={"name": name})
+    assert r.status_code == 409, r.text
+    assert "built-in" in r.json()["detail"]
+
+
 @pytest.mark.parametrize("name", ["x" * 51, "", "   "])
 def test_a_role_name_must_have_1_to_50_characters(name):
     assert call("POST", "/roles", json={"name": name, "permissions": []}).status_code == 400
@@ -68,3 +80,8 @@ def test_unknown_ids_are_404():
     for method, path in (("GET", f"/roles/{rid}"), ("PUT", f"/roles/{rid}"), ("DELETE", f"/roles/{rid}"),
                          ("PUT", f"/users/{rid}"), ("DELETE", f"/users/{rid}")):
         assert call(method, path, json={"description": "x", "display_name": "x"}).status_code == 404, (method, path)
+
+
+def test_a_seeded_system_role_name_is_409():
+    # deployer is a stored system role, not a built-in one: its name is taken
+    assert call("POST", "/roles", json={"name": "deployer", "permissions": []}).status_code == 409

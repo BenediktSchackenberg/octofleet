@@ -55,9 +55,9 @@ To obtain a JWT token, use the login endpoint. API keys are configured via envir
 | POST | `/api/v1/users/{user_id}/roles/{role_name}` | JWT (`users:write`) | Assign role to user (only a role whose permissions the caller has) |
 | DELETE | `/api/v1/users/{user_id}/roles/{role_name}` | JWT (`users:write`) | Remove role from user |
 | GET | `/api/v1/roles` | JWT (`users:read`) | List roles |
-| POST | `/api/v1/roles` | JWT (`roles:write`) | Create role: `name` 1-50 characters, not a built-in name (403), not taken (409); only permissions the caller has |
+| POST | `/api/v1/roles` | JWT (`roles:write`) | Create role: `name` 1-50 characters, not a built-in name and not taken (409); only permissions the caller has |
 | GET | `/api/v1/roles/{role_id}` | JWT (`users:read`) | One role with its user count |
-| PUT | `/api/v1/roles/{role_id}` | JWT (`roles:write`) | Change a custom role (`name`, `description`, `permissions`); a taken name is 409; ends the sessions of the role's users |
+| PUT | `/api/v1/roles/{role_id}` | JWT (`roles:write`) | Change a custom role (`name`, `description`, `permissions`); a built-in or taken name is 409; ends the sessions of the role's users |
 | DELETE | `/api/v1/roles/{role_id}` | JWT (`roles:write`) | Delete role |
 | GET | `/api/v1/roles/{role_id}/users` | JWT (`users:read`) | The users who have the role |
 | POST | `/api/v1/roles/{role_id}/scopes` | JWT (`roles:write`) | Group-scoped role assignment - not available yet: 501 (no schema creates the table, no route enforces a scope) |
