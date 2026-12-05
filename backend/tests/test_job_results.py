@@ -14,6 +14,7 @@ import asyncpg
 from fastapi import HTTPException
 
 import job_results
+import patch_outcomes
 from auth import CurrentUser
 from routers import deployments
 from routers import jobs as router
@@ -114,6 +115,7 @@ class JobResultDatabaseTests(unittest.IsolatedAsyncioTestCase):
                                               min_size=1, max_size=2)
         async with self.pool.acquire() as conn:
             await conn.execute((Path(__file__).parents[1] / "schema-full.sql").read_text())
+            await patch_outcomes.ensure_schema(conn)
             self.node = str(await conn.fetchval(
                 "INSERT INTO nodes (node_id, hostname) VALUES ('win-a', 'HOST-A') RETURNING id"))
 
