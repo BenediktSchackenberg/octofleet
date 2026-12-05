@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 - **Auto-fix job list**: `GET /api/v1/remediation/jobs` and `/remediation/jobs/{id}` need a signed-in user (or personal key) with `jobs:read`; the agents never read them.
+- **User management**: changing an account (password reset, deactivate, delete, add or remove a role) needs every permission that account has; a user manager could otherwise act on accounts with more rights than their own.
 
 ## [0.9.9] - 2026-12-09
 

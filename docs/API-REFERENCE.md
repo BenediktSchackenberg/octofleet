@@ -49,9 +49,9 @@ To obtain a JWT token, use the login endpoint. API keys are configured via envir
 | GET, PUT | `/api/v1/security/password-policy` | JWT (`settings:write`) | Read or change the password policy |
 | GET | `/api/v1/users` | JWT | List all users |
 | POST | `/api/v1/users` | JWT | Create user |
-| PUT | `/api/v1/users/{user_id}` | JWT | Update user |
+| PUT | `/api/v1/users/{user_id}` | JWT (`users:write`) | Update user. This and the other routes that change an account (password, delete, roles) answer 403 for an administrator's account unless the caller is one, and for an account holding a permission the caller does not have |
 | POST | `/api/v1/users/{user_id}/password` | JWT (`users:write`) | Reset a user's password (`new_password`, `must_change_password`); revokes the user's sessions |
-| DELETE | `/api/v1/users/{user_id}` | JWT | Delete user |
+| DELETE | `/api/v1/users/{user_id}` | JWT (`users:write`) | Delete user |
 | POST | `/api/v1/users/{user_id}/roles/{role_name}` | JWT (`users:write`) | Assign role to user (only a role whose permissions the caller has) |
 | DELETE | `/api/v1/users/{user_id}/roles/{role_name}` | JWT (`users:write`) | Remove role from user |
 | GET | `/api/v1/roles` | JWT (`users:read`) | List roles |

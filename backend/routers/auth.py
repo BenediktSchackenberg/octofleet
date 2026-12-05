@@ -178,18 +178,33 @@ users_router = APIRouter(
 )
 
 async def assert_manageable_user(conn, target_id: UUID, actor: CurrentUser) -> None:
-    """Only a superuser may modify an administrator account."""
+    """Only a superuser may modify an administrator account, and nobody may modify an account that
+    holds a permission they do not have themselves: resetting its password, deactivating, deleting it
+    or changing its roles would otherwise hand the caller (or take away) rights beyond their own."""
     account = await conn.fetchrow("""
         SELECT u.is_superuser, EXISTS (
             SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
             WHERE ur.user_id = u.id AND (r.name = 'admin' OR '*' = ANY(r.permissions))
-        ) AS has_admin_role
+        ) AS has_admin_role,
+        COALESCE((SELECT array_agg(r.name) FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+                  WHERE ur.user_id = u.id), '{}') AS role_names,
+        COALESCE((SELECT jsonb_object_agg(r.name, to_jsonb(r.permissions)) FROM user_roles ur
+                  JOIN roles r ON r.id = ur.role_id
+                  WHERE ur.user_id = u.id AND cardinality(r.permissions) > 0), '{}'::jsonb) AS role_permissions
         FROM users u WHERE u.id = $1
     """, target_id)
     if not account:
         raise not_found("User", str(target_id))
-    if not actor.is_superuser and (account["is_superuser"] or account["has_admin_role"]):
+    if actor.is_superuser:
+        return
+    if account["is_superuser"] or account["has_admin_role"]:
         raise HTTPException(status_code=403, detail="Only an administrator may modify this account")
+    role_permissions = account["role_permissions"]
+    if isinstance(role_permissions, str):  # no jsonb codec on this connection
+        role_permissions = json.loads(role_permissions)
+    target_permissions = get_permissions_for_roles(list(account["role_names"] or []), role_permissions or None)
+    if not all(actor.has_permission(permission) for permission in target_permissions):
+        raise HTTPException(status_code=403, detail="Cannot modify an account with greater permissions")
 
 
 @users_router.get("")
