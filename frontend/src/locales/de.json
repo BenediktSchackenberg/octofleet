@@ -855,7 +855,9 @@
     "hoursAgo": "vor {hours} Stunden",
     "minutesAgo": "vor {minutes} Minuten",
     "secondsAgo": "vor {seconds} Sekunden",
-    "never": "Nie"
+    "never": "Nie",
+    "oneMinuteAgo": "vor 1 Minute",
+    "oneHourAgo": "vor 1 Stunde"
   },
   "vulnerabilitiesPage": {
     "title": "Schwachstellen",
@@ -5275,6 +5277,20 @@
       "2": "Täglich (Mitternacht)",
       "3": "Wöchentlich (Mo)",
       "4": "Monatlich (am 1.)"
+    },
+    "executeFailed": "Die Abfrage ist fehlgeschlagen",
+    "liveFailed": "Die Live-Abfrage ist fehlgeschlagen",
+    "tableGroups": {
+      "fleet": "Flotte",
+      "software": "Software",
+      "security": "Sicherheit",
+      "system": "System",
+      "metrics": "Messwerte",
+      "events": "Ereignisse",
+      "groupstags": "Gruppen & Tags",
+      "jobs": "Jobs",
+      "deployments": "Deployments",
+      "alerting": "Alarmierung"
     }
   },
   "contentPage": {
@@ -5899,5 +5915,265 @@
     "cacheFailed": "Zwischenspeichern fehlgeschlagen: {error}",
     "deleteConfirm": "{name} löschen?",
     "deleteFailed": "Die Datei konnte nicht gelöscht werden."
+  },
+  "timeline": {
+    "changeTypes": {
+      "added": "Hinzugefügt",
+      "removed": "Entfernt",
+      "changed": "Geändert",
+      "snapshot": "Snapshot"
+    },
+    "categories": {
+      "hardware": "Hardware",
+      "software": "Software",
+      "security": "Sicherheit",
+      "network": "Netzwerk",
+      "system": "System",
+      "browser": "Browser",
+      "updates": "Updates"
+    },
+    "old": "Alt:",
+    "new": "Neu:",
+    "value": "Wert:",
+    "was": "War:",
+    "snapshotRecorded": "Vollständiger Hardware-Snapshot aufgezeichnet"
+  },
+  "securityActivity": {
+    "breadcrumb": "Aktivität",
+    "title": "Aktivitäts-Dashboards",
+    "exportCsv": "CSV exportieren",
+    "allNodes": "Alle Nodes",
+    "lastHour": "Letzte Stunde",
+    "hours": "{count} Stunden",
+    "days": "{count} Tage",
+    "fileActivity": "Dateiaktivität",
+    "userActivity": "Benutzeraktivität",
+    "operations": "Operationen",
+    "topUsers": "Aktivste Benutzer",
+    "noUserData": "Noch keine Benutzerdaten",
+    "topPaths": "Häufigste Pfade",
+    "recentEvents": "Letzte Ereignisse",
+    "userSummary": "Benutzerübersicht",
+    "noUserActivity": "Noch keine Daten zur Benutzeraktivität",
+    "afterHours": "Aktivität außerhalb der Arbeitszeit",
+    "eventCount": "{count} Ereignisse",
+    "sensitive": "Zugriff auf sensible Pfade",
+    "col": {
+      "time": "Zeit",
+      "node": "Node",
+      "type": "Typ",
+      "path": "Pfad",
+      "user": "Benutzer",
+      "events": "Ereignisse",
+      "uniqueOps": "Verschiedene Operationen",
+      "uniqueFiles": "Verschiedene Dateien",
+      "lastActive": "Zuletzt aktiv",
+      "count": "Anzahl"
+    }
+  },
+  "serviceDetail": {
+    "confirmRemoveNode": "Diesen Node aus dem Service entfernen?",
+    "removeNodeFailed": "Der Node konnte nicht entfernt werden.",
+    "confirmDelete": "Diesen Service löschen? Das kann nicht rückgängig gemacht werden.",
+    "deleteFailed": "Der Service konnte nicht gelöscht werden.",
+    "noNodesToReconcile": "Diesem Service sind keine Nodes zugewiesen.",
+    "reconcileStarted": "Abgleich gestartet - erstellte Jobs: {count}",
+    "reconcileFailed": "Der Abgleich konnte nicht gestartet werden.",
+    "notFound": "Service nicht gefunden",
+    "backToServices": "Zurück zu den Services",
+    "noDescription": "Keine Beschreibung",
+    "template": "Vorlage: {name}",
+    "reconciling": "Gleiche ab…",
+    "reconcile": "Abgleichen",
+    "activeNodes": "Aktive Nodes",
+    "configVersion": "Konfigurationsversion",
+    "totalNodes": "Nodes gesamt",
+    "assignedNodes": "Zugewiesene Nodes",
+    "addNode": "Node hinzufügen",
+    "noNodes": "Noch keine Nodes zugewiesen",
+    "hostname": "Hostname",
+    "role": "Rolle",
+    "healthColumn": "Zustand",
+    "os": "Betriebssystem",
+    "remove": "Entfernen",
+    "activityLog": "Aktivitätsprotokoll",
+    "noActivity": "Noch keine Aktivität",
+    "onHost": "auf {host}",
+    "addNodeFailed": "Der Node konnte nicht hinzugefügt werden.",
+    "addNodeTitle": "Node zum Service hinzufügen",
+    "allAssigned": "Alle Nodes sind diesem Service bereits zugewiesen",
+    "close": "Schließen",
+    "node": "Node",
+    "adding": "Wird hinzugefügt…",
+    "states": {
+      "provisioning": "Wird bereitgestellt",
+      "healthy": "Gesund",
+      "degraded": "Beeinträchtigt",
+      "failed": "Fehlgeschlagen",
+      "stopped": "Gestoppt",
+      "pending": "Ausstehend",
+      "active": "Aktiv",
+      "draining": "Wird geleert",
+      "reconciling": "Abgleich läuft"
+    },
+    "health": {
+      "healthy": "Gesund",
+      "unhealthy": "Fehlerhaft",
+      "unknown": "Unbekannt"
+    }
+  },
+  "backupAmpel": {
+    "title": "Backup-Ampel",
+    "status": {
+      "green": "Grün",
+      "yellow": "Gelb",
+      "red": "Rot"
+    },
+    "rule": {
+      "green": "Grün: Full-Backup ≤24h und Log ≤15min",
+      "yellow": "Gelb: Full-Backup ≤48h und Log ≤30min",
+      "red": "Rot: alles andere oder keine Backups"
+    },
+    "backedUp": "Datenbanken gesichert",
+    "volume": "Volumen (24h) GB",
+    "distribution": "Ampel-Verteilung",
+    "rpoDistribution": "RPO-Verteilung",
+    "fullAge": "Alter der Full-Backups",
+    "instances": "Instanzen",
+    "databases": "Datenbanken",
+    "col": {
+      "instance": "Instanz",
+      "version": "Version",
+      "lastFull": "Letztes Full-Backup",
+      "lastLog": "Letztes Log-Backup",
+      "rpo": "RPO",
+      "logs24h": "Log-Backups (24h)"
+    },
+    "noData": "Keine Daten verfügbar"
+  },
+  "reportsPage": {
+    "tabs": {
+      "dashboard": "Management-Dashboard",
+      "catalog": "Berichtskatalog",
+      "schedules": "Geplante Berichte",
+      "history": "Verlauf"
+    },
+    "categories": {
+      "All": "Alle",
+      "Fleet": "Flotte",
+      "Security": "Sicherheit",
+      "Compliance": "Compliance",
+      "Operations": "Betrieb",
+      "Executive": "Management"
+    },
+    "states": {
+      "completed": "Abgeschlossen",
+      "running": "Läuft",
+      "failed": "Fehlgeschlagen",
+      "pending": "Ausstehend"
+    },
+    "delivery": {
+      "email": "E-Mail",
+      "download": "Download"
+    },
+    "cronHint": {
+      "daily": "Täglich um 08:00",
+      "weekly": "Wöchentlich montags",
+      "monthly": "Monatlich am 1.",
+      "custom": "Benutzerdefiniert"
+    },
+    "toast": {
+      "downloadFailed": "Der Download ist fehlgeschlagen",
+      "generating": "Bericht wird erstellt…",
+      "ready": "Bericht fertig - der Download startet",
+      "failed": "Der Bericht ist fehlgeschlagen",
+      "scheduleCreated": "Zeitplan erstellt",
+      "runStarted": "Lauf gestartet",
+      "scheduleEnabled": "Zeitplan aktiviert",
+      "scheduleDisabled": "Zeitplan deaktiviert",
+      "bulkDeleteSoon": "Das Löschen alter Berichte in einem Schritt ist noch nicht verfügbar"
+    },
+    "defaultScheduleName": "Geplanter Bericht",
+    "scheduleNameFor": "Zeitplan {name}",
+    "generate": "Erstellen",
+    "schedule": "Planen",
+    "newSchedule": "Neuer Zeitplan",
+    "newScheduleText": "Einen Bericht regelmäßig zustellen",
+    "col": {
+      "report": "Bericht",
+      "cron": "Cron",
+      "delivery": "Zustellung",
+      "lastRun": "Letzter Lauf",
+      "nextRun": "Nächster Lauf",
+      "enabled": "Aktiviert",
+      "format": "Format",
+      "size": "Größe",
+      "generated": "Erstellt"
+    },
+    "runNow": "Jetzt ausführen",
+    "deliveries": "Zustellungen",
+    "allStates": "Alle Status",
+    "allReports": "Alle Berichte",
+    "bulkDelete": "Alte Berichte löschen",
+    "download": "Herunterladen",
+    "runTitle": "Bericht ausführen",
+    "outputFormat": "Ausgabeformat",
+    "selectReport": "Bericht auswählen",
+    "cronExpression": "Cron-Ausdruck",
+    "daily": "Täglich",
+    "weekly": "Wöchentlich",
+    "monthly": "Monatlich",
+    "emailAddress": "E-Mail-Adresse"
+  },
+  "performancePage": {
+    "metric": {
+      "cpu": "CPU",
+      "ram": "RAM",
+      "disk": "Datenträger"
+    },
+    "status": {
+      "crit": "Kritisch",
+      "warn": "Warnung",
+      "ok": "OK",
+      "offline": "Offline",
+      "stale": "Veraltet"
+    },
+    "drawerDescription": "Leistungsdetails des Nodes",
+    "worstMetric": "Höchste Last",
+    "worstValue": "{metric} bei {value}%",
+    "trend": "Verlauf (letzte Stunde)",
+    "os": "Betriebssystem",
+    "lastSeen": "Zuletzt gesehen",
+    "ago": "vor {time}",
+    "dataPoints": "Datenpunkte",
+    "logs": "Logs",
+    "live": "Live",
+    "details": "Details",
+    "updated": "Aktualisiert {time}",
+    "byGroup": "Nach Gruppe",
+    "byOs": "Nach Betriebssystem",
+    "byTags": "Nach Tag",
+    "allStates": "Alle Status",
+    "critical": "Kritisch",
+    "warningUp": "Warnung und schlimmer",
+    "sortWorst": "Höchste Last zuerst",
+    "onlyAlerts": "Nur Warnungen",
+    "top": "Top {count}",
+    "autoRefresh": "Automatisch aktualisieren:",
+    "off": "Aus",
+    "matrixTitle": "Übersicht (Hotspots)",
+    "col": {
+      "node": "Node",
+      "worst": "Höchste",
+      "last": "Zuletzt"
+    },
+    "noMatch": "Keine Nodes passen zu den Filtern",
+    "pinSelected": "Auswahl anheften ({count})",
+    "resetSelection": "Auswahl aufheben",
+    "listTitle": "Details nach Gruppe",
+    "pinned": "Angeheftet",
+    "ungrouped": "Ohne Gruppe",
+    "unknownOs": "Unbekanntes Betriebssystem",
+    "untagged": "Ohne Tag"
   }
 }

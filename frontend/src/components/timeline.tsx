@@ -3,6 +3,9 @@
 import { Badge } from "@/components/ui/badge";
 import { Camera, FileText, Minus, Plus, RefreshCw } from "lucide-react";
 import { formatDate, formatDateTime as formatDateTimeIntl } from "@/lib/format";
+import { useI18n } from "@/lib/i18n-context";
+
+type Translate = (key: string, params?: Record<string, string | number>) => string;
 
 interface InventoryChange {
   id: number;
@@ -47,19 +50,10 @@ function getChangeBadgeVariant(changeType: string): "default" | "secondary" | "d
   }
 }
 
-function getChangeLabel(changeType: string): string {
-  switch (changeType) {
-    case 'added':
-      return 'Hinzugefügt';
-    case 'removed':
-      return 'Entfernt';
-    case 'changed':
-      return 'Geändert';
-    case 'snapshot':
-      return 'Snapshot';
-    default:
-      return changeType;
-  }
+const CHANGE_TYPES = ['added', 'removed', 'changed', 'snapshot'];
+
+function getChangeLabel(changeType: string, t: Translate): string {
+  return CHANGE_TYPES.includes(changeType) ? t(`timeline.changeTypes.${changeType}`) : changeType;
 }
 
 function getCategoryColor(category: string): string {
@@ -76,33 +70,38 @@ function getCategoryColor(category: string): string {
   return colors[category.toLowerCase()] || 'bg-muted text-foreground dark:bg-zinc-800 dark:text-zinc-200';
 }
 
-function getCategoryLabel(category: string): string {
-  const labels: Record<string, string> = {
-    'full': 'Hardware',
-    'hardware': 'Hardware',
-    'software': 'Software',
-    'security': 'Sicherheit',
-    'network': 'Netzwerk',
-    'system': 'System',
-    'browser': 'Browser',
-    'hotfix': 'Updates',
-  };
-  return labels[category.toLowerCase()] || category;
+const CATEGORY_KEYS: Record<string, string> = {
+  full: 'hardware',
+  hardware: 'hardware',
+  software: 'software',
+  security: 'security',
+  network: 'network',
+  system: 'system',
+  browser: 'browser',
+  hotfix: 'updates',
+};
+
+function getCategoryLabel(category: string, t: Translate): string {
+  const key = CATEGORY_KEYS[category.toLowerCase()];
+  return key ? t(`timeline.categories.${key}`) : category;
 }
 
-function formatRelativeTime(dateStr: string): string {
+function formatRelativeTime(dateStr: string, t: Translate): string {
   const date = new Date(dateStr);
   const now = new Date();
   const diffMs = now.getTime() - date.getTime();
   const diffMins = Math.floor(diffMs / 1000 / 60);
   const diffHours = Math.floor(diffMins / 60);
   const diffDays = Math.floor(diffHours / 24);
-  
-  if (diffMins < 1) return 'Gerade eben';
-  if (diffMins < 60) return `vor ${diffMins} Min.`;
-  if (diffHours < 24) return `vor ${diffHours} Std.`;
-  if (diffDays < 7) return `vor ${diffDays} Tag${diffDays > 1 ? 'en' : ''}`;
-  
+
+  if (diffMins < 1) return t('time.now');
+  if (diffMins === 1) return t('time.oneMinuteAgo');
+  if (diffMins < 60) return t('time.minutesAgo', { minutes: diffMins });
+  if (diffHours === 1) return t('time.oneHourAgo');
+  if (diffHours < 24) return t('time.hoursAgo', { hours: diffHours });
+  if (diffDays === 1) return t('time.yesterday');
+  if (diffDays < 7) return t('time.daysAgo', { days: diffDays });
+
   return formatDate(date, {
     day: '2-digit',
     month: '2-digit',
@@ -151,6 +150,7 @@ function groupChangesByDate(changes: InventoryChange[]): Map<string, InventoryCh
 }
 
 export function Timeline({ changes }: TimelineProps) {
+  const { t } = useI18n();
   const groupedChanges = groupChangesByDate(changes);
   
   return (
@@ -182,17 +182,17 @@ export function Timeline({ changes }: TimelineProps) {
                   <div className="flex items-start justify-between gap-4 mb-2">
                     <div className="flex items-center gap-2 flex-wrap">
                       <Badge className={getCategoryColor(change.category)}>
-                        {getCategoryLabel(change.category)}
+                        {getCategoryLabel(change.category, t)}
                       </Badge>
                       <Badge variant={getChangeBadgeVariant(change.changeType)}>
-                        {getChangeLabel(change.changeType)}
+                        {getChangeLabel(change.changeType, t)}
                       </Badge>
                     </div>
                     <span 
                       className="text-xs text-muted-foreground whitespace-nowrap"
                       title={formatDateTime(change.detectedAt)}
                     >
-                      {formatRelativeTime(change.detectedAt)}
+                      {formatRelativeTime(change.detectedAt, t)}
                     </span>
                   </div>
                   
@@ -207,7 +207,7 @@ export function Timeline({ changes }: TimelineProps) {
                       <>
                         {change.oldValue && (
                           <div className="flex items-start gap-2">
-                            <span className="text-muted-foreground min-w-[40px]">Alt:</span>
+                            <span className="text-muted-foreground min-w-[40px]">{t("timeline.old")}</span>
                             <code className="bg-red-50 dark:bg-red-950 text-red-700 dark:text-red-300 px-2 py-0.5 rounded text-xs break-all">
                               {truncateValue(change.oldValue)}
                             </code>
@@ -215,7 +215,7 @@ export function Timeline({ changes }: TimelineProps) {
                         )}
                         {change.newValue && (
                           <div className="flex items-start gap-2">
-                            <span className="text-muted-foreground min-w-[40px]">Neu:</span>
+                            <span className="text-muted-foreground min-w-[40px]">{t("timeline.new")}</span>
                             <code className="bg-green-50 dark:bg-green-950 text-green-700 dark:text-green-300 px-2 py-0.5 rounded text-xs break-all">
                               {truncateValue(change.newValue)}
                             </code>
@@ -225,7 +225,7 @@ export function Timeline({ changes }: TimelineProps) {
                     )}
                     {change.changeType === 'added' && change.newValue && (
                       <div className="flex items-start gap-2">
-                        <span className="text-muted-foreground min-w-[40px]">Wert:</span>
+                        <span className="text-muted-foreground min-w-[40px]">{t("timeline.value")}</span>
                         <code className="bg-green-50 dark:bg-green-950 text-green-700 dark:text-green-300 px-2 py-0.5 rounded text-xs break-all">
                           {truncateValue(change.newValue)}
                         </code>
@@ -233,7 +233,7 @@ export function Timeline({ changes }: TimelineProps) {
                     )}
                     {change.changeType === 'removed' && change.oldValue && (
                       <div className="flex items-start gap-2">
-                        <span className="text-muted-foreground min-w-[40px]">War:</span>
+                        <span className="text-muted-foreground min-w-[40px]">{t("timeline.was")}</span>
                         <code className="bg-red-50 dark:bg-red-950 text-red-700 dark:text-red-300 px-2 py-0.5 rounded text-xs break-all">
                           {truncateValue(change.oldValue)}
                         </code>
@@ -241,7 +241,7 @@ export function Timeline({ changes }: TimelineProps) {
                     )}
                     {change.changeType === 'snapshot' && change.newValue && (
                       <div className="text-muted-foreground text-xs">
-                        Vollständiger Hardware-Snapshot aufgezeichnet
+                        {t("timeline.snapshotRecorded")}
                       </div>
                     )}
                   </div>

@@ -4,7 +4,9 @@ import { apiClient } from "@/lib/api-client";
 import { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { ArrowLeft } from "lucide-react";
 import { formatDateTime } from "@/lib/format";
+import { useI18n } from "@/lib/i18n-context";
 
 interface Service {
   id: string;
@@ -62,7 +64,14 @@ const healthColors: Record<string, string> = {
   unknown: 'text-muted-foreground',
 };
 
+type Translate = (key: string, params?: Record<string, string | number>) => string;
+
+/** Known states are translated, anything else from the server is shown as sent. */
+const stateLabel = (t: Translate, state: string) => (state in statusColors ? t(`serviceDetail.states.${state}`) : state);
+const healthLabel = (t: Translate, health: string) => (health in healthColors ? t(`serviceDetail.health.${health}`) : health);
+
 export default function ServiceDetailPage() {
+  const { t } = useI18n();
   const params = useParams();
   const router = useRouter();
   const serviceId = params.serviceId as string;
@@ -116,7 +125,7 @@ export default function ServiceDetailPage() {
   };
 
   const handleRemoveNode = async (nodeId: string) => {
-    if (!confirm('Remove this node from the service?')) return;
+    if (!confirm(t('serviceDetail.confirmRemoveNode'))) return;
     
     try {
       const res = await apiClient.delete(`/services/${serviceId}/nodes/${nodeId}`, { showErrorToast: false });
@@ -125,12 +134,12 @@ export default function ServiceDetailPage() {
         fetchLogs();
       }
     } catch (error) {
-      alert('Failed to remove node');
+      alert(t('serviceDetail.removeNodeFailed'));
     }
   };
 
   const handleDeleteService = async () => {
-    if (!confirm('Delete this service? This cannot be undone.')) return;
+    if (!confirm(t('serviceDetail.confirmDelete'))) return;
     
     try {
       const res = await apiClient.delete(`/services/${serviceId}`, { showErrorToast: false });
@@ -138,13 +147,13 @@ export default function ServiceDetailPage() {
         router.push('/services');
       }
     } catch (error) {
-      alert('Failed to delete service');
+      alert(t('serviceDetail.deleteFailed'));
     }
   };
 
   const handleReconcile = async () => {
     if (service?.nodes.length === 0) {
-      alert('No nodes assigned to this service');
+      alert(t('serviceDetail.noNodesToReconcile'));
       return;
     }
     
@@ -153,13 +162,13 @@ export default function ServiceDetailPage() {
       const data = await apiClient.post<{ jobsCreated: number }>(`/services/${serviceId}/reconcile`, {}, { showErrorToast: false });
       
       if (data) {
-        alert(`Reconciliation triggered! ${data.jobsCreated} job(s) created.`);
+        alert(t('serviceDetail.reconcileStarted', { count: data.jobsCreated }));
         fetchLogs();
       } else {
-        alert('Reconciliation failed.');
+        alert(t('serviceDetail.reconcileFailed'));
       }
     } catch (error) {
-      alert('Failed to trigger reconciliation');
+      alert(t('serviceDetail.reconcileFailed'));
     } finally {
       setReconciling(false);
     }
@@ -176,8 +185,8 @@ export default function ServiceDetailPage() {
   if (!service) {
     return (
       <div className="p-6 text-center">
-        <p className="text-muted-foreground">Service not found</p>
-        <Link href="/services" className="text-blue-400 hover:underline">← Back to Services</Link>
+        <p className="text-muted-foreground">{t("serviceDetail.notFound")}</p>
+        <Link href="/services" className="inline-flex items-center gap-1 text-primary hover:underline"><ArrowLeft className="size-4" aria-hidden="true" /><span>{t("serviceDetail.backToServices")}</span></Link>
       </div>
     );
   }
@@ -190,7 +199,7 @@ export default function ServiceDetailPage() {
     <div className="p-6">
       {/* Breadcrumb */}
       <nav className="text-sm text-muted-foreground mb-4">
-        <Link href="/services" className="hover:text-blue-400">Services</Link>
+        <Link href="/services" className="hover:text-blue-400">{t("nav.services")}</Link>
         <span className="mx-2">/</span>
         <span>{service.name}</span>
       </nav>
@@ -199,12 +208,12 @@ export default function ServiceDetailPage() {
       <div className="flex justify-between items-start mb-6">
         <div>
           <h1 className="text-2xl font-bold">{service.name}</h1>
-          <p className="text-muted-foreground">{service.description || 'No description'}</p>
-          <p className="text-muted-foreground text-sm mt-1">Template: {service.class_name}</p>
+          <p className="text-muted-foreground">{service.description || t('serviceDetail.noDescription')}</p>
+          <p className="text-muted-foreground text-sm mt-1">{t("serviceDetail.template", { name: service.class_name })}</p>
         </div>
         <div className="flex items-center space-x-3">
           <span className={`px-3 py-1 rounded text-sm font-medium ${statusColors[service.status]}`}>
-            {service.status}
+            {stateLabel(t, service.status)}
           </span>
           <button
             onClick={handleReconcile}
@@ -217,14 +226,14 @@ export default function ServiceDetailPage() {
                   <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
                   <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                 </svg>
-                Reconciling...
+                {t("serviceDetail.reconciling")}
               </>
             ) : (
               <>
                 <svg className="mr-2 h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
                 </svg>
-                Reconcile
+                {t("serviceDetail.reconcile")}
               </>
             )}
           </button>
@@ -232,7 +241,7 @@ export default function ServiceDetailPage() {
             onClick={handleDeleteService}
             className="px-3 py-1 text-red-400 border border-red-500/30 rounded hover:bg-red-500/10"
           >
-            Delete
+            {t("common.delete")}
           </button>
         </div>
       </div>
@@ -240,15 +249,15 @@ export default function ServiceDetailPage() {
       {/* Stats */}
       <div className="grid grid-cols-3 gap-4 mb-6">
         <div className="bg-card rounded-lg border p-4">
-          <p className="text-muted-foreground text-sm">Active Nodes</p>
+          <p className="text-muted-foreground text-sm">{t("serviceDetail.activeNodes")}</p>
           <p className="text-2xl font-bold">{service.nodes.filter(n => n.status === 'active').length}</p>
         </div>
         <div className="bg-card rounded-lg border p-4">
-          <p className="text-muted-foreground text-sm">Config Version</p>
+          <p className="text-muted-foreground text-sm">{t("serviceDetail.configVersion")}</p>
           <p className="text-2xl font-bold">v{service.desired_state_version}</p>
         </div>
         <div className="bg-card rounded-lg border p-4">
-          <p className="text-muted-foreground text-sm">Total Nodes</p>
+          <p className="text-muted-foreground text-sm">{t("serviceDetail.totalNodes")}</p>
           <p className="text-2xl font-bold">{service.nodes.length}</p>
         </div>
       </div>
@@ -256,27 +265,27 @@ export default function ServiceDetailPage() {
       {/* Nodes */}
       <div className="bg-card rounded-lg border mb-6">
         <div className="flex justify-between items-center p-4 border-b">
-          <h2 className="font-semibold">Assigned Nodes</h2>
+          <h2 className="font-semibold">{t("serviceDetail.assignedNodes")}</h2>
           <button
             onClick={() => setShowAddNodeModal(true)}
             className="px-3 py-1 bg-blue-600 text-white text-sm rounded hover:bg-blue-700"
           >
-            + Add Node
+            + {t("serviceDetail.addNode")}
           </button>
         </div>
         {service.nodes.length === 0 ? (
           <div className="p-8 text-center text-muted-foreground">
-            No nodes assigned yet
+            {t("serviceDetail.noNodes")}
           </div>
         ) : (
           <table className="w-full">
             <thead className="bg-muted/50">
               <tr>
-                <th className="text-left p-3 text-sm font-medium text-muted-foreground">Hostname</th>
-                <th className="text-left p-3 text-sm font-medium text-muted-foreground">Role</th>
-                <th className="text-left p-3 text-sm font-medium text-muted-foreground">Status</th>
-                <th className="text-left p-3 text-sm font-medium text-muted-foreground">Health</th>
-                <th className="text-left p-3 text-sm font-medium text-muted-foreground">OS</th>
+                <th className="text-left p-3 text-sm font-medium text-muted-foreground">{t("serviceDetail.hostname")}</th>
+                <th className="text-left p-3 text-sm font-medium text-muted-foreground">{t("serviceDetail.role")}</th>
+                <th className="text-left p-3 text-sm font-medium text-muted-foreground">{t("common.status")}</th>
+                <th className="text-left p-3 text-sm font-medium text-muted-foreground">{t("serviceDetail.healthColumn")}</th>
+                <th className="text-left p-3 text-sm font-medium text-muted-foreground">{t("serviceDetail.os")}</th>
                 <th className="p-3"></th>
               </tr>
             </thead>
@@ -293,12 +302,12 @@ export default function ServiceDetailPage() {
                   </td>
                   <td className="p-3">
                     <span className={`px-2 py-0.5 rounded text-sm ${statusColors[node.status]}`}>
-                      {node.status}
+                      {stateLabel(t, node.status)}
                     </span>
                   </td>
                   <td className="p-3">
                     <span className={healthColors[node.health_status]}>
-                      {node.health_status === 'healthy' ? '●' : node.health_status === 'unhealthy' ? '○' : '◌'} {node.health_status}
+                      {node.health_status === 'healthy' ? '●' : node.health_status === 'unhealthy' ? '○' : '◌'} {healthLabel(t, node.health_status)}
                     </span>
                   </td>
                   <td className="p-3 text-muted-foreground text-sm">{node.os_name}</td>
@@ -307,7 +316,7 @@ export default function ServiceDetailPage() {
                       onClick={() => handleRemoveNode(node.node_id)}
                       className="text-red-400 hover:underline text-sm"
                     >
-                      Remove
+                      {t("serviceDetail.remove")}
                     </button>
                   </td>
                 </tr>
@@ -320,10 +329,10 @@ export default function ServiceDetailPage() {
       {/* Reconciliation Log */}
       <div className="bg-card rounded-lg border">
         <div className="p-4 border-b">
-          <h2 className="font-semibold">Activity Log</h2>
+          <h2 className="font-semibold">{t("serviceDetail.activityLog")}</h2>
         </div>
         {logs.length === 0 ? (
-          <div className="p-8 text-center text-muted-foreground">No activity yet</div>
+          <div className="p-8 text-center text-muted-foreground">{t("serviceDetail.noActivity")}</div>
         ) : (
           <div className="divide-y">
             {logs.map((log) => (
@@ -334,7 +343,7 @@ export default function ServiceDetailPage() {
                 <div className="flex-1">
                   <p className="text-sm">
                     <span className="font-medium">{log.action}</span>
-                    {log.hostname && <span className="text-muted-foreground"> on {log.hostname}</span>}
+                    {log.hostname && <span className="text-muted-foreground"> {t("serviceDetail.onHost", { host: log.hostname })}</span>}
                   </p>
                   <p className="text-xs text-muted-foreground">{log.message}</p>
                 </div>
@@ -378,6 +387,7 @@ function AddNodeModal({
   onClose: () => void;
   onAdded: () => void;
 }) {
+  const { t } = useI18n();
   const [nodeId, setNodeId] = useState(availableNodes[0]?.id || '');
   const [role, setRole] = useState(roles[0] || 'primary');
   const [saving, setSaving] = useState(false);
@@ -392,10 +402,10 @@ function AddNodeModal({
       if (res) {
         onAdded();
       } else {
-        alert('Failed to add node');
+        alert(t('serviceDetail.addNodeFailed'));
       }
     } catch (error) {
-      alert('Error adding node');
+      alert(t('serviceDetail.addNodeFailed'));
     } finally {
       setSaving(false);
     }
@@ -404,16 +414,16 @@ function AddNodeModal({
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
       <div className="bg-card rounded-lg p-6 w-full max-w-md">
-        <h2 className="text-xl font-bold mb-4">Add Node to Service</h2>
+        <h2 className="text-xl font-bold mb-4">{t("serviceDetail.addNodeTitle")}</h2>
         {availableNodes.length === 0 ? (
           <div className="text-center py-8 text-muted-foreground">
-            <p>All nodes are already assigned to this service</p>
-            <button onClick={onClose} className="mt-4 text-blue-400 hover:underline">Close</button>
+            <p>{t("serviceDetail.allAssigned")}</p>
+            <button onClick={onClose} className="mt-4 text-blue-400 hover:underline">{t("serviceDetail.close")}</button>
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-sm font-medium mb-1">Node</label>
+              <label className="block text-sm font-medium mb-1">{t("serviceDetail.node")}</label>
               <select
                 value={nodeId}
                 onChange={(e) => setNodeId(e.target.value)}
@@ -428,7 +438,7 @@ function AddNodeModal({
               </select>
             </div>
             <div>
-              <label className="block text-sm font-medium mb-1">Role</label>
+              <label className="block text-sm font-medium mb-1">{t("serviceDetail.role")}</label>
               <select
                 value={role}
                 onChange={(e) => setRole(e.target.value)}
@@ -441,14 +451,14 @@ function AddNodeModal({
             </div>
             <div className="flex justify-end space-x-2 pt-4">
               <button type="button" onClick={onClose} className="px-4 py-2 border rounded-lg hover:bg-muted/50">
-                Cancel
+                {t("common.cancel")}
               </button>
               <button
                 type="submit"
                 disabled={saving}
                 className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50"
               >
-                {saving ? 'Adding...' : 'Add Node'}
+                {saving ? t('serviceDetail.adding') : t('serviceDetail.addNode')}
               </button>
             </div>
           </form>

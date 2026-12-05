@@ -103,12 +103,13 @@ export interface ReclaimCandidate {
 // ─── Helpers ─────────────────────────────────────────────────────────
 
 export const CATEGORIES = ["Productivity", "Development", "Security", "System", "Communication", "Browser", "Media", "Other"];
+// Labels: metering.licenseTypes.<value> in the locale files
 export const LICENSE_TYPES = [
-  { value: "per_device", label: "Per Device" },
-  { value: "per_user", label: "Per User" },
-  { value: "site", label: "Site License" },
-  { value: "unlimited", label: "Unlimited" },
-  { value: "subscription", label: "Subscription" },
+  { value: "per_device" },
+  { value: "per_user" },
+  { value: "site" },
+  { value: "unlimited" },
+  { value: "subscription" },
 ];
 
 export function complianceBadge(status?: string) {

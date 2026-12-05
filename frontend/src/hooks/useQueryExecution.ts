@@ -2,6 +2,7 @@
 
 import { useState, useCallback } from "react";
 import { apiClient } from "@/lib/api-client";
+import { translate } from "@/lib/i18n-context";
 import type { QueryDSL, QueryResult, LiveResult, WhereClause, QueryTemplate, SchemaColumn } from "./useQueryEngine";
 import { copyText } from "@/lib/clipboard";
 import { formatTime } from "@/lib/format";
@@ -60,7 +61,7 @@ export function useQueryExecution(getTableColumns: (table: string) => SchemaColu
     try {
       const res = await apiClient.richPost<QueryResult>(`/query/execute`, query);
       if (!res.ok || !res.data) {
-        setError(res.error || "Query execution failed");
+        setError(res.error || translate("queryPage.executeFailed"));
         return;
       }
       const data = res.data;
@@ -84,7 +85,7 @@ export function useQueryExecution(getTableColumns: (table: string) => SchemaColu
     try {
       const res = await apiClient.richPost(`/query/live`, { command: liveCommand });
       if (!res.ok) {
-        setError(res.error || "Live query failed");
+        setError(res.error || translate("queryPage.liveFailed"));
       }
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : String(err));
