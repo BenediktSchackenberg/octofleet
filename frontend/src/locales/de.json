@@ -1567,7 +1567,20 @@
     "skipped": "{count} weitere Nodes des Ziels werden übersprungen (kein Windows).",
     "counting": "Nodes werden gezählt …",
     "previewFailed": "Das Ziel konnte nicht geprüft werden",
-    "confirmAll": "Ja, auf allen {count} Windows-Nodes der Flotte installieren"
+    "confirmAll": "Ja, auf allen {count} Windows-Nodes der Flotte installieren",
+    "backToPatches": "Zurück zu Patches",
+    "stepPatches": "Patches auswählen",
+    "stepTarget": "Ring und Richtlinie wählen",
+    "stepConfirm": "Bestätigen",
+    "selectHint": "Freigegebene Patches zum Bereitstellen auswählen:",
+    "noApproved": "Keine freigegebenen Patches vorhanden. Zuerst Patches freigeben.",
+    "name": "Name der Bereitstellung",
+    "namePlaceholder": "z. B. Sicherheitsupdates März 2026",
+    "summary": "Zusammenfassung der Bereitstellung",
+    "patches": "Patches",
+    "selectedCount": "{count} ausgewählt",
+    "creating": "Wird erstellt...",
+    "create": "Bereitstellung erstellen"
   },
   "provisioningSecurity": {
     "bootUrlError": "Boot-URL konnte nicht abgerufen werden",
@@ -1602,7 +1615,8 @@
     "securityMonitoring": "Sicherheitsüberwachung",
     "maintenanceWindows": "Wartungsfenster",
     "securitySettings": "Sicherheitseinstellungen",
-    "vulnerabilityMappings": "Schwachstellenzuordnungen"
+    "vulnerabilityMappings": "Schwachstellenzuordnungen",
+    "patchDeployments": "Patch-Deployments"
   },
   "palette": {
     "categories": {
@@ -2023,7 +2037,16 @@
       "last7d": "Letzte 7 Tage",
       "oneHour": "1 Stunde",
       "dataPoints": "{count} Datenpunkte",
-      "noHistory": "Keine Verlaufsdaten vorhanden"
+      "noHistory": "Keine Verlaufsdaten vorhanden",
+      "remoteScreen": "Entfernter Bildschirm",
+      "remoteScreenDescription": "Den entfernten Desktop in Echtzeit ansehen",
+      "waitingForScreen": "Warte auf Bildschirmdaten...",
+      "screenCaptureHint": "Prüfen Sie, ob der Agent läuft und den Bildschirm aufnehmen kann",
+      "clickStartViewing": "Auf „Anzeige starten“ klicken, um zu verbinden",
+      "screenRequires": "Erfordert: Windows (DXGI) oder Linux (scrot/gnome-screenshot/grim)",
+      "screenMirroringRequires": "Bildschirmspiegelung erfordert:",
+      "screenRequiresWindows": "Agent v0.4.24+ mit DXGI-Unterstützung",
+      "screenRequiresLinux": "Display-Server (X11/Wayland) + scrot, gnome-screenshot oder grim"
     },
     "screenPage": {
       "unavailableTitle": "Bildschirmansicht ist auf diesem Node nicht verfügbar",
@@ -2069,7 +2092,8 @@
       "cache": "Im Cache"
     },
     "showVirtual": "{count} virtuelle Schnittstellen anzeigen (Container, Bridges)",
-    "hideVirtual": "Virtuelle Schnittstellen ausblenden"
+    "hideVirtual": "Virtuelle Schnittstellen ausblenden",
+    "qualityBest": "Beste"
   },
   "patchesPage": {
     "openOnNode": "Offen auf {node}",
@@ -2079,7 +2103,12 @@
     "cards": {
       "awaitingApproval": "Warten auf Freigabe",
       "awaitingApprovalDetail": "auf einem Node benötigt, noch nicht freigegeben · {required} insgesamt benötigt",
-      "compliance": "Compliance"
+      "compliance": "Compliance",
+      "catalog": "Updates im Katalog",
+      "catalogDetail": "{approved} freigegeben · {excluded} ausgeschlossen",
+      "notInstalled": "Nicht installiert",
+      "notInstalledDetail": "Node × Update, noch benötigt · {failed} fehlgeschlagen",
+      "complianceDetail": "{installed} installiert · {notRequired} nicht mehr benötigt"
     },
     "approval": "Freigabe",
     "approved": "Freigegeben",
@@ -2178,6 +2207,34 @@
       "status": "Status",
       "reboot": "Neustart",
       "created": "Erstellt"
+    },
+    "refresh": "Aktualisieren",
+    "columns": {
+      "severity": "Schweregrad",
+      "rebootPolicy": "Neustartrichtlinie"
+    },
+    "noDeployments": "Noch keine Bereitstellungen",
+    "status": {
+      "pending": "Ausstehend",
+      "in_progress": "In Bearbeitung",
+      "running": "Läuft",
+      "paused": "Pausiert",
+      "completed": "Abgeschlossen",
+      "cancelled": "Abgebrochen",
+      "failed": "Fehlgeschlagen",
+      "partial": "Teilweise",
+      "empty": "Leer",
+      "downloading": "Wird heruntergeladen",
+      "installing": "Wird installiert",
+      "installed": "Installiert",
+      "not_required": "Nicht mehr benötigt",
+      "detected": "Gefunden",
+      "excluded": "Ausgeschlossen"
+    },
+    "rebootPolicy": {
+      "no_reboot": "Kein Neustart",
+      "schedule": "Geplanter Neustart",
+      "force": "Erzwungener Neustart"
     }
   },
   "decodedPowerShell": {
@@ -5536,5 +5593,89 @@
   },
   "provisioningAdminPage": {
     "noImages": "Noch keine Betriebssystem-Images. \"Add Image\" legt eines an; Jobs wählen aus diesen Images."
+  },
+  "patchDeploymentDetail": {
+    "notFound": "Bereitstellung nicht gefunden.",
+    "meta": "Ring: {ring} · Neustart: {reboot} · Von: {user}",
+    "allNodes": "Alle Nodes",
+    "progress": "Fortschritt",
+    "total": "Gesamt",
+    "columns": {
+      "node": "Node",
+      "patch": "Patch",
+      "completed": "Abgeschlossen"
+    },
+    "rebootRequired": "Neustart erforderlich"
+  },
+  "patchExplorer": {
+    "searchPlaceholder": "Nodes, Software suchen...",
+    "filters": {
+      "all": "Alle anzeigen",
+      "updates": "Mit Updates",
+      "critical": "Nur kritische"
+    },
+    "scanNow": "Jetzt scannen",
+    "scanTriggered": "Patch-Scan auf {count} Nodes gestartet",
+    "deployComplete": "Bereitstellung abgeschlossen: {installed} installiert, {failed} fehlgeschlagen",
+    "deployStarted": "Bereitstellung gestartet",
+    "verifyTriggered": "Prüfscan gestartet",
+    "defaultDeployName": "Patch-Explorer-Bereitstellung",
+    "deployNameDated": "Patch-Explorer {date}",
+    "deployNameFor": "{title} bereitstellen",
+    "nodesCount": "{count} Nodes",
+    "updatesCount": "{count} Updates",
+    "criticalCount": "{count} kritisch",
+    "importantCount": "{count} wichtig",
+    "moderateCount": "{count} mittel",
+    "lowCount": "{count} niedrig",
+    "outdatedCount": "{count} veraltet",
+    "failedCount": "{count} fehlgeschlagen",
+    "clearFilter": "Filter zurücksetzen",
+    "tabs": {
+      "byNode": "Nach Node",
+      "byUpdate": "Nach Update",
+      "history": "Verlauf"
+    },
+    "summary": "Zusammenfassung",
+    "completedOf": "{completed}/{total} abgeschlossen",
+    "selected": "{count} Updates ausgewählt ({nodes} Nodes)",
+    "deploy": "Bereitstellen",
+    "confirmDeployment": "Bereitstellung bestätigen",
+    "welcome": "Die Flotte nach Betriebssystem durchsuchen, Nodes und Updates auswählen und Patches bereitstellen - alles an einem Ort.",
+    "totalUpdates": "Updates gesamt",
+    "nodeStatus": {
+      "current": "Aktuell",
+      "update": "Update verfügbar",
+      "outdated": "Veraltet",
+      "critical": "Kritisch"
+    },
+    "agent": "Agent {version}",
+    "softwareCount": "Software ({count})",
+    "columns": {
+      "installed": "Installiert",
+      "available": "Verfügbar",
+      "source": "Quelle"
+    },
+    "updateHistory": "Updateverlauf",
+    "updateHistoryLater": "Der Updateverlauf folgt in einer späteren Version.",
+    "version": "Version",
+    "kbArticle": "KB-Artikel",
+    "cves": "CVEs",
+    "rebootRequired": "Neustart erforderlich",
+    "node": "Node",
+    "update": "Update",
+    "deployThis": "Dieses Update bereitstellen",
+    "otherNodes": "Andere Nodes mit dieser Software",
+    "otherNodesLater": "Die nodeübergreifende Analyse folgt in einer späteren Version.",
+    "affectedNodes": "Betroffene Nodes ({count})",
+    "deployToAll": "Auf allen {count} Nodes bereitstellen",
+    "nodeResults": "Ergebnisse pro Node",
+    "verifyDeployment": "Bereitstellung prüfen",
+    "close": "Schließen",
+    "resultType": {
+      "node": "Node",
+      "software": "Software",
+      "update": "Update"
+    }
   }
 }

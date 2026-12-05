@@ -17,6 +17,7 @@ const ROUTE_KEYS: Record<string, string> = {
   "/deployments/mssql": "routes.mssqlDeployments",
   "/login": "routes.login",
   "/patches/catalog": "routes.patchCatalog",
+  "/patches/deployments": "routes.patchDeployments",
   "/patches/deployments/new": "routes.newPatchDeployment",
   "/reports/backup-ampel": "routes.backupStatus",
   "/security/activity": "routes.securityActivity",
