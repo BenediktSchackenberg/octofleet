@@ -61,7 +61,7 @@ The UI reads the user's permissions (`GET /api/v1/auth/permissions`) and hides o
 
 ## Route table
 
-Every API route with its check: "user `p`" = `require_user_permission`, "agent `p`" = a permission of the shared agent key, "open" = no credentials (see above).
+Every API route with its check: "user `p`" = `require_user_permission`, "agent `p`" = a permission of the shared agent key, "open" = no credentials (see above); a bare "`jobs:read`" = `require_permission('jobs:read')`, which the agent key also holds.
 
 ### admin
 
@@ -684,10 +684,10 @@ Every API route with its check: "user `p`" = `require_user_permission`, "agent `
 | Route | Check |
 |---|---|
 | `/api/v1/remediation/fix/{vulnerability_id}` | POST: user `jobs:execute` |
-| `/api/v1/remediation/jobs` | GET: user `jobs:read` |
+| `/api/v1/remediation/jobs` | GET: `jobs:read` |
 | `/api/v1/remediation/jobs/approve` | POST: user `jobs:execute` |
 | `/api/v1/remediation/jobs/pending/{node_id}` | GET: agent `jobs:poll` |
-| `/api/v1/remediation/jobs/{job_id}` | GET: user `jobs:read` |
+| `/api/v1/remediation/jobs/{job_id}` | GET: `jobs:read` |
 | `/api/v1/remediation/jobs/{job_id}/result` | POST: agent `jobs:poll` |
 | `/api/v1/remediation/jobs/{job_id}/status` | PATCH: user `jobs:execute` |
 | `/api/v1/remediation/live` | GET: user `jobs:read` (token in query) |
