@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Boxes, LayoutTemplate, Plus } from "lucide-react";
 import { useI18n } from "@/lib/i18n-context";
+import { useAuth } from "@/lib/auth-context";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -47,6 +48,7 @@ const FIELD = "w-full rounded-md border bg-background px-3 py-2 text-sm";
 
 export default function ServicesPage() {
   const { t } = useI18n();
+  const { hasPermission } = useAuth();
   const [services, setServices] = useState<Service[]>([]);
   const [serviceClasses, setServiceClasses] = useState<ServiceClass[]>([]);
   const [loading, setLoading] = useState(true);
@@ -75,7 +77,7 @@ export default function ServicesPage() {
       <PageHeader
         title={t("servicesPage.title")}
         description={t("servicesPage.description")}
-        actions={activeTab === 'services'
+        actions={!hasPermission("settings:write") ? undefined : activeTab === 'services'
           ? <Button size="sm" variant="outline" onClick={() => setShowCreateModal(true)}><Plus aria-hidden="true" />{t("servicesPage.newService")}</Button>
           : <Button size="sm" variant="outline" onClick={() => setShowCreateClassModal(true)}><Plus aria-hidden="true" />{t("servicesPage.newTemplate")}</Button>}
       />

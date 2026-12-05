@@ -102,6 +102,7 @@ export default function RemediationPage() {
   const canApprove = hasPermission('jobs:execute');
   const canEditPackages = hasPermission('packages:write');
   const canEditRules = hasPermission('settings:write');
+  const canScan = hasPermission('jobs:create'); // POST /remediation/scan, also the dry run
   const [packageDialog, setPackageDialog] = useState<{ open: boolean; initial: RemediationPackageForm | null }>({ open: false, initial: null });
   const [ruleDialog, setRuleDialog] = useState<{ open: boolean; initial: RemediationRuleForm | null }>({ open: false, initial: null });
   const [selectedJobs, setSelectedJobs] = useState<Set<number>>(new Set());
@@ -286,12 +287,14 @@ export default function RemediationPage() {
                 {liveConnected ? <Wifi className="h-3.5 w-3.5" aria-hidden="true" /> : <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />}
                 {liveConnected ? t("remediation.page.live") : t("remediation.page.notLive")}
               </span>
-              <Button size="sm" variant="outline" onClick={() => runScan(true)} disabled={scanning}>
-                <RefreshCw className={scanning ? 'animate-spin' : ''} aria-hidden="true" />{t("remediation.page.dryRun")}
-              </Button>
-              <Button size="sm" variant="outline" onClick={() => runScan(false)} disabled={scanning}>
-                <Play aria-hidden="true" />{t("remediation.page.run")}
-              </Button>
+              {canScan && <>
+                <Button size="sm" variant="outline" onClick={() => runScan(true)} disabled={scanning}>
+                  <RefreshCw className={scanning ? 'animate-spin' : ''} aria-hidden="true" />{t("remediation.page.dryRun")}
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => runScan(false)} disabled={scanning}>
+                  <Play aria-hidden="true" />{t("remediation.page.run")}
+                </Button>
+              </>}
             </div>
           }
         />
