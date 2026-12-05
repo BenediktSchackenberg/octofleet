@@ -5565,6 +5565,7 @@
     "nfsServerPath": "Servidor NFS:ruta",
     "mountTarget": "Destino de montaje",
     "addToFstab": "Añadir a {file} (persiste tras reinicios)",
-    "mount": "Montar"
+    "mount": "Montar",
+    "noIsosDefault": "No se encontraron archivos ISO en la carpeta de ISO configurada"
   }
 }

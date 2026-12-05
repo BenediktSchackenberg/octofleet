@@ -5565,6 +5565,7 @@
     "nfsServerPath": "NFS Server:Path",
     "mountTarget": "Mount Target",
     "addToFstab": "Add to {file} (persistent across reboots)",
-    "mount": "Mount"
+    "mount": "Mount",
+    "noIsosDefault": "No ISO files found in the configured ISO folder"
   }
 }

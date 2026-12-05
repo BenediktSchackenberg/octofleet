@@ -5565,6 +5565,7 @@
     "nfsServerPath": "NFS-Server:Pfad",
     "mountTarget": "Mount-Ziel",
     "addToFstab": "In {file} eintragen (bleibt nach Neustarts erhalten)",
-    "mount": "Einhängen"
+    "mount": "Einhängen",
+    "noIsosDefault": "Keine ISO-Dateien im eingestellten ISO-Ordner gefunden"
   }
 }

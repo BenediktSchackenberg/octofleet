@@ -498,7 +498,7 @@ export default function ProvisioningAdminPage() {
             ) : isos.length === 0 ? (
               <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-8 text-center">
                 <Disc className="h-12 w-12 text-zinc-600 mx-auto mb-4" />
-                <p className="text-zinc-400">{t("provisioningAdminPage.noIsos", { path: isoPath })}</p>
+                <p className="text-zinc-400">{isoPath ? t("provisioningAdminPage.noIsos", { path: isoPath }) : t("provisioningAdminPage.noIsosDefault")}</p>
               </div>
             ) : (
               <div className="space-y-3">
