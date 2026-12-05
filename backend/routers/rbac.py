@@ -41,8 +41,12 @@ class ScopeCreate(BaseModel):
 
 # ─── All available permissions ────────────────────────────────────────
 
+# Every permission a user route checks (the role editor offers these; frontend/src/lib/permissions.ts
+# holds the same list by category). The agent's own permissions (inventory:write, jobs:poll,
+# terminal:pending) are not for roles. tests/test_permission_catalog.py keeps the list and the routes in step.
 ALL_PERMISSIONS = sorted({
-    "nodes:read", "nodes:write", "nodes:assign", "nodes:delete", "nodes:reboot",
+    "nodes:read", "nodes:write", "nodes:delete", "nodes:reboot",
+    "inventory:read", "hardware:read", "vulnerabilities:read",
     "groups:read", "groups:write",
     "jobs:read", "jobs:create", "jobs:execute", "jobs:cancel",
     "packages:read", "packages:write", "packages:deploy",
@@ -50,14 +54,14 @@ ALL_PERMISSIONS = sorted({
     "alerts:read", "alerts:write",
     "eventlog:read",
     "compliance:read",
-    "settings:read", "settings:write",
-    "users:read", "users:write",
-    "roles:read", "roles:write",
     "reports:read", "reports:write",
     "query:execute",
+    "terminal:read", "terminal:write",
+    "settings:read", "settings:write",
+    "users:read", "users:write",
+    "roles:write",
+    "api-keys:read", "api-keys:write",
     "audit:read",
-    "security:read", "security:write",
-    "terminal:access",
 })
 
 

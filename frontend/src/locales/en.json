@@ -6179,5 +6179,24 @@
   "errorPage": {
     "title": "Something went wrong",
     "retry": "Try again"
+  },
+  "permissionCategories": {
+    "nodes": "Nodes",
+    "inventory": "Inventory",
+    "groups": "Groups",
+    "jobs": "Jobs",
+    "packages": "Packages",
+    "deployments": "Deployments",
+    "alerts": "Alerts",
+    "eventlog": "Event log",
+    "compliance": "Compliance",
+    "reports": "Reports",
+    "query": "Query engine",
+    "terminal": "Remote shell and screen",
+    "settings": "Settings",
+    "users": "Users",
+    "roles": "Roles",
+    "apiKeys": "API keys",
+    "audit": "Audit"
   }
 }

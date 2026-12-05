@@ -6179,5 +6179,24 @@
   "errorPage": {
     "title": "Etwas ist schiefgelaufen",
     "retry": "Erneut versuchen"
+  },
+  "permissionCategories": {
+    "nodes": "Nodes",
+    "inventory": "Inventar",
+    "groups": "Gruppen",
+    "jobs": "Jobs",
+    "packages": "Pakete",
+    "deployments": "Verteilungen",
+    "alerts": "Alarme",
+    "eventlog": "Ereignisprotokoll",
+    "compliance": "Compliance",
+    "reports": "Berichte",
+    "query": "Abfragen",
+    "terminal": "Remote-Shell und -Bildschirm",
+    "settings": "Einstellungen",
+    "users": "Benutzer",
+    "roles": "Rollen",
+    "apiKeys": "API-Schlüssel",
+    "audit": "Audit"
   }
 }
