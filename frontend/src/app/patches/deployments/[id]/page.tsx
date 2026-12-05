@@ -7,6 +7,9 @@ import Link from 'next/link';
 import { ArrowLeft, Pause, Play, XCircle, CheckCircle, Clock, AlertTriangle, RefreshCw } from 'lucide-react';
 import { formatDateTime } from "@/lib/format";
 import { useAuth } from "@/lib/auth-context";
+import { useI18n } from "@/lib/i18n-context";
+import { isKblessKey } from "@/lib/update-tables";
+import { codeLabel } from "../../patch-labels";
 
 interface DeploymentDetail {
   id: string; name: string; status: string; ring_name: string;
@@ -23,6 +26,8 @@ interface DeploymentDetail {
 export default function DeploymentDetailPage() {
   const params = useParams();
   const { hasPermission } = useAuth();
+  const { t } = useI18n();
+  const status = (code: string) => codeLabel(t, 'patchesPage.status', code);
   const canDeploy = hasPermission("packages:deploy");
   const id = params.id as string;
   const [dep, setDep] = useState<DeploymentDetail|null>(null);
@@ -44,8 +49,8 @@ export default function DeploymentDetailPage() {
     fetchData();
   };
 
-  if (loading) return <div className="p-6 text-muted-foreground">Loading...</div>;
-  if (!dep) return <div className="p-6 text-muted-foreground">Deployment not found.</div>;
+  if (loading) return <div className="p-6 text-muted-foreground">{t("common.loading")}</div>;
+  if (!dep) return <div className="p-6 text-muted-foreground">{t("patchDeploymentDetail.notFound")}</div>;
 
   const pct = dep.summary.total > 0 ? Math.round(dep.summary.installed / dep.summary.total * 100) : 0;
 
@@ -60,12 +65,12 @@ export default function DeploymentDetailPage() {
 
   return (
     <div className="p-6 space-y-6">
-      <Link href="/patches" className="text-cyan-400 hover:text-cyan-300 flex items-center gap-1 text-sm"><ArrowLeft className="h-4 w-4" /> Back to Patches</Link>
+      <Link href="/patches" className="text-cyan-400 hover:text-cyan-300 flex items-center gap-1 text-sm"><ArrowLeft className="h-4 w-4" /> {t("patchDeployment.backToPatches")}</Link>
 
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-foreground">{dep.name}</h1>
-          <p className="text-sm text-muted-foreground">Ring: {dep.ring_name || 'All Nodes'} · Reboot: {dep.reboot_policy} · By: {dep.created_by}</p>
+          <p className="text-sm text-muted-foreground">{t("patchDeploymentDetail.meta", { ring: dep.ring_name || t("patchDeploymentDetail.allNodes"), reboot: codeLabel(t, 'patchesPage.rebootPolicy', dep.reboot_policy), user: dep.created_by })}</p>
         </div>
         <div className="flex items-center gap-2">
           <span className={`px-3 py-1 rounded-full text-sm font-medium ${
@@ -74,20 +79,20 @@ export default function DeploymentDetailPage() {
             dep.status === 'paused' ? 'bg-yellow-500/10 text-yellow-400' :
             dep.status === 'cancelled' ? 'bg-red-500/10 text-red-400' :
             'bg-muted text-muted-foreground'
-          }`}>{dep.status}</span>
+          }`}>{status(dep.status)}</span>
           {canDeploy && dep.status === 'in_progress' && (
             <button onClick={() => doAction('pause')} className="px-3 py-1.5 bg-yellow-600/20 text-yellow-400 rounded-lg text-sm flex items-center gap-1">
-              <Pause className="h-4 w-4" /> Pause
+              <Pause className="h-4 w-4" /> {t("deploymentDetail.pause")}
             </button>
           )}
           {canDeploy && dep.status === 'paused' && (
             <button onClick={() => doAction('resume')} className="px-3 py-1.5 bg-blue-600/20 text-blue-400 rounded-lg text-sm flex items-center gap-1">
-              <Play className="h-4 w-4" /> Resume
+              <Play className="h-4 w-4" /> {t("deploymentDetail.resume")}
             </button>
           )}
           {canDeploy && ['pending','in_progress','paused'].includes(dep.status) && (
             <button onClick={() => doAction('cancel')} className="px-3 py-1.5 bg-red-600/20 text-red-400 rounded-lg text-sm flex items-center gap-1">
-              <XCircle className="h-4 w-4" /> Cancel
+              <XCircle className="h-4 w-4" /> {t("common.cancel")}
             </button>
           )}
         </div>
@@ -96,17 +101,17 @@ export default function DeploymentDetailPage() {
       {/* Progress */}
       <div className="bg-card border border-border rounded-xl p-6">
         <div className="flex items-center justify-between mb-2">
-          <span className="text-sm text-muted-foreground">Progress</span>
+          <span className="text-sm text-muted-foreground">{t("patchDeploymentDetail.progress")}</span>
           <span className="text-sm font-medium text-foreground">{pct}%</span>
         </div>
         <div className="w-full bg-muted rounded-full h-3">
           <div className="bg-green-500 h-3 rounded-full transition-all" style={{width:`${pct}%`}}></div>
         </div>
         <div className="grid grid-cols-4 gap-4 mt-4 text-center">
-          <div><div className="text-lg font-bold text-foreground">{dep.summary.total}</div><div className="text-xs text-muted-foreground">Total</div></div>
-          <div><div className="text-lg font-bold text-green-400">{dep.summary.installed}</div><div className="text-xs text-muted-foreground">Installed</div></div>
-          <div><div className="text-lg font-bold text-blue-400">{dep.summary.in_progress}</div><div className="text-xs text-muted-foreground">In Progress</div></div>
-          <div><div className="text-lg font-bold text-red-400">{dep.summary.failed}</div><div className="text-xs text-muted-foreground">Failed</div></div>
+          <div><div className="text-lg font-bold text-foreground">{dep.summary.total}</div><div className="text-xs text-muted-foreground">{t("patchDeploymentDetail.total")}</div></div>
+          <div><div className="text-lg font-bold text-green-400">{dep.summary.installed}</div><div className="text-xs text-muted-foreground">{status("installed")}</div></div>
+          <div><div className="text-lg font-bold text-blue-400">{dep.summary.in_progress}</div><div className="text-xs text-muted-foreground">{status("in_progress")}</div></div>
+          <div><div className="text-lg font-bold text-red-400">{dep.summary.failed}</div><div className="text-xs text-muted-foreground">{status("failed")}</div></div>
         </div>
       </div>
 
@@ -114,15 +119,15 @@ export default function DeploymentDetailPage() {
       <div className="bg-card border border-border rounded-xl overflow-hidden">
         <table className="w-full text-sm">
           <thead><tr className="border-b border-border text-muted-foreground">
-            <th className="text-left p-3">Node</th><th className="text-left p-3">Patch</th>
-            <th className="text-left p-3">Status</th><th className="text-left p-3">Completed</th><th className="text-left p-3">Error</th>
+            <th className="text-left p-3">{t("patchDeploymentDetail.columns.node")}</th><th className="text-left p-3">{t("patchDeploymentDetail.columns.patch")}</th>
+            <th className="text-left p-3">{t("common.status")}</th><th className="text-left p-3">{t("patchDeploymentDetail.columns.completed")}</th><th className="text-left p-3">{t("common.error")}</th>
           </tr></thead>
           <tbody>
             {dep.results.map(r => (
               <tr key={r.id} className="border-b border-border hover:bg-muted/50">
                 <td className="p-3 text-foreground">{r.hostname || r.node_id}</td>
-                <td className="p-3"><span className="text-foreground">{r.patch_title}</span>{r.kb_id && <span className="ml-1 text-xs font-mono text-muted-foreground">{r.kb_id}</span>}</td>
-                <td className="p-3 flex items-center gap-1">{statusIcon(r.status)} {r.status}{r.reboot_required && <AlertTriangle className="h-3 w-3 text-yellow-400 ml-1" aria-label="Reboot required" />}</td>
+                <td className="p-3"><span className="text-foreground">{r.patch_title}</span>{r.kb_id && !isKblessKey(r.kb_id) && <span className="ml-1 text-xs font-mono text-muted-foreground">{r.kb_id}</span>}</td>
+                <td className="p-3 flex items-center gap-1">{statusIcon(r.status)} {status(r.status)}{r.reboot_required && <AlertTriangle className="h-3 w-3 text-yellow-400 ml-1" aria-label={t("patchDeploymentDetail.rebootRequired")} />}</td>
                 <td className="p-3 text-muted-foreground text-xs">{r.completed_at ? formatDateTime(r.completed_at) : '-'}</td>
                 <td className="p-3 text-red-400 text-xs max-w-xs truncate">{r.error_message || ''}</td>
               </tr>

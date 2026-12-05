@@ -1566,7 +1566,20 @@
     "skipped": "{count} other nodes of the target are skipped (not Windows).",
     "counting": "Counting the nodes …",
     "previewFailed": "The target could not be checked",
-    "confirmAll": "Yes, install on all {count} Windows nodes of the fleet"
+    "confirmAll": "Yes, install on all {count} Windows nodes of the fleet",
+    "backToPatches": "Back to patches",
+    "stepPatches": "Select patches",
+    "stepTarget": "Choose ring and policy",
+    "stepConfirm": "Confirm",
+    "selectHint": "Select the approved patches to deploy:",
+    "noApproved": "No approved patches available. Approve patches first.",
+    "name": "Deployment name",
+    "namePlaceholder": "e.g. March 2026 security updates",
+    "summary": "Deployment summary",
+    "patches": "Patches",
+    "selectedCount": "{count} selected",
+    "creating": "Creating...",
+    "create": "Create deployment"
   },
   "provisioningSecurity": {
     "bootUrlError": "Could not get boot URL",
@@ -1601,7 +1614,8 @@
     "securityMonitoring": "Security monitoring",
     "maintenanceWindows": "Maintenance windows",
     "securitySettings": "Security settings",
-    "vulnerabilityMappings": "Vulnerability mappings"
+    "vulnerabilityMappings": "Vulnerability mappings",
+    "patchDeployments": "Patch deployments"
   },
   "palette": {
     "categories": {
@@ -2110,7 +2124,127 @@
       "notInstalled": "Not installed",
       "failed": "Failed"
     },
-    "complianceHelp": "Counted per node and update (excluded updates left out). Compliant: installed, or no longer offered by the node's update search. Installs come from the node's update history, so an update installed outside Octofleet counts too."
+    "complianceHelp": "Counted per node and update (excluded updates left out). Compliant: installed, or no longer offered by the node's update search. Installs come from the node's update history, so an update installed outside Octofleet counts too.",
+    "refresh": "Refresh",
+    "severity": {
+      "critical": "Critical",
+      "important": "Important",
+      "moderate": "Moderate",
+      "low": "Low"
+    },
+    "columns": {
+      "severity": "Severity",
+      "rebootPolicy": "Reboot policy"
+    },
+    "approve": "Approve",
+    "exclude": "Exclude",
+    "noDeployments": "No deployments yet",
+    "status": {
+      "pending": "Pending",
+      "in_progress": "In progress",
+      "running": "Running",
+      "paused": "Paused",
+      "completed": "Completed",
+      "cancelled": "Cancelled",
+      "failed": "Failed",
+      "partial": "Partial",
+      "empty": "Empty",
+      "downloading": "Downloading",
+      "installing": "Installing",
+      "installed": "Installed",
+      "not_required": "No longer needed",
+      "detected": "Found",
+      "excluded": "Excluded"
+    },
+    "rebootPolicy": {
+      "no_reboot": "No reboot",
+      "schedule": "Scheduled reboot",
+      "force": "Forced reboot"
+    }
+  },
+  "patchDeploymentDetail": {
+    "notFound": "Deployment not found.",
+    "meta": "Ring: {ring} · Reboot: {reboot} · By: {user}",
+    "allNodes": "All nodes",
+    "progress": "Progress",
+    "total": "Total",
+    "columns": {
+      "node": "Node",
+      "patch": "Patch",
+      "completed": "Completed"
+    },
+    "rebootRequired": "Reboot required"
+  },
+  "patchExplorer": {
+    "searchPlaceholder": "Search nodes, software...",
+    "filters": {
+      "all": "Show all",
+      "updates": "With updates",
+      "critical": "Critical only"
+    },
+    "scanNow": "Scan now",
+    "scanTriggered": "Patch scan started on {count} nodes",
+    "deployComplete": "Deployment complete: {installed} installed, {failed} failed",
+    "deployStarted": "Deployment started",
+    "verifyTriggered": "Verification scan started",
+    "defaultDeployName": "Patch Explorer deployment",
+    "deployNameDated": "Patch Explorer {date}",
+    "deployNameFor": "Deploy {title}",
+    "nodesCount": "{count} nodes",
+    "updatesCount": "{count} updates",
+    "criticalCount": "{count} critical",
+    "importantCount": "{count} important",
+    "moderateCount": "{count} moderate",
+    "lowCount": "{count} low",
+    "outdatedCount": "{count} outdated",
+    "failedCount": "{count} failed",
+    "clearFilter": "Clear filter",
+    "tabs": {
+      "byNode": "By node",
+      "byUpdate": "By update",
+      "history": "History"
+    },
+    "summary": "Summary",
+    "completedOf": "{completed}/{total} completed",
+    "selected": "{count} updates selected ({nodes} nodes)",
+    "deploy": "Deploy",
+    "confirmDeployment": "Confirm deployment",
+    "welcome": "Browse your fleet by OS, select nodes and updates, then deploy patches - all from one place.",
+    "totalUpdates": "Total updates",
+    "nodeStatus": {
+      "current": "Up to date",
+      "update": "Update available",
+      "outdated": "Outdated",
+      "critical": "Critical"
+    },
+    "agent": "Agent {version}",
+    "softwareCount": "Software ({count})",
+    "columns": {
+      "installed": "Installed",
+      "available": "Available",
+      "source": "Source"
+    },
+    "updateHistory": "Update history",
+    "updateHistoryLater": "Update history will be available in a future release.",
+    "version": "Version",
+    "kbArticle": "KB article",
+    "cves": "CVEs",
+    "rebootRequired": "Reboot required",
+    "node": "Node",
+    "update": "Update",
+    "deployThis": "Deploy this update",
+    "otherNodes": "Other nodes with this software",
+    "otherNodesLater": "Cross-node analysis will be available in a future release.",
+    "affectedNodes": "Affected nodes ({count})",
+    "deployToAll": "Deploy to all {count} nodes",
+    "nodeResults": "Node results",
+    "verifyDeployment": "Verify deployment",
+    "close": "Close",
+    "resultType": {
+      "node": "Node",
+      "software": "Software",
+      "update": "Update"
+    }
   },
   "decodedPowerShell": {
     "title": "Encoded PowerShell command (-EncodedCommand), decoded",

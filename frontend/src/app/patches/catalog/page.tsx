@@ -8,6 +8,7 @@ import Link from 'next/link';
 import { ArrowLeft, Shield, Server, CheckCircle, XCircle, Clock } from 'lucide-react';
 import { formatLocalDate } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
+import { isKblessKey } from "@/lib/update-tables";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { FactGroup, FactGroups, Section } from "@/components/ui/facts";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -59,7 +60,7 @@ export default function PatchCatalogPage() {
     <div className="p-6 space-y-10">
       <div className="space-y-2">
         <Link href="/patches" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="h-4 w-4" aria-hidden="true" />{c("back")}</Link>
-        <PageHeader title={patch.title} description={patch.kb_id || undefined} />
+        <PageHeader title={patch.title} description={patch.kb_id && !isKblessKey(patch.kb_id) ? patch.kb_id : undefined} />
       </div>
       <Section title={c("detailsTitle")} icon={Shield}>
         <FactGroups>
