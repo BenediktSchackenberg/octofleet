@@ -95,8 +95,35 @@ WHITE='\033[1;37m'
 GRAY='\033[0;90m'
 NC='\033[0m'
 
+# utf8_output: whether the output may use UTF-8 symbols - only when the locale's character set is
+# UTF-8 (locale charmap, else LC_ALL, LC_CTYPE, LANG) and OCTOFLEET_ASCII is not 1. A terminal in
+# another character set (PuTTY with Latin-1, a C/POSIX locale) showed the banner as garbage.
+utf8_output() {
+    [[ "${OCTOFLEET_ASCII:-0}" == 1 ]] && return 1
+    local charmap
+    charmap=$(locale charmap 2>/dev/null) || charmap=""
+    if [[ -z "$charmap" ]]; then
+        charmap="${LC_ALL:-${LC_CTYPE:-${LANG:-}}}"
+        charmap="${charmap#*.}"
+        charmap="${charmap%%@*}"
+    fi
+    [[ "${charmap^^}" == UTF-8 || "${charmap^^}" == UTF8 ]]
+}
+
+# The start banner: colours only in a terminal (the journal showed the escape codes), block
+# characters only with UTF-8 (see utf8_output)
 show_banner() {
-    echo -e "${PURPLE}"
+    local purple="" cyan="" white="" gray="" nc=""
+    [[ -t 1 ]] && purple=$PURPLE cyan=$CYAN white=$WHITE gray=$GRAY nc=$NC
+    if ! utf8_output; then
+        echo -e "${cyan}    +-------------------------+"
+        echo -e "    |  ${white}O C T O F L E E T${cyan}      |"
+        echo -e "    |  ${gray}v${VERSION}${cyan}        |"
+        echo -e "    +-------------------------+${nc}"
+        echo ""
+        return
+    fi
+    echo -e "${purple}"
     cat << 'BANNER'
         ████████████        
       ██            ██      
@@ -108,10 +135,10 @@ show_banner() {
     █    █  █    █  █    █  
     █    █  █    █  █    █  
 BANNER
-    echo -e "${CYAN}    ╔═════════════════════════╗"
-    echo -e "    ║  ${WHITE}O C T O F L E E T${CYAN}      ║"
-    echo -e "    ║  ${GRAY}v${VERSION}${CYAN}        ║"
-    echo -e "    ╚═════════════════════════╝${NC}"
+    echo -e "${cyan}    ╔═════════════════════════╗"
+    echo -e "    ║  ${white}O C T O F L E E T${cyan}      ║"
+    echo -e "    ║  ${gray}v${VERSION}${cyan}        ║"
+    echo -e "    ╚═════════════════════════╝${nc}"
     echo ""
 }
 
@@ -1535,7 +1562,9 @@ install_package() {
     
     case "$distro" in
         debian)
-            DEBIAN_FRONTEND=noninteractive apt-get install -y "$pkg" 2>&1
+            # No debconf questions, keep changed config files, needrestart only lists (like patch jobs)
+            DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get install -y -q -o DPkg::Lock::Timeout=120 \
+                -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "$pkg" 2>&1
             ;;
         rhel)
             yum install -y "$pkg" 2>&1

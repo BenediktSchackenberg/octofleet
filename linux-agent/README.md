@@ -32,6 +32,14 @@ curl -fsSL https://raw.githubusercontent.com/BenediktSchackenberg/octofleet/main
   --node-id $(hostname)
 ```
 
+The installer writes plain ASCII unless the terminal's character set is UTF-8
+(`locale charmap`, else `LC_ALL` / `LC_CTYPE` / `LANG`); `--ascii` (or
+`OCTOFLEET_ASCII=1`) forces ASCII, e.g. in PuTTY set to another character set
+while the server's locale says UTF-8. Missing dependencies (`curl`, `jq`, `bc`)
+are installed without questions (`DEBIAN_FRONTEND=noninteractive`, changed
+config files kept, needrestart only lists); apt's output is shown only when it
+fails.
+
 ## Manual Install
 
 1. Copy files to `/opt/octofleet-agent/`
