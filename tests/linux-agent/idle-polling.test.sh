@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Terminal and screen polling in linux-agent/agent.sh (#283): the idle request rate, and how long a
+# Terminal polling in linux-agent/agent.sh (#283): the idle request rate, and how long a
 # new session waits for the agent. A simulated clock runs the main loop's polling against a simulated
 # server; nothing waits for real.
 set -u
@@ -69,7 +69,7 @@ v=$(poll_pace 100 0)
 check "POLL_IDLE_INTERVAL is configurable (30 -> 29-31 s)" [ "$v" -ge 29 -a "$v" -le 31 ]
 check "the default idle interval is 5 s" grep -q '^POLL_IDLE_INTERVAL="${POLL_IDLE_INTERVAL:-5}"' "$AGENT"
 check "the default grace time is 60 s" grep -q '^SESSION_ACTIVE_GRACE="${SESSION_ACTIVE_GRACE:-60}"' "$AGENT"
-check "terminal and screen polling both use it" [ "$(grep -c '_due=$(( now + $(poll_pace "$now"' "$AGENT")" = "2" ]
+check "the terminal poll uses it (no screen poll on Linux)" [ "$(grep -c '_due=$(( now + $(poll_pace "$now"' "$AGENT")" = "1" ]
 check "the terminal poll reads the server's active flag" grep -q '\.active == true' "$AGENT"
 
 echo

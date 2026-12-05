@@ -6,6 +6,8 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft, ArrowRight, Shield, CheckCircle } from 'lucide-react';
 import { useI18n } from "@/lib/i18n-context";
+import { isKblessKey } from "@/lib/update-tables";
+import { codeLabel } from "../../patch-labels";
 
 interface PatchItem { id: string; kb_id: string; title: string; severity: string; is_approved: boolean; }
 interface Ring { id: string; name: string; description: string; node_group_id: string | null; }
@@ -13,6 +15,8 @@ interface Ring { id: string; name: string; description: string; node_group_id: s
 interface Preview { node_count: number; skipped: number; }
 // The whole fleet is a choice of its own, never the default (and needs a confirmation naming the count)
 const ALL_NODES = '__all__';
+// The reboot policies the server accepts
+const REBOOT_POLICIES = ['no_reboot', 'schedule', 'force'] as const;
 
 export default function NewDeploymentPage() {
   const { t } = useI18n();
@@ -85,8 +89,8 @@ export default function NewDeploymentPage() {
 
   return (
     <div className="p-6 space-y-6 max-w-4xl mx-auto">
-      <Link href="/patches" className="text-cyan-400 hover:text-cyan-300 flex items-center gap-1 text-sm"><ArrowLeft className="h-4 w-4" /> Back to Patches</Link>
-      <h1 className="text-2xl font-bold text-foreground flex items-center gap-2"><Shield className="h-7 w-7 text-cyan-400" /> New Patch Deployment</h1>
+      <Link href="/patches" className="text-cyan-400 hover:text-cyan-300 flex items-center gap-1 text-sm"><ArrowLeft className="h-4 w-4" /> {t("patchDeployment.backToPatches")}</Link>
+      <h1 className="text-2xl font-bold text-foreground flex items-center gap-2"><Shield className="h-7 w-7 text-cyan-400" /> {t("routes.newPatchDeployment")}</h1>
 
       {/* Progress */}
       <div className="flex items-center gap-2">
@@ -95,13 +99,13 @@ export default function NewDeploymentPage() {
         ))}
       </div>
       <div className="flex justify-between text-xs text-muted-foreground">
-        <span>Select Patches</span><span>Choose Ring & Policy</span><span>Confirm</span>
+        <span>{t("patchDeployment.stepPatches")}</span><span>{t("patchDeployment.stepTarget")}</span><span>{t("patchDeployment.stepConfirm")}</span>
       </div>
 
       {/* Step 1: Select Patches */}
       {step === 1 && (
         <div className="space-y-4">
-          <p className="text-sm text-muted-foreground">Select approved patches to deploy:</p>
+          <p className="text-sm text-muted-foreground">{t("patchDeployment.selectHint")}</p>
           <div className="bg-card border border-border rounded-xl max-h-96 overflow-y-auto">
             {patches.map(p => (
               <label key={p.id} className="flex items-center gap-3 p-3 border-b border-border hover:bg-muted/50 cursor-pointer">
@@ -109,17 +113,17 @@ export default function NewDeploymentPage() {
                   className="rounded border-border" />
                 <div className="flex-1">
                   <span className="text-foreground text-sm">{p.title}</span>
-                  {p.kb_id && <span className="ml-2 text-xs font-mono text-muted-foreground">{p.kb_id}</span>}
+                  {p.kb_id && !isKblessKey(p.kb_id) && <span className="ml-2 text-xs font-mono text-muted-foreground">{p.kb_id}</span>}
                 </div>
-                {p.severity && <span className={`text-xs px-2 py-0.5 rounded ${p.severity === 'critical' ? 'bg-red-500/10 text-red-400' : 'bg-yellow-500/10 text-yellow-400'}`}>{p.severity}</span>}
+                {p.severity && <span className={`text-xs px-2 py-0.5 rounded ${p.severity === 'critical' ? 'bg-red-500/10 text-red-400' : 'bg-yellow-500/10 text-yellow-400'}`}>{codeLabel(t, 'patchesPage.severity', p.severity)}</span>}
               </label>
             ))}
-            {patches.length === 0 && <div className="p-8 text-center text-muted-foreground">No approved patches available. Approve patches first.</div>}
+            {patches.length === 0 && <div className="p-8 text-center text-muted-foreground">{t("patchDeployment.noApproved")}</div>}
           </div>
           <div className="flex justify-end">
             <button disabled={selectedPatches.length === 0} onClick={() => setStep(2)}
               className="px-4 py-2 bg-cyan-600 text-white rounded-lg disabled:opacity-50 flex items-center gap-2">
-              Next <ArrowRight className="h-4 w-4" />
+              {t("common.next")} <ArrowRight className="h-4 w-4" />
             </button>
           </div>
         </div>
@@ -129,9 +133,9 @@ export default function NewDeploymentPage() {
       {step === 2 && (
         <div className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-foreground mb-1">Deployment Name</label>
+            <label className="block text-sm font-medium text-foreground mb-1">{t("patchDeployment.name")}</label>
             <input value={name} onChange={e => setName(e.target.value)}
-              placeholder="e.g. March 2026 Security Updates"
+              placeholder={t("patchDeployment.namePlaceholder")}
               className="w-full px-3 py-2 bg-card border border-border rounded-lg text-foreground" />
           </div>
           <div>
@@ -149,19 +153,17 @@ export default function NewDeploymentPage() {
             <p className="mt-1 text-xs text-muted-foreground">{t("patchDeployment.targetHint")}</p>
           </div>
           <div>
-            <label className="block text-sm font-medium text-foreground mb-1">Reboot Policy</label>
+            <label className="block text-sm font-medium text-foreground mb-1">{t("patchesPage.columns.rebootPolicy")}</label>
             <select value={rebootPolicy} onChange={e => setRebootPolicy(e.target.value)}
               className="w-full px-3 py-2 bg-card border border-border rounded-lg text-foreground">
-              <option value="no_reboot">No Reboot</option>
-              <option value="schedule">Schedule Reboot</option>
-              <option value="force">Force Reboot</option>
+              {REBOOT_POLICIES.map(policy => <option key={policy} value={policy}>{t(`patchesPage.rebootPolicy.${policy}`)}</option>)}
             </select>
           </div>
           <div className="flex justify-between">
-            <button onClick={() => setStep(1)} className="px-4 py-2 bg-muted text-foreground rounded-lg">Back</button>
+            <button onClick={() => setStep(1)} className="px-4 py-2 bg-muted text-foreground rounded-lg">{t("common.back")}</button>
             <button disabled={!name || !selectedRing} onClick={() => { setStep(3); void loadPreview(); }}
               className="px-4 py-2 bg-cyan-600 text-white rounded-lg disabled:opacity-50 flex items-center gap-2">
-              Next <ArrowRight className="h-4 w-4" />
+              {t("common.next")} <ArrowRight className="h-4 w-4" />
             </button>
           </div>
         </div>
@@ -171,9 +173,9 @@ export default function NewDeploymentPage() {
       {step === 3 && (
         <div className="space-y-4">
           <div className="bg-card border border-border rounded-xl p-6 space-y-3">
-            <h3 className="font-semibold text-foreground">Deployment Summary</h3>
-            <div className="text-sm"><span className="text-muted-foreground">Name:</span> <span className="text-foreground">{name}</span></div>
-            <div className="text-sm"><span className="text-muted-foreground">Patches:</span> <span className="text-foreground">{selectedPatches.length} selected</span></div>
+            <h3 className="font-semibold text-foreground">{t("patchDeployment.summary")}</h3>
+            <div className="text-sm"><span className="text-muted-foreground">{t("common.name")}:</span> <span className="text-foreground">{name}</span></div>
+            <div className="text-sm"><span className="text-muted-foreground">{t("patchDeployment.patches")}:</span> <span className="text-foreground">{t("patchDeployment.selectedCount", { count: selectedPatches.length })}</span></div>
             <div className="text-sm"><span className="text-muted-foreground">{t("patchDeployment.target")}:</span> <span className="text-foreground">{allNodes ? t("patchDeployment.allNodes") : rings.find(r => r.id === selectedRing)?.name}</span></div>
             <div className="text-sm" data-testid="deployment-node-count">
               {preview ? <span className="text-foreground">{t("patchDeployment.nodeCount", { count: preview.node_count })}{preview.skipped ? ` ${t("patchDeployment.skipped", { count: preview.skipped })}` : ''}</span>
@@ -186,13 +188,13 @@ export default function NewDeploymentPage() {
                 {t("patchDeployment.confirmAll", { count: preview.node_count })}
               </label>
             )}
-            <div className="text-sm"><span className="text-muted-foreground">Reboot Policy:</span> <span className="text-foreground">{rebootPolicy}</span></div>
+            <div className="text-sm"><span className="text-muted-foreground">{t("patchesPage.columns.rebootPolicy")}:</span> <span className="text-foreground">{t(`patchesPage.rebootPolicy.${rebootPolicy}`)}</span></div>
           </div>
           <div className="flex justify-between">
-            <button onClick={() => setStep(2)} className="px-4 py-2 bg-muted text-foreground rounded-lg">Back</button>
+            <button onClick={() => setStep(2)} className="px-4 py-2 bg-muted text-foreground rounded-lg">{t("common.back")}</button>
             <button onClick={create} disabled={creating || !preview || (allNodes && !confirmAll)}
               className="px-4 py-2 bg-green-600 text-white rounded-lg disabled:opacity-50 flex items-center gap-2">
-              <CheckCircle className="h-4 w-4" /> {creating ? 'Creating...' : 'Create Deployment'}
+              <CheckCircle className="h-4 w-4" /> {creating ? t("patchDeployment.creating") : t("patchDeployment.create")}
             </button>
           </div>
         </div>

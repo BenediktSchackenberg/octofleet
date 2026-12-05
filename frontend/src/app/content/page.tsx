@@ -185,17 +185,11 @@ const REPO_TYPES = [
   { value: "chocolatey", label: "Chocolatey" }, // i18n-ignore
   { value: "nuget", label: "NuGet" }, // i18n-ignore
   { value: "winget", label: "WinGet" }, // i18n-ignore
-  { value: "generic", label: "Generic" },
+  { value: "generic", label: "" }, // shown as contentPage.repoGeneric
 ];
 
-const POLICY_TYPES = [
-  { value: "minimum_age", label: "Minimum Age" },
-  { value: "required_packages", label: "Required Packages" },
-  { value: "blocked_packages", label: "Blocked Packages" },
-  { value: "size_limit", label: "Size Limit" },
-  { value: "vulnerability_check", label: "Vulnerability Check" },
-  { value: "custom", label: "Custom" },
-];
+// Shown as contentPage.policyTypes.<value>
+const POLICY_TYPES = ["minimum_age", "required_packages", "blocked_packages", "size_limit", "vulnerability_check", "custom"];
 
 function formatSize(bytes: number | null | undefined): string {
   if (!bytes) return "-";
@@ -1311,7 +1305,7 @@ export default function ContentLifecyclePage() {
                 <div className="grid grid-cols-2 gap-3">
                   <input type="text" placeholder={tx("policyName")} value={policyForm.name} onChange={(e) => setPolicyForm({ ...policyForm, name: e.target.value })} className="bg-background border rounded-md px-3 py-2 text-sm text-foreground" />
                   <select value={policyForm.policy_type} onChange={(e) => setPolicyForm({ ...policyForm, policy_type: e.target.value })} className="bg-background border rounded-md px-3 py-2 text-sm text-foreground">
-                    {POLICY_TYPES.map((pt) => <option key={pt.value} value={pt.value}>{tx(`policyTypes.${pt.value}`)}</option>)}
+                    {POLICY_TYPES.map((pt) => <option key={pt} value={pt}>{tx(`policyTypes.${pt}`)}</option>)}
                   </select>
                   <input type="text" placeholder={tx("description")} value={policyForm.description} onChange={(e) => setPolicyForm({ ...policyForm, description: e.target.value })} className="bg-background border rounded-md px-3 py-2 text-sm text-foreground col-span-2" />
                   <textarea

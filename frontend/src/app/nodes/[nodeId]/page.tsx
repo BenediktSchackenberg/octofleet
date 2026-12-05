@@ -218,8 +218,9 @@ function formatDateTime(dateStr: string) {
 // Move to Group dropdown button
 
 /** Shell and Screen in one menu (they were coloured buttons in the header; the line-based Terminal page
- *  is superseded by the interactive Shell and no longer offered here) */
-function RemoteMenu({ nodeId }: { nodeId: string }) {
+ *  is superseded by the interactive Shell and no longer offered here). Screen stays in the menu for a
+ *  node whose agent cannot serve it (the Linux agent), greyed out with the reason, so nobody looks for it. */
+function RemoteMenu({ nodeId, screenSupported }: { nodeId: string; screenSupported: boolean }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -242,7 +243,13 @@ function RemoteMenu({ nodeId }: { nodeId: string }) {
       </Button>
       {open && (
         <div role="menu" className="absolute left-0 z-20 mt-1 min-w-40 rounded-md border bg-popover p-1 shadow-md">
-          {items.map(({ href, Icon, label }) => (
+          {items.map(({ href, Icon, label }) => href.endsWith("/screen") && !screenSupported ? (
+            <div key={href} role="menuitem" aria-disabled="true" data-testid="remote-screen-unavailable"
+              className="flex w-72 cursor-not-allowed items-start gap-2 rounded px-2 py-1.5 text-sm text-muted-foreground">
+              <Icon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{label}<span className="block text-xs">{t("nodeDetail.screenUnavailableLinux")}</span></span>
+            </div>
+          ) : (
             <Link key={href} href={href} role="menuitem" onClick={() => setOpen(false)}
               className="flex items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-accent">
               <Icon className="h-4 w-4 text-muted-foreground" aria-hidden="true" />{label}
@@ -656,7 +663,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <RemoteMenu nodeId={nodeId} />
+            <RemoteMenu nodeId={nodeId} screenSupported={node?.remote?.screen !== false} />
             <Button
               variant="outline"
               size="sm"

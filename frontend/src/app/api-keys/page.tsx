@@ -10,6 +10,7 @@ import { LoadingSpinner } from "@/components/ui-components";
 import { useAuth } from "@/lib/auth-context";
 import { Plus, Trash2, Key, Copy, Check, AlertTriangle } from "lucide-react";
 import { formatDateTime } from "@/lib/format";
+import { useI18n } from "@/lib/i18n-context";
 import { copyText } from "@/lib/clipboard";
 
 
@@ -27,6 +28,7 @@ interface ApiKey {
 }
 
 export default function ApiKeysPage() {
+  const { t } = useI18n();
   const { user, isAdmin, hasPermission } = useAuth();
   const canWrite = hasPermission("api-keys:write");
   const [keys, setKeys] = useState<ApiKey[]>([]);
@@ -66,16 +68,16 @@ export default function ApiKeysPage() {
         setExpiresDays("");
         fetchKeys();
       } else {
-        alert("Failed to create API key.");
+        alert(t("apiKeys.createFailed"));
       }
     } catch (e) {
       console.error("Failed to create API key:", e);
-      alert("Failed to create API key. Check console for details.");
+      alert(t("apiKeys.createFailedConsole"));
     }
   }
 
   async function revokeKey(keyId: string) {
-    if (!confirm("Revoke this API key?")) return;
+    if (!confirm(t("apiKeys.revokeConfirm"))) return;
     try {
       await apiClient.delete(`/api-keys/${keyId}`, { showErrorToast: false });
       fetchKeys();
@@ -104,7 +106,7 @@ export default function ApiKeysPage() {
   if (loading) {
     return (
       <div className="min-h-screen bg-background p-6">
-<h1 className="text-2xl font-bold mb-6">🔑 API Keys</h1>
+<h1 className="text-2xl font-bold mb-6">{t("apiKeys.title")}</h1>
         <div className="flex justify-center py-12">
           <LoadingSpinner size="lg" />
         </div>
@@ -116,12 +118,12 @@ export default function ApiKeysPage() {
     <div className="min-h-screen bg-background p-6">
 <div className="flex items-center justify-between mb-6">
         <div>
-          <h1 className="text-2xl font-bold">🔑 API Keys</h1>
-          <p className="text-muted-foreground">Manage API access tokens</p>
+          <h1 className="text-2xl font-bold">{t("apiKeys.title")}</h1>
+          <p className="text-muted-foreground">{t("apiKeys.subtitle")}</p>
         </div>
         {canWrite && (
           <Button onClick={() => setShowCreate(true)}>
-            <Plus className="h-4 w-4 mr-2" /> Create Key
+            <Plus className="h-4 w-4 mr-2" /> {t("apiKeys.createKey")}
           </Button>
         )}
       </div>
@@ -132,10 +134,10 @@ export default function ApiKeysPage() {
           <CardHeader className="pb-2">
             <CardTitle className="text-lg flex items-center gap-2 text-yellow-500">
               <AlertTriangle className="h-5 w-5" />
-              Save Your API Key Now!
+              {t("apiKeys.saveNowTitle")}
             </CardTitle>
             <CardDescription>
-              This key will only be shown once. Copy it now and store it securely.
+              {t("apiKeys.saveNowHint")}
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -157,7 +159,7 @@ export default function ApiKeysPage() {
               className="mt-2"
               onClick={() => setCreatedKey(null)}
             >
-              I've saved this key
+              {t("apiKeys.savedConfirm")}
             </Button>
           </CardContent>
         </Card>
@@ -167,37 +169,37 @@ export default function ApiKeysPage() {
       {showCreate && !createdKey && (
         <Card className="mb-6">
           <CardHeader>
-            <CardTitle>Create New API Key</CardTitle>
+            <CardTitle>{t("apiKeys.createTitle")}</CardTitle>
           </CardHeader>
           <CardContent>
             <div className="grid gap-4 md:grid-cols-2">
               <div>
-                <label className="text-sm font-medium">Name *</label>
+                <label className="text-sm font-medium">{t("common.name")} *</label>
                 <input
                   type="text"
                   value={newKeyName}
                   onChange={(e) => setNewKeyName(e.target.value)}
                   className="w-full mt-1 px-3 py-2 bg-secondary border border-input rounded-md"
-                  placeholder="e.g. CI Pipeline, External App..."
+                  placeholder={t("apiKeys.namePlaceholder")}
                 />
               </div>
               <div>
-                <label className="text-sm font-medium">Expires (days)</label>
+                <label className="text-sm font-medium">{t("apiKeys.expiresDays")}</label>
                 <input
                   type="number"
                   value={expiresDays}
                   onChange={(e) => setExpiresDays(e.target.value ? parseInt(e.target.value) : "")}
                   className="w-full mt-1 px-3 py-2 bg-secondary border border-input rounded-md"
-                  placeholder="Leave empty for no expiration"
+                  placeholder={t("apiKeys.expiresPlaceholder")}
                 />
               </div>
             </div>
             <div className="flex gap-2 mt-4">
               <Button onClick={createKey} disabled={!newKeyName}>
-                Create Key
+                {t("apiKeys.createKey")}
               </Button>
               <Button variant="outline" onClick={() => setShowCreate(false)}>
-                Cancel
+                {t("common.cancel")}
               </Button>
             </div>
           </CardContent>
@@ -210,20 +212,20 @@ export default function ApiKeysPage() {
           {keys.length === 0 ? (
             <div className="text-center py-12 text-muted-foreground">
               <Key className="h-12 w-12 mx-auto mb-4 opacity-30" />
-              <p>No API keys yet</p>
-              <p className="text-sm mt-2">Create a key to access the API programmatically</p>
+              <p>{t("apiKeys.noKeys")}</p>
+              <p className="text-sm mt-2">{t("apiKeys.emptyHint")}</p>
             </div>
           ) : (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Name</TableHead>
-                  {isAdmin() && <TableHead>Owner</TableHead>}
-                  <TableHead>Created</TableHead>
-                  <TableHead>Expires</TableHead>
-                  <TableHead>Last Used</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
+                  <TableHead>{t("common.name")}</TableHead>
+                  {isAdmin() && <TableHead>{t("apiKeys.owner")}</TableHead>}
+                  <TableHead>{t("apiKeys.created")}</TableHead>
+                  <TableHead>{t("apiKeys.expires")}</TableHead>
+                  <TableHead>{t("apiKeys.lastUsed")}</TableHead>
+                  <TableHead>{t("common.status")}</TableHead>
+                  <TableHead className="text-right">{t("common.actions")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -237,7 +239,7 @@ export default function ApiKeysPage() {
                     </TableCell>
                     {isAdmin() && (
                       <TableCell className="text-muted-foreground">
-                        {key.username || "System"}
+                        {key.username || t("apiKeys.system")}
                       </TableCell>
                     )}
                     <TableCell className="text-muted-foreground text-sm">
@@ -246,12 +248,12 @@ export default function ApiKeysPage() {
                     <TableCell className="text-sm">
                       {key.expires_at ? (
                         new Date(key.expires_at) < new Date() ? (
-                          <Badge variant="destructive">Expired</Badge>
+                          <Badge variant="destructive">{t("apiKeys.expired")}</Badge>
                         ) : (
                           formatDate(key.expires_at)
                         )
                       ) : (
-                        <span className="text-muted-foreground">Never</span>
+                        <span className="text-muted-foreground">{t("apiKeys.never")}</span>
                       )}
                     </TableCell>
                     <TableCell className="text-muted-foreground text-sm">
@@ -259,7 +261,7 @@ export default function ApiKeysPage() {
                     </TableCell>
                     <TableCell>
                       <Badge variant={key.is_active ? "default" : "destructive"}>
-                        {key.is_active ? "Active" : "Revoked"}
+                        {key.is_active ? t("apiKeys.active") : t("apiKeys.revoked")}
                       </Badge>
                     </TableCell>
                     <TableCell className="text-right">

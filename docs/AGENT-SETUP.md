@@ -275,6 +275,8 @@ sudo bash ~/octofleet-install.sh --api-url https://octofleet.example.com --api-k
 
 The script installs `linux-agent/agent.sh` as a systemd service. Replace the example URL and key; do not put a real key in shared command logs.
 
+The installer's output is plain ASCII unless the terminal is UTF-8 (`--ascii` forces it), and it installs missing dependencies without debconf or needrestart questions. The agent installs packages the same way in patch and remediation jobs (`DEBIAN_FRONTEND=noninteractive`, `NEEDRESTART_MODE=l`, `--force-confdef --force-confold`, a 120 s wait for the dpkg lock).
+
 ### Configuration
 
 Create `/opt/octofleet-agent/config.env`:
@@ -303,6 +305,7 @@ LOG_LEVEL=info
 | `API_KEY` | API key for authentication | - | **Yes** |
 | `NODE_ID` | Override node identifier | hostname | No |
 | `PUSH_INTERVAL` | Full inventory push interval (seconds). The push after the start comes a random 0–60 s after it, the first scheduled one at a random 50–150 % of the interval, then every interval ±10 %, so nodes started together do not push together. Jobs and *Collect inventory* push immediately. Older installs have `1800` in `config.env`, which stays (also when `install.sh` runs again) | `3600` | No |
+| `LIVE_DATA_INTERVAL` | Live data (CPU, memory, processes, network) is sent this often (seconds). The server knows a new node only from its first inventory push: when live data gets a 404 before a push has worked, the agent pushes the inventory at once (not after the random 0-60 s) and sends live data after it; a 404 later (the node was deleted on the server) pauses live data until the next inventory push works | `5` | No |
 | `PUSH_RETRY_INTERVAL` | First retry of a failed inventory push (seconds), e.g. while the server is still starting after a reboot; doubles with every further failure up to `PUSH_INTERVAL`, plus 0–50 % random jitter so a large fleet does not retry in lockstep | `60` | No |
 | `LOG_DIR` | Folder of the [logs](#logs), one file per component | `/var/log/octofleet-agent` | No |
 | `LOG_LEVEL` | Level of all components: `debug`, `info`, `warn` or `error`. `debug` logs more, e.g. the server's raw answer to a rejected inventory push | `info` | No |
@@ -325,7 +328,7 @@ The agent keeps one request open to the server, `GET /api/v1/agent/wait/{node_id
 
 | Per idle node | Timers only (`LONG_POLL=false`, or an older server) | Long-poll |
 |---|---|---|
-| Requests per minute (jobs, terminal, screen) | about 13 (about 25 with a screen capture tool) | about 1.4 |
+| Requests per minute (jobs, terminal) | about 13 | about 1.4 |
 | Delay until a new job starts | up to 60 s | about 1 s |
 | Delay until the agent notices a new terminal page | up to 5 s | about 1 s |
 | 10,000 idle nodes | about 2,200 requests per second | about 230, most of them held |
@@ -373,6 +376,10 @@ Set it in a Group Policy Object linked to the servers (or the equivalent Intune 
 - **When it takes effect:** after the next Group Policy refresh (`gpupdate /force`) the agent switches to 4688 within the hour (`AuditQuerySystemPolicy` and `ProcessCreationIncludeCmdLine_Enabled`, checked at start and hourly) - at once after an agent restart. If the policy is removed again, it falls back to the process traces the same way.
 - **Check it:** the node's *Security* tab, *Process auditing*: *Process creation audited (4688)*, *Command line in 4688* and the *Process monitor source* in use. On the node: `gpresult /scope computer /r` lists the applied GPOs, `auditpol /get /subcategory:"{0CCE922B-69AE-11D9-BED3-505054503030}"` the audit setting (the GUID works on every language version), and *Event Viewer → Windows Logs → Security → Properties* the log size (greyed out when a policy sets it).
 - **Command lines can contain secrets** (a password passed as an argument). With the setting on they are also written to the Security log, readable by administrators and the *Event Log Readers* group. Octofleet receives command lines with the process traces too, so for Octofleet nothing changes; scripts that pass secrets as arguments are worth changing either way.
+
+### Remote Tools on Linux
+
+The Linux agent serves the line-based *Remote terminal* (`/nodes/<id>/terminal`). It takes no remote shell and no screen sessions: it runs as a root systemd service without a desktop session (no `DISPLAY` or Wayland socket to capture) and has no WebSocket client for the screen protocol. The server refuses a screen session for a Linux agent (409, reason `linux_agent`), and the node page shows *Remote -> Screen* greyed out with the reason. Agents before 0.5.48 polled for screen sessions when `scrot`, `import`, `grim` or `gnome-screenshot` was installed, but never sent a picture.
 
 ### What the Linux Agent Reports About Updates
 

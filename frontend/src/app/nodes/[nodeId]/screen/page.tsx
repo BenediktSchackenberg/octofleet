@@ -9,6 +9,7 @@ import { useEffect, useState, useRef, useCallback } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useNodeName } from '@/hooks/useNodeName';
 import Link from 'next/link';
+import { Section } from '@/components/ui/facts';
 
 
 
@@ -202,6 +203,17 @@ export default function ScreenViewerPage() {
     return () => clearInterval(interval);
   }, [status]);
 
+  // A node whose agent cannot capture the screen (the Linux agent) gets the reason, not a Start button
+  // that would wait for frames that never come; an old bookmark to this page lands here too.
+  const [screenSupported, setScreenSupported] = useState<boolean | null>(null);
+  useEffect(() => {
+    let active = true;
+    apiClient.get<{ remote?: { screen?: boolean } }>(`/nodes/${encodeURIComponent(nodeId)}`, { showErrorToast: false })
+      .then((d) => { if (active) setScreenSupported(d?.remote?.screen !== false); })
+      .catch(() => { if (active) setScreenSupported(true); });
+    return () => { active = false; };
+  }, [nodeId]);
+
   // Keep-alive ping
   useEffect(() => {
     if (status !== 'streaming') return;
@@ -213,6 +225,29 @@ export default function ScreenViewerPage() {
     return () => clearInterval(interval);
   }, [status]);
   
+  if (screenSupported === false) {
+    return (
+      <div className="p-6 space-y-6">
+        <nav className="flex items-center space-x-2 text-sm text-muted-foreground">
+          <Link href="/" className="hover:text-foreground">{t("nav.dashboard")}</Link>
+          <span>/</span>
+          <Link href="/nodes" className="hover:text-foreground">{t("nav.nodes")}</Link>
+          <span>/</span>
+          <Link href={`/nodes/${nodeId}`} className="hover:text-foreground">{nodeName}</Link>
+          <span>/</span>
+          <span className="text-foreground">{t("nodeTools.tabs.screen")}</span>
+        </nav>
+        <h1 className="text-2xl font-bold flex items-center gap-2">
+          <Monitor className="size-6" aria-hidden="true" />{t("nodeTools.screenPage.title", { node: nodeName })}
+        </h1>
+        <Section title={t("nodeTools.screenPage.unavailableTitle")} icon={Monitor} testId="screen-unavailable">
+          <p className="max-w-3xl text-sm text-muted-foreground">{t("nodeTools.screenPage.unavailableLinux")}</p>
+          <Link href={`/nodes/${nodeId}/terminal`} className="mt-3 inline-block text-sm text-primary hover:underline">{t("nodeTools.terminalPage.title")} →</Link>
+        </Section>
+      </div>
+    );
+  }
+
   return (
     <div className="p-6 space-y-4">
       {/* Breadcrumb */}

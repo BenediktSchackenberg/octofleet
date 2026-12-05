@@ -22,6 +22,8 @@ export interface NodeDetails extends NodeRemovalInfo {
   first_seen: string;
   is_online: boolean;
   agent_version: string | null;
+  /** The remote tools its agent can serve; absent from servers before this field (then all are offered) */
+  remote?: { screen: boolean };
   cpuName: string | null;
   totalMemoryGb: number | null;
   softwareCount: number;

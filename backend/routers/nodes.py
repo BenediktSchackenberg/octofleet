@@ -15,6 +15,7 @@ from dependencies import API_KEY, get_db, not_found, verify_api_key
 from node_ref import node_uuid as resolve_node_uuid
 from node_status import status_sql
 from provisioning_config import server_url
+from remote_capabilities import screen_supported
 from storable_text import json_body
 
 router = APIRouter(
@@ -450,6 +451,8 @@ async def get_node_detail(node_id: str, db: asyncpg.Pool = Depends(get_db)):
         result = {k: v for k, v in dict(node).items()
                   if not k.startswith("removal_") and k != "uninstalled_at"}
         result.update(node_removal.removal_info(node))
+        # The remote tools its agent can serve (the node page offers Remote -> Screen only when true)
+        result['remote'] = {"screen": screen_supported(node['os_name'], node['agent_version'])}
         
         # Get hardware summary
         hw = await conn.fetchrow("""

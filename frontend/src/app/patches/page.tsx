@@ -1,16 +1,25 @@
 'use client';
 
 import { useTabParam } from "@/hooks/useTabParam";
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
+import { isKblessKey } from "@/lib/update-tables";
 import { useAuth } from "@/lib/auth-context";
 import Link from 'next/link';
-import {
-  Shield, Package, CheckCircle, XCircle, AlertTriangle, Clock,
-  Layers, Rocket, BarChart3, RefreshCw, Plus, ChevronRight
-} from 'lucide-react';
+import { toast } from "sonner";
+import { BarChart3, Layers, ListChecks, Loader2, Rocket, Shield } from 'lucide-react';
 import { formatLocalDate } from "@/lib/format";
+import { StandardPage } from "@/components/ui/StandardPage";
+import { FactGroup, FactGroups, Section, StateText } from "@/components/ui/facts";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { SearchInput } from "@/components/ui/search-input";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from "@/components/ui/dialog";
 
 // Two units, as the API names them: patches (catalog KBs, like the table) and node entries (one per node and patch)
 interface ComplianceData {
@@ -45,41 +54,43 @@ interface Deployment {
   reboot_policy: string;
 }
 
+/** What withdrawing an approval (or excluding an approved update) stops - the server's dry run */
+interface StopCounts { queued_installs: number; with_other_updates: number; running_installs: number; deployments: number }
+
+/** The confirmation of an action that stops queued installations: withdraw approval, or exclude */
+interface Confirm { patch: PatchItem; action: "withdraw-approval" | "exclude"; counts: StopCounts | null; error: string | null; busy: boolean }
+
+const TABS = ['catalog', 'rings', 'deployments', 'compliance'] as const;
+type Tab = typeof TABS[number];
+
+const SEVERITY_TONE: Record<string, "bad" | "warn" | undefined> = { critical: "bad", important: "warn" };
+const DEPLOYMENT_TONE: Record<string, "good" | "bad" | "warn" | undefined> = { completed: "good", cancelled: "bad", paused: "warn" };
+const JSON_HEADERS = { "Content-Type": "application/json" };
+
 export default function PatchesPage() {
   const { hasPermission } = useAuth();
   const canWrite = hasPermission("packages:write");
   const canDeploy = hasPermission("packages:deploy");
-  const [tab, setTab] = useTabParam<'catalog' | 'rings' | 'deployments' | 'compliance'>('catalog', ['catalog', 'rings', 'deployments', 'compliance']);
+  const { t } = useI18n();
+  const [tab, setTab] = useTabParam<Tab>('catalog', TABS);
   const [compliance, setCompliance] = useState<ComplianceData|null>(null);
   const [patches, setPatches] = useState<PatchItem[]>([]);
   const [rings, setRings] = useState<Ring[]>([]);
-  const [showRingForm, setShowRingForm] = useState(false);
-  const [ringForm, setRingForm] = useState({ name: '', description: '', delay_hours: 0, group_ids: [] as string[] });
-  const [groups, setGroups] = useState<{id:string;name:string}[]>([]);
-
-  const createRing = async () => {
-    try {
-      const res = await apiClient.post(`/patches/rings`, { name: ringForm.name, description: ringForm.description, delay_hours: ringForm.delay_hours, sort_order: rings.length + 1, node_group_id: ringForm.group_ids[0] || null }, { showErrorToast: false });
-      if (res) { setShowRingForm(false); setRingForm({ name: '', description: '', delay_hours: 0, group_ids: [] }); fetchAll(); }
-    } catch (e) { console.error(e); }
-  };
-
-  const deleteRing = async (id: string) => {
-    if (!confirm('Delete this ring?')) return;
-    try {
-      await apiClient.delete(`/patches/rings/${id}`, { showErrorToast: false });
-      fetchAll();
-    } catch (e) { console.error(e); }
-  };
   const [deployments, setDeployments] = useState<Deployment[]>([]);
+  const [groups, setGroups] = useState<{id:string;name:string}[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [severityFilter, setSeverityFilter] = useState('');
-  const { t } = useI18n();
+  const [showRingForm, setShowRingForm] = useState(false);
+  const [ringForm, setRingForm] = useState({ name: '', description: '', delay_hours: 0, group_id: '' });
+  const [confirm, setConfirm] = useState<Confirm | null>(null);
   // ?node=<node_id or UUID> (link from the node page): only the patches still open on that node.
   // Read after mounting like useTabParam; undefined = not read yet, so the catalog loads once.
   const [nodeFilter, setNodeFilter] = useState<string | null | undefined>(undefined);
-  useEffect(() => { setNodeFilter(new URLSearchParams(window.location.search).get('node')); }, []);
+  useEffect(() => {
+    const read = () => setNodeFilter(new URLSearchParams(window.location.search).get('node'));
+    read();
+  }, []);
   const clearNodeFilter = () => {
     const url = new URL(window.location.href);
     url.searchParams.delete('node');
@@ -87,316 +98,384 @@ export default function PatchesPage() {
     setNodeFilter(null);
   };
 
-  const getToken = () => localStorage.getItem('token');
-
-  const fetchAll = async () => {
-    const token = getToken();
-    if (!token) return;
-    setLoading(true);
-    const headers = { 'Authorization': `Bearer ${token}` };
+  const fetchAll = useCallback(async () => {
     try {
+      const params = new URLSearchParams({ limit: '100' });
+      if (search) params.set('search', search);
+      if (severityFilter) params.set('severity', severityFilter);
+      if (nodeFilter) params.set('node', nodeFilter);
       const [compRes, catRes, ringRes, depRes, grpRes] = await Promise.all([
-        apiClient.get<ComplianceData>(`/patches/compliance`, { showErrorToast: false }),
-        apiClient.get<{ items: PatchItem[] }>(`/patches/catalog?limit=100${search ? `&search=${search}` : ''}${severityFilter ? `&severity=${severityFilter}` : ''}${nodeFilter ? `&node=${encodeURIComponent(nodeFilter)}` : ''}`, { showErrorToast: false }),
-        apiClient.get<Ring[]>(`/patches/rings`, { showErrorToast: false }),
-        apiClient.get<Deployment[]>(`/patches/deployments?limit=50`, { showErrorToast: false }),
-        apiClient.get<{ groups: Array<{ id: string; name: string }> }>(`/groups`, { showErrorToast: false }),
+        apiClient.get<ComplianceData>(`/patches/compliance`, { showErrorToast: false }).catch(() => null),
+        apiClient.get<{ items: PatchItem[] }>(`/patches/catalog?${params}`, { showErrorToast: false }).catch(() => null),
+        apiClient.get<Ring[]>(`/patches/rings`, { showErrorToast: false }).catch(() => null),
+        apiClient.get<Deployment[]>(`/patches/deployments?limit=50`, { showErrorToast: false }).catch(() => null),
+        apiClient.get<{ groups: Array<{ id: string; name: string }> }>(`/groups`, { showErrorToast: false }).catch(() => null),
       ]);
       if (compRes) setCompliance(compRes);
-      if (catRes) { setPatches(catRes.items || []); }
-      if (ringRes) setRings(ringRes as Ring[]);
-      if (depRes) setDeployments(depRes as Deployment[]);
-      if (grpRes) { setGroups(grpRes.groups || (grpRes as any) || []); }
-    } catch (e) { console.error(e); }
-    setLoading(false);
+      if (catRes) setPatches(catRes.items || []);
+      if (Array.isArray(ringRes)) setRings(ringRes);
+      if (Array.isArray(depRes)) setDeployments(depRes);
+      if (grpRes) setGroups(grpRes.groups || []);
+    } finally {
+      setLoading(false);
+    }
+  }, [search, severityFilter, nodeFilter]);
+
+  useEffect(() => { if (nodeFilter !== undefined) fetchAll(); }, [fetchAll, nodeFilter]);
+
+  const updateName = (p: PatchItem) => (p.kb_id && !isKblessKey(p.kb_id) ? p.kb_id : p.title);
+
+  /** PATCH a catalog action; a toast on failure. Returns the answer, or null when it failed. */
+  const catalogAction = async <T,>(patch: PatchItem, action: string, body: object = {}): Promise<T | null> => {
+    const res = await apiClient.request<T>(`/patches/catalog/${patch.id}/${action}`, {
+      method: "PATCH", body: JSON.stringify(body), headers: JSON_HEADERS, showErrorToast: false });
+    if (!res.ok) {
+      toast.error(t("patchesPage.actionFailed", { update: updateName(patch) }), { description: res.error ?? undefined });
+      return null;
+    }
+    return (res.data ?? {}) as T;
   };
 
-  useEffect(() => { if (nodeFilter !== undefined) fetchAll(); }, [search, severityFilter, nodeFilter]);
-
-  const approvePatch = async (id: string) => {
-    const token = getToken();
-    await apiClient.patch(`/patches/catalog/${id}/approve`, {}, { showErrorToast: false });
+  const approvePatch = async (patch: PatchItem) => {
+    if (await catalogAction(patch, "approve")) toast.success(t("patchesPage.approvedToast", { update: updateName(patch) }));
     fetchAll();
   };
 
-  const excludePatch = async (id: string) => {
-    const token = getToken();
-    await apiClient.patch(`/patches/catalog/${id}/exclude`, {}, { showErrorToast: false });
+  const excludeUnapproved = async (patch: PatchItem) => {
+    if (await catalogAction(patch, "exclude")) toast.success(t("patchesPage.excludedToast", { update: updateName(patch) }));
     fetchAll();
   };
 
-  const severityColor = (s: string) => {
-    switch(s) {
-      case 'critical': return 'text-red-400 bg-red-500/10';
-      case 'important': return 'text-orange-400 bg-orange-500/10';
-      case 'moderate': return 'text-yellow-400 bg-yellow-500/10';
-      default: return 'text-blue-400 bg-blue-500/10';
-    }
+  const withdrawExclusion = async (patch: PatchItem) => {
+    const r = await catalogAction<{ entries_waiting?: number }>(patch, "withdraw-exclusion");
+    if (r) toast.success(t("patchesPage.exclusionWithdrawn", { update: updateName(patch), count: r.entries_waiting ?? 0 }));
+    fetchAll();
   };
 
-  const statusColor = (s: string) => {
-    switch(s) {
-      case 'completed': return 'text-green-400 bg-green-500/10';
-      case 'in_progress': return 'text-blue-400 bg-blue-500/10';
-      case 'paused': return 'text-yellow-400 bg-yellow-500/10';
-      case 'cancelled': return 'text-red-400 bg-red-500/10';
-      default: return 'text-muted-foreground bg-muted';
-    }
+  /** Withdraw approval, or exclude an approved update: ask the server what it would stop (dry run), then confirm */
+  const askToStop = async (patch: PatchItem, action: Confirm["action"]) => {
+    setConfirm({ patch, action, counts: null, error: null, busy: false });
+    const res = await apiClient.request<StopCounts>(`/patches/catalog/${patch.id}/${action}`, {
+      method: "PATCH", body: JSON.stringify({ dry_run: true }), headers: JSON_HEADERS, showErrorToast: false });
+    setConfirm((c) => c && c.patch.id === patch.id
+      ? { ...c, counts: res.ok ? res.data : null, error: res.ok ? null : (res.error ?? "") } : c);
   };
+
+  const confirmStop = async () => {
+    if (!confirm) return;
+    const { patch, action } = confirm;
+    setConfirm({ ...confirm, busy: true });
+    const r = await catalogAction<StopCounts>(patch, action);
+    setConfirm(null);
+    if (r) {
+      toast.success(t(action === "exclude" ? "patchesPage.excludedToast" : "patchesPage.approvalWithdrawn", { update: updateName(patch) }),
+        { description: t("patchesPage.stoppedResult", { count: r.queued_installs ?? 0, running: r.running_installs ?? 0 }) });
+    }
+    fetchAll();
+  };
+
+  const createRing = async () => {
+    const res = await apiClient.request(`/patches/rings`, {
+      method: "POST", headers: JSON_HEADERS, showErrorToast: false,
+      body: JSON.stringify({ name: ringForm.name.trim(), description: ringForm.description, delay_hours: ringForm.delay_hours,
+        sort_order: rings.length + 1, node_group_id: ringForm.group_id || null }) });
+    if (!res.ok) { toast.error(t("patchesPage.rings.createFailed"), { description: res.error ?? undefined }); return; }
+    setShowRingForm(false); setRingForm({ name: '', description: '', delay_hours: 0, group_id: '' }); fetchAll();
+  };
+
+  const deleteRing = async (ring: Ring) => {
+    if (!window.confirm(t("patchesPage.rings.confirmDelete", { name: ring.name }))) return;
+    const res = await apiClient.request(`/patches/rings/${ring.id}`, { method: "DELETE", showErrorToast: false });
+    if (!res.ok) toast.error(t("patchesPage.rings.deleteFailed"), { description: res.error ?? undefined });
+    fetchAll();
+  };
+
+  const select = "rounded-md border border-input bg-background px-3 py-2 text-sm";
+  const approval = (p: PatchItem) => p.is_excluded ? <StateText tone="bad">{t("patchesPage.excluded")}</StateText>
+    : p.is_approved ? <StateText tone="good">{t("patchesPage.approved")}</StateText>
+    : <StateText tone="warn">{t("patchesPage.notApproved")}</StateText>;
 
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
-            <Shield className="h-7 w-7 text-cyan-400" /> Patch Management
-          </h1>
-          <p className="text-muted-foreground mt-1">{t("patchesPage.subtitle")}</p>
-          <p className="text-xs text-muted-foreground mt-1">
-            {t("patchesPage.linuxHint")}{' '}
-            <Link href="/patches/updates" className="text-cyan-400 hover:text-cyan-300">{t("nav.fleetUpdates")}</Link>
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <button onClick={fetchAll} className="px-3 py-2 bg-card border border-border rounded-lg hover:bg-muted transition-colors">
-            <RefreshCw className="h-4 w-4" />
-          </button>
-          {canDeploy && (
-            <Link href="/patches/deployments/new" className="px-4 py-2 bg-cyan-600 text-white rounded-lg hover:bg-cyan-700 transition-colors flex items-center gap-2">
-              <Plus className="h-4 w-4" /> New Deployment
-            </Link>
-          )}
-        </div>
-      </div>
+    <StandardPage
+      title={t("patchesPage.title")}
+      description={t("patchesPage.subtitle")}
+      icon={<Shield className="h-6 w-6" />}
+      loading={loading}
+      actions={canDeploy ? (
+        <Button asChild size="sm"><Link href="/patches/deployments/new"><Rocket aria-hidden="true" />{t("patchesPage.newDeployment")}</Link></Button>
+      ) : undefined}
+    >
+      <div className="space-y-8">
+        <p className="text-sm text-muted-foreground">
+          {t("patchesPage.linuxHint")}{' '}
+          <Link href="/patches/updates" className="text-blue-500 hover:underline">{t("nav.fleetUpdates")}</Link>
+        </p>
 
-      {/* Summary Cards: the first two count catalog updates like the table, the next two node entries (node × update) */}
-      {compliance && (
-        <div className="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-5 gap-4">
-          <div className="bg-card border border-border rounded-xl p-4">
-            <div className="flex items-center gap-2 text-muted-foreground text-sm"><Package className="h-4 w-4" /> {t("patchesPage.cards.catalog")}</div>
-            <div className="text-2xl font-bold mt-1 text-foreground">{compliance.total_patches}</div>
-            <div className="text-xs text-muted-foreground">{t("patchesPage.cards.catalogDetail", { approved: compliance.approved, excluded: compliance.excluded ?? 0 })}</div>
-          </div>
-          <div className="bg-card border border-border rounded-xl p-4">
-            <div className="flex items-center gap-2 text-muted-foreground text-sm"><AlertTriangle className="h-4 w-4" /> {t("patchesPage.cards.awaitingApproval")}</div>
-            <div className="text-2xl font-bold mt-1 text-yellow-400">{compliance.awaiting_approval ?? 0}</div>
-            <div className="text-xs text-muted-foreground">{t("patchesPage.cards.awaitingApprovalDetail", { required: compliance.required_patches ?? 0 })}</div>
-          </div>
-          <div className="bg-card border border-border rounded-xl p-4">
-            <div className="flex items-center gap-2 text-muted-foreground text-sm"><Clock className="h-4 w-4" /> {t("patchesPage.cards.notInstalled")}</div>
-            <div className="text-2xl font-bold mt-1 text-yellow-400">{compliance.pending}</div>
-            <div className="text-xs text-muted-foreground">{t("patchesPage.cards.notInstalledDetail", { failed: compliance.failed })}</div>
-          </div>
-          <div className="bg-card border border-border rounded-xl p-4">
-            <div className="flex items-center gap-2 text-muted-foreground text-sm"><BarChart3 className="h-4 w-4" /> {t("patchesPage.cards.compliance")}</div>
-            <div className="text-2xl font-bold mt-1 text-green-400">{compliance.compliance_percent}%</div>
-            <div className="text-xs text-muted-foreground">{t("patchesPage.cards.complianceDetail", { installed: compliance.installed, notRequired: compliance.not_required ?? 0 })}</div>
-            <div className="text-xs text-muted-foreground">MTTP: {compliance.mttp_hours ? `${compliance.mttp_hours}h` : 'N/A'}</div>
-          </div>
-          <div className="bg-card border border-border rounded-xl p-4">
-            <div className="flex items-center gap-2 text-muted-foreground text-sm"><Rocket className="h-4 w-4" /> Active Deployments</div>
-            <div className="text-2xl font-bold mt-1 text-cyan-400">{compliance.active_deployments}</div>
-          </div>
-        </div>
-      )}
+        {/* The numbers once, as facts: catalog updates (like the table), then node entries (node x update) */}
+        {compliance && (
+          <Section title={t("patchesPage.facts.summary")} icon={BarChart3}>
+          <FactGroups>
+            <FactGroup title={t("patchesPage.facts.catalog")} items={[
+              [t("patchesPage.facts.updates"), String(compliance.total_patches)],
+              [t("patchesPage.approved"), String(compliance.approved)],
+              [t("patchesPage.excluded"), String(compliance.excluded ?? 0)],
+              [t("patchesPage.cards.awaitingApproval"), (compliance.awaiting_approval ?? 0) > 0
+                ? <StateText tone="warn">{t("patchesPage.facts.awaiting", { count: compliance.awaiting_approval, required: compliance.required_patches ?? 0 })}</StateText>
+                : t("patchesPage.facts.awaiting", { count: 0, required: compliance.required_patches ?? 0 }),
+                t("patchesPage.cards.awaitingApprovalDetail", { required: compliance.required_patches ?? 0 })],
+              [t("patchesPage.facts.activeDeployments"), String(compliance.active_deployments)],
+            ]} />
+            <FactGroup title={t("patchesPage.facts.nodeEntries")} items={[
+              [t("patchesPage.cards.compliance"), `${compliance.compliance_percent}%`, t("patchesPage.complianceHelp")],
+              [t("patchesPage.state.installed"), String(compliance.installed)],
+              [t("patchesPage.state.notRequired"), String(compliance.not_required ?? 0)],
+              [t("patchesPage.state.notInstalled"), compliance.pending > 0 ? <StateText tone="warn">{compliance.pending}</StateText> : "0"],
+              [t("patchesPage.state.failed"), compliance.failed > 0 ? <StateText tone="bad">{compliance.failed}</StateText> : "0"],
+              [t("patchesPage.facts.mttp"), compliance.mttp_hours ? t("patchesPage.facts.hours", { hours: compliance.mttp_hours }) : null, t("patchesPage.facts.mttpHelp")],
+            ]} />
+          </FactGroups>
+          </Section>
+        )}
 
-      {/* Tabs */}
-      <div className="flex gap-1 bg-card border border-border rounded-lg p-1">
-        {(['catalog','rings','deployments','compliance'] as const).map(t => (
-          <button key={t} onClick={() => setTab(t)}
-            className={`px-4 py-2 rounded-md text-sm font-medium transition-colors capitalize ${
-              tab === t ? 'bg-cyan-600 text-white' : 'text-muted-foreground hover:text-foreground hover:bg-muted'
-            }`}>{t}</button>
-        ))}
-      </div>
+        <Tabs value={tab} onValueChange={setTab}>
+          <TabsList variant="line" aria-label={t("patchesPage.tabsLabel")}>
+            <TabsTrigger value="catalog"><ListChecks aria-hidden="true" />{t("patchesPage.tabs.catalog")}</TabsTrigger>
+            <TabsTrigger value="rings"><Layers aria-hidden="true" />{t("patchesPage.tabs.rings")}<span className="text-muted-foreground">{rings.length}</span></TabsTrigger>
+            <TabsTrigger value="deployments"><Rocket aria-hidden="true" />{t("patchesPage.tabs.deployments")}<span className="text-muted-foreground">{deployments.length}</span></TabsTrigger>
+            <TabsTrigger value="compliance"><BarChart3 aria-hidden="true" />{t("patchesPage.tabs.compliance")}</TabsTrigger>
+          </TabsList>
+        </Tabs>
 
-      {/* Catalog Tab */}
-      {tab === 'catalog' && (
-        <div className="space-y-4">
-          {nodeFilter && (
-            <div className="flex items-center gap-3 text-sm">
-              <span className="px-2 py-1 rounded bg-cyan-500/20 text-cyan-400">{t("patchesPage.openOnNode", { node: nodeFilter })}</span>
-              <button onClick={clearNodeFilter} className="text-muted-foreground hover:text-foreground underline">{t("patchesPage.showAllPatches")}</button>
+        {tab === 'catalog' && (
+          <div className="space-y-4">
+            {nodeFilter && (
+              <p className="flex items-center gap-3 text-sm">
+                <span>{t("patchesPage.openOnNode", { node: nodeFilter })}</span>
+                <button onClick={clearNodeFilter} className="text-blue-500 hover:underline">{t("patchesPage.showAllPatches")}</button>
+              </p>
+            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <SearchInput value={search} onChange={setSearch} label={t("patchesPage.search")} className="w-72" testId="patches-search" />
+              <select value={severityFilter} onChange={e => setSeverityFilter(e.target.value)} className={select} aria-label={t("patchesPage.col.severity")}>
+                <option value="">{t("patchesPage.allSeverities")}</option>
+                {["critical", "important", "moderate", "low"].map((s) => <option key={s} value={s}>{t(`patchesPage.severity.${s}`)}</option>)}
+              </select>
             </div>
-          )}
-          <div className="flex gap-3">
-            <input value={search} onChange={e => setSearch(e.target.value)}
-              placeholder="Search patches..." className="flex-1 px-3 py-2 bg-card border border-border rounded-lg text-foreground" />
-            <select value={severityFilter} onChange={e => setSeverityFilter(e.target.value)}
-              className="px-3 py-2 bg-card border border-border rounded-lg text-foreground">
-              <option value="">All Severities</option>
-              <option value="critical">Critical</option>
-              <option value="important">Important</option>
-              <option value="moderate">Moderate</option>
-              <option value="low">Low</option>
-            </select>
-          </div>
-          <div className="bg-card border border-border rounded-xl overflow-hidden">
-            <table className="w-full text-sm">
-              <thead><tr className="border-b border-border text-muted-foreground">
-                <th className="text-left p-3">KB ID</th><th className="text-left p-3">Title</th>
-                <th className="text-left p-3">Severity</th><th className="text-left p-3">Category</th>
-                <th className="text-left p-3">{t("patchesPage.approval")}</th>
-                <th className="text-left p-3" title={t("patchesPage.nodesHelp")}>{t("patchesPage.nodes")}</th>
-                <th className="text-left p-3">Actions</th>
-              </tr></thead>
-              <tbody>
-                {patches.map(p => (
-                  <tr key={p.id} className="border-b border-border hover:bg-muted/50">
-                    <td className="p-3 font-mono text-xs">{p.kb_id || '-'}</td>
-                    <td className="p-3">
-                      <Link href={`/patches/catalog?id=${p.id}`} className="text-foreground hover:text-cyan-400">{p.title}</Link>
-                    </td>
-                    <td className="p-3">{p.severity ? <span className={`px-2 py-0.5 rounded text-xs font-medium ${severityColor(p.severity)}`}>{p.severity}</span> : "-"}</td>
-                    <td className="p-3 text-muted-foreground">{p.category}</td>
-                    <td className="p-3">
-                      {p.is_excluded ? <span className="text-red-400 text-xs">{t("patchesPage.excluded")}</span> :
-                       p.is_approved ? <span className="text-green-400 text-xs">{t("patchesPage.approved")}</span> :
-                       <span className="text-yellow-400 text-xs">{t("patchesPage.notApproved")}</span>}
-                    </td>
-                    <td className="p-3 text-xs whitespace-nowrap">
-                      {p.nodes && (p.nodes.required + p.nodes.installed + p.nodes.failed + p.nodes.not_required) > 0 ? (
-                        <span className="text-muted-foreground">
-                          <span className={p.nodes.required > 0 ? 'text-yellow-400' : ''}>{t("patchesPage.nodesRequired", { count: p.nodes.required })}</span>
-                          {' · '}{t("patchesPage.nodesInstalled", { count: p.nodes.installed })}
-                          {p.nodes.failed > 0 && <>{' · '}<span className="text-red-400">{t("patchesPage.nodesFailed", { count: p.nodes.failed })}</span></>}
-                          {p.nodes.not_required > 0 && <>{' · '}{t("patchesPage.nodesNotRequired", { count: p.nodes.not_required })}</>}
-                        </span>
-                      ) : <span className="text-muted-foreground">{t("patchesPage.noNodes")}</span>}
-                    </td>
-                    <td className="p-3 flex gap-2">
-                      {canWrite && !p.is_approved && !p.is_excluded && (
-                        <button onClick={() => approvePatch(p.id)} className="text-xs px-2 py-1 bg-green-600/20 text-green-400 rounded hover:bg-green-600/30">Approve</button>
+            {patches.length === 0 ? (
+              <p className="text-sm text-muted-foreground">{t("patchesPage.noPatches")}</p>
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{t("patchesPage.col.kb")}</TableHead>
+                    <TableHead>{t("patchesPage.col.title")}</TableHead>
+                    <TableHead>{t("patchesPage.col.severity")}</TableHead>
+                    <TableHead>{t("patchesPage.col.category")}</TableHead>
+                    <TableHead>{t("patchesPage.approval")}</TableHead>
+                    <TableHead title={t("patchesPage.nodesHelp")}>{t("patchesPage.nodes")}</TableHead>
+                    {canWrite && <TableHead />}
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {patches.map(p => (
+                    <TableRow key={p.id} data-testid={`patch-row-${p.kb_id || p.id}`}>
+                      <TableCell className="font-mono text-xs">{p.kb_id && !isKblessKey(p.kb_id) ? p.kb_id : <span className="text-muted-foreground">-</span>}</TableCell>
+                      <TableCell className="max-w-md whitespace-normal">
+                        <Link href={`/patches/catalog?id=${p.id}`} className="hover:underline">{p.title}</Link>
+                      </TableCell>
+                      <TableCell>{p.severity ? <StateText tone={SEVERITY_TONE[p.severity]}>{t(`patchesPage.severity.${p.severity}`)}</StateText> : <span className="text-muted-foreground">-</span>}</TableCell>
+                      <TableCell className="text-muted-foreground">{p.category}</TableCell>
+                      <TableCell>{approval(p)}</TableCell>
+                      <TableCell className="text-xs whitespace-nowrap">
+                        {p.nodes && (p.nodes.required + p.nodes.installed + p.nodes.failed + p.nodes.not_required) > 0 ? (
+                          <span className="text-muted-foreground">
+                            {p.nodes.required > 0 ? <StateText tone="warn">{t("patchesPage.nodesRequired", { count: p.nodes.required })}</StateText> : t("patchesPage.nodesRequired", { count: 0 })}
+                            {' · '}{t("patchesPage.nodesInstalled", { count: p.nodes.installed })}
+                            {p.nodes.failed > 0 && <>{' · '}<StateText tone="bad">{t("patchesPage.nodesFailed", { count: p.nodes.failed })}</StateText></>}
+                            {p.nodes.not_required > 0 && <>{' · '}{t("patchesPage.nodesNotRequired", { count: p.nodes.not_required })}</>}
+                          </span>
+                        ) : <span className="text-muted-foreground">{t("patchesPage.noNodes")}</span>}
+                      </TableCell>
+                      {canWrite && (
+                        <TableCell className="text-right">
+                          <div className="flex justify-end gap-2">
+                            {!p.is_approved && !p.is_excluded && (
+                              <Button size="sm" variant="outline" onClick={() => approvePatch(p)}>{t("patchesPage.approve")}</Button>
+                            )}
+                            {p.is_approved && !p.is_excluded && (
+                              <Button size="sm" variant="outline" onClick={() => askToStop(p, "withdraw-approval")}>{t("patchesPage.withdrawApproval")}</Button>
+                            )}
+                            {!p.is_excluded && (
+                              <Button size="sm" variant="outline" className="text-red-600 dark:text-red-500"
+                                onClick={() => p.is_approved ? askToStop(p, "exclude") : excludeUnapproved(p)}>{t("patchesPage.exclude")}</Button>
+                            )}
+                            {p.is_excluded && (
+                              <Button size="sm" variant="outline" onClick={() => withdrawExclusion(p)}>{t("patchesPage.withdrawExclusion")}</Button>
+                            )}
+                          </div>
+                        </TableCell>
                       )}
-                      {canWrite && !p.is_excluded && (
-                        <button onClick={() => excludePatch(p.id)} className="text-xs px-2 py-1 bg-red-600/20 text-red-400 rounded hover:bg-red-600/30">Exclude</button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-                {patches.length === 0 && <tr><td colSpan={7} className="p-8 text-center text-muted-foreground">No patches found</td></tr>}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* Rings Tab */}
-      {tab === 'rings' && (
-        <div className="space-y-4">
-          {!canWrite ? null : !showRingForm ? (
-            <button onClick={() => setShowRingForm(true)} className="flex items-center gap-2 bg-cyan-600 hover:bg-cyan-500 text-white px-4 py-2 rounded-lg text-sm font-medium">
-              <Plus className="h-4 w-4" /> New Ring
-            </button>
-          ) : (
-            <div className="bg-card border border-cyan-500/30 rounded-xl p-4 space-y-3">
-              <h3 className="text-sm font-semibold text-foreground">Create Patch Ring</h3>
-              <div className="grid grid-cols-3 gap-3">
-                <input type="text" placeholder="Ring name" value={ringForm.name} onChange={e => setRingForm({...ringForm, name: e.target.value})} className="bg-background border border-border rounded px-3 py-2 text-sm text-foreground" />
-                <input type="text" placeholder="Description" value={ringForm.description} onChange={e => setRingForm({...ringForm, description: e.target.value})} className="bg-background border border-border rounded px-3 py-2 text-sm text-foreground" />
-                <input type="number" placeholder="Delay (hours)" value={ringForm.delay_hours} onChange={e => setRingForm({...ringForm, delay_hours: parseInt(e.target.value)||0})} className="bg-background border border-border rounded px-3 py-2 text-sm text-foreground" />
-              </div>
-              <div>
-                <label className="text-xs text-muted-foreground mb-1 block">Assign Groups</label>
-                <div className="flex flex-wrap gap-2">
-                  {groups.map(g => (
-                    <button key={g.id} type="button" onClick={() => setRingForm({...ringForm, group_ids: ringForm.group_ids.includes(g.id) ? ringForm.group_ids.filter(x=>x!==g.id) : [...ringForm.group_ids, g.id]})}
-                      className={`px-3 py-1 rounded text-xs border ${ringForm.group_ids.includes(g.id) ? 'bg-cyan-500/20 text-cyan-400 border-cyan-500/50' : 'bg-background text-muted-foreground border-border hover:border-cyan-500/30'}`}>
-                      {g.name}
-                    </button>
+                    </TableRow>
                   ))}
-                  {groups.length === 0 && <span className="text-xs text-muted-foreground">No groups yet - create one under Fleet → Groups</span>}
-                </div>
-              </div>
-              <div className="flex gap-2">
-                <button onClick={createRing} className="bg-cyan-600 hover:bg-cyan-500 text-white px-4 py-2 rounded text-sm">Create</button>
-                <button onClick={() => setShowRingForm(false)} className="bg-muted hover:bg-muted/80 text-muted-foreground px-4 py-2 rounded text-sm">Cancel</button>
-              </div>
-            </div>
-          )}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {rings.map(r => (
-              <div key={r.id} className="bg-card border border-border rounded-xl p-4">
-                <div className="flex items-center gap-2">
-                  <Layers className="h-5 w-5 text-cyan-400" />
-                  <h3 className="font-semibold text-foreground">{r.name}</h3>
-                  <span className="text-xs text-muted-foreground ml-auto">Priority {r.priority}</span>
-                </div>
-                {r.description && <p className="text-sm text-muted-foreground mt-2">{r.description}</p>}
-                {r.node_group_id && <div className="text-xs mt-2"><span className="bg-cyan-500/20 text-cyan-400 px-2 py-0.5 rounded">{groups.find(g=>g.id===r.node_group_id)?.name || 'Group'}</span></div>}
-                <div className="text-xs text-muted-foreground mt-2">Delay: {r.delay_hours}h after previous ring</div>
-                {canWrite && <button onClick={() => deleteRing(r.id)} className="mt-2 text-xs text-red-400 hover:text-red-300">Delete</button>}
-              </div>
-            ))}
-            {rings.length === 0 && <div className="col-span-3 text-center text-muted-foreground py-8">No rings configured. Create rings to organize patch rollouts.</div>}
+                </TableBody>
+              </Table>
+            )}
           </div>
-        </div>
-      )}
+        )}
 
-      {/* Deployments Tab */}
-      {tab === 'deployments' && (
-        <div className="space-y-4">
-          <div className="bg-card border border-border rounded-xl overflow-hidden">
-            <table className="w-full text-sm">
-              <thead><tr className="border-b border-border text-muted-foreground">
-                <th className="text-left p-3">Name</th><th className="text-left p-3">Ring</th>
-                <th className="text-left p-3">Status</th><th className="text-left p-3">Reboot Policy</th>
-                <th className="text-left p-3">Created</th><th className="text-left p-3"></th>
-              </tr></thead>
-              <tbody>
+        {tab === 'rings' && (
+          <div className="space-y-4">
+            <p className="text-sm text-muted-foreground">{t("patchesPage.rings.text")}</p>
+            {canWrite && <Button size="sm" variant="outline" onClick={() => setShowRingForm(true)}>{t("patchesPage.rings.new")}</Button>}
+            {rings.length === 0 ? (
+              <p className="text-sm text-muted-foreground">{t("patchesPage.rings.none")}</p>
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{t("patchesPage.rings.name")}</TableHead>
+                    <TableHead>{t("patchesPage.rings.group")}</TableHead>
+                    <TableHead>{t("patchesPage.rings.delay")}</TableHead>
+                    <TableHead>{t("patchesPage.rings.priority")}</TableHead>
+                    {canWrite && <TableHead />}
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {rings.map(r => (
+                    <TableRow key={r.id}>
+                      <TableCell className="whitespace-normal">
+                        <div className="font-medium">{r.name}</div>
+                        {r.description && <div className="text-xs text-muted-foreground">{r.description}</div>}
+                      </TableCell>
+                      <TableCell>{r.node_group_id
+                        ? (groups.find(g => g.id === r.node_group_id)?.name ?? <span className="text-muted-foreground">-</span>)
+                        : <span className="text-muted-foreground">{t("patchesPage.rings.noGroup")}</span>}</TableCell>
+                      <TableCell>{t("patchesPage.facts.hours", { hours: r.delay_hours ?? 0 })}</TableCell>
+                      <TableCell>{r.priority}</TableCell>
+                      {canWrite && <TableCell className="text-right"><Button size="sm" variant="outline" onClick={() => deleteRing(r)}>{t("common.delete")}</Button></TableCell>}
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            )}
+          </div>
+        )}
+
+        {tab === 'deployments' && (
+          deployments.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{t("patchesPage.deployments.none")}</p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t("patchesPage.deployments.name")}</TableHead>
+                  <TableHead>{t("patchesPage.deployments.ring")}</TableHead>
+                  <TableHead>{t("patchesPage.deployments.status")}</TableHead>
+                  <TableHead>{t("patchesPage.deployments.reboot")}</TableHead>
+                  <TableHead>{t("patchesPage.deployments.created")}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {deployments.map(d => (
-                  <tr key={d.id} className="border-b border-border hover:bg-muted/50">
-                    <td className="p-3 font-medium text-foreground">{d.name}</td>
-                    <td className="p-3 text-muted-foreground">{d.ring_name || '-'}</td>
-                    <td className="p-3"><span className={`px-2 py-0.5 rounded text-xs font-medium ${statusColor(d.status)}`}>{d.status}</span></td>
-                    <td className="p-3 text-muted-foreground text-xs">{d.reboot_policy}</td>
-                    <td className="p-3 text-muted-foreground text-xs">{formatLocalDate(d.created_at)}</td>
-                    <td className="p-3">
-                      <Link href={`/patches/deployments/${d.id}`} className="text-cyan-400 hover:text-cyan-300">
-                        <ChevronRight className="h-4 w-4" />
-                      </Link>
-                    </td>
-                  </tr>
+                  <TableRow key={d.id}>
+                    <TableCell className="font-medium"><Link href={`/patches/deployments/${d.id}`} className="hover:underline">{d.name}</Link></TableCell>
+                    <TableCell className="text-muted-foreground">{d.ring_name || '-'}</TableCell>
+                    <TableCell><StateText tone={DEPLOYMENT_TONE[d.status]}>{d.status}</StateText></TableCell>
+                    <TableCell className="text-muted-foreground text-xs">{d.reboot_policy}</TableCell>
+                    <TableCell className="text-muted-foreground text-xs">{formatLocalDate(d.created_at)}</TableCell>
+                  </TableRow>
                 ))}
-                {deployments.length === 0 && <tr><td colSpan={6} className="p-8 text-center text-muted-foreground">No deployments yet</td></tr>}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
+              </TableBody>
+            </Table>
+          )
+        )}
 
-      {/* Compliance Tab */}
-      {tab === 'compliance' && compliance && (
-        <div className="space-y-4">
-          <div className="bg-card border border-border rounded-xl p-6">
-            <h3 className="font-semibold text-foreground mb-4">Fleet Compliance Overview</h3>
-            <div className="w-full bg-muted rounded-full h-4 mb-4">
-              <div className="bg-green-500 h-4 rounded-full transition-all" style={{width: `${compliance.compliance_percent}%`}}></div>
-            </div>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-center">
-              <div><div className="text-2xl font-bold text-green-400">{compliance.installed}</div><div className="text-xs text-muted-foreground">{t("patchesPage.state.installed")}</div></div>
-              <div><div className="text-2xl font-bold text-muted-foreground">{compliance.not_required ?? 0}</div><div className="text-xs text-muted-foreground">{t("patchesPage.state.notRequired")}</div></div>
-              <div><div className="text-2xl font-bold text-yellow-400">{compliance.pending}</div><div className="text-xs text-muted-foreground">{t("patchesPage.state.notInstalled")}</div></div>
-              <div><div className="text-2xl font-bold text-red-400">{compliance.failed}</div><div className="text-xs text-muted-foreground">{t("patchesPage.state.failed")}</div></div>
-            </div>
-            <p className="text-xs text-muted-foreground mt-4">{t("patchesPage.complianceHelp")}</p>
+        {tab === 'compliance' && (
+          <div className="space-y-4">
+            <p className="max-w-3xl text-sm text-muted-foreground">{t("patchesPage.complianceHelp")}</p>
+            {!compliance || compliance.rings.length === 0 ? (
+              <p className="text-sm text-muted-foreground">{t("patchesPage.rings.noCompliance")}</p>
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{t("patchesPage.rings.name")}</TableHead>
+                    <TableHead>{t("patchesPage.state.installed")}</TableHead>
+                    <TableHead>{t("patchesPage.cards.compliance")}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {compliance.rings.map(r => (
+                    <TableRow key={r.id}>
+                      <TableCell className="font-medium">{r.name}</TableCell>
+                      <TableCell>{r.installed} / {r.total}</TableCell>
+                      <TableCell>{r.total > 0 ? Math.round(r.installed / r.total * 100) : 0}%</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            )}
           </div>
-          {compliance.rings.length > 0 && (
-            <div className="bg-card border border-border rounded-xl p-6">
-              <h3 className="font-semibold text-foreground mb-4">Per-Ring Compliance</h3>
-              {compliance.rings.map(r => (
-                <div key={r.id} className="flex items-center gap-4 mb-3">
-                  <span className="w-24 text-sm text-foreground">{r.name}</span>
-                  <div className="flex-1 bg-muted rounded-full h-3">
-                    <div className="bg-cyan-500 h-3 rounded-full" style={{width: `${r.total > 0 ? (r.installed/r.total*100) : 0}%`}}></div>
-                  </div>
-                  <span className="text-xs text-muted-foreground w-16 text-right">{r.total > 0 ? Math.round(r.installed/r.total*100) : 0}%</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-    </div>
+        )}
+      </div>
+
+      {/* Withdraw approval / exclude an approved update: what it stops, from the server's dry run */}
+      <Dialog open={!!confirm} onOpenChange={(open) => { if (!open && !confirm?.busy) setConfirm(null); }}>
+        <DialogContent data-testid="stop-installs-dialog">
+          <DialogHeader>
+            <DialogTitle>{confirm && t(confirm.action === "exclude" ? "patchesPage.confirmExcludeTitle" : "patchesPage.confirmWithdrawTitle",
+              { update: updateName(confirm.patch) })}</DialogTitle>
+            <DialogDescription>{confirm && t(confirm.action === "exclude" ? "patchesPage.confirmExcludeText" : "patchesPage.confirmWithdrawText")}</DialogDescription>
+          </DialogHeader>
+          {confirm && (confirm.error !== null ? (
+            <p className="text-sm text-red-600 dark:text-red-500">{t("patchesPage.countFailed")} {confirm.error}</p>
+          ) : !confirm.counts ? (
+            <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />{t("patchesPage.counting")}</p>
+          ) : (
+            <ul className="list-disc space-y-1 pl-5 text-sm" data-testid="stop-installs-counts">
+              <li>{confirm.counts.queued_installs > 0
+                ? <StateText tone="warn">{t("patchesPage.stopsQueued", { count: confirm.counts.queued_installs })}</StateText>
+                : t("patchesPage.stopsNone")}</li>
+              {confirm.counts.with_other_updates > 0 && <li>{t("patchesPage.stopsWithOthers", { count: confirm.counts.with_other_updates })}</li>}
+              {confirm.counts.running_installs > 0 && <li>{t("patchesPage.runningFinish", { count: confirm.counts.running_installs })}</li>}
+            </ul>
+          ))}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setConfirm(null)} disabled={confirm?.busy}>{t("common.cancel")}</Button>
+            <Button variant="destructive" onClick={confirmStop} disabled={!confirm || confirm.busy || (!confirm.counts && confirm.error === null)}>
+              {confirm?.busy && <Loader2 className="animate-spin" aria-hidden="true" />}
+              {confirm && t(confirm.action === "exclude" ? "patchesPage.exclude" : "patchesPage.withdrawApproval")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* New deployment ring */}
+      <Dialog open={showRingForm} onOpenChange={setShowRingForm}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("patchesPage.rings.newTitle")}</DialogTitle>
+            <DialogDescription>{t("patchesPage.rings.text")}</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <label className="block space-y-1 text-sm"><span>{t("patchesPage.rings.name")}</span>
+              <Input value={ringForm.name} onChange={e => setRingForm({ ...ringForm, name: e.target.value })} /></label>
+            <label className="block space-y-1 text-sm"><span>{t("patchesPage.rings.description")}</span>
+              <Input value={ringForm.description} onChange={e => setRingForm({ ...ringForm, description: e.target.value })} /></label>
+            <label className="block space-y-1 text-sm"><span>{t("patchesPage.rings.delay")}</span>
+              <Input type="number" min={0} value={ringForm.delay_hours} onChange={e => setRingForm({ ...ringForm, delay_hours: parseInt(e.target.value) || 0 })} /></label>
+            <label className="block space-y-1 text-sm"><span>{t("patchesPage.rings.group")}</span>
+              <select className={`${select} w-full`} value={ringForm.group_id} onChange={e => setRingForm({ ...ringForm, group_id: e.target.value })}>
+                <option value="">{t("patchesPage.rings.noGroup")}</option>
+                {groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
+              </select></label>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowRingForm(false)}>{t("common.cancel")}</Button>
+            <Button onClick={createRing} disabled={!ringForm.name.trim()}>{t("patchesPage.rings.create")}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </StandardPage>
   );
 }

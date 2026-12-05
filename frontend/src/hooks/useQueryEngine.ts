@@ -154,24 +154,14 @@ export const OP_LABELS: Record<string, string> = {
   is_not_null: "is not empty",
 };
 
+// Labels: queryPage.cron.<index> in the locale files
 export const CRON_PRESETS = [
-  { label: "Every hour", value: "0 * * * *" },
-  { label: "Every 6 hours", value: "0 */6 * * *" },
-  { label: "Daily (midnight)", value: "0 0 * * *" },
-  { label: "Weekly (Mon)", value: "0 0 * * 1" },
-  { label: "Monthly (1st)", value: "0 0 1 * *" },
+  { value: "0 * * * *" },
+  { value: "0 */6 * * *" },
+  { value: "0 0 * * *" },
+  { value: "0 0 * * 1" },
+  { value: "0 0 1 * *" },
 ];
-
-export function cronToHuman(cron: string): string {
-  const map: Record<string, string> = {
-    "0 * * * *": "Every hour",
-    "0 */6 * * *": "Every 6 hours",
-    "0 0 * * *": "Daily at midnight",
-    "0 0 * * 1": "Weekly on Monday",
-    "0 0 1 * *": "Monthly on the 1st",
-  };
-  return map[cron] || cron;
-}
 
 export function formatTime(iso?: string): string {
   if (!iso) return "-";

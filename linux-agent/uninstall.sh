@@ -18,7 +18,7 @@ LOG_FILE="/var/log/octofleet-agent.log"  # the single log of agents before #330 
 LOGROTATE_FILE="/etc/logrotate.d/octofleet-agent"
 
 if [[ $EUID -ne 0 ]]; then
-    echo "❌ Please run as root (sudo)" >&2
+    echo "ERROR: Please run as root (sudo)" >&2
     exit 1
 fi
 
@@ -35,4 +35,4 @@ if grep -qF "# octofleet-agent: managed" "$LOGROTATE_FILE" 2>/dev/null; then
     rm -f "$LOGROTATE_FILE"
 fi
 
-echo "✅ Octofleet agent removed. Delete the node in the Octofleet console if it is still listed."
+echo "Octofleet agent removed. Delete the node in the Octofleet console if it is still listed."

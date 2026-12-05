@@ -16,11 +16,12 @@ test('package page: a detection rule is saved and listed', async ({ page, reques
   try {
     const posts: number[] = [];
     page.on('response', (r) => { if (r.url().includes('/rules') && r.request().method() === 'POST') posts.push(r.status()); });
+    await page.addInitScript(() => localStorage.setItem('locale', 'en'));
     await page.goto(`/packages/${pkg.id}`, { waitUntil: 'domcontentloaded' });
     await page.getByText('e2e-setup.msi').click();
-    await page.getByRole('button', { name: '+ Regel hinzufügen' }).click();
+    await page.getByRole('button', { name: '+ Add rule' }).click();
     await page.getByPlaceholder('{xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}').fill(code);
-    await page.getByRole('button', { name: 'Regel hinzufügen', exact: true }).click();
+    await page.getByRole('button', { name: 'Add rule', exact: true }).click();
     await expect(page.getByText(code)).toBeVisible();
     expect(posts).toEqual([200]);
 

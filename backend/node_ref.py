@@ -6,11 +6,11 @@ Every route that takes a node reference resolves it here, so all three work ever
 """
 from uuid import UUID
 
-FIND_NODE_BY_UUID_SQL = "SELECT id, node_id, hostname, os_name, os_version FROM nodes WHERE id = $1"
+FIND_NODE_BY_UUID_SQL = "SELECT id, node_id, hostname, os_name, os_version, agent_version FROM nodes WHERE id = $1"
 # node_id is unique; a hostname can repeat (re-installed machines), so the agent ID wins, then the
 # node seen last. Both columns are indexed - no id::text = $1, which reads every row.
 FIND_NODE_BY_NAME_SQL = """
-SELECT id, node_id, hostname, os_name, os_version FROM nodes
+SELECT id, node_id, hostname, os_name, os_version, agent_version FROM nodes
 WHERE node_id = $1 OR hostname = $1
 ORDER BY (node_id = $1) DESC, last_seen DESC NULLS LAST, id
 LIMIT 1"""
