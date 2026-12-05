@@ -8,15 +8,16 @@ import re
 import uuid as _uuid
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 
 import agent_wait
 import linux_rules
 import node_reboot
 import patch_approval
 import patch_outcomes
-from auth import require_permission, require_user_permission
-from dependencies import get_pool, sanitize_for_postgres
+import patch_withdraw
+from auth import CurrentUser, require_permission, require_user_permission
+from dependencies import get_pool, log_audit, sanitize_for_postgres
 
 logger = logging.getLogger(__name__)
 
@@ -538,25 +539,103 @@ async def get_patch_scan_status(node_id: str):
     return {"data": data}
 
 
-@router.patch("/api/v1/patches/catalog/{patch_id}/approve", dependencies=[Depends(require_user_permission("packages:write"))])
-async def approve_patch(patch_id: str, request: Request):
-    user = getattr(request.state, "user", None)
-    username = user.get("username", "system") if user else "system"
-    async with get_pool().acquire() as conn:
+def _dry_run(data) -> bool:
+    """`{"dry_run": true}` in the body (optional): count, change nothing."""
+    return isinstance(data, dict) and data.get("dry_run") is True
+
+
+@router.patch("/api/v1/patches/catalog/{patch_id}/approve")
+async def approve_patch(patch_id: str, user: CurrentUser = Depends(require_user_permission("packages:write"))):
+    """Approve a catalog entry (it was approved even when excluded: approving ends the exclusion, as
+    before). Audited. 404 for an unknown entry."""
+    async with get_pool().acquire() as conn, conn.transaction():
+        entry = await patch_withdraw.load_entry(conn, patch_id)
         await conn.execute("""
             UPDATE patch_catalog SET is_approved=true, is_excluded=false, approved_by=$2, approved_at=NOW()
             WHERE id=$1
-        """, patch_id, username)
+        """, entry["id"], user.username)
+        if not entry["is_approved"] or entry["is_excluded"]:
+            await log_audit(conn, patch_withdraw.audit_user(user), "patch.approved", "patch", str(entry["id"]),
+                            patch_withdraw.audit_details(entry, was_excluded=bool(entry["is_excluded"])))
         return {"status": "approved"}
 
 
-@router.patch("/api/v1/patches/catalog/{patch_id}/exclude", dependencies=[Depends(require_user_permission("packages:write"))])
-async def exclude_patch(patch_id: str):
-    async with get_pool().acquire() as conn:
-        await conn.execute("UPDATE patch_catalog SET is_excluded=true, is_approved=false WHERE id=$1", patch_id)
-        # Also exclude all node entries
-        await conn.execute("UPDATE patch_catalog_nodes SET status='excluded' WHERE patch_id=$1", patch_id)
-        return {"status": "excluded"}
+@router.patch("/api/v1/patches/catalog/{patch_id}/exclude")
+async def exclude_patch(patch_id: str, data: dict = Body(None),
+                        user: CurrentUser = Depends(require_user_permission("packages:write"))):
+    """Exclude a catalog entry: never installed by Octofleet. Its waiting node entries (detected,
+    approved, failed) become `excluded`; installed and no longer required ones keep their state (they
+    were overwritten before, so "Withdraw exclusion" could not give them back). An approved entry also
+    loses its approval: its queued installations are stopped like with Withdraw approval
+    (`queued_installs` etc. in the answer; `dry_run` only counts). Audited."""
+    async with get_pool().acquire() as conn, conn.transaction():
+        entry = await patch_withdraw.load_entry(conn, patch_id)
+        if _dry_run(data):
+            counts = await patch_withdraw.queued_installs(conn, entry) if entry["is_approved"] and not entry["is_excluded"] else \
+                {"queued_installs": 0, "with_other_updates": 0, "deployments": 0, "running_installs": 0}
+            return {"dry_run": True, "status": "excluded" if entry["is_excluded"] else "approved" if entry["is_approved"] else "not_approved", **counts}
+        if entry["is_excluded"]:
+            return {"status": "excluded", "changed": False, "queued_installs": 0, "with_other_updates": 0,
+                    "deployments": 0, "running_installs": 0}
+        await conn.execute("UPDATE patch_catalog SET is_excluded=true, is_approved=false WHERE id=$1", entry["id"])
+        counts = {"queued_installs": 0, "with_other_updates": 0, "deployments": 0, "running_installs": 0}
+        if entry["is_approved"]:
+            counts = await patch_withdraw.stop_queued_installs(
+                conn, entry, f"Stopped: {patch_withdraw.label(entry)} was excluded by {user.username}")
+        await conn.execute("""UPDATE patch_catalog_nodes SET status='excluded'
+                               WHERE patch_id=$1 AND status IN ('detected', 'approved', 'failed')""", entry["id"])
+        await log_audit(conn, patch_withdraw.audit_user(user), "patch.excluded", "patch", str(entry["id"]),
+                        patch_withdraw.audit_details(entry, was_approved=bool(entry["is_approved"]), **counts))
+        return {"status": "excluded", "changed": True, **counts}
+
+
+@router.patch("/api/v1/patches/catalog/{patch_id}/withdraw-approval")
+async def withdraw_patch_approval(patch_id: str, data: dict = Body(None),
+                                  user: CurrentUser = Depends(require_user_permission("packages:write"))):
+    """Take an approval back (see patch_withdraw): the entry is "not approved" again, its queued
+    installations that have not started are cancelled in one statement (running ones finish), the
+    deployment results of the cancelled ones are closed, and the audit log records who, when, which
+    update and what it stopped. `{"dry_run": true}` only counts (`queued_installs`,
+    `with_other_updates`, `running_installs`, `deployments`) - the page's confirmation. 404 unknown
+    entry; 409 for an excluded one (use withdraw-exclusion); an entry that is not approved is a no-op
+    (`changed: false`)."""
+    async with get_pool().acquire() as conn, conn.transaction():
+        entry = await patch_withdraw.load_entry(conn, patch_id)
+        if entry["is_excluded"]:
+            raise HTTPException(status_code=409, detail={
+                "error": "excluded", "message": f"{patch_withdraw.label(entry)} is excluded, not approved - withdraw the exclusion instead"})
+        if not entry["is_approved"]:
+            return {"status": "not_approved", "changed": False, "dry_run": _dry_run(data), "queued_installs": 0,
+                    "with_other_updates": 0, "deployments": 0, "running_installs": 0}
+        if _dry_run(data):
+            return {"status": "approved", "dry_run": True, **await patch_withdraw.queued_installs(conn, entry)}
+        await conn.execute("UPDATE patch_catalog SET is_approved=false, approved_by=NULL, approved_at=NULL WHERE id=$1",
+                           entry["id"])
+        counts = await patch_withdraw.stop_queued_installs(
+            conn, entry, f"Stopped: the approval of {patch_withdraw.label(entry)} was withdrawn by {user.username}")
+        await log_audit(conn, patch_withdraw.audit_user(user), "patch.approval_withdrawn", "patch", str(entry["id"]),
+                        patch_withdraw.audit_details(entry, approved_by=entry["approved_by"],
+                                                     approved_at=entry["approved_at"].isoformat() if entry["approved_at"] else None,
+                                                     **counts))
+        return {"status": "not_approved", "changed": True, **counts}
+
+
+@router.patch("/api/v1/patches/catalog/{patch_id}/withdraw-exclusion")
+async def withdraw_patch_exclusion(patch_id: str, user: CurrentUser = Depends(require_user_permission("packages:write"))):
+    """Take an exclusion back: the entry is "not approved" again (approve it to install it) and its
+    excluded node entries wait again (`detected`; the next update search marks the installed ones).
+    Audited. 404 unknown entry; an entry that is not excluded is a no-op (`changed: false`)."""
+    async with get_pool().acquire() as conn, conn.transaction():
+        entry = await patch_withdraw.load_entry(conn, patch_id)
+        if not entry["is_excluded"]:
+            return {"status": "approved" if entry["is_approved"] else "not_approved", "changed": False, "entries_waiting": 0}
+        await conn.execute("UPDATE patch_catalog SET is_excluded=false, is_approved=false WHERE id=$1", entry["id"])
+        waiting = await conn.fetchval("""
+            WITH w AS (UPDATE patch_catalog_nodes SET status='detected' WHERE patch_id=$1 AND status='excluded' RETURNING 1)
+            SELECT COUNT(*) FROM w""", entry["id"])
+        await log_audit(conn, patch_withdraw.audit_user(user), "patch.exclusion_withdrawn", "patch", str(entry["id"]),
+                        patch_withdraw.audit_details(entry, entries_waiting=int(waiting or 0)))
+        return {"status": "not_approved", "changed": True, "entries_waiting": int(waiting or 0)}
 
 
 @router.get("/api/v1/patches/catalog/{patch_id}", dependencies=[Depends(require_user_permission("packages:read"))])

@@ -2077,14 +2077,9 @@
     "subtitle": "Windows updates: approve or exclude them in the catalog, deployment rings, deployments and compliance",
     "linuxHint": "Linux nodes are not in this catalog – their updates are on",
     "cards": {
-      "catalog": "Updates in catalog",
-      "catalogDetail": "{approved} approved · {excluded} excluded",
       "awaitingApproval": "Awaiting approval",
       "awaitingApprovalDetail": "updates needed on a node, not approved yet · {required} needed in all",
-      "notInstalled": "Not installed",
-      "notInstalledDetail": "node × update, still needed · {failed} failed",
-      "compliance": "Compliance",
-      "complianceDetail": "{installed} installed · {notRequired} no longer needed"
+      "compliance": "Compliance"
     },
     "approval": "Approval",
     "approved": "Approved",
@@ -2103,7 +2098,87 @@
       "notInstalled": "Not installed",
       "failed": "Failed"
     },
-    "complianceHelp": "Counted per node and update (excluded updates left out). Compliant: installed, or no longer offered by the node's update search. Installs come from the node's update history, so an update installed outside Octofleet counts too."
+    "complianceHelp": "Counted per node and update (excluded updates left out). Compliant: installed, or no longer offered by the node's update search. Installs come from the node's update history, so an update installed outside Octofleet counts too.",
+    "title": "Patch management",
+    "newDeployment": "New deployment",
+    "actionFailed": "{update}: the change failed",
+    "approvedToast": "{update} approved",
+    "excludedToast": "{update} excluded",
+    "approvalWithdrawn": "Approval of {update} withdrawn",
+    "exclusionWithdrawn": "Exclusion of {update} withdrawn - not approved, node entries waiting again: {count}",
+    "stoppedResult": "Queued installations stopped: {count}. Running ones that finish: {running}.",
+    "tabsLabel": "Patch management views",
+    "search": "Search updates (KB or title)",
+    "allSeverities": "All severities",
+    "noPatches": "No updates in the catalog match.",
+    "approve": "Approve",
+    "withdrawApproval": "Withdraw approval",
+    "exclude": "Exclude",
+    "withdrawExclusion": "Withdraw exclusion",
+    "confirmWithdrawTitle": "Withdraw the approval of {update}?",
+    "confirmWithdrawText": "The update is no longer approved. Installations that wait in the queue are cancelled now; installations that already started finish. Approve it again to install it.",
+    "confirmExcludeTitle": "Exclude {update}?",
+    "confirmExcludeText": "The update is approved: excluding it also withdraws the approval. Octofleet will not install it; queued installations are cancelled, running ones finish.",
+    "counting": "Counting the queued installations...",
+    "countFailed": "The queued installations could not be counted:",
+    "stopsQueued": "Queued installations it stops: {count}",
+    "stopsNone": "No installation of it waits in the queue.",
+    "stopsWithOthers": "Of these, installations that also hold other updates: {count} - they are stopped as a whole; install the other updates again from Fleet updates.",
+    "runningFinish": "Installations already running, which finish: {count}",
+    "tabs": {
+      "catalog": "Catalog",
+      "rings": "Rings",
+      "deployments": "Deployments",
+      "compliance": "Compliance"
+    },
+    "facts": {
+      "catalog": "Catalog",
+      "updates": "Updates",
+      "awaiting": "{count} (of {required} needed)",
+      "activeDeployments": "Active deployments",
+      "nodeEntries": "Per node and update",
+      "mttp": "MTTP",
+      "mttpHelp": "Mean time to patch: from detection to installation",
+      "hours": "{hours} h",
+      "summary": "Summary"
+    },
+    "severity": {
+      "critical": "Critical",
+      "important": "Important",
+      "moderate": "Moderate",
+      "low": "Low"
+    },
+    "col": {
+      "kb": "KB",
+      "title": "Title",
+      "severity": "Severity",
+      "category": "Category"
+    },
+    "rings": {
+      "text": "A ring is a group of nodes that gets a deployment after the ring before it, with a delay in hours.",
+      "new": "New ring",
+      "newTitle": "New deployment ring",
+      "none": "No rings yet.",
+      "name": "Ring",
+      "description": "Description",
+      "group": "Group",
+      "delay": "Delay after the previous ring (hours)",
+      "priority": "Order",
+      "noGroup": "No group",
+      "noCompliance": "No ring has nodes with updates yet.",
+      "create": "Create",
+      "createFailed": "The ring could not be created",
+      "confirmDelete": "Delete the ring {name}?",
+      "deleteFailed": "The ring could not be deleted"
+    },
+    "deployments": {
+      "none": "No deployments yet.",
+      "name": "Deployment",
+      "ring": "Ring",
+      "status": "State",
+      "reboot": "Restart",
+      "created": "Created"
+    }
   },
   "decodedPowerShell": {
     "title": "Encoded PowerShell command (-EncodedCommand), decoded",

@@ -2077,14 +2077,9 @@
     "subtitle": "Actualizaciones de Windows: aprobarlas o excluirlas en el catálogo, anillos de implementación, implementaciones y cumplimiento",
     "linuxHint": "Los nodos Linux no están en este catálogo; sus actualizaciones están en",
     "cards": {
-      "catalog": "Actualizaciones en el catálogo",
-      "catalogDetail": "{approved} aprobadas · {excluded} excluidas",
       "awaitingApproval": "Pendientes de aprobación",
       "awaitingApprovalDetail": "necesarias en un nodo, aún sin aprobar · {required} necesarias en total",
-      "notInstalled": "No instaladas",
-      "notInstalledDetail": "nodo × actualización, aún necesarias · {failed} con error",
-      "compliance": "Cumplimiento",
-      "complianceDetail": "{installed} instaladas · {notRequired} ya no necesarias"
+      "compliance": "Cumplimiento"
     },
     "approval": "Aprobación",
     "approved": "Aprobada",
@@ -2103,7 +2098,87 @@
       "notInstalled": "No instaladas",
       "failed": "Con error"
     },
-    "complianceHelp": "Se cuenta por nodo y actualización (sin las excluidas). Cumple: instalada, o ya no ofrecida por la búsqueda de actualizaciones del nodo. Las instalaciones vienen del historial de actualizaciones del nodo, así que también cuenta una actualización instalada fuera de Octofleet."
+    "complianceHelp": "Se cuenta por nodo y actualización (sin las excluidas). Cumple: instalada, o ya no ofrecida por la búsqueda de actualizaciones del nodo. Las instalaciones vienen del historial de actualizaciones del nodo, así que también cuenta una actualización instalada fuera de Octofleet.",
+    "title": "Gestión de parches",
+    "newDeployment": "Nueva implementación",
+    "actionFailed": "{update}: el cambio falló",
+    "approvedToast": "{update} aprobada",
+    "excludedToast": "{update} excluida",
+    "approvalWithdrawn": "Aprobación de {update} retirada",
+    "exclusionWithdrawn": "Exclusión de {update} retirada - sin aprobar, entradas de nodo de nuevo en espera: {count}",
+    "stoppedResult": "Instalaciones en cola detenidas: {count}. En curso que terminan: {running}.",
+    "tabsLabel": "Vistas de la gestión de parches",
+    "search": "Buscar actualizaciones (KB o título)",
+    "allSeverities": "Todas las gravedades",
+    "noPatches": "Ninguna actualización del catálogo coincide.",
+    "approve": "Aprobar",
+    "withdrawApproval": "Retirar aprobación",
+    "exclude": "Excluir",
+    "withdrawExclusion": "Retirar exclusión",
+    "confirmWithdrawTitle": "¿Retirar la aprobación de {update}?",
+    "confirmWithdrawText": "La actualización deja de estar aprobada. Las instalaciones en cola se cancelan ahora; las que ya empezaron terminan. Apruébela de nuevo para instalarla.",
+    "confirmExcludeTitle": "¿Excluir {update}?",
+    "confirmExcludeText": "La actualización está aprobada: excluirla también retira la aprobación. Octofleet no la instalará; las instalaciones en cola se cancelan, las que están en curso terminan.",
+    "counting": "Contando las instalaciones en cola...",
+    "countFailed": "No se pudieron contar las instalaciones en cola:",
+    "stopsQueued": "Instalaciones en cola que se detienen: {count}",
+    "stopsNone": "Ninguna instalación espera en la cola.",
+    "stopsWithOthers": "De ellas, instalaciones que incluyen también otras actualizaciones: {count} - se detienen completas; instale las demás de nuevo desde Actualizaciones de la flota.",
+    "runningFinish": "Instalaciones ya en curso, que terminan: {count}",
+    "tabs": {
+      "catalog": "Catálogo",
+      "rings": "Anillos",
+      "deployments": "Implementaciones",
+      "compliance": "Cumplimiento"
+    },
+    "facts": {
+      "catalog": "Catálogo",
+      "updates": "Actualizaciones",
+      "awaiting": "{count} (de {required} necesarias)",
+      "activeDeployments": "Implementaciones activas",
+      "nodeEntries": "Por nodo y actualización",
+      "mttp": "MTTP",
+      "mttpHelp": "Tiempo medio de parcheo: de la detección a la instalación",
+      "hours": "{hours} h",
+      "summary": "Resumen"
+    },
+    "severity": {
+      "critical": "Crítica",
+      "important": "Importante",
+      "moderate": "Moderada",
+      "low": "Baja"
+    },
+    "col": {
+      "kb": "KB",
+      "title": "Título",
+      "severity": "Gravedad",
+      "category": "Categoría"
+    },
+    "rings": {
+      "text": "Un anillo es un grupo de nodos que recibe una implementación después del anillo anterior, con un retraso en horas.",
+      "new": "Nuevo anillo",
+      "newTitle": "Nuevo anillo de implementación",
+      "none": "Todavía no hay anillos.",
+      "name": "Anillo",
+      "description": "Descripción",
+      "group": "Grupo",
+      "delay": "Retraso tras el anillo anterior (horas)",
+      "priority": "Orden",
+      "noGroup": "Sin grupo",
+      "noCompliance": "Ningún anillo tiene todavía nodos con actualizaciones.",
+      "create": "Crear",
+      "createFailed": "No se pudo crear el anillo",
+      "confirmDelete": "¿Eliminar el anillo {name}?",
+      "deleteFailed": "No se pudo eliminar el anillo"
+    },
+    "deployments": {
+      "none": "Todavía no hay implementaciones.",
+      "name": "Implementación",
+      "ring": "Anillo",
+      "status": "Estado",
+      "reboot": "Reinicio",
+      "created": "Creada"
+    }
   },
   "decodedPowerShell": {
     "title": "Comando de PowerShell codificado (-EncodedCommand), decodificado",

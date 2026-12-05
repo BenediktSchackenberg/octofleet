@@ -2077,14 +2077,9 @@
     "subtitle": "Windows-Updates: im Katalog freigeben oder ausschließen, Bereitstellungsringe, Bereitstellungen und Compliance",
     "linuxHint": "Linux-Nodes sind nicht in diesem Katalog – ihre Updates stehen unter",
     "cards": {
-      "catalog": "Updates im Katalog",
-      "catalogDetail": "{approved} freigegeben · {excluded} ausgeschlossen",
       "awaitingApproval": "Warten auf Freigabe",
       "awaitingApprovalDetail": "auf einem Node benötigt, noch nicht freigegeben · {required} insgesamt benötigt",
-      "notInstalled": "Nicht installiert",
-      "notInstalledDetail": "Node × Update, noch benötigt · {failed} fehlgeschlagen",
-      "compliance": "Compliance",
-      "complianceDetail": "{installed} installiert · {notRequired} nicht mehr benötigt"
+      "compliance": "Compliance"
     },
     "approval": "Freigabe",
     "approved": "Freigegeben",
@@ -2103,7 +2098,87 @@
       "notInstalled": "Nicht installiert",
       "failed": "Fehlgeschlagen"
     },
-    "complianceHelp": "Gezählt pro Node und Update (ausgeschlossene Updates nicht). Konform: installiert oder von der Updatesuche des Nodes nicht mehr angeboten. Installationen kommen aus dem Updateverlauf des Nodes, ein außerhalb von Octofleet installiertes Update zählt also mit."
+    "complianceHelp": "Gezählt pro Node und Update (ausgeschlossene Updates nicht). Konform: installiert oder von der Updatesuche des Nodes nicht mehr angeboten. Installationen kommen aus dem Updateverlauf des Nodes, ein außerhalb von Octofleet installiertes Update zählt also mit.",
+    "title": "Patch-Verwaltung",
+    "newDeployment": "Neue Verteilung",
+    "actionFailed": "{update}: die Änderung ist fehlgeschlagen",
+    "approvedToast": "{update} freigegeben",
+    "excludedToast": "{update} ausgeschlossen",
+    "approvalWithdrawn": "Freigabe von {update} zurückgenommen",
+    "exclusionWithdrawn": "Ausschluss von {update} zurückgenommen - nicht freigegeben, wieder wartende Node-Einträge: {count}",
+    "stoppedResult": "Gestoppte Installationen in der Warteschlange: {count}. Laufende, die zu Ende laufen: {running}.",
+    "tabsLabel": "Ansichten der Patch-Verwaltung",
+    "search": "Updates suchen (KB oder Titel)",
+    "allSeverities": "Alle Schweregrade",
+    "noPatches": "Keine Updates im Katalog passen.",
+    "approve": "Freigeben",
+    "withdrawApproval": "Freigabe zurücknehmen",
+    "exclude": "Ausschließen",
+    "withdrawExclusion": "Ausschluss zurücknehmen",
+    "confirmWithdrawTitle": "Freigabe von {update} zurücknehmen?",
+    "confirmWithdrawText": "Das Update ist nicht mehr freigegeben. Installationen in der Warteschlange werden jetzt abgebrochen, bereits laufende laufen zu Ende. Zum Installieren erneut freigeben.",
+    "confirmExcludeTitle": "{update} ausschließen?",
+    "confirmExcludeText": "Das Update ist freigegeben: Der Ausschluss nimmt auch die Freigabe zurück. Octofleet installiert es nicht; Installationen in der Warteschlange werden abgebrochen, laufende laufen zu Ende.",
+    "counting": "Installationen in der Warteschlange werden gezählt...",
+    "countFailed": "Die Installationen in der Warteschlange konnten nicht gezählt werden:",
+    "stopsQueued": "Installationen in der Warteschlange, die gestoppt werden: {count}",
+    "stopsNone": "Keine Installation davon wartet in der Warteschlange.",
+    "stopsWithOthers": "Davon Installationen, die auch andere Updates enthalten: {count} - sie werden ganz gestoppt; die anderen Updates über Flotten-Updates erneut installieren.",
+    "runningFinish": "Bereits laufende Installationen, die zu Ende laufen: {count}",
+    "tabs": {
+      "catalog": "Katalog",
+      "rings": "Ringe",
+      "deployments": "Verteilungen",
+      "compliance": "Konformität"
+    },
+    "facts": {
+      "catalog": "Katalog",
+      "updates": "Updates",
+      "awaiting": "{count} (von {required} benötigten)",
+      "activeDeployments": "Aktive Verteilungen",
+      "nodeEntries": "Pro Node und Update",
+      "mttp": "MTTP",
+      "mttpHelp": "Mittlere Zeit bis zum Patch: von der Erkennung bis zur Installation",
+      "hours": "{hours} h",
+      "summary": "Übersicht"
+    },
+    "severity": {
+      "critical": "Kritisch",
+      "important": "Wichtig",
+      "moderate": "Mittel",
+      "low": "Niedrig"
+    },
+    "col": {
+      "kb": "KB",
+      "title": "Titel",
+      "severity": "Schweregrad",
+      "category": "Kategorie"
+    },
+    "rings": {
+      "text": "Ein Ring ist eine Gruppe von Nodes, die eine Verteilung nach dem vorherigen Ring erhält, mit einer Verzögerung in Stunden.",
+      "new": "Neuer Ring",
+      "newTitle": "Neuer Verteilungsring",
+      "none": "Noch keine Ringe.",
+      "name": "Ring",
+      "description": "Beschreibung",
+      "group": "Gruppe",
+      "delay": "Verzögerung nach dem vorherigen Ring (Stunden)",
+      "priority": "Reihenfolge",
+      "noGroup": "Keine Gruppe",
+      "noCompliance": "Noch kein Ring hat Nodes mit Updates.",
+      "create": "Anlegen",
+      "createFailed": "Der Ring konnte nicht angelegt werden",
+      "confirmDelete": "Ring {name} löschen?",
+      "deleteFailed": "Der Ring konnte nicht gelöscht werden"
+    },
+    "deployments": {
+      "none": "Noch keine Verteilungen.",
+      "name": "Verteilung",
+      "ring": "Ring",
+      "status": "Status",
+      "reboot": "Neustart",
+      "created": "Erstellt"
+    }
   },
   "decodedPowerShell": {
     "title": "Kodierter PowerShell-Befehl (-EncodedCommand), dekodiert",
