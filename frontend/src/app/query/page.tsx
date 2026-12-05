@@ -48,6 +48,14 @@ import { formatNumber } from "@/lib/format";
 
 // ─── Component ───────────────────────────────────────────────────────
 
+/** The server's table groups (TABLE_CATEGORIES in query_engine.py) are fixed English names: translated by
+ *  queryPage.tableGroups.<name in lower case, letters only>; an unknown group is shown as sent. */
+function tableGroupLabel(t: (key: string) => string, name: string): string {
+  const key = `queryPage.tableGroups.${name.toLowerCase().replace(/[^a-z]/g, "")}`;
+  const text = t(key);
+  return text === key ? name : text;
+}
+
 export default function QueryEnginePage() {
   const { t } = useI18n();
   const tq = (key: string, vars?: Record<string, string | number>) => t(`queryPage.${key}`, vars);
@@ -272,7 +280,7 @@ export default function QueryEnginePage() {
                       ) : (
                         <ChevronRight className="h-3 w-3 text-muted-foreground" />
                       )}
-                      <span className="text-foreground font-medium">{cat.name}</span>
+                      <span className="text-foreground font-medium">{tableGroupLabel(t, cat.name)}</span>
                       <span className="text-muted-foreground/70 text-xs ml-auto">{cat.tables.length}</span>
                     </button>
                     {expandedCat === cat.name &&

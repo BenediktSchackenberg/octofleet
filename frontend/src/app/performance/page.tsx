@@ -392,7 +392,7 @@ export default function PerformancePage() {
               
               {/* Group By */}
               <Select value={groupBy} onValueChange={(v) => setGroupBy(v as GroupByMode)}>
-                <SelectTrigger className="w-[130px] h-9">
+                <SelectTrigger className="h-9 w-auto min-w-[130px]">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -404,7 +404,7 @@ export default function PerformancePage() {
               
               {/* Status Filter */}
               <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as StatusFilter)}>
-                <SelectTrigger className="w-[120px] h-9">
+                <SelectTrigger className="h-9 w-auto min-w-[120px]">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -418,7 +418,7 @@ export default function PerformancePage() {
               
               {/* Sort Mode */}
               <Select value={sortMode} onValueChange={(v) => setSortMode(v as SortMode)}>
-                <SelectTrigger className="w-[110px] h-9">
+                <SelectTrigger className="h-9 w-auto min-w-[110px]">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -439,7 +439,7 @@ export default function PerformancePage() {
               
               {/* Top N */}
               <Select value={String(topN)} onValueChange={(v) => setTopN(parseInt(v))}>
-                <SelectTrigger className="w-[90px] h-9">
+                <SelectTrigger className="h-9 w-auto min-w-[90px]">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -452,7 +452,7 @@ export default function PerformancePage() {
               
               {/* Time Range */}
               <Select value={timeRange} onValueChange={(v) => setTimeRange(v as TimeRange)}>
-                <SelectTrigger className="w-[80px] h-9">
+                <SelectTrigger className="h-9 w-auto min-w-[80px]">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -466,7 +466,7 @@ export default function PerformancePage() {
               <div className="flex items-center gap-1">
                 <span className="text-sm text-muted-foreground">{t("performancePage.autoRefresh")}</span>
                 <Select value={autoRefresh} onValueChange={setAutoRefresh}>
-                  <SelectTrigger className="w-[70px] h-9">
+                  <SelectTrigger className="h-9 w-auto min-w-[70px]">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>

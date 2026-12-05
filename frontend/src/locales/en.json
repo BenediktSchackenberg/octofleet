@@ -5108,7 +5108,19 @@
       "4": "Monthly (1st)"
     },
     "executeFailed": "The query failed",
-    "liveFailed": "The live query failed"
+    "liveFailed": "The live query failed",
+    "tableGroups": {
+      "fleet": "Fleet",
+      "software": "Software",
+      "security": "Security",
+      "system": "System",
+      "metrics": "Metrics",
+      "events": "Events",
+      "groupstags": "Groups & tags",
+      "jobs": "Jobs",
+      "deployments": "Deployments",
+      "alerting": "Alerting"
+    }
   },
   "contentPage": {
     "searchRepositories": "Search repositories",

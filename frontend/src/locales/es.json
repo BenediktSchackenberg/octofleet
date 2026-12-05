@@ -5108,7 +5108,19 @@
       "4": "Mensual (día 1)"
     },
     "executeFailed": "La consulta ha fallado",
-    "liveFailed": "La consulta en vivo ha fallado"
+    "liveFailed": "La consulta en vivo ha fallado",
+    "tableGroups": {
+      "fleet": "Flota",
+      "software": "Software",
+      "security": "Seguridad",
+      "system": "Sistema",
+      "metrics": "Métricas",
+      "events": "Eventos",
+      "groupstags": "Grupos y etiquetas",
+      "jobs": "Trabajos",
+      "deployments": "Despliegues",
+      "alerting": "Alertas"
+    }
   },
   "contentPage": {
     "searchRepositories": "Buscar repositorios",

@@ -5108,7 +5108,19 @@
       "4": "Monatlich (am 1.)"
     },
     "executeFailed": "Die Abfrage ist fehlgeschlagen",
-    "liveFailed": "Die Live-Abfrage ist fehlgeschlagen"
+    "liveFailed": "Die Live-Abfrage ist fehlgeschlagen",
+    "tableGroups": {
+      "fleet": "Flotte",
+      "software": "Software",
+      "security": "Sicherheit",
+      "system": "System",
+      "metrics": "Messwerte",
+      "events": "Ereignisse",
+      "groupstags": "Gruppen & Tags",
+      "jobs": "Jobs",
+      "deployments": "Deployments",
+      "alerting": "Alarmierung"
+    }
   },
   "contentPage": {
     "searchRepositories": "Repositories durchsuchen",
