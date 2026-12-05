@@ -1,9 +1,8 @@
 "use client";
 import { useI18n } from "@/lib/i18n-context";
-import { AlertTriangle, BarChart3, Bot, Cog, Loader2, Monitor, Network, Pause, Play, Radio, RefreshCw, ScrollText, Square, TrendingUp } from "lucide-react";
+import { AlertTriangle, BarChart3, Bot, Cog, Loader2, Network, Pause, Play, Radio, RefreshCw, ScrollText, TrendingUp } from "lucide-react";
 import { INLINE_ICON, ColorDot } from "@/components/ui/inline-icon";
 import { useTabParam } from "@/hooks/useTabParam";
-import { apiClient } from "@/lib/api-client";
 
 import { useEffect, useState, useRef } from "react";
 import { useParams } from "next/navigation";
@@ -88,11 +87,13 @@ export default function LiveViewPage() {
   const [lastHeartbeat, setLastHeartbeat] = useState<number>(0);
   const [error, setError] = useState<string | null>(null);
   const [paused, setPaused] = useState(false);
-  const [activeTab, setActiveTab] = useTabParam<'overview' | 'logs' | 'processes' | 'performance' | 'network' | 'agentLogs' | 'screen'>('overview', ['overview', 'logs', 'processes', 'performance', 'network', 'agentLogs', 'screen']);
-  const [screenActive, setScreenActive] = useState(false);
-  const [screenImage, setScreenImage] = useState<string | null>(null);
-  const [screenQuality, setScreenQuality] = useState(50);
-  const screenIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  const [activeTab, setActiveTab] = useTabParam<'overview' | 'logs' | 'processes' | 'performance' | 'network' | 'agentLogs'>('overview', ['overview', 'logs', 'processes', 'performance', 'network', 'agentLogs']);
+  // The Screen tab is gone: it asked routes that do not exist (/screen/stop, GET /screen/frame) and
+  // never showed a picture. Screen viewing has its own page (Remote -> Screen), which also says when
+  // a node cannot serve it; an old link to the tab opens that page.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('tab') === 'screen') window.location.replace(`/nodes/${nodeId}/screen`);
+  }, [nodeId]);
   const [logFilter, setLogFilter] = useState('');
   
   const eventSourceRef = useRef<EventSource | null>(null);
@@ -335,7 +336,7 @@ export default function LiveViewPage() {
 
         {/* Tab Navigation */}
         <div className="flex gap-1 mb-6 border-b">
-          {(['overview', 'logs', 'processes', 'performance', 'network', 'agentLogs', 'screen'] as const).map(tab => (
+          {(['overview', 'logs', 'processes', 'performance', 'network', 'agentLogs'] as const).map(tab => (
             <button
               key={tab}
               onClick={() => setActiveTab(tab)}
@@ -351,7 +352,6 @@ export default function LiveViewPage() {
               {tab === 'performance' && <><TrendingUp className={INLINE_ICON} aria-hidden="true" />{t("nodeTools.tabs.performance")}</>}
               {tab === 'network' && <><Network className={INLINE_ICON} aria-hidden="true" />{t("nodeTools.tabs.network", { count: network.length })}</>}
               {tab === 'agentLogs' && <><Bot className={INLINE_ICON} aria-hidden="true" />{t("nodeTools.tabs.agent", { count: agentLogs.length })}</>}
-              {tab === 'screen' && <><Monitor className={INLINE_ICON} aria-hidden="true" />{t("nodeTools.tabs.screen")}</>}
             </button>
           ))}
         </div>
@@ -661,126 +661,6 @@ export default function LiveViewPage() {
           </Card>
         )}
 
-        {/* Screen Mirroring Tab */}
-        {activeTab === 'screen' && (
-          <Card>
-            <CardHeader>
-              <div className="flex items-center justify-between">
-                <div>
-                  <CardTitle><Monitor className={INLINE_ICON} aria-hidden="true" />{t("nodeTools.livePage.remoteScreen")}</CardTitle>
-                  <CardDescription>{t("nodeTools.livePage.remoteScreenDescription")}</CardDescription>
-                </div>
-                <div className="flex items-center gap-4">
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm text-muted-foreground">{t("nodeTools.quality")}:</span>
-                    <select 
-                      value={screenQuality}
-                      onChange={(e) => setScreenQuality(Number(e.target.value))}
-                      className="border rounded px-2 py-1 text-sm"
-                      disabled={screenActive}
-                    >
-                      <option value={30}>{t("nodeTools.qualityLow")} (30%)</option>
-                      <option value={50}>{t("nodeTools.qualityMedium")} (50%)</option>
-                      <option value={70}>{t("nodeTools.qualityHigh")} (70%)</option>
-                      <option value={90}>{t("nodeTools.qualityBest")} (90%)</option>
-                    </select>
-                  </div>
-                  <Button
-                    onClick={async () => {
-                      if (screenActive) {
-                        // Stop streaming
-                        setScreenActive(false);
-                        if (screenIntervalRef.current) {
-                          clearInterval(screenIntervalRef.current);
-                          screenIntervalRef.current = null;
-                        }
-                        // Stop session on server
-                        try {
-                          const token = localStorage.getItem('token');
-                          await apiClient.post(`/screen/stop/${nodeId}`, {}, { showErrorToast: false });
-                        } catch (e) {}
-                      } else {
-                        // Start streaming
-                        setScreenActive(true);
-                        setScreenImage(null);
-                        
-                        try {
-                          const token = localStorage.getItem('token');
-                          // Start session
-                          const data = await apiClient.post<{ sessionId: string }>(`/screen/start/${nodeId}`, { quality: screenQuality }, { showErrorToast: false });
-                          
-                          if (data) {
-                            
-                            // Poll for frames
-                            screenIntervalRef.current = setInterval(async () => {
-                              try {
-                                const frameRes = await apiClient.get<{ sessionId: string; blob: () => Promise<Blob> }>(`/screen/frame/${data.sessionId}`, { showErrorToast: false }) as any;
-                                if (frameRes) {
-                                  const blob = await frameRes.blob();
-                                  if (blob.size > 0) {
-                                    const url = URL.createObjectURL(blob);
-                                    setScreenImage(prev => {
-                                      if (prev) URL.revokeObjectURL(prev);
-                                      return url;
-                                    });
-                                  }
-                                }
-                              } catch (e) {}
-                            }, 1000);
-                          }
-                        } catch (e) {
-                          console.error('Failed to start screen:', e);
-                          setScreenActive(false);
-                        }
-                      }
-                    }}
-                    variant={screenActive ? 'destructive' : 'default'}
-                  >
-                    {screenActive ? <><Square aria-hidden="true" />{t("nodeTools.stop")}</> : <><Play aria-hidden="true" />{t("nodeTools.startViewing")}</>}
-                  </Button>
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent>
-              <div className="bg-black rounded-lg overflow-hidden min-h-[400px] flex items-center justify-center">
-                {screenImage ? (
-                  <img 
-                    src={screenImage} 
-                    alt={t("nodeTools.livePage.remoteScreen")}
-                    className="max-w-full max-h-[70vh] object-contain"
-                  />
-                ) : (
-                  <div className="text-center text-muted-foreground py-16">
-                    {screenActive ? (
-                      <div className="flex flex-col items-center gap-4">
-                        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-white"></div>
-                        <p>{t("nodeTools.livePage.waitingForScreen")}</p>
-                        <p className="text-sm text-muted-foreground">{t("nodeTools.livePage.screenCaptureHint")}</p>
-                      </div>
-                    ) : (
-                      <div className="flex flex-col items-center gap-4">
-                        <svg className="w-16 h-16 text-muted-foreground" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
-                        </svg>
-                        <p>{t("nodeTools.livePage.clickStartViewing")}</p>
-                        <p className="text-sm text-muted-foreground">
-                          {t("nodeTools.livePage.screenRequires")}
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-              <div className="mt-4 text-sm text-muted-foreground">
-                <p><AlertTriangle className={INLINE_ICON} aria-hidden="true" />{t("nodeTools.livePage.screenMirroringRequires")}</p>
-                <ul className="list-disc list-inside ml-2">
-                  <li><strong>Windows:</strong> {t("nodeTools.livePage.screenRequiresWindows")}</li>{/* i18n-ignore */}
-                  <li><strong>Linux:</strong> {t("nodeTools.livePage.screenRequiresLinux")}</li>{/* i18n-ignore */}
-                </ul>
-              </div>
-            </CardContent>
-          </Card>
-        )}
       </div>
     </main>
   );

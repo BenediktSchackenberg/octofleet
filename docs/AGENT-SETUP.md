@@ -325,7 +325,7 @@ The agent keeps one request open to the server, `GET /api/v1/agent/wait/{node_id
 
 | Per idle node | Timers only (`LONG_POLL=false`, or an older server) | Long-poll |
 |---|---|---|
-| Requests per minute (jobs, terminal, screen) | about 13 (about 25 with a screen capture tool) | about 1.4 |
+| Requests per minute (jobs, terminal) | about 13 | about 1.4 |
 | Delay until a new job starts | up to 60 s | about 1 s |
 | Delay until the agent notices a new terminal page | up to 5 s | about 1 s |
 | 10,000 idle nodes | about 2,200 requests per second | about 230, most of them held |
@@ -373,6 +373,10 @@ Set it in a Group Policy Object linked to the servers (or the equivalent Intune 
 - **When it takes effect:** after the next Group Policy refresh (`gpupdate /force`) the agent switches to 4688 within the hour (`AuditQuerySystemPolicy` and `ProcessCreationIncludeCmdLine_Enabled`, checked at start and hourly) - at once after an agent restart. If the policy is removed again, it falls back to the process traces the same way.
 - **Check it:** the node's *Security* tab, *Process auditing*: *Process creation audited (4688)*, *Command line in 4688* and the *Process monitor source* in use. On the node: `gpresult /scope computer /r` lists the applied GPOs, `auditpol /get /subcategory:"{0CCE922B-69AE-11D9-BED3-505054503030}"` the audit setting (the GUID works on every language version), and *Event Viewer → Windows Logs → Security → Properties* the log size (greyed out when a policy sets it).
 - **Command lines can contain secrets** (a password passed as an argument). With the setting on they are also written to the Security log, readable by administrators and the *Event Log Readers* group. Octofleet receives command lines with the process traces too, so for Octofleet nothing changes; scripts that pass secrets as arguments are worth changing either way.
+
+### Remote Tools on Linux
+
+The Linux agent serves the line-based *Remote terminal* (`/nodes/<id>/terminal`). It takes no remote shell and no screen sessions: it runs as a root systemd service without a desktop session (no `DISPLAY` or Wayland socket to capture) and has no WebSocket client for the screen protocol. The server refuses a screen session for a Linux agent (409, reason `linux_agent`), and the node page shows *Remote -> Screen* greyed out with the reason. Agents before 0.5.48 polled for screen sessions when `scrot`, `import`, `grim` or `gnome-screenshot` was installed, but never sent a picture.
 
 ### What the Linux Agent Reports About Updates
 

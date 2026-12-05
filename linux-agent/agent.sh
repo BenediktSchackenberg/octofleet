@@ -36,12 +36,12 @@ PUSH_INTERVAL="${PUSH_INTERVAL:-3600}"
 PUSH_RETRY_INTERVAL="${PUSH_RETRY_INTERVAL:-60}"
 JOB_POLL_INTERVAL="${JOB_POLL_INTERVAL:-60}"
 LIVE_DATA_INTERVAL="${LIVE_DATA_INTERVAL:-5}"
-# Terminal commands and screen sessions: asked for about every POLL_IDLE_INTERVAL seconds while nothing
-# happens, every second while a session is open and SESSION_ACTIVE_GRACE seconds after (see poll_pace)
+# Terminal commands: asked for about every POLL_IDLE_INTERVAL seconds while nothing happens, every
+# second while a terminal page is open and SESSION_ACTIVE_GRACE seconds after (see poll_pace)
 POLL_IDLE_INTERVAL="${POLL_IDLE_INTERVAL:-5}"
 SESSION_ACTIVE_GRACE="${SESSION_ACTIVE_GRACE:-60}"
 # Long-poll (#283): one request the server holds until there is something for this node (a job, a
-# terminal command or session, a screen session) instead of the polls above; they then only run every
+# terminal command or session) instead of the polls above; they then only run every
 # LONG_POLL_FALLBACK_INTERVAL s while idle. Servers without the route (404) keep the polls as they are.
 LONG_POLL="${LONG_POLL:-true}"
 LONG_POLL_SECONDS="${LONG_POLL_SECONDS:-55}"      # hold time asked for; keep below proxy idle limits
@@ -120,7 +120,7 @@ BANNER
 # or ERROR; it is written when it reaches LOG_LEVEL_<COMPONENT> (default LOG_LEVEL). Components, with
 # the Windows agent's names: Agent (start, configuration, long-poll, logrotate), Inventory, Jobs,
 # Updates (update search and install, reboot), Remediation (service reconciliation), Security (file
-# audit), LiveData, RemoteTools (terminal, screen), SelfUpdate.
+# audit), LiveData, RemoteTools (terminal), SelfUpdate.
 # Bash built-ins only, no process per line. Milliseconds need bash 5 (EPOCHREALTIME); older bash
 # writes whole seconds.
 LOG_WRITTEN_BYTES=0
@@ -2455,87 +2455,12 @@ EOF
 }
 
 # ============================================================================
-# Screen Capture (E17-03)
+# Screen viewing: not offered on Linux
 # ============================================================================
-
-SCREEN_CAPTURE_TOOL=""
-SCREEN_SESSION_ID=""
-
-detect_screen_capture_tool() {
-    if command -v gnome-screenshot &>/dev/null; then
-        SCREEN_CAPTURE_TOOL="gnome-screenshot"
-    elif command -v scrot &>/dev/null; then
-        SCREEN_CAPTURE_TOOL="scrot"
-    elif command -v import &>/dev/null; then
-        SCREEN_CAPTURE_TOOL="import"  # ImageMagick
-    elif command -v grim &>/dev/null; then
-        SCREEN_CAPTURE_TOOL="grim"  # Wayland
-    else
-        SCREEN_CAPTURE_TOOL=""
-    fi
-}
-
-capture_screenshot() {
-    local output_file="/tmp/octofleet-screen-${NODE_ID}.jpg"
-    local quality="${1:-50}"
-    
-    case "$SCREEN_CAPTURE_TOOL" in
-        gnome-screenshot)
-            gnome-screenshot -f "$output_file" 2>/dev/null
-            ;;
-        scrot)
-            scrot -q "$quality" "$output_file" 2>/dev/null
-            ;;
-        import)
-            import -window root -quality "$quality" "$output_file" 2>/dev/null
-            ;;
-        grim)
-            grim -t jpeg -q "$quality" "$output_file" 2>/dev/null
-            ;;
-        *)
-            return 1
-            ;;
-    esac
-    
-    if [[ -f "$output_file" ]]; then
-        echo "$output_file"
-        return 0
-    fi
-    return 1
-}
-
-check_screen_requests() {
-    # Poll for screen capture requests. Returns 0 while a session is pending (poll fast), else 1.
-    local response=$(curl -sS -H "X-API-Key: $API_KEY" \
-        "${API_URL}/api/v1/screen/pending/${NODE_ID}" 2>/dev/null)
-    
-    if [[ -z "$response" ]] || [[ "$response" == "null" ]]; then
-        return 1
-    fi
-    
-    local session_id=$(echo "$response" | jq -r '.sessionId // empty')
-    local quality=$(echo "$response" | jq -r '.quality // 50')
-    
-    if [[ -n "$session_id" ]]; then
-        SCREEN_SESSION_ID="$session_id"
-        
-        # Capture screenshot
-        local screenshot=$(capture_screenshot "$quality")
-        
-        if [[ -n "$screenshot" && -f "$screenshot" ]]; then
-            # Upload screenshot
-            curl -sS -X POST \
-                -H "X-API-Key: $API_KEY" \
-                -H "Content-Type: image/jpeg" \
-                --data-binary "@$screenshot" \
-                "${API_URL}/api/v1/screen/frame/${session_id}" >/dev/null 2>&1
-            
-            rm -f "$screenshot" 2>/dev/null
-        fi
-        return 0
-    fi
-    return 1
-}
+# The agent runs as a root systemd service without a desktop session (no DISPLAY or Wayland socket)
+# and has no WebSocket client for the screen protocol, so it does not take screen sessions: it does
+# not poll for them and does not ask the long-poll to wake it for them. The server refuses screen
+# sessions for Linux agents and the node page says why.
 
 # ============================================================================
 # Terminal Support (E20)
@@ -2587,7 +2512,7 @@ poll_terminal_commands() {
     [[ "$active" == 1 ]]
 }
 
-# poll_pace NOW ACTIVE_UNTIL [IDLE]: seconds until the next terminal or screen poll (#283). While a
+# poll_pace NOW ACTIVE_UNTIL [IDLE]: seconds until the next terminal poll (#283). While a
 # session is open, or was until ACTIVE_UNTIL, every second (each loop); otherwise about IDLE (default
 # POLL_IDLE_INTERVAL), +-1 s so agents started together do not poll in the same second.
 poll_pace() {
@@ -2602,10 +2527,10 @@ poll_pace() {
 # Long-poll (#283)
 # ============================================================================
 
-# The kinds of work this agent handles: no remediation and no shell sessions on Linux, screen only
-# with a capture tool. The server does not wake the agent for the others.
+# The kinds of work this agent handles: no remediation, no shell and no screen sessions on Linux. The
+# server does not wake the agent for the others.
 long_poll_kinds() {
-    echo "jobs,terminal${SCREEN_CAPTURE_TOOL:+,screen}"
+    echo "jobs,terminal"
 }
 
 # One long-poll. Prints the kinds of work there is now (space-separated, empty after the hold time).
@@ -2619,7 +2544,7 @@ long_poll_once() {
     code=$(tail -n1 <<< "$response")
     body=$(sed '$d' <<< "$response")
     case "$code" in
-        200) jq -er '.wake | if type == "array" then map(select(. == "jobs" or . == "terminal" or . == "screen")) | join(" ") else error("no wake list") end' <<< "$body" 2>/dev/null || return 2 ;;
+        200) jq -er '.wake | if type == "array" then map(select(. == "jobs" or . == "terminal")) | join(" ") else error("no wake list") end' <<< "$body" 2>/dev/null || return 2 ;;
         404) return 2 ;;
         *) echo "HTTP ${code:-000}"; return 1 ;;
     esac
@@ -2657,7 +2582,7 @@ long_poll_loop() {
                 # Give the main loop time to run the polls before asking again (else the same work
                 # wakes the agent twice), at most 30 s
                 for (( i = 0; i < 30; i++ )); do
-                    [[ -e "$dir/jobs" || -e "$dir/terminal" || -e "$dir/screen" ]] || break
+                    [[ -e "$dir/jobs" || -e "$dir/terminal" ]] || break
                     sleep 1
                 done
                 (( SECONDS - started < 1 )) && sleep 1
@@ -2769,19 +2694,12 @@ run_service() {
     [[ "$(systemd_mode)" == private ]] && info Agent "No D-Bus system bus on this system: updates, reboots and logrotate run through systemd's private socket"
     ensure_logrotate || true
     
-    # Detect screen capture tool
-    detect_screen_capture_tool
-    if [[ -n "$SCREEN_CAPTURE_TOOL" ]]; then
-        info RemoteTools "Screen capture available via: $SCREEN_CAPTURE_TOOL"
-    fi
-    
     local push_due=0
     local push_failures=0
     local push_first=1
     local push_rc
     local last_poll=0
     local last_live=0
-    local screen_due=0 screen_active_until=0
     local terminal_due=0 terminal_active_until=0
     local wake_dir="" job_every idle_every
     # First update check two minutes after start, then every UPDATE_CHECK_INTERVAL
@@ -2828,12 +2746,10 @@ run_service() {
         else
             # No long-poll (off, older server, failing): back to the usual pace at once
             (( terminal_due > now + idle_every + 1 )) && terminal_due=$(( now + idle_every ))
-            (( screen_due > now + idle_every + 1 )) && screen_due=$(( now + idle_every ))
         fi
         if [[ -n "$wake_dir" ]]; then
             [[ -e "$wake_dir/jobs" ]] && last_poll=0
             [[ -e "$wake_dir/terminal" ]] && terminal_due=0
-            [[ -e "$wake_dir/screen" ]] && screen_due=0
         fi
         
         # Poll jobs
@@ -2843,13 +2759,8 @@ run_service() {
             [[ -n "$wake_dir" ]] && rm -f "$wake_dir/jobs"
         fi
         
-        # Screen capture requests (if a capture tool is installed) and terminal commands: every second
-        # while a session is open, otherwise about every POLL_IDLE_INTERVAL seconds (#283)
-        if [[ -n "$SCREEN_CAPTURE_TOOL" ]] && (( now >= screen_due )); then
-            check_screen_requests 2>/dev/null && screen_active_until=$(( now + SESSION_ACTIVE_GRACE ))
-            screen_due=$(( now + $(poll_pace "$now" "$screen_active_until" "$idle_every") ))
-            [[ -n "$wake_dir" ]] && rm -f "$wake_dir/screen"
-        fi
+        # Terminal commands: every second while a terminal page is open, otherwise about every
+        # POLL_IDLE_INTERVAL seconds (#283)
         if (( now >= terminal_due )); then
             poll_terminal_commands 2>/dev/null && terminal_active_until=$(( now + SESSION_ACTIVE_GRACE ))
             terminal_due=$(( now + $(poll_pace "$now" "$terminal_active_until" "$idle_every") ))

@@ -84,7 +84,6 @@ test('Node page: tabs and sub-pages use icons instead of emojis', async ({ page,
   // Remote shell, screen and terminal: headings and start buttons
   for (const [path, heading, start] of [
     ['shell', `Remote shell: ${hostname}`, 'Start shell'],
-    ['screen', `Screen view: ${hostname}`, 'Start viewing'],
   ]) {
     await page.goto(`/nodes/${hostname}/${path}`, { waitUntil: 'domcontentloaded' });
     await expect(page.getByRole('heading', { name: heading })).toBeVisible();
@@ -92,6 +91,11 @@ test('Node page: tabs and sub-pages use icons instead of emojis', async ({ page,
     await expect(page.getByRole('button', { name: start }).locator('svg')).toHaveCount(1);
     await noEmoji(page);
   }
+  // Screen on this Linux node: the reason instead of a Start button (see 106-linux-screen-unavailable)
+  await page.goto(`/nodes/${hostname}/screen`, { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('heading', { name: `Screen view: ${hostname}` }).locator('svg')).toHaveCount(1);
+  await expect(page.getByTestId('screen-unavailable')).toBeVisible();
+  await noEmoji(page);
   await page.goto(`/nodes/${hostname}/terminal`, { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { name: 'Remote terminal' })).toBeVisible();
   await noEmoji(page);
