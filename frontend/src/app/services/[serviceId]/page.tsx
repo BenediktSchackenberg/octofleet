@@ -4,6 +4,7 @@ import { apiClient } from "@/lib/api-client";
 import { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { ArrowLeft } from "lucide-react";
 import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
 
@@ -185,7 +186,7 @@ export default function ServiceDetailPage() {
     return (
       <div className="p-6 text-center">
         <p className="text-muted-foreground">{t("serviceDetail.notFound")}</p>
-        <Link href="/services" className="text-blue-400 hover:underline">← {t("serviceDetail.backToServices")}</Link>
+        <Link href="/services" className="inline-flex items-center gap-1 text-primary hover:underline"><ArrowLeft className="size-4" aria-hidden="true" /><span>{t("serviceDetail.backToServices")}</span></Link>
       </div>
     );
   }
