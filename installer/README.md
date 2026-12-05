@@ -117,5 +117,6 @@ Run the migration script to cleanly remove old "OpenClaw" agents:
 ## Troubleshooting
 
 - **Installation fails (1603)**: search the `/l*v` log for `WriteConfigFile` (invalid property) and `Return value 3` (the failing action).
+- **Service stays in *Starting* after the install**: the installer starts the service without waiting. On the first start of a new agent version, Microsoft Defender can hold the unsigned exe for a minute or two before it may run (event 7009 *timeout (30000 ms)* in the System log, no new lines in `Agent.log`); the service then starts by itself and the node appears. Before, this failed the install with error 1920 and rolled it back.
 - **Service not starting**: `Get-Content "C:\Windows\Logs\Octofleet\Agent.log" -Tail 50` (one log per component, see [AGENT-SETUP.md](../docs/AGENT-SETUP.md#logs)).
 - **Node does not appear**: check `SERVER_URL` and the key in *Add Device*; the server must be reachable from the machine (`Invoke-WebRequest https://octofleet.example.com/health`).
