@@ -554,7 +554,7 @@ An agent installed by the MSI updates with the MSI, because Windows Installer ow
 
 1. Downloads the MSI to `C:\ProgramData\Octofleet\update` (only SYSTEM and administrators can write there) and checks its SHA256 against `.msi.sha256.txt`
 2. Starts `msiexec /i <msi> /qn /norestart /l*v C:\Windows\Logs\Octofleet\msi-update-<version>.log` and does not wait for it: Windows Installer stops the service, replaces the files (major upgrade, the configuration stays) and starts the new version. A failed upgrade rolls back to the old version
-3. At its next check the agent records the result: the new version running is *succeeded*; the old one still running 30 minutes later is *failed*, with the reason from the msiexec log (for example *Error 1920*). A failed version is tried again after 24 hours, or at the next check when another installation was running (1618)
+3. At its next check the agent records the result: the new version running **and** registered by Windows Installer is *succeeded* (a new service that runs while the product was rolled back is not); the old one still running 30 minutes later is *failed*, with the reason from the msiexec log (for example *Error 1920*). A failed version is tried again after 24 hours, or at the next check when another installation was running (1618)
 
 The node page shows it next to *Installed by*: *Self-update: Newer MSI from this server*, with the last upgrade (*updated to 0.9.101 on ...*, or *upgrade to 0.9.101 failed on ...: Error 1920...*).
 

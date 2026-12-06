@@ -197,10 +197,11 @@ public class AutoUpdater : BackgroundService
     /// </summary>
     private async Task CheckForMsiUpdate(CancellationToken ct)
     {
+        var info = Inventory.AgentInstallation.Detect(new Inventory.WindowsAgentInstallSource());
         var state = MsiSelfUpdate.ReadState(MsiStatePath);
         var before = state?.Result;
-        state = MsiSelfUpdate.Evaluate(state, _currentVersion, DateTime.UtcNow, File.ReadAllText);
-        if (state != null && before == "started" && state.Result != "started")
+        state = MsiSelfUpdate.Evaluate(state, _currentVersion, info.MsiVersion, DateTime.UtcNow, File.ReadAllText);
+        if (state != null && before != state.Result)
         {
             MsiSelfUpdate.WriteState(MsiStatePath, state);
             if (state.Result == "succeeded")
@@ -212,7 +213,6 @@ public class AutoUpdater : BackgroundService
                 _logger.LogWarning("MSI update to {Version} failed: {Reason}. Log: {Log}", state.Version, state.Message, state.LogPath);
         }
 
-        var info = Inventory.AgentInstallation.Detect(new Inventory.WindowsAgentInstallSource());
         var (allowed, reason) = MsiSelfUpdate.Decide(info);
         if (!allowed)
         {

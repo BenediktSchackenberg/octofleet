@@ -100,16 +100,30 @@ Assert(AgentInstallation.Detect(new Fake { Gpp = { ("{AAA}", "ScheduledTasks.xml
 
     string? NoLog(string _) => null;
     var started = new MsiUpdateState { Version = "0.9.101", StartedAt = t0, LogPath = @"C:\Windows\Logs\Octofleet\msi-update-0.9.101.log" };
-    Assert(MsiSelfUpdate.Evaluate(null, "0.9.100", t0, NoLog) == null, "evaluate: no state stays none");
-    var done = MsiSelfUpdate.Evaluate(Copy(started), "0.9.101", t0.AddMinutes(3), NoLog)!;
+    Assert(MsiSelfUpdate.Evaluate(null, "0.9.100", "0.9.100", t0, NoLog) == null, "evaluate: no state stays none");
+    var done = MsiSelfUpdate.Evaluate(Copy(started), "0.9.101", "0.9.101", t0.AddMinutes(3), NoLog)!;
     Assert(done.Result == "succeeded" && done.FinishedAt == t0.AddMinutes(3), "evaluate: running the new version = succeeded");
-    Assert(MsiSelfUpdate.Evaluate(Copy(started), "0.9.100", t0.AddMinutes(10), NoLog)!.Result == "started", "evaluate: old version within 30 min = still started");
+    Assert(MsiSelfUpdate.Evaluate(Copy(started), "0.9.100", "0.9.100", t0.AddMinutes(10), NoLog)!.Result == "started", "evaluate: old version within 30 min = still started");
     const string Log1920 = "MSI (s) (A4:2C) [12:01:07:221]: Product: Octofleet Agent -- Error 1920. Service 'Octofleet Node Agent' (OctofleetNodeAgent) failed to start.\nMSI (s) (A4:2C) [12:01:09:001]: MainEngineThread is returning 1603\n";
-    var failed = MsiSelfUpdate.Evaluate(Copy(started), "0.9.100", t0.AddMinutes(31), _ => Log1920)!;
+    var failed = MsiSelfUpdate.Evaluate(Copy(started), "0.9.100", "0.9.100", t0.AddMinutes(31), _ => Log1920)!;
     Assert(failed.Result == "failed" && failed.Message!.StartsWith("Error 1920. Service"), "evaluate: old version after 30 min = failed, reason from the log");
-    var noLog = MsiSelfUpdate.Evaluate(Copy(started), "0.9.100", t0.AddMinutes(31), _ => throw new IOException("gone"))!;
+    var noLog = MsiSelfUpdate.Evaluate(Copy(started), "0.9.100", "0.9.100", t0.AddMinutes(31), _ => throw new IOException("gone"))!;
     Assert(noLog.Result == "failed" && noLog.Message!.Contains("did not start"), "evaluate: unreadable log = failed with a plain reason");
-    Assert(MsiSelfUpdate.Evaluate(new MsiUpdateState { Version = "0.9.101", Result = "failed", Message = "x" }, "0.9.101", t0, NoLog)!.Result == "failed", "evaluate: only started states change");
+    Assert(MsiSelfUpdate.Evaluate(new MsiUpdateState { Version = "0.9.101", Result = "failed", Message = "x" }, "0.9.101", "0.9.101", t0, NoLog)!.Message == "x", "evaluate: a failed state stays as it is");
+    // the VM case: the new service ran while the rollback removed the product - not a success
+    var orphan = MsiSelfUpdate.Evaluate(Copy(started), "0.9.101", null, t0.AddMinutes(3), NoLog)!;
+    Assert(orphan.Result == "started", "evaluate: new version runs, no MSI registered, within 30 min = still started");
+    const string Log1722 = "MSI (s) (F0:A8) [14:23:00:466]: Product: Octofleet Agent -- Error 1722. There is a problem with this Windows Installer package.\nMainEngineThread is returning 1603\n";
+    var orphanLate = MsiSelfUpdate.Evaluate(Copy(started), "0.9.101", null, t0.AddMinutes(31), _ => Log1722)!;
+    Assert(orphanLate.Result == "failed" && orphanLate.Message!.StartsWith("Error 1722."), "evaluate: ... after 30 min = failed with the log's reason");
+    var orphanNoLog = MsiSelfUpdate.Evaluate(Copy(started), "0.9.101", "0.9.100", t0.AddMinutes(31), NoLog)!;
+    Assert(orphanNoLog.Result == "failed" && orphanNoLog.Message!.Contains("Windows Installer has version 0.9.100"), "evaluate: running but registered older, no log = that reason");
+    Assert(MsiSelfUpdate.Evaluate(Copy(started), "0.9.101", "0.9.101.0", t0.AddMinutes(3), NoLog)!.Result == "succeeded", "evaluate: a 4th version part does not matter");
+    var wrong = new MsiUpdateState { Version = "0.9.102", StartedAt = t0, Result = "succeeded", FinishedAt = t0 };
+    var fixedUp = MsiSelfUpdate.Evaluate(wrong, "0.9.101", "0.9.101", t0.AddHours(1), NoLog)!;
+    Assert(fixedUp.Result == "failed" && fixedUp.Message!.Contains("older version runs"), "evaluate: a recorded success with an older version running is corrected to failed");
+    var wrong2 = new MsiUpdateState { Version = "0.9.102", StartedAt = t0, Result = "succeeded", FinishedAt = t0 };
+    Assert(MsiSelfUpdate.Evaluate(wrong2, "0.9.102", null, t0.AddHours(1), NoLog)!.Result == "failed", "evaluate: a recorded success without a registered MSI is corrected to failed");
 
     Assert(MsiSelfUpdate.ErrorFromLog("MSI (c) (10:14) [12:00:01:000]: MainEngineThread is returning 1618\n") == "msiexec ended with 1618: another installation was running", "log: 1618 named");
     Assert(MsiSelfUpdate.ErrorFromLog("Error 1316. The specified account already exists.\nMainEngineThread is returning 1603") == "Error 1316. The specified account already exists.", "log: plain error line");

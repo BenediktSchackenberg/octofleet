@@ -51,16 +51,32 @@ public static class MsiSelfUpdate
     }
 
     /// <summary>
-    /// The state after this agent started as <paramref name="currentVersion"/>: a started upgrade to
-    /// this version (or an older one) succeeded; one that has not arrived after
-    /// <see cref="StartedTimeout"/> failed, with the reason from its msiexec log. Returns the state
-    /// unchanged otherwise.
+    /// The state of the last upgrade, seen from this agent running <paramref name="currentVersion"/>
+    /// with Windows Installer's registered product at <paramref name="installedMsiVersion"/>
+    /// (null: none). A started upgrade succeeded only when both have reached its version: a new
+    /// service can run before Windows Installer has finished, and a rollback that could not stop
+    /// it left the new version running without a registered product (VM, 2026-12-06). One that
+    /// has not arrived after <see cref="StartedTimeout"/> failed, with the reason from its msiexec
+    /// log. A recorded success that does not hold (an older version runs, or nothing is
+    /// registered) is corrected to failed. Returns the state unchanged otherwise.
     /// </summary>
-    public static MsiUpdateState? Evaluate(MsiUpdateState? state, string currentVersion, DateTime now, Func<string, string?> readLog)
+    public static MsiUpdateState? Evaluate(MsiUpdateState? state, string currentVersion, string? installedMsiVersion,
+        DateTime now, Func<string, string?> readLog)
     {
-        if (state == null || state.Result != "started")
+        if (state == null)
             return state;
-        if (!IsNewer(state.Version, currentVersion))
+        var running = Reached(currentVersion, state.Version);
+        var registered = installedMsiVersion != null && Reached(installedMsiVersion, state.Version);
+        if (state.Result == "succeeded" && !(running && registered))
+        {
+            state.Result = "failed";
+            state.FinishedAt = now;
+            state.Message = Clip(NotInstalled(state.Version, running, installedMsiVersion));
+            return state;
+        }
+        if (state.Result != "started")
+            return state;
+        if (running && registered)
         {
             state.Result = "succeeded";
             state.FinishedAt = now;
@@ -77,9 +93,21 @@ public static class MsiSelfUpdate
         }
         state.Result = "failed";
         state.FinishedAt = now;
-        state.Message = Clip(ErrorFromLog(log) ?? $"version {state.Version} did not start within {StartedTimeout.TotalMinutes:0} min (no reason in the msiexec log)");
+        state.Message = Clip(ErrorFromLog(log)
+            ?? (running ? NotInstalled(state.Version, running, installedMsiVersion)
+                        : $"version {state.Version} did not start within {StartedTimeout.TotalMinutes:0} min (no reason in the msiexec log)"));
         return state;
     }
+
+    /// <summary>true if <paramref name="version"/> is <paramref name="target"/> or newer (x.y.z; a 4th part is ignored)</summary>
+    private static bool Reached(string version, string target) =>
+        System.Version.TryParse(version, out var v) && System.Version.TryParse(target, out var t)
+        && new System.Version(v.Major, v.Minor, Math.Max(v.Build, 0)) >= new System.Version(t.Major, t.Minor, Math.Max(t.Build, 0));
+
+    private static string NotInstalled(string version, bool running, string? installedMsiVersion) =>
+        running
+            ? $"version {version} runs, but Windows Installer has {(installedMsiVersion != null ? "version " + installedMsiVersion : "no agent MSI")} registered (rolled back?)"
+            : $"version {version} was recorded as installed, but an older version runs";
 
     /// <summary>Whether <paramref name="version"/> may be installed now, given the last attempt.</summary>
     public static bool MayTry(MsiUpdateState? state, string version, DateTime now)
