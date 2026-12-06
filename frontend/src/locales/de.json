@@ -6184,5 +6184,24 @@
     "title": "{node}: {text}",
     "openNode": "Node öffnen",
     "openJob": "Job öffnen"
+  },
+  "permissionCategories": {
+    "nodes": "Nodes",
+    "inventory": "Inventar",
+    "groups": "Gruppen",
+    "jobs": "Jobs",
+    "packages": "Pakete",
+    "deployments": "Verteilungen",
+    "alerts": "Alarme",
+    "eventlog": "Ereignisprotokoll",
+    "compliance": "Compliance",
+    "reports": "Berichte",
+    "query": "Abfragen",
+    "terminal": "Remote-Shell und -Bildschirm",
+    "settings": "Einstellungen",
+    "users": "Benutzer",
+    "roles": "Rollen",
+    "apiKeys": "API-Schlüssel",
+    "audit": "Audit"
   }
 }
