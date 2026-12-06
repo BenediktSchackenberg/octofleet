@@ -20,13 +20,17 @@ public class ScreenHelperManager
     private readonly string _helperPath;
     
     public bool IsHelperRunning => _helperProcess != null && !_helperProcess.HasExited;
+
+    /// <summary>The helper this agent started or reuses has ended (false while it runs or when it is not known).</summary>
+    public bool HelperExited => _helperProcess is { HasExited: true };
     
     public ScreenHelperManager(ILogger logger)
     {
         _logger = logger;
         
-        // Helper should be in same directory as service
-        var serviceDir = AppDomain.CurrentDomain.BaseDirectory;
+        // Helper is in the same folder as the service exe (not AppContext.BaseDirectory: that is the
+        // folder the single-file bundle is unpacked to, see BundleExtract)
+        var serviceDir = Path.GetDirectoryName(Environment.ProcessPath) ?? AppContext.BaseDirectory;
         _helperPath = Path.Combine(serviceDir, "OctofleetScreenHelper.exe");
     }
     

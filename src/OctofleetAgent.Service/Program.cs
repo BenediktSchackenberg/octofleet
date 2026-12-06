@@ -13,6 +13,7 @@ var logMove = AgentLogs.MoveOldLogs();
 var logDir = AgentLogs.Folder;
 Directory.CreateDirectory(logDir);
 var oldServiceLogs = AgentLogs.PruneServiceLogs();
+var oldExtractFolders = BundleExtract.PruneOldVersions();
 
 // Get config first
 var config = ServiceConfig.Load();
@@ -57,6 +58,8 @@ try
             Log.Information("{LogMove}", logMove);
         if (oldServiceLogs != null)
             Log.Information("{OldServiceLogs}", oldServiceLogs);
+        if (oldExtractFolders != null)
+            Log.Information("{OldExtractFolders}", oldExtractFolders);
         foreach (var problem in logProblems)
             Log.Warning("service-config.json: {Problem}", problem);
         if (protectionError != null)

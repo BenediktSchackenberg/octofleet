@@ -29,6 +29,7 @@ public class ScreenStreamService : BackgroundService
     // one stop at a time: a lost connection, the helper and the session's end can all ask for it
     private readonly SemaphoreSlim _stopLock = new(1, 1);
     private static readonly TimeSpan StopStepTimeout = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan HelperStartTimeout = TimeSpan.FromSeconds(60);
     
     private const int PollIntervalSeconds = 5;
     private readonly ConnectionProblems _problems;
@@ -159,13 +160,21 @@ public class ScreenStreamService : BackgroundService
             // Give helper time to start pipe server
             await Task.Delay(500, sessionToken);
             
+            // Up to HelperStartTimeout: the first start of a new helper version unpacks its assemblies
+            // (~160 MB) and Microsoft Defender scans them; that took longer than the 15 s waited before.
             var connected = false;
-            for (int attempt = 0; attempt < 5 && !connected; attempt++)
+            var deadline = DateTime.UtcNow + HelperStartTimeout;
+            for (int attempt = 1; !connected && DateTime.UtcNow < deadline; attempt++)
             {
                 connected = await _ipcClient.ConnectAsync(2000, sessionToken);
                 if (!connected)
                 {
-                    _logger.LogDebug("IPC connect attempt {Attempt} failed, retrying...", attempt + 1);
+                    if (_helperManager.HelperExited)
+                    {
+                        _logger.LogError("The screen helper ended before it accepted the connection");
+                        break;
+                    }
+                    _logger.LogDebug("IPC connect attempt {Attempt} failed, retrying...", attempt);
                     await Task.Delay(1000, sessionToken);
                 }
             }

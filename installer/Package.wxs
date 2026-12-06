@@ -112,7 +112,12 @@
         </ServiceInstall>
 
         <!-- Remove on install too: takes over the service of a script install (same name) -->
-        <ServiceControl Id="AgentService" Name="OctofleetNodeAgent" Start="install" Stop="both" Remove="both" Wait="yes" />
+        <ServiceControl Id="AgentService" Name="OctofleetNodeAgent" Stop="both" Remove="both" Wait="yes" />
+        <!-- Started without waiting: the first start of a new agent exe can take longer than Windows' 30 seconds
+             (Defender scans the unsigned single-file exe before it may open itself). With Wait="yes" that was
+             error 1920 and a rollback of the whole install; now the service comes up when Windows releases the
+             file, and its recovery settings restart it if it stops. -->
+        <ServiceControl Id="AgentServiceStart" Name="OctofleetNodeAgent" Start="install" Wait="no" />
         <!-- Service name of older script installs -->
         <ServiceControl Id="OlderAgentService" Name="Octofleet Agent" Stop="install" Remove="install" Wait="yes" />
 

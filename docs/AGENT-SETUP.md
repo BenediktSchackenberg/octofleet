@@ -51,8 +51,11 @@ The agent stores its configuration in:
 ```
 C:\ProgramData\Octofleet\
 ├── service-config.json    # Main configuration
-└── device-identity.json   # Auto-generated device identity (do not edit)
+├── device-identity.json   # Auto-generated device identity (do not edit)
+└── extract\               # The agent's assemblies, unpacked by .NET at the first start of each version (a little smaller than the exe)
 ```
+
+The agent exe is a .NET single-file bundle; it unpacks its assemblies once to `extract\` and loads them from there, so Microsoft Defender scans each small file once instead of the whole exe at every assembly load (which made the service start take longer than Windows allows). The folder of the previous version is deleted at the next start. The screen helper (Remote > Screen) runs as the signed-in user and unpacks the same way into that user's `%LOCALAPPDATA%\Octofleet\extract` (about the size of the helper exe, once per user who is shown).
 
 The folder holds the agent key. The installer and the service (at every start, and checked every hour) restrict it to SYSTEM and Administrators; do not widen its rules, the service restores them within an hour. The service also encrypts the key in `service-config.json` for SYSTEM (DPAPI): you can still put a new key into `InventoryApiKey` in plain text, and the service moves it into `InventoryApiKeyProtected` on its next start.
 

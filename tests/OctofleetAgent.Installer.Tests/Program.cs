@@ -207,6 +207,15 @@ internal static class Program
             var wixproj = System.Xml.Linq.XDocument.Load(System.IO.Path.Combine(installerDir, "OctofleetAgent.Installer.wixproj"));
             var ui = wixproj.Descendants().FirstOrDefault(e => e.Name.LocalName == "PackageReference" && (string)e.Attribute("Include") == "WixToolset.UI.wixext");
             Assert(ui != null && ((string)ui.Attribute("Version") ?? "").StartsWith("5."), "WixToolset.UI.wixext stays on WiX v5 (#332)");
+            // The service is started without waiting: a slow first start (Defender scanning the new exe) must not
+            // roll back the install; stopping and removing still wait, so files are replaced only after it stopped.
+            var startWxs = System.Xml.Linq.XDocument.Load(System.IO.Path.Combine(repo.FullName, "installer", "Package.wxs"));
+            var controls = startWxs.Descendants().Where(e => e.Name.LocalName == "ServiceControl" && (string)e.Attribute("Name") == "OctofleetNodeAgent").ToList();
+            Assert(controls.Any(e => (string)e.Attribute("Start") == "install" && (string)e.Attribute("Wait") == "no")
+                && !controls.Any(e => e.Attribute("Start") != null && (string)e.Attribute("Wait") != "no"),
+                "the service is started without waiting (a slow first start does not roll back the install)");
+            Assert(controls.Any(e => (string)e.Attribute("Stop") == "both" && (string)e.Attribute("Remove") == "both" && (string)e.Attribute("Wait") == "yes"),
+                "stop and remove still wait for the service (files are replaced only after it stopped)");
         }
 
         Console.WriteLine(failures == 0 ? "All installer config tests passed" : $"{failures} installer config test(s) failed");

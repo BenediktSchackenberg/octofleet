@@ -21,6 +21,13 @@ Assert(!cleaned.Any(v => v.StartsWith("DOTNET_BUNDLE_EXTRACT_BASE_DIR=", StringC
 Assert(cleaned.Contains("TEMP=C:\\Users\\testuser\\AppData\\Local\\Temp") && cleaned.Contains("=C:=C:\\Windows\\system32"), "the user's TEMP and drive variables stay");
 Assert(cleaned.Contains("DOTNET_BUNDLE_EXTRACT_BASE_DIR_OTHER=x"), "a variable with a longer name stays");
 Assert(cleaned.Count == 4, $"four variables stay ({cleaned.Count})");
+// with the user's LOCALAPPDATA the helper unpacks there (its own folder, not cleaned up like %TEMP%)
+var withLocal = HelperEnvironment.ForUserSession(user.Append("LOCALAPPDATA=C:\\Users\\testuser\\AppData\\Local\\"));
+Assert(withLocal.Count(v => v.StartsWith("DOTNET_BUNDLE_EXTRACT_BASE_DIR=", StringComparison.OrdinalIgnoreCase)) == 1
+    && withLocal.Contains("DOTNET_BUNDLE_EXTRACT_BASE_DIR=C:\\Users\\testuser\\AppData\\Local\\Octofleet\\extract"),
+    "with LOCALAPPDATA the extraction folder is the user's own, set once");
+Assert(!HelperEnvironment.ForUserSession(new[] { "LOCALAPPDATA=" }).Any(v => v.StartsWith("DOTNET_BUNDLE_EXTRACT_BASE_DIR=")),
+    "an empty LOCALAPPDATA: no extraction folder set");
 
 // the environment block: parsed and built like Windows does ("A=1\0B=2\0\0")
 var block = HelperEnvironment.ToBlock(new[] { "A=1", "", "B=äöü ß" });
