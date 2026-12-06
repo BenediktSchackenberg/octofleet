@@ -144,7 +144,11 @@ public static class SystemCollector
         try
         {
             var info = Inventory.AgentInstallation.Detect(new WindowsAgentInstallSource());
-            info.SelfUpdate = MsiSelfUpdate.Report(info, MsiSelfUpdate.ReadState(AutoUpdater.MsiStatePath));
+            // evaluated with the running version: an upgrade that brought it shows as succeeded at once, not
+            // only after the updater's next check (which writes the state file)
+            var state = MsiSelfUpdate.Evaluate(MsiSelfUpdate.ReadState(AutoUpdater.MsiStatePath), AutoUpdater.RunningVersion,
+                DateTime.UtcNow, File.ReadAllText);
+            info.SelfUpdate = MsiSelfUpdate.Report(info, state);
             return info;
         }
         catch (Exception ex)

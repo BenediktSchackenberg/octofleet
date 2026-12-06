@@ -48,6 +48,16 @@ public class AutoUpdater : BackgroundService
     /// </summary>
     public static string MsiUpdateDir => Path.Combine(ServiceConfig.GetConfigDir(), "update");
     public static string MsiStatePath => Path.Combine(MsiUpdateDir, "last-update.json");
+
+    /// <summary>This agent's version as x.y.z (the assembly version)</summary>
+    public static string RunningVersion
+    {
+        get
+        {
+            var version = typeof(AutoUpdater).Assembly.GetName().Version;
+            return version != null ? $"{version.Major}.{version.Minor}.{version.Build}" : "0.0.0";
+        }
+    }
     
     public AutoUpdater(ILogger<AutoUpdater> logger)
     {
@@ -57,12 +67,7 @@ public class AutoUpdater : BackgroundService
         _httpClient.DefaultRequestHeaders.Add("User-Agent", "OctofleetAgent");
         _httpClient.DefaultRequestHeaders.Add("Accept", "application/vnd.github+json");
         
-        // Get current version from assembly
-        var assembly = typeof(AutoUpdater).Assembly;
-        var version = assembly.GetName().Version;
-        _currentVersion = version != null 
-            ? $"{version.Major}.{version.Minor}.{version.Build}"
-            : "0.0.0";
+        _currentVersion = RunningVersion;
     }
     
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)

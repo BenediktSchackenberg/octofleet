@@ -996,7 +996,8 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                             ) : su.offReason ? <span className="text-muted-foreground"> - {su.offReason}</span> : null;
                           })()}
                           {su.version && su.result && (
-                            <span className={su.result === "failed" ? "text-destructive" : "text-muted-foreground"}>
+                            <span className={su.result === "failed" ? "text-destructive" : "text-muted-foreground"}
+                            title={su.message ?? undefined /* the fact column clips long text: the full reason on hover */}>
                               {" · "}{t(`agentInstallation.selfUpdate.result.${su.result}`, { version: su.version, date: su.at ? formatDateTime(su.at) : "-" })}
                               {su.result === "failed" && su.message ? `: ${su.message}` : ""}
                             </span>
