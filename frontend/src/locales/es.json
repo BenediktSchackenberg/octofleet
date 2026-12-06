@@ -6179,5 +6179,10 @@
   "errorPage": {
     "title": "Algo salió mal",
     "retry": "Reintentar"
+  },
+  "jobToast": {
+    "title": "{node}: {text}",
+    "openNode": "Abrir nodo",
+    "openJob": "Abrir trabajo"
   }
 }

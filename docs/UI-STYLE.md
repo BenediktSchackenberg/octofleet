@@ -107,6 +107,10 @@ Octofleet has a light and a dark theme (*Light*, *Dark*, *System* in the header)
 
 The tokens are oklch colours: use them as `var(--x)`, never inside `hsl()`. `globals.css` still carries a fallback for pages written for the dark theme only (the zinc scale turned around in light mode); a restyled page does not rely on it.
 
+## Popups (job results)
+
+A popup (toast) can outlive the page it was started on, so the result of a node job names its node: the title starts with the node's name (*srv-01: 3 updates installed*), and the popup links to the node's page on the matching tab (by UUID) and to the job, where the full result stays. Use `jobToast` (`lib/job-toast.tsx`). A result stays 20 s; a warning or an error stays until it is closed. Short confirmations of the page's own actions (*Saved*) keep the default of 4 s and need no links.
+
 ## Texts
 
 Short and in sentence case. Every text goes through `t("…")` in en, de and es (see CONTRIBUTING.md). Explain a section in one sentence where its purpose is not obvious, as on the Sensors tab.

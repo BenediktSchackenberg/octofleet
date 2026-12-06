@@ -6179,5 +6179,10 @@
   "errorPage": {
     "title": "Etwas ist schiefgelaufen",
     "retry": "Erneut versuchen"
+  },
+  "jobToast": {
+    "title": "{node}: {text}",
+    "openNode": "Node öffnen",
+    "openJob": "Job öffnen"
   }
 }
