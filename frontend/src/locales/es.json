@@ -2643,7 +2643,19 @@
     "queuedAt": "En cola {time}",
     "startedAt": "iniciado {time}",
     "finishedAt": "terminado {time}",
-    "noOutput": "Sin salida."
+    "noOutput": "Sin salida.",
+    "history": {
+      "title": "Historial",
+      "none": "Todavía no hay pasos registrados.",
+      "loadFailed": "No se pudo cargar el historial.",
+      "truncated": "Las {shown} líneas más recientes de {total}.",
+      "level": {
+        "info": "Info",
+        "warn": "Advertencia",
+        "error": "Error",
+        "debug": "Depuración"
+      }
+    }
   },
   "fleetUpdates": {
     "title": "Actualizaciones de la flota",

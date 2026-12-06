@@ -57,12 +57,13 @@ curl -H "Authorization: Bearer your-jwt-token" http://localhost:8080/api/v1/node
 | GET | `/api/v1/inventory/hardware/{node_id}` | Get hardware for node |
 | GET | `/api/v1/inventory/software/{node_id}` | Get software for node |
 
-### Jobs (10 endpoints)
+### Jobs (11 endpoints)
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | GET | `/api/v1/jobs` | List all jobs |
 | POST | `/api/v1/jobs` | Create new job |
 | GET | `/api/v1/jobs/{job_id}` | Get job details |
+| GET | `/api/v1/jobs/{job_id}/instances/{instance_id}/logs` | A run's history (at most the newest 200 lines) |
 | GET | `/api/v1/jobs/pending/{node_id}` | Get pending jobs for node (agent key, `jobs:poll`) |
 | POST | `/api/v1/jobs/instances/{id}/result` | Submit job result (agent) |
 

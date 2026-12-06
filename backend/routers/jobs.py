@@ -393,6 +393,45 @@ async def get_job(job_id: str, instance_status: Optional[str] = None,
         return res
 
 
+RUN_LOG_LIMIT = 200
+
+
+def _uuid_or_none(value: str) -> Optional[uuid.UUID]:
+    try:
+        return uuid.UUID(value)
+    except ValueError:
+        return None
+
+
+@router.get("/jobs/{job_id}/instances/{instance_id}/logs", dependencies=[Depends(require_user_permission("jobs:read"))])
+async def get_run_logs(job_id: str, instance_id: str, db: asyncpg.Pool = Depends(get_db)):
+    """One run's history (job_logs: started, cancelled, timed out, retried, completed ...), oldest first.
+
+    At most the newest 200 lines (`limit`); `total` counts all of them and `truncated` says that older
+    ones were left out. 404 for an unknown or malformed job or run ID and for a run of another job.
+    The messages are the server's, in English. Read for one run when the job page opens it - GET
+    /jobs/{id} does not carry them, so a job for 10,000 nodes does not load 10,000 runs' history."""
+    job_uuid, run_uuid = _uuid_or_none(job_id), _uuid_or_none(instance_id)
+    if job_uuid is None:
+        raise not_found("Job", job_id)
+    if run_uuid is None:
+        raise not_found("Job instance", instance_id)
+    async with db.acquire() as conn:
+        if not await conn.fetchval("SELECT 1 FROM job_instances WHERE id = $1 AND job_id = $2", run_uuid, job_uuid):
+            if not await conn.fetchval("SELECT 1 FROM jobs WHERE id = $1", job_uuid):
+                raise not_found("Job", job_id)
+            raise not_found("Job instance", instance_id)
+        # the newest lines through idx_job_logs_instance (instance_id, timestamp), with the count of all
+        rows = await conn.fetch("""
+            SELECT "timestamp", level, message, COUNT(*) OVER () AS total
+            FROM job_logs WHERE instance_id = $1
+            ORDER BY "timestamp" DESC, id DESC LIMIT $2""", run_uuid, RUN_LOG_LIMIT)
+    total = rows[0]["total"] if rows else 0
+    return {"logs": [{"timestamp": r["timestamp"].isoformat() if r["timestamp"] else None, "level": r["level"],
+                      "message": r["message"]} for r in reversed(rows)],
+            "total": total, "limit": RUN_LOG_LIMIT, "truncated": total > len(rows)}
+
+
 @router.post("/jobs/{job_id}/retry-failed", dependencies=[Depends(require_user_permission("jobs:execute"))])
 async def retry_failed_runs(job_id: str, db: asyncpg.Pool = Depends(get_db)):
     """Run the job again on every node where it failed: its failed runs go back to pending (attempt 1,

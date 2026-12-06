@@ -161,6 +161,63 @@ function PatchOutput({ output }: { output: string }) {
   );
 }
 
+interface RunLogLine { timestamp: string | null; level: string; message: string }
+
+const LOG_LEVEL_CLASS: Record<string, string> = { error: "text-red-500", warn: "text-amber-500" };
+
+/** An opened run's history (GET /jobs/{id}/instances/{run}/logs): one line per step the server recorded
+ *  (started, cancelled, timed out, completed). Read when the run is opened and again when its state
+ *  changes - never for the closed runs of the page. The messages are the server's, in English. */
+function RunHistory({ jobId, runId, version }: { jobId: string; runId: string; version: string }) {
+  const { t } = useI18n();
+  const [history, setHistory] = useState<{ key: string; logs: RunLogLine[]; total: number; truncated: boolean } | null>(null);
+  const [failed, setFailed] = useState(false);
+  const key = `${runId}|${version}`;
+  useEffect(() => {
+    let active = true;
+    apiClient.get<{ logs?: RunLogLine[]; total?: number; truncated?: boolean }>(
+      `/jobs/${encodeURIComponent(jobId)}/instances/${encodeURIComponent(runId)}/logs`, { showErrorToast: false })
+      .then((d) => {
+        if (!active) return;
+        if (!d) { setFailed(true); return; }
+        setFailed(false);
+        setHistory({ key, logs: d.logs ?? [], total: d.total ?? 0, truncated: d.truncated === true });
+      })
+      .catch(() => { if (active) setFailed(true); });
+    return () => { active = false; };
+  }, [jobId, runId, key]);
+  // the lines of an earlier state stay until the new ones are there (no flicker every change)
+  const shown = history && history.key.startsWith(`${runId}|`) ? history : null;
+  return (
+    <div data-testid="run-history">
+      <h4 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">{t("jobDetail.history.title")}</h4>
+      {failed && !shown ? <p className="text-sm text-muted-foreground">{t("jobDetail.history.loadFailed")}</p>
+        : !shown ? <p className="text-sm text-muted-foreground">…</p>
+        : shown.logs.length === 0 ? <p className="text-sm text-muted-foreground">{t("jobDetail.history.none")}</p>
+        : (
+          <>
+            {shown.truncated && (
+              <p className="mb-1 text-xs text-muted-foreground">
+                {t("jobDetail.history.truncated", { shown: shown.logs.length, total: shown.total })}
+              </p>
+            )}
+            <ol className="space-y-0.5 text-xs">
+              {shown.logs.map((line, i) => (
+                <li key={i} className="grid grid-cols-[auto_4.5rem_1fr] gap-x-3">
+                  <span className="whitespace-nowrap text-muted-foreground">{formatDateTime(line.timestamp)}</span>
+                  <span className={LOG_LEVEL_CLASS[line.level] ?? "text-muted-foreground"}>
+                    {t(`jobDetail.history.level.${["info", "warn", "error", "debug"].includes(line.level) ? line.level : "info"}`)}
+                  </span>
+                  <span className="break-words">{line.message}</span>
+                </li>
+              ))}
+            </ol>
+          </>
+        )}
+    </div>
+  );
+}
+
 export default function JobDetailPage() {
   const { t } = useI18n();
   const { hasPermission } = useAuth();
@@ -413,6 +470,8 @@ export default function JobDetailPage() {
                                       : <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded-md bg-muted/40 p-3 font-mono text-xs">{run.stdout}</pre>
                                     : <p className="text-sm text-muted-foreground">{t("jobDetail.noOutput")}</p>}
                                 </div>
+                                <RunHistory jobId={job.id} runId={run.id}
+                                  version={`${run.status}|${run.startedAt ?? ""}|${run.completedAt ?? ""}|${run.attempt ?? ""}`} />
                               </TableCell>
                             </TableRow>
                           )}
