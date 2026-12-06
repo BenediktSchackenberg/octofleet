@@ -78,4 +78,27 @@ var again = ServiceConfig.FromJson(ServiceConfig.ToJson(config));
 Check(again is not null && again.GatewayUrl == config.GatewayUrl && again.PendingId == config.PendingId
     && again.InventoryApiKey == config.InventoryApiKey && again.IsPendingApproval, "a written config loads back unchanged");
 
+// 5. Unpacked folders of older agent versions (BundleExtract): deleted only below extract\OctofleetAgent.Service
+var root = Path.Combine(Path.GetTempPath(), "octo-extract-test-" + Guid.NewGuid().ToString("N"));
+try
+{
+    var app = Path.Combine(root, "extract", "OctofleetAgent.Service");
+    var now = Path.Combine(app, "current1"); var old1 = Path.Combine(app, "old1"); var old2 = Path.Combine(app, "old2");
+    foreach (var d in new[] { now, old1, Path.Combine(old2, "sub") }) Directory.CreateDirectory(d);
+    File.WriteAllText(Path.Combine(old2, "sub", "a.dll"), "x");
+    File.WriteAllText(Path.Combine(app, "note.txt"), "x");
+    var note = BundleExtract.PruneOldVersions(now + Path.DirectorySeparatorChar);
+    Check(Directory.Exists(now) && !Directory.Exists(old1) && !Directory.Exists(old2) && File.Exists(Path.Combine(app, "note.txt"))
+        && note != null && note.Contains("Deleted 2"), "older version folders are deleted, the current one and files stay");
+    Check(BundleExtract.PruneOldVersions(now) == null, "nothing left to delete: no note");
+
+    var install = Path.Combine(root, "Program Files", "Octofleet"); var sibling = Path.Combine(root, "Program Files", "Other");
+    Directory.CreateDirectory(install); Directory.CreateDirectory(sibling);
+    Check(BundleExtract.PruneOldVersions(install) == null && Directory.Exists(sibling), "not running from an extract folder: nothing is deleted");
+    var helper = Path.Combine(root, "extract", "OctofleetScreenHelper", "h1"); var helperOld = Path.Combine(root, "extract", "OctofleetScreenHelper", "h0");
+    Directory.CreateDirectory(helper); Directory.CreateDirectory(helperOld);
+    Check(BundleExtract.PruneOldVersions(helper) == null && Directory.Exists(helperOld), "another app's extract folder is left alone");
+}
+finally { try { Directory.Delete(root, true); } catch { } }
+
 return failures == 0 ? 0 : 1;

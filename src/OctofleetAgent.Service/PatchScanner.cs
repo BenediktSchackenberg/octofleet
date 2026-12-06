@@ -58,7 +58,7 @@ public class PatchScanner : BackgroundService
 
         _logger.LogInformation("On-demand patch scan starting for {NodeId}...", nodeId);
         var outcome = await ScanWithTimeLimitAsync(ct);
-        await ReportScanResultsAsync(baseUrl, nodeId, outcome, ct);
+        await ReportScanResultsAsync(baseUrl, nodeId, outcome, ct, Array.Empty<TimeSpan>());
 
         // A failed search must fail the patch_scan job, not report "completed"
         if (outcome.Status == "failed")
@@ -98,7 +98,9 @@ public class PatchScanner : BackgroundService
                 _logger.LogInformation("Starting Windows Update scan for node {NodeId}...", nodeId);
 
                 var outcome = await ScanWithTimeLimitAsync(stoppingToken);
-                // Reported in every case: the server keeps the last list when the search failed
+                // Reported in every case: the server keeps the last list when the search failed. An
+                // upload cut off by a stop is not retried: after the start (InitialDelayMs) this loop
+                // searches and reports again.
                 await ReportScanResultsAsync(baseUrl, nodeId, outcome, stoppingToken);
 
                 await Task.Delay(ScanIntervalMs, stoppingToken);
@@ -274,8 +276,10 @@ public class PatchScanner : BackgroundService
         }, ct);
     }
 
+    /// <param name="retryDelays">Waits before trying a failed upload again (null: 1, 5, 15 minutes);
+    /// none for an on-demand scan, whose job reports at once.</param>
     private async Task ReportScanResultsAsync(string baseUrl, string nodeId,
-        ScanOutcome outcome, CancellationToken ct)
+        ScanOutcome outcome, CancellationToken ct, IReadOnlyList<TimeSpan>? retryDelays = null)
     {
         var patches = outcome.Patches;
         try
@@ -310,33 +314,26 @@ public class PatchScanner : BackgroundService
                 }).ToArray()
             };
 
-            using var request = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/api/v1/patches/scan-results")
-            {
-                Content = JsonContent.Create(payload, options: JsonOptions)
-            };
             var config = ServiceConfig.Load();
-            if (!string.IsNullOrEmpty(config.InventoryApiKey))
-                request.Headers.Add("X-API-Key", config.InventoryApiKey);
-            var response = await _httpClient.SendAsync(request, ct);
+            var result = await ScanResultUpload.SendAsync(token =>
+            {
+                // a new request per attempt: an HttpRequestMessage can be sent once
+                var request = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/api/v1/patches/scan-results")
+                {
+                    Content = JsonContent.Create(payload, options: JsonOptions)
+                };
+                if (!string.IsNullOrEmpty(config.InventoryApiKey))
+                    request.Headers.Add("X-API-Key", config.InventoryApiKey);
+                return _httpClient.SendAsync(request, token);
+            }, _logger, ct, retryDelays);
 
-            if (response.IsSuccessStatusCode)
-            {
+            if (result == ScanUploadResult.Sent)
                 _logger.LogInformation("Reported {Count} patches for {Node} (scan {Status})", patches.Count, nodeId, outcome.Status);
-            }
-            else
-            {
-                var body = await response.Content.ReadAsStringAsync(ct);
-                _logger.LogWarning("Failed to report patches: {Status} - {Body}",
-                    response.StatusCode, body);
-            }
         }
         catch (Exception ex)
         {
-            // server not reachable or timeout: one line; the next update search reports again
-            if (AgentHttp.IsTransient(ex, ct))
-                _logger.LogWarning("Reporting the update search failed: {Reason}", AgentHttp.Reason(ex));
-            else
-                _logger.LogError(ex, "Failed to report scan results");
+            // building the report failed (the upload itself logs its own problems)
+            _logger.LogError(ex, "Failed to report scan results");
         }
     }
 

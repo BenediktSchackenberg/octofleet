@@ -118,6 +118,7 @@ Each release includes SHA-256 checksums. The current Windows executables and MSI
 | [Patch management](docs/PATCH-MANAGEMENT.md) | [Security Center](docs/SECURITY-CENTER.md) |
 | [Provisioning](docs/PROVISIONING-CONFIGURATION.md) | [Troubleshooting](docs/TROUBLESHOOTING.md) |
 | [Manual release process](docs/MANUAL-RELEASE.md) | [Full documentation index](docs/README.md) |
+| [Roles and permissions](docs/PERMISSIONS.md) | |
 
 The running server also exposes interactive API documentation at `http://localhost:8080/docs`.
 

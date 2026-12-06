@@ -225,11 +225,12 @@ export interface LinuxData {
   };
 }
 
-export type CollectResult =
+export type CollectResult = (
   | { status: "collected" }
   | { status: "failed"; detail?: string }
   | { status: "timeout" }
-  | { status: "notRequested" };
+  | { status: "notRequested" }
+) & { jobId?: string };
 
 // ─── Hook ────────────────────────────────────────────────────────────
 
@@ -303,10 +304,10 @@ export function useNodeDetails(nodeId: string) {
     setCollecting(true);
     try {
       const result = await runNodeJob(nodeUuid, { name: "Collect inventory", commandType: "inventory" }, 180_000);
-      if (result.status === "timeout") return { status: "timeout" };
+      if (result.status === "timeout") return { status: "timeout", jobId: result.jobId };
       await refreshInventory();
-      if (result.status === "success") return { status: "collected" };
-      if (result.status === "failed") return { status: "failed", detail: result.detail };
+      if (result.status === "success") return { status: "collected", jobId: result.jobId };
+      if (result.status === "failed") return { status: "failed", detail: result.detail, jobId: result.jobId };
       return { status: "notRequested" };
     } finally {
       setCollecting(false);

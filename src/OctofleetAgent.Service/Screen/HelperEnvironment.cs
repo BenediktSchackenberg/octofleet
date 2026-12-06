@@ -13,17 +13,26 @@ public static class HelperEnvironment
     public const string BundleExtractVariable = "DOTNET_BUNDLE_EXTRACT_BASE_DIR";
 
     /// <summary>
-    /// The user's environment (CreateEnvironmentBlock: the machine's variables and the user's own) without
-    /// DOTNET_BUNDLE_EXTRACT_BASE_DIR. The agent's installers set that variable machine-wide to
-    /// %ProgramData%\Octofleet\extract, a folder only SYSTEM and administrators may write. The helper is a
-    /// single-file .NET app that unpacks itself into that folder; started as the signed-in user it failed at
-    /// once ("Failed to create directory [C:\ProgramData\Octofleet\extract\] for extracting bundled files")
-    /// and the screen never came. Without the variable .NET unpacks into the user's own %TEMP%\.net.
+    /// The user's environment (CreateEnvironmentBlock: the machine's variables and the user's own) with
+    /// DOTNET_BUNDLE_EXTRACT_BASE_DIR pointing to the user's own %LOCALAPPDATA%\Octofleet\extract. The agent's
+    /// installers set that variable machine-wide to %ProgramData%\Octofleet\extract, a folder only SYSTEM and
+    /// administrators may write; started as the signed-in user the helper failed at once there ("Failed to
+    /// create directory [C:\ProgramData\Octofleet\extract\] for extracting bundled files"). The helper is a
+    /// single-file .NET app that unpacks all its assemblies once (IncludeAllContentForSelfExtract, see
+    /// BundleExtract) - into a folder of the user that Windows does not clean up like %TEMP%. Without
+    /// LOCALAPPDATA the variable is left out and .NET uses the user's %TEMP%\.net.
     /// </summary>
-    public static List<string> ForUserSession(IEnumerable<string> variables) =>
-        variables.Where(v => !string.IsNullOrEmpty(v)
-                             && !v.StartsWith(BundleExtractVariable + "=", StringComparison.OrdinalIgnoreCase))
-                 .ToList();
+    public static List<string> ForUserSession(IEnumerable<string> variables)
+    {
+        var result = variables.Where(v => !string.IsNullOrEmpty(v)
+                                          && !v.StartsWith(BundleExtractVariable + "=", StringComparison.OrdinalIgnoreCase))
+                              .ToList();
+        var localAppData = result.FirstOrDefault(v => v.StartsWith("LOCALAPPDATA=", StringComparison.OrdinalIgnoreCase));
+        var folder = localAppData?.Substring("LOCALAPPDATA=".Length).TrimEnd('\\');
+        if (!string.IsNullOrEmpty(folder))
+            result.Add($"{BundleExtractVariable}={folder}\\Octofleet\\extract");
+        return result;
+    }
 
     /// <summary>The variables of a Windows environment block ("A=1\0B=2\0\0").</summary>
     public static List<string> Parse(string block)

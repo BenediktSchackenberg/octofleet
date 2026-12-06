@@ -84,6 +84,27 @@ Assert(WindowsUpdateItems.ReadPending(new FakeUpdate { Title = "  ", Identity = 
 Assert(WindowsUpdateItems.SupersededIds(new FakeUpdate { SupersededUpdateIDs = new[] { "id-1", "id-2" } }).SequenceEqual(new[] { "id-1", "id-2" }), "superseded IDs read");
 Assert(WindowsUpdateItems.SupersededIds(new ThrowingUpdate()).Count == 0, "superseded IDs unreadable: none");
 
+// --- The KB from KBArticleIDs when the title has none (feature updates like "Windows 11, version 26H2") ---
+var feature = WindowsUpdateItems.ReadPending(new FakeUpdate
+{
+    Title = "Windows 11, version 26H2",
+    Identity = new FakeIdentity { UpdateID = "aa272a56-7db0-4222-8333-944455556666" },
+    KBArticleIDs = new[] { "5132061" },
+});
+Assert(feature?.KbId == "KB5132061", "no KB in the title: the KB Windows Update gives (KBArticleIDs) is the key");
+Assert(WindowsUpdateItems.UpdateKey("Windows 11, version 26H2", "aa272a56-7db0-4222-8333-944455556666") == "UPDATE-aa272a56",
+    "the older key (title and UpdateID only) stays available, so the installer finds jobs queued with it");
+var both = WindowsUpdateItems.ReadPending(new FakeUpdate { Title = "Update (KB5000001)", KBArticleIDs = new[] { "5999999" } });
+Assert(both?.KbId == "KB5000001", "the KB in the title wins: keys of KB updates do not change");
+Assert(WindowsUpdateItems.ReadPending(new FakeUpdate { Title = "X", Identity = new FakeIdentity { UpdateID = "1234567890" }, KBArticleIDs = new[] { "KB5132061" } })?.KbId == "KB5132061",
+    "a KBArticleIDs value with the KB prefix is read too");
+foreach (var junk in new[] { new string[0], new[] { "" }, new[] { "  " }, new[] { "abc" }, new[] { "KB" }, new[] { "12345678901" } })
+    Assert(WindowsUpdateItems.ReadPending(new FakeUpdate { Title = "Intel - Display", Identity = new FakeIdentity { UpdateID = "6f1c2e4a-1111" }, KBArticleIDs = junk })?.KbId == "UPDATE-6f1c2e4a",
+        $"no usable KB in KBArticleIDs ({string.Join("|", junk)}): UPDATE- key");
+Assert(WindowsUpdateItems.ReadPending(new FakeUpdate { Title = "X", Identity = new FakeIdentity { UpdateID = "1234567890" }, KBArticleIDs = new[] { "", "5132061", "5000001" } })?.KbId == "KB5132061",
+    "the first usable KB of several");
+Assert(WindowsUpdateItems.KbArticle(new ThrowingUpdate()) == null, "KBArticleIDs unreadable: none (the update keeps its UPDATE- key, see above)");
+
 // --- Classification by Microsoft's fixed IDs, not by the localised name (German Windows: "Treiber") ---
 foreach (var culture in new[] { "de-DE", "en-US", "tr-TR" })
 {
@@ -280,6 +301,7 @@ public class FakeUpdate
     public object AutoSelectOnWebSites { get; set; } = false;
     public FakeBehavior? InstallationBehavior { get; set; }
     public string[] SupersededUpdateIDs { get; set; } = Array.Empty<string>();
+    public string[] KBArticleIDs { get; set; } = Array.Empty<string>();
 }
 /// <summary>A COM object whose optional properties fail (as some do on real systems)</summary>
 public class ThrowingUpdate
@@ -294,4 +316,5 @@ public class ThrowingUpdate
     public object AutoSelectOnWebSites => throw new NotSupportedException();
     public object InstallationBehavior => throw new System.Runtime.InteropServices.COMException("behavior");
     public object SupersededUpdateIDs => throw new System.Runtime.InteropServices.COMException("superseded");
+    public object KBArticleIDs => throw new System.Runtime.InteropServices.COMException("kb");
 }

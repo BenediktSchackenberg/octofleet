@@ -26,9 +26,9 @@ Each release also has `OctofleetAgent-vX.Y.Z.msi`: a Windows Installer package t
 msiexec /i OctofleetAgent-v0.9.4.msi SERVER_URL=https://octofleet.example.com API_KEY=<agent key> /qn /l*v C:\Windows\Temp\octofleet-install.log
 ```
 
-The MSI has no setup dialog: installed without `SERVER_URL` and `API_KEY` (a double-click) it writes no configuration and the agent connects to no server - always pass the properties. MSIs up to v0.9.2 also required .NET 3.5; v0.9.3 and later use the .NET Framework 4 custom-action runtime. See [installer/README.md](../installer/README.md).
+A double-click on a computer without the agent shows the welcome and license pages and then a setup page for the server URL and the agent key (*Back* works on every page); silent and basic installs (`/qn`, `/qb`) show nothing and take the properties as before, and the page is skipped when both are passed, on upgrades and when a configuration exists. MSIs up to v0.9.2 also required .NET 3.5; v0.9.3 and later use the .NET Framework 4 custom-action runtime. See [installer/README.md](../installer/README.md).
 
-Optional: `DISPLAY_NAME`, `PUSH_INTERVAL` (minutes), `SCREEN_HELPER=0` (leaves out the screen helper, which is installed by default). Upgrades (install the new MSI), repair (`msiexec /fa`) and uninstall (`msiexec /x`) keep `C:\ProgramData\Octofleet\service-config.json`; properties passed to `msiexec` replace only their own values. The MSI installs over a script install without re-enrolment. An agent installed by the MSI does **not** update itself: deploy the new MSI. Properties, return codes and step-by-step examples for **Intune** (LOB or Win32 app with product code detection), **ConfigMgr** and **GPO** (transform with the properties): [installer/README.md](../installer/README.md).
+Optional: `DISPLAY_NAME`, `PUSH_INTERVAL` (minutes), `SCREEN_HELPER=0` (leaves out the screen helper, which is installed by default). Upgrades (install the new MSI) and repair (`msiexec /fa`) keep `C:\ProgramData\Octofleet\service-config.json`; uninstall (`msiexec /x`) deletes that folder unless `KEEP_CONFIG=1` is passed (the node stays the same node, known by its computer name); properties passed to `msiexec` replace only their own values. The MSI installs over a script install without re-enrolment. An agent installed by the MSI does **not** update itself: deploy the new MSI. Properties, return codes and step-by-step examples for **Intune** (LOB or Win32 app with product code detection), **ConfigMgr** and **GPO** (transform with the properties): [installer/README.md](../installer/README.md).
 
 ### Manual Install
 
@@ -51,8 +51,11 @@ The agent stores its configuration in:
 ```
 C:\ProgramData\Octofleet\
 ├── service-config.json    # Main configuration
-└── device-identity.json   # Auto-generated device identity (do not edit)
+├── device-identity.json   # Auto-generated device identity (do not edit)
+└── extract\               # The agent's assemblies, unpacked by .NET at the first start of each version (a little smaller than the exe)
 ```
+
+The agent exe is a .NET single-file bundle; it unpacks its assemblies once to `extract\` and loads them from there, so Microsoft Defender scans each small file once instead of the whole exe at every assembly load (which made the service start take longer than Windows allows). The folder of the previous version is deleted at the next start. The screen helper (Remote > Screen) runs as the signed-in user and unpacks the same way into that user's `%LOCALAPPDATA%\Octofleet\extract` (about the size of the helper exe, once per user who is shown).
 
 The folder holds the agent key. The installer and the service (at every start, and checked every hour) restrict it to SYSTEM and Administrators; do not widen its rules, the service restores them within an hour. The service also encrypts the key in `service-config.json` for SYSTEM (DPAPI): you can still put a new key into `InventoryApiKey` in plain text, and the service moves it into `InventoryApiKeyProtected` on its next start.
 
@@ -111,7 +114,7 @@ Like the ConfigMgr client, the agent writes **one log per component** to `C:\Win
 | `Agent.log` | start and stop, configuration, registration, connection to the server – **and every warning and error of all components**: look here first |
 | `Inventory.log` | inventory collection (per section on debug) and push: size, HTTP status, duration, the server's answer when it rejects a push |
 | `Jobs.log` | job polling and results, deployments, packages (download, detection, install exit codes) |
-| `Updates.log` | Windows Update search and installation (also when started by a job): result codes, HRESULTs, reboot |
+| `Updates.log` | Windows Update search and installation (also when started by a job): result codes, HRESULTs, reboot. The upload of the search result: a service stop (self-update, restart, shutdown) during it is one information line, *Scan upload interrupted by shutdown; the next scan reports again* - the search 2 minutes after the start reports the list; a timeout, an unreachable server or a 5xx answer is a warning and is tried again after 1, 5 and 15 minutes |
 | `Remediation.log` | remediation jobs, service reconciliation |
 | `Security.log` | security sensors (file audit, posture, processes, network, registry, logons, services) |
 | `Events.log` | event log push |

@@ -35,7 +35,9 @@ New-Item -ItemType Directory -Path $OutputPath -Force | Out-Null
 $publishPath = Join-Path $OutputPath ("publish-" + [guid]::NewGuid().ToString('N'))
 $zipPath = "$OutputPath\OctofleetAgent-v$Version.zip"
 
-# Publish Service (self-contained, single file)
+# Publish Service (self-contained, single file). IncludeAllContentForSelfExtract: the assemblies are unpacked
+# once to ProgramData\Octofleet\extract and loaded from there - otherwise the runtime opens the 170 MB exe for
+# every assembly and Microsoft Defender scans each open (36 x ~0.9 s, longer than the 30 s service start).
 Write-Host "Publishing Service..." -ForegroundColor Yellow
 dotnet publish $projectPath `
     -c Release `
@@ -43,6 +45,7 @@ dotnet publish $projectPath `
     --self-contained true `
     -p:PublishSingleFile=true `
     -p:IncludeNativeLibrariesForSelfExtract=true `
+    -p:IncludeAllContentForSelfExtract=true `
     -p:Version=$Version `
     -p:AssemblyVersion=$Version.0 `
     -p:FileVersion=$Version.0 `
@@ -63,6 +66,7 @@ if (Test-Path $helperProjectPath) {
         --self-contained true `
         -p:PublishSingleFile=true `
         -p:IncludeNativeLibrariesForSelfExtract=true `
+        -p:IncludeAllContentForSelfExtract=true `
         -p:Version=$Version `
         -p:AssemblyVersion=$Version.0 `
         -p:FileVersion=$Version.0 `
@@ -126,7 +130,9 @@ if ($Msi) {
     $msiProject = "$PSScriptRoot\..\installer\OctofleetAgent.Installer.wixproj"
     $msiBuildPath = Join-Path $OutputPath ("msi-" + [guid]::NewGuid().ToString('N'))
     $agentFiles = (Resolve-Path -LiteralPath $publishPath).Path
-    dotnet build $msiProject -c Release "-p:Version=$Version" "-p:AgentPublishDir=$agentFiles\" -o $msiBuildPath
+    # The project adds the trailing separator. Ending this native argument with a backslash escapes
+    # PowerShell's closing quote on Windows and breaks paths containing spaces.
+    dotnet build $msiProject -c Release "-p:Version=$Version" "-p:AgentPublishDir=$agentFiles" -o $msiBuildPath
     if ($LASTEXITCODE -ne 0) {
         throw "MSI build failed"
     }

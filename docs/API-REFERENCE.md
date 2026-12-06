@@ -52,15 +52,23 @@ To obtain a JWT token, use the login endpoint. API keys are configured via envir
 | PUT | `/api/v1/users/{user_id}` | JWT | Update user |
 | POST | `/api/v1/users/{user_id}/password` | JWT (`users:write`) | Reset a user's password (`new_password`, `must_change_password`); revokes the user's sessions |
 | DELETE | `/api/v1/users/{user_id}` | JWT | Delete user |
-| POST | `/api/v1/users/{user_id}/roles/{role_name}` | API Key | Assign role to user |
-| DELETE | `/api/v1/users/{user_id}/roles/{role_name}` | API Key | Remove role from user |
-| GET | `/api/v1/roles` | API Key | List roles |
-| POST | `/api/v1/roles` | API Key | Create role |
-| DELETE | `/api/v1/roles/{role_id}` | API Key | Delete role |
+| POST | `/api/v1/users/{user_id}/roles/{role_name}` | JWT (`users:write`) | Assign role to user (only a role whose permissions the caller has) |
+| DELETE | `/api/v1/users/{user_id}/roles/{role_name}` | JWT (`users:write`) | Remove role from user |
+| GET | `/api/v1/roles` | JWT (`users:read`) | List roles |
+| POST | `/api/v1/roles` | JWT (`roles:write`) | Create role: `name` 1-50 characters, not a built-in name and not taken (409); only permissions the caller has |
+| GET | `/api/v1/roles/{role_id}` | JWT (`users:read`) | One role with its user count |
+| PUT | `/api/v1/roles/{role_id}` | JWT (`roles:write`) | Change a custom role (`name`, `description`, `permissions`); a built-in or taken name is 409; ends the sessions of the role's users |
+| DELETE | `/api/v1/roles/{role_id}` | JWT (`roles:write`) | Delete role |
+| GET | `/api/v1/roles/{role_id}/users` | JWT (`users:read`) | The users who have the role |
+| POST | `/api/v1/roles/{role_id}/scopes` | JWT (`roles:write`) | Group-scoped role assignment - not available yet: 501 (no schema creates the table, no route enforces a scope) |
+| DELETE | `/api/v1/roles/{role_id}/scopes/{scope_id}` | JWT (`roles:write`) | Remove a group-scoped assignment - 501, see above |
+| GET | `/api/v1/users/{user_id}/scopes` | JWT (`users:read`) | Group-scoped assignments of a user - an empty list while they are not available |
 | GET | `/api/v1/api-keys` | API Key | List API keys |
 | POST | `/api/v1/api-keys` | API Key | Create API key |
 | DELETE | `/api/v1/api-keys/{key_id}` | API Key | Soft-delete API key |
 | DELETE | `/api/v1/api-keys/{key_id}/permanent` | API Key | Permanently delete API key |
+
+Role and user routes answer 400 for an id that is not a UUID and 404 for an unknown one.
 
 ### Nodes
 
@@ -546,7 +554,7 @@ See [SECURITY-CENTER.md](SECURITY-CENTER.md) for feature details.
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| GET | `/api/v1/agent/version` | - | Get latest agent version |
+| GET | `/api/v1/agent/version` | - | Newest Windows agent release this server serves, from its own `AGENT_RELEASES_DIR` (the same release as `/api/v1/agent/releases/latest`; no request to GitHub): `version` (also as `latest` and `latestVersion`), `downloadUrl` (this server's `/api/v1/agent/releases/download/...`), `sha256` (content of the `.sha256` file, `null` without one), `releaseDate` (file time, UTC), `releaseNotes` (always `""`). 404 *No agent release available on this server* when it has none. Kept for older clients and scripts; the agents and the installer use `/api/v1/agent/releases/latest` |
 | GET | `/api/v1/agent/wait/{node_id}` | Agent key (`jobs:poll`) | Agent long-poll ([#283](https://github.com/BenediktSchackenberg/octofleet/issues/283)): held until there is work for the node, then `{"wake": [...]}` with the polls to run now – `jobs` (a pending job, as `jobs/pending` would return it), `remediation` (an approved remediation job not bound to a maintenance window), `terminal` (a queued command, or a terminal page just opened), `screen` / `shell` (a session just started); `{"wake": []}` after the hold time. `kinds` (comma-separated, default all) limits it to what the agent handles; `timeout` (seconds) shortens the hold, at most `AGENT_WAIT_SECONDS` (default 55, minus up to 10 % jitter). A wake-up while the agent is between two requests is kept for 2 minutes. The wake-up runs inside the (single) backend process |
 | POST | `/api/v1/agents/{node_id}/capabilities` | Agent: `inventory:write` | Report agent capabilities |
 | GET | `/api/v1/agents/{node_id}/capabilities` | User: `nodes:read` | Get agent capabilities |
@@ -588,7 +596,7 @@ See [PATCH-MANAGEMENT.md](PATCH-MANAGEMENT.md) for detailed documentation.
 | POST | `/api/v1/patches/fleet/install` | User: `packages:deploy` | `{"node_ids": [...], "reboot_policy": "no_reboot" \| "schedule" \| "force", "reboot_schedule_time": ISO 8601 with offset (for `schedule`), "include_definitions": false}`: one `patch_install` job per node; the server builds the payload. Windows: `kb_ids` of the last search that are approved (and not excluded) in the patch catalog, without Defender signature updates unless `include_definitions`, and the time limit (30 minutes). Linux: the versions the Linux approval rules approve, recomputed at this moment, as `packages` with exact versions (`{"name", "version"}`), time limit 60 minutes; skipped `agent_too_old` (no release reported) and `unsupported` (pacman). Nodes without approved updates are skipped (`not_approved`). Nodes whose newest installation runs (`busy`), restarts (`restarting`) or waits for a restart (`awaiting_restart`) are skipped; `"retry": true` installs again on the last two. Returns `jobs` and `skipped`. Windows payloads carry `update_ids` (KB -> Windows Update ID) and `search_first: true` when the node's last update search is older than 6 h |
 | GET | `/api/v1/patches/compliance` | User: `compliance:read` | Fleet-wide patch compliance summary; `node_id` (node ID or UUID) limits counts, compliance and MTTP to that node. Updates (catalog KBs): `total_patches`, `approved`, `excluded`, `required_patches` (needed on a node), `awaiting_approval` (needed, neither approved nor excluded). Node entries (node × update): `pending` (still needed), `installed`, `failed`, `not_required`; `compliance_percent` = (installed + not_required) / entries except excluded |
 | GET | `/api/v1/patches/compliance/nodes` | User: `compliance:read` | Per-node compliance breakdown |
-| GET | `/api/v1/patches/available/{node_id}` | User: `packages:read` | The updates the node's last successful update search found (Windows): KB (`UPDATE-` and the first 8 characters of the update ID for an update without a KB), title, severity (`critical`/`important`/`moderate`/`low`, null when Microsoft gives none - drivers never have one), category (`security`/`feature`/`driver`), source, reboot flag, found on; `definition` marks Microsoft Defender signature updates; `approved`: the patch catalog approves the update; `update_id` is Windows Update's ID of the update (null from agents before 0.9.50; the node page sends it as `update_ids` with `patch_install`) |
+| GET | `/api/v1/patches/available/{node_id}` | User: `packages:read` | The updates the node's last successful update search found (Windows): KB (from the title, else the KB Windows Update gives for the update - feature updates like *Windows 11, version 26H2* have one only there -, else `UPDATE-` and the first 8 characters of the update ID, e.g. for drivers), title, severity (`critical`/`important`/`moderate`/`low`, null when Microsoft gives none - drivers never have one), category (`security`/`feature`/`driver`), source, reboot flag, found on; `definition` marks Microsoft Defender signature updates; `approved`: the patch catalog approves the update; `update_id` is Windows Update's ID of the update (null from agents before 0.9.50; the node page sends it as `update_ids` with `patch_install`) |
 | GET | `/api/v1/patches/node-approval/{node_id}` | User: `packages:read` | The node's (UUID, agent ID or hostname) latest one-node approval (*Approve for this node and install*): `approved_at`, `by` (username), `count`, `updates` (KB IDs or "name version"), `job_id` and its installation's `status` (`pending`/`queued`/`running`/`success`/`failed`); `{"approval": null}` when there is none, 404 for an unknown node. The Updates tab shows it while the installation runs |
 | GET | `/api/v1/patches/install-outcomes/{node_id}` | User: `packages:read` | What the node's Windows update installations from Octofleet did per KB, newest first (`total`, `outcomes`): `kb_id`, `outcome` (`installed`, `failed`, `already_installed` - Windows had installed it before the job ran, `replaced` - with `replaced_by` when Windows says which update, `not_offered` - no longer offered), `installed_at` (an earlier installation's date), `hresult`/`hint` of a failure, `recorded_at`, `instance_id`, `job_id`, `title` (from the patch catalog; names an update without a KB). Stored from every `patch_install` result (500 per node kept). `limit` 1-200 (50), `offset` >= 0 (422 otherwise); 404 for an unknown node |
 | GET | `/api/v1/patches/scan-status/{node_id}` | User: `packages:read` | The node's last update search (time, status, source, error, update count): Windows Update / WSUS, or on Linux the package lists (`source` `apt`, `dnf`, `yum`) from a `patch_scan` job, sent as `updates.scan` with `POST /api/v1/inventory/full` |

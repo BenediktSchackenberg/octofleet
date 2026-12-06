@@ -1,9 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Download, Loader2, Search } from "lucide-react";
 import Link from "next/link";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -15,6 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { apiClient } from "@/lib/api-client";
 import { formatTime } from "@/lib/format";
+import { jobToast, type JobToastKind } from "@/lib/job-toast";
 import { useI18n } from "@/lib/i18n-context";
 import { runNodeJob, type NodeJobResult } from "@/lib/node-jobs";
 import { RebootChoice, useRebootChoice } from "@/components/reboot-choice";
@@ -52,10 +52,12 @@ function tail(text?: string, lines = 4): string | undefined {
  * IDs) let the agent tell an update a newer one replaced meanwhile.
  * `onChanged` reloads the node's data once the agent has answered.
  */
-export function UpdateActions({ os, nodeUuid, updateCount, packageManager, selected, allIds = [], rebootBehavior = {},
+export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageManager, selected, allIds = [], rebootBehavior = {},
   rebootPending = false, approvedIds, canApprove = false, updateIds = {}, titles = {}, staleSearch = false, definitionCount = 0, onChanged }: {
   os: Os;
   nodeUuid: string | undefined;
+  /** The node's name: the result popup names it (it can outlive this page) */
+  nodeName?: string;
   updateCount: number;
   packageManager?: string;
   selected: string[];
@@ -122,6 +124,11 @@ export function UpdateActions({ os, nodeUuid, updateCount, packageManager, selec
     return { unapproved: ids.filter((id) => !approved.has(id)), approvedItems: ids.filter((id) => approved.has(id)) };
   }
 
+  /** A finished job's popup: names the node and links to its Updates tab and to the job */
+  function notify(kind: JobToastKind, text: string, jobId?: string, description?: ReactNode, duration?: number) {
+    jobToast(t, kind, text, { nodeUuid, nodeName, tab: "updates", jobId }, { description, duration });
+  }
+
   /** The toast text of a finished Windows installation: one sentence from the agent's result object
    *  (the output starts with the agent's header line); the last line of the output without one */
   function windowsSummary(output?: string, fallback?: string): string | undefined {
@@ -133,16 +140,16 @@ export function UpdateActions({ os, nodeUuid, updateCount, packageManager, selec
   /** The toast of a finished Linux installation: what was really installed. The agent ends with
    * "Installed updates: N of M" and "Not installed: …" (apt holds back phased updates and exits 0);
    * older agents send only the package manager's output. One line per fact. */
-  function linuxInstallToast(output?: string) {
+  function linuxInstallToast(output?: string, jobId?: string) {
     const count = output?.match(/^Installed updates: (\d+) of (\d+)/m);
     const lines = (output ?? "").split("\n").filter((line) => RESULT_LINES.some((prefix) => line.startsWith(prefix)));
     const description = <div className="whitespace-pre-line">{(lines.length ? lines.join("\n") : tail(output, 2)) ?? ""}</div>;
-    if (!count) return toast.success(t("nodes.updates.installDone"), { description });
+    if (!count) return notify("success", t("nodes.updates.installDone"), jobId, description);
     const installed = Number(count[1]), total = Number(count[2]);
-    if (total === 0) toast.info(t("nodes.updates.installNonePending"), { description });
-    else if (installed === 0) toast.warning(t("nodes.updates.installNothing", { total }), { description });
-    else if (installed < total) toast.warning(t("nodes.updates.installPartial", { installed, total }), { description });
-    else toast.success(t("nodes.updates.installDoneCount", { installed }), { description });
+    if (total === 0) notify("info", t("nodes.updates.installNonePending"), jobId, description);
+    else if (installed === 0) notify("warning", t("nodes.updates.installNothing", { total }), jobId, description);
+    else if (installed < total) notify("warning", t("nodes.updates.installPartial", { installed, total }), jobId, description);
+    else notify("success", t("nodes.updates.installDoneCount", { installed }), jobId, description);
   }
 
   async function run(kind: "scan" | "install", items: string[] = [], approve = false) {
@@ -163,25 +170,25 @@ export function UpdateActions({ os, nodeUuid, updateCount, packageManager, selec
       setApprovedNow(null);
       setApprovalKey((k) => k + 1);
     }
+    const jobId = result.jobId;
     if (result.status === "success" && kind === "install" && os === "linux") {
-      linuxInstallToast(result.output);
+      linuxInstallToast(result.output, jobId);
     } else if (result.status === "success" && kind === "install" && parsePatchResult(result.output)?.installed.length === 0) {
       // Windows had installed or replaced all of them meanwhile: nothing to do, not an error
-      toast.info(t("nodes.updates.result.nothingNeeded"), { description: windowsSummary(result.output) });
+      notify("info", t("nodes.updates.result.nothingNeeded"), jobId, windowsSummary(result.output));
     } else if (result.status === "success") {
-      toast.success(t(kind === "scan" ? "nodes.updates.searchDone" : "nodes.updates.installDone"),
-        { description: kind === "install" ? (os === "windows" ? windowsSummary(result.output) : tail(result.output, 2)) : undefined });
+      notify("success", t(kind === "scan" ? "nodes.updates.searchDone" : "nodes.updates.installDone"), jobId,
+        kind === "install" ? (os === "windows" ? windowsSummary(result.output) : tail(result.output, 2)) : undefined);
     } else if (result.status === "failed") {
       // one line per message (step, error, inventory) - they ran together without punctuation
-      toast.error(t(kind === "scan" ? "nodes.updates.searchFailed" : "nodes.updates.installFailed"),
-        { description: <div className="whitespace-pre-line">{(os === "windows" && kind === "install" ? windowsSummary(result.output, result.detail) : tail(result.detail)) ?? ""}</div> });
+      notify("error", t(kind === "scan" ? "nodes.updates.searchFailed" : "nodes.updates.installFailed"), jobId,
+        (os === "windows" && kind === "install" ? windowsSummary(result.output, result.detail) : tail(result.detail)) ?? undefined);
     } else if (result.status === "refused") {
-      toast.error(t(kind === "scan" ? "nodes.updates.searchRefused" : "nodes.updates.installRefused"),
-        { description: result.detail, duration: 15000 });
+      notify("error", t(kind === "scan" ? "nodes.updates.searchRefused" : "nodes.updates.installRefused"), undefined, result.detail);
     } else if (result.status === "timeout") {
-      toast.warning(t("nodes.updates.timeout"));
+      notify("warning", t("nodes.updates.timeout"), jobId);
     } else {
-      toast.info(t("nodes.updates.notCreated"));
+      notify("info", t("nodes.updates.notCreated"));
     }
     if (result.status !== "notCreated" && result.status !== "refused") await onChanged();
   }

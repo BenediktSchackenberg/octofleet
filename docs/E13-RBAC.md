@@ -5,6 +5,8 @@
 
 ## Summary
 
+Who may call which route, the built-in roles and how revocation works: [PERMISSIONS.md](PERMISSIONS.md).
+
 Full multi-user authentication and authorization system implemented.
 
 ## Features
@@ -63,19 +65,33 @@ Password: Octofleet2026!
 
 ## Permissions
 
-| Permission | Description |
-|------------|-------------|
-| `nodes:read` | View nodes |
-| `nodes:write` | Edit/delete nodes |
-| `groups:read/write` | Manage groups |
-| `jobs:read/create/execute` | Job management |
-| `packages:read/write/deploy` | Package deployment |
-| `alerts:read/write` | Alert rules |
-| `eventlog:read` | View event logs |
-| `compliance:read` | Security dashboard |
-| `users:read/write` | User management |
-| `audit:read` | View audit log |
-| `*` | Full access (admin) |
+The permissions a custom role can hold - the role editor (*Users -> Roles*) offers exactly these, the same list as `GET /api/v1/permissions/all`; each is checked by at least one route.
+
+| Permission | Allows |
+|------------|--------|
+| `nodes:read` | See nodes and their data |
+| `nodes:write` | Change nodes (name, tags, agent settings) |
+| `nodes:delete` | Remove nodes, uninstall the agent |
+| `nodes:reboot` | Reboot nodes |
+| `inventory:read`, `hardware:read`, `vulnerabilities:read` | Fleet-wide inventory, hardware and vulnerability views |
+| `groups:read` / `groups:write` | See / change groups and tags |
+| `jobs:read` / `jobs:create` / `jobs:execute` / `jobs:cancel` | See, create, run (approve, retry) and cancel jobs |
+| `packages:read` / `packages:write` / `packages:deploy` | Package catalog and repository; deploy packages |
+| `deployments:read` / `deployments:write` | Deployments |
+| `alerts:read` / `alerts:write` | Alerts, alert rules and channels, findings |
+| `eventlog:read` | Event logs and security activity |
+| `compliance:read` | Compliance, baselines, posture |
+| `reports:read` / `reports:write` | Reports |
+| `query:execute` | Query engine |
+| `terminal:read` / `terminal:write` | See / start and use remote shell and screen sessions |
+| `settings:read` / `settings:write` | Settings, provisioning, onboarding, monitoring profiles |
+| `users:read` / `users:write` | Users and their roles |
+| `roles:write` | Create, change and delete custom roles |
+| `api-keys:read` / `api-keys:write` | Personal API keys |
+| `audit:read` | Audit log |
+| `*` | Everything (admin) |
+
+A role can only be created, changed or assigned by someone who has every permission in it. The agents' own permissions (`inventory:write`, `jobs:poll`, `terminal:pending`) belong to the shared agent key, not to roles.
 
 ## Role Mappings
 

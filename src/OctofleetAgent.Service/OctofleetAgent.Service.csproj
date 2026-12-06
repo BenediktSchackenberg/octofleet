@@ -21,9 +21,6 @@
     <FileVersion>0.9.2.0</FileVersion>
     <InformationalVersion>0.9.2</InformationalVersion>
     
-    <!-- Enable Windows Forms for screen capture -->
-    <UseWindowsForms>true</UseWindowsForms>
-    
     <!-- Application Icon -->
     <ApplicationIcon>Assets\octofleet.ico</ApplicationIcon>
     
@@ -51,7 +48,6 @@
     <PackageReference Include="System.ServiceProcess.ServiceController" Version="8.0.0" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
     <PackageReference Include="BouncyCastle.Cryptography" Version="2.4.0" />
-    <PackageReference Include="System.Drawing.Common" Version="8.0.0" />
   </ItemGroup>
 
   <ItemGroup>

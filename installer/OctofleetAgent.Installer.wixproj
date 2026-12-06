@@ -18,6 +18,8 @@
 
   <ItemGroup>
     <PackageReference Include="WixToolset.Util.wixext" Version="5.0.2" />
+    <!-- WixUI_Minimal and its dialogs for the double-click setup (Package.wxs, ServerDlg) -->
+    <PackageReference Include="WixToolset.UI.wixext" Version="5.0.2" />
   </ItemGroup>
 
   <ItemGroup>

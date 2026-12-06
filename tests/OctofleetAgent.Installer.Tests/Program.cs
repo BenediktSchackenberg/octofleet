@@ -28,6 +28,28 @@ internal static class Program
     {
         bool replaced;
 
+        // --- DeleteConfigFolderAt: deletes exactly <ProgramData>\Octofleet, nothing else ---
+        var fakeProgramData = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "octo-ca-" + Guid.NewGuid().ToString("N"));
+        var octoDir = System.IO.Path.Combine(fakeProgramData, "Octofleet");
+        var otherDir = System.IO.Path.Combine(fakeProgramData, "Other");
+        System.IO.Directory.CreateDirectory(System.IO.Path.Combine(octoDir, "extract", "OctofleetAgent.Service", "x1"));
+        System.IO.Directory.CreateDirectory(otherDir);
+        var readOnly = System.IO.Path.Combine(octoDir, "extract", "OctofleetAgent.Service", "x1", "a.dll");
+        System.IO.File.WriteAllText(System.IO.Path.Combine(octoDir, "service-config.json"), "{}");
+        System.IO.File.WriteAllText(readOnly, "x");
+        System.IO.File.SetAttributes(readOnly, System.IO.FileAttributes.ReadOnly);
+        Assert(CustomActions.DeleteConfigFolderAt("", fakeProgramData).Contains("nothing deleted") && System.IO.Directory.Exists(octoDir),
+            "an empty CONFIGDIR deletes nothing");
+        Assert(CustomActions.DeleteConfigFolderAt(fakeProgramData, fakeProgramData).Contains("nothing deleted") && System.IO.Directory.Exists(otherDir),
+            "ProgramData itself is never deleted");
+        Assert(CustomActions.DeleteConfigFolderAt(otherDir, fakeProgramData).Contains("nothing deleted") && System.IO.Directory.Exists(otherDir),
+            "another folder is never deleted");
+        Assert(CustomActions.DeleteConfigFolderAt(octoDir + "\\", fakeProgramData).StartsWith("deleted") && !System.IO.Directory.Exists(octoDir)
+               && System.IO.Directory.Exists(otherDir),
+            "<ProgramData>\\Octofleet is deleted with its subfolders and read-only files (trailing backslash ok)");
+        Assert(CustomActions.DeleteConfigFolderAt(octoDir, fakeProgramData).Contains("does not exist"), "a missing folder is fine");
+        System.IO.Directory.Delete(fakeProgramData, true);
+
         // --- New install: only the passed values ---
         var created = Read(ConfigFile.Merge(null, "https://octofleet.example.com/", " key-123 ", "", "", out replaced));
         Assert(created.Count == 2 && (string)created["InventoryApiUrl"] == "https://octofleet.example.com"
@@ -115,6 +137,85 @@ internal static class Program
             var csproj = System.Xml.Linq.XDocument.Load(System.IO.Path.Combine(caDir, "CustomActions.csproj"));
             Assert(csproj.Descendants().Any(e => e.Name.LocalName == "Content" && (string)e.Attribute("Include") == "CustomAction.config"),
                 "the custom action project packs CustomAction.config (Content item)");
+
+            // The setup dialog for a double-click (ServerDlg): only on a first install with full UI that did not
+            // get both values; silent/basic installs (/qn, /qb) never run the UI sequence. API_KEY stays hidden.
+            var installerDir = System.IO.Path.Combine(repo.FullName, "installer");
+            var wxs = System.Xml.Linq.XDocument.Load(System.IO.Path.Combine(installerDir, "Package.wxs"));
+            System.Xml.Linq.XElement Find(string local, string id) =>
+                wxs.Descendants().FirstOrDefault(e => e.Name.LocalName == local && (string)e.Attribute("Id") == id);
+            Assert(wxs.Descendants().Any(e => e.Name.LocalName == "UIRef" && (string)e.Attribute("Id") == "OctofleetUI")
+                && Find("UI", "OctofleetUI") != null, "the MSI uses its own UI set OctofleetUI");
+            Assert(wxs.Descendants().Any(e => e.Name.LocalName == "UIRef" && (string)e.Attribute("Id") == "WixUI_ErrorProgressText"),
+                "the progress page gets its texts (WixUI_ErrorProgressText), not the raw [1]/[9]/[6] template");
+            var ask = wxs.Descendants().FirstOrDefault(e => e.Name.LocalName == "SetProperty" && (string)e.Attribute("Id") == "OCTO_ASK_SERVER");
+            var condition = (string)ask?.Attribute("Condition") ?? "";
+            Assert(ask != null && condition.Contains("NOT Installed") && condition.Contains("NOT WIX_UPGRADE_DETECTED")
+                && condition.Contains("NOT AGENT_SERVICE") && condition.Contains("NOT OLDER_AGENT_SERVICE")
+                && condition.Contains("NOT (SERVER_URL AND API_KEY)") && !condition.Contains("EXISTING_CONFIG"),
+                "ServerDlg only on a first install: no MSI agent, no script-installed service, not both properties");
+            // The setup pages run before the UAC prompt: C:\ProgramData\Octofleet is not readable there, the service key is
+            Assert(new[] { "AGENT_SERVICE", "OLDER_AGENT_SERVICE" }.All(id => Find("Property", id)?.Elements()
+                    .Any(e => e.Name.LocalName == "RegistrySearch" && ((string)e.Attribute("Key") ?? "").StartsWith(@"SYSTEM\CurrentControlSet\Services\")) == true),
+                "a script install is found by its service key (readable without admin rights), not by the config file");
+
+            // A real uninstall deletes the config folder; the old version's uninstall in an upgrade and KEEP_CONFIG=1 keep it
+            var deleteStep = wxs.Descendants().FirstOrDefault(e => e.Name.LocalName == "Custom" && (string)e.Attribute("Action") == "DeleteConfigFolder");
+            var deleteCondition = (string)deleteStep?.Attribute("Condition") ?? "";
+            Assert(deleteStep != null && deleteCondition.Contains("REMOVE~=\"ALL\"") && deleteCondition.Contains("NOT UPGRADINGPRODUCTCODE")
+                && deleteCondition.Contains("NOT KEEP_CONFIG") && (string)deleteStep.Attribute("Before") == "InstallFinalize",
+                "DeleteConfigFolder runs on a real uninstall only (not in an upgrade, not with KEEP_CONFIG), at the end");
+            var deleteAction = Find("CustomAction", "DeleteConfigFolder");
+            Assert(deleteAction != null && (string)deleteAction.Attribute("Execute") == "deferred" && (string)deleteAction.Attribute("Impersonate") == "no"
+                && (string)deleteAction.Attribute("Return") == "ignore",
+                "DeleteConfigFolder runs as SYSTEM and never fails the uninstall");
+            var deleteData = wxs.Descendants().FirstOrDefault(e => e.Name.LocalName == "SetProperty" && (string)e.Attribute("Id") == "DeleteConfigFolder");
+            Assert(deleteData != null && (string)deleteData.Attribute("Value") == "[CONFIGDIR]" && (string)deleteData.Attribute("Condition") == deleteCondition,
+                "DeleteConfigFolder gets CONFIGDIR under the same condition");
+            Assert(Find("Property", "KEEP_CONFIG") != null && (string)Find("Property", "KEEP_CONFIG").Attribute("Secure") == "yes",
+                "KEEP_CONFIG is a secure public property (kept in managed installs)");
+            Assert(ask != null && (string)ask.Attribute("Sequence") == "ui",
+                "OCTO_ASK_SERVER is set in the UI sequence only (no dialog for /qn or /qb installs)");
+            System.Xml.Linq.XElement Pub(string dialog, string control, string value) =>
+                wxs.Descendants().FirstOrDefault(e => e.Name.LocalName == "Publish" && (string)e.Attribute("Dialog") == dialog
+                    && (string)e.Attribute("Control") == control && (string)e.Attribute("Value") == value);
+            var toServer = Pub("LicenseAgreementDlg", "Next", "ServerDlg");
+            Assert(toServer != null && ((string)toServer.Attribute("Condition") ?? "").Contains("LicenseAccepted")
+                && ((string)toServer.Attribute("Condition") ?? "").Contains("OCTO_ASK_SERVER"),
+                "the license page comes first and leads to ServerDlg once accepted");
+            Assert(Pub("VerifyReadyDlg", "Back", "ServerDlg") != null, "Back on the ready page returns to ServerDlg");
+            var serverBack = wxs.Descendants().FirstOrDefault(e => e.Name.LocalName == "Control" && (string)e.Attribute("Id") == "Back"
+                && e.Parent != null && (string)e.Parent.Attribute("Id") == "ServerDlg");
+            Assert(serverBack?.Elements().Any(e => (string)e.Attribute("Value") == "LicenseAgreementDlg") == true,
+                "Back on ServerDlg returns to the license page (a typo can be fixed)");
+            var keyEdit = wxs.Descendants().FirstOrDefault(e => e.Name.LocalName == "Control" && (string)e.Attribute("Property") == "API_KEY");
+            Assert(keyEdit != null && (string)keyEdit.Attribute("Password") == "yes", "the agent key field shows no characters");
+            var apiKey = Find("Property", "API_KEY");
+            Assert(apiKey != null && (string)apiKey.Attribute("Hidden") == "yes" && (string)apiKey.Attribute("Secure") == "yes",
+                "API_KEY stays hidden (not logged) and secure");
+            foreach (var name in new[] { "SERVER_URL", "API_KEY" })
+                Assert(wxs.Descendants().Any(e => e.Name.LocalName == "Control" && (string)e.Attribute("Property") == name), $"the dialog sets {name}");
+            // DISPLAY_NAME does not change the name in the console (the server shows the computer name): not offered in the dialog
+            Assert(!wxs.Descendants().Any(e => e.Name.LocalName == "Control" && (string)e.Attribute("Property") == "DISPLAY_NAME"),
+                "the dialog has no display name field");
+            var next = wxs.Descendants().FirstOrDefault(e => e.Name.LocalName == "Control" && (string)e.Attribute("Id") == "Next"
+                && e.Parent != null && (string)e.Parent.Attribute("Id") == "ServerDlg");
+            var leave = next?.Elements().FirstOrDefault(e => (string)e.Attribute("Event") == "NewDialog" && (string)e.Attribute("Value") == "VerifyReadyDlg");
+            Assert(leave != null && ((string)leave.Attribute("Condition") ?? "").Contains("~<< \"http://\""),
+                "Next continues only with a server URL starting with http:// or https:// and a key");
+            Assert(System.IO.File.Exists(System.IO.Path.Combine(installerDir, "License.rtf")), "the license page has installer/License.rtf");
+            var wixproj = System.Xml.Linq.XDocument.Load(System.IO.Path.Combine(installerDir, "OctofleetAgent.Installer.wixproj"));
+            var ui = wixproj.Descendants().FirstOrDefault(e => e.Name.LocalName == "PackageReference" && (string)e.Attribute("Include") == "WixToolset.UI.wixext");
+            Assert(ui != null && ((string)ui.Attribute("Version") ?? "").StartsWith("5."), "WixToolset.UI.wixext stays on WiX v5 (#332)");
+            // The service is started without waiting: a slow first start (Defender scanning the new exe) must not
+            // roll back the install; stopping and removing still wait, so files are replaced only after it stopped.
+            var startWxs = System.Xml.Linq.XDocument.Load(System.IO.Path.Combine(repo.FullName, "installer", "Package.wxs"));
+            var controls = startWxs.Descendants().Where(e => e.Name.LocalName == "ServiceControl" && (string)e.Attribute("Name") == "OctofleetNodeAgent").ToList();
+            Assert(controls.Any(e => (string)e.Attribute("Start") == "install" && (string)e.Attribute("Wait") == "no")
+                && !controls.Any(e => e.Attribute("Start") != null && (string)e.Attribute("Wait") != "no"),
+                "the service is started without waiting (a slow first start does not roll back the install)");
+            Assert(controls.Any(e => (string)e.Attribute("Stop") == "both" && (string)e.Attribute("Remove") == "both" && (string)e.Attribute("Wait") == "yes"),
+                "stop and remove still wait for the service (files are replaced only after it stopped)");
         }
 
         Console.WriteLine(failures == 0 ? "All installer config tests passed" : $"{failures} installer config test(s) failed");

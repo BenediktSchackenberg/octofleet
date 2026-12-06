@@ -1,12 +1,16 @@
 import { apiClient } from "@/lib/api-client";
 
-export type NodeJobResult =
+export type NodeJobResult = (
   | { status: "success"; output?: string }
   | { status: "failed"; detail?: string; output?: string }
   | { status: "timeout" }
   | { status: "notCreated" }
   /** The server refused the job and said why (e.g. updates that are not approved) */
-  | { status: "refused"; detail: string };
+  | { status: "refused"; detail: string }
+) & {
+  /** The created job (the popup links to it); missing when no job was created */
+  jobId?: string;
+};
 
 interface NodeJob {
   name: string;
@@ -49,13 +53,14 @@ export async function runNodeJob(nodeUuid: string, job: NodeJob, waitMs: number)
       const state = await apiClient.get<{ instances?: { status?: string; stderr?: string; stdout?: string }[] }>(
         `/jobs/${created.id}`, { showErrorToast: false });
       const instance = state?.instances?.[0];
-      if (instance?.status === "success") return { status: "success", output: instance.stdout || undefined };
+      if (instance?.status === "success") return { status: "success", output: instance.stdout || undefined, jobId: created.id };
       if (instance?.status === "failed" || instance?.status === "cancelled") {
-        return { status: "failed", detail: instance.stderr || instance.stdout || undefined, output: instance.stdout || undefined };
+        return { status: "failed", detail: instance.stderr || instance.stdout || undefined, output: instance.stdout || undefined,
+          jobId: created.id };
       }
     } catch {
       // a failed poll (network, server restart): try again until the deadline
     }
   }
-  return { status: "timeout" };
+  return { status: "timeout", jobId: created.id };
 }

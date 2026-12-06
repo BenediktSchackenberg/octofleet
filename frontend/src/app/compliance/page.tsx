@@ -9,6 +9,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/button";
 import { FactGroup, FactGroups, Section, StateText } from "@/components/ui/facts";
 import { useI18n } from "@/lib/i18n-context";
+import { useAuth } from "@/lib/auth-context";
 import { formatDateTime, formatLocalDate } from "@/lib/format";
 
 interface Baseline {
@@ -44,6 +45,8 @@ const TYPE_KEYS = ["software", "service", "registry", "firewall", "custom"];
 
 export default function ComplianceDashboard() {
   const { t } = useI18n();
+  const { hasPermission } = useAuth();
+  const canEdit = hasPermission("settings:write"); // evaluate and create baselines
   const severityLabel = (s: string) => (SEVERITY_KEYS.includes(s) ? t(`compliance.severity.${s}`) : s);
   const typeLabel = (s: string) => (TYPE_KEYS.includes(s) ? t(`compliance.types.${s}`) : s);
   const [baselines, setBaselines] = useState<Baseline[]>([]);
@@ -116,14 +119,14 @@ export default function ComplianceDashboard() {
       <PageHeader
         title={t("complianceDashboard.title")}
         description={t("complianceDashboard.description")}
-        actions={<>
+        actions={canEdit ? <>
           <Button size="sm" variant="outline" onClick={evaluateAll} disabled={!!evaluating || baselines.length === 0}>
             <Play aria-hidden="true" />{evaluating === "all" ? t("complianceDashboard.evaluating") : t("complianceDashboard.evaluateAll")}
           </Button>
           <Button size="sm" variant="outline" asChild>
             <Link href="/compliance/baselines/new"><Plus aria-hidden="true" />{t("complianceDashboard.createBaseline")}</Link>
           </Button>
-        </>}
+        </> : undefined}
       />
 
       {/* The fleet's state once: compliance and open drifts as facts, the trend below them */}

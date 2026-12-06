@@ -97,6 +97,52 @@ namespace OctofleetAgent.Installer.CustomActions
             }
         }
 
+        /// <summary>
+        /// Deferred, as SYSTEM, at the end of a real uninstall (not the old version's uninstall during an
+        /// upgrade, not with KEEP_CONFIG=1): deletes C:\ProgramData\Octofleet - config, encrypted key and
+        /// unpacked files - so Remove leaves no agent configuration behind and a new install asks for the
+        /// server again. The node stays the same node: the server knows it by the computer name. Never fails
+        /// the uninstall; what was not deleted is logged.
+        /// </summary>
+        [CustomAction]
+        public static ActionResult DeleteConfigFolder(Session session)
+        {
+            var programData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+            session.Log("DeleteConfigFolder: " + DeleteConfigFolderAt(session["CustomActionData"], programData));
+            return ActionResult.Success;
+        }
+
+        /// <summary>Deletes <paramref name="dir"/> only when it is exactly &lt;programData&gt;\Octofleet, so an
+        /// empty or wrong CONFIGDIR deletes nothing. Returns what happened, for the log (testable without a session).</summary>
+        public static string DeleteConfigFolderAt(string dir, string programData)
+        {
+            if (string.IsNullOrWhiteSpace(dir) || string.IsNullOrWhiteSpace(programData))
+                return "no folder passed, nothing deleted";
+            string full, expected;
+            try
+            {
+                full = Path.GetFullPath(dir.Trim()).TrimEnd(Path.DirectorySeparatorChar);
+                expected = Path.Combine(Path.GetFullPath(programData).TrimEnd(Path.DirectorySeparatorChar), "Octofleet");
+            }
+            catch (Exception ex) { return "folder \"" + dir + "\" not usable (" + ex.Message + "), nothing deleted"; }
+            if (!string.Equals(full, expected, StringComparison.OrdinalIgnoreCase))
+                return full + " is not " + expected + ", nothing deleted";
+            if (!Directory.Exists(full))
+                return full + " does not exist";
+            try
+            {
+                // Read-only files would stop Directory.Delete
+                foreach (var file in new DirectoryInfo(full).EnumerateFiles("*", SearchOption.AllDirectories))
+                    if ((file.Attributes & System.IO.FileAttributes.ReadOnly) != 0) file.Attributes = System.IO.FileAttributes.Normal;
+                Directory.Delete(full, true);
+                return "deleted " + full;
+            }
+            catch (Exception ex)
+            {
+                return full + " not fully deleted: " + ex.Message;
+            }
+        }
+
         /// <summary>Same rules as ConfigProtection.FolderSecurity in the service.</summary>
         private static DirectorySecurity FolderSecurity()
         {

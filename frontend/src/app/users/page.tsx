@@ -74,6 +74,7 @@ function formatDate(dateStr: string | null) {
 // ─── Permission Picker Component ─────────────────────────────────────
 
 function PermissionPicker({ selected, onChange }: { selected: string[]; onChange: (p: string[]) => void }) {
+  const { t } = useI18n();
   const toggle = (perm: string) => {
     onChange(selected.includes(perm) ? selected.filter(p => p !== perm) : [...selected, perm]);
   };
@@ -88,27 +89,29 @@ function PermissionPicker({ selected, onChange }: { selected: string[]; onChange
 
   return (
     <div className="space-y-3 max-h-[400px] overflow-y-auto pr-2">
-      {Object.entries(PERMISSION_CATEGORIES).map(([key, cat]) => (
+      {Object.entries(PERMISSION_CATEGORIES).map(([key, permissions]) => (
         <div key={key} className="space-y-1">
           <div
             className="flex items-center gap-2 cursor-pointer select-none"
-            onClick={() => toggleCategory(cat.permissions)}
+            onClick={() => toggleCategory(permissions)}
           >
             <Checkbox
-              checked={cat.permissions.every(p => selected.includes(p))}
+              checked={permissions.every(p => selected.includes(p))}
               className="pointer-events-none"
             />
-            <span className="text-sm font-medium">{cat.label}</span>
+            <span className="text-sm font-medium">{t(`permissionCategories.${key}`)}</span>
           </div>
           <div className="ml-6 flex flex-wrap gap-1">
-            {cat.permissions.map(perm => (
+            {permissions.map(perm => (
               <Badge
                 key={perm}
+                data-permission={perm}
                 variant={selected.includes(perm) ? "default" : "outline"}
                 className="cursor-pointer text-xs"
                 onClick={() => toggle(perm)}
               >
-                {perm.split(":")[1]}
+                {/* the action, or the whole permission where a category holds several resources */}
+                {new Set(permissions.map(p => p.split(":")[0])).size > 1 ? perm : perm.split(":")[1]}
               </Badge>
             ))}
           </div>

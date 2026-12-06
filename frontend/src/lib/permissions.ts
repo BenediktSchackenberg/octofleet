@@ -1,19 +1,26 @@
-export const PERMISSION_CATEGORIES: Record<string, { label: string; permissions: string[] }> = {
-  nodes: { label: "Nodes", permissions: ["nodes:read", "nodes:write", "nodes:assign", "nodes:delete"] },
-  groups: { label: "Groups", permissions: ["groups:read", "groups:write"] },
-  jobs: { label: "Jobs", permissions: ["jobs:read", "jobs:create", "jobs:execute", "jobs:cancel"] },
-  packages: { label: "Packages", permissions: ["packages:read", "packages:write", "packages:deploy"] },
-  deployments: { label: "Deployments", permissions: ["deployments:read", "deployments:write"] },
-  alerts: { label: "Alerts", permissions: ["alerts:read", "alerts:write"] },
-  eventlog: { label: "Event Log", permissions: ["eventlog:read"] },
-  compliance: { label: "Compliance", permissions: ["compliance:read"] },
-  settings: { label: "Settings", permissions: ["settings:read", "settings:write"] },
-  users: { label: "Users", permissions: ["users:read", "users:write"] },
-  roles: { label: "Roles", permissions: ["roles:read", "roles:write"] },
-  reports: { label: "Reports", permissions: ["reports:read", "reports:write"] },
-  audit: { label: "Audit", permissions: ["audit:read"] },
-  security: { label: "Security", permissions: ["security:read", "security:write"] },
-  terminal: { label: "Terminal", permissions: ["terminal:access"] },
+/**
+ * The permissions a custom role can hold, by category - the same list as the server's
+ * GET /api/v1/permissions/all (backend/routers/rbac.py ALL_PERMISSIONS): every permission a user
+ * route checks, nothing else. The category names are in the locales (permissionCategories.<key>).
+ */
+export const PERMISSION_CATEGORIES: Record<string, string[]> = {
+  nodes: ["nodes:read", "nodes:write", "nodes:delete", "nodes:reboot"],
+  inventory: ["inventory:read", "hardware:read", "vulnerabilities:read"],
+  groups: ["groups:read", "groups:write"],
+  jobs: ["jobs:read", "jobs:create", "jobs:execute", "jobs:cancel"],
+  packages: ["packages:read", "packages:write", "packages:deploy"],
+  deployments: ["deployments:read", "deployments:write"],
+  alerts: ["alerts:read", "alerts:write"],
+  eventlog: ["eventlog:read"],
+  compliance: ["compliance:read"],
+  reports: ["reports:read", "reports:write"],
+  query: ["query:execute"],
+  terminal: ["terminal:read", "terminal:write"],
+  settings: ["settings:read", "settings:write"],
+  users: ["users:read", "users:write"],
+  roles: ["roles:write"],
+  apiKeys: ["api-keys:read", "api-keys:write"],
+  audit: ["audit:read"],
 };
 
-export const ALL_PERMISSIONS = Object.values(PERMISSION_CATEGORIES).flatMap(c => c.permissions);
+export const ALL_PERMISSIONS = Object.values(PERMISSION_CATEGORIES).flat();

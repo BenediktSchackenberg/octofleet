@@ -55,19 +55,31 @@ public static class ConfigProtection
             var directory = new DirectoryInfo(folder);
             directory.Create();
             directory.SetAccessControl(FolderSecurity());
-            foreach (var entry in directory.EnumerateFileSystemInfos("*", SearchOption.AllDirectories))
+            // extract\ holds the agent's unpacked assemblies (hundreds of files, see BundleExtract): the folder
+            // itself inherits the rules like any other, its files are not walked at every start and every hour -
+            // they are created by the runtime and inherit the folder's rules.
+            var pending = new Stack<DirectoryInfo>();
+            pending.Push(directory);
+            while (pending.Count > 0)
             {
-                if (entry is DirectoryInfo sub)
+                var parent = pending.Pop();
+                foreach (var entry in parent.EnumerateFileSystemInfos())
                 {
-                    var inherit = new DirectorySecurity();
-                    inherit.SetAccessRuleProtection(isProtected: false, preserveInheritance: false);
-                    sub.SetAccessControl(inherit);
-                }
-                else if (entry is FileInfo file)
-                {
-                    var inherit = new FileSecurity();
-                    inherit.SetAccessRuleProtection(isProtected: false, preserveInheritance: false);
-                    file.SetAccessControl(inherit);
+                    if (entry is DirectoryInfo sub)
+                    {
+                        var inherit = new DirectorySecurity();
+                        inherit.SetAccessRuleProtection(isProtected: false, preserveInheritance: false);
+                        sub.SetAccessControl(inherit);
+                        if (!ReferenceEquals(parent, directory)
+                            || !sub.Name.Equals("extract", StringComparison.OrdinalIgnoreCase))
+                            pending.Push(sub);
+                    }
+                    else if (entry is FileInfo file)
+                    {
+                        var inherit = new FileSecurity();
+                        inherit.SetAccessRuleProtection(isProtected: false, preserveInheritance: false);
+                        file.SetAccessControl(inherit);
+                    }
                 }
             }
             return null;

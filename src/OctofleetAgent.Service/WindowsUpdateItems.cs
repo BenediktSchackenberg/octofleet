@@ -39,9 +39,37 @@ public static class WindowsUpdateItems
     }
 
     /// <summary>
-    /// The key an update is listed and installed by: its KB, else "UPDATE-" and the first eight characters
-    /// of its UpdateID (drivers, Store apps and some Defender platform updates have no KB). Null when
-    /// neither is known.
+    /// The key an update is listed and installed by: the KB in its title, else the KB Windows Update gives for
+    /// it (IUpdate.KBArticleIDs - feature updates like "Windows 11, version 26H2" have one but not in the
+    /// title), else "UPDATE-" and the first eight characters of its UpdateID (drivers and Store apps have no
+    /// KB). The title comes first, so every update that had a KB key keeps it. Null when nothing is known.
+    /// </summary>
+    public static string? UpdateKey(object updateObject, string? title, string? updateId, Action<string>? debug = null) =>
+        ExtractKbId(title) ?? KbArticle(updateObject, debug) ?? UpdateKey(title, updateId);
+
+    /// <summary>The first KB number in IUpdate.KBArticleIDs as "KB" and digits; null if none, not a number or unreadable</summary>
+    public static string? KbArticle(object updateObject, Action<string>? debug = null)
+    {
+        dynamic update = updateObject;
+        try
+        {
+            object? collection = (object?)update.KBArticleIDs;
+            if (collection is System.Collections.IEnumerable items)
+                foreach (object? item in items)
+                {
+                    var value = Text(item)?.Trim();
+                    if (string.IsNullOrEmpty(value)) continue;
+                    var digits = value.StartsWith("KB", StringComparison.OrdinalIgnoreCase) ? value.Substring(2) : value;
+                    if (digits.Length > 0 && digits.Length <= 10 && digits.All(char.IsDigit)) return "KB" + digits;
+                }
+        }
+        catch (Exception ex) { debug?.Invoke($"KBArticleIDs not readable: {ex.Message}"); }
+        return null;
+    }
+
+    /// <summary>
+    /// The key from the title and UpdateID only - the key agents before KBArticleIDs used. The installer
+    /// still accepts it, so a job queued with an "UPDATE-..." key finds an update that is now keyed by its KB.
     /// </summary>
     public static string? UpdateKey(string? title, string? updateId)
     {
@@ -115,7 +143,7 @@ public static class WindowsUpdateItems
         void Debug(string message) => debug?.Invoke($"Update {title}: {message}");
 
         string? updateId = UpdateId(updateObject, Debug);
-        string? key = UpdateKey(rawTitle, updateId);
+        string? key = UpdateKey(updateObject, rawTitle, updateId, Debug);
         if (key == null) return null;
 
         string? description = Read(() => Text((object?)update.Description), null, "Description", Debug);

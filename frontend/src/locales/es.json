@@ -6179,5 +6179,29 @@
   "errorPage": {
     "title": "Algo salió mal",
     "retry": "Reintentar"
+  },
+  "jobToast": {
+    "title": "{node}: {text}",
+    "openNode": "Abrir nodo",
+    "openJob": "Abrir trabajo"
+  },
+  "permissionCategories": {
+    "nodes": "Nodos",
+    "inventory": "Inventario",
+    "groups": "Grupos",
+    "jobs": "Trabajos",
+    "packages": "Paquetes",
+    "deployments": "Despliegues",
+    "alerts": "Alertas",
+    "eventlog": "Registro de eventos",
+    "compliance": "Cumplimiento",
+    "reports": "Informes",
+    "query": "Consultas",
+    "terminal": "Shell y pantalla remotas",
+    "settings": "Configuración",
+    "users": "Usuarios",
+    "roles": "Roles",
+    "apiKeys": "Claves de API",
+    "audit": "Auditoría"
   }
 }

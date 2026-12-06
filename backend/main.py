@@ -109,6 +109,7 @@ from auth import (
 )
 from provisioning_config import SETTINGS_KEY, load_config, safe_url, server_url
 from routers.agent_monitor import router as agent_monitor_router
+from routers.agent_releases import agent_version
 from routers.agent_releases import router as agent_releases_router
 from routers.agent_wait import router as agent_wait_router
 from routers.alerting import router as alerting_router
@@ -173,9 +174,11 @@ from dependencies import (
     get_db,
     not_found,
     parse_datetime,
+    parse_uuid,
     require_permission_or_query,
     sanitize_for_postgres,
     set_db_pool,
+    valid_role_name,
     verify_api_key,
 )
 
@@ -1794,11 +1797,12 @@ async def assign_role(
     user: CurrentUser = Depends(require_user_permission("users:write"))
 ):
     """Assign role to user"""
+    user_uuid = parse_uuid(user_id, "user_id")
     async with db_pool.acquire() as conn, conn.transaction():
         role = await conn.fetchrow("SELECT id, permissions FROM roles WHERE name = $1 FOR UPDATE", role_name)
         if not role:
             raise not_found("Role", role_name)
-        await assert_manageable_user(conn, UUID(user_id), user)
+        await assert_manageable_user(conn, user_uuid, user)
         role_permissions = get_permissions_for_roles(
             [role_name], {role_name: list(role["permissions"])} if role["permissions"] else None
         )
@@ -1809,12 +1813,12 @@ async def assign_role(
             """INSERT INTO user_roles (user_id, role_id, assigned_by)
                VALUES ($1, $2, $3)
                ON CONFLICT DO NOTHING""",
-            UUID(user_id),
+            user_uuid,
             role["id"],
             UUID(user.id) if user.id != "system" else None
         )
         if assigned == "INSERT 0 1":
-            await revoke_user_sessions(conn, UUID(user_id))
+            await revoke_user_sessions(conn, user_uuid)
         return {"status": "role assigned"}
 
 
@@ -1825,19 +1829,20 @@ async def remove_role(
     user: CurrentUser = Depends(require_user_permission("users:write"))
 ):
     """Remove role from user"""
+    user_uuid = parse_uuid(user_id, "user_id")
     async with db_pool.acquire() as conn, conn.transaction():
         role = await conn.fetchrow("SELECT id FROM roles WHERE name = $1 FOR UPDATE", role_name)
         if not role:
             raise not_found("Role", role_name)
-        await assert_manageable_user(conn, UUID(user_id), user)
+        await assert_manageable_user(conn, user_uuid, user)
         
         removed = await conn.execute(
             "DELETE FROM user_roles WHERE user_id = $1 AND role_id = $2",
-            UUID(user_id),
+            user_uuid,
             role["id"]
         )
         if removed == "DELETE 1":
-            await revoke_user_sessions(conn, UUID(user_id))
+            await revoke_user_sessions(conn, user_uuid)
         return {"status": "role removed"}
 
 
@@ -1871,17 +1876,24 @@ async def create_role(
     user: CurrentUser = Depends(require_user_permission("roles:write"))
 ):
     """Create custom role"""
-    if data.name in ROLE_PERMISSIONS or not all(user.has_permission(p) for p in data.permissions):
+    name = valid_role_name(data.name)
+    # A built-in name is a name conflict, not a permission problem (it said "greater permissions")
+    if name in ROLE_PERMISSIONS:
+        raise HTTPException(status_code=409, detail="A built-in role has this name")
+    if not all(user.has_permission(p) for p in data.permissions):
         raise HTTPException(status_code=403, detail="Cannot create a role with greater permissions")
     async with db_pool.acquire() as conn:
         role = await conn.fetchrow(
             """INSERT INTO roles (name, description, permissions, is_system)
                VALUES ($1, $2, $3, false)
+               ON CONFLICT (name) DO NOTHING
                RETURNING id, name, description, permissions, is_system, created_at""",
-            data.name,
+            name,
             data.description,
             data.permissions
         )
+        if role is None:
+            raise HTTPException(status_code=409, detail="A role with this name exists")
         return {
             "id": str(role["id"]),
             "name": role["name"],
@@ -1898,10 +1910,11 @@ async def delete_role(
     user: CurrentUser = Depends(require_user_permission("roles:write"))
 ):
     """Delete custom role (not system roles)"""
+    role_uuid = parse_uuid(role_id, "role_id")
     async with db_pool.acquire() as conn, conn.transaction():
         role = await conn.fetchrow(
             "SELECT name, permissions, is_system FROM roles WHERE id = $1 FOR UPDATE",
-            UUID(role_id)
+            role_uuid
         )
         if not role:
             raise not_found("Role", role_id)
@@ -1913,8 +1926,8 @@ async def delete_role(
         if not all(user.has_permission(permission) for permission in role_permissions):
             raise HTTPException(status_code=403, detail="Cannot delete a role with greater permissions")
         
-        await revoke_role_sessions(conn, UUID(role_id))
-        await conn.execute("DELETE FROM roles WHERE id = $1", UUID(role_id))
+        await revoke_role_sessions(conn, role_uuid)
+        await conn.execute("DELETE FROM roles WHERE id = $1", role_uuid)
         return {"status": "deleted"}
 
 
@@ -3384,71 +3397,15 @@ async def node_health_monitor_task():
 # =============================================================================
 
 @app.get("/api/v1/agent/version")
-async def get_agent_version():
-    """
-    Returns the latest agent version from GitHub Releases.
-    Agents poll this to check for updates.
-    """
-    import aiohttp
-    
-    cache_key = "agent_version"
-    cache_ttl = 300  # 5 minutes cache
-    
-    # Check cache
-    if cache_key in _cache:
-        cached, timestamp = _cache[cache_key]
-        if time.time() - timestamp < cache_ttl:
-            return cached
-    
-    try:
-        async with aiohttp.ClientSession() as session:
-            url = "https://api.github.com/repos/BenediktSchackenberg/octofleet/releases/latest"
-            headers = {"Accept": "application/vnd.github.v3+json"}
-            
-            async with session.get(url, headers=headers) as resp:
-                if resp.status != 200:
-                    raise HTTPException(status_code=502, detail="Failed to fetch release info")
-                
-                data = await resp.json()
-                
-                version = data["tag_name"].lstrip("v")
-                
-                # Find ZIP asset
-                zip_asset = next((a for a in data["assets"] if a["name"].endswith(".zip")), None)
-                sha_asset = next((a for a in data["assets"] if a["name"].endswith(".sha256")), None)
-                
-                if not zip_asset:
-                    raise HTTPException(status_code=502, detail="No ZIP asset found")
-                
-                # Get SHA256 if available
-                sha256 = None
-                if sha_asset:
-                    async with session.get(sha_asset["browser_download_url"]) as sha_resp:
-                        if sha_resp.status == 200:
-                            sha256 = (await sha_resp.text()).strip()
-                
-                # Keep backward-compatible keys used by existing tests/clients.
-                result = {
-                    "latest": version,
-                    "version": version,
-                    "latestVersion": version,
-                    "downloadUrl": zip_asset["browser_download_url"],
-                    "sha256": sha256,
-                    "releaseDate": data["published_at"],
-                    "releaseNotes": data.get("body", "")[:500]
-                }
-                
-                # Cache result
-                _cache[cache_key] = (result, time.time())
-                
-                return result
-                
-    except aiohttp.ClientError as e:
-        logger.error(f"Failed to fetch GitHub release: {e}")
-        raise HTTPException(status_code=502, detail="Failed to connect to GitHub")
+async def get_agent_version(request: Request):
+    """Newest Windows agent release this server serves, as flat keys.
 
-# Simple cache dict
-_cache: Dict[str, tuple] = {}
+    Kept for older clients and scripts; the agents and the installer use
+    /api/v1/agent/releases/latest, and both answer from the same files in AGENT_RELEASES_DIR
+    (routers/agent_releases.py). 404 when the server has no release. No call to GitHub, so it
+    works on servers without internet and names what this server actually hands out.
+    """
+    return agent_version(request)
 
 
 # =============================================================================
