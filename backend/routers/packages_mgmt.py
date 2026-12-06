@@ -431,56 +431,83 @@ async def create_detection_rule(package_id: uuid.UUID, version_id: uuid.UUID, da
         return {"id": str(row["id"]), "status": "created"}
 
 
+SOURCE_TYPES = ("http", "smb", "local")
+
+
 @router.get("/api/v1/package-sources", dependencies=[Depends(require_permission("packages:read"))])
 async def list_package_sources(db: asyncpg.Pool = Depends(get_db)):
-    """List all package sources"""
+    """List all package sources (by priority, then name). The credentials are never returned: `hasAuth` only.
+
+    The query read a `description` column the table does not have: every call was a 500.
+    """
     async with db.acquire() as conn:
         rows = await conn.fetch("""
-            SELECT id, name, description, source_type, base_url, auth_config,
+            SELECT id, name, source_type, base_url, auth_config IS NOT NULL AS has_auth,
                    is_active, priority, created_at
             FROM package_sources
             ORDER BY priority ASC, name ASC
         """)
-        
+
         sources = [{
             "id": str(row["id"]),
             "name": row["name"],
-            "description": row["description"],
             "sourceType": row["source_type"],
             "baseUrl": row["base_url"],
-            "hasAuth": row["auth_config"] is not None,
+            "hasAuth": row["has_auth"],
             "isActive": row["is_active"],
             "priority": row["priority"],
             "createdAt": row["created_at"].isoformat() if row["created_at"] else None
         } for row in rows]
-        
+
         return {"sources": sources, "count": len(sources)}
 
 
+def _text(data: Dict[str, Any], key: str) -> str:
+    value = data.get(key)
+    if not isinstance(value, str) or not value.strip():
+        raise HTTPException(status_code=400, detail=f"{key} is required (text)")
+    return value.strip()
+
+
 @router.post("/api/v1/package-sources", dependencies=[Depends(require_user_permission("packages:write"))])
-async def create_package_source(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db)):
-    """Create a package source (SMB share, HTTP, etc.)"""
+async def create_package_source(data: Dict[str, Any] = Body(...), db: asyncpg.Pool = Depends(get_db)):
+    """Create a package source: `name`, `baseUrl`, `sourceType` (http, smb or local; default http),
+    `priority` (a number, default 10), `authConfig` (an object, optional). 400 for a missing or wrong field,
+    409 when the name is taken. The insert wrote a `description` column the table does not have, and a wrong
+    field broke on a database constraint: every create was a 500.
+    """
+    name, base_url = _text(data, "name"), _text(data, "baseUrl")
+    source_type = data.get("sourceType", "http")
+    if source_type not in SOURCE_TYPES:
+        raise HTTPException(status_code=400, detail="sourceType must be http, smb or local")
+    priority = data.get("priority", 10)
+    if isinstance(priority, bool) or not isinstance(priority, int) or not -1000000 <= priority <= 1000000:
+        raise HTTPException(status_code=400, detail="priority must be a whole number")
+    auth_config = data.get("authConfig")
+    if auth_config is not None and not isinstance(auth_config, dict):
+        raise HTTPException(status_code=400, detail="authConfig must be an object")
     async with db.acquire() as conn:
-        row = await conn.fetchrow("""
-            INSERT INTO package_sources (name, description, source_type, base_url, auth_config, priority)
-            VALUES ($1, $2, $3, $4, $5, $6)
-            RETURNING id
-        """,
-            data.get("name"),
-            data.get("description"),
-            data.get("sourceType", "http"),
-            data.get("baseUrl"),
-            json.dumps(data.get("authConfig")) if data.get("authConfig") else None,
-            data.get("priority", 10)
-        )
+        try:
+            row = await conn.fetchrow("""
+                INSERT INTO package_sources (name, source_type, base_url, auth_config, requires_auth, priority)
+                VALUES ($1, $2, $3, $4::jsonb, $5, $6)
+                RETURNING id
+            """, name, source_type, base_url, json.dumps(auth_config) if auth_config else None,
+                bool(auth_config), priority)
+        except asyncpg.UniqueViolationError:
+            raise HTTPException(status_code=409, detail=f"A package source named {name!r} exists already")
         return {"id": str(row["id"]), "status": "created"}
 
 
 @router.delete("/api/v1/package-sources/{source_id}", dependencies=[Depends(require_user_permission("packages:write"))])
 async def delete_package_source(source_id: str, db: asyncpg.Pool = Depends(get_db)):
-    """Delete a package source"""
+    """Delete a package source; 404 for an unknown one or an ID that is not a UUID (was a 500)."""
+    try:
+        source_uuid = uuid.UUID(source_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Source not found")
     async with db.acquire() as conn:
-        row = await conn.fetchrow("DELETE FROM package_sources WHERE id = $1 RETURNING name", source_id)
+        row = await conn.fetchrow("DELETE FROM package_sources WHERE id = $1 RETURNING name", source_uuid)
         if not row:
             raise HTTPException(status_code=404, detail="Source not found")
         return {"status": "deleted", "name": row["name"]}
