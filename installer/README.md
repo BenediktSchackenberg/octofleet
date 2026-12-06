@@ -79,21 +79,21 @@ On an installed machine: `HKLM\SOFTWARE\Octofleet\Agent\ProductCode`.
   - Uninstall: `msiexec /x {product code} /qn`
   - Install behavior: *System*; return codes: Intune's defaults (0, 1707, 3010, 1641, 1618)
   - Detection rule: *MSI*, the product code, optionally *MSI product version check* ≥ the version
-  - For an upgrade, add the new version as a new app that **supersedes** the old one (without "uninstall previous version": the MSI upgrades itself and keeps the config).
+  - For an upgrade, add the new version as a new app that **supersedes** the old one (without "uninstall previous version": the MSI upgrades itself and keeps the config; with it, the old version's uninstall deletes `C:\ProgramData\Octofleet` and the new version needs `SERVER_URL` and `API_KEY`).
 
 ### Configuration Manager (ConfigMgr / SCCM)
 
 - Create an **Application** with a *Windows Installer (\*.msi file)* deployment type; ConfigMgr reads the product code and creates the detection method.
 - Installation program: `msiexec /i "OctofleetAgent-v0.9.4.msi" SERVER_URL=https://octofleet.example.com API_KEY=<agent key> /qn /l*v "%windir%\Temp\octofleet-install.log"`
 - Uninstall program: `msiexec /x {product code} /qn`; installation behavior *Install for system*.
-- New versions: a new application that supersedes the previous one (not uninstalling it).
+- New versions: a new application that supersedes the previous one (not uninstalling it: an uninstall deletes the configuration, unless its command line has `KEEP_CONFIG=1`).
 
 ### Group Policy (assigned software)
 
 1. Copy the MSI to a share that the computer accounts can read (`Domain Computers`: read).
 2. GPO → *Computer Configuration → Policies → Software Settings → Software installation → New → Package*, the UNC path, *Advanced*.
 3. GPO software installation cannot pass properties on a command line: on the *Modifications* tab add a **transform** (`.mst`) that sets `SERVER_URL` and `API_KEY` in the Property table. Create it with Orca (Windows SDK: open the MSI, *Transform → New Transform*, add the two properties, *Transform → Generate Transform*) or any MSI editor. The transform holds the agent key: keep it on a share only computers and admins can read.
-4. For an upgrade, add the new MSI as a package in the same GPO, *Upgrades* tab → *Add* the old package, "Package can upgrade over the existing package". The config is kept, so the new package needs the transform only for new machines.
+4. For an upgrade, add the new MSI as a package in the same GPO, *Upgrades* tab → *Add* the old package, "Package can upgrade over the existing package" (not "Uninstall the existing package, then install", which deletes the configuration). The config is kept, so the new package needs the transform only for new machines.
 
 ## Building the MSI
 
