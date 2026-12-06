@@ -112,6 +112,38 @@ def test_hotfix_title_from_another_node_and_history_category_from_the_catalog():
     assert by_title["Microsoft Edge-Stable Channel Version 156 Update"]["category"] is None
 
 
+
+def test_history_category_of_a_feature_update_listed_by_its_kb():
+    """A feature update has no KB in its title, so its history entry has none; the agent lists it by the KB
+    Windows Update gives for it (KBArticleIDs). The history entry still gets the catalog's category, by the
+    catalog entry with the same title."""
+    tag = uuid.uuid4().hex[:8]
+    node = f"hotfix-feature-{tag}"
+    kb = f"KB8{int(tag, 16) % 10**6:06d}"
+    title = f"Windows 11, version 26H2 build {tag}"
+    feature_id = f"{tag}-7db0-4222-8333-944455556666"
+    r = requests.post(f"{API_URL}/api/v1/inventory/hotfixes", headers=HEADERS, timeout=30, json={
+        "hostname": node, "nodeId": node, "hotfixes": [],
+        "updateHistory": [{"updateId": f"{feature_id}@1", "title": title,
+                           "installedOn": "2026-12-06T12:00:00Z", "operation": "Installation", "resultCode": "Succeeded"},
+                          {"updateId": f"other-{tag}", "title": f"Some other update {tag}",
+                           "installedOn": "2026-12-05T12:00:00Z", "operation": "Installation", "resultCode": "Succeeded"}],
+    })
+    assert r.status_code == 200, r.text
+    r = requests.post(f"{API_URL}/api/v1/patches/scan-results", headers=HEADERS, timeout=30, json={
+        "node_id": node, "scan": {"status": "succeeded", "source": "windows_update", "result_code": 2},
+        "patches": [{"kb_id": kb, "title": title, "category": "feature", "update_id": feature_id}],
+    })
+    assert r.status_code == 200, r.text
+
+    r = requests.get(f"{API_URL}/api/v1/inventory/hotfixes/{node}", headers=user_headers(), timeout=10)
+    assert r.status_code == 200, r.text
+    by_title = {e["title"]: e for e in r.json()["data"]["updateHistory"]}
+    assert by_title[title]["kbId"] is None
+    assert by_title[title]["category"] == "feature"
+    assert by_title[f"Some other update {tag}"]["category"] is None
+
+
 def test_hotfix_name_and_kind_from_the_servicing_package():
     """The agent (0.9.52+) sends the name and kind of a KB's servicing package: a servicing stack update or an
     enablement package gets its name; the node's own history title still wins; an unknown kind is dropped."""
