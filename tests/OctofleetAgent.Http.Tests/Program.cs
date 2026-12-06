@@ -128,6 +128,93 @@ Assert(problems.Delay(poll, TimeSpan.FromSeconds(30)) == TimeSpan.FromSeconds(30
     Assert(!json.Contains("\\u0000") && json.Contains("badname.exe") && json.Contains("\"ab\"") && json.Contains("\"x\""), "NUL characters are stripped before serialising");
 }
 
+// Update search upload (PatchScanner): the agent stopping is no error and not retried; a timeout is
+// a warning and is tried again
+{
+    var noWait = new List<TimeSpan>();
+    Task NoDelay(TimeSpan t, CancellationToken c) { noWait.Add(t); c.ThrowIfCancellationRequested(); return Task.CompletedTask; }
+    var retries = new[] { TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(15) };
+
+    // The service stops while the POST is under way: a real HttpClient whose request waits for the server
+    using (var stopping = new CancellationTokenSource())
+    {
+        var stopLog = new ListLogger();
+        var sends = 0;
+        using var client = new HttpClient(new StubHandler(async (_, c) => { await Task.Delay(Timeout.Infinite, c); return new HttpResponseMessage(HttpStatusCode.OK); }))
+            { Timeout = TimeSpan.FromMinutes(5) };
+        var upload = ScanResultUpload.SendAsync(c => { sends++; return client.SendAsync(new HttpRequestMessage(HttpMethod.Post, "http://server/api/v1/patches/scan-results"), c); },
+            stopLog, stopping.Token, retries, NoDelay);
+        var started = DateTime.UtcNow;
+        stopping.CancelAfter(50);
+        var result = await upload;
+        Assert(result == ScanUploadResult.Interrupted, "stop during the upload: interrupted");
+        Assert(DateTime.UtcNow - started < TimeSpan.FromSeconds(5), "the stop is not delayed");
+        Assert(sends == 1 && noWait.Count == 0, "not retried");
+        Assert(stopLog.Lines.Count == 1 && stopLog.Lines[0] == "Information: Scan upload interrupted by shutdown; the next scan reports again (2 minutes after the agent starts)",
+            "one information line, no error: " + string.Join(" | ", stopLog.Lines));
+    }
+
+    // A real timeout (HttpClient.Timeout, the agent keeps running): a warning, then tried again and sent
+    {
+        var timeoutLog = new ListLogger();
+        var calls = 0;
+        using var client = new HttpClient(new StubHandler(async (_, c) =>
+        {
+            if (++calls == 1) await Task.Delay(Timeout.Infinite, c);
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        })) { Timeout = TimeSpan.FromMilliseconds(100) };
+        noWait.Clear();
+        var result = await ScanResultUpload.SendAsync(c => client.SendAsync(new HttpRequestMessage(HttpMethod.Post, "http://server/x"), c),
+            timeoutLog, CancellationToken.None, retries, NoDelay);
+        Assert(result == ScanUploadResult.Sent && calls == 2, "timeout: tried again and sent");
+        Assert(noWait.SequenceEqual(new[] { TimeSpan.FromMinutes(1) }), "after 1 minute");
+        Assert(timeoutLog.Lines.Count == 1 && timeoutLog.Lines[0].StartsWith("Warning: Reporting the update search failed:")
+            && timeoutLog.Lines[0].Contains("trying again in 1 min (attempt 1 of 4)"), "one warning, no error: " + string.Join(" | ", timeoutLog.Lines));
+    }
+
+    // The server stays away: 1 + 3 attempts (1, 5, 15 min apart), then given up with a warning
+    {
+        var downLog = new ListLogger();
+        var calls = 0;
+        noWait.Clear();
+        var result = await ScanResultUpload.SendAsync(c => { calls++; throw new HttpRequestException("refused", new System.Net.Sockets.SocketException(10061)); },
+            downLog, CancellationToken.None, retries, NoDelay);
+        Assert(result == ScanUploadResult.Failed && calls == 4 && noWait.SequenceEqual(retries), "unreachable: 4 attempts, then failed");
+        Assert(downLog.Lines.Count == 4 && downLog.Lines.All(l => l.StartsWith("Warning: ")) && downLog.Lines[3].Contains("gave up after 4 attempts"),
+            "warnings only");
+    }
+
+    // 503 is tried again, 400 is not
+    {
+        var codes = new Queue<HttpStatusCode>(new[] { HttpStatusCode.ServiceUnavailable, HttpStatusCode.BadRequest });
+        var codeLog = new ListLogger();
+        noWait.Clear();
+        var result = await ScanResultUpload.SendAsync(c => Task.FromResult(new HttpResponseMessage(codes.Dequeue()) { Content = new StringContent("no") }),
+            codeLog, CancellationToken.None, retries, NoDelay);
+        Assert(result == ScanUploadResult.Rejected && codes.Count == 0 && noWait.Count == 1, "503 retried, 400 refused without a retry");
+        Assert(codeLog.Lines.Last() == "Warning: Failed to report patches: BadRequest - no", "the refusal with the server's answer");
+    }
+
+    // The agent stops while it waits for the next attempt: interrupted at once
+    using (var stopping = new CancellationTokenSource())
+    {
+        var waitLog = new ListLogger();
+        var result = await ScanResultUpload.SendAsync(c => throw new TaskCanceledException("HttpClient.Timeout"),
+            waitLog, stopping.Token, retries, (t, c) => { stopping.Cancel(); return Task.Delay(t, c); });
+        Assert(result == ScanUploadResult.Interrupted && waitLog.Lines.Last().StartsWith("Information: Scan upload interrupted by shutdown"),
+            "stop during the wait: interrupted, no error");
+    }
+
+    // No retries (on-demand scan job): one attempt, then failed
+    {
+        var onceLog = new ListLogger();
+        var calls = 0;
+        var result = await ScanResultUpload.SendAsync(c => { calls++; throw new TaskCanceledException("HttpClient.Timeout"); },
+            onceLog, CancellationToken.None, Array.Empty<TimeSpan>(), NoDelay);
+        Assert(result == ScanUploadResult.Failed && calls == 1, "without retry delays: one attempt");
+    }
+}
+
 Console.WriteLine("Connection handling tests passed");
 
 static void Assert(bool condition, string message)
@@ -143,4 +230,12 @@ sealed class ListLogger : ILogger
     public bool IsEnabled(LogLevel logLevel) => true;
     public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         => Lines.Add($"{logLevel}: {formatter(state, exception)}");
+}
+
+sealed class StubHandler : HttpMessageHandler
+{
+    private readonly Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> _answer;
+    public StubHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> answer) => _answer = answer;
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        => _answer(request, cancellationToken);
 }

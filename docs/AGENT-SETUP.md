@@ -111,7 +111,7 @@ Like the ConfigMgr client, the agent writes **one log per component** to `C:\Win
 | `Agent.log` | start and stop, configuration, registration, connection to the server – **and every warning and error of all components**: look here first |
 | `Inventory.log` | inventory collection (per section on debug) and push: size, HTTP status, duration, the server's answer when it rejects a push |
 | `Jobs.log` | job polling and results, deployments, packages (download, detection, install exit codes) |
-| `Updates.log` | Windows Update search and installation (also when started by a job): result codes, HRESULTs, reboot |
+| `Updates.log` | Windows Update search and installation (also when started by a job): result codes, HRESULTs, reboot. The upload of the search result: a service stop (self-update, restart, shutdown) during it is one information line, *Scan upload interrupted by shutdown; the next scan reports again* - the search 2 minutes after the start reports the list; a timeout, an unreachable server or a 5xx answer is a warning and is tried again after 1, 5 and 15 minutes |
 | `Remediation.log` | remediation jobs, service reconciliation |
 | `Security.log` | security sensors (file audit, posture, processes, network, registry, logons, services) |
 | `Events.log` | event log push |
