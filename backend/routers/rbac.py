@@ -151,7 +151,10 @@ async def update_role(
             raise HTTPException(409, "A role with this name exists")
         if data.permissions is not None or data.name is not None:
             await revoke_role_sessions(conn, role_uuid)
-        await conn.execute(f"UPDATE roles SET {', '.join(updates)} WHERE id = $1", *params)
+        try:
+            await conn.execute(f"UPDATE roles SET {', '.join(updates)} WHERE id = $1", *params)
+        except asyncpg.UniqueViolationError:
+            raise HTTPException(409, "A role with this name exists")
         await log_audit(conn, UUID(user.id) if user.id != "system" else None,
                         "role.updated", "role", role_id,
                         {"changes": data.dict(exclude_none=True)},

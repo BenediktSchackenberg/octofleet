@@ -33,9 +33,7 @@ npm run dev
 ### Windows Agent (C#/.NET 8)
 
 ```bash
-cd OctofleetAgent.Service
-dotnet build
-dotnet run
+dotnet build src/OctofleetAgent.Service/OctofleetAgent.Service.csproj -p:EnableWindowsTargeting=true
 ```
 
 ## 📁 Project Structure
@@ -44,8 +42,7 @@ dotnet run
 octofleet/
 ├── backend/           # FastAPI REST API
 ├── frontend/          # Next.js Web UI
-├── OctofleetAgent.Service/    # Windows Service (C#)
-├── OctofleetAgent/    # Windows WPF App (C#)
+├── src/                 # Windows service and screen helper (C#)
 ├── linux-agent/       # Bash agent for Linux
 ├── installer/         # WiX installer & scripts
 ├── tests/             # E2E and API tests
@@ -77,12 +74,13 @@ The UI is available in English, German and Spanish.
 
 ## 🔀 Pull Request Process
 
-1. Create a branch: `git checkout -b feature/my-feature`
-2. Make your changes
-3. Test locally. A new Linux agent test (`tests/linux-agent/*.test.sh`) or Windows agent test project (`tests/OctofleetAgent.*.Tests`) needs its step in `.github/workflows/linux-agent-tests.yml` or `windows-tests.yml` - both workflows fail when a test file is not run by them.
-4. Commit with a descriptive message: `feat: Add awesome feature`
-5. Push and open a PR
-6. Wait for review (usually < 24h)
+1. Start from the current `main` and keep one independently reviewable change in each PR. If several PRs form one feature, link them and say which order they need. Combine tiny follow-up fixes with the feature branch when they cannot stand alone.
+2. Test the changed behavior before requesting review. A new Linux agent test (`tests/linux-agent/*.test.sh`) or Windows agent test project (`tests/OctofleetAgent.*.Tests`) needs a step in `.github/workflows/linux-agent-tests.yml` or `windows-tests.yml`.
+3. Use the PR template. Give the exact test commands and results, including skipped or failed checks. For Windows service, MSI, update, and security changes, describe the real-node or VM scenario and result. If GitHub Actions did not start, say so; a red check with no steps is not a test result.
+4. Open a draft while work or self-review is still in progress. Mark it ready when its dependencies, tests, and rollout impact are clear. Rebase or merge `main` after related PRs land.
+5. Put a short release-note line in the PR description. Maintainers collect these in `CHANGELOG.md` when preparing a release, so several parallel PRs do not all edit the same first lines of that file.
+
+Maintainers review related PRs as a batch when several arrive together. The integration branch retains the original commits and receives any conflict fixes; the combined result gets its own build and focused tests before it reaches `main`. A PR that changes production behavior can wait for that batch even when its own diff looks sound.
 
 ### Commit Message Format
 

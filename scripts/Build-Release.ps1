@@ -130,7 +130,9 @@ if ($Msi) {
     $msiProject = "$PSScriptRoot\..\installer\OctofleetAgent.Installer.wixproj"
     $msiBuildPath = Join-Path $OutputPath ("msi-" + [guid]::NewGuid().ToString('N'))
     $agentFiles = (Resolve-Path -LiteralPath $publishPath).Path
-    dotnet build $msiProject -c Release "-p:Version=$Version" "-p:AgentPublishDir=$agentFiles\" -o $msiBuildPath
+    # The project adds the trailing separator. Ending this native argument with a backslash escapes
+    # PowerShell's closing quote on Windows and breaks paths containing spaces.
+    dotnet build $msiProject -c Release "-p:Version=$Version" "-p:AgentPublishDir=$agentFiles" -o $msiBuildPath
     if ($LASTEXITCODE -ne 0) {
         throw "MSI build failed"
     }

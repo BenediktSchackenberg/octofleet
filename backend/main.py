@@ -1883,16 +1883,17 @@ async def create_role(
     if not all(user.has_permission(p) for p in data.permissions):
         raise HTTPException(status_code=403, detail="Cannot create a role with greater permissions")
     async with db_pool.acquire() as conn:
-        if await conn.fetchval("SELECT 1 FROM roles WHERE name = $1", name):
-            raise HTTPException(status_code=409, detail="A role with this name exists")
         role = await conn.fetchrow(
             """INSERT INTO roles (name, description, permissions, is_system)
                VALUES ($1, $2, $3, false)
+               ON CONFLICT (name) DO NOTHING
                RETURNING id, name, description, permissions, is_system, created_at""",
             name,
             data.description,
             data.permissions
         )
+        if role is None:
+            raise HTTPException(status_code=409, detail="A role with this name exists")
         return {
             "id": str(role["id"]),
             "name": role["name"],

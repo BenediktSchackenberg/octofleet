@@ -5,7 +5,6 @@ release (v0.9.5) or a server without internet made it answer 502. It now reads A
 through the same helper as /api/v1/agent/releases/latest, so both name the same release.
 """
 import os
-import socket
 import tempfile
 import unittest
 from pathlib import Path
@@ -36,11 +35,9 @@ class AgentVersionTests(unittest.TestCase):
         self.dir = Path(self.tmp.name)
         patches = [
             mock.patch.object(agent_releases, "AGENT_RELEASES_DIR", self.dir),
-            # Anything that tries to reach GitHub fails the test, on any code path.
+            # The old implementation used aiohttp to reach GitHub. Block it without patching
+            # socket globally: TestClient's Windows event loop needs a local socketpair.
             mock.patch.object(aiohttp, "ClientSession", side_effect=_refuse),
-            mock.patch.object(socket.socket, "connect", _refuse),
-            mock.patch.object(socket, "create_connection", _refuse),
-            mock.patch.object(socket, "getaddrinfo", _refuse),
         ]
         for patch in patches:
             patch.start()
