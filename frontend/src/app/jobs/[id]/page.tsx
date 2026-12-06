@@ -5,6 +5,7 @@ import { useAuth } from "@/lib/auth-context";
 import { parsePatchResult, patchResultSentence } from "@/lib/patch-result";
 
 import { Fragment, useCallback, useEffect, useState } from "react";
+import { toast } from "sonner";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, Info, ListChecks, RotateCcw, Square, Trash2 } from "lucide-react";
@@ -229,7 +230,18 @@ export default function JobDetailPage() {
     if (!confirm(cancel ? t("jobsPage.detail.confirmCancel") : t("jobsPage.detail.confirmDelete"))) return;
     setBusy("delete");
     try {
-      await apiClient.delete(`/jobs/${jobId}`);
+      const result = await apiClient.delete<{ status: string; instancesCancelled?: number; cancelledWhileRunning?: number }>(`/jobs/${jobId}`);
+      if (result?.status === "cancelled") {
+        const count = result.instancesCancelled ?? 0;
+        const running = result.cancelledWhileRunning ?? 0;
+        // a run the agent has started is only marked: it may still finish, and its result then replaces the state
+        if (running > 0) {
+          toast.success(t("jobsPage.detail.cancelledRunning", { count, running }),
+            { description: t("jobsPage.detail.cancelledRunningHint"), duration: 10000 });
+        } else {
+          toast.success(t("jobsPage.detail.cancelled", { count }));
+        }
+      }
       if (cancel) await fetchJob(); else router.push("/jobs");
     } finally {
       setBusy(null);
@@ -348,6 +360,8 @@ export default function JobDetailPage() {
                     {job.runs.map((run) => {
                       const open = expanded === run.id;
                       const reason = run.status === "failed" ? failureReason(run) : null;
+                      // a run cancelled while it ran: the server's note (the agent may still send a result)
+                      const note = run.status === "cancelled" ? run.errorMessage?.trim() || null : null;
                       return (
                         <Fragment key={run.id}>
                           <TableRow className="cursor-pointer" onClick={() => setExpanded(open ? null : run.id)} aria-expanded={open}>
@@ -383,6 +397,13 @@ export default function JobDetailPage() {
                               </TableCell>
                             </TableRow>
                           )}
+                          {note && !open && (
+                            <TableRow className="hover:bg-transparent">
+                              <TableCell colSpan={7} className="pt-0">
+                                <p className="pl-5 text-xs whitespace-normal text-muted-foreground">{note}</p>
+                              </TableCell>
+                            </TableRow>
+                          )}
                           {open && (
                             <TableRow className="hover:bg-transparent">
                               <TableCell colSpan={7} className="space-y-3 pb-4 pl-7 whitespace-normal">
@@ -393,7 +414,8 @@ export default function JobDetailPage() {
                                     run.completedAt ? t("jobDetail.finishedAt", { time: formatDateTime(run.completedAt) }) : null,
                                   ].filter(Boolean).join(" · ")}
                                 </p>
-                                {run.errorMessage && (
+                                {note && <p className="text-sm text-muted-foreground">{note}</p>}
+                                {run.errorMessage && !note && (
                                   <div>
                                     <h4 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">{t("jobDetail.errorMessage")}</h4>
                                     <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded-md bg-muted/40 p-3 font-mono text-xs text-red-500">{run.errorMessage}</pre>

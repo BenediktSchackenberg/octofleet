@@ -14,6 +14,7 @@ import agent_wait
 import alert_notify
 import job_failures
 import job_results
+import job_upkeep
 import patch_approval
 from auth import CurrentUser, require_permission, require_user_permission
 from dependencies import get_db, log_audit, not_found, sanitize_for_postgres, verify_api_key
@@ -526,29 +527,51 @@ async def create_job(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db),
                             {"job_id": str(job_uuid), "count": len(approved_for_node), "updates": approved_for_node[:200]})
         return {"id": str(job_uuid), "status": "created", "instances": len(node_ids)}
 
+CANCELLED_WHILE_RUNNING = ("Cancelled while running. The server cannot stop the agent; if it still sends a result, "
+                           "that result replaces this state.")
+
+
 @router.delete("/jobs/{job_id}")
 async def cancel_or_delete_job(job_id: str, db: asyncpg.Pool = Depends(get_db),
                                _user: CurrentUser = Depends(require_user_permission("jobs:cancel"))):
     """Cancel a job that still has open instances; delete a finished job with its instances.
 
-    jobs has no status column - a job's state comes from its instances. Pending and queued
-    instances are cancelled; running ones cannot be stopped from here and keep the job.
+    jobs has no status column - a job's state comes from its instances. Pending, queued and running
+    instances are cancelled. The server cannot stop a run the agent has started: a running instance is
+    marked cancelled with a note (and a job log line), and a result the agent still sends replaces it.
+    `instancesCancelled` counts all cancelled instances, `cancelledWhileRunning` the running ones among them.
     """
+    try:
+        job_uuid = uuid.UUID(job_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Job not found")
     async with db.acquire() as conn:
         async with conn.transaction():
-            if not await conn.fetchval("SELECT 1 FROM jobs WHERE id::text = $1", job_id):
+            if not await conn.fetchval("SELECT 1 FROM jobs WHERE id = $1", job_uuid):
                 raise HTTPException(status_code=404, detail="Job not found")
-            cancelled = await conn.fetch("""
-                UPDATE job_instances SET status = 'cancelled', updated_at = NOW()
-                WHERE job_id::text = $1 AND status IN ('pending', 'queued')
-                RETURNING id
-            """, job_id)
-            running = await conn.fetchval(
-                "SELECT COUNT(*) FROM job_instances WHERE job_id::text = $1 AND status = 'running'", job_id)
-            if cancelled or running:
-                return {"status": "cancelled", "instancesCancelled": len(cancelled), "instancesRunning": running}
-            await conn.execute("DELETE FROM job_instances WHERE job_id::text = $1", job_id)
-            await conn.execute("DELETE FROM jobs WHERE id::text = $1", job_id)
+            counts = await conn.fetchrow("""
+                WITH open AS (
+                    SELECT id, status FROM job_instances
+                    WHERE job_id = $1 AND status IN ('pending', 'queued', 'running')
+                    FOR UPDATE),
+                cancelled AS (
+                    UPDATE job_instances ji SET status = 'cancelled', updated_at = NOW(),
+                           completed_at = CASE WHEN open.status = 'running' THEN NOW() ELSE ji.completed_at END,
+                           error_message = CASE WHEN open.status = 'running' THEN $2 ELSE ji.error_message END
+                    FROM open WHERE ji.id = open.id
+                    RETURNING ji.id, open.status AS was),
+                logged AS (
+                    INSERT INTO job_logs (instance_id, level, message)
+                    SELECT id, 'warn', $2 FROM cancelled WHERE was = 'running')
+                SELECT count(*) AS cancelled, count(*) FILTER (WHERE was = 'running') AS while_running FROM cancelled
+            """, job_uuid, CANCELLED_WHILE_RUNNING)
+            if counts["cancelled"]:
+                logger.info("Job %s cancelled: %d instance(s), %d of them while running", job_id,
+                            counts["cancelled"], counts["while_running"])
+                return {"status": "cancelled", "instancesCancelled": counts["cancelled"],
+                        "cancelledWhileRunning": counts["while_running"]}
+            await conn.execute("DELETE FROM job_instances WHERE job_id = $1", job_uuid)
+            await conn.execute("DELETE FROM jobs WHERE id = $1", job_uuid)
             return {"status": "deleted"}
 
 # --- Agent Endpoints ---
@@ -580,13 +603,16 @@ async def submit_job_result(instance_id: str, data: Dict[str, Any], db: asyncpg.
     duration_ms = data.get("durationMs") if isinstance(data.get("durationMs"), int) else None
 
     async with db.acquire() as conn:
+        # the state before: a result for a run that was cancelled or failed by the timeout still wins, but the
+        # history says so
         row = await conn.fetchrow("""
-            UPDATE job_instances
+            UPDATE job_instances ji
             SET status = $1, completed_at = NOW(), updated_at = NOW(), exit_code = $2, stdout = $3, stderr = $4,
                 error_message = $5,
-                duration_ms = COALESCE($6::int, (EXTRACT(EPOCH FROM NOW() - started_at) * 1000)::int)
-            WHERE id = $7::uuid
-            RETURNING job_id, node_id
+                duration_ms = COALESCE($6::int, (EXTRACT(EPOCH FROM NOW() - ji.started_at) * 1000)::int)
+            FROM (SELECT id, status, error_message FROM job_instances WHERE id = $7::uuid FOR UPDATE) before
+            WHERE ji.id = before.id
+            RETURNING ji.job_id, ji.node_id, before.status AS was, before.error_message AS was_error
         """, status, exit_code, stdout, stderr, error_message, duration_ms, instance_id)
         if not row:
             logger.warning("Result for unknown job instance %s", instance_id)
@@ -596,6 +622,11 @@ async def submit_job_result(instance_id: str, data: Dict[str, Any], db: asyncpg.
         (logger.info if success else logger.warning)(
             "Job instance %s on node %s: %s, exit code %s%s", instance_id, row["node_id"], status, exit_code,
             f", {duration_ms} ms" if duration_ms is not None else "")
+        late = late_result_note(row["was"], row["was_error"])
+        if late:
+            logger.info("Job instance %s: %s", instance_id, late)
+            await conn.execute("INSERT INTO job_logs (instance_id, level, message) VALUES ($1::uuid, 'warn', $2)",
+                               instance_id, late)
         await conn.execute("INSERT INTO job_logs (instance_id, level, message) VALUES ($1::uuid, $2, $3)",
                            instance_id, "info" if success else "error", f"Job completed: exit_code={exit_code}")
         job = await conn.fetchrow("SELECT name, command_type, command_data FROM jobs WHERE id = $1", row["job_id"])
@@ -614,6 +645,15 @@ async def submit_job_result(instance_id: str, data: Dict[str, Any], db: asyncpg.
                               error_message or (stderr or "")[:500] or "Unknown error")
 
     return {"status": status, "instanceId": instance_id}
+
+
+def late_result_note(was: Optional[str], was_error: Optional[str]) -> Optional[str]:
+    """The job log line for a result that arrives after the run was cancelled or failed by the timeout."""
+    if was == "cancelled":
+        return "Result arrived after the run was cancelled; it replaces the cancelled state"
+    if was == "failed" and was_error == job_upkeep.TIMED_OUT_MESSAGE:
+        return "Result arrived after the run was failed for its timeout; it replaces that state"
+    return None
 
 
 # Alerts run in the background: a slow webhook must not hold up the agent's request

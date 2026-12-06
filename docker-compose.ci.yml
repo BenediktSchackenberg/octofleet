@@ -31,6 +31,9 @@ services:
       API_KEY: ci-test-api-key
       INVENTORY_API_KEY: ci-test-api-key
       NODE_REMOVAL_PROCESS_INTERVAL: "2"
+      # job runs without a result: checked every 2 s, failed 2 s after their limit (default 60 s / 10 min)
+      JOB_UPKEEP_INTERVAL: "2"
+      JOB_RUN_MARGIN_SECONDS: "2"
       # no downloads from Microsoft's Security Update Guide (tests import their own document)
       MSRC_SYNC: "off"
       CORS_ORIGINS: http://localhost:3000,http://127.0.0.1:3000

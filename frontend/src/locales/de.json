@@ -2486,7 +2486,10 @@
     },
     "detail": {
       "cancel": "Job abbrechen",
-      "confirmCancel": "Diesen Job abbrechen?",
+      "confirmCancel": "Diesen Job abbrechen? Nicht gestartete Läufe werden abgebrochen. Laufende werden als abgebrochen markiert, der Server kann sie aber nicht stoppen: Der Agent kann sie noch beenden, sein Ergebnis ersetzt dann den Abbruch.",
+      "cancelled": "Job abgebrochen: {count} Lauf/Läufe",
+      "cancelledRunning": "Job abgebrochen: {count} Lauf/Läufe, davon {running} während der Ausführung",
+      "cancelledRunningHint": "Der Agent kann einen laufenden Lauf noch beenden; sein Ergebnis ersetzt dann den Abbruch.",
       "delete": "Löschen",
       "confirmDelete": "Diesen Job endgültig löschen?",
       "retry": "Wiederholen",

@@ -64,7 +64,9 @@ curl -H "Authorization: Bearer your-jwt-token" http://localhost:8080/api/v1/node
 | POST | `/api/v1/jobs` | Create new job |
 | GET | `/api/v1/jobs/{job_id}` | Get job details |
 | GET | `/api/v1/jobs/pending/{node_id}` | Get pending jobs for node (agent key, `jobs:poll`) |
-| POST | `/api/v1/jobs/instances/{id}/result` | Submit job result (agent) |
+| DELETE | `/api/v1/jobs/{job_id}` | Cancel a job with open runs (pending, queued and running - a running run is only marked; the agent may still finish it), else delete it |
+| POST | `/api/v1/jobs/instances/{id}/start` | Agent starts a run (a cancelled run stays cancelled) |
+| POST | `/api/v1/jobs/instances/{id}/result` | Submit job result (agent) | - a result replaces a cancelled or timed-out state |
 
 ### Packages (12 endpoints)
 | Method | Endpoint | Description |

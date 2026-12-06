@@ -2486,7 +2486,10 @@
     },
     "detail": {
       "cancel": "Cancel job",
-      "confirmCancel": "Cancel this job?",
+      "confirmCancel": "Cancel this job? Runs that have not started are cancelled. Running runs are marked cancelled, but the server cannot stop them: the agent may still finish them, and its result then replaces the cancelled state.",
+      "cancelled": "Job cancelled: {count} run(s)",
+      "cancelledRunning": "Job cancelled: {count} run(s), {running} of them while running",
+      "cancelledRunningHint": "The agent may still finish a running run; its result then replaces the cancelled state.",
       "delete": "Delete",
       "confirmDelete": "Delete this job permanently?",
       "retry": "Retry",
