@@ -1,6 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
+using System.Management;
+using System.ServiceProcess;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text;
@@ -141,6 +145,104 @@ namespace OctofleetAgent.Installer.CustomActions
             {
                 return full + " not fully deleted: " + ex.Message;
             }
+        }
+
+        public const string AgentServiceName = "OctofleetNodeAgent";
+        public const string AgentProcessName = "OctofleetAgent.Service";
+
+        /// <summary>
+        /// Rollback only, as SYSTEM, scheduled right after StartServices: when an install or upgrade fails after
+        /// the new agent was started, stops it before the rest of the rollback runs. The service starts with
+        /// Wait="no", so Windows Installer's own rollback stop does not wait either: the rollback of
+        /// InstallServices then tried to delete the still running service (a 4-minute hang, Info 1922) and
+        /// the new agent's process kept running. Stops the service, waits for its process to end, and ends
+        /// the process if it is still running after the wait. Never fails the rollback; every step is logged.
+        /// </summary>
+        [CustomAction]
+        public static ActionResult StopAgentOnRollback(Session session)
+        {
+            foreach (var line in StopAgent(StopWait, KillWait))
+                session.Log("StopAgentOnRollback: " + line);
+            return ActionResult.Success;
+        }
+
+        public static readonly TimeSpan StopWait = TimeSpan.FromSeconds(60);
+        public static readonly TimeSpan KillWait = TimeSpan.FromSeconds(30);
+
+        /// <summary>What StopAgent does with the service in this state (testable without a service).</summary>
+        public enum StopStep { Nothing, Stop, Kill }
+
+        /// <summary>
+        /// Stop: the service takes a stop control (running or paused). Kill: its process runs but cannot take one
+        /// (start pending - the new exe's first start can take long - or stop pending already). Nothing: no
+        /// process. Only a process of the agent's own exe is ever ended.
+        /// </summary>
+        public static StopStep Plan(ServiceControllerStatus? status, int processId, string processName)
+        {
+            if (status == null || processId <= 0 || !string.Equals(processName, AgentProcessName, StringComparison.OrdinalIgnoreCase))
+                return StopStep.Nothing;
+            return status == ServiceControllerStatus.Running || status == ServiceControllerStatus.Paused
+                ? StopStep.Stop
+                : StopStep.Kill;
+        }
+
+        private static List<string> StopAgent(TimeSpan stopWait, TimeSpan killWait)
+        {
+            var log = new List<string>();
+            try
+            {
+                ServiceControllerStatus? status = null;
+                using (var service = new ServiceController(AgentServiceName))
+                {
+                    try { status = service.Status; }
+                    catch (InvalidOperationException) { log.Add("service " + AgentServiceName + " is not installed"); return log; }
+
+                    var pid = ServiceProcessId();
+                    Process process = null;
+                    try { if (pid > 0) process = Process.GetProcessById(pid); }
+                    catch (ArgumentException) { pid = 0; }
+                    using (process)
+                    {
+                        var step = Plan(status, pid, process?.ProcessName);
+                        log.Add("service " + status + ", process " + (pid > 0 ? pid + " " + process?.ProcessName : "none") + ": " + step);
+                        if (step == StopStep.Nothing)
+                            return log;
+                        var watch = Stopwatch.StartNew();
+                        if (step == StopStep.Stop)
+                        {
+                            try { service.Stop(); }
+                            catch (Exception ex) when (ex is InvalidOperationException || ex is Win32Exception) { log.Add("stop not sent: " + ex.Message); }
+                            if (process.WaitForExit((int)stopWait.TotalMilliseconds))
+                            {
+                                log.Add("process ended " + watch.ElapsedMilliseconds + " ms after the stop");
+                                return log;
+                            }
+                            log.Add("process still running " + (int)stopWait.TotalSeconds + " s after the stop");
+                        }
+                        try { process.Kill(); }
+                        catch (Exception ex) when (ex is InvalidOperationException || ex is Win32Exception) { log.Add("not ended: " + ex.Message); }
+                        log.Add(process.WaitForExit((int)killWait.TotalMilliseconds)
+                            ? "process ended (killed) after " + watch.ElapsedMilliseconds + " ms"
+                            : "process still running " + (int)killWait.TotalSeconds + " s after it was ended");
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                log.Add("failed: " + ex.GetType().Name + ": " + ex.Message);
+            }
+            return log;
+        }
+
+        /// <summary>The process id of the agent service (0 when it has none), from Win32_Service.</summary>
+        private static int ServiceProcessId()
+        {
+            using (var searcher = new ManagementObjectSearcher("SELECT ProcessId FROM Win32_Service WHERE Name='" + AgentServiceName + "'"))
+            using (var results = searcher.Get())
+                foreach (ManagementObject service in results)
+                    using (service)
+                        return Convert.ToInt32(service["ProcessId"]);
+            return 0;
         }
 
         /// <summary>Same rules as ConfigProtection.FolderSecurity in the service.</summary>
