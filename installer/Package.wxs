@@ -75,6 +75,8 @@
          agent key, on a first install only), ready to install, progress, and the maintenance pages. Silent and basic
          installs (/qn, /qb - GPO, Intune, ConfigMgr) show no dialog and take the properties as before. -->
     <UIRef Id="OctofleetUI" />
+    <!-- Texts for the progress page; without them it shows the raw template "File: [1], Directory: [9], Size: [6]" -->
+    <UIRef Id="WixUI_ErrorProgressText" />
     <WixVariable Id="WixUILicenseRtf" Value="License.rtf" />
 
   </Package>

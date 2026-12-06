@@ -124,6 +124,8 @@ internal static class Program
                 wxs.Descendants().FirstOrDefault(e => e.Name.LocalName == local && (string)e.Attribute("Id") == id);
             Assert(wxs.Descendants().Any(e => e.Name.LocalName == "UIRef" && (string)e.Attribute("Id") == "OctofleetUI")
                 && Find("UI", "OctofleetUI") != null, "the MSI uses its own UI set OctofleetUI");
+            Assert(wxs.Descendants().Any(e => e.Name.LocalName == "UIRef" && (string)e.Attribute("Id") == "WixUI_ErrorProgressText"),
+                "the progress page gets its texts (WixUI_ErrorProgressText), not the raw [1]/[9]/[6] template");
             var ask = wxs.Descendants().FirstOrDefault(e => e.Name.LocalName == "SetProperty" && (string)e.Attribute("Id") == "OCTO_ASK_SERVER");
             var condition = (string)ask?.Attribute("Condition") ?? "";
             Assert(ask != null && condition.Contains("NOT Installed") && condition.Contains("NOT WIX_UPGRADE_DETECTED")
