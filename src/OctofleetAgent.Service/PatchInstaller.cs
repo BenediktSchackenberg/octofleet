@@ -58,15 +58,21 @@ public static class PatchInstaller
                 dynamic toInstall = Activator.CreateInstance(updateCollType!)!;
 
                 var matched = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); // kb -> title
+                var installKeys = new List<string>(); // the requested key of each update in toInstall, same order
                 var offered = new List<KnownUpdate>();
                 foreach (object updateObject in searchResult.Updates)
                 {
                     dynamic update = updateObject;
                     string? title = WindowsUpdateItems.Read(() => WindowsUpdateItems.Text((object?)update.Title), null, "Title");
                     string? id = WindowsUpdateItems.UpdateId(updateObject);
-                    string? kb = WindowsUpdateItems.UpdateKey(title, id);
-                    offered.Add(new KnownUpdate(kb, id, WindowsUpdateItems.SupersededIds(updateObject)));
-                    if (kb != null && kbSet.Contains(kb) && !matched.ContainsKey(kb))
+                    string? key = WindowsUpdateItems.UpdateKey(updateObject, title, id);
+                    offered.Add(new KnownUpdate(key, id, WindowsUpdateItems.SupersededIds(updateObject)));
+                    // A job queued before the agent read KBArticleIDs may name the update by its older key
+                    // ("UPDATE-..." for e.g. a feature update): accept that one too, and answer by the requested key
+                    string? oldKey = WindowsUpdateItems.UpdateKey(title, id);
+                    string? kb = key != null && kbSet.Contains(key) ? key
+                        : oldKey != null && kbSet.Contains(oldKey) ? oldKey : null;
+                    if (kb != null && !matched.ContainsKey(kb))
                     {
                         // Accept EULA if needed
                         try { if (!update.EulaAccepted) update.AcceptEula(); }
@@ -74,6 +80,7 @@ public static class PatchInstaller
 
                         toDownload.Add(update);
                         toInstall.Add(update);
+                        installKeys.Add(kb);
                         matched[kb] = title ?? "";
                         result.AddTitle(kb, title);
                         logger.LogInformation("PatchInstaller: Matched {KB} - {Title}", kb, title);
@@ -134,12 +141,8 @@ public static class PatchInstaller
 
                 for (int i = 0; i < (int)toInstall.Count; i++)
                 {
-                    object updObject = toInstall.Item(i);
-                    dynamic upd = updObject;
-                    string? kb = WindowsUpdateItems.UpdateKey(
-                        WindowsUpdateItems.Read(() => WindowsUpdateItems.Text((object?)upd.Title), null, "Title"),
-                        WindowsUpdateItems.UpdateId(updObject));
-                    if (kb == null) continue;
+                    // The key the server asked for (installKeys has the same order as toInstall)
+                    string kb = installKeys[i];
 
                     dynamic updateResult = installResult.GetUpdateResult(i);
                     int itemCode = (int)updateResult.ResultCode;
@@ -287,7 +290,7 @@ public static class PatchInstaller
                 dynamic update = updateObject;
                 string? title = WindowsUpdateItems.Read(() => WindowsUpdateItems.Text((object?)update.Title), null, "Title");
                 string? id = WindowsUpdateItems.UpdateId(updateObject);
-                installed.Add(new KnownUpdate(WindowsUpdateItems.UpdateKey(title, id), id, WindowsUpdateItems.SupersededIds(updateObject)));
+                installed.Add(new KnownUpdate(WindowsUpdateItems.UpdateKey(updateObject, title, id), id, WindowsUpdateItems.SupersededIds(updateObject)));
             }
         }
         catch (Exception ex)

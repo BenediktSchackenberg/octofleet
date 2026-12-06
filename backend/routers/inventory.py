@@ -235,17 +235,27 @@ async def get_hotfixes(node_id: str, db: asyncpg.Pool = Depends(get_db)):
         """, node['id'])
         # The history has no classification for most entries (drivers come with no category at all):
         # an entry the agent listed as available before carries the catalog's category (driver,
-        # feature) by its key ("UPDATE-" and the first 8 characters of its update ID, or its KB)
+        # feature) by its key ("UPDATE-" and the first 8 characters of its update ID, or its KB). A
+        # history entry has no KB when its title has none, while the agent lists such an update by the
+        # KB Windows Update gives for it (feature updates like "Windows 11, version 26H2"): then the
+        # catalog entry with the same title - only for entries without a key match, so the indexed
+        # kb_id lookup stays the rule.
         update_rows = await conn.fetch("""
             SELECT split_part(u.update_id, chr(64), 1) AS "updateId", u.kb_id AS "kbId", u.title, u.description,
                    u.installed_on AS "installedOn", u.operation, u.result_code AS "resultCode",
-                   u.support_url AS "supportUrl", u.categories, c.category
+                   u.support_url AS "supportUrl", u.categories,
+                   COALESCE(c.category, t.category) AS category
             FROM update_history u
             LEFT JOIN LATERAL (
                 SELECT pc.category FROM patch_catalog pc
                 WHERE pc.kb_id = COALESCE(u.kb_id, 'UPDATE-' || left(split_part(u.update_id, chr(64), 1), 8))
                   AND pc.category IN ('driver', 'feature')
                 LIMIT 1) c ON true
+            LEFT JOIN LATERAL (
+                SELECT pc.category FROM patch_catalog pc
+                WHERE c.category IS NULL AND u.kb_id IS NULL AND u.title IS NOT NULL AND u.title <> ''
+                  AND pc.title = u.title AND pc.category IN ('driver', 'feature')
+                LIMIT 1) t ON true
             WHERE u.node_id = $1 ORDER BY u.installed_on DESC
         """, node['id'])
         
