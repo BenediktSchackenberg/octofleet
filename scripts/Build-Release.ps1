@@ -35,7 +35,9 @@ New-Item -ItemType Directory -Path $OutputPath -Force | Out-Null
 $publishPath = Join-Path $OutputPath ("publish-" + [guid]::NewGuid().ToString('N'))
 $zipPath = "$OutputPath\OctofleetAgent-v$Version.zip"
 
-# Publish Service (self-contained, single file)
+# Publish Service (self-contained, single file). IncludeAllContentForSelfExtract: the assemblies are unpacked
+# once to ProgramData\Octofleet\extract and loaded from there - otherwise the runtime opens the 170 MB exe for
+# every assembly and Microsoft Defender scans each open (36 x ~0.9 s, longer than the 30 s service start).
 Write-Host "Publishing Service..." -ForegroundColor Yellow
 dotnet publish $projectPath `
     -c Release `
@@ -43,6 +45,7 @@ dotnet publish $projectPath `
     --self-contained true `
     -p:PublishSingleFile=true `
     -p:IncludeNativeLibrariesForSelfExtract=true `
+    -p:IncludeAllContentForSelfExtract=true `
     -p:Version=$Version `
     -p:AssemblyVersion=$Version.0 `
     -p:FileVersion=$Version.0 `

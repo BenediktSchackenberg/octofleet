@@ -55,7 +55,12 @@ public static class ConfigProtection
             var directory = new DirectoryInfo(folder);
             directory.Create();
             directory.SetAccessControl(FolderSecurity());
-            foreach (var entry in directory.EnumerateFileSystemInfos("*", SearchOption.AllDirectories))
+            // extract\ holds the agent's unpacked assemblies (hundreds of files, see BundleExtract): the folder
+            // itself inherits the rules like any other, its files are not walked at every start and every hour -
+            // they are created by the runtime and inherit the folder's rules.
+            var extract = Path.Combine(directory.FullName, "extract");
+            foreach (var entry in directory.EnumerateFileSystemInfos("*", SearchOption.AllDirectories)
+                         .Where(e => !e.FullName.StartsWith(extract + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)))
             {
                 if (entry is DirectoryInfo sub)
                 {
