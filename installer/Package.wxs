@@ -23,8 +23,12 @@
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
 
     <!-- One entry in Programs and Features: the old version is removed before the new one is
-         installed; a rebuild of the same version replaces the installed one; downgrades fail (1603) -->
+         installed; a rebuild of the same version replaces the installed one; downgrades fail (1603).
+         afterInstallInitialize: the removal runs in the same transaction as the install, so an upgrade that
+         fails restores the old version. With the default (afterInstallValidate) the removal was committed
+         on its own first, and a failed upgrade left no agent installed. -->
     <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  Schedule="afterInstallInitialize"
                   DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
 
     <Icon Id="OctofleetIcon" SourceFile="..\src\OctofleetAgent.Service\Assets\octofleet.ico" />
@@ -167,6 +171,17 @@
                   Execute="immediate"
                   Return="check" />
 
+    <!-- Rollback only, right after StartServices: if the install fails after the new agent was started, stops it
+         (waits for its process, ends it after 60 s) before the rest of the rollback. The start has Wait="no", so
+         Windows Installer's own rollback stop does not wait either: the rollback of InstallServices then tried
+         to delete the still running service and hung for 4 minutes (Info 1922). -->
+    <CustomAction Id="StopAgentOnRollback"
+                  BinaryRef="CustomActionsDll"
+                  DllEntry="StopAgentOnRollback"
+                  Execute="rollback"
+                  Impersonate="no"
+                  Return="ignore" />
+
     <!-- A real uninstall deletes C:\ProgramData\Octofleet (config, encrypted key, unpacked files), so Remove
          leaves no configuration a later install would silently reuse. Not for the old version's uninstall
          during an upgrade (UPGRADINGPRODUCTCODE is set there: the configuration stays), not with KEEP_CONFIG=1.
@@ -184,6 +199,7 @@
     <InstallExecuteSequence>
       <Custom Action="PrepareWriteConfigFile" Before="WriteConfigFile" Condition="NOT REMOVE~=&quot;ALL&quot;" />
       <Custom Action="WriteConfigFile" Before="StartServices" Condition="NOT REMOVE~=&quot;ALL&quot;" />
+      <Custom Action="StopAgentOnRollback" After="StartServices" Condition="NOT REMOVE~=&quot;ALL&quot;" />
       <Custom Action="DeleteConfigFolder" Before="InstallFinalize"
               Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE AND NOT KEEP_CONFIG" />
     </InstallExecuteSequence>
