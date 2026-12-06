@@ -38,13 +38,19 @@
     <Property Id="DISPLAY_NAME" Secure="yes" />
     <Property Id="PUSH_INTERVAL" Secure="yes" />
     <Property Id="SCREEN_HELPER" Secure="yes" />
+    <!-- KEEP_CONFIG=1: an uninstall keeps C:\ProgramData\Octofleet (DeleteConfigFolder below) -->
+    <Property Id="KEEP_CONFIG" Secure="yes" />
 
-    <!-- An existing configuration (script install or an earlier MSI): set when the folder is readable,
-         i.e. the installer runs elevated. Then a double-click keeps the configuration and asks nothing. -->
-    <Property Id="EXISTING_CONFIG">
-      <DirectorySearch Id="ExistingConfigDir" Path="[CommonAppDataFolder]Octofleet" Depth="0">
-        <FileSearch Name="service-config.json" />
-      </DirectorySearch>
+    <!-- An agent of a script install (its service): a double-click takes it over with its configuration and
+         asks nothing. The service key is readable without admin rights, so this works in the setup pages,
+         which run before the UAC prompt; C:\ProgramData\Octofleet (SYSTEM and Administrators only) is not. -->
+    <Property Id="AGENT_SERVICE">
+      <RegistrySearch Id="AgentServiceKey" Root="HKLM" Key="SYSTEM\CurrentControlSet\Services\OctofleetNodeAgent"
+                      Name="ImagePath" Type="raw" Bitness="always64" />
+    </Property>
+    <Property Id="OLDER_AGENT_SERVICE">
+      <RegistrySearch Id="OlderAgentServiceKey" Root="HKLM" Key="SYSTEM\CurrentControlSet\Services\Octofleet Agent"
+                      Name="ImagePath" Type="raw" Bitness="always64" />
     </Property>
 
     <StandardDirectory Id="ProgramFiles64Folder">
@@ -156,9 +162,25 @@
                   Execute="immediate"
                   Return="check" />
 
+    <!-- A real uninstall deletes C:\ProgramData\Octofleet (config, encrypted key, unpacked files), so Remove
+         leaves no configuration a later install would silently reuse. Not for the old version's uninstall
+         during an upgrade (UPGRADINGPRODUCTCODE is set there: the configuration stays), not with KEEP_CONFIG=1.
+         Last before InstallFinalize, when the service is stopped and removed; Return="ignore": a file that
+         cannot be deleted does not fail the uninstall (logged). The logs in C:\Windows\Logs\Octofleet stay. -->
+    <CustomAction Id="DeleteConfigFolder"
+                  BinaryRef="CustomActionsDll"
+                  DllEntry="DeleteConfigFolder"
+                  Execute="deferred"
+                  Impersonate="no"
+                  Return="ignore" />
+    <SetProperty Id="DeleteConfigFolder" Value="[CONFIGDIR]" Before="DeleteConfigFolder" Sequence="execute"
+                 Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE AND NOT KEEP_CONFIG" />
+
     <InstallExecuteSequence>
       <Custom Action="PrepareWriteConfigFile" Before="WriteConfigFile" Condition="NOT REMOVE~=&quot;ALL&quot;" />
       <Custom Action="WriteConfigFile" Before="StartServices" Condition="NOT REMOVE~=&quot;ALL&quot;" />
+      <Custom Action="DeleteConfigFolder" Before="InstallFinalize"
+              Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE AND NOT KEEP_CONFIG" />
     </InstallExecuteSequence>
   </Fragment>
 
@@ -167,10 +189,11 @@
          Welcome -> License -> ServerDlg -> VerifyReady (Install). Back works on every page, so a typo in the URL or
          key can be fixed before installing. ServerDlg is asked on a first install only (OCTO_ASK_SERVER, set once
          before the first page, so filling in the page does not change the way back): not for maintenance
-         (Installed), an upgrade (WIX_UPGRADE_DETECTED: the installed agent's configuration stays), a found
-         configuration (EXISTING_CONFIG), or when both values were passed. -->
+         (Installed), an upgrade (WIX_UPGRADE_DETECTED: the installed agent's configuration stays), a script install
+         (AGENT_SERVICE, OLDER_AGENT_SERVICE: taken over with its configuration), or when both values were passed.
+         After Remove the configuration is gone (DeleteConfigFolder), so a new install asks again. -->
     <SetProperty Id="OCTO_ASK_SERVER" Value="1" After="AppSearch" Sequence="ui"
-                 Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED AND NOT EXISTING_CONFIG AND NOT (SERVER_URL AND API_KEY)" />
+                 Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED AND NOT AGENT_SERVICE AND NOT OLDER_AGENT_SERVICE AND NOT (SERVER_URL AND API_KEY)" />
 
     <UI Id="OctofleetUI">
       <TextStyle Id="WixUI_Font_Normal" FaceName="Tahoma" Size="8" />

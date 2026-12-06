@@ -12,7 +12,7 @@ A double-click (full UI) on a computer without the agent shows the welcome page,
 
 - for silent and basic installs (`/qn`, `/qb` - GPO, Intune, ConfigMgr): they never run the setup dialogs, so nothing changes for them and no property became required;
 - when `SERVER_URL` and `API_KEY` are passed on the command line;
-- for an upgrade of an MSI-installed agent, and when `C:\ProgramData\Octofleet\service-config.json` exists (a script install or an earlier MSI; seen when the installer runs elevated): the configuration is kept as it is;
+- for an upgrade of an MSI-installed agent, and over a script install (found by its service `OctofleetNodeAgent` or `Octofleet Agent`): the configuration is kept as it is;
 - for repair and uninstall (the maintenance pages).
 
 There is no *Test connection* button: the agent reports to the server when the installation ends, and the node appears under *Nodes*.
@@ -32,6 +32,7 @@ msiexec /i OctofleetAgent-v0.9.4.msi SERVER_URL=https://octofleet.example.com AP
 | `API_KEY` | on the first install | Agent key from *Add Device* → `InventoryApiKey`. Hidden: `/l*v` logs `**********` instead of the key |
 | `DISPLAY_NAME` | no | Name the agent reports to the old gateway and shows in its own console window (default: computer name). It does **not** rename the node in the Octofleet console, which shows the computer name |
 | `PUSH_INTERVAL` | no | Minutes between scheduled inventory pushes (default: 60, spread over the interval) |
+| `KEEP_CONFIG` | no | Only for uninstall: `1` keeps `C:\ProgramData\Octofleet` (configuration and encrypted key), which an uninstall deletes by default |
 | `SCREEN_HELPER` | no | `0` leaves out the screen helper (no remote screen view on this computer). Installed by default; the agent starts it in the signed-in user's session for each screen session, and it ends with the session. An upgrade keeps the choice of the installed version |
 
 All properties are *secure*, so managed installs (GPO, Intune, ConfigMgr) pass them to the installation. Values containing `;` are passed through to the configuration. An invalid `SERVER_URL` (not `http://` or `https://`) or `PUSH_INTERVAL` fails the installation (1603) instead of leaving an unconfigured agent.
@@ -45,11 +46,11 @@ What the MSI does:
 ## Upgrade, repair, uninstall
 
 - **Upgrade**: install the new MSI (same `UpgradeCode`, a new product code per version). The old version is removed and the new one installed; *Programs and Features* keeps one entry. Older versions refuse to install over newer ones (1603).
-- **Configuration is kept**: the config is not part of the package. Upgrade and repair leave it as it is; properties passed to `msiexec` replace only their own values (e.g. a new `API_KEY` keeps server URL, node name and all other settings). The node stays the same node with its history.
+- **Configuration is kept** on upgrade and repair: the config is not part of the package, and the old version's uninstall within an upgrade does not touch it. Upgrade and repair leave it as it is; properties passed to `msiexec` replace only their own values (e.g. a new `API_KEY` keeps server URL, node name and all other settings). The node stays the same node with its history.
 - **Self-update is off** for MSI installs: the agent logs *"Self-update is off: the agent was installed by the Octofleet Agent MSI"* and leaves its files to Windows Installer, so the version in *Programs and Features* and the detection rules of your deployment tool stay right. Deploy the new MSI to upgrade. Script installs keep updating themselves.
 - **Over a script install**: the MSI takes over the existing service (`OctofleetNodeAgent`, or `Octofleet Agent` of older scripts) and the program folder, and keeps the config – no re-enrolment.
 - **Repair**: `msiexec /fa OctofleetAgent-v0.9.4.msi /qn`.
-- **Uninstall**: `msiexec /x OctofleetAgent-v0.9.4.msi /qn` (or the product code, or *Programs and Features*). Removes the service, the program files and the registry key; `C:\ProgramData\Octofleet` (config, encrypted key, device identity) and the logs in `C:\Windows\Logs\Octofleet` stay, so a reinstall is the same node. **Remove node** in the console (`uninstall-agent` job) and `scripts/Uninstall-OctofleetAgent.ps1` uninstall the MSI and then remove those too.
+- **Uninstall**: `msiexec /x OctofleetAgent-v0.9.4.msi /qn` (or the product code, or *Programs and Features*). Removes the service, the program files, the registry key and `C:\ProgramData\Octofleet` (config, encrypted key, device identity of the old gateway, unpacked files), so a later install starts clean and its setup page asks for the server again. `KEEP_CONFIG=1` keeps that folder (`msiexec /x ... KEEP_CONFIG=1 /qn`). A reinstall is still the same node with its history: the server knows a Windows node by its computer name. The logs in `C:\Windows\Logs\Octofleet` stay. **Remove node** in the console (`uninstall-agent` job) and `scripts/Uninstall-OctofleetAgent.ps1` uninstall the MSI and then remove the logs too. Earlier MSIs kept the folder on uninstall.
 
 **MSIs up to 0.9.2 fail on a Windows without .NET 3.5** (Windows 11 and Server 2025 as delivered): the log shows `SFXCA: Failed to get requested CLR info. Error code 0x80131700` and `CustomAction WriteConfigFile returned actual error code 1603`. The custom action had no `CustomAction.config`, so it asked for the .NET 2.0/3.5 runtime. This is fixed in v0.9.3 and later. For older packages, enable .NET 3.5 or use `Install-OctofleetAgent.ps1`.
 

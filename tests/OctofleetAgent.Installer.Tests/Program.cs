@@ -28,6 +28,28 @@ internal static class Program
     {
         bool replaced;
 
+        // --- DeleteConfigFolderAt: deletes exactly <ProgramData>\Octofleet, nothing else ---
+        var fakeProgramData = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "octo-ca-" + Guid.NewGuid().ToString("N"));
+        var octoDir = System.IO.Path.Combine(fakeProgramData, "Octofleet");
+        var otherDir = System.IO.Path.Combine(fakeProgramData, "Other");
+        System.IO.Directory.CreateDirectory(System.IO.Path.Combine(octoDir, "extract", "OctofleetAgent.Service", "x1"));
+        System.IO.Directory.CreateDirectory(otherDir);
+        var readOnly = System.IO.Path.Combine(octoDir, "extract", "OctofleetAgent.Service", "x1", "a.dll");
+        System.IO.File.WriteAllText(System.IO.Path.Combine(octoDir, "service-config.json"), "{}");
+        System.IO.File.WriteAllText(readOnly, "x");
+        System.IO.File.SetAttributes(readOnly, System.IO.FileAttributes.ReadOnly);
+        Assert(CustomActions.DeleteConfigFolderAt("", fakeProgramData).Contains("nothing deleted") && System.IO.Directory.Exists(octoDir),
+            "an empty CONFIGDIR deletes nothing");
+        Assert(CustomActions.DeleteConfigFolderAt(fakeProgramData, fakeProgramData).Contains("nothing deleted") && System.IO.Directory.Exists(otherDir),
+            "ProgramData itself is never deleted");
+        Assert(CustomActions.DeleteConfigFolderAt(otherDir, fakeProgramData).Contains("nothing deleted") && System.IO.Directory.Exists(otherDir),
+            "another folder is never deleted");
+        Assert(CustomActions.DeleteConfigFolderAt(octoDir + "\\", fakeProgramData).StartsWith("deleted") && !System.IO.Directory.Exists(octoDir)
+               && System.IO.Directory.Exists(otherDir),
+            "<ProgramData>\\Octofleet is deleted with its subfolders and read-only files (trailing backslash ok)");
+        Assert(CustomActions.DeleteConfigFolderAt(octoDir, fakeProgramData).Contains("does not exist"), "a missing folder is fine");
+        System.IO.Directory.Delete(fakeProgramData, true);
+
         // --- New install: only the passed values ---
         var created = Read(ConfigFile.Merge(null, "https://octofleet.example.com/", " key-123 ", "", "", out replaced));
         Assert(created.Count == 2 && (string)created["InventoryApiUrl"] == "https://octofleet.example.com"
@@ -129,8 +151,29 @@ internal static class Program
             var ask = wxs.Descendants().FirstOrDefault(e => e.Name.LocalName == "SetProperty" && (string)e.Attribute("Id") == "OCTO_ASK_SERVER");
             var condition = (string)ask?.Attribute("Condition") ?? "";
             Assert(ask != null && condition.Contains("NOT Installed") && condition.Contains("NOT WIX_UPGRADE_DETECTED")
-                && condition.Contains("NOT EXISTING_CONFIG") && condition.Contains("NOT (SERVER_URL AND API_KEY)"),
-                "ServerDlg only on a first install without an existing config and without both properties");
+                && condition.Contains("NOT AGENT_SERVICE") && condition.Contains("NOT OLDER_AGENT_SERVICE")
+                && condition.Contains("NOT (SERVER_URL AND API_KEY)") && !condition.Contains("EXISTING_CONFIG"),
+                "ServerDlg only on a first install: no MSI agent, no script-installed service, not both properties");
+            // The setup pages run before the UAC prompt: C:\ProgramData\Octofleet is not readable there, the service key is
+            Assert(new[] { "AGENT_SERVICE", "OLDER_AGENT_SERVICE" }.All(id => Find("Property", id)?.Elements()
+                    .Any(e => e.Name.LocalName == "RegistrySearch" && ((string)e.Attribute("Key") ?? "").StartsWith(@"SYSTEM\CurrentControlSet\Services\")) == true),
+                "a script install is found by its service key (readable without admin rights), not by the config file");
+
+            // A real uninstall deletes the config folder; the old version's uninstall in an upgrade and KEEP_CONFIG=1 keep it
+            var deleteStep = wxs.Descendants().FirstOrDefault(e => e.Name.LocalName == "Custom" && (string)e.Attribute("Action") == "DeleteConfigFolder");
+            var deleteCondition = (string)deleteStep?.Attribute("Condition") ?? "";
+            Assert(deleteStep != null && deleteCondition.Contains("REMOVE~=\"ALL\"") && deleteCondition.Contains("NOT UPGRADINGPRODUCTCODE")
+                && deleteCondition.Contains("NOT KEEP_CONFIG") && (string)deleteStep.Attribute("Before") == "InstallFinalize",
+                "DeleteConfigFolder runs on a real uninstall only (not in an upgrade, not with KEEP_CONFIG), at the end");
+            var deleteAction = Find("CustomAction", "DeleteConfigFolder");
+            Assert(deleteAction != null && (string)deleteAction.Attribute("Execute") == "deferred" && (string)deleteAction.Attribute("Impersonate") == "no"
+                && (string)deleteAction.Attribute("Return") == "ignore",
+                "DeleteConfigFolder runs as SYSTEM and never fails the uninstall");
+            var deleteData = wxs.Descendants().FirstOrDefault(e => e.Name.LocalName == "SetProperty" && (string)e.Attribute("Id") == "DeleteConfigFolder");
+            Assert(deleteData != null && (string)deleteData.Attribute("Value") == "[CONFIGDIR]" && (string)deleteData.Attribute("Condition") == deleteCondition,
+                "DeleteConfigFolder gets CONFIGDIR under the same condition");
+            Assert(Find("Property", "KEEP_CONFIG") != null && (string)Find("Property", "KEEP_CONFIG").Attribute("Secure") == "yes",
+                "KEEP_CONFIG is a secure public property (kept in managed installs)");
             Assert(ask != null && (string)ask.Attribute("Sequence") == "ui",
                 "OCTO_ASK_SERVER is set in the UI sequence only (no dialog for /qn or /qb installs)");
             System.Xml.Linq.XElement Pub(string dialog, string control, string value) =>
