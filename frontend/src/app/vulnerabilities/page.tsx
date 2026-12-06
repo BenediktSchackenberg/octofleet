@@ -7,6 +7,7 @@ import { apiClient } from "@/lib/api-client";
 import { formatDateTime } from "@/lib/format";
 import { useRelativeAge } from "@/components/node-vulnerabilities";
 import { useI18n } from "@/lib/i18n-context";
+import { useAuth } from "@/lib/auth-context";
 import { VulnerabilitySummaryFreshness } from "@/components/vulnerability-summary-freshness";
 import { CvssScore, ScanStatusBanner, UpdateCves, UpdateNodes, nodeVulnerabilitiesHref, type ScanStatus } from "@/components/node-vulnerabilities";
 import { CveLookup } from "@/components/cve-lookup";
@@ -130,6 +131,8 @@ const SCAN_STATE: Record<string, { icon: typeof CheckCircle2; tone: string; key:
 
 export default function VulnerabilitiesPage() {
   const { t } = useI18n();
+  const { hasPermission } = useAuth();
+  const canScan = hasPermission("settings:write"); // POST /vulnerabilities/scan
   const router = useRouter();
   const p = (key: string, params?: Record<string, string | number>) => t(`vulnerabilitiesPage.${key}`, params);
   const formatRelative = useRelativeAge();
@@ -283,12 +286,12 @@ export default function VulnerabilitiesPage() {
       <PageHeader
         title={p("title")}
         description={p("description")}
-        actions={
+        actions={canScan ? (
           <Button size="sm" variant="outline" onClick={triggerScan} disabled={scanning || scanRunning}>
             <RefreshCw className={scanning ? "animate-spin" : ""} aria-hidden="true" />
             {scanning ? p("scanning") : p("scan")}
           </Button>
-        }
+        ) : undefined}
       />
 
       {error && <p role="alert" className="text-sm text-red-500">{error}</p>}
@@ -555,7 +558,7 @@ export default function VulnerabilitiesPage() {
               {scans.length === 0 ? (
                 <div className="flex items-center gap-3">
                   <p className="text-sm text-muted-foreground">{p("noScans")}</p>
-                  <Button onClick={triggerScan} size="sm" variant="outline">{p("firstScan")}</Button>
+                  {canScan && <Button onClick={triggerScan} size="sm" variant="outline">{p("firstScan")}</Button>}
                 </div>
               ) : (
                 <Table>

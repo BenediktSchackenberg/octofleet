@@ -11,6 +11,7 @@ import { Key, Users, Shield, Lock, Bell, Clock, Rocket, Bug, Save, Eye, EyeOff, 
 import { Button } from "@/components/ui/button";
 import { Facts, Section } from "@/components/ui/facts";
 import { useI18n } from "@/lib/i18n-context";
+import { useAuth } from "@/lib/auth-context";
 import { API_BASE } from '@/lib/api-config';
 import { OnboardingDialog } from "@/components/onboarding-dialog";
 
@@ -20,6 +21,7 @@ export default function SettingsPage() {
   const searchParams = useSearchParams();
   const [showOnboardingDialog, setShowOnboardingDialog] = useState(false);
   const { t } = useI18n();
+  const { hasPermission } = useAuth();
 
   // System Settings
   const [nvdApiKey, setNvdApiKey] = useState("");
@@ -83,13 +85,13 @@ export default function SettingsPage() {
       <PageHeader
         title={t("settingsPage.title")}
         description={t("settingsPage.description")}
-        actions={
+        actions={hasPermission("settings:write") ? (
           <OnboardingDialog
             open={showOnboardingDialog}
             onOpenChange={setShowOnboardingDialog}
             trigger={<Button size="sm" variant="outline"><Plus aria-hidden="true" />{t("settingsPage.addDevice")}</Button>}
           />
-        }
+        ) : undefined}
       />
 
       <Section title={t("settingsPage.pagesTitle")} icon={Settings}>

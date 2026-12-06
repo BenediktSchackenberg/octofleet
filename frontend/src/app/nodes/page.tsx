@@ -14,6 +14,7 @@ import { OnboardingDialog } from "@/components/onboarding-dialog";
 import { StandardPage } from "@/components/ui/StandardPage";
 import { NodeRemovalStatus } from "@/components/node-removal";
 import { useI18n } from "@/lib/i18n-context";
+import { useAuth } from "@/lib/auth-context";
 import { useFleetTree } from "@/components/fleet/FleetTree";
 import { STATUS_DOT, STATUS_LABEL, STATUS_VARIANT, statusFromSearch, statusToUrl, type NodeStatus } from "@/lib/node-status";
 import { ALL_NODES, rememberNodesList, scopeLabel as labelOfScope, scopeNodeIds } from "@/lib/fleet-scope";
@@ -182,6 +183,7 @@ function PendingNodesSection({
 
 export default function NodesPage() {
   const { t } = useI18n();
+  const { hasPermission } = useAuth();
   const [nodes, setNodes] = useState<Node[]>([]);
   const [pendingNodes, setPendingNodes] = useState<PendingNode[]>([]);
   const [loading, setLoading] = useState(true);
@@ -348,11 +350,12 @@ export default function NodesPage() {
       loading={loading || (!!scope.group && !tree && treeLoading)}
       actions={
         <div className="flex gap-2">
-          <OnboardingDialog trigger={
+          {/* the install command needs settings:write */}
+          {hasPermission("settings:write") && <OnboardingDialog trigger={
             <button className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-purple-500/30 bg-purple-500/10 text-purple-300 hover:bg-purple-500/20 transition-colors text-sm font-medium">
               <Plus className="h-4 w-4" /> {t("nodes.addDevice")}
             </button>
-          } />
+          } />}
           <button
             onClick={() => { setViewMode("list"); localStorage.setItem("octofleet-nodes-view", "list"); }}
             className={`p-2 rounded-lg border transition-colors ${viewMode === "list" ? "bg-zinc-700 border-zinc-600 text-white" : "bg-zinc-900 border-zinc-700 text-zinc-400 hover:text-white"}`}

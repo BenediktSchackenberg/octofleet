@@ -246,7 +246,7 @@ function NewJobDialog({ isOpen, onClose, onCreated, images, templates, t }: {
 export default function ProvisioningPage() {
   const { t } = useI18n();
   const { hasPermission } = useAuth();
-  const canRevealBootUrl = hasPermission("nodes:write");
+  const canRevealBootUrl = hasPermission("nodes:write"); // also creates jobs (POST /provisioning/tasks)
   const [showNewJob, setShowNewJob] = useState(false);
   const [activeTab, setActiveTab] = useTabParam<"queue" | "templates" | "images">("queue", ["queue", "templates", "images"]);
   const [tasks, setTasks] = useState<ProvisioningTask[]>([]);
@@ -314,7 +314,7 @@ export default function ProvisioningPage() {
         actions={<>
           <Button size="sm" variant="outline" onClick={loadData}><RefreshCw className={isLoading ? "animate-spin" : ""} aria-hidden="true" />{t("common.refresh")}</Button>
           <Button size="sm" variant="outline" asChild><Link href="/provisioning/admin"><HardDrive aria-hidden="true" />{t("provisioningPage.manage")}</Link></Button>
-          <Button size="sm" variant="outline" onClick={() => setShowNewJob(true)}><Plus aria-hidden="true" />{t("provisioningPage.newJob")}</Button>
+          {canRevealBootUrl && <Button size="sm" variant="outline" onClick={() => setShowNewJob(true)}><Plus aria-hidden="true" />{t("provisioningPage.newJob")}</Button>}
         </>}
       />
 
