@@ -42,6 +42,19 @@ sc.exe start OctofleetNodeAgent
 
 ---
 
+## Service Stays in Starting With Microsoft Defender (Event 7009, MSI Error 1920)
+
+### Symptoms
+- The MSI install hangs at *Starting services*, then fails with error 1920 and rolls back (older MSIs), or the service stays in *Starting*
+- System log: event 7009, *A timeout was reached (30000 milliseconds)* for `OctofleetNodeAgent`
+- With Defender real-time protection turned off, the service starts
+
+### Cause
+Older agents loaded every assembly from the single-file exe, and Defender scanned the whole exe at each load (about 36 scans of 0.9 s, more than the 30 seconds Windows waits for a service). Seen with `New-MpPerformanceRecording` / `Get-MpPerformanceReport`; no detection, only scan time.
+
+### Solution
+Install a current agent: it unpacks its assemblies once to `C:\ProgramData\Octofleet\extract` and loads them from there (see [AGENT-SETUP.md](AGENT-SETUP.md#configuration-files)), and the MSI starts the service without waiting, so a slow first start no longer rolls back the install. For an older agent, a Defender exclusion for `C:\Program Files\Octofleet\OctofleetAgent.Service.exe` is a stopgap. See also [installer/README.md](../installer/README.md).
+
 ## Service Won't Start After Update
 
 ### Symptoms
