@@ -43,3 +43,15 @@ def test_malformed_collections_do_not_reject_inventory():
     assert out["deployedBy"] == []
     assert out["evidence"] == []
     assert out["errors"] == []
+
+
+def test_self_update_known_values_only():
+    raw = {"method": "msi", "selfUpdate": {"mode": "msi", "offReason": None, "version": "0.9.101", "result": "succeeded",
+                                           "at": "2026-12-06T12:31:00Z", "message": None, "extra": "dropped"}}
+    assert ai.normalize(raw)["selfUpdate"] == {"mode": "msi", "offReason": None, "version": "0.9.101", "result": "succeeded",
+                                              "at": "2026-12-06T12:31:00+00:00", "message": None}
+    bad = ai.normalize({"method": "msi", "selfUpdate": {"mode": "off", "version": "x", "result": "done", "at": "soon", "message": 5}})
+    assert bad["selfUpdate"] == {"mode": "off", "offReason": None, "version": None, "result": None, "at": None, "message": None}
+    assert ai.normalize({"method": "msi", "selfUpdate": {"mode": "auto"}})["selfUpdate"] is None
+    assert ai.normalize({"method": "msi", "selfUpdate": "msi"})["selfUpdate"] is None
+    assert ai.normalize({"method": "msi"})["selfUpdate"] is None

@@ -5,9 +5,12 @@ again."""
 from __future__ import annotations
 
 import re
+from datetime import datetime
 from typing import Any, Optional
 
 METHODS = ("msi", "script", "unknown")
+SELF_UPDATE_MODES = ("msi", "zip", "off")
+SELF_UPDATE_RESULTS = ("started", "succeeded", "failed")
 DEPLOYMENT_KINDS = ("gpoSoftwareInstallation", "gppScheduledTask", "gppFile", "startupScript", "intune")
 MAX_DEPLOYMENTS = 20
 MAX_LINES = 10
@@ -53,6 +56,34 @@ def normalize(raw: Any) -> Optional[dict]:
         "deployedBy": deployed,
         "evidence": lines("evidence"),
         "errors": lines("errors"),
+        "selfUpdate": _self_update(raw.get("selfUpdate")),
+    }
+
+
+def _when(value: Any) -> Optional[str]:
+    text = _text(value)
+    if not text:
+        return None
+    try:
+        return datetime.fromisoformat(text.replace("Z", "+00:00")).isoformat()
+    except ValueError:
+        return None
+
+
+def _self_update(raw: Any) -> Optional[dict]:
+    """How the agent updates itself (msi: newer MSIs from the server, zip: script install, off: a deployment
+    owns the version) and its last MSI upgrade (version, result, when, why it failed); None if not reported."""
+    if not isinstance(raw, dict) or raw.get("mode") not in SELF_UPDATE_MODES:
+        return None
+    version = _text(raw.get("version"))
+    result = raw.get("result")
+    return {
+        "mode": raw["mode"],
+        "offReason": _text(raw.get("offReason")),
+        "version": version if version and _VERSION.match(version) else None,
+        "result": result if result in SELF_UPDATE_RESULTS else None,
+        "at": _when(raw.get("at")),
+        "message": _text(raw.get("message")),
     }
 
 

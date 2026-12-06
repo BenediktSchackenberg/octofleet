@@ -9,5 +9,7 @@
   <ItemGroup>
     <!-- Only the detection: no registry, no COM, no files of the machine. -->
     <Compile Include="../../src/OctofleetAgent.Service/Inventory/AgentInstallation.cs" Link="AgentInstallation.cs" />
+    <!-- and the MSI self-update rules (state file and msiexec log by path only) -->
+    <Compile Include="../../src/OctofleetAgent.Service/MsiSelfUpdate.cs" Link="MsiSelfUpdate.cs" />
   </ItemGroup>
 </Project>

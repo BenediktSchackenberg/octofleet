@@ -1,3 +1,4 @@
+using OctofleetAgent.Service;
 using OctofleetAgent.Service.Inventory;
 
 // How the agent was installed and what deploys it (AgentInstallation.Detect), with a fake machine: the shapes come
@@ -82,6 +83,62 @@ var broken = AgentInstallation.Detect(new Fake { ThrowOnMsi = true, Gpp = { ("{A
 Assert(broken.Method == "script" && broken.Errors.Single().StartsWith("windowsInstaller") && broken.DeployedBy.Count == 2, "Windows Installer unreadable: named in the errors, the rest read");
 var many = string.Concat(Enumerable.Range(0, 40).Select(i => $@"<TaskV2 clsid=""{{X}}"" name=""Octofleet {i}""><Properties/></TaskV2>"));
 Assert(AgentInstallation.Detect(new Fake { Gpp = { ("{AAA}", "ScheduledTasks.xml", "<ScheduledTasks>" + many + "</ScheduledTasks>") } }).DeployedBy.Count == AgentInstallation.MaxDeployments, "deployments are capped");
+
+// ---- MSI self-update (MsiSelfUpdate): who may update, how an upgrade ended, when it is tried again
+{
+    var t0 = new DateTime(2026, 12, 6, 12, 0, 0, DateTimeKind.Utc);
+    AgentInstallationInfo Inst(string method, params AgentDeployment[] by) { var i = new AgentInstallationInfo { Method = method }; i.DeployedBy.AddRange(by); return i; }
+
+    Assert(MsiSelfUpdate.Decide(Inst("msi")) == (true, null), "self-update: a plain MSI install updates itself");
+    Assert(!MsiSelfUpdate.Decide(Inst("script")).Allowed && !MsiSelfUpdate.Decide(Inst("unknown")).Allowed, "self-update: only MSI installs use the MSI");
+    var gpo = MsiSelfUpdate.Decide(Inst("msi", new AgentDeployment { Kind = "gpoSoftwareInstallation", Name = "Agent package", ComesBack = true }));
+    Assert(!gpo.Allowed && gpo.Reason!.Contains("gpoSoftwareInstallation") && gpo.Reason.Contains("Agent package"), "self-update: off under GPO Software Installation, named");
+    Assert(!MsiSelfUpdate.Decide(Inst("msi", new AgentDeployment { Kind = "intune", ComesBack = true })).Allowed, "self-update: off under Intune");
+    Assert(!MsiSelfUpdate.Decide(Inst("msi", new AgentDeployment { Kind = "startupScript", ComesBack = null })).Allowed, "self-update: off under a startup script (may install again)");
+    Assert(MsiSelfUpdate.Decide(Inst("msi", new AgentDeployment { Kind = "gppScheduledTask", ApplyOnce = true, ComesBack = false },
+                                            new AgentDeployment { Kind = "gppFile", ComesBack = false })).Allowed, "self-update: on after a GPP item applied once or a copied file");
+
+    string? NoLog(string _) => null;
+    var started = new MsiUpdateState { Version = "0.9.101", StartedAt = t0, LogPath = @"C:\Windows\Logs\Octofleet\msi-update-0.9.101.log" };
+    Assert(MsiSelfUpdate.Evaluate(null, "0.9.100", t0, NoLog) == null, "evaluate: no state stays none");
+    var done = MsiSelfUpdate.Evaluate(Copy(started), "0.9.101", t0.AddMinutes(3), NoLog)!;
+    Assert(done.Result == "succeeded" && done.FinishedAt == t0.AddMinutes(3), "evaluate: running the new version = succeeded");
+    Assert(MsiSelfUpdate.Evaluate(Copy(started), "0.9.100", t0.AddMinutes(10), NoLog)!.Result == "started", "evaluate: old version within 30 min = still started");
+    const string Log1920 = "MSI (s) (A4:2C) [12:01:07:221]: Product: Octofleet Agent -- Error 1920. Service 'Octofleet Node Agent' (OctofleetNodeAgent) failed to start.\nMSI (s) (A4:2C) [12:01:09:001]: MainEngineThread is returning 1603\n";
+    var failed = MsiSelfUpdate.Evaluate(Copy(started), "0.9.100", t0.AddMinutes(31), _ => Log1920)!;
+    Assert(failed.Result == "failed" && failed.Message!.StartsWith("Error 1920. Service"), "evaluate: old version after 30 min = failed, reason from the log");
+    var noLog = MsiSelfUpdate.Evaluate(Copy(started), "0.9.100", t0.AddMinutes(31), _ => throw new IOException("gone"))!;
+    Assert(noLog.Result == "failed" && noLog.Message!.Contains("did not start"), "evaluate: unreadable log = failed with a plain reason");
+    Assert(MsiSelfUpdate.Evaluate(new MsiUpdateState { Version = "0.9.101", Result = "failed", Message = "x" }, "0.9.101", t0, NoLog)!.Result == "failed", "evaluate: only started states change");
+
+    Assert(MsiSelfUpdate.ErrorFromLog("MSI (c) (10:14) [12:00:01:000]: MainEngineThread is returning 1618\n") == "msiexec ended with 1618: another installation was running", "log: 1618 named");
+    Assert(MsiSelfUpdate.ErrorFromLog("Error 1316. The specified account already exists.\nMainEngineThread is returning 1603") == "Error 1316. The specified account already exists.", "log: plain error line");
+    Assert(MsiSelfUpdate.ErrorFromLog("MainEngineThread is returning 0\nMainEngineThread is returning 3010") == null && MsiSelfUpdate.ErrorFromLog("") == null, "log: success codes and empty logs give no reason");
+
+    Assert(MsiSelfUpdate.MayTry(null, "0.9.101", t0) && MsiSelfUpdate.MayTry(failed, "0.9.102", t0), "retry: no state or another version = try");
+    Assert(!MsiSelfUpdate.MayTry(started, "0.9.101", t0.AddMinutes(5)) && MsiSelfUpdate.MayTry(started, "0.9.101", t0.AddMinutes(31)), "retry: a started upgrade is not started twice within 30 min");
+    Assert(!MsiSelfUpdate.MayTry(failed, "0.9.101", t0.AddHours(6)) && MsiSelfUpdate.MayTry(failed, "0.9.101", t0.AddMinutes(31).AddHours(24)), "retry: a failed version waits 24 h");
+    var busy = new MsiUpdateState { Version = "0.9.101", StartedAt = t0, Result = "failed", FinishedAt = t0, Message = "msiexec ended with 1618: another installation was running" };
+    Assert(MsiSelfUpdate.MayTry(busy, "0.9.101", t0.AddHours(6)), "retry: 1618 (another installation) is tried at the next check");
+
+    var report = MsiSelfUpdate.Report(Inst("msi"), failed)!;
+    Assert(report.Mode == "msi" && report.Version == "0.9.101" && report.Result == "failed" && report.At == failed.FinishedAt && report.Message == failed.Message, "report: mode and the last upgrade");
+    var off = MsiSelfUpdate.Report(Inst("msi", new AgentDeployment { Kind = "intune", ComesBack = true }), null)!;
+    Assert(off.Mode == "off" && off.OffReason!.Contains("intune") && off.Version == null, "report: off with the reason");
+    Assert(MsiSelfUpdate.Report(Inst("script"), null)!.Mode == "zip" && MsiSelfUpdate.Report(Inst("unknown"), null) == null, "report: script installs use the ZIP, unknown none");
+
+    var dir = Path.Combine(Path.GetTempPath(), "msi-state-" + Guid.NewGuid().ToString("N"));
+    var path = Path.Combine(dir, "update", "last-update.json");
+    Assert(MsiSelfUpdate.ReadState(path) == null, "state file: missing = none");
+    MsiSelfUpdate.WriteState(path, failed);
+    var read = MsiSelfUpdate.ReadState(path)!;
+    Assert(read.Version == "0.9.101" && read.Result == "failed" && read.Message == failed.Message && read.StartedAt == t0, "state file: written and read back");
+    File.WriteAllText(path, "{not json");
+    Assert(MsiSelfUpdate.ReadState(path) == null, "state file: broken = none");
+    Directory.Delete(dir, true);
+
+    static MsiUpdateState Copy(MsiUpdateState s) => new() { Version = s.Version, StartedAt = s.StartedAt, Result = s.Result, FinishedAt = s.FinishedAt, Message = s.Message, LogPath = s.LogPath };
+}
 
 Console.WriteLine(failures == 0 ? "All agent installation tests passed" : $"{failures} agent installation test(s) failed");
 return failures == 0 ? 0 : 1;

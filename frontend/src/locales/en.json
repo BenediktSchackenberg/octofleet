@@ -4137,6 +4137,20 @@
       "gppFile": "Group Policy Preferences file",
       "startupScript": "Group Policy startup script",
       "intune": "Intune"
+    },
+    "selfUpdate": {
+      "label": "Self-update",
+      "mode": {
+        "msi": "Newer MSI from this server",
+        "zip": "ZIP and update script",
+        "off": "Off"
+      },
+      "result": {
+        "started": "upgrade to {version} started {date}",
+        "succeeded": "updated to {version} on {date}",
+        "failed": "upgrade to {version} failed on {date}"
+      },
+      "offBy": "{list} installs new versions"
     }
   },
   "installOutcomes": {

@@ -27,6 +27,15 @@ export interface AgentInstallation {
   msiVersion?: string | null;
   deployedBy: { kind: string; name?: string | null; gpo?: string | null; applyOnce?: boolean | null; comesBack?: boolean | null }[];
   evidence?: string[];
+  /** How the agent updates itself and how its last MSI upgrade ended */
+  selfUpdate?: {
+    mode: "msi" | "zip" | "off";
+    offReason?: string | null;
+    version?: string | null;
+    result?: "started" | "succeeded" | "failed" | null;
+    at?: string | null;
+    message?: string | null;
+  } | null;
 }
 
 type T = (key: string, vars?: Record<string, string | number>) => string;

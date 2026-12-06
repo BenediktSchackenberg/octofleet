@@ -40,6 +40,14 @@ public class AutoUpdater : BackgroundService
 
     // Current version
     private readonly string _currentVersion;
+
+    /// <summary>
+    /// Where an MSI self-update keeps the downloaded MSI and its state: under the configuration
+    /// folder, which only SYSTEM and administrators can write (ConfigProtection), so nobody can swap
+    /// the MSI between its SHA256 check and msiexec.
+    /// </summary>
+    public static string MsiUpdateDir => Path.Combine(ServiceConfig.GetConfigDir(), "update");
+    public static string MsiStatePath => Path.Combine(MsiUpdateDir, "last-update.json");
     
     public AutoUpdater(ILogger<AutoUpdater> logger)
     {
@@ -63,14 +71,26 @@ public class AutoUpdater : BackgroundService
         await Task.Delay(TimeSpan.FromMinutes(2), stoppingToken);
 
         // Installed by the MSI: Windows Installer owns the files. Replacing them here would leave
-        // Programs and Features and the detection rules of GPO/Intune/ConfigMgr on the old version,
-        // and the next repair would restore it. A new version comes as a new MSI.
+        // Programs and Features on the old version, and the next repair would restore it. A new
+        // version comes as a new MSI: the agent installs it itself (MsiSelfUpdate), unless a
+        // deployment (GPO, Intune) owns the version.
         var msiProductCode = MsiProductCode();
         if (msiProductCode != null)
         {
-            _logger.LogInformation(
-                "Self-update is off: the agent was installed by the Octofleet Agent MSI ({ProductCode}). " +
-                "Upgrade it by installing the new MSI (msiexec, GPO, Intune, ConfigMgr)", msiProductCode);
+            _logger.LogInformation("AutoUpdater started. Current version: {Version}, installed by the MSI ({ProductCode}): " +
+                "checking the Octofleet server/GitHub for a newer MSI every {Hours}h", _currentVersion, msiProductCode, _checkInterval.TotalHours);
+            while (!stoppingToken.IsCancellationRequested)
+            {
+                try
+                {
+                    await CheckForMsiUpdate(stoppingToken);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
+                {
+                    _logger.LogWarning(ex, "MSI update check failed, will retry later");
+                }
+                await Task.Delay(_checkInterval, stoppingToken);
+            }
             return;
         }
 
@@ -160,9 +180,127 @@ public class AutoUpdater : BackgroundService
             return;
         }
         
-        await DownloadAndInstall(release.Version, release.ZipUrl, sha256, ct);
+        await DownloadAndInstall(release.Version, release.PackageUrl, sha256, ct);
     }
     
+    /// <summary>
+    /// One check of an agent the MSI installed: how the last upgrade ended, whether a deployment owns
+    /// the version, then the newest MSI from the server (or GitHub), its SHA256, and a detached
+    /// msiexec. Windows Installer's service runs the upgrade: it stops this service, replaces the
+    /// files, keeps the configuration (major upgrade) and starts the new version; a failure rolls
+    /// back to this one. The next start of either version records the result for the node page.
+    /// </summary>
+    private async Task CheckForMsiUpdate(CancellationToken ct)
+    {
+        var state = MsiSelfUpdate.ReadState(MsiStatePath);
+        var before = state?.Result;
+        state = MsiSelfUpdate.Evaluate(state, _currentVersion, DateTime.UtcNow, File.ReadAllText);
+        if (state != null && before == "started" && state.Result != "started")
+        {
+            MsiSelfUpdate.WriteState(MsiStatePath, state);
+            if (state.Result == "succeeded")
+            {
+                _logger.LogInformation("MSI update to {Version} succeeded", state.Version);
+                DeleteDownloadedMsis();
+            }
+            else
+                _logger.LogWarning("MSI update to {Version} failed: {Reason}. Log: {Log}", state.Version, state.Message, state.LogPath);
+        }
+
+        var info = Inventory.AgentInstallation.Detect(new Inventory.WindowsAgentInstallSource());
+        var (allowed, reason) = MsiSelfUpdate.Decide(info);
+        if (!allowed)
+        {
+            _logger.LogInformation("MSI self-update is off: {Reason}", reason);
+            return;
+        }
+
+        var config = ServiceConfig.Load();
+        var sources = ReleaseFinder.Sources(config.UpdateFromServer, config.InventoryApiUrl,
+            config.UpdateFallbackToGitHub, GitHubApiUrl, msi: true);
+        var release = await ReleaseFinder.FindAsync(_httpClient, sources,
+            message => _logger.LogWarning("{Message}", message), ct, msi: true);
+        if (release == null)
+        {
+            _logger.LogDebug("No usable agent MSI found");
+            return;
+        }
+        if (!IsNewerVersion(release.Version, _currentVersion))
+        {
+            _logger.LogDebug("Already on latest version {Version} ({Source})", _currentVersion, release.Source);
+            return;
+        }
+        if (!MsiSelfUpdate.MayTry(state, release.Version, DateTime.UtcNow))
+        {
+            _logger.LogDebug("MSI update to {Version} not tried again yet (last: {Result} {Message})", release.Version, state?.Result, state?.Message);
+            return;
+        }
+
+        _logger.LogInformation("New MSI available from {Source}: {Latest} (current: {Current})", release.Source, release.Version, _currentVersion);
+        string sha256;
+        try
+        {
+            sha256 = (await _httpClient.GetStringAsync(release.Sha256Url, ct)).Trim().Split(' ', '\t', '\r', '\n')[0];
+        }
+        catch (Exception ex) when (ex is HttpRequestException || (ex is TaskCanceledException && !ct.IsCancellationRequested))
+        {
+            _logger.LogError(ex, "Could not fetch SHA256 for the MSI {Tag} from {Source}; update postponed", release.Tag, release.Source);
+            return;
+        }
+        if (sha256.Length != 64)
+        {
+            _logger.LogError("No SHA256 in the checksum file of the MSI {Tag} from {Source}; update postponed", release.Tag, release.Source);
+            return;
+        }
+
+        Directory.CreateDirectory(MsiUpdateDir);
+        var msiPath = Path.Combine(MsiUpdateDir, $"OctofleetAgent-v{release.Version}.msi");
+        using (var response = await _httpClient.GetAsync(release.PackageUrl, HttpCompletionOption.ResponseHeadersRead, ct))
+        {
+            response.EnsureSuccessStatusCode();
+            await using var file = File.Create(msiPath);
+            await response.Content.CopyToAsync(file, ct);
+        }
+        var actual = ComputeSha256(msiPath);
+        if (!actual.Equals(sha256, StringComparison.OrdinalIgnoreCase))
+        {
+            _logger.LogError("SHA256 mismatch for the MSI {Tag}: expected {Expected}, got {Actual}; not installed", release.Tag, sha256, actual);
+            File.Delete(msiPath);
+            return;
+        }
+
+        var logPath = Path.Combine(AgentLogs.Folder, $"msi-update-{release.Version}.log");
+        MsiSelfUpdate.WriteState(MsiStatePath, new MsiUpdateState
+        {
+            Version = release.Version, StartedAt = DateTime.UtcNow, Result = "started", LogPath = logPath,
+        });
+        // Not waited for: msiexec stops this service during the upgrade.
+        var msiexec = Process.Start(new ProcessStartInfo
+        {
+            FileName = Path.Combine(Environment.SystemDirectory, "msiexec.exe"),
+            Arguments = $"/i \"{msiPath}\" /qn /norestart /l*v \"{logPath}\"",
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        }) ?? throw new InvalidOperationException("msiexec.exe did not start");
+        msiexec.Dispose();
+        _logger.LogInformation("Installing MSI {Version} with msiexec (log {Log}); the service restarts as the new version", release.Version, logPath);
+        ConsoleUI.Log("INF", $"Updating to v{release.Version} with the MSI...");
+    }
+
+    /// <summary>MSIs downloaded for earlier updates (Windows Installer keeps its own copy of the installed one)</summary>
+    private void DeleteDownloadedMsis()
+    {
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(MsiUpdateDir, "OctofleetAgent-v*.msi"))
+                File.Delete(file);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogDebug("Downloaded MSIs not deleted: {Error}", ex.Message);
+        }
+    }
+
     private bool IsNewerVersion(string latest, string current)
     {
         try

@@ -16,6 +16,21 @@ public class AgentInstallationInfo
     /// <summary>What the answer is based on, in short sentences</summary>
     public List<string> Evidence { get; set; } = new();
     public List<string> Errors { get; set; } = new();
+    /// <summary>How the agent updates itself and how its last MSI upgrade ended (null: not known)</summary>
+    public AgentSelfUpdate? SelfUpdate { get; set; }
+}
+
+/// <summary>The agent's self-update, as the node page shows it (MsiSelfUpdate.Report)</summary>
+public class AgentSelfUpdate
+{
+    /// <summary>msi (installs newer MSIs from the server), zip (script install: ZIP and update script), off</summary>
+    public string Mode { get; set; } = "off";
+    public string? OffReason { get; set; }
+    /// <summary>The version of the last MSI upgrade the agent started, its result (started, succeeded, failed), when, and why it failed</summary>
+    public string? Version { get; set; }
+    public string? Result { get; set; }
+    public DateTime? At { get; set; }
+    public string? Message { get; set; }
 }
 
 public class AgentDeployment
