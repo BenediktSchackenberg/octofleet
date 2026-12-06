@@ -22,5 +22,8 @@
   <ItemGroup>
     <!-- JavaScriptSerializer: part of .NET Framework, so the custom action needs no extra DLL -->
     <Reference Include="System.Web.Extensions" />
+    <!-- StopAgentOnRollback: the agent service and its process id (Win32_Service) -->
+    <Reference Include="System.ServiceProcess" />
+    <Reference Include="System.Management" />
   </ItemGroup>
 </Project>

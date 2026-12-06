@@ -216,7 +216,36 @@ internal static class Program
                 "the service is started without waiting (a slow first start does not roll back the install)");
             Assert(controls.Any(e => (string)e.Attribute("Stop") == "both" && (string)e.Attribute("Remove") == "both" && (string)e.Attribute("Wait") == "yes"),
                 "stop and remove still wait for the service (files are replaced only after it stopped)");
+            // A failed upgrade restores the old version: its removal is in the same transaction as the install
+            var majorUpgrade = startWxs.Descendants().FirstOrDefault(e => e.Name.LocalName == "MajorUpgrade");
+            Assert(majorUpgrade != null && (string)majorUpgrade.Attribute("Schedule") == "afterInstallInitialize",
+                "MajorUpgrade removes the old version inside the install transaction (a failed upgrade rolls it back)");
+            // A failure after the service start: the rollback stops the new agent first (StartServices has no rollback stop with Wait="no")
+            var rollbackCa = startWxs.Descendants().FirstOrDefault(e => e.Name.LocalName == "CustomAction" && (string)e.Attribute("Id") == "StopAgentOnRollback");
+            Assert(rollbackCa != null && (string)rollbackCa.Attribute("Execute") == "rollback" && (string)rollbackCa.Attribute("Impersonate") == "no"
+                && (string)rollbackCa.Attribute("Return") == "ignore" && (string)rollbackCa.Attribute("DllEntry") == "StopAgentOnRollback",
+                "StopAgentOnRollback is a rollback action as SYSTEM that never fails the rollback");
+            var rollbackStep = startWxs.Descendants().FirstOrDefault(e => e.Name.LocalName == "Custom" && (string)e.Attribute("Action") == "StopAgentOnRollback");
+            Assert(rollbackStep != null && (string)rollbackStep.Attribute("After") == "StartServices"
+                && ((string)rollbackStep.Attribute("Condition") ?? "").Contains("NOT REMOVE"),
+                "StopAgentOnRollback is scheduled right after StartServices, on install and upgrade");
         }
+
+        // --- StopAgentOnRollback: what it does with the agent service ---
+        Assert(CustomActions.Plan(System.ServiceProcess.ServiceControllerStatus.Running, 4242, "OctofleetAgent.Service") == CustomActions.StopStep.Stop,
+            "a running agent gets a stop control first");
+        Assert(CustomActions.Plan(System.ServiceProcess.ServiceControllerStatus.Paused, 4242, "octofleetagent.service") == CustomActions.StopStep.Stop,
+            "a paused agent gets a stop control (process name case ignored)");
+        Assert(CustomActions.Plan(System.ServiceProcess.ServiceControllerStatus.StartPending, 4242, "OctofleetAgent.Service") == CustomActions.StopStep.Kill,
+            "an agent still starting (cannot take a stop) is ended");
+        Assert(CustomActions.Plan(System.ServiceProcess.ServiceControllerStatus.StopPending, 4242, "OctofleetAgent.Service") == CustomActions.StopStep.Kill,
+            "an agent hanging in stop pending is ended");
+        Assert(CustomActions.Plan(System.ServiceProcess.ServiceControllerStatus.Stopped, 0, null) == CustomActions.StopStep.Nothing,
+            "a stopped agent is left alone");
+        Assert(CustomActions.Plan(System.ServiceProcess.ServiceControllerStatus.Running, 4242, "svchost") == CustomActions.StopStep.Nothing,
+            "a process that is not the agent's exe is never ended");
+        Assert(CustomActions.Plan(null, 4242, "OctofleetAgent.Service") == CustomActions.StopStep.Nothing,
+            "no service installed: nothing to do");
 
         Console.WriteLine(failures == 0 ? "All installer config tests passed" : $"{failures} installer config test(s) failed");
         return failures == 0 ? 0 : 1;
