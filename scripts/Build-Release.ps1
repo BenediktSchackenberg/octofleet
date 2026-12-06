@@ -66,6 +66,7 @@ if (Test-Path $helperProjectPath) {
         --self-contained true `
         -p:PublishSingleFile=true `
         -p:IncludeNativeLibrariesForSelfExtract=true `
+        -p:IncludeAllContentForSelfExtract=true `
         -p:Version=$Version `
         -p:AssemblyVersion=$Version.0 `
         -p:FileVersion=$Version.0 `
