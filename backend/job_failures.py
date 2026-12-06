@@ -57,10 +57,6 @@ async def ensure_schema(pool: asyncpg.Pool) -> None:
         # them (routers/jobs.OPEN_RUNS). Built once: about 1 s per million runs.
         await conn.execute("CREATE INDEX IF NOT EXISTS idx_job_instances_open ON job_instances (job_id) "
                            "INCLUDE (status) WHERE status <> 'success'")
-        # the runs handed out but not finished (queued, running): job_upkeep finds the ones past their time
-        # limit without reading the finished millions. Small; built once, about 1 s per million runs.
-        await conn.execute("CREATE INDEX IF NOT EXISTS idx_job_instances_in_flight ON job_instances (updated_at) "
-                           "WHERE status IN ('queued', 'running')")
 
 
 async def backfill_run_kind(pool: asyncpg.Pool, slice_hours: int = 24) -> int:

@@ -33,14 +33,16 @@ still be working; its result, when it comes, replaces the failed state.
 
 Bounded work for large fleets: each statement handles at most JOB_UPKEEP_BATCH rows (FOR UPDATE SKIP
 LOCKED, so several workers or a result arriving at the same time do not collide), up to
-MAX_BATCHES per round; the in-flight rows are found through idx_job_instances_in_flight
-(job_failures.ensure_schema).
+MAX_BATCHES per round. The planner finds the queued and running rows through the existing
+idx_job_instances_status_finished (status first, job_failures.ensure_schema): only in-flight rows are read.
 """
 import asyncio
 import logging
 import os
 
 import asyncpg
+
+import job_results
 
 log = logging.getLogger(__name__)
 
@@ -97,7 +99,8 @@ RUNNING_TIMEOUT_SQL = f"""
         FROM due WHERE ji.id = due.id
         RETURNING ji.id, due.deadline)
     INSERT INTO job_logs (instance_id, level, message)
-    SELECT id, 'error', $3 || ' - marked failed ' || deadline || ' s after the start' FROM failed"""
+    SELECT id, 'error', $3 || ' - marked failed ' || deadline || ' s after the start' FROM failed
+    RETURNING instance_id"""
 
 
 def _count(status: str) -> int:
@@ -117,7 +120,12 @@ async def upkeep_once(pool: asyncpg.Pool, batch: int = None, margin_seconds: flo
             if n < batch:
                 break
         for _ in range(max_batches):
-            n = _count(await conn.execute(RUNNING_TIMEOUT_SQL, batch, margin, TIMED_OUT_MESSAGE))
+            # the failed runs' open patch deployment results fail with them, in the same transaction
+            async with conn.transaction():
+                rows = await conn.fetch(RUNNING_TIMEOUT_SQL, batch, margin, TIMED_OUT_MESSAGE)
+                ids = [r["instance_id"] for r in rows]
+                await job_results.close_deployment_results(conn, ids, "failed", TIMED_OUT_MESSAGE)
+            n = len(ids)
             failed += n
             if n < batch:
                 break

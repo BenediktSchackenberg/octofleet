@@ -12,6 +12,7 @@ from unittest import mock
 import asyncpg
 
 import job_failures
+import job_results
 import job_upkeep
 from routers.jobs import late_result_note
 
@@ -195,11 +196,55 @@ class Upkeep(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.state(held))[0], "running")
         self.assertEqual((await self.state(free))[0], "failed")
 
-    async def test_the_in_flight_index_exists(self):
+    async def deployment(self, *nodes) -> uuid.UUID:
+        """An in-progress patch deployment with one pending result per node."""
         async with self.pool.acquire() as conn:
-            definition = await conn.fetchval(
-                "SELECT indexdef FROM pg_indexes WHERE indexname = 'idx_job_instances_in_flight'")
-        self.assertIn("WHERE (status = ANY (ARRAY['queued'::text, 'running'::text]))", definition)
+            deployment = await conn.fetchval(
+                "INSERT INTO patch_deployments (name, status) VALUES ('upkeep test', 'in_progress') RETURNING id")
+            for node in nodes:
+                await conn.execute("INSERT INTO patch_deployment_results (deployment_id, node_id) VALUES ($1, $2)",
+                                   deployment, node)
+        return deployment
+
+    async def deployment_state(self, deployment):
+        async with self.pool.acquire() as conn:
+            status = await conn.fetchval("SELECT status FROM patch_deployments WHERE id = $1", deployment)
+            results = await conn.fetch("SELECT node_id, status, error_message FROM patch_deployment_results "
+                                       "WHERE deployment_id = $1", deployment)
+        return status, {r["node_id"]: (r["status"], r["error_message"]) for r in results}
+
+    async def test_a_timed_out_patch_install_fails_its_deployment_results(self):
+        """Before, the deployment result stayed pending for good and the deployment never completed."""
+        async with self.pool.acquire() as conn:
+            other = await conn.fetchval(
+                "INSERT INTO nodes (node_id, hostname) VALUES ('upkeep-b', 'app-server-02') RETURNING id")
+        alone = await self.deployment(self.node)
+        shared = await self.deployment(self.node, other)
+        for deployment in (alone, shared):
+            await self.instance("running", 4000, command_type="patch_install",
+                                command_data={"deployment_id": str(deployment), "patches": []})
+        # a run job naming a deployment is not a patch installation: its deployment is untouched
+        untouched = await self.deployment(self.node)
+        await self.instance("running", 4000, command_data={"deployment_id": str(untouched)})
+
+        self.assertEqual(await job_upkeep.upkeep_once(self.pool, margin_seconds=60), (0, 3))
+        timed_out = ("failed", job_upkeep.TIMED_OUT_MESSAGE)
+        self.assertEqual(await self.deployment_state(alone), ("completed", {self.node: timed_out}))
+        self.assertEqual(await self.deployment_state(shared),
+                         ("in_progress", {self.node: timed_out, other: ("pending", None)}))
+        self.assertEqual(await self.deployment_state(untouched), ("in_progress", {self.node: ("pending", None)}))
+
+
+    async def test_a_cancelled_patch_install_excludes_its_deployment_results(self):
+        """What DELETE /jobs/{id} does for the runs it cancels (one call for all of them)."""
+        deployment = await self.deployment(self.node)
+        run = await self.instance("pending", 10, command_type="patch_install",
+                                  command_data={"deployment_id": str(deployment), "patches": []})
+        async with self.pool.acquire() as conn:
+            self.assertEqual(await job_results.close_deployment_results(conn, [run], "excluded", "Job cancelled"), 1)
+            self.assertEqual(await job_results.close_deployment_results(conn, [], "excluded", "Job cancelled"), 0)
+        self.assertEqual(await self.deployment_state(deployment),
+                         ("completed", {self.node: ("excluded", "Job cancelled")}))
 
 
 if __name__ == "__main__":

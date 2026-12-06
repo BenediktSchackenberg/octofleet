@@ -14,7 +14,7 @@ API_URL = os.getenv("API_URL", "http://localhost:8080")
 API_KEY = os.getenv("INVENTORY_API_KEY")
 HEADERS = {"X-API-Key": API_KEY or "", "Authorization": f"Bearer {os.getenv('TEST_ADMIN_TOKEN', '')}",
            "Content-Type": "application/json"}
-CANCEL_NOTE = "Cancelled while running"
+CANCEL_NOTE = "Cancelled after the agent received it"
 TIMEOUT_NOTE = "No result within the timeout"
 
 
@@ -93,7 +93,7 @@ def test_cancel_ends_a_running_instance_with_a_note(node):
     body = cancel(job_id)
     assert body["status"] == "cancelled"
     assert body["instancesCancelled"] == 1
-    assert body["cancelledWhileRunning"] == 1
+    assert (body["cancelledAtAgent"], body["cancelledWhileRunning"]) == (1, 1)
     assert body.get("instancesRunning", 0) == 0
     instance = instances(job_id)[instance_id]
     assert instance["status"] == "cancelled"
@@ -123,7 +123,7 @@ def test_cancel_counts_running_and_waiting_instances(node):
         start(poll(hostname, job_id))  # one node runs it, the other has not polled yet
 
         body = cancel(job_id)
-        assert (body["instancesCancelled"], body["cancelledWhileRunning"]) == (2, 1)
+        assert (body["instancesCancelled"], body["cancelledAtAgent"], body["cancelledWhileRunning"]) == (2, 1, 1)
         runs = instances(job_id).values()
         assert sorted(i["status"] for i in runs) == ["cancelled", "cancelled"]
         assert sorted(CANCEL_NOTE in (i.get("error_message") or "") for i in runs) == [False, True]
@@ -135,7 +135,10 @@ def test_start_after_a_cancel_keeps_the_cancel(node):
     hostname, node_uuid = node
     job_id = create_job(node_uuid)
     instance_id = poll(hostname, job_id)  # handed out (queued), then cancelled before the agent starts it
-    assert cancel(job_id)["cancelledWhileRunning"] == 0
+    body = cancel(job_id)
+    # the agent already has it and may still run it: counted and noted like a running one
+    assert (body["cancelledAtAgent"], body["cancelledWhileRunning"]) == (1, 0)
+    assert CANCEL_NOTE in (instances(job_id)[instance_id].get("error_message") or "")
 
     assert start(instance_id)["status"] == "cancelled"
     instance = instances(job_id)[instance_id]

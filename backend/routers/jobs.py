@@ -527,8 +527,10 @@ async def create_job(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db),
                             {"job_id": str(job_uuid), "count": len(approved_for_node), "updates": approved_for_node[:200]})
         return {"id": str(job_uuid), "status": "created", "instances": len(node_ids)}
 
-CANCELLED_WHILE_RUNNING = ("Cancelled while running. The server cannot stop the agent; if it still sends a result, "
-                           "that result replaces this state.")
+# The note on a run the agent already had (queued or running) when it was cancelled. The job page shows its
+# own translated text for a cancelled run with a note; this English text is for the API and the database.
+CANCELLED_AT_AGENT = ("Cancelled after the agent received it. The server cannot stop the agent; if it still sends a "
+                      "result, that result replaces this state.")
 
 
 @router.delete("/jobs/{job_id}")
@@ -537,9 +539,13 @@ async def cancel_or_delete_job(job_id: str, db: asyncpg.Pool = Depends(get_db),
     """Cancel a job that still has open instances; delete a finished job with its instances.
 
     jobs has no status column - a job's state comes from its instances. Pending, queued and running
-    instances are cancelled. The server cannot stop a run the agent has started: a running instance is
-    marked cancelled with a note (and a job log line), and a result the agent still sends replaces it.
-    `instancesCancelled` counts all cancelled instances, `cancelledWhileRunning` the running ones among them.
+    instances are cancelled. A pending one never reaches the agent. A queued one is already with the agent
+    (it fetches up to 10 jobs and runs them one after another) and a running one has started: the server
+    cannot stop either, so both are marked cancelled with a note (and a job log line), and a result the
+    agent still sends replaces that. Patch deployment results of the cancelled runs that are still pending
+    become `excluded` (as when an approval is withdrawn), and deployments with nothing left pending complete.
+    `instancesCancelled` counts all cancelled instances, `cancelledAtAgent` the queued and running ones
+    among them, `cancelledWhileRunning` the running ones.
     """
     try:
         job_uuid = uuid.UUID(job_id)
@@ -556,20 +562,23 @@ async def cancel_or_delete_job(job_id: str, db: asyncpg.Pool = Depends(get_db),
                     FOR UPDATE),
                 cancelled AS (
                     UPDATE job_instances ji SET status = 'cancelled', updated_at = NOW(),
-                           completed_at = CASE WHEN open.status = 'running' THEN NOW() ELSE ji.completed_at END,
-                           error_message = CASE WHEN open.status = 'running' THEN $2 ELSE ji.error_message END
+                           completed_at = CASE WHEN open.status <> 'pending' THEN NOW() ELSE ji.completed_at END,
+                           error_message = CASE WHEN open.status <> 'pending' THEN $2 ELSE ji.error_message END
                     FROM open WHERE ji.id = open.id
                     RETURNING ji.id, open.status AS was),
                 logged AS (
                     INSERT INTO job_logs (instance_id, level, message)
-                    SELECT id, 'warn', $2 FROM cancelled WHERE was = 'running')
-                SELECT count(*) AS cancelled, count(*) FILTER (WHERE was = 'running') AS while_running FROM cancelled
-            """, job_uuid, CANCELLED_WHILE_RUNNING)
+                    SELECT id, 'warn', $2 FROM cancelled WHERE was <> 'pending')
+                SELECT count(*) AS cancelled, count(*) FILTER (WHERE was <> 'pending') AS at_agent,
+                       count(*) FILTER (WHERE was = 'running') AS while_running,
+                       array_agg(id) AS ids FROM cancelled
+            """, job_uuid, CANCELLED_AT_AGENT)
             if counts["cancelled"]:
-                logger.info("Job %s cancelled: %d instance(s), %d of them while running", job_id,
-                            counts["cancelled"], counts["while_running"])
+                await job_results.close_deployment_results(conn, counts["ids"], "excluded", "Job cancelled")
+                logger.info("Job %s cancelled: %d instance(s), %d of them already with the agent (%d running)",
+                            job_id, counts["cancelled"], counts["at_agent"], counts["while_running"])
                 return {"status": "cancelled", "instancesCancelled": counts["cancelled"],
-                        "cancelledWhileRunning": counts["while_running"]}
+                        "cancelledAtAgent": counts["at_agent"], "cancelledWhileRunning": counts["while_running"]}
             await conn.execute("DELETE FROM job_instances WHERE job_id = $1", job_uuid)
             await conn.execute("DELETE FROM jobs WHERE id = $1", job_uuid)
             return {"status": "deleted"}

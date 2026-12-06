@@ -3,7 +3,7 @@ import { API_URL, getAuthHeaders } from './helpers';
 
 // Cancel job used to leave running runs running (the agent was restarted, no result ever came): the page
 // reloaded and nothing had changed. Now a running run is marked cancelled with a note, and a popup says
-// how many runs were cancelled and how many of them while running.
+// how many runs were cancelled and how many of them the agent already had.
 for (const scheme of ['light', 'dark'] as const) {
 test(`cancel a job with a running run (${scheme}): popup and cancelled state`, async ({ page, request }) => {
   const hostname = `e2e-cancel-${scheme}-${Date.now()}`;
@@ -33,14 +33,14 @@ test(`cancel a job with a running run (${scheme}): popup and cancelled state`, a
   await page.getByRole('button', { name: 'Cancel job' }).click();
 
   const popup = page.locator('[data-sonner-toast]').filter({ hasText: 'Job cancelled' });
-  await expect(popup).toContainText('Job cancelled: 1 run(s), 1 of them while running', { timeout: 15_000 });
-  await expect(popup).toContainText('The agent may still finish a running run');
-  expect(confirmText).toContain('the agent may still finish them');
+  await expect(popup).toContainText('Job cancelled: 1 run, already with the agent', { timeout: 15_000 });
+  await expect(popup).toContainText('The agent may still run what it already has');
+  expect(confirmText).toContain('the agent may still run them');
 
   // the run: cancelled, with the server's note under it
   const row = page.getByRole('row').filter({ hasText: hostname });
   await expect(row).toContainText(/cancelled/i);
-  await expect(page.getByText(/Cancelled while running\. The server cannot stop the agent/)).toBeVisible();
+  await expect(page.getByText(/Cancelled after the agent received it\. The server cannot stop the agent/)).toBeVisible();
   // nothing is open any more: the job can be deleted
   await expect(page.getByRole('button', { name: 'Delete' })).toBeVisible();
   await page.screenshot({ path: `screenshots/job-cancel-running-${scheme}.png` });
