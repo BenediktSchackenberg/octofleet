@@ -6,7 +6,10 @@ GitHub. Release files contain no secrets.
 Windows: ZIP/SHA256 pairs produced by scripts/Build-Release.ps1 (or
 scripts/publish-local-agent-release.sh), placed in AGENT_RELEASES_DIR. The
 response of /latest mirrors GitHub's releases API, so the same parsing code
-works for both sources.
+works for both sources. MSI/checksum pairs (OctofleetAgent-vX.Y.Z.msi and
+.msi.sha256.txt, as the release workflow attaches them to a GitHub release) can
+sit next to them: /latest?package=msi names the newest MSI, for agents that the
+MSI installed.
 
 Linux: agent.sh, octofleet-agent.service and install.sh from the server's
 linux-agent/ directory (LINUX_AGENT_DIR); the version is the VERSION="..." line
@@ -17,7 +20,7 @@ import os
 import re
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 from fastapi import APIRouter, HTTPException, Request
 from starlette.responses import FileResponse
@@ -26,7 +29,17 @@ router = APIRouter(prefix="/api/v1/agent/releases", tags=["agent-releases"])
 
 AGENT_RELEASES_DIR = Path(os.getenv("AGENT_RELEASES_DIR", "/app/agent-releases"))
 RELEASE_ZIP = re.compile(r"^OctofleetAgent-v(\d+)\.(\d+)\.(\d+)\.zip$")
-RELEASE_FILE = re.compile(r"^OctofleetAgent-v\d+\.\d+\.\d+\.(zip|sha256)$")
+RELEASE_MSI = re.compile(r"^OctofleetAgent-v(\d+)\.(\d+)\.(\d+)\.msi$")
+RELEASE_FILE = re.compile(r"^OctofleetAgent-v\d+\.\d+\.\d+\.(zip|sha256|msi|msi\.sha256\.txt)$")
+# package -> (file name pattern, checksum file name for a version)
+PACKAGES = {
+    "zip": (RELEASE_ZIP, "OctofleetAgent-v{}.sha256"),
+    "msi": (RELEASE_MSI, "OctofleetAgent-v{}.msi.sha256.txt"),
+}
+MEDIA_TYPES = {
+    "zip": "application/zip",
+    "msi": "application/x-msi",
+}
 
 LINUX_AGENT_DIR = Path(os.getenv("LINUX_AGENT_DIR", "/app/static/linux-agent"))
 LINUX_AGENT_FILES = ("agent.sh", "octofleet-agent.service", "install.sh")
@@ -35,13 +48,13 @@ LINUX_VERSION = re.compile(r'^VERSION="([^"]+)"', re.MULTILINE)
 
 class Release(NamedTuple):
     version: str
-    zip_path: Path
+    zip_path: Path  # the package: the ZIP, or the MSI for package "msi"
     zip_stat: os.stat_result
     sha_path: Path | None
 
 
-def _releases() -> list[tuple[tuple[int, int, int], Path]]:
-    """All release ZIPs in AGENT_RELEASES_DIR, newest first.
+def _releases(pattern: re.Pattern = RELEASE_ZIP) -> list[tuple[tuple[int, int, int], Path]]:
+    """All release packages (ZIPs, or MSIs with RELEASE_MSI) in AGENT_RELEASES_DIR, newest first.
 
     A missing or unreadable directory counts as no release; entries that vanish or cannot be
     checked while the directory is read are skipped. One directory listing, no file is opened.
@@ -52,7 +65,7 @@ def _releases() -> list[tuple[tuple[int, int, int], Path]]:
         return []
     found = []
     for path in entries:
-        match = RELEASE_ZIP.match(path.name)
+        match = pattern.match(path.name)
         if not match:
             continue
         try:
@@ -64,13 +77,15 @@ def _releases() -> list[tuple[tuple[int, int, int], Path]]:
     return sorted(found, reverse=True)
 
 
-def latest_release() -> Release | None:
-    """Newest release ZIP this server can serve, or None.
+def latest_release(package: str = "zip") -> Release | None:
+    """Newest release ZIP (or MSI) this server can serve, or None.
 
-    A ZIP that cannot be read (removed meanwhile, no permission) is skipped for the next one, so
-    the answer never names a file whose download would fail.
+    A package that cannot be read (removed meanwhile, no permission) is skipped for the next one,
+    so the answer never names a file whose download would fail. ZIPs and MSIs are looked up
+    separately: a server may hold an MSI only for some versions.
     """
-    for version_parts, zip_path in _releases():
+    pattern, sha_name = PACKAGES[package]
+    for version_parts, zip_path in _releases(pattern):
         try:
             zip_stat = zip_path.stat()
         except OSError:
@@ -78,7 +93,7 @@ def latest_release() -> Release | None:
         if not os.access(zip_path, os.R_OK):
             continue
         version = ".".join(str(part) for part in version_parts)
-        sha_path = zip_path.with_name(f"OctofleetAgent-v{version}.sha256")
+        sha_path = zip_path.with_name(sha_name.format(version))
         try:
             has_sha = sha_path.is_file()
         except OSError:
@@ -88,6 +103,7 @@ def latest_release() -> Release | None:
 
 
 NO_RELEASE = "No agent release available on this server"
+NO_MSI = "No agent MSI available on this server"
 SHA256_HEX = re.compile(r"^[0-9A-Fa-f]{64}$")
 
 
@@ -120,11 +136,16 @@ def _read_sha256(path: Path | None) -> str | None:
 
 
 @router.get("/latest")
-async def get_latest_agent_release(request: Request):
-    """Newest agent release on this server, in GitHub releases API format."""
-    release = latest_release()
+async def get_latest_agent_release(request: Request, package: Literal["zip", "msi"] = "zip"):
+    """Newest agent release on this server, in GitHub releases API format.
+
+    package=zip (default): the newest ZIP and its .sha256 file, for script installs and the
+    installer. package=msi: the newest MSI and its .msi.sha256.txt file, for agents the MSI
+    installed; that version can differ from the ZIP's.
+    """
+    release = latest_release(package)
     if release is None:
-        raise HTTPException(status_code=404, detail=NO_RELEASE)
+        raise HTTPException(status_code=404, detail=NO_RELEASE if package == "zip" else NO_MSI)
     assets = [_asset(request, release.zip_path, release.zip_stat.st_size)]
     if release.sha_path is not None:
         try:
@@ -159,13 +180,14 @@ def agent_version(request: Request) -> dict:
 
 @router.get("/download/{filename}")
 async def download_agent_release(filename: str):
-    """Download a release ZIP or its SHA256 file."""
+    """Download a release ZIP or MSI, or its checksum file."""
     if not RELEASE_FILE.match(filename):
         raise HTTPException(status_code=404, detail="Release file not found")
     path = AGENT_RELEASES_DIR / filename
     if not path.is_file():
         raise HTTPException(status_code=404, detail="Release file not found")
-    media_type = "text/plain; charset=utf-8" if filename.endswith(".sha256") else "application/zip"
+    extension = filename.rsplit(".", 1)[1]
+    media_type = MEDIA_TYPES.get(extension, "text/plain; charset=utf-8")
     return FileResponse(path, media_type=media_type, filename=filename)
 
 
