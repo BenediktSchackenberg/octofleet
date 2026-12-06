@@ -9,5 +9,6 @@
   <ItemGroup>
     <!-- Compile only the release lookup: never start the service or touch the installation. -->
     <Compile Include="../../src/OctofleetAgent.Service/ReleaseFinder.cs" Link="ReleaseFinder.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/MsiSignatureVerifier.cs" Link="MsiSignatureVerifier.cs" />
   </ItemGroup>
 </Project>

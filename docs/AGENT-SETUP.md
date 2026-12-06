@@ -28,7 +28,7 @@ msiexec /i OctofleetAgent-v0.9.4.msi SERVER_URL=https://octofleet.example.com AP
 
 A double-click on a computer without the agent shows the welcome and license pages and then a setup page for the server URL and the agent key (*Back* works on every page); silent and basic installs (`/qn`, `/qb`) show nothing and take the properties as before, and the page is skipped when both are passed, on upgrades and when a configuration exists. MSIs up to v0.9.2 also required .NET 3.5; v0.9.3 and later use the .NET Framework 4 custom-action runtime. See [installer/README.md](../installer/README.md).
 
-Optional: `DISPLAY_NAME`, `PUSH_INTERVAL` (minutes), `SCREEN_HELPER=0` (leaves out the screen helper, which is installed by default). Upgrades (install the new MSI) and repair (`msiexec /fa`) keep `C:\ProgramData\Octofleet\service-config.json`; uninstall (`msiexec /x`) deletes that folder unless `KEEP_CONFIG=1` is passed (the node stays the same node, known by its computer name); properties passed to `msiexec` replace only their own values. The MSI installs over a script install without re-enrolment. An agent installed by the MSI does **not** update itself: deploy the new MSI. Properties, return codes and step-by-step examples for **Intune** (LOB or Win32 app with product code detection), **ConfigMgr** and **GPO** (transform with the properties): [installer/README.md](../installer/README.md).
+Optional: `DISPLAY_NAME`, `PUSH_INTERVAL` (minutes), `SCREEN_HELPER=0` (leaves out the screen helper, which is installed by default). Upgrades (install the new MSI) and repair (`msiexec /fa`) keep `C:\ProgramData\Octofleet\service-config.json`; uninstall (`msiexec /x`) deletes that folder unless `KEEP_CONFIG=1` is passed (the node stays the same node, known by its computer name); properties passed to `msiexec` replace only their own values. The MSI installs over a script install without re-enrolment. An agent installed by the MSI updates itself with the newest MSI on the Octofleet server, unless Group Policy or Intune deploys it ([Auto-Updates](#agents-installed-by-the-msi)). Properties, return codes and step-by-step examples for **Intune** (LOB or Win32 app with product code detection), **ConfigMgr** and **GPO** (transform with the properties): [installer/README.md](../installer/README.md).
 
 ### Manual Install
 
@@ -548,7 +548,20 @@ The Windows agent includes an **AutoUpdater** that asks the Octofleet server (th
 
 The script logs each step to `C:\Windows\Logs\Octofleet\update.log`. In the System event log an update shows as the service stopping and starting (7036), not as a crash (7031). If the script ends without installing the update (for example because the installed version is already newer), the old version keeps running and `SelfUpdate.log` says so.
 
-An agent installed by the MSI skips this: Windows Installer owns its files, and the service log says *"Self-update is off: the agent was installed by the Octofleet Agent MSI"*. Upgrade it by deploying the new MSI.
+### Agents installed by the MSI
+
+An agent installed by the MSI updates with the MSI, because Windows Installer owns its files (replacing them would leave *Programs and Features* on the old version, and a repair would bring it back). At the same times it asks the Octofleet server for its newest MSI (`/api/v1/agent/releases/latest?package=msi`; GitHub as above, if allowed). When that is newer:
+
+1. Downloads the MSI to `C:\ProgramData\Octofleet\update` (only SYSTEM and administrators can write there) and checks its SHA256 against `.msi.sha256.txt`
+2. Verifies the MSI's Windows code-signing signature and requires the same trusted publisher as the installed agent. An unsigned, invalid or differently signed MSI is deleted and never run. Production MSI releases must be signed; a matching checksum alone does not authenticate a package from the server
+3. Starts `msiexec /i <msi> /qn /norestart /l*v C:\Windows\Logs\Octofleet\msi-update-<version>.log` and does not wait for it: Windows Installer stops the service, replaces the files (major upgrade, the configuration stays) and starts the new version. A failed upgrade rolls back to the old version
+4. At its next check the agent records the result: the new version running **and** registered by Windows Installer is *succeeded* (a new service that runs while the product was rolled back is not); the old one still running 30 minutes later is *failed*, with the reason from the msiexec log (for example *Error 1920*). A failed version is tried again after 24 hours, or at the next check when another installation was running (1618)
+
+The node page shows it next to *Installed by*: *Self-update: Newer MSI from this server*, with the last upgrade (*updated to 0.9.101 on ...*, or *upgrade to 0.9.101 failed on ...: Error 1920...*).
+
+**Deployed by Group Policy or Intune:** the agent does not update itself when a deployment installs it again - a Group Policy *software installation*, *Intune*, a Group Policy Preferences scheduled task that is not applied once, or a startup script (see *Installed by* above). That deployment owns the version: deploy the new MSI there (the node page shows *Self-update: Off - Intune installs new versions*). An agent installed once by a Preferences item applied once, or from a copied file, updates itself. A **ConfigMgr** application is not recognized: the agent updates itself, and ConfigMgr's detection by the old product code then reports the old version as missing (installing it again fails: the MSI refuses to downgrade). Supersede the application with the new MSI, or detect the agent by its UpgradeCode or file version (see [installer/README.md](../installer/README.md)).
+
+Put the MSI on the server next to the ZIP: [agent-releases/README.md](../agent-releases/README.md).
 
 You can also trigger an update manually via a **restart-agent** job from the web UI. The Linux agent handles **restart-agent** too (through `systemd-run`, so the job reports its result before the service restarts) and updates itself at the next start.
 

@@ -4137,6 +4137,20 @@
       "gppFile": "Gruppenrichtlinien-Einstellungen: Datei",
       "startupScript": "Gruppenrichtlinien-Startskript",
       "intune": "Intune"
+    },
+    "selfUpdate": {
+      "label": "Selbst-Update",
+      "mode": {
+        "msi": "Neueres MSI von diesem Server",
+        "zip": "ZIP und Update-Skript",
+        "off": "Aus"
+      },
+      "result": {
+        "started": "Upgrade auf {version} gestartet {date}",
+        "succeeded": "auf {version} aktualisiert am {date}",
+        "failed": "Upgrade auf {version} fehlgeschlagen am {date}"
+      },
+      "offBy": "{list} installiert neue Versionen"
     }
   },
   "installOutcomes": {

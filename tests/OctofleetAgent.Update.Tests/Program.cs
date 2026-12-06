@@ -25,7 +25,7 @@ const string Html = "<!doctype html><html><body>Please sign in</body></html>";
 
 // --- Parse: complete and incomplete release descriptions ---
 var valid = ReleaseFinder.Parse("test", Release("v0.7.8"), out var problem);
-Assert(valid is { Version: "0.7.8", ZipUrl: "https://download.test/v0.7.8.zip", Sha256Url: "https://download.test/v0.7.8.sha256" } && problem == null,
+Assert(valid is { Version: "0.7.8", PackageUrl: "https://download.test/v0.7.8.zip", Sha256Url: "https://download.test/v0.7.8.sha256" } && problem == null,
     "complete release is accepted");
 
 foreach (var (json, what) in new[]
@@ -100,7 +100,70 @@ Assert(found is { Source: "Octofleet server", Version: "0.7.8" } && handler.Requ
 (found, handler, _) = await Find(_ => Respond(HttpStatusCode.OK, Html, "text/html"), fallback: false);
 Assert(found == null && handler.Requests(GitHubUrl) == 0, "fallback disabled, HTML from server: no release, no exception, GitHub not asked");
 
-Console.WriteLine(failures == 0 ? "All update lookup tests passed." : $"{failures} test(s) failed.");
+// MSI: agents the MSI installed ask the server for its newest MSI and pick the MSI assets
+string MsiRelease(string tag, bool msi = true, bool sha = true)
+{
+    var assets = new List<string>
+    {
+        $$"""{"name":"OctofleetAgent-{{tag}}.zip","browser_download_url":"https://download.test/{{tag}}.zip"}""",
+        $$"""{"name":"OctofleetAgent-{{tag}}.sha256","browser_download_url":"https://download.test/{{tag}}.sha256"}""",
+    };
+    if (msi) assets.Add($$"""{"name":"OctofleetAgent-{{tag}}.msi","browser_download_url":"https://download.test/{{tag}}.msi"}""");
+    if (sha) assets.Add($$"""{"name":"OctofleetAgent-{{tag}}.msi.sha256.txt","browser_download_url":"https://download.test/{{tag}}.msi.sha256.txt"}""");
+    return $$"""{"tag_name":"{{tag}}","assets":[{{string.Join(",", assets)}}]}""";
+}
+var msiRelease = ReleaseFinder.Parse("test", MsiRelease("v0.9.101"), true, out problem);
+Assert(msiRelease is { Version: "0.9.101", PackageUrl: "https://download.test/v0.9.101.msi", Sha256Url: "https://download.test/v0.9.101.msi.sha256.txt" } && problem == null,
+    "MSI: the MSI and its .msi.sha256.txt are picked, not the ZIP");
+var zipOfSame = ReleaseFinder.Parse("test", MsiRelease("v0.9.101"), out problem);
+Assert(zipOfSame is { PackageUrl: "https://download.test/v0.9.101.zip", Sha256Url: "https://download.test/v0.9.101.sha256" }, "MSI assets do not change the ZIP lookup");
+Assert(ReleaseFinder.Parse("test", MsiRelease("v0.9.101", msi: false), true, out problem) == null && problem!.Contains("no MSI asset"), "MSI: a release without MSI is incomplete");
+Assert(ReleaseFinder.Parse("test", MsiRelease("v0.9.101", sha: false), true, out problem) == null && problem!.Contains("no SHA256"), "MSI: an MSI without checksum is incomplete");
+Assert(ReleaseFinder.Parse("test", Release("v0.9.101"), true, out problem) == null, "MSI: a ZIP-only release offers no MSI");
+var msiSources = ReleaseFinder.Sources(true, "http://octofleet.test:8080/", true, GitHubUrl, msi: true);
+Assert(msiSources.Count == 2 && msiSources[0].Url == ServerUrl + "?package=msi" && msiSources[1].Url == GitHubUrl, "MSI: the server is asked with ?package=msi, GitHub as before");
+
+// The package signer must match the installed agent's trusted publisher.
+Assert(MsiSignatureVerifier.SamePublisher("CN=Octofleet, O=Example", "cn=octofleet, o=example"),
+    "MSI: the same publisher is accepted");
+Assert(!MsiSignatureVerifier.SamePublisher("CN=Octofleet", "CN=Another Publisher"),
+    "MSI: a different publisher is rejected");
+Assert(!MsiSignatureVerifier.SamePublisher(null, "CN=Octofleet") &&
+       !MsiSignatureVerifier.SamePublisher("CN=Octofleet", null),
+    "MSI: a missing signer is rejected");
+if (OperatingSystem.IsWindows())
+{
+    var unsigned = Path.GetTempFileName();
+    try
+    {
+        Assert(!MsiSignatureVerifier.Verify(unsigned, unsigned, out _),
+            "MSI: an unsigned file is rejected by Windows trust verification");
+    }
+    finally { File.Delete(unsigned); }
+    // Optional real signed pair for the local release gate: installed agent exe, then candidate MSI.
+    if (args.Length == 2)
+    {
+        var accepted = MsiSignatureVerifier.Verify(args[0], args[1], out var reason);
+        Assert(accepted, $"MSI: signed agent and MSI share a trusted publisher ({reason})");
+        var tampered = Path.Combine(Path.GetTempPath(), $"octofleet-tampered-{Guid.NewGuid():N}.msi");
+        try
+        {
+            File.Copy(args[1], tampered);
+            using (var file = File.Open(tampered, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                file.Position = 512; // inside the signed MSI data, before its certificate table
+                var original = file.ReadByte();
+                file.Position = 512;
+                file.WriteByte((byte)(original ^ 1));
+            }
+            Assert(!MsiSignatureVerifier.Verify(args[0], tampered, out _),
+                "MSI: a modified signed package is rejected");
+        }
+        finally { File.Delete(tampered); }
+    }
+}
+
+Console.WriteLine(failures == 0 ? "All update tests passed." : $"{failures} test(s) failed.");
 return failures == 0 ? 0 : 1;
 
 static HttpResponseMessage Respond(HttpStatusCode status, string body, string mediaType = "application/json") =>
