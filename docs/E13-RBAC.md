@@ -5,6 +5,8 @@
 
 ## Summary
 
+Who may call which route, the built-in roles and how revocation works: [PERMISSIONS.md](PERMISSIONS.md).
+
 Full multi-user authentication and authorization system implemented.
 
 ## Features
