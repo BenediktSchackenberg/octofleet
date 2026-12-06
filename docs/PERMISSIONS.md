@@ -913,4 +913,3 @@ Every API route with its check: "user `p`" = `require_user_permission`, "agent `
 | `/api/v1/vulnerabilities/summary/refresh` | POST: user `settings:write` |
 | `/api/v1/vulnerabilities/summary/status` | GET: user `vulnerabilities:read` |
 | `/api/v1/vulnerabilities/{cve_id}/suppress` | POST: user `settings:write` |
-
