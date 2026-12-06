@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- Plain net8.0: reading the job start answer has no Windows dependencies, so this runs anywhere. -->
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Compile only the start answer of JobPoller: never start the service. -->
+    <Compile Include="../../src/OctofleetAgent.Service/JobStartAnswer.cs" Link="JobStartAnswer.cs" />
+  </ItemGroup>
+</Project>

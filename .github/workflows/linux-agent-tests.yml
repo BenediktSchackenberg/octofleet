@@ -40,6 +40,8 @@ jobs:
         run: bash tests/linux-agent/job-types.test.sh
       - name: Test the job types (run, inventory, restart-agent)
         run: bash tests/linux-agent/jobs.test.sh
+      - name: Test the job time limit (run, script, service_reconcile installs) and skipping cancelled runs
+        run: bash tests/linux-agent/job-limits.test.sh
       - name: Test the patch jobs (patch_scan, patch_install with apt, dnf, pacman)
         run: bash tests/linux-agent/patch-jobs.test.sh
       - name: Test the retry of a failed inventory push

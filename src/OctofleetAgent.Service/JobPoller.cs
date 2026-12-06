@@ -171,8 +171,14 @@ public class JobPoller : BackgroundService
         _logger.LogInformation("Executing job: {JobName} (instance: {InstanceId}, attempt: {Attempt}/{MaxAttempts})", 
             job.JobName, job.InstanceId, job.Attempt, job.MaxAttempts);
 
-        // Mark job as started
-        await UpdateJobStatusAsync(baseUrl, job.InstanceId, "start", ct);
+        // Mark job as started. A run cancelled after this agent fetched it is skipped: no result is sent,
+        // so it stays cancelled (servers that keep a cancel answer "cancelled", older ones "running").
+        if (await StartJobAsync(baseUrl, job.InstanceId, ct))
+        {
+            _logger.LogInformation("Job {InstanceId} ({JobName}) was cancelled before it started: skipped",
+                job.InstanceId, job.JobName);
+            return;
+        }
 
         var result = new JobResult
         {
@@ -847,9 +853,11 @@ if ($svc) {{
         }
     }
 
-    private async Task UpdateJobStatusAsync(string baseUrl, string instanceId, string action, CancellationToken ct)
+    /// <summary>Tells the server the run starts; true when the server answers that it was cancelled
+    /// (see <see cref="JobStartAnswer"/>). An error or no answer runs the job, as before.</summary>
+    private async Task<bool> StartJobAsync(string baseUrl, string instanceId, CancellationToken ct)
     {
-        var url = $"{baseUrl}/api/v1/jobs/instances/{instanceId}/{action}";
+        var url = $"{baseUrl}/api/v1/jobs/instances/{instanceId}/start";
         
         try
         {
@@ -857,12 +865,15 @@ if ($svc) {{
             
             if (!response.IsSuccessStatusCode)
             {
-                _logger.LogWarning("Failed to update job status ({Action}): {StatusCode}", action, response.StatusCode);
+                _logger.LogWarning("Failed to update job status (start): {StatusCode}", response.StatusCode);
+                return false;
             }
+            return JobStartAnswer.IsCancelled(await response.Content.ReadAsStringAsync(ct));
         }
         catch (Exception ex)
         {
-            _logger.LogWarning("Error updating job status ({Action}): {Message}", action, ex.Message);
+            _logger.LogWarning("Error updating job status (start): {Message}", ex.Message);
+            return false;
         }
     }
 

@@ -13,7 +13,10 @@ command -v jq >/dev/null 2>&1 || { echo "jq is required"; exit 2; }
 eval "$(awk '/^schedule_restart\(\) \{/ { f = 1 } f { print } f && /^}$/ { f = 0 }' "$AGENT")"
 eval "$(awk '/^execute_job\(\) \{/ { f = 1 } f { print } f && /^EOF$/ { e = 1 } e && /^}$/ { exit }' "$AGENT")"
 eval "$(awk '/^# --- systemd helpers/,/^# --- end systemd helpers ---$/' "$AGENT")"  # systemd_mode, sd_run, sd_run_wait
-for fn in schedule_restart execute_job; do
+for fn in job_time_limit limit_note; do  # the job's time limit (job-limits.test.sh)
+    eval "$(awk -v fn="$fn" '$0 ~ "^" fn "\\(\\) \\{" { f = 1 } f { print } f && /^}$/ { exit }' "$AGENT")"
+done
+for fn in schedule_restart execute_job job_time_limit limit_note; do
     declare -F "$fn" >/dev/null || { echo "$fn not found in $AGENT"; exit 2; }
 done
 info() { :; }; warn() { :; }

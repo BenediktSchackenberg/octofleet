@@ -6,6 +6,8 @@ Lightweight bash-based agent for Linux systems. Collects inventory and pushes to
 
 - **Inventory Collection**: Hardware, software, network, security info
 - **Job Polling**: Execute scheduled jobs from the backend – `run` (a command, e.g. from "Start job"), `script`/`shell`, `inventory` (push the inventory now), `restart-agent`, `service_reconcile`, `uninstall-agent`, `patch_scan` (refresh the package lists and report the updates) and `patch_install` (install updates). See [Patch Management](../docs/PATCH-MANAGEMENT.md#linux-nodes).
+  - **Time limit:** `run` and `script`/`shell` stop after the job's time limit - the payload's `timeout`, else the job's `timeoutSeconds` (the server's `timeout_seconds`, 300 by default), whole seconds from 1 to 86400 - and the output ends with *Stopped after N s (job time limit)* (exit code 124). A command that ignores the stop signal is killed 10 s later. `service_reconcile` bounds each package install the same way, so its packages take at most packages x limit. `patch_scan`/`patch_install` keep their own defaults (600 s / 3600 s).
+  - **Cancelled runs are skipped:** when the server answers the job start with `cancelled` (the run was cancelled after the agent fetched it), the agent does not run the job and sends no result, and logs one line in `Jobs.log`.
 - **Live Data**: Real-time CPU, memory, disk, network metrics
 - **Auto-Update**: Self-update from the Octofleet server (every 6 hours)
 - **Systemd Integration**: Runs as a systemd service

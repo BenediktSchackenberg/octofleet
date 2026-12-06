@@ -69,6 +69,8 @@ jobs:
         run: dotnet run --project tests/OctofleetAgent.Schedule.Tests -c Release
       - name: Test the terminal poll pacing (idle request rate, session start delay)
         run: dotnet run --project tests/OctofleetAgent.Polling.Tests -c Release
+      - name: Test the job start answer (a run cancelled before it started is skipped)
+        run: dotnet run --project tests/OctofleetAgent.Jobs.Tests -c Release
       - name: Test the live view agent log (Agent.log tail, CMTrace and text)
         run: dotnet run --project tests/OctofleetAgent.LiveView.Tests -c Release
       - name: Test reading the screen helper's frames (whole pipe messages, size limit)
