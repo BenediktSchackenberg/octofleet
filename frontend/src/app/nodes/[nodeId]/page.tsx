@@ -287,6 +287,9 @@ function ActionsMenu({ nodeId, node, canRemove, onChanged, onNodeChanged, instal
   installation?: AgentInstallation | null;
 }) {
   const { t } = useI18n();
+  const { hasPermission } = useAuth();
+  const canRunJob = hasPermission("jobs:create");
+  const canMove = hasPermission("groups:write");
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<"main" | "groups">("main");
   const [groups, setGroups] = useState<{ id: string; name: string; parent_id: string | null; color?: string | null }[] | null>(null);
@@ -327,18 +330,22 @@ function ActionsMenu({ nodeId, node, canRemove, onChanged, onNodeChanged, instal
           <div role="menu" className={`absolute right-0 z-20 mt-1 rounded-md border bg-popover p-1 shadow-md ${view === "groups" ? "w-80" : "w-64"}`}>
             {view === "main" ? (
               <>
-                <Link role="menuitem" href={`/jobs?target=${encodeURIComponent(nodeId)}`} className={item} onClick={close}>
-                  <Play className="text-muted-foreground" aria-hidden="true" />{t("nodeDetail.actions.runJob")}
-                </Link>
+                {canRunJob && (
+                  <Link role="menuitem" href={`/jobs?target=${encodeURIComponent(nodeId)}`} className={item} onClick={close}>
+                    <Play className="text-muted-foreground" aria-hidden="true" />{t("nodeDetail.actions.runJob")}
+                  </Link>
+                )}
                 {node && (
                   <button type="button" role="menuitem" className={item} onClick={() => { close(); setTagsOpen(true); }}>
                     <Tag className="text-muted-foreground" aria-hidden="true" />{t("tags.manage")}
                   </button>
                 )}
-                <button type="button" role="menuitem" className={item} onClick={() => setView("groups")}>
-                  <FolderTree className="text-muted-foreground" aria-hidden="true" />{t("nodeDetail.moveToGroup")}
-                  <ChevronRight className="ml-auto text-muted-foreground" aria-hidden="true" />
-                </button>
+                {canMove && (
+                  <button type="button" role="menuitem" className={item} onClick={() => setView("groups")}>
+                    <FolderTree className="text-muted-foreground" aria-hidden="true" />{t("nodeDetail.moveToGroup")}
+                    <ChevronRight className="ml-auto text-muted-foreground" aria-hidden="true" />
+                  </button>
+                )}
                 {canRemove && (
                   <>
                     <div role="none" className="my-1 h-px bg-border" />
@@ -663,7 +670,8 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <RemoteMenu nodeId={nodeId} screenSupported={node?.remote?.screen !== false} />
+            {/* shell and screen sessions need terminal:write - the server refuses them without it */}
+            {hasPermission("terminal:write") && <RemoteMenu nodeId={nodeId} screenSupported={node?.remote?.screen !== false} />}
             <Button
               variant="outline"
               size="sm"
