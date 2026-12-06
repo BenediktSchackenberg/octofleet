@@ -185,6 +185,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Login** (`/login`): the page background follows the theme (it was fixed dark, with the light card on it in light mode).
 - **Discovered systems** (`/discovered-systems`): the page showed the old top navigation inside the app and hard-coded English texts. Now the list form of the style guide: the states as line tabs with their counts (the tab is the filter, `?status=` in the URL), the shared table with the hardware column, small outline actions, paging, every text in en/de/es.
 
+## [0.9.6] - 2026-12-06
+
+### Added
+- The server serves Windows agent MSI releases and checksums alongside ZIP releases. An agent installed manually from the MSI can update through Windows Installer; the node page shows its update mode and last result.
+- The signed Windows agent ZIP and MSI are included with the offline server bundle.
+
+### Fixed
+- A failed MSI upgrade restores the previous agent, including its service and configuration. The rollback stops a new agent process before Windows Installer restores the old files.
+- Next.js page helpers are no longer exported as page entries, so the production frontend build passes its type check.
+
+### Security
+- MSI self-update validates Windows Authenticode and requires the installed agent's trusted publisher before running the package as SYSTEM. Unsigned, modified or differently signed packages are rejected.
+- The release workflow cannot publish unsigned CI packages as a production release; the local Certum-signed build verifies its MSI signature and timestamp.
+
 ## [0.9.1] - 2026-11-30
 
 ### Security
