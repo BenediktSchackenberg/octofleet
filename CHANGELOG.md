@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- **Windows agent: the service exe is 81 MB instead of 174 MB.** The service no longer references Windows Forms: its only use was an old screen capture class (`DesktopCapture`) that nothing called since screen capture moved to the screen helper. Without the Windows desktop runtime the self-contained exe is half the size - less for Defender to scan, less to unpack and to download on updates.
 - UI language: the reports, backup traffic light, performance, query engine, security activity and service detail pages and the inventory timeline follow the selected language (#188).
 - **Security overview** (`/security`): four tiles and three link cards on a fixed dark page with English-only texts became sections: open findings by severity and the activity of the last 24 hours as fact groups (each count links to its list), the most frequent event types as a table, and the set-up pages (monitoring profiles, behavior rules, auto-fix, retention) as one list; texts in en/de/es.
 - **Monitoring profiles** (`/security/profiles`): profile cards with sensor chips, pill tabs, boxed defaults and hand-made dialogs on a fixed dark page became line tabs, the fleet defaults as settings rows, the profiles in the shared table (sensors, performance interval, assignments) and the shared dialogs; texts and sensor names in en/de/es. The assign dialog finds a node with the server's node search instead of loading every node, and the page resolves only the assigned nodes' names.
