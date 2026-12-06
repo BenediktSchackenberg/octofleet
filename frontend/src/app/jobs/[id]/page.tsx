@@ -97,8 +97,9 @@ function toJob(data: Record<string, any>): JobDetail {
     stdout: i.stdout ?? null,
     stderr: i.stderr ?? null,
     errorMessage: i.error_message ?? null,
-    // the agent's duration, else start to finish
-    durationMs: i.duration_ms ?? (i.started_at && i.completed_at
+    // the agent's duration, else start to finish - only for a run the agent reported (an exit code): a run
+    // cancelled while running or failed for its timeout has no known duration
+    durationMs: i.duration_ms ?? (i.exit_code != null && i.started_at && i.completed_at
       ? Math.max(0, new Date(i.completed_at).getTime() - new Date(i.started_at).getTime()) : null),
     attempt: i.attempt ?? null,
   }));

@@ -122,8 +122,8 @@ async def upkeep_once(pool: asyncpg.Pool, batch: int = None, margin_seconds: flo
             if n < batch:
                 break
     if reset or failed:
-        log.info("Job upkeep: %d queued instance(s) without a start past their timeout set back to pending, "
-                 "%d running instance(s) without a result past their deadline failed", reset, failed)
+        log.info("%d queued job instance(s) not started within their timeout set back to pending, "
+                 "%d running job instance(s) without a result past their deadline failed", reset, failed)
     return reset, failed
 
 
