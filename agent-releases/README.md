@@ -35,8 +35,11 @@ OctofleetAgent-v0.7.2.msi
 OctofleetAgent-v0.7.2.msi.sha256.txt
 ```
 
-The MSI is built on Windows only (`scripts/Build-Release.ps1 -Msi`, or the
-release workflow); `publish-local-agent-release.sh` builds the ZIP. ZIPs and
+The MSI is built on Windows only (`scripts/Build-Release.ps1 -Msi`; the
+Actions workflow makes unsigned test packages only); `publish-local-agent-release.sh` builds the ZIP. ZIPs and
 MSIs are looked up separately, so a folder may hold an MSI for some versions
-only. Agents deployed by Group Policy, Intune or ConfigMgr do not update
+only. For self-update, publish a code-signed MSI from a production release:
+the agent verifies its Windows signature and requires the installed agent's
+trusted publisher. An unsigned build or a checksum from the same server is
+not enough. Agents deployed by Group Policy, Intune or ConfigMgr do not update
 themselves: that tool installs the new MSI (see `installer/README.md`).

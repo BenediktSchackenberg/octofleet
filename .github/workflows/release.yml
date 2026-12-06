@@ -1,9 +1,6 @@
-name: Build Release
+name: Validate Agent Package (unsigned)
 
 on:
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
     inputs:
       version:
@@ -11,7 +8,7 @@ on:
         required: true
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -42,41 +39,16 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Browser inventory regression tests failed' }
           dotnet run --project tests/OctofleetAgent.Installer.Tests -c Release
           if ($LASTEXITCODE -ne 0) { throw 'MSI config tests failed' }
+          dotnet run --project tests/OctofleetAgent.Update.Tests -c Release
+          if ($LASTEXITCODE -ne 0) { throw 'Update and signature tests failed' }
           ./scripts/Build-Release.ps1 -Version $env:RELEASE_VERSION -OutputPath ./release -Msi
 
-      - name: Create Release
-        uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/')
-        with:
-          files: |
-            ./release/OctofleetAgent-v${{ steps.version.outputs.VERSION }}.zip
-            ./release/OctofleetAgent-v${{ steps.version.outputs.VERSION }}.sha256
-            ./release/OctofleetAgent-v${{ steps.version.outputs.VERSION }}.msi
-            ./release/OctofleetAgent-v${{ steps.version.outputs.VERSION }}.msi.sha256.txt
-            ./Install-OctofleetAgent.ps1
-          body: |
-            ## Octofleet Windows Agent v${{ steps.version.outputs.VERSION }}
-
-            See [CHANGELOG.md](https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md) for details.
-
-            ### Quick Install
-            ```powershell
-            irm https://github.com/${{ github.repository }}/releases/download/v${{ steps.version.outputs.VERSION }}/Install-OctofleetAgent.ps1 | iex
-            ```
-
-            ### MSI (GPO, Intune, ConfigMgr)
-            ```powershell
-            msiexec /i OctofleetAgent-v${{ steps.version.outputs.VERSION }}.msi SERVER_URL=https://octofleet.example.com API_KEY=<agent key> /qn /l*v C:\Windows\Temp\octofleet-install.log
-            ```
-            See [installer/README.md](https://github.com/${{ github.repository }}/blob/main/installer/README.md) for all properties and deployment examples.
-
-            The SHA256 checksum of the ZIP is in the attached `.sha256` file, the MSI's in `.msi.sha256.txt`.
-
-      - name: Upload Artifact (manual trigger)
-        if: github.event_name == 'workflow_dispatch'
+      # The Certum private key is on a local smartcard. CI can validate a build,
+      # but it must never publish an unsigned MSI that agents would reject.
+      - name: Upload unsigned test packages
         uses: actions/upload-artifact@v4
         with:
-          name: OctofleetAgent-v${{ steps.version.outputs.VERSION }}
+          name: UNSIGNED-TEST-ONLY-OctofleetAgent-v${{ steps.version.outputs.VERSION }}
           path: |
             ./release/OctofleetAgent-v${{ steps.version.outputs.VERSION }}.zip
             ./release/OctofleetAgent-v${{ steps.version.outputs.VERSION }}.sha256

@@ -53,7 +53,7 @@ type FleetIssue = FleetHardware["issues"][number];
 type T = (key: string, vars?: Record<string, string | number>) => string;
 
 /** An issue in the reader's language; the API's English text when the kind is unknown */
-export function issueText(t: T, issue: FleetIssue): string {
+function issueText(t: T, issue: FleetIssue): string {
   switch (issue.kind) {
     case "volumeUsage": return t("hardwareFleet.issueVolumeUsage", { drive: issue.drive ?? "?", percent: issue.usedPercent ?? 0 });
     case "diskHealth": return t("hardwareFleet.issueDiskHealth", { model: issue.model ?? "?", status: issue.status ?? "?" });

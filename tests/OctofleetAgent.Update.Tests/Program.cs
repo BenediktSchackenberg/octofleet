@@ -123,7 +123,47 @@ Assert(ReleaseFinder.Parse("test", Release("v0.9.101"), true, out problem) == nu
 var msiSources = ReleaseFinder.Sources(true, "http://octofleet.test:8080/", true, GitHubUrl, msi: true);
 Assert(msiSources.Count == 2 && msiSources[0].Url == ServerUrl + "?package=msi" && msiSources[1].Url == GitHubUrl, "MSI: the server is asked with ?package=msi, GitHub as before");
 
-Console.WriteLine(failures == 0 ? "All update lookup tests passed." : $"{failures} test(s) failed.");
+// The package signer must match the installed agent's trusted publisher.
+Assert(MsiSignatureVerifier.SamePublisher("CN=Octofleet, O=Example", "cn=octofleet, o=example"),
+    "MSI: the same publisher is accepted");
+Assert(!MsiSignatureVerifier.SamePublisher("CN=Octofleet", "CN=Another Publisher"),
+    "MSI: a different publisher is rejected");
+Assert(!MsiSignatureVerifier.SamePublisher(null, "CN=Octofleet") &&
+       !MsiSignatureVerifier.SamePublisher("CN=Octofleet", null),
+    "MSI: a missing signer is rejected");
+if (OperatingSystem.IsWindows())
+{
+    var unsigned = Path.GetTempFileName();
+    try
+    {
+        Assert(!MsiSignatureVerifier.Verify(unsigned, unsigned, out _),
+            "MSI: an unsigned file is rejected by Windows trust verification");
+    }
+    finally { File.Delete(unsigned); }
+    // Optional real signed pair for the local release gate: installed agent exe, then candidate MSI.
+    if (args.Length == 2)
+    {
+        var accepted = MsiSignatureVerifier.Verify(args[0], args[1], out var reason);
+        Assert(accepted, $"MSI: signed agent and MSI share a trusted publisher ({reason})");
+        var tampered = Path.Combine(Path.GetTempPath(), $"octofleet-tampered-{Guid.NewGuid():N}.msi");
+        try
+        {
+            File.Copy(args[1], tampered);
+            using (var file = File.Open(tampered, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                file.Position = 512; // inside the signed MSI data, before its certificate table
+                var original = file.ReadByte();
+                file.Position = 512;
+                file.WriteByte((byte)(original ^ 1));
+            }
+            Assert(!MsiSignatureVerifier.Verify(args[0], tampered, out _),
+                "MSI: a modified signed package is rejected");
+        }
+        finally { File.Delete(tampered); }
+    }
+}
+
+Console.WriteLine(failures == 0 ? "All update tests passed." : $"{failures} test(s) failed.");
 return failures == 0 ? 0 : 1;
 
 static HttpResponseMessage Respond(HttpStatusCode status, string body, string mediaType = "application/json") =>

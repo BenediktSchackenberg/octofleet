@@ -115,7 +115,7 @@ function filtersToUrl(f: Filters, push: boolean) {
 }
 
 /** Badge of the reboot state: pending and needed stand out, "maybe" is quieter */
-export function RebootBadge({ reboot, updates }: { reboot: FleetReboot; updates?: string[] }) {
+function RebootBadge({ reboot, updates }: { reboot: FleetReboot; updates?: string[] }) {
   const { t } = useI18n();
   if (reboot === "none") return <span className="text-muted-foreground">–</span>;
   const title = (reboot === "needed" || reboot === "maybe") && updates?.length ? updates.join(", ") : undefined;
@@ -126,7 +126,7 @@ export function RebootBadge({ reboot, updates }: { reboot: FleetReboot; updates?
 }
 
 /** The last update search: time, status, source; the error as tooltip */
-export function LastSearch({ search }: { search: FleetNode["last_search"] }) {
+function LastSearch({ search }: { search: FleetNode["last_search"] }) {
   const { t } = useI18n();
   if (!search.at) return <span className="text-muted-foreground">{t("fleetUpdates.neverSearched")}</span>;
   const source = search.source === "wsus" ? t("patchScan.sourceWsus", { server: search.server ?? "" }).trim()

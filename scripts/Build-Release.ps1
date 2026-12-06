@@ -19,6 +19,13 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+if ($CreateRelease -and -not $SigningThumbprint) {
+    throw 'A public release requires signed executables and MSI; provide SigningThumbprint'
+}
+if ($CreateRelease -and -not $Msi) {
+    throw 'A public release must include the MSI; use -Msi'
+}
+
 # Find solution/project
 $projectPath = "$PSScriptRoot\..\src\OctofleetAgent.Service\OctofleetAgent.Service.csproj"
 if (-not (Test-Path $projectPath)) {
@@ -142,6 +149,14 @@ if ($Msi) {
     if ($SigningThumbprint) {
         & $signtool sign /sha1 $SigningThumbprint /fd SHA256 /tr $TimestampServer /td SHA256 $msiPath
         if ($LASTEXITCODE -ne 0) { throw 'Code signing of the MSI failed' }
+        & $signtool verify /pa $msiPath
+        if ($LASTEXITCODE -ne 0) { throw 'MSI signature verification failed' }
+        $msiSignature = Get-AuthenticodeSignature -LiteralPath $msiPath
+        if ($msiSignature.Status -ne 'Valid' -or
+            $msiSignature.SignerCertificate.Thumbprint -ne $SigningThumbprint -or
+            -not $msiSignature.TimeStamperCertificate) {
+            throw 'Unexpected MSI signer or missing timestamp'
+        }
     }
 
     $msiHash = (Get-FileHash $msiPath -Algorithm SHA256).Hash
@@ -182,7 +197,8 @@ irm https://github.com/BenediktSchackenberg/octofleet/releases/download/v$Versio
 ``$hash``
 "@
     
-    gh release create "v$Version" $zipPath "$OutputPath\OctofleetAgent-v$Version.sha256" $installerSrc `
+    gh release create "v$Version" $zipPath "$OutputPath\OctofleetAgent-v$Version.sha256" `
+        $msiPath "$OutputPath\OctofleetAgent-v$Version.msi.sha256.txt" $installerSrc `
         --title "v$Version" `
         --notes $releaseNotes
     

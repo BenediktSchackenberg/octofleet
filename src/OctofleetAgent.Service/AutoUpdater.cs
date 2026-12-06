@@ -274,6 +274,18 @@ public class AutoUpdater : BackgroundService
             return;
         }
 
+        // The checksum and MSI come from the same source. Authenticate the MSI itself before
+        // handing it to Windows Installer, which runs the package with SYSTEM privileges.
+        var runningAgentPath = Environment.ProcessPath;
+        var signatureProblem = "running agent path is unavailable";
+        if (string.IsNullOrEmpty(runningAgentPath) ||
+            !MsiSignatureVerifier.Verify(runningAgentPath, msiPath, out signatureProblem))
+        {
+            _logger.LogError("MSI {Tag} rejected: {Reason}", release.Tag, signatureProblem);
+            File.Delete(msiPath);
+            return;
+        }
+
         var logPath = Path.Combine(AgentLogs.Folder, $"msi-update-{release.Version}.log");
         MsiSelfUpdate.WriteState(MsiStatePath, new MsiUpdateState
         {
