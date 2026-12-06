@@ -62,18 +62,34 @@ class TestHealth:
 
 
 class TestAgentVersion:
-    """Agent version endpoint - needed for self-update"""
-    
+    """GET /api/v1/agent/version: the newest agent release this server serves (kept for older
+    clients; the agents use /api/v1/agent/releases/latest). It reads the server's own
+    AGENT_RELEASES_DIR, never GitHub, so the answer does not depend on internet access. The CI
+    stack mounts no releases, so 404 is the expected answer there; a stack with releases gets 200.
+    """
+
+    NO_RELEASE = "No agent release available on this server"
+
     def test_version_endpoint(self):
         response = requests.get(f"{API_URL}/api/v1/agent/version", timeout=10)
-        assert response.status_code == 200
+        latest = requests.get(f"{API_URL}/api/v1/agent/releases/latest", timeout=10)
+        assert response.status_code in (200, 404), f"{response.status_code}: {response.text[:200]}"
+        assert latest.status_code == response.status_code, (
+            f"/agent/version {response.status_code}, /agent/releases/latest {latest.status_code}")
+        if response.status_code == 404:
+            assert response.json() == {"detail": self.NO_RELEASE}
+            assert latest.json() == {"detail": self.NO_RELEASE}
+            return
         data = response.json()
-        # API returns latestVersion or version
-        version = data.get("version") or data.get("latestVersion")
-        assert version is not None, f"No version field in response: {data}"
-        # Version should be semantic versioning format
+        version = data["version"]
+        assert data["latest"] == data["latestVersion"] == version
         parts = version.split(".")
-        assert len(parts) >= 2, f"Invalid version format: {version}"
+        assert len(parts) == 3 and all(p.isdigit() for p in parts), f"Invalid version format: {version}"
+        # the same release as the route the agents use, downloaded from this server
+        assert latest.json()["tag_name"] == f"v{version}"
+        assert data["downloadUrl"].endswith(f"/api/v1/agent/releases/download/OctofleetAgent-v{version}.zip")
+        assert data["sha256"] is None or len(data["sha256"]) == 64
+        assert data["releaseNotes"] == ""
 
 
 class TestBasicEndpoints:
