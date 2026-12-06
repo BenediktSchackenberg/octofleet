@@ -21,9 +21,10 @@ interface NodeJob {
 /**
  * Creates a job for one node and waits until its agent reports the result, polling every 5 s for up
  * to `waitMs` (agents pick up jobs about once a minute). "notCreated" when the job cannot be created,
- * e.g. without the jobs:create permission.
+ * e.g. without the jobs:create permission. `onCreated` is called once the job exists.
  */
-export async function runNodeJob(nodeUuid: string, job: NodeJob, waitMs: number): Promise<NodeJobResult> {
+export async function runNodeJob(nodeUuid: string, job: NodeJob, waitMs: number,
+  onCreated?: (jobId: string) => void): Promise<NodeJobResult> {
   let created: { id?: string } | null;
   try {
     const res = await apiClient.request<{ id?: string }>(`/jobs`, {
@@ -45,6 +46,7 @@ export async function runNodeJob(nodeUuid: string, job: NodeJob, waitMs: number)
     return { status: "notCreated" };
   }
   if (!created?.id) return { status: "notCreated" };
+  onCreated?.(created.id);
 
   const deadline = Date.now() + waitMs;
   while (Date.now() < deadline) {

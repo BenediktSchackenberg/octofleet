@@ -56,13 +56,15 @@ export function relevantUpdateCount(updates: AvailableUpdate[] | undefined): num
 }
 
 /** The Windows node's available (pending) updates from its last update search */
-export function AvailableUpdates({ updates, selected, onSelectedChange, actions }: {
+export function AvailableUpdates({ updates, selected, onSelectedChange, actions, installing }: {
   updates: AvailableUpdate[] | undefined;
   /** KB IDs selected for "Install selected"; without onSelectedChange there are no checkboxes */
   selected?: string[];
   onSelectedChange?: (kbIds: string[]) => void;
   /** Buttons in the header (search, install) */
   actions?: React.ReactNode;
+  /** What the node's open installations install (KB IDs): those rows say "Installing" */
+  installing?: { all: boolean; items: Set<string> };
 }) {
   const { t } = useI18n();
   if (updates === undefined) return null;
@@ -116,6 +118,9 @@ export function AvailableUpdates({ updates, selected, onSelectedChange, actions 
                       <span className="truncate" title={u.title}>{u.title}</span>
                       {u.definition && <span className="shrink-0 text-xs text-muted-foreground">{t("nodeDetail.definitionUpdate")}</span>}
                       <UpdateRebootBadge behavior={u.is_reboot_required ? "always" : u.reboot_behavior} />
+                      {u.kb_id && installing && (installing.items.has(u.kb_id) || (installing.all && !u.definition)) && (
+                        <span className="shrink-0 text-xs text-muted-foreground" data-testid="update-installing">{t("nodes.updates.rowInstalling")}</span>
+                      )}
                     </div>
                   </TableCell>
                   <TableCell>{t(`nodeDetail.installedUpdateType.${availableUpdateType(u)}`)}</TableCell>

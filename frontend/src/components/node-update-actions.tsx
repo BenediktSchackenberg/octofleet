@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Download, Loader2, Search } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -20,6 +20,52 @@ import { runNodeJob, type NodeJobResult } from "@/lib/node-jobs";
 import { RebootChoice, useRebootChoice } from "@/components/reboot-choice";
 import { updateName, type RebootBehavior } from "@/lib/update-tables";
 import { parsePatchResult, patchResultSentence } from "@/lib/patch-result";
+
+/** An update search or installation of the node that has not finished (GET /patches/open-jobs/{node}) */
+export interface OpenUpdateJob {
+  job_id: string;
+  instance_id: string;
+  command_type: "patch_install" | "patch_scan";
+  /** pending: the agent has not fetched it yet, queued: fetched, running: started */
+  status: "pending" | "queued" | "running";
+  /** patch_install: all updates (Linux "all"), else the packages / KB IDs in `items` */
+  all: boolean;
+  items: string[];
+}
+
+/** How often the open update jobs are read again while the page is visible: the node page's interval */
+const OPEN_JOBS_POLL_MS = 30_000;
+
+/**
+ * The node's unfinished update searches and installations, from the server: they keep the buttons on
+ * *Installing...* after a reload, in another browser tab and for another user. Read when `enabled`
+ * (the Updates tab is open), on `refreshKey`, when the page becomes visible and every 30 s while it is;
+ * undefined while unknown.
+ */
+export function useOpenUpdateJobs(nodeUuid: string | undefined, enabled: boolean, refreshKey = 0): OpenUpdateJob[] | undefined {
+  const [jobs, setJobs] = useState<{ node: string; jobs: OpenUpdateJob[] } | null>(null);
+  useEffect(() => {
+    if (!nodeUuid || !enabled) return;
+    let active = true;
+    const read = () => {
+      if (document.visibilityState !== "visible") return;
+      apiClient.get<{ jobs?: OpenUpdateJob[] }>(`/patches/open-jobs/${encodeURIComponent(nodeUuid)}`, { showErrorToast: false })
+        .then((d) => { if (active && d) setJobs({ node: nodeUuid, jobs: d.jobs ?? [] }); })
+        .catch(() => {});
+    };
+    read();
+    const timer = setInterval(read, OPEN_JOBS_POLL_MS);
+    document.addEventListener("visibilitychange", read);
+    return () => { active = false; clearInterval(timer); document.removeEventListener("visibilitychange", read); };
+  }, [nodeUuid, enabled, refreshKey]);
+  return jobs && jobs.node === nodeUuid ? jobs.jobs : undefined;
+}
+
+/** What the node's open installations install: per update ID (package name / KB ID), or all of them */
+export function installingUpdates(jobs: OpenUpdateJob[] | undefined): { all: boolean; items: Set<string> } {
+  const installs = (jobs ?? []).filter((j) => j.command_type === "patch_install");
+  return { all: installs.some((j) => j.all), items: new Set(installs.flatMap((j) => j.items)) };
+}
 
 // How long the page waits for the agent. timeoutSeconds is the agent's limit, sent as the payload's
 // timeout (POST /jobs keeps the job's default of 300 s). Windows: the update search has its own
@@ -53,7 +99,8 @@ function tail(text?: string, lines = 4): string | undefined {
  * `onChanged` reloads the node's data once the agent has answered.
  */
 export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageManager, selected, allIds = [], rebootBehavior = {},
-  rebootPending = false, approvedIds, canApprove = false, updateIds = {}, titles = {}, staleSearch = false, definitionCount = 0, onChanged }: {
+  rebootPending = false, approvedIds, canApprove = false, updateIds = {}, titles = {}, staleSearch = false, definitionCount = 0,
+  openJobs, onJobCreated, onChanged }: {
   os: Os;
   nodeUuid: string | undefined;
   /** The node's name: the result popup names it (it can outlive this page) */
@@ -80,10 +127,36 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
   staleSearch?: boolean;
   /** Windows: Defender signature updates on the list, not part of "all" */
   definitionCount?: number;
+  /** The node's unfinished update searches and installations (useOpenUpdateJobs): the buttons show them
+   *  whoever started them; undefined while unknown */
+  openJobs?: OpenUpdateJob[];
+  /** A job was created here: read the open jobs again, so the link to it shows at once */
+  onJobCreated?: () => void;
   onChanged: () => void | Promise<void>;
 }) {
   const { t } = useI18n();
+  // The job this page started and waits for; the server's open jobs (openJobs) say the same after a
+  // reload, in another tab or for another user
   const [running, setRunning] = useState<"scan" | "install" | null>(null);
+  const openInstall = openJobs?.find((j) => j.command_type === "patch_install");
+  const openScan = openJobs?.find((j) => j.command_type === "patch_scan");
+  const busy = running ?? (openInstall ? "install" : openScan ? "scan" : null);
+  const busyJob = busy === "install" ? openInstall : busy === "scan" ? openScan : undefined;
+  // An open job ended that this page does not wait for (started elsewhere, or before a reload): reload
+  // the node's update data, as after a run of this page
+  const openSeen = useRef<string | null>(null);
+  // the run of this page ended: it reloads the data itself (run), the open job's end is not a second reason
+  const ownRunEnded = useRef(false);
+  const openKey = openJobs?.map((j) => j.instance_id).sort().join(",");
+  useEffect(() => {
+    if (openKey === undefined) return;
+    const previous = openSeen.current;
+    openSeen.current = openKey;
+    const ended = !!previous && previous.split(",").some((id) => !openKey.split(",").includes(id));
+    if (ended && running === null && !ownRunEnded.current) void onChanged();
+    if (ended) ownRunEnded.current = false;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openKey]);
   // The packages / KB IDs to install, fixed when the confirmation opens; [] = all updates
   const [confirming, setConfirming] = useState<string[] | null>(null);
   const reboot = useRebootChoice();
@@ -164,11 +237,13 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
           : items.length ? `Install updates: ${items.map((kb) => updateName(kb, titles)).join(", ")}`.slice(0, 200) : "Install updates",
         commandType: kind === "scan" ? "patch_scan" : "patch_install",
         commandData: kind === "scan" ? { timeout: limits.timeoutSeconds } : installData(items, limits.timeoutSeconds, approve),
-      }, limits.waitMs);
+      }, limits.waitMs, onJobCreated);
     } finally {
       setRunning(null);
       setApprovedNow(null);
       setApprovalKey((k) => k + 1);
+      ownRunEnded.current = true;
+      onJobCreated?.();
     }
     const jobId = result.jobId;
     if (result.status === "success" && kind === "install" && os === "linux") {
@@ -231,17 +306,23 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
           </Link>
         </span>
       )}
-      <Button variant="outline" size="sm" disabled={!nodeUuid || running !== null}
+      <Button variant="outline" size="sm" disabled={!nodeUuid || busy !== null}
         title={t(os === "windows" ? "nodes.updates.searchHintWindows" : "nodes.updates.searchHint")} onClick={() => run("scan")}>
-        {running === "scan" ? <><Loader2 className="animate-spin" aria-hidden="true" />{t("nodes.updates.searching")}</>
+        {busy === "scan" ? <><Loader2 className="animate-spin" aria-hidden="true" />
+          {t(openScan?.status === "running" ? "nodes.updates.searchRunning" : "nodes.updates.searching")}</>
           : <><Search aria-hidden="true" />{t("nodes.updates.search")}</>}
       </Button>
-      <Button variant="outline" size="sm" disabled={!nodeUuid || running !== null || (updateCount === 0 && selected.length === 0)}
+      <Button variant="outline" size="sm" disabled={!nodeUuid || busy !== null || (updateCount === 0 && selected.length === 0)}
         onClick={() => setConfirming([...selected])}>
-        {running === "install" ? <><Loader2 className="animate-spin" aria-hidden="true" />{t("nodes.updates.installing")}</>
+        {busy === "install" ? <><Loader2 className="animate-spin" aria-hidden="true" />
+          {t(openInstall?.status === "running" ? "nodes.updates.installRunning" : "nodes.updates.installing")}</>
           : <><Download aria-hidden="true" />{selected.length ? t("nodes.updates.installSelected", { count: selected.length })
             : t("nodes.updates.install")}</>}
       </Button>
+      {/* the open job, whoever started it: its output and state are on the job page */}
+      {busyJob && (
+        <Link href={`/jobs/${busyJob.job_id}`} className="text-xs text-primary hover:underline">{t("jobToast.openJob")}</Link>
+      )}
       <Dialog open={confirming !== null} onOpenChange={(open) => { if (!open) setConfirming(null); }}>
         <DialogContent>
           <DialogHeader>

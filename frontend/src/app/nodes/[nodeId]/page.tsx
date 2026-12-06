@@ -25,7 +25,7 @@ import { PatchScanStatus, isSearchStale, usePatchScan } from "@/components/patch
 import { InstallOutcomes } from "@/components/install-outcomes";
 import { AvailableUpdates, UpdateRebootBadge, relevantUpdateCount, useAvailableUpdates } from "@/components/available-updates";
 import { RebootButton, useNodeRebootStatus } from "@/components/reboot-dialog";
-import { UpdateActions, useLinuxApprovedPackages } from "@/components/node-update-actions";
+import { UpdateActions, installingUpdates, useLinuxApprovedPackages, useOpenUpdateJobs } from "@/components/node-update-actions";
 import { UPDATE_COLS, installedUpdateType, historyUpdateType, hotfixUpdateType, kbCatalogUrl, type RebootBehavior, latestInstallEntry, groupHistory } from "@/lib/update-tables";
 import {
   Activity, ArrowLeft, Bug, CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Cog, Copy, Cpu, Crown, Download, Ellipsis, ExternalLink, FolderTree, HeartPulse, History, LayoutDashboard, LoaderCircle, MemoryStick, Monitor, Network, Package, Play, ScrollText, Shield, SquareChevronRight, SquareTerminal, Tag, Trash2,
@@ -538,6 +538,12 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
   const searchParams = useSearchParams();
   const [activeTab, setActiveTab] = useTabParam("overview", NODE_TABS, "tab", RETIRED_NODE_TABS);
   const [updatesView, setUpdatesView] = useTabParam("updates", UPDATES_VIEWS, "updates");
+  // The node's unfinished update searches and installations (from the server, whoever started them),
+  // read while the Updates tab is open: the buttons and the rows being installed show them
+  const [openJobsKey, setOpenJobsKey] = useState(0);
+  const openUpdateJobs = useOpenUpdateJobs(node ? String(node.id) : undefined,
+    activeTab === "updates" && hasPermission("jobs:read"), openJobsKey);
+  const installing = installingUpdates(openUpdateJobs);
   // The Updates tab's view only while that tab is open: no ?updates=… left in the URL of another tab
   useEffect(() => {
     if (activeTab !== "updates" && updatesView !== "updates") setUpdatesView("updates");
@@ -1204,8 +1210,9 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                     approvedIds={availableUpdates ? availableUpdates.filter((u) => u.kb_id && u.approved).map((u) => u.kb_id as string) : undefined}
                     canApprove={hasPermission("packages:write")}
                     selected={selectedKbs}
+                    openJobs={openUpdateJobs} onJobCreated={() => setOpenJobsKey((k) => k + 1)}
                     onChanged={async () => { await refreshInventory(); setSelectedKbs([]); setUpdateSearchKey((k) => k + 1); }} />
-                ) : undefined} />
+                ) : undefined} installing={installing} />
             )}
             {linuxUpdates ? (
             <Section title={t("nodes.updates.packageUpdates", { count: totalUpdatesCount })} icon={Download}
@@ -1217,6 +1224,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                     rebootBehavior={Object.fromEntries((linuxUpdates.updates ?? []).map((p) => [p.name, p.reboot_behavior ?? "unknown"]))}
                     rebootPending={linuxUpdates.rebootRequired === true}
                     approvedIds={linuxApproved} canApprove={hasPermission("packages:write")}
+                    openJobs={openUpdateJobs} onJobCreated={() => setOpenJobsKey((k) => k + 1)}
                     onChanged={async () => { await refreshInventory(); setSelectedPackages([]); setUpdateSearchKey((k) => k + 1); }} />
                 ) : undefined}>
               {/* one line of facts: package manager and security updates, a reboot the node waits for */}
@@ -1282,6 +1290,10 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                                 </span>
                               )}
                               <UpdateRebootBadge behavior={pkg.reboot_behavior} />
+                              {/* an open installation includes it (all updates: those apt does not hold back) */}
+                              {(installing.items.has(pkg.name) || (installing.all && !pkg.phased)) && (
+                                <span className="font-sans text-xs text-muted-foreground" data-testid="update-installing">{t("nodes.updates.rowInstalling")}</span>
+                              )}
                             </span>
                           </TableCell>
                           <TableCell className="font-mono">{pkg.newVersion}</TableCell>
