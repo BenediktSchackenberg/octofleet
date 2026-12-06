@@ -25,7 +25,7 @@ const string Html = "<!doctype html><html><body>Please sign in</body></html>";
 
 // --- Parse: complete and incomplete release descriptions ---
 var valid = ReleaseFinder.Parse("test", Release("v0.7.8"), out var problem);
-Assert(valid is { Version: "0.7.8", ZipUrl: "https://download.test/v0.7.8.zip", Sha256Url: "https://download.test/v0.7.8.sha256" } && problem == null,
+Assert(valid is { Version: "0.7.8", PackageUrl: "https://download.test/v0.7.8.zip", Sha256Url: "https://download.test/v0.7.8.sha256" } && problem == null,
     "complete release is accepted");
 
 foreach (var (json, what) in new[]
@@ -99,6 +99,29 @@ Assert(found is { Source: "Octofleet server", Version: "0.7.8" } && handler.Requ
 
 (found, handler, _) = await Find(_ => Respond(HttpStatusCode.OK, Html, "text/html"), fallback: false);
 Assert(found == null && handler.Requests(GitHubUrl) == 0, "fallback disabled, HTML from server: no release, no exception, GitHub not asked");
+
+// MSI: agents the MSI installed ask the server for its newest MSI and pick the MSI assets
+string MsiRelease(string tag, bool msi = true, bool sha = true)
+{
+    var assets = new List<string>
+    {
+        $$"""{"name":"OctofleetAgent-{{tag}}.zip","browser_download_url":"https://download.test/{{tag}}.zip"}""",
+        $$"""{"name":"OctofleetAgent-{{tag}}.sha256","browser_download_url":"https://download.test/{{tag}}.sha256"}""",
+    };
+    if (msi) assets.Add($$"""{"name":"OctofleetAgent-{{tag}}.msi","browser_download_url":"https://download.test/{{tag}}.msi"}""");
+    if (sha) assets.Add($$"""{"name":"OctofleetAgent-{{tag}}.msi.sha256.txt","browser_download_url":"https://download.test/{{tag}}.msi.sha256.txt"}""");
+    return $$"""{"tag_name":"{{tag}}","assets":[{{string.Join(",", assets)}}]}""";
+}
+var msiRelease = ReleaseFinder.Parse("test", MsiRelease("v0.9.101"), true, out problem);
+Assert(msiRelease is { Version: "0.9.101", PackageUrl: "https://download.test/v0.9.101.msi", Sha256Url: "https://download.test/v0.9.101.msi.sha256.txt" } && problem == null,
+    "MSI: the MSI and its .msi.sha256.txt are picked, not the ZIP");
+var zipOfSame = ReleaseFinder.Parse("test", MsiRelease("v0.9.101"), out problem);
+Assert(zipOfSame is { PackageUrl: "https://download.test/v0.9.101.zip", Sha256Url: "https://download.test/v0.9.101.sha256" }, "MSI assets do not change the ZIP lookup");
+Assert(ReleaseFinder.Parse("test", MsiRelease("v0.9.101", msi: false), true, out problem) == null && problem!.Contains("no MSI asset"), "MSI: a release without MSI is incomplete");
+Assert(ReleaseFinder.Parse("test", MsiRelease("v0.9.101", sha: false), true, out problem) == null && problem!.Contains("no SHA256"), "MSI: an MSI without checksum is incomplete");
+Assert(ReleaseFinder.Parse("test", Release("v0.9.101"), true, out problem) == null, "MSI: a ZIP-only release offers no MSI");
+var msiSources = ReleaseFinder.Sources(true, "http://octofleet.test:8080/", true, GitHubUrl, msi: true);
+Assert(msiSources.Count == 2 && msiSources[0].Url == ServerUrl + "?package=msi" && msiSources[1].Url == GitHubUrl, "MSI: the server is asked with ?package=msi, GitHub as before");
 
 Console.WriteLine(failures == 0 ? "All update lookup tests passed." : $"{failures} test(s) failed.");
 return failures == 0 ? 0 : 1;

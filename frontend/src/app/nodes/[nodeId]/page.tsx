@@ -980,6 +980,31 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                         )}
                       </span>
                     ) : null],
+                    // MSI installs update themselves from this server's MSI unless a deployment owns the version
+                    [t("agentInstallation.selfUpdate.label"), sysData.agentInstallation?.selfUpdate ? (() => {
+                      const su = sysData.agentInstallation.selfUpdate;
+                      return (
+                        <span data-testid="agent-self-update">
+                          {t(`agentInstallation.selfUpdate.mode.${su.mode}`)}
+                          {su.mode === "off" && (() => {
+                            // the deployments that install new versions, in the page's language (the agent's reason as a tooltip)
+                            const owners = sysData.agentInstallation.deployedBy.filter((d) => d.comesBack !== false);
+                            return owners.length > 0 ? (
+                              <span className="text-muted-foreground" title={su.offReason ?? undefined}>
+                                {" - "}{t("agentInstallation.selfUpdate.offBy", { list: owners.map((d) => deploymentText(t, d)).join("; ") })}
+                              </span>
+                            ) : su.offReason ? <span className="text-muted-foreground"> - {su.offReason}</span> : null;
+                          })()}
+                          {su.version && su.result && (
+                            <span className={su.result === "failed" ? "text-destructive" : "text-muted-foreground"}
+                            title={su.message ?? undefined /* the fact column clips long text: the full reason on hover */}>
+                              {" · "}{t(`agentInstallation.selfUpdate.result.${su.result}`, { version: su.version, date: su.at ? formatDateTime(su.at) : "-" })}
+                              {su.result === "failed" && su.message ? `: ${su.message}` : ""}
+                            </span>
+                          )}
+                        </span>
+                      );
+                    })() : null],
                   ]} />
                   <FactGroup title={t("nodeDetail.groups.activity")} items={[
                     [t("nodeDetail.firstSeen"), formatDateTime(node.first_seen)],

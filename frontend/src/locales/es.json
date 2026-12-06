@@ -4137,6 +4137,20 @@
       "gppFile": "Preferencias de directiva de grupo: archivo",
       "startupScript": "Script de inicio de directiva de grupo",
       "intune": "Intune"
+    },
+    "selfUpdate": {
+      "label": "Autoactualización",
+      "mode": {
+        "msi": "MSI más reciente de este servidor",
+        "zip": "ZIP y script de actualización",
+        "off": "Desactivada"
+      },
+      "result": {
+        "started": "actualización a {version} iniciada {date}",
+        "succeeded": "actualizado a {version} el {date}",
+        "failed": "la actualización a {version} falló el {date}"
+      },
+      "offBy": "{list} instala las versiones nuevas"
     }
   },
   "installOutcomes": {

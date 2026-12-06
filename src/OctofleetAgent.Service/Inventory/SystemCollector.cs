@@ -141,7 +141,16 @@ public static class SystemCollector
     /// <summary>How this agent was installed and what deploys it; never fails the system inventory</summary>
     private static AgentInstallationInfo? DetectInstallation()
     {
-        try { return Inventory.AgentInstallation.Detect(new WindowsAgentInstallSource()); }
+        try
+        {
+            var info = Inventory.AgentInstallation.Detect(new WindowsAgentInstallSource());
+            // evaluated with the running version: an upgrade that brought it shows as succeeded at once, not
+            // only after the updater's next check (which writes the state file)
+            var state = MsiSelfUpdate.Evaluate(MsiSelfUpdate.ReadState(AutoUpdater.MsiStatePath), AutoUpdater.RunningVersion,
+                info.MsiVersion, DateTime.UtcNow, File.ReadAllText);
+            info.SelfUpdate = MsiSelfUpdate.Report(info, state);
+            return info;
+        }
         catch (Exception ex)
         {
             Log.Debug("Agent installation method not read: {Error}", ex.Message);

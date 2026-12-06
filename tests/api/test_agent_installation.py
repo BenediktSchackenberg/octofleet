@@ -40,7 +40,27 @@ def test_stored_normalized_and_kept():
     assert _installation(host)["productCode"] == CODE
     # a new answer replaces it
     _push(host, {"method": "script", "deployedBy": [], "evidence": [], "errors": []})
-    assert _installation(host) == {"method": "script", "productCode": None, "msiVersion": None, "deployedBy": [], "evidence": [], "errors": []}
+    assert _installation(host) == {"method": "script", "productCode": None, "msiVersion": None, "deployedBy": [], "evidence": [],
+                                   "errors": [], "selfUpdate": None}
+
+
+def test_self_update_stored_with_known_values_only():
+    """The agent's self-update (agent: MsiSelfUpdate.Report): mode, why it is off, the last MSI upgrade."""
+    host = f"install-method-{uuid.uuid4().hex[:8]}"
+    _push(host, {"method": "msi", "productCode": CODE, "msiVersion": "0.9.100", "deployedBy": [], "evidence": [], "errors": [],
+                 "selfUpdate": {"mode": "msi", "version": "0.9.101", "result": "failed", "at": "2026-12-06T12:31:00Z",
+                                "message": "Error 1920. Service 'Octofleet Node Agent' failed to start." + "x" * 400}})
+    su = _installation(host)["selfUpdate"]
+    assert su["mode"] == "msi" and su["version"] == "0.9.101" and su["result"] == "failed" and su["offReason"] is None
+    assert su["at"] == "2026-12-06T12:31:00+00:00"
+    assert su["message"].startswith("Error 1920.") and len(su["message"]) == 256
+    # unknown values are dropped, an unknown mode drops the whole entry
+    _push(host, {"method": "msi", "deployedBy": [], "evidence": [], "errors": [],
+                 "selfUpdate": {"mode": "off", "offReason": "deployed by intune", "version": "1.0; drop", "result": "maybe", "at": "yesterday"}})
+    assert _installation(host)["selfUpdate"] == {"mode": "off", "offReason": "deployed by intune", "version": None, "result": None,
+                                                 "at": None, "message": None}
+    _push(host, {"method": "msi", "deployedBy": [], "evidence": [], "errors": [], "selfUpdate": {"mode": "always"}})
+    assert _installation(host)["selfUpdate"] is None
 
 
 def test_a_node_without_a_report_has_none():
