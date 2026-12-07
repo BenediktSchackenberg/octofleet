@@ -221,9 +221,13 @@ export function AvailableUpdates({ updates, selected, onSelectedChange, actions,
                     </div>
                   </TableCell>
                   <TableCell>
-                    {t(`nodeDetail.installedUpdateType.${availableUpdateType(u)}`)}
-                    {/* the driver's class (Firmware, Display, Extension, ...) as Windows names it */}
-                    {u.driver?.class && <span className="text-muted-foreground"> · {u.driver.class}</span>}
+                    {/* the driver's class (Firmware, Display, Extension, ...) as Windows names it; a long one
+                        (AudioProcessingObject) is cut, not run into the next column - in full on hover */}
+                    <div className="truncate" data-testid="update-type"
+                      title={u.driver?.class ? `${t(`nodeDetail.installedUpdateType.${availableUpdateType(u)}`)} · ${u.driver.class}` : undefined}>
+                      {t(`nodeDetail.installedUpdateType.${availableUpdateType(u)}`)}
+                      {u.driver?.class && <span className="text-muted-foreground"> · {u.driver.class}</span>}
+                    </div>
                   </TableCell>
                   <TableCell>{formatDate(u.discovered_at)}</TableCell>
                   <TableCell>

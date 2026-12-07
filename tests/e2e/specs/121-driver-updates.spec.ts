@@ -99,3 +99,22 @@ test('Updates tab: drivers included by the setting, but a client policy excludes
   const setting = page.getByTestId('available-updates').getByTestId('driver-setting-effective');
   await expect(setting).toHaveText(/^Included - (default|fleet default) - a client policy on this node excludes them$/);
 });
+
+test('Updates tab: a long driver class is cut in its column, not run into "Found on"', async ({ page, request }) => {
+  const name = `e2e-drvcls-${Date.now()}`;
+  const headers = { ...(await getAuthHeaders()), 'Content-Type': 'application/json' };
+  expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers, data: {
+    hostname: name, nodeId: name, system: { os: { name: 'Microsoft Windows 11 Pro' } } } })).ok()).toBeTruthy();
+  const apo = { ...driver(4, '1.0.4.55794', '2026-05-14', 'AudioProcessingObject'),
+    title: 'Microsoft Corporation AudioProcessingObject Driver Update (1.0.4.55794)' };
+  expect((await request.post(`${API_URL}/api/v1/patches/scan-results`, { headers, data: {
+    node_id: name, patches: [apo], scan: { status: 'succeeded', source: 'windows_update', drivers_this_time: true },
+  } })).ok()).toBeTruthy();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(`/nodes/${name}?tab=updates`, { waitUntil: 'domcontentloaded' });
+  const cell = page.getByTestId('available-updates').locator('tbody tr').first().locator('td').nth(3);
+  await expect(cell).toContainText('Driver · AudioProcessingObject');
+  // nothing sticks out of the cell (before: the class ran over the date next to it)
+  expect(await cell.evaluate((td) => td.scrollWidth <= td.clientWidth)).toBe(true);
+  await expect(cell.getByTestId('update-type')).toHaveAttribute('title', 'Driver · AudioProcessingObject');
+});
