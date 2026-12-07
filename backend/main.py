@@ -822,9 +822,9 @@ try {{
 async def start_job_instance(instance_id: str, db: asyncpg.Pool = Depends(get_db)):
     """Agent endpoint: the agent starts a run.
 
-    Only a pending or queued instance becomes running; one that was cancelled meanwhile (or already has a
-    result) keeps its state - the agent runs it anyway, and its result replaces that state. started_at is set
-    in every case. Answers with the stored status.
+    Only a pending or queued instance becomes running and gets started_at; one that was cancelled meanwhile
+    (or already has a result) keeps its state and its times. Answers with the stored status: agents that know
+    "cancelled" skip the run; older agents run it, and their result replaces that state.
     """
     try:
         uuid.UUID(instance_id)
@@ -834,7 +834,8 @@ async def start_job_instance(instance_id: str, db: asyncpg.Pool = Depends(get_db
         row = await conn.fetchrow("""
             UPDATE job_instances
             SET status = CASE WHEN status IN ('pending', 'queued') THEN 'running' ELSE status END,
-                started_at = NOW(), updated_at = NOW()
+                started_at = CASE WHEN status IN ('pending', 'queued') THEN NOW() ELSE started_at END,
+                updated_at = NOW()
             WHERE id = $1::uuid
             RETURNING id, job_id, node_id, status
         """, instance_id)
@@ -849,9 +850,10 @@ async def start_job_instance(instance_id: str, db: asyncpg.Pool = Depends(get_db
             jobs_log.info("Job instance %s started on node %s", instance_id, row["node_id"])
         else:
             await conn.execute("INSERT INTO job_logs (instance_id, level, message) VALUES ($1::uuid, 'warn', $2)",
-                               instance_id, f"The agent started the run although it is {row['status']}; "
-                                            "the state stays unless the agent sends a result")
-            jobs_log.info("Job instance %s started on node %s but stays %s", instance_id, row["node_id"],
+                               instance_id, f"The agent asked to start the run, which is already {row['status']}: "
+                                            "current agents skip it; an older agent runs it, and its result "
+                                            "replaces this state")
+            jobs_log.info("Job instance %s: start asked on node %s, stays %s", instance_id, row["node_id"],
                           row["status"])
 
         return {"status": row["status"], "instanceId": instance_id}

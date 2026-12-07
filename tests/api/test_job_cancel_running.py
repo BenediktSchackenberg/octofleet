@@ -143,7 +143,21 @@ def test_start_after_a_cancel_keeps_the_cancel(node):
     assert start(instance_id)["status"] == "cancelled"
     instance = instances(job_id)[instance_id]
     assert instance["status"] == "cancelled"
-    assert instance.get("started_at")
+    assert not instance.get("started_at")  # it never ran here: no start time after its cancel
+
+
+def test_a_result_for_a_run_cancelled_before_its_start_gets_its_times(node):
+    hostname, node_uuid = node
+    job_id = create_job(node_uuid)
+    instance_id = poll(hostname, job_id)
+    cancel(job_id)
+    assert start(instance_id)["status"] == "cancelled"  # an older agent runs it anyway
+    r = requests.post(f"{API_URL}/api/v1/jobs/instances/{instance_id}/result", headers=HEADERS, timeout=10,
+                      json={"success": True, "exitCode": 0, "stdout": "ran anyway", "durationMs": 5000})
+    assert r.status_code == 200, r.text
+    instance = instances(job_id)[instance_id]
+    assert (instance["status"], instance.get("duration_ms")) == ("success", 5000)
+    assert instance.get("started_at") and instance["started_at"] < instance["completed_at"]
 
 
 def test_a_result_after_a_cancel_is_stored(node):

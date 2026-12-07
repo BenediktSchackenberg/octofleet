@@ -618,7 +618,9 @@ async def submit_job_result(instance_id: str, data: Dict[str, Any], db: asyncpg.
             UPDATE job_instances ji
             SET status = $1, completed_at = NOW(), updated_at = NOW(), exit_code = $2, stdout = $3, stderr = $4,
                 error_message = $5,
-                duration_ms = COALESCE($6::int, (EXTRACT(EPOCH FROM NOW() - ji.started_at) * 1000)::int)
+                duration_ms = COALESCE($6::int, (EXTRACT(EPOCH FROM NOW() - ji.started_at) * 1000)::int),
+                -- a run cancelled before its start has no started_at: an older agent that ran it anyway
+                started_at = COALESCE(ji.started_at, NOW() - make_interval(secs => $6::int / 1000.0))
             FROM (SELECT id, status, error_message FROM job_instances WHERE id = $7::uuid FOR UPDATE) before
             WHERE ji.id = before.id
             RETURNING ji.job_id, ji.node_id, before.status AS was, before.error_message AS was_error
