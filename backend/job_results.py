@@ -115,3 +115,46 @@ async def apply_patch_install(conn, command_data, node_id: str, success: bool, s
                 UPDATE patch_deployments SET status = 'completed', completed_at = NOW()
                 WHERE id = $1::uuid AND status IN ('pending', 'in_progress')
             """, deployment_id)
+
+
+# The open (pending, downloading, installing) deployment results of patch_install runs that will never report
+# (cancelled, or failed for their timeout) -> $2 with the note $3, and the deployments with nothing left open ->
+# completed. One statement for any number of runs ($1), as patch_withdraw.CANCEL_SQL. A result the agent still
+# sends overwrites them (apply_patch_install).
+CLOSE_DEPLOYMENT_RESULTS_SQL = """
+    WITH runs AS (
+        SELECT DISTINCT ji.node_id, j.command_data->>'deployment_id' AS deployment_id
+          FROM job_instances ji JOIN jobs j ON j.id = ji.job_id
+         WHERE ji.id = ANY($1::uuid[]) AND j.command_type = 'patch_install'
+           AND jsonb_typeof(j.command_data) = 'object' AND j.command_data ? 'deployment_id'
+    ), closed AS (
+        UPDATE patch_deployment_results r SET status = $2, completed_at = NOW(), error_message = $3
+          FROM runs c
+         WHERE r.deployment_id::text = c.deployment_id AND r.node_id::text = c.node_id
+           AND r.status IN ('pending', 'downloading', 'installing')
+        RETURNING r.id, r.deployment_id
+    ), completed AS (
+        UPDATE patch_deployments d SET status = 'completed', completed_at = NOW()
+         WHERE d.id IN (SELECT DISTINCT deployment_id FROM closed)
+           AND d.status IN ('pending', 'in_progress', 'paused')
+           -- all parts of one statement see the rows as before it: the results closed here still read
+           -- 'pending', so they are left out by ID
+           AND NOT EXISTS (SELECT 1 FROM patch_deployment_results r
+                            WHERE r.deployment_id = d.id AND r.status IN ('pending', 'downloading', 'installing')
+                              AND r.id NOT IN (SELECT id FROM closed))
+        RETURNING d.id
+    )
+    SELECT (SELECT COUNT(*) FROM closed) AS results, (SELECT COUNT(*) FROM completed) AS deployments
+"""
+
+
+async def close_deployment_results(conn, instance_ids, status: str, note: str) -> int:
+    """Closes the open deployment results of these job instances (see CLOSE_DEPLOYMENT_RESULTS_SQL); returns
+    how many. Runs of other job types or without a deployment change nothing."""
+    if not instance_ids:
+        return 0
+    row = await conn.fetchrow(CLOSE_DEPLOYMENT_RESULTS_SQL, list(instance_ids), status, note[:500])
+    if row["results"]:
+        logger.info("%d patch deployment result(s) set to %s (%s), %d deployment(s) completed",
+                    row["results"], status, note, row["deployments"])
+    return int(row["results"])

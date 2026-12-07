@@ -32,6 +32,8 @@ The database container uses these fixed values (change in `docker-compose.yml` i
 | `TRUSTED_PROXIES` | *(empty)* | Reverse proxies whose `X-Forwarded-For` header names the client for the audit log: comma-separated addresses or networks (e.g. `172.16.0.0/12` for a proxy container on a Docker network). Empty: no proxy is trusted and the header is ignored - the audit log records the direct peer (behind a proxy: the proxy). The header is read from the right, so addresses a client sends itself are never taken. See [Reverse Proxy](#reverse-proxy-nginx-example). |
 | `LOG_LEVEL` | `info` | Backend log level until the setting from **Admin → Logging** is loaded at startup (`error`, `warning`, `info`, `debug`); see [Logging](#logging). |
 | `AGENT_WAIT_SECONDS` | `55` | Longest hold time of the agents' long-poll (`GET /api/v1/agent/wait/{node_id}`, see [AGENT-SETUP.md](AGENT-SETUP.md#long-poll)); keep it below the idle limit of a proxy in front of the backend. |
+| `JOB_RUN_MARGIN_SECONDS` | `600` | Margin after a running job's time limit before a run without a result is marked failed (the agent was restarted or stopped); see *Runs without a result* in [API-REFERENCE.md](API-REFERENCE.md). Not in `docker-compose.yml`: add it to the backend's `environment` to change it. |
+| `JOB_UPKEEP_INTERVAL` / `JOB_UPKEEP_BATCH` | `60` / `1000` | How often (seconds) that check runs, and the most runs one statement changes. |
 | `LOG_MAX_SIZE` / `LOG_MAX_FILE` | `20m` / `5` | Docker log rotation per container (db, backend, frontend): size of one log file and how many are kept. |
 | `OCTOFLEET_GATEWAY_URL` | *(empty)* | Gateway URL for inter-service communication |
 | `OCTOFLEET_GATEWAY_TOKEN` | *(empty)* | Token for gateway authentication |
@@ -308,7 +310,7 @@ Lines are formatted and written by a background thread, so a request does not wa
 | `Alerts` | alerts, notifications, monitoring |
 | `Auth` | sign-in, users, roles, password policy |
 | `Inventory` | inventory and live data from the agents |
-| `Jobs` | jobs handed out to agents (info: instance, job, command type, attempt, node; debug: every poll), started, results (info; failed: warning), queued jobs set back after their timeout |
+| `Jobs` | jobs handed out to agents (info: instance, job, command type, attempt, node; debug: every poll), started, results (info; failed: warning), one line per round in which queued runs went back to pending after their timeout or running runs failed after their deadline |
 | `Remediation` | Auto-Fix jobs handed out and their results |
 | `RemoteTools` | terminal, shell and screen sessions |
 | `Retention` | data retention and compression |

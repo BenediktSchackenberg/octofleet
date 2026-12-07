@@ -27,14 +27,6 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 
-def _updated_rows(status: str) -> int:
-    """The row count from asyncpg's command status (`UPDATE 3`)."""
-    try:
-        return int(status.rsplit(" ", 1)[-1])
-    except (AttributeError, ValueError):
-        return 0
-
-
 def _is_uuid(val: str) -> bool:
     try:
         UUID(val)
@@ -75,6 +67,7 @@ import eventlog_summary
 import findings_query
 import fleet_history
 import job_failures
+import job_upkeep
 import job_types
 import json_columns
 import linux_rules
@@ -262,6 +255,8 @@ async def lifespan(app: FastAPI):
     eventlog_counts_task = asyncio.create_task(eventlog_summary.upkeep_loop(db_pool))
     # The fleet's numbers per day for trends (the executive dashboard)
     fleet_history_task = asyncio.create_task(fleet_history.worker(db_pool))
+    # Job runs no agent finishes: queued ones back to pending, running ones failed after their deadline
+    job_upkeep_task = asyncio.create_task(job_upkeep.upkeep_loop(db_pool))
     
     # Existing databases need the session version used to revoke old access tokens.
     async with db_pool.acquire() as conn:
@@ -350,6 +345,7 @@ async def lifespan(app: FastAPI):
     history_kb_index_task.cancel()
     eventlog_counts_task.cancel()
     fleet_history_task.cancel()
+    job_upkeep_task.cancel()
     vulnerability_cache_task.cancel()
     msrc_task.cancel()
     linux_approval_task.cancel()
@@ -674,19 +670,9 @@ async def get_pending_jobs(node_id: str, db: asyncpg.Pool = Depends(get_db)):
         )
         if node_row:
             resolved_id = str(node_row["id"])
-        # Reset stuck 'queued' jobs back to 'pending' (jobs that were picked up but never completed)
-        # Uses job timeout or 5 minutes default
-        reset_status = await conn.execute("""
-            UPDATE job_instances ji
-            SET status = 'pending', updated_at = NOW()
-            FROM jobs j
-            WHERE ji.job_id = j.id
-              AND ji.status = 'queued'
-              AND ji.updated_at < NOW() - INTERVAL '1 second' * COALESCE(j.timeout_seconds, 300)
-        """)
-        if reset := _updated_rows(reset_status):
-            jobs_log.info("%d queued job instance(s) without a result past their timeout set back to pending", reset)
-        
+        # Queued instances past their timeout go back to pending in job_upkeep (a background task), not on
+        # every poll: that was one UPDATE over all nodes' queued instances per agent request.
+
         rows = await conn.fetch("""
             SELECT ji.id, ji.job_id, j.name, j.command_type, j.command_data, j.priority,
                    ji.attempt, ji.max_attempts, j.timeout_seconds
@@ -835,26 +821,43 @@ try {{
 
 @app.post("/api/v1/jobs/instances/{instance_id}/start", dependencies=[Depends(require_permission("jobs:poll"))])
 async def start_job_instance(instance_id: str, db: asyncpg.Pool = Depends(get_db)):
-    """Agent endpoint: Mark job as started"""
+    """Agent endpoint: the agent starts a run.
+
+    Only a pending or queued instance becomes running and gets started_at; one that was cancelled meanwhile
+    (or already has a result) keeps its state and its times. Answers with the stored status: agents that know
+    "cancelled" skip the run; older agents run it, and their result replaces that state.
+    """
+    try:
+        uuid.UUID(instance_id)
+    except ValueError:
+        raise not_found("Job instance", instance_id)
     async with db.acquire() as conn:
         row = await conn.fetchrow("""
-            UPDATE job_instances 
-            SET status = 'running', started_at = NOW(), updated_at = NOW()
-            WHERE id = $1
-            RETURNING id, job_id, node_id
+            UPDATE job_instances
+            SET status = CASE WHEN status IN ('pending', 'queued') THEN 'running' ELSE status END,
+                started_at = CASE WHEN status IN ('pending', 'queued') THEN NOW() ELSE started_at END,
+                updated_at = NOW()
+            WHERE id = $1::uuid
+            RETURNING id, job_id, node_id, status
         """, instance_id)
-        
+
         if not row:
             jobs_log.warning("Start of unknown job instance %s", instance_id)
             raise not_found("Job instance", instance_id)
-        
-        await conn.execute("""
-            INSERT INTO job_logs (instance_id, level, message)
-            VALUES ($1, 'info', 'Job execution started')
-        """, instance_id)
-        jobs_log.info("Job instance %s started on node %s", instance_id, row["node_id"])
-        
-        return {"status": "running", "instanceId": instance_id}
+
+        if row["status"] == "running":
+            await conn.execute("INSERT INTO job_logs (instance_id, level, message) "
+                               "VALUES ($1::uuid, 'info', 'Job execution started')", instance_id)
+            jobs_log.info("Job instance %s started on node %s", instance_id, row["node_id"])
+        else:
+            await conn.execute("INSERT INTO job_logs (instance_id, level, message) VALUES ($1::uuid, 'warn', $2)",
+                               instance_id, f"The agent asked to start the run, which is already {row['status']}: "
+                                            "current agents skip it; an older agent runs it, and its result "
+                                            "replaces this state")
+            jobs_log.info("Job instance %s: start asked on node %s, stays %s", instance_id, row["node_id"],
+                          row["status"])
+
+        return {"status": row["status"], "instanceId": instance_id}
 
 
 # POST /api/v1/jobs/instances/{instance_id}/result (agent result) is in routers/jobs.py.

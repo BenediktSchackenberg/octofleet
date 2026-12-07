@@ -5,6 +5,7 @@ import { useAuth } from "@/lib/auth-context";
 import { parsePatchResult, patchResultSentence } from "@/lib/patch-result";
 
 import { Fragment, useCallback, useEffect, useState } from "react";
+import { toast } from "sonner";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, Info, ListChecks, RotateCcw, Square, Trash2 } from "lucide-react";
@@ -72,6 +73,20 @@ function failureReason(run: Run): string | null {
   return lines.length > 8 ? ["…", ...lines.slice(-8)].join("\n") : text;
 }
 
+// Notes the server writes on runs that never reported (routers/jobs.CANCELLED_AT_AGENT, job_upkeep.TIMED_OUT_MESSAGE):
+// the page shows its own translated text for them. Other notes (e.g. a withdrawn approval) are shown as they are.
+const SERVER_NOTES = [
+  { status: "cancelled", prefix: "Cancelled after the agent received it.", key: "jobDetail.cancelledAtAgentNote" },
+  { status: "failed", prefix: "No result within the timeout", key: "jobDetail.timedOutNote" },
+] as const;
+
+/** The translation key of the server's note on this run, if it is one of SERVER_NOTES */
+function serverNoteKey(run: Run): string | null {
+  if (run.exitCode !== null) return null;
+  const message = (run.errorMessage || "").trim();
+  return SERVER_NOTES.find((n) => n.status === run.status && message.startsWith(n.prefix))?.key ?? null;
+}
+
 /** The job's state from its runs */
 function jobState(c: RunCounts): string {
   if (c.running > 0) return "running";
@@ -96,8 +111,9 @@ function toJob(data: Record<string, any>): JobDetail {
     stdout: i.stdout ?? null,
     stderr: i.stderr ?? null,
     errorMessage: i.error_message ?? null,
-    // the agent's duration, else start to finish
-    durationMs: i.duration_ms ?? (i.started_at && i.completed_at
+    // the agent's duration, else start to finish - only for a run the agent reported (an exit code): a run
+    // cancelled while running or failed for its timeout has no known duration
+    durationMs: i.duration_ms ?? (i.exit_code != null && i.started_at && i.completed_at
       ? Math.max(0, new Date(i.completed_at).getTime() - new Date(i.started_at).getTime()) : null),
     attempt: i.attempt ?? null,
   }));
@@ -229,7 +245,19 @@ export default function JobDetailPage() {
     if (!confirm(cancel ? t("jobsPage.detail.confirmCancel") : t("jobsPage.detail.confirmDelete"))) return;
     setBusy("delete");
     try {
-      await apiClient.delete(`/jobs/${jobId}`);
+      const result = await apiClient.delete<{ status: string; instancesCancelled?: number; cancelledAtAgent?: number }>(`/jobs/${jobId}`);
+      if (result?.status === "cancelled") {
+        const count = result.instancesCancelled ?? 0;
+        const agent = result.cancelledAtAgent ?? 0;
+        // a run the agent already has (fetched or started) is only marked: it may still run, and its result then
+        // replaces the state
+        if (agent > 0) {
+          toast.success(t(count === 1 ? "jobsPage.detail.cancelledAtAgentOne" : "jobsPage.detail.cancelledAtAgent", { count, agent }),
+            { description: t("jobsPage.detail.cancelledAtAgentHint"), duration: 10000 });
+        } else {
+          toast.success(t(count === 1 ? "jobsPage.detail.cancelledOne" : "jobsPage.detail.cancelled", { count }));
+        }
+      }
       if (cancel) await fetchJob(); else router.push("/jobs");
     } finally {
       setBusy(null);
@@ -347,7 +375,10 @@ export default function JobDetailPage() {
                   <TableBody>
                     {job.runs.map((run) => {
                       const open = expanded === run.id;
-                      const reason = run.status === "failed" ? failureReason(run) : null;
+                      const noteKey = serverNoteKey(run);
+                      const reason = run.status === "failed" ? (noteKey ? t(noteKey) : failureReason(run)) : null;
+                      // a cancelled run's note (the agent may still send a result; or why it was cancelled)
+                      const note = run.status === "cancelled" ? (noteKey ? t(noteKey) : run.errorMessage?.trim() || null) : null;
                       return (
                         <Fragment key={run.id}>
                           <TableRow className="cursor-pointer" onClick={() => setExpanded(open ? null : run.id)} aria-expanded={open}>
@@ -383,6 +414,13 @@ export default function JobDetailPage() {
                               </TableCell>
                             </TableRow>
                           )}
+                          {note && !open && (
+                            <TableRow className="hover:bg-transparent">
+                              <TableCell colSpan={7} className="pt-0">
+                                <p className="pl-5 text-xs whitespace-normal text-muted-foreground">{note}</p>
+                              </TableCell>
+                            </TableRow>
+                          )}
                           {open && (
                             <TableRow className="hover:bg-transparent">
                               <TableCell colSpan={7} className="space-y-3 pb-4 pl-7 whitespace-normal">
@@ -393,10 +431,11 @@ export default function JobDetailPage() {
                                     run.completedAt ? t("jobDetail.finishedAt", { time: formatDateTime(run.completedAt) }) : null,
                                   ].filter(Boolean).join(" · ")}
                                 </p>
-                                {run.errorMessage && (
+                                {note && <p className="text-sm text-muted-foreground">{note}</p>}
+                                {run.errorMessage && !note && (
                                   <div>
                                     <h4 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">{t("jobDetail.errorMessage")}</h4>
-                                    <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded-md bg-muted/40 p-3 font-mono text-xs text-red-500">{run.errorMessage}</pre>
+                                    <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded-md bg-muted/40 p-3 font-mono text-xs text-red-500">{noteKey ? t(noteKey) : run.errorMessage}</pre>
                                   </div>
                                 )}
                                 {run.stderr?.trim() && (
