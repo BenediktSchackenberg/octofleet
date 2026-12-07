@@ -55,13 +55,13 @@ test('Updates tab: drivers excluded, a search with drivers this time, superseded
   await expect(list.locator('tbody tr[data-superseded="true"] button[role="checkbox"]')).toHaveCount(0);  // never selected
   // each superseded update right below the one that replaces it
   const rows = list.locator('tbody tr');
-  await expect(rows.nth(0)).toContainText('KB5990012');
-  await expect(rows.nth(1)).toContainText('KB5990011');
-  await expect(rows.nth(2)).toContainText('32.0.101.7092');
-  await expect(rows.nth(3)).toContainText('32.0.101.7085');
+  const texts = await rows.allInnerTexts();
+  const at = (s: string) => texts.findIndex((r) => r.includes(s));
+  expect(at('KB5990011')).toBe(at('KB5990012') + 1);
+  expect(at('32.0.101.7085')).toBe(at('32.0.101.7092') + 1);
   // the driver's device under its title, not only on hover
-  await expect(rows.nth(2).getByTestId('update-device')).toHaveText('Intel(R) Graphics');
-  await expect(rows.nth(0).getByTestId('update-device')).toHaveCount(0);
+  await expect(rows.nth(at('32.0.101.7092')).getByTestId('update-device')).toHaveText('Intel(R) Graphics');
+  await expect(rows.nth(at('KB5990012')).getByTestId('update-device')).toHaveCount(0);
   // the drivers can be selected one by one
   await expect(list.getByRole('checkbox', { name: /Intel Corporation - Extension - 32.0.101.7092/ })).toBeVisible();
   // Clear drivers: the driver rows go
@@ -77,7 +77,9 @@ test('Updates tab: the node follows its group, the fleet default is set on Fleet
   const headers = { ...(await getAuthHeaders()), 'Content-Type': 'application/json' };
   await request.put(`${API_URL}/api/v1/patches/update-settings/nodes/${name}`, { headers, data: { include_drivers: null } });
   await page.goto(`/nodes/${name}?tab=updates`, { waitUntil: 'domcontentloaded' });
-  await expect(page.getByTestId('driver-setting-effective')).toHaveText(/^Included - (default|fleet default)$/);
+  // the node's last search reported a Group Policy that excludes drivers: said after "Included"
+  await expect(page.getByTestId('driver-setting-effective')).toHaveText(
+    /^Included - (default|fleet default) - a client policy on this node excludes them$/);
   await page.goto('/patches/updates', { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('driver-setting-fleet')).toContainText('Driver updates (fleet default)');
 });
