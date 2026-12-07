@@ -1571,23 +1571,27 @@ detect_distro() {
     fi
 }
 
+# install_package PACKAGE [LIMIT]: installs one package with the distribution's package manager; with
+# LIMIT (seconds) the package manager is stopped after that time (exit code 124, see limit_note).
 install_package() {
     local pkg="$1"
     local distro=$(detect_distro)
+    local -a limit=()
+    [[ -n "${2:-}" ]] && limit=(timeout -k 10 "$2")
     
     info Remediation "Installing package: $pkg (distro: $distro)"
     
     case "$distro" in
         debian)
             # No debconf questions, keep changed config files, needrestart only lists (like patch jobs)
-            DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get install -y -q -o DPkg::Lock::Timeout=120 \
+            "${limit[@]}" env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get install -y -q -o DPkg::Lock::Timeout=120 \
                 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "$pkg" 2>&1
             ;;
         rhel)
-            yum install -y "$pkg" 2>&1
+            "${limit[@]}" yum install -y "$pkg" 2>&1
             ;;
         arch)
-            pacman -S --noconfirm "$pkg" 2>&1
+            "${limit[@]}" pacman -S --noconfirm "$pkg" 2>&1
             ;;
         *)
             echo "Unsupported distro for package installation"
@@ -1655,8 +1659,12 @@ check_service_health() {
     esac
 }
 
+# reconcile_service PAYLOAD [LIMIT]: LIMIT (seconds, the job's time limit) bounds each package install, so
+# the packages take at most packages x LIMIT; the server allows a run base x (2 x packages + 1) plus a
+# margin before it marks it failed (backend job_upkeep).
 reconcile_service() {
     local payload="$1"
+    local limit="${2:-}"
     local output=""
     
     # Parse service definition
@@ -1680,12 +1688,15 @@ reconcile_service() {
     for pkg in $(echo "$required_packages" | jq -r '.[]' 2>/dev/null); do
         if ! command -v "$pkg" &>/dev/null && ! dpkg -l "$pkg" 2>/dev/null | grep -q "^ii"; then
             output+="Installing: $pkg\n"
-            install_output=$(install_package "$pkg" 2>&1) || {
+            local install_started=$SECONDS install_code=0
+            install_output=$(install_package "$pkg" "$limit" 2>&1) || install_code=$?
+            if (( install_code != 0 )); then
+                install_output+=$(limit_note "$install_code" $(( SECONDS - install_started )) "$limit")
                 output+="FAILED to install $pkg: $install_output\n"
                 report_service_status "$service_id" "failed" "unhealthy" "Package installation failed: $pkg"
                 echo -e "$output"
                 return 1
-            }
+            fi
             output+="Installed: $pkg\n"
         else
             output+="Already installed: $pkg\n"
@@ -2374,6 +2385,29 @@ next_push_time() {
     echo $(( $2 + delay + RANDOM % (delay / 2 + 1) ))
 }
 
+# job_time_limit JOB PAYLOAD [DEFAULT]: a job's time limit in seconds - the payload's "timeout", else the
+# job's timeoutSeconds (the server sends the job's timeout_seconds, 300 when it has none), else DEFAULT
+# (300). Only whole numbers from 1 to 86400 count; anything else is skipped. run, script/shell and the
+# package installs of service_reconcile use it (patch jobs have their own defaults).
+job_time_limit() {
+    local value
+    for value in "$(jq -r 'if type == "object" then (.timeout // empty | tostring) else empty end' <<< "$2" 2>/dev/null)" \
+                 "$(jq -r '(.timeoutSeconds // .timeout_seconds // empty) | tostring' <<< "$1" 2>/dev/null)"; do
+        if [[ "$value" =~ ^[0-9]{1,6}$ ]] && (( 10#$value > 0 && 10#$value <= 86400 )); then
+            echo $(( 10#$value ))
+            return
+        fi
+    done
+    echo "${3:-300}"
+}
+
+# limit_note EXIT_CODE ELAPSED LIMIT: the line added to a job's output when the time limit stopped it
+# (timeout's exit code 124 after at least LIMIT seconds - a command that exits 124 by itself is not one)
+limit_note() {
+    [[ -n "${3:-}" ]] && (( $1 == 124 && $2 >= $3 )) && printf '\nStopped after %s s (job time limit)' "$3"
+    return 0
+}
+
 execute_job() {
     local job="$1"
     local instance_id=$(echo "$job" | jq -r '.instanceId // .instance_id')
@@ -2381,19 +2415,25 @@ execute_job() {
     local command_type=$(echo "$job" | jq -r '.commandType // .command_type')
     local command_payload=$(echo "$job" | jq -r '.commandPayload // .command_payload')
     
-    info Jobs "Job $instance_id started: $job_name (type $command_type)"
-    
-    # Mark job as started
-    curl -sS -X POST \
+    # Mark job as started. The server answers with the run's stored state: servers that keep a cancel
+    # (a run cancelled after the agent fetched it) answer "cancelled" - then the job is not run and no
+    # result is sent, the run stays cancelled. Older servers always answer "running".
+    local start_answer
+    start_answer=$(curl -sS -X POST \
         -H "X-API-Key: $API_KEY" \
-        "${API_URL}/api/v1/jobs/instances/${instance_id}/start" >/dev/null 2>&1 || true
+        "${API_URL}/api/v1/jobs/instances/${instance_id}/start" 2>/dev/null) || true
+    if [[ "$(jq -r 'if type == "object" then (.status // empty) else empty end' <<< "$start_answer" 2>/dev/null)" == cancelled ]]; then
+        info Jobs "Job $instance_id ($command_type) was cancelled before it started: skipped"
+        return 0
+    fi
+    # logged after the answer, so a skipped run does not log "started"
+    info Jobs "Job $instance_id started: $job_name (type $command_type)"
     
     local start_time=$(date +%s)
     local output=""
     local exit_code=0
     local timeout_seconds
-    timeout_seconds=$(jq -r '.timeout // 300' <<< "$command_payload" 2>/dev/null)
-    [[ "$timeout_seconds" =~ ^[0-9]+$ ]] && (( timeout_seconds > 0 && timeout_seconds <= 86400 )) || timeout_seconds=300
+    timeout_seconds=$(job_time_limit "$job" "$command_payload")
     
     case "$command_type" in
         run)
@@ -2403,7 +2443,7 @@ execute_job() {
                 local -a argv=()
                 mapfile -d '' -t argv < <(jq -j '.command[] | tostring, "\u0000"' <<< "$command_payload")
                 if (( ${#argv[@]} )); then
-                    output=$(timeout "$timeout_seconds" "${argv[@]}" 2>&1) || exit_code=$?
+                    output=$(timeout -k 10 "$timeout_seconds" "${argv[@]}" 2>&1) || exit_code=$?
                 else
                     output="Missing command"; exit_code=1
                 fi
@@ -2411,7 +2451,7 @@ execute_job() {
                 local script
                 script=$(jq -r '.command' <<< "$command_payload")
                 if [[ -n "$script" ]]; then
-                    output=$(timeout "$timeout_seconds" bash -c "$script" 2>&1) || exit_code=$?
+                    output=$(timeout -k 10 "$timeout_seconds" bash -c "$script" 2>&1) || exit_code=$?
                 else
                     output="Missing command"; exit_code=1
                 fi
@@ -2422,7 +2462,7 @@ execute_job() {
         shell|script)
             local script=$(echo "$command_payload" | jq -r '.script // .command // ""')
             if [[ -n "$script" ]]; then
-                output=$(bash -c "$script" 2>&1) || exit_code=$?
+                output=$(timeout -k 10 "$timeout_seconds" bash -c "$script" 2>&1) || exit_code=$?
             else
                 output="Missing script"; exit_code=1
             fi
@@ -2446,7 +2486,7 @@ execute_job() {
             fi
             ;;
         service_reconcile)
-            output=$(reconcile_service "$command_payload") || exit_code=$?
+            output=$(reconcile_service "$command_payload" "$timeout_seconds") || exit_code=$?
             ;;
         reboot)
             output=$(run_reboot "$command_payload" 2>&1) || exit_code=$?
@@ -2466,6 +2506,10 @@ execute_job() {
     
     local end_time=$(date +%s)
     local duration=$((end_time - start_time))
+    # run, script and shell: say that the job's time limit stopped the command
+    case "$command_type" in
+        run|shell|script) output+=$(limit_note "$exit_code" "$duration" "$timeout_seconds") ;;
+    esac
     
     # Report result
     local result=$(cat << EOF
