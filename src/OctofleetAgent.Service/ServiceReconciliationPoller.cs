@@ -76,10 +76,19 @@ public class ServiceReconciliationPoller : BackgroundService
                     // Check if reconciliation needed
                     if (service.NeedsReconcile)
                     {
-                        _logger.LogInformation("Reconciling service {ServiceName} (v{Current} -> v{Desired})",
-                            service.ServiceName, service.CurrentVersion, service.DesiredVersion);
-                        
-                        await ReconcileServiceAsync(baseUrl, apiKey, nodeId, service, stoppingToken);
+                        // A service_reconcile job runs (JobPoller): not at the same time, try again next round.
+                        if (!await ServiceReconcileRunner.Gate.WaitAsync(0, stoppingToken))
+                            continue;
+                        try
+                        {
+                            _logger.LogInformation("Reconciling service {ServiceName} (v{Current} -> v{Desired})",
+                                service.ServiceName, service.CurrentVersion, service.DesiredVersion);
+                            await ReconcileServiceAsync(baseUrl, apiKey, nodeId, service, stoppingToken);
+                        }
+                        finally
+                        {
+                            ServiceReconcileRunner.Gate.Release();
+                        }
                     }
                     
                     // Periodic health checks
@@ -152,7 +161,8 @@ public class ServiceReconciliationPoller : BackgroundService
                     var installed = await InstallPackageAsync(package, ct);
                     if (!installed)
                     {
-                        status = "failed";
+                        status = "provisioning"; // not "failed": the server stores pending, provisioning, active, draining, removed
+                        healthStatus = "unhealthy";
                         errorMessage = $"Failed to install package: {package}";
                         break;
                     }
@@ -177,7 +187,7 @@ public class ServiceReconciliationPoller : BackgroundService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error reconciling service {Service}", service.ServiceName);
-            status = "failed";
+            status = "provisioning";
             healthStatus = "unhealthy";
             errorMessage = ex.Message;
         }
@@ -187,34 +197,25 @@ public class ServiceReconciliationPoller : BackgroundService
             status == "active" ? service.DesiredVersion : null, errorMessage, ct);
     }
 
+    // One install may take long (large MSI), but never holds this poller for good.
+    private static readonly TimeSpan PackageInstallLimit = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan PackageCheckLimit = TimeSpan.FromMinutes(2);
+
     private async Task<bool> InstallPackageAsync(string packageName, CancellationToken ct)
     {
-        try
+        // Shared with the service_reconcile job: plain package ids only, argument lists, a time limit.
+        // This poller keeps its order: winget first, then Chocolatey.
+        if (!ServiceReconcilePlan.IsPlainPackageId(packageName))
         {
-            // Try winget first
-            var wingetResult = await RunCommandAsync("winget", $"install -e --id {packageName} --accept-source-agreements --accept-package-agreements", ct);
-            if (wingetResult.ExitCode == 0 || wingetResult.Output.Contains("already installed", StringComparison.OrdinalIgnoreCase))
-            {
-                _logger.LogInformation("Package {Package} installed via winget", packageName);
-                return true;
-            }
-            
-            // Fallback to chocolatey
-            var chocoResult = await RunCommandAsync("choco", $"install {packageName} -y --no-progress", ct);
-            if (chocoResult.ExitCode == 0)
-            {
-                _logger.LogInformation("Package {Package} installed via chocolatey", packageName);
-                return true;
-            }
-            
+            _logger.LogWarning("Refused package name {Package}: not a plain package id", packageName);
+            return false;
+        }
+        var (ok, tool, _) = await ServiceReconcileRunner.InstallPackageAsync(packageName, PackageInstallLimit, wingetFirst: true, ct);
+        if (ok)
+            _logger.LogInformation("Package {Package} installed via {Tool}", packageName, tool);
+        else
             _logger.LogWarning("Failed to install package {Package}", packageName);
-            return false;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error installing package {Package}", packageName);
-            return false;
-        }
+        return ok;
     }
 
     private void ApplyConfiguration(ServiceAssignment service)
@@ -362,7 +363,7 @@ public class ServiceReconciliationPoller : BackgroundService
                     {
                         _logger.LogWarning("Drift detected: Package {Package} missing for {Service}",
                             package, service.ServiceName);
-                        healthStatus = "drifted";
+                        healthStatus = "unhealthy"; // drifted: the server stores healthy, unhealthy, unknown
                         break;
                     }
                 }
@@ -375,7 +376,8 @@ public class ServiceReconciliationPoller : BackgroundService
 
     private async Task<bool> CheckPackageInstalledAsync(string packageName, CancellationToken ct)
     {
-        var result = await RunCommandAsync("winget", $"list -e --id {packageName}", ct);
+        if (!ServiceReconcilePlan.IsPlainPackageId(packageName)) return false;
+        var result = await ServiceReconcileRunner.RunAsync("winget.exe", new[] { "list", "--id", packageName, "--exact" }, PackageCheckLimit, ct);
         return result.ExitCode == 0 && result.Output.Contains(packageName, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -406,30 +408,6 @@ public class ServiceReconciliationPoller : BackgroundService
             _logger.LogWarning("Failed to report status for {Service}: {Status}",
                 service.ServiceName, response.StatusCode);
         }
-    }
-
-    private async Task<(int ExitCode, string Output)> RunCommandAsync(
-        string fileName, string arguments, CancellationToken ct)
-    {
-        using var process = new Process
-        {
-            StartInfo = new ProcessStartInfo
-            {
-                FileName = fileName,
-                Arguments = arguments,
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                CreateNoWindow = true
-            }
-        };
-        
-        process.Start();
-        var output = await process.StandardOutput.ReadToEndAsync(ct);
-        var error = await process.StandardError.ReadToEndAsync(ct);
-        await process.WaitForExitAsync(ct);
-        
-        return (process.ExitCode, output + error);
     }
 }
 
