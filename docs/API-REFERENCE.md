@@ -204,6 +204,9 @@ See [Agent setup](AGENT-SETUP.md#what-the-windows-agent-reports-about-security) 
 | PUT | `/api/v1/packages/{package_id}/versions/{version_id}` | User: `packages:write` | Update version, including `downloadUrl` |
 | DELETE | `/api/v1/packages/{package_id}/versions/{version_id}` | User: `packages:write` | Delete version |
 | POST | `/api/v1/packages/{package_id}/versions/{version_id}/rules` | User: `packages:write` | Add a detection rule: `type` (msi/registry/file/service/script), `config` (object), `operator` (AND/OR, default AND), `order` (1-1000, default 1); bad values 400, a version of another package 404. The version (`GET .../{version_id}`, `detectionRules`) and `GET .../{version_id}/detect` (`rules`, for the agent) return `config` as an object |
+| GET | `/api/v1/package-sources` | User: `packages:read` | List package sources (`name`, `sourceType`, `baseUrl`, `hasAuth` - never the credentials -, `isActive`, `priority`), by priority, then name |
+| POST | `/api/v1/package-sources` | User: `packages:write` | Create a package source: `name`, `baseUrl`, `sourceType` (`http`, `smb` or `local`; default `http`), `priority` (whole number, default 10), `authConfig` (object, optional). 400 for a missing or wrong field, 409 when the name is taken |
+| DELETE | `/api/v1/package-sources/{source_id}` | User: `packages:write` | Delete a package source; 404 for an unknown one or an ID that is not a UUID |
 | POST | `/api/v1/deployments` | User: `deployments:write` | Create deployment; 400 unless `targetType` is `node`/`group` (with `targetId`) or `all` and `mode` is `required`/`available`/`uninstall`, 404 for an unknown package version |
 | GET | `/api/v1/deployments` | User: `deployments:read` | List deployments |
 | GET | `/api/v1/deployments/{deployment_id}` | User: `deployments:read` | Get deployment |
