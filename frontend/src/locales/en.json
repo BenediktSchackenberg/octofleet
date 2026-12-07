@@ -4219,7 +4219,9 @@
     "wufbApplied": "Windows Update for Business (as Windows applies it)",
     "wufbConfigured": "Configured",
     "wufbNotConfigured": "Not configured",
-    "wufbDualScan": "dual scan active",
+    "wufbDualScan": "dual scan active (Windows 10 only, not supported on Windows 11)",
+    "wufbMixedSources": "searches WSUS and Windows Update (source per update class)",
+    "wufbClassSources": "source per update class",
     "copyRaw": "Copy raw values",
     "copiedRaw": "Copied ({count})",
     "copyRawHelp": "Every value the agent read - policies, the Settings app and Windows Update's own values - as registry path = value (origin), for a ticket or support",
@@ -4461,7 +4463,7 @@
     },
     "fallback": {
       "none": "no internet fallback",
-      "dualScan": "may also search Windows Update (dual scan)",
+      "dualScan": "may also search Windows Update (dual scan, Windows 10)",
       "blocked": "Windows Update internet locations blocked"
     },
     "classes": {
@@ -4483,7 +4485,7 @@
       "serviceDisabled": "The Windows Update service (wuauserv) is disabled.",
       "wsusWithoutUrl": "'Use the WSUS server' is on, but no WSUS server is set ({origin}).",
       "wsusWithoutStatusServer": "A WSUS server is set without a statistics server: WSUS gets no installation reports from this node.",
-      "dualScan": "WSUS with deferral policies and without 'Do not allow update deferral policies to cause scans against Windows Update': the node may also search Windows Update (dual scan).",
+      "dualScan": "WSUS with deferral policies and without a source per update class: Windows 10 also searches Windows Update (dual scan). Set 'Specify source service for specific classes of Windows Updates' - Microsoft no longer recommends 'Do not allow update deferral policies to cause scans against Windows Update' (not supported on Windows 11).",
       "partsNotReadable": "Some parts could not be read on the node: {errors}"
     },
     "notificationLevels": {

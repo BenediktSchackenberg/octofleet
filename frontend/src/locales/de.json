@@ -4219,7 +4219,9 @@
     "wufbApplied": "Windows Update for Business (wie Windows es anwendet)",
     "wufbConfigured": "Konfiguriert",
     "wufbNotConfigured": "Nicht konfiguriert",
-    "wufbDualScan": "Dual Scan aktiv",
+    "wufbDualScan": "Dual Scan aktiv (nur Windows 10, unter Windows 11 nicht unterstützt)",
+    "wufbMixedSources": "durchsucht WSUS und Windows Update (Quelle je Updateklasse)",
+    "wufbClassSources": "Quelle je Updateklasse",
     "copyRaw": "Rohwerte kopieren",
     "copiedRaw": "Kopiert ({count})",
     "copyRawHelp": "Jeder Wert, den der Agent gelesen hat - Richtlinien, Einstellungen-App und eigene Werte von Windows Update - als Registrierungspfad = Wert (Herkunft), für ein Ticket oder den Support",
@@ -4461,7 +4463,7 @@
     },
     "fallback": {
       "none": "kein Rückgriff auf das Internet",
-      "dualScan": "kann auch Windows Update durchsuchen (Dual Scan)",
+      "dualScan": "kann auch Windows Update durchsuchen (Dual Scan, Windows 10)",
       "blocked": "Windows Update-Internetadressen gesperrt"
     },
     "classes": {
@@ -4483,7 +4485,7 @@
       "serviceDisabled": "Der Windows Update-Dienst (wuauserv) ist deaktiviert.",
       "wsusWithoutUrl": "'WSUS-Server verwenden' ist an, aber kein WSUS-Server gesetzt ({origin}).",
       "wsusWithoutStatusServer": "Ein WSUS-Server ist ohne Statistikserver gesetzt: WSUS erhält von diesem Knoten keine Installationsberichte.",
-      "dualScan": "WSUS mit Zurückstellungsrichtlinien und ohne 'Do not allow update deferral policies to cause scans against Windows Update': der Knoten kann auch Windows Update durchsuchen (Dual Scan).",
+      "dualScan": "WSUS mit Zurückstellungsrichtlinien und ohne Quelle je Updateklasse: Windows 10 durchsucht auch Windows Update (Dual Scan). 'Specify source service for specific classes of Windows Updates' setzen - Microsoft empfiehlt 'Do not allow update deferral policies to cause scans against Windows Update' nicht mehr (unter Windows 11 nicht unterstützt).",
       "partsNotReadable": "Einige Teile konnten auf dem Knoten nicht gelesen werden: {errors}"
     },
     "notificationLevels": {
