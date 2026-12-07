@@ -185,6 +185,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Login** (`/login`): the page background follows the theme (it was fixed dark, with the light card on it in light mode).
 - **Discovered systems** (`/discovered-systems`): the page showed the old top navigation inside the app and hard-coded English texts. Now the list form of the style guide: the states as line tabs with their counts (the tab is the filter, `?status=` in the URL), the shared table with the hardware column, small outline actions, paging, every text in en/de/es.
 
+## [0.9.7] - 2026-12-07
+
+### Added
+- The job page shows a run's server-side history when that run is opened (#487).
+- The node Updates tab keeps showing an active search or installation after a reload and links to its job (#486).
+
+### Changed
+- Cancelling a job marks queued and running runs as cancelled. An agent already executing a run may still report a result; that result replaces the cancelled state (#483).
+- Runs that never report a result fail after their job-specific deadline. Queued runs are reset by a background task instead of every agent poll (#483).
+- Linux script and shell jobs and package installation during service reconciliation obey the job time limit. Both agents skip a run cancelled before it starts (#488). The Linux agent is now `0.5.4-linux`; the Windows agent is v0.9.7.
+
+### Fixed
+- The maintenance-window check uses the same schedule and group rules as auto-fix. Invalid time zones are rejected when windows are created or updated (#484).
+- Package-source listing and creation use the columns present in the database, and invalid input receives a useful response (#485).
+
 ## [0.9.6] - 2026-12-06
 
 ### Added
