@@ -338,6 +338,7 @@
       },
       "searchFirstNote": "La lista de actualizaciones tiene más de 6 horas: el agente busca actualizaciones primero y luego instala las que Windows aún ofrece. Las instaladas o reemplazadas entretanto se informan, no como error.",
       "definitionsLeftOut": "No se incluyen {count} actualizaciones de firmas de Defender: Defender las instala solo varias veces al día. Selecciónelas para instalarlas de todos modos.",
+      "definitionsLeftOutOne": "No se incluye 1 actualización de firmas de Defender: Defender las instala solo varias veces al día. Selecciónela para instalarla de todos modos.",
       "packageUpdates": "Actualizaciones de paquetes ({count})",
       "summary": "Gestor de paquetes: {manager} · actualizaciones de seguridad: {security}",
       "pacmanAllAtOnce": "pacman instala todas las actualizaciones a la vez (Arch no admite actualizaciones parciales).",
@@ -350,7 +351,8 @@
       "phasedBadge": "Escalonada",
       "phasedBadgePercent": "Escalonada ({percent} %)",
       "phasedHint": "Ubuntu publica esta actualización para una parte de las máquinas cada vez (actualización escalonada). apt la retiene en este nodo por ahora – instalarla ahora no hace nada; cuando le toque al nodo, la próxima instalación de actualizaciones la incluye.",
-      "phasedNote": "{count} actualización(es) escalonada(s): Ubuntu aún las está distribuyendo, apt las retiene aquí por ahora – no cuentan como pendientes; la próxima instalación cuando le toque al nodo las incluye.",
+      "phasedNote": "{count} actualizaciones escalonadas: Ubuntu aún las está distribuyendo, apt las retiene aquí por ahora - no cuentan como pendientes; la próxima instalación cuando le toque al nodo las incluye.",
+      "phasedNoteOne": "1 actualización escalonada: Ubuntu aún la está distribuyendo, apt la retiene aquí por ahora - no cuenta como pendiente; la próxima instalación cuando le toque al nodo la incluye.",
       "none": "No hay actualizaciones disponibles",
       "search": "Buscar actualizaciones",
       "searching": "Buscando… (esperando al agente)",
@@ -364,8 +366,10 @@
       "rowInstalling": "Instalando",
       "installConfirmTitle": "¿Instalar todas las actualizaciones?",
       "installConfirmText": "El agente instala las {count} actualizaciones de paquetes con {manager}. Los servicios pueden reiniciarse; el nodo no se reinicia automáticamente.",
+      "installConfirmTextOne": "El agente instala la única actualización de paquetes con {manager}. Los servicios pueden reiniciarse; el nodo no se reinicia automáticamente.",
       "installDone": "Actualizaciones instaladas",
       "installDoneCount": "{installed} actualizaciones instaladas",
+      "installDoneCountOne": "1 actualización instalada",
       "installPartial": "{installed} de {total} actualizaciones instaladas",
       "installNothing": "No se instaló ninguna actualización – {total} siguen pendientes",
       "installNonePending": "Ninguna de estas actualizaciones estaba pendiente",
@@ -380,6 +384,7 @@
         "notApproved": "Aún no aprobadas ({count}): {items}",
         "approveNote": "Al instalarlas se aprueban solo para este nodo - el registro de auditoría lo guarda. Los grupos, anillos y la flota siguen necesitando una regla o una aprobación en el catálogo.",
         "onlyApproved": "Solo se instalan las {count} actualizaciones aprobadas; las demás necesitan primero una aprobación.",
+        "onlyApprovedOne": "Solo se instala la 1 actualización aprobada; las demás necesitan primero una aprobación.",
         "noneApproved": "Ninguna está aprobada todavía - alguien con permiso para aprobar actualizaciones debe aprobarlas primero.",
         "approveAndInstall": "Aprobar para este nodo e instalar",
         "approvedForNode": "aprobadas para este nodo por {by}, {time} ({state})",
@@ -397,6 +402,7 @@
       "selectPackage": "Seleccionar {name}",
       "searchHintWindows": "Busca actualizaciones con Windows Update (en clientes WSUS: las aprobadas en WSUS)",
       "installConfirmTextWindows": "El agente instala {count} actualizaciones con Windows Update: {updates}. Después vuelve a buscar actualizaciones.",
+      "installConfirmTextWindowsOne": "El agente instala 1 actualización con Windows Update: {updates}. Después vuelve a buscar actualizaciones.",
       "rebootLegend": "Si una actualización instalada requiere reiniciar (si no, no pasa nada)",
       "rebootAt": "Hora del reinicio",
       "rebootOption": {
@@ -413,8 +419,11 @@
       "rebootOutlook": {
         "pending": "En este nodo ya hay un reinicio pendiente.",
         "needed": "Estas actualizaciones requieren reiniciar: {items}.",
+        "neededOne": "Esta actualización requiere reiniciar: {items}.",
         "maybe": "Estas actualizaciones pueden requerir reiniciar: {items}.",
+        "maybeOne": "Esta actualización puede requerir reiniciar: {items}.",
         "none": "Estas actualizaciones no requieren reiniciar.",
+        "noneOne": "Esta actualización no requiere reiniciar.",
         "unknown": "Si hace falta reiniciar solo se sabe tras la instalación.",
         "estimated": "(estimado por los nombres de los paquetes)"
       },
@@ -1395,6 +1404,7 @@
     "service": "Servicio",
     "availableUpdates": "Actualizaciones disponibles ({count})",
     "availableUpdatesWithDefinitions": "Actualizaciones disponibles ({count} + {definitions} firmas de Defender)",
+    "availableUpdatesWithDefinitionsOne": "Actualizaciones disponibles ({count} + 1 firma de Defender)",
     "morePackages": "+{count} paquetes más",
     "diskHealth": "Estado de los discos (SMART)",
     "device": "Dispositivo",
@@ -2545,7 +2555,8 @@
       "failed": "Fallida"
     },
     "sourcePackageManager": "mediante {manager}",
-    "definitions": "+ {count} firmas de Defender"
+    "definitions": "+ {count} firmas de Defender",
+    "definitionsOne": "+ 1 firma de Defender"
   },
   "tasksPage": {
     "title": "Tareas",
