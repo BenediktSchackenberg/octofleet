@@ -18,6 +18,7 @@ import patch_outcomes
 import patch_withdraw
 from auth import CurrentUser, require_permission, require_user_permission
 from dependencies import get_pool, log_audit, sanitize_for_postgres
+from node_ref import find_node
 
 logger = logging.getLogger(__name__)
 
@@ -471,6 +472,73 @@ async def get_node_approval(node_id: str):
                          "job_id": row["job_id"], "status": row["status"],
                          # what it approved: KB IDs (Windows) or "name version" (Linux), as the audit entry has them
                          "updates": [u for u in updates if isinstance(u, str)] if isinstance(updates, list) else []}}
+
+
+# The node's update searches and installations that are not finished: what the agent would still run
+# (pending: not fetched yet, queued: fetched, running: started). Pending runs the agent will not fetch
+# (scheduled later, expired) are left out, as in the agent poll. A run that has been "running" for longer
+# than any agent allows a patch job (Linux: commandData.timeout up to 86400 s; Windows: 30 min install,
+# 20 min search) never reported - its agent was restarted - and does not count either.
+OPEN_UPDATE_RUN_MAX_HOURS = 25
+OPEN_UPDATE_JOBS_LIMIT = 20
+OPEN_UPDATE_JOBS_SQL = """
+SELECT ji.id AS instance_id, ji.job_id, ji.status, ji.queued_at, ji.started_at, j.command_type, j.name,
+       CASE WHEN jsonb_typeof(j.command_data) = 'object' THEN j.command_data END AS command_data
+  FROM job_instances ji JOIN jobs j ON j.id = ji.job_id
+ WHERE ji.node_id = ANY($1::text[]) AND ji.status IN ('pending', 'queued', 'running')
+   AND j.command_type IN ('patch_install', 'patch_scan')
+   AND (ji.status <> 'pending'
+        OR ((j.scheduled_at IS NULL OR j.scheduled_at <= NOW()) AND (j.expires_at IS NULL OR j.expires_at > NOW())))
+   AND (ji.status <> 'running'
+        OR COALESCE(ji.started_at, ji.updated_at, ji.queued_at) >= NOW() - make_interval(hours => $2))
+ ORDER BY ji.queued_at DESC NULLS LAST, ji.id
+ LIMIT $3"""
+
+
+def _update_job_items(command_data) -> tuple[bool, list[str]]:
+    """What a patch_install run installs: (all, items). Windows sends `kb_ids`; Linux jobs carry
+    `packages` as the server stored them - {"name", "version"} (apt's "name:arch" when a package has
+    several architectures) - or `all` (pacman). Items are KB IDs or package names without the
+    architecture, as the Updates tab lists them. An entry of another shape is skipped, not the run."""
+    data = command_data if isinstance(command_data, dict) else {}
+    items: list[str] = []
+    for key in ("packages", "kb_ids"):
+        value = data.get(key)
+        for entry in value if isinstance(value, list) else []:
+            name = entry.get("name") if isinstance(entry, dict) else entry
+            if isinstance(name, str) and name.strip():
+                items.append(name.strip().split(":", 1)[0] if key == "packages" else name.strip())
+    return (data.get("all") is True or not items), list(dict.fromkeys(items))
+
+
+@router.get("/api/v1/patches/open-jobs/{node_id}", dependencies=[Depends(require_user_permission("jobs:read"))])
+async def get_open_update_jobs(node_id: str):
+    """The node's (UUID, agent ID or hostname; 404 when unknown) update searches (`patch_scan`) and
+    installations (`patch_install`) that have not finished, newest first, at most 20. The Updates tab
+    shows *Installing...* / *Searching...* from this, so a reload, another browser tab or another user
+    sees a running installation. One query through idx_job_instances_node_status (node_id, status)."""
+    async with get_pool().acquire() as conn:
+        node = await find_node(conn, node_id)
+        if node is None:
+            raise HTTPException(status_code=404, detail="Node not found")
+        # job_instances.node_id holds the node's UUID; older rows may hold its agent ID
+        rows = await conn.fetch(OPEN_UPDATE_JOBS_SQL, [str(node["id"]), node["node_id"]],
+                                OPEN_UPDATE_RUN_MAX_HOURS, OPEN_UPDATE_JOBS_LIMIT)
+    jobs = []
+    for r in rows:
+        command_data = r["command_data"]
+        if isinstance(command_data, str):
+            try:
+                command_data = json.loads(command_data)
+            except ValueError:
+                command_data = None
+        everything, items = _update_job_items(command_data) if r["command_type"] == "patch_install" else (False, [])
+        jobs.append({"job_id": str(r["job_id"]), "instance_id": str(r["instance_id"]), "name": r["name"],
+                     "command_type": r["command_type"], "status": r["status"],
+                     "queued_at": r["queued_at"].isoformat() if r["queued_at"] else None,
+                     "started_at": r["started_at"].isoformat() if r["started_at"] else None,
+                     "all": everything, "items": items})
+    return {"jobs": jobs}
 
 
 @router.get("/api/v1/patches/available/{node_id}", dependencies=[Depends(require_user_permission("packages:read"))])

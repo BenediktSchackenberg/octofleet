@@ -111,6 +111,10 @@ The tokens are oklch colours: use them as `var(--x)`, never inside `hsl()`. `glo
 
 A popup (toast) can outlive the page it was started on, so the result of a node job names its node: the title starts with the node's name (*srv-01: 3 updates installed*), and the popup links to the node's page on the matching tab (by UUID) and to the job, where the full result stays. Use `jobToast` (`lib/job-toast.tsx`). A result stays 20 s; a warning or an error stays until it is closed. Short confirmations of the page's own actions (*Saved*) keep the default of 4 s and need no links.
 
+## A job that is still running
+
+A button that starts a job on a node (*Install updates*, *Search for updates*) shows the job's state from the server, not only from the page that started it: after a reload, in another browser tab and for another user it still shows *Installing...* (disabled, spinner) with an *Open job* link (by job ID) while the node has an unfinished run of that kind, and returns to its normal text when the run ends - read with the page's 30 s interval while the tab is open, never a tighter loop. Rows the run works on say so in muted text (*Installing*), not in a warning colour: nothing needs attention. The node page reads them with one request (`GET /api/v1/patches/open-jobs/{node}`, `useOpenUpdateJobs`).
+
 ## Texts
 
 Short and in sentence case. Every text goes through `t("…")` in en, de and es (see CONTRIBUTING.md). Explain a section in one sentence where its purpose is not obvious, as on the Sensors tab.
