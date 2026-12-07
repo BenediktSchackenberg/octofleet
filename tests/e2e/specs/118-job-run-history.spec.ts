@@ -101,7 +101,8 @@ test('job page: the history in the user\'s language, unknown lines as sent', asy
   await expect(lines).toHaveCount(sent.length);
   const expected = [
     'Lauf gestartet',
-    'Abgebrochen, nachdem der Agent ihn erhalten hatte.',
+    // the same wording as the run's note above the history
+    'Abgebrochen, nachdem der Agent den Lauf erhalten hatte. Der Server kann den Agenten nicht stoppen',
     'Ergebnis nach dem Abbruch des Laufs eingetroffen',
     'Beendet mit Exit-Code 124',
     'Manuell wiederholt',

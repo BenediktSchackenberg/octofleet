@@ -2670,7 +2670,6 @@
         "retried": "Reintentada manualmente",
         "completed": "Finalizada con código de salida {code}",
         "completedNoCode": "Finalizada sin código de salida",
-        "cancelledAtAgent": "Cancelada después de que el agente la recibiera. El servidor no puede detener al agente; si aún envía un resultado, ese resultado reemplaza este estado.",
         "timedOut": "Sin resultado dentro del tiempo límite (¿agente reiniciado o detenido?) - marcada como fallida {seconds} s después del inicio",
         "lateAfterCancel": "El resultado llegó después de cancelar la ejecución; reemplaza el estado cancelado",
         "lateAfterTimeout": "El resultado llegó después de marcar la ejecución como fallida por el tiempo límite; reemplaza ese estado",

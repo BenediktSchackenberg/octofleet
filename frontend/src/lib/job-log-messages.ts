@@ -19,7 +19,8 @@ const KNOWN: KnownMessage[] = [
   { pattern: /^Job completed: exit_code=(-?\d+|None)$/, key: (m) => (m[1] === "None" ? "completedNoCode" : "completed"),
     params: (m) => ({ code: m[1] }) },
   { pattern: /^Cancelled after the agent received it\. The server cannot stop the agent; if it still sends a result, that result replaces this state\.$/,
-    key: () => "cancelledAtAgent" },
+    // the same text the page shows as the run's note: one translation for both
+    key: () => "jobDetail.cancelledAtAgentNote" },
   { pattern: /^No result within the timeout \(agent restarted or stopped\?\) - marked failed (\d+) s after the start$/,
     key: () => "timedOut", params: (m) => ({ seconds: m[1] }) },
   { pattern: /^Result arrived after the run was cancelled; it replaces the cancelled state$/, key: () => "lateAfterCancel" },
@@ -34,7 +35,10 @@ export function translateJobLogMessage(message: string, t: Translate): string | 
   const text = message.trim();
   for (const known of KNOWN) {
     const m = text.match(known.pattern);
-    if (m) return t(`jobDetail.history.message.${known.key(m)}`, known.params ? known.params(m, t) : undefined);
+    if (!m) continue;
+    const key = known.key(m);
+    // a key with a dot is a full key (a text the page already has); the others live under history.message
+    return t(key.includes(".") ? key : `jobDetail.history.message.${key}`, known.params ? known.params(m, t) : undefined);
   }
   return null;
 }

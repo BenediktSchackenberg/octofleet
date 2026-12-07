@@ -2670,7 +2670,6 @@
         "retried": "Retried manually",
         "completed": "Completed with exit code {code}",
         "completedNoCode": "Completed without an exit code",
-        "cancelledAtAgent": "Cancelled after the agent received it. The server cannot stop the agent; if it still sends a result, that result replaces this state.",
         "timedOut": "No result within the timeout (agent restarted or stopped?) - marked failed {seconds} s after the start",
         "lateAfterCancel": "Result arrived after the run was cancelled; it replaces the cancelled state",
         "lateAfterTimeout": "Result arrived after the run was failed for its timeout; it replaces that state",
