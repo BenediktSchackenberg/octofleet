@@ -101,6 +101,22 @@ Assert(UpdateSearchPolicy.MayInstall(manualNone, 1, null, chosen), "software upd
 Assert(UpdateSearchPolicy.MayInstall(none, UpdateSearchPolicy.DriverType, "x", Array.Empty<string>()), "without 'this time' drivers install as before (policy allows them)");
 
 // Unreadable values count as not set; the reader never throws
+// The agent's log line: the values as read, and values that are there but not usable
+var logged = UpdateSearchPolicyValues.Read((k, n) => (k, n) switch
+{
+    (Wu, "ExcludeWUDriversInQualityUpdate") => 1,
+    (Ds, "DontSearchWindowsUpdate") => 1,
+    (Ds, "SearchOrderConfig") => new byte[] { 0 },
+    _ => null,
+});
+Assert(logged.Describe().Contains("GP 1") && logged.Describe().Contains("DontSearchWindowsUpdate 1"), "log: values as read");
+Assert(logged.Describe().Contains("not usable: SearchOrderConfig: Byte[]"), "log: a value of another type is named, not dropped silently");
+Assert(UpdateSearchPolicy.Decide(logged).DriversExcludedBy.Select(e => e.Policy).SequenceEqual(new[] { "excludeWuDriversInQualityUpdate", "dontSearchWindowsUpdate" }),
+       "both GP exclusions are reported (the user's PC reported only the first)");
+var unreadable = UpdateSearchPolicyValues.Read((k, n) => n == "DontSearchWindowsUpdate" ? throw new System.Security.SecurityException("denied") : null);
+Assert(unreadable.Describe().Contains("DontSearchWindowsUpdate: SecurityException denied"), "log: a read error is named");
+Assert(UpdateSearchPolicyValues.Read((k, n) => n == "DontSearchWindowsUpdate" ? (object)1u : null).DontSearchWindowsUpdate == 1, "a uint value counts");
+
 var broken = UpdateSearchPolicy.Decide(UpdateSearchPolicyValues.Read((_, _) => throw new UnauthorizedAccessException()));
 Assert(broken.Criteria == UpdateSearchPolicy.AllUpdates && !broken.Blocked, "unreadable registry: as without policy");
 Assert(!Plan((Wu, "ExcludeWUDriversInQualityUpdate", new byte[] { 1 })).DriversExcluded, "a binary value is not a number");

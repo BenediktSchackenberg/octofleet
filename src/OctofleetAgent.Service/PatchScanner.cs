@@ -156,6 +156,11 @@ public class PatchScanner : BackgroundService
         else
             _logger.LogInformation("Windows Update search {Status} via {Source}: {Count} pending updates in {Seconds} s",
                 outcome.Status, outcome.Server ?? outcome.Source, outcome.Patches.Count, outcome.DurationSeconds);
+        // which client policies the search applied, as read: the page shows only the result
+        if (outcome.Plan?.Values is { } values)
+            _logger.LogInformation("Update search policies: {Values} -> drivers {Drivers}", values.Describe(),
+                outcome.Plan.DriversExcluded ? "excluded by " + string.Join(", ", outcome.Plan.DriversExcludedBy.Select(e => e.Policy))
+                : outcome.Plan.DriversIncludedThisTime ? "included this time" : "included");
         return outcome;
     }
 

@@ -31,6 +31,20 @@ public sealed record UpdateSearchPolicyValues
     /// <summary>WindowsUpdate WUServer</summary>
     public string? WsusServer { get; init; }
 
+    /// <summary>Values that are there but could not be used (an exception while reading, or a type that is
+    /// no number), for the agent's log: such a value counts as not set</summary>
+    public IReadOnlyList<string> ReadProblems { get; init; } = Array.Empty<string>();
+
+    /// <summary>The values as read, one line for the agent's log ("-": not set)</summary>
+    public string Describe()
+    {
+        static string S(int? v) => v?.ToString() ?? "-";
+        var text = $"ExcludeWUDriversInQualityUpdate GP {S(ExcludeDriversGpo)} MDM {S(ExcludeDriversMdm)}, MDMWinsOverGP {S(MdmWinsOverGp)}, "
+            + $"DriverSearching DontSearchWindowsUpdate {S(DontSearchWindowsUpdate)} SearchOrderConfig {S(SearchOrderConfig)}, "
+            + $"DisableWindowsUpdateAccess {S(DisableWindowsUpdateAccess)}, UseWUServer {(UseWsus ? "1" : "-")}, WUServer {(WsusServer != null ? "set" : "-")}";
+        return ReadProblems.Count == 0 ? text : $"{text}; not usable: {string.Join("; ", ReadProblems)}";
+    }
+
     public const string WindowsUpdateKey = @"SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate";
     public const string AuKey = @"SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU";
     public const string DriverSearchingKey = @"SOFTWARE\Policies\Microsoft\Windows\DriverSearching";
@@ -43,14 +57,25 @@ public sealed record UpdateSearchPolicyValues
     /// </summary>
     public static UpdateSearchPolicyValues Read(Func<string, string, object?> read)
     {
-        object? Raw(string key, string name) { try { return read(key, name); } catch { return null; } }
-        int? Int(string key, string name) => Raw(key, name) switch
+        var problems = new List<string>();
+        object? Raw(string key, string name)
         {
-            int i => i,
-            long l => (int)l,
-            string s when int.TryParse(s.Trim(), out var i) => i,
-            _ => null,
-        };
+            try { return read(key, name); }
+            catch (Exception ex) { problems.Add($"{name}: {ex.GetType().Name} {ex.Message}"); return null; }
+        }
+        int? Int(string key, string name)
+        {
+            var raw = Raw(key, name);
+            switch (raw)
+            {
+                case null: return null;
+                case int i: return i;
+                case long l: return (int)l;
+                case uint u: return (int)u;
+                case string s when int.TryParse(s.Trim(), out var i): return i;
+                default: problems.Add($"{name}: {raw.GetType().Name}"); return null;
+            }
+        }
         var server = Raw(WindowsUpdateKey, "WUServer") as string;
         return new UpdateSearchPolicyValues
         {
@@ -62,6 +87,7 @@ public sealed record UpdateSearchPolicyValues
             DisableWindowsUpdateAccess = Int(WindowsUpdateKey, "DisableWindowsUpdateAccess"),
             UseWsus = Int(AuKey, "UseWUServer") == 1,
             WsusServer = string.IsNullOrWhiteSpace(server) ? null : server.Trim(),
+            ReadProblems = problems,
         };
     }
 }
@@ -83,6 +109,8 @@ public sealed class UpdateSearchPlan
     public bool DriversIncludedThisTime { get; init; }
     /// <summary>The policies that exclude drivers (empty when none)</summary>
     public IReadOnlyList<DriverExclusion> DriversExcludedBy { get; init; } = Array.Empty<DriverExclusion>();
+    /// <summary>The policy values this plan was made from (for the agent's log)</summary>
+    public UpdateSearchPolicyValues? Values { get; init; }
     /// <summary>Microsoft Update / Windows Update online may not be searched (DisableWindowsUpdateAccess)</summary>
     public bool OnlineBlocked { get; init; }
     /// <summary>No search at all: online is blocked and there is no WSUS server to search instead</summary>
@@ -141,6 +169,7 @@ public static class UpdateSearchPolicy
             DriversExcluded = excluded,
             DriversIncludedThisTime = includeDriversThisTime,
             DriversExcludedBy = exclusions,
+            Values = v,
             OnlineBlocked = onlineBlocked,
             Blocked = onlineBlocked && !wsus,
             // pinned to WSUS when online is blocked: the default selection may still reach Microsoft
