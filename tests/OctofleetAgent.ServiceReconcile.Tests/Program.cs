@@ -45,6 +45,19 @@ string ServerJob(string requiredPackages = "[\"7zip\", \"Git.Git\"]", string con
           "winget: WindowsApps not readable -> plain name, no exception");
     Check(PackageManagerPaths.Winget(pf, "x64", _ => new[] { Path.Combine(pf, "WindowsApps", "Microsoft.DesktopAppInstaller_x64__8wekyb3d8bbwe") }, _ => true) == "winget.exe",
           "winget: a folder name without a version is ignored");
+    // winget from WindowsApps needs its folder and the VCLibs frameworks on PATH (else 0xC0000135)
+    string Fw(string name, string v, string arch) => Path.Combine(pf, "WindowsApps", $"{name}_{v}_{arch}__8wekyb3d8bbwe");
+    var fws = dirs.Concat(new[] { Fw("Microsoft.VCLibs.140.00.UWPDesktop", "14.0.33519.0", "x64"),
+        Fw("Microsoft.VCLibs.140.00.UWPDesktop", "14.0.30704.0", "x64"), Fw("Microsoft.VCLibs.140.00.UWPDesktop", "14.0.33519.0", "x86"),
+        Fw("Microsoft.VCLibs.140.00", "14.0.33519.0", "x64") }).ToArray();
+    var winget = Path.Combine(App("1.29.380.0", "x64"), "winget.exe");
+    Check(PackageManagerPaths.WingetSearchPath(winget, "x64", _ => fws).SequenceEqual(new[] { App("1.29.380.0", "x64"),
+              Fw("Microsoft.VCLibs.140.00.UWPDesktop", "14.0.33519.0", "x64"), Fw("Microsoft.VCLibs.140.00", "14.0.33519.0", "x64") }),
+          "winget PATH: own folder, newest UWPDesktop and VCLibs for x64 (not x86, not the older one)");
+    Check(PackageManagerPaths.WingetSearchPath(winget, "x64", _ => throw new UnauthorizedAccessException()).SequenceEqual(new[] { App("1.29.380.0", "x64") }),
+          "winget PATH: WindowsApps not readable -> own folder only, no exception");
+    Check(PackageManagerPaths.WingetSearchPath("winget.exe", "x64", _ => fws).Count == 0, "winget PATH: plain name -> nothing changed");
+    Check(PackageManagerPaths.WingetSearchPath(Path.Combine("c", "bin", "choco.exe"), "x64", _ => fws).Count == 0, "winget PATH: choco -> nothing changed");
     var pd = Path.Combine("pd");
     Check(PackageManagerPaths.Choco(null, pd, p => p == Path.Combine(pd, "chocolatey", "bin", "choco.exe")) == Path.Combine(pd, "chocolatey", "bin", "choco.exe"),
           "choco: %ProgramData%\\chocolatey\\bin");

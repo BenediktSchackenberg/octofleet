@@ -44,6 +44,52 @@ public static class PackageManagerPaths
         return best ?? "winget.exe";
     }
 
+    private static readonly string[] WingetFrameworks =
+        { "Microsoft.VCLibs.140.00.UWPDesktop_", "Microsoft.VCLibs.140.00_" };
+
+    /// <summary>
+    /// Folders to put first on PATH when <paramref name="exe"/> is winget.exe from a WindowsApps package:
+    /// its own folder and the newest VCLibs framework packages for <paramref name="architecture"/>. Started
+    /// from there outside a user's package context, winget does not find these DLLs and exits with
+    /// 0xC0000135 (STATUS_DLL_NOT_FOUND, seen on a Windows 11 VM with winget 1.29). Empty for any other program.
+    /// </summary>
+    public static IReadOnlyList<string> WingetSearchPath(string exe, string architecture,
+        Func<string, IEnumerable<string>> listDirectories)
+    {
+        var dir = Path.GetDirectoryName(exe);
+        if (string.IsNullOrEmpty(dir) || !LastSegment(dir).StartsWith(WingetPrefix, StringComparison.OrdinalIgnoreCase))
+            return Array.Empty<string>();
+        var windowsApps = Path.GetDirectoryName(dir.TrimEnd('\\', '/'));
+        var result = new List<string> { dir };
+        if (string.IsNullOrEmpty(windowsApps)) return result;
+        List<string> dirs;
+        try { dirs = listDirectories(windowsApps).ToList(); }
+        catch { return result; }
+        foreach (var prefix in WingetFrameworks)
+        {
+            string? best = null;
+            Version? bestVersion = null;
+            foreach (var candidate in dirs)
+            {
+                // <prefix><version>_<architecture>__8wekyb3d8bbwe
+                var name = LastSegment(candidate);
+                if (!name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+                    || !name.EndsWith(WingetSuffix, StringComparison.OrdinalIgnoreCase)
+                    || name.Length <= prefix.Length + WingetSuffix.Length) continue;
+                var parts = name[prefix.Length..^WingetSuffix.Length].Split('_');
+                if (parts.Length != 2 || !parts[1].Equals(architecture, StringComparison.OrdinalIgnoreCase)
+                    || !Version.TryParse(parts[0], out var version)) continue;
+                if (bestVersion == null || version > bestVersion) (best, bestVersion) = (candidate, version);
+            }
+            if (best != null) result.Add(best);
+        }
+        return result;
+    }
+
+    /// <summary>The machine's architecture as package folders name it</summary>
+    public static string Architecture =>
+        RuntimeInformation.OSArchitecture == System.Runtime.InteropServices.Architecture.Arm64 ? "arm64" : "x64";
+
     /// <summary>choco.exe under %ChocolateyInstall%\bin or %ProgramData%\chocolatey\bin; "choco.exe"
     /// when neither has it.</summary>
     public static string Choco(string? chocolateyInstall, string programData, Func<string, bool> fileExists)
@@ -63,8 +109,7 @@ public static class PackageManagerPaths
     public static string Resolve(string tool) => tool switch
     {
         "winget" => Winget(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-            RuntimeInformation.OSArchitecture == Architecture.Arm64 ? "arm64" : "x64",
-            Directory.EnumerateDirectories, File.Exists),
+            Architecture, Directory.EnumerateDirectories, File.Exists),
         "choco" => Choco(Environment.GetEnvironmentVariable("ChocolateyInstall"),
             Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), File.Exists),
         _ => tool + ".exe",
