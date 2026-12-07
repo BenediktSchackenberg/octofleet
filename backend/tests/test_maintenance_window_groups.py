@@ -6,7 +6,7 @@ import unittest
 from datetime import datetime, time
 from uuid import uuid4
 
-from remediation import is_in_maintenance_window
+from remediation import is_in_maintenance_window, open_maintenance_window
 
 NODE = uuid4()
 GROUP = uuid4()
@@ -58,6 +58,34 @@ class GroupScopedWindowTests(unittest.IsolatedAsyncioTestCase):
         pool = Pool(window("group", None, applies_to_all=False, group_ids=[OTHER, GROUP]), [GROUP])
         self.assertTrue(await is_in_maintenance_window(pool, NODE))
 
+
+
+class OpenWindowTests(unittest.IsolatedAsyncioTestCase):
+    """GET /maintenance-windows/check/{node_id} answers with the window open_maintenance_window finds."""
+
+    async def test_the_open_window_is_returned(self):
+        open_window = window("node", NODE, id=uuid4(), name="Patch night")
+        found = await open_maintenance_window(Pool(open_window, []), NODE)
+        self.assertEqual((found["id"], found["name"]), (open_window["id"], "Patch night"))
+
+    async def test_none_outside_the_window_or_its_scope(self):
+        self.assertIsNone(await open_maintenance_window(Pool(window("node", OTHER), []), NODE))
+        evening = window("all", start_time=time(20, 0), end_time=time(22, 0))
+        self.assertIsNone(await open_maintenance_window(Pool(evening, []), NODE))
+
+    async def test_a_window_past_midnight_counts_for_the_day_it_started(self):
+        # Monday 01:00 belongs to Sunday's 22:00-04:00 window
+        night = window("all", days_of_week=[7], start_time=time(22, 0), end_time=time(4, 0),
+                       local_now=datetime(2026, 11, 16, 1, 0))
+        self.assertIsNotNone(await open_maintenance_window(Pool(night, []), NODE))
+
+    def test_the_check_route_uses_it_and_no_pytz(self):
+        import inspect
+
+        import main
+        source = inspect.getsource(main.check_maintenance_window)
+        self.assertIn("remediation.open_maintenance_window", source)
+        self.assertNotIn("import pytz", inspect.getsource(main))
 
 if __name__ == "__main__":
     unittest.main()

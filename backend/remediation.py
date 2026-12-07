@@ -352,7 +352,15 @@ async def get_maintenance_windows(db_pool) -> list[dict]:
 
 
 async def is_in_maintenance_window(db_pool, node_id: Optional[UUID] = None) -> bool:
-    """Check the schedule and node scope of an active maintenance window."""
+    """Whether an active maintenance window is open now (for the node, when given)."""
+    return await open_maintenance_window(db_pool, node_id) is not None
+
+
+async def open_maintenance_window(db_pool, node_id: Optional[UUID] = None) -> Optional[dict]:
+    """The first active maintenance window open now - by its schedule (in its time zone, past midnight
+    included) and, when a node is given, its scope (all nodes, the node, or one of the node's groups with
+    their parents). None when there is none or the node is unknown. Used by Auto-Fix and by
+    GET /maintenance-windows/check/{node_id}."""
     async with db_pool.acquire() as conn:
         try:
             rows = await conn.fetch("""
@@ -369,7 +377,7 @@ async def is_in_maintenance_window(db_pool, node_id: Optional[UUID] = None) -> b
         if node_id is not None:
             node = await conn.fetchrow("SELECT node_id, hostname FROM nodes WHERE id = $1", node_id)
             if not node:
-                return False
+                return None
             # the node's groups as the groups API manages them (device_groups); the legacy
             # group_members table is written by nothing, so group-scoped windows never matched
             # a node in a sub-group is in its parents too (app/db/group_tree.py)
@@ -401,16 +409,16 @@ async def is_in_maintenance_window(db_pool, node_id: Optional[UUID] = None) -> b
             if days is not None and scheduled_day not in days:
                 continue
             if node_id is None:
-                return True
+                return row
             if 'applies_to_all' in row:
                 if row['applies_to_all'] or group_ids.intersection(str(g) for g in (row.get('group_ids') or [])):
-                    return True
+                    return row
             else:
                 target = row.get('target_type') or 'all'
                 if (target == 'all' or (target == 'node' and str(row.get('target_id')) == str(node_id))
                         or (target == 'group' and str(row.get('target_id')) in group_ids)):
-                    return True
-        return False
+                    return row
+        return None
 
 
 # Remediation Jobs

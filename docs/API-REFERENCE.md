@@ -543,10 +543,10 @@ See [SECURITY-CENTER.md](SECURITY-CENTER.md) for feature details.
 | PUT | `/api/v1/settings/{key}` | API Key | Update setting |
 | DELETE | `/api/v1/settings/{key}` | API Key | Delete setting |
 | GET | `/api/v1/maintenance-windows` | User: `settings:read` | List maintenance windows |
-| POST | `/api/v1/maintenance-windows` | User: `settings:write` | Create maintenance window: `name`, `startTime`/`endTime` as times (`22:00`), `daysOfWeek` 1 (Monday) to 7 (Sunday); 400 otherwise |
-| PUT | `/api/v1/maintenance-windows/{window_id}` | API Key | Update window |
-| DELETE | `/api/v1/maintenance-windows/{window_id}` | API Key | Delete window |
-| GET | `/api/v1/maintenance-windows/check/{node_id}` | User: `settings:read` | Check if node is in maintenance |
+| POST | `/api/v1/maintenance-windows` | User: `settings:write` | Create maintenance window: `name`, `startTime`/`endTime` as times (`22:00`; an end before the start runs past midnight), `daysOfWeek` 1 (Monday) to 7 (Sunday), `timezone` a time zone name (default `Europe/Berlin`); 400 otherwise |
+| PUT | `/api/v1/maintenance-windows/{window_id}` | User: `settings:write` | Update window (fields as for POST, all optional); an unknown `timezone` is 400 |
+| DELETE | `/api/v1/maintenance-windows/{window_id}` | User: `settings:write` | Delete window |
+| GET | `/api/v1/maintenance-windows/check/{node_id}` | User: `settings:read` | Whether the node (UUID, agent ID or hostname) is in an active maintenance window now, by the rule Auto-Fix uses (the window's time zone, past midnight, group windows for the members of the group and its sub-groups): `{"in_maintenance_window": false}` or `true` with `window_id`, `window_name`, `ends_at`. 404 for an unknown node |
 | GET | `/api/v1/onboarding/config` | API Key | Get onboarding configuration |
 | PUT | `/api/v1/onboarding/config` | API Key | Update onboarding configuration |
 

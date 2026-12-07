@@ -7,6 +7,7 @@ import ntpath
 import os
 import time
 import uuid
+import zoneinfo
 from contextlib import asynccontextmanager
 from typing import Any, Dict, List, Optional
 from uuid import UUID
@@ -2160,6 +2161,16 @@ async def list_maintenance_windows():
         return {"windows": [dict(r) for r in rows]}
 
 
+def _window_time_zone(value) -> str:
+    """A maintenance window's time zone: an IANA name PostgreSQL knows (the window check converts NOW() into
+    it in SQL - an unknown name made every check fail), else 400."""
+    try:
+        zoneinfo.ZoneInfo(str(value))
+    except (zoneinfo.ZoneInfoNotFoundError, ValueError):
+        raise HTTPException(400, "timezone must be a time zone name like Europe/Berlin or UTC")
+    return str(value)
+
+
 @app.post("/api/v1/maintenance-windows", dependencies=[Depends(require_user_permission("settings:write"))])
 async def create_maintenance_window(data: dict):
     """Create a maintenance window"""
@@ -2176,6 +2187,7 @@ async def create_maintenance_window(data: dict):
     days = data.get("daysOfWeek", [1, 2, 3, 4, 5])
     if not isinstance(days, list) or not days or any(isinstance(d, bool) or not isinstance(d, int) or not 1 <= d <= 7 for d in days):
         raise HTTPException(400, "daysOfWeek must be a non-empty list of 1 (Monday) to 7 (Sunday)")
+    time_zone = _window_time_zone(data.get("timezone", "Europe/Berlin"))
 
     async with db_pool.acquire() as conn:
         window_id = await conn.fetchval("""
@@ -2186,7 +2198,7 @@ async def create_maintenance_window(data: dict):
         """, data["name"], data.get("description"),
             start_time, end_time,
             sorted(set(days)),
-            data.get("timezone", "Europe/Berlin"),
+            time_zone,
             data.get("targetType", "all"),
             data.get("targetId"))
         return {"id": str(window_id), "status": "created"}
@@ -2205,6 +2217,7 @@ async def get_maintenance_window(window_id: str):
 @app.put("/api/v1/maintenance-windows/{window_id}", dependencies=[Depends(require_user_permission("settings:write"))])
 async def update_maintenance_window(window_id: str, data: dict):
     """Update a maintenance window"""
+    time_zone = _window_time_zone(data["timezone"]) if data.get("timezone") is not None else None
     async with db_pool.acquire() as conn:
         await conn.execute("""
             UPDATE maintenance_windows
@@ -2221,7 +2234,7 @@ async def update_maintenance_window(window_id: str, data: dict):
             WHERE id = $1
         """, window_id, data.get("name"), data.get("description"),
             data.get("startTime"), data.get("endTime"),
-            data.get("daysOfWeek"), data.get("timezone"),
+            data.get("daysOfWeek"), time_zone,
             data.get("isActive"), data.get("targetType"), data.get("targetId"))
         return {"status": "updated"}
 
@@ -2236,50 +2249,26 @@ async def delete_maintenance_window(window_id: str):
 
 @app.get("/api/v1/maintenance-windows/check/{node_id}", dependencies=[Depends(require_user_permission("settings:read"))])
 async def check_maintenance_window(node_id: str):
-    """Check if a node is currently in a maintenance window"""
-    from datetime import datetime
+    """Whether the node (its UUID, agent ID or hostname - node_ref) is in an active maintenance window now.
 
-    import pytz
-    
+    The same rule Auto-Fix uses (remediation.open_maintenance_window): the window's time zone, windows past
+    midnight, and group windows for the members of the group and of its sub-groups. This route had its own
+    copy that imported pytz, which the backend does not install: every call was a 500. 404 for an unknown
+    node.
+    """
     async with db_pool.acquire() as conn:
-        # Get node's group memberships
-        groups = await conn.fetch(
-            "SELECT group_id FROM node_group_ids($1::uuid)", node_id
-        )
-        group_ids = [str(g["group_id"]) for g in groups]
-        
-        # Get all active maintenance windows
-        windows = await conn.fetch("""
-            SELECT * FROM maintenance_windows 
-            WHERE is_active = true
-        """)
-        
-        for w in windows:
-            # Check if window applies to this node
-            if w["target_type"] == "node" and str(w["target_id"]) != node_id:
-                continue
-            if w["target_type"] == "group" and str(w["target_id"]) not in group_ids:
-                continue
-            
-            # Check if current time is within window
-            tz = pytz.timezone(w["timezone"] or "Europe/Berlin")
-            now = datetime.now(tz)
-            
-            # Check day of week (1=Monday, 7=Sunday)
-            if now.isoweekday() not in (w["days_of_week"] or [1, 2, 3, 4, 5]):
-                continue
-            
-            # Check time range
-            current_time = now.time()
-            if w["start_time"] <= current_time <= w["end_time"]:
-                return {
-                    "in_maintenance_window": True,
-                    "window_id": str(w["id"]),
-                    "window_name": w["name"],
-                    "ends_at": w["end_time"].isoformat()
-                }
-        
+        node_uuid = await node_ref.node_uuid(conn, node_id)
+    if node_uuid is None:
+        raise not_found("Node", node_id)
+    window = await remediation.open_maintenance_window(db_pool, node_uuid)
+    if window is None:
         return {"in_maintenance_window": False}
+    return {
+        "in_maintenance_window": True,
+        "window_id": str(window["id"]),
+        "window_name": window["name"],
+        "ends_at": window["end_time"].isoformat(),
+    }
 
 
 # ========== E9: Rollout Strategies ==========
