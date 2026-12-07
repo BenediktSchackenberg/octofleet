@@ -1,0 +1,79 @@
+using System.Runtime.InteropServices;
+
+namespace OctofleetAgent.Service;
+
+/// <summary>
+/// Where winget and Chocolatey are for the agent, which runs as SYSTEM. winget (App Installer) is installed
+/// per user, so "winget.exe" is not on SYSTEM's PATH; its package folder under %ProgramFiles%\WindowsApps is
+/// (Microsoft documents running winget.exe from there in the SYSTEM context). Chocolatey's bin folder is on
+/// the machine PATH, but a service started before Chocolatey was installed does not have it yet. The lookups
+/// are passed in, so this is tested anywhere; a name that is not found stays the plain file name (PATH).
+/// </summary>
+public static class PackageManagerPaths
+{
+    private const string WingetPrefix = "Microsoft.DesktopAppInstaller_";
+    private const string WingetSuffix = "__8wekyb3d8bbwe";
+
+    /// <summary>winget.exe in the newest App Installer package for <paramref name="architecture"/> (x64,
+    /// arm64) under <paramref name="programFiles"/>\WindowsApps; "winget.exe" when there is none.</summary>
+    public static string Winget(string programFiles, string architecture,
+        Func<string, IEnumerable<string>> listDirectories, Func<string, bool> fileExists)
+    {
+        List<string> dirs;
+        try { dirs = listDirectories(Path.Combine(programFiles, "WindowsApps")).ToList(); }
+        catch { return "winget.exe"; }  // not readable: PATH as before
+        string? best = null;
+        Version? bestVersion = null;
+        foreach (var dir in dirs)
+        {
+            // Microsoft.DesktopAppInstaller_<version>_<architecture>__8wekyb3d8bbwe
+            var name = LastSegment(dir);
+            if (!name.StartsWith(WingetPrefix, StringComparison.OrdinalIgnoreCase)
+                || !name.EndsWith(WingetSuffix, StringComparison.OrdinalIgnoreCase)
+                || name.Length <= WingetPrefix.Length + WingetSuffix.Length) continue;
+            var parts = name[WingetPrefix.Length..^WingetSuffix.Length].Split('_');
+            if (parts.Length != 2 || !parts[1].Equals(architecture, StringComparison.OrdinalIgnoreCase)
+                || !Version.TryParse(parts[0], out var version)) continue;
+            var exe = Path.Combine(dir, "winget.exe");
+            bool exists;
+            try { exists = fileExists(exe); } catch { exists = false; }
+            if (!exists) continue;
+            // numerically: 1.29 is newer than 1.9 (a text sort says otherwise)
+            if (bestVersion == null || version > bestVersion) (best, bestVersion) = (exe, version);
+        }
+        return best ?? "winget.exe";
+    }
+
+    /// <summary>choco.exe under %ChocolateyInstall%\bin or %ProgramData%\chocolatey\bin; "choco.exe"
+    /// when neither has it.</summary>
+    public static string Choco(string? chocolateyInstall, string programData, Func<string, bool> fileExists)
+    {
+        foreach (var root in new[] { chocolateyInstall, Path.Combine(programData, "chocolatey") })
+        {
+            if (string.IsNullOrWhiteSpace(root)) continue;
+            var exe = Path.Combine(root, "bin", "choco.exe");
+            bool exists;
+            try { exists = fileExists(exe); } catch { exists = false; }
+            if (exists) return exe;
+        }
+        return "choco.exe";
+    }
+
+    /// <summary>The program to start for "winget" or "choco" on this machine</summary>
+    public static string Resolve(string tool) => tool switch
+    {
+        "winget" => Winget(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+            RuntimeInformation.OSArchitecture == Architecture.Arm64 ? "arm64" : "x64",
+            Directory.EnumerateDirectories, File.Exists),
+        "choco" => Choco(Environment.GetEnvironmentVariable("ChocolateyInstall"),
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), File.Exists),
+        _ => tool + ".exe",
+    };
+
+    private static string LastSegment(string path)
+    {
+        var trimmed = path.TrimEnd('\\', '/');
+        var cut = trimmed.LastIndexOfAny(new[] { '\\', '/' });
+        return cut < 0 ? trimmed : trimmed[(cut + 1)..];
+    }
+}

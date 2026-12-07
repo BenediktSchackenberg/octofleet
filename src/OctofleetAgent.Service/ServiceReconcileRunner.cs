@@ -158,7 +158,8 @@ public static class ServiceReconcileRunner
             var left = limit - (DateTime.UtcNow - started);
             if (left <= TimeSpan.Zero) break;
             var args = tool == "choco" ? ServiceReconcilePlan.ChocoInstallArguments(id) : ServiceReconcilePlan.WingetInstallArguments(id);
-            var run = await RunAsync(tool + ".exe", args, left, ct);
+            // the full path: the agent runs as SYSTEM, which does not have winget on its PATH
+            var run = await RunAsync(PackageManagerPaths.Resolve(tool), args, left, ct);
             log.AppendLine($"{tool}: exit {run.ExitCode}");
             log.AppendLine(Tail(run.Output));
             if (run.ExitCode == 0

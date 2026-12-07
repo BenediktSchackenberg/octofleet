@@ -377,7 +377,8 @@ public class ServiceReconciliationPoller : BackgroundService
     private async Task<bool> CheckPackageInstalledAsync(string packageName, CancellationToken ct)
     {
         if (!ServiceReconcilePlan.IsPlainPackageId(packageName)) return false;
-        var result = await ServiceReconcileRunner.RunAsync("winget.exe", new[] { "list", "--id", packageName, "--exact" }, PackageCheckLimit, ct);
+        var result = await ServiceReconcileRunner.RunAsync(PackageManagerPaths.Resolve("winget"),
+            new[] { "list", "--id", packageName, "--exact", "--accept-source-agreements" }, PackageCheckLimit, ct);
         return result.ExitCode == 0 && result.Output.Contains(packageName, StringComparison.OrdinalIgnoreCase);
     }
 

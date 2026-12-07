@@ -9,5 +9,6 @@
   <ItemGroup>
     <!-- Compile only the job reading of the service reconcile: never install or start anything. -->
     <Compile Include="../../src/OctofleetAgent.Service/ServiceReconcilePlan.cs" Link="ServiceReconcilePlan.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/PackageManagerPaths.cs" Link="PackageManagerPaths.cs" />
   </ItemGroup>
 </Project>

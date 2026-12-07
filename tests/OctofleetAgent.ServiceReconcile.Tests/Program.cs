@@ -26,6 +26,33 @@ string ServerJob(string requiredPackages = "[\"7zip\", \"Git.Git\"]", string con
  "role": "primary", "assignmentId": "0b5e9a7c-6a0e-4a9c-8d0e-2c1f3e4d5a6b"}
 """;
 
+// --- winget and Chocolatey for the SYSTEM account (not on its PATH) ---
+{
+    var pf = Path.Combine("pf");
+    string App(string v, string arch) => Path.Combine(pf, "WindowsApps", $"Microsoft.DesktopAppInstaller_{v}_{arch}__8wekyb3d8bbwe");
+    var dirs = new[] { App("1.9.25200.0", "x64"), App("1.29.380.0", "x64"), App("1.30.1.0", "arm64"),
+                       Path.Combine(pf, "WindowsApps", "Microsoft.WindowsTerminal_1.21.0.0_x64__8wekyb3d8bbwe") };
+    var exes = new HashSet<string>(dirs.Select(d => Path.Combine(d, "winget.exe")));
+    Check(PackageManagerPaths.Winget(pf, "x64", _ => dirs, exes.Contains) == Path.Combine(App("1.29.380.0", "x64"), "winget.exe"),
+          "winget: the newest App Installer for x64 by version number (1.29 over 1.9), not arm64 or another app");
+    Check(PackageManagerPaths.Winget(pf, "arm64", _ => dirs, exes.Contains) == Path.Combine(App("1.30.1.0", "arm64"), "winget.exe"),
+          "winget: arm64 machine takes the arm64 package");
+    Check(PackageManagerPaths.Winget(pf, "x64", _ => dirs, p => p.Contains("1.9.25200.0")) == Path.Combine(App("1.9.25200.0", "x64"), "winget.exe"),
+          "winget: a package folder without winget.exe is skipped");
+    Check(PackageManagerPaths.Winget(pf, "x64", _ => Array.Empty<string>(), _ => false) == "winget.exe",
+          "winget: none installed -> plain name (PATH), the job reports it as missing");
+    Check(PackageManagerPaths.Winget(pf, "x64", _ => throw new UnauthorizedAccessException(), _ => true) == "winget.exe",
+          "winget: WindowsApps not readable -> plain name, no exception");
+    Check(PackageManagerPaths.Winget(pf, "x64", _ => new[] { Path.Combine(pf, "WindowsApps", "Microsoft.DesktopAppInstaller_x64__8wekyb3d8bbwe") }, _ => true) == "winget.exe",
+          "winget: a folder name without a version is ignored");
+    var pd = Path.Combine("pd");
+    Check(PackageManagerPaths.Choco(null, pd, p => p == Path.Combine(pd, "chocolatey", "bin", "choco.exe")) == Path.Combine(pd, "chocolatey", "bin", "choco.exe"),
+          "choco: %ProgramData%\\chocolatey\\bin");
+    Check(PackageManagerPaths.Choco(Path.Combine("c"), pd, p => p == Path.Combine("c", "bin", "choco.exe")) == Path.Combine("c", "bin", "choco.exe"),
+          "choco: %ChocolateyInstall% first");
+    Check(PackageManagerPaths.Choco(null, pd, _ => false) == "choco.exe", "choco: not installed -> plain name");
+}
+
 // --- the server's job shape ---
 var plan = ServiceReconcilePlan.Read(Json(ServerJob()), 300);
 Check(plan.Error == null, "the server's job is read without error");
