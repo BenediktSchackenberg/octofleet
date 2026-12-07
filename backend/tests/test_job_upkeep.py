@@ -172,6 +172,27 @@ class Upkeep(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.state(working))[0], "running")
         self.assertEqual((await self.state(lost))[0], "failed")
 
+    async def test_service_reconcile_counts_the_packages_of_the_servers_jobs(self):
+        """routers/services_mgmt.py puts them in serviceDefinition.requiredPackages; only packages was counted, so
+        a reconcile with 3 packages got 300 s instead of 300 * 7 before it was failed."""
+        data = {"type": "service_reconcile", "role": "primary", "assignmentId": "a-1",
+                "serviceDefinition": {"serviceName": "web", "requiredPackages": ["nginx", "certbot", "logrotate"]}}
+        working = await self.instance("running", 2000, timeout=300, command_type="service_reconcile",
+                                      command_data=data)
+        lost = await self.instance("running", 2200, timeout=300, command_type="service_reconcile",
+                                   command_data=data)
+        split = {"serviceDefinition": {"requiredPackages": {"windows": ["a", "b", "c"], "linux": []}}}
+        working_split = await self.instance("running", 2000, timeout=300, command_type="service_reconcile",
+                                            command_data=split)
+        odd = {"serviceDefinition": {"requiredPackages": "nginx"}}  # not a list: counts 0, no SQL error
+        lost_odd = await self.instance("running", 400, timeout=300, command_type="service_reconcile",
+                                       command_data=odd)
+        self.assertEqual(await job_upkeep.upkeep_once(self.pool, margin_seconds=60), (0, 2))
+        self.assertEqual((await self.state(working))[0], "running")
+        self.assertEqual((await self.state(working_split))[0], "running")
+        self.assertEqual((await self.state(lost))[0], "failed")
+        self.assertEqual((await self.state(lost_odd))[0], "failed")
+
     async def test_finished_and_cancelled_instances_are_not_touched(self):
         rows = [await self.instance(s, 100000) for s in ("success", "failed", "cancelled", "pending")]
         self.assertEqual(await job_upkeep.upkeep_once(self.pool, margin_seconds=0), (0, 0))

@@ -23,7 +23,8 @@ command_data.timeout:
 - patch_scan: Windows 20 min search plus the upload; Linux command_data.timeout, else the job's
   timeout, else 10 min. -> at least 60 min.
 - service_reconcile: Windows tries choco and winget per package, each up to the job's timeout.
-  -> base * (2 * packages + 1).
+  -> base * (2 * packages + 1), packages from serviceDefinition.requiredPackages (the server's jobs)
+  or packages.
 - reboot, restart-agent, uninstall-agent: the agent reports within seconds (the restart or removal
   runs detached afterwards). -> base * 1.5 is far more than they need.
 
@@ -63,8 +64,12 @@ def _array_length(path: str) -> str:
     return f"CASE WHEN jsonb_typeof({path}) = 'array' THEN jsonb_array_length({path}) ELSE 0 END"
 
 
-_PACKAGES = ("GREATEST(" + ", ".join(_array_length(p) for p in (
-    "j.command_data->'packages'", "j.command_data->'packages'->'windows'", "j.command_data->'packages'->'linux'"))
+# The packages of a service_reconcile job: the server's reconcile jobs (routers/services_mgmt.py) carry them in
+# serviceDefinition.requiredPackages (the Linux agent reads them there); older or hand-made jobs in packages. Each
+# as one list or as {"windows": [...], "linux": [...]}; the largest count wins.
+_PACKAGES = ("GREATEST(" + ", ".join(_array_length(p) for base in (
+    "j.command_data->'serviceDefinition'->'requiredPackages'", "j.command_data->'packages'")
+    for p in (base, base + "->'windows'", base + "->'linux'"))
     + ")")
 
 # Seconds the agent may take for a started run of job j (see the module docstring), without the margin
