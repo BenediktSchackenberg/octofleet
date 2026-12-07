@@ -10,7 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 export interface GroupUse { kind: string; count: number; names: string[]; effect: string }
 
 const KINDS = ["members", "subgroups", "linux_approvals", "linux_exclusions", "patch_rings", "onboarding", "maintenance_windows",
-  "remediation_windows", "monitoring_assignments", "config_baselines", "software_baselines", "sql_server", "jobs", "deployments"];
+  "remediation_windows", "monitoring_assignments", "update_settings", "config_baselines", "software_baselines", "sql_server", "jobs", "deployments"];
 
 /** Delete a group: an unused one after a plain confirmation; a used one lists every use and what the
  *  delete does to it (members removed, sub-groups to the top, rules and rings fail-safe, assignments

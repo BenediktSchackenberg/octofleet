@@ -67,6 +67,39 @@ Assert(all.Criteria == UpdateSearchPolicy.SoftwareOnly && all.ServerSelection ==
 Assert(all.DriversExcludedBy.Select(e => e.Policy).SequenceEqual(new[] { "excludeWuDriversInQualityUpdate", "dontSearchWindowsUpdate" }), "both driver policies are named");
 Assert(Plan((Wu, "ExcludeWUDriversInQualityUpdate", 1), (Wu, "DisableWindowsUpdateAccess", 1)).Blocked, "all without WSUS: blocked");
 
+// "Include drivers this time" (a manual search on one node, and the installation of what it found)
+UpdateSearchPlan Manual(params (string Key, string Name, object Value)[] values)
+{
+    var map = values.ToDictionary(v => (v.Key, v.Name), v => v.Value);
+    return UpdateSearchPolicy.Decide(UpdateSearchPolicyValues.Read((k, n) => map.TryGetValue((k, n), out var v) ? v : null), includeDriversThisTime: true);
+}
+foreach (var (key, name, value, policy) in new[] {
+    (Wu, "ExcludeWUDriversInQualityUpdate", (object)1, "excludeWuDriversInQualityUpdate"),
+    (Mdm, "ExcludeWUDriversInQualityUpdate", (object)1, "excludeWuDriversInQualityUpdate"),
+    (Ds, "DontSearchWindowsUpdate", (object)1, "dontSearchWindowsUpdate"),
+    (Ds, "SearchOrderConfig", (object)0, "searchOrderConfig") })
+{
+    var m = Manual((key, name, value));
+    Assert(m.Criteria == UpdateSearchPolicy.AllUpdates && !m.DriversExcluded && m.DriversIncludedThisTime, $"manual with drivers overrides {name} ({key.Split('\\')[^1]})");
+    Assert(m.DriversExcludedBy.Single().Policy == policy, $"... and still names {policy} as the policy it overrode");
+}
+var manualNone = Manual();
+Assert(manualNone.Criteria == UpdateSearchPolicy.AllUpdates && manualNone.DriversIncludedThisTime, "manual with drivers without a policy: everything (the server's setting is what it overrides)");
+var manualPinned = Manual(With((Wu, "ExcludeWUDriversInQualityUpdate", 1), (Wu, "DisableWindowsUpdateAccess", 1)));
+Assert(manualPinned.Criteria == UpdateSearchPolicy.AllUpdates && manualPinned.ServerSelection == UpdateSearchPolicy.SsManagedServer && !manualPinned.Blocked,
+    "manual with drivers and online blocked with WSUS: drivers from WSUS only, never online");
+var manualBlocked = Manual((Wu, "ExcludeWUDriversInQualityUpdate", 1), (Wu, "DisableWindowsUpdateAccess", 1));
+Assert(manualBlocked.Blocked && manualBlocked.OnlineBlocked, "manual with drivers never overrides a blocked online access without WSUS");
+Assert(Manual((Wu, "DisableWindowsUpdateAccess", 1)).Blocked, "manual with drivers alone: still blocked without WSUS");
+
+// Installing what such a search found: a driver only by its exact, chosen update ID
+var chosen = new[] { "6F1C2E4A-1111-4222-8333-944455556666" };
+Assert(UpdateSearchPolicy.MayInstall(manualNone, UpdateSearchPolicy.DriverType, "6f1c2e4a-1111-4222-8333-944455556666", chosen), "the chosen driver is installed (ID case-insensitive)");
+Assert(!UpdateSearchPolicy.MayInstall(manualNone, UpdateSearchPolicy.DriverType, "6f1c2e4a-9999-4222-8333-944455556666", chosen), "a driver with the same 8-character key but another ID is not");
+Assert(!UpdateSearchPolicy.MayInstall(manualNone, UpdateSearchPolicy.DriverType, null, chosen), "a driver without a readable ID is not");
+Assert(UpdateSearchPolicy.MayInstall(manualNone, 1, null, chosen), "software updates are matched by their KB as before");
+Assert(UpdateSearchPolicy.MayInstall(none, UpdateSearchPolicy.DriverType, "x", Array.Empty<string>()), "without 'this time' drivers install as before (policy allows them)");
+
 // Unreadable values count as not set; the reader never throws
 var broken = UpdateSearchPolicy.Decide(UpdateSearchPolicyValues.Read((_, _) => throw new UnauthorizedAccessException()));
 Assert(broken.Criteria == UpdateSearchPolicy.AllUpdates && !broken.Blocked, "unreadable registry: as without policy");

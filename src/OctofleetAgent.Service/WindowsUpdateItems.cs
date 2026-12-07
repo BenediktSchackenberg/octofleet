@@ -17,7 +17,16 @@ public class PendingPatch
     public string? UpdateId { get; set; }
     /// <summary>never, always, can (may request one) or unknown</summary>
     public string RebootBehavior { get; set; } = "unknown";
+    /// <summary>The update IDs this update replaces (IUpdate.SupersededUpdateIDs): the server hides the
+    /// replaced ones it lists for the node</summary>
+    public List<string> SupersededIds { get; set; } = new();
+    /// <summary>A driver's device and version facts (IWindowsDriverUpdate); null for other updates</summary>
+    public DriverInfo? Driver { get; set; }
 }
+
+/// <summary>IWindowsDriverUpdate of a driver update: the device it is for (hardware ID, model, class),
+/// who made it and the driver's date - the newest driver per device is the one to offer</summary>
+public record DriverInfo(string? HardwareId, string? Model, string? Class, string? Provider, string? VerDate);
 
 /// <summary>
 /// Reads Windows Update COM objects (IUpdate, passed as <c>dynamic</c>). Every property is read on its own
@@ -185,6 +194,18 @@ public static class WindowsUpdateItems
             return Convert.ToInt32((object?)b.RebootBehavior ?? -1) switch { 0 => "never", 1 => "always", 2 => "can", _ => "unknown" };
         }, "unknown", "RebootBehavior", Debug);
 
+        // Drivers: the device facts (properties of IWindowsDriverUpdate, which driver updates implement)
+        DriverInfo? driver = null;
+        if (category == "driver")
+        {
+            string? Prop(Func<object?> read, string what) => Read(() => Text(read())?.Trim(), null, what, Debug) is { Length: > 0 } v ? v : null;
+            string? verDate = Read(() => (object?)update.DriverVerDate is DateTime d
+                ? d.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) : null, null, "DriverVerDate", Debug);
+            driver = new DriverInfo(Prop(() => (object?)update.DriverHardwareID, "DriverHardwareID"),
+                Prop(() => (object?)update.DriverModel, "DriverModel"), Prop(() => (object?)update.DriverClass, "DriverClass"),
+                Prop(() => (object?)update.DriverProvider, "DriverProvider"), verDate);
+        }
+
         return new PendingPatch
         {
             KbId = key,
@@ -196,6 +217,8 @@ public static class WindowsUpdateItems
             IsMandatory = isMandatory || autoSelect,
             UpdateId = updateId,
             RebootBehavior = rebootBehavior,
+            SupersededIds = SupersededIds(updateObject, Debug),
+            Driver = driver,
         };
     }
 }

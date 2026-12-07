@@ -86,6 +86,8 @@ export interface SearchPolicy {
   online_blocked: boolean;
   blocked: boolean;
   scannedAt: string;
+  /** a manual "Include drivers this time" search overrode the driver policies */
+  drivers_this_time?: boolean;
 }
 
 /** What Octofleet's own search applied: drivers excluded (by which policy and origin), online blocked, or no
@@ -102,7 +104,9 @@ export function SearchPolicyText({ policy }: { policy: SearchPolicy }) {
     <ul data-testid="update-client-search-policy" className="space-y-0.5" title={u("searchPolicy.asOf", { time: formatDateTime(policy.scannedAt) })}>
       {policy.blocked && <li data-policy="blocked"><StateText tone="bad">{u("searchPolicy.blocked")}</StateText></li>}
       <li data-policy={policy.drivers_excluded ? "driversExcluded" : "driversIncluded"}>
-        {policy.drivers_excluded ? u("searchPolicy.driversExcluded", { policies: names || "-" }) : u("searchPolicy.driversIncluded")}
+        {policy.drivers_excluded ? u("searchPolicy.driversExcluded", { policies: names || "-" })
+          : policy.drivers_this_time && names ? `${u("searchPolicy.driversExcluded", { policies: names })} - ${u("searchPolicy.includedThisTime")}`
+          : u("searchPolicy.driversIncluded")}
       </li>
       {policy.online_blocked && !policy.blocked && <li data-policy="onlineBlocked">{u("searchPolicy.onlineBlocked")}</li>}
     </ul>

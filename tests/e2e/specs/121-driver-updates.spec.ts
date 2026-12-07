@@ -1,0 +1,74 @@
+import { test, expect } from '@playwright/test';
+import { API_URL, getAuthHeaders } from './helpers';
+
+// The Windows Updates tab with drivers excluded for the node ("Include driver updates" off): the effective
+// setting with its source, "Include drivers this time" on the search, drivers listed by such a search with
+// their class, superseded updates hidden behind a toggle, and "Clear drivers" (names and IDs invented).
+const GPU = 'PCI\\VEN_8086&DEV_A7A0';
+const driver = (n: number, version: string, date: string, cls = 'Extension') => ({
+  kb_id: `UPDATE-e2ed000${n}`, title: `Intel Corporation - ${cls} - ${version}`, category: 'driver',
+  update_id: `e2ed000${n}-0000-4000-8000-000000000001`,
+  driver: { hardware_id: GPU, model: 'Intel(R) Graphics', class: cls, provider: 'Intel Corporation', ver_date: date },
+});
+const PATCHES = [
+  { kb_id: 'KB5990012', title: '2026-12 Cumulative Update (KB5990012)', category: 'security', severity: 'Critical',
+    update_id: 'e2ec1200-0000-4000-8000-000000000001', superseded_ids: ['e2ec1100-0000-4000-8000-000000000001'] },
+  { kb_id: 'KB5990011', title: '2026-11 Cumulative Update (KB5990011)', category: 'security', severity: 'Critical',
+    update_id: 'e2ec1100-0000-4000-8000-000000000001' },
+  driver(1, '32.0.101.7092', '2026-10-02'), driver(2, '32.0.101.7085', '2026-09-04'),
+  { ...driver(3, '0.1.31.0', '2026-09-30', 'Firmware'), title: 'Dell Inc. - Firmware - 0.1.31.0' },
+];
+
+export async function driverNode(request: import('@playwright/test').APIRequestContext, name: string) {
+  const headers = { ...(await getAuthHeaders()), 'Content-Type': 'application/json' };
+  expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers, data: {
+    hostname: name, nodeId: name, system: { os: { name: 'Microsoft Windows 11 Pro' } } } })).ok()).toBeTruthy();
+  expect((await request.put(`${API_URL}/api/v1/patches/update-settings/nodes/${name}`, { headers, data: { include_drivers: false } })).ok()).toBeTruthy();
+  expect((await request.post(`${API_URL}/api/v1/patches/scan-results`, { headers, data: {
+    node_id: name, patches: PATCHES,
+    scan: { status: 'succeeded', source: 'wsus', server: 'https://updates.example.test:8531', drivers_this_time: true,
+      policy: { drivers_excluded: false, online_blocked: false, blocked: false,
+        drivers_excluded_by: [{ policy: 'excludeWuDriversInQualityUpdate', origin: 'gpo' }] } },
+  } })).ok()).toBeTruthy();
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('locale', 'en'));
+});
+
+test('Updates tab: drivers excluded, a search with drivers this time, superseded hidden, clear drivers', async ({ page, request }) => {
+  const name = `e2e-drivers-${Date.now()}`;
+  await driverNode(request, name);
+  await page.goto(`/nodes/${name}?tab=updates`, { waitUntil: 'domcontentloaded' });
+  const list = page.getByTestId('available-updates');
+  await expect(list.getByTestId('driver-setting-effective')).toHaveText('Excluded - set on this node');
+  await expect(list.getByTestId('drivers-this-time')).toBeVisible();
+  // the option on the search, as drivers are excluded
+  await expect(page.getByTestId('search-with-drivers')).toContainText('Include drivers this time');
+  // superseded: the November update and the older extension driver are hidden, the toggle lists them
+  await expect(list.locator('tbody tr')).toHaveCount(3);
+  await expect(list).toContainText('Dell Inc. - Firmware - 0.1.31.0');
+  await expect(list).toContainText('Driver · Firmware');
+  await list.getByTestId('show-superseded').click();
+  await expect(list.locator('tbody tr[data-superseded="true"]')).toHaveCount(2);
+  await expect(list.locator('tbody tr[data-superseded="true"]').first()).toContainText('Superseded by');
+  await expect(list.locator('tbody tr[data-superseded="true"] button[role="checkbox"]')).toHaveCount(0);  // never selected
+  // the drivers can be selected one by one
+  await expect(list.getByRole('checkbox', { name: /Intel Corporation - Extension - 32.0.101.7092/ })).toBeVisible();
+  // Clear drivers: the driver rows go
+  await list.getByTestId('clear-drivers').click();
+  await expect(list.getByTestId('clear-drivers')).toHaveCount(0);
+  await expect(list).not.toContainText('Firmware');
+  await expect(list).toContainText('2026-12 Cumulative Update');
+});
+
+test('Updates tab: the node follows its group, the fleet default is set on Fleet updates', async ({ page, request }) => {
+  const name = `e2e-drivers-g-${Date.now()}`;
+  await driverNode(request, name);
+  const headers = { ...(await getAuthHeaders()), 'Content-Type': 'application/json' };
+  await request.put(`${API_URL}/api/v1/patches/update-settings/nodes/${name}`, { headers, data: { include_drivers: null } });
+  await page.goto(`/nodes/${name}?tab=updates`, { waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('driver-setting-effective')).toHaveText(/^Included - (default|fleet default)$/);
+  await page.goto('/patches/updates', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('driver-setting-fleet')).toContainText('Driver updates (fleet default)');
+});

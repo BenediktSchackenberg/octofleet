@@ -332,7 +332,8 @@ async def get_update_client(node_id: str, db: asyncpg.Pool = Depends(get_db)):
         scan = await conn.fetchrow("SELECT policy, scanned_at FROM node_patch_scans WHERE node_id = $1", node["id"])
     data = wu_policy_catalog.translate(json.loads(stored) if stored else None, node["os_name"], node["os_build"])
     policy = decode_json(scan["policy"]) if scan and scan["policy"] else None
-    if isinstance(policy, dict):  # only when an agent reported one: the view stays as it was otherwise
+    # only when an agent reported the client policies: the view stays as it was otherwise
+    if isinstance(policy, dict) and "drivers_excluded" in policy:
         data["searchPolicy"] = {**policy, "scannedAt": scan["scanned_at"].isoformat()}
     return {"data": data}
 

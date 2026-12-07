@@ -47,7 +47,10 @@ public class PatchScanner : BackgroundService
     /// <summary>
     /// Run a single scan + report cycle on demand (called from JobPoller for patch_scan jobs).
     /// </summary>
-    public async Task RunOnDemandScanAsync(CancellationToken ct)
+    /// <param name="includeDrivers">"Include drivers this time": this one search lists drivers although a
+    /// driver policy or the server's setting excludes them (UpdateSearchPolicy; never past a blocked online
+    /// access)</param>
+    public async Task RunOnDemandScanAsync(CancellationToken ct, bool includeDrivers = false)
     {
         var config = ServiceConfig.Load();
         var baseUrl = config.InventoryApiUrl?.TrimEnd('/');
@@ -56,8 +59,8 @@ public class PatchScanner : BackgroundService
         if (string.IsNullOrEmpty(baseUrl))
             throw new InvalidOperationException("InventoryApiUrl not configured");
 
-        _logger.LogInformation("On-demand patch scan starting for {NodeId}...", nodeId);
-        var outcome = await ScanWithTimeLimitAsync(ct);
+        _logger.LogInformation("On-demand patch scan starting for {NodeId}{Drivers}...", nodeId, includeDrivers ? " (drivers included this time)" : "");
+        var outcome = await ScanWithTimeLimitAsync(ct, includeDrivers);
         await ReportScanResultsAsync(baseUrl, nodeId, outcome, ct, Array.Empty<TimeSpan>());
 
         // A failed search must fail the patch_scan job, not report "completed"
@@ -126,10 +129,10 @@ public class PatchScanner : BackgroundService
     /// Runs the search with <see cref="SearchTimeout"/>. A search that hangs is reported as failed;
     /// the COM call itself cannot be cancelled and ends in the background.
     /// </summary>
-    private async Task<ScanOutcome> ScanWithTimeLimitAsync(CancellationToken ct)
+    private async Task<ScanOutcome> ScanWithTimeLimitAsync(CancellationToken ct, bool includeDrivers = false)
     {
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-        var scan = ScanForUpdatesAsync(ct);
+        var scan = ScanForUpdatesAsync(ct, includeDrivers);
         ScanOutcome outcome;
         if (await Task.WhenAny(scan, Task.Delay(SearchTimeout, ct)) != scan)
         {
@@ -140,7 +143,7 @@ public class PatchScanner : BackgroundService
                 Error = $"Windows Update search did not finish within {SearchTimeout.TotalMinutes:0} min",
             };
             (outcome.Source, outcome.Server) = ReadUpdateSource();
-            try { outcome.Plan = CurrentPlan(); } catch { /* the error says enough */ }
+            try { outcome.Plan = CurrentPlan(includeDrivers); } catch { /* the error says enough */ }
         }
         else
         {
@@ -162,14 +165,14 @@ public class PatchScanner : BackgroundService
     /// Microsoft Update; drivers left out when a policy excludes them; no online search when
     /// "Turn off access to all Windows Update features" is on. Used by the scan and the installation.
     /// </summary>
-    internal static UpdateSearchPlan CurrentPlan()
+    internal static UpdateSearchPlan CurrentPlan(bool includeDriversThisTime = false)
     {
-        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) return UpdateSearchPolicy.Decide(new UpdateSearchPolicyValues());
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) return UpdateSearchPolicy.Decide(new UpdateSearchPolicyValues(), includeDriversThisTime);
         return UpdateSearchPolicy.Decide(UpdateSearchPolicyValues.Read((key, name) =>
         {
             using var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(key);
             return k?.GetValue(name);
-        }));
+        }), includeDriversThisTime);
     }
 
     private static (string Source, string? Server) ReadUpdateSource()
@@ -191,7 +194,7 @@ public class PatchScanner : BackgroundService
     /// A search that fails is reported as failed - before, it came back as an empty list, which the
     /// server took for "no pending updates" and cleared the node's update list.
     /// </summary>
-    private async Task<ScanOutcome> ScanForUpdatesAsync(CancellationToken ct)
+    private async Task<ScanOutcome> ScanForUpdatesAsync(CancellationToken ct, bool includeDrivers = false)
     {
         // COM calls must run on a separate thread
         return await Task.Run(() =>
@@ -206,7 +209,7 @@ public class PatchScanner : BackgroundService
             }
 
             UpdateSearchPlan plan;
-            try { plan = CurrentPlan(); }
+            try { plan = CurrentPlan(includeDrivers); }
             catch (Exception ex)
             {
                 outcome.Error = $"Update policies not readable: {ex.Message}";
@@ -331,6 +334,9 @@ public class PatchScanner : BackgroundService
                         online_blocked = outcome.Plan.OnlineBlocked,
                         blocked = outcome.Plan.Blocked,
                     },
+                    // a manual "Include drivers this time" search: the server keeps its drivers although
+                    // the node's setting excludes them
+                    drivers_this_time = outcome.Plan?.DriversIncludedThisTime == true ? true : (bool?)null,
                 },
                 patches = patches.Select(p => new
                 {
@@ -342,7 +348,16 @@ public class PatchScanner : BackgroundService
                     download_size_bytes = p.DownloadSizeBytes,
                     is_mandatory = p.IsMandatory,
                     update_id = p.UpdateId,
-                    reboot_behavior = p.RebootBehavior
+                    reboot_behavior = p.RebootBehavior,
+                    superseded_ids = p.SupersededIds.Count > 0 ? p.SupersededIds : null,
+                    driver = p.Driver == null ? null : new
+                    {
+                        hardware_id = p.Driver.HardwareId,
+                        model = p.Driver.Model,
+                        @class = p.Driver.Class,
+                        provider = p.Driver.Provider,
+                        ver_date = p.Driver.VerDate,
+                    },
                 }).ToArray()
             };
 

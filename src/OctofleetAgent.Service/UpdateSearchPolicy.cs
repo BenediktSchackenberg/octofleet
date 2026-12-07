@@ -78,6 +78,9 @@ public sealed class UpdateSearchPlan
     public int ServerSelection { get; init; }
     /// <summary>Drivers are left out of this search</summary>
     public bool DriversExcluded { get; init; }
+    /// <summary>A manual search or installation asked for drivers this time ("Include drivers this time"):
+    /// searched with drivers although a policy excludes them (never past a blocked online access)</summary>
+    public bool DriversIncludedThisTime { get; init; }
     /// <summary>The policies that exclude drivers (empty when none)</summary>
     public IReadOnlyList<DriverExclusion> DriversExcludedBy { get; init; } = Array.Empty<DriverExclusion>();
     /// <summary>Microsoft Update / Windows Update online may not be searched (DisableWindowsUpdateAccess)</summary>
@@ -112,7 +115,11 @@ public static class UpdateSearchPolicy
     /// <summary>IUpdateSearcher.ServerSelection values</summary>
     public const int SsDefault = 0, SsManagedServer = 1;
 
-    public static UpdateSearchPlan Decide(UpdateSearchPolicyValues v)
+    /// <param name="includeDriversThisTime">A deliberate manual search (or the installation of drivers it
+    /// found) on this node: drivers are searched although a driver policy or the server's setting excludes
+    /// them. Never overrides "Turn off access to all Windows Update features": the search stays on WSUS, and
+    /// without WSUS there is none.</param>
+    public static UpdateSearchPlan Decide(UpdateSearchPolicyValues v, bool includeDriversThisTime = false)
     {
         var exclusions = new List<DriverExclusion>();
 
@@ -127,10 +134,12 @@ public static class UpdateSearchPolicy
 
         bool wsus = v.UseWsus && v.WsusServer != null;
         bool onlineBlocked = v.DisableWindowsUpdateAccess == 1;
+        bool excluded = exclusions.Count > 0 && !includeDriversThisTime;
         return new UpdateSearchPlan
         {
-            Criteria = exclusions.Count > 0 ? SoftwareOnly : AllUpdates,
-            DriversExcluded = exclusions.Count > 0,
+            Criteria = excluded ? SoftwareOnly : AllUpdates,
+            DriversExcluded = excluded,
+            DriversIncludedThisTime = includeDriversThisTime,
             DriversExcludedBy = exclusions,
             OnlineBlocked = onlineBlocked,
             Blocked = onlineBlocked && !wsus,
@@ -140,5 +149,20 @@ public static class UpdateSearchPolicy
             Source = wsus ? "wsus" : "windows_update",
             Server = wsus ? v.WsusServer : null,
         };
+    }
+
+    /// <summary>IUpdate.Type of a driver</summary>
+    public const int DriverType = 2;
+
+    /// <summary>
+    /// Whether an installation may install this found update. Only one case is refused: a driver found by
+    /// an "Include drivers this time" search whose update ID is not one of the chosen ones - drivers are
+    /// installed by their exact update ID (the keys of KB-less updates are only the ID's first eight
+    /// characters), never because they happened to be found too.
+    /// </summary>
+    public static bool MayInstall(UpdateSearchPlan plan, int updateType, string? updateId, IEnumerable<string> chosenUpdateIds)
+    {
+        if (!plan.DriversIncludedThisTime || updateType != DriverType) return true;
+        return updateId != null && chosenUpdateIds.Any(id => string.Equals(id, updateId, StringComparison.OrdinalIgnoreCase));
     }
 }

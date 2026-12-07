@@ -425,7 +425,18 @@
       "rebootDay": "Neustart-Tag",
       "today": "Heute",
       "tomorrow": "Morgen",
-      "rebootPast": "Dieser Zeitpunkt ist vorbei – bitte einen späteren wählen."
+      "rebootPast": "Dieser Zeitpunkt ist vorbei – bitte einen späteren wählen.",
+      "drivers": {
+        "clear": "Treiber entfernen ({count})",
+        "clearHint": "Die gelisteten Treiberupdates entfernen. Treiber sind ausgeschlossen, die nächste Suche bringt sie also nicht zurück; eine noch laufende Treiberinstallation behält ihre Zeile.",
+        "thisTime": "Treiber aus einer Suche mit \"Treiber diesmal einschließen\": die zu installierenden auswählen. Die nächste geplante Suche lässt sie wieder weg.",
+        "includeThisTime": "Treiber diesmal einschließen",
+        "thisTimeHint": "Diese eine Suche listet Treiber, obwohl die Einstellung des Nodes oder eine Clientrichtlinie sie ausschließt",
+        "thisTimeBlocked": "Nicht möglich: Der Zugriff auf Windows Update ist per Richtlinie ausgeschaltet und es gibt keinen WSUS-Server"
+      },
+      "supersededBy": "Ersetzt durch {title}",
+      "showSuperseded": "Ersetzte anzeigen ({count})",
+      "hideSuperseded": "Ersetzte ausblenden ({count})"
     },
     "vulnerabilities": {
       "tab": "Schwachstellen ({count})",
@@ -3919,6 +3930,7 @@
       "maintenance_windows": "Wartungsfenster: {count}",
       "remediation_windows": "Verknüpfungen mit Behebungsfenstern: {count}",
       "monitoring_assignments": "Monitoring-Zuweisungen: {count}",
+      "update_settings": "Einstellung für Treiberupdates",
       "config_baselines": "Konfigurations-Baseline-Zuweisungen: {count}",
       "software_baselines": "Software-Baseline-Zuweisungen: {count}",
       "sql_server": "SQL-Server-Zuweisungen: {count}",
@@ -3935,6 +3947,7 @@
       "maintenance_windows": "deaktiviert",
       "remediation_windows": "entfernt; die Behebung auf diesen Nodes wartet auf ein anderes Fenster",
       "monitoring_assignments": "gelöscht",
+      "update_settings": "gelöscht; die Nodes folgen ihren anderen Gruppen oder der Flottenvorgabe",
       "config_baselines": "gelöscht",
       "software_baselines": "gelöscht",
       "sql_server": "gelöscht",
@@ -4523,7 +4536,8 @@
         "dontSearchWindowsUpdate": "Suche nach Gerätetreibern über Windows Update deaktivieren",
         "searchOrderConfig": "Suchreihenfolge für Quellspeicherorte von Gerätetreibern angeben: Windows Update nicht durchsuchen"
       },
-      "originGpo": "Gruppenrichtlinie"
+      "originGpo": "Gruppenrichtlinie",
+      "includedThisTime": "diesmal durch eine manuelle Suche mit Treibern eingeschlossen"
     }
   },
   "securityOverview": {
@@ -6253,5 +6267,25 @@
     "roles": "Rollen",
     "apiKeys": "API-Schlüssel",
     "audit": "Audit"
+  },
+  "driverSetting": {
+    "label": "Treiberupdates",
+    "labelFleet": "Treiberupdates (Flottenvorgabe)",
+    "included": "Eingeschlossen",
+    "excluded": "Ausgeschlossen",
+    "byGroupPrefix": "durch Gruppe",
+    "source": {
+      "node": "an diesem Node gesetzt",
+      "fleet": "Flottenvorgabe",
+      "default": "Standard"
+    },
+    "change": "Treiberupdates ändern",
+    "inherit": "Erben (Gruppe oder Flotte)",
+    "inheritFleet": "Von der Flotte erben ({value})",
+    "defaultIncluded": "Standard (eingeschlossen)",
+    "include": "Treiberupdates einschließen",
+    "exclude": "Treiberupdates ausschließen",
+    "groupSection": "Updates",
+    "groupHint": "Ausgeschlossen: Geplante Updatesuchen listen keine Treiber, und keine Gruppen-, Ring- oder Flotteninstallation installiert einen auf diesen Nodes. Eine manuelle Suche mit \"Treiber diesmal einschließen\" auf einem Node kann es weiterhin."
   }
 }

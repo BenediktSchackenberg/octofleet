@@ -82,6 +82,7 @@ import pending_registration
 import query_schema
 import remediation
 import retention
+import update_settings
 import vulnerability
 import vulnerability_cache
 from agent_monitor import monitor as agent_monitor
@@ -198,6 +199,7 @@ async def lifespan(app: FastAPI):
     from app.db import group_tree, group_usage
     await group_usage.ensure_schema(db_pool)
     await group_tree.ensure_schema(db_pool)  # before the Linux rules: their triggers call it
+    await update_settings.ensure_schema(db_pool)  # "Include driver updates" (uses node_group_ids)
     async with db_pool.acquire() as conn:
         # the live view's process details (command line, hosted services): nullable, no rewrite
         await conn.execute("ALTER TABLE node_processes ADD COLUMN IF NOT EXISTS command_line text")
@@ -793,6 +795,9 @@ try {{
                         }
                     else:
                         command_payload = {"kb_ids": kb_ids, "reboot_policy": "no_reboot"}
+                # per node: no drivers where its "Include driver updates" is off, nothing superseded
+                if isinstance(command_payload, dict) and _is_uuid(resolved_id):
+                    command_payload = await update_settings.node_install_payload(conn, resolved_id, command_payload)
 
             jobs.append({
                 # camelCase (new agents)

@@ -2099,6 +2099,20 @@ CREATE TABLE IF NOT EXISTS node_patch_scans (
     policy JSONB
 );
 
+-- "Include driver updates" for the fleet ('all'), a group or a node (backend/update_settings.py)
+CREATE TABLE IF NOT EXISTS update_settings (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    target_type TEXT NOT NULL CHECK (target_type IN ('all', 'group', 'node')),
+    target_id UUID,
+    include_drivers BOOLEAN,
+    updated_by TEXT,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CHECK ((target_type = 'all') = (target_id IS NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_update_settings_target
+    ON update_settings (target_type, COALESCE(target_id, '00000000-0000-0000-0000-000000000000'::uuid));
+CREATE INDEX IF NOT EXISTS idx_update_settings_target ON update_settings (target_type, target_id);
+
 CREATE TABLE IF NOT EXISTS patch_rings (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     name TEXT NOT NULL,
@@ -2392,6 +2406,12 @@ CREATE TABLE IF NOT EXISTS node_available_updates (
   is_reboot_required BOOLEAN DEFAULT FALSE,
   reboot_behavior TEXT,
   discovered_at TIMESTAMPTZ DEFAULT NOW(),
+  superseded_by TEXT,
+  driver_hardware_id TEXT,
+  driver_model TEXT,
+  driver_class TEXT,
+  driver_provider TEXT,
+  driver_ver_date DATE,
   UNIQUE(node_id, kb_id, software_name)
 );
 CREATE INDEX IF NOT EXISTS idx_node_updates_node ON node_available_updates(node_id);

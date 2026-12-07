@@ -61,7 +61,7 @@ def _status(hostname):
 
 def test_policy_is_stored_with_the_scan_and_shown(node):
     _scan(node, [CU], policy=EXCLUDING)
-    policy = _status(node)["policy"]
+    policy = {k: v for k, v in _status(node)["policy"].items() if k not in ("setting", "drivers_this_time")}  # the agent's part
     assert policy == {"drivers_excluded": True, "online_blocked": True, "blocked": False, "drivers_excluded_by": [
         {"policy": "excludeWuDriversInQualityUpdate", "origin": "gpo"},
         {"policy": "dontSearchWindowsUpdate", "origin": "gpo"}]}
@@ -94,7 +94,7 @@ def test_blocked_search_keeps_the_list_and_says_why(node):
 
 def test_older_agents_send_no_policy(node):
     _scan(node, [CU])
-    assert _status(node)["policy"] is None
+    assert "drivers_excluded" not in (_status(node)["policy"] or {})  # only what the server applied (its setting)
     r = requests.get(f"{API_URL}/api/v1/inventory/update-client/{node}", headers=HEADERS, timeout=10)
     assert "searchPolicy" not in r.json()["data"]
 

@@ -425,7 +425,18 @@
       "rebootDay": "Día del reinicio",
       "today": "Hoy",
       "tomorrow": "Mañana",
-      "rebootPast": "Esta hora ya ha pasado: elige una posterior."
+      "rebootPast": "Esta hora ya ha pasado: elige una posterior.",
+      "drivers": {
+        "clear": "Quitar controladores ({count})",
+        "clearHint": "Quita las actualizaciones de controladores listadas. Los controladores están excluidos, así que la próxima búsqueda no los vuelve a traer; una instalación de controladores en curso conserva su fila.",
+        "thisTime": "Controladores de una búsqueda con \"Incluir controladores esta vez\": seleccione los que quiera instalar. La próxima búsqueda programada los vuelve a omitir.",
+        "includeThisTime": "Incluir controladores esta vez",
+        "thisTimeHint": "Esta búsqueda lista controladores aunque el ajuste del nodo o una directiva del cliente los excluya",
+        "thisTimeBlocked": "No es posible: el acceso a Windows Update está desactivado por directiva y no hay servidor WSUS"
+      },
+      "supersededBy": "Reemplazada por {title}",
+      "showSuperseded": "Mostrar reemplazadas ({count})",
+      "hideSuperseded": "Ocultar reemplazadas ({count})"
     },
     "vulnerabilities": {
       "tab": "Vulnerabilidades ({count})",
@@ -3919,6 +3930,7 @@
       "maintenance_windows": "Ventanas de mantenimiento: {count}",
       "remediation_windows": "Vínculos con ventanas de corrección: {count}",
       "monitoring_assignments": "Asignaciones de monitorización: {count}",
+      "update_settings": "Ajuste de actualizaciones de controladores",
       "config_baselines": "Asignaciones de líneas base de configuración: {count}",
       "software_baselines": "Asignaciones de líneas base de software: {count}",
       "sql_server": "Asignaciones de SQL Server: {count}",
@@ -3935,6 +3947,7 @@
       "maintenance_windows": "se desactivan",
       "remediation_windows": "se quitan; la corrección en estos nodos espera otra ventana",
       "monitoring_assignments": "se eliminan",
+      "update_settings": "se elimina; sus nodos siguen sus otros grupos o el valor predeterminado de la flota",
       "config_baselines": "se eliminan",
       "software_baselines": "se eliminan",
       "sql_server": "se eliminan",
@@ -4523,7 +4536,8 @@
         "dontSearchWindowsUpdate": "Desactivar la búsqueda de controladores de dispositivos en Windows Update",
         "searchOrderConfig": "Especificar el orden de búsqueda de las ubicaciones de origen de controladores de dispositivos: No buscar en Windows Update"
       },
-      "originGpo": "Directiva de grupo"
+      "originGpo": "Directiva de grupo",
+      "includedThisTime": "incluidos esta vez por una búsqueda manual con controladores"
     }
   },
   "securityOverview": {
@@ -6253,5 +6267,25 @@
     "roles": "Roles",
     "apiKeys": "Claves de API",
     "audit": "Auditoría"
+  },
+  "driverSetting": {
+    "label": "Actualizaciones de controladores",
+    "labelFleet": "Actualizaciones de controladores (valor de la flota)",
+    "included": "Incluidas",
+    "excluded": "Excluidas",
+    "byGroupPrefix": "por el grupo",
+    "source": {
+      "node": "definido en este nodo",
+      "fleet": "valor de la flota",
+      "default": "predeterminado"
+    },
+    "change": "Cambiar actualizaciones de controladores",
+    "inherit": "Heredar (grupo o flota)",
+    "inheritFleet": "Heredar de la flota ({value})",
+    "defaultIncluded": "Predeterminado (incluidas)",
+    "include": "Incluir actualizaciones de controladores",
+    "exclude": "Excluir actualizaciones de controladores",
+    "groupSection": "Actualizaciones",
+    "groupHint": "Excluidas: las búsquedas programadas no listan controladores y ninguna instalación de grupo, anillo o flota instala uno en estos nodos. Una búsqueda manual con \"Incluir controladores esta vez\" en un nodo sí puede."
   }
 }

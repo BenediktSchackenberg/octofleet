@@ -425,7 +425,18 @@
       "rebootDay": "Reboot day",
       "today": "Today",
       "tomorrow": "Tomorrow",
-      "rebootPast": "This time has passed – choose a later one."
+      "rebootPast": "This time has passed – choose a later one.",
+      "drivers": {
+        "clear": "Clear drivers ({count})",
+        "clearHint": "Remove the listed driver updates. Drivers are excluded, so the next search does not bring them back; a driver installation that is still running keeps its row.",
+        "thisTime": "Drivers listed by a search with \"Include drivers this time\": select the ones to install. The next scheduled search leaves them out again.",
+        "includeThisTime": "Include drivers this time",
+        "thisTimeHint": "This one search lists drivers although the node's setting or a client policy excludes them",
+        "thisTimeBlocked": "Not possible: access to Windows Update is turned off by policy and there is no WSUS server"
+      },
+      "supersededBy": "Superseded by {title}",
+      "showSuperseded": "Show superseded ({count})",
+      "hideSuperseded": "Hide superseded ({count})"
     },
     "vulnerabilities": {
       "tab": "Vulnerabilities ({count})",
@@ -3919,6 +3930,7 @@
       "maintenance_windows": "Maintenance windows: {count}",
       "remediation_windows": "Remediation window links: {count}",
       "monitoring_assignments": "Monitoring assignments: {count}",
+      "update_settings": "Driver update setting",
       "config_baselines": "Configuration baseline assignments: {count}",
       "software_baselines": "Software baseline assignments: {count}",
       "sql_server": "SQL Server assignments: {count}",
@@ -3935,6 +3947,7 @@
       "maintenance_windows": "deactivated",
       "remediation_windows": "removed; remediation on these nodes waits for another window",
       "monitoring_assignments": "deleted",
+      "update_settings": "deleted; its nodes follow their other groups or the fleet default",
       "config_baselines": "deleted",
       "software_baselines": "deleted",
       "sql_server": "deleted",
@@ -4523,7 +4536,8 @@
         "dontSearchWindowsUpdate": "Turn off Windows Update device driver searching",
         "searchOrderConfig": "Specify search order for device driver source locations: Do not search Windows Update"
       },
-      "originGpo": "Group Policy"
+      "originGpo": "Group Policy",
+      "includedThisTime": "included this time by a manual search with drivers"
     }
   },
   "securityOverview": {
@@ -6253,5 +6267,25 @@
     "roles": "Roles",
     "apiKeys": "API keys",
     "audit": "Audit"
+  },
+  "driverSetting": {
+    "label": "Driver updates",
+    "labelFleet": "Driver updates (fleet default)",
+    "included": "Included",
+    "excluded": "Excluded",
+    "byGroupPrefix": "by group",
+    "source": {
+      "node": "set on this node",
+      "fleet": "fleet default",
+      "default": "default"
+    },
+    "change": "Change driver updates",
+    "inherit": "Inherit (group or fleet)",
+    "inheritFleet": "Inherit from the fleet ({value})",
+    "defaultIncluded": "Default (included)",
+    "include": "Include driver updates",
+    "exclude": "Exclude driver updates",
+    "groupSection": "Updates",
+    "groupHint": "Excluded: scheduled update searches list no drivers, and no group, ring or fleet installation installs one on these nodes. A manual search with \"Include drivers this time\" on one node still can."
   }
 }
