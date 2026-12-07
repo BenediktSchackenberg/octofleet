@@ -9,7 +9,7 @@ test(`Linux Updates tab: "Found on" per package (${scheme})`, async ({ page, req
   const hostname = `e2e-linux-found-${stamp}`;
   const headers = { ...(await getAuthHeaders()), 'Content-Type': 'application/json' };
   const updates = [
-    { name: 'openssl', newVersion: '3.5.1-1ubuntu2.1', arch: 'amd64', repository: 'resolute-security', security: true },
+    { name: 'openssl', newVersion: '3.5.1-1ubuntu2.1', arch: 'amd64', repository: 'resolute-updates,resolute-security', security: true },
     { name: 'systemd', newVersion: '259.2-1ubuntu3.1', arch: 'amd64', repository: 'resolute-updates', security: false },
   ];
   expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers, data: {
@@ -30,6 +30,14 @@ test(`Linux Updates tab: "Found on" per package (${scheme})`, async ({ page, req
   const year = await page.evaluate((iso) => new Date(iso).getFullYear().toString(), firstSeen[0]);
   await expect(row.getByRole('cell').last()).toContainText(year);
   await expect(row.getByRole('cell').last()).not.toHaveText('-');
+  // several archives wrap inside the Source column instead of running into "Found on" (seen on a real node)
+  const cells = row.getByRole('cell');
+  const source = cells.nth(-2);
+  await expect(source).toHaveText('resolute-updates, resolute-security');
+  const [sourceBox, foundBox] = [await source.boundingBox(), await cells.last().boundingBox()];
+  expect(sourceBox && foundBox && sourceBox.x + sourceBox.width <= foundBox.x + 1).toBeTruthy();
+  const textWidth = await source.evaluate((el) => el.scrollWidth <= el.clientWidth + 1);
+  expect(textWidth).toBeTruthy();
   await page.screenshot({ path: `screenshots/linux-updates-found-on-${scheme}.png` });
 });
 }

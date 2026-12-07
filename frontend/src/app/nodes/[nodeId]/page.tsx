@@ -1298,7 +1298,8 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                             </span>
                           </TableCell>
                           <TableCell className="font-mono">{pkg.newVersion}</TableCell>
-                          <TableCell className="text-muted-foreground">{pkg.repository || '-'}</TableCell>
+                          {/* several archives ("resolute-updates,resolute-security"): one per line inside the column, not over the next one */}
+                          <TableCell className="whitespace-normal break-words text-muted-foreground">{pkg.repository ? pkg.repository.split(",").join(", ") : '-'}</TableCell>
                           {/* when the node first reported this version (as the Windows list's "Found on"); "-" when unknown */}
                           <TableCell>{formatDate(pkg.first_seen_at)}</TableCell>
                         </TableRow>
