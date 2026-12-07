@@ -2653,7 +2653,19 @@
     "queuedAt": "Queued {time}",
     "startedAt": "started {time}",
     "finishedAt": "finished {time}",
-    "noOutput": "No output."
+    "noOutput": "No output.",
+    "history": {
+      "title": "History",
+      "none": "No steps recorded yet.",
+      "loadFailed": "The history could not be loaded.",
+      "truncated": "The newest {shown} of {total} lines.",
+      "level": {
+        "info": "Info",
+        "warn": "Warning",
+        "error": "Error",
+        "debug": "Debug"
+      }
+    }
   },
   "fleetUpdates": {
     "title": "Fleet updates",

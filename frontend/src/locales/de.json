@@ -2653,7 +2653,19 @@
     "queuedAt": "Eingereiht {time}",
     "startedAt": "gestartet {time}",
     "finishedAt": "beendet {time}",
-    "noOutput": "Keine Ausgabe."
+    "noOutput": "Keine Ausgabe.",
+    "history": {
+      "title": "Verlauf",
+      "none": "Noch keine Schritte aufgezeichnet.",
+      "loadFailed": "Der Verlauf konnte nicht geladen werden.",
+      "truncated": "Die neuesten {shown} von {total} Zeilen.",
+      "level": {
+        "info": "Info",
+        "warn": "Warnung",
+        "error": "Fehler",
+        "debug": "Debug"
+      }
+    }
   },
   "fleetUpdates": {
     "title": "Updates der Flotte",

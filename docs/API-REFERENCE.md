@@ -185,6 +185,7 @@ See [Agent setup](AGENT-SETUP.md#what-the-windows-agent-reports-about-security) 
 | POST | `/api/v1/jobs/result` | Agent: `jobs:poll` | Submit job result (alt) |
 | POST | `/api/v1/jobs/instances/{instance_id}/retry` | User: `jobs:execute` | Retry failed job instance |
 | POST | `/api/v1/jobs/{job_id}/retry-failed` | User: `jobs:execute` | Retry all failed runs of a job at once (back to pending, attempt 1, output cleared); returns `retried` |
+| GET | `/api/v1/jobs/{job_id}/instances/{instance_id}/logs` | User: `jobs:read` | One run's history, oldest first: `logs` (`timestamp`, `level` - `info`/`warn`/`error`/`debug` -, `message`), at most the newest 200 lines (`limit`); `total` counts all lines and `truncated` is true when older ones were left out. The lines are written by the server for each step of the run (started, completed with the exit code, retried, ...) and are in English. 404 for an unknown or malformed job or run ID and for a run of another job. `GET /api/v1/jobs/{job_id}` does not carry them: the job page reads them for the run it opens |
 | GET | `/api/v1/smart-install/packages` | JWT (`packages:read`) | List available smart-install packages |
 | POST | `/api/v1/smart-install` | User: `jobs:create` | Install a Chocolatey package (`package`: alias from `/smart-install/packages` or package name; 400 for other characters than letters, digits and `. _ + -`) on Windows nodes (`targets`: node IDs, UUIDs or hostnames), installing Chocolatey first where missing; one `run` job per node, unknown nodes listed as errors in `results` |
 
