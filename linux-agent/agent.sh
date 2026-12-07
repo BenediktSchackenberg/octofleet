@@ -2415,8 +2415,6 @@ execute_job() {
     local command_type=$(echo "$job" | jq -r '.commandType // .command_type')
     local command_payload=$(echo "$job" | jq -r '.commandPayload // .command_payload')
     
-    info Jobs "Job $instance_id started: $job_name (type $command_type)"
-    
     # Mark job as started. The server answers with the run's stored state: servers that keep a cancel
     # (a run cancelled after the agent fetched it) answer "cancelled" - then the job is not run and no
     # result is sent, the run stays cancelled. Older servers always answer "running".
@@ -2428,6 +2426,8 @@ execute_job() {
         info Jobs "Job $instance_id ($command_type) was cancelled before it started: skipped"
         return 0
     fi
+    # logged after the answer, so a skipped run does not log "started"
+    info Jobs "Job $instance_id started: $job_name (type $command_type)"
     
     local start_time=$(date +%s)
     local output=""

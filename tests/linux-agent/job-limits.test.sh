@@ -125,16 +125,20 @@ check "reconcile: ... and is not stopped" contains "$(field .stdout)" "Installed
 # -- a run cancelled before it started is skipped ----------------------------------------------------------
 echo '{"status": "cancelled", "instanceId": "i-1"}' > "$WORK/start-answer"
 rm -f "$WORK/ran"
+: > "$WORK/log"
 run_job script "{\"script\": \"touch $WORK/ran\"}" 60
 check "cancelled: the job is not run" [ ! -e "$WORK/ran" ]
 check "cancelled: no result is sent" [ -z "$RESULT" ]
 check "cancelled: one log line says so" grep -q "INFO Jobs Job i-1 (script) was cancelled before it started: skipped" "$WORK/log"
+check "cancelled: no line says it started" bash -c "! grep -q 'Job i-1 started' '$WORK/log'"
 for answer in '{"status": "running", "instanceId": "i-1"}' '{"detail": "Not found"}' '' 'not json' '"cancelled"' \
               '{"status": "failed"}'; do
     printf '%s' "$answer" > "$WORK/start-answer"
     rm -f "$WORK/ran"
+    : > "$WORK/log"
     run_job script "{\"script\": \"touch $WORK/ran\"}" 60
     check "start answer '${answer:-<none>}': the job runs and reports" bash -c '[ -e "$1" ] && [ -n "$2" ]' _ "$WORK/ran" "$RESULT"
+    check "start answer '${answer:-<none>}': the log says it started" grep -q "Job i-1 started" "$WORK/log"
 done
 rm -f "$WORK/start-answer"
 

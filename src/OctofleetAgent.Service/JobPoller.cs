@@ -168,9 +168,6 @@ public class JobPoller : BackgroundService
 
     private async Task ExecuteJobAsync(string baseUrl, PendingJob job, CancellationToken ct)
     {
-        _logger.LogInformation("Executing job: {JobName} (instance: {InstanceId}, attempt: {Attempt}/{MaxAttempts})", 
-            job.JobName, job.InstanceId, job.Attempt, job.MaxAttempts);
-
         // Mark job as started. A run cancelled after this agent fetched it is skipped: no result is sent,
         // so it stays cancelled (servers that keep a cancel answer "cancelled", older ones "running").
         if (await StartJobAsync(baseUrl, job.InstanceId, ct))
@@ -179,6 +176,10 @@ public class JobPoller : BackgroundService
                 job.InstanceId, job.JobName);
             return;
         }
+
+        // logged after the answer, so a skipped run does not log "Executing"
+        _logger.LogInformation("Executing job: {JobName} (instance: {InstanceId}, attempt: {Attempt}/{MaxAttempts})",
+            job.JobName, job.InstanceId, job.Attempt, job.MaxAttempts);
 
         var result = new JobResult
         {
