@@ -86,6 +86,21 @@ public static class PackageManagerPaths
         return result;
     }
 
+    /// <summary>
+    /// Starts <paramref name="psi"/> so that winget.exe from a WindowsApps folder (<paramref name="wingetExe"/>)
+    /// finds its DLLs: its folder and the VCLibs folders first on PATH, its folder as working directory.
+    /// Nothing changes when <paramref name="wingetExe"/> is not such a path.
+    /// </summary>
+    public static void ApplyWingetSearchPath(System.Diagnostics.ProcessStartInfo psi, string wingetExe,
+        string architecture, Func<string, IEnumerable<string>> listDirectories)
+    {
+        var searchPath = WingetSearchPath(wingetExe, architecture, listDirectories);
+        if (searchPath.Count == 0) return;
+        psi.WorkingDirectory = searchPath[0];
+        psi.Environment["PATH"] = string.Join(Path.PathSeparator, searchPath)
+            + Path.PathSeparator + (Environment.GetEnvironmentVariable("PATH") ?? "");
+    }
+
     /// <summary>The machine's architecture as package folders name it</summary>
     public static string Architecture =>
         RuntimeInformation.OSArchitecture == System.Runtime.InteropServices.Architecture.Arm64 ? "arm64" : "x64";

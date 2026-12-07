@@ -189,14 +189,8 @@ public static class ServiceReconcileRunner
         };
         foreach (var a in args) psi.ArgumentList.Add(a);
         // winget from its WindowsApps folder needs its own and the VCLibs folders on PATH (0xC0000135)
-        var searchPath = PackageManagerPaths.WingetSearchPath(fileName, PackageManagerPaths.Architecture,
+        PackageManagerPaths.ApplyWingetSearchPath(psi, fileName, PackageManagerPaths.Architecture,
             Directory.EnumerateDirectories);
-        if (searchPath.Count > 0)
-        {
-            psi.WorkingDirectory = searchPath[0];
-            psi.Environment["PATH"] = string.Join(Path.PathSeparator, searchPath)
-                + Path.PathSeparator + (Environment.GetEnvironmentVariable("PATH") ?? "");
-        }
 
         Process? process;
         try { process = Process.Start(psi); }

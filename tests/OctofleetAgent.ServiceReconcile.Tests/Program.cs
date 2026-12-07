@@ -58,6 +58,15 @@ string ServerJob(string requiredPackages = "[\"7zip\", \"Git.Git\"]", string con
           "winget PATH: WindowsApps not readable -> own folder only, no exception");
     Check(PackageManagerPaths.WingetSearchPath("winget.exe", "x64", _ => fws).Count == 0, "winget PATH: plain name -> nothing changed");
     Check(PackageManagerPaths.WingetSearchPath(Path.Combine("c", "bin", "choco.exe"), "x64", _ => fws).Count == 0, "winget PATH: choco -> nothing changed");
+    var psiW = new System.Diagnostics.ProcessStartInfo("powershell.exe");
+    PackageManagerPaths.ApplyWingetSearchPath(psiW, winget, "x64", _ => fws);
+    Check(psiW.WorkingDirectory == App("1.29.380.0", "x64")
+          && psiW.Environment["PATH"]!.StartsWith(App("1.29.380.0", "x64") + Path.PathSeparator + Fw("Microsoft.VCLibs.140.00.UWPDesktop", "14.0.33519.0", "x64")),
+          "remediation: the PowerShell that runs winget gets the winget and VCLibs folders first on PATH");
+    var psiC = new System.Diagnostics.ProcessStartInfo("powershell.exe");
+    var pathBefore = psiC.Environment["PATH"];
+    PackageManagerPaths.ApplyWingetSearchPath(psiC, "winget.exe", "x64", _ => fws);
+    Check(psiC.WorkingDirectory == "" && psiC.Environment["PATH"] == pathBefore, "remediation: no WindowsApps winget -> PATH unchanged");
     var pd = Path.Combine("pd");
     Check(PackageManagerPaths.Choco(null, pd, p => p == Path.Combine(pd, "chocolatey", "bin", "choco.exe")) == Path.Combine(pd, "chocolatey", "bin", "choco.exe"),
           "choco: %ProgramData%\\chocolatey\\bin");
