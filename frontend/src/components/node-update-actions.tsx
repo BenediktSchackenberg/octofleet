@@ -330,13 +330,15 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              {confirming?.length ? t("nodes.updates.installSelectedConfirmTitle") : t("nodes.updates.installConfirmTitle")}
+              {confirming?.length
+                ? t(count === 1 ? "nodes.updates.installSelectedConfirmTitleOne" : "nodes.updates.installSelectedConfirmTitle")
+                : t(count === 1 ? "nodes.updates.installConfirmTitleOne" : "nodes.updates.installConfirmTitle")}
             </DialogTitle>
             <DialogDescription>
               {os === "windows"
                 ? t(count === 1 ? "nodes.updates.installConfirmTextWindowsOne" : "nodes.updates.installConfirmTextWindows", { count, updates: (confirming?.length ? confirming : allIds).map((kb) => updateName(kb, titles)).join(", ") })
                 : confirming?.length
-                  ? t("nodes.updates.installSelectedConfirmText", { manager, packages: confirming.join(", ") })
+                  ? t(confirming.length === 1 ? "nodes.updates.installSelectedConfirmTextOne" : "nodes.updates.installSelectedConfirmText", { manager, packages: confirming.join(", ") })
                   : t(updateCount === 1 ? "nodes.updates.installConfirmTextOne" : "nodes.updates.installConfirmText", { count: updateCount, manager })}
             </DialogDescription>
           </DialogHeader>
