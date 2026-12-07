@@ -635,6 +635,24 @@
       "step1": "Abre PowerShell como administrador en el equipo de destino.",
       "whatText": "Carga el instalador desde este servidor de Octofleet. El instalador toma la última versión del agente de este servidor (GitHub solo si el servidor no tiene ninguna), comprueba su suma SHA256, lo instala como servicio de Windows y lo configura con la URL del servidor y la clave API."
     },
+    "msi": {
+      "tab": "MSI",
+      "tabTitle": "Paquete MSI (GPO, Intune, ConfigMgr)",
+      "step1": "Descarga el MSI del agente desde este servidor:",
+      "version": "Versión {version}",
+      "none": "Este servidor aún no tiene ningún MSI publicado.",
+      "noneBefore": "Descarga OctofleetAgent-v<versión>.msi de",
+      "noneAfter": "o colócalo con su .msi.sha256.txt en la carpeta agent-releases del servidor.",
+      "step2": "Ejecuta esto en un Símbolo del sistema como administrador, en la carpeta del MSI:",
+      "semicolon": "La URL del servidor o la clave del agente contiene \";\". Los MSI hasta v0.9.2 fallan con ello (1603) - usa un MSI más reciente o la instalación automática.",
+      "logNote": "El registro se escribe en C:\\Windows\\Temp\\octofleet-install.log; no contiene la clave.",
+      "managed": "Instalaciones administradas",
+      "intune": "aplicación Win32 (la línea de comandos de arriba) o aplicación de línea de negocio (las propiedades como argumentos); detección por el código de producto del MSI.",
+      "configmgr": "una aplicación con un tipo de implementación Windows Installer (MSI) y la misma línea de comandos.",
+      "gpoName": "Directiva de grupo",
+      "gpo": "la instalación de software no puede pasar propiedades - define SERVER_URL y API_KEY con una transformación (.mst).",
+      "readme": "Detalles: installer/README.md en GitHub"
+    },
     "linux": {
       "step1": "Abre una shell con permisos de sudo en el equipo de destino.",
       "requirements": "Distribución con systemd; las herramientas que falten (curl, jq) se instalan con el gestor de paquetes.",

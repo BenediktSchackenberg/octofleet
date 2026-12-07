@@ -635,6 +635,24 @@
       "step1": "PowerShell auf dem Zielrechner als Administrator öffnen.",
       "whatText": "Lädt den Installer von diesem Octofleet-Server. Der Installer nimmt das neueste Agent-Release von diesem Server (GitHub nur, wenn der Server keines hat), prüft die SHA256-Prüfsumme, installiert den Agent als Windows-Dienst und konfiguriert ihn mit Server-URL und API-Schlüssel."
     },
+    "msi": {
+      "tab": "MSI",
+      "tabTitle": "MSI-Paket (GPO, Intune, ConfigMgr)",
+      "step1": "Agent-MSI von diesem Server herunterladen:",
+      "version": "Version {version}",
+      "none": "Auf diesem Server ist noch kein MSI veröffentlicht.",
+      "noneBefore": "OctofleetAgent-v<Version>.msi von",
+      "noneAfter": "laden oder es mit seiner .msi.sha256.txt in den Ordner agent-releases des Servers legen.",
+      "step2": "In einer Eingabeaufforderung als Administrator im Ordner des MSI ausführen:",
+      "semicolon": "Die Server-URL oder der Agent-Schlüssel enthält \";\". MSIs bis v0.9.2 scheitern daran (1603) - ein neueres MSI oder die automatische Installation verwenden.",
+      "logNote": "Das Protokoll steht in C:\\Windows\\Temp\\octofleet-install.log; der Schlüssel steht nicht darin.",
+      "managed": "Verwaltete Installation",
+      "intune": "Win32-App (Befehlszeile oben) oder Branchen-App (die Eigenschaften als Argumente); Erkennung über den Produktcode des MSI.",
+      "configmgr": "eine Anwendung mit dem Bereitstellungstyp Windows Installer (MSI) und derselben Befehlszeile.",
+      "gpoName": "Gruppenrichtlinie",
+      "gpo": "die Softwareinstallation kann keine Eigenschaften übergeben - SERVER_URL und API_KEY mit einer Transformation (.mst) setzen.",
+      "readme": "Details: installer/README.md auf GitHub"
+    },
     "linux": {
       "step1": "Auf dem Zielrechner eine Shell mit sudo-Rechten öffnen.",
       "requirements": "Distribution mit systemd; fehlende Werkzeuge (curl, jq) werden über den Paketmanager installiert.",
