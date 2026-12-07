@@ -1,5 +1,6 @@
 # Offline regression tests. dotnet is mocked: no agent or installer is executed.
 $ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.IO.Compression.FileSystem
 $repoRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 $testRoot = Join-Path $repoRoot ('tests/reports/package-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $testRoot -Force | Out-Null
@@ -91,6 +92,7 @@ try {
     Assert-True (Test-Path -LiteralPath (Join-Path $output 'keep.txt')) 'Build preserves unrelated output files'
     $checksum = (Get-Content -LiteralPath (Join-Path $output 'OctofleetAgent-v1.2.3.sha256') -Raw).Trim()
     Assert-True ($checksum -eq (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash) 'Checksum matches the generated ZIP'
+    Assert-True (([System.IO.File]::ReadAllBytes((Join-Path $output 'OctofleetAgent-v1.2.3.sha256'))).Length -eq 64) 'ZIP checksum is exactly 64 ASCII bytes'
 
     # Reject contamination before an archive can be published.
     $staging = (Get-ChildItem -LiteralPath $output -Directory -Filter 'publish-*' | Select-Object -First 1).FullName
@@ -121,6 +123,7 @@ try {
     Assert-True (Test-Path -LiteralPath (Join-Path $failureState.MsiFiles 'OctofleetAgent.Service.exe')) 'MSI is built from the validated publish folder'
     $msiChecksum = (Get-Content -LiteralPath (Join-Path $msiOutput 'OctofleetAgent-v1.2.5.msi.sha256.txt') -Raw).Trim()
     Assert-True ($msiChecksum -eq (Get-FileHash -LiteralPath $msiPath -Algorithm SHA256).Hash) 'MSI checksum matches the MSI'
+    Assert-True (([System.IO.File]::ReadAllBytes((Join-Path $msiOutput 'OctofleetAgent-v1.2.5.msi.sha256.txt'))).Length -eq 64) 'MSI checksum is exactly 64 ASCII bytes'
     $shaFiles = @(Get-ChildItem -LiteralPath $msiOutput -Filter '*.sha256' -File)
     Assert-True ($shaFiles.Count -eq 1 -and $shaFiles[0].Name -eq 'OctofleetAgent-v1.2.5.sha256') 'The only .sha256 file is the ZIP checksum'
 

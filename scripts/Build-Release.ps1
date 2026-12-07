@@ -128,7 +128,11 @@ $hash = (Get-FileHash $zipPath -Algorithm SHA256).Hash
 Write-Host "SHA256: $hash" -ForegroundColor Green
 
 # Save hash to file
-$hash | Out-File "$OutputPath\OctofleetAgent-v$Version.sha256" -NoNewline
+[System.IO.File]::WriteAllText(
+    (Join-Path $OutputPath "OctofleetAgent-v$Version.sha256"),
+    $hash,
+    [System.Text.Encoding]::ASCII
+)
 
 if ($Msi) {
     # Same (validated, signed) files as the ZIP. The checksum file must not end in ".sha256":
@@ -160,7 +164,11 @@ if ($Msi) {
     }
 
     $msiHash = (Get-FileHash $msiPath -Algorithm SHA256).Hash
-    $msiHash | Out-File "$OutputPath\OctofleetAgent-v$Version.msi.sha256.txt" -NoNewline
+    [System.IO.File]::WriteAllText(
+        (Join-Path $OutputPath "OctofleetAgent-v$Version.msi.sha256.txt"),
+        $msiHash,
+        [System.Text.Encoding]::ASCII
+    )
 }
 
 Write-Host "`nBuild complete!" -ForegroundColor Green
