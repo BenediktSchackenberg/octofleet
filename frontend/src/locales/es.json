@@ -4522,7 +4522,8 @@
         "excludeWuDriversInQualityUpdate": "No incluir controladores con las actualizaciones de Windows",
         "dontSearchWindowsUpdate": "Desactivar la búsqueda de controladores de dispositivos en Windows Update",
         "searchOrderConfig": "Especificar el orden de búsqueda de las ubicaciones de origen de controladores de dispositivos: No buscar en Windows Update"
-      }
+      },
+      "originGpo": "Directiva de grupo"
     }
   },
   "securityOverview": {

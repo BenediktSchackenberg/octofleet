@@ -94,7 +94,10 @@ export function SearchPolicyText({ policy }: { policy: SearchPolicy }) {
   const { t } = useI18n();
   const u = (key: string, vars?: Record<string, string | number>) => t(`updateClient.${key}`, vars);
   const names = policy.drivers_excluded_by
-    .map((e) => `${u(`searchPolicy.policies.${e.policy}`)}${e.origin ? ` · ${u(`origins.${e.origin}`)}` : ""}`).join("; ");
+    // the agent sees a value under the Policies key, not where it came from (domain, local GPO or reg add):
+    // "Group Policy" without "(domain)"
+    .map((e) => `${u(`searchPolicy.policies.${e.policy}`)}${e.origin
+      ? ` · ${u(e.origin === "gpo" ? "searchPolicy.originGpo" : `origins.${e.origin}`)}` : ""}`).join("; ");
   return (
     <ul data-testid="update-client-search-policy" className="space-y-0.5" title={u("searchPolicy.asOf", { time: formatDateTime(policy.scannedAt) })}>
       {policy.blocked && <li data-policy="blocked"><StateText tone="bad">{u("searchPolicy.blocked")}</StateText></li>}

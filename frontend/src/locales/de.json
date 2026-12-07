@@ -4522,7 +4522,8 @@
         "excludeWuDriversInQualityUpdate": "Keine Treiber in Windows-Updates einschließen",
         "dontSearchWindowsUpdate": "Suche nach Gerätetreibern über Windows Update deaktivieren",
         "searchOrderConfig": "Suchreihenfolge für Quellspeicherorte von Gerätetreibern angeben: Windows Update nicht durchsuchen"
-      }
+      },
+      "originGpo": "Gruppenrichtlinie"
     }
   },
   "securityOverview": {

@@ -4522,7 +4522,8 @@
         "excludeWuDriversInQualityUpdate": "Do not include drivers with Windows Updates",
         "dontSearchWindowsUpdate": "Turn off Windows Update device driver searching",
         "searchOrderConfig": "Specify search order for device driver source locations: Do not search Windows Update"
-      }
+      },
+      "originGpo": "Group Policy"
     }
   },
   "securityOverview": {
