@@ -6286,6 +6286,7 @@
     "include": "Treiberupdates einschließen",
     "exclude": "Treiberupdates ausschließen",
     "groupSection": "Updates",
-    "groupHint": "Ausgeschlossen: Geplante Updatesuchen listen keine Treiber, und keine Gruppen-, Ring- oder Flotteninstallation installiert einen auf diesen Nodes. Eine manuelle Suche mit \"Treiber diesmal einschließen\" auf einem Node kann es weiterhin."
+    "groupHint": "Ausgeschlossen: Geplante Updatesuchen listen keine Treiber, und keine Gruppen-, Ring- oder Flotteninstallation installiert einen auf diesen Nodes. Eine manuelle Suche mit \"Treiber diesmal einschließen\" auf einem Node kann es weiterhin.",
+    "policyExcludes": "eine Client-Richtlinie auf diesem Node schließt sie aus"
   }
 }

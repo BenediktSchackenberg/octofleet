@@ -6286,6 +6286,7 @@
     "include": "Incluir actualizaciones de controladores",
     "exclude": "Excluir actualizaciones de controladores",
     "groupSection": "Actualizaciones",
-    "groupHint": "Excluidas: las búsquedas programadas no listan controladores y ninguna instalación de grupo, anillo o flota instala uno en estos nodos. Una búsqueda manual con \"Incluir controladores esta vez\" en un nodo sí puede."
+    "groupHint": "Excluidas: las búsquedas programadas no listan controladores y ninguna instalación de grupo, anillo o flota instala uno en estos nodos. Una búsqueda manual con \"Incluir controladores esta vez\" en un nodo sí puede.",
+    "policyExcludes": "una directiva del cliente en este nodo las excluye"
   }
 }

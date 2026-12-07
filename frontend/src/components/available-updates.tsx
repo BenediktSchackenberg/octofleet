@@ -130,7 +130,12 @@ export function AvailableUpdates({ updates, selected, onSelectedChange, actions,
   const [showSuperseded, setShowSuperseded] = useState(false);
   if (updates === undefined) return null;
   const superseded = updates.filter((u) => u.superseded_by);
-  const shown = showSuperseded ? updates : updates.filter((u) => !u.superseded_by);
+  const current = updates.filter((u) => !u.superseded_by);
+  // shown: each superseded update right below the one that replaces it (not where the search listed it)
+  const shown = showSuperseded ? [
+    ...current.flatMap((u) => [u, ...superseded.filter((s) => u.kb_id && s.superseded_by === u.kb_id)]),
+    ...superseded.filter((s) => !current.some((u) => u.kb_id && u.kb_id === s.superseded_by)),
+  ] : current;
   // a superseded update is not selected: the newer one is what to install
   const selectable = shown.filter((u) => !u.superseded_by).map((u) => u.kb_id).filter((kb): kb is string => !!kb);
   const chosen = selected ?? [];
@@ -147,7 +152,8 @@ export function AvailableUpdates({ updates, selected, onSelectedChange, actions,
       action={clear ? <div className="flex flex-wrap items-center gap-2">{clear}{actions}</div> : actions} testId="available-updates">
         {nodeUuid && drivers && (
           <div className="mb-2 space-y-0.5">
-            <DriverSetting level="node" id={nodeUuid} canEdit={canEditSetting} onChanged={onDriversChanged} compact />
+            <DriverSetting level="node" id={nodeUuid} canEdit={canEditSetting} onChanged={onDriversChanged} compact
+              policyExcludes={drivers.excluded_by_policy} />
             {drivers.this_time && driverRows.length > 0 && (
               <p className="text-xs text-muted-foreground" data-testid="drivers-this-time">{t("nodes.updates.drivers.thisTime")}</p>
             )}
@@ -196,6 +202,10 @@ export function AvailableUpdates({ updates, selected, onSelectedChange, actions,
                     <div className="flex min-w-0 items-center gap-2">
                       <span className="min-w-0">
                         <span className="block truncate" title={[u.title, u.driver?.model, u.driver?.hardware_id, u.driver?.ver_date].filter(Boolean).join("\n")}>{u.title}</span>
+                        {/* a driver's device: two equal titles are two devices (shown, not only on hover) */}
+                        {u.category === "driver" && u.driver?.model && (
+                          <span className="block truncate text-xs text-muted-foreground" data-testid="update-device">{u.driver.model}</span>
+                        )}
                         {/* the newer update of the same search, on its own line: the title stays readable */}
                         {u.superseded_by && (
                           <span className="block truncate text-xs" data-testid="update-superseded">

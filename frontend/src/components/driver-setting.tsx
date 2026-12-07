@@ -25,8 +25,10 @@ function url(level: Level, id?: string) {
   return `/patches/update-settings/${level === "group" ? "groups" : "nodes"}/${encodeURIComponent(id ?? "")}`;
 }
 
-/** The effective value in words with where it comes from: "Excluded - by group Workstations" */
-export function DriverSettingText({ effective }: { effective: DriverSettingEffective }) {
+/** The effective value in words with where it comes from: "Excluded - by group Workstations". `policyExcludes`:
+ *  the node's last search found a client policy that excludes drivers - said after "Included", which the
+ *  setting alone would claim */
+export function DriverSettingText({ effective, policyExcludes = false }: { effective: DriverSettingEffective; policyExcludes?: boolean }) {
   const { t } = useI18n();
   const d = (key: string, vars?: Record<string, string | number>) => t(`driverSetting.${key}`, vars);
   return (
@@ -38,6 +40,9 @@ export function DriverSettingText({ effective }: { effective: DriverSettingEffec
           ? <>{d("byGroupPrefix")} <Link href={`/groups/${effective.group.id}`} className="text-primary hover:underline">{effective.group.name ?? effective.group.id}</Link></>
           : d(`source.${effective.source}`)}
       </span>
+      {effective.include_drivers && policyExcludes && (
+        <span data-testid="driver-setting-policy">{" - "}<StateText tone="warn">{d("policyExcludes")}</StateText></span>
+      )}
     </span>
   );
 }
@@ -48,8 +53,8 @@ export function DriverSettingText({ effective }: { effective: DriverSettingEffec
  * no bulk or scheduled installation installs one; a manual "Include drivers this time" search on one node may.
  * `canEdit`: packages:write. `onChanged` after a change (the node page reloads its list).
  */
-export function DriverSetting({ level, id, canEdit, onChanged, compact = false }: {
-  level: Level; id?: string; canEdit: boolean; onChanged?: () => void; compact?: boolean;
+export function DriverSetting({ level, id, canEdit, onChanged, compact = false, policyExcludes = false }: {
+  level: Level; id?: string; canEdit: boolean; onChanged?: () => void; compact?: boolean; policyExcludes?: boolean;
 }) {
   const { t } = useI18n();
   const d = (key: string, vars?: Record<string, string | number>) => t(`driverSetting.${key}`, vars);
@@ -90,7 +95,7 @@ export function DriverSetting({ level, id, canEdit, onChanged, compact = false }
   return (
     <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 text-sm ${compact ? "" : "py-1.5"}`} data-testid={`driver-setting-${level}`}>
       <span className="text-muted-foreground">{d(level === "fleet" ? "labelFleet" : "label")}</span>
-      {effective && <DriverSettingText effective={effective} />}
+      {effective && <DriverSettingText effective={effective} policyExcludes={policyExcludes} />}
       {canEdit ? (
         <Select value={toChoice(value)} onValueChange={(v) => void change(v as Choice)} disabled={saving}>
           <SelectTrigger className="h-8 w-auto min-w-[11rem]" aria-label={d("change")} data-testid={`driver-setting-${level}-select`}>

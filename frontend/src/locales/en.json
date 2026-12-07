@@ -6286,6 +6286,7 @@
     "include": "Include driver updates",
     "exclude": "Exclude driver updates",
     "groupSection": "Updates",
-    "groupHint": "Excluded: scheduled update searches list no drivers, and no group, ring or fleet installation installs one on these nodes. A manual search with \"Include drivers this time\" on one node still can."
+    "groupHint": "Excluded: scheduled update searches list no drivers, and no group, ring or fleet installation installs one on these nodes. A manual search with \"Include drivers this time\" on one node still can.",
+    "policyExcludes": "a client policy on this node excludes them"
   }
 }

@@ -53,6 +53,15 @@ test('Updates tab: drivers excluded, a search with drivers this time, superseded
   await expect(list.locator('tbody tr[data-superseded="true"]')).toHaveCount(2);
   await expect(list.locator('tbody tr[data-superseded="true"]').first()).toContainText('Superseded by');
   await expect(list.locator('tbody tr[data-superseded="true"] button[role="checkbox"]')).toHaveCount(0);  // never selected
+  // each superseded update right below the one that replaces it
+  const rows = list.locator('tbody tr');
+  await expect(rows.nth(0)).toContainText('KB5990012');
+  await expect(rows.nth(1)).toContainText('KB5990011');
+  await expect(rows.nth(2)).toContainText('32.0.101.7092');
+  await expect(rows.nth(3)).toContainText('32.0.101.7085');
+  // the driver's device under its title, not only on hover
+  await expect(rows.nth(2).getByTestId('update-device')).toHaveText('Intel(R) Graphics');
+  await expect(rows.nth(0).getByTestId('update-device')).toHaveCount(0);
   // the drivers can be selected one by one
   await expect(list.getByRole('checkbox', { name: /Intel Corporation - Extension - 32.0.101.7092/ })).toBeVisible();
   // Clear drivers: the driver rows go
@@ -71,4 +80,20 @@ test('Updates tab: the node follows its group, the fleet default is set on Fleet
   await expect(page.getByTestId('driver-setting-effective')).toHaveText(/^Included - (default|fleet default)$/);
   await page.goto('/patches/updates', { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('driver-setting-fleet')).toContainText('Driver updates (fleet default)');
+});
+
+test('Updates tab: drivers included by the setting, but a client policy excludes them - said next to it', async ({ page, request }) => {
+  const name = `e2e-drvpol-${Date.now()}`;
+  const headers = { ...(await getAuthHeaders()), 'Content-Type': 'application/json' };
+  expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers, data: {
+    hostname: name, nodeId: name, system: { os: { name: 'Microsoft Windows 11 Pro' } } } })).ok()).toBeTruthy();
+  expect((await request.post(`${API_URL}/api/v1/patches/scan-results`, { headers, data: {
+    node_id: name, patches: [PATCHES[0]],
+    scan: { status: 'succeeded', source: 'wsus', server: 'https://updates.example.test:8531',
+      policy: { drivers_excluded: true, online_blocked: false, blocked: false,
+        drivers_excluded_by: [{ policy: 'excludeWuDriversInQualityUpdate', origin: 'gpo' }] } },
+  } })).ok()).toBeTruthy();
+  await page.goto(`/nodes/${name}?tab=updates`, { waitUntil: 'domcontentloaded' });
+  const setting = page.getByTestId('available-updates').getByTestId('driver-setting-effective');
+  await expect(setting).toHaveText(/^Included - (default|fleet default) - a client policy on this node excludes them$/);
 });
