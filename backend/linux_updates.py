@@ -10,6 +10,9 @@ tables, so approval rules can be evaluated set-based in SQL instead of reading J
 - ``linux_node_updates``: the node's pending updates, one row per package version, with the name the
   agent installs it by, the installed version and ``phased`` (apt holds it back on this node for now:
   Ubuntu phases it in to a share of machines at a time - per node, not per version).
+  ``first_seen_at`` is when the node first reported that version: kept while the node keeps reporting
+  it; a newer version of the package is a new row, newly found. A version whose row changes (another
+  release key or repository) keeps the time of the node's row with the same package and version.
 
 A push whose update list (and release) did not change costs one indexed read; a changed list is two
 statements (versions upsert, node rows diff), independent of how many packages there are.
@@ -60,6 +63,10 @@ SCHEMA = (
     # the fleet list's part of `updates`, written with it (routers.patches.linux_updates_for_list);
     # NULL for lists stored before it: the list reads the whole one until the node reports again
     "ALTER TABLE linux_data_current ADD COLUMN IF NOT EXISTS updates_for_list jsonb",
+    # when the node first reported this package version (the Updates tab's "Found on"); NULL for rows
+    # stored before the column - their first report is unknown. Nullable without a default: adding it
+    # does not rewrite the table
+    "ALTER TABLE linux_node_updates ADD COLUMN IF NOT EXISTS first_seen_at timestamptz",
 )
 
 
@@ -189,16 +196,28 @@ SELECT_VERSIONS = """
 
 # The node's rows become exactly the reported ones: gone ones deleted, new ones inserted, changed
 # ones (install name, installed version, phased) updated - unchanged rows are not written.
+# first_seen_at: set on insert only (the update leaves it). A new row takes it from a row it replaces
+# with the same package and version (the version's row changed: another release key or repository),
+# NULL when that one had none (stored before the column), else now. All statements of the CTE see the
+# rows as they were before it, so `previous` still reads the deleted ones.
 REPLACE_NODE_UPDATES = """
     WITH input AS (
-        SELECT * FROM unnest($2::bigint[], $3::text[], $4::text[], $5::boolean[])
-                      AS t(version_id, package, installed_version, phased)
+        SELECT * FROM unnest($2::bigint[], $3::text[], $4::text[], $5::boolean[], $6::text[])
+                      AS t(version_id, package, installed_version, phased, version)
+    ), previous AS (
+        SELECT u.package, v.version,
+               CASE WHEN bool_or(u.first_seen_at IS NULL) THEN NULL ELSE min(u.first_seen_at) END AS first_seen_at
+          FROM linux_node_updates u JOIN linux_package_versions v ON v.id = u.version_id
+         WHERE u.node_id = $1 AND u.version_id <> ALL($2::bigint[])
+         GROUP BY u.package, v.version
     ), removed AS (
         DELETE FROM linux_node_updates u
          WHERE u.node_id = $1 AND u.version_id <> ALL($2::bigint[])
     )
-    INSERT INTO linux_node_updates (node_id, version_id, package, installed_version, phased)
-    SELECT $1, version_id, package, installed_version, phased FROM input
+    INSERT INTO linux_node_updates (node_id, version_id, package, installed_version, phased, first_seen_at)
+    SELECT $1, i.version_id, i.package, i.installed_version, i.phased,
+           CASE WHEN p.package IS NULL THEN now() ELSE p.first_seen_at END
+      FROM input i LEFT JOIN previous p ON p.package = i.package AND p.version = i.version
     ON CONFLICT (node_id, version_id) DO UPDATE
        SET package = EXCLUDED.package, installed_version = EXCLUDED.installed_version, phased = EXCLUDED.phased
      WHERE (linux_node_updates.package, linux_node_updates.installed_version, linux_node_updates.phased)
@@ -235,14 +254,29 @@ async def store_node_updates(conn, node_uuid: str, updates: Any) -> Optional[str
             for r in await conn.fetch(SELECT_VERSIONS, report["release"], [k[0] for k in missing],
                                       [k[1] for k in missing], [k[2] for k in missing], [k[3] for k in missing]):
                 ids[(r["name"], r["arch"], r["version"], r["repository"])] = r["id"]
-        stored = [(ids[k], v) for k, v in report["rows"] if k in ids]
+        stored = [(ids[k], k, v) for k, v in report["rows"] if k in ids]
         await conn.execute(
             REPLACE_NODE_UPDATES, node_uuid,
-            [i for i, _ in stored], [v["name"] for _, v in stored], [v["installed"] for _, v in stored],
-            [v["phased"] for _, v in stored])
+            [i for i, _, _ in stored], [v["name"] for _, _, v in stored], [v["installed"] for _, _, v in stored],
+            [v["phased"] for _, _, v in stored], [k[2] for _, k, _ in stored])
         result = "stored"
     # the approval rules' cache re-evaluates the node (linux_rules worker)
     await conn.execute("INSERT INTO linux_approval_dirty (node_id) VALUES ($1::uuid) ON CONFLICT DO NOTHING", node_uuid)
     await conn.execute("UPDATE linux_data_current SET release = $2, updates_hash = $3 WHERE node_id = $1",
                        node_uuid, report["release"], report["hash"])
     return result
+
+
+# The node's first-seen time per (install name, version), as the agent's list names them
+FIRST_SEEN = """
+    SELECT u.package, v.version,
+           CASE WHEN bool_or(u.first_seen_at IS NULL) THEN NULL ELSE min(u.first_seen_at) END AS first_seen_at
+      FROM linux_node_updates u JOIN linux_package_versions v ON v.id = u.version_id
+     WHERE u.node_id = $1
+     GROUP BY u.package, v.version
+"""
+
+
+async def first_seen(conn, node_uuid) -> dict:
+    """{(name, version): first_seen_at or None} of the node's stored pending updates."""
+    return {(r["package"], r["version"]): r["first_seen_at"] for r in await conn.fetch(FIRST_SEEN, node_uuid)}

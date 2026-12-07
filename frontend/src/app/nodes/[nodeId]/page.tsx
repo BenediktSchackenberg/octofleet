@@ -1264,6 +1264,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                         <TableHead>{t("nodes.updates.package")}</TableHead>
                         <TableHead className={UPDATE_COLS.version}>{t("nodes.updates.newVersion")}</TableHead>
                         <TableHead className={UPDATE_COLS.source}>{t("nodes.updates.source")}</TableHead>
+                        <TableHead className={UPDATE_COLS.date}>{t("nodeDetail.availableUpdateFound")}</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -1298,6 +1299,8 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                           </TableCell>
                           <TableCell className="font-mono">{pkg.newVersion}</TableCell>
                           <TableCell className="text-muted-foreground">{pkg.repository || '-'}</TableCell>
+                          {/* when the node first reported this version (as the Windows list's "Found on"); "-" when unknown */}
+                          <TableCell>{formatDate(pkg.first_seen_at)}</TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
