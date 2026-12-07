@@ -29,7 +29,15 @@ Octofleet brings the work of running a fleet into one place: see what is install
 
 ## What changed recently
 
-The [v0.9.6 release](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.9.6) brings the server and signed Windows agent back onto the same version:
+The [v0.9.7 release](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.9.7) makes jobs easier to follow and safer to cancel:
+
+- **Job progress:** the job page shows each run's recorded history, and the node Updates tab keeps showing an installation or search after a reload.
+- **Cancellation and time limits:** cancelling a job marks queued and running runs; a result from an agent already working still takes precedence. Lost runs fail after their deadline. Linux scripts and package installs respect the job time limit, and both agents skip a run cancelled before it starts.
+- **API fixes:** maintenance-window checks and package-source listing and creation work again.
+
+The release includes Linux/amd64 server images, Linux agent `0.5.4-linux`, the signed Windows v0.9.7 ZIP and MSI, checksums and an offline upgrade guide. [Read the release notes](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.9.7) before upgrading an existing server. Thanks to [@sabieler](https://github.com/sabieler) for these fixes and their test coverage.
+
+The [v0.9.6 release](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.9.6) brought the server and signed Windows agent back onto the same version:
 
 - **MSI updates:** an agent installed from the MSI can install a newer MSI from the Octofleet server. Group Policy and Intune deployments still control their own upgrades. The agent checks the MSI signature and publisher before it runs the package; a failed upgrade restores the previous agent.
 - **Windows setup:** a first MSI install asks for its server and key, upgrades keep the configuration, and a real uninstall removes it. The service starts more reliably while Microsoft Defender scans it, and its executable is smaller.
@@ -90,7 +98,7 @@ docker compose logs backend | grep "One-time admin password"
 
 Open **Nodes → Add Device** (or **Settings → Add Device**) in the web UI. Choose Windows or Linux and copy the command generated for *your* server. It includes the server address and agent key; treat it as a secret. The Windows command installs the service, and the Linux installer sets up a systemd service.
 
-For Windows deployments, download the signed MSI from [v0.9.6](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.9.6) and pass `SERVER_URL` and `API_KEY` to `msiexec`. A manually installed MSI agent can update itself from a newer signed MSI on the server. If Group Policy or Intune deploys the agent, upgrade it through that tool. See the [agent guide](docs/AGENT-SETUP.md) and [MSI deployment guide](installer/README.md).
+For Windows deployments, download the signed MSI from [v0.9.7](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.9.7) and pass `SERVER_URL` and `API_KEY` to `msiexec`. A manually installed MSI agent can update itself from a newer signed MSI on the server. If Group Policy or Intune deploys the agent, upgrade it through that tool. See the [agent guide](docs/AGENT-SETUP.md) and [MSI deployment guide](installer/README.md).
 
 ## How it fits together
 
@@ -110,8 +118,8 @@ The web UI, API and database run in Docker Compose. Windows and Linux agents rep
 
 | Package | Use |
 | --- | --- |
-| [Windows agent ZIP](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.9.6) | Installer-script deployments and server-first agent updates. |
-| [Windows agent MSI](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.9.6) | Manual installs, GPO, Intune and ConfigMgr deployments. |
+| [Windows agent ZIP](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.9.7) | Installer-script deployments and server-first agent updates. |
+| [Windows agent MSI](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.9.7) | Manual installs, GPO, Intune and ConfigMgr deployments. |
 | [Server bundle](https://github.com/BenediktSchackenberg/octofleet/releases/latest) | Offline Linux/amd64 Docker images and Compose overrides. |
 | [Linux agent](linux-agent/README.md) | systemd-based agent, installed from the repository or the Octofleet server. |
 
