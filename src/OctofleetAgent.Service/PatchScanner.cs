@@ -140,6 +140,7 @@ public class PatchScanner : BackgroundService
                 Error = $"Windows Update search did not finish within {SearchTimeout.TotalMinutes:0} min",
             };
             (outcome.Source, outcome.Server) = ReadUpdateSource();
+            try { outcome.Plan = CurrentPlan(); } catch { /* the error says enough */ }
         }
         else
         {
@@ -156,19 +157,27 @@ public class PatchScanner : BackgroundService
     }
 
     /// <summary>
-    /// Where Windows Update gets its updates: WSUS when the policy says so (UseWUServer = 1 and
-    /// WUServer set), otherwise Windows Update / Microsoft Update.
+    /// What the agent's searches may look for and where, from the client's policies (UpdateSearchPolicy):
+    /// WSUS when the policy says so (UseWUServer = 1 and WUServer set), otherwise Windows Update /
+    /// Microsoft Update; drivers left out when a policy excludes them; no online search when
+    /// "Turn off access to all Windows Update features" is on. Used by the scan and the installation.
     /// </summary>
+    internal static UpdateSearchPlan CurrentPlan()
+    {
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) return UpdateSearchPolicy.Decide(new UpdateSearchPolicyValues());
+        return UpdateSearchPolicy.Decide(UpdateSearchPolicyValues.Read((key, name) =>
+        {
+            using var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(key);
+            return k?.GetValue(name);
+        }));
+    }
+
     private static (string Source, string? Server) ReadUpdateSource()
     {
         try
         {
-            if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) return ("windows_update", null);
-            using var wu = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate");
-            using var au = wu?.OpenSubKey("AU");
-            var server = wu?.GetValue("WUServer") as string;
-            var useServer = au?.GetValue("UseWUServer") is int value && value == 1;
-            return useServer && !string.IsNullOrWhiteSpace(server) ? ("wsus", server) : ("windows_update", null);
+            var plan = CurrentPlan();
+            return (plan.Source, plan.Server);
         }
         catch
         {
@@ -188,12 +197,27 @@ public class PatchScanner : BackgroundService
         return await Task.Run(() =>
         {
             var outcome = new ScanOutcome();
-            (outcome.Source, outcome.Server) = ReadUpdateSource();
             var patches = outcome.Patches;
 
             if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
             {
                 outcome.Error = "PatchScanner only works on Windows";
+                return outcome;
+            }
+
+            UpdateSearchPlan plan;
+            try { plan = CurrentPlan(); }
+            catch (Exception ex)
+            {
+                outcome.Error = $"Update policies not readable: {ex.Message}";
+                return outcome;
+            }
+            outcome.Plan = plan;
+            (outcome.Source, outcome.Server) = (plan.Source, plan.Server);
+            if (plan.Blocked)
+            {
+                // never a search against Microsoft Update on a node whose policy turns access to it off
+                outcome.Error = UpdateSearchPlan.BlockedError;
                 return outcome;
             }
 
@@ -215,10 +239,11 @@ public class PatchScanner : BackgroundService
                 }
 
                 dynamic searcher = session.CreateUpdateSearcher();
+                searcher.ServerSelection = plan.ServerSelection;
 
-                // Search for updates that are not installed and not hidden
-                _logger.LogDebug("Searching for pending updates...");
-                dynamic searchResult = searcher.Search("IsInstalled=0 AND IsHidden=0");
+                // Updates that are not installed and not hidden - without drivers when a policy excludes them
+                _logger.LogDebug("Searching for pending updates ({Criteria}, server selection {Selection})...", plan.Criteria, plan.ServerSelection);
+                dynamic searchResult = searcher.Search(plan.Criteria);
 
                 // OperationResultCode: 2 = succeeded, 3 = succeeded with errors, 4 = failed, 5 = aborted
                 outcome.ResultCode = (int)searchResult.ResultCode;
@@ -299,6 +324,13 @@ public class PatchScanner : BackgroundService
                     server = outcome.Server,
                     duration_seconds = outcome.DurationSeconds,
                     reboot_pending = RebootPending(),
+                    policy = outcome.Plan == null ? null : new
+                    {
+                        drivers_excluded = outcome.Plan.DriversExcluded,
+                        drivers_excluded_by = outcome.Plan.DriversExcludedBy.Select(e => new { policy = e.Policy, origin = e.Origin }).ToArray(),
+                        online_blocked = outcome.Plan.OnlineBlocked,
+                        blocked = outcome.Plan.Blocked,
+                    },
                 },
                 patches = patches.Select(p => new
                 {
@@ -349,6 +381,8 @@ public class PatchScanner : BackgroundService
         /// <summary>WSUS server URL (WUServer policy)</summary>
         public string? Server { get; set; }
         public double DurationSeconds { get; set; }
+        /// <summary>The policies the search applied (null when they could not be read)</summary>
+        public UpdateSearchPlan? Plan { get; set; }
         public List<PendingPatch> Patches { get; } = new();
     }
 

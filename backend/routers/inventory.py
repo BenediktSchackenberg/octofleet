@@ -22,6 +22,7 @@ from auth import require_permission, require_user_permission
 from dependencies import get_db, not_found, parse_datetime, sanitize_for_postgres
 from disk_inventory import distinct_volumes
 from disk_inventory import physical_disks as real_disks
+from json_columns import decode_json
 from routers.patches import (
     linux_reboot_behavior,
     linux_updates_for_list,
@@ -327,7 +328,13 @@ async def get_update_client(node_id: str, db: asyncpg.Pool = Depends(get_db)):
         node = await conn.fetchrow("SELECT id, os_name, os_build FROM nodes WHERE node_id = $1 OR id::text = $1", node_id)
         if not node: raise not_found("Node", node_id)
         stored = await conn.fetchval("SELECT update_client FROM security_current WHERE node_id = $1", node["id"])
-    return {"data": wu_policy_catalog.translate(json.loads(stored) if stored else None, node["os_name"], node["os_build"])}
+        # the policies the agent's last update search applied (drivers excluded, online blocked)
+        scan = await conn.fetchrow("SELECT policy, scanned_at FROM node_patch_scans WHERE node_id = $1", node["id"])
+    data = wu_policy_catalog.translate(json.loads(stored) if stored else None, node["os_name"], node["os_build"])
+    policy = decode_json(scan["policy"]) if scan and scan["policy"] else None
+    if isinstance(policy, dict):  # only when an agent reported one: the view stays as it was otherwise
+        data["searchPolicy"] = {**policy, "scannedAt": scan["scanned_at"].isoformat()}
+    return {"data": data}
 
 @router.get("/network/{node_id}", dependencies=_auth)
 async def get_network(node_id: str, db: asyncpg.Pool = Depends(get_db)):

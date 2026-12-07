@@ -18,6 +18,7 @@ import patch_outcomes
 import patch_withdraw
 from auth import CurrentUser, require_permission, require_user_permission
 from dependencies import get_pool, log_audit, sanitize_for_postgres
+from json_columns import decode_json
 from node_ref import find_node
 
 logger = logging.getLogger(__name__)
@@ -58,7 +59,8 @@ NODE_PATCH_SCANS_DDL = """
         error TEXT,
         duration_seconds REAL,
         update_count INTEGER,
-        reboot_pending BOOLEAN
+        reboot_pending BOOLEAN,
+        policy JSONB
     )
 """
 
@@ -196,6 +198,8 @@ async def ensure_schema(pool) -> None:
         # whether Windows waits for a reboot (scan), whether an update needs one (never/always/can)
         await conn.execute("ALTER TABLE node_patch_scans ADD COLUMN IF NOT EXISTS reboot_pending BOOLEAN")
         await conn.execute("ALTER TABLE node_available_updates ADD COLUMN IF NOT EXISTS reboot_behavior TEXT")
+        # the client policies the Windows search applied (drivers excluded and by which, online blocked)
+        await conn.execute("ALTER TABLE node_patch_scans ADD COLUMN IF NOT EXISTS policy JSONB")
         # the update's UpdateID: the agent finds an update that a newer one replaced by it (patch_install update_ids)
         await conn.execute("ALTER TABLE node_available_updates ADD COLUMN IF NOT EXISTS update_id TEXT")
         await patch_outcomes.ensure_schema(conn)
@@ -221,18 +225,47 @@ def scan_info(data: dict):
     return scan
 
 
+# The policies a Windows search can apply (UpdateSearchPolicy in the agent) and where each is set
+DRIVER_POLICIES = ("excludeWuDriversInQualityUpdate", "dontSearchWindowsUpdate", "searchOrderConfig")
+POLICY_ORIGINS = ("gpo", "mdm")
+
+
+def scan_policy(scan: dict | None):
+    """The client policies the agent's search applied ({drivers_excluded, drivers_excluded_by: [{policy,
+    origin}], online_blocked, blocked}), normalised to known values; None when the agent sends none
+    (agents before it, the Linux agent)."""
+    policy = (scan or {}).get("policy")
+    if not isinstance(policy, dict):
+        return None
+    by = []
+    for entry in policy.get("drivers_excluded_by") or []:
+        if isinstance(entry, dict) and entry.get("policy") in DRIVER_POLICIES:
+            item = {"policy": entry["policy"], "origin": entry.get("origin") if entry.get("origin") in POLICY_ORIGINS else None}
+            if item not in by:
+                by.append(item)
+    return {
+        "drivers_excluded": policy.get("drivers_excluded") is True or bool(by),
+        "drivers_excluded_by": by,
+        "online_blocked": policy.get("online_blocked") is True,
+        "blocked": policy.get("blocked") is True,
+    }
+
+
 async def record_scan(conn, node_uuid: str, scan: dict, update_count) -> None:
+    policy = scan_policy(scan)
     await conn.execute("""
         INSERT INTO node_patch_scans (node_id, scanned_at, status, source, server, result_code, error,
-                                      duration_seconds, reboot_pending, update_count)
-        VALUES ($1::uuid, NOW(), $2, $3, $4, $5, $6, $7, $8, $9)
+                                      duration_seconds, reboot_pending, update_count, policy)
+        VALUES ($1::uuid, NOW(), $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb)
         ON CONFLICT (node_id) DO UPDATE SET scanned_at = NOW(), status = EXCLUDED.status,
             source = EXCLUDED.source, server = EXCLUDED.server, result_code = EXCLUDED.result_code,
             error = EXCLUDED.error, duration_seconds = EXCLUDED.duration_seconds,
-            reboot_pending = EXCLUDED.reboot_pending, update_count = EXCLUDED.update_count
+            reboot_pending = EXCLUDED.reboot_pending, update_count = EXCLUDED.update_count,
+            policy = EXCLUDED.policy
     """, node_uuid, scan["status"], scan.get("source"), scan.get("server"), scan.get("result_code"),
         (scan.get("error") or None) and str(scan["error"])[:2000], scan.get("duration_seconds"),
-        scan.get("reboot_pending") if isinstance(scan.get("reboot_pending"), bool) else None, update_count)
+        scan.get("reboot_pending") if isinstance(scan.get("reboot_pending"), bool) else None, update_count,
+        json.dumps(policy) if policy is not None else None)
 
 
 @router.get("/api/v1/patches/catalog", dependencies=[Depends(require_user_permission("packages:read"))])
@@ -604,6 +637,7 @@ async def get_patch_scan_status(node_id: str):
     data = dict(row)
     data["node_id"] = str(data["node_id"])
     data["scanned_at"] = data["scanned_at"].isoformat()
+    data["policy"] = decode_json(data.get("policy"))
     return {"data": data}
 
 

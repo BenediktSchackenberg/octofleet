@@ -55,7 +55,7 @@ test('Update client: automatic updates off by policy is the first thing on a wor
   await expect(warnings.locator('li').first()).toContainText('Automatic updates are turned off by policy (Local Group Policy)');
   // the policy turns Windows Update off for users and Windows itself, not for Octofleet's installations
   await expect(warnings).toContainText('Windows Update is turned off for users and for Windows itself by policy (Local Group Policy): updates come only through Octofleet');
-  await expect(section.locator('[data-setting="disableWindowsUpdateAccess"]')).toContainText('installations by Octofleet still work');
+  await expect(section.locator('[data-setting="disableWindowsUpdateAccess"]')).toContainText('Octofleet searches and installs only through a WSUS server, never online');
   // "last search": Octofleet's own above, any search in the section - two labels, not one fact twice
   await expect(section).toContainText('Last successful search (Windows, Octofleet or another tool)');
   // its own view of the Updates tab
