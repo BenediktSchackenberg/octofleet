@@ -45,6 +45,8 @@ Built-in roles (`backend/auth.py`, `ROLE_PERMISSIONS`; they cannot be changed or
 | **viewer** | `nodes:read`, `discovery:read`, `groups:read`, `jobs:read`, `packages:read`, `inventory:read`, `hardware:read`, `vulnerabilities:read`, `deployments:read`, `alerts:read`, `eventlog:read`, `compliance:read`, `settings:read` |
 | **auditor** | `eventlog:read`, `compliance:read`, `nodes:read`, `discovery:read`, `inventory:read`, `hardware:read`, `vulnerabilities:read`, `reports:read`, `alerts:read`, `jobs:read` |
 
+**Services run on their nodes.** A service template and a service define packages, config files and commands that the agents install, write and run as root / SYSTEM. Creating or changing them, assigning nodes and reconciling therefore need `jobs:create` (the right to run commands on nodes) as well as `settings:write`; deleting needs `settings:write`.
+
 Not in operator or viewer: remote shell and screen (`terminal:read`, `terminal:write`), users and roles, API keys, audit log, `settings:write`, starting, confirming or stopping cluster runs, their per-cluster kill switch, automatic runs and downloading a run's cluster logs (`clusters:run`), changing discovery and installing agents on discovered devices (`discovery:manage`, `discovery:push`; see [Agentless discovery - Permissions](discovery/operations.md#permissions)). Give them through a custom role (*Users -> Roles*); the editor offers the permissions listed in [E13-RBAC.md](E13-RBAC.md#permissions). A user's permissions are the union of their roles'.
 
 - **Nobody hands out more than they have.** Creating, changing, assigning or deleting a role needs every permission the role grants (before and after a change); the names of the built-in roles cannot be used for a custom role. Only an administrator changes an administrator's account (password, roles, deactivation, deletion).
@@ -806,20 +808,20 @@ Every API route with its check: "user `p`" = `require_user_permission`, "agent `
 
 | Route | Check |
 |---|---|
-| `/api/v1/service-classes` | GET: user `settings:read`<br>POST: user `settings:write` |
-| `/api/v1/service-classes/{class_id}` | DELETE: user `settings:write`<br>GET: user `settings:read`<br>PUT: user `settings:write` |
+| `/api/v1/service-classes` | GET: user `settings:read`<br>POST: user `settings:write` + `jobs:create` |
+| `/api/v1/service-classes/{class_id}` | DELETE: user `settings:write`<br>GET: user `settings:read`<br>PUT: user `settings:write` + `jobs:create` |
 
 ### services
 
 | Route | Check |
 |---|---|
-| `/api/v1/services` | GET: user `settings:read`<br>POST: user `settings:write` |
-| `/api/v1/services/{service_id}` | DELETE: user `settings:write`<br>GET: user `settings:read`<br>PUT: user `settings:write` |
+| `/api/v1/services` | GET: user `settings:read`<br>POST: user `settings:write` + `jobs:create` |
+| `/api/v1/services/{service_id}` | DELETE: user `settings:write`<br>GET: user `settings:read`<br>PUT: user `settings:write` + `jobs:create` |
 | `/api/v1/services/{service_id}/logs` | GET: user `settings:read` |
-| `/api/v1/services/{service_id}/nodes` | POST: user `settings:write` |
+| `/api/v1/services/{service_id}/nodes` | POST: user `settings:write` + `jobs:create` |
 | `/api/v1/services/{service_id}/nodes/{node_id}` | DELETE: user `settings:write` |
 | `/api/v1/services/{service_id}/nodes/{node_id}/status` | POST: agent `inventory:write` |
-| `/api/v1/services/{service_id}/reconcile` | POST: user `settings:write` |
+| `/api/v1/services/{service_id}/reconcile` | POST: user `settings:write` + `jobs:create` |
 
 ### settings
 

@@ -53,11 +53,8 @@ ADMIN_ROUTES = (
     ("POST", "/api/v1/repo/upload", "packages:write"),
     ("POST", "/api/v1/repo/cache", "packages:write"),
     ("DELETE", f"/api/v1/repo/files/{ID}", "packages:write"),
-    ("POST", "/api/v1/services", "settings:write"),
-    ("PUT", f"/api/v1/services/{ID}", "settings:write"),
-    ("POST", f"/api/v1/services/{ID}/nodes", "settings:write"),
-    ("POST", f"/api/v1/services/{ID}/reconcile", "settings:write"),
-    ("POST", "/api/v1/service-classes", "settings:write"),
+    ("DELETE", f"/api/v1/services/{ID}", "settings:write"),
+    ("DELETE", f"/api/v1/services/{ID}/nodes/{ID}", "settings:write"),
     ("DELETE", f"/api/v1/service-classes/{ID}", "settings:write"),
     ("POST", "/api/v1/security/policies", "settings:write"),
     ("POST", "/api/v1/security/monitoring/profiles", "settings:write"),
@@ -108,6 +105,16 @@ ADMIN_ROUTES = (
     ("GET", "/api/v1/audit/ui-events", "eventlog:read"),
     ("GET", "/api/v1/security/audit-log", "eventlog:read"),
     ("GET", "/api/v1/live-sessions", "nodes:read"),
+)
+# Routes whose settings make nodes run something (packages, files, commands as root / SYSTEM):
+# they need jobs:create as well as settings:write
+NODE_RUN_ROUTES = (
+    ("POST", "/api/v1/service-classes"),
+    ("PUT", f"/api/v1/service-classes/{ID}"),
+    ("POST", "/api/v1/services"),
+    ("PUT", f"/api/v1/services/{ID}"),
+    ("POST", f"/api/v1/services/{ID}/nodes"),
+    ("POST", f"/api/v1/services/{ID}/reconcile"),
 )
 # Routes the agents (or scripts they start) push to: the agent key keeps working
 AGENT_PUSH_ROUTES = (
@@ -173,6 +180,32 @@ class WriteRoutePermissionTests(unittest.TestCase):
             others = [p for p in PERMISSIONS if p != permission]
             app.dependency_overrides[get_current_user] = lambda o=others: CurrentUser(str(uuid4()), "user", o)
             self.assertEqual(self._request(method, path).status_code, 403, (method, path, permission))
+
+    def test_node_run_routes_need_settings_write_and_jobs_create(self):
+        both = ["settings:write", "jobs:create"]
+        for method, path in NODE_RUN_ROUTES:
+            app.dependency_overrides[get_current_user] = lambda: CurrentUser(str(uuid4()), "user", both)
+            self.assertNotIn(self._request(method, path).status_code, (401, 403), (method, path))
+            for only in both:  # either right alone is refused
+                app.dependency_overrides[get_current_user] = lambda o=only: CurrentUser(str(uuid4()), "user", [o])
+                self.assertEqual(self._request(method, path).status_code, 403, (method, path, only))
+            others = [p for p in PERMISSIONS if p not in both]
+            app.dependency_overrides[get_current_user] = lambda o=others: CurrentUser(str(uuid4()), "user", o)
+            self.assertEqual(self._request(method, path).status_code, 403, (method, path))
+
+    def test_shared_agent_key_cannot_use_node_run_routes(self):
+        app.dependency_overrides[get_current_user] = _agent_key
+        app.dependency_overrides[verify_api_key] = lambda: "agent-key"
+        for method, path in NODE_RUN_ROUTES:
+            self.assertEqual(self._request(method, path).status_code, 403, (method, path))
+
+    def test_operator_cannot_change_what_nodes_run(self):
+        # The operator has jobs:create but not settings:write; the viewer neither.
+        for role in ("operator", "viewer", "auditor"):
+            perms = ROLE_PERMISSIONS[role]
+            app.dependency_overrides[get_current_user] = lambda p=perms: CurrentUser(str(uuid4()), "user", p)
+            for method, path in NODE_RUN_ROUTES:
+                self.assertEqual(self._request(method, path).status_code, 403, (role, method, path))
 
     def test_agent_key_passes_the_agent_push_routes(self):
         app.dependency_overrides[get_current_user] = _agent_key

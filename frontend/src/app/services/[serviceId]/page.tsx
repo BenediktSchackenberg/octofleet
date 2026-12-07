@@ -11,6 +11,7 @@ import { SearchSelect } from "@/components/search-select";
 import { useNodePick } from "@/hooks/useNodePick";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { toast } from "sonner";
+import { useAuth } from "@/lib/auth-context";
 
 interface Service {
   id: string;
@@ -70,6 +71,10 @@ const healthLabel = (t: Translate, health: string) => (health in healthColors ? 
 export default function ServiceDetailPage() {
   const { t } = useI18n();
   const { confirm, dialog } = useConfirm();
+  const { hasPermission } = useAuth();
+  // What a service defines runs on its nodes: changing that needs jobs:create too (as the server checks)
+  const canRunOnNodes = hasPermission("settings:write") && hasPermission("jobs:create");
+  const canEdit = hasPermission("settings:write");
   const params = useParams();
   const router = useRouter();
   const serviceId = params.serviceId as string;
@@ -196,7 +201,7 @@ export default function ServiceDetailPage() {
           <span className={`px-3 py-1 rounded text-sm font-medium ${statusColors[service.status]}`}>
             {stateLabel(t, service.status)}
           </span>
-          <button
+          {canRunOnNodes && <button
             onClick={handleReconcile}
             disabled={reconciling || service.nodes.length === 0}
             className="px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground disabled:hover:bg-muted disabled:cursor-not-allowed flex items-center"
@@ -217,13 +222,13 @@ export default function ServiceDetailPage() {
                 {t("serviceDetail.reconcile")}
               </>
             )}
-          </button>
-          <button
+          </button>}
+          {canEdit && <button
             onClick={handleDeleteService}
             className="px-3 py-1 text-red-400 border border-red-500/30 rounded hover:bg-red-500/10"
           >
             {t("common.delete")}
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -247,12 +252,12 @@ export default function ServiceDetailPage() {
       <div className="bg-card rounded-lg border mb-6">
         <div className="flex justify-between items-center p-4 border-b">
           <h2 className="font-semibold">{t("serviceDetail.assignedNodes")}</h2>
-          <button
+          {canRunOnNodes && <button
             onClick={() => setShowAddNodeModal(true)}
             className="px-3 py-1 bg-blue-600 text-white text-sm rounded hover:bg-blue-700"
           >
             + {t("serviceDetail.addNode")}
-          </button>
+          </button>}
         </div>
         {service.nodes.length === 0 ? (
           <div className="p-8 text-center text-muted-foreground">

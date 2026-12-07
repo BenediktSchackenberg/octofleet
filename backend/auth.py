@@ -337,6 +337,23 @@ def require_admin():
     return admin_checker
 
 
+def require_user_permissions(*permissions: str):
+    """Require a user identity with every one of the permissions, rejecting the shared agent key.
+
+    For routes that need two rights at once, e.g. settings that make nodes run commands
+    (settings:write to change the setting, jobs:create because the nodes then run it)."""
+    async def permission_checker(user: CurrentUser = Depends(require_auth)) -> CurrentUser:
+        if user.id == "system":
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                                detail="This action requires a user account")
+        for permission in permissions:
+            if not user.has_permission(permission):
+                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                                    detail=f"Permission denied: {permission}")
+        return user
+    return permission_checker
+
+
 def require_any_permission(*permissions: str):
     """Decorator to require any of the specified permissions."""
     async def permission_checker(user: CurrentUser = Depends(require_auth)) -> CurrentUser:

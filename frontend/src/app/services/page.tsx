@@ -77,7 +77,7 @@ export default function ServicesPage() {
       <PageHeader
         title={t("servicesPage.title")}
         description={t("servicesPage.description")}
-        actions={!hasPermission("settings:write") ? undefined : activeTab === 'services'
+        actions={!(hasPermission("settings:write") && hasPermission("jobs:create")) ? undefined : activeTab === 'services'
           ? <Button size="sm" variant="outline" onClick={() => setShowCreateModal(true)}><Plus aria-hidden="true" />{t("servicesPage.newService")}</Button>
           : <Button size="sm" variant="outline" onClick={() => setShowCreateClassModal(true)}><Plus aria-hidden="true" />{t("servicesPage.newTemplate")}</Button>}
       />

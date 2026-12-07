@@ -16,12 +16,19 @@ from auth import (
     require_any_permission,
     require_permission,
     require_user_permission,
+    require_user_permissions,
 )
 from dependencies import bad_request, get_db, not_found, sanitize_for_postgres
 from node_ref import node_uuid as resolve_node_uuid
 
 router = APIRouter(tags=["Services"])
 
+
+# What a service defines runs on its nodes as root / SYSTEM: packages are installed, config files
+# written and the template's commands run (Linux agent: bash), on assignment (Windows agent: its
+# service poller) and on reconcile. So defining or changing it, assigning nodes and reconciling
+# need jobs:create (the right to run commands on nodes) besides settings:write.
+RUNS_ON_NODES = ("settings:write", "jobs:create")
 
 @router.get("/api/v1/service-classes", dependencies=[Depends(require_user_permission("settings:read"))])
 async def list_service_classes(db: asyncpg.Pool = Depends(get_db)):
@@ -37,7 +44,7 @@ async def list_service_classes(db: asyncpg.Pool = Depends(get_db)):
 
 
 @router.post("/api/v1/service-classes")
-async def create_service_class(data: Dict[str, Any], user: CurrentUser = Depends(require_user_permission("settings:write")),
+async def create_service_class(data: Dict[str, Any], user: CurrentUser = Depends(require_user_permissions(*RUNS_ON_NODES)),
                                db: asyncpg.Pool = Depends(get_db)):
     """Create a new service class template"""
     async with db.acquire() as conn:
@@ -77,7 +84,7 @@ async def get_service_class(class_id: str, db: asyncpg.Pool = Depends(get_db)):
         return dict(row)
 
 
-@router.put("/api/v1/service-classes/{class_id}", dependencies=[Depends(require_user_permission("settings:write"))])
+@router.put("/api/v1/service-classes/{class_id}", dependencies=[Depends(require_user_permissions(*RUNS_ON_NODES))])
 async def update_service_class(class_id: str, data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db)):
     """Update a service class"""
     async with db.acquire() as conn:
@@ -174,7 +181,7 @@ async def list_services(
 
 
 @router.post("/api/v1/services")
-async def create_service(data: Dict[str, Any], user: CurrentUser = Depends(require_user_permission("settings:write")),
+async def create_service(data: Dict[str, Any], user: CurrentUser = Depends(require_user_permissions(*RUNS_ON_NODES)),
                          db: asyncpg.Pool = Depends(get_db)):
     """Create a new service instance"""
     class_id = data.get("classId")
@@ -239,7 +246,7 @@ async def get_service(service_id: str, db: asyncpg.Pool = Depends(get_db)):
         return result
 
 
-@router.put("/api/v1/services/{service_id}", dependencies=[Depends(require_user_permission("settings:write"))])
+@router.put("/api/v1/services/{service_id}", dependencies=[Depends(require_user_permissions(*RUNS_ON_NODES))])
 async def update_service(service_id: str, data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db)):
     """Update a service"""
     async with db.acquire() as conn:
@@ -283,7 +290,7 @@ async def delete_service(service_id: str, db: asyncpg.Pool = Depends(get_db)):
         return {"status": "deleted", "id": service_id}
 
 
-@router.post("/api/v1/services/{service_id}/nodes", dependencies=[Depends(require_user_permission("settings:write"))])
+@router.post("/api/v1/services/{service_id}/nodes", dependencies=[Depends(require_user_permissions(*RUNS_ON_NODES))])
 async def assign_node_to_service(
     service_id: str, 
     data: Dict[str, Any], 
@@ -371,7 +378,7 @@ async def get_service_logs(
         return {"logs": [dict(r) for r in rows]}
 
 
-@router.post("/api/v1/services/{service_id}/reconcile", dependencies=[Depends(require_user_permission("settings:write"))])
+@router.post("/api/v1/services/{service_id}/reconcile", dependencies=[Depends(require_user_permissions(*RUNS_ON_NODES))])
 async def trigger_reconciliation(service_id: str, db: asyncpg.Pool = Depends(get_db)):
     """Trigger reconciliation for a service - creates jobs for all assigned nodes"""
     async with db.acquire() as conn:
