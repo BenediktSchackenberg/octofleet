@@ -2664,6 +2664,17 @@
         "warn": "Advertencia",
         "error": "Error",
         "debug": "Depuración"
+      },
+      "message": {
+        "started": "Ejecución iniciada",
+        "retried": "Reintentada manualmente",
+        "completed": "Finalizada con código de salida {code}",
+        "completedNoCode": "Finalizada sin código de salida",
+        "cancelledAtAgent": "Cancelada después de que el agente la recibiera. El servidor no puede detener al agente; si aún envía un resultado, ese resultado reemplaza este estado.",
+        "timedOut": "Sin resultado dentro del tiempo límite (¿agente reiniciado o detenido?) - marcada como fallida {seconds} s después del inicio",
+        "lateAfterCancel": "El resultado llegó después de cancelar la ejecución; reemplaza el estado cancelado",
+        "lateAfterTimeout": "El resultado llegó después de marcar la ejecución como fallida por el tiempo límite; reemplaza ese estado",
+        "startSkipped": "El agente pidió iniciar la ejecución, que ya está en el estado {status}: los agentes actuales la omiten; un agente anterior la ejecuta y su resultado reemplaza este estado"
       }
     }
   },

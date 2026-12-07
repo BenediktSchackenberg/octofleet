@@ -2664,6 +2664,17 @@
         "warn": "Warnung",
         "error": "Fehler",
         "debug": "Debug"
+      },
+      "message": {
+        "started": "Lauf gestartet",
+        "retried": "Manuell wiederholt",
+        "completed": "Beendet mit Exit-Code {code}",
+        "completedNoCode": "Beendet ohne Exit-Code",
+        "cancelledAtAgent": "Abgebrochen, nachdem der Agent ihn erhalten hatte. Der Server kann den Agenten nicht anhalten; sendet er noch ein Ergebnis, ersetzt es diesen Status.",
+        "timedOut": "Kein Ergebnis innerhalb des Zeitlimits (Agent neu gestartet oder beendet?) - {seconds} s nach dem Start als fehlgeschlagen markiert",
+        "lateAfterCancel": "Ergebnis nach dem Abbruch des Laufs eingetroffen; es ersetzt den Status Abgebrochen",
+        "lateAfterTimeout": "Ergebnis eingetroffen, nachdem der Lauf wegen des Zeitlimits als fehlgeschlagen markiert wurde; es ersetzt diesen Status",
+        "startSkipped": "Der Agent wollte den Lauf starten, der bereits den Status {status} hat: aktuelle Agenten überspringen ihn; ein älterer Agent führt ihn aus, und sein Ergebnis ersetzt diesen Status"
       }
     }
   },
