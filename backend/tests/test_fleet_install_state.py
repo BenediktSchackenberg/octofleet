@@ -27,6 +27,18 @@ class InstallStateTests(unittest.TestCase):
         # a node that does not come back is no longer "restarting" after the grace time
         self.assertIsNone(install_state(job(), T - timedelta(seconds=10), True, T + timedelta(hours=3)))
 
+    def test_restarting_ends_when_the_node_booted(self):
+        # Linux: the search after the installation ran just before the job finished, and the agent
+        # does not search after its restart - the boot time (UTC, without offset) ends "restarting"
+        before = T - timedelta(milliseconds=50)
+        booted = (T + timedelta(minutes=1, seconds=20)).replace(tzinfo=None)
+        self.assertIsNone(install_state(job(), before, True, T + timedelta(minutes=10), booted))
+        # a boot from before the installation does not count
+        old_boot = (T - timedelta(days=2)).replace(tzinfo=None)
+        self.assertEqual(install_state(job(), before, True, T + timedelta(minutes=10), old_boot)["state"], "restarting")
+        # no boot time known: as before
+        self.assertEqual(install_state(job(), before, True, T + timedelta(minutes=10), None)["state"], "restarting")
+
     def test_scheduled_restart(self):
         at = T + timedelta(hours=6)
         state = install_state(job(policy="schedule", reboot_schedule_time=at.isoformat().replace("+00:00", "Z")),

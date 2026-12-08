@@ -1207,11 +1207,13 @@ def _reboot_required(output: str | None) -> bool:
 
 
 def install_state(last_install: dict | None, scanned_at: datetime | None, reboot_pending: bool | None,
-                  now: datetime) -> dict | None:
+                  now: datetime, booted_at: datetime | None = None) -> dict | None:
     """The state of the newest installation until the node has finished it:
     - `installing`: the job has not finished;
     - `restarting`: finished, a reboot is required and was ordered (now or at a time), and the node has
-      not searched for updates since (the agent searches again after its restart) - `restart_at` is when;
+      not searched for updates since (the Windows agent searches again after its restart) nor booted
+      since (`booted_at`, UTC: the Linux agent reports its boot time but does not search after a
+      restart) - `restart_at` is when;
     - `awaiting_restart`: finished, a reboot is required, none was ordered, and the node still reports
       a pending reboot.
     None once the node has reported after the restart (or nothing is pending)."""
@@ -1229,6 +1231,9 @@ def install_state(last_install: dict | None, scanned_at: datetime | None, reboot
         completed = completed.replace(tzinfo=timezone.utc)
     policy = last_install.get("reboot_policy") or "no_reboot"
     searched_since = scanned_at is not None and scanned_at > completed
+    if booted_at is not None and booted_at.tzinfo is None:
+        booted_at = booted_at.replace(tzinfo=timezone.utc)
+    booted_since = booted_at is not None and booted_at > completed
     if policy in ("force", "schedule"):
         restart_at = completed + timedelta(minutes=1)
         if policy == "schedule":
@@ -1236,7 +1241,7 @@ def install_state(last_install: dict | None, scanned_at: datetime | None, reboot
                 restart_at = max(restart_at, datetime.fromisoformat(str(last_install.get("reboot_schedule_time")).replace("Z", "+00:00")))
             except ValueError:
                 pass
-        if not searched_since and now < restart_at + RESTART_GRACE:
+        if not searched_since and not booted_since and now < restart_at + RESTART_GRACE:
             return {"state": "restarting", "job_id": str(last_install.get("id")), "restart_at": restart_at.isoformat()}
         return None
     if reboot_pending:
@@ -1305,7 +1310,7 @@ async def _fleet_rows(conn, node_ids: list | None = None) -> list:
     rows = await conn.fetch(f"""
         SELECT n.id, n.node_id, n.hostname, n.os_name, n.is_online, n.last_seen,
                s.scanned_at, s.status AS search_status, s.source AS search_source, s.server AS search_server,
-               s.error AS search_error, s.reboot_pending,
+               s.error AS search_error, s.reboot_pending, sc.last_boot_time,
                -- the push's summary of the list; the whole list for rows from before it (_linux_counts reads both)
                l.node_id AS linux_node_id, COALESCE(l.updates_for_list, l.updates) AS linux_updates,
                GREATEST(s.scanned_at, l.updated_at) AS reported_at,
@@ -1329,6 +1334,7 @@ async def _fleet_rows(conn, node_ids: list | None = None) -> list:
         FROM nodes n
         LEFT JOIN node_patch_scans s ON s.node_id = n.id
         LEFT JOIN linux_data_current l ON l.node_id = n.id::text
+        LEFT JOIN system_current sc ON sc.node_id = n.id
         WHERE (n.removal_state IS NULL OR n.removal_state NOT IN ('removed', 'uninstalling'))
           AND ($1::uuid[] IS NULL OR n.id = ANY($1::uuid[]))
     """, node_ids)
@@ -1419,7 +1425,10 @@ async def _fleet_rows(conn, node_ids: list | None = None) -> list:
             "last_job": last_job,
             "running": last_job["type"] if last_job and last_job["status"] in ("pending", "queued", "running") else None,
             # an installation that has not finished on the node yet (job running, restarting, awaiting restart)
-            "installation": install_state(last_install, r["scanned_at"], r["reboot_pending"], now),
+            # the boot time counts for Linux nodes only: the Linux agent reports it in UTC, the Windows
+            # agent in the node's local time (and searches again after its restart anyway)
+            "installation": install_state(last_install, r["scanned_at"], r["reboot_pending"], now,
+                                          r["last_boot_time"] if os_family == "linux" else None),
             # a reboot from the console (Reboot button) until the node reports after it
             "reboot_job": node_reboot.reboot_state(last_reboot, r["reported_at"], now),
         })
