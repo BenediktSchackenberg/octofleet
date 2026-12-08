@@ -249,6 +249,20 @@ check "status: ... and the version as a number" [ "$(jq -r '.stateVersion | type
 rm -f "$WORK/status"
 report_service_status s-1 active unknown "no version" ""
 check "status: no version: null" [ "$(jq -r '.stateVersion' "$WORK/status" 2>/dev/null)" = null ]
+check "status: active without a health check (unknown): result success, not warning" [ "$(jq -r .result "$WORK/status" 2>/dev/null)" = success ]
+rm -f "$WORK/status"
+report_service_status s-1 active unhealthy "Health check failed" 3
+check "status: active but unhealthy: result warning" [ "$(jq -r .result "$WORK/status" 2>/dev/null)" = warning ]
+rm -f "$WORK/status"
+report_service_status s-1 active healthy "Reconciliation completed" 3
+check "status: healthy: result success" [ "$(jq -r .result "$WORK/status" 2>/dev/null)" = success ]
+rm -f "$WORK/status"
+report_service_status s-1 failed unhealthy "Package installation failed: tree"
+check "status: a failed reconcile: result failed" [ "$(jq -r .result "$WORK/status" 2>/dev/null)" = failed ]
+debian
+reconcile '["tree"]'
+check "status: a reconcile without a health check that installed its packages is reported active, unknown, success" \
+    bash -c '[ "$(jq -r "[.status, .healthStatus, .result] | join(\" \")" <<< "$1")" = "active unknown success" ]' _ "$STATUS"
 
 # --- the health check --------------------------------------------------------------------------------
 clear_fakes

@@ -1869,6 +1869,8 @@ reconcile_service() {
 
 # report_service_status SERVICE_ID STATUS HEALTH MESSAGE [STATE_VERSION]: the JSON is built by jq, so a
 # message with quotes, backslashes or newlines stays valid. Bounded (30 s).
+# The log result: "failed" for a failed reconcile, "warning" when the service runs but its health check
+# fails, otherwise "success" - also without a health check (health "unknown"), which is no failure.
 report_service_status() {
     local service_id="$1"
     local status="$2"
@@ -1880,7 +1882,7 @@ report_service_status() {
     payload=$(jq -nc --arg status "$status" --arg health "$health_status" --arg message "$message" \
         --arg version "$state_version" '{
             status: $status, healthStatus: $health, message: $message, action: "reconcile",
-            result: (if $health == "healthy" then "success" else "warning" end),
+            result: (if $status == "failed" then "failed" elif $health == "unhealthy" then "warning" else "success" end),
             stateVersion: (if ($version | test("^[0-9]{1,15}$")) then ($version | tonumber) else null end)}') || return 0
 
     curl -sS --max-time 30 -X POST \
