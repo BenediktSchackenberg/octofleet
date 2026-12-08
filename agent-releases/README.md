@@ -8,16 +8,16 @@ back to GitHub when no release is published here (see `UpdateFromServer` /
 Each release is a pair of files, as produced by `scripts/Build-Release.ps1`:
 
 ```
-OctofleetAgent-v0.9.7.zip
-OctofleetAgent-v0.9.7.sha256
+OctofleetAgent-v<version>.zip
+OctofleetAgent-v<version>.sha256
 ```
 
-The newest version in this folder is offered to agents. To build one from the
+The newest version in this folder is offered to agents (`<version>`: the release number without the `v`, as in the file names). To build one from the
 current checkout, run on the Octofleet server (Linux; the script builds the
 Windows agent in a .NET SDK container, so it needs Docker):
 
 ```bash
-sudo bash scripts/publish-local-agent-release.sh 0.9.7
+sudo bash scripts/publish-local-agent-release.sh <version>
 ```
 
 `sudo` is only needed because a server installation's checkout, and with it this
@@ -25,8 +25,8 @@ folder, belongs to root. To build as a user in the `docker` group, write the
 files to another folder and copy them in:
 
 ```bash
-AGENT_RELEASES_DIR=~/agent-staging bash scripts/publish-local-agent-release.sh 0.9.7
-sudo install -m 644 ~/agent-staging/OctofleetAgent-v0.9.7.* agent-releases/
+AGENT_RELEASES_DIR=~/agent-staging bash scripts/publish-local-agent-release.sh <version>
+sudo install -m 644 ~/agent-staging/OctofleetAgent-v<version>.* agent-releases/
 ```
 
 Only the newest version is needed for updates; older pairs can be deleted
@@ -44,8 +44,8 @@ Put the MSI and its checksum file next to the ZIPs, with the names the GitHub
 release uses:
 
 ```
-OctofleetAgent-v0.9.7.msi
-OctofleetAgent-v0.9.7.msi.sha256.txt
+OctofleetAgent-v<version>.msi
+OctofleetAgent-v<version>.msi.sha256.txt
 ```
 
 The MSI is built on Windows only (`scripts/Build-Release.ps1 -Msi`; the

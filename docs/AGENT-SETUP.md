@@ -23,7 +23,7 @@ Open **Nodes → Add Device** in the Octofleet web UI, choose **Windows**, and c
 Each release also has `OctofleetAgent-vX.Y.Z.msi`: a Windows Installer package that shows up in *Programs and Features* and installs silently with the server URL and agent key as properties:
 
 ```powershell
-msiexec /i OctofleetAgent-v0.9.4.msi SERVER_URL=https://octofleet.example.com API_KEY=<agent key> /qn /l*v C:\Windows\Temp\octofleet-install.log
+msiexec /i OctofleetAgent-v<version>.msi SERVER_URL=https://octofleet.example.com API_KEY=<agent key> /qn /l*v C:\Windows\Temp\octofleet-install.log
 ```
 
 A double-click on a computer without the agent shows the welcome and license pages and then a setup page for the server URL and the agent key (*Back* works on every page); silent and basic installs (`/qn`, `/qb`) show nothing and take the properties as before, and the page is skipped when both are passed, on upgrades and when a configuration exists. MSIs up to v0.9.2 also required .NET 3.5; v0.9.3 and later use the .NET Framework 4 custom-action runtime. See [installer/README.md](../installer/README.md).
