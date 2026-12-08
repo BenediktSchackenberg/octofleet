@@ -154,4 +154,5 @@ Use **Remove node…** in the Octofleet console, or run `sudo ./uninstall.sh` on
 - bash 4.0+
 - curl
 - jq
+- bc
 - systemd (optional, for service)

@@ -81,7 +81,7 @@ On an installed machine: `HKLM\SOFTWARE\Octofleet\Agent\ProductCode`.
   - Detection rule: *MSI*, the product code, optionally *MSI product version check* ≥ the version
   - For an upgrade, add the new version as a new app that **supersedes** the old one (without "uninstall previous version": the MSI upgrades itself and keeps the config; with it, the old version's uninstall deletes `C:\ProgramData\Octofleet` and the new version needs `SERVER_URL` and `API_KEY`).
 
-### Configuration Manager (ConfigMgr / SCCM)
+### Configuration Manager (ConfigMgr)
 
 - Create an **Application** with a *Windows Installer (\*.msi file)* deployment type; ConfigMgr reads the product code and creates the detection method.
 - Installation program: `msiexec /i "OctofleetAgent-v0.9.4.msi" SERVER_URL=https://octofleet.example.com API_KEY=<agent key> /qn /l*v "%windir%\Temp\octofleet-install.log"`
@@ -114,20 +114,20 @@ The version comes from the release tag; the files carry the same file version, s
 
 ## Migration from Legacy Agent
 
-Run the migration script to cleanly remove old "OpenClaw" agents:
+Run the migration script (in `scripts/`) to cleanly remove old "OpenClaw" agents:
 
 ```powershell
 # Just uninstall old agent
-.\Uninstall-LegacyAgent.ps1
+.\scripts\Uninstall-LegacyAgent.ps1
 
 # Uninstall and install new Octofleet agent
-.\Uninstall-LegacyAgent.ps1 -InstallNew
+.\scripts\Uninstall-LegacyAgent.ps1 -InstallNew
 ```
 
 ## Troubleshooting
 
 - **Installation fails (1603)**: search the `/l*v` log for `WriteConfigFile` (invalid property) and `Return value 3` (the failing action).
 - **An upgrade that fails** (a step returns an error, 1603) rolls back to the old version: its files, service, configuration and *Programs and Features* entry come back and the old agent starts again. The old version's removal is part of the same transaction (`MajorUpgrade Schedule="afterInstallInitialize"`). When the new agent had already started, the rollback first stops it (custom action `StopAgentOnRollback`: stop, wait up to 60 s for its process, then end it); the msiexec log (`/l*v`) has a `StopAgentOnRollback:` line for each step. Before, the old version was removed in a transaction of its own, so a failed upgrade left no agent installed, and the rollback hung for 4 minutes on the running new service (*Info 1922*).
-- **Service stays in *Starting* after the install** (event 7009 *timeout (30000 ms)* in the System log, no new lines in `Agent.log`): the start took longer than the 30 seconds Windows waits. The installer starts the service without waiting, so this no longer fails the install (before: error 1920 and a rollback); the service's recovery settings start it again. Agents up to 0.9.92 hit this with Microsoft Defender real-time protection: the exe was opened once per assembly and Defender scanned each open. The agent now unpacks its assemblies once to `C:\ProgramData\Octofleet\extract` (about 170 MB, the folder of the previous version is deleted at the next start). To see what Defender scans: `New-MpPerformanceRecording` while starting the service, then `Get-MpPerformanceReport -TopFiles 10`.
+- **Service stays in *Starting* after the install** (event 7009 *timeout (30000 ms)* in the System log, no new lines in `Agent.log`): the start took longer than the 30 seconds Windows waits. The installer starts the service without waiting, so this no longer fails the install (before: error 1920 and a rollback); the service's recovery settings start it again. Agents up to 0.9.5 hit this with Microsoft Defender real-time protection: the exe was opened once per assembly and Defender scanned each open. The agent now unpacks its assemblies once to `C:\ProgramData\Octofleet\extract` (about 170 MB, the folder of the previous version is deleted at the next start). To see what Defender scans: `New-MpPerformanceRecording` while starting the service, then `Get-MpPerformanceReport -TopFiles 10`.
 - **Service not starting**: `Get-Content "C:\Windows\Logs\Octofleet\Agent.log" -Tail 50` (one log per component, see [AGENT-SETUP.md](../docs/AGENT-SETUP.md#logs)).
 - **Node does not appear**: check `SERVER_URL` and the key in *Add Device*; the server must be reachable from the machine (`Invoke-WebRequest https://octofleet.example.com/health`).
