@@ -227,7 +227,7 @@ The server builds each node's job from what it stores – the KB IDs of the node
 
 **An installation is finished when the node reports after its restart.** Windows lists a cumulative update until the restart, so the list would offer it again. While the newest installation has not finished, the row says so and the node is skipped by *Install updates* (and by *Search for updates* while it restarts):
 - *Installing…* – the job runs;
-- *Restarting to finish the installation* – a reboot was required and ordered (one minute after, or at a time); until the node searches for updates after its restart (the agent does after starting), at most two hours after the restart time;
+- *Restarting to finish the installation* – a reboot was required and ordered (one minute after, or at a time); until the node searches for updates after its restart (the Windows agent does two minutes after starting) or, for a Linux node, reports a boot after the installation (the Linux agent does not search after starting), at most two hours after the restart time;
 - *Installed – restart pending* – a reboot was required but not ordered, and the node still reports a pending reboot.
 
 *Install again on nodes whose last installation has not finished* overrides the last two, never a running job. The API reports this as `installation` (`state`, `job_id`, `restart_at`); `POST …/fleet/install` skips such nodes (`busy`, `restarting`, `awaiting_restart`) unless `retry: true`.
