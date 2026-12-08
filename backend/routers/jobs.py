@@ -15,6 +15,7 @@ import alert_notify
 import job_failures
 import job_results
 import job_upkeep
+import package_jobs
 import patch_approval
 from auth import CurrentUser, require_permission, require_user_permission
 from dependencies import get_db, log_audit, not_found, sanitize_for_postgres, verify_api_key
@@ -491,6 +492,12 @@ async def create_job(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db),
     `targetType`: device (`targetId`: the node's UUID, agent ID or hostname - stored as its UUID; 404
     for an unknown node), group (`targetId`: group UUID), tag (`targetTag`: tag name) or all. Optional: `priority` (lower runs first, default 5), `scheduledAt` (not before),
     `expiresAt` (not after; ISO 8601) and `timeoutSeconds` (default 300).
+
+    Package jobs (install_package, update_package, uninstall_package) with repository packages:
+    `commandData` `{"source": "repository", "packageNames": [...], "allowDependents": false}` - 1 to 50
+    plain package names, `allowDependents` a boolean; update_package and uninstall_package need
+    `source: repository`. 400 otherwise. They run on Linux nodes; a software library install
+    (`packageId`/`versionId`) runs on Windows nodes (the job poll fails the other combination).
     """
     target_id = data.get("targetId")
     target_type = data.get("targetType", "device")
@@ -503,6 +510,10 @@ async def create_job(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db),
     timeout_seconds = job_int(data, "timeoutSeconds", 300, 1)
     scheduled_at, expires_at = job_time(data, "scheduledAt"), job_time(data, "expiresAt")
     command_data = data.get("commandData")
+    try:  # package jobs: repository package names (package_jobs.py)
+        command_data = package_jobs.check_payload(data.get("commandType"), command_data)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from None
     async with db.acquire() as conn:
         if target_type == "device" and target_id:
             # pages pass the node's UUID; scripts and older callers its agent ID or hostname
