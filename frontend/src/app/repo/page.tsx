@@ -2,9 +2,15 @@
 import { apiClient } from "@/lib/api-client";
 
 import { useState, useEffect, useCallback } from 'react';
-import Link from 'next/link';
 import { API_URL } from '@/lib/api-config';
+import { Archive, Copy, Download, Link2, Trash2, Upload } from "lucide-react";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { SearchInput } from "@/components/ui/search-input";
+import { FormField, SELECT_FIELD } from "@/components/ui/form-field";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { copyText } from "@/lib/clipboard";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
@@ -163,318 +169,182 @@ export default function RepoPage() {
     }
   };
 
-  const getTypeIcon = (type: string) => {
-    const icons: Record<string, string> = {
-      'msi': '📦',
-      'exe': '⚙️',
-      'ps1': '📜',
-      'script': '📜',
-      'sql-cu': '🗄️',
-      'zip': '🗜️',
-      'cab': '📁',
-      'other': '📄'
-    };
-    return icons[type] || '📄';
-  };
+  // the file types of the filter; the names are product and format names, not translated
+  const TYPES: Array<[string, string]> = [
+    ['msi', 'MSI'], ['exe', 'EXE'], ['ps1', 'PowerShell'], ['sql-cu', 'SQL CU'], ['zip', 'ZIP'], // i18n-ignore: file type names
+  ];
+  const typeName = (type: string) => TYPES.find(([value]) => value === type)?.[1] ?? (type === 'other' ? t("repoPage.otherType") : type.toUpperCase());
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-muted/50 flex items-center justify-center">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
-      </div>
-    );
+    return <div className="p-6"><p className="text-sm text-muted-foreground">{t("common.loading")}</p></div>;
   }
 
   return (
-    <div className="min-h-screen bg-muted/50 p-6">
-      <div className="max-w-7xl mx-auto space-y-6">
-        {/* Header */}
+    <div className="p-6">
+      <div className="max-w-7xl">
         <PageHeader
-          title={`📦 ${t("repoPage.title")}`}
+          title={t("repoPage.title")}
           description={t("repoPage.description")}
+          icon={Archive}
           actions={canWrite ? (
-            <div className="flex gap-3">
-              <button
-                onClick={() => setShowCacheModal(true)}
-                className="px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 flex items-center gap-2"
-              >
-                🔗 {t("repoPage.cacheUrl")}
-              </button>
-              <button
-                onClick={() => setShowUploadModal(true)}
-                className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 flex items-center gap-2"
-              >
-                ⬆️ {t("repoPage.upload")}
-              </button>
-            </div>
+            <>
+              <Button size="sm" variant="outline" onClick={() => setShowCacheModal(true)}>
+                <Link2 aria-hidden="true" />{t("repoPage.cacheUrl")}
+              </Button>
+              <Button size="sm" onClick={() => setShowUploadModal(true)}>
+                <Upload aria-hidden="true" />{t("repoPage.upload")}
+              </Button>
+            </>
           ) : undefined}
         />
 
-        {/* Stats Cards */}
+        {/* The repository's numbers as one line of facts (they were four tiles) */}
         {stats && (
-          <div className="grid grid-cols-4 gap-4">
-            <div className="bg-card rounded-xl shadow p-6">
-              <div className="text-3xl font-bold">{formatNumber(stats.totalFiles)}</div>
-              <div className="text-muted-foreground">{t("repoPage.totalFiles")}</div>
-            </div>
-            <div className="bg-card rounded-xl shadow p-6">
-              <div className="text-3xl font-bold">{stats.totalSizeFormatted}</div>
-              <div className="text-muted-foreground">{t("repoPage.totalSize")}</div>
-            </div>
-            <div className="bg-card rounded-xl shadow p-6">
-              <div className="text-3xl font-bold">{formatNumber(stats.totalDownloads)}</div>
-              <div className="text-muted-foreground">{t("repoPage.downloads")}</div>
-            </div>
-            <div className="bg-card rounded-xl shadow p-6">
-              <div className="flex gap-2 flex-wrap">
-                {stats.byType.map(bt => (
-                  <span key={bt.type} className="px-2 py-1 bg-muted rounded text-sm">
-                    {getTypeIcon(bt.type)} {formatNumber(bt.count)}
-                  </span>
-                ))}
-              </div>
-              <div className="text-muted-foreground mt-2">{t("repoPage.byType")}</div>
-            </div>
-          </div>
+          <p className="-mt-3 mb-5 text-sm text-muted-foreground" data-testid="repo-stats">
+            {[
+              `${t("repoPage.totalFiles")}: ${formatNumber(stats.totalFiles)}`,
+              `${t("repoPage.totalSize")}: ${stats.totalSizeFormatted}`,
+              `${t("repoPage.downloads")}: ${formatNumber(stats.totalDownloads)}`,
+              stats.byType.length > 0 ? `${t("repoPage.byType")}: ${stats.byType.map(bt => `${typeName(bt.type)} ${formatNumber(bt.count)}`).join(', ')}` : null,
+            ].filter(Boolean).join(' · ')}
+          </p>
         )}
 
-        {/* Filters */}
-        <div className="flex gap-4">
-          <input
-            type="text"
-            placeholder={`🔍 ${t("repoPage.searchPlaceholder")}`}
-            value={searchQuery}
-            onChange={e => setSearchQuery(e.target.value)}
-            className="flex-1 border rounded-lg px-4 py-2"
-          />
-          <select
-            value={typeFilter}
-            onChange={e => setTypeFilter(e.target.value)}
-            className="border rounded-lg px-4 py-2"
-          >
+        {/* One filter row */}
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <SearchInput value={searchQuery} onChange={setSearchQuery} label={t("repoPage.searchPlaceholder")} className="w-72" testId="repo-search" />
+          <select value={typeFilter} onChange={e => setTypeFilter(e.target.value)} aria-label={t("repoPage.type")} className={`${SELECT_FIELD} w-40`}>
             <option value="">{t("repoPage.allTypes")}</option>
-            <option value="msi">📦 MSI{/* i18n-ignore: file type name */}</option>
-            <option value="exe">⚙️ EXE{/* i18n-ignore: file type name */}</option>
-            <option value="ps1">📜 PowerShell{/* i18n-ignore: product name */}</option>
-            <option value="sql-cu">🗄️ SQL CU{/* i18n-ignore: file type name */}</option>
-            <option value="zip">🗜️ ZIP{/* i18n-ignore: file type name */}</option>
-            <option value="other">{`📄 ${t("repoPage.otherType")}`}</option>
+            {TYPES.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+            <option value="other">{t("repoPage.otherType")}</option>
           </select>
-          <input
+          <Input
             type="text"
             placeholder={t("repoPage.categoryPlaceholder")}
+            aria-label={t("packagesPage.category")}
             value={categoryFilter}
             onChange={e => setCategoryFilter(e.target.value)}
-            className="border rounded-lg px-4 py-2 w-40"
+            className="h-9 w-40"
           />
         </div>
 
-        {/* Files Table */}
-        <div className="bg-card rounded-xl shadow overflow-hidden">
-          <table className="min-w-full divide-y divide-border">
-            <thead className="bg-muted/50">
-              <tr>
-                <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">{t("repoPage.file")}</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">{t("repoPage.type")}</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">{t("packages.version")}</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">{t("repoPage.size")}</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">{t("repoPage.downloads")}</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase">{t("common.actions")}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {files.map(file => (
-                <tr key={file.id} className="hover:bg-muted/50">
-                  <td className="px-6 py-4">
-                    <div className="font-medium">{file.displayName}</div>
-                    <div className="text-sm text-muted-foreground">{file.filename}</div>
-                    {file.category && (
-                      <span className="text-xs px-2 py-0.5 bg-blue-500/20 text-blue-400 rounded">
-                        {file.category}
-                      </span>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>{t("repoPage.file")}</TableHead>
+              <TableHead>{t("repoPage.type")}</TableHead>
+              <TableHead>{t("packages.version")}</TableHead>
+              <TableHead className="text-right">{t("repoPage.size")}</TableHead>
+              <TableHead className="text-right">{t("repoPage.downloads")}</TableHead>
+              <TableHead><span className="sr-only">{t("common.actions")}</span></TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {files.map(file => (
+              <TableRow key={file.id}>
+                <TableCell className="max-w-[420px]">
+                  <div className="truncate font-medium" title={file.displayName}>{file.displayName}</div>
+                  <div className="truncate text-xs text-muted-foreground" title={file.filename}>
+                    <span className="font-mono">{file.filename}</span>{file.category && <> · {file.category}</>}
+                  </div>
+                </TableCell>
+                <TableCell>{typeName(file.type)}</TableCell>
+                <TableCell className="text-muted-foreground">{file.version || '-'}</TableCell>
+                <TableCell className="text-right tabular-nums text-muted-foreground">{formatSize(file.size)}</TableCell>
+                <TableCell className="text-right tabular-nums text-muted-foreground">{formatNumber(file.downloads)}</TableCell>
+                <TableCell className="text-right">
+                  <div className="flex justify-end gap-2">
+                    <a
+                      href={`${API_URL}${file.downloadUrl}`}
+                      className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                      download
+                    >
+                      <Download aria-hidden="true" />{t("repoPage.download")}
+                    </a>
+                    <Button size="sm" variant="outline" onClick={() => void copyText(`${API_URL}${file.downloadUrl}`)}>
+                      <Copy aria-hidden="true" />{t("repoPage.copyUrl")}
+                    </Button>
+                    {canWrite && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleDelete(file.id, file.filename)}
+                        title={t("common.delete")}
+                        aria-label={t("common.delete")}
+                        className="text-red-600 dark:text-red-500"
+                      >
+                        <Trash2 aria-hidden="true" />
+                      </Button>
                     )}
-                  </td>
-                  <td className="px-6 py-4">
-                    <span className="text-lg">{getTypeIcon(file.type)}</span>
-                    <span className="ml-2 text-sm text-muted-foreground">{file.type.toUpperCase()}</span>
-                  </td>
-                  <td className="px-6 py-4 text-sm text-muted-foreground">{file.version || '-'}</td>
-                  <td className="px-6 py-4 text-sm text-muted-foreground">{formatSize(file.size)}</td>
-                  <td className="px-6 py-4 text-sm text-muted-foreground">{formatNumber(file.downloads)}</td>
-                  <td className="px-6 py-4">
-                    <div className="flex gap-2">
-                      <a
-                        href={`${API_URL}${file.downloadUrl}`}
-                        className="text-blue-400 hover:underline text-sm"
-                        download
-                      >
-                        ⬇️ {t("repoPage.download")}
-                      </a>
-                      <button
-                        onClick={() => void copyText(`${API_URL}${file.downloadUrl}`)}
-                        className="text-muted-foreground hover:text-foreground text-sm"
-                      >
-                        📋 {t("repoPage.copyUrl")}
-                      </button>
-                      {canWrite && (
-                        <button
-                          onClick={() => handleDelete(file.id, file.filename)}
-                          title={t("common.delete")}
-                          aria-label={t("common.delete")}
-                          className="text-red-400 hover:text-red-700 text-sm"
-                        >
-                          🗑️
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-              {files.length === 0 && (
-                <tr>
-                  <td colSpan={6} className="px-6 py-12 text-center text-muted-foreground">
-                    {t("repoPage.empty")}
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+                  </div>
+                </TableCell>
+              </TableRow>
+            ))}
+            {files.length === 0 && (
+              // Empty is one line (the column headers stay: they say what the list holds)
+              <TableRow className="hover:bg-transparent">
+                <TableCell colSpan={6} className="py-3 text-muted-foreground">
+                  {t("repoPage.empty")}
+                </TableCell>
+              </TableRow>
+            )}
+          </TableBody>
+        </Table>
       </div>
 
-      {/* Upload Modal */}
-      {showUploadModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-card rounded-xl shadow-xl w-full max-w-lg p-6">
-            <h2 className="text-xl font-semibold mb-4">⬆️ {t("repoPage.uploadFile")}</h2>
-            <form onSubmit={handleUpload} className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium mb-1">{t("repoPage.file")} *</label>
-                <input
-                  type="file"
-                  name="file"
-                  required
-                  className="w-full border rounded-lg px-3 py-2"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium mb-1">{t("packagesPage.displayName")}</label>
-                <input
-                  type="text"
-                  name="display_name"
-                  placeholder={t("repoPage.displayNamePlaceholder")}
-                  className="w-full border rounded-lg px-3 py-2"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium mb-1">{t("packages.version")}</label>
-                  <input
-                    type="text"
-                    name="version"
-                    placeholder="1.0.0"
-                    className="w-full border rounded-lg px-3 py-2"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium mb-1">{t("packagesPage.category")}</label>
-                  <input
-                    type="text"
-                    name="category"
-                    placeholder="sql-updates" /* i18n-ignore: category example */
-                    className="w-full border rounded-lg px-3 py-2"
-                  />
-                </div>
-              </div>
-              <div className="flex justify-end gap-3 mt-6">
-                <button
-                  type="button"
-                  onClick={() => setShowUploadModal(false)}
-                  className="px-4 py-2 text-muted-foreground hover:bg-muted rounded-lg"
-                >
-                  {t("common.cancel")}
-                </button>
-                <button
-                  type="submit"
-                  disabled={uploading}
-                  className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50"
-                >
-                  {uploading ? t("repoPage.uploading") : t("repoPage.upload")}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      {/* Upload */}
+      <Dialog open={showUploadModal} onOpenChange={setShowUploadModal}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader><DialogTitle>{t("repoPage.uploadFile")}</DialogTitle></DialogHeader>
+          <form onSubmit={handleUpload} className="space-y-4">
+            <FormField label={t("repoPage.file")} htmlFor="upload-file" required>
+              <Input id="upload-file" type="file" name="file" required className="h-auto py-1.5" />
+            </FormField>
+            <FormField label={t("packagesPage.displayName")} htmlFor="upload-name">
+              <Input id="upload-name" type="text" name="display_name" placeholder={t("repoPage.displayNamePlaceholder")} />
+            </FormField>
+            <div className="grid grid-cols-2 gap-4">
+              <FormField label={t("packages.version")} htmlFor="upload-version">
+                <Input id="upload-version" type="text" name="version" placeholder="1.0.0" />
+              </FormField>
+              <FormField label={t("packagesPage.category")} htmlFor="upload-category">
+                <Input id="upload-category" type="text" name="category" placeholder="sql-updates" /* i18n-ignore: category example */ />
+              </FormField>
+            </div>
+            <DialogFooter className="gap-2 pt-2">
+              <Button type="button" variant="outline" onClick={() => setShowUploadModal(false)}>{t("common.cancel")}</Button>
+              <Button type="submit" disabled={uploading}>{uploading ? t("repoPage.uploading") : t("repoPage.upload")}</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
-      {/* Cache Modal */}
-      {showCacheModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-card rounded-xl shadow-xl w-full max-w-lg p-6">
-            <h2 className="text-xl font-semibold mb-4">🔗 {t("repoPage.cacheTitle")}</h2>
-            <form onSubmit={handleCache} className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium mb-1">{t("repoPage.url")} *</label>
-                <input
-                  type="url"
-                  name="url"
-                  required
-                  placeholder="https://downloads.example.com/..." /* i18n-ignore: URL example */
-                  className="w-full border rounded-lg px-3 py-2"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium mb-1">{t("packagesPage.displayName")}</label>
-                <input
-                  type="text"
-                  name="display_name"
-                  placeholder="SQL Server 2022 CU15" /* i18n-ignore: product name example */
-                  className="w-full border rounded-lg px-3 py-2"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium mb-1">{t("packages.version")}</label>
-                  <input
-                    type="text"
-                    name="version"
-                    placeholder="CU15"
-                    className="w-full border rounded-lg px-3 py-2"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium mb-1">{t("packagesPage.category")}</label>
-                  <input
-                    type="text"
-                    name="category"
-                    placeholder="sql-cu" /* i18n-ignore: category example */
-                    className="w-full border rounded-lg px-3 py-2"
-                  />
-                </div>
-              </div>
-              <p className="text-sm text-muted-foreground">
-                {t("repoPage.cacheHint")}
-              </p>
-              <div className="flex justify-end gap-3 mt-6">
-                <button
-                  type="button"
-                  onClick={() => setShowCacheModal(false)}
-                  className="px-4 py-2 text-muted-foreground hover:bg-muted rounded-lg"
-                >
-                  {t("common.cancel")}
-                </button>
-                <button
-                  type="submit"
-                  disabled={uploading}
-                  className="px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 disabled:opacity-50"
-                >
-                  {uploading ? t("repoPage.caching") : t("repoPage.cacheFile")}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      {/* Cache a URL */}
+      <Dialog open={showCacheModal} onOpenChange={setShowCacheModal}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader><DialogTitle>{t("repoPage.cacheTitle")}</DialogTitle></DialogHeader>
+          <form onSubmit={handleCache} className="space-y-4">
+            <FormField label={t("repoPage.url")} htmlFor="cache-url" required help={t("repoPage.cacheHint")}>
+              <Input id="cache-url" type="url" name="url" required placeholder="https://downloads.example.com/..." /* i18n-ignore: URL example */ />
+            </FormField>
+            <FormField label={t("packagesPage.displayName")} htmlFor="cache-name">
+              <Input id="cache-name" type="text" name="display_name" placeholder="SQL Server 2022 CU15" /* i18n-ignore: product name example */ />
+            </FormField>
+            <div className="grid grid-cols-2 gap-4">
+              <FormField label={t("packages.version")} htmlFor="cache-version">
+                <Input id="cache-version" type="text" name="version" placeholder="CU15" />
+              </FormField>
+              <FormField label={t("packagesPage.category")} htmlFor="cache-category">
+                <Input id="cache-category" type="text" name="category" placeholder="sql-cu" /* i18n-ignore: category example */ />
+              </FormField>
+            </div>
+            <DialogFooter className="gap-2 pt-2">
+              <Button type="button" variant="outline" onClick={() => setShowCacheModal(false)}>{t("common.cancel")}</Button>
+              <Button type="submit" disabled={uploading}>{uploading ? t("repoPage.caching") : t("repoPage.cacheFile")}</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
