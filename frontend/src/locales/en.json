@@ -776,7 +776,25 @@
     "requireChange": "Require change at next sign-in",
     "globalRoles": "Global Roles",
     "scopedRoles": "Scoped Roles",
-    "global": "Global"
+    "global": "Global",
+    "roleEditor": {
+      "roleCreated": "Role created",
+      "roleUpdated": "Role updated",
+      "roleDeleted": "Role deleted",
+      "deleteConfirm": "Delete this role?",
+      "deleteRole": "Delete role",
+      "countOne": "{count} role",
+      "count": "{count} roles",
+      "createRole": "Create Role",
+      "permissions": "Permissions",
+      "permissionsCount": "Permissions ({count})",
+      "system": "System",
+      "noDescription": "No description",
+      "more": "+{count} more",
+      "editTitle": "Edit Role: {name}",
+      "saveChanges": "Save Changes",
+      "usersWithRole": "Users with this role ({count})"
+    }
   },
   "apiKeys": {
     "title": "API Keys",
@@ -6239,5 +6257,185 @@
     "roles": "Roles",
     "apiKeys": "API keys",
     "audit": "Audit"
+  },
+  "rolePermissions": {
+    "nodes": {
+      "read": {
+        "label": "Read",
+        "description": "See nodes and their data"
+      },
+      "write": {
+        "label": "Write",
+        "description": "Change nodes (name, tags, agent settings)"
+      },
+      "delete": {
+        "label": "Delete",
+        "description": "Remove nodes, uninstall the agent"
+      },
+      "reboot": {
+        "label": "Reboot",
+        "description": "Reboot nodes"
+      }
+    },
+    "inventory": {
+      "read": {
+        "label": "Inventory",
+        "description": "Fleet-wide inventory views"
+      }
+    },
+    "hardware": {
+      "read": {
+        "label": "Hardware",
+        "description": "Fleet-wide hardware views"
+      }
+    },
+    "vulnerabilities": {
+      "read": {
+        "label": "Vulnerabilities",
+        "description": "Fleet-wide vulnerability views"
+      }
+    },
+    "groups": {
+      "read": {
+        "label": "Read",
+        "description": "See groups and tags"
+      },
+      "write": {
+        "label": "Write",
+        "description": "Change groups and tags"
+      }
+    },
+    "jobs": {
+      "read": {
+        "label": "Read",
+        "description": "See jobs"
+      },
+      "create": {
+        "label": "Create",
+        "description": "Create jobs"
+      },
+      "execute": {
+        "label": "Execute",
+        "description": "Run jobs (approve, retry)"
+      },
+      "cancel": {
+        "label": "Cancel",
+        "description": "Cancel jobs"
+      }
+    },
+    "packages": {
+      "read": {
+        "label": "Read",
+        "description": "See the package catalog and repository"
+      },
+      "write": {
+        "label": "Write",
+        "description": "Change the package catalog and repository"
+      },
+      "deploy": {
+        "label": "Deploy",
+        "description": "Deploy packages"
+      }
+    },
+    "deployments": {
+      "read": {
+        "label": "Read",
+        "description": "See deployments"
+      },
+      "write": {
+        "label": "Write",
+        "description": "Change deployments"
+      }
+    },
+    "alerts": {
+      "read": {
+        "label": "Read",
+        "description": "See alerts, alert rules and channels, findings"
+      },
+      "write": {
+        "label": "Write",
+        "description": "Change alerts, alert rules and channels, findings"
+      }
+    },
+    "eventlog": {
+      "read": {
+        "label": "Read",
+        "description": "See event logs and security activity"
+      }
+    },
+    "compliance": {
+      "read": {
+        "label": "Read",
+        "description": "See compliance, baselines, posture"
+      }
+    },
+    "reports": {
+      "read": {
+        "label": "Read",
+        "description": "See reports"
+      },
+      "write": {
+        "label": "Write",
+        "description": "Create and change reports"
+      }
+    },
+    "query": {
+      "execute": {
+        "label": "Execute",
+        "description": "Use the query engine"
+      }
+    },
+    "terminal": {
+      "read": {
+        "label": "Read",
+        "description": "See remote shell and screen sessions"
+      },
+      "write": {
+        "label": "Write",
+        "description": "Start and use remote shell and screen sessions"
+      }
+    },
+    "settings": {
+      "read": {
+        "label": "Read",
+        "description": "See settings, provisioning, onboarding, monitoring profiles"
+      },
+      "write": {
+        "label": "Write",
+        "description": "Change settings, provisioning, onboarding, monitoring profiles"
+      }
+    },
+    "users": {
+      "read": {
+        "label": "Read",
+        "description": "See users and their roles"
+      },
+      "write": {
+        "label": "Write",
+        "description": "Change users and their roles"
+      }
+    },
+    "roles": {
+      "write": {
+        "label": "Write",
+        "description": "Create, change and delete custom roles"
+      }
+    },
+    "api-keys": {
+      "read": {
+        "label": "Read",
+        "description": "See personal API keys"
+      },
+      "write": {
+        "label": "Write",
+        "description": "Create and revoke personal API keys"
+      }
+    },
+    "audit": {
+      "read": {
+        "label": "Read",
+        "description": "See the audit log"
+      }
+    }
   }
 }

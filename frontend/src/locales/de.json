@@ -776,7 +776,25 @@
     "requireChange": "Änderung bei der nächsten Anmeldung verlangen",
     "globalRoles": "Globale Rollen",
     "scopedRoles": "Bereichsrollen",
-    "global": "Global"
+    "global": "Global",
+    "roleEditor": {
+      "roleCreated": "Rolle erstellt",
+      "roleUpdated": "Rolle aktualisiert",
+      "roleDeleted": "Rolle gelöscht",
+      "deleteConfirm": "Diese Rolle löschen?",
+      "deleteRole": "Rolle löschen",
+      "countOne": "{count} Rolle",
+      "count": "{count} Rollen",
+      "createRole": "Rolle erstellen",
+      "permissions": "Berechtigungen",
+      "permissionsCount": "Berechtigungen ({count})",
+      "system": "System",
+      "noDescription": "Keine Beschreibung",
+      "more": "+{count} weitere",
+      "editTitle": "Rolle bearbeiten: {name}",
+      "saveChanges": "Änderungen speichern",
+      "usersWithRole": "Benutzer mit dieser Rolle ({count})"
+    }
   },
   "apiKeys": {
     "title": "API-Schlüssel",
@@ -6239,5 +6257,185 @@
     "roles": "Rollen",
     "apiKeys": "API-Schlüssel",
     "audit": "Audit"
+  },
+  "rolePermissions": {
+    "nodes": {
+      "read": {
+        "label": "Lesen",
+        "description": "Nodes und ihre Daten sehen"
+      },
+      "write": {
+        "label": "Schreiben",
+        "description": "Nodes ändern (Name, Tags, Agent-Einstellungen)"
+      },
+      "delete": {
+        "label": "Löschen",
+        "description": "Nodes entfernen, den Agenten deinstallieren"
+      },
+      "reboot": {
+        "label": "Neu starten",
+        "description": "Nodes neu starten"
+      }
+    },
+    "inventory": {
+      "read": {
+        "label": "Inventar",
+        "description": "Flottenweite Inventaransichten"
+      }
+    },
+    "hardware": {
+      "read": {
+        "label": "Hardware",
+        "description": "Flottenweite Hardware-Ansichten"
+      }
+    },
+    "vulnerabilities": {
+      "read": {
+        "label": "Schwachstellen",
+        "description": "Flottenweite Schwachstellen-Ansichten"
+      }
+    },
+    "groups": {
+      "read": {
+        "label": "Lesen",
+        "description": "Gruppen und Tags sehen"
+      },
+      "write": {
+        "label": "Schreiben",
+        "description": "Gruppen und Tags ändern"
+      }
+    },
+    "jobs": {
+      "read": {
+        "label": "Lesen",
+        "description": "Jobs sehen"
+      },
+      "create": {
+        "label": "Erstellen",
+        "description": "Jobs erstellen"
+      },
+      "execute": {
+        "label": "Ausführen",
+        "description": "Jobs ausführen (freigeben, wiederholen)"
+      },
+      "cancel": {
+        "label": "Abbrechen",
+        "description": "Jobs abbrechen"
+      }
+    },
+    "packages": {
+      "read": {
+        "label": "Lesen",
+        "description": "Paketkatalog und Repository sehen"
+      },
+      "write": {
+        "label": "Schreiben",
+        "description": "Paketkatalog und Repository ändern"
+      },
+      "deploy": {
+        "label": "Verteilen",
+        "description": "Pakete verteilen"
+      }
+    },
+    "deployments": {
+      "read": {
+        "label": "Lesen",
+        "description": "Verteilungen sehen"
+      },
+      "write": {
+        "label": "Schreiben",
+        "description": "Verteilungen ändern"
+      }
+    },
+    "alerts": {
+      "read": {
+        "label": "Lesen",
+        "description": "Alarme, Alarmregeln und -kanäle, Befunde sehen"
+      },
+      "write": {
+        "label": "Schreiben",
+        "description": "Alarme, Alarmregeln und -kanäle, Befunde ändern"
+      }
+    },
+    "eventlog": {
+      "read": {
+        "label": "Lesen",
+        "description": "Ereignisprotokolle und Sicherheitsaktivität sehen"
+      }
+    },
+    "compliance": {
+      "read": {
+        "label": "Lesen",
+        "description": "Compliance, Baselines, Sicherheitslage sehen"
+      }
+    },
+    "reports": {
+      "read": {
+        "label": "Lesen",
+        "description": "Berichte sehen"
+      },
+      "write": {
+        "label": "Schreiben",
+        "description": "Berichte erstellen und ändern"
+      }
+    },
+    "query": {
+      "execute": {
+        "label": "Ausführen",
+        "description": "Die Abfrage-Engine nutzen"
+      }
+    },
+    "terminal": {
+      "read": {
+        "label": "Lesen",
+        "description": "Remote-Shell- und Bildschirmsitzungen sehen"
+      },
+      "write": {
+        "label": "Schreiben",
+        "description": "Remote-Shell- und Bildschirmsitzungen starten und nutzen"
+      }
+    },
+    "settings": {
+      "read": {
+        "label": "Lesen",
+        "description": "Einstellungen, Provisionierung, Onboarding, Überwachungsprofile sehen"
+      },
+      "write": {
+        "label": "Schreiben",
+        "description": "Einstellungen, Provisionierung, Onboarding, Überwachungsprofile ändern"
+      }
+    },
+    "users": {
+      "read": {
+        "label": "Lesen",
+        "description": "Benutzer und ihre Rollen sehen"
+      },
+      "write": {
+        "label": "Schreiben",
+        "description": "Benutzer und ihre Rollen ändern"
+      }
+    },
+    "roles": {
+      "write": {
+        "label": "Schreiben",
+        "description": "Eigene Rollen erstellen, ändern und löschen"
+      }
+    },
+    "api-keys": {
+      "read": {
+        "label": "Lesen",
+        "description": "Persönliche API-Schlüssel sehen"
+      },
+      "write": {
+        "label": "Schreiben",
+        "description": "Persönliche API-Schlüssel erstellen und widerrufen"
+      }
+    },
+    "audit": {
+      "read": {
+        "label": "Lesen",
+        "description": "Das Audit-Log sehen"
+      }
+    }
   }
 }

@@ -20,7 +20,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { toast } from "sonner";
 import { motion, AnimatePresence } from "framer-motion";
 import { Shield, Users, ScrollText, Lock, Unlock, Plus, Pencil, Trash2, Filter, User as UserIcon, Eye, X } from "lucide-react";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, formatNumber } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
 import { useAuth } from "@/lib/auth-context";
 import { PasswordRuleList } from "@/components/PasswordRuleList";
@@ -73,6 +73,12 @@ function formatDate(dateStr: string | null) {
 
 // ─── Permission Picker Component ─────────────────────────────────────
 
+/** Locale key of a permission's label and description: "api-keys:read" -> rolePermissions.api-keys.read */
+function permissionKey(perm: string) {
+  const [resource, action] = perm.split(":");
+  return `rolePermissions.${resource}.${action}`;
+}
+
 function PermissionPicker({ selected, onChange }: { selected: string[]; onChange: (p: string[]) => void }) {
   const { t } = useI18n();
   const toggle = (perm: string) => {
@@ -109,9 +115,9 @@ function PermissionPicker({ selected, onChange }: { selected: string[]; onChange
                 variant={selected.includes(perm) ? "default" : "outline"}
                 className="cursor-pointer text-xs"
                 onClick={() => toggle(perm)}
+                title={`${t(`${permissionKey(perm)}.description`)} (${perm})`}
               >
-                {/* the action, or the whole permission where a category holds several resources */}
-                {new Set(permissions.map(p => p.split(":")[0])).size > 1 ? perm : perm.split(":")[1]}
+                {t(`${permissionKey(perm)}.label`)}
               </Badge>
             ))}
           </div>
@@ -479,6 +485,7 @@ function UserDetailPanel({ user, roles, refresh, assignRole, removeRole }: {
 // ═════════════════════════════════════════════════════════════════════
 
 function RolesTab({ roles, refresh }: { roles: Role[]; refresh: () => void }) {
+  const { t } = useI18n();
   const { hasPermission } = useAuth();
   const canWrite = hasPermission("roles:write");
   const [showCreate, setShowCreate] = useState(false);
@@ -502,7 +509,7 @@ function RolesTab({ roles, refresh }: { roles: Role[]; refresh: () => void }) {
   async function createRole() {
     const res = await apiClient.post("/roles", { name: newRole.name, description: newRole.description, permissions: newRole.permissions });
     if (res) {
-      toast.success("Role created");
+      toast.success(t("users.roleEditor.roleCreated"));
       setShowCreate(false);
       setNewRole({ name: "", description: "", permissions: [] });
       refresh();
@@ -513,41 +520,41 @@ function RolesTab({ roles, refresh }: { roles: Role[]; refresh: () => void }) {
     if (!editRole) return;
     const res = await apiClient.put(`/roles/${editRole.id}`, { name: editName, description: editDesc, permissions: editPerms });
     if (res) {
-      toast.success("Role updated");
+      toast.success(t("users.roleEditor.roleUpdated"));
       setEditRole(null);
       refresh();
     }
   }
 
   async function deleteRole(roleId: string) {
-    if (!confirm("Delete this role?")) return;
+    if (!confirm(t("users.roleEditor.deleteConfirm"))) return;
     const res = await apiClient.delete(`/roles/${roleId}`);
-    if (res) { toast.success("Role deleted"); refresh(); }
+    if (res) { toast.success(t("users.roleEditor.roleDeleted")); refresh(); }
   }
 
   return (
     <>
       <div className="flex items-center justify-between mb-4">
-        <p className="text-sm text-muted-foreground">{roles.length} roles</p>
+        <p className="text-sm text-muted-foreground">{t(roles.length === 1 ? "users.roleEditor.countOne" : "users.roleEditor.count", { count: formatNumber(roles.length) })}</p>
         {canWrite && <Dialog open={showCreate} onOpenChange={setShowCreate}>
           <DialogTrigger asChild>
-            <Button><Plus className="h-4 w-4 mr-2" /> Create Role</Button>
+            <Button><Plus className="h-4 w-4 mr-2" /> {t("users.roleEditor.createRole")}</Button>
           </DialogTrigger>
           <DialogContent className="max-w-lg">
             <DialogHeader>
-              <DialogTitle>Create Role</DialogTitle>
+              <DialogTitle>{t("users.roleEditor.createRole")}</DialogTitle>
             </DialogHeader>
             <div className="grid gap-4 py-4">
-              <div className="grid gap-2"><Label>Name *</Label><Input value={newRole.name} onChange={e => setNewRole({ ...newRole, name: e.target.value })} /></div>
-              <div className="grid gap-2"><Label>Description</Label><Input value={newRole.description} onChange={e => setNewRole({ ...newRole, description: e.target.value })} /></div>
+              <div className="grid gap-2"><Label>{t("common.name")} *</Label><Input value={newRole.name} onChange={e => setNewRole({ ...newRole, name: e.target.value })} /></div>
+              <div className="grid gap-2"><Label>{t("common.description")}</Label><Input value={newRole.description} onChange={e => setNewRole({ ...newRole, description: e.target.value })} /></div>
               <div className="grid gap-2">
-                <Label>Permissions</Label>
+                <Label>{t("users.roleEditor.permissions")}</Label>
                 <PermissionPicker selected={newRole.permissions} onChange={p => setNewRole({ ...newRole, permissions: p })} />
               </div>
             </div>
             <DialogFooter>
-              <Button variant="outline" onClick={() => setShowCreate(false)}>Cancel</Button>
-              <Button onClick={createRole} disabled={!newRole.name}>Create</Button>
+              <Button variant="outline" onClick={() => setShowCreate(false)}>{t("common.cancel")}</Button>
+              <Button onClick={createRole} disabled={!newRole.name}>{t("common.create")}</Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>}
@@ -562,20 +569,20 @@ function RolesTab({ roles, refresh }: { roles: Role[]; refresh: () => void }) {
                   <Shield className="h-4 w-4" /> {role.name}
                 </CardTitle>
                 <div className="flex items-center gap-2">
-                  {role.isSystem && <Badge variant="outline">System</Badge>}
+                  {role.isSystem && <Badge variant="outline">{t("users.roleEditor.system")}</Badge>}
                   {canWrite && !role.isSystem && (
-                    <Button variant="ghost" size="sm" onClick={e => { e.stopPropagation(); deleteRole(role.id); }} className="text-red-500 hover:text-red-400">
+                    <Button variant="ghost" size="sm" onClick={e => { e.stopPropagation(); deleteRole(role.id); }} aria-label={t("users.roleEditor.deleteRole")} className="text-red-500 hover:text-red-400">
                       <Trash2 className="h-4 w-4" />
                     </Button>
                   )}
                 </div>
               </div>
-              <CardDescription>{role.description || "No description"}</CardDescription>
+              <CardDescription>{role.description || t("users.roleEditor.noDescription")}</CardDescription>
             </CardHeader>
             <CardContent>
               <div className="flex flex-wrap gap-1">
                 {(role.permissions || []).slice(0, 6).map(p => <Badge key={p} variant="secondary" className="text-xs">{p}</Badge>)}
-                {(role.permissions || []).length > 6 && <Badge variant="secondary" className="text-xs">+{role.permissions.length - 6} more</Badge>}
+                {(role.permissions || []).length > 6 && <Badge variant="secondary" className="text-xs">{t("users.roleEditor.more", { count: formatNumber(role.permissions.length - 6) })}</Badge>}
               </div>
             </CardContent>
           </Card>
@@ -588,20 +595,20 @@ function RolesTab({ roles, refresh }: { roles: Role[]; refresh: () => void }) {
           {editRole && (
             <>
               <SheetHeader>
-                <SheetTitle className="flex items-center gap-2"><Pencil className="h-4 w-4" /> Edit Role: {editRole.name}</SheetTitle>
+                <SheetTitle className="flex items-center gap-2"><Pencil className="h-4 w-4" /> {t("users.roleEditor.editTitle", { name: editRole.name })}</SheetTitle>
               </SheetHeader>
               <div className="mt-6 space-y-4">
-                <div className="grid gap-2"><Label>Name</Label><Input value={editName} onChange={e => setEditName(e.target.value)} /></div>
-                <div className="grid gap-2"><Label>Description</Label><Input value={editDesc} onChange={e => setEditDesc(e.target.value)} /></div>
+                <div className="grid gap-2"><Label>{t("common.name")}</Label><Input value={editName} onChange={e => setEditName(e.target.value)} /></div>
+                <div className="grid gap-2"><Label>{t("common.description")}</Label><Input value={editDesc} onChange={e => setEditDesc(e.target.value)} /></div>
                 <div className="grid gap-2">
-                  <Label>Permissions ({editPerms.length})</Label>
+                  <Label>{t("users.roleEditor.permissionsCount", { count: formatNumber(editPerms.length) })}</Label>
                   <PermissionPicker selected={editPerms} onChange={setEditPerms} />
                 </div>
-                <Button onClick={updateRole} className="w-full">Save Changes</Button>
+                <Button onClick={updateRole} className="w-full">{t("users.roleEditor.saveChanges")}</Button>
 
                 {roleUsers.length > 0 && (
                   <div>
-                    <h3 className="text-sm font-medium mb-2">Users with this role ({roleUsers.length})</h3>
+                    <h3 className="text-sm font-medium mb-2">{t("users.roleEditor.usersWithRole", { count: formatNumber(roleUsers.length) })}</h3>
                     <div className="space-y-1">
                       {roleUsers.map(u => (
                         <div key={u.id} className="flex items-center gap-2 text-sm bg-secondary rounded px-3 py-1.5">

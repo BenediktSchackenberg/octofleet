@@ -65,7 +65,7 @@ Password: Octofleet2026!
 
 ## Permissions
 
-The permissions a custom role can hold - the role editor (*Users -> Roles*) offers exactly these, the same list as `GET /api/v1/permissions/all`; each is checked by at least one route.
+The permissions a custom role can hold - the role editor (*Users -> Roles*) offers exactly these, the same list as `GET /api/v1/permissions/all`; each is checked by at least one route. The editor shows each permission's label and, on hover, its description from the locales (`rolePermissions.<resource>.<action>` in `frontend/src/locales/{en,de,es}.json`); a new permission needs both there as well.
 
 | Permission | Allows |
 |------------|--------|

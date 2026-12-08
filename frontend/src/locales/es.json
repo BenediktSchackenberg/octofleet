@@ -776,7 +776,25 @@
     "requireChange": "Exigir cambio en el próximo inicio de sesión",
     "globalRoles": "Roles globales",
     "scopedRoles": "Roles con ámbito",
-    "global": "Global"
+    "global": "Global",
+    "roleEditor": {
+      "roleCreated": "Rol creado",
+      "roleUpdated": "Rol actualizado",
+      "roleDeleted": "Rol eliminado",
+      "deleteConfirm": "¿Eliminar este rol?",
+      "deleteRole": "Eliminar rol",
+      "countOne": "{count} rol",
+      "count": "{count} roles",
+      "createRole": "Crear rol",
+      "permissions": "Permisos",
+      "permissionsCount": "Permisos ({count})",
+      "system": "Sistema",
+      "noDescription": "Sin descripción",
+      "more": "+{count} más",
+      "editTitle": "Editar rol: {name}",
+      "saveChanges": "Guardar cambios",
+      "usersWithRole": "Usuarios con este rol ({count})"
+    }
   },
   "apiKeys": {
     "title": "Claves API",
@@ -6239,5 +6257,185 @@
     "roles": "Roles",
     "apiKeys": "Claves de API",
     "audit": "Auditoría"
+  },
+  "rolePermissions": {
+    "nodes": {
+      "read": {
+        "label": "Leer",
+        "description": "Ver los nodos y sus datos"
+      },
+      "write": {
+        "label": "Escribir",
+        "description": "Modificar nodos (nombre, etiquetas, configuración del agente)"
+      },
+      "delete": {
+        "label": "Eliminar",
+        "description": "Quitar nodos, desinstalar el agente"
+      },
+      "reboot": {
+        "label": "Reiniciar",
+        "description": "Reiniciar nodos"
+      }
+    },
+    "inventory": {
+      "read": {
+        "label": "Inventario",
+        "description": "Vistas de inventario de toda la flota"
+      }
+    },
+    "hardware": {
+      "read": {
+        "label": "Hardware",
+        "description": "Vistas de hardware de toda la flota"
+      }
+    },
+    "vulnerabilities": {
+      "read": {
+        "label": "Vulnerabilidades",
+        "description": "Vistas de vulnerabilidades de toda la flota"
+      }
+    },
+    "groups": {
+      "read": {
+        "label": "Leer",
+        "description": "Ver grupos y etiquetas"
+      },
+      "write": {
+        "label": "Escribir",
+        "description": "Modificar grupos y etiquetas"
+      }
+    },
+    "jobs": {
+      "read": {
+        "label": "Leer",
+        "description": "Ver trabajos"
+      },
+      "create": {
+        "label": "Crear",
+        "description": "Crear trabajos"
+      },
+      "execute": {
+        "label": "Ejecutar",
+        "description": "Ejecutar trabajos (aprobar, reintentar)"
+      },
+      "cancel": {
+        "label": "Cancelar",
+        "description": "Cancelar trabajos"
+      }
+    },
+    "packages": {
+      "read": {
+        "label": "Leer",
+        "description": "Ver el catálogo de paquetes y el repositorio"
+      },
+      "write": {
+        "label": "Escribir",
+        "description": "Modificar el catálogo de paquetes y el repositorio"
+      },
+      "deploy": {
+        "label": "Desplegar",
+        "description": "Desplegar paquetes"
+      }
+    },
+    "deployments": {
+      "read": {
+        "label": "Leer",
+        "description": "Ver despliegues"
+      },
+      "write": {
+        "label": "Escribir",
+        "description": "Modificar despliegues"
+      }
+    },
+    "alerts": {
+      "read": {
+        "label": "Leer",
+        "description": "Ver alertas, reglas y canales de alerta, hallazgos"
+      },
+      "write": {
+        "label": "Escribir",
+        "description": "Modificar alertas, reglas y canales de alerta, hallazgos"
+      }
+    },
+    "eventlog": {
+      "read": {
+        "label": "Leer",
+        "description": "Ver registros de eventos y actividad de seguridad"
+      }
+    },
+    "compliance": {
+      "read": {
+        "label": "Leer",
+        "description": "Ver cumplimiento, líneas base, postura"
+      }
+    },
+    "reports": {
+      "read": {
+        "label": "Leer",
+        "description": "Ver informes"
+      },
+      "write": {
+        "label": "Escribir",
+        "description": "Crear y modificar informes"
+      }
+    },
+    "query": {
+      "execute": {
+        "label": "Ejecutar",
+        "description": "Usar el motor de consultas"
+      }
+    },
+    "terminal": {
+      "read": {
+        "label": "Leer",
+        "description": "Ver sesiones de shell y pantalla remotas"
+      },
+      "write": {
+        "label": "Escribir",
+        "description": "Iniciar y usar sesiones de shell y pantalla remotas"
+      }
+    },
+    "settings": {
+      "read": {
+        "label": "Leer",
+        "description": "Ver configuración, aprovisionamiento, incorporación, perfiles de monitorización"
+      },
+      "write": {
+        "label": "Escribir",
+        "description": "Modificar configuración, aprovisionamiento, incorporación, perfiles de monitorización"
+      }
+    },
+    "users": {
+      "read": {
+        "label": "Leer",
+        "description": "Ver usuarios y sus roles"
+      },
+      "write": {
+        "label": "Escribir",
+        "description": "Modificar usuarios y sus roles"
+      }
+    },
+    "roles": {
+      "write": {
+        "label": "Escribir",
+        "description": "Crear, modificar y eliminar roles personalizados"
+      }
+    },
+    "api-keys": {
+      "read": {
+        "label": "Leer",
+        "description": "Ver claves de API personales"
+      },
+      "write": {
+        "label": "Escribir",
+        "description": "Crear y revocar claves de API personales"
+      }
+    },
+    "audit": {
+      "read": {
+        "label": "Leer",
+        "description": "Ver el registro de auditoría"
+      }
+    }
   }
 }
