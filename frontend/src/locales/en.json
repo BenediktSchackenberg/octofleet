@@ -2499,7 +2499,7 @@
       "repoNames": "Packages",
       "repoNamesPlaceholder": "e.g. htop tree",
       "repoNamesHelp": "Package names as the package manager knows them, separated by spaces or commas - at most {max}.",
-      "repoInvalid": "Not a plain package name: {names}. Allowed are letters, digits and . + _ : @ -, not at the start: -.",
+      "repoInvalid": "Not a plain package name: {names}. Use letters, digits and . + _ : @ -, but no - at the start.",
       "repoTooMany": "At most {max} packages per job.",
       "repoAllowDependents": "Also remove packages that depend on them",
       "repoAllowDependentsHelp": "Off: a removal that would take other packages with it fails and lists them.",
