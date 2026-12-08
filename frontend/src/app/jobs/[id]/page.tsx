@@ -138,14 +138,25 @@ function toJob(data: Record<string, any>): JobDetail {
   };
 }
 
-/** The command in a readable form: a command line or script as text, a package as name and version,
- *  anything else as its fields */
+/** The command in a readable form: a command line or script as text, a software library package as name
+ *  and version, repository packages as action, names and whether dependent packages may go too, anything
+ *  else as its fields */
 function CommandView({ type, data }: { type: string; data: unknown }) {
   const { t } = useI18n();
   const d = (data && typeof data === "object" ? data : {}) as Record<string, unknown>;
   const text = Array.isArray(d.command) ? d.command.join(" ") : typeof d.command === "string" ? d.command
     : typeof d.script === "string" ? d.script : null;
   if (text) return <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded-md bg-muted/40 p-3 font-mono text-xs">{text}</pre>;
+  if (d.source === "repository" && (type === "install_package" || type === "update_package" || type === "uninstall_package")) {
+    const names = Array.isArray(d.packageNames) ? d.packageNames.map(String) : [];
+    return <FactGroup title={t("jobDetail.repository")} items={[
+      [t("jobDetail.packageAction"), t(`jobDetail.packageActions.${type}`)],
+      [t("jobDetail.packageNames"), <span key="names" className="font-mono" data-testid="job-package-names">{names.join(" ")}</span>],
+      ...(type === "uninstall_package"
+        ? [[t("jobDetail.dependents"), d.allowDependents === true ? t("jobDetail.dependentsRemoved") : t("jobDetail.dependentsKept")] as [string, string]]
+        : []),
+    ]} />;
+  }
   if (type === "install_package" || type === "uninstall_package") {
     return <FactGroup title={t("jobDetail.package")} items={[
       [t("jobsPage.create.package"), String(d.packageName ?? d.packageId ?? "")],

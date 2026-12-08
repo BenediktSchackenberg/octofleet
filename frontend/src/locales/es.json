@@ -2454,7 +2454,7 @@
       "title": "Crear un trabajo nuevo",
       "jobType": "Tipo de trabajo",
       "typeRun": "Ejecutar un comando",
-      "typeInstall": "Instalar un paquete",
+      "typeInstall": "Instalar desde la biblioteca de software (Windows)",
       "name": "Nombre (opcional)",
       "namePlaceholderInstall": "p. ej. instalación de 7-Zip",
       "namePlaceholderRun": "p. ej. comprobación de Windows Update",
@@ -2485,7 +2485,30 @@
       "defaultInstallName": "Instalar {package} {time}",
       "hint": "Se ejecuta una vez en cada nodo del destino; el resultado de cada nodo aparece en la página del trabajo.",
       "allWarning": "Este trabajo se ejecuta en los {count} nodos a la vez: Windows y Linux, servidores incluidos. Revise el comando antes.",
-      "allConfirm": "Ejecutarlo en los {count} nodos"
+      "allConfirm": "Ejecutarlo en los {count} nodos",
+      "typeRepository": "Paquete del repositorio (Linux)",
+      "namePlaceholderRepository": "p. ej. instalar htop",
+      "libraryHelp": "Instaladores de Windows de la biblioteca de software. Un nodo Linux del destino falla con una nota - use allí un paquete del repositorio.",
+      "repoAction": "Acción",
+      "repoActions": {
+        "install_package": "Instalar",
+        "update_package": "Actualizar",
+        "uninstall_package": "Quitar"
+      },
+      "repoHelp": "Se ejecuta en los nodos Linux con el gestor de paquetes del nodo (apt, dnf, yum o pacman). Un nodo Windows del destino falla con una nota.",
+      "repoNames": "Paquetes",
+      "repoNamesPlaceholder": "p. ej. htop tree",
+      "repoNamesHelp": "Nombres de paquete como los conoce el gestor de paquetes, separados por espacios o comas - como máximo {max}.",
+      "repoInvalid": "No es un nombre de paquete simple: {names}. Se permiten letras, dígitos y . + _ : @ -, sin - al principio.",
+      "repoTooMany": "Como máximo {max} paquetes por trabajo.",
+      "repoAllowDependents": "Quitar también los paquetes que dependen de ellos",
+      "repoAllowDependentsHelp": "Desactivado: una eliminación que se llevaría otros paquetes falla y los enumera.",
+      "repoAllowDependentsWarning": "Los paquetes que necesitan estos también se quitan. Lo que necesita el agente (curl, jq, bash, systemd, el gestor de paquetes) nunca se quita.",
+      "defaultRepoName": {
+        "install_package": "Instalar {packages} {time}",
+        "update_package": "Actualizar {packages} {time}",
+        "uninstall_package": "Quitar {packages} {time}"
+      }
     },
     "detail": {
       "cancel": "Cancelar trabajo",
@@ -2519,6 +2542,7 @@
       "script": "Script",
       "install_package": "Instalar un paquete",
       "uninstall_package": "Desinstalar un paquete",
+      "update_package": "Actualizar un paquete",
       "inventory": "Recopilar inventario",
       "patch_scan": "Buscar actualizaciones",
       "patch_install": "Instalar actualizaciones",
@@ -2665,7 +2689,18 @@
         "error": "Error",
         "debug": "Depuración"
       }
-    }
+    },
+    "repository": "Paquetes del repositorio",
+    "packageAction": "Acción",
+    "packageActions": {
+      "install_package": "Instalar",
+      "update_package": "Actualizar",
+      "uninstall_package": "Quitar"
+    },
+    "packageNames": "Paquetes",
+    "dependents": "Paquetes dependientes",
+    "dependentsRemoved": "También se quitan",
+    "dependentsKept": "No se quitan - la eliminación falla si se los llevaría"
   },
   "fleetUpdates": {
     "title": "Actualizaciones de la flota",

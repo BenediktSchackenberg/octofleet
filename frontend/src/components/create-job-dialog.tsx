@@ -10,9 +10,10 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Label } from "@/components/ui/label";
 import { SearchSelect, groupOptions, type SearchOption } from "@/components/search-select";
 
-/** "New job": a command or a package installation for a node, a group or all nodes. Opened with a node
- *  (?target= from the node page) it starts with that node. A job for all nodes shows a warning with the
- *  number of nodes and is created only after it is confirmed. `onCreated` gets the new job's ID. */
+/** "New job": a command, a software library installation (Windows) or repository packages to install,
+ *  update or remove (Linux) for a node, a group or all nodes. Opened with a node (?target= from the node
+ *  page) it starts with that node. A job for all nodes shows a warning with the number of nodes and is
+ *  created only after it is confirmed. `onCreated` gets the new job's ID. */
 
 interface Choice { id: string; name: string }
 interface PickedNode { id: string; node_id: string; hostname: string | null; os_name: string | null }
@@ -31,12 +32,29 @@ const PICK_PAUSE_MS = 250;
 
 const field = "mt-1 h-9 w-full rounded-md border border-input bg-background px-3 text-sm";
 
+type JobKind = "run" | "install_package" | "repository";
+type RepositoryAction = "install_package" | "update_package" | "uninstall_package";
+const REPOSITORY_ACTIONS: RepositoryAction[] = ["install_package", "update_package", "uninstall_package"];
+// The Linux agent's rule for a package name (valid_package_name; the server checks the same):
+// letters, digits and . + _ : @ -, not starting with "-", at most 200 characters; at most 50 per job
+const PACKAGE_NAME = /^[A-Za-z0-9.+_:@][A-Za-z0-9.+_:@-]{0,199}$/;
+const MAX_PACKAGE_NAMES = 50;
+
+/** The names typed, split at spaces and commas, each once; the ones that are not plain package names */
+export function parsePackageNames(text: string): { names: string[]; invalid: string[] } {
+  const names = [...new Set(text.split(/[\s,]+/).filter(Boolean))];
+  return { names, invalid: names.filter((n) => !PACKAGE_NAME.test(n)) };
+}
+
 export function CreateJobDialog({ onClose, onCreated, initialNode }: {
   onClose: () => void; onCreated: (jobId: string) => void; initialNode?: string;
 }) {
   const { t } = useI18n();
   const [name, setName] = useState("");
-  const [jobType, setJobType] = useState<"run" | "install_package">("run");
+  const [jobType, setJobType] = useState<JobKind>("run");
+  const [repoAction, setRepoAction] = useState<RepositoryAction>("install_package");
+  const [repoNames, setRepoNames] = useState("");
+  const [allowDependents, setAllowDependents] = useState(false);
   // A single node by default: "all nodes" is a deliberate choice, confirmed below
   const [targetType, setTargetType] = useState("device");
   const [allConfirmed, setAllConfirmed] = useState(false);
@@ -114,9 +132,14 @@ export function CreateJobDialog({ onClose, onCreated, initialNode }: {
   const loadingVersions = !!packageId && loaded?.packageId !== packageId;
 
   const selectedPackage = packages.find((p) => p.id === packageId);
+  const repo = parsePackageNames(repoNames);
+  const repoProblem = repo.invalid.length > 0
+    ? t("jobsPage.create.repoInvalid", { names: repo.invalid.slice(0, 5).join(", ") })
+    : repo.names.length > MAX_PACKAGE_NAMES ? t("jobsPage.create.repoTooMany", { max: MAX_PACKAGE_NAMES }) : null;
   // the pickers are not form fields: what is still to choose keeps the button disabled
   const missing = ((targetType === "device" || targetType === "group") && !targetId)
-    || (jobType === "install_package" && (!packageId || !versionId));
+    || (jobType === "install_package" && (!packageId || !versionId))
+    || (jobType === "repository" && (repo.names.length === 0 || repoProblem !== null));
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -128,13 +151,20 @@ export function CreateJobDialog({ onClose, onCreated, initialNode }: {
         // one command line, as typed: the agents run a string in a shell (Windows: PowerShell, Linux: bash -c).
         // Split at spaces it became an argument list, and the Windows agent started its first word as a program.
         ? { command, timeout: 300 }
-        : { packageId, versionId, packageName: selectedPackage?.displayName || selectedPackage?.name, version: version?.version };
+        : jobType === "repository"
+          ? { source: "repository", packageNames: repo.names,
+              ...(repoAction === "uninstall_package" ? { allowDependents } : {}) }
+          : { packageId, versionId, packageName: selectedPackage?.displayName || selectedPackage?.name, version: version?.version };
+      const time = formatDateTime(new Date());
+      const shown = repo.names.slice(0, 3).join(", ") + (repo.names.length > 3 ? ", …" : "");
       const body: Record<string, unknown> = {
         name: name || (jobType === "install_package"
-          ? t("jobsPage.create.defaultInstallName", { package: selectedPackage?.name || "?", time: formatDateTime(new Date()) })
-          : t("jobsPage.create.defaultName", { time: formatDateTime(new Date()) })),
+          ? t("jobsPage.create.defaultInstallName", { package: selectedPackage?.name || "?", time })
+          : jobType === "repository"
+            ? t(`jobsPage.create.defaultRepoName.${repoAction}`, { packages: shown, time })
+            : t("jobsPage.create.defaultName", { time })),
         targetType,
-        commandType: jobType,
+        commandType: jobType === "repository" ? repoAction : jobType,
         commandData,
       };
       // The target the backend reads: targetId (node or group UUID)
@@ -158,15 +188,17 @@ export function CreateJobDialog({ onClose, onCreated, initialNode }: {
         <form onSubmit={submit} className="space-y-4">
           <div>
             <Label htmlFor="job-type">{t("jobsPage.create.jobType")}</Label>
-            <select id="job-type" value={jobType} onChange={(e) => setJobType(e.target.value as "run" | "install_package")} className={field}>
+            <select id="job-type" value={jobType} onChange={(e) => setJobType(e.target.value as JobKind)} className={field}>
               <option value="run">{t("jobsPage.create.typeRun")}</option>
               <option value="install_package">{t("jobsPage.create.typeInstall")}</option>
+              <option value="repository">{t("jobsPage.create.typeRepository")}</option>
             </select>
           </div>
           <div>
             <Label htmlFor="job-name">{t("jobsPage.create.name")}</Label>
             <input id="job-name" name="name" type="text" value={name} onChange={(e) => setName(e.target.value)} className={field}
-              placeholder={jobType === "install_package" ? t("jobsPage.create.namePlaceholderInstall") : t("jobsPage.create.namePlaceholderRun")} />
+              placeholder={jobType === "install_package" ? t("jobsPage.create.namePlaceholderInstall")
+                : jobType === "repository" ? t("jobsPage.create.namePlaceholderRepository") : t("jobsPage.create.namePlaceholderRun")} />
           </div>
           <div>
             <Label htmlFor="job-target">{t("jobsPage.create.target")}</Label>
@@ -215,8 +247,48 @@ export function CreateJobDialog({ onClose, onCreated, initialNode }: {
                 aria-describedby="job-command-help" />
               <p id="job-command-help" className="mt-1 text-xs text-muted-foreground">{t("jobsPage.create.commandHelp")}</p>
             </div>
+          ) : jobType === "repository" ? (
+            <>
+              <div>
+                <Label htmlFor="job-package-action">{t("jobsPage.create.repoAction")}</Label>
+                <select id="job-package-action" value={repoAction} onChange={(e) => setRepoAction(e.target.value as RepositoryAction)}
+                  className={field} aria-describedby="job-repository-help">
+                  {REPOSITORY_ACTIONS.map((a) => (<option key={a} value={a}>{t(`jobsPage.create.repoActions.${a}`)}</option>))}
+                </select>
+                <p id="job-repository-help" className="mt-1 text-xs text-muted-foreground">{t("jobsPage.create.repoHelp")}</p>
+              </div>
+              <div>
+                <Label htmlFor="job-package-names">{t("jobsPage.create.repoNames")}</Label>
+                <input id="job-package-names" name="packageNames" type="text" value={repoNames} onChange={(e) => setRepoNames(e.target.value)}
+                  placeholder={t("jobsPage.create.repoNamesPlaceholder")} className={`${field} font-mono`} autoComplete="off" spellCheck={false}
+                  aria-invalid={repoProblem !== null} aria-describedby="job-package-names-help" />
+                {repoProblem ? (
+                  <p id="job-package-names-help" role="alert" className="mt-1 text-xs text-red-600 dark:text-red-400">{repoProblem}</p>
+                ) : (
+                  <p id="job-package-names-help" className="mt-1 text-xs text-muted-foreground">{t("jobsPage.create.repoNamesHelp", { max: MAX_PACKAGE_NAMES })}</p>
+                )}
+              </div>
+              {repoAction === "uninstall_package" && (
+                <div>
+                  <label className="flex items-center gap-2 text-sm">
+                    <input type="checkbox" checked={allowDependents} onChange={(e) => setAllowDependents(e.target.checked)}
+                      aria-describedby="job-dependents-help" />
+                    {t("jobsPage.create.repoAllowDependents")}
+                  </label>
+                  {allowDependents ? (
+                    <p id="job-dependents-help" className="mt-1 flex items-start gap-2 text-xs text-amber-600 dark:text-amber-400">
+                      <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                      {t("jobsPage.create.repoAllowDependentsWarning")}
+                    </p>
+                  ) : (
+                    <p id="job-dependents-help" className="mt-1 text-xs text-muted-foreground">{t("jobsPage.create.repoAllowDependentsHelp")}</p>
+                  )}
+                </div>
+              )}
+            </>
           ) : (
             <>
+              <p className="text-xs text-muted-foreground">{t("jobsPage.create.libraryHelp")}</p>
               <div>
                 <Label>{t("jobsPage.create.package")}</Label>
                 <div className="mt-1" data-testid="job-package">

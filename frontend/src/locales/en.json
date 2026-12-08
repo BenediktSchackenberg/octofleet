@@ -2454,7 +2454,7 @@
       "title": "Create a new job",
       "jobType": "Job type",
       "typeRun": "Run a command",
-      "typeInstall": "Install a package",
+      "typeInstall": "Install from the software library (Windows)",
       "name": "Name (optional)",
       "namePlaceholderInstall": "e.g. 7-Zip installation",
       "namePlaceholderRun": "e.g. Windows Update check",
@@ -2485,7 +2485,30 @@
       "defaultInstallName": "Install {package} {time}",
       "hint": "Runs once on every node of the target; you see each node's result on the job's page.",
       "allWarning": "This job runs on all {count} nodes at once - Windows and Linux, servers included. Check the command first.",
-      "allConfirm": "Run it on all {count} nodes"
+      "allConfirm": "Run it on all {count} nodes",
+      "typeRepository": "Package from repository (Linux)",
+      "namePlaceholderRepository": "e.g. Install htop",
+      "libraryHelp": "Windows installers from the software library. A Linux node in the target fails with a note - use a package from the repository there.",
+      "repoAction": "Action",
+      "repoActions": {
+        "install_package": "Install",
+        "update_package": "Update",
+        "uninstall_package": "Remove"
+      },
+      "repoHelp": "Runs with the node's package manager (apt, dnf, yum or pacman) on Linux nodes. A Windows node in the target fails with a note.",
+      "repoNames": "Packages",
+      "repoNamesPlaceholder": "e.g. htop tree",
+      "repoNamesHelp": "Package names as the package manager knows them, separated by spaces or commas - at most {max}.",
+      "repoInvalid": "Not a plain package name: {names}. Allowed are letters, digits and . + _ : @ -, not at the start: -.",
+      "repoTooMany": "At most {max} packages per job.",
+      "repoAllowDependents": "Also remove packages that depend on them",
+      "repoAllowDependentsHelp": "Off: a removal that would take other packages with it fails and lists them.",
+      "repoAllowDependentsWarning": "Packages that need these ones are removed too. What the agent needs (curl, jq, bash, systemd, the package manager) is never removed.",
+      "defaultRepoName": {
+        "install_package": "Install {packages} {time}",
+        "update_package": "Update {packages} {time}",
+        "uninstall_package": "Remove {packages} {time}"
+      }
     },
     "detail": {
       "cancel": "Cancel job",
@@ -2519,6 +2542,7 @@
       "script": "Script",
       "install_package": "Install a package",
       "uninstall_package": "Uninstall a package",
+      "update_package": "Update a package",
       "inventory": "Collect inventory",
       "patch_scan": "Search for updates",
       "patch_install": "Install updates",
@@ -2665,7 +2689,18 @@
         "error": "Error",
         "debug": "Debug"
       }
-    }
+    },
+    "repository": "Repository packages",
+    "packageAction": "Action",
+    "packageActions": {
+      "install_package": "Install",
+      "update_package": "Update",
+      "uninstall_package": "Remove"
+    },
+    "packageNames": "Packages",
+    "dependents": "Dependent packages",
+    "dependentsRemoved": "Removed too",
+    "dependentsKept": "Not removed - the removal fails if it would take them"
   },
   "fleetUpdates": {
     "title": "Fleet updates",

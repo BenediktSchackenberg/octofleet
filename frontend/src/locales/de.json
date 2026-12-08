@@ -2454,7 +2454,7 @@
       "title": "Neuen Job erstellen",
       "jobType": "Job-Typ",
       "typeRun": "Befehl ausführen",
-      "typeInstall": "Paket installieren",
+      "typeInstall": "Aus der Softwarebibliothek installieren (Windows)",
       "name": "Name (optional)",
       "namePlaceholderInstall": "z. B. 7-Zip-Installation",
       "namePlaceholderRun": "z. B. Windows-Update-Prüfung",
@@ -2485,7 +2485,30 @@
       "defaultInstallName": "{package} installieren {time}",
       "hint": "Läuft einmal auf jedem Node des Ziels; das Ergebnis jedes Nodes steht auf der Seite des Jobs.",
       "allWarning": "Dieser Job läuft auf allen {count} Nodes gleichzeitig – Windows und Linux, auch auf Servern. Prüfen Sie den Befehl vorher.",
-      "allConfirm": "Auf allen {count} Nodes ausführen"
+      "allConfirm": "Auf allen {count} Nodes ausführen",
+      "typeRepository": "Paket aus dem Repository (Linux)",
+      "namePlaceholderRepository": "z. B. htop installieren",
+      "libraryHelp": "Windows-Installer aus der Softwarebibliothek. Ein Linux-Node im Ziel schlägt mit einem Hinweis fehl - verwenden Sie dort ein Paket aus dem Repository.",
+      "repoAction": "Aktion",
+      "repoActions": {
+        "install_package": "Installieren",
+        "update_package": "Aktualisieren",
+        "uninstall_package": "Entfernen"
+      },
+      "repoHelp": "Läuft auf Linux-Nodes mit dem Paketmanager des Nodes (apt, dnf, yum oder pacman). Ein Windows-Node im Ziel schlägt mit einem Hinweis fehl.",
+      "repoNames": "Pakete",
+      "repoNamesPlaceholder": "z. B. htop tree",
+      "repoNamesHelp": "Paketnamen, wie der Paketmanager sie kennt, getrennt durch Leerzeichen oder Kommas - höchstens {max}.",
+      "repoInvalid": "Kein einfacher Paketname: {names}. Erlaubt sind Buchstaben, Ziffern und . + _ : @ -, am Anfang kein -.",
+      "repoTooMany": "Höchstens {max} Pakete pro Job.",
+      "repoAllowDependents": "Auch Pakete entfernen, die davon abhängen",
+      "repoAllowDependentsHelp": "Aus: Eine Entfernung, die weitere Pakete mitnehmen würde, schlägt fehl und nennt sie.",
+      "repoAllowDependentsWarning": "Pakete, die diese brauchen, werden mitentfernt. Was der Agent braucht (curl, jq, bash, systemd, der Paketmanager), wird nie entfernt.",
+      "defaultRepoName": {
+        "install_package": "{packages} installieren {time}",
+        "update_package": "{packages} aktualisieren {time}",
+        "uninstall_package": "{packages} entfernen {time}"
+      }
     },
     "detail": {
       "cancel": "Job abbrechen",
@@ -2519,6 +2542,7 @@
       "script": "Skript",
       "install_package": "Paket installieren",
       "uninstall_package": "Paket deinstallieren",
+      "update_package": "Paket aktualisieren",
       "inventory": "Inventar erfassen",
       "patch_scan": "Nach Updates suchen",
       "patch_install": "Updates installieren",
@@ -2665,7 +2689,18 @@
         "error": "Fehler",
         "debug": "Debug"
       }
-    }
+    },
+    "repository": "Pakete aus dem Repository",
+    "packageAction": "Aktion",
+    "packageActions": {
+      "install_package": "Installieren",
+      "update_package": "Aktualisieren",
+      "uninstall_package": "Entfernen"
+    },
+    "packageNames": "Pakete",
+    "dependents": "Abhängige Pakete",
+    "dependentsRemoved": "Werden mitentfernt",
+    "dependentsKept": "Nicht entfernt - die Entfernung schlägt fehl, wenn sie sie mitnehmen würde"
   },
   "fleetUpdates": {
     "title": "Updates der Flotte",
