@@ -2340,6 +2340,345 @@ run_patch_install() {
     return "$rc"
 }
 
+# ----------------------------------------------------------------------------------------------------
+# Package jobs: install_package, update_package and uninstall_package with repository packages.
+# Payload: {"source": "repository", "packageNames": ["tree", "htop"], "allowDependents": false}.
+# One job runs one package-manager call for all its names (plus the checks around it), each call
+# through run_package_command (outside the service's sandbox) and within what is left of the job's
+# time limit. Software library installers (packageId/versionId) are Windows installers: refused.
+# ----------------------------------------------------------------------------------------------------
+
+# The most names one package job takes (the server allows no more either)
+PACKAGE_JOB_MAX_NAMES=50
+
+# Packages a removal job never removes, not even with "allowDependents": what the agent itself runs on
+# (bash, coreutils, curl - curl-minimal on RHEL 9 and derivatives -, jq, bc, grep, sed, awk, findutils,
+# procps, util-linux, systemd), the package managers (apt, dpkg, dnf, yum, rpm, pacman) and the C library.
+# A removal is refused when it names one of them (installed or not) or when its dry run lists one as a
+# package that depends on a named one (removing libcurl4 would take curl with it). Also refused: what the package manager itself marks - apt's Essential packages (the dry
+# run's "essential packages will be removed" warning; apt's Protected packages fail the dry run), dnf's
+# protected_packages (the dry run fails) and pacman's HoldPkg (pacman.conf).
+PACKAGE_JOB_REFUSED="bash coreutils curl curl-minimal jq bc grep sed gawk mawk findutils procps procps-ng util-linux systemd systemd-sysv apt dpkg dnf yum rpm pacman libc6 glibc"
+
+# package_job_names PAYLOAD: the payload's package names, one per line (each once). Fails with the
+# reason on stdout for another source than "repository", an empty or missing list, more than
+# PACKAGE_JOB_MAX_NAMES names, or any name that is not a plain package name - before anything runs.
+package_job_names() {
+    local payload="$1" source kind name
+    local -a names=() bad=()
+    source=$(jq -r 'if type == "object" then (.source // "" | tostring) else "" end' <<< "$payload" 2>/dev/null)
+    if [[ "$source" != repository ]]; then
+        echo "Refused: software library installers are Windows only. On Linux a package job installs, updates or removes repository packages: {\"source\": \"repository\", \"packageNames\": [...]}"
+        return 1
+    fi
+    kind=$(jq -r '.packageNames | if . == null then "empty"
+        elif type != "array" then "invalid"
+        elif length == 0 then "empty"
+        elif all(.[]; type == "string") then "ok" else "invalid" end' <<< "$payload" 2>/dev/null) || kind=invalid
+    case "$kind" in
+        empty) echo "Refused: no package names (packageNames needs at least one name)"; return 1 ;;
+        ok) ;;
+        *) echo "Refused: packageNames must be a list of package names"; return 1 ;;
+    esac
+    mapfile -t names < <(jq -r '.packageNames[]' <<< "$payload" | awk '!seen[$0]++')
+    if (( ${#names[@]} > PACKAGE_JOB_MAX_NAMES )); then
+        echo "Refused: ${#names[@]} package names, at most $PACKAGE_JOB_MAX_NAMES per job"
+        return 1
+    fi
+    for name in "${names[@]}"; do
+        valid_package_name "$name" || bad+=("$(printf '%q' "${name:0:80}")")
+    done
+    if (( ${#bad[@]} )); then
+        echo "Refused: not a plain package name: ${bad[*]} (nothing was run)"
+        return 1
+    fi
+    printf '%s\n' "${names[@]}"
+}
+
+# package_versions PM PACKAGE...: "name<TAB>version" of the installed ones of PACKAGE..., from the
+# package database (rpm through run_package_command, as in installed_packages)
+package_versions() {
+    local pm="$1"; shift
+    (( $# )) || return 0
+    case "$pm" in
+        apt)
+            timeout 60 dpkg-query -W -f='${Package}\t${Version}\t${Status}\n' "$@" 2>/dev/null \
+                | awk -F'\t' '$3 == "install ok installed" { print $1 "\t" $2 }'
+            ;;
+        dnf|yum)
+            run_package_command 120 rpm -q --qf '%{NAME}\t%{EPOCHNUM}:%{VERSION}-%{RELEASE}.%{ARCH}\n' "$@" 2>/dev/null \
+                | grep -v ' '
+            ;;
+        pacman)
+            timeout 60 pacman -Q "$@" 2>/dev/null | awk 'NF == 2 { print $1 "\t" $2 }'
+            ;;
+    esac
+    return 0
+}
+
+# package_job_left DEADLINE: the seconds left until DEADLINE ($SECONDS), at least 1
+package_job_left() {
+    local left=$(( $1 - SECONDS ))
+    (( left > 0 )) || left=1
+    echo "$left"
+}
+
+# package_job_dry_run PM PACKAGE...: what removing PACKAGE... would remove, as the package manager's
+# dry run says, one name per line; "ESSENTIAL<TAB>names" when apt would remove an Essential package.
+# Fails with the package manager's message when the dry run fails (dnf: protected packages, apt:
+# Protected packages or broken dependencies). Within LIMIT seconds.
+package_job_dry_run() {
+    local pm="$1" limit="$2" out rc=0; shift 2
+    case "$pm" in
+        apt)
+            out=$(run_package_command "$limit" apt-get -s -o DPkg::Lock::Timeout=60 remove "$@" 2>&1) || rc=$?
+            (( rc == 0 )) || { tail -n 15 <<< "$out"; return "$rc"; }
+            awk '$1 == "Remv" { sub(/:.*/, "", $2); print $2 }' <<< "$out"
+            # apt lists the Essential ones under its warning, indented, up to the next unindented line
+            awk '/essential packages will be removed/ { e = 1; next }
+                 e && /^This should NOT/ { next }
+                 e && /^  / { for (i = 1; i <= NF; i++) names = names (names ? " " : "") $i; next }
+                 e { e = 0 }
+                 END { if (names) print "ESSENTIAL\t" names }' <<< "$out"
+            ;;
+        dnf|yum)
+            # --assumeno: resolve and print the transaction, then abort (exit 1). No unused dependencies:
+            # like apt-get remove and pacman -R, a removal takes the named packages and what depends on them.
+            out=$(run_package_command "$limit" "$pm" remove --assumeno \
+                --setopt=clean_requirements_on_remove=False "$@" 2>&1) || rc=$?
+            if (( rc == 124 )) || ! grep -qE 'Operation aborted|Exiting on user command|Nothing to do' <<< "$out"; then
+                tail -n 15 <<< "$out"
+                return $(( rc ? rc : 1 ))
+            fi
+            # The table's rows under "Removing..." up to "Transaction Summary": the first column is the
+            # name; a long name stands alone and its row continues on the next line (starting with the arch)
+            awk '/^Removing/ { t = 1; next } /^Transaction Summary/ { t = 0 }
+                 t && /^ / && $1 !~ /^(x86_64|noarch|i686|i386|aarch64|ppc64le|s390x|armv7hl)$/ { print $1 }' <<< "$out"
+            ;;
+        pacman)
+            # -Rc: with the packages that depend on them (plain -R fails then) - to list them
+            out=$(run_package_command "$limit" pacman -Rc --print --print-format '%n' "$@" 2>&1) || rc=$?
+            (( rc == 0 )) || { tail -n 15 <<< "$out"; return "$rc"; }
+            grep -E '^[A-Za-z0-9.+_:@-]+$' <<< "$out"
+            ;;
+    esac
+}
+
+# pacman_hold_packages: pacman.conf's HoldPkg (pacman asks before removing them; refused here)
+pacman_hold_packages() {
+    awk -F= '/^[[:space:]]*HoldPkg[[:space:]]*=/ { print $2 }' "${PACMAN_CONF:-/etc/pacman.conf}" 2>/dev/null | tr -s ' \t' '\n' | grep -v '^$'
+}
+
+# package_base_name NAME: NAME without an architecture suffix (apt name:arch, rpm name.arch with a known
+# arch); anything else unchanged (python3.11 stays python3.11)
+package_base_name() {
+    local name="${1%%:*}"
+    if [[ "$name" =~ ^(.+)\.(x86_64|noarch|i686|i386|aarch64|ppc64le|s390x|armv7hl)$ ]]; then
+        name="${BASH_REMATCH[1]}"
+    fi
+    echo "$name"
+}
+
+# package_job_list NAME...: "a, b, c"
+package_job_list() {
+    local IFS=$'\n'
+    printf '%s' "$*" | paste -sd, - | sed 's/,/, /g'
+}
+
+# run_package_job ACTION PAYLOAD LIMIT: the install_package (ACTION install), update_package (update)
+# and uninstall_package (uninstall) jobs. LIMIT: the job's time limit in seconds, for all calls together.
+# install: the names not installed yet; update: the installed ones, to the newest version the package
+#   lists offer (apt: refreshed first) - a name that is not installed is reported, not installed;
+# uninstall: remove (not purge) the installed ones after a dry run: refused when it would remove more
+#   than the named packages (unless allowDependents), a package of PACKAGE_JOB_REFUSED, HoldPkg or one
+#   the package manager marks essential/protected.
+# Prints the package manager's output (the end) and then one line per name; exit 124 when the time limit
+# stopped a call.
+run_package_job() {
+    local action="$1" payload="$2" limit="$3" pm list name rc=0 out="" deadline=$(( SECONDS + $3 ))
+    local -a names=() present=() absent=()
+    local -A have=()
+    list=$(package_job_names "$payload") || { echo "$list"; return 1; }
+    mapfile -t names <<< "$list"
+    pm=$(package_manager) || { echo "No supported package manager (apt, dnf, yum, pacman)"; return 1; }
+    while IFS= read -r name; do [[ -n "$name" ]] && have[$name]=1; done < <(installed_packages "$pm" "${names[@]}")
+    for name in "${names[@]}"; do
+        if [[ -n "${have[$name]:-}" ]]; then present+=("$name"); else absent+=("$name"); fi
+    done
+    local -a apt_options=(-q -y -o DPkg::Lock::Timeout=120
+        -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
+
+    case "$action" in
+        install)
+            if (( ${#absent[@]} )); then
+                info Jobs "Installing packages ($pm): ${absent[*]}"
+                case "$pm" in
+                    apt)
+                        # current package lists first: a package added or updated since the last refresh
+                        # would otherwise not be found (404)
+                        out=$(run_package_command "$(package_job_left "$deadline")" apt-get -q update -o DPkg::Lock::Timeout=120 2>&1) \
+                            || out+=$'\n'"Refreshing the package lists failed; installing from the current ones"
+                        out+=$'\n'$(run_package_command "$(package_job_left "$deadline")" apt-get "${apt_options[@]}" install "${absent[@]}" 2>&1) || rc=$?
+                        ;;
+                    dnf|yum)
+                        out=$(run_package_command "$(package_job_left "$deadline")" "$pm" -y install "${absent[@]}" 2>&1) || rc=$?
+                        ;;
+                    pacman)
+                        # from the sync databases as they are (no -y: a fresh database with an old system is a
+                        # partial upgrade); --needed skips what is installed
+                        out=$(run_package_command "$(package_job_left "$deadline")" pacman -S --noconfirm --needed "${absent[@]}" 2>&1) || rc=$?
+                        ;;
+                esac
+                tail -n 40 <<< "$out"
+                have=()
+                while IFS= read -r name; do [[ -n "$name" ]] && have[$name]=1; done < <(installed_packages "$pm" "${absent[@]}")
+            fi
+            local -a done_now=() failed=()
+            for name in "${absent[@]}"; do
+                if [[ -n "${have[$name]:-}" ]]; then done_now+=("$name"); else failed+=("$name"); fi
+            done
+            (( ${#present[@]} )) && echo "Already installed: $(package_job_list "${present[@]}")"
+            (( ${#done_now[@]} )) && echo "Installed: $(package_job_list "${done_now[@]}")"
+            if (( ${#failed[@]} )); then
+                echo "Not installed: $(package_job_list "${failed[@]}")"
+                (( rc )) || rc=1
+            fi
+            ;;
+        update)
+            local -A before=() after=()
+            local line
+            if (( ${#present[@]} )); then
+                while IFS=$'\t' read -r name line; do [[ -n "$name" ]] && before[$name]+="${before[$name]:+, }$line"; done \
+                    < <(package_versions "$pm" "${present[@]}")
+                info Jobs "Updating packages ($pm): ${present[*]}"
+                case "$pm" in
+                    apt)
+                        out=$(run_package_command "$(package_job_left "$deadline")" apt-get -q update -o DPkg::Lock::Timeout=120 2>&1) \
+                            || out+=$'\n'"Refreshing the package lists failed; updating from the current ones"
+                        out+=$'\n'$(run_package_command "$(package_job_left "$deadline")" apt-get "${apt_options[@]}" install --only-upgrade "${present[@]}" 2>&1) || rc=$?
+                        ;;
+                    dnf|yum)
+                        out=$(run_package_command "$(package_job_left "$deadline")" "$pm" -y upgrade "${present[@]}" 2>&1) || rc=$?
+                        ;;
+                    pacman)
+                        # pacman -S NAMES without -y: the named packages to the version in the sync databases
+                        # as they are, from the last full upgrade (pacman -Syu, the patch install). Refreshing
+                        # them (-Sy) and upgrading single packages against an older rest of the system is a
+                        # partial upgrade, which Arch does not support (libraries out of step). So this brings
+                        # a package that is behind the local database up to it; newer versions come with the
+                        # patch install (pacman -Syu). --needed: a package that is current is not reinstalled.
+                        out=$(run_package_command "$(package_job_left "$deadline")" pacman -S --noconfirm --needed "${present[@]}" 2>&1) || rc=$?
+                        ;;
+                esac
+                tail -n 40 <<< "$out"
+                while IFS=$'\t' read -r name line; do [[ -n "$name" ]] && after[$name]+="${after[$name]:+, }$line"; done \
+                    < <(package_versions "$pm" "${present[@]}")
+                for name in "${present[@]}"; do
+                    if [[ -z "${after[$name]:-}" ]]; then
+                        echo "Not installed after the update: $name"; (( rc )) || rc=1
+                    elif [[ "${before[$name]:-}" != "${after[$name]}" ]]; then
+                        echo "Updated: $name ${before[$name]:-?} -> ${after[$name]}"
+                    else
+                        echo "Already up to date: $name ${after[$name]}"
+                    fi
+                done
+            fi
+            (( ${#absent[@]} )) && echo "Not installed, not updated: $(package_job_list "${absent[@]}")"
+            ;;
+        uninstall)
+            local allow never=" $PACKAGE_JOB_REFUSED " hold dry bare
+            local -a blocked=()
+            allow=$(jq -r 'if .allowDependents == true then "yes" else "no" end' <<< "$payload" 2>/dev/null)
+            if [[ "$pm" == pacman ]]; then
+                hold=$(pacman_hold_packages | tr '\n' ' ')
+                never+="$hold "
+            fi
+            # a refused name is refused whether it is installed or not, before any dry run
+            for name in "${names[@]}"; do
+                bare=$(package_base_name "$name")
+                [[ "$never" == *" $bare "* && " ${blocked[*]} " != *" $bare "* ]] && blocked+=("$bare")
+            done
+            if (( ${#blocked[@]} )); then
+                echo "Refused: $(package_job_list "${blocked[@]}") - the agent never removes these packages (the agent needs them, or the package manager holds or protects them) - nothing was removed"
+                return 1
+            fi
+            (( ${#absent[@]} )) && echo "Not installed: $(package_job_list "${absent[@]}")"
+            if (( ${#present[@]} == 0 )); then
+                echo "Nothing to remove"
+                return 0
+            fi
+            # the dry run: what this removal would take with it
+            local drc=0
+            dry=$(package_job_dry_run "$pm" "$(package_job_left "$deadline")" "${present[@]}") || drc=$?
+            if (( drc )); then
+                echo "$dry"
+                if (( drc == 124 )); then echo "Dry run stopped by the job time limit"; return 124; fi
+                echo "Refused: the package manager's dry run of the removal failed (protected or essential packages, or broken dependencies) - nothing was removed"
+                return 1
+            fi
+            local essential
+            essential=$(awk -F'\t' '$1 == "ESSENTIAL" { print $2 }' <<< "$dry")
+            if [[ -n "$essential" ]]; then
+                echo "Refused: apt marks these packages as essential: $essential - nothing was removed"
+                return 1
+            fi
+            local -a removes=() extra=()
+            local -A named=()
+            for name in "${present[@]}"; do named[$name]=1; named[$(package_base_name "$name")]=1; done
+            mapfile -t removes < <(grep -v $'^ESSENTIAL\t' <<< "$dry" | grep -v '^$' | awk '!seen[$0]++')
+            # a package that depends on a named one: refused the same way
+            for name in "${removes[@]}"; do
+                bare=$(package_base_name "$name")
+                [[ "$never" == *" $bare "* && " ${blocked[*]} " != *" $bare "* ]] && blocked+=("$bare")
+            done
+            for name in "${removes[@]}"; do
+                [[ -n "${named[$name]:-}" ]] || extra+=("$name")
+            done
+            if (( ${#blocked[@]} )); then
+                echo "Refused: this removal would also remove $(package_job_list "${blocked[@]}"), which the agent never removes (the agent needs them, or the package manager holds or protects them) - nothing was removed"
+                return 1
+            fi
+            if (( ${#extra[@]} )) && [[ "$allow" != yes ]]; then
+                echo "Refused: removing $(package_job_list "${present[@]}") would also remove ${#extra[@]} package(s) that depend on them: $(package_job_list "${extra[@]}") - nothing was removed. Allow removing dependent packages (allowDependents) to remove them too."
+                return 1
+            fi
+            info Jobs "Removing packages ($pm): ${present[*]}${extra[*]:+ (and dependents: ${extra[*]})}"
+            case "$pm" in
+                apt)
+                    out=$(run_package_command "$(package_job_left "$deadline")" apt-get "${apt_options[@]}" remove "${present[@]}" 2>&1) || rc=$?
+                    ;;
+                dnf|yum)
+                    out=$(run_package_command "$(package_job_left "$deadline")" "$pm" -y remove \
+                        --setopt=clean_requirements_on_remove=False "${present[@]}" 2>&1) || rc=$?
+                    ;;
+                pacman)
+                    # -R alone refuses to break a dependency; -Rc removes the dependents too
+                    local -a mode=(-R)
+                    (( ${#extra[@]} )) && mode=(-Rc)
+                    out=$(run_package_command "$(package_job_left "$deadline")" pacman "${mode[@]}" --noconfirm "${present[@]}" 2>&1) || rc=$?
+                    ;;
+            esac
+            tail -n 40 <<< "$out"
+            have=()
+            while IFS= read -r name; do [[ -n "$name" ]] && have[$name]=1; done < <(installed_packages "$pm" "${present[@]}")
+            local -a gone=() still=()
+            for name in "${present[@]}"; do
+                if [[ -n "${have[$name]:-}" ]]; then still+=("$name"); else gone+=("$name"); fi
+            done
+            (( ${#gone[@]} )) && echo "Removed: $(package_job_list "${gone[@]}")"
+            (( ${#extra[@]} )) && echo "Also removed (they depend on them): $(package_job_list "${extra[@]}")"
+            if (( ${#still[@]} )); then
+                echo "Still installed: $(package_job_list "${still[@]}")"
+                (( rc )) || rc=1
+            fi
+            ;;
+        *)
+            echo "Unknown package action: $action"; return 1
+            ;;
+    esac
+    return "$rc"
+}
+
 # schedule_system_reboot POLICY TIME: reboot after updates that need it. force: in one minute;
 # schedule: at TIME (ISO 8601 with offset; a past time means one minute); anything else: no reboot.
 # Under systemd a transient timer runs `systemctl reboot` (outside the service's sandbox, like
@@ -2481,8 +2820,8 @@ next_push_time() {
 
 # job_time_limit JOB PAYLOAD [DEFAULT]: a job's time limit in seconds - the payload's "timeout", else the
 # job's timeoutSeconds (the server sends the job's timeout_seconds, 300 when it has none), else DEFAULT
-# (300). Only whole numbers from 1 to 86400 count; anything else is skipped. run, script/shell and the
-# package installs of service_reconcile use it (patch jobs have their own defaults).
+# (300). Only whole numbers from 1 to 86400 count; anything else is skipped. run, script/shell, the package
+# jobs and the package installs of service_reconcile use it (patch jobs have their own defaults).
 job_time_limit() {
     local value
     for value in "$(jq -r 'if type == "object" then (.timeout // empty | tostring) else empty end' <<< "$2" 2>/dev/null)" \
@@ -2582,6 +2921,10 @@ execute_job() {
         service_reconcile)
             output=$(reconcile_service "$command_payload" "$timeout_seconds") || exit_code=$?
             ;;
+        install_package|update_package|uninstall_package)
+            # repository packages; the job's time limit bounds all package-manager calls together
+            output=$(run_package_job "${command_type%_package}" "$command_payload" "$timeout_seconds" 2>&1) || exit_code=$?
+            ;;
         reboot)
             output=$(run_reboot "$command_payload" 2>&1) || exit_code=$?
             ;;
@@ -2600,9 +2943,10 @@ execute_job() {
     
     local end_time=$(date +%s)
     local duration=$((end_time - start_time))
-    # run, script and shell: say that the job's time limit stopped the command
+    # run, script, shell and the package jobs: say that the job's time limit stopped the command
     case "$command_type" in
-        run|shell|script) output+=$(limit_note "$exit_code" "$duration" "$timeout_seconds") ;;
+        run|shell|script|install_package|update_package|uninstall_package)
+            output+=$(limit_note "$exit_code" "$duration" "$timeout_seconds") ;;
     esac
     
     # Report result
