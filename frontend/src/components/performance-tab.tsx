@@ -23,7 +23,7 @@ import {
   ComposedChart,
 } from "recharts";
 import { chartTooltip } from "@/lib/chart-theme";
-import { RefreshCw, Cpu, MemoryStick, HardDrive, Network, Wifi, WifiOff, Play, Pause, Trash2, BarChart3, ScrollText, Cog, Bot, Zap, Check, Copy } from "lucide-react";
+import { RefreshCw, Cpu, MemoryStick, HardDrive, Network, Wifi, WifiOff, Play, Pause, Trash2, BarChart3, ScrollText, Cog, Bot, Zap, Check, Copy, History } from "lucide-react";
 import { INLINE_ICON } from "@/components/ui/inline-icon";
 import { API_BASE } from '@/lib/api-config';
 import { formatDateTime, formatTime } from "@/lib/format";
@@ -145,6 +145,9 @@ export function PerformanceTab({ nodeId, highlight, overviewExtra, eventLog = tr
   
   const eventSourceRef = useRef<EventSource | null>(null);
   const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  // Whether the live stream should run (Live range, not paused): read by the reconnect timer, which
+  // would otherwise see the values of the render that opened the stream
+  const streamWantedRef = useRef(true);
   const logsEndRef = useRef<HTMLDivElement>(null);
 
   // Load historical data when timeRange changes
@@ -188,14 +191,27 @@ export function PerformanceTab({ nodeId, highlight, overviewExtra, eventLog = tr
     }
   };
 
+  // Close the live stream and any pending reconnect (history range or paused)
+  const disconnect = () => {
+    if (eventSourceRef.current) {
+      eventSourceRef.current.close();
+      eventSourceRef.current = null;
+    }
+    if (reconnectTimeoutRef.current) {
+      clearTimeout(reconnectTimeoutRef.current);
+      reconnectTimeoutRef.current = null;
+    }
+    setConnected(false);
+    setConnecting(false);
+    setError(null);
+  };
+
   useEffect(() => {
+    streamWantedRef.current = timeRange === 'live' && !paused;
     if (timeRange !== 'live') {
       loadHistoricalData(timeRange);
-      // Pause live stream when viewing historical
-      if (eventSourceRef.current) {
-        eventSourceRef.current.close();
-        setConnected(false);
-      }
+      // The history comes from the server's stored metrics: no live stream meanwhile
+      disconnect();
     } else {
       setHistoricalData([]);
       if (!paused) {
@@ -237,7 +253,7 @@ export function PerformanceTab({ nodeId, highlight, overviewExtra, eventLog = tr
       setReconnectCount(prev => prev + 1);
       
       reconnectTimeoutRef.current = setTimeout(() => {
-        if (!paused) {
+        if (streamWantedRef.current) {
           connect();
         }
       }, backoff);
@@ -302,7 +318,7 @@ export function PerformanceTab({ nodeId, highlight, overviewExtra, eventLog = tr
   };
 
   useEffect(() => {
-    connect();
+    if (streamWantedRef.current) connect();
     
     return () => {
       if (eventSourceRef.current) {
@@ -317,15 +333,37 @@ export function PerformanceTab({ nodeId, highlight, overviewExtra, eventLog = tr
   const togglePause = () => {
     if (paused) {
       setPaused(false);
-      connect();
+      streamWantedRef.current = timeRange === 'live';
+      if (timeRange === 'live') connect();
     } else {
       setPaused(true);
-      if (eventSourceRef.current) {
-        eventSourceRef.current.close();
-      }
-      setConnected(false);
+      streamWantedRef.current = false;
+      disconnect();
     }
   };
+
+  // The badge tells the state of this tab's data, not the node's (that is in the page header):
+  // Live / Connecting / Connection lost only while the Live range streams; History and Paused neutral
+  const neutralBadge = "bg-muted text-muted-foreground border-border";
+  const streamBadge = timeRange !== 'live'
+    ? { cls: neutralBadge, icon: <History className="h-3 w-3 mr-1" />, label: t("nodeTools.historyBadge"), state: "history" }
+    : paused
+      ? { cls: neutralBadge, icon: <Pause className="h-3 w-3 mr-1" />, label: t("nodeTools.pausedBadge"), state: "paused" }
+      : connected
+        ? { cls: "bg-green-500/10 text-green-500 border-green-500/30", icon: <Wifi className="h-3 w-3 mr-1" />, label: t("nodeTools.liveBadge"), state: "live" }
+        : connecting
+          ? { cls: "bg-yellow-500/10 text-yellow-500 border-yellow-500/30", icon: <RefreshCw className="h-3 w-3 mr-1 animate-spin" />, label: t("nodeTools.connecting"), state: "connecting" }
+          : { cls: "bg-red-500/10 text-red-500 border-red-500/30", icon: <WifiOff className="h-3 w-3 mr-1" />, label: t("nodeTools.disconnected"), state: "lost" };
+
+  // Time axis: a timestamp axis with horizontal labels; the label shortens with the range
+  const tickLabel = (ts: number) => timeRange === 'live'
+    ? formatTime(ts, { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    : timeRange === '24h'
+      ? formatTime(ts, { hour: '2-digit', minute: '2-digit' })
+      : formatDateTime(ts, { day: '2-digit', month: '2-digit', ...(timeRange === '7d' ? { hour: '2-digit', minute: '2-digit' } : {}) });
+  const tooltipLabel = (ts: number) => timeRange === 'live'
+    ? formatTime(ts, { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    : formatDateTime(ts, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
   const currentCpu = metrics?.cpu ?? 0;
   const currentMem = metrics?.memory ?? 0;
@@ -381,27 +419,21 @@ export function PerformanceTab({ nodeId, highlight, overviewExtra, eventLog = tr
       {/* Connection Status & Controls */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
-          {connected ? (
-            <Badge variant="outline" className="bg-green-500/10 text-green-500 border-green-500/30">
-              <Wifi className="h-3 w-3 mr-1" /> {t("nodeTools.liveBadge")}
-            </Badge>
-          ) : connecting ? (
-            <Badge variant="outline" className="bg-yellow-500/10 text-yellow-500 border-yellow-500/30">
-              <RefreshCw className="h-3 w-3 mr-1 animate-spin" /> {t("nodeTools.connecting")}
-            </Badge>
-          ) : (
-            <Badge variant="outline" className="bg-red-500/10 text-red-500 border-red-500/30">
-              <WifiOff className="h-3 w-3 mr-1" /> {t("common.offline")}
-            </Badge>
-          )}
-          {error && <span className="text-sm text-muted-foreground">{error}</span>}
+          <Badge variant="outline" className={streamBadge.cls} data-testid="perf-stream-badge" data-state={streamBadge.state}>
+            {streamBadge.icon} {streamBadge.label}
+          </Badge>
+          {error && timeRange === 'live' && !paused && <span className="text-sm text-muted-foreground">{error}</span>}
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={togglePause}>
+          <Button variant="outline" size="sm" onClick={togglePause} disabled={timeRange !== 'live'}
+            title={t(paused ? "nodeTools.resume" : "nodeTools.pause")} aria-label={t(paused ? "nodeTools.resume" : "nodeTools.pause")}>
             {paused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
           </Button>
-          <Button variant="outline" size="sm" onClick={connect} disabled={connecting}>
-            <RefreshCw className={`h-4 w-4 ${connecting ? 'animate-spin' : ''}`} />
+          {/* Refresh: reconnects the live stream, or reloads the chosen history range */}
+          <Button variant="outline" size="sm" title={t("common.refresh")} aria-label={t("common.refresh")}
+            onClick={() => (timeRange === 'live' ? (paused ? undefined : connect()) : loadHistoricalData(timeRange))}
+            disabled={timeRange === 'live' ? (connecting || paused) : loadingHistory}>
+            <RefreshCw className={`h-4 w-4 ${connecting || loadingHistory ? 'animate-spin' : ''}`} />
           </Button>
         </div>
       </div>
@@ -544,17 +576,20 @@ export function PerformanceTab({ nodeId, highlight, overviewExtra, eventLog = tr
                   <ResponsiveContainer width="100%" height="100%">
                     <ComposedChart data={timeRange === 'live' ? history : historicalData}>
                       <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-                      <XAxis 
-                        dataKey="time" 
-                        tick={{ fontSize: 10 }} 
-                        interval="preserveStartEnd"
-                        angle={timeRange !== 'live' ? -45 : 0}
-                        textAnchor={timeRange !== 'live' ? 'end' : 'middle'}
-                        height={timeRange !== 'live' ? 60 : 30}
+                      <XAxis
+                        dataKey="timestamp"
+                        type="number"
+                        scale="time"
+                        domain={['dataMin', 'dataMax']}
+                        tick={{ fontSize: 10 }}
+                        tickFormatter={tickLabel}
+                        minTickGap={48}
+                        height={30}
                       />
                       <YAxis domain={[0, 100]} tick={{ fontSize: 10 }} />
                       <Tooltip
                         {...chartTooltip}
+                        labelFormatter={(label) => tooltipLabel(Number(label))}
                         formatter={(value: number | undefined) => value !== undefined ? `${value.toFixed(1)}%` : ""}
                       />
                       <Area type="monotone" dataKey="cpu" name="CPU" stroke="#3b82f6" fill="#3b82f6" fillOpacity={0.3} isAnimationActive={false} />

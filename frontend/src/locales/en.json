@@ -1962,6 +1962,8 @@
   "nodeTools": {
     "startFailed": "The shell session could not be started.",
     "liveBadge": "Live",
+    "historyBadge": "History",
+    "pausedBadge": "Paused",
     "connected": "Connected",
     "connecting": "Connecting...",
     "disconnected": "Disconnected",
