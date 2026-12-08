@@ -438,11 +438,13 @@ async def submit_software(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_d
         # vulnerability cache.
         before = await vulnerability_cache.software_state(conn, uuid)
         await conn.execute("DELETE FROM software_current WHERE node_id = $1", uuid)
-        for prog in programs:
-            await conn.execute("""
-                INSERT INTO software_current (node_id, name, version, publisher, source_package, source_version, install_date, install_path, architecture, updated_at)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())
-            """, uuid, prog.get("name", "Unknown")[:500], prog.get("version", "")[:100] if prog.get("version") else None, prog.get("publisher", "")[:255] if prog.get("publisher") else None, (prog.get("sourcePackage") or None), (prog.get("sourceVersion") or None), install_date_from(prog.get("installDate")), prog.get("installLocation"), software_architecture(prog))
+        # One executemany (one pipelined round of messages) instead of one awaited statement per
+        # program: a push carries hundreds of them, and each round trip cost the event loop and the DB
+        await conn.executemany("""
+            INSERT INTO software_current (node_id, name, version, publisher, source_package, source_version, install_date, install_path, architecture, updated_at)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())
+        """, [(uuid, prog.get("name", "Unknown")[:500], prog.get("version", "")[:100] if prog.get("version") else None, prog.get("publisher", "")[:255] if prog.get("publisher") else None, (prog.get("sourcePackage") or None), (prog.get("sourceVersion") or None), install_date_from(prog.get("installDate")), prog.get("installLocation"), software_architecture(prog))
+              for prog in programs])
         await vulnerability_cache.mark_software_change(conn, uuid, before, await vulnerability_cache.software_state(conn, uuid))
     return {"status": "ok", "node_id": str(uuid), "type": "software", "count": len(programs)}
 
