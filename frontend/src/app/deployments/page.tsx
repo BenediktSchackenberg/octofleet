@@ -3,15 +3,16 @@ import { apiClient } from "@/lib/api-client";
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Plus, Rocket, CheckCircle, XCircle, Clock, Loader2, RefreshCw, Pause, Play, Database, Package, ChevronRight } from "lucide-react";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Section } from "@/components/ui/facts";
+import { Plus, Rocket, CheckCircle, XCircle, Clock, RefreshCw, Pause, Play, Database, Package, ChevronRight, Sparkles } from "lucide-react";
 import { CreateDeploymentDialog } from "@/components/create-deployment-dialog";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { StandardPage } from "@/components/ui/StandardPage";
-import { formatDate } from "@/lib/format";
+import { DEPLOYMENT_STATE_TEXT } from "@/components/deployment-state";
+import { useTabParam } from "@/hooks/useTabParam";
+import { formatDate, formatNumber } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
 import { useAuth } from "@/lib/auth-context";
 
@@ -34,16 +35,9 @@ interface Deployment {
   in_progress_count: number;
 }
 
-const statusColors: Record<string, string> = {
-  pending: "bg-muted/500",
-  active: "bg-blue-500",
-  paused: "bg-yellow-500",
-  completed: "bg-green-500",
-  cancelled: "bg-red-500",
-};
-
 const MODES = ["required", "available", "uninstall"];
 const STATUSES = ["pending", "active", "paused", "completed", "cancelled"];
+const TABS = ["all", ...STATUSES] as const;
 
 export default function DeploymentsPage() {
   const { t } = useI18n();
@@ -52,6 +46,8 @@ export default function DeploymentsPage() {
   const [deployments, setDeployments] = useState<Deployment[]>([]);
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
+  // the state is the filter: one tab per state with its count, kept in the URL
+  const [tab, setTab] = useTabParam<typeof TABS[number]>("all", TABS, "status");
 
   async function fetchDeployments() {
     try {
@@ -85,9 +81,9 @@ export default function DeploymentsPage() {
     const successPct = (d.success_count / total) * 100;
     const failedPct = (d.failed_count / total) * 100;
     const inProgressPct = (d.in_progress_count / total) * 100;
-    
+
     return (
-      <div className="w-32 h-2 bg-muted rounded-full overflow-hidden flex">
+      <div className="w-24 h-1.5 bg-muted rounded-full overflow-hidden flex">
         <div className="bg-green-500 h-full" style={{ width: `${successPct}%` }} />
         <div className="bg-blue-500 h-full" style={{ width: `${inProgressPct}%` }} />
         <div className="bg-red-500 h-full" style={{ width: `${failedPct}%` }} />
@@ -95,155 +91,71 @@ export default function DeploymentsPage() {
     );
   }
 
+  const statusLabel = (status: string) => (STATUSES.includes(status) ? t(`deploymentsPage.status.${status}`) : status);
+  const count = (status: string) => deployments.filter((d) => d.status === status).length;
+  const shown = tab === "all" ? deployments : deployments.filter((d) => d.status === tab);
+  // the nodes of all deployments, once: one line below the header (they were tiles)
+  const succeededNodes = deployments.reduce((sum, d) => sum + d.success_count, 0);
+  const failedNodes = deployments.reduce((sum, d) => sum + d.failed_count, 0);
+  const pendingNodes = deployments.reduce((sum, d) => sum + d.pending_count + d.in_progress_count, 0);
+
   return (
-    <StandardPage
-      title={t("deploymentsPage.title")}
-      description={t("deploymentsPage.description")}
-      icon={<Rocket className="h-6 w-6" />}
-      loading={loading}
-      actions={
-        <div className="flex gap-2">
-          <Button variant="outline" onClick={fetchDeployments}>
-            <RefreshCw className="h-4 w-4 mr-2" />
-            {t("common.refresh")}
-          </Button>
-          {canWrite && (
-            <Button onClick={() => setShowCreate(true)}>
-              <Plus className="h-4 w-4 mr-2" />
-              {t("deploymentsPage.newDeployment")}
-            </Button>
-          )}
-        </div>
-      }
-    >
-
-      {/* E5-13: Summary Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-5 gap-4 mb-6">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>{t("deploymentsPage.cards.total")}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <p className="text-2xl font-bold">{deployments.length}</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>{t("deploymentsPage.cards.active")}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <p className="text-2xl font-bold text-blue-500">
-              {deployments.filter(d => d.status === "active").length}
-            </p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>{t("deploymentsPage.cards.succeededNodes")}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <p className="text-2xl font-bold text-green-500">
-              {deployments.reduce((sum, d) => sum + d.success_count, 0)}
-            </p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>{t("deploymentsPage.cards.failed")}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <p className="text-2xl font-bold text-red-500">
-              {deployments.reduce((sum, d) => sum + d.failed_count, 0)}
-            </p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>{t("deploymentsPage.cards.pending")}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <p className="text-2xl font-bold text-muted-foreground">
-              {deployments.reduce((sum, d) => sum + d.pending_count + d.in_progress_count, 0)}
-            </p>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Special Deployments */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-        <Link href="/deployments/mssql">
-          <Card className="cursor-pointer hover:border-primary transition-colors">
-            <CardHeader className="pb-2">
-              <div className="flex items-center justify-between">
-                <Database className="h-8 w-8 text-blue-500" />
-                <ChevronRight className="h-5 w-5 text-muted-foreground" />
-              </div>
-            </CardHeader>
-            <CardContent>
-              <h3 className="font-semibold text-lg">SQL Server</h3>{/* i18n-ignore */}
-              <p className="text-sm text-muted-foreground">
-                Express, Developer, Standard, Enterprise{/* i18n-ignore */}
-              </p>
-              <div className="flex gap-1 mt-2">
-                <Badge variant="secondary">2019</Badge>
-                <Badge variant="secondary">2022</Badge>
-                <Badge variant="secondary">2025</Badge>
-              </div>
-            </CardContent>
-          </Card>
-        </Link>
-
-        <Card className="opacity-50 cursor-not-allowed">
-          <CardHeader className="pb-2">
-            <div className="flex items-center justify-between">
-              <Package className="h-8 w-8 text-orange-500" />
-              <Badge variant="outline">{t("deploymentsPage.special.soon")}</Badge>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <h3 className="font-semibold text-lg">{t("deploymentsPage.special.smartInstall")}</h3>
-            <p className="text-sm text-muted-foreground">
-              {t("deploymentsPage.special.smartInstallText")}
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card className="opacity-50 cursor-not-allowed">
-          <CardHeader className="pb-2">
-            <div className="flex items-center justify-between">
-              <Rocket className="h-8 w-8 text-purple-500" />
-              <Badge variant="outline">{t("deploymentsPage.special.soon")}</Badge>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <h3 className="font-semibold text-lg">{t("deploymentsPage.special.customScripts")}</h3>
-            <p className="text-sm text-muted-foreground">
-              {t("deploymentsPage.special.customScriptsText")}
-            </p>
-          </CardContent>
-        </Card>
-      </div>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("deploymentsPage.allTitle")}</CardTitle>
-          <CardDescription>{t("deploymentsPage.allCount", { count: deployments.length })}</CardDescription>
-        </CardHeader>
-        <CardContent>
-          {loading ? (
-            <div className="flex justify-center py-8">
-              <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-            </div>
-          ) : deployments.length === 0 ? (
-            <div className="text-center py-8 text-muted-foreground">
-              <Rocket className="h-12 w-12 mx-auto mb-4 opacity-50" />
-              <p>{t("deploymentsPage.empty")}</p>
+    <div className="p-6">
+      <div className="max-w-7xl">
+        <PageHeader
+          title={t("deploymentsPage.title")}
+          description={t("deploymentsPage.description")}
+          icon={Rocket}
+          actions={
+            <>
+              <Button size="sm" variant="outline" onClick={fetchDeployments}>
+                <RefreshCw aria-hidden="true" />{t("common.refresh")}
+              </Button>
               {canWrite && (
-                <Button className="mt-4" onClick={() => setShowCreate(true)}>
-                  {t("deploymentsPage.createFirst")}
+                <Button size="sm" onClick={() => setShowCreate(true)}>
+                  <Plus aria-hidden="true" />{t("deploymentsPage.newDeployment")}
                 </Button>
               )}
-            </div>
+            </>
+          }
+        />
+
+        {!loading && deployments.length > 0 && (
+          <p className="-mt-3 mb-5 text-sm text-muted-foreground" data-testid="deployment-node-facts">
+            {t("deploymentsPage.columns.nodes")}:{" "}
+            <span className="text-green-600 dark:text-green-500">{t("deploymentsPage.nodeFacts.succeeded", { count: formatNumber(succeededNodes) })}</span>
+            {" · "}
+            <span className={failedNodes > 0 ? "text-red-600 dark:text-red-500" : ""}>{t("deploymentsPage.nodeFacts.failed", { count: formatNumber(failedNodes) })}</span>
+            {" · "}
+            {t("deploymentsPage.nodeFacts.pending", { count: formatNumber(pendingNodes) })}
+          </p>
+        )}
+
+        <Tabs value={tab} onValueChange={setTab}>
+          <TabsList variant="line" aria-label={t("common.status")}
+            className="flex w-full flex-wrap justify-start gap-x-1 gap-y-0 border-b p-0 group-data-[orientation=horizontal]/tabs:h-auto [&>[data-slot=tabs-trigger]]:flex-none">
+            {TABS.map((s) => (
+              <TabsTrigger key={s} value={s}>
+                {s === "all" ? t("deploymentsPage.tabs.all") : statusLabel(s)}{" "}
+                <span className="text-muted-foreground">{s === "all" ? deployments.length : count(s)}</span>
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
+
+        <div className="mt-4">
+          {loading ? (
+            <p className="py-6 text-sm text-muted-foreground">{t("common.loading")}</p>
+          ) : shown.length === 0 ? (
+            // Empty is one line
+            <p className="border-t py-3 text-sm text-muted-foreground" data-testid="deployments-empty">
+              {tab === "all" ? t("deploymentsPage.empty") : t("deploymentsPage.emptyStatus", { status: statusLabel(tab) })}{" "}
+              {tab === "all" && canWrite && (
+                <button type="button" className="underline hover:text-foreground" onClick={() => setShowCreate(true)}>
+                  {t("deploymentsPage.createFirst")}
+                </button>
+              )}
+            </p>
           ) : (
             <Table>
               <TableHeader>
@@ -255,52 +167,50 @@ export default function DeploymentsPage() {
                   <TableHead>{t("deploymentsPage.columns.progress")}</TableHead>
                   <TableHead>{t("deploymentsPage.columns.nodes")}</TableHead>
                   <TableHead>{t("deploymentsPage.columns.created")}</TableHead>
-                  <TableHead></TableHead>
+                  <TableHead><span className="sr-only">{t("common.actions")}</span></TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {deployments.map((d) => (
+                {shown.map((d) => (
                   <TableRow key={d.id}>
-                    <TableCell>
-                      <Link href={`/deployments/${d.id}`} className="font-medium hover:text-primary hover:underline">
+                    <TableCell className="max-w-[320px]">
+                      <Link href={`/deployments/${d.id}`} className="block truncate font-medium hover:underline" title={d.name}>
                         {d.name}
                       </Link>
                     </TableCell>
                     <TableCell>
-                      {d.package_name} <span className="text-muted-foreground">v{d.package_version}</span>
+                      {d.package_name} <span className="font-mono text-muted-foreground">{d.package_version}</span>
                     </TableCell>
-                    <TableCell>
-                      <Badge variant="outline">{MODES.includes(d.mode) ? t(`deploymentsPage.mode.${d.mode}`) : d.mode}</Badge>
-                    </TableCell>
-                    <TableCell>
-                      <Badge className={statusColors[d.status]}>{STATUSES.includes(d.status) ? t(`deploymentsPage.status.${d.status}`) : d.status}</Badge>
-                    </TableCell>
+                    <TableCell>{MODES.includes(d.mode) ? t(`deploymentsPage.mode.${d.mode}`) : d.mode}</TableCell>
+                    <TableCell><span className={DEPLOYMENT_STATE_TEXT[d.status] ?? ""}>{statusLabel(d.status)}</span></TableCell>
                     <TableCell>
                       <div className="flex items-center gap-2">
                         {getProgressBar(d)}
-                        <span className="text-xs text-muted-foreground">
+                        <span className="text-xs tabular-nums text-muted-foreground">
                           {d.success_count}/{d.total_nodes}
                         </span>
                       </div>
                     </TableCell>
                     <TableCell>
-                      <div className="flex items-center gap-1 text-sm">
-                        <CheckCircle className="h-3 w-3 text-green-500" /> {d.success_count}
-                        <XCircle className="h-3 w-3 text-red-500 ml-2" /> {d.failed_count}
-                        <Clock className="h-3 w-3 text-muted-foreground ml-2" /> {d.pending_count}
+                      <div className="flex items-center gap-1 text-sm tabular-nums">
+                        <CheckCircle className="size-3.5 text-green-600 dark:text-green-500" aria-label={t("deploymentsPage.status.success")} /> {d.success_count}
+                        <XCircle className="ml-2 size-3.5 text-red-600 dark:text-red-500" aria-label={t("deploymentsPage.status.failed")} /> {d.failed_count}
+                        <Clock className="ml-2 size-3.5 text-muted-foreground" aria-label={t("deploymentsPage.status.pending")} /> {d.pending_count}
                       </div>
                     </TableCell>
-                    <TableCell className="text-muted-foreground text-sm">
+                    <TableCell className="text-muted-foreground">
                       {formatDate(d.created_at)}
                     </TableCell>
-                    <TableCell>
+                    <TableCell className="text-right">
                       {canWrite && (d.status === "active" || d.status === "paused") && (
                         <Button
-                          variant="ghost"
-                          size="sm"
+                          variant="outline"
+                          size="icon-sm"
                           onClick={() => toggleStatus(d.id, d.status)}
+                          title={d.status === "active" ? t("deploymentDetail.pause") : t("deploymentDetail.resume")}
+                          aria-label={d.status === "active" ? t("deploymentDetail.pause") : t("deploymentDetail.resume")}
                         >
-                          {d.status === "active" ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+                          {d.status === "active" ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
                         </Button>
                       )}
                     </TableCell>
@@ -309,14 +219,51 @@ export default function DeploymentsPage() {
               </TableBody>
             </Table>
           )}
-        </CardContent>
-      </Card>
+        </div>
 
-      <CreateDeploymentDialog 
-        open={showCreate} 
+        {/* Special deployments: SQL Server has its own page; the other two are planned and stay visible as such */}
+        <div className="mt-14">
+          <Section title={t("deploymentsPage.special.title")} icon={Sparkles} testId="special-deployments">
+            <div className="grid gap-x-10 gap-y-4 md:grid-cols-3">
+              <Link href="/deployments/mssql" className="group border-t pt-3" data-testid="special-mssql">
+                <div className="flex items-center gap-2 font-medium group-hover:underline">
+                  <Database className="size-4 text-muted-foreground" aria-hidden="true" />
+                  SQL Server{/* i18n-ignore */}
+                  <ChevronRight className="size-4 text-muted-foreground" aria-hidden="true" />
+                </div>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Express, Developer, Standard, Enterprise{/* i18n-ignore */}
+                </p>
+                <p className="mt-0.5 text-xs text-muted-foreground">2019 · 2022 · 2025{/* i18n-ignore: product versions */}</p>
+              </Link>
+
+              <div className="border-t pt-3" aria-disabled="true" data-testid="special-smart-install">
+                <div className="flex items-center gap-2 font-medium text-muted-foreground">
+                  <Package className="size-4" aria-hidden="true" />
+                  {t("deploymentsPage.special.smartInstall")}
+                  <span className="rounded-md border px-1.5 py-0.5 text-xs font-normal">{t("deploymentsPage.special.soon")}</span>
+                </div>
+                <p className="mt-1 text-sm text-muted-foreground">{t("deploymentsPage.special.smartInstallText")}</p>
+              </div>
+
+              <div className="border-t pt-3" aria-disabled="true" data-testid="special-custom-scripts">
+                <div className="flex items-center gap-2 font-medium text-muted-foreground">
+                  <Rocket className="size-4" aria-hidden="true" />
+                  {t("deploymentsPage.special.customScripts")}
+                  <span className="rounded-md border px-1.5 py-0.5 text-xs font-normal">{t("deploymentsPage.special.soon")}</span>
+                </div>
+                <p className="mt-1 text-sm text-muted-foreground">{t("deploymentsPage.special.customScriptsText")}</p>
+              </div>
+            </div>
+          </Section>
+        </div>
+      </div>
+
+      <CreateDeploymentDialog
+        open={showCreate}
         onOpenChange={setShowCreate}
         onCreated={fetchDeployments}
       />
-    </StandardPage>
+    </div>
   );
 }

@@ -2,16 +2,17 @@
 import { apiClient } from "@/lib/api-client";
 
 import { useState, useEffect } from "react";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Database, Server, HardDrive, Play, CheckCircle, XCircle, Clock, Loader2, RefreshCw, Plus, Link, Trash2 } from "lucide-react";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { Section } from "@/components/ui/facts";
+import { FormField } from "@/components/ui/form-field";
+import { useTabParam } from "@/hooks/useTabParam";
+import { ArrowLeft, Database, Server, Play, Loader2, RefreshCw, Plus, Link2, Trash2, Layers } from "lucide-react";
 import { useI18n } from "@/lib/i18n-context";
 import { useAuth } from "@/lib/auth-context";
 
@@ -78,14 +79,17 @@ interface AssignmentDetail {
   };
 }
 
+/** An instance's install state as coloured text: running green, waiting amber, in progress blue, failed red */
 const statusColors: Record<string, string> = {
-  running: "bg-green-500",
-  pending: "bg-yellow-500",
-  disk_prep: "bg-blue-500",
-  installing: "bg-blue-500",
-  not_installed: "bg-muted/500",
-  failed: "bg-red-500",
+  running: "text-green-600 dark:text-green-500",
+  pending: "text-amber-600 dark:text-amber-500",
+  disk_prep: "text-blue-600 dark:text-blue-400",
+  installing: "text-blue-600 dark:text-blue-400",
+  not_installed: "text-muted-foreground",
+  failed: "text-red-600 dark:text-red-500",
 };
+
+const TABS = ["assignments", "configs"] as const;
 
 export default function MssqlAssignmentsPage() {
   const { t } = useI18n();
@@ -99,6 +103,7 @@ export default function MssqlAssignmentsPage() {
   const [loading, setLoading] = useState(true);
   const [reconciling, setReconciling] = useState<string | null>(null);
   const [selectedAssignment, setSelectedAssignment] = useState<AssignmentDetail | null>(null);
+  const [tab, setTab] = useTabParam<typeof TABS[number]>("assignments", TABS);
 
   // New config form
   const [showNewConfig, setShowNewConfig] = useState(false);
@@ -216,64 +221,59 @@ export default function MssqlAssignmentsPage() {
     }
   };
 
+  const backLink = (
+    <Link href="/deployments" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+      <ArrowLeft className="h-4 w-4" aria-hidden="true" />{t("deploymentsPage.title")}
+    </Link>
+  );
+
   if (loading) {
-    return (
-      <div className="container mx-auto p-6">
-        <div className="flex items-center justify-center h-64">
-          <Loader2 className="h-8 w-8 animate-spin" />
-        </div>
-      </div>
-    );
+    return <div className="p-6 space-y-2">{backLink}<p className="text-sm text-muted-foreground">{t("common.loading")}</p></div>;
   }
 
   return (
-    <div className="container mx-auto p-6 space-y-6">
-<div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold flex items-center gap-2">
-            <Database className="h-8 w-8" />
-            {t("mssqlDeployments.title")}
-          </h1>
-          <p className="text-muted-foreground mt-1">
-            {t("mssqlDeployments.description")}
-          </p>
-        </div>
-        <Button variant="outline" onClick={fetchData}>
-          <RefreshCw className="h-4 w-4 mr-2" />
-          {t("common.refresh")}
-        </Button>
-      </div>
+    <div className="p-6">
+      <div className="max-w-7xl">
+        <div className="mb-2">{backLink}</div>
+        <PageHeader
+          title={t("mssqlDeployments.title")}
+          description={t("mssqlDeployments.description")}
+          icon={Database}
+          actions={
+            <Button size="sm" variant="outline" onClick={fetchData}>
+              <RefreshCw aria-hidden="true" />{t("common.refresh")}
+            </Button>
+          }
+        />
 
-      <Tabs defaultValue="assignments">
-        <TabsList>
-          <TabsTrigger value="assignments">{t("mssqlDeployments.tabAssignments")}</TabsTrigger>
-          <TabsTrigger value="configs">{t("mssqlDeployments.tabProfiles")}</TabsTrigger>
-        </TabsList>
+        <Tabs value={tab} onValueChange={setTab} className="gap-6">
+          <TabsList variant="line"
+            className="flex w-full flex-wrap justify-start gap-x-1 gap-y-0 border-b p-0 group-data-[orientation=horizontal]/tabs:h-auto [&>[data-slot=tabs-trigger]]:flex-none">
+            <TabsTrigger value="assignments">
+              <Link2 aria-hidden="true" />{t("mssqlDeployments.tabAssignments")} <span className="text-muted-foreground">{assignments.length}</span>
+            </TabsTrigger>
+            <TabsTrigger value="configs">
+              <Layers aria-hidden="true" />{t("mssqlDeployments.tabProfiles")} <span className="text-muted-foreground">{configs.length}</span>
+            </TabsTrigger>
+          </TabsList>
 
-        {/* Assignments Tab */}
-        <TabsContent value="assignments" className="space-y-4">
-          {canWrite && (
-            <div className="flex justify-end">
-              <Button onClick={() => setShowNewAssignment(true)}>
-                <Link className="h-4 w-4 mr-2" />
-                {t("mssqlDeployments.newAssignment")}
-              </Button>
+          {/* Assignments: which profile goes to which group */}
+          <TabsContent value="assignments" className="space-y-10">
+            <div className="flex items-center justify-between gap-4">
+              <p className="text-sm text-muted-foreground">{t("mssqlDeployments.newAssignmentText")}</p>
+              {canWrite && (
+                <Button size="sm" onClick={() => setShowNewAssignment(true)}>
+                  <Plus aria-hidden="true" />{t("mssqlDeployments.newAssignment")}
+                </Button>
+              )}
             </div>
-          )}
 
-          {/* New Assignment Form */}
-          {showNewAssignment && (
-            <Card>
-              <CardHeader>
-                <CardTitle>{t("mssqlDeployments.newAssignment")}</CardTitle>
-                <CardDescription>{t("mssqlDeployments.newAssignmentText")}</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="grid grid-cols-3 gap-4">
-                  <div className="space-y-2">
-                    <Label>{t("mssqlDeployments.profile")}</Label>
+            {showNewAssignment && (
+              <Section title={t("mssqlDeployments.newAssignment")} testId="mssql-assignment-form">
+                <div className="flex flex-wrap items-start gap-x-6 gap-y-4">
+                  <FormField label={t("mssqlDeployments.profile")} help={t("mssqlDeployments.help.profile")} className="w-72">
                     <Select value={newAssignment.configId} onValueChange={v => setNewAssignment({...newAssignment, configId: v})}>
-                      <SelectTrigger><SelectValue placeholder={t("mssqlDeployments.selectProfile")} /></SelectTrigger>
+                      <SelectTrigger className="w-full" aria-label={t("mssqlDeployments.profile")}><SelectValue placeholder={t("mssqlDeployments.selectProfile")} /></SelectTrigger>
                       <SelectContent>
                         {configs.map(c => (
                           <SelectItem key={c.id} value={c.id}>
@@ -282,11 +282,10 @@ export default function MssqlAssignmentsPage() {
                         ))}
                       </SelectContent>
                     </Select>
-                  </div>
-                  <div className="space-y-2">
-                    <Label>{t("mssqlDeployments.group")}</Label>
+                  </FormField>
+                  <FormField label={t("mssqlDeployments.group")} help={t("mssqlDeployments.help.group")} className="w-72">
                     <Select value={newAssignment.groupId} onValueChange={v => setNewAssignment({...newAssignment, groupId: v})}>
-                      <SelectTrigger><SelectValue placeholder={t("mssqlDeployments.selectGroup")} /></SelectTrigger>
+                      <SelectTrigger className="w-full" aria-label={t("mssqlDeployments.group")}><SelectValue placeholder={t("mssqlDeployments.selectGroup")} /></SelectTrigger>
                       <SelectContent>
                         {groups.map(g => (
                           <SelectItem key={g.id} value={g.id}>
@@ -295,195 +294,136 @@ export default function MssqlAssignmentsPage() {
                         ))}
                       </SelectContent>
                     </Select>
-                  </div>
-                  <div className="space-y-2">
-                    <Label>{t("mssqlDeployments.saPassword")}</Label>
-                    <Input 
-                      type="password" 
+                  </FormField>
+                  <FormField label={t("mssqlDeployments.saPassword")} htmlFor="mssql-sa-password" help={t("mssqlDeployments.help.saPassword")} className="w-64">
+                    <Input
+                      id="mssql-sa-password"
+                      type="password"
                       value={newAssignment.saPassword}
                       onChange={e => setNewAssignment({...newAssignment, saPassword: e.target.value})}
                       placeholder={t("mssqlDeployments.saPasswordPlaceholder")}
                     />
-                  </div>
+                  </FormField>
                 </div>
-                <div className="flex gap-2">
-                  <Button onClick={handleCreateAssignment}>{t("mssqlDeployments.assign")}</Button>
-                  <Button variant="outline" onClick={() => setShowNewAssignment(false)}>{t("common.cancel")}</Button>
+                <div className="mt-5 flex gap-2">
+                  <Button size="sm" onClick={handleCreateAssignment}>{t("mssqlDeployments.assign")}</Button>
+                  <Button size="sm" variant="outline" onClick={() => setShowNewAssignment(false)}>{t("common.cancel")}</Button>
                 </div>
-              </CardContent>
-            </Card>
-          )}
+              </Section>
+            )}
 
-          {/* Assignments List */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <Card>
-              <CardHeader>
-                <CardTitle>{t("mssqlDeployments.activeAssignments")}</CardTitle>
-                <CardDescription>{t("mssqlDeployments.assignmentCount", { count: assignments.length })}</CardDescription>
-              </CardHeader>
-              <CardContent>
-                {assignments.length === 0 ? (
-                  <p className="text-muted-foreground text-center py-8">
-                    {t("mssqlDeployments.noAssignments")}
-                  </p>
-                ) : (
-                  <div className="space-y-2">
+            <Section title={t("mssqlDeployments.activeAssignments")} icon={Link2}>
+              {assignments.length === 0 ? (
+                <p className="border-t py-3 text-sm text-muted-foreground">{t("mssqlDeployments.noAssignments")}</p>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>{t("mssqlDeployments.profile")}</TableHead>
+                      <TableHead>{t("mssqlDeployments.group")}</TableHead>
+                      <TableHead>{t("mssqlDeployments.columns.edition")}</TableHead>
+                      <TableHead className="text-right">{t("mssqlDeployments.summary.installed")}</TableHead>
+                      <TableHead className="text-right">{t("mssqlDeployments.summary.pending")}</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {/* a row opens the assignment below the list */}
                     {assignments.map(a => (
-                      <div 
-                        key={a.id}
-                        className={`p-3 border rounded cursor-pointer transition-colors ${
-                          selectedAssignment?.id === a.id ? "border-primary bg-primary/5" : "hover:border-primary/50"
-                        }`}
-                        onClick={() => loadAssignmentDetail(a.id)}
-                      >
-                        <div className="flex items-center justify-between">
-                          <div>
-                            <p className="font-medium">{a.configName}</p>
-                            <p className="text-sm text-muted-foreground">
-                              → {a.groupName} ({t("mssqlDeployments.servers", { count: a.memberCount })})
-                            </p>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <Badge variant="secondary">{a.edition} {a.version}</Badge>
-                            <div className="text-xs">
-                              <span className="text-green-500">{a.installedCount}✓</span>
-                              {a.pendingCount > 0 && <span className="text-yellow-500 ml-1">{a.pendingCount}⏳</span>}
-                            </div>
-                          </div>
-                        </div>
-                      </div>
+                      <TableRow key={a.id} className={`cursor-pointer ${selectedAssignment?.id === a.id ? "bg-muted" : ""}`}
+                        data-state={selectedAssignment?.id === a.id ? "selected" : undefined}
+                        onClick={() => loadAssignmentDetail(a.id)}>
+                        <TableCell className="font-medium">{a.configName}</TableCell>
+                        <TableCell>{a.groupName} <span className="text-muted-foreground">({t("mssqlDeployments.servers", { count: a.memberCount })})</span></TableCell>
+                        <TableCell className="capitalize">{a.edition} {a.version}</TableCell>
+                        <TableCell className={`text-right tabular-nums ${a.installedCount > 0 ? "text-green-600 dark:text-green-500" : ""}`}>{a.installedCount}</TableCell>
+                        <TableCell className={`text-right tabular-nums ${a.pendingCount > 0 ? "text-amber-600 dark:text-amber-500" : "text-muted-foreground"}`}>{a.pendingCount}</TableCell>
+                      </TableRow>
                     ))}
-                  </div>
-                )}
-              </CardContent>
-            </Card>
+                  </TableBody>
+                </Table>
+              )}
+            </Section>
 
-            {/* Assignment Detail */}
-            <Card>
-              <CardHeader>
-                <CardTitle>
-                  {selectedAssignment ? selectedAssignment.configName : t("mssqlDeployments.details")}
-                </CardTitle>
-                <CardDescription>
-                  {selectedAssignment ? t("mssqlDeployments.groupName", { name: selectedAssignment.groupName }) : t("mssqlDeployments.selectAssignment")}
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                {selectedAssignment ? (
-                  <div className="space-y-4">
-                    {/* Summary */}
-                    <div className="grid grid-cols-4 gap-2 text-center">
-                      <div className="p-2 bg-muted rounded">
-                        <p className="text-2xl font-bold">{selectedAssignment.summary.total}</p>
-                        <p className="text-xs text-muted-foreground">{t("mssqlDeployments.summary.total")}</p>
-                      </div>
-                      <div className="p-2 bg-green-500/10 rounded">
-                        <p className="text-2xl font-bold text-green-500">{selectedAssignment.summary.installed}</p>
-                        <p className="text-xs text-muted-foreground">{t("mssqlDeployments.summary.installed")}</p>
-                      </div>
-                      <div className="p-2 bg-yellow-500/10 rounded">
-                        <p className="text-2xl font-bold text-yellow-500">{selectedAssignment.summary.pending}</p>
-                        <p className="text-xs text-muted-foreground">{t("mssqlDeployments.summary.pending")}</p>
-                      </div>
-                      <div className="p-2 bg-muted/500/10 rounded">
-                        <p className="text-2xl font-bold text-muted-foreground">{selectedAssignment.summary.notInstalled}</p>
-                        <p className="text-xs text-muted-foreground">{t("mssqlDeployments.summary.missing")}</p>
-                      </div>
-                    </div>
-
-                    {/* Node List */}
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>{t("mssqlDeployments.columns.server")}</TableHead>
-                          <TableHead>{t("common.online")}</TableHead>
-                          <TableHead>{t("common.status")}</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {selectedAssignment.nodes.map(n => (
-                          <TableRow key={n.nodeId}>
-                            <TableCell className="font-mono">{n.hostname}</TableCell>
-                            <TableCell>
-                              {n.isOnline ? (
-                                <Badge className="bg-green-500">{t("common.online")}</Badge>
-                              ) : (
-                                <Badge variant="secondary">{t("common.offline")}</Badge>
-                              )}
-                            </TableCell>
-                            <TableCell>
-                              <Badge className={statusColors[n.installStatus] || "bg-muted/500"}>
-                                {statusLabel(n.installStatus)}
-                              </Badge>
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-
-                    {/* Actions */}
-                    {canWrite && <div className="flex gap-2">
-                      <Button 
-                        onClick={() => handleReconcile(selectedAssignment.id)}
-                        disabled={reconciling === selectedAssignment.id}
-                      >
-                        {reconciling === selectedAssignment.id ? (
-                          <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                        ) : (
-                          <Play className="h-4 w-4 mr-2" />
-                        )}
-                        {t("mssqlDeployments.reconcile")}
-                      </Button>
-                      <Button 
-                        variant="destructive" 
-                        size="icon"
-                        onClick={() => handleDeleteAssignment(selectedAssignment.id)}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                    </div>}
-                  </div>
-                ) : (
-                  <p className="text-muted-foreground text-center py-8">
-                    {t("mssqlDeployments.selectAssignmentLeft")}
+            <Section title={selectedAssignment ? selectedAssignment.configName : t("mssqlDeployments.details")} icon={Server}
+              action={selectedAssignment && canWrite ? (
+                <div className="flex gap-2">
+                  <Button size="sm" variant="outline"
+                    onClick={() => handleReconcile(selectedAssignment.id)}
+                    disabled={reconciling === selectedAssignment.id}
+                  >
+                    {reconciling === selectedAssignment.id ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Play aria-hidden="true" />}
+                    {t("mssqlDeployments.reconcile")}
+                  </Button>
+                  <Button size="sm" variant="outline" className="text-red-600 dark:text-red-500"
+                    onClick={() => handleDeleteAssignment(selectedAssignment.id)}
+                  >
+                    <Trash2 aria-hidden="true" />{t("common.delete")}
+                  </Button>
+                </div>
+              ) : undefined}>
+              {selectedAssignment ? (
+                <div className="space-y-3">
+                  <p className="text-sm text-muted-foreground">
+                    {t("mssqlDeployments.groupName", { name: selectedAssignment.groupName })}
+                    {" · "}{t("mssqlDeployments.summary.total")} {selectedAssignment.summary.total}
+                    {" · "}<span className={selectedAssignment.summary.installed > 0 ? "text-green-600 dark:text-green-500" : ""}>{t("mssqlDeployments.summary.installed")} {selectedAssignment.summary.installed}</span>
+                    {" · "}<span className={selectedAssignment.summary.pending > 0 ? "text-amber-600 dark:text-amber-500" : ""}>{t("mssqlDeployments.summary.pending")} {selectedAssignment.summary.pending}</span>
+                    {" · "}{t("mssqlDeployments.summary.missing")} {selectedAssignment.summary.notInstalled}
                   </p>
-                )}
-              </CardContent>
-            </Card>
-          </div>
-        </TabsContent>
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>{t("mssqlDeployments.columns.server")}</TableHead>
+                        <TableHead>{t("common.online")}</TableHead>
+                        <TableHead>{t("common.status")}</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {selectedAssignment.nodes.map(n => (
+                        <TableRow key={n.nodeId}>
+                          <TableCell className="font-mono">{n.hostname}</TableCell>
+                          <TableCell className={n.isOnline ? "text-green-600 dark:text-green-500" : "text-muted-foreground"}>
+                            {n.isOnline ? t("common.online") : t("common.offline")}
+                          </TableCell>
+                          <TableCell className={statusColors[n.installStatus] || "text-muted-foreground"}>
+                            {statusLabel(n.installStatus)}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground">{t("mssqlDeployments.selectAssignmentAbove")}</p>
+              )}
+            </Section>
+          </TabsContent>
 
-        {/* Configs Tab */}
-        <TabsContent value="configs" className="space-y-4">
-          {canWrite && (
-            <div className="flex justify-end">
-              <Button onClick={() => setShowNewConfig(true)}>
-                <Plus className="h-4 w-4 mr-2" />
-                {t("mssqlDeployments.newProfile")}
-              </Button>
+          {/* Profiles: how an instance is installed */}
+          <TabsContent value="configs" className="space-y-10">
+            <div className="flex items-center justify-between gap-4">
+              <p className="text-sm text-muted-foreground">{t("mssqlDeployments.profilesText")}</p>
+              {canWrite && (
+                <Button size="sm" onClick={() => setShowNewConfig(true)}>
+                  <Plus aria-hidden="true" />{t("mssqlDeployments.newProfile")}
+                </Button>
+              )}
             </div>
-          )}
 
-          {/* New Config Form */}
-          {showNewConfig && (
-            <Card>
-              <CardHeader>
-                <CardTitle>{t("mssqlDeployments.newProfileTitle")}</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-2">
-                    <Label>{t("common.name")}</Label>
-                    <Input 
+            {showNewConfig && (
+              <Section title={t("mssqlDeployments.newProfileTitle")} testId="mssql-profile-form">
+                <div className="flex flex-wrap items-start gap-x-6 gap-y-4">
+                  <FormField label={t("common.name")} htmlFor="mssql-profile-name" className="w-80">
+                    <Input
+                      id="mssql-profile-name"
                       value={newConfig.name}
                       onChange={e => setNewConfig({...newConfig, name: e.target.value})}
                       placeholder={t("mssqlDeployments.profileNamePlaceholder")}
                     />
-                  </div>
-                  <div className="space-y-2">
-                    <Label>{t("mssqlDeployments.columns.edition")}</Label>
+                  </FormField>
+                  <FormField label={t("mssqlDeployments.columns.edition")} help={t("mssqlDeployments.help.edition")} className="w-60">
                     <Select value={newConfig.edition} onValueChange={v => setNewConfig({...newConfig, edition: v})}>
-                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectTrigger className="w-full" aria-label={t("mssqlDeployments.columns.edition")}><SelectValue /></SelectTrigger>
                       <SelectContent>
                         {editions.map(e => (
                           <SelectItem key={e.id} value={e.id}>
@@ -492,72 +432,67 @@ export default function MssqlAssignmentsPage() {
                         ))}
                       </SelectContent>
                     </Select>
-                  </div>
-                  <div className="space-y-2">
-                    <Label>{t("mssqlDeployments.columns.version")}</Label>
+                  </FormField>
+                  <FormField label={t("mssqlDeployments.columns.version")} className="w-48">
                     <Select value={newConfig.version} onValueChange={v => setNewConfig({...newConfig, version: v})}>
-                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectTrigger className="w-full" aria-label={t("mssqlDeployments.columns.version")}><SelectValue /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value="2019">SQL Server 2019</SelectItem>{/* i18n-ignore */}
                         <SelectItem value="2022">SQL Server 2022</SelectItem>{/* i18n-ignore */}
                         <SelectItem value="2025">SQL Server 2025</SelectItem>{/* i18n-ignore */}
                       </SelectContent>
                     </Select>
-                  </div>
-                  <div className="space-y-2">
-                    <Label>{t("mssqlDeployments.columns.port")}</Label>
-                    <Input 
+                  </FormField>
+                  <FormField label={t("mssqlDeployments.columns.port")} htmlFor="mssql-port" help={t("mssqlDeployments.help.port")} className="w-32">
+                    <Input
+                      id="mssql-port"
                       type="number"
                       value={newConfig.port}
                       onChange={e => setNewConfig({...newConfig, port: parseInt(e.target.value)})}
                     />
-                  </div>
+                  </FormField>
                 </div>
-                <div className="flex gap-2">
-                  <Button onClick={handleCreateConfig}>{t("common.create")}</Button>
-                  <Button variant="outline" onClick={() => setShowNewConfig(false)}>{t("common.cancel")}</Button>
+                <p className="mt-4 text-xs text-muted-foreground">{t("mssqlDeployments.help.disks")}</p>
+                <div className="mt-5 flex gap-2">
+                  <Button size="sm" onClick={handleCreateConfig}>{t("common.create")}</Button>
+                  <Button size="sm" variant="outline" onClick={() => setShowNewConfig(false)}>{t("common.cancel")}</Button>
                 </div>
-              </CardContent>
-            </Card>
-          )}
+              </Section>
+            )}
 
-          {/* Configs List */}
-          <Card>
-            <CardHeader>
-              <CardTitle>{t("mssqlDeployments.profilesTitle")}</CardTitle>
-              <CardDescription>{t("mssqlDeployments.profileCount", { count: configs.length })}</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>{t("common.name")}</TableHead>
-                    <TableHead>{t("mssqlDeployments.columns.edition")}</TableHead>
-                    <TableHead>{t("mssqlDeployments.columns.version")}</TableHead>
-                    <TableHead>{t("mssqlDeployments.columns.port")}</TableHead>
-                    <TableHead>{t("mssqlDeployments.columns.disks")}</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {configs.map(c => (
-                    <TableRow key={c.id}>
-                      <TableCell className="font-medium">{c.name}</TableCell>
-                      <TableCell>
-                        <Badge variant="secondary" className="capitalize">{c.edition}</Badge>
-                      </TableCell>
-                      <TableCell>{c.version}</TableCell>
-                      <TableCell>{c.port}</TableCell>
-                      <TableCell className="text-xs text-muted-foreground">
-                        {c.diskConfigs?.map(d => `${d.driveLetter}:\\${d.folder}`).join(", ")}
-                      </TableCell>
+            <Section title={t("mssqlDeployments.profilesTitle")} icon={Layers}>
+              {configs.length === 0 ? (
+                <p className="border-t py-3 text-sm text-muted-foreground">{t("mssqlDeployments.noProfiles")}</p>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>{t("common.name")}</TableHead>
+                      <TableHead>{t("mssqlDeployments.columns.edition")}</TableHead>
+                      <TableHead>{t("mssqlDeployments.columns.version")}</TableHead>
+                      <TableHead className="text-right">{t("mssqlDeployments.columns.port")}</TableHead>
+                      <TableHead>{t("mssqlDeployments.columns.disks")}</TableHead>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
-        </TabsContent>
-      </Tabs>
+                  </TableHeader>
+                  <TableBody>
+                    {configs.map(c => (
+                      <TableRow key={c.id}>
+                        <TableCell className="font-medium">{c.name}</TableCell>
+                        <TableCell className="capitalize">{c.edition}</TableCell>
+                        <TableCell>{c.version}</TableCell>
+                        <TableCell className="text-right tabular-nums">{c.port}</TableCell>
+                        <TableCell className="font-mono text-xs text-muted-foreground">
+                          {c.diskConfigs?.map(d => `${d.driveLetter}:\\${d.folder}`).join(", ")}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </Section>
+          </TabsContent>
+        </Tabs>
+      </div>
     </div>
   );
 }
