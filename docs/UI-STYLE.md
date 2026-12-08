@@ -30,6 +30,7 @@ Borrowed, on purpose:
 | `Table` (`ui/table.tsx`) | Every list. Do not add boxes, large padding or own header styles around it. |
 | `INLINE_ICON`, `ColorDot` (`ui/inline-icon.tsx`) | An icon in running text; a coloured dot for a state (connected, link up). Inside a `Button` or `Badge` the icon goes in without a class. |
 | `OsIcon` (`ui/os-icon.tsx`) | The OS mark: the Windows logo in the text colour, the Linux penguin. |
+| `FormField` (`ui/form-field.tsx`) | A form field: the label above it, the field as wide as its value (a port short, a URL long), help as one muted line below; the main action as the primary button, *Cancel* as outline. Example: the SQL Server profile and assignment forms (`/deployments/mssql`). |
 
 Long lists inside a section (active connections, health history) are collapsed with `<details>` and show their count in the summary.
 

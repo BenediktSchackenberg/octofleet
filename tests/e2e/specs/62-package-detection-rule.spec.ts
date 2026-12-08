@@ -19,7 +19,8 @@ test('package page: a detection rule is saved and listed', async ({ page, reques
     await page.addInitScript(() => localStorage.setItem('locale', 'en'));
     await page.goto(`/packages/${pkg.id}`, { waitUntil: 'domcontentloaded' });
     await page.getByText('e2e-setup.msi').click();
-    await page.getByRole('button', { name: '+ Add rule' }).click();
+    // the version's "Add rule" (the dialog is modal: its own "Add rule" is the only one then)
+    await page.getByRole('button', { name: 'Add rule', exact: true }).click();
     await page.getByPlaceholder('{xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}').fill(code);
     await page.getByRole('button', { name: 'Add rule', exact: true }).click();
     await expect(page.getByText(code)).toBeVisible();

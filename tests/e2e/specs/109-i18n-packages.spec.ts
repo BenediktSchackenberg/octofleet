@@ -24,7 +24,7 @@ for (const locale of ['de', 'es'] as const) {
     await open(page, locale, '/packages');
     await expect(page.getByRole('heading', { level: 1, name: s.title, exact: true })).toBeVisible();
     await expect(page.getByText(s.description, { exact: true })).toBeVisible();
-    await expect(page.getByText(s.categories, { exact: true })).toBeVisible();
+    await expect(page.getByLabel(s.categories)).toBeVisible();  // the category filter in the filter row
     await expect(page.getByRole('button', { name: s.newPackage }).first()).toBeVisible();
     await expect(page.getByPlaceholder(s.search)).toBeVisible();
     // the English originals are gone
