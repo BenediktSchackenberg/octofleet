@@ -1559,43 +1559,63 @@ poll_jobs() {
 # E18: Service Reconciliation
 # ============================================================================
 
-detect_distro() {
-    if [[ -f /etc/debian_version ]]; then
-        echo "debian"
-    elif [[ -f /etc/redhat-release ]]; then
-        echo "rhel"
-    elif [[ -f /etc/arch-release ]]; then
-        echo "arch"
-    else
-        echo "unknown"
-    fi
+# The package names a service definition may list: letters, digits and . + - _ : @ (what apt, dnf and
+# pacman accept in a name), not starting with "-" (that would be an option), at most 200 characters.
+# Anything else - spaces, quotes, ; & $ / - is refused before any command runs.
+valid_package_name() {
+    [[ "$1" =~ ^[A-Za-z0-9.+_:@][A-Za-z0-9.+_:@-]{0,199}$ ]]
 }
 
-# install_package PACKAGE [LIMIT]: installs one package with the distribution's package manager; with
-# LIMIT (seconds) the package manager is stopped after that time (exit code 124, see limit_note).
+# installed_packages PM PACKAGE...: prints the installed ones of PACKAGE..., one per line (rpm: also as
+# name.arch), from one query of the package database - not the PATH (a binary is not a package).
+# dpkg-query and pacman -Q only read and work inside the service's sandbox. rpm -q goes through
+# run_package_command, like dnf_updates: under ProtectSystem=strict /var/lib/rpm is read-only, and
+# without its rpmdb.sqlite-wal/-shm files rpm cannot open the database ("cannot open Packages
+# database") - and still prints "package X is not installed" with the same exit code.
+# A package that could not be checked counts as not installed: installing an installed package
+# changes nothing.
+installed_packages() {
+    local pm="$1"; shift
+    (( $# )) || return 0
+    case "$pm" in
+        apt)
+            timeout 60 dpkg-query -W -f='${Package}\t${Status}\n' "$@" 2>/dev/null \
+                | awk -F'\t' '$2 == "install ok installed" { print $1 }'
+            ;;
+        dnf|yum)
+            run_package_command 120 rpm -q --qf '%{NAME}\n%{NAME}.%{ARCH}\n' "$@" 2>/dev/null \
+                | grep -v ' '
+            ;;
+        pacman)
+            timeout 60 pacman -Q "$@" 2>/dev/null | awk 'NF == 2 { print $1 }'
+            ;;
+    esac
+    return 0
+}
+
+# install_package PACKAGE [LIMIT]: installs one package with the package manager the patch jobs use
+# (package_manager: apt, dnf, yum or pacman), through run_package_command - outside the service's
+# sandbox, which cannot write /usr, /etc or /var/lib. Stopped after LIMIT seconds (default 3600) with
+# exit code 124 (see limit_note). A name that is not a plain package name is refused.
 install_package() {
-    local pkg="$1"
-    local distro=$(detect_distro)
-    local -a limit=()
-    [[ -n "${2:-}" ]] && limit=(timeout -k 10 "$2")
-    
-    info Remediation "Installing package: $pkg (distro: $distro)"
-    
-    case "$distro" in
-        debian)
-            # No debconf questions, keep changed config files, needrestart only lists (like patch jobs)
-            "${limit[@]}" env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get install -y -q -o DPkg::Lock::Timeout=120 \
+    local pkg="$1" limit="${2:-3600}" pm
+    valid_package_name "$pkg" || { echo "Refused: not a plain package name"; return 1; }
+    pm=$(package_manager) || { echo "No supported package manager (apt, dnf, yum, pacman)"; return 1; }
+
+    info Remediation "Installing package: $pkg ($pm)"
+
+    case "$pm" in
+        apt)
+            # No debconf questions, keep changed config files, needrestart only lists (like patch jobs;
+            # run_package_command sets DEBIAN_FRONTEND and NEEDRESTART_MODE)
+            run_package_command "$limit" apt-get install -y -q -o DPkg::Lock::Timeout=120 \
                 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "$pkg" 2>&1
             ;;
-        rhel)
-            "${limit[@]}" yum install -y "$pkg" 2>&1
+        dnf|yum)
+            run_package_command "$limit" "$pm" install -y "$pkg" 2>&1
             ;;
-        arch)
-            "${limit[@]}" pacman -S --noconfirm "$pkg" 2>&1
-            ;;
-        *)
-            echo "Unsupported distro for package installation"
-            return 1
+        pacman)
+            run_package_command "$limit" pacman -S --noconfirm --needed "$pkg" 2>&1
             ;;
     esac
 }
@@ -1620,21 +1640,33 @@ render_template() {
     echo "$result"
 }
 
+# check_service_health HEALTH_CHECK CONFIG_VALUES: prints "healthy" (exit 0), "unhealthy (...)" (exit 1)
+# or "unknown (...)" (exit 2: nothing was probed). tcp needs a port - without one there is nothing to
+# probe (no guess at port 80); http without a port asks port 80, HTTP's own. Every probe is bounded:
+# tcp 5 s (nc, or bash's /dev/tcp where nc is missing, as on minimal images), http 10 s.
 check_service_health() {
     local health_check="$1"
     local config_values="$2"
-    
-    local check_type=$(echo "$health_check" | jq -r '.type // "tcp"')
-    local port=$(echo "$health_check" | jq -r '.port // "80"')
-    local path=$(echo "$health_check" | jq -r '.path // "/"')
-    local expected=$(echo "$health_check" | jq -r '.expectedStatus // 200')
-    
+    local check_type port path expected
+
+    check_type=$(jq -r '.type // "tcp"' <<< "$health_check" 2>/dev/null)
+    port=$(jq -r '.port // empty | tostring' <<< "$health_check" 2>/dev/null)
+    path=$(jq -r '.path // "/"' <<< "$health_check" 2>/dev/null)
+    expected=$(jq -r '.expectedStatus // 200' <<< "$health_check" 2>/dev/null)
+
     # Render port if it's a template variable
-    port=$(render_template "$port" "$config_values")
-    
+    [[ -n "$port" ]] && port=$(render_template "$port" "$config_values")
+    if [[ -n "$port" ]] && { ! [[ "$port" =~ ^[0-9]{1,5}$ ]] || (( 10#$port < 1 || 10#$port > 65535 )); }; then
+        echo "unknown (invalid port in the health check: ${port:0:40})"
+        return 2
+    fi
+    [[ "$path" == /* ]] || path="/$path"
+
     case "$check_type" in
         http)
-            local status=$(curl -s -o /dev/null -w "%{http_code}" "http://localhost:${port}${path}" 2>/dev/null || echo "000")
+            local status
+            status=$(curl -s --max-time 10 -o /dev/null -w "%{http_code}" "http://localhost${port:+:$port}${path}" 2>/dev/null) || true
+            [[ -n "$status" ]] || status="000"
             if [[ "$status" == "$expected" ]]; then
                 echo "healthy"
                 return 0
@@ -1644,7 +1676,17 @@ check_service_health() {
             fi
             ;;
         tcp)
-            if nc -z localhost "$port" 2>/dev/null; then
+            if [[ -z "$port" ]]; then
+                echo "unknown (no port in the health check)"
+                return 2
+            fi
+            local rc=0
+            if command -v nc &>/dev/null; then
+                timeout 5 nc -z localhost "$port" &>/dev/null || rc=$?
+            else
+                timeout 5 bash -c 'exec 3<>"/dev/tcp/localhost/$1"' _ "$port" &>/dev/null || rc=$?
+            fi
+            if (( rc == 0 )); then
                 echo "healthy"
                 return 0
             else
@@ -1659,87 +1701,136 @@ check_service_health() {
     esac
 }
 
-# reconcile_service PAYLOAD [LIMIT]: LIMIT (seconds, the job's time limit) bounds each package install, so
-# the packages take at most packages x LIMIT; the server allows a run base x (2 x packages + 1) plus a
-# margin before it marks it failed (backend job_upkeep).
+# reconcile_fail MESSAGE: ends a reconcile_service run as failed - adds MESSAGE to its output (the
+# caller's "output"), prints that and reports the service (the caller's "service_id") failed with it
+reconcile_fail() {
+    output+="$1\n"
+    report_service_status "$service_id" "failed" "unhealthy" "${1:0:500}"
+    echo -e "$output"
+    return 1
+}
+
+# reconcile_service PAYLOAD [LIMIT]: LIMIT (seconds, the job's time limit) bounds each package install and
+# each post-config command, so the packages take at most packages x LIMIT; the server allows a run
+# base x (2 x packages + 1) plus a margin before it marks it failed (backend job_upkeep).
+# Packages install outside the service's sandbox (install_package). Config files and post-config
+# commands run inside it, as the agent's service: they can only write where the service may
+# (ReadWritePaths in octofleet-agent.service). Any step that fails ends the job as failed, with the
+# path or command and the error, and reports the service as failed.
 reconcile_service() {
     local payload="$1"
     local limit="${2:-}"
     local output=""
-    
+
     # Parse service definition
     local service_def=$(echo "$payload" | jq -r '.serviceDefinition')
     local role=$(echo "$payload" | jq -r '.role')
     local assignment_id=$(echo "$payload" | jq -r '.assignmentId')
-    
+
     local service_id=$(echo "$service_def" | jq -r '.serviceId')
     local service_name=$(echo "$service_def" | jq -r '.serviceName')
     local class_name=$(echo "$service_def" | jq -r '.className')
     local config_values=$(echo "$service_def" | jq -r '.configValues')
-    local required_packages=$(echo "$service_def" | jq -r '.requiredPackages')
     local config_template=$(echo "$service_def" | jq -r '.configTemplate')
     local health_check=$(echo "$service_def" | jq -r '.healthCheck')
     local desired_version=$(echo "$service_def" | jq -r '.desiredStateVersion')
-    
+
     output+="=== Reconciling Service: $service_name (role: $role) ===\n"
-    
+
     # Step 1: Install required packages
     output+="\n--- Step 1: Installing packages ---\n"
-    for pkg in $(echo "$required_packages" | jq -r '.[]' 2>/dev/null); do
-        if ! command -v "$pkg" &>/dev/null && ! dpkg -l "$pkg" 2>/dev/null | grep -q "^ii"; then
-            output+="Installing: $pkg\n"
-            local install_started=$SECONDS install_code=0
-            install_output=$(install_package "$pkg" "$limit" 2>&1) || install_code=$?
-            if (( install_code != 0 )); then
-                install_output+=$(limit_note "$install_code" $(( SECONDS - install_started )) "$limit")
-                output+="FAILED to install $pkg: $install_output\n"
-                report_service_status "$service_id" "failed" "unhealthy" "Package installation failed: $pkg"
-                echo -e "$output"
-                return 1
-            fi
-            output+="Installed: $pkg\n"
-        else
-            output+="Already installed: $pkg\n"
-        fi
+    # Each entry as compact JSON on one line: no word splitting or globbing, and a name with a
+    # newline cannot turn into two names. The allowed characters need no JSON escaping, so a valid
+    # entry is the name in quotes; anything else (escapes, numbers, objects) is refused as it is.
+    local list entry pkg pm installed=""
+    local -a entries=() packages=() refused=()
+    list=$(jq -c '.requiredPackages // [] | if type == "array" then .[] else error("not a list") end' \
+        <<< "$service_def" 2>/dev/null) || { reconcile_fail "Refused: requiredPackages is not a list of package names"; return 1; }
+    [[ -n "$list" ]] && mapfile -t entries <<< "$list"
+    for entry in "${entries[@]}"; do
+        pkg=""
+        [[ "$entry" == \"*\" ]] && pkg="${entry:1:${#entry}-2}"
+        if valid_package_name "$pkg"; then packages+=("$pkg"); else refused+=("${entry:0:100}"); fi
     done
-    
+    if (( ${#refused[@]} )); then
+        output+="Allowed in a package name: letters, digits and . + - _ : @, not starting with -; nothing was installed\n"
+        reconcile_fail "Refused package name: $(IFS=' '; echo "${refused[*]}")"
+        return 1
+    fi
+    if (( ${#packages[@]} )); then
+        pm=$(package_manager) || { reconcile_fail "No supported package manager (apt, dnf, yum, pacman)"; return 1; }
+        installed=$(installed_packages "$pm" "${packages[@]}")
+    fi
+    for pkg in "${packages[@]}"; do
+        if grep -Fxq -- "$pkg" <<< "$installed"; then
+            output+="Already installed: $pkg\n"
+            continue
+        fi
+        output+="Installing: $pkg\n"
+        local install_started=$SECONDS install_code=0 install_output
+        install_output=$(install_package "$pkg" "$limit" 2>&1) || install_code=$?
+        if (( install_code != 0 )); then
+            install_output+=$(limit_note "$install_code" $(( SECONDS - install_started )) "$limit")
+            output+="FAILED to install $pkg: $install_output\n"
+            report_service_status "$service_id" "failed" "unhealthy" "Package installation failed: $pkg"
+            echo -e "$output"
+            return 1
+        fi
+        output+="Installed: $pkg\n"
+    done
+
     # Step 2: Apply configuration (if template exists)
     if [[ "$config_template" != "null" && -n "$config_template" ]]; then
         output+="\n--- Step 2: Applying configuration ---\n"
-        
-        local files=$(echo "$config_template" | jq -r '.files // []')
-        for file_entry in $(echo "$files" | jq -c '.[]' 2>/dev/null); do
-            local file_path=$(echo "$file_entry" | jq -r '.path.linux // .path')
-            local file_content=$(echo "$file_entry" | jq -r '.content')
-            local file_mode=$(echo "$file_entry" | jq -r '.mode // "0644"')
-            
+
+        local -a files=() commands=()
+        local file_entry file_path file_content file_mode err
+        list=$(jq -c '.files // [] | .[]' <<< "$config_template" 2>/dev/null) || list=""
+        [[ -n "$list" ]] && mapfile -t files <<< "$list"
+        for file_entry in "${files[@]}"; do
+            file_path=$(jq -r '.path | if type == "object" then .linux else . end | strings' <<< "$file_entry" 2>/dev/null)
+            file_content=$(jq -r '.content // ""' <<< "$file_entry")
+            file_mode=$(jq -r '.mode // "0644"' <<< "$file_entry")
+
             # Render templates
             file_path=$(render_template "$file_path" "$config_values")
             file_content=$(render_template "$file_content" "$config_values")
-            
+
+            if [[ "$file_path" != /* ]]; then
+                reconcile_fail "Config file failed: path '${file_path:0:200}' is not an absolute path"
+                return 1
+            fi
             output+="Writing config: $file_path\n"
-            mkdir -p "$(dirname "$file_path")"
-            echo -e "$file_content" > "$file_path"
-            chmod "$file_mode" "$file_path"
+            if ! err=$(mkdir -p -- "$(dirname -- "$file_path")" 2>&1) \
+                || ! err=$( { printf '%s\n' "$file_content" > "$file_path"; } 2>&1 ) \
+                || ! err=$(chmod -- "$file_mode" "$file_path" 2>&1); then
+                reconcile_fail "Config file failed: $file_path: ${err:-error}"
+                return 1
+            fi
         done
-        
-        # Execute post-config commands
-        local commands=$(echo "$config_template" | jq -r '.commands.linux // []')
-        for cmd in $(echo "$commands" | jq -r '.[]' 2>/dev/null); do
+
+        # Execute post-config commands, each bounded by the job's time limit
+        list=$(jq -c '.commands.linux // [] | .[]' <<< "$config_template" 2>/dev/null) || list=""
+        [[ -n "$list" ]] && mapfile -t commands <<< "$list"
+        local cmd cmd_output cmd_code cmd_started
+        for cmd in "${commands[@]}"; do
+            cmd=$(jq -r 'tostring' <<< "$cmd")
             cmd=$(render_template "$cmd" "$config_values")
             output+="Running: $cmd\n"
-            cmd_output=$(bash -c "$cmd" 2>&1) || {
-                output+="Command failed: $cmd_output\n"
-                report_service_status "$service_id" "failed" "unhealthy" "Config command failed"
-                echo -e "$output"
+            cmd_started=$SECONDS cmd_code=0
+            cmd_output=$(timeout -k 10 "${limit:-300}" bash -c "$cmd" 2>&1) || cmd_code=$?
+            if (( cmd_code != 0 )); then
+                cmd_output+=$(limit_note "$cmd_code" $(( SECONDS - cmd_started )) "${limit:-300}")
+                output+="Command failed (exit $cmd_code): $cmd_output\n"
+                reconcile_fail "Config command failed (exit $cmd_code): $cmd"
                 return 1
-            }
+            fi
         done
     fi
-    
+
     # Step 3: Start/Enable service
     output+="\n--- Step 3: Starting service ---\n"
-    
+
     # For nginx specifically
     if [[ "$class_name" == "nginx"* ]]; then
         if ! systemctl is-active nginx &>/dev/null; then
@@ -1749,49 +1840,50 @@ reconcile_service() {
         systemctl enable nginx 2>&1 || true
         output+="nginx service enabled\n"
     fi
-    
+
     # Step 4: Health check
     output+="\n--- Step 4: Health check ---\n"
-    sleep 2  # Give service time to start
-    
+
     if [[ "$health_check" != "null" && -n "$health_check" ]]; then
-        local health_result=$(check_service_health "$health_check" "$config_values")
+        sleep 2  # Give service time to start
+        local health_result health_code=0
+        health_result=$(check_service_health "$health_check" "$config_values") || health_code=$?
         output+="Health: $health_result\n"
-        
-        if [[ "$health_result" == "healthy" ]]; then
+
+        if (( health_code == 0 )); then
             report_service_status "$service_id" "active" "healthy" "Reconciliation completed" "$desired_version"
+        elif (( health_code == 2 )); then
+            local reason="${health_result#unknown (}"
+            report_service_status "$service_id" "active" "unknown" "Health check not run: ${reason%)}" "$desired_version"
         else
             report_service_status "$service_id" "active" "unhealthy" "Health check failed: $health_result"
         fi
     else
         report_service_status "$service_id" "active" "unknown" "No health check defined" "$desired_version"
     fi
-    
+
     output+="\n=== Reconciliation complete ===\n"
     echo -e "$output"
     return 0
 }
 
+# report_service_status SERVICE_ID STATUS HEALTH MESSAGE [STATE_VERSION]: the JSON is built by jq, so a
+# message with quotes, backslashes or newlines stays valid. Bounded (30 s).
 report_service_status() {
     local service_id="$1"
     local status="$2"
     local health_status="$3"
     local message="$4"
     local state_version="${5:-}"
-    
-    local payload=$(cat << EOF
-{
-    "status": "$status",
-    "healthStatus": "$health_status",
-    "message": "$message",
-    "action": "reconcile",
-    "result": "$([ "$health_status" == "healthy" ] && echo 'success' || echo 'warning')",
-    "stateVersion": $([[ -n "$state_version" ]] && echo "$state_version" || echo "null")
-}
-EOF
-)
-    
-    curl -sS -X POST \
+    local payload
+
+    payload=$(jq -nc --arg status "$status" --arg health "$health_status" --arg message "$message" \
+        --arg version "$state_version" '{
+            status: $status, healthStatus: $health, message: $message, action: "reconcile",
+            result: (if $health == "healthy" then "success" else "warning" end),
+            stateVersion: (if ($version | test("^[0-9]{1,15}$")) then ($version | tonumber) else null end)}') || return 0
+
+    curl -sS --max-time 30 -X POST \
         -H "Content-Type: application/json" \
         -H "X-API-Key: $API_KEY" \
         -d "$payload" \
