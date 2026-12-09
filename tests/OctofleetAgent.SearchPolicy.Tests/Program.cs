@@ -13,7 +13,7 @@ UpdateSearchPlan Plan(params (string Key, string Name, object Value)[] values)
     var map = values.ToDictionary(v => (v.Key, v.Name), v => v.Value);
     return UpdateSearchPolicy.Decide(UpdateSearchPolicyValues.Read((k, n) => map.TryGetValue((k, n), out var v) ? v : null));
 }
-var wsus = new (string, string, object)[] { (Wu, "WUServer", "https://wsus.example.test:8531"), (Au, "UseWUServer", 1) };
+var wsus = new (string, string, object)[] { (Wu, "WUServer", "https://wsus.example.com:8531"), (Au, "UseWUServer", 1) };
 (string, string, object)[] With(params (string, string, object)[] extra) => wsus.Concat(extra).ToArray();
 
 // No policy: everything, the default server selection (as before)
@@ -23,8 +23,8 @@ Assert(!none.DriversExcluded && none.DriversExcludedBy.Count == 0, "no policy: n
 Assert(!none.OnlineBlocked && !none.Blocked && none.ServerSelection == 0, "no policy: default server selection, not blocked");
 Assert(none.Source == "windows_update" && none.Server == null, "no policy: Windows Update");
 var noneWsus = Plan(wsus);
-Assert(noneWsus.Source == "wsus" && noneWsus.Server == "https://wsus.example.test:8531" && noneWsus.ServerSelection == 0, "WSUS only: searched as before (default selection)");
-Assert(Plan((Wu, "WUServer", "https://wsus.example.test"), (Au, "UseWUServer", 0)).Source == "windows_update", "WUServer without UseWUServer = 1 is no WSUS");
+Assert(noneWsus.Source == "wsus" && noneWsus.Server == "https://wsus.example.com:8531" && noneWsus.ServerSelection == 0, "WSUS only: searched as before (default selection)");
+Assert(Plan((Wu, "WUServer", "https://wsus.example.com"), (Au, "UseWUServer", 0)).Source == "windows_update", "WUServer without UseWUServer = 1 is no WSUS");
 
 // 1. Do not include drivers with Windows Updates - Group Policy
 var gpo = Plan((Wu, "ExcludeWUDriversInQualityUpdate", 1));
@@ -59,7 +59,7 @@ var pinned = Plan(With((Wu, "DisableWindowsUpdateAccess", 1)));
 Assert(pinned.OnlineBlocked && !pinned.Blocked, "DisableWindowsUpdateAccess with WSUS: searched");
 Assert(pinned.ServerSelection == UpdateSearchPolicy.SsManagedServer && pinned.Source == "wsus", "... against WSUS only (ssManagedServer), never online");
 Assert(pinned.Criteria == UpdateSearchPolicy.AllUpdates, "... drivers stay unless a driver policy excludes them");
-Assert(Plan((Wu, "DisableWindowsUpdateAccess", 1), (Wu, "WUServer", "https://wsus.example.test")).Blocked, "WUServer without UseWUServer: still blocked");
+Assert(Plan((Wu, "DisableWindowsUpdateAccess", 1), (Wu, "WUServer", "https://wsus.example.com")).Blocked, "WUServer without UseWUServer: still blocked");
 Assert(!Plan((Wu, "DisableWindowsUpdateAccess", 0)).OnlineBlocked, "DisableWindowsUpdateAccess=0 blocks nothing");
 
 // The user's node: all three, with WSUS
@@ -170,15 +170,22 @@ var session = new FakeSession(new FakeSearchResult(2, new FakeMuUpdate("2026-12 
     new FakeMuUpdate(".NET Framework 4.8.1 update (KB5135001)", "aaaa1111-0000-4000-8000-000000000002", null)));
 var found = MicrosoftUpdateComparison.Search(session, registered, Plan(wsus));
 Assert(session.Searcher.ServerSelection == 3 && session.Searcher.ServiceID == "7971f918-a847-4430-9279-4a52d1efe18d", "compare: ServerSelection ssOthers (3) with the Microsoft Update service ID");
-Assert(session.Searcher.Criteria == UpdateSearchPolicy.AllUpdates, "compare: the same criteria as the normal search (not installed, not hidden)");
+Assert(session.Searcher.Criteria == UpdateSearchPolicy.SoftwareOnly, "compare: software not installed and not hidden - no drivers unless asked for this time");
 Assert(found.Status == "succeeded" && found.Reason == null && found.Patches.Count == 2, "compare: its updates are read");
 Assert(found.Patches[0].KbId == "KB5135566" && found.Patches[0].ReleaseDate == "2026-12-08" && found.Patches[1].ReleaseDate == null, "compare: KB and release date (LastDeploymentChangeTime) as the list shows them");
 Assert(!found.ServiceRegistered && registered.Added.Count == 0 && registered.Removed.Count == 0, "compare: a registered service (ID case-insensitive) is used as it is");
 
-// The driver setting is applied the same way: drivers excluded by a policy are excluded here too
+// Drivers: only with "Include drivers this time" (it overrides a driver policy as for the normal search)
 var driversOff = new FakeSession(new FakeSearchResult(2));
 MicrosoftUpdateComparison.Search(driversOff, registered, Plan(With((Wu, "ExcludeWUDriversInQualityUpdate", 1))));
-Assert(driversOff.Searcher.Criteria == UpdateSearchPolicy.SoftwareOnly, "compare: drivers excluded by policy -> software only, as the normal search");
+Assert(driversOff.Searcher.Criteria == UpdateSearchPolicy.SoftwareOnly, "compare: drivers excluded by policy -> software only");
+var driversAllowed = new FakeSession(new FakeSearchResult(2));
+MicrosoftUpdateComparison.Search(driversAllowed, registered, Plan(wsus));
+Assert(driversAllowed.Searcher.Criteria == UpdateSearchPolicy.SoftwareOnly, "compare: no driver policy, not asked for drivers -> software only");
+var driversAsked = new FakeSession(new FakeSearchResult(2));
+MicrosoftUpdateComparison.Search(driversAsked, registered, UpdateSearchPolicy.Decide(UpdateSearchPolicyValues.Read((k, n) =>
+    (k, n) switch { (Wu, "WUServer") => "https://wsus.example.com:8531", (Au, "UseWUServer") => 1, _ => null }), includeDriversThisTime: true));
+Assert(driversAsked.Searcher.Criteria == UpdateSearchPolicy.AllUpdates, "compare: 'Include drivers this time' without a policy -> drivers too");
 var driversThisTime = new FakeSession(new FakeSearchResult(2));
 MicrosoftUpdateComparison.Search(driversThisTime, registered, UpdateSearchPolicy.Decide(UpdateSearchPolicyValues.Read((k, n) =>
     (k, n) switch { (Wu, "ExcludeWUDriversInQualityUpdate") => 1, (Wu, "WUServer") => "https://wsus.example.com:8531", (Au, "UseWUServer") => 1, _ => null }), includeDriversThisTime: true));

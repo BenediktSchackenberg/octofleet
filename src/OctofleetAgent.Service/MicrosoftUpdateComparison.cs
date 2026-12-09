@@ -33,9 +33,10 @@ public sealed class ComparisonOutcome
 ///   Update features", "Do not connect to any Windows Update Internet locations"): failed with that reason -
 ///   unless the same search was asked to ignore "Turn off access to all Windows Update features" this time
 ///   ("Search anyway": the plan is then not OnlineBlocked).
-/// - Drivers as the normal search: included unless a driver policy excludes them, and with "Include drivers
-///   this time" also then (the server keeps them by the node's setting or that tick) - on a WSUS node this is
-///   where drivers come from, since WSUS rarely offers any.
+/// - Drivers only when the same search asked for them ("Include drivers this time", which also overrides a
+///   driver policy, as for the normal search); otherwise software only - every driver Microsoft Update has
+///   for the node's devices would fill the list on each comparison. On a WSUS node this is where drivers come
+///   from: WSUS rarely offers any.
 /// - It is bounded by the job's time limit (<see cref="Budget"/>); when it fails or runs out of time, the
 ///   normal search's result still counts and the comparison says why.
 /// COM objects are passed as <c>dynamic</c> (plain .NET fakes in the tests), so this file is Windows-free.
@@ -152,13 +153,14 @@ public static class MicrosoftUpdateComparison
                 }
             }
 
-            // 2. the search: the same criteria as the normal one, against Microsoft Update
+            // 2. the search against Microsoft Update: software, drivers only when asked for this time
             dynamic s = session;
             dynamic searcher = s.CreateUpdateSearcher();
             searcher.ServerSelection = SsOthers;
             searcher.ServiceID = MicrosoftUpdateServiceId;
-            log?.Invoke($"Comparison search against Microsoft Update ({plan.Criteria})");
-            dynamic result = searcher.Search(plan.Criteria);
+            var criteria = Criteria(plan);
+            log?.Invoke($"Comparison search against Microsoft Update ({criteria})");
+            dynamic result = searcher.Search(criteria);
 
             outcome.ResultCode = (int)result.ResultCode;
             outcome.Status = outcome.ResultCode switch { 2 => "succeeded", 3 => "partial", _ => "failed" };
@@ -198,6 +200,11 @@ public static class MicrosoftUpdateComparison
             }
         }
     }
+
+    /// <summary>The comparison's criteria: with drivers only when "Include drivers this time" was ticked for this
+    /// search (it overrides a driver policy as for the normal search), else software only</summary>
+    public static string Criteria(UpdateSearchPlan plan) =>
+        plan.DriversIncludedThisTime ? UpdateSearchPolicy.AllUpdates : UpdateSearchPolicy.SoftwareOnly;
 
     /// <summary>Whether the Microsoft Update service is registered (IUpdateServiceManager.Services); an
     /// unreadable list counts as not registered</summary>
