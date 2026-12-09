@@ -18,7 +18,7 @@ export LC_NUMERIC=C
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONFIG_FILE="${SCRIPT_DIR}/config.env"
-VERSION="0.5.4-linux"
+VERSION="0.5.6-linux"
 
 # Load config
 if [[ -f "$CONFIG_FILE" ]]; then
