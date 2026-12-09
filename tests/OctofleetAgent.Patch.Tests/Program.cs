@@ -393,6 +393,15 @@ Assert(c10.Order.SequenceEqual(new[] { "microsoft_update" }) && c10.Result.Succe
 var single = JsonDocument.Parse(Pass("wsus", ok: new[] { "KB5100001" }).ToJson()).RootElement.GetProperty("outcomes").GetProperty("KB5100001");
 Assert(single.GetProperty("source").ValueKind == JsonValueKind.Null && single.GetProperty("hint").ValueKind == JsonValueKind.Null, "a one-source result names no source per update");
 
+// --- What the agent reports it can do (AgentCapabilities): the server gates both installs on these names ---
+Assert(AgentCapabilities.All.Contains("mu_install"), "the agent reports mu_install (Install from Microsoft Update)");
+Assert(AgentCapabilities.All.Contains("combined_install"), "the agent reports combined_install (both lists in one job)");
+Assert(AgentCapabilities.All.All(c => System.Text.RegularExpressions.Regex.IsMatch(c, "^[a-z][a-z0-9_]{0,63}$")),
+    "every name is one the server keeps (lower case, letters, digits, _)");
+Assert(AgentCapabilities.All.Distinct().Count() == AgentCapabilities.All.Count, "each name once");
+var reported = JsonDocument.Parse(JsonSerializer.Serialize(new { agentCapabilities = AgentCapabilities.All })).RootElement;
+Assert(reported.GetProperty("agentCapabilities").GetArrayLength() == AgentCapabilities.All.Count, "serialized as a JSON list");
+
 Console.WriteLine("Patch install result tests passed");
 
 static void Assert(bool condition, string message)
