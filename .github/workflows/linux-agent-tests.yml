@@ -89,6 +89,10 @@ jobs:
         run: bash tests/linux-agent/logging.test.sh
       - name: Test the long-poll (held request, fallback to the polls, spread reconnects, idle rate)
         run: bash tests/linux-agent/long-poll.test.sh
+      - name: Test the live data of a new node (inventory first, then live data)
+        run: bash tests/linux-agent/live-before-inventory.test.sh
+      - name: Test the live data pacing (server answer, performance data only while not watched, live wake-up)
+        run: bash tests/linux-agent/live-pacing.test.sh
       - name: Test the network section (link speed per interface, DNS servers behind systemd-resolved)
         run: bash tests/linux-agent/network.test.sh
       - name: Test the installer and agent output (ASCII unless UTF-8, quiet package installs)

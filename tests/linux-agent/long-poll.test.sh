@@ -49,7 +49,7 @@ answers '200 {"wake":["jobs","terminal"]}'
 once
 check "answer: the kinds of work" [ "$RC" = 0 -a "$OUT" = "jobs terminal" ]
 check "request: the node, the kinds it handles and the hold time" \
-    grep -q 'http://server.invalid/api/v1/agent/wait/node-1?kinds=jobs,terminal&timeout=55' "$WORK/calls"
+    grep -q 'http://server.invalid/api/v1/agent/wait/node-1?kinds=jobs,terminal,live&timeout=55' "$WORK/calls"
 check "request: with the agent key" grep -q 'X-API-Key: test' "$WORK/calls"
 max=$(grep -o -- '--max-time [0-9]*' "$WORK/calls" | awk '{ print $2 }')
 check "curl waits longer than the server holds (75 > 55 s)" [ "${max:-0}" = 75 ]
@@ -70,7 +70,7 @@ check "server not reachable: an error" [ "$RC" = 1 -a "$OUT" = "HTTP 000" ]
 SCREEN_CAPTURE_TOOL=scrot
 answers '200 {"wake":["screen","jobs"]}'; once
 check "screen sessions are never taken, also with a capture tool installed" [ "$OUT" = "jobs" ]
-check "... nor asked for" grep -q 'kinds=jobs,terminal&' "$WORK/calls"
+check "... nor asked for" grep -q 'kinds=jobs,terminal,live&' "$WORK/calls"
 SCREEN_CAPTURE_TOOL=""
 
 # 2. Reconnects after errors: spread, growing, capped
@@ -86,7 +86,7 @@ LONG_POLL_RETRY_INTERVAL=15
 # 3. The loop: wake-up files for the main loop, DIR/active while the long-poll works
 DIR="$WORK/wake"; mkdir -p "$DIR"
 # sleep: records the seconds and what the main loop would see, then the main loop has run the polls
-sleep() { echo "$1" >> "$WORK/sleeps"; ls "$DIR" | tr '\n' ' ' >> "$WORK/seen"; echo >> "$WORK/seen"; rm -f "$DIR/jobs" "$DIR/terminal" "$DIR/screen"; }
+sleep() { echo "$1" >> "$WORK/sleeps"; ls "$DIR" | tr '\n' ' ' >> "$WORK/seen"; echo >> "$WORK/seen"; rm -f "$DIR/jobs" "$DIR/terminal" "$DIR/screen" "$DIR/live"; }
 loop() { rm -f "$DIR"/* "$WORK/sleeps" "$WORK/seen" "$WORK/log"; touch "$WORK/sleeps" "$WORK/seen" "$WORK/log"; answers "${@:2}"; long_poll_loop "$DIR" "$1"; }
 
 loop 1 '200 {"wake":["jobs","terminal"]}'

@@ -127,7 +127,7 @@ API_KEY="your-api-key"
 NODE_ID=""               # Defaults to hostname if empty
 PUSH_INTERVAL=3600       # Inventory push interval in seconds (default: 60 min, spread)
 JOB_POLL_INTERVAL=60     # Job polling interval in seconds
-LIVE_DATA_INTERVAL=5     # Live metrics interval in seconds
+LIVE_DATA_INTERVAL=5     # Live data interval in seconds when the server does not pace the agent
 POLL_IDLE_INTERVAL=5     # Terminal/screen requests when idle, in seconds
 SESSION_ACTIVE_GRACE=60  # Poll every second this long after a session, in seconds
 LONG_POLL=true           # One held request instead of the idle polls (false: off)
@@ -140,7 +140,7 @@ LONG_POLL=true           # One held request instead of the idle polls (false: of
 | `NODE_ID` | hostname | Unique node identifier |
 | `PUSH_INTERVAL` | `3600` | How often to push full inventory (seconds); spread over the interval (see AGENT-SETUP.md) |
 | `JOB_POLL_INTERVAL` | `60` | How often to check for pending jobs (seconds) |
-| `LIVE_DATA_INTERVAL` | `5` | How often to push live metrics (seconds) |
+| `LIVE_DATA_INTERVAL` | `5` | How often to push live data to a server that does not pace the agent (seconds). A current server sets the pace: everything every 5 s while the node's live view is open, else only the performance data at the node's interval ([Live data](AGENT-SETUP.md#live-data-linux-agent)) |
 | `POLL_IDLE_INTERVAL` | `5` | How often to ask for terminal commands and screen sessions while none is open (seconds, ±1 s). While a terminal page for the node is open: every second. A new session waits up to this long |
 | `SESSION_ACTIVE_GRACE` | `60` | How long the agent keeps polling every second after a session (seconds) |
 | `LONG_POLL` | `true` | One request the server holds until there is work for the node; the job, terminal and screen polls then run only every `LONG_POLL_FALLBACK_INTERVAL` (`600`) seconds. Servers without it: the polls above. Details and further settings: [AGENT-SETUP.md](AGENT-SETUP.md#long-poll) |

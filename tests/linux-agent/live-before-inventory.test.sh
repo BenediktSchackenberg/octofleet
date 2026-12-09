@@ -18,7 +18,7 @@ check() {  # check DESCRIPTION CONDITION...
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
-for fn in push_live_data live_after_push next_push_time; do
+for fn in push_live_data live_apply_pacing live_after_push next_push_time; do
     # (push_live_data holds a here-document whose JSON ends with "}" in column 1: not its end)
     eval "$(awk -v f="$fn" '$0 ~ "^" f "\\(\\) \\{" { p = 1 } p { print } p && /<< *EOF$/ { h = 1 } p && /^EOF$/ { h = 0 } p && !h && /^}$/ { exit }' "$AGENT")"
 done
@@ -33,7 +33,7 @@ info() { echo "INFO $*" >> "$WORK/log"; }
 # 1. push_live_data's answer: 0 sent, 4 node unknown (404), 1 anything else
 collect_live_metrics() { echo '{}'; }; collect_live_processes() { :; }; collect_live_network() { echo '[]'; }
 collect_agent_logs() { echo '[]'; }; refresh_logged_on_users() { :; }
-LIVE_PROCESSES='[]' LOGGED_ON_USERS='[]' NODE_ID=node-1 API_URL=http://server.invalid API_KEY=k
+LIVE_PROCESSES='[]' LOGGED_ON_USERS='[]' NODE_ID=node-1 API_URL=http://server.invalid API_KEY=k LIVE_WATCHED=0 LIVE_SERVER_PACES=0 LIVE_DATA_INTERVAL=5 LIVE_PACE=5
 mkdir -p "$WORK/bin"
 printf '#!/bin/sh\n[ "$CURL_EXIT" != 0 ] && exit "$CURL_EXIT"\nprintf %%s "$CURL_CODE"\n' > "$WORK/bin/curl"; chmod +x "$WORK/bin/curl"
 rc_for() { CURL_CODE=$1 CURL_EXIT=${2:-0} PATH="$WORK/bin:$PATH" push_live_data; echo $?; }
@@ -52,7 +52,7 @@ check "live_after_push: other errors -> nothing (keep sending)" [ -z "$(live_aft
 simulate() {
     local seconds=$1 push_fails=${2:-0}
     local known=0 now push_due push_failures=0 push_first=1 push_rc last_live=0 live_paused=0 live_rc live_next
-    PUSH_INTERVAL=3600 PUSH_RETRY_INTERVAL=60 LIVE_DATA_INTERVAL=5
+    PUSH_INTERVAL=3600 PUSH_RETRY_INTERVAL=60 LIVE_DATA_INTERVAL=5 LIVE_PACE=5 wake_dir=""
     push_live_data() { if (( known )); then echo "$now live 200"; return 0; else echo "$now live 404"; return 4; fi; }
     push_inventory() {
         if (( push_fails > 0 )); then push_fails=$(( push_fails - 1 )); echo "$now push 1"; return 1; fi
@@ -78,7 +78,7 @@ check "... retried with the push back-off (60-90 s, 120-180 s), then live data" 
 # A node the server knows: nothing changes
 simulate_known() {
     local known=1 now push_due push_failures=0 push_first=1 push_rc last_live=0 live_paused=0 live_rc live_next
-    PUSH_INTERVAL=3600 PUSH_RETRY_INTERVAL=60 LIVE_DATA_INTERVAL=5
+    PUSH_INTERVAL=3600 PUSH_RETRY_INTERVAL=60 LIVE_DATA_INTERVAL=5 LIVE_PACE=5 wake_dir=""
     push_live_data() { echo "$now live 200"; return 0; }
     push_inventory() { echo "$now push 0"; return 0; }
     push_due=$(( 1000 + 45 ))
