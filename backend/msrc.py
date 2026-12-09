@@ -5,8 +5,8 @@ per CVE and Windows release the update (KB) that fixes it and the build that con
 plus severity, CVSS and whether the CVE is exploited or publicly disclosed
 (https://api.msrc.microsoft.com/cvrf/v3.0/, public, one document per month).
 
-- Sync (worker, in the background, not part of the vulnerability scan): the list of documents is
-  read every few hours; a document is downloaded when it is new, when Microsoft revised it (its
+- Sync (worker, in the background; a scan of a Windows node and every fleet scan run it first,
+  check_for_scan): the list of documents is read every few hours; a document is downloaded when it is new, when Microsoft revised it (its
   CurrentReleaseDate changed; at most daily for the last two months, weekly for older ones) or when
   the release mapping below changed. Only the Windows releases of WINDOWS_RELEASES are stored
   (msrc_windows_fixes, one row per document, CVE, product and KB). A revised document replaces its
@@ -495,27 +495,110 @@ async def sync(pool, client: httpx.AsyncClient, now: Optional[datetime] = None) 
     return result
 
 
+def _new_client() -> httpx.AsyncClient:
+    return httpx.AsyncClient(timeout=httpx.Timeout(60.0, read=300.0), follow_redirects=True)
+
+
+async def _sync_locked(pool, lock_conn) -> tuple[Optional[dict], Optional[str]]:
+    """One sync while holding the lock, recorded in msrc_sync_status: (what it did, None) or (None, the error)."""
+    await lock_conn.execute("UPDATE msrc_sync_status SET checked_at = NOW() WHERE id = 1")
+    try:
+        async with _new_client() as client:
+            result = await sync(pool, client)
+    except Exception as error:  # recorded for the status, retried later
+        message = (str(error) or repr(error))[:500]
+        await lock_conn.execute("UPDATE msrc_sync_status SET error = $1 WHERE id = 1", message)
+        log.warning("MSRC sync failed: %s", error)
+        return None, message
+    await lock_conn.execute("UPDATE msrc_sync_status SET succeeded_at = NOW(), error = NULL WHERE id = 1")
+    if result["downloaded"] or result["removed"]:
+        log.info("MSRC sync: downloaded %s, removed %s", result["downloaded"], result["removed"])
+    return result, None
+
+
 async def run_once(pool) -> bool:
     """One sync, by one backend process at a time (advisory lock). Returns whether it succeeded."""
     async with pool.acquire() as lock_conn:
         if not await lock_conn.fetchval(f"SELECT pg_try_advisory_lock({LOCK_KEY})"):
             return True  # another process syncs
         try:
-            await lock_conn.execute("UPDATE msrc_sync_status SET checked_at = NOW() WHERE id = 1")
-            try:
-                timeout = httpx.Timeout(60.0, read=300.0)
-                async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
-                    result = await sync(pool, client)
-            except Exception as error:  # recorded for the status, retried later
-                await lock_conn.execute("UPDATE msrc_sync_status SET error = $1 WHERE id = 1", (str(error) or repr(error))[:500])
-                log.warning("MSRC sync failed: %s", error)
-                return False
-            await lock_conn.execute("UPDATE msrc_sync_status SET succeeded_at = NOW(), error = NULL WHERE id = 1")
-            if result["downloaded"] or result["removed"]:
-                log.info("MSRC sync: downloaded %s, removed %s", result["downloaded"], result["removed"])
-            return True
+            _, error = await _sync_locked(pool, lock_conn)
+            return error is None
         finally:
             await lock_conn.execute(f"SELECT pg_advisory_unlock({LOCK_KEY})")
+
+
+# --- the check before a vulnerability scan --------------------------------------------------------
+# A scan of a Windows node and every fleet scan check Microsoft's data first (check_for_scan): the same sync as
+# the timer - one request for the list of documents, a download only of what documents_due selects - so "Scan"
+# means current. A check younger than SCAN_CHECK_REUSE is reused (ten node scans in a row read the list once);
+# while the timer's sync runs, the scan waits for it (up to SCAN_CHECK_WAIT) instead of starting a second one.
+SCAN_CHECK_REUSE = timedelta(minutes=10)
+SCAN_CHECK_WAIT_SECONDS = 300
+SCAN_CHECK_LOCK_POLL_SECONDS = 2.0
+STILL_RUNNING = "The scheduled check of Microsoft's data was still running after 5 minutes"
+
+
+def _month_text(value: Optional[date]) -> Optional[str]:
+    return value.strftime("%Y-%m") if value else None
+
+
+async def check_for_scan(pool, now: Optional[datetime] = None) -> dict:
+    """Check Microsoft's data before a scan; never raises. Returns what the scan record keeps (vulnerability_scans.msrc):
+    checked_at (this check, or the reused one), newest_month and current_month ("2026-12": the newest stored
+    document, the month of the newest Patch Tuesday), downloaded (document IDs), error, reused, and
+    skipped ("off" with MSRC_SYNC=off: no check)."""
+    now = now or datetime.now(timezone.utc)
+    result = {"checked_at": None, "newest_month": None, "current_month": _month_text(current_patch_month(now)),
+              "downloaded": [], "error": None, "reused": False, "skipped": None}
+    try:
+        if not SYNC_ENABLED:
+            result["skipped"] = "off"
+            return result
+        async with pool.acquire() as lock_conn:
+            deadline = asyncio.get_running_loop().time() + SCAN_CHECK_WAIT_SECONDS
+            # the timer's sync (or another scan's check) holds the lock: wait for it, then use its result
+            while not await lock_conn.fetchval(f"SELECT pg_try_advisory_lock({LOCK_KEY})"):
+                if asyncio.get_running_loop().time() >= deadline:
+                    result["error"] = STILL_RUNNING
+                    return result
+                await asyncio.sleep(SCAN_CHECK_LOCK_POLL_SECONDS)
+            try:
+                last = await lock_conn.fetchrow("SELECT checked_at, succeeded_at, error FROM msrc_sync_status WHERE id = 1")
+                finished = last and last["checked_at"] and (last["error"] is not None or (
+                    last["succeeded_at"] is not None and last["succeeded_at"] >= last["checked_at"]))
+                if finished and now - last["checked_at"] < SCAN_CHECK_REUSE:
+                    result.update(reused=True, error=last["error"],
+                                  checked_at=(last["succeeded_at"] if last["error"] is None else last["checked_at"]).isoformat())
+                else:
+                    synced, error = await _sync_locked(pool, lock_conn)
+                    result.update(checked_at=datetime.now(timezone.utc).isoformat(), error=error,
+                                  downloaded=(synced or {}).get("downloaded", []))
+            finally:
+                await lock_conn.execute(f"SELECT pg_advisory_unlock({LOCK_KEY})")
+    except Exception as error:  # the scan goes on with the data it has
+        log.warning("MSRC check before the scan failed: %s", error)
+        result["error"] = (str(error) or repr(error))[:500]
+    finally:
+        try:
+            async with pool.acquire() as conn:
+                result["newest_month"] = _month_text(await newest_month(conn))
+        except Exception:
+            pass
+    return result
+
+
+async def data_state(conn, now: Optional[datetime] = None) -> dict:
+    """Microsoft's data as the node's vulnerability tab shows it (one line): the newest stored month, the month
+    of the newest Patch Tuesday, the last check (timer's or a scan's) and its error; enabled False with
+    MSRC_SYNC=off."""
+    now = now or datetime.now(timezone.utc)
+    row = await conn.fetchrow("SELECT checked_at, succeeded_at, error FROM msrc_sync_status WHERE id = 1")
+    error = row["error"] if row else None
+    checked = row and (row["checked_at"] if error else row["succeeded_at"])
+    return {"enabled": SYNC_ENABLED, "newest_month": _month_text(await newest_month(conn)),
+            "current_month": _month_text(current_patch_month(now)),
+            "checked_at": checked.isoformat() if checked else None, "error": error}
 
 
 async def worker(pool) -> None:

@@ -1,6 +1,7 @@
 """
 Octofleet API - Vulnerabilities Routes
 """
+import json
 import logging
 
 logger = logging.getLogger(__name__)
@@ -30,6 +31,7 @@ from vulnerability import (
     get_scan_status,
     get_update_nodes,
     get_update_vulnerabilities,
+    is_windows,
     normalize_cve_id,
     normalize_cve_prefix,
     not_scanned_releases,
@@ -334,7 +336,9 @@ async def trigger_vulnerability_scan(background_tasks: BackgroundTasks,
 
     `{"refresh_cache": true}` ignores the OSV cache for this scan and stores every advisory again.
     `?node=<id or hostname>` scans only that node's software versions and rebuilds its
-    vulnerability cache right after (seconds for Linux nodes with the OSV cache filled). One node
+    vulnerability cache right after (seconds for Linux nodes with the OSV cache filled). A scan of a
+    Windows node and every fleet scan check Microsoft's data first (msrc.check_for_scan; the scan
+    record's `msrc` says what it found, a failed check does not fail the scan). One node
     scan at a time, and none while a fleet scan runs (409); a fleet scan is refused while a
     node scan runs (409, it takes seconds)."""
     nvd_api_key = os.environ.get("NVD_API_KEY")
@@ -361,7 +365,8 @@ async def trigger_vulnerability_scan(background_tasks: BackgroundTasks,
             """, scanner.refresh_osv_cache, node_row["id"] if node_row else None)
 
     if node_row:
-        background_tasks.add_task(run_node_vulnerability_scan, get_pool(), scanner, scan_id, node_row["id"])
+        background_tasks.add_task(run_node_vulnerability_scan, get_pool(), scanner, scan_id, node_row["id"],
+                                  is_windows(node_row["os_name"]))
         return {"scan_id": scan_id, "status": "started", "node": {"id": str(node_row["id"]), "hostname": node_row["hostname"]},
                 "message": "Scan of the node started in background"}
 
@@ -418,6 +423,14 @@ async def cancel_vulnerability_scan(scan_id: int, _: CurrentUser = Depends(requi
     return {"scan_id": scan_id, "status": "cancelling"}
 
 
+def _scan_record(row) -> dict:
+    """A scan as the API gives it; `msrc` (the check of Microsoft's data, JSONB) as an object."""
+    record = dict(row)
+    if isinstance(record.get("msrc"), str):
+        record["msrc"] = json.loads(record["msrc"])
+    return record
+
+
 @router.get("/api/v1/vulnerabilities/scans", dependencies=[Depends(require_user_permission("vulnerabilities:read"))])
 async def list_vulnerability_scans(limit: int = Query(10, ge=1, le=1000), node: Optional[str] = Query(None, max_length=255)):
     """Get vulnerability scan history: fleet scans, or with `?node=` the scans of that node."""
@@ -434,7 +447,7 @@ async def list_vulnerability_scans(limit: int = Query(10, ge=1, le=1000), node: 
         else:
             rows = await conn.fetch("""SELECT * FROM vulnerability_scans WHERE node_id = $2
                 ORDER BY started_at DESC LIMIT $1""", limit, node_id)
-        return {"scans": [dict(row) for row in rows]}
+        return {"scans": [_scan_record(row) for row in rows]}
 
 
 @router.get("/api/v1/vulnerabilities/scans/{scan_id}", dependencies=[Depends(require_user_permission("vulnerabilities:read"))])
@@ -444,7 +457,7 @@ async def get_vulnerability_scan(scan_id: int):
         row = await conn.fetchrow("SELECT * FROM vulnerability_scans WHERE id = $1", scan_id)
     if not row:
         raise HTTPException(status_code=404, detail="Scan not found")
-    return dict(row)
+    return _scan_record(row)
 
 
 @router.post("/api/v1/vulnerabilities/{cve_id}/suppress")
