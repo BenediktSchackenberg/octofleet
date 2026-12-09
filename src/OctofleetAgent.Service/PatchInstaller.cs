@@ -15,10 +15,15 @@ public static class PatchInstaller
 
     public static async Task<PatchInstallResult> InstallPatchesAsync(
         List<string> kbIds, string rebootPolicy, string? rebootScheduleTime,
-        ILogger logger, CancellationToken ct, IReadOnlyDictionary<string, string>? updateIds = null, bool includeDrivers = false)
+        ILogger logger, CancellationToken ct, IReadOnlyDictionary<string, string>? updateIds = null, bool includeDrivers = false,
+        string? source = null, bool ignoreAccessPolicy = false)
     {
         updateIds ??= new Dictionary<string, string>();
-        logger.LogInformation("PatchInstaller: Installing {Count} patches: {KBs}", kbIds.Count, string.Join(", ", kbIds));
+        // "Install from Microsoft Update": updates picked from the Microsoft Update search, by update ID
+        // (MicrosoftUpdateInstall); ignoreAccessPolicy only for that, as the comparison they come from
+        bool fromMicrosoftUpdate = MicrosoftUpdateInstall.Requested(source);
+        logger.LogInformation("PatchInstaller: Installing {Count} patches{From}: {KBs}", kbIds.Count,
+            fromMicrosoftUpdate ? " from Microsoft Update (not approved in WSUS)" : "", string.Join(", ", kbIds));
 
         var result = new PatchInstallResult();
 
@@ -32,6 +37,8 @@ public static class PatchInstaller
         await Task.Run(() =>
         {
             dynamic? session = null;
+            object? serviceManager = null;
+            bool serviceRegisteredHere = false;
             try
             {
                 var sessionType = Type.GetTypeFromProgID("Microsoft.Update.Session");
@@ -49,79 +56,149 @@ public static class PatchInstaller
                 // a policy turns access to it off
                 // includeDrivers: drivers chosen from an "Include drivers this time" search - searched with the
                 // same criteria, and only the chosen update IDs (UpdateSearchPolicy.MayInstall)
-                var plan = PatchScanner.CurrentPlan(includeDrivers);
-                if (plan.Blocked)
-                {
-                    result.ErrorMessage = UpdateSearchPlan.BlockedError;
-                    foreach (var kb in kbIds) result.FailedKBs.Add(kb);
-                    PatchInstallCheck.FillOutcomes(result);
-                    logger.LogWarning("PatchInstaller: {Error}", result.ErrorMessage);
-                    return;
-                }
-                logger.LogInformation("PatchInstaller: Searching for updates ({Criteria}, server selection {Selection})...", plan.Criteria, plan.ServerSelection);
-                dynamic searcher = session.CreateUpdateSearcher();
-                searcher.ServerSelection = plan.ServerSelection;
-                dynamic searchResult = searcher.Search(plan.Criteria);
-
-                // Filter to requested KB IDs
-                var kbSet = new HashSet<string>(kbIds, StringComparer.OrdinalIgnoreCase);
-
-                // Build collection of matching updates
+                var plan = PatchScanner.CurrentPlan(includeDrivers, fromMicrosoftUpdate && ignoreAccessPolicy);
+                result.Source = fromMicrosoftUpdate ? MicrosoftUpdateInstall.Source : plan.Source;
                 var updateCollType = Type.GetTypeFromProgID("Microsoft.Update.UpdateColl");
                 dynamic toDownload = Activator.CreateInstance(updateCollType!)!;
                 dynamic toInstall = Activator.CreateInstance(updateCollType!)!;
-
                 var matched = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); // kb -> title
                 var installKeys = new List<string>(); // the requested key of each update in toInstall, same order
-                var offered = new List<KnownUpdate>();
-                foreach (object updateObject in searchResult.Updates)
-                {
-                    dynamic update = updateObject;
-                    string? title = WindowsUpdateItems.Read(() => WindowsUpdateItems.Text((object?)update.Title), null, "Title");
-                    string? id = WindowsUpdateItems.UpdateId(updateObject);
-                    string? key = WindowsUpdateItems.UpdateKey(updateObject, title, id);
-                    offered.Add(new KnownUpdate(key, id, WindowsUpdateItems.SupersededIds(updateObject)));
-                    // A job queued before the agent read KBArticleIDs may name the update by its older key
-                    // ("UPDATE-..." for e.g. a feature update): accept that one too, and answer by the requested key
-                    string? oldKey = WindowsUpdateItems.UpdateKey(title, id);
-                    string? kb = key != null && kbSet.Contains(key) ? key
-                        : oldKey != null && kbSet.Contains(oldKey) ? oldKey : null;
-                    if (kb != null && !UpdateSearchPolicy.MayInstall(plan, WindowsUpdateItems.Read(() => Convert.ToInt32((object?)update.Type ?? 1), 1, "Type"), id, updateIds.Values))
-                    {
-                        logger.LogWarning("PatchInstaller: {KB} is a driver that was not chosen by its update ID - not installed", kb);
-                        kb = null;
-                    }
-                    if (kb != null && !matched.ContainsKey(kb))
-                    {
-                        // Accept EULA if needed
-                        try { if (!update.EulaAccepted) update.AcceptEula(); }
-                        catch (Exception ex) { logger.LogWarning("PatchInstaller: EULA of {KB} not accepted: {Error}", kb, ex.Message); }
+                dynamic searcher;
 
+                if (fromMicrosoftUpdate)
+                {
+                    // --- Search Microsoft Update (as the comparison: ssOthers + its service ID), pick by update ID ---
+                    if (MicrosoftUpdateInstall.NotAllowed(plan) is { } refused)
+                    {
+                        result.ErrorMessage = refused;
+                        foreach (var kb in kbIds) result.FailBeforeInstall(kb, refused);
+                        PatchInstallCheck.FillOutcomes(result);
+                        logger.LogWarning("PatchInstaller: {Error}", refused);
+                        return;
+                    }
+                    var managerType = Type.GetTypeFromProgID("Microsoft.Update.ServiceManager");
+                    serviceManager = managerType == null ? null : Activator.CreateInstance(managerType);
+                    if (MicrosoftUpdateComparison.Register(serviceManager, out serviceRegisteredHere,
+                            m => logger.LogInformation("PatchInstaller: {Message}", m)) is { } notRegistered)
+                    {
+                        result.ErrorMessage = notRegistered.Error;
+                        foreach (var kb in kbIds) result.FailBeforeInstall(kb, notRegistered.Error ?? "Microsoft Update not available");
+                        PatchInstallCheck.FillOutcomes(result);
+                        logger.LogWarning("PatchInstaller: {Error}", notRegistered.Error);
+                        return;
+                    }
+                    logger.LogInformation("PatchInstaller: Searching Microsoft Update ({Criteria}); the node stays a WSUS client", MicrosoftUpdateComparison.Criteria(plan));
+                    var (muSearcher, found, code) = MicrosoftUpdateInstall.Search((object)session, plan);
+                    searcher = muSearcher;
+                    if (code != 2 && code != 3)
+                    {
+                        result.ErrorMessage = $"The Microsoft Update search ended with result code {code}";
+                        foreach (var kb in kbIds) result.FailBeforeInstall(kb, result.ErrorMessage);
+                        PatchInstallCheck.FillOutcomes(result);
+                        return;
+                    }
+                    var selection = MicrosoftUpdateInstall.Select(found, kbIds, updateIds, plan, m => logger.LogDebug("{Message}", m));
+                    foreach (var pick in selection.Picked)
+                    {
+                        dynamic update = pick.Update;
+                        try { if (!update.EulaAccepted) update.AcceptEula(); }
+                        catch (Exception ex) { logger.LogWarning("PatchInstaller: EULA of {KB} not accepted: {Error}", pick.Key, ex.Message); }
                         toDownload.Add(update);
                         toInstall.Add(update);
-                        installKeys.Add(kb);
-                        matched[kb] = title ?? "";
-                        result.AddTitle(kb, title);
-                        logger.LogInformation("PatchInstaller: Matched {KB} - {Title}", kb, title);
+                        installKeys.Add(pick.Key);
+                        matched[pick.Key] = pick.Title ?? "";
+                        result.AddTitle(pick.Key, pick.Title);
+                        logger.LogInformation("PatchInstaller: Matched {KB} ({UpdateId}) from Microsoft Update - {Title}", pick.Key, pick.UpdateId, pick.Title);
                     }
-                }
-
-                // Requested updates the search no longer offers: the list was older than what Windows did
-                // meanwhile. Installed, replaced or gone - not an installation error.
-                var missing = kbSet.Where(kb => !matched.ContainsKey(kb)).ToList();
-                if (missing.Count > 0)
-                {
-                    logger.LogInformation("PatchInstaller: not offered any more: {KBs} - checking installed updates and the history",
-                        string.Join(", ", missing));
-                    var outcomes = PatchInstallCheck.ClassifyMissing(missing, updateIds,
-                        InstalledUpdates((object)searcher, logger), offered, ReadHistory((object)searcher, logger, 1000));
-                    foreach (var (kb, outcome) in outcomes)
+                    foreach (var kb in selection.WithoutId) result.FailBeforeInstall(kb, MicrosoftUpdateInstall.NoUpdateId);
+                    if (selection.NotOffered.Count > 0)
                     {
-                        result.Outcomes[kb] = outcome;
-                        logger.LogInformation("PatchInstaller: {KB}: {Outcome}{By}", kb, outcome.Outcome,
-                            outcome.ReplacedBy != null ? $" by {outcome.ReplacedBy}" : "");
+                        // installed meanwhile: done, not an error; otherwise it fails with the reason (replaced or gone)
+                        var offeredMu = found.Select(u => new KnownUpdate(null, WindowsUpdateItems.UpdateId(u), WindowsUpdateItems.SupersededIds(u))).ToList();
+                        var outcomes = PatchInstallCheck.ClassifyMissing(selection.NotOffered, updateIds,
+                            InstalledUpdates((object)searcher, logger), offeredMu, ReadHistory((object)searcher, logger, 1000));
+                        foreach (var (kb, outcome) in outcomes)
+                        {
+                            if (outcome.Outcome == "already_installed") { result.Outcomes[kb] = outcome; continue; }
+                            var reason = MicrosoftUpdateInstall.NoLongerOffered + (outcome.ReplacedBy != null ? $" (replaced by {outcome.ReplacedBy})" : "");
+                            result.FailBeforeInstall(kb, reason);
+                            logger.LogWarning("PatchInstaller: {KB}: {Reason}", kb, reason);
+                        }
+                        result.Note = PatchInstallCheck.Describe(outcomes.Where(o => o.Value.Outcome == "already_installed")
+                            .ToDictionary(o => o.Key, o => o.Value, StringComparer.OrdinalIgnoreCase));
                     }
-                    result.Note = PatchInstallCheck.Describe(outcomes);
+                    var failedBefore = result.FailedKBs.Select(kb => $"{kb}: {result.Reasons.GetValueOrDefault(kb)}").ToList();
+                    if (failedBefore.Count > 0) result.ErrorMessage = string.Join("; ", failedBefore);
+                }
+                else
+                {
+                    if (plan.Blocked)
+                    {
+                        result.ErrorMessage = UpdateSearchPlan.BlockedError;
+                        foreach (var kb in kbIds) result.FailedKBs.Add(kb);
+                        PatchInstallCheck.FillOutcomes(result);
+                        logger.LogWarning("PatchInstaller: {Error}", result.ErrorMessage);
+                        return;
+                    }
+                    logger.LogInformation("PatchInstaller: Searching for updates ({Criteria}, server selection {Selection})...", plan.Criteria, plan.ServerSelection);
+                    searcher = session.CreateUpdateSearcher();
+                    searcher.ServerSelection = plan.ServerSelection;
+                    dynamic searchResult = searcher.Search(plan.Criteria);
+
+                    // Filter to requested KB IDs
+                    var kbSet = new HashSet<string>(kbIds, StringComparer.OrdinalIgnoreCase);
+
+                    // Build collection of matching updates
+                    var offered = new List<KnownUpdate>();
+                    foreach (object updateObject in searchResult.Updates)
+                    {
+                        dynamic update = updateObject;
+                        string? title = WindowsUpdateItems.Read(() => WindowsUpdateItems.Text((object?)update.Title), null, "Title");
+                        string? id = WindowsUpdateItems.UpdateId(updateObject);
+                        string? key = WindowsUpdateItems.UpdateKey(updateObject, title, id);
+                        offered.Add(new KnownUpdate(key, id, WindowsUpdateItems.SupersededIds(updateObject)));
+                        // A job queued before the agent read KBArticleIDs may name the update by its older key
+                        // ("UPDATE-..." for e.g. a feature update): accept that one too, and answer by the requested key
+                        string? oldKey = WindowsUpdateItems.UpdateKey(title, id);
+                        string? kb = key != null && kbSet.Contains(key) ? key
+                            : oldKey != null && kbSet.Contains(oldKey) ? oldKey : null;
+                        if (kb != null && !UpdateSearchPolicy.MayInstall(plan, WindowsUpdateItems.Read(() => Convert.ToInt32((object?)update.Type ?? 1), 1, "Type"), id, updateIds.Values))
+                        {
+                            logger.LogWarning("PatchInstaller: {KB} is a driver that was not chosen by its update ID - not installed", kb);
+                            kb = null;
+                        }
+                        if (kb != null && !matched.ContainsKey(kb))
+                        {
+                            // Accept EULA if needed
+                            try { if (!update.EulaAccepted) update.AcceptEula(); }
+                            catch (Exception ex) { logger.LogWarning("PatchInstaller: EULA of {KB} not accepted: {Error}", kb, ex.Message); }
+
+                            toDownload.Add(update);
+                            toInstall.Add(update);
+                            installKeys.Add(kb);
+                            matched[kb] = title ?? "";
+                            result.AddTitle(kb, title);
+                            logger.LogInformation("PatchInstaller: Matched {KB} - {Title}", kb, title);
+                        }
+                    }
+
+                    // Requested updates the search no longer offers: the list was older than what Windows did
+                    // meanwhile. Installed, replaced or gone - not an installation error.
+                    var missing = kbSet.Where(kb => !matched.ContainsKey(kb)).ToList();
+                    if (missing.Count > 0)
+                    {
+                        logger.LogInformation("PatchInstaller: not offered any more: {KBs} - checking installed updates and the history",
+                            string.Join(", ", missing));
+                        var outcomes = PatchInstallCheck.ClassifyMissing(missing, updateIds,
+                            InstalledUpdates((object)searcher, logger), offered, ReadHistory((object)searcher, logger, 1000));
+                        foreach (var (kb, outcome) in outcomes)
+                        {
+                            result.Outcomes[kb] = outcome;
+                            logger.LogInformation("PatchInstaller: {KB}: {Outcome}{By}", kb, outcome.Outcome,
+                                outcome.ReplacedBy != null ? $" by {outcome.ReplacedBy}" : "");
+                        }
+                        result.Note = PatchInstallCheck.Describe(outcomes);
+                    }
                 }
 
                 if ((int)toInstall.Count == 0)
@@ -141,7 +218,7 @@ public static class PatchInstaller
                 // orcSucceeded=2, orcSucceededWithErrors=3
                 if (dlResultCode != 2 && dlResultCode != 3)
                 {
-                    result.ErrorMessage = $"Download failed with result code {dlResultCode}";
+                    result.ErrorMessage = JoinErrors(result.ErrorMessage, $"Download failed with result code {dlResultCode}");
                     foreach (var kb in matched.Keys) result.FailedKBs.Add(kb);
                     PatchInstallCheck.FillOutcomes(result);
                     return;
@@ -202,6 +279,10 @@ public static class PatchInstaller
             }
             finally
             {
+                // a Microsoft Update service registered for this installation is removed again: nothing persistent
+                MicrosoftUpdateComparison.Unregister(serviceManager, serviceRegisteredHere, m => logger.LogWarning("PatchInstaller: {Message}", m));
+                if (serviceManager != null)
+                    try { Marshal.ReleaseComObject(serviceManager); } catch (Exception ex) { logger.LogDebug("PatchInstaller: service manager not released: {Error}", ex.Message); }
                 if (session != null)
                     try { Marshal.ReleaseComObject(session); } catch (Exception ex) { logger.LogDebug("PatchInstaller: update session not released: {Error}", ex.Message); }
             }
@@ -235,6 +316,8 @@ public static class PatchInstaller
 
         return result;
     }
+
+    private static string JoinErrors(string? first, string second) => string.IsNullOrEmpty(first) ? second : $"{first}; {second}";
 
     private static void StartReboot(int delaySec, ILogger logger)
     {

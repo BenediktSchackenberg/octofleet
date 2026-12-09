@@ -1000,6 +1000,13 @@ if ($svc) {{
                     updateIds[p.Name] = id;
 
         bool includeDrivers = IncludeDrivers(payload);
+        // "Install from Microsoft Update": picked from the Microsoft Update search, installed from there by update ID
+        // on this node only (the node stays a WSUS client); ignore_access_policy only with it, as the comparison
+        // they come from was made ("Search anyway")
+        string? source = payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("source", out var src)
+            && src.ValueKind == JsonValueKind.String ? src.GetString() : null;
+        bool fromMicrosoftUpdate = MicrosoftUpdateInstall.Requested(source);
+        bool ignorePolicy = fromMicrosoftUpdate && PayloadTrue(payload, "ignore_access_policy");
         if (kbIds.Count == 0 && payload.TryGetProperty("skipped", out var skippedInfo) && skippedInfo.ValueKind == JsonValueKind.Object)
         {
             // The server left every update of this installation out for this node (drivers excluded by
@@ -1044,13 +1051,19 @@ if ($svc) {{
                     }
                 }
                 var r = await PatchInstaller.InstallPatchesAsync(kbIds, rebootPolicy, rebootScheduleTime, _patchInstallLogger,
-                    CancellationToken.None, updateIds, includeDrivers);
+                    CancellationToken.None, updateIds, includeDrivers, source, ignorePolicy);
                 r.SearchBefore = searchBefore;
 
-                // Keep the guard until the follow-up search has refreshed the update list.
+                // Keep the guard until the follow-up search has refreshed the update list. After an installation
+                // from Microsoft Update the comparison runs again too (as the search it was picked from), so
+                // installed updates leave the "Not offered by WSUS" block.
                 try
                 {
-                    await new PatchScanner(_patchScanLogger, _config).RunOnDemandScanAsync(CancellationToken.None);
+                    if (fromMicrosoftUpdate)
+                        await new PatchScanner(_patchScanLogger, _config).RunOnDemandScanAsync(CancellationToken.None, includeDrivers,
+                            compareMicrosoftUpdate: true, jobLimit: null, ignoreAccessPolicy: ignorePolicy);
+                    else
+                        await new PatchScanner(_patchScanLogger, _config).RunOnDemandScanAsync(CancellationToken.None);
                     r.SearchAfter = "succeeded";
                 }
                 catch (Exception ex)

@@ -289,6 +289,20 @@ Assert(cuSuperseding.Driver == null && cuSuperseding.SupersededIds.SequenceEqual
 var odd = WindowsUpdateItems.ReadPending(new ThrowingDriver())!;
 Assert(odd.Category == "driver" && odd.Driver is { HardwareId: null, VerDate: null, Model: "Firmware" }, "unreadable driver properties cost only themselves");
 
+// "Install from Microsoft Update": the result says the source; a picked update Microsoft Update no longer
+// offers fails with that reason (the result's hint), not as "not found"
+var fromMu = new PatchInstallResult { Source = "microsoft_update" };
+fromMu.InstalledKBs.Add("KB5133455");
+fromMu.FailBeforeInstall("KB5134635", "no longer offered by Microsoft Update");
+PatchInstallCheck.FillOutcomes(fromMu);
+var muJson = fromMu.ToJson();
+Assert(muJson.Contains("\"source\":\"microsoft_update\""), "the result names the source");
+Assert(!fromMu.Success && fromMu.Outcomes["KB5134635"].Outcome == "failed" && fromMu.Outcomes["KB5133455"].Outcome == "installed", "a picked update that is gone fails; the other one is installed");
+Assert(muJson.Contains("\"hint\":\"no longer offered by Microsoft Update\""), "the failure's hint says Microsoft Update no longer offers it");
+fromMu.FailBeforeInstall("KB5134635", "no longer offered by Microsoft Update");
+Assert(fromMu.FailedKBs.Count(kb => kb == "KB5134635") == 1, "failing twice lists the update once");
+Assert(new PatchInstallResult().ToJson().Contains("\"source\":null"), "a result without a source says none (older behaviour)");
+
 Console.WriteLine("Patch install result tests passed");
 
 static void Assert(bool condition, string message)

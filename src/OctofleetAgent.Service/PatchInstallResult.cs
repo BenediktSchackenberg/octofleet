@@ -40,6 +40,12 @@ public class PatchInstallResult
     /// <summary>Titles of requested updates without a KB ("UPDATE-..." keys), so the server and the UI can
     /// name them by title instead of the key</summary>
     public Dictionary<string, string> Titles { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Where the updates were searched and installed from: wsus or windows_update (the node's normal
+    /// source), microsoft_update (picked from the Microsoft Update search, not approved in WSUS)</summary>
+    public string? Source { get; set; }
+    /// <summary>Per KB: why it failed in words, when Windows gave no code for it (e.g. "no longer offered by
+    /// Microsoft Update") - the result's hint</summary>
+    public Dictionary<string, string> Reasons { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Keeps the title of a KB-less update (key "UPDATE-..."); KB updates are named by their KB</summary>
     public void AddTitle(string key, string? title)
@@ -59,6 +65,7 @@ public class PatchInstallResult
         search_before = SearchBefore,
         note = Note,
         titles = Titles,
+        source = Source,
         outcomes = Outcomes.ToDictionary(o => o.Key, o => new
         {
             outcome = o.Value.Outcome,
@@ -70,9 +77,17 @@ public class PatchInstallResult
             result_code = d.Value.ResultCode,
             hresult = $"0x{d.Value.HResult:X8}",
             source = d.Value.Source,
-            hint = PatchInstallCheck.Hint(d.Value.HResult),
+            hint = Reasons.TryGetValue(d.Key, out var reason) ? reason : PatchInstallCheck.Hint(d.Value.HResult),
         }),
     });
+
+    /// <summary>A requested update that failed before the installation, with the reason in words (no code)</summary>
+    public void FailBeforeInstall(string key, string reason)
+    {
+        if (!FailedKBs.Contains(key, StringComparer.OrdinalIgnoreCase)) FailedKBs.Add(key);
+        Details[key] = new PatchDetail(PatchInstallCheck.Failed, 0, "search");
+        Reasons[key] = reason;
+    }
 }
 
 public static class PatchInstallCheck

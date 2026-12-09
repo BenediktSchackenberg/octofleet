@@ -252,6 +252,54 @@ Assert(throwing.Status == "failed" && throwing.Reason == "no_connection", "time 
 var payload = System.Text.Json.JsonSerializer.Serialize(MicrosoftUpdateComparison.ToPayload(found));
 Assert(payload.Contains("\"status\":\"succeeded\"") && payload.Contains("\"kb_id\":\"KB5135566\"") && payload.Contains("\"release_date\":\"2026-12-08\""), "report: status and updates with KB and release date");
 
+// --- "Install from Microsoft Update": updates picked from the comparison, installed by update ID (MicrosoftUpdateInstall) ---
+Assert(MicrosoftUpdateInstall.Requested("microsoft_update") && MicrosoftUpdateInstall.Requested(" Microsoft_Update "), "install: source microsoft_update is asked for");
+Assert(!MicrosoftUpdateInstall.Requested(null) && !MicrosoftUpdateInstall.Requested("wsus") && !MicrosoftUpdateInstall.Requested(""), "install: no source / another source is the normal installation");
+Assert(MicrosoftUpdateInstall.NotAllowed(Plan(wsus)) == null, "install: allowed on a WSUS node");
+Assert(MicrosoftUpdateInstall.NotAllowed(Plan()) == MicrosoftUpdateInstall.NotWsus, "install: not on a node without WSUS (its normal list has the update)");
+Assert(MicrosoftUpdateInstall.NotAllowed(Plan(With((Wu, "DisableWindowsUpdateAccess", 1))))!.Contains("Turn off access to all Windows Update features"), "install: the access policy refuses it without the override");
+Assert(MicrosoftUpdateInstall.NotAllowed(Anyway(false, With((Wu, "DisableWindowsUpdateAccess", 1)))) == null, "install: ignore_access_policy (the comparison was made with Search anyway) allows it");
+Assert(MicrosoftUpdateInstall.NotAllowed(Anyway(false, With((Wu, "DisableWindowsUpdateAccess", 1), (Wu, "DoNotConnectToWindowsUpdateInternetLocations", 1))))!.Contains("Do not connect"),
+    "install: never past 'Do not connect to any Windows Update Internet locations'");
+
+var exchangeSu = new FakeMuUpdate("Security Update for Exchange Server Subscription Edition (KB5133455)", "cccc2222-0000-4000-8000-000000000001", new DateTime(2026, 12, 8));
+var monthlySu = new FakeMuUpdate("2026-12 Security Update for Microsoft server operating system version 24H2 for x64-based Systems (KB5134635)", "CCCC2222-0000-4000-8000-000000000002", new DateTime(2026, 12, 8));
+var sameKbOtherId = new FakeMuUpdate("Another package (KB5133455)", "cccc2222-0000-4000-8000-0000000000ff", null);
+var muDriver = new FakeMuDriver("Intel - Display - 31.0.101.5000", "dddd3333-0000-4000-8000-000000000001", "Display", "Intel(R) UHD Graphics");
+var muFound = new object[] { sameKbOtherId, exchangeSu, monthlySu, muDriver };
+var picked = MicrosoftUpdateInstall.Select(muFound, new[] { "KB5133455", "KB5134635" },
+    new Dictionary<string, string> { ["KB5133455"] = "cccc2222-0000-4000-8000-000000000001", ["KB5134635"] = "cccc2222-0000-4000-8000-000000000002" }, Plan(wsus));
+Assert(picked.Picked.Select(p => p.Key).SequenceEqual(new[] { "KB5133455", "KB5134635" }) && picked.NotOffered.Count == 0 && picked.WithoutId.Count == 0, "install: both picks found, in the requested order");
+Assert(ReferenceEquals(picked.Picked[0].Update, exchangeSu), "install: selected by update ID, not by KB (another update with the same KB is not taken)");
+Assert(ReferenceEquals(picked.Picked[1].Update, monthlySu) && picked.Picked[1].UpdateId == "cccc2222-0000-4000-8000-000000000002", "install: update IDs compared case-insensitively");
+Assert(picked.Picked[0].Title!.Contains("Exchange"), "install: the title is kept for the result");
+var gone = MicrosoftUpdateInstall.Select(muFound, new[] { "KB5133455", "KB5999999" },
+    new Dictionary<string, string> { ["KB5133455"] = "cccc2222-0000-4000-8000-000000000001", ["KB5999999"] = "eeee0000-0000-4000-8000-000000000009" }, Plan(wsus));
+Assert(gone.Picked.Count == 1 && gone.NotOffered.SequenceEqual(new[] { "KB5999999" }), "install: an ID Microsoft Update no longer offers is not offered (never matched by KB)");
+var noId = MicrosoftUpdateInstall.Select(muFound, new[] { "KB5133455" }, new Dictionary<string, string>(), Plan(wsus));
+Assert(noId.Picked.Count == 0 && noId.WithoutId.SequenceEqual(new[] { "KB5133455" }), "install: a key without an update ID is never installed by its KB");
+Assert(MicrosoftUpdateInstall.NoLongerOffered == "no longer offered by Microsoft Update", "install: the reason says Microsoft Update no longer offers it");
+var driverPick = MicrosoftUpdateInstall.Select(muFound, new[] { "UPDATE-dddd3333" },
+    new Dictionary<string, string> { ["UPDATE-dddd3333"] = "dddd3333-0000-4000-8000-000000000001" }, Anyway(true, With((Wu, "ExcludeWUDriversInQualityUpdate", 1))));
+Assert(driverPick.Picked.Count == 1 && ReferenceEquals(driverPick.Picked[0].Update, muDriver), "install: a driver picked by its update ID (include_drivers) is installed");
+var muSession = new FakeSession(new FakeSearchResult(2, exchangeSu, monthlySu));
+var (muSearcher, muUpdates, muCode) = MicrosoftUpdateInstall.Search(muSession, Plan(wsus));
+Assert(muSession.Searcher.ServerSelection == 3 && muSession.Searcher.ServiceID == MicrosoftUpdateComparison.MicrosoftUpdateServiceId, "install: searched against Microsoft Update (ssOthers + its service ID)");
+Assert(muSession.Searcher.Criteria == UpdateSearchPolicy.SoftwareOnly && muUpdates.Count == 2 && muCode == 2 && ReferenceEquals(muSearcher, muSession.Searcher), "install: the comparison's criteria, its updates and result code");
+var muDriverSession = new FakeSession(new FakeSearchResult(2));
+MicrosoftUpdateInstall.Search(muDriverSession, Anyway(true, With((Wu, "ExcludeWUDriversInQualityUpdate", 1))));
+Assert(muDriverSession.Searcher.Criteria == UpdateSearchPolicy.AllUpdates, "install: drivers searched when the job asks for them");
+// the service is registered for the API only when missing, and removed again (nothing persistent)
+var missingMu = new FakeServiceManager();
+Assert(MicrosoftUpdateComparison.Register(missingMu, out var registeredForInstall) == null && registeredForInstall
+    && missingMu.Added.Single() == (MicrosoftUpdateComparison.MicrosoftUpdateServiceId, 2), "install: a missing service is registered without Automatic Updates (flag 2)");
+MicrosoftUpdateComparison.Unregister(missingMu, registeredForInstall);
+Assert(missingMu.Removed.Single() == MicrosoftUpdateComparison.MicrosoftUpdateServiceId, "install: ... and removed again afterwards");
+var presentMu = new FakeServiceManager(MicrosoftUpdateComparison.MicrosoftUpdateServiceId);
+Assert(MicrosoftUpdateComparison.Register(presentMu, out var notRegistered) == null && !notRegistered && presentMu.Added.Count == 0, "install: a registered service is used as it is");
+MicrosoftUpdateComparison.Unregister(presentMu, notRegistered);
+Assert(presentMu.Removed.Count == 0, "install: ... and never removed");
+
 Console.WriteLine(failures == 0 ? $"ALL {passes} PASSED" : $"{failures} FAILED, {passes} passed");
 return failures == 0 ? 0 : 1;
 

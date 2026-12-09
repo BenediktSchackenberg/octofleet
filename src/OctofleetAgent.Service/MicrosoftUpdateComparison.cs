@@ -24,8 +24,8 @@ public sealed class ComparisonOutcome
 /// "Also search Microsoft Update (ignores WSUS)": after the normal search of a WSUS node, one more search for
 /// this one manual search only - against Microsoft Update (IUpdateSearcher.ServerSelection = ssOthers with the
 /// Microsoft Update service ID), with the same criteria (software, not installed, not hidden; drivers as the
-/// normal search decided). It shows what Microsoft would offer beyond what WSUS approved; nothing it finds is
-/// installed from Octofleet.
+/// normal search decided). It shows what Microsoft would offer beyond what WSUS approved; an update it finds is
+/// installed only when it is picked from the list (MicrosoftUpdateInstall).
 /// - The WSUS configuration stays as it is: no policy or registry value is changed, Automatic Updates keep
 ///   WSUS. When the Microsoft Update service is not registered, it is registered for the Windows Update API
 ///   only (AddService2 with asfAllowOnlineRegistration, without asfRegisterServiceWithAU) and removed again.
@@ -134,30 +134,11 @@ public static class MicrosoftUpdateComparison
         try
         {
             // 1. the service: registered for the API only when it is missing
-            if (!IsRegistered(serviceManager, log))
-            {
-                if (serviceManager == null)
-                    return ComparisonOutcome.Failed("registration_failed", "The Microsoft Update service is not registered and the service manager is not available");
-                try
-                {
-                    dynamic manager = serviceManager;
-                    manager.AddService2(MicrosoftUpdateServiceId, AddServiceFlags, "");
-                    registeredHere = true;
-                    outcome.ServiceRegistered = true;
-                    log?.Invoke("Microsoft Update service registered for this search (not with Automatic Updates)");
-                }
-                catch (Exception ex)
-                {
-                    return ComparisonOutcome.Failed(Reason(ex.HResult) is "no_connection" or "proxy" or "blocked_by_policy" ? Reason(ex.HResult) : "registration_failed",
-                        $"The Microsoft Update service could not be registered: {Describe(ex)}");
-                }
-            }
+            if (Register(serviceManager, out registeredHere, log) is { } refused) return refused;
+            outcome.ServiceRegistered = registeredHere;
 
             // 2. the search against Microsoft Update: software, drivers only when asked for this time
-            dynamic s = session;
-            dynamic searcher = s.CreateUpdateSearcher();
-            searcher.ServerSelection = SsOthers;
-            searcher.ServiceID = MicrosoftUpdateServiceId;
+            dynamic searcher = Searcher(session);
             var criteria = Criteria(plan);
             log?.Invoke($"Comparison search against Microsoft Update ({criteria})");
             dynamic result = searcher.Search(criteria);
@@ -189,16 +170,54 @@ public static class MicrosoftUpdateComparison
         finally
         {
             // 3. leave the node as it was: a service registered here is removed again
-            if (registeredHere)
-            {
-                try
-                {
-                    dynamic manager = serviceManager!;
-                    manager.RemoveService(MicrosoftUpdateServiceId);
-                }
-                catch (Exception ex) { log?.Invoke($"Microsoft Update service not removed again: {ex.Message}"); }
-            }
+            Unregister(serviceManager, registeredHere, log);
         }
+    }
+
+    /// <summary>Registers the Microsoft Update service for the Windows Update API only (not with Automatic
+    /// Updates) when it is missing; <paramref name="registeredHere"/>: it was registered here and is removed
+    /// again with <see cref="Unregister"/>. A failed outcome when it is missing and cannot be registered.</summary>
+    public static ComparisonOutcome? Register(object? serviceManager, out bool registeredHere, Action<string>? log = null)
+    {
+        registeredHere = false;
+        if (IsRegistered(serviceManager, log)) return null;
+        if (serviceManager == null)
+            return ComparisonOutcome.Failed("registration_failed", "The Microsoft Update service is not registered and the service manager is not available");
+        try
+        {
+            dynamic manager = serviceManager;
+            manager.AddService2(MicrosoftUpdateServiceId, AddServiceFlags, "");
+            registeredHere = true;
+            log?.Invoke("Microsoft Update service registered for this search (not with Automatic Updates)");
+            return null;
+        }
+        catch (Exception ex)
+        {
+            return ComparisonOutcome.Failed(Reason(ex.HResult) is "no_connection" or "proxy" or "blocked_by_policy" ? Reason(ex.HResult) : "registration_failed",
+                $"The Microsoft Update service could not be registered: {Describe(ex)}");
+        }
+    }
+
+    /// <summary>Removes a service <see cref="Register"/> registered (the node is left as it was)</summary>
+    public static void Unregister(object? serviceManager, bool registeredHere, Action<string>? log = null)
+    {
+        if (!registeredHere || serviceManager == null) return;
+        try
+        {
+            dynamic manager = serviceManager;
+            manager.RemoveService(MicrosoftUpdateServiceId);
+        }
+        catch (Exception ex) { log?.Invoke($"Microsoft Update service not removed again: {ex.Message}"); }
+    }
+
+    /// <summary>A searcher of <paramref name="session"/> against Microsoft Update: ssOthers with its service ID</summary>
+    public static object Searcher(object session)
+    {
+        dynamic s = session;
+        dynamic searcher = s.CreateUpdateSearcher();
+        searcher.ServerSelection = SsOthers;
+        searcher.ServiceID = MicrosoftUpdateServiceId;
+        return searcher;
     }
 
     /// <summary>The comparison's criteria: with drivers only when "Include drivers this time" was ticked for this
