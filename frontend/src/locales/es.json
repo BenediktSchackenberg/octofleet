@@ -4274,7 +4274,9 @@
     "wufbApplied": "Windows Update para empresas (como lo aplica Windows)",
     "wufbConfigured": "Configurado",
     "wufbNotConfigured": "No configurado",
-    "wufbDualScan": "análisis dual activo",
+    "wufbDualScan": "análisis dual activo (solo Windows 10, no compatible con Windows 11)",
+    "wufbMixedSources": "busca en WSUS y en Windows Update (origen por clase de actualización)",
+    "wufbClassSources": "origen por clase de actualización",
     "copyRaw": "Copiar valores sin procesar",
     "copiedRaw": "Copiado ({count})",
     "copyRawHelp": "Cada valor que leyó el agente - directivas, la aplicación Configuración y los valores propios de Windows Update - como ruta del registro = valor (origen), para un ticket o soporte",
@@ -4516,7 +4518,7 @@
     },
     "fallback": {
       "none": "sin recurso a Internet",
-      "dualScan": "puede buscar también en Windows Update (dual scan)",
+      "dualScan": "puede buscar también en Windows Update (dual scan, Windows 10)",
       "blocked": "ubicaciones de Windows Update en Internet bloqueadas"
     },
     "classes": {
@@ -4538,7 +4540,7 @@
       "serviceDisabled": "El servicio Windows Update (wuauserv) está deshabilitado.",
       "wsusWithoutUrl": "'Usar el servidor WSUS' está activado, pero no hay ningún servidor WSUS definido ({origin}).",
       "wsusWithoutStatusServer": "Hay un servidor WSUS sin servidor de estadísticas: WSUS no recibe informes de instalación de este nodo.",
-      "dualScan": "WSUS con directivas de aplazamiento y sin 'Do not allow update deferral policies to cause scans against Windows Update': el nodo puede buscar también en Windows Update (dual scan).",
+      "dualScan": "WSUS con directivas de aplazamiento y sin origen por clase de actualización: Windows 10 busca también en Windows Update (dual scan). Configure 'Specify source service for specific classes of Windows Updates' - Microsoft ya no recomienda 'Do not allow update deferral policies to cause scans against Windows Update' (no compatible con Windows 11).",
       "partsNotReadable": "Algunas partes no se pudieron leer en el nodo: {errors}"
     },
     "notificationLevels": {

@@ -114,6 +114,8 @@ export function SearchPolicyText({ policy }: { policy: SearchPolicy }) {
 }
 
 const GROUPS = ["source", "automatic", "deferral", "restart", "access", "delivery", "other"] as const;
+/** the update classes in the order of the Group Policy "Specify source service for specific classes of Windows Updates" */
+const CLASS_ORDER: string[] = ["feature", "quality", "driver", "other"];
 
 type Row = [label: string, value: React.ReactNode, labelTitle?: string];
 
@@ -209,8 +211,22 @@ function UpdateClientBody({ view }: { view: UpdateClientView }) {
     source.kind === "other" ? u("sourceKinds.other", { name: source.defaultService ?? "?" }) : u(`sourceKinds.${source.kind}`, { url: source.url ?? "?" }),
     source.fallback ? u(`fallback.${source.fallback}`) : null,
   ].filter(Boolean).join(" - ");
-  const classes = source.classes ? Object.entries(source.classes)
-    .map(([c, s]) => `${u(`classes.${c}`)}: ${u(`classSources.${s}`)}`).join(" · ") : null;
+  // one class per line, in Windows' order; WSUS and Windows Update told apart by colour as well as by name
+  const order = (c: string) => (CLASS_ORDER.indexOf(c) + 1) || 99;
+  const classEntries = Object.entries(source.classes ?? {}).sort(([a], [b]) => order(a) - order(b));
+  const classes = classEntries.length > 0 ? (
+    <dl data-testid="update-client-class-sources" className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5">
+      {classEntries.map(([c, s]) => (
+        <div key={c} className="contents" data-class={c} data-source={s}>
+          <dt className="text-muted-foreground">{u(`classes.${c}`)}</dt>
+          <dd className={s === "wsus" ? "text-sky-600 dark:text-sky-400" : "text-violet-600 dark:text-violet-400"}>{u(`classSources.${s}`)}</dd>
+        </div>
+      ))}
+    </dl>
+  ) : null;
+  // Windows reports "dual scan" in its policy state also when the source per update class mixes WSUS and
+  // Windows Update - that is configured, not the old dual scan
+  const mixedClasses = classEntries.some(([, s]) => s === "wsus") && classEntries.some(([, s]) => s === "windowsUpdate");
   const au = state.automaticUpdates;
   const updating = state.automaticUpdating ?? null;
 
@@ -290,7 +306,9 @@ function UpdateClientBody({ view }: { view: UpdateClientView }) {
           [u("wufbApplied"), state.wufbApplied && state.wufbApplied.configured !== undefined ? (
             <span data-testid="update-client-wufb-applied">
               {state.wufbApplied.configured ? u("wufbConfigured") : u("wufbNotConfigured")}
-              {state.wufbApplied.dualScan && <StateText tone="warn"> · {u("wufbDualScan")}</StateText>}
+              {state.wufbApplied.dualScan && (source.classes
+                ? <span className="text-muted-foreground"> · {u(mixedClasses ? "wufbMixedSources" : "wufbClassSources")}</span>
+                : <StateText tone="warn"> · {u("wufbDualScan")}</StateText>)}
             </span>
           ) : null],
           [u("wsusServer"), state.wsusServer ? u("wsusServerYes") : null],

@@ -142,3 +142,39 @@ test('Update client: an older agent says which agent it needs', async ({ page, r
   await page.goto(`/nodes/${name}?tab=updates&updates=client`, { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('node-update-client')).toContainText('Needs agent 0.9.50');
 });
+
+test('Update client: source per update class one per line; Windows\' "dual scan" flag is not called dual scan then', async ({ page, request }) => {
+  const name = `e2e-wucfg-class-${Date.now()}`;
+  await push(request, name, 'Microsoft Windows 11 Pro', {
+    policies: [
+      { key: 'WindowsUpdate', name: 'WUServer', value: 'http://updates.example.test:8530', origin: 'gpo' },
+      { key: 'WindowsUpdate', name: 'WUStatusServer', value: 'http://updates.example.test:8530', origin: 'gpo' },
+      { key: 'AU', name: 'UseWUServer', value: 1, origin: 'gpo' },
+      { key: 'AU', name: 'UseUpdateClassPolicySource', value: 1, origin: 'gpo' },
+      { key: 'WindowsUpdate', name: 'SetPolicyDrivenUpdateSourceForOtherUpdates', value: 0, origin: 'gpo' },
+      { key: 'WindowsUpdate', name: 'SetPolicyDrivenUpdateSourceForDriverUpdates', value: 0, origin: 'gpo' },
+      { key: 'WindowsUpdate', name: 'SetPolicyDrivenUpdateSourceForQualityUpdates', value: 1, origin: 'gpo' },
+      { key: 'WindowsUpdate', name: 'SetPolicyDrivenUpdateSourceForFeatureUpdates', value: 1, origin: 'gpo' },
+      // Windows sets this when the classes' sources are mixed
+      { key: 'WuaPolicyState', name: 'IsWUfBConfigured', value: 1, origin: 'wua' },
+      { key: 'WuaPolicyState', name: 'IsWUfBDualScanActive', value: 1, origin: 'wua' },
+    ],
+    services: [{ name: 'Windows Server Update Service', serviceId: WSUS, isDefaultAUService: true, isManaged: true, isRegisteredWithAU: true, serviceUrl: '' }],
+    autoUpdate: { serviceEnabled: true, notificationLevel: 4, lastSearchSuccess: null, lastInstallSuccess: null },
+    windowsServices: services('Manual'), rebootPending: false, configMgrClient: false, wsusServer: false,
+    groupPolicyObjects: [], groupPolicyCacheRead: false, osBuild: 26100, osDisplayVersion: '24H2', osEdition: 'Professional', errors: [],
+  });
+  await page.goto(`/nodes/${name}?tab=updates&updates=client`, { waitUntil: 'domcontentloaded' });
+  const table = page.getByTestId('update-client-class-sources');
+  // one class per line, in the Group Policy's order, each with its source
+  await expect(table.locator('dt')).toHaveText(['Feature updates', 'Quality updates', 'Drivers', 'Other updates']);
+  await expect(table.locator('dd')).toHaveText(['WSUS', 'WSUS', 'Windows Update', 'Windows Update']);
+  await expect(page.getByTestId('node-update-client')).not.toContainText(' · Feature updates');
+  // the two sources look different
+  const wsusColor = await table.locator('dd').first().evaluate((e) => getComputedStyle(e).color);
+  const wuColor = await table.locator('dd').last().evaluate((e) => getComputedStyle(e).color);
+  expect(wsusColor).not.toBe(wuColor);
+  // configured on purpose: no "dual scan" warning or label
+  await expect(page.getByTestId('update-client-wufb-applied')).toHaveText('Configured · searches WSUS and Windows Update (source per update class)');
+  await expect(page.getByTestId('node-update-client')).not.toContainText(/dual scan/i);
+});
