@@ -12,6 +12,8 @@ First off, thank you for considering contributing to Octofleet! It's people like
 
 ## 🛠️ Development Setup
 
+The runtimes (Node.js, Python, .NET, PostgreSQL/TimescaleDB) and their support ends: [docs/SUPPORTED-RUNTIMES.md](docs/SUPPORTED-RUNTIMES.md).
+
 ### Backend (Python/FastAPI)
 
 ```bash
