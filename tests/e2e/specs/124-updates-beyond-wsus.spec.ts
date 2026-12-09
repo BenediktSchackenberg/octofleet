@@ -9,10 +9,11 @@ import { API_URL, getAuthHeaders } from './helpers';
 // the Windows Update policy (this search only)" on a node with "Turn off access to all Windows Update features", and
 // "<month> data - <current> not loaded yet" while the current Patch Tuesday month is not stored (CI: MSRC_SYNC=off,
 // so the newest stored month is always older than today's). Round 3: "Install from Microsoft Update" - ticked rows
-// of the block, the install dialog's line, the job's source and update IDs; an agent before 0.9.69 shows it
-// disabled with the version it needs. Round 6: one "Install selected" for both lists - its count, the dialog's two
+// of the block, the install dialog's line, the job's source and update IDs; an agent that does not report `mu_install` shows
+// it disabled ("needs a newer agent"). Round 6: one "Install selected" for both lists - its count, the dialog's two
 // groups and one reboot choice, one job with the Microsoft Update part; one list alone keeps its job; an agent
-// before 0.9.71 cannot mix. Names, KBs and IDs are invented.
+// without `combined_install` cannot mix. Round 7: the agent's reported list decides, not its version number.
+// Names, KBs and IDs are invented.
 const PRODUCT = '21946'; // MSRC: Windows 11 Version 26H2 for x64-based Systems (build 26300)
 const WSUS = 'https://wsus.example.com:8531';
 const update = (kb: string, title: string, n: number, extra = {}) => ({
@@ -48,16 +49,22 @@ async function msrc(request: APIRequestContext, withFixes: boolean) {
 }
 
 const POLICY = { drivers_excluded: false, drivers_excluded_by: [], online_blocked: false, blocked: false };
+// What the agent reports it can do (os.agentCapabilities): the page and the server go by it, not by the version
+const MU = ['mu_install'];
+const BOTH = ['mu_install', 'combined_install'];
+
+async function systemReport(request: APIRequestContext, name: string, build: string, agent: string, caps?: string[]) {
+  expect((await request.post(`${API_URL}/api/v1/inventory/system`, { headers: await headers(), data: {
+    hostname: name, nodeId: name, os: { name: 'Microsoft Windows 11 Pro', version: '10.0', build, agentVersion: agent,
+      ...(caps ? { agentCapabilities: caps } : {}) } } })).ok()).toBeTruthy();
+}
 
 async function windowsNode(request: APIRequestContext, name: string, build: string, source: 'wsus' | 'windows_update', comparison?: object,
-  scan: object = { status: 'succeeded', policy: POLICY }, agent?: string) {
+  scan: object = { status: 'succeeded', policy: POLICY }, agent?: string, caps?: string[]) {
   const h = await headers();
   expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers: h, data: {
     hostname: name, nodeId: name, system: { os: { name: 'Microsoft Windows 11 Pro', version: '10.0', build } } } })).ok()).toBeTruthy();
-  if (agent) {
-    expect((await request.post(`${API_URL}/api/v1/inventory/system`, { headers: h, data: {
-      hostname: name, nodeId: name, os: { name: 'Microsoft Windows 11 Pro', version: '10.0', build, agentVersion: agent } } })).ok()).toBeTruthy();
-  }
+  if (agent) await systemReport(request, name, build, agent, caps);
   const r = await request.post(`${API_URL}/api/v1/patches/scan-results`, { headers: h, data: {
     node_id: name, patches: [CU_NOV],
     scan: { source, server: source === 'wsus' ? WSUS : null, ...scan },
@@ -232,7 +239,7 @@ test('WSUS node pinned by the access policy: Microsoft Update only with "Ignore 
 
 test('Install from Microsoft Update: two ticked rows, the dialog line, the job carries the source and the update IDs', async ({ page, request }) => {
   const name = `e2e-beyond-mi-${Date.now()}`;
-  await windowsNode(request, name, '26300.150', 'wsus', { status: 'succeeded', updates: [CU_DEC, CU_NOV, NET] }, undefined, '0.9.69');
+  await windowsNode(request, name, '26300.150', 'wsus', { status: 'succeeded', updates: [CU_DEC, CU_NOV, NET] }, undefined, '0.9.69', MU);
   // No agent answers in the test: the job's state comes back as finished
   await page.route(/\/api\/v1\/jobs\/[0-9a-f-]{36}$/, (route) => route.request().method() === 'GET'
     ? route.fulfill({ json: { instances: [{ status: 'success', stdout: '{"installed":["KB9970012","KB9970013"],"failed":[],"source":"microsoft_update"}' }] } })
@@ -288,7 +295,7 @@ test('Install from Microsoft Update: two ticked rows, the dialog line, the job c
 test('Install from Microsoft Update after "Ignore the Windows Update policy": the dialog line says the policy is ignored too', async ({ page, request }) => {
   const name = `e2e-beyond-ma-${Date.now()}`;
   await windowsNode(request, name, '26300.150', 'wsus', { status: 'succeeded', updates: [CU_DEC] },
-    { status: 'succeeded', policy: { ...POLICY, policy_overridden: true } }, '0.9.69');
+    { status: 'succeeded', policy: { ...POLICY, policy_overridden: true } }, '0.9.69', MU);
   await page.goto(`/nodes/${name}?tab=updates`, { waitUntil: 'domcontentloaded' });
   const block = page.getByTestId('not-offered-by-wsus');
   await block.locator('summary').getByText(/^Not offered by WSUS/).click();
@@ -304,12 +311,13 @@ test('Install from Microsoft Update after "Ignore the Windows Update policy": th
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
-test('Install from Microsoft Update with an older agent: disabled, with the version it needs', async ({ page, request }) => {
+test('Install from Microsoft Update with an older agent: disabled, "needs a newer agent"', async ({ page, request }) => {
   const name = `e2e-beyond-mo-${Date.now()}`;
-  await windowsNode(request, name, '26300.150', 'wsus', { status: 'succeeded', updates: [CU_DEC, NET] }, undefined, '0.9.67');
+  // a build that reports no list - whatever its number
+  await windowsNode(request, name, '26300.150', 'wsus', { status: 'succeeded', updates: [CU_DEC, NET] }, undefined, '0.9.72');
   await page.goto(`/nodes/${name}?tab=updates`, { waitUntil: 'domcontentloaded' });
   const block = page.getByTestId('not-offered-by-wsus');
-  await expect(block.getByTestId('mu-install-needs-agent')).toHaveText('needs agent 0.9.69 or later');
+  await expect(block.getByTestId('mu-install-needs-agent')).toHaveText('needs a newer agent');
   await expect(block.getByTestId('install-from-mu')).toHaveCount(0);
   await block.locator('summary').getByText(/^Not offered by WSUS/).click();
   const boxes = block.getByRole('checkbox');
@@ -323,9 +331,9 @@ test('Install from Microsoft Update with an older agent: disabled, with the vers
 
 /** A WSUS node whose list has CU_NOV and whose comparison has CU_DEC and NET, on agent `agent`; the page open, the
  *  block open, and the next job POST answered by the server (no agent answers: the job's state comes back finished) */
-async function bothLists(page: import('@playwright/test').Page, request: APIRequestContext, agent: string) {
+async function bothLists(page: import('@playwright/test').Page, request: APIRequestContext, agent: string, caps?: string[]) {
   const name = `e2e-beyond-both-${agent.replace(/\./g, '')}-${Date.now()}`;
-  await windowsNode(request, name, '26300.150', 'wsus', { status: 'succeeded', updates: [CU_DEC, NET] }, undefined, agent);
+  await windowsNode(request, name, '26300.150', 'wsus', { status: 'succeeded', updates: [CU_DEC, NET] }, undefined, agent, caps);
   await page.route(/\/api\/v1\/jobs\/[0-9a-f-]{36}$/, (route) => route.request().method() === 'GET'
     ? route.fulfill({ json: { instances: [{ status: 'success', stdout: '{"installed":[],"failed":[]}' }] } })
     : route.continue());
@@ -351,7 +359,7 @@ async function confirmInstall(page: import('@playwright/test').Page, request: AP
 }
 
 test('both lists ticked: one button with the sum, the dialog has both groups and one reboot choice, one job with both parts', async ({ page, request }) => {
-  const { list, block, button } = await bothLists(page, request, '0.9.71');
+  const { list, block, button } = await bothLists(page, request, '0.9.10', BOTH);
   await list.getByRole('checkbox', { name: 'Select KB9970011' }).check();
   await expect(button).toHaveText('Install selected (1)');
   await block.getByRole('checkbox', { name: 'Select KB9970012' }).check();
@@ -385,7 +393,7 @@ test('both lists ticked: one button with the sum, the dialog has both groups and
 });
 
 test('one list ticked keeps its job: only the list\'s updates, only the block\'s updates', async ({ page, request }) => {
-  const { list, block, button } = await bothLists(page, request, '0.9.71');
+  const { list, block, button } = await bothLists(page, request, '0.9.10', BOTH);
   await list.getByRole('checkbox', { name: 'Select KB9970011' }).check();
   await button.click();
   await expect(page.getByRole('dialog').getByTestId('install-groups')).toHaveCount(0);
@@ -408,15 +416,15 @@ test('one list ticked keeps its job: only the list\'s updates, only the block\'s
   expect(mu.name).toBe('Install from Microsoft Update: KB9970012');
 });
 
-test('an agent before 0.9.71: each list alone, not both - disabled with the version it needs', async ({ page, request }) => {
-  const { list, block, button } = await bothLists(page, request, '0.9.70');
+test('an agent without combined_install: each list alone, not both - disabled, "needs a newer agent"', async ({ page, request }) => {
+  const { list, block, button } = await bothLists(page, request, '0.9.71', MU);
   await block.getByRole('checkbox', { name: 'Select KB9970012' }).check();
   await expect(button).toBeEnabled();
   await list.getByRole('checkbox', { name: 'Select KB9970011' }).check();
   await expect(button).toHaveText('Install selected (2)');
   await expect(button).toBeDisabled();
-  await expect(page.getByTestId('install-both-needs-agent')).toHaveText('Both lists in one installation: needs agent 0.9.71 or later');
-  await expect(button).toHaveAttribute('title', /from agent 0\.9\.71 on\. Untick one list/);
+  await expect(page.getByTestId('install-both-needs-agent')).toHaveText('Both lists in one installation: needs a newer agent');
+  await expect(button).toHaveAttribute('title', /in one job with a newer agent\. Untick one list/);
   // untick one list: allowed again
   await block.getByRole('checkbox', { name: 'Select KB9970012' }).uncheck();
   await expect(button).toBeEnabled();
@@ -427,5 +435,22 @@ test('an agent before 0.9.71: each list alone, not both - disabled with the vers
     name: 'x', targetType: 'device', targetId: page.url().split('/nodes/')[1].split('?')[0], commandType: 'patch_install',
     commandData: { kb_ids: ['KB9970011'], microsoft_update: { kb_ids: ['KB9970012'], update_ids: { KB9970012: CU_DEC.update_id } }, approveForNode: true } } });
   expect(r.status()).toBe(400);
-  expect(await r.text()).toContain('needs agent 0.9.71 or later (this node runs 0.9.70)');
+  expect(await r.text()).toContain("needs a newer agent: this node's agent (0.9.71) does not report combined_install");
+});
+
+test('the agent\'s list decides, not its number: 0.9.72 without it cannot, the next report with it can', async ({ page, request }) => {
+  const { list, block, button } = await bothLists(page, request, '0.9.72');
+  await expect(block.getByTestId('mu-install-needs-agent')).toHaveText('needs a newer agent');
+  for (const box of await block.getByRole('checkbox').all()) await expect(box).toBeDisabled();
+  // the agent updates and reports its list with the next system report (a higher or a lower number alike)
+  const name = page.url().split('/nodes/')[1].split('?')[0];
+  await systemReport(request, name, '26300.150', '0.9.10', BOTH);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await block.locator('summary').getByText(/^Not offered by WSUS/).click();
+  await expect(block.getByTestId('mu-install-needs-agent')).toHaveCount(0);
+  await block.getByRole('checkbox', { name: 'Select KB9970012' }).check();
+  await list.getByRole('checkbox', { name: 'Select KB9970011' }).check();
+  await expect(button).toHaveText('Install selected (2)');
+  await expect(button).toBeEnabled();
+  await expect(page.getByTestId('install-both-needs-agent')).toHaveCount(0);
 });
