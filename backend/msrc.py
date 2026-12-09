@@ -23,7 +23,7 @@ import json
 import logging
 import os
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Iterable, Optional
 
 import httpx
@@ -39,6 +39,12 @@ HISTORY_MONTHS = max(1, int(os.environ.get("MSRC_HISTORY_MONTHS", "24")))
 START_DELAY_SECONDS = 60
 CHECK_INTERVAL_SECONDS = 6 * 3600
 RETRY_SECONDS = 30 * 60
+# Patch Tuesday (the second Tuesday of the month, published about 17:00 UTC): in the days after it the list is
+# read every hour until that month's document is stored - otherwise it could be up to 6 h late, and on Patch
+# Tuesday Microsoft adds it hours after the release
+PATCH_TUESDAY_HOUR_UTC = 17
+CATCH_UP_DAYS = 3
+CATCH_UP_SECONDS = 3600
 # A revised document is downloaded again at most this often (they are revised almost daily and
 # are about 30 MB each).
 RECENT_DOCUMENT_DAYS = 62
@@ -414,6 +420,41 @@ async def import_document(conn, document: dict) -> dict:
 
 # --- sync --------------------------------------------------------------------------------------
 
+def patch_tuesday(year: int, month: int) -> datetime:
+    """The month's Patch Tuesday: its second Tuesday, 17:00 UTC."""
+    first = datetime(year, month, 1, PATCH_TUESDAY_HOUR_UTC, tzinfo=timezone.utc)
+    return first + timedelta(days=(1 - first.weekday()) % 7 + 7)
+
+
+def current_patch_month(now: datetime) -> date:
+    """The month of the newest Patch Tuesday that has passed (the first of it): this month's from its Patch
+    Tuesday on, the month before until then."""
+    if now >= patch_tuesday(now.year, now.month):
+        return date(now.year, now.month, 1)
+    return date(now.year - 1, 12, 1) if now.month == 1 else date(now.year, now.month - 1, 1)
+
+
+def next_check_seconds(now: datetime, newest_month: Optional[date]) -> int:
+    """Seconds until the next sync after one that worked: every hour in the CATCH_UP_DAYS after a Patch Tuesday
+    while its month's document is not stored (`newest_month`: the newest stored document's month), otherwise
+    CHECK_INTERVAL_SECONDS - but never sleeping past the start of this month's Patch Tuesday."""
+    tuesday = patch_tuesday(now.year, now.month)
+    month = date(now.year, now.month, 1)
+    if tuesday <= now < tuesday + timedelta(days=CATCH_UP_DAYS) and (newest_month is None or newest_month < month):
+        return CATCH_UP_SECONDS
+    if now < tuesday and (newest_month is None or newest_month < month):
+        return max(START_DELAY_SECONDS, min(CHECK_INTERVAL_SECONDS, int((tuesday - now).total_seconds())))
+    return CHECK_INTERVAL_SECONDS
+
+
+# The newest monthly document stored (its month, the first of it); none without documents
+NEWEST_MONTH_SQL = r"""SELECT MAX(to_date(id, 'YYYY-Mon')) FROM msrc_documents WHERE id ~ '^\d{4}-[A-Z][a-z]{2}$'"""
+
+
+async def newest_month(conn) -> Optional[date]:
+    return await conn.fetchval(NEWEST_MONTH_SQL)
+
+
 async def _get(client: httpx.AsyncClient, url: str) -> bytes:
     response = await client.get(url, headers={"Accept": "application/json"})
     response.raise_for_status()
@@ -478,7 +519,8 @@ async def run_once(pool) -> bool:
 
 
 async def worker(pool) -> None:
-    """Background sync: shortly after startup, then every few hours (sooner after a failure)."""
+    """Background sync: shortly after startup, then every few hours (sooner after a failure); hourly in the days
+    after a Patch Tuesday until its document is stored (next_check_seconds)."""
     if not SYNC_ENABLED:
         log.info("MSRC sync disabled (MSRC_SYNC=off)")
         return
@@ -486,12 +528,16 @@ async def worker(pool) -> None:
     while True:
         try:
             ok = await run_once(pool)
+            delay = RETRY_SECONDS
+            if ok:
+                async with pool.acquire() as conn:
+                    delay = next_check_seconds(datetime.now(timezone.utc), await newest_month(conn))
         except asyncio.CancelledError:
             raise
         except Exception:
             log.exception("MSRC sync failed")
-            ok = False
-        await asyncio.sleep(CHECK_INTERVAL_SECONDS if ok else RETRY_SECONDS)
+            delay = RETRY_SECONDS
+        await asyncio.sleep(delay)
 
 
 # --- reading -----------------------------------------------------------------------------------
@@ -585,9 +631,13 @@ def _month(value) -> Optional[str]:
     return value.strftime("%Y-%m") if value else None
 
 
-def behind_state(row) -> dict:
+def behind_state(row, data_month: Optional[date] = None, current_month: Optional[date] = None) -> dict:
     """{latest_kb, latest_build, latest_month ("2026-12"), latest_released, node_month (None: older than every
-    kept month, see oldest_month), months_behind (None when older than every kept month), up_to_date}"""
+    kept month, see oldest_month), months_behind (None when older than every kept month), up_to_date,
+    data_month (the newest stored MSRC document), current_month (the newest Patch Tuesday's month),
+    current_loaded (that month's document is stored, or unknown: then true)}. "Up to date" is up to date with
+    the stored data: the page says so only while `current_loaded`, else "<data_month> data - <current_month>
+    not loaded yet"."""
     up_to_date = row["revision"] >= row["latest_revision"]
     latest, node = row["latest_month"], row["node_month"]
     months = None
@@ -606,16 +656,24 @@ def behind_state(row) -> dict:
         "oldest_month": _month(row["oldest_month"]),
         "months_behind": months,
         "up_to_date": up_to_date,
+        "data_month": _month(data_month),
+        "current_month": _month(current_month),
+        "current_loaded": data_month is None or current_month is None or data_month >= current_month,
     }
 
 
-async def behind_microsoft(conn, node_ids: list) -> dict:
+async def behind_microsoft(conn, node_ids: list, now: Optional[datetime] = None) -> dict:
     """Per node UUID (str) its "behind Microsoft" state (behind_state); nodes that are not Windows, of a
-    release without MSRC data or without a build are left out."""
+    release without MSRC data or without a build are left out. With the newest stored month and the current
+    Patch Tuesday month (one more statement for all nodes)."""
     if not node_ids:
         return {}
     rows = await conn.fetch(BEHIND_SQL, [str(i) for i in node_ids])
-    return {str(r["node_id"]): behind_state(r) for r in rows}
+    if not rows:
+        return {}
+    data_month = await newest_month(conn)
+    current = current_patch_month(now or datetime.now(timezone.utc))
+    return {str(r["node_id"]): behind_state(r, data_month, current) for r in rows}
 
 
 # An installed update's facts from MSRC by its KB number ("KB5135566"): the month, the release and the

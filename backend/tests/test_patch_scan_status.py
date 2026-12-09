@@ -104,7 +104,7 @@ class ScanStatusTests(unittest.IsolatedAsyncioTestCase):
         _, calls = await _import({"node_id": NODE, "patches": PATCHES, "scan": _scan("succeeded", policy=policy)})
         stored = json.loads(_sql(calls, "INSERT INTO node_patch_scans")[0][10])
         stored = {k: v for k, v in stored.items() if k not in ("setting", "drivers_this_time")}  # the server's own part
-        self.assertEqual(stored, {"drivers_excluded": True, "online_blocked": True, "blocked": False, "drivers_excluded_by": [
+        self.assertEqual(stored, {"drivers_excluded": True, "online_blocked": True, "blocked": False, "policy_overridden": False, "drivers_excluded_by": [
             {"policy": "excludeWuDriversInQualityUpdate", "origin": "mdm"},
             {"policy": "dontSearchWindowsUpdate", "origin": None}]})
 
@@ -112,6 +112,15 @@ class ScanStatusTests(unittest.IsolatedAsyncioTestCase):
         _, calls = await _import({"node_id": NODE, "patches": [], "scan": _scan(
             "failed", error="Blocked by policy", policy={"blocked": True, "online_blocked": True})})
         self.assertTrue(json.loads(_sql(calls, "INSERT INTO node_patch_scans")[0][10])["blocked"])
+
+    async def test_search_anyway_is_stored(self):
+        # "Search anyway": searched despite "Turn off access to all Windows Update features"
+        _, calls = await _import({"node_id": NODE, "patches": PATCHES, "scan": _scan("succeeded", policy={
+            "online_blocked": False, "blocked": False, "policy_overridden": True})})
+        stored = json.loads(_sql(calls, "INSERT INTO node_patch_scans")[0][10])
+        self.assertEqual((stored["policy_overridden"], stored["blocked"]), (True, False))
+        _, calls = await _import({"node_id": NODE, "patches": PATCHES, "scan": _scan("succeeded", policy={"policy_overridden": "yes"})})
+        self.assertFalse(json.loads(_sql(calls, "INSERT INTO node_patch_scans")[0][10])["policy_overridden"])
 
     async def test_no_policy_from_older_agents(self):
         _, calls = await _import({"node_id": NODE, "patches": PATCHES, "scan": _scan("succeeded")})

@@ -328,8 +328,9 @@ POLICY_ORIGINS = ("gpo", "mdm")
 
 def scan_policy(scan: dict | None):
     """The client policies the agent's search applied ({drivers_excluded, drivers_excluded_by: [{policy,
-    origin}], online_blocked, blocked}), normalised to known values; None when the agent sends none
-    (agents before it, the Linux agent)."""
+    origin}], online_blocked, blocked, policy_overridden}), normalised to known values; None when the agent
+    sends none (agents before it, the Linux agent). `policy_overridden`: a "Search anyway" search made
+    despite "Turn off access to all Windows Update features" (then online_blocked and blocked are false)."""
     policy = (scan or {}).get("policy")
     if not isinstance(policy, dict):
         return None
@@ -344,6 +345,7 @@ def scan_policy(scan: dict | None):
         "drivers_excluded_by": by,
         "online_blocked": policy.get("online_blocked") is True,
         "blocked": policy.get("blocked") is True,
+        "policy_overridden": policy.get("policy_overridden") is True,
     }
 
 
@@ -550,7 +552,9 @@ async def import_patches(data: dict):
             await record_scan(conn, node_uuid, scan, len(patches), setting)
         # the comparison only with a scan block (the agents that can make one send it) and a known node
         if isinstance(comparison, dict) and scan is not None and _is_uuid(str(node_uuid)):
-            include_drivers = setting is None or setting["include_drivers"] or scan.get("drivers_this_time") is True
+            # drivers from Microsoft Update only when this search asked for them ("Include drivers this time"):
+            # agents before that send them by the node's setting
+            include_drivers = scan.get("drivers_this_time") is True
             comparison["stored"] = await update_comparison.store(conn, node_uuid, comparison, offered, include_drivers)
     return {"imported": imported, "total": len(patches), "resolved": resolved,
             "comparison": update_comparison.summary(comparison)}
@@ -712,7 +716,9 @@ async def get_available_updates(node_id: str):
     the scan was stored); `driver`: a driver's device facts. `drivers`: whether drivers are excluded for
     the node - by its setting (`setting`: include_drivers, source node / group / fleet / default) or by a
     client policy the last search applied - and whether the list came from an "Include drivers this time"
-    search; `wsus_offers_none`: the last WSUS search included drivers and WSUS offered none.
+    search; `wsus_offers_none`: the last WSUS search included drivers and WSUS offered none (drivers come
+    from Microsoft Update); `access_policy`: "Turn off access to all Windows Update features" is set (the
+    page offers "Search anyway"), `policy_overridden`: the last search was made despite it.
     `comparison`: the last "Also search Microsoft Update" search ({searched_at, status, reason, error,
     updates}: the updates Microsoft Update offers that WSUS does not - detection only), null without one.
     Indexed lookups, none per row."""
@@ -760,6 +766,11 @@ async def get_available_updates(node_id: str):
         "excluded": excluded,
         "this_time": policy.get("drivers_this_time") is True,
         "blocked": policy.get("blocked") is True,
+        # "Turn off access to all Windows Update features" is set on the node (its last search was blocked or
+        # pinned to WSUS by it, or made despite it): the page offers "Search anyway" for one search
+        "access_policy": policy.get("blocked") is True or policy.get("online_blocked") is True
+                         or policy.get("policy_overridden") is True,
+        "policy_overridden": policy.get("policy_overridden") is True,
         "wsus_offers_none": wsus_offers_none,
     }, "comparison": comparison}
 

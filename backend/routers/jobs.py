@@ -551,6 +551,20 @@ async def create_job(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db),
                 raise HTTPException(status_code=400, detail="compare_microsoft_update: true or false")
             if command_data["compare_microsoft_update"] and target_type != "device":
                 raise HTTPException(status_code=400, detail="compare_microsoft_update: only for one node (targetType device)")
+        # "Search anyway (ignores the policy, this time)": one manual search on one Windows node that ignores
+        # "Turn off access to all Windows Update features" - the same permission as any search; older agents
+        # ignore the flag (the search stays blocked)
+        if isinstance(command_data, dict) and "ignore_access_policy" in command_data:
+            if data.get("commandType") != "patch_scan":
+                raise HTTPException(status_code=400, detail="ignore_access_policy: only for an update search (patch_scan)")
+            if not isinstance(command_data["ignore_access_policy"], bool):
+                raise HTTPException(status_code=400, detail="ignore_access_policy: true or false")
+            if command_data["ignore_access_policy"]:
+                if target_type != "device":
+                    raise HTTPException(status_code=400, detail="ignore_access_policy: only for one node (targetType device)")
+                os_name = await conn.fetchval("SELECT os_name FROM nodes WHERE id = $1::uuid", target_id)
+                if "windows" not in (os_name or "").lower():
+                    raise HTTPException(status_code=400, detail="ignore_access_policy: only for a Windows node")
         job_uuid = uuid.uuid4()
         await conn.execute("""
             INSERT INTO jobs (id, name, description, target_type, target_id, target_tag, command_type, command_data,

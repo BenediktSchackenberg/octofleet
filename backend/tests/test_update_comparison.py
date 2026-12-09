@@ -89,8 +89,10 @@ class OneStatementTests(unittest.IsolatedAsyncioTestCase):
         conn = AsyncMock()
         ids = [f"00000000-0000-4000-8000-{i:012d}" for i in range(500)]
         conn.fetch.return_value = [{**row(7171), "node_id": ids[0]}]
+        conn.fetchval.return_value = date(2026, 12, 1)
         result = await msrc.behind_microsoft(conn, ids)
         self.assertEqual(conn.fetch.await_count, 1)
+        self.assertEqual(conn.fetchval.await_count, 1)  # the newest stored month: once for all nodes
         self.assertEqual(len(conn.fetch.await_args.args[1]), 500)
         self.assertEqual(list(result), [ids[0]])
 

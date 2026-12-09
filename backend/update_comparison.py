@@ -136,8 +136,9 @@ INSERT_SQL = f"""
 
 
 async def store(conn, node_uuid: str, comparison: dict, offered: list, include_drivers: bool) -> int:
-    """Replaces the node's comparison (state and updates) - one statement for the updates. Drivers follow the
-    node's setting as in the list (`include_drivers`: the setting or an "Include drivers this time" search).
+    """Replaces the node's comparison (state and updates) - one statement for the updates. Drivers are kept
+    only when the search asked for them (`include_drivers`: an "Include drivers this time" search - on a WSUS
+    node that is where its drivers come from); agents before that send them by the node's setting.
     A failed comparison keeps no updates: its list would be from an earlier search. Returns how many were
     stored."""
     rows = [r for r in comparison["updates"] if include_drivers or r["category"] != "driver"]
