@@ -74,6 +74,7 @@ import linux_rules
 import logging_config
 import monitoring_defaults
 import msrc
+import mssql_credentials
 import node_ref
 import package_jobs
 from remote_capabilities import is_linux_agent
@@ -190,6 +191,10 @@ async def lifespan(app: FastAPI):
     # Startup
     db_pool = await asyncpg.create_pool(DATABASE_URL, min_size=2, max_size=10)
     set_db_pool(db_pool)  # Set in dependencies for shared access
+
+    migrated_credentials = await mssql_credentials.migrate_legacy_credentials(db_pool)
+    if migrated_credentials:
+        logging.getLogger(__name__).warning("Encrypted %s legacy SQL Server assignment credentials", migrated_credentials)
 
     # Node removal (#160): schema for existing installs and the background task
     await node_removal.ensure_schema_on(db_pool)

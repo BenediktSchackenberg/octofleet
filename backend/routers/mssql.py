@@ -8,6 +8,7 @@ import asyncpg
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
 
+import mssql_credentials
 from auth import require_permission, require_user_permission
 from dependencies import get_db, sanitize_for_postgres, verify_api_key
 from mssql_module import EDITIONS as MSSQL_EDITIONS
@@ -149,6 +150,61 @@ async def list_mssql_editions():
 async def get_mssql_downloads():
     return {"downloads": MSSQL_DOWNLOADS}
 
+
+def _config_response(row, disk_rows):
+    """The public profile shape; never serialize a whole database row."""
+    return {
+        "id": str(row["id"]), "name": row["name"], "description": row["description"],
+        "edition": row["edition"], "version": row["version"],
+        "instanceName": row["instance_name"], "features": row["features"],
+        "collation": row["sql_collation"], "port": row["port"],
+        "maxMemoryMb": row["max_memory_mb"], "tempDbFileCount": row["tempdb_file_count"],
+        "tempDbFileSizeMb": row["tempdb_file_size_mb"], "includeSsms": row["include_ssms"],
+        "createdAt": row["created_at"].isoformat() if row["created_at"] else None,
+        "diskConfigs": [{
+            "purpose": disk["purpose"], "diskNumber": disk["disk_number"],
+            "diskSizeGb": disk["disk_size_gb"], "driveLetter": disk["drive_letter"],
+            "volumeLabel": disk["volume_label"], "allocationUnitKb": disk["allocation_unit_kb"],
+            "folder": disk["folder_name"],
+        } for disk in disk_rows],
+    }
+
+
+def _assignment_response(row):
+    """Assignment metadata only; credentials are never part of API responses."""
+    return {
+        "id": str(row["id"]), "configId": str(row["config_id"]),
+        "groupId": str(row["group_id"]), "configName": row["config_name"],
+        "groupName": row["group_name"], "edition": row["edition"],
+        "version": row["version"], "enabled": row["enabled"],
+        "memberCount": row["member_count"], "installedCount": row["installed_count"],
+        "pendingCount": row["pending_count"],
+        "createdAt": row["created_at"].isoformat() if row["created_at"] else None,
+    }
+
+
+ASSIGNMENT_SELECT = """
+    SELECT a.id, a.config_id, a.group_id, a.enabled, a.created_at,
+           c.name AS config_name, c.edition, c.version, g.name AS group_name,
+           members.member_count,
+           (SELECT COUNT(*) FROM mssql_instances mi WHERE mi.assignment_id = a.id
+             AND mi.status = 'installed') AS installed_count,
+           (SELECT COUNT(*) FROM mssql_instances mi WHERE mi.assignment_id = a.id
+             AND mi.status = 'pending') AS pending_count
+      FROM mssql_group_assignments a
+      JOIN mssql_configs c ON c.id = a.config_id
+      JOIN groups g ON g.id = a.group_id
+      LEFT JOIN LATERAL (
+          WITH RECURSIVE descendants AS (
+              SELECT id FROM groups WHERE id = a.group_id
+              UNION ALL
+              SELECT child.id FROM groups child JOIN descendants d ON child.parent_id = d.id
+          )
+          SELECT COUNT(DISTINCT dg.node_id) AS member_count
+            FROM device_groups dg JOIN descendants d ON d.id = dg.group_id
+      ) members ON true
+"""
+
 @router.post("/configs", dependencies=[Depends(require_user_permission("settings:write"))])
 async def create_mssql_config(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db)):
     async with db.acquire() as conn:
@@ -174,11 +230,7 @@ async def list_mssql_configs(db: asyncpg.Pool = Depends(get_db)):
         configs = []
         for row in rows:
             disk_rows = await conn.fetch("SELECT * FROM mssql_disk_configs WHERE config_id = $1", row["id"])
-            c = dict(row)
-            c["id"] = str(c["id"])
-            c["createdAt"] = c["created_at"].isoformat() if c["created_at"] else None
-            c["diskConfigs"] = [dict(d) for d in disk_rows]
-            configs.append(c)
+            configs.append(_config_response(row, disk_rows))
         return {"configs": configs}
 
 @router.get("/configs/{config_id}", dependencies=[Depends(require_user_permission("settings:read"))])
@@ -187,10 +239,7 @@ async def get_mssql_config(config_id: str, db: asyncpg.Pool = Depends(get_db)):
         row = await conn.fetchrow("SELECT * FROM mssql_configs WHERE id = $1::uuid", config_id)
         if not row: raise HTTPException(status_code=404, detail="Config not found")
         disk_rows = await conn.fetch("SELECT * FROM mssql_disk_configs WHERE config_id = $1::uuid", config_id)
-        res = dict(row)
-        res["id"] = str(res["id"])
-        res["diskConfigs"] = [dict(d) for d in disk_rows]
-        return res
+        return _config_response(row, disk_rows)
 
 @router.delete("/configs/{config_id}", dependencies=[Depends(require_user_permission("settings:write"))])
 async def delete_mssql_config(config_id: str, db: asyncpg.Pool = Depends(get_db)):
@@ -202,24 +251,89 @@ async def delete_mssql_config(config_id: str, db: asyncpg.Pool = Depends(get_db)
 @router.get("/assignments", dependencies=[Depends(require_user_permission("settings:read"))])
 async def list_mssql_assignments(db: asyncpg.Pool = Depends(get_db)):
     async with db.acquire() as conn:
-        rows = await conn.fetch("""
-            SELECT a.*, c.instance_name as config_name, g.name as group_name
-            FROM mssql_group_assignments a
-            LEFT JOIN mssql_configs c ON c.id = a.config_id
-            LEFT JOIN groups g ON g.id = a.group_id
-            ORDER BY a.created_at DESC
-        """)
-        return {"assignments": [dict(r) for r in rows]}
+        rows = await conn.fetch(ASSIGNMENT_SELECT + " ORDER BY a.created_at DESC")
+        return {"assignments": [_assignment_response(row) for row in rows]}
 
 @router.post("/assignments", dependencies=[Depends(require_user_permission("settings:write"))])
 async def create_mssql_assignment(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db)):
+    try:
+        config_id = uuid.UUID(str(data.get("configId", data.get("config_id"))))
+        group_id = uuid.UUID(str(data.get("groupId", data.get("group_id"))))
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=422, detail="A valid configId and groupId are required")
+    password = data.get("saPassword", data.get("sa_password"))
+    license_key = data.get("licenseKey", data.get("license_key"))
+    if not isinstance(password, str) or not password or len(password) > 1024:
+        raise HTTPException(status_code=422, detail="A nonempty SA password is required")
+    if license_key is not None and (not isinstance(license_key, str) or len(license_key) > 1024):
+        raise HTTPException(status_code=422, detail="Invalid license key")
+    enabled = data.get("enabled", True)
+    if not isinstance(enabled, bool):
+        raise HTTPException(status_code=422, detail="enabled must be true or false")
+    try:
+        encrypted_password = mssql_credentials.encrypt_secret(password)
+        encrypted_license = mssql_credentials.encrypt_secret(license_key)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
     async with db.acquire() as conn:
-        row = await conn.fetchrow("""
-            INSERT INTO mssql_group_assignments (config_id, group_id, sa_password_encrypted, license_key_encrypted, enabled)
-            VALUES ($1::uuid, $2::uuid, $3, $4, $5)
-            RETURNING *
-        """, data["config_id"], data["group_id"], data.get("sa_password", ""), data.get("license_key", ""), data.get("enabled", True))
-        return dict(row)
+        async with conn.transaction():
+            if not await conn.fetchval("SELECT 1 FROM mssql_configs WHERE id = $1", config_id):
+                raise HTTPException(status_code=404, detail="SQL Server profile not found")
+            if not await conn.fetchval("SELECT 1 FROM groups WHERE id = $1", group_id):
+                raise HTTPException(status_code=404, detail="Group not found")
+            row = await conn.fetchrow("""
+                INSERT INTO mssql_group_assignments
+                    (config_id, group_id, sa_password_encrypted, license_key_encrypted, enabled)
+                VALUES ($1, $2, $3, $4, $5)
+                ON CONFLICT (config_id, group_id) DO NOTHING
+                RETURNING id
+            """, config_id, group_id, encrypted_password, encrypted_license, enabled)
+            if row is None:
+                raise HTTPException(status_code=409, detail="This profile is already assigned to the group")
+    return {"id": str(row["id"]), "configId": str(config_id), "groupId": str(group_id), "enabled": enabled}
+
+@router.get("/assignments/{assignment_id}", dependencies=[Depends(require_user_permission("settings:read"))])
+async def get_mssql_assignment(assignment_id: str, db: asyncpg.Pool = Depends(get_db)):
+    try:
+        assignment_uuid = uuid.UUID(assignment_id)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Invalid assignment ID")
+    async with db.acquire() as conn:
+        assignment = await conn.fetchrow(ASSIGNMENT_SELECT + " WHERE a.id = $1", assignment_uuid)
+        if assignment is None:
+            raise HTTPException(status_code=404, detail="Assignment not found")
+        rows = await conn.fetch("""
+            WITH RECURSIVE descendants AS (
+                SELECT id FROM groups WHERE id = $1
+                UNION ALL
+                SELECT g.id FROM groups g JOIN descendants d ON g.parent_id = d.id
+            ), members AS (
+                SELECT DISTINCT dg.node_id FROM device_groups dg
+                  JOIN descendants d ON d.id = dg.group_id
+            )
+            SELECT n.node_id, n.hostname, n.is_online, mi.status
+              FROM members m JOIN nodes n ON n.id = m.node_id
+              LEFT JOIN LATERAL (
+                  SELECT status FROM mssql_instances
+                   WHERE assignment_id = $2 AND node_id = n.node_id
+                   ORDER BY created_at DESC LIMIT 1
+              ) mi ON true
+             ORDER BY lower(n.hostname), n.node_id
+        """, assignment["group_id"], assignment_uuid)
+    nodes = [{
+        "nodeId": row["node_id"], "hostname": row["hostname"],
+        "isOnline": bool(row["is_online"]), "installStatus": row["status"] or "not_installed",
+    } for row in rows]
+    counts = {status: sum(node["installStatus"] == status for node in nodes)
+              for status in ("installed", "pending", "not_installed", "failed")}
+    return {
+        "id": str(assignment["id"]), "configName": assignment["config_name"],
+        "groupName": assignment["group_name"], "nodes": nodes,
+        "summary": {"total": len(nodes), "installed": counts["installed"],
+                    "pending": counts["pending"], "notInstalled": counts["not_installed"],
+                    "failed": counts["failed"]},
+    }
+
 
 @router.delete("/assignments/{assignment_id}", dependencies=[Depends(require_user_permission("settings:write"))])
 async def delete_mssql_assignment(assignment_id: str, db: asyncpg.Pool = Depends(get_db)):

@@ -64,11 +64,11 @@ export function CreateDeploymentDialog({ open, onOpenChange, onCreated }: Props)
   async function fetchData() {
     const [pvRes, groupRes, nodeRes] = await Promise.all([
       apiClient.get<PackageVersion[]>(`/package-versions`, { showErrorToast: false }),
-      apiClient.get<Group[]>(`/groups`, { showErrorToast: false }),
+      apiClient.get<{ groups: Group[] }>(`/groups`, { showErrorToast: false }),
       apiClient.get<{ nodes: Node[] }>(`/nodes`, { showErrorToast: false }),
     ]);
     if (pvRes) setPackageVersions(pvRes);
-    if (groupRes) setGroups(groupRes);
+    setGroups(groupRes?.groups || []);
     if (nodeRes) { setNodes(nodeRes.nodes || nodeRes || []); }
   }
 
