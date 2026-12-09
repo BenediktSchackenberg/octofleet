@@ -71,10 +71,12 @@ public class PatchScanner : BackgroundService
             includeDrivers ? " (drivers included this time)" : "", compareMicrosoftUpdate ? " (with a Microsoft Update comparison)" : "",
             ignoreAccessPolicy ? " (ignoring \"Turn off access to all Windows Update features\" this time)" : "");
         var started = System.Diagnostics.Stopwatch.StartNew();
-        var outcome = await ScanWithTimeLimitAsync(ct, includeDrivers, ignoreAccessPolicy);
-        // the comparison only after a normal search that worked: "not offered by WSUS" needs WSUS's list
-        if (compareMicrosoftUpdate && outcome.Status != "failed")
-            outcome.Comparison = await CompareWithMicrosoftUpdateAsync(outcome, MicrosoftUpdateComparison.Budget(jobLimit, started.Elapsed), ct);
+        // the comparison only after a normal search that worked: "not offered by WSUS" needs WSUS's list. A
+        // comparison still running in the background from an earlier job does not hold up the normal search.
+        var (outcome, comparison) = await MicrosoftUpdateComparison.ScanThenCompareAsync(
+            () => ScanWithTimeLimitAsync(ct, includeDrivers, ignoreAccessPolicy), normal => normal.Status != "failed", compareMicrosoftUpdate,
+            normal => CompareWithMicrosoftUpdateAsync(normal, MicrosoftUpdateComparison.Budget(jobLimit, started.Elapsed), ct));
+        if (comparison != null) outcome.Comparison = comparison;
         await ReportScanResultsAsync(baseUrl, nodeId, outcome, ct, Array.Empty<TimeSpan>());
 
         // A failed search must fail the patch_scan job, not report "completed"
@@ -133,9 +135,35 @@ public class PatchScanner : BackgroundService
         return result;
     }
 
+    /// <summary>At start: removes a Microsoft Update service registration an earlier search made and did not
+    /// remove (agent stopped mid-search) - only when it is not registered with Automatic Updates</summary>
+    private void CleanUpLeftoverRegistration()
+    {
+        object? manager = null;
+        try
+        {
+            var done = MicrosoftUpdateComparison.CleanUpAtStart(() =>
+            {
+                var managerType = Type.GetTypeFromProgID("Microsoft.Update.ServiceManager");
+                return manager = managerType == null ? null : Activator.CreateInstance(managerType);
+            }, message => _logger.LogInformation("{Message}", message));
+            if (done != MicrosoftUpdateComparison.Leftover.None)
+                _logger.LogInformation("Microsoft Update registration left behind at start: {Result}", done);
+        }
+        catch (Exception ex) { _logger.LogWarning("Microsoft Update registration left behind not checked: {Error}", ex.Message); }
+        finally
+        {
+            if (manager != null) try { Marshal.ReleaseComObject(manager); } catch { /* released with the thread */ }
+        }
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         _logger.LogInformation("PatchScanner starting...");
+
+        // A Microsoft Update registration left behind by a search the agent was stopped in (its marker)
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            await Task.Run(CleanUpLeftoverRegistration, stoppingToken);
 
         // Wait for inventory config
         while (!stoppingToken.IsCancellationRequested)

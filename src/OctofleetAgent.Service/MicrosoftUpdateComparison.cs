@@ -6,7 +6,9 @@ public sealed class ComparisonOutcome
     /// <summary>succeeded, partial (result code 3: succeeded with errors) or failed</summary>
     public string Status { get; set; } = "failed";
     /// <summary>Why it failed, as a code the server and the page translate: blocked_by_policy, no_connection,
-    /// proxy, registration_failed, time_limit, error (null when it worked)</summary>
+    /// proxy, registration_failed, time_limit, previous_still_running (a comparison past its time limit is still
+    /// running in the background), install_running (an installation from Microsoft Update runs), error (null
+    /// when it worked)</summary>
     public string? Reason { get; set; }
     /// <summary>The error as Windows gave it (HRESULT and message), or what blocked the search</summary>
     public string? Error { get; set; }
@@ -39,6 +41,12 @@ public sealed class ComparisonOutcome
 ///   from: WSUS rarely offers any.
 /// - It is bounded by the job's time limit (<see cref="Budget"/>); when it fails or runs out of time, the
 ///   normal search's result still counts and the comparison says why.
+/// - One at a time (<see cref="MicrosoftUpdateGuard"/>): a search past its time limit keeps running in the
+///   background until its COM call returns, and only that search removes a service it registered. Until it
+///   has returned, a new comparison is not started (previous_still_running); the normal search still runs.
+/// - No registration is left behind: a marker is written before the service is registered and deleted when it
+///   is removed again (<see cref="MicrosoftUpdateMarker"/>); a marker left by a stopped agent is cleaned up at
+///   the next start and before the next search (<see cref="CleanUpLeftover"/>).
 /// COM objects are passed as <c>dynamic</c> (plain .NET fakes in the tests), so this file is Windows-free.
 /// </summary>
 public static class MicrosoftUpdateComparison
@@ -89,9 +97,22 @@ public static class MicrosoftUpdateComparison
     }
 
     /// <summary>
+    /// The normal search, then - when asked and the normal one worked - the comparison. The normal search never
+    /// waits for the comparison guard: a comparison that is refused (previous_still_running) or fails leaves
+    /// the normal result as it is.
+    /// </summary>
+    public static async Task<(T Normal, ComparisonOutcome? Comparison)> ScanThenCompareAsync<T>(Func<Task<T>> normal,
+        Func<T, bool> worked, bool compare, Func<T, Task<ComparisonOutcome>> comparison)
+    {
+        var result = await normal();
+        return (result, compare && worked(result) ? await comparison(result) : null);
+    }
+
+    /// <summary>
     /// Runs <paramref name="search"/> on its own thread within <paramref name="budget"/>. A search that does
     /// not finish in time is reported as failed (time_limit); the COM call itself cannot be cancelled and ends
-    /// in the background. With no budget left the search is not started.
+    /// in the background - it keeps <see cref="MicrosoftUpdateGuard"/> until it returns (or throws), so no other
+    /// comparison starts meanwhile (previous_still_running). With no budget left the search is not started.
     /// </summary>
     public static async Task<ComparisonOutcome> RunWithTimeLimitAsync(Func<ComparisonOutcome> search, TimeSpan budget, CancellationToken ct)
     {
@@ -101,11 +122,21 @@ public static class MicrosoftUpdateComparison
         {
             outcome = ComparisonOutcome.Failed("time_limit", "Not started: no time left within the job's time limit after the normal search");
         }
+        else if (!MicrosoftUpdateGuard.TryEnter(MicrosoftUpdateGuard.Comparison, out var lease, out var busy))
+        {
+            outcome = busy!;
+        }
         else
         {
-            var task = Task.Run(search, CancellationToken.None);
+            // the guard is released when the search returns - also long after its time limit, also when it throws
+            var task = Task.Run(() =>
+            {
+                try { return search(); }
+                finally { MicrosoftUpdateGuard.Exit(lease); }
+            }, CancellationToken.None);
             if (await Task.WhenAny(task, Task.Delay(budget, ct)) != task)
             {
+                MicrosoftUpdateGuard.MarkBackground(lease);
                 _ = task.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
                 ct.ThrowIfCancellationRequested();
                 outcome = ComparisonOutcome.Failed("time_limit", $"The Microsoft Update search did not finish within {Math.Round(budget.TotalSeconds)} s (the job's time limit)");
@@ -177,12 +208,17 @@ public static class MicrosoftUpdateComparison
     /// <summary>Registers the Microsoft Update service for the Windows Update API only (not with Automatic
     /// Updates) when it is missing; <paramref name="registeredHere"/>: it was registered here and is removed
     /// again with <see cref="Unregister"/>. A failed outcome when it is missing and cannot be registered.</summary>
+    /// <remarks>
+    /// A registration an earlier search left behind (its marker) is cleaned up first; the marker is written before
+    /// AddService2 (call it under <see cref="MicrosoftUpdateGuard"/>).</remarks>
     public static ComparisonOutcome? Register(object? serviceManager, out bool registeredHere, Action<string>? log = null)
     {
         registeredHere = false;
+        CleanUpLeftover(serviceManager, log);
         if (IsRegistered(serviceManager, log)) return null;
         if (serviceManager == null)
             return ComparisonOutcome.Failed("registration_failed", "The Microsoft Update service is not registered and the service manager is not available");
+        MicrosoftUpdateMarker.Write(log);
         try
         {
             dynamic manager = serviceManager;
@@ -193,12 +229,15 @@ public static class MicrosoftUpdateComparison
         }
         catch (Exception ex)
         {
+            // not registered after all: no marker (one that did get registered is cleaned up later)
+            if (!IsRegistered(serviceManager, log)) MicrosoftUpdateMarker.Delete(log);
             return ComparisonOutcome.Failed(Reason(ex.HResult) is "no_connection" or "proxy" or "blocked_by_policy" ? Reason(ex.HResult) : "registration_failed",
                 $"The Microsoft Update service could not be registered: {Describe(ex)}");
         }
     }
 
-    /// <summary>Removes a service <see cref="Register"/> registered (the node is left as it was)</summary>
+    /// <summary>Removes a service <see cref="Register"/> registered (the node is left as it was), then its
+    /// marker; a service that could not be removed keeps the marker (cleaned up later)</summary>
     public static void Unregister(object? serviceManager, bool registeredHere, Action<string>? log = null)
     {
         if (!registeredHere || serviceManager == null) return;
@@ -206,8 +245,83 @@ public static class MicrosoftUpdateComparison
         {
             dynamic manager = serviceManager;
             manager.RemoveService(MicrosoftUpdateServiceId);
+            MicrosoftUpdateMarker.Delete(log);
         }
         catch (Exception ex) { log?.Invoke($"Microsoft Update service not removed again: {ex.Message}"); }
+    }
+
+    /// <summary>What <see cref="CleanUpLeftover"/> did</summary>
+    public enum Leftover
+    {
+        /// <summary>No marker: nothing left behind</summary>
+        None,
+        /// <summary>Still registered, not with Automatic Updates: removed, marker deleted</summary>
+        Removed,
+        /// <summary>Registered with Automatic Updates meanwhile (an administrator's opt-in): kept, marker deleted</summary>
+        KeptWithAutomaticUpdates,
+        /// <summary>No longer registered: marker deleted</summary>
+        NotRegistered,
+        /// <summary>Could not be checked or removed: kept, marker kept for the next try</summary>
+        Failed,
+        /// <summary>A Microsoft Update search of this process is running: it cleans up itself</summary>
+        Busy,
+    }
+
+    /// <summary>
+    /// A registration an earlier search left behind (its marker exists: the agent stopped between AddService2
+    /// and RemoveService): the service is removed only when it is still registered and not registered with
+    /// Automatic Updates - never a registration the agent did not make, never an administrator's opt-in. Then
+    /// the marker is deleted. Call it when no Microsoft Update search of this process runs.
+    /// </summary>
+    public static Leftover CleanUpLeftover(object? serviceManager, Action<string>? log = null)
+    {
+        if (!MicrosoftUpdateMarker.Exists) return Leftover.None;
+        if (serviceManager == null)
+        {
+            log?.Invoke("Microsoft Update registration left behind by an earlier search: the service manager is not available, checked again later");
+            return Leftover.Failed;
+        }
+        var service = FindService(serviceManager, log);
+        if (service == null)
+        {
+            MicrosoftUpdateMarker.Delete(log);
+            log?.Invoke("Microsoft Update registration left behind by an earlier search: no longer registered, marker removed");
+            return Leftover.NotRegistered;
+        }
+        bool? withAu;
+        try { withAu = (bool)((dynamic)service).IsRegisteredWithAU; }
+        catch (Exception ex) { log?.Invoke($"Microsoft Update service: IsRegisteredWithAU not readable: {ex.Message}"); withAu = null; }
+        if (withAu == true)
+        {
+            MicrosoftUpdateMarker.Delete(log);
+            log?.Invoke("Microsoft Update registration left behind by an earlier search: the service is now registered with Automatic Updates (an administrator's choice), kept; marker removed");
+            return Leftover.KeptWithAutomaticUpdates;
+        }
+        if (withAu == null) return Leftover.Failed;
+        try
+        {
+            dynamic manager = serviceManager;
+            manager.RemoveService(MicrosoftUpdateServiceId);
+        }
+        catch (Exception ex)
+        {
+            log?.Invoke($"Microsoft Update registration left behind by an earlier search not removed: {ex.Message}");
+            return Leftover.Failed;
+        }
+        MicrosoftUpdateMarker.Delete(log);
+        log?.Invoke("Microsoft Update registration left behind by an earlier search (agent stopped during the search) removed; marker removed");
+        return Leftover.Removed;
+    }
+
+    /// <summary>At the agent's start: <see cref="CleanUpLeftover"/> when a marker exists and no Microsoft Update
+    /// search of this process runs (it takes <see cref="MicrosoftUpdateGuard"/> for the cleanup)</summary>
+    /// <param name="serviceManager">Creates Microsoft.Update.ServiceManager (only when a marker exists)</param>
+    public static Leftover CleanUpAtStart(Func<object?> serviceManager, Action<string>? log = null)
+    {
+        if (!MicrosoftUpdateMarker.Exists) return Leftover.None;
+        if (!MicrosoftUpdateGuard.TryEnter(MicrosoftUpdateGuard.Cleanup, out var lease, out _)) return Leftover.Busy;
+        try { return CleanUpLeftover(serviceManager(), log); }
+        finally { MicrosoftUpdateGuard.Exit(lease); }
     }
 
     /// <summary>A searcher of <paramref name="session"/> against Microsoft Update: ssOthers with its service ID</summary>
@@ -227,9 +341,13 @@ public static class MicrosoftUpdateComparison
 
     /// <summary>Whether the Microsoft Update service is registered (IUpdateServiceManager.Services); an
     /// unreadable list counts as not registered</summary>
-    public static bool IsRegistered(object? serviceManager, Action<string>? log = null)
+    public static bool IsRegistered(object? serviceManager, Action<string>? log = null) => FindService(serviceManager, log) != null;
+
+    /// <summary>The Microsoft Update service in IUpdateServiceManager.Services (IUpdateService), null when it is
+    /// not registered or the list is not readable</summary>
+    public static object? FindService(object? serviceManager, Action<string>? log = null)
     {
-        if (serviceManager == null) return false;
+        if (serviceManager == null) return null;
         try
         {
             dynamic manager = serviceManager;
@@ -240,11 +358,11 @@ public static class MicrosoftUpdateComparison
                     if (item is null) continue;
                     dynamic service = item;
                     if (string.Equals(WindowsUpdateItems.Text((object?)service.ServiceID), MicrosoftUpdateServiceId, StringComparison.OrdinalIgnoreCase))
-                        return true;
+                        return item;
                 }
         }
         catch (Exception ex) { log?.Invoke($"Update services not readable: {ex.Message}"); }
-        return false;
+        return null;
     }
 
     /// <summary>A plain reason for a Windows Update error code</summary>

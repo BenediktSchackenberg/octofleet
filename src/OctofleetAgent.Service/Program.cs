@@ -79,6 +79,8 @@ try
 
     // Add configuration
     builder.Services.AddSingleton(config);
+    // The marker of a Microsoft Update service registration the agent made (cleaned up after a stop mid-search)
+    MicrosoftUpdateMarker.FilePath = MicrosoftUpdateMarker.PathIn(ServiceConfig.GetConfigDir());
 
     // Add our workers
     builder.Services.AddHostedService<PendingNodeRegistration>();  // Auto-registration (runs first)

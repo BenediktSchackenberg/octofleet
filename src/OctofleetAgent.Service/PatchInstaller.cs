@@ -39,6 +39,7 @@ public static class PatchInstaller
             dynamic? session = null;
             object? serviceManager = null;
             bool serviceRegisteredHere = false;
+            long muGuard = 0; // MicrosoftUpdateGuard: no comparison registers or removes the service meanwhile
             try
             {
                 var sessionType = Type.GetTypeFromProgID("Microsoft.Update.Session");
@@ -74,6 +75,15 @@ public static class PatchInstaller
                         foreach (var kb in kbIds) result.FailBeforeInstall(kb, refused);
                         PatchInstallCheck.FillOutcomes(result);
                         logger.LogWarning("PatchInstaller: {Error}", refused);
+                        return;
+                    }
+                    // one Microsoft Update search at a time: not while a comparison still runs in the background
+                    if (!MicrosoftUpdateGuard.TryEnter(MicrosoftUpdateGuard.Install, out muGuard, out var busy))
+                    {
+                        result.ErrorMessage = busy!.Error;
+                        foreach (var kb in kbIds) result.FailBeforeInstall(kb, busy.Error ?? MicrosoftUpdateGuard.PreviousStillRunning);
+                        PatchInstallCheck.FillOutcomes(result);
+                        logger.LogWarning("PatchInstaller: {Error}", busy.Error);
                         return;
                     }
                     var managerType = Type.GetTypeFromProgID("Microsoft.Update.ServiceManager");
@@ -281,6 +291,7 @@ public static class PatchInstaller
             {
                 // a Microsoft Update service registered for this installation is removed again: nothing persistent
                 MicrosoftUpdateComparison.Unregister(serviceManager, serviceRegisteredHere, m => logger.LogWarning("PatchInstaller: {Message}", m));
+                if (muGuard != 0) MicrosoftUpdateGuard.Exit(muGuard);
                 if (serviceManager != null)
                     try { Marshal.ReleaseComObject(serviceManager); } catch (Exception ex) { logger.LogDebug("PatchInstaller: service manager not released: {Error}", ex.Message); }
                 if (session != null)
