@@ -63,6 +63,8 @@ jobs:
         run: dotnet run --project tests/OctofleetAgent.Update.Tests -c Release
       - name: Test patch installation results (update history, updates no longer offered), reading update COM objects, hotfix dates
         run: dotnet run --project tests/OctofleetAgent.Patch.Tests -c Release
+      - name: Test the update search policies (drivers excluded by policy, online access blocked, WSUS only)
+        run: dotnet run --project tests/OctofleetAgent.SearchPolicy.Tests -c Release
       - name: Test the connection handling (transient errors, rate-limited warnings, backoff) and the security event batch uploads
         run: dotnet run --project tests/OctofleetAgent.Http.Tests -c Release
       - name: Test the spread of the scheduled inventory push

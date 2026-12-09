@@ -1,0 +1,144 @@
+namespace OctofleetAgent.Service;
+
+/// <summary>
+/// The client's own policies that decide what the agent's Windows Update search may look for and where,
+/// as read from the registry (null: not set). Windows applies these policies only to its own scans; a
+/// program that calls the Windows Update Agent API gets every update the source offers unless it filters
+/// itself - so the agent reads them and filters the same way (<see cref="UpdateSearchPolicy"/>).
+/// </summary>
+public sealed record UpdateSearchPolicyValues
+{
+    /// <summary>Group Policy "Do not include drivers with Windows Updates":
+    /// HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate ExcludeWUDriversInQualityUpdate</summary>
+    public int? ExcludeDriversGpo { get; init; }
+    /// <summary>Intune/MDM Update/ExcludeWUDriversInQualityUpdate:
+    /// HKLM\SOFTWARE\Microsoft\PolicyManager\current\device\Update ExcludeWUDriversInQualityUpdate</summary>
+    public int? ExcludeDriversMdm { get; init; }
+    /// <summary>ControlPolicyConflict/MDMWinsOverGP = 1: an MDM value wins over the Group Policy one</summary>
+    public int? MdmWinsOverGp { get; init; }
+    /// <summary>Group Policy "Turn off Windows Update device driver searching":
+    /// HKLM\SOFTWARE\Policies\Microsoft\Windows\DriverSearching DontSearchWindowsUpdate</summary>
+    public int? DontSearchWindowsUpdate { get; init; }
+    /// <summary>Group Policy "Specify search order for device driver source locations":
+    /// HKLM\SOFTWARE\Policies\Microsoft\Windows\DriverSearching SearchOrderConfig
+    /// (0 do not search Windows Update, 1 always, 2 only if needed)</summary>
+    public int? SearchOrderConfig { get; init; }
+    /// <summary>Group Policy "Turn off access to all Windows Update features":
+    /// HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate DisableWindowsUpdateAccess</summary>
+    public int? DisableWindowsUpdateAccess { get; init; }
+    /// <summary>WindowsUpdate\AU UseWUServer = 1</summary>
+    public bool UseWsus { get; init; }
+    /// <summary>WindowsUpdate WUServer</summary>
+    public string? WsusServer { get; init; }
+
+    public const string WindowsUpdateKey = @"SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate";
+    public const string AuKey = @"SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU";
+    public const string DriverSearchingKey = @"SOFTWARE\Policies\Microsoft\Windows\DriverSearching";
+    public const string MdmUpdateKey = @"SOFTWARE\Microsoft\PolicyManager\current\device\Update";
+    public const string MdmConflictKey = @"SOFTWARE\Microsoft\PolicyManager\current\device\ControlPolicyConflict";
+
+    /// <summary>
+    /// The values from the registry through <paramref name="read"/> (HKLM key path, value name: the raw
+    /// value or null). Never throws: an unreadable value counts as not set.
+    /// </summary>
+    public static UpdateSearchPolicyValues Read(Func<string, string, object?> read)
+    {
+        object? Raw(string key, string name) { try { return read(key, name); } catch { return null; } }
+        int? Int(string key, string name) => Raw(key, name) switch
+        {
+            int i => i,
+            long l => (int)l,
+            string s when int.TryParse(s.Trim(), out var i) => i,
+            _ => null,
+        };
+        var server = Raw(WindowsUpdateKey, "WUServer") as string;
+        return new UpdateSearchPolicyValues
+        {
+            ExcludeDriversGpo = Int(WindowsUpdateKey, "ExcludeWUDriversInQualityUpdate"),
+            ExcludeDriversMdm = Int(MdmUpdateKey, "ExcludeWUDriversInQualityUpdate"),
+            MdmWinsOverGp = Int(MdmConflictKey, "MDMWinsOverGP"),
+            DontSearchWindowsUpdate = Int(DriverSearchingKey, "DontSearchWindowsUpdate"),
+            SearchOrderConfig = Int(DriverSearchingKey, "SearchOrderConfig"),
+            DisableWindowsUpdateAccess = Int(WindowsUpdateKey, "DisableWindowsUpdateAccess"),
+            UseWsus = Int(AuKey, "UseWUServer") == 1,
+            WsusServer = string.IsNullOrWhiteSpace(server) ? null : server.Trim(),
+        };
+    }
+}
+
+/// <summary>A policy that excludes drivers, as reported to the server: its id and where it is set</summary>
+public sealed record DriverExclusion(string Policy, string Origin);
+
+/// <summary>What one search may do: the WUA criteria, the server selection and why</summary>
+public sealed class UpdateSearchPlan
+{
+    /// <summary>The IUpdateSearcher.Search criteria</summary>
+    public string Criteria { get; init; } = UpdateSearchPolicy.AllUpdates;
+    /// <summary>IUpdateSearcher.ServerSelection: 0 ssDefault, 1 ssManagedServer (WSUS)</summary>
+    public int ServerSelection { get; init; }
+    /// <summary>Drivers are left out of this search</summary>
+    public bool DriversExcluded { get; init; }
+    /// <summary>The policies that exclude drivers (empty when none)</summary>
+    public IReadOnlyList<DriverExclusion> DriversExcludedBy { get; init; } = Array.Empty<DriverExclusion>();
+    /// <summary>Microsoft Update / Windows Update online may not be searched (DisableWindowsUpdateAccess)</summary>
+    public bool OnlineBlocked { get; init; }
+    /// <summary>No search at all: online is blocked and there is no WSUS server to search instead</summary>
+    public bool Blocked { get; init; }
+    /// <summary>wsus or windows_update</summary>
+    public string Source { get; init; } = "windows_update";
+    public string? Server { get; init; }
+
+    /// <summary>The error a blocked search reports (scan and installation)</summary>
+    public const string BlockedError = "Blocked by policy: \"Turn off access to all Windows Update features\" is enabled and no WSUS server is configured - the agent does not search Microsoft Update online";
+}
+
+/// <summary>
+/// Decides the criteria of the agent's Windows Update searches from the client's policies (Windows-free,
+/// so it is tested anywhere). The scanner and the installer use the same plan: an installation never finds
+/// an update the list hid.
+/// - Drivers are excluded by "Do not include drivers with Windows Updates" (Group Policy or Intune/MDM,
+///   Group Policy wins unless MDMWinsOverGP), "Turn off Windows Update device driver searching" and
+///   "Specify search order for device driver source locations" = "Do not search Windows Update"
+///   (SearchOrderConfig 0): each says the admin does not want drivers from Windows Update. Values 1 and 2
+///   of SearchOrderConfig allow Windows Update and exclude nothing.
+/// - "Turn off access to all Windows Update features" blocks Microsoft Update online: with a WSUS server
+///   the search is pinned to it (ssManagedServer), without one nothing is searched.
+/// </summary>
+public static class UpdateSearchPolicy
+{
+    public const string AllUpdates = "IsInstalled=0 AND IsHidden=0";
+    public const string SoftwareOnly = "IsInstalled=0 AND IsHidden=0 AND Type='Software'";
+
+    /// <summary>IUpdateSearcher.ServerSelection values</summary>
+    public const int SsDefault = 0, SsManagedServer = 1;
+
+    public static UpdateSearchPlan Decide(UpdateSearchPolicyValues v)
+    {
+        var exclusions = new List<DriverExclusion>();
+
+        // ExcludeWUDriversInQualityUpdate: the value in effect (Group Policy wins over MDM by default)
+        bool mdmWins = v.MdmWinsOverGp == 1;
+        (int? value, string origin) = mdmWins
+            ? (v.ExcludeDriversMdm ?? v.ExcludeDriversGpo, v.ExcludeDriversMdm != null ? "mdm" : "gpo")
+            : (v.ExcludeDriversGpo ?? v.ExcludeDriversMdm, v.ExcludeDriversGpo != null ? "gpo" : "mdm");
+        if (value == 1) exclusions.Add(new DriverExclusion("excludeWuDriversInQualityUpdate", origin));
+        if (v.DontSearchWindowsUpdate == 1) exclusions.Add(new DriverExclusion("dontSearchWindowsUpdate", "gpo"));
+        if (v.SearchOrderConfig == 0) exclusions.Add(new DriverExclusion("searchOrderConfig", "gpo"));
+
+        bool wsus = v.UseWsus && v.WsusServer != null;
+        bool onlineBlocked = v.DisableWindowsUpdateAccess == 1;
+        return new UpdateSearchPlan
+        {
+            Criteria = exclusions.Count > 0 ? SoftwareOnly : AllUpdates,
+            DriversExcluded = exclusions.Count > 0,
+            DriversExcludedBy = exclusions,
+            OnlineBlocked = onlineBlocked,
+            Blocked = onlineBlocked && !wsus,
+            // pinned to WSUS when online is blocked: the default selection may still reach Microsoft
+            // Update (dual scan, per-class sources)
+            ServerSelection = onlineBlocked && wsus ? SsManagedServer : SsDefault,
+            Source = wsus ? "wsus" : "windows_update",
+            Server = wsus ? v.WsusServer : null,
+        };
+    }
+}

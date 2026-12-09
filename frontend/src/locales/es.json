@@ -4464,7 +4464,7 @@
       },
       "disableWindowsUpdateAccess": {
         "0": "Permitido",
-        "1": "Desactivado - ni los usuarios ni Windows reciben actualizaciones; las instalaciones de Octofleet siguen funcionando"
+        "1": "Desactivado - ni los usuarios ni Windows reciben actualizaciones; Octofleet busca e instala solo a través de un servidor WSUS, nunca en línea"
       },
       "setDisableUxWuAccess": {
         "0": "Permitido",
@@ -4521,7 +4521,7 @@
       "autoUpdatesOff": "Las actualizaciones automáticas están desactivadas por directiva ({origin}): el nodo no instala nada por sí mismo.",
       "autoUpdatesOffLocal": "Las actualizaciones automáticas están desactivadas en el nodo (ninguna directiva lo define): el nodo no instala nada por sí mismo.",
       "componentsMissing": "Faltan en el nodo los componentes de Windows Update que necesita la actualización automática, o no se pueden usar.",
-      "wuAccessDisabled": "Windows Update está desactivado para los usuarios y para Windows por directiva ({origin}): las actualizaciones solo llegan a través de Octofleet (u otra herramienta).",
+      "wuAccessDisabled": "Windows Update está desactivado para los usuarios y para Windows por directiva ({origin}): las actualizaciones solo llegan a través de Octofleet (u otra herramienta) - Octofleet busca solo en un servidor WSUS, nunca en Microsoft Update en línea.",
       "serviceDisabled": "El servicio Windows Update (wuauserv) está deshabilitado.",
       "wsusWithoutUrl": "'Usar el servidor WSUS' está activado, pero no hay ningún servidor WSUS definido ({origin}).",
       "wsusWithoutStatusServer": "Hay un servidor WSUS sin servidor de estadísticas: WSUS no recibe informes de instalación de este nodo.",
@@ -4552,6 +4552,20 @@
       "access": "Acceso de los usuarios",
       "delivery": "Optimización de distribución",
       "other": "Otros valores"
+    },
+    "octofleetSearch": "Búsqueda de Octofleet",
+    "searchPolicy": {
+      "driversExcluded": "Controladores excluidos por directiva: {policies}",
+      "driversIncluded": "Controladores incluidos - ninguna directiva los excluye",
+      "onlineBlocked": "Microsoft Update en línea bloqueado por directiva: busca e instala solo a través del servidor WSUS",
+      "blocked": "Bloqueado por directiva: el acceso a todas las características de Windows Update está desactivado y no hay servidor WSUS - Octofleet no busca",
+      "asOf": "Según lo aplicó la búsqueda de actualizaciones del {time}",
+      "policies": {
+        "excludeWuDriversInQualityUpdate": "No incluir controladores con las actualizaciones de Windows",
+        "dontSearchWindowsUpdate": "Desactivar la búsqueda de controladores de dispositivos en Windows Update",
+        "searchOrderConfig": "Especificar el orden de búsqueda de las ubicaciones de origen de controladores de dispositivos: No buscar en Windows Update"
+      },
+      "originGpo": "Directiva de grupo"
     }
   },
   "securityOverview": {

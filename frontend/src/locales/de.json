@@ -4464,7 +4464,7 @@
       },
       "disableWindowsUpdateAccess": {
         "0": "Erlaubt",
-        "1": "Ausgeschaltet - Benutzer und Windows selbst bekommen keine Updates; Installationen durch Octofleet funktionieren weiter"
+        "1": "Ausgeschaltet - Benutzer und Windows selbst bekommen keine Updates; Octofleet sucht und installiert nur über einen WSUS-Server, nie online"
       },
       "setDisableUxWuAccess": {
         "0": "Erlaubt",
@@ -4521,7 +4521,7 @@
       "autoUpdatesOff": "Automatische Updates sind per Richtlinie ausgeschaltet ({origin}): der Knoten installiert nichts von selbst.",
       "autoUpdatesOffLocal": "Automatische Updates sind auf dem Knoten aus (keine Richtlinie setzt das): der Knoten installiert nichts von selbst.",
       "componentsMissing": "Die Windows-Update-Komponenten, die automatische Updates brauchen, fehlen auf dem Knoten oder sind nicht nutzbar.",
-      "wuAccessDisabled": "Windows Update ist per Richtlinie ({origin}) für Benutzer und für Windows selbst ausgeschaltet: Updates kommen nur über Octofleet (oder ein anderes Tool).",
+      "wuAccessDisabled": "Windows Update ist per Richtlinie ({origin}) für Benutzer und für Windows selbst ausgeschaltet: Updates kommen nur über Octofleet (oder ein anderes Tool) - Octofleet sucht nur auf einem WSUS-Server, nie online bei Microsoft Update.",
       "serviceDisabled": "Der Windows Update-Dienst (wuauserv) ist deaktiviert.",
       "wsusWithoutUrl": "'WSUS-Server verwenden' ist an, aber kein WSUS-Server gesetzt ({origin}).",
       "wsusWithoutStatusServer": "Ein WSUS-Server ist ohne Statistikserver gesetzt: WSUS erhält von diesem Knoten keine Installationsberichte.",
@@ -4552,6 +4552,20 @@
       "access": "Benutzerzugriff",
       "delivery": "Übermittlungsoptimierung",
       "other": "Weitere Werte"
+    },
+    "octofleetSearch": "Suche von Octofleet",
+    "searchPolicy": {
+      "driversExcluded": "Treiber per Richtlinie ausgeschlossen: {policies}",
+      "driversIncluded": "Treiber eingeschlossen - keine Richtlinie schließt sie aus",
+      "onlineBlocked": "Microsoft Update online per Richtlinie gesperrt: Suche und Installation nur über den WSUS-Server",
+      "blocked": "Per Richtlinie gesperrt: Der Zugriff auf alle Windows Update-Features ist deaktiviert und es gibt keinen WSUS-Server - Octofleet sucht nicht",
+      "asOf": "So von der Updatesuche vom {time} angewendet",
+      "policies": {
+        "excludeWuDriversInQualityUpdate": "Keine Treiber in Windows-Updates einschließen",
+        "dontSearchWindowsUpdate": "Suche nach Gerätetreibern über Windows Update deaktivieren",
+        "searchOrderConfig": "Suchreihenfolge für Quellspeicherorte von Gerätetreibern angeben: Windows Update nicht durchsuchen"
+      },
+      "originGpo": "Gruppenrichtlinie"
     }
   },
   "securityOverview": {

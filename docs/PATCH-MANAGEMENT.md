@@ -113,6 +113,17 @@ The Windows agent includes `PatchScanner.cs`, which:
 3. Receives pending patches via `GET /api/v1/patches/pending/{node_id}`
 4. Reports installation results via `POST /api/v1/patches/results`
 
+**The client's own update policies.** Windows applies its driver and access policies only to its own scans; a program that calls the Windows Update Agent API gets every update the source offers unless it filters itself. The agent therefore reads them before each search and installation (`UpdateSearchPolicy.cs`) and uses the same criteria for both, so an installation never picks up an update the list hid:
+
+| Policy (Group Policy name / registry) | Effect on Octofleet's search |
+|---|---|
+| *Windows Update > Manage updates offered from Windows Update > Do not include drivers with Windows Updates* (`WindowsUpdate\ExcludeWUDriversInQualityUpdate = 1`; Intune/MDM `PolicyManager\current\device\Update\ExcludeWUDriversInQualityUpdate` - Group Policy wins unless `ControlPolicyConflict\MDMWinsOverGP = 1`) | drivers left out: `IsInstalled=0 AND IsHidden=0 AND Type='Software'` |
+| *Internet Communication settings > Turn off Windows Update device driver searching* (`DriverSearching\DontSearchWindowsUpdate = 1`) | drivers left out |
+| *Device Installation > Specify search order for device driver source locations* = *Do not search Windows Update* (`DriverSearching\SearchOrderConfig = 0`) | drivers left out - the admin does not want drivers from Windows Update; *Always* (1) and *Only if needed* (2) exclude nothing |
+| *Internet Communication settings > Turn off access to all Windows Update features* (`WindowsUpdate\DisableWindowsUpdateAccess = 1`) | Microsoft Update is never searched online: with a WSUS server the search is pinned to it (`ServerSelection = ssManagedServer`), without one the agent does not search and reports `failed` with "Blocked by policy: ..." (the list stays). No job or option overrides this |
+
+The scan report carries what was applied as `scan.policy`: `{drivers_excluded, drivers_excluded_by: [{policy, origin}], online_blocked, blocked}` (`policy`: `excludeWuDriversInQualityUpdate`, `dontSearchWindowsUpdate`, `searchOrderConfig`; `origin`: `gpo`, `mdm`). The server stores it with the search (`node_patch_scans.policy`) and the Updates tab's *Update client* shows it as *Octofleet's search*, e.g. "Drivers excluded by policy: Do not include drivers with Windows Updates · Group Policy" (the agent sees the value under the Policies key, not whether a domain GPO, the local GPO or a script set it). A search that excludes drivers replaces the node's list like any other, so driver rows of an earlier search disappear with it. Needs a Windows agent with this change; older agents send no `policy` and search as before.
+
 What the server does with a scan report:
 
 | Status | Available updates (Patch Explorer) | Catalog entries of the node |

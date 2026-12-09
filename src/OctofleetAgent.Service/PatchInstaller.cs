@@ -44,10 +44,22 @@ public static class PatchInstaller
                 session = Activator.CreateInstance(sessionType);
                 if (session == null) { result.ErrorMessage = "Failed to create Update Session"; return; }
 
-                // --- Search ---
-                logger.LogInformation("PatchInstaller: Searching for updates...");
+                // --- Search --- with the scan's criteria (UpdateSearchPolicy): an update the list hid by
+                // policy (a driver) is never installed, and Microsoft Update is never searched online when
+                // a policy turns access to it off
+                var plan = PatchScanner.CurrentPlan();
+                if (plan.Blocked)
+                {
+                    result.ErrorMessage = UpdateSearchPlan.BlockedError;
+                    foreach (var kb in kbIds) result.FailedKBs.Add(kb);
+                    PatchInstallCheck.FillOutcomes(result);
+                    logger.LogWarning("PatchInstaller: {Error}", result.ErrorMessage);
+                    return;
+                }
+                logger.LogInformation("PatchInstaller: Searching for updates ({Criteria}, server selection {Selection})...", plan.Criteria, plan.ServerSelection);
                 dynamic searcher = session.CreateUpdateSearcher();
-                dynamic searchResult = searcher.Search("IsInstalled=0 AND IsHidden=0");
+                searcher.ServerSelection = plan.ServerSelection;
+                dynamic searchResult = searcher.Search(plan.Criteria);
 
                 // Filter to requested KB IDs
                 var kbSet = new HashSet<string>(kbIds, StringComparer.OrdinalIgnoreCase);

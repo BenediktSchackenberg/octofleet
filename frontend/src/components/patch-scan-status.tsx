@@ -99,7 +99,7 @@ export function PatchScanStatus({ scan, pending, definitions = 0 }: {
             </p>
             {scan.status === "failed" && (
               <p className="text-destructive">
-                {t("patchScan.failedKeep")} {scan.error && <span className="font-mono">{scan.error}</span>}
+                {t("patchScan.failedKeep")} {scan.error && <span data-testid="patch-scan-error">{scan.error}</span>}
               </p>
             )}
           </>

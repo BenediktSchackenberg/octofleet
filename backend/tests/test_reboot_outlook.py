@@ -34,7 +34,7 @@ class RebootOutlookTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([(c[2], c[7], c[8]) for c in available],
                          [("KB5136489", True, "always"), ("KB890830", False, "never")])
         scan = next(c for c in calls if "INSERT INTO node_patch_scans" in c[0])
-        self.assertIs(scan[-2], True)  # reboot_pending before the update count
+        self.assertIs(scan[8], True)  # reboot_pending before the update count (and the policy)
 
 
 if __name__ == "__main__":

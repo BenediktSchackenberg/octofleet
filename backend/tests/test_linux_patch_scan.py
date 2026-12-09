@@ -33,7 +33,7 @@ class LinuxPatchScanTests(unittest.IsolatedAsyncioTestCase):
         args = scans[0]
         self.assertEqual(args[1], str(node_uuid))
         self.assertEqual((args[2], args[3]), ("succeeded", "apt"))
-        self.assertEqual(args[-1], 2)  # update count = totalUpdates
+        self.assertEqual(args[9], 2)  # update count = totalUpdates (before the policy, which Linux has none of)
 
     async def test_scan_block_is_not_stored_with_the_list(self):
         _, stored, _ = await _submit({**UPDATES, "scan": {"status": "succeeded", "source": "apt"}})

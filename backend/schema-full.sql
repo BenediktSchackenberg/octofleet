@@ -2095,7 +2095,8 @@ CREATE TABLE IF NOT EXISTS node_patch_scans (
     error TEXT,
     duration_seconds REAL,
     update_count INTEGER,
-    reboot_pending BOOLEAN
+    reboot_pending BOOLEAN,
+    policy JSONB
 );
 
 CREATE TABLE IF NOT EXISTS patch_rings (
