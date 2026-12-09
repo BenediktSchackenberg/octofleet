@@ -496,11 +496,11 @@ async def create_job(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db),
 
     Windows patch_install with `commandData.source: "microsoft_update"`: updates picked from the node's latest
     Microsoft Update search (`kb_ids` and `update_ids`, a KB -> update ID object), installed from Microsoft Update
-    on that one node; 400 for another node, a group, an agent before update_comparison.MU_INSTALL_AGENT or an
+    on that one node; 400 for another node, a group, an agent that does not report agent_capabilities.MU_INSTALL or an
     update ID that search did not list. Same permission and approval as any installation; audited as
     `patch.install_from_microsoft_update`. Updates ticked in both lists in one job: the WSUS `kb_ids`/`update_ids`
-    plus `commandData.microsoft_update: {kb_ids, update_ids}` (checked the same way, agent
-    update_comparison.COMBINED_INSTALL_AGENT or later; the description names the source per update).
+    plus `commandData.microsoft_update: {kb_ids, update_ids}` (checked the same way, an agent that
+    reports agent_capabilities.COMBINED_INSTALL; the description names the source per update).
 
     Package jobs (install_package, update_package, uninstall_package) with repository packages:
     `commandData` `{"source": "repository", "packageNames": [...], "allowDependents": false}` - 1 to 50

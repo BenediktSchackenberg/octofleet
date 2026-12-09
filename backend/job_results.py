@@ -81,16 +81,17 @@ async def apply_patch_install(conn, command_data, node_id: str, success: bool, s
         return
     mu_kbs = update_comparison.microsoft_update_kbs(command_data)
     if per_kb and update_comparison.PART in command_data:
-        # a job with both lists answered by an agent that ignored its Microsoft Update part (older than
-        # COMBINED_INSTALL_AGENT - the version gate cannot see a build without it): those updates were not installed
+        # a job with both lists answered by an agent that ignored its Microsoft Update part (one without
+        # agent_capabilities.COMBINED_INSTALL - e.g. replaced by an older build after the job was created): those
+        # updates were not installed
         answered = {kb.lower() for kb in per_kb}
         unanswered = [kb for kb in mu_kbs if kb.lower() not in answered]
         if unanswered:
             logger.warning("patch_install %s: the agent did not install the Microsoft Update part (%d updates)",
                            instance_id, len(unanswered))
             per_kb.update(await patch_outcomes.record_unanswered(conn, node_id, instance_id, unanswered, (
-                "not installed: the agent did not run the Microsoft Update part of this job (needs agent "
-                f"{update_comparison.COMBINED_INSTALL_AGENT} or later with installations from both lists)")))
+                "not installed: the agent did not run the Microsoft Update part of this job (needs an agent "
+                "that installs both lists in one job)")))
     if mu_kbs:
         # installed from Microsoft Update: those updates leave the node's "Not offered by WSUS" block
         await update_comparison.remove_installed(conn, str(node_id), per_kb)

@@ -8,12 +8,12 @@ or not even synced (products, classifications).
 "Install from Microsoft Update": updates picked from that block are installed from Microsoft Update on that node
 only (a patch_install job with `source: "microsoft_update"`, KBs and their update IDs; the agent searches
 Microsoft Update as for the comparison and selects by update ID - the node stays a WSUS client). Checked by
-`checked_install` when the job is created: one Windows node, an agent that can do it (MU_INSTALL_AGENT; older
-agents ignore `source` and would search WSUS), and only update IDs of the node's latest stored comparison -
+`checked_install` when the job is created: one Windows node, an agent that reports it can do it
+(agent_capabilities.MU_INSTALL; older agents ignore `source` and would search WSUS), and only update IDs of the node's latest stored comparison -
 anything else is 400. A comparison made with "Ignore the Windows Update policy" (`policy_overridden`) passes the override on.
 Updates ticked in both lists go in one job (`checked_combined`): the WSUS updates as always plus a
-`microsoft_update` part with the picked ones (agent COMBINED_INSTALL_AGENT; it installs the WSUS updates first, then
-the Microsoft Update ones, with one reboot decision).
+`microsoft_update` part with the picked ones (an agent that reports agent_capabilities.COMBINED_INSTALL; it installs
+the WSUS updates first, then the Microsoft Update ones, with one reboot decision).
 Afterwards (`remove_installed`) the installed updates leave the block; the agent searches and compares again.
 
 - The agent reports it as `comparison` next to the scan's `patches` ({status, reason, error, result_code,
@@ -29,6 +29,8 @@ import re
 from datetime import datetime
 
 from fastapi import HTTPException
+
+import agent_capabilities
 
 COMPARISON_DDL = [
     """CREATE TABLE IF NOT EXISTS node_update_comparisons (
@@ -191,11 +193,12 @@ READ_SQL = """
     ORDER BY c.release_date DESC NULLS LAST, c.kb_id"""
 
 
-async def read(conn, node_uuid, agent_version: str | None = None) -> dict | None:
+async def read(conn, node_uuid) -> dict | None:
     """The node's last comparison ({searched_at, status, reason, error, policy_overridden, install, updates}) or
-    None when none was made. `install`: whether the node's agent can install from Microsoft Update
-    ({supported, required_agent}) and both lists in one job ({combined, combined_agent}); `approved` per update as in the node's list (the patch catalog)."""
-    state = await conn.fetchrow("SELECT * FROM node_update_comparisons WHERE node_id = $1", node_uuid)
+    None when none was made. `install`: whether the node's agent reports that it installs from Microsoft Update
+    (`supported`) and both lists in one job (`combined`); `approved` per update as in the node's list (the patch catalog)."""
+    state = await conn.fetchrow("""SELECT c.*, n.agent_capabilities FROM node_update_comparisons c
+                                     JOIN nodes n ON n.id = c.node_id WHERE c.node_id = $1""", node_uuid)
     if state is None:
         return None
     rows = await conn.fetch(READ_SQL, node_uuid) if state["status"] != "failed" else []
@@ -203,10 +206,9 @@ async def read(conn, node_uuid, agent_version: str | None = None) -> dict | None
         "searched_at": state["searched_at"].isoformat(), "status": state["status"], "reason": state["reason"],
         "error": state["error"], "duration_seconds": state["duration_seconds"],
         "policy_overridden": state.get("policy_overridden") is True,
-        "install": {"supported": agent_can_install(agent_version), "required_agent": MU_INSTALL_AGENT,
+        "install": {"supported": agent_capabilities.has(state["agent_capabilities"], agent_capabilities.MU_INSTALL),
                     # updates ticked in both lists installed in one job (checked_combined)
-                    "combined": agent_can_install(agent_version, COMBINED_INSTALL_AGENT),
-                    "combined_agent": COMBINED_INSTALL_AGENT},
+                    "combined": agent_capabilities.has(state["agent_capabilities"], agent_capabilities.COMBINED_INSTALL)},
         "updates": [{
             **{k: r[k] for k in ("kb_id", "title", "severity", "category", "update_id", "reboot_behavior", "approved")},
             "release_date": r["release_date"].isoformat() if r["release_date"] else None,
@@ -227,11 +229,8 @@ def summary(comparison) -> dict | str | None:
 # --- "Install from Microsoft Update" -------------------------------------------------------------------------
 
 SOURCE = "microsoft_update"
-# The first Windows agent that installs from Microsoft Update; older ones ignore `source` and would search WSUS
-MU_INSTALL_AGENT = "0.9.69"
-# The first Windows agent that installs updates ticked in both lists in one job (the payload's "microsoft_update"
-# part); older ones ignore that part and would install only the WSUS updates
-COMBINED_INSTALL_AGENT = "0.9.71"
+# Which agents can: the ones that report agent_capabilities.MU_INSTALL (alone) and COMBINED_INSTALL (both lists in
+# one job) - never a version number (agent_capabilities.py)
 # The payload key of the Microsoft Update part of a job that installs from both
 PART = "microsoft_update"
 # What the job and the update history say about such an installation
@@ -239,22 +238,9 @@ INSTALLED_FROM = "installed from Microsoft Update (not approved in WSUS)"
 UPDATE_ID = re.compile(r"[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}")
 
 
-def _version(text) -> tuple | None:
-    match = re.match(r"\s*(\d+)\.(\d+)\.(\d+)", text or "")
-    return tuple(int(p) for p in match.groups()) if match else None
-
-
-def agent_can_install(agent_version: str | None, minimum: str = MU_INSTALL_AGENT) -> bool:
-    """The node's agent installs from Microsoft Update (`minimum` or later: MU_INSTALL_AGENT alone,
-    COMBINED_INSTALL_AGENT together with WSUS updates; the Linux agent never)."""
-    version = _version(agent_version)
-    return bool(version) and not (agent_version or "").strip().lower().endswith("-linux") \
-        and version >= _version(minimum)
-
-
 # The node's agent and its latest stored comparison, with the picked updates it holds (one statement)
 CHECK_SQL = """
-    SELECT n.os_name, n.agent_version, c.status, c.policy_overridden,
+    SELECT n.os_name, n.agent_version, n.agent_capabilities, c.status, c.policy_overridden,
            COALESCE((SELECT jsonb_agg(jsonb_build_object('kb_id', u.kb_id, 'update_id', u.update_id,
                                                          'category', u.category))
                        FROM node_update_comparison_updates u
@@ -272,11 +258,11 @@ async def checked_install(conn, command_data: dict, target_type: str, node_uuid,
     ID), `ignore_access_policy` when the comparison was made with "Ignore the Windows Update policy" - set here, never taken from
     the request; no `search_first` (the agent searches Microsoft Update itself).
     `combined`: the payload is the Microsoft Update part of a job that installs WSUS updates too (checked_combined):
-    the same checks, the agent must be COMBINED_INSTALL_AGENT or later, the texts name the part."""
+    the same checks, the agent must report COMBINED_INSTALL, the texts name the part."""
     from json_columns import decode_json  # noqa: PLC0415
     data = dict(command_data)
     what = PART if combined else "source microsoft_update"
-    minimum = COMBINED_INSTALL_AGENT if combined else MU_INSTALL_AGENT
+    capability = agent_capabilities.COMBINED_INSTALL if combined else agent_capabilities.MU_INSTALL
     if target_type != "device" or not node_uuid:
         raise HTTPException(status_code=400, detail=f"{what}: only for one node (targetType device)")
     for key in ("patches", "deployment_id", "packages", "all"):
@@ -297,10 +283,11 @@ async def checked_install(conn, command_data: dict, target_type: str, node_uuid,
         raise HTTPException(status_code=404, detail="Node not found")
     if "windows" not in (row["os_name"] or "").lower():
         raise HTTPException(status_code=400, detail=f"{what}: only for a Windows node")
-    if not agent_can_install(row["agent_version"], minimum):
+    if not agent_capabilities.has(row["agent_capabilities"], capability):
         kind = "Installing from WSUS and Microsoft Update in one job" if combined else "Installing from Microsoft Update"
         raise HTTPException(status_code=400, detail=(
-            f"{kind} needs agent {minimum} or later (this node runs {row['agent_version'] or 'an unknown version'})"))
+            f"{kind} needs a newer agent: this node's agent ({row['agent_version'] or 'unknown version'}) "
+            f"does not report {capability}"))
     if row["status"] is None or row["status"] == "failed":
         raise HTTPException(status_code=400, detail=f"{what}: the node has no Microsoft Update search to install from")
     picked = decode_json(row["picked"]) or []
@@ -330,8 +317,8 @@ async def checked_combined(conn, command_data: dict, target_type: str, node_uuid
     (`{kb_ids, update_ids}`: updates ticked in the node's "Not offered by WSUS" block): one job, one installation
     on the agent - first the WSUS updates, then the Microsoft Update ones, one reboot decision. The part is checked
     as `checked_install` (one Windows node, its pairs in the node's latest comparison - 400 otherwise) and needs
-    agent COMBINED_INSTALL_AGENT (older agents ignore the part). An update may not be in both parts. Returns the
-    payload with the checked part ({kb_ids, update_ids, include_drivers?, ignore_access_policy?} - the override
+    an agent that reports agent_capabilities.COMBINED_INSTALL (older agents ignore the part). An update may not be
+    in both parts. Returns the payload with the checked part ({kb_ids, update_ids, include_drivers?, ignore_access_policy?} - the override
     set here, never taken from the request)."""
     data = dict(command_data)
     part = data.get(PART)

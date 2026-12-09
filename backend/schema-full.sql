@@ -459,6 +459,7 @@ CREATE TABLE public.nodes (
     created_at timestamp with time zone DEFAULT now(),
     updated_at timestamp with time zone DEFAULT now(),
     agent_version text,
+    agent_capabilities text[],
     removal_state text,
     removal_requested_at timestamp with time zone,
     removal_requested_by text,

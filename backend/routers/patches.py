@@ -723,7 +723,7 @@ async def get_available_updates(node_id: str):
     from Microsoft Update); `access_policy`: "Turn off access to all Windows Update features" is set (the
     page offers "Ignore the Windows Update policy"), `policy_overridden`: the last search was made despite it.
     `comparison`: the last "Also search Microsoft Update" search ({searched_at, status, reason, error,
-    policy_overridden, install: {supported, required_agent}, updates}: the updates Microsoft Update offers that
+    policy_overridden, install: {supported, combined}, updates}: the updates Microsoft Update offers that
     WSUS does not, with `approved`; they can be installed from Microsoft Update on this node with an agent that
     supports it - update_comparison.checked_install), null without one.
     Indexed lookups, none per row."""
@@ -744,7 +744,7 @@ async def get_available_updates(node_id: str):
         setting = await update_settings.effective(conn, node["id"])
         scan = await conn.fetchrow("SELECT policy, source, status FROM node_patch_scans WHERE node_id = $1", node["id"])
         policy = decode_json(scan["policy"]) if scan else None
-        comparison = await update_comparison.read(conn, node["id"], node.get("agent_version"))
+        comparison = await update_comparison.read(conn, node["id"])
     titles = {r["kb_id"]: r["title"] for r in rows if r["kb_id"]}
     policy = policy if isinstance(policy, dict) else {}
     by_policy = bool(policy.get("drivers_excluded_by")) or policy.get("drivers_excluded") is True
