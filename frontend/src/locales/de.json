@@ -2022,6 +2022,8 @@
   "nodeTools": {
     "startFailed": "Die Shell-Sitzung konnte nicht gestartet werden.",
     "liveBadge": "Live",
+    "historyBadge": "Verlauf",
+    "pausedBadge": "Angehalten",
     "connected": "Verbunden",
     "connecting": "Verbinde...",
     "disconnected": "Getrennt",
