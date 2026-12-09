@@ -543,6 +543,14 @@ async def create_job(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db),
                 raise HTTPException(status_code=400, detail="include_drivers: true or false")
             if command_data["include_drivers"] and target_type != "device":
                 raise HTTPException(status_code=400, detail="include_drivers: only for one node (targetType device)")
+        # "Also search Microsoft Update (ignores WSUS)": a comparison search for one node's manual search only
+        if isinstance(command_data, dict) and "compare_microsoft_update" in command_data:
+            if data.get("commandType") != "patch_scan":
+                raise HTTPException(status_code=400, detail="compare_microsoft_update: only for an update search (patch_scan)")
+            if not isinstance(command_data["compare_microsoft_update"], bool):
+                raise HTTPException(status_code=400, detail="compare_microsoft_update: true or false")
+            if command_data["compare_microsoft_update"] and target_type != "device":
+                raise HTTPException(status_code=400, detail="compare_microsoft_update: only for one node (targetType device)")
         job_uuid = uuid.uuid4()
         await conn.execute("""
             INSERT INTO jobs (id, name, description, target_type, target_id, target_tag, command_type, command_data,

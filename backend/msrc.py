@@ -254,6 +254,16 @@ SCHEMA = [
     "CREATE INDEX IF NOT EXISTS idx_msrc_windows_cves_revision ON msrc_windows_cves (product_id, fixed_revision)",
     "CREATE INDEX IF NOT EXISTS idx_msrc_windows_cves_cve ON msrc_windows_cves (cve_id)",
     'CREATE INDEX IF NOT EXISTS idx_msrc_windows_cves_cve_c ON msrc_windows_cves (cve_id COLLATE "C")',
+    # A KB's facts for installed updates without a title (inventory hotfixes): by KB number
+    "CREATE INDEX IF NOT EXISTS idx_msrc_windows_fixes_kb ON msrc_windows_fixes (kb)",
+    # Per product and monthly document: its newest update (KB and revision) - "behind Microsoft" reads a
+    # node's month from it (the newest month whose update the node's revision contains). A few rows per
+    # product (one per kept month), rebuilt with the product's CVEs.
+    """CREATE TABLE IF NOT EXISTS msrc_windows_monthly (
+        product_id TEXT NOT NULL, document_id TEXT NOT NULL, month DATE NOT NULL, kb TEXT NOT NULL,
+        revision INT NOT NULL, released TIMESTAMPTZ,
+        PRIMARY KEY (product_id, document_id))""",
+    "CREATE INDEX IF NOT EXISTS idx_msrc_windows_monthly_revision ON msrc_windows_monthly (product_id, revision)",
     """CREATE TABLE IF NOT EXISTS msrc_sync_status (
         id INT PRIMARY KEY CHECK (id = 1), checked_at TIMESTAMPTZ, succeeded_at TIMESTAMPTZ, error TEXT)""",
     "INSERT INTO msrc_sync_status (id) VALUES (1) ON CONFLICT (id) DO NOTHING",
@@ -288,6 +298,10 @@ async def ensure_schema(conn) -> None:
             ON CONFLICT (product_id) DO UPDATE SET build = EXCLUDED.build, server = EXCLUDED.server, name = EXCLUDED.name""",
                            product_id, build, server, name)
     await conn.execute("DELETE FROM msrc_windows_cves WHERE NOT (product_id = ANY($1::text[]))", list(PRODUCTS))
+    await conn.execute("DELETE FROM msrc_windows_monthly WHERE NOT (product_id = ANY($1::text[]))", list(PRODUCTS))
+    # installations that synced before the monthly table existed: filled once from the stored fixes
+    if not await conn.fetchval("SELECT EXISTS (SELECT 1 FROM msrc_windows_monthly)"):
+        await conn.execute(REBUILD_MONTHLY_SQL, list(PRODUCTS))
 
 
 STORED_ROWS_SQL = f"SELECT {', '.join(FIX_COLUMNS)} FROM msrc_windows_fixes WHERE document_id = $1"
@@ -347,6 +361,16 @@ LATEST_UPDATE_SQL = """
           WHERE p2.product_id = ANY($1::text[])) l
     WHERE p.product_id = l.product_id"""
 
+# Per product and monthly document the newest update. The month is the document's ID ("2026-Dec").
+REBUILD_MONTHLY_SQL = """
+    INSERT INTO msrc_windows_monthly (product_id, document_id, month, kb, revision, released)
+    SELECT DISTINCT ON (f.product_id, f.document_id) f.product_id, f.document_id,
+        to_date(f.document_id, 'YYYY-Mon'), f.kb, f.fixed_revision, d.initial_release
+    FROM msrc_windows_fixes f JOIN msrc_documents d ON d.id = f.document_id
+    WHERE f.product_id = ANY($1::text[])
+    ORDER BY f.product_id, f.document_id, f.fixed_revision DESC, f.kb DESC
+    ON CONFLICT (product_id, document_id) DO NOTHING"""
+
 # Windows nodes of these products: their findings change.
 MARK_NODES_SQL = """
     SELECT mark_vulnerability_nodes(ARRAY(
@@ -365,6 +389,8 @@ async def rebuild_products(conn, products: Iterable[str]) -> None:
         await conn.execute("DELETE FROM msrc_windows_cves WHERE product_id = ANY($1::text[])", products)
         await conn.execute(REBUILD_CVES_SQL, products)
         await conn.execute(LATEST_UPDATE_SQL, products)
+        await conn.execute("DELETE FROM msrc_windows_monthly WHERE product_id = ANY($1::text[])", products)
+        await conn.execute(REBUILD_MONTHLY_SQL, products)
         await conn.execute(MARK_NODES_SQL, products)
     vulnerability_cache.request_fleet_refresh(correct=True)
 
@@ -532,3 +558,91 @@ async def status(conn) -> dict:
         "windows_nodes": {"checked": states.get("checked", 0),
                           "unknown": {reason: states.get(reason, 0) for reason in ("no_build", "unsupported_release", "no_data")}},
     }
+
+
+# --- behind Microsoft ----------------------------------------------------------------------------
+# Per Windows node: the newest update Microsoft published for its release (KB, month) and the month of the
+# newest monthly update its build contains - one statement for any number of nodes (the node page asks for
+# one, the Fleet updates list for its page), two index lookups per node in msrc_windows_monthly
+# (a few rows per product), never a query per node.
+BEHIND_SQL = """
+    SELECT n.id AS node_id, n.windows_build[2] AS revision, p.build, p.name AS product, p.latest_kb, p.latest_revision,
+        latest.month AS latest_month, latest.released AS latest_released, cur.month AS node_month,
+        oldest.month AS oldest_month
+    FROM nodes n
+    JOIN msrc_windows_products p ON p.build = n.windows_build[1] AND p.server = (COALESCE(n.os_name, '') ~* 'server')
+    LEFT JOIN LATERAL (SELECT m.month, m.released FROM msrc_windows_monthly m WHERE m.product_id = p.product_id
+                       ORDER BY m.revision DESC, m.month DESC LIMIT 1) latest ON TRUE
+    LEFT JOIN LATERAL (SELECT m.month FROM msrc_windows_monthly m WHERE m.product_id = p.product_id
+                       AND m.revision <= n.windows_build[2] ORDER BY m.revision DESC, m.month DESC LIMIT 1) cur ON TRUE
+    LEFT JOIN LATERAL (SELECT m.month FROM msrc_windows_monthly m WHERE m.product_id = p.product_id
+                       ORDER BY m.month LIMIT 1) oldest ON TRUE
+    WHERE n.id = ANY($1::uuid[]) AND n.windows_build IS NOT NULL AND p.latest_kb IS NOT NULL
+      AND latest.month IS NOT NULL"""
+
+
+def _month(value) -> Optional[str]:
+    return value.strftime("%Y-%m") if value else None
+
+
+def behind_state(row) -> dict:
+    """{latest_kb, latest_build, latest_month ("2026-12"), latest_released, node_month (None: older than every
+    kept month, see oldest_month), months_behind (None when older than every kept month), up_to_date}"""
+    up_to_date = row["revision"] >= row["latest_revision"]
+    latest, node = row["latest_month"], row["node_month"]
+    months = None
+    if up_to_date:
+        months = 0
+    elif node is not None:
+        months = max(0, (latest.year - node.year) * 12 + latest.month - node.month)
+    return {
+        "product": row["product"],
+        "latest_kb": f"KB{row['latest_kb']}",
+        "latest_build": f"10.0.{row['build']}.{row['latest_revision']}",
+        "latest_month": _month(latest),
+        "latest_released": row["latest_released"].isoformat() if row["latest_released"] else None,
+        "node_build": f"10.0.{row['build']}.{row['revision']}",
+        "node_month": _month(latest) if up_to_date else _month(node),
+        "oldest_month": _month(row["oldest_month"]),
+        "months_behind": months,
+        "up_to_date": up_to_date,
+    }
+
+
+async def behind_microsoft(conn, node_ids: list) -> dict:
+    """Per node UUID (str) its "behind Microsoft" state (behind_state); nodes that are not Windows, of a
+    release without MSRC data or without a build are left out."""
+    if not node_ids:
+        return {}
+    rows = await conn.fetch(BEHIND_SQL, [str(i) for i in node_ids])
+    return {str(r["node_id"]): behind_state(r) for r in rows}
+
+
+# An installed update's facts from MSRC by its KB number ("KB5135566"): the month, the release and the
+# number of CVEs it fixes for the release - for updates whose title no source knows.
+KB_FACTS_SQL = """
+    SELECT 'KB' || f.kb AS kb_id, d.id AS document_id, d.initial_release, p.name AS product,
+        COUNT(DISTINCT f.cve_id) AS cves
+    FROM msrc_windows_fixes f JOIN msrc_documents d ON d.id = f.document_id
+    JOIN msrc_windows_products p ON p.product_id = f.product_id
+    WHERE f.kb = ANY($1::text[])
+    GROUP BY f.kb, d.id, d.initial_release, p.name"""
+
+
+async def kb_facts(conn, kb_ids: list) -> dict:
+    """Per KB ("KB5135566") {month, released, product, cves} from the stored MSRC fixes; KBs MSRC does not
+    know are left out. One statement for all of them (idx_msrc_windows_fixes_kb)."""
+    numbers = sorted({k[2:] for k in kb_ids if isinstance(k, str) and re.fullmatch(r"KB\d+", k)})
+    if not numbers:
+        return {}
+    facts: dict = {}
+    for r in await conn.fetch(KB_FACTS_SQL, numbers):
+        known = facts.get(r["kb_id"])
+        # a KB of two documents (re-released): the first month; of two products (same KB): the one with more CVEs
+        if known is None or (r["initial_release"] or datetime.max.replace(tzinfo=timezone.utc)) < known["_released"] \
+                or (r["initial_release"] == known["_released"] and r["cves"] > known["cves"]):
+            facts[r["kb_id"]] = {"_released": r["initial_release"] or datetime.max.replace(tzinfo=timezone.utc),
+                                 "month": _month(datetime.strptime(r["document_id"], "%Y-%b")),
+                                 "released": r["initial_release"].isoformat() if r["initial_release"] else None,
+                                 "product": r["product"], "cves": r["cves"]}
+    return {kb: {k: v for k, v in f.items() if not k.startswith("_")} for kb, f in facts.items()}

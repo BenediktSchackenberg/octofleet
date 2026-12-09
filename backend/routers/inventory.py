@@ -13,6 +13,7 @@ import hotfix_dates
 
 import linux_rules
 import linux_updates
+import msrc
 import node_ref
 import security_hardening
 import vulnerability_cache
@@ -267,7 +268,14 @@ async def get_hotfixes(node_id: str, db: asyncpg.Pool = Depends(get_db)):
             if entry.get('categories'): entry['categories'] = json.loads(entry['categories'])
             update_history.append(entry)
             
-        return {"data": {"hotfixes": [dict(r) for r in hotfix_rows], "updateHistory": update_history, "hotfixCount": len(hotfix_rows), "updateHistoryCount": len(update_history)}}
+        # A hotfix no source names ("Update" only): its month, release and CVEs from Microsoft's Security
+        # Update Guide (msrc), where MSRC knows the KB - one statement for all of them
+        hotfixes = [dict(r) for r in hotfix_rows]
+        facts = await msrc.kb_facts(conn, [h["hotfixId"] for h in hotfixes if not h.get("title")])
+        for h in hotfixes:
+            if not h.get("title") and h["hotfixId"] in facts:
+                h["msrc"] = facts[h["hotfixId"]]
+        return {"data": {"hotfixes": hotfixes, "updateHistory": update_history, "hotfixCount": len(hotfix_rows), "updateHistoryCount": len(update_history)}}
 
 @router.get("/system/{node_id}", dependencies=_auth)
 async def get_system(node_id: str, db: asyncpg.Pool = Depends(get_db)):

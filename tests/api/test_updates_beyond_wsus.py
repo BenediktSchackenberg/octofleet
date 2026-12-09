@@ -1,0 +1,315 @@
+"""Updates beyond WSUS.
+
+- The comparison search against Microsoft Update ("Also search Microsoft Update (ignores WSUS)") is stored
+  apart from the node's list: only what the same scan's WSUS list did not offer, returned as `comparison`
+  by GET /patches/available; reports without it (older agents) keep it as it is; an invalid one is ignored
+  and the list is stored all the same; drivers follow the node's setting; a job asks for it on one node only.
+- "Behind Microsoft" from MSRC rows the fixtures import (two made-up monthly documents, 1998-Nov and
+  1998-Dec, for Windows 11 25H2 and Windows Server 2025, with very low revisions): the scan status names
+  Microsoft's newest update and the months behind; installed updates without a title get MSRC's facts.
+- At scale: the Fleet updates list returns it for a page of 500 fixture nodes from one statement (the time
+  is printed).
+
+Expects the CI stack (MSRC_SYNC=off): with real MSRC data a newer update would be the newest."""
+import os
+import time
+import uuid
+
+import pytest
+import requests
+
+API_URL = os.getenv("API_URL", "http://localhost:8080")
+API = f"{API_URL}/api/v1"
+API_KEY = os.getenv("INVENTORY_API_KEY")
+HEADERS = {"X-API-Key": API_KEY or "", "Authorization": f"Bearer {os.getenv('TEST_ADMIN_TOKEN', '')}",
+           "Content-Type": "application/json"}
+AGENT = {"X-API-Key": API_KEY or "", "Content-Type": "application/json"}
+WSUS = "https://wsus.example.com:8531"
+W11_25H2, SRV25 = "20438", "12436"  # MSRC products (builds 26200 client, 26100 server)
+HEX = uuid.uuid4().hex[:7]
+
+
+def update(kb, title, n, **extra):
+    return {"kb_id": kb, "title": title, "category": "security", "severity": "Important",
+            "update_id": f"{HEX}{n}-0000-4000-8000-000000000001", **extra}
+
+
+CU_NOV = update("KB9911011", "1998-11 Cumulative Update (KB9911011)", 1)
+CU_DEC = update("KB9911012", "1998-12 Cumulative Update (KB9911012)", 2, release_date="1998-12-08")
+NET = update("KB9911013", ".NET Framework update (KB9911013)", 3, release_date="1998-12-08")
+DRIVER = {"kb_id": f"UPDATE-{HEX}4", "title": "Intel - Display - 32.0.101.7092", "category": "driver",
+          "update_id": f"{HEX}4-0000-4000-8000-000000000001", "driver": {"class": "Display", "model": "Intel Graphics"}}
+
+
+def add_node(os_name="Microsoft Windows 11 Pro", build="26200.150", prefix="beyond"):
+    hostname = f"{prefix}-{uuid.uuid4().hex[:8]}"
+    r = requests.post(f"{API}/inventory/system", headers=HEADERS, timeout=30,
+                      json={"hostname": hostname, "nodeId": hostname, "os": {"name": os_name, "version": "10.0", "build": build}})
+    assert r.status_code == 200, r.text
+    return hostname
+
+
+def node_uuid(hostname):
+    r = requests.get(f"{API}/nodes/{hostname}", headers=HEADERS, timeout=10)
+    assert r.status_code == 200, r.text
+    return r.json()["id"]
+
+
+def report(hostname, patches, comparison=None, status="succeeded", **scan_extra):
+    data = {"node_id": hostname, "scan": {"status": status, "source": "wsus", "server": WSUS, **scan_extra}, "patches": patches}
+    if comparison is not None:
+        data["comparison"] = comparison
+    r = requests.post(f"{API}/patches/scan-results", headers=AGENT, timeout=30, json=data)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def available(hostname):
+    r = requests.get(f"{API}/patches/available/{hostname}", headers=HEADERS, timeout=10)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def scan_status(hostname):
+    r = requests.get(f"{API}/patches/scan-status/{hostname}", headers=HEADERS, timeout=10)
+    assert r.status_code == 200, r.text
+    return r.json()["data"]
+
+
+@pytest.fixture
+def node():
+    assert API_KEY, "INVENTORY_API_KEY must be set"
+    return add_node()
+
+
+# --- the comparison search ------------------------------------------------------------------------------
+
+def test_stored_apart_from_the_list(node):
+    answer = report(node, [CU_NOV], {"status": "succeeded", "duration_seconds": 42.5, "service_registered": True,
+                                     "updates": [CU_DEC, {**CU_NOV, "kb_id": "KB9911011"}, NET]})
+    assert answer["comparison"] == {"status": "succeeded", "found": 3, "stored": 2}
+    body = available(node)
+    # the list is what WSUS offered, unchanged
+    assert [u["kb_id"] for u in body["updates"]] == ["KB9911011"]
+    comparison = body["comparison"]
+    assert comparison["status"] == "succeeded" and comparison["reason"] is None and comparison["searched_at"]
+    # only what WSUS did not offer, newest release first; detection only: no install fields
+    assert [u["kb_id"] for u in comparison["updates"]] == ["KB9911012", "KB9911013"]
+    assert comparison["updates"][0]["release_date"] == "1998-12-08" and comparison["updates"][0]["severity"] == "important"
+    assert "approved" not in comparison["updates"][0]
+
+
+def test_reports_without_it_keep_it_and_an_offered_update_drops_out(node):
+    report(node, [CU_NOV], {"status": "succeeded", "updates": [CU_DEC, NET]})
+    # an older agent's report, or a scheduled search: no comparison - the stored one stays
+    answer = report(node, [CU_NOV])
+    assert answer["comparison"] is None
+    assert [u["kb_id"] for u in available(node)["comparison"]["updates"]] == ["KB9911012", "KB9911013"]
+    # WSUS approved the December update since: a later search lists it, the comparison no longer does
+    report(node, [CU_NOV, CU_DEC])
+    assert [u["kb_id"] for u in available(node)["comparison"]["updates"]] == ["KB9911013"]
+
+
+def test_none_without_a_comparison_search():
+    hostname = add_node()
+    report(hostname, [CU_NOV])
+    assert available(hostname)["comparison"] is None
+
+
+def test_failed_comparison_keeps_the_list_and_says_why(node):
+    report(node, [CU_NOV], {"status": "succeeded", "updates": [CU_DEC]})
+    answer = report(node, [CU_NOV], {"status": "failed", "reason": "no_connection",
+                                     "error": "0x8024402C: The server name could not be resolved", "updates": [CU_DEC]})
+    assert answer["comparison"] == {"status": "failed", "found": 0, "stored": 0}
+    body = available(node)
+    assert [u["kb_id"] for u in body["updates"]] == ["KB9911011"]
+    assert body["comparison"]["status"] == "failed" and body["comparison"]["reason"] == "no_connection"
+    assert body["comparison"]["error"].startswith("0x8024402C") and body["comparison"]["updates"] == []
+
+
+def test_not_stored_with_a_failed_normal_search(node):
+    report(node, [CU_NOV])
+    answer = report(node, [], {"status": "succeeded", "updates": [CU_DEC]}, status="failed", error="0x8024401C: WSUS not reachable")
+    assert answer["scan"] == "failed" and answer["comparison"] is None
+    assert available(node)["comparison"] is None
+
+
+def test_validation(node):
+    # not a comparison: ignored, the list is stored all the same
+    for bad in ("yes", {"status": "done", "updates": []}, {"status": "succeeded", "updates": "KB9911012"}):
+        answer = report(node, [CU_NOV], bad)
+        assert answer["comparison"] == "invalid" and answer["total"] == 1
+    assert available(node)["comparison"] is None
+    # entries that are no update are left out, long texts cut, an unknown reason is "error"
+    answer = report(node, [CU_NOV], {"status": "succeeded", "updates": [
+        CU_DEC, {"kb_id": "KB1", "title": "x"}, {"title": "no key"}, "KB9911013", {"kb_id": "KB9911014", "title": "T" * 900}]})
+    assert answer["comparison"] == {"status": "succeeded", "found": 2, "stored": 2}
+    titles = {u["kb_id"]: u["title"] for u in available(node)["comparison"]["updates"]}
+    assert set(titles) == {"KB9911012", "KB9911014"} and len(titles["KB9911014"]) == 500
+    report(node, [CU_NOV], {"status": "failed", "reason": "made up"})
+    assert available(node)["comparison"]["reason"] == "error"
+
+
+def test_drivers_follow_the_setting(node):
+    uid = node_uuid(node)
+    r = requests.put(f"{API}/patches/update-settings/nodes/{uid}", headers=HEADERS, timeout=10, json={"include_drivers": False})
+    assert r.status_code == 200, r.text
+    try:
+        report(node, [CU_NOV], {"status": "succeeded", "updates": [CU_DEC, DRIVER]})
+        assert [u["kb_id"] for u in available(node)["comparison"]["updates"]] == ["KB9911012"]
+        # an "Include drivers this time" search keeps them, as in the list
+        report(node, [CU_NOV], {"status": "succeeded", "updates": [CU_DEC, DRIVER]}, drivers_this_time=True)
+        rows = available(node)["comparison"]["updates"]
+        assert [u["category"] for u in rows] == ["security", "driver"] and rows[1]["driver"]["class"] == "Display"
+    finally:
+        requests.put(f"{API}/patches/update-settings/nodes/{uid}", headers=HEADERS, timeout=10, json={"include_drivers": None})
+
+
+def test_job_asks_for_it_on_one_node_only(node):
+    uid = node_uuid(node)
+
+    def job(command_type, data, target_type="device", target_id=uid):
+        return requests.post(f"{API}/jobs", headers=HEADERS, timeout=10, json={
+            "name": "beyond-wsus test", "targetType": target_type, "targetId": target_id,
+            "commandType": command_type, "commandData": data})
+
+    assert job("patch_scan", {"compare_microsoft_update": "yes"}).status_code == 400
+    assert job("inventory", {"compare_microsoft_update": True}).status_code == 400  # only on an update search
+    r = requests.post(f"{API}/groups", headers=HEADERS, timeout=10, json={"name": f"beyond-{uuid.uuid4().hex[:6]}"})
+    assert r.status_code in (200, 201), r.text
+    group = r.json()["group"]["id"]
+    try:
+        assert job("patch_scan", {"compare_microsoft_update": True}, "group", group).status_code == 400
+    finally:
+        requests.delete(f"{API}/groups/{group}?confirm=true", headers=HEADERS, timeout=10)
+    r = job("patch_scan", {"timeout": 2700, "compare_microsoft_update": True})
+    assert r.status_code in (200, 201), r.text
+    requests.delete(f"{API}/jobs/{r.json()['id']}", headers=HEADERS, timeout=10)
+
+
+def test_driver_note_when_wsus_offers_none(node):
+    report(node, [CU_NOV])
+    assert available(node)["drivers"]["wsus_offers_none"] is True
+    report(node, [CU_NOV, DRIVER])
+    assert available(node)["drivers"]["wsus_offers_none"] is False
+    other = add_node()
+    requests.post(f"{API}/patches/scan-results", headers=AGENT, timeout=30, json={
+        "node_id": other, "scan": {"status": "succeeded", "source": "windows_update"}, "patches": [CU_NOV]}).raise_for_status()
+    assert available(other)["drivers"]["wsus_offers_none"] is False  # not WSUS: nothing to say
+
+
+# --- behind Microsoft -----------------------------------------------------------------------------------
+
+def fix(kb, product, build, cve):
+    return {"CVE": cve, "Title": {"Value": f"Test vulnerability {cve}"},
+            "ProductStatuses": [{"ProductID": [product], "Type": 3}],
+            "Threats": [{"Type": 3, "Description": {"Value": "Important"}, "ProductID": [product]}],
+            "CVSSScoreSets": [{"BaseScore": 7.8, "ProductID": [product]}],
+            "Remediations": [{"Description": {"Value": kb}, "ProductID": [product], "Type": 2,
+                              "SubType": "Security Update", "FixedBuild": build}],
+            "RevisionHistory": [{"Number": "1.0", "Date": "1998-11-10T08:00:00"}]}
+
+
+def document(doc_id, released, vulnerabilities):
+    return {"DocumentTitle": {"Value": f"{doc_id} Security Updates"},
+            "DocumentTracking": {"Identification": {"ID": {"Value": doc_id}}, "InitialReleaseDate": released,
+                                 "CurrentReleaseDate": released},
+            "Vulnerability": vulnerabilities}
+
+
+def import_document(doc):
+    r = requests.post(f"{API}/vulnerabilities/msrc/documents", headers=HEADERS, json=doc, timeout=60)
+    assert r.status_code == 200, r.text
+
+
+@pytest.fixture(scope="module")
+def msrc():
+    assert API_KEY, "INVENTORY_API_KEY must be set"
+    import_document(document("1998-Nov", "1998-11-10T08:00:00Z", [
+        fix("9912011", W11_25H2, "10.0.26200.100", "CVE-1998-991101"), fix("9912011", W11_25H2, "10.0.26200.100", "CVE-1998-991102"),
+        fix("9912021", SRV25, "10.0.26100.100", "CVE-1998-991103")]))
+    import_document(document("1998-Dec", "1998-12-08T08:00:00Z", [
+        fix("9912012", W11_25H2, "10.0.26200.200", "CVE-1998-991201"), fix("9912022", SRV25, "10.0.26100.200", "CVE-1998-991202")]))
+    yield
+    import_document(document("1998-Nov", "1998-11-10T08:00:00Z", []))
+    import_document(document("1998-Dec", "1998-12-08T08:00:00Z", []))
+
+
+def behind(build, os_name="Microsoft Windows 11 Pro"):
+    hostname = add_node(os_name, build)
+    report(hostname, [])
+    return scan_status(hostname)["microsoft"]
+
+
+def test_behind_microsoft(msrc):
+    one = behind("26200.150")
+    assert one["latest_kb"] == "KB9912012" and one["latest_month"] == "1998-12" and one["latest_build"] == "10.0.26200.200"
+    assert one["node_month"] == "1998-11" and one["months_behind"] == 1 and one["up_to_date"] is False
+    assert one["node_build"] == "10.0.26200.150" and one["product"].startswith("Windows 11 Version 25H2")
+    assert behind("26200.100")["months_behind"] == 1
+    current = behind("26200.200")
+    assert current["up_to_date"] is True and current["months_behind"] == 0 and current["node_month"] == "1998-12"
+    older = behind("26200.50")
+    assert older["months_behind"] is None and older["node_month"] is None and older["oldest_month"] == "1998-11"
+    server = behind("26100.100", "Microsoft Windows Server 2025 Standard")
+    assert server["latest_kb"] == "KB9912022" and server["months_behind"] == 1
+
+
+def test_no_fact_without_msrc_data_or_build(msrc):
+    assert behind("22631.100") is None  # Windows 11 23H2: no rows in the fixtures (CI: MSRC_SYNC=off)
+    hostname = add_node("Ubuntu 24.04 LTS", "")
+    report(hostname, [])
+    assert scan_status(hostname)["microsoft"] is None
+
+
+def test_installed_update_without_title_gets_msrc_facts(msrc):
+    hostname = add_node()
+    r = requests.post(f"{API}/inventory/hotfixes", headers=HEADERS, timeout=30, json={
+        "hostname": hostname, "nodeId": hostname,
+        "hotfixes": [{"hotfixId": "KB9912011", "description": "Update", "installedOn": "1998-11-20"},
+                     {"hotfixId": "KB9912099", "description": "Update", "installedOn": "1998-11-20"},
+                     {"hotfixId": "KB9912012", "description": "Update", "installedOn": "1998-12-20", "title": "Known title"}]})
+    assert r.status_code == 200, r.text
+    r = requests.get(f"{API}/inventory/hotfixes/{hostname}", headers=HEADERS, timeout=10)
+    assert r.status_code == 200, r.text
+    rows = {h["hotfixId"]: h for h in r.json()["data"]["hotfixes"]}
+    facts = rows["KB9912011"]["msrc"]
+    assert facts["month"] == "1998-11" and facts["cves"] == 2 and facts["released"].startswith("1998-11-10")
+    assert facts["product"].startswith("Windows 11 Version 25H2")
+    assert "msrc" not in rows["KB9912099"]  # MSRC does not know it: nothing made up
+    assert "msrc" not in rows["KB9912012"]  # a title from another source wins
+
+
+def test_fleet_list_500_nodes_one_statement(msrc):
+    """A page of 500 Windows nodes carries the fact for each from one statement (msrc.behind_microsoft):
+    the time is printed for the report and bounded loosely (a query per node would be ~500 round trips)."""
+    prefix = f"beyond-perf-{uuid.uuid4().hex[:6]}"
+    session = requests.Session()
+    started = time.monotonic()
+    for i in range(500):
+        hostname = f"{prefix}-{i:03d}"
+        r = session.post(f"{API}/inventory/system", headers=HEADERS, timeout=30, json={
+            "hostname": hostname, "nodeId": hostname,
+            "os": {"name": "Microsoft Windows 11 Pro", "version": "10.0", "build": f"26200.{100 + i % 150}"}})
+        assert r.status_code == 200, r.text
+    created = time.monotonic() - started
+
+    def page(limit):
+        started = time.monotonic()
+        r = session.get(f"{API}/patches/fleet", headers=HEADERS, timeout=60, params={"q": prefix, "limit": limit, "sort": "hostname"})
+        assert r.status_code == 200, r.text
+        return r.json(), time.monotonic() - started
+
+    page(10)  # warm up
+    small, small_seconds = page(10)
+    body, seconds = page(500)
+    assert body["total"] == 500 and len(body["nodes"]) == 500
+    facts = [n["microsoft"] for n in body["nodes"]]
+    assert all(f and f["latest_kb"] == "KB9912012" for f in facts)
+    # revisions 100-199: November, one month behind; 200-249: up to date
+    revisions = [100 + i % 150 for i in range(500)]
+    assert sum(1 for f in facts if f["months_behind"] == 1) == sum(1 for r in revisions if r < 200)
+    assert sum(1 for f in facts if f["up_to_date"]) == sum(1 for r in revisions if r >= 200)
+    print(f"\n[beyond-wsus] 500 fixture nodes created in {created:.1f} s; /patches/fleet page of 500 with "
+          f"`microsoft`: {seconds * 1000:.0f} ms (page of 10: {small_seconds * 1000:.0f} ms)")
+    assert seconds < 10
