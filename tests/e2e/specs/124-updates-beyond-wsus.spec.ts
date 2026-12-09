@@ -5,8 +5,8 @@ import { API_URL, getAuthHeaders } from './helpers';
 // search (WSUS nodes only, off), the comparison's updates in one collapsed block below the list (absent without
 // a comparison), the list's header "via WSUS (approved updates only)", "behind Microsoft" in the search line
 // from MSRC rows the test imports (made-up documents 1997-Nov / 1997-Dec for Windows 11 26H2, very low
-// revisions), and "WSUS offers none; drivers come from Microsoft Update" in the driver line. Round 2: "Search
-// anyway (ignores the policy, this time)" on a node with "Turn off access to all Windows Update features", and
+// revisions), and "WSUS offers none; drivers come from Microsoft Update" in the driver line. Round 2: "Ignore
+// the Windows Update policy (this search only)" on a node with "Turn off access to all Windows Update features", and
 // "<month> data - <current> not loaded yet" while the current Patch Tuesday month is not stored (CI: MSRC_SYNC=off,
 // so the newest stored month is always older than today's). Round 3: "Install from Microsoft Update" - ticked rows
 // of the block, the install dialog's line, the job's source and update IDs; an agent before 0.9.69 shows it
@@ -153,7 +153,7 @@ test('a failed comparison is one line with its reason; the list stays', async ({
   await expect(list.locator('tbody tr')).toHaveCount(1);
 });
 
-test('blocked by the access policy: "Search anyway" makes drivers usable, the job carries the flag, unticked after', async ({ page, request }) => {
+test('blocked by the access policy: "Ignore the Windows Update policy" makes drivers usable, the job carries the flag, unticked after', async ({ page, request }) => {
   const name = `e2e-beyond-p-${Date.now()}`;
   // no WSUS, "Turn off access to all Windows Update features": the agent did not search
   await windowsNode(request, name, '26300.150', 'windows_update', undefined, { status: 'failed',
@@ -167,13 +167,13 @@ test('blocked by the access policy: "Search anyway" makes drivers usable, the jo
 
   // the option in place of the (hidden) Microsoft Update option; what the policy is on hover
   const anyway = page.getByTestId('search-ignore-policy');
-  await expect(anyway).toHaveText('Search anyway (ignores the policy, this time)');
-  await expect(anyway).toHaveAttribute('title', /"Turn off access to all Windows Update features" is set .* Windows still allows a search/);
+  await expect(anyway).toHaveText('Ignore the Windows Update policy (this search only)');
+  await expect(anyway).toHaveAttribute('title', /The policy "Turn off access to all Windows Update features" is set on this node\. It blocks .* Windows still allows a search .* Nothing on the node is changed/);
   await expect(anyway.getByRole('checkbox')).not.toBeChecked();
   await expect(page.getByTestId('search-compare-mu')).toHaveCount(0);
   const drivers = page.getByTestId('search-with-drivers').getByRole('checkbox');
   await expect(drivers).toBeDisabled();
-  await expect(page.getByTestId('search-with-drivers')).toHaveAttribute('title', /tick "Search anyway"/);
+  await expect(page.getByTestId('search-with-drivers')).toHaveAttribute('title', /tick "Ignore the Windows Update policy"/);
 
   await anyway.getByRole('checkbox').click();
   await expect(drivers).toBeEnabled();
@@ -184,7 +184,7 @@ test('blocked by the access policy: "Search anyway" makes drivers usable, the jo
   const job = (await created).postDataJSON();
   expect(job.commandType).toBe('patch_scan');
   expect(job.commandData).toMatchObject({ ignore_access_policy: true, include_drivers: true });
-  expect(job.name).toContain('despite the access policy');
+  expect(job.name).toContain('despite the Windows Update policy');
   const response = await answer;
   expect(response.ok(), await response.text()).toBeTruthy();
   // one search only: both unticked again once it finished
@@ -193,13 +193,13 @@ test('blocked by the access policy: "Search anyway" makes drivers usable, the jo
   await request.delete(`${API_URL}/api/v1/jobs/${(await response.json()).id}`, { headers: await headers() });
 });
 
-test('WSUS node pinned by the access policy: Microsoft Update only with "Search anyway"; a search past it says so', async ({ page, request }) => {
+test('WSUS node pinned by the access policy: Microsoft Update only with "Ignore the Windows Update policy"; a search past it says so', async ({ page, request }) => {
   const name = `e2e-beyond-pw-${Date.now()}`;
   await windowsNode(request, name, '26300.150', 'wsus', undefined, { status: 'succeeded', policy: { ...POLICY, online_blocked: true } });
   await page.goto(`/nodes/${name}?tab=updates`, { waitUntil: 'domcontentloaded' });
   const compare = page.getByTestId('search-compare-mu');
   await expect(compare.getByRole('checkbox')).toBeDisabled();
-  await expect(compare).toHaveAttribute('title', /tick "Search anyway"/);
+  await expect(compare).toHaveAttribute('title', /tick "Ignore the Windows Update policy"/);
   await expect(page.getByTestId('search-with-drivers').getByRole('checkbox')).toBeEnabled();  // WSUS still searches
   await page.getByTestId('search-ignore-policy').getByRole('checkbox').click();
   await expect(compare.getByRole('checkbox')).toBeEnabled();
@@ -209,8 +209,8 @@ test('WSUS node pinned by the access policy: Microsoft Update only with "Search 
   await windowsNode(request, name, '26300.150', 'wsus', undefined, { status: 'succeeded',
     policy: { ...POLICY, policy_overridden: true } });
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await expect(page.getByTestId('patch-scan-policy-overridden')).toHaveText('- searched despite the policy');
-  await expect(page.getByTestId('patch-scan-status')).toContainText(/Succeeded\s*- searched despite the policy/);
+  await expect(page.getByTestId('patch-scan-policy-overridden')).toHaveText('- searched despite the Windows Update policy');
+  await expect(page.getByTestId('patch-scan-status')).toContainText(/Succeeded\s*- searched despite the Windows Update policy/);
   // the policy is still set: the option stays
   await expect(page.getByTestId('search-ignore-policy')).toBeVisible();
 });
@@ -272,7 +272,7 @@ test('Install from Microsoft Update: two ticked rows, the dialog line, the job c
   await request.delete(`${API_URL}/api/v1/jobs/${id}`, { headers: await headers() });
 });
 
-test('Install from Microsoft Update after "Search anyway": the dialog line says the policy is ignored too', async ({ page, request }) => {
+test('Install from Microsoft Update after "Ignore the Windows Update policy": the dialog line says the policy is ignored too', async ({ page, request }) => {
   const name = `e2e-beyond-ma-${Date.now()}`;
   await windowsNode(request, name, '26300.150', 'wsus', { status: 'succeeded', updates: [CU_DEC] },
     { status: 'succeeded', policy: { ...POLICY, policy_overridden: true } }, '0.9.69');
@@ -282,8 +282,11 @@ test('Install from Microsoft Update after "Search anyway": the dialog line says 
   await block.getByRole('checkbox', { name: 'Select KB9970012' }).check();
   await block.getByTestId('install-from-mu').click();
   const note = page.getByRole('dialog').getByTestId('mu-install-note');
-  await expect(note).toHaveText('Not approved in WSUS: installed directly from Microsoft Update on this node only, despite the access policy (as the search they come from).');
-  await expect(note).toHaveAttribute('title', /"Search anyway", so this installation also ignores "Turn off access to all Windows Update features" - this time only/);
+  await expect(note).toHaveText('Not approved in WSUS: installed directly from Microsoft Update on this node only, despite the Windows Update policy (as the search they come from).');
+  await expect(note).toHaveAttribute('title', /ignored the Windows Update policy, so this installation also ignores "Turn off access to all Windows Update features" - this time only/);
+  // round 4: the first line says where the update comes from, not "with Windows Update"
+  await expect(page.getByRole('dialog')).toContainText(/The agent installs 1 update from Microsoft Update: /);
+  await expect(page.getByRole('dialog')).not.toContainText('with Windows Update');
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });

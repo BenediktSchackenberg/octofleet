@@ -5,14 +5,14 @@
   by GET /patches/available; reports without it (older agents) keep it as it is; an invalid one is ignored
   and the list is stored all the same; drivers only from an "Include drivers this time" search (on a WSUS
   node they come from Microsoft Update); a job asks for it on one node only.
-- "Search anyway (ignores the policy, this time)": a search job carries `ignore_access_policy` for one Windows
+- "Ignore the Windows Update policy (this search only)": a search job carries `ignore_access_policy` for one Windows
   node; the scan's policy keeps `policy_overridden` and the list says the access policy is set.
 - "Behind Microsoft" from MSRC rows the fixtures import (two made-up monthly documents, 1998-Nov and
   1998-Dec, for Windows 11 25H2 and Windows Server 2025, with very low revisions): the scan status names
   Microsoft's newest update and the months behind; installed updates without a title get MSRC's facts.
 - "Install from Microsoft Update": a patch_install job with `source: "microsoft_update"` installs updates picked
   from the comparison on that node - only update IDs of its latest comparison (400 otherwise), only with an
-  agent that can do it (MU_INSTALL_AGENT), the "Search anyway" override passed on; the job, the audit log and
+  agent that can do it (MU_INSTALL_AGENT), the "Ignore the Windows Update policy" override passed on; the job, the audit log and
   the update history say "installed from Microsoft Update (not approved in WSUS)"; installed updates leave
   the block.
 - At scale: the Fleet updates list returns it for a page of 500 fixture nodes from one statement (the time
@@ -337,14 +337,14 @@ def test_fleet_list_500_nodes_one_statement(msrc):
     assert seconds < 10
 
 
-# --- "Search anyway" -------------------------------------------------------------------------------------
+# --- "Ignore the Windows Update policy" ------------------------------------------------------------------
 
 def test_search_anyway_job_on_one_windows_node(node):
     uid = node_uuid(node)
 
     def job(data, target_type="device", target_id=uid, command_type="patch_scan"):
         return requests.post(f"{API}/jobs", headers=HEADERS, timeout=10, json={
-            "name": "Search for updates (despite the access policy)", "targetType": target_type, "targetId": target_id,
+            "name": "Search for updates (despite the Windows Update policy)", "targetType": target_type, "targetId": target_id,
             "commandType": command_type, "commandData": data})
 
     r = job({"timeout": 1500, "ignore_access_policy": True, "include_drivers": True})
