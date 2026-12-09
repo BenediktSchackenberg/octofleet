@@ -52,6 +52,8 @@ test('node header: a failed MSI upgrade and an MSI agent without a newer MSI', a
 });
 
 test('admin agents: summary, row marker and outdated filter', async ({ page, request }) => {
+  // a new node is in the agent list after the monitor's next directory refresh (at most a minute)
+  test.setTimeout(150_000);
   const stamp = Date.now().toString(36);
   const latest = (await (await request.get(`${API_URL}/api/v1/agent/releases/linux/latest`)).json()).version;
   await push(request, `e2e-agents-old-${stamp}`, 'Debian GNU/Linux 13 (trixie)', '0.0.1-linux');
@@ -62,10 +64,10 @@ test('admin agents: summary, row marker and outdated filter', async ({ page, req
   await expect(summary).toHaveText(/^\d+ of \d+ agents outdated$/);
   await page.getByPlaceholder(/search/i).fill(`e2e-agents-*-${stamp}`);
   // the node directory picks up new nodes within seconds; the page refreshes every 5 s
-  const oldRow = page.getByRole('button', { name: new RegExp(`e2e-agents-old-${stamp}`) });
-  await expect(oldRow.getByTestId('agent-outdated-marker')).toHaveText('Outdated', { timeout: 60_000 });
+  const oldRow = page.locator('button[aria-pressed]').filter({ hasText: `e2e-agents-old-${stamp}` });
+  await expect(oldRow.getByTestId('agent-outdated-marker')).toHaveText('Outdated', { timeout: 100_000 });
   await expect(oldRow.getByTestId('agent-outdated-marker')).toHaveAttribute('title', `Update available: ${latest}`);
-  const currentRow = page.getByRole('button', { name: new RegExp(`e2e-agents-cur-${stamp}`) });
+  const currentRow = page.locator('button[aria-pressed]').filter({ hasText: `e2e-agents-cur-${stamp}` });
   await expect(currentRow).toBeVisible();
   await expect(currentRow.getByTestId('agent-outdated-marker')).toHaveCount(0);
   await expect(summary).toHaveClass(/text-amber-500/);

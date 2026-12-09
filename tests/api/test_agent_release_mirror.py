@@ -87,8 +87,8 @@ def test_outdated_fields_in_node_list_and_agents():
     assert (nodes[current["id"]]["agent_outdated"], nodes[current["id"]]["agent_latest"]) == (False, None)
     assert nodes[windows["id"]]["agent_outdated"] is False
 
-    # Admin -> Agents: the node directory picks up new nodes within seconds
-    deadline = time.time() + 60
+    # Admin -> Agents: the node directory picks up new nodes at its next refresh (at most a minute)
+    deadline = time.time() + 100
     while True:
         body = requests.get(f"{API}/admin/agent-status?status=outdated&limit=200", headers=ADMIN, timeout=10).json()
         ids = {a["id"] for a in body["agents"]}
