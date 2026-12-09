@@ -124,7 +124,7 @@ export function CreateDeploymentDialog({ open, onOpenChange, onCreated }: Props)
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{t("createDeployment.title")}</DialogTitle>
           <DialogDescription>{t("createDeployment.description")}</DialogDescription>
@@ -263,7 +263,7 @@ export function CreateDeploymentDialog({ open, onOpenChange, onCreated }: Props)
               className="rounded"
             />
             <Label htmlFor="maintenanceWindowOnly" className="text-sm font-normal">
-              🕐 {t("createDeployment.maintenanceWindowOnly")}
+              {t("createDeployment.maintenanceWindowOnly")}
             </Label>
           </div>
 
@@ -275,17 +275,17 @@ export function CreateDeploymentDialog({ open, onOpenChange, onCreated }: Props)
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="immediate">⚡ {t("createDeployment.strategyImmediate")}</SelectItem>
-                <SelectItem value="staged">📊 {t("createDeployment.strategyStaged")}</SelectItem>
-                <SelectItem value="canary">🐤 {t("createDeployment.strategyCanary")}</SelectItem>
-                <SelectItem value="percentage">📈 {t("createDeployment.strategyPercentage")}</SelectItem>
+                <SelectItem value="immediate">{t("createDeployment.strategyImmediate")}</SelectItem>
+                <SelectItem value="staged">{t("createDeployment.strategyStaged")}</SelectItem>
+                <SelectItem value="canary">{t("createDeployment.strategyCanary")}</SelectItem>
+                <SelectItem value="percentage">{t("createDeployment.strategyPercentage")}</SelectItem>
               </SelectContent>
             </Select>
           </div>
 
           {/* Rollout Config based on strategy */}
           {rolloutStrategy === "staged" && (
-            <div className="grid grid-cols-2 gap-4 pl-4 border-l-2 border-blue-500/30">
+            <div className="grid grid-cols-2 gap-4 pl-4 border-l-2 border-border">
               <div className="space-y-2">
                 <Label>{t("createDeployment.waveSize")}</Label>
                 <Input
@@ -318,7 +318,7 @@ export function CreateDeploymentDialog({ open, onOpenChange, onCreated }: Props)
           )}
 
           {rolloutStrategy === "canary" && (
-            <div className="grid grid-cols-2 gap-4 pl-4 border-l-2 border-yellow-500/30">
+            <div className="grid grid-cols-2 gap-4 pl-4 border-l-2 border-border">
               <div className="space-y-2">
                 <Label>{t("createDeployment.canaryCount")}</Label>
                 <Input
@@ -353,7 +353,7 @@ export function CreateDeploymentDialog({ open, onOpenChange, onCreated }: Props)
           )}
 
           {rolloutStrategy === "percentage" && (
-            <div className="grid grid-cols-3 gap-4 pl-4 border-l-2 border-green-500/30">
+            <div className="grid grid-cols-3 gap-4 pl-4 border-l-2 border-border">
               <div className="space-y-2">
                 <Label>{t("createDeployment.initialPercent")}</Label>
                 <Input

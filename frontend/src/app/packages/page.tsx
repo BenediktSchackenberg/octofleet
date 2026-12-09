@@ -4,10 +4,18 @@ import { getAuthHeader, useAuth } from "@/lib/auth-context";
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { API_URL } from '@/lib/api-config';
 import { PageHeader } from "@/components/ui/PageHeader";
-import { StandardPage } from "@/components/ui/StandardPage";
-import { Package as PackageIcon } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { SearchInput } from "@/components/ui/search-input";
+import { FormField, SELECT_FIELD } from "@/components/ui/form-field";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { PackageCategoryIcon } from "@/components/package-category-icon";
+import { Package as PackageIcon, Plus } from "lucide-react";
 import { useI18n } from "@/lib/i18n-context";
 import { formatNumber } from "@/lib/format";
 import { PACKAGE_CATEGORIES, categoryLabel } from "@/lib/package-categories";
@@ -32,29 +40,6 @@ interface Package {
 interface Category {
   name: string;
   count: number;
-}
-
-const categoryIcons: Record<string, string> = {
-  browser: "🌐",
-  runtime: "⚙️",
-  utility: "🔧",
-  security: "🔒",
-  office: "📄",
-  communication: "💬",
-  development: "💻",
-  media: "🎬",
-  default: "📦",
-};
-
-function CategoryBadge({ category }: { category: string | null }) {
-  const { t } = useI18n();
-  if (!category) return null;
-  const icon = categoryIcons[category.toLowerCase()] || categoryIcons.default;
-  return (
-    <span className="inline-flex items-center gap-1 rounded-full bg-zinc-700 px-2 py-0.5 text-xs text-zinc-300">
-      {icon} {categoryLabel(t, category)}
-    </span>
-  );
 }
 
 function CreatePackageDialog({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
@@ -98,101 +83,62 @@ function CreatePackageDialog({ onClose, onCreated }: { onClose: () => void; onCr
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-      <div className="w-full max-w-lg rounded-lg bg-zinc-800 p-6">
-        <h2 className="mb-4 text-xl font-bold text-white">📦 {t("packagesPage.createTitle")}</h2>
-        
-        {error && (
-          <div className="mb-4 rounded bg-red-500/20 p-3 text-red-400 text-sm">{error}</div>
-        )}
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{t("packagesPage.createTitle")}</DialogTitle>
+        </DialogHeader>
+
+        {error && <p role="alert" className="text-sm text-red-600 dark:text-red-500">{error}</p>}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm text-zinc-400">{t("packagesPage.displayName")} *</label>
-              <input
-                type="text"
-                value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
-                placeholder={t("packagesPage.displayNamePlaceholder")}
-                className="mt-1 w-full rounded bg-zinc-700 px-3 py-2 text-white"
-                required
-              />
-            </div>
-            <div>
-              <label className="block text-sm text-zinc-400">{t("packagesPage.technicalName")}</label>
-              <input
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder={t("packagesPage.technicalNamePlaceholder")}
-                className="mt-1 w-full rounded bg-zinc-700 px-3 py-2 text-white font-mono text-sm"
-              />
-            </div>
+            <FormField label={t("packagesPage.displayName")} htmlFor="pkg-display-name" required>
+              <Input id="pkg-display-name" type="text" value={displayName} onChange={(e) => setDisplayName(e.target.value)}
+                placeholder={t("packagesPage.displayNamePlaceholder")} required />
+            </FormField>
+            <FormField label={t("packagesPage.technicalName")} htmlFor="pkg-name">
+              <Input id="pkg-name" type="text" value={name} onChange={(e) => setName(e.target.value)}
+                placeholder={t("packagesPage.technicalNamePlaceholder")} className="font-mono" />
+            </FormField>
           </div>
 
           <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm text-zinc-400">{t("packagesPage.vendor")}</label>
-              <input
-                type="text"
-                value={vendor}
-                onChange={(e) => setVendor(e.target.value)}
-                placeholder={t("packagesPage.vendorPlaceholder")}
-                className="mt-1 w-full rounded bg-zinc-700 px-3 py-2 text-white"
-              />
-            </div>
-            <div>
-              <label className="block text-sm text-zinc-400">{t("packagesPage.category")}</label>
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                className="mt-1 w-full rounded bg-zinc-700 px-3 py-2 text-white"
-              >
+            <FormField label={t("packagesPage.vendor")} htmlFor="pkg-vendor">
+              <Input id="pkg-vendor" type="text" value={vendor} onChange={(e) => setVendor(e.target.value)}
+                placeholder={t("packagesPage.vendorPlaceholder")} />
+            </FormField>
+            <FormField label={t("packagesPage.category")} htmlFor="pkg-category">
+              <select id="pkg-category" value={category} onChange={(e) => setCategory(e.target.value)} className={`${SELECT_FIELD} w-full`}>
                 <option value="">{t("packagesPage.selectCategory")}</option>
                 {PACKAGE_CATEGORIES.map((c) => (
-                  <option key={c} value={c}>{`${categoryIcons[c]} ${t(`packagesPage.categoryNames.${c}`)}`}</option>
+                  <option key={c} value={c}>{t(`packagesPage.categoryNames.${c}`)}</option>
                 ))}
               </select>
-            </div>
+            </FormField>
           </div>
 
-          <div>
-            <label className="block text-sm text-zinc-400">{t("common.description")}</label>
-            <textarea
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder={t("packagesPage.descriptionPlaceholder")}
-              rows={3}
-              className="mt-1 w-full rounded bg-zinc-700 px-3 py-2 text-white"
-            />
-          </div>
+          <FormField label={t("common.description")} htmlFor="pkg-description">
+            <Textarea id="pkg-description" value={description} onChange={(e) => setDescription(e.target.value)}
+              placeholder={t("packagesPage.descriptionPlaceholder")} rows={3} />
+          </FormField>
 
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded bg-zinc-600 px-4 py-2 text-white hover:bg-zinc-500"
-            >
-              {t("common.cancel")}
-            </button>
-            <button
-              type="submit"
-              disabled={loading || !displayName}
-              className="rounded bg-green-600 px-4 py-2 text-white hover:bg-green-500 disabled:opacity-50"
-            >
-              {loading ? t("packagesPage.creating") : t("packages.createPackage")}
-            </button>
-          </div>
+          <DialogFooter className="gap-2 pt-2">
+            <Button type="button" variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
+            <Button type="submit" disabled={loading || !displayName}>
+              {loading ? t("packagesPage.creating") : t("packagesPage.create")}
+            </Button>
+          </DialogFooter>
         </form>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
 export default function PackagesPage() {
   const { hasPermission } = useAuth();
   const { t } = useI18n();
+  const router = useRouter();
   const canWrite = hasPermission("packages:write");
   const [packages, setPackages] = useState<Package[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -233,133 +179,76 @@ export default function PackagesPage() {
     fetchCategories();
   }, [selectedCategory, search]);
 
+  const filtered = !!(search || selectedCategory);
+
   return (
-    <StandardPage
-      title={t("packages.title")}
-      description={t("packagesPage.description")}
-      icon={<PackageIcon className="h-6 w-6" />}
-      loading={loading}
-      actions={
-        <div className="flex gap-3">
-          <Link
-            href="/"
-            className="rounded-lg bg-zinc-700 px-4 py-2 text-white hover:bg-zinc-600"
-          >
-            ← {t("nav.dashboard")}
-          </Link>
-          {canWrite && (
-            <button
-              onClick={() => setShowCreate(true)}
-              className="rounded-lg bg-green-600 px-4 py-2 font-medium text-white hover:bg-green-500"
-            >
-              + {t("packagesPage.newPackage")}
-            </button>
-          )}
-        </div>
-      }
-      filters={
-        <input
-          type="text"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder={`🔍 ${t("packagesPage.searchPlaceholder")}`}
-          className="w-full rounded-lg bg-zinc-800 px-4 py-3 text-white placeholder-zinc-500"
+    <div className="p-6">
+      <div className="max-w-7xl">
+        <PageHeader
+          title={t("packages.title")}
+          description={t("packagesPage.description")}
+          icon={PackageIcon}
+          actions={canWrite ? (
+            <Button size="sm" onClick={() => setShowCreate(true)}>
+              <Plus aria-hidden="true" />{t("packagesPage.newPackage")}
+            </Button>
+          ) : undefined}
         />
-      }
-      sidebar={
-        <div className="rounded-lg bg-zinc-800 p-4">
-          <h3 className="mb-3 text-sm font-medium uppercase text-zinc-400">{t("packagesPage.categories")}</h3>
-          <ul className="space-y-1">
-            <li>
-              <button
-                onClick={() => setSelectedCategory(null)}
-                className={`w-full rounded px-3 py-2 text-left text-sm ${
-                  !selectedCategory ? "bg-zinc-700 text-white" : "text-zinc-300 hover:bg-zinc-700/50"
-                }`}
-              >
-                {t("packagesPage.allCount", { count: formatNumber(packages.length) })}
-              </button>
-            </li>
+
+        {/* One filter row: the search and the category (the categories were a box beside the list) */}
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <SearchInput value={search} onChange={setSearch} label={t("packagesPage.searchPlaceholder")} className="w-72" testId="packages-search" />
+          <select value={selectedCategory ?? ""} onChange={(e) => setSelectedCategory(e.target.value || null)}
+            aria-label={t("packagesPage.categories")} className={`${SELECT_FIELD} w-56`} data-testid="packages-category">
+            <option value="">{t("packagesPage.allCount", { count: formatNumber(packages.length) })}</option>
             {categories.map((cat) => (
-              <li key={cat.name}>
-                <button
-                  onClick={() => setSelectedCategory(cat.name)}
-                  className={`w-full rounded px-3 py-2 text-left text-sm flex items-center justify-between ${
-                    selectedCategory === cat.name ? "bg-zinc-700 text-white" : "text-zinc-300 hover:bg-zinc-700/50"
-                  }`}
-                >
-                  <span>
-                    {categoryIcons[cat.name.toLowerCase()] || "📦"} {categoryLabel(t, cat.name)}
-                  </span>
-                  <span className="text-zinc-500">{formatNumber(cat.count)}</span>
-                </button>
-              </li>
+              <option key={cat.name} value={cat.name}>{`${categoryLabel(t, cat.name)} (${formatNumber(cat.count)})`}</option>
             ))}
-          </ul>
+          </select>
         </div>
-      }
-    >
-            {/* Package Grid */}
-            {packages.length === 0 ? (
-              <div className="text-center py-12">
-                <div className="text-6xl mb-4">📭</div>
-                <h2 className="text-xl font-semibold text-white mb-2">{t("packages.noPackages")}</h2>
-                <p className="text-zinc-400 mb-4">
-                  {search ? t("packagesPage.tryOtherSearch") : t("packagesPage.noPackagesYet")}
-                </p>
-                {!search && canWrite && (
-                  <button
-                    onClick={() => setShowCreate(true)}
-                    className="rounded-lg bg-green-600 px-6 py-2 text-white hover:bg-green-500"
-                  >
-                    {t("packagesPage.createFirst")}
-                  </button>
-                )}
-              </div>
-            ) : (
-              <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-                {packages.map((pkg) => (
-                  <Link
-                    key={pkg.id}
-                    href={`/packages/${pkg.id}`}
-                    className="group rounded-lg bg-zinc-800 p-4 hover:bg-zinc-700/80 transition-colors"
-                  >
-                    <div className="flex items-start gap-3">
-                      <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-zinc-700 text-2xl">
-                        {pkg.iconUrl ? (
-                          <img src={pkg.iconUrl} alt="" className="h-8 w-8" />
-                        ) : (
-                          categoryIcons[pkg.category?.toLowerCase() || ""] || "📦"
-                        )}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <h3 className="font-medium text-white truncate group-hover:text-green-400">
-                          {pkg.displayName}
-                        </h3>
-                        {pkg.vendor && (
-                          <p className="text-sm text-zinc-400 truncate">{pkg.vendor}</p>
-                        )}
-                      </div>
-                    </div>
 
-                    {pkg.description && (
-                      <p className="mt-3 text-sm text-zinc-400 line-clamp-2">{pkg.description}</p>
-                    )}
-
-                    <div className="mt-3 flex items-center justify-between">
-                      <CategoryBadge category={pkg.category} />
-                      {pkg.latestVersion && (
-                        <span className="text-xs text-zinc-500">v{pkg.latestVersion}</span>
-                      )}
-                    </div>
-
-                    <div className="mt-2 text-xs text-zinc-500">
-                      {t("packagesPage.versionCount", { count: formatNumber(pkg.versionCount) })}
-                    </div>
-                  </Link>
-                ))}
-              </div>
+        {loading ? (
+          <p className="py-6 text-sm text-muted-foreground">{t("common.loading")}</p>
+        ) : packages.length === 0 ? (
+          // Empty is one line
+          <p className="border-t py-3 text-sm text-muted-foreground" data-testid="packages-empty">
+            {filtered ? t("packagesPage.noMatches") : t("packagesPage.noPackagesYet")}{" "}
+            {!filtered && canWrite && (
+              <button type="button" className="underline hover:text-foreground" onClick={() => setShowCreate(true)}>{t("packagesPage.createFirst")}</button>
             )}
+          </p>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t("packagesPage.columns.package")}</TableHead>
+                <TableHead>{t("packagesPage.vendor")}</TableHead>
+                <TableHead>{t("packagesPage.category")}</TableHead>
+                <TableHead>{t("packagesPage.columns.latestVersion")}</TableHead>
+                <TableHead className="text-right">{t("packagesPage.columns.versions")}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {packages.map((pkg) => (
+                <TableRow key={pkg.id} className="cursor-pointer" onClick={() => router.push(`/packages/${pkg.id}`)}>
+                  <TableCell className="max-w-[420px]">
+                    <div className="flex items-center gap-2">
+                      {pkg.iconUrl ? <img src={pkg.iconUrl} alt="" className="size-4 shrink-0" /> : <PackageCategoryIcon category={pkg.category} />}
+                      <Link href={`/packages/${pkg.id}`} className="truncate font-medium hover:underline" title={pkg.displayName}
+                        onClick={(e) => e.stopPropagation()}>{pkg.displayName}</Link>
+                    </div>
+                    {pkg.description && <div className="truncate pl-6 text-xs text-muted-foreground" title={pkg.description}>{pkg.description}</div>}
+                  </TableCell>
+                  <TableCell>{pkg.vendor || <span className="text-muted-foreground">-</span>}</TableCell>
+                  <TableCell>{pkg.category ? categoryLabel(t, pkg.category) : <span className="text-muted-foreground">-</span>}</TableCell>
+                  <TableCell className="font-mono">{pkg.latestVersion || <span className="font-sans text-muted-foreground">-</span>}</TableCell>
+                  <TableCell className="text-right tabular-nums">{formatNumber(pkg.versionCount)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </div>
 
       {showCreate && (
         <CreatePackageDialog
@@ -370,6 +259,6 @@ export default function PackagesPage() {
           }}
         />
       )}
-    </StandardPage>
+    </div>
   );
 }

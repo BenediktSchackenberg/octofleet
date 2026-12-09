@@ -1,15 +1,16 @@
 "use client";
+/* eslint-disable react/jsx-key -- fact rows are [label, value] tuples, each value rendered once */
 import { apiClient } from "@/lib/api-client";
 
 import { useState, useEffect, use } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { FactGroup, FactGroups, Section } from "@/components/ui/facts";
 import { FavoriteButton } from "@/components/FavoriteButton";
-import { Rocket, CheckCircle, XCircle, Clock, Loader2, RefreshCw, Pause, Play, Trash2, ArrowLeft, Download, Package } from "lucide-react";
+import { DEPLOYMENT_STATE_TEXT } from "@/components/deployment-state";
+import { CheckCircle, XCircle, Clock, RefreshCw, Pause, Play, Trash2, ArrowLeft, Download, Package, Rocket, Server } from "lucide-react";
 import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
 import { useAuth } from "@/lib/auth-context";
@@ -47,18 +48,10 @@ interface Deployment {
   nodes: NodeStatus[];
 }
 
-const statusColors: Record<string, string> = {
-  pending: "bg-muted/500",
-  downloading: "bg-blue-400",
-  installing: "bg-blue-500",
-  success: "bg-green-500",
-  failed: "bg-red-500",
-  skipped: "bg-yellow-500",
-  active: "bg-blue-500",
-  paused: "bg-yellow-500",
-  completed: "bg-green-500",
-  cancelled: "bg-red-500",
-};
+/** The states with a name (deploymentsPage.status.<state>); others are shown as the server sends them */
+const STATES = ["pending", "downloading", "installing", "success", "failed", "skipped", "active", "paused", "completed", "cancelled"];
+const MODES = ["required", "available", "uninstall"];
+const TARGETS: Record<string, string> = { all: "createDeployment.targetAll", group: "createDeployment.targetGroup", node: "createDeployment.targetNode" };
 
 const statusIcons: Record<string, any> = {
   pending: Clock,
@@ -75,7 +68,7 @@ export default function DeploymentDetailPage({ params }: { params: Promise<{ id:
   const { hasPermission } = useAuth();
   const canWrite = hasPermission("deployments:write");
   // Deployment and node states; unknown values are shown as sent by the server
-  const statusLabel = (status: string) => (status in statusColors ? t(`deploymentsPage.status.${status}`) : status);
+  const statusLabel = (status: string) => (STATES.includes(status) ? t(`deploymentsPage.status.${status}`) : status);
   const router = useRouter();
   const [deployment, setDeployment] = useState<Deployment | null>(null);
   const [loading, setLoading] = useState(true);
@@ -122,21 +115,21 @@ export default function DeploymentDetailPage({ params }: { params: Promise<{ id:
     return () => clearInterval(interval);
   }, [autoRefresh, deployment?.status]);
 
+  const backLink = (
+    <Link href="/deployments" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+      <ArrowLeft className="h-4 w-4" aria-hidden="true" />{t("deploymentsPage.title")}
+    </Link>
+  );
+
   if (loading) {
-    return (
-      <div className="flex justify-center items-center h-64">
-        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-      </div>
-    );
+    return <div className="p-6 space-y-2">{backLink}<p className="text-sm text-muted-foreground">{t("common.loading")}</p></div>;
   }
 
   if (!deployment) {
     return (
-      <div className="container mx-auto p-6">
-        <p>{t("deploymentDetail.notFound")}</p>
-        <Button asChild className="mt-4">
-          <Link href="/deployments">{t("common.back")}</Link>
-        </Button>
+      <div className="p-6 space-y-2">
+        {backLink}
+        <h1 className="text-2xl font-semibold">{t("deploymentDetail.notFound")}</h1>
       </div>
     );
   }
@@ -147,144 +140,129 @@ export default function DeploymentDetailPage({ params }: { params: Promise<{ id:
   const inProgressCount = deployment.nodes.filter((n) => ["downloading", "installing"].includes(n.status)).length;
 
   return (
-    <div className="container mx-auto p-6">
-<div className="flex items-center justify-between mb-6">
+    <div className="p-6">
+      <div className="max-w-7xl space-y-10">
         <div>
-          <div className="flex items-center gap-3">
-            <Button variant="ghost" size="icon" asChild>
-              <Link href="/deployments"><ArrowLeft className="h-5 w-5" /></Link>
-            </Button>
-            <h1 className="text-3xl font-bold">{deployment.name}</h1>
-            <FavoriteButton
-              type="deployment"
-              id={deployment.id}
-              label={deployment.name}
-              href={`/deployments/${deployment.id}`}
-            />
-            <Badge className={statusColors[deployment.status]}>{statusLabel(deployment.status)}</Badge>
+          {backLink}
+          {/* Header: name, favourite and state on one line; the actions on the right, Delete in red and last */}
+          <div className="mt-2 flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <h1 className="text-2xl font-semibold min-w-0 wrap-break-word">{deployment.name}</h1>
+                <FavoriteButton
+                  type="deployment"
+                  id={deployment.id}
+                  label={deployment.name}
+                  href={`/deployments/${deployment.id}`}
+                />
+                <span className={`text-sm font-medium ${DEPLOYMENT_STATE_TEXT[deployment.status] ?? ""}`} data-testid="deployment-state">
+                  {statusLabel(deployment.status)}
+                </span>
+              </div>
+              <p className="mt-1 text-sm text-muted-foreground">
+                {[`${deployment.package_name} ${deployment.package_version}`, deployment.description].filter(Boolean).join(" · ")}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="outline" size="sm" onClick={fetchDeployment}>
+                <RefreshCw aria-hidden="true" />{t("common.refresh")}
+              </Button>
+              {canWrite && (deployment.status === "active" || deployment.status === "paused") && (
+                <Button variant="outline" size="sm" onClick={toggleStatus}>
+                  {deployment.status === "active" ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
+                  {deployment.status === "active" ? t("deploymentDetail.pause") : t("deploymentDetail.resume")}
+                </Button>
+              )}
+              {canWrite && deployment.status === "active" && (
+                <Button variant="outline" size="sm" onClick={cancelDeployment}>
+                  <XCircle aria-hidden="true" />{t("deploymentDetail.cancel")}
+                </Button>
+              )}
+              {canWrite && (
+                <Button variant="outline" size="sm" className="text-red-600 dark:text-red-500" onClick={deleteDeployment}>
+                  <Trash2 aria-hidden="true" />{t("common.delete")}
+                </Button>
+              )}
+            </div>
           </div>
-          {deployment.description && (
-            <p className="text-muted-foreground mt-1 ml-12">{deployment.description}</p>
-          )}
         </div>
-        <div className="flex gap-2">
-          <Button variant="outline" onClick={fetchDeployment}>
-            <RefreshCw className="h-4 w-4 mr-2" />
-            {t("common.refresh")}
-          </Button>
-          {canWrite && (deployment.status === "active" || deployment.status === "paused") && (
-            <Button variant="outline" onClick={toggleStatus}>
-              {deployment.status === "active" ? <Pause className="h-4 w-4 mr-2" /> : <Play className="h-4 w-4 mr-2" />}
-              {deployment.status === "active" ? t("deploymentDetail.pause") : t("deploymentDetail.resume")}
-            </Button>
-          )}
-          {canWrite && deployment.status === "active" && (
-            <Button variant="outline" onClick={cancelDeployment}>
-              <XCircle className="h-4 w-4 mr-2" />
-              {t("deploymentDetail.cancel")}
-            </Button>
-          )}
-          {canWrite && (
-            <Button variant="destructive" onClick={deleteDeployment}>
-              <Trash2 className="h-4 w-4 mr-2" />
-              {t("common.delete")}
-            </Button>
-          )}
-        </div>
-      </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>{t("deploymentsPage.columns.package")}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <p className="text-lg font-medium">{deployment.package_name}</p>
-            <p className="text-sm text-muted-foreground">v{deployment.package_version}</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>{t("deploymentDetail.succeeded")}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <p className="text-2xl font-bold text-green-500">{successCount}</p>
-            <p className="text-sm text-muted-foreground">{t("deploymentDetail.ofNodes", { count: deployment.nodes.length })}</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>{t("deploymentsPage.cards.failed")}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <p className="text-2xl font-bold text-red-500">{failedCount}</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>{t("deploymentsPage.cards.pending")}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <p className="text-2xl font-bold text-muted-foreground">{pendingCount + inProgressCount}</p>
-            {inProgressCount > 0 && (
-              <p className="text-sm text-blue-500">{t("deploymentDetail.inProgress", { count: inProgressCount })}</p>
-            )}
-          </CardContent>
-        </Card>
-      </div>
+        {/* The deployment's facts and its node counts, each once (they were tiles) */}
+        <Section title={t("deploymentDetail.details")} icon={Rocket}>
+          <FactGroups>
+            <FactGroup title={t("deploymentDetail.groups.deployment")} items={[
+              [t("deploymentsPage.columns.package"), deployment.package_name],
+              [t("deploymentDetail.facts.version"), <span className="font-mono">{deployment.package_version}</span>],
+              [t("deploymentsPage.columns.mode"), MODES.includes(deployment.mode) ? t(`deploymentsPage.mode.${deployment.mode}`) : deployment.mode],
+              [t("deploymentDetail.facts.target"), TARGETS[deployment.target_type] ? t(TARGETS[deployment.target_type]) : deployment.target_type],
+              [t("deploymentDetail.facts.scheduledStart"), deployment.scheduled_start ? formatDateTime(deployment.scheduled_start) : null],
+              [t("deploymentDetail.facts.scheduledEnd"), deployment.scheduled_end ? formatDateTime(deployment.scheduled_end) : null],
+              [t("deploymentDetail.facts.maintenanceWindowOnly"), deployment.maintenance_window_only ? t("common.yes") : t("common.no")],
+              [t("deploymentsPage.columns.created"), formatDateTime(deployment.created_at)],
+              [t("deploymentDetail.facts.updated"), deployment.updated_at ? formatDateTime(deployment.updated_at) : null],
+            ]} />
+            <FactGroup title={t("deploymentDetail.groups.nodes")} items={[
+              [t("deploymentDetail.facts.total"), String(deployment.nodes.length)],
+              [t("deploymentDetail.succeeded"), <span className={successCount > 0 ? "text-green-600 dark:text-green-500" : ""}>{successCount}</span>],
+              [t("deploymentsPage.cards.failed"), <span className={failedCount > 0 ? "text-red-600 dark:text-red-500" : ""}>{failedCount}</span>],
+              [t("deploymentsPage.cards.pending"), String(pendingCount)],
+              [t("deploymentDetail.facts.inProgress"), <span className={inProgressCount > 0 ? "text-blue-600 dark:text-blue-400" : ""}>{inProgressCount}</span>],
+            ]} />
+          </FactGroups>
+        </Section>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("deploymentDetail.nodeStatus")}</CardTitle>
-          <CardDescription>{t("deploymentDetail.nodeStatusText")}</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t("deploymentDetail.columns.hostname")}</TableHead>
-                <TableHead>{t("common.status")}</TableHead>
-                <TableHead>{t("deploymentDetail.columns.attempts")}</TableHead>
-                <TableHead>{t("deploymentDetail.columns.started")}</TableHead>
-                <TableHead>{t("deploymentDetail.columns.completed")}</TableHead>
-                <TableHead>{t("deploymentDetail.columns.exitCode")}</TableHead>
-                <TableHead>{t("deploymentDetail.columns.error")}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {deployment.nodes.map((n) => {
-                const Icon = statusIcons[n.status] || Clock;
-                return (
-                  <TableRow key={n.id}>
-                    <TableCell>
-                      <Link href={`/nodes/${n.node_id}`} className="hover:text-primary hover:underline">
-                        {n.hostname || n.node_name}
-                      </Link>
-                    </TableCell>
-                    <TableCell>
-                      <Badge className={statusColors[n.status]}>
-                        <Icon className="h-3 w-3 mr-1" />
-                        {statusLabel(n.status)}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>{n.attempts}</TableCell>
-                    <TableCell className="text-sm text-muted-foreground">
-                      {n.started_at ? formatDateTime(n.started_at) : "-"}
-                    </TableCell>
-                    <TableCell className="text-sm text-muted-foreground">
-                      {n.completed_at ? formatDateTime(n.completed_at) : "-"}
-                    </TableCell>
-                    <TableCell>{n.exit_code ?? "-"}</TableCell>
-                    <TableCell className="text-sm text-red-500 max-w-xs truncate">
-                      {n.error_message || "-"}
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
+        <Section title={t("deploymentDetail.nodeStatus")} icon={Server}>
+          <p className="-mt-1 mb-3 text-sm text-muted-foreground">{t("deploymentDetail.nodeStatusText")}</p>
+          {deployment.nodes.length === 0 ? (
+            <p className="border-t py-3 text-sm text-muted-foreground">{t("deploymentDetail.noNodes")}</p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t("deploymentDetail.columns.hostname")}</TableHead>
+                  <TableHead>{t("common.status")}</TableHead>
+                  <TableHead className="text-right">{t("deploymentDetail.columns.attempts")}</TableHead>
+                  <TableHead>{t("deploymentDetail.columns.started")}</TableHead>
+                  <TableHead>{t("deploymentDetail.columns.completed")}</TableHead>
+                  <TableHead className="text-right">{t("deploymentDetail.columns.exitCode")}</TableHead>
+                  <TableHead>{t("deploymentDetail.columns.error")}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {deployment.nodes.map((n) => {
+                  const Icon = statusIcons[n.status] || Clock;
+                  return (
+                    <TableRow key={n.id}>
+                      <TableCell>
+                        <Link href={`/nodes/${n.node_id}`} className="hover:underline">
+                          {n.hostname || n.node_name}
+                        </Link>
+                      </TableCell>
+                      <TableCell>
+                        <span className={`inline-flex items-center gap-1 ${DEPLOYMENT_STATE_TEXT[n.status] ?? ""}`}>
+                          <Icon className="size-3.5" aria-hidden="true" />
+                          {statusLabel(n.status)}
+                        </span>
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">{n.attempts}</TableCell>
+                      <TableCell className="text-muted-foreground">
+                        {n.started_at ? formatDateTime(n.started_at) : "-"}
+                      </TableCell>
+                      <TableCell className="text-muted-foreground">
+                        {n.completed_at ? formatDateTime(n.completed_at) : "-"}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">{n.exit_code ?? "-"}</TableCell>
+                      <TableCell className={`max-w-xs truncate ${n.error_message ? "text-red-600 dark:text-red-500" : "text-muted-foreground"}`} title={n.error_message ?? undefined}>
+                        {n.error_message || "-"}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          )}
+        </Section>
+      </div>
     </div>
   );
 }

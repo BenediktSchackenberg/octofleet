@@ -3596,7 +3596,8 @@
       "smartInstall": "Smart Install",
       "smartInstallText": "Deploy software with Chocolatey",
       "customScripts": "Custom scripts",
-      "customScriptsText": "Run your own PowerShell scripts"
+      "customScriptsText": "Run your own PowerShell scripts",
+      "title": "Special deployments"
     },
     "allTitle": "All deployments",
     "allCount": "{count} deployments in total",
@@ -3625,6 +3626,15 @@
       "success": "Successful",
       "failed": "Failed",
       "skipped": "Skipped"
+    },
+    "tabs": {
+      "all": "All"
+    },
+    "emptyStatus": "No deployments in the state {status}.",
+    "nodeFacts": {
+      "succeeded": "{count} succeeded",
+      "failed": "{count} failed",
+      "pending": "{count} pending"
     }
   },
   "deploymentDetail": {
@@ -3645,6 +3655,22 @@
       "completed": "Completed",
       "exitCode": "Exit code",
       "error": "Error"
+    },
+    "details": "Details",
+    "noNodes": "No nodes in this deployment yet.",
+    "groups": {
+      "deployment": "Deployment",
+      "nodes": "Nodes"
+    },
+    "facts": {
+      "version": "Version",
+      "target": "Target",
+      "scheduledStart": "Start",
+      "scheduledEnd": "End",
+      "maintenanceWindowOnly": "Maintenance windows only",
+      "updated": "Updated",
+      "total": "Total",
+      "inProgress": "In progress"
     }
   },
   "mssqlDeployments": {
@@ -3699,7 +3725,18 @@
     "profileNamePlaceholder": "e.g. SQL Server 2022 Developer",
     "free": "free",
     "profilesTitle": "SQL Server profiles",
-    "profileCount": "{count} profiles"
+    "profileCount": "{count} profiles",
+    "profilesText": "A profile says how SQL Server is installed: edition, version, port and disks.",
+    "noProfiles": "No profiles yet.",
+    "selectAssignmentAbove": "Select an assignment in the list above.",
+    "help": {
+      "profile": "How the instances are installed.",
+      "group": "The servers of this group get the profile.",
+      "saPassword": "The password of the sa account on the new instances.",
+      "edition": "Express and Developer need no license.",
+      "port": "1433 for the default instance.",
+      "disks": "Data, logs and TempDB go to disks 1-3 as D:\\Data, E:\\Logs and F:\\TempDB."
+    }
   },
   "createDeployment": {
     "title": "Create a new deployment",
@@ -5988,7 +6025,14 @@
     "descriptionPlaceholder": "Short description of the package...",
     "creating": "Creating...",
     "createFailed": "The package could not be created.",
-    "unknownError": "Unknown error"
+    "unknownError": "Unknown error",
+    "create": "Create package",
+    "noMatches": "No packages match the search or category.",
+    "columns": {
+      "package": "Package",
+      "latestVersion": "Latest version",
+      "versions": "Versions"
+    }
   },
   "packageDetail": {
     "notFound": "Package not found",
@@ -6045,7 +6089,12 @@
     "expectedValue": "Expected value",
     "filePath": "File path",
     "minVersion": "Min. version (optional)",
-    "serviceName": "Service name"
+    "serviceName": "Service name",
+    "details": "Details",
+    "packageGroup": "Package",
+    "created": "Created",
+    "released": "Released",
+    "latestFact": "Latest version {version}"
   },
   "repoPage": {
     "title": "Software repository",
