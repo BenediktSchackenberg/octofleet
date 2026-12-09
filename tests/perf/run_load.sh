@@ -2,7 +2,8 @@
 # One load run against a throwaway stack: the simulator (agent_sim.py) in a container on the stack's network,
 # and every 5 s a sample of the backend and the database into samples.csv.
 #
-#   STACK=<compose project> OUT=<dir> AGENT_KEY=... ADMIN_PASSWORD=... tests/perf/run_load.sh [agent_sim.py args]
+#   STACK=<compose project> CONFIRM_DISPOSABLE_STACK=<same project> OUT=<dir> AGENT_KEY=... \
+#     ADMIN_PASSWORD=... tests/perf/run_load.sh [agent_sim.py args]
 #
 # Expects the containers <STACK>-backend-1 and <STACK>-db-1 on the network <STACK>-net (docker compose -p
 # <STACK>), the database with pg_stat_statements loaded (else that part stays empty). SIM_CPUS (default 1.5)
@@ -12,6 +13,23 @@ set -u
 : "${STACK:?}" "${OUT:?}" "${AGENT_KEY:?}"
 HERE=$(cd "$(dirname "$0")" && pwd)
 NET=$STACK-net BE=$STACK-backend-1 DB=$STACK-db-1 SIM=$STACK-sim
+if [[ ! "$STACK" =~ ^[a-z0-9][a-z0-9_-]*$ || "${CONFIRM_DISPOSABLE_STACK:-}" != "$STACK" ]]; then
+  echo "Set CONFIRM_DISPOSABLE_STACK to the exact disposable Compose project name ($STACK)" >&2
+  exit 2
+fi
+for container in "$BE" "$DB"; do
+  project=$(docker inspect --format '{{ index .Config.Labels "com.docker.compose.project" }}' "$container" 2>/dev/null) || {
+    echo "Missing Compose container: $container" >&2; exit 2;
+  }
+  if [[ "$project" != "$STACK" ]]; then
+    echo "Refusing to use $container: Compose project is $project, expected $STACK" >&2
+    exit 2
+  fi
+done
+if docker container inspect "$SIM" >/dev/null 2>&1; then
+  echo "Refusing to remove existing container $SIM; choose another project or remove it yourself" >&2
+  exit 2
+fi
 mkdir -p "$OUT"
 psql() { docker exec "$DB" psql -U octofleet -d inventory -AtqX -F, -c "$1" 2>/dev/null; }
 
@@ -49,7 +67,6 @@ rm -f "$OUT/.stop"
 sample > "$OUT/samples.csv" &
 SAMPLER=$!
 
-docker rm -f "$SIM" >/dev/null 2>&1
 docker run --name "$SIM" --network "$NET" --cpus "${SIM_CPUS:-1.5}" --ulimit nofile=65536:65536 \
   -e AGENT_KEY -e ADMIN_PASSWORD -v "$HERE/agent_sim.py:/sim/agent_sim.py:ro" -v "$(cd "$OUT" && pwd):/out" \
   octo-load-sim:1 python -u /sim/agent_sim.py --api http://backend:8080 --out /out "$@" 2>&1 | tee "$OUT/sim.log"

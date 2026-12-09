@@ -33,11 +33,14 @@ its source. Python 3.11, asyncio + aiohttp, several worker processes (`--procs`)
 ```bash
 # a throwaway stack: compose project <stack>, network <stack>-net, no published ports (docker-compose.ci.yml)
 docker exec -i <stack>-db-1 psql -q -U octofleet -d inventory -v nodes=2000 < tests/perf/fleet_updates_seed.sql
-export STACK=<stack> AGENT_KEY=<the stack's agent key> ADMIN_PASSWORD=<the stack's admin password>
+export STACK=<stack> CONFIRM_DISPOSABLE_STACK=<stack> AGENT_KEY=<the stack's agent key> ADMIN_PASSWORD=<the stack's admin password>
 OUT=/tmp/sim-dry tests/perf/run_load.sh --dry-run          # 5 agents, every call once: must all be 2xx
 OUT=/tmp/sim-2000 tests/perf/run_load.sh --agents 2000 --ramp 60 --register-concurrency 8 --duration 900 \
     --compress 6 --procs 2 --reads-at 600 --fanout-at 720 --burst-at 840 --stop-on-limit
 ```
+
+The runner checks that the backend and database belong to the named Compose project. It requires an
+explicit confirmation of that disposable project and refuses to remove an existing simulator container.
 
 - `--compress F` divides the long intervals (inventory 60 min, sensor policy 1 h, update check 6 h); all
   intervals up to 5 min stay real. Divide the inventory rate by F to get the real-time load.
