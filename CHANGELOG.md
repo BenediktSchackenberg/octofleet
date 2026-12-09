@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.8] - 2026-12-09
+
+### Added
+- Linux repository package jobs, Windows driver update policy, and a guided MSI first-install flow.
+
+### Changed
+- Windows and Linux agents handle service reconciliation and update state more reliably. Deploy pages use the shared console layout and more screens follow the selected language.
+
+### Fixed
+- Selecting a group in the new deployment dialog no longer crashes, and group deployments can be created (#508).
+- SQL Server assignment fields and profile disk paths match the console. Assignment passwords and license keys are encrypted at rest; existing plaintext values are encrypted on startup and no longer appear in API responses (#509).
+
 ### Changed
 - **Windows agent: the service exe is 81 MB instead of 174 MB.** The service no longer references Windows Forms: its only use was an old screen capture class (`DesktopCapture`) that nothing called since screen capture moved to the screen helper. Without the Windows desktop runtime the self-contained exe is half the size - less for Defender to scan, less to unpack and to download on updates.
 - **Windows agent MSI: uninstall deletes `C:\ProgramData\Octofleet`** (configuration, encrypted agent key, unpacked files). Before, the configuration stayed, and a later double-click install reused it without asking - or, because the setup pages run before the UAC prompt and cannot read that folder, asked for the server although a configuration existed. Now *Remove* leaves nothing behind and a new install asks for the server. The node stays the same node with its history (the server knows a Windows node by its computer name). Upgrades never delete it (the old version's uninstall within an upgrade keeps it), and `msiexec /x ... KEEP_CONFIG=1` keeps it on uninstall. The logs in `C:\Windows\Logs\Octofleet` stay.
