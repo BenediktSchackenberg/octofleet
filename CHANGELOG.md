@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.9] - 2026-12-09
+
+### Changed
+- The backend checks disconnected agent long-polls less often, reducing event-loop work under load (#513).
+- Software inventory uploads insert each node's program list in one batch (#514).
+- Frequent agent lookups use new node indexes, created without blocking writes (#515).
+- Linux agent `0.5.6-linux` follows the server's live-data interval. It sends full process and log data while the live view is open and performance data at the slower configured interval otherwise (#516).
+
+### Added
+- A disposable-stack load-test simulator for 500 to 10,000 agents, with explicit confirmation before it runs (#512).
+
 ## [0.9.8] - 2026-12-09
 
 ### Added
