@@ -39,7 +39,7 @@ This document describes the high-level architecture of Octofleet, how its compon
     ┌──────────────┐    ┌──────────────┐    ┌──────────────┐
     │   Windows    │    │   Windows    │    │    Linux     │
     │    Agent     │    │    Agent     │    │    Agent     │
-    │   (.NET 8)  │    │   (.NET 8)  │    │    (Bash)   │
+    │   (.NET 10)  │    │   (.NET 10)  │    │    (Bash)   │
     └──────┬───────┘    └──────┬───────┘    └──────┬───────┘
            │                   │                   │
            └───────────────────┴───────────────────┘
@@ -76,9 +76,9 @@ This document describes the high-level architecture of Octofleet, how its compon
 - **TimescaleDB hypertables** are used for time-series data (metrics, events) enabling efficient time-range queries; retention and compression are TimescaleDB jobs set from **Admin → Retention** (`backend/retention.py`), which drop and compress whole chunks (the Windows event log, a plain table, is deleted in daily batches by the backend)
 - **Connection:** Async via `asyncpg` connection pool
 
-### Windows Agent (.NET 8)
+### Windows Agent (.NET 10)
 
-- **Technology:** .NET 8, runs as a Windows service
+- **Technology:** .NET 10 (self-contained), runs as a Windows service
 - **Location:** `src/OctofleetAgent.Service/`
 - **Features:**
   - Hardware/software/security inventory collection
@@ -251,7 +251,7 @@ Agents push inventory on a regular interval (default: 60 minutes), spread over t
 | Frontend | Next.js 14, React, Tailwind, shadcn/ui | User interface |
 | Backend | FastAPI, Python 3.12, asyncpg | API server, business logic |
 | Database | PostgreSQL 16 + TimescaleDB | Data storage, time-series |
-| Windows Agent | .NET 8, C# | Endpoint management (Windows) |
+| Windows Agent | .NET 10, C# | Endpoint management (Windows) |
 | Linux Agent | Bash | Endpoint management (Linux) |
 | Containerization | Docker, Docker Compose | Deployment |
 | PDF Reports | ReportLab | Report generation |
@@ -342,7 +342,7 @@ octofleet/
 │   ├── src/app/             # App router pages
 │   ├── src/components/      # React components
 │   └── Dockerfile           # Frontend container
-├── src/                      # Windows agent (.NET 8)
+├── src/                      # Windows agent (.NET 10)
 │   ├── OctofleetAgent.Service/
 │   └── OctofleetScreenHelper/
 ├── linux-agent/              # Linux agent (Bash)

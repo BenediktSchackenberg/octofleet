@@ -97,7 +97,7 @@ On an installed machine: `HKLM\SOFTWARE\Octofleet\Agent\ProductCode`.
 
 ## Building the MSI
 
-Built in CI by `.github/workflows/release.yml` (Windows runner, WiX v5 SDK from NuGet). Locally, with the .NET 8 SDK:
+Built in CI by `.github/workflows/release.yml` (Windows runner, WiX v5 SDK from NuGet). Locally, with the .NET 10 SDK:
 
 ```powershell
 # Publishes the agent and the screen helper, checks them, builds ZIP and MSI
