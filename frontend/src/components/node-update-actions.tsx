@@ -323,51 +323,59 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
     time: formatTime(shownApproval.at, { hour: "2-digit", minute: "2-digit" }),
     state: t(shownApproval.status === "failed" ? "nodes.updates.approval.stateFailed" : "nodes.updates.approval.stateInstalling"),
   };
+  const searchOptions = os === "windows" && (driversExcluded || wsusSource);
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      {approvedTotal !== null && allIds.length > 0 && (
-        <span className={`text-xs ${approvedTotal < allIds.length ? "text-amber-500" : "text-muted-foreground"}`}>
-          {forNode.size > 0 && approvalWho
-            ? t("nodes.updates.approval.summaryWithNode", { approved: approvedTotal, total: allIds.length, forNode: forNode.size, ...approvalWho })
-            : t("nodes.updates.approval.summary", { approved: approvedTotal, total: allIds.length })}{" · "}
-          {forNode.size === 0 && approvalWho && <>{t("nodes.updates.approval.approvedForNode", approvalWho)}{" · "}</>}
-          <Link href={approvePage} className="text-primary hover:underline">
-            {t(os === "linux" ? "nodes.updates.approval.rulesLink" : "nodes.updates.approval.catalogLink")}
-          </Link>
-        </span>
-      )}
-      {os === "windows" && driversExcluded && (
-        <label className="flex items-center gap-1.5 text-xs text-muted-foreground" data-testid="search-with-drivers"
-          title={t(searchBlocked ? "nodes.updates.drivers.thisTimeBlocked" : "nodes.updates.drivers.thisTimeHint")}>
-          <Checkbox checked={withDrivers} disabled={busy !== null || searchBlocked}
-            onCheckedChange={(checked) => setWithDrivers(checked === true)} aria-label={t("nodes.updates.drivers.includeThisTime")} />
-          {t("nodes.updates.drivers.includeThisTime")}
-        </label>
-      )}
-      {os === "windows" && wsusSource && (
-        <label className="flex items-center gap-1.5 text-xs text-muted-foreground" data-testid="search-compare-mu"
-          title={t("nodes.updates.compare.hint")}>
-          <Checkbox checked={compareMu} disabled={busy !== null}
-            onCheckedChange={(checked) => setCompareMu(checked === true)} aria-label={t("nodes.updates.compare.label")} />
-          {t("nodes.updates.compare.label")}
-        </label>
-      )}
-      <Button variant="outline" size="sm" disabled={!nodeUuid || busy !== null}
-        title={t(os === "windows" ? "nodes.updates.searchHintWindows" : "nodes.updates.searchHint")} onClick={() => run("scan")}>
-        {busy === "scan" ? <><Loader2 className="animate-spin" aria-hidden="true" />
-          {t(openScan?.status === "running" ? "nodes.updates.searchRunning" : "nodes.updates.searching")}</>
-          : <><Search aria-hidden="true" />{t("nodes.updates.search")}</>}
-      </Button>
-      <Button variant="outline" size="sm" disabled={!nodeUuid || busy !== null || (updateCount === 0 && selected.length === 0)}
-        onClick={() => setConfirming([...selected])}>
-        {busy === "install" ? <><Loader2 className="animate-spin" aria-hidden="true" />
-          {t(openInstall?.status === "running" ? "nodes.updates.installRunning" : "nodes.updates.installing")}</>
-          : <><Download aria-hidden="true" />{selected.length ? t("nodes.updates.installSelected", { count: selected.length })
-            : t("nodes.updates.install")}</>}
-      </Button>
-      {/* the open job, whoever started it: its output and state are on the job page */}
-      {busyJob && (
-        <Link href={`/jobs/${busyJob.job_id}`} className="text-xs text-primary hover:underline">{t("jobToast.openJob")}</Link>
+    <div className="flex flex-col items-end gap-1.5">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {approvedTotal !== null && allIds.length > 0 && (
+          <span className={`text-xs ${approvedTotal < allIds.length ? "text-amber-500" : "text-muted-foreground"}`}>
+            {forNode.size > 0 && approvalWho
+              ? t("nodes.updates.approval.summaryWithNode", { approved: approvedTotal, total: allIds.length, forNode: forNode.size, ...approvalWho })
+              : t("nodes.updates.approval.summary", { approved: approvedTotal, total: allIds.length })}{" · "}
+            {forNode.size === 0 && approvalWho && <>{t("nodes.updates.approval.approvedForNode", approvalWho)}{" · "}</>}
+            <Link href={approvePage} className="text-primary hover:underline">
+              {t(os === "linux" ? "nodes.updates.approval.rulesLink" : "nodes.updates.approval.catalogLink")}
+            </Link>
+          </span>
+        )}
+        <Button variant="outline" size="sm" disabled={!nodeUuid || busy !== null}
+          title={t(os === "windows" ? "nodes.updates.searchHintWindows" : "nodes.updates.searchHint")} onClick={() => run("scan")}>
+          {busy === "scan" ? <><Loader2 className="animate-spin" aria-hidden="true" />
+            {t(openScan?.status === "running" ? "nodes.updates.searchRunning" : "nodes.updates.searching")}</>
+            : <><Search aria-hidden="true" />{t("nodes.updates.search")}</>}
+        </Button>
+        <Button variant="outline" size="sm" disabled={!nodeUuid || busy !== null || (updateCount === 0 && selected.length === 0)}
+          onClick={() => setConfirming([...selected])}>
+          {busy === "install" ? <><Loader2 className="animate-spin" aria-hidden="true" />
+            {t(openInstall?.status === "running" ? "nodes.updates.installRunning" : "nodes.updates.installing")}</>
+            : <><Download aria-hidden="true" />{selected.length ? t("nodes.updates.installSelected", { count: selected.length })
+              : t("nodes.updates.install")}</>}
+        </Button>
+        {/* the open job, whoever started it: its output and state are on the job page */}
+        {busyJob && (
+          <Link href={`/jobs/${busyJob.job_id}`} className="text-xs text-primary hover:underline">{t("jobToast.openJob")}</Link>
+        )}
+      </div>
+      {/* options for the next search, on a line of their own so the buttons stay as they were */}
+      {searchOptions && (
+        <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1">
+          {os === "windows" && driversExcluded && (
+            <label className="flex items-center gap-1.5 text-xs text-muted-foreground" data-testid="search-with-drivers"
+              title={t(searchBlocked ? "nodes.updates.drivers.thisTimeBlocked" : "nodes.updates.drivers.thisTimeHint")}>
+              <Checkbox checked={withDrivers} disabled={busy !== null || searchBlocked}
+                onCheckedChange={(checked) => setWithDrivers(checked === true)} aria-label={t("nodes.updates.drivers.includeThisTime")} />
+              {t("nodes.updates.drivers.includeThisTime")}
+            </label>
+          )}
+          {os === "windows" && wsusSource && (
+            <label className="flex items-center gap-1.5 text-xs text-muted-foreground" data-testid="search-compare-mu"
+              title={t("nodes.updates.compare.hint")}>
+              <Checkbox checked={compareMu} disabled={busy !== null}
+                onCheckedChange={(checked) => setCompareMu(checked === true)} aria-label={t("nodes.updates.compare.label")} />
+              {t("nodes.updates.compare.label")}
+            </label>
+          )}
+        </div>
       )}
       <Dialog open={confirming !== null} onOpenChange={(open) => { if (!open) setConfirming(null); }}>
         <DialogContent>
