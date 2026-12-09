@@ -10,7 +10,7 @@ only (a patch_install job with `source: "microsoft_update"`, KBs and their updat
 Microsoft Update as for the comparison and selects by update ID - the node stays a WSUS client). Checked by
 `checked_install` when the job is created: one Windows node, an agent that can do it (MU_INSTALL_AGENT; older
 agents ignore `source` and would search WSUS), and only update IDs of the node's latest stored comparison -
-anything else is 400. A comparison made with "Search anyway" (`policy_overridden`) passes the override on.
+anything else is 400. A comparison made with "Ignore the Windows Update policy" (`policy_overridden`) passes the override on.
 Afterwards (`remove_installed`) the installed updates leave the block; the agent searches and compares again.
 
 - The agent reports it as `comparison` next to the scan's `patches` ({status, reason, error, result_code,
@@ -39,7 +39,7 @@ COMPARISON_DDL = [
         found INTEGER,
         service_registered BOOLEAN
     )""",
-    # made by a "Search anyway" search: an installation from it needs the same override
+    # made by an "Ignore the Windows Update policy" search: an installation from it needs the same override
     "ALTER TABLE node_update_comparisons ADD COLUMN IF NOT EXISTS policy_overridden BOOLEAN",
     """CREATE TABLE IF NOT EXISTS node_update_comparison_updates (
         node_id UUID NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
@@ -152,7 +152,7 @@ async def store(conn, node_uuid: str, comparison: dict, offered: list, include_d
     only when the search asked for them (`include_drivers`: an "Include drivers this time" search - on a WSUS
     node that is where its drivers come from); agents before that send them by the node's setting.
     A failed comparison keeps no updates: its list would be from an earlier search. Returns how many were
-    stored. `policy_overridden`: the search was made despite the access policy ("Search anyway")."""
+    stored. `policy_overridden`: the search was made despite the Windows Update policy ("Ignore the Windows Update policy")."""
     rows = [r for r in comparison["updates"] if include_drivers or r["category"] != "driver"]
     missing = not_offered(rows, offered)[:MAX_UPDATES]
     async with conn.transaction():
@@ -254,7 +254,7 @@ async def checked_install(conn, command_data: dict, target_type: str, node_uuid)
     agent can do it, `kb_ids` and `update_ids` ({KB: update ID} for each), and every pair in the node's latest
     stored comparison - nobody installs an update ID the node's Microsoft Update search did not list. Returns the
     payload as the agent gets it: the IDs as stored, `include_drivers` when a driver is picked (installed by its
-    ID), `ignore_access_policy` when the comparison was made with "Search anyway" - set here, never taken from
+    ID), `ignore_access_policy` when the comparison was made with "Ignore the Windows Update policy" - set here, never taken from
     the request; no `search_first` (the agent searches Microsoft Update itself)."""
     from json_columns import decode_json  # noqa: PLC0415
     data = dict(command_data)

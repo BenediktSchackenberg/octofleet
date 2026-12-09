@@ -1,6 +1,6 @@
 """PR 517 round 2 on a real TimescaleDB (TEST_DATABASE_URL must permit CREATE DATABASE):
 
-- "Search anyway (ignores the policy, this time)": POST /jobs takes `ignore_access_policy` for one Windows
+- "Ignore the Windows Update policy (this search only)": POST /jobs takes `ignore_access_policy` for one Windows
   node's update search only and passes it to the agent in the payload; the scan's policy keeps
   `policy_overridden`, and the node's update list says the access policy is set (`access_policy`).
 - Drivers from Microsoft Update: the comparison keeps drivers only from an "Include drivers this time" search.
@@ -108,7 +108,7 @@ class SearchAnywayDb(unittest.IsolatedAsyncioTestCase):
                                                                     "error": "Blocked by policy", "policy": blocked}, "patches": []})
         drivers = (await patches.get_available_updates(self.win))["drivers"]
         self.assertEqual((drivers["blocked"], drivers["access_policy"], drivers["policy_overridden"]), (True, True, False))
-        # "Search anyway": the agent searched and says so
+        # "Ignore the Windows Update policy": the agent searched and says so
         await self.report(self.win, [CU], {**blocked, "online_blocked": False, "blocked": False, "policy_overridden": True},
                           source="windows_update")
         status = (await patches.get_patch_scan_status(self.win))["data"]

@@ -114,7 +114,7 @@ class ScanStatusTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(json.loads(_sql(calls, "INSERT INTO node_patch_scans")[0][10])["blocked"])
 
     async def test_search_anyway_is_stored(self):
-        # "Search anyway": searched despite "Turn off access to all Windows Update features"
+        # "Ignore the Windows Update policy": searched despite "Turn off access to all Windows Update features"
         _, calls = await _import({"node_id": NODE, "patches": PATCHES, "scan": _scan("succeeded", policy={
             "online_blocked": False, "blocked": False, "policy_overridden": True})})
         stored = json.loads(_sql(calls, "INSERT INTO node_patch_scans")[0][10])

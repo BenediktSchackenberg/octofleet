@@ -329,7 +329,7 @@ POLICY_ORIGINS = ("gpo", "mdm")
 def scan_policy(scan: dict | None):
     """The client policies the agent's search applied ({drivers_excluded, drivers_excluded_by: [{policy,
     origin}], online_blocked, blocked, policy_overridden}), normalised to known values; None when the agent
-    sends none (agents before it, the Linux agent). `policy_overridden`: a "Search anyway" search made
+    sends none (agents before it, the Linux agent). `policy_overridden`: an "Ignore the Windows Update policy" search made
     despite "Turn off access to all Windows Update features" (then online_blocked and blocked are false)."""
     policy = (scan or {}).get("policy")
     if not isinstance(policy, dict):
@@ -555,7 +555,7 @@ async def import_patches(data: dict):
             # drivers from Microsoft Update only when this search asked for them ("Include drivers this time"):
             # agents before that send them by the node's setting
             include_drivers = scan.get("drivers_this_time") is True
-            # made despite the access policy ("Search anyway"): an installation from it passes the override on
+            # made despite the Windows Update policy ("Ignore the Windows Update policy"): an installation from it passes the override on
             overridden = (scan_policy(scan) or {}).get("policy_overridden") is True
             comparison["stored"] = await update_comparison.store(conn, node_uuid, comparison, offered, include_drivers,
                                                                  overridden)
@@ -721,7 +721,7 @@ async def get_available_updates(node_id: str):
     client policy the last search applied - and whether the list came from an "Include drivers this time"
     search; `wsus_offers_none`: the last WSUS search included drivers and WSUS offered none (drivers come
     from Microsoft Update); `access_policy`: "Turn off access to all Windows Update features" is set (the
-    page offers "Search anyway"), `policy_overridden`: the last search was made despite it.
+    page offers "Ignore the Windows Update policy"), `policy_overridden`: the last search was made despite it.
     `comparison`: the last "Also search Microsoft Update" search ({searched_at, status, reason, error,
     policy_overridden, install: {supported, required_agent}, updates}: the updates Microsoft Update offers that
     WSUS does not, with `approved`; they can be installed from Microsoft Update on this node with an agent that
@@ -772,7 +772,7 @@ async def get_available_updates(node_id: str):
         "this_time": policy.get("drivers_this_time") is True,
         "blocked": policy.get("blocked") is True,
         # "Turn off access to all Windows Update features" is set on the node (its last search was blocked or
-        # pinned to WSUS by it, or made despite it): the page offers "Search anyway" for one search
+        # pinned to WSUS by it, or made despite it): the page offers "Ignore the Windows Update policy" for one search
         "access_policy": policy.get("blocked") is True or policy.get("online_blocked") is True
                          or policy.get("policy_overridden") is True,
         "policy_overridden": policy.get("policy_overridden") is True,

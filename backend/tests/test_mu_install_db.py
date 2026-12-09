@@ -4,7 +4,7 @@ CREATE DATABASE):
 - POST /jobs takes a patch_install with `source: "microsoft_update"` only for update IDs of the node's latest
   stored comparison (400 for anything else), on one Windows node whose agent can do it (0.9.69 or later);
   the payload gets the IDs as stored, `include_drivers` for a picked driver, `ignore_access_policy` when the
-  comparison was made with "Search anyway" - never from the request.
+  comparison was made with "Ignore the Windows Update policy" - never from the request.
 - The job's description and the audit log say "installed from Microsoft Update (not approved in WSUS)"; the
   node's update history names the source; installed updates leave the block.
 - The per-node payload at the agent's poll hands it out as it is.

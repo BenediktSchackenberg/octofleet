@@ -569,7 +569,7 @@ async def create_job(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db),
                 raise HTTPException(status_code=400, detail="compare_microsoft_update: true or false")
             if command_data["compare_microsoft_update"] and target_type != "device":
                 raise HTTPException(status_code=400, detail="compare_microsoft_update: only for one node (targetType device)")
-        # "Search anyway (ignores the policy, this time)": one manual search on one Windows node that ignores
+        # "Ignore the Windows Update policy (this search only)": one manual search on one Windows node that ignores
         # "Turn off access to all Windows Update features" - the same permission as any search; older agents
         # ignore the flag (the search stays blocked)
         # An installation from Microsoft Update carries it when its comparison was made that way (set above, never
