@@ -15,7 +15,9 @@ from typing import Any, Dict, Optional
 
 logger = logging.getLogger(__name__)
 
-OUTCOMES = ("installed", "failed", "already_installed", "replaced", "not_offered")
+# postponed: a job that installs from WSUS and Microsoft Update did not start its Microsoft Update pass because
+# Windows needed a restart first (the agent's `hint` says so)
+OUTCOMES = ("installed", "failed", "already_installed", "replaced", "not_offered", "postponed")
 # Outcomes kept per node (newest first); older ones are deleted when new ones arrive
 KEEP_PER_NODE = 500
 # KBs taken from one result at most (a job installs a few dozen at most)
@@ -101,26 +103,22 @@ def outcomes(result: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
             if not kb or not isinstance(value, dict) or value.get("outcome") not in OUTCOMES:
                 continue
             previous = found.get(kb, {})
+            hint = value.get("hint") if value["outcome"] == "postponed" and isinstance(value.get("hint"), str) else None
             found[kb] = {
                 "outcome": value["outcome"],
                 "replaced_by": _kb(value.get("replaced_by")),
                 "installed_at": _date(value.get("date")),
                 "hresult": previous.get("hresult"),
-                "hint": previous.get("hint"),
+                "hint": hint[:500] if hint else previous.get("hint"),
             }
     return dict(list(found.items())[:MAX_PER_RESULT])
 
 
-async def record(conn, node_text: str, instance_id: Optional[str], stdout: Optional[str]) -> Dict[str, Dict[str, Any]]:
-    """Stores the outcomes of one patch_install result for the node (UUID or agent node ID) and returns
-    them. Nothing is stored for an output without a result object (e.g. a Linux installation)."""
-    per_kb = outcomes(result_object(stdout))
-    if not per_kb:
-        return per_kb
+async def _store(conn, node_text: str, instance_id: Optional[str], per_kb: Dict[str, Dict[str, Any]]) -> None:
     node_uuid = await conn.fetchval(
         "SELECT id FROM nodes WHERE id::text = $1 OR node_id = $1 ORDER BY (id::text = $1) DESC LIMIT 1", node_text)
     if node_uuid is None:
-        return per_kb
+        return
     await conn.executemany("""
         INSERT INTO patch_install_outcomes (node_id, instance_id, kb_id, outcome, replaced_by, installed_at, hresult, hint)
         VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8)
@@ -130,4 +128,22 @@ async def record(conn, node_text: str, instance_id: Optional[str], stdout: Optio
         DELETE FROM patch_install_outcomes WHERE node_id = $1 AND id < (
             SELECT id FROM patch_install_outcomes WHERE node_id = $1 ORDER BY id DESC OFFSET $2 LIMIT 1)
     """, node_uuid, KEEP_PER_NODE - 1)
+
+
+async def record_unanswered(conn, node_text: str, instance_id: Optional[str], kbs: list, hint: str) -> Dict[str, Dict[str, Any]]:
+    """Requested updates the agent's result says nothing about (an agent that ignored part of the job): stored
+    as failed with `hint`, and returned as `record` does."""
+    per_kb = {kb: {"outcome": "failed", "replaced_by": None, "installed_at": None, "hresult": None, "hint": hint[:500]}
+              for kb in list(dict.fromkeys(_kb(k) for k in kbs if _kb(k)))[:MAX_PER_RESULT]}
+    if per_kb:
+        await _store(conn, node_text, instance_id, per_kb)
+    return per_kb
+
+
+async def record(conn, node_text: str, instance_id: Optional[str], stdout: Optional[str]) -> Dict[str, Dict[str, Any]]:
+    """Stores the outcomes of one patch_install result for the node (UUID or agent node ID) and returns
+    them. Nothing is stored for an output without a result object (e.g. a Linux installation)."""
+    per_kb = outcomes(result_object(stdout))
+    if per_kb:
+        await _store(conn, node_text, instance_id, per_kb)
     return per_kb

@@ -826,7 +826,8 @@ async def get_install_outcomes(node_id: str, limit: int = 50, offset: int = 0):
     `outcome` installed / failed / already_installed / replaced (`replaced_by`) / not_offered, the
     `installed_at` Windows reported for an earlier installation, `hresult`/`hint` of a failure, and the
     job instance, `title` from the patch catalog (names updates without a KB), `source` microsoft_update for an
-    installation from Microsoft Update (not approved in WSUS), else null. `limit` 1-200, `offset` >= 0; 404 for an
+    update installed from Microsoft Update (not approved in WSUS - alone or as the Microsoft Update part of a job
+    with both lists), else null; `outcome` postponed: such a part waited for a restart. `limit` 1-200, `offset` >= 0; 404 for an
     unknown node."""
     if not 1 <= limit <= 200 or offset < 0:
         raise HTTPException(status_code=422, detail="limit: 1-200, offset: >= 0")
@@ -838,7 +839,11 @@ async def get_install_outcomes(node_id: str, limit: int = 50, offset: int = 0):
         rows = await conn.fetch("""
             SELECT o.kb_id, o.outcome, o.replaced_by, o.installed_at, o.hresult, o.hint, o.recorded_at,
                    o.instance_id::text AS instance_id, ji.job_id::text AS job_id, pc.title,
-                   CASE WHEN jsonb_typeof(j.command_data) = 'object' AND j.command_data->>'source' = 'microsoft_update'
+                   CASE WHEN jsonb_typeof(j.command_data) = 'object'
+                         AND (j.command_data->>'source' = 'microsoft_update'
+                              OR (jsonb_typeof(j.command_data->'microsoft_update') = 'object'
+                                  AND jsonb_typeof(j.command_data->'microsoft_update'->'kb_ids') = 'array'
+                                  AND j.command_data->'microsoft_update'->'kb_ids' ? o.kb_id))
                         THEN 'microsoft_update' END AS source
             FROM patch_install_outcomes o LEFT JOIN job_instances ji ON ji.id = o.instance_id
             LEFT JOIN jobs j ON j.id = ji.job_id
