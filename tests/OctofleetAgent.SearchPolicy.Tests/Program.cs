@@ -243,6 +243,7 @@ var hanging = MicrosoftUpdateComparison.RunWithTimeLimitAsync(() => { release.Wa
     TimeSpan.FromMilliseconds(300), CancellationToken.None).GetAwaiter().GetResult();
 Assert(hanging.Status == "failed" && hanging.Reason == "time_limit" && clock.Elapsed < TimeSpan.FromSeconds(5), "time limit: a search that hangs is reported failed at the limit, not waited for");
 release.Set();
+WaitFree();
 var quick = MicrosoftUpdateComparison.RunWithTimeLimitAsync(() => new ComparisonOutcome { Status = "succeeded" }, TimeSpan.FromSeconds(5), CancellationToken.None).GetAwaiter().GetResult();
 Assert(quick.Status == "succeeded" && quick.DurationSeconds < 5, "time limit: a search within it is kept, with its duration");
 var throwing = MicrosoftUpdateComparison.RunWithTimeLimitAsync(() => throw new COMException("timeout", unchecked((int)0x80072EE2)), TimeSpan.FromSeconds(5), CancellationToken.None).GetAwaiter().GetResult();
@@ -300,12 +301,115 @@ Assert(MicrosoftUpdateComparison.Register(presentMu, out var notRegistered) == n
 MicrosoftUpdateComparison.Unregister(presentMu, notRegistered);
 Assert(presentMu.Removed.Count == 0, "install: ... and never removed");
 
+// --- One Microsoft Update search at a time (MicrosoftUpdateGuard): a search past its time limit keeps running ---
+var markerDir = Path.Combine(Path.GetTempPath(), $"octofleet-mu-{Guid.NewGuid():N}");
+MicrosoftUpdateMarker.FilePath = MicrosoftUpdateMarker.PathIn(markerDir);
+var slowManager = new FakeServiceManager();
+var slowGate = new ManualResetEventSlim(false);
+var slowSession = new FakeSession(new FakeSearchResult(2)) { Searcher = { Gate = slowGate } };
+var slow = MicrosoftUpdateComparison.RunWithTimeLimitAsync(() => MicrosoftUpdateComparison.Search(slowSession, slowManager, Plan(wsus)),
+    TimeSpan.FromMilliseconds(200), CancellationToken.None).GetAwaiter().GetResult();
+Assert(slow.Status == "failed" && slow.Reason == "time_limit", "one at a time: a search that outlives its budget -> time_limit");
+Assert(slowManager.Added.Count == 1 && slowManager.Removed.Count == 0 && MicrosoftUpdateGuard.BackgroundSearchRunning,
+    "one at a time: it registered the service and still runs in the background (not removed yet)");
+Assert(MicrosoftUpdateMarker.Exists, "marker: written before the registration, kept while the search runs");
+var secondStarted = false;
+var clock2 = System.Diagnostics.Stopwatch.StartNew();
+var second = MicrosoftUpdateComparison.RunWithTimeLimitAsync(() => { secondStarted = true; return new ComparisonOutcome { Status = "succeeded" }; },
+    TimeSpan.FromSeconds(5), CancellationToken.None).GetAwaiter().GetResult();
+Assert(!secondStarted && second.Status == "failed" && second.Reason == "previous_still_running" && second.Error == MicrosoftUpdateGuard.PreviousStillRunning
+    && clock2.Elapsed < TimeSpan.FromSeconds(2), "one at a time: a second comparison meanwhile is not started -> previous_still_running, at once");
+var normalRan = false;
+var (normalResult, withComparison) = MicrosoftUpdateComparison.ScanThenCompareAsync(() => { normalRan = true; return Task.FromResult("wsus list"); },
+    _ => true, true, _ => MicrosoftUpdateComparison.RunWithTimeLimitAsync(() => new ComparisonOutcome { Status = "succeeded" }, TimeSpan.FromSeconds(5), CancellationToken.None))
+    .GetAwaiter().GetResult();
+Assert(normalRan && normalResult == "wsus list" && withComparison?.Reason == "previous_still_running", "one at a time: the normal search of that job still runs and keeps its result");
+Assert(!MicrosoftUpdateGuard.TryEnter(MicrosoftUpdateGuard.Install, out _, out var installBusy) && installBusy?.Reason == "previous_still_running",
+    "one at a time: no installation from Microsoft Update meanwhile either");
+slowGate.Set();
+Assert(WaitFree(), "one at a time: the guard is free once the background search has returned");
+Assert(slowManager.Removed.Count == 1, "one at a time: the search that registered the service removes it - exactly once");
+Assert(!MicrosoftUpdateMarker.Exists, "marker: deleted after the service was removed");
+var next = MicrosoftUpdateComparison.RunWithTimeLimitAsync(() => new ComparisonOutcome { Status = "succeeded" }, TimeSpan.FromSeconds(5), CancellationToken.None).GetAwaiter().GetResult();
+Assert(next.Status == "succeeded", "one at a time: the next comparison runs");
+// a slow search that throws releases the guard too
+var throwGate = new ManualResetEventSlim(false);
+var slowThrow = MicrosoftUpdateComparison.RunWithTimeLimitAsync(() => { throwGate.Wait(10_000); throw new InvalidOperationException("COM call failed"); },
+    TimeSpan.FromMilliseconds(200), CancellationToken.None).GetAwaiter().GetResult();
+Assert(slowThrow.Reason == "time_limit" && MicrosoftUpdateGuard.BackgroundSearchRunning, "one at a time: a slow search that will throw -> time_limit, still running");
+throwGate.Set();
+Assert(WaitFree(), "one at a time: a background search that throws releases the guard");
+Assert(MicrosoftUpdateComparison.RunWithTimeLimitAsync(() => new ComparisonOutcome { Status = "succeeded" }, TimeSpan.FromSeconds(5), CancellationToken.None)
+    .GetAwaiter().GetResult().Status == "succeeded", "one at a time: ... and the next comparison runs");
+// an installation from Microsoft Update holds it as well
+Assert(MicrosoftUpdateGuard.TryEnter(MicrosoftUpdateGuard.Install, out var installLease, out _), "one at a time: an installation from Microsoft Update takes the guard");
+var duringInstall = MicrosoftUpdateComparison.RunWithTimeLimitAsync(() => new ComparisonOutcome { Status = "succeeded" }, TimeSpan.FromSeconds(5), CancellationToken.None).GetAwaiter().GetResult();
+Assert(duringInstall.Reason == "install_running" && duringInstall.Error == MicrosoftUpdateGuard.InstallRunning, "one at a time: a comparison during it -> install_running");
+MicrosoftUpdateGuard.Exit(installLease);
+Assert(MicrosoftUpdateGuard.Holder == null, "one at a time: released after the installation");
+
+// --- No registration left behind: the marker (MicrosoftUpdateMarker) ---
+var orderManager = new FakeServiceManager();
+orderManager.OnAdd = () => orderManager.MarkerAtAdd = MicrosoftUpdateMarker.Exists;
+MicrosoftUpdateComparison.Search(new FakeSession(new FakeSearchResult(2)), orderManager, Plan(wsus));
+Assert(orderManager.MarkerAtAdd && orderManager.Removed.Count == 1 && !MicrosoftUpdateMarker.Exists, "marker: written before AddService2, deleted after RemoveService");
+var stuckRemove = new FakeServiceManager() { RemoveError = new COMException("busy", unchecked((int)0x80240016)) };
+MicrosoftUpdateComparison.Search(new FakeSession(new FakeSearchResult(2)), stuckRemove, Plan(wsus));
+Assert(MicrosoftUpdateMarker.Exists, "marker: kept when the service could not be removed (cleaned up later)");
+MicrosoftUpdateMarker.Delete();
+var deniedAdd = new FakeServiceManager() { AddError = new COMException("Access is denied.", unchecked((int)0x80070005)) };
+MicrosoftUpdateComparison.Search(new FakeSession(new FakeSearchResult(2)), deniedAdd, Plan(wsus));
+Assert(!MicrosoftUpdateMarker.Exists, "marker: none left when the registration failed");
+// the agent stopped mid-search: the marker is there at the next start
+MicrosoftUpdateMarker.Write();
+var leftWithoutAu = new FakeServiceManager(MicrosoftUpdateComparison.MicrosoftUpdateServiceId);
+Assert(MicrosoftUpdateComparison.CleanUpAtStart(() => leftWithoutAu) == MicrosoftUpdateComparison.Leftover.Removed
+    && leftWithoutAu.Removed.Single() == MicrosoftUpdateComparison.MicrosoftUpdateServiceId && !MicrosoftUpdateMarker.Exists,
+    "leftover at start: marker + registered without Automatic Updates -> removed, marker deleted");
+MicrosoftUpdateMarker.Write();
+var adminOptIn = new FakeServiceManager(MicrosoftUpdateComparison.MicrosoftUpdateServiceId) { WithAu = true };
+Assert(MicrosoftUpdateComparison.CleanUpAtStart(() => adminOptIn) == MicrosoftUpdateComparison.Leftover.KeptWithAutomaticUpdates
+    && adminOptIn.Removed.Count == 0 && !MicrosoftUpdateMarker.Exists, "leftover at start: marker + registered with Automatic Updates -> kept, marker deleted");
+MicrosoftUpdateMarker.Write();
+var goneAlready = new FakeServiceManager();
+Assert(MicrosoftUpdateComparison.CleanUpAtStart(() => goneAlready) == MicrosoftUpdateComparison.Leftover.NotRegistered
+    && goneAlready.Removed.Count == 0 && !MicrosoftUpdateMarker.Exists, "leftover at start: marker + not registered -> marker deleted");
+var noMarker = new FakeServiceManager(MicrosoftUpdateComparison.MicrosoftUpdateServiceId);
+var managerAsked = false;
+Assert(MicrosoftUpdateComparison.CleanUpAtStart(() => { managerAsked = true; return noMarker; }) == MicrosoftUpdateComparison.Leftover.None
+    && !managerAsked && noMarker.Removed.Count == 0, "leftover at start: without a marker nothing is touched (a registration the agent did not make)");
+MicrosoftUpdateMarker.Write();
+Assert(MicrosoftUpdateGuard.TryEnter(MicrosoftUpdateGuard.Comparison, out var runningLease, out _), "leftover: a comparison of this process runs");
+var whileRunning = new FakeServiceManager(MicrosoftUpdateComparison.MicrosoftUpdateServiceId);
+Assert(MicrosoftUpdateComparison.CleanUpAtStart(() => whileRunning) == MicrosoftUpdateComparison.Leftover.Busy && whileRunning.Removed.Count == 0 && MicrosoftUpdateMarker.Exists,
+    "leftover at start: not while a comparison of this process runs (it cleans up itself)");
+MicrosoftUpdateGuard.Exit(runningLease);
+// before each comparison: a leftover is removed, then the search registers (and removes) its own
+var beforeSearch = new FakeServiceManager(MicrosoftUpdateComparison.MicrosoftUpdateServiceId);
+var afterLeftover = MicrosoftUpdateComparison.Search(new FakeSession(new FakeSearchResult(2)), beforeSearch, Plan(wsus));
+Assert(afterLeftover.Status == "succeeded" && afterLeftover.ServiceRegistered && beforeSearch.Removed.Count == 2 && beforeSearch.Services.Count == 0 && !MicrosoftUpdateMarker.Exists,
+    "leftover before a comparison: removed first, the search's own registration removed after it");
+MicrosoftUpdateMarker.Write();
+var optInBeforeSearch = new FakeServiceManager(MicrosoftUpdateComparison.MicrosoftUpdateServiceId) { WithAu = true };
+var usesOptIn = MicrosoftUpdateComparison.Search(new FakeSession(new FakeSearchResult(2)), optInBeforeSearch, Plan(wsus));
+Assert(!usesOptIn.ServiceRegistered && optInBeforeSearch.Removed.Count == 0 && optInBeforeSearch.Added.Count == 0 && !MicrosoftUpdateMarker.Exists,
+    "leftover before a comparison: an administrator's opt-in with Automatic Updates is used as it is and kept");
+MicrosoftUpdateMarker.FilePath = null;
+try { Directory.Delete(markerDir, true); } catch { }
+
 Console.WriteLine(failures == 0 ? $"ALL {passes} PASSED" : $"{failures} FAILED, {passes} passed");
 return failures == 0 ? 0 : 1;
 
 partial class Program
 {
     static int passes, failures;
+    /// <summary>Waits until no Microsoft Update search of this process holds the guard (a background search returned)</summary>
+    static bool WaitFree()
+    {
+        var until = DateTime.UtcNow.AddSeconds(10);
+        while (MicrosoftUpdateGuard.Holder != null && DateTime.UtcNow < until) Thread.Sleep(10);
+        return MicrosoftUpdateGuard.Holder == null;
+    }
     static void Assert(bool condition, string what)
     {
         if (condition) { passes++; Console.WriteLine($"PASS {what}"); }
@@ -320,9 +424,12 @@ public sealed class FakeSearcher
     public int ServerSelection { get; set; }
     public string? ServiceID { get; set; }
     public string? Criteria { get; private set; }
+    /// <summary>A slow search: waits for this gate before it returns</summary>
+    public ManualResetEventSlim? Gate { get; set; }
     public object Search(string criteria)
     {
         Criteria = criteria;
+        Gate?.Wait(10_000);
         if (_result is Exception ex) throw ex;
         return _result;
     }
@@ -376,20 +483,33 @@ public sealed class FakeMuDriver
 
 public sealed class FakeCategory { public string CategoryID { get; set; } = ""; public string Type { get; set; } = ""; public string Name { get; set; } = ""; }
 
-public sealed class FakeService { public string ServiceID { get; set; } = ""; }
+public sealed class FakeService { public string ServiceID { get; set; } = ""; public bool IsRegisteredWithAU { get; set; } }
 
 public sealed class FakeServiceManager
 {
     public FakeServiceManager(params string[] services) { Services = services.Select(id => new FakeService { ServiceID = id }).ToList(); }
     public List<FakeService> Services { get; }
     public Exception? AddError { get; set; }
+    public Exception? RemoveError { get; set; }
+    /// <summary>The registered services are registered with Automatic Updates (an administrator's opt-in)</summary>
+    public bool WithAu { set { foreach (var s in Services) s.IsRegisteredWithAU = value; } }
+    public Action? OnAdd { get; set; }
+    public bool MarkerAtAdd { get; set; }
     public List<(string, int)> Added { get; } = new();
     public List<string> Removed { get; } = new();
     public object AddService2(string id, int flags, string cab)
     {
+        OnAdd?.Invoke();
         if (AddError != null) throw AddError;
         Added.Add((id, flags));
-        return new FakeService { ServiceID = id };
+        var service = new FakeService { ServiceID = id };
+        Services.Add(service);
+        return service;
     }
-    public void RemoveService(string id) => Removed.Add(id);
+    public void RemoveService(string id)
+    {
+        if (RemoveError != null) throw RemoveError;
+        Removed.Add(id);
+        Services.RemoveAll(s => string.Equals(s.ServiceID, id, StringComparison.OrdinalIgnoreCase));
+    }
 }
