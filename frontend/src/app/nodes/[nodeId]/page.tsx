@@ -490,9 +490,8 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
   const [selectedPackages, setSelectedPackages] = useState<string[]>([]);
   // Windows KB IDs selected on the Updates tab
   const [selectedKbs, setSelectedKbs] = useState<string[]>([]);
-  // "Install from Microsoft Update": updates ticked in the "Not offered by WSUS" block; the counter opens the dialog
+  // Updates ticked in the "Not offered by WSUS" block: "Install selected" installs them with the list's ticked ones
   const [selectedMu, setSelectedMu] = useState<string[]>([]);
-  const [muRequest, setMuRequest] = useState(0);
   // The Windows Update history: the newest rows, all on request (a node has hundreds); searchable
   const [showAllHistory, setShowAllHistory] = useState(false);
   const [historyQuery, setHistoryQuery] = useState("");
@@ -1204,10 +1203,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                 canEditSetting={hasPermission("packages:write")} canClearDrivers={hasPermission("packages:deploy")}
                 onDriversChanged={() => { setSelectedKbs([]); setSelectedMu([]); setUpdateSearchKey((k) => k + 1); }}
                 selected={selectedKbs} onSelectedChange={hasPermission("jobs:create") ? setSelectedKbs : undefined}
-                comparisonPicking={hasPermission("jobs:create") ? {
-                  selected: selectedMu, onSelectedChange: setSelectedMu, onInstall: () => setMuRequest((k) => k + 1),
-                  busy: (openUpdateJobs ?? []).some((j) => j.command_type === "patch_install"),
-                } : undefined}
+                comparisonPicking={hasPermission("jobs:create") ? { selected: selectedMu, onSelectedChange: setSelectedMu } : undefined}
                 actions={hasPermission("jobs:create") ? (
                   <UpdateActions os="windows" nodeUuid={node ? String(node.id) : undefined} nodeName={node?.hostname || undefined}
                     updateCount={installableAll(availableUpdates).length}
@@ -1229,7 +1225,11 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                     canApprove={hasPermission("packages:write")}
                     selected={selectedKbs}
                     microsoftUpdate={{
-                      selected: selectedMu, requestKey: muRequest,
+                      // only what can still be picked (a newer search may have dropped a ticked one)
+                      selected: selectedMu.filter((kb) => pickableComparison(availableUpdates?.comparison).some((u) => u.kb_id === kb)),
+                      supported: availableUpdates?.comparison?.install?.supported === true,
+                      combined: availableUpdates?.comparison?.install?.combined === true,
+                      combinedAgent: availableUpdates?.comparison?.install?.combined_agent ?? "",
                       updateIds: Object.fromEntries(pickableComparison(availableUpdates?.comparison).map((u) => [u.kb_id, u.update_id as string])),
                       titles: Object.fromEntries((availableUpdates?.comparison?.updates ?? []).map((u) => [u.kb_id, u.title])),
                       rebootBehavior: Object.fromEntries((availableUpdates?.comparison?.updates ?? [])

@@ -11,7 +11,8 @@ import { UPDATE_COLS, isKblessKey } from "@/lib/update-tables";
 
 export interface InstallOutcome {
   kb_id: string;
-  outcome: "installed" | "failed" | "already_installed" | "replaced" | "not_offered";
+  /** postponed: the Microsoft Update part of a job with both lists waited for a restart */
+  outcome: "installed" | "failed" | "already_installed" | "replaced" | "not_offered" | "postponed";
   replaced_by: string | null;
   installed_at: string | null;
   hresult: string | null;

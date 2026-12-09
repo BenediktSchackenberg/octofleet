@@ -6,7 +6,8 @@
 
 import { updateName } from "@/lib/update-tables";
 
-export type PatchOutcomeKind = "installed" | "failed" | "already_installed" | "replaced" | "not_offered";
+/** postponed: the Microsoft Update part of a job with both lists waited for a restart (agents from 0.9.71) */
+export type PatchOutcomeKind = "installed" | "failed" | "already_installed" | "replaced" | "not_offered" | "postponed";
 
 export interface PatchInstallResult {
   installed: string[];
@@ -22,7 +23,7 @@ export interface PatchInstallResult {
   titles: Record<string, string>;
 }
 
-const KINDS: PatchOutcomeKind[] = ["installed", "failed", "already_installed", "replaced", "not_offered"];
+const KINDS: PatchOutcomeKind[] = ["installed", "failed", "already_installed", "replaced", "not_offered", "postponed"];
 
 function strings(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string" && v.length > 0) : [];
@@ -102,6 +103,8 @@ export function patchResultSentence(result: PatchInstallResult, t: T, rebootText
   }
   const gone = by("not_offered").map(([kb]) => kb);
   if (gone.length) parts.push(t("nodes.updates.result.notOffered", { list: gone.join(", ") }));
+  const postponed = by("postponed").map(([kb]) => kb);
+  if (postponed.length) parts.push(t("nodes.updates.result.postponed", { list: postponed.join(", ") }));
   for (const [key] of Object.entries(result.outcomes).filter(([, o]) => o.outcome === "failed")) {
     const d = result.details[key];
     const kb = name(key);

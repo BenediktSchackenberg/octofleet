@@ -334,7 +334,8 @@
         "nothing": "Nichts installiert",
         "rebootRequired": "Neustart erforderlich",
         "noReboot": "kein Neustart nötig",
-        "nothingNeeded": "Keine Installation nötig"
+        "nothingNeeded": "Keine Installation nötig",
+        "postponed": "{list} auf nach dem Neustart verschoben"
       },
       "searchFirstNote": "Die Update-Liste ist älter als 6 Stunden: Der Agent sucht zuerst nach Updates und installiert dann die, die Windows noch anbietet. Inzwischen installierte oder ersetzte Updates werden gemeldet, nicht als Fehler.",
       "definitionsLeftOut": "{count} Defender-Signaturupdates sind nicht enthalten: Defender installiert sie mehrmals täglich selbst. Zum Installieren einzeln auswählen.",
@@ -476,8 +477,6 @@
         "hint": "Die Richtlinie \"Zugriff auf alle Windows Update-Features deaktivieren\" ist auf diesem Node gesetzt. Sie sperrt hier die Update-Funktionen von Windows selbst: Windows Update in den Einstellungen und Suchen bei Windows Update oder Microsoft Update (ein WSUS-Client bekommt seine freigegebenen Updates weiter von WSUS). Eine Suche über die Windows Update-API lässt Windows weiterhin zu; angekreuzt ignoriert diese eine Suche daher die Richtlinie. Am Node wird nichts geändert: die Richtlinie bleibt gesetzt, geplante Suchen halten sich weiter daran."
       },
       "muInstall": {
-        "button": "Aus Microsoft Update installieren",
-        "buttonCount": "Aus Microsoft Update installieren ({count})",
         "buttonHint": "Installiert die angekreuzten Updates direkt aus Microsoft Update, nur auf diesem Node. Der Node bleibt WSUS-Client.",
         "needsAgent": "benötigt Agent {version} oder neuer",
         "select": "{name} auswählen",
@@ -489,7 +488,13 @@
         "dialogHintAnyway": "Die Suche, aus der sie stammen, hat die Windows Update-Richtlinie ignoriert; daher ignoriert auch diese Installation \"Zugriff auf alle Windows Update-Features deaktivieren\" - nur dieses Mal.",
         "historyNote": "aus Microsoft Update (nicht in WSUS freigegeben)",
         "confirmText": "Der Agent installiert {count} Updates aus Microsoft Update: {updates}. Danach sucht er erneut nach Updates.",
-        "confirmTextOne": "Der Agent installiert 1 Update aus Microsoft Update: {updates}. Danach sucht er erneut nach Updates."
+        "confirmTextOne": "Der Agent installiert 1 Update aus Microsoft Update: {updates}. Danach sucht er erneut nach Updates.",
+        "needsAgentBoth": "Beide Listen in einer Installation: braucht Agent {version} oder neuer",
+        "needsAgentBothHint": "In beiden Listen angehakte Updates werden ab Agent {version} in einem Auftrag installiert. Entferne die Haken in einer Liste oder installiere sie nacheinander.",
+        "ticked": "{count} angehakt - \"Ausgewählte installieren\" installiert sie",
+        "confirmTextBoth": "Der Agent installiert {count} Updates in einer Installation: zuerst von WSUS, dann von Microsoft Update. Danach sucht er erneut nach Updates.",
+        "groupWsus": "Von WSUS ({count})",
+        "groupMu": "Von Microsoft Update - in WSUS nicht freigegeben ({count})"
       }
     },
     "vulnerabilities": {
@@ -4409,7 +4414,8 @@
       "failed": "Fehlgeschlagen",
       "already_installed": "Bereits installiert",
       "replaced": "Durch ein neueres Update ersetzt",
-      "not_offered": "Von Windows Update nicht mehr angeboten"
+      "not_offered": "Von Windows Update nicht mehr angeboten",
+      "postponed": "Auf nach dem Neustart verschoben"
     }
   },
   "updateClient": {

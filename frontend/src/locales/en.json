@@ -334,7 +334,8 @@
         "nothing": "Nothing installed",
         "rebootRequired": "reboot required",
         "noReboot": "no reboot needed",
-        "nothingNeeded": "No installation needed"
+        "nothingNeeded": "No installation needed",
+        "postponed": "{list} postponed until after the restart"
       },
       "searchFirstNote": "The update list is more than 6 hours old: the agent searches for updates first, then installs the ones Windows still offers. Updates installed or replaced meanwhile are reported, not failed.",
       "definitionsLeftOut": "{count} Defender signature updates are not included: Defender installs them itself several times a day. Select them to install them anyway.",
@@ -476,8 +477,6 @@
         "hint": "The policy \"Turn off access to all Windows Update features\" is set on this node. It blocks Windows' own update features here: Windows Update in Settings and searches of Windows Update or Microsoft Update (a WSUS client still gets its approved updates from WSUS). Windows still allows a search through the Windows Update API, so ticked, this one search ignores the policy. Nothing on the node is changed: the policy stays set and scheduled searches keep respecting it."
       },
       "muInstall": {
-        "button": "Install from Microsoft Update",
-        "buttonCount": "Install from Microsoft Update ({count})",
         "buttonHint": "Installs the ticked updates directly from Microsoft Update on this node only. The node stays a WSUS client.",
         "needsAgent": "needs agent {version} or later",
         "select": "Select {name}",
@@ -489,7 +488,13 @@
         "dialogHintAnyway": "The search they come from ignored the Windows Update policy, so this installation also ignores \"Turn off access to all Windows Update features\" - this time only.",
         "historyNote": "from Microsoft Update (not approved in WSUS)",
         "confirmText": "The agent installs {count} updates from Microsoft Update: {updates}. Afterwards it searches for updates again.",
-        "confirmTextOne": "The agent installs 1 update from Microsoft Update: {updates}. Afterwards it searches for updates again."
+        "confirmTextOne": "The agent installs 1 update from Microsoft Update: {updates}. Afterwards it searches for updates again.",
+        "needsAgentBoth": "Both lists in one installation: needs agent {version} or later",
+        "needsAgentBothHint": "Updates ticked in both lists are installed in one job from agent {version} on. Untick one list, or install them one after the other.",
+        "ticked": "{count} ticked - \"Install selected\" installs them",
+        "confirmTextBoth": "The agent installs {count} updates in one installation: first from WSUS, then from Microsoft Update. Afterwards it searches for updates again.",
+        "groupWsus": "From WSUS ({count})",
+        "groupMu": "From Microsoft Update - not approved in WSUS ({count})"
       }
     },
     "vulnerabilities": {
@@ -4409,7 +4414,8 @@
       "failed": "Failed",
       "already_installed": "Already installed",
       "replaced": "Replaced by a newer update",
-      "not_offered": "No longer offered by Windows Update"
+      "not_offered": "No longer offered by Windows Update",
+      "postponed": "Postponed until after the restart"
     }
   },
   "updateClient": {

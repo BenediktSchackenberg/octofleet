@@ -89,7 +89,9 @@ export interface UpdateComparison {
   /** Made with "Ignore the Windows Update policy": an installation from it ignores the access policy too (the server passes it on) */
   policy_overridden?: boolean;
   /** Whether the node's agent can install from Microsoft Update (older ones ignore the source) */
-  install?: { supported: boolean; required_agent: string } | null;
+  install?: { supported: boolean; required_agent: string;
+    /** ... and installs updates ticked in both lists in one job (`combined_agent` or later) */
+    combined?: boolean; combined_agent?: string } | null;
   updates: ComparisonUpdate[];
 }
 
@@ -98,13 +100,11 @@ export function pickableComparison(comparison: UpdateComparison | null | undefin
   return (comparison?.status === "failed" ? [] : comparison?.updates ?? []).filter((u) => !!u.update_id);
 }
 
-/** Picking from the comparison: the ticked keys, and opening the install dialog with them (UpdateActions) */
+/** Picking from the comparison: the ticked keys - "Install selected" of the list (UpdateActions) counts and installs
+ *  them with the list's */
 export interface ComparisonPicking {
   selected: string[];
   onSelectedChange: (kbIds: string[]) => void;
-  onInstall: () => void;
-  /** An installation of the node is running: the button waits */
-  busy?: boolean;
 }
 
 /** The list, with the node's driver state and the last comparison search from the same answer */
@@ -160,9 +160,9 @@ const COMPARE_REASONS = ["not_wsus", "blocked_by_policy", "no_connection", "prox
 
 /**
  * What a Microsoft Update search found beyond WSUS: one collapsed block below the list, closed by default -
- * never mixed into it. With `picking` (who may install): checkboxes and "Install from Microsoft Update" next to
- * the title - the ticked updates are installed from Microsoft Update on this node only (the install dialog of
- * UpdateActions); disabled with "needs agent <version> or later" for agents that cannot do it. Not shown
+ * never mixed into it. With `picking` (who may install): checkboxes - the ticked updates are installed from Microsoft
+ * Update on this node only by the list's "Install selected" (one button for both lists, UpdateActions); disabled
+ * with "needs agent <version> or later" for agents that cannot do it. Not shown
  * without a comparison search; a failed or empty one is one line.
  */
 export function NotOfferedByWsus({ comparison, picking }: { comparison: UpdateComparison | null | undefined; picking?: ComparisonPicking }) {
@@ -190,16 +190,10 @@ export function NotOfferedByWsus({ comparison, picking }: { comparison: UpdateCo
       <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 text-sm font-semibold [&::-webkit-details-marker]:hidden">
         <ChevronRight className="h-4 w-4 text-muted-foreground transition-transform group-open:rotate-90" aria-hidden="true" />
         {t("nodes.updates.compare.title", { count: comparison.updates.length, date })}
-        {picking && (
-          <span className="ml-auto flex items-center gap-2 font-normal">
-            {needsAgent && <span className="text-xs text-muted-foreground" data-testid="mu-install-needs-agent">{needsAgent}</span>}
-            <Button variant="outline" size="sm" data-testid="install-from-mu" title={needsAgent ?? t("nodes.updates.muInstall.buttonHint")}
-              disabled={!supported || chosen.length === 0 || picking.busy === true}
-              // the button does not open or close the block
-              onClick={(e) => { e.preventDefault(); picking.onInstall(); }}>
-              <Download aria-hidden="true" />
-              {chosen.length ? t("nodes.updates.muInstall.buttonCount", { count: chosen.length }) : t("nodes.updates.muInstall.button")}
-            </Button>
+        {picking && (needsAgent || chosen.length > 0) && (
+          <span className="ml-auto text-xs font-normal text-muted-foreground"
+            data-testid={needsAgent ? "mu-install-needs-agent" : "mu-ticked"}>
+            {needsAgent ?? t("nodes.updates.muInstall.ticked", { count: chosen.length })}
           </span>
         )}
       </summary>

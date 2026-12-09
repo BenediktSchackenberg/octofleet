@@ -334,7 +334,8 @@
         "nothing": "Nada instalado",
         "rebootRequired": "reinicio necesario",
         "noReboot": "no hace falta reiniciar",
-        "nothingNeeded": "No hace falta instalar nada"
+        "nothingNeeded": "No hace falta instalar nada",
+        "postponed": "{list} pospuesta(s) hasta después del reinicio"
       },
       "searchFirstNote": "La lista de actualizaciones tiene más de 6 horas: el agente busca actualizaciones primero y luego instala las que Windows aún ofrece. Las instaladas o reemplazadas entretanto se informan, no como error.",
       "definitionsLeftOut": "No se incluyen {count} actualizaciones de firmas de Defender: Defender las instala solo varias veces al día. Selecciónelas para instalarlas de todos modos.",
@@ -476,8 +477,6 @@
         "hint": "La directiva \"Desactivar el acceso a todas las características de Windows Update\" está establecida en este nodo. Bloquea aquí las funciones de actualización propias de Windows: Windows Update en Configuración y las búsquedas en Windows Update o Microsoft Update (un cliente WSUS sigue recibiendo de WSUS sus actualizaciones aprobadas). Windows sigue permitiendo una búsqueda mediante la API de Windows Update; por eso, marcada, esta búsqueda ignora la directiva. No se cambia nada en el nodo: la directiva sigue establecida y las búsquedas programadas la siguen respetando."
       },
       "muInstall": {
-        "button": "Instalar desde Microsoft Update",
-        "buttonCount": "Instalar desde Microsoft Update ({count})",
         "buttonHint": "Instala las actualizaciones marcadas directamente desde Microsoft Update, solo en este nodo. El nodo sigue siendo cliente de WSUS.",
         "needsAgent": "requiere el agente {version} o posterior",
         "select": "Seleccionar {name}",
@@ -489,7 +488,13 @@
         "dialogHintAnyway": "La búsqueda de la que proceden ignoró la directiva de Windows Update, así que esta instalación también ignora \"Desactivar el acceso a todas las características de Windows Update\" - solo esta vez.",
         "historyNote": "desde Microsoft Update (no aprobada en WSUS)",
         "confirmText": "El agente instala {count} actualizaciones desde Microsoft Update: {updates}. Después vuelve a buscar actualizaciones.",
-        "confirmTextOne": "El agente instala 1 actualización desde Microsoft Update: {updates}. Después vuelve a buscar actualizaciones."
+        "confirmTextOne": "El agente instala 1 actualización desde Microsoft Update: {updates}. Después vuelve a buscar actualizaciones.",
+        "needsAgentBoth": "Ambas listas en una instalación: requiere el agente {version} o posterior",
+        "needsAgentBothHint": "Las actualizaciones marcadas en ambas listas se instalan en una sola tarea a partir del agente {version}. Desmarca una lista o instálalas una tras otra.",
+        "ticked": "{count} marcadas - \"Instalar seleccionadas\" las instala",
+        "confirmTextBoth": "El agente instala {count} actualizaciones en una sola instalación: primero desde WSUS, luego desde Microsoft Update. Después vuelve a buscar actualizaciones.",
+        "groupWsus": "Desde WSUS ({count})",
+        "groupMu": "Desde Microsoft Update - no aprobadas en WSUS ({count})"
       }
     },
     "vulnerabilities": {
@@ -4409,7 +4414,8 @@
       "failed": "Falló",
       "already_installed": "Ya instalada",
       "replaced": "Reemplazada por una actualización más reciente",
-      "not_offered": "Windows Update ya no la ofrece"
+      "not_offered": "Windows Update ya no la ofrece",
+      "postponed": "Pospuesta hasta después del reinicio"
     }
   },
   "updateClient": {
