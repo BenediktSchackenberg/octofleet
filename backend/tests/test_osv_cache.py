@@ -20,9 +20,11 @@ class FakeConnection:
         self.rows, self.written, self.executed, self.max_age = rows, [], [], None
 
     async def fetch(self, query, *args):
+        if "osv_mirror_ecosystems" in query:  # osv_mirror.ready_ecosystems: nothing mirrored, OSV's API answers
+            return []
         if "ORDER BY random()" in query:  # verify_osv_cache: (version, sample)
             return [row for row in self.rows if row["cache_version"] == args[0]][:args[1]]
-        ids, version, self.max_age = args
+        ids, version, self.max_age, _mirrored = args  # mirrored: advisories of the local mirror, never too old
         return [row for row in self.rows if row["id"] in ids and row["cache_version"] == version]
 
     async def execute(self, query, *args):

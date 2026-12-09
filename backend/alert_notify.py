@@ -19,6 +19,33 @@ async def send_discord_webhook(webhook_url: str, embed: dict) -> bool:
         print(f"Discord webhook error: {e}")
         return False
 
+def condition_matches(condition, event_data: dict) -> bool:
+    """A rule's optional filter: "min_<field>": the event's field is at least this number (e.g. min_nodes,
+    min_points); "kev_only": true only events with "kev": true; any other key must equal the event's value. An
+    empty or missing condition matches every event of the type."""
+    if isinstance(condition, str):
+        try:
+            condition = json.loads(condition)
+        except ValueError:
+            return True
+    for key, wanted in (condition or {}).items():
+        if wanted is None or wanted == "":
+            continue
+        if key == "kev_only":
+            if wanted and not event_data.get("kev"):
+                return False
+        elif key.startswith("min_"):
+            value = event_data.get(key[4:])
+            try:
+                if value is None or float(value) < float(wanted):
+                    return False
+            except (TypeError, ValueError):
+                return False
+        elif event_data.get(key) != wanted:
+            return False
+    return True
+
+
 async def trigger_alert(pool, event_type: str, event_data: dict):
     """Check alert rules and send notifications."""
     async with pool.acquire() as conn:
@@ -33,6 +60,8 @@ async def trigger_alert(pool, event_type: str, event_data: dict):
         """, event_type)
         
         for rule in rules:
+            if not condition_matches(rule['condition'], event_data):
+                continue
             # Check cooldown
             last_alert = await conn.fetchval("""
                 SELECT created_at FROM alert_history
@@ -65,6 +94,11 @@ async def trigger_alert(pool, event_type: str, event_data: dict):
                         'job_success': 0x00FF00,   # Green
                         'disk_warning': 0xFFFF00,  # Yellow
                         'vulnerability_critical': 0xFF0000,  # Red
+                        'vulnerability_kev': 0xFF0000,
+                        'vulnerability_scan_failed': 0xFF6600,
+                        'vulnerability_feed_stale': 0xFFBF00,
+                        'vulnerability_coverage_drop': 0xFFBF00,
+                        'vulnerability_unknown_program': 0x0099FF,
                     }.get(event_type, 0x0099FF)
                     
                     embed = {

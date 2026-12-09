@@ -454,6 +454,10 @@ async def submit_software(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_d
                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())
             """, uuid, prog.get("name", "Unknown")[:500], prog.get("version", "")[:100] if prog.get("version") else None, prog.get("publisher", "")[:255] if prog.get("publisher") else None, (prog.get("sourcePackage") or None), (prog.get("sourceVersion") or None), install_date_from(prog.get("installDate")), prog.get("installLocation"), software_architecture(prog))
         await vulnerability_cache.mark_software_change(conn, uuid, before, await vulnerability_cache.software_state(conn, uuid))
+        # patch levels the program list does not show (.NET Framework, SharePoint; agents that report them): the
+        # node's Microsoft findings depend on them
+        if isinstance(data.get("components"), list) and await msrc_products.store_components(conn, uuid, data["components"]):
+            await vulnerability_cache.mark_nodes(conn, [uuid])
     return {"status": "ok", "node_id": str(uuid), "type": "software", "count": len(programs)}
 
 # Kinds of an installed KB the Windows agent reads from its servicing package
@@ -828,7 +832,8 @@ async def submit_full(request: Request, data: Dict[str, Any], db: asyncpg.Pool =
     sw_obj = data.get("software", {})
     sw_data = sw_obj.get("software", []) if isinstance(sw_obj, dict) else sw_obj
     if sw_data:
-        await submit_software({"hostname": hostname, "nodeId": data.get("nodeId", hostname), "programs": sw_data}, db)
+        await submit_software({"hostname": hostname, "nodeId": data.get("nodeId", hostname), "programs": sw_data,
+                               **({"components": sw_obj["components"]} if isinstance(sw_obj, dict) and "components" in sw_obj else {})}, db)
         results["submitted"].append("software")
     hf_obj = data.get("hotfixes", {})
     hf_data = hf_obj.get("hotfixes", []) if isinstance(hf_obj, dict) else hf_obj

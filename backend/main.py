@@ -241,6 +241,11 @@ async def lifespan(app: FastAPI):
     msrc_task = asyncio.create_task(msrc.worker(db_pool))
     # A node's scan after its software changed (its first inventory included), debounced, one at a time
     vulnerability_autoscan_task = asyncio.create_task(vulnerability_autoscan.worker(db_pool))
+    # the scheduled fleet scan, NVD/OSV changes since the last pull, feed health, coverage; CISA's KEV catalog
+    import kev
+    import vulnerability_sync
+    vulnerability_sync_task = asyncio.create_task(vulnerability_sync.worker(db_pool))
+    kev_task = asyncio.create_task(kev.worker(db_pool))
     removal_task = asyncio.create_task(node_removal.removal_loop(db_pool))
     # Linux approval rules (#271): keeps the per-node approval counts current
     linux_approval_task = asyncio.create_task(linux_rules.approval_loop(db_pool))
@@ -361,6 +366,8 @@ async def lifespan(app: FastAPI):
     vulnerability_cache_task.cancel()
     msrc_task.cancel()
     vulnerability_autoscan_task.cancel()
+    vulnerability_sync_task.cancel()
+    kev_task.cancel()
     linux_approval_task.cancel()
     if db_pool:
         await db_pool.close()
