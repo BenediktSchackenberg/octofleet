@@ -465,6 +465,8 @@
           "proxy": "the proxy or a firewall refused the connection",
           "registration_failed": "the Microsoft Update service could not be registered",
           "time_limit": "not finished within the job's time limit",
+          "previous_still_running": "the previous Microsoft Update search is still running in the background (it did not finish within its time limit); try again later",
+          "install_running": "an installation from Microsoft Update is running on this node; try again later",
           "error": "Windows Update reported an error"
         },
         "blockedHint": "Access to Windows Update is turned off by policy: tick \"Ignore the Windows Update policy\" to search Microsoft Update this time"

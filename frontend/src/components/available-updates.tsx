@@ -82,7 +82,8 @@ export interface ComparisonUpdate {
 export interface UpdateComparison {
   searched_at: string;
   status: "succeeded" | "partial" | "failed";
-  /** Why it failed: not_wsus, blocked_by_policy, no_connection, proxy, registration_failed, time_limit, error */
+  /** Why it failed: not_wsus, blocked_by_policy, no_connection, proxy, registration_failed, time_limit,
+   * previous_still_running, install_running, error */
   reason: string | null;
   error: string | null;
   /** Made with "Ignore the Windows Update policy": an installation from it ignores the access policy too (the server passes it on) */
@@ -154,7 +155,8 @@ function ClearDrivers({ nodeUuid, count, onCleared }: { nodeUuid: string; count:
   );
 }
 
-const COMPARE_REASONS = ["not_wsus", "blocked_by_policy", "no_connection", "proxy", "registration_failed", "time_limit", "error"];
+const COMPARE_REASONS = ["not_wsus", "blocked_by_policy", "no_connection", "proxy", "registration_failed", "time_limit",
+  "previous_still_running", "install_running", "error"];
 
 /**
  * What a Microsoft Update search found beyond WSUS: one collapsed block below the list, closed by default -

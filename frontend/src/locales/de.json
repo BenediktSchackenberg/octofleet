@@ -465,6 +465,8 @@
           "proxy": "der Proxy oder eine Firewall hat die Verbindung abgelehnt",
           "registration_failed": "der Dienst Microsoft Update konnte nicht registriert werden",
           "time_limit": "nicht innerhalb des Zeitlimits des Jobs fertig",
+          "previous_still_running": "die vorherige Microsoft Update-Suche läuft noch im Hintergrund (sie wurde nicht innerhalb ihres Zeitlimits fertig); versuche es später erneut",
+          "install_running": "auf diesem Node läuft eine Installation von Microsoft Update; versuche es später erneut",
           "error": "Windows Update hat einen Fehler gemeldet"
         },
         "blockedHint": "Der Zugriff auf Windows Update ist per Richtlinie ausgeschaltet: \"Windows Update-Richtlinie ignorieren\" ankreuzen, um diesmal Microsoft Update zu durchsuchen"

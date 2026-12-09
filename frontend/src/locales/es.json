@@ -465,6 +465,8 @@
           "proxy": "el proxy o un firewall rechazó la conexión",
           "registration_failed": "no se pudo registrar el servicio Microsoft Update",
           "time_limit": "no terminó dentro del límite de tiempo del trabajo",
+          "previous_still_running": "la búsqueda anterior en Microsoft Update sigue en curso en segundo plano (no terminó dentro de su límite de tiempo); inténtalo más tarde",
+          "install_running": "hay una instalación desde Microsoft Update en curso en este nodo; inténtalo más tarde",
           "error": "Windows Update notificó un error"
         },
         "blockedHint": "El acceso a Windows Update está desactivado por directiva: marque \"Ignorar la directiva de Windows Update\" para buscar en Microsoft Update esta vez"
