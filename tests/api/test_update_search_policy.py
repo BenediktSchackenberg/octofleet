@@ -62,7 +62,7 @@ def _status(hostname):
 def test_policy_is_stored_with_the_scan_and_shown(node):
     _scan(node, [CU], policy=EXCLUDING)
     policy = {k: v for k, v in _status(node)["policy"].items() if k not in ("setting", "drivers_this_time")}  # the agent's part
-    assert policy == {"drivers_excluded": True, "online_blocked": True, "blocked": False, "drivers_excluded_by": [
+    assert policy == {"drivers_excluded": True, "online_blocked": True, "blocked": False, "policy_overridden": False, "drivers_excluded_by": [
         {"policy": "excludeWuDriversInQualityUpdate", "origin": "gpo"},
         {"policy": "dontSearchWindowsUpdate", "origin": "gpo"}]}
     r = requests.get(f"{API_URL}/api/v1/inventory/update-client/{node}", headers=HEADERS, timeout=10)
