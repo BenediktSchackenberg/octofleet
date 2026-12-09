@@ -10,6 +10,11 @@
 - "Behind Microsoft" from MSRC rows the fixtures import (two made-up monthly documents, 1998-Nov and
   1998-Dec, for Windows 11 25H2 and Windows Server 2025, with very low revisions): the scan status names
   Microsoft's newest update and the months behind; installed updates without a title get MSRC's facts.
+- "Install from Microsoft Update": a patch_install job with `source: "microsoft_update"` installs updates picked
+  from the comparison on that node - only update IDs of its latest comparison (400 otherwise), only with an
+  agent that can do it (MU_INSTALL_AGENT), the "Search anyway" override passed on; the job, the audit log and
+  the update history say "installed from Microsoft Update (not approved in WSUS)"; installed updates leave
+  the block.
 - At scale: the Fleet updates list returns it for a page of 500 fixture nodes from one statement (the time
   is printed).
 
@@ -44,10 +49,11 @@ DRIVER = {"kb_id": f"UPDATE-{HEX}4", "title": "Intel - Display - 32.0.101.7092",
           "update_id": f"{HEX}4-0000-4000-8000-000000000001", "driver": {"class": "Display", "model": "Intel Graphics"}}
 
 
-def add_node(os_name="Microsoft Windows 11 Pro", build="26200.150", prefix="beyond"):
+def add_node(os_name="Microsoft Windows 11 Pro", build="26200.150", prefix="beyond", agent=None):
     hostname = f"{prefix}-{uuid.uuid4().hex[:8]}"
+    os_info = {"name": os_name, "version": "10.0", "build": build, **({"agentVersion": agent} if agent else {})}
     r = requests.post(f"{API}/inventory/system", headers=HEADERS, timeout=30,
-                      json={"hostname": hostname, "nodeId": hostname, "os": {"name": os_name, "version": "10.0", "build": build}})
+                      json={"hostname": hostname, "nodeId": hostname, "os": os_info})
     assert r.status_code == 200, r.text
     return hostname
 
@@ -96,10 +102,10 @@ def test_stored_apart_from_the_list(node):
     assert [u["kb_id"] for u in body["updates"]] == ["KB9911011"]
     comparison = body["comparison"]
     assert comparison["status"] == "succeeded" and comparison["reason"] is None and comparison["searched_at"]
-    # only what WSUS did not offer, newest release first; detection only: no install fields
+    # only what WSUS did not offer, newest release first; approved as in the list (the patch catalog)
     assert [u["kb_id"] for u in comparison["updates"]] == ["KB9911012", "KB9911013"]
     assert comparison["updates"][0]["release_date"] == "1998-12-08" and comparison["updates"][0]["severity"] == "important"
-    assert "approved" not in comparison["updates"][0]
+    assert comparison["updates"][0]["approved"] is False
 
 
 def test_reports_without_it_keep_it_and_an_offered_update_drops_out(node):
@@ -381,3 +387,151 @@ def test_current_msrc_month(msrc):
     state = behind("26200.200")
     assert state["up_to_date"] is True and state["current_loaded"] is False
     assert state["data_month"] >= "1998-12" and state["current_month"] > state["data_month"]
+
+
+# --- "Install from Microsoft Update" --------------------------------------------------------------------
+
+MU_AGENT = "0.9.69"
+
+
+def mu_install(uid, kbs, ids, **extra):
+    return requests.post(f"{API}/jobs", headers=HEADERS, timeout=10, json={
+        "name": "Install from Microsoft Update", "targetType": extra.pop("target_type", "device"),
+        "targetId": extra.pop("target_id", uid), "commandType": "patch_install",
+        "commandData": {"source": "microsoft_update", "kb_ids": kbs, "update_ids": ids, "reboot_policy": "no_reboot",
+                        "timeout": 1800, "approveForNode": True, **extra}})
+
+
+def job_data(job_id):
+    r = requests.get(f"{API}/jobs/{job_id}", headers=HEADERS, timeout=10)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    data = body.get("commandData") or body.get("command_data")
+    return body, (data if isinstance(data, dict) else __import__("json").loads(data))
+
+
+def agent_payload(hostname, job_id):
+    """What the agent gets when it polls (the per-node payload) and its instance ID"""
+    r = requests.get(f"{API}/jobs/pending/{hostname}", headers=AGENT, timeout=10)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    job = next(j for j in (body.get("jobs", body) if isinstance(body, dict) else body) if str(j.get("jobId")) == job_id)
+    return job["instanceId"], __import__("json").loads(job["commandPayload"])
+
+
+@pytest.fixture
+def mu_node():
+    assert API_KEY, "INVENTORY_API_KEY must be set"
+    hostname = add_node("Microsoft Windows Server 2025 Standard", "26100.100", prefix="muinst", agent=MU_AGENT)
+    report(hostname, [CU_NOV], {"status": "succeeded", "updates": [CU_DEC, NET, DRIVER]}, drivers_this_time=True)
+    return hostname
+
+
+def test_install_from_microsoft_update_accepts_ids_of_the_comparison(mu_node):
+    uid = node_uuid(mu_node)
+    comparison = available(mu_node)["comparison"]
+    assert comparison["install"] == {"supported": True, "required_agent": MU_AGENT}
+    assert comparison["policy_overridden"] is False
+    r = mu_install(uid, [CU_DEC["kb_id"], NET["kb_id"]],
+                   {CU_DEC["kb_id"]: CU_DEC["update_id"].upper(), NET["kb_id"]: NET["update_id"]}, search_first=True)
+    assert r.status_code in (200, 201), r.text
+    job_id = r.json()["id"]
+    try:
+        body, data = job_data(job_id)
+        assert data["source"] == "microsoft_update" and data["kb_ids"] == ["KB9911012", "KB9911013"]
+        # the IDs as the comparison stored them, no search before (the agent searches Microsoft Update itself)
+        assert data["update_ids"] == {"KB9911012": CU_DEC["update_id"], "KB9911013": NET["update_id"]}
+        assert "search_first" not in data and "ignore_access_policy" not in data and "include_drivers" not in data
+        assert body["description"].startswith("Installed from Microsoft Update (not approved in WSUS)")
+        # handed to the agent as it is (no per-node filtering)
+        _, payload = agent_payload(mu_node, job_id)
+        assert payload["source"] == "microsoft_update" and payload["kb_ids"] == ["KB9911012", "KB9911013"]
+        assert payload["update_ids"]["KB9911013"] == NET["update_id"]
+    finally:
+        requests.delete(f"{API}/jobs/{job_id}", headers=HEADERS, timeout=10)
+    # a driver picked from it: installed by its ID with include_drivers
+    r = mu_install(uid, [DRIVER["kb_id"]], {DRIVER["kb_id"]: DRIVER["update_id"]})
+    assert r.status_code in (200, 201), r.text
+    try:
+        assert job_data(r.json()["id"])[1]["include_drivers"] is True
+    finally:
+        requests.delete(f"{API}/jobs/{r.json()['id']}", headers=HEADERS, timeout=10)
+
+
+def test_install_from_microsoft_update_refuses_foreign_ids(mu_node):
+    uid = node_uuid(mu_node)
+    foreign = f"{HEX}9-0000-4000-8000-00000000dead"
+    # an ID the node's search did not list, a known KB with another ID, a KB without an ID, the WSUS list's update
+    for kbs, ids in (([CU_DEC["kb_id"]], {CU_DEC["kb_id"]: foreign}),
+                     (["KB9911099"], {"KB9911099": foreign}),
+                     ([CU_DEC["kb_id"]], {}),
+                     ([CU_DEC["kb_id"]], {CU_DEC["kb_id"]: "not-an-id"}),
+                     ([CU_NOV["kb_id"]], {CU_NOV["kb_id"]: CU_NOV["update_id"]})):
+        r = mu_install(uid, kbs, ids)
+        assert r.status_code == 400, (kbs, ids, r.text)
+    r = mu_install(uid, [CU_DEC["kb_id"]], {CU_DEC["kb_id"]: foreign})
+    assert "Not in this node's latest Microsoft Update search" in r.text
+    # another node's comparison does not count; one node only; no other source
+    other = add_node("Microsoft Windows Server 2025 Standard", "26100.100", prefix="muinst", agent=MU_AGENT)
+    report(other, [CU_NOV])
+    assert mu_install(node_uuid(other), [CU_DEC["kb_id"]], {CU_DEC["kb_id"]: CU_DEC["update_id"]}).status_code == 400
+    assert mu_install(uid, [CU_DEC["kb_id"]], {CU_DEC["kb_id"]: CU_DEC["update_id"]}, target_type="all", target_id=None).status_code == 400
+    r = mu_install(uid, [CU_DEC["kb_id"]], {CU_DEC["kb_id"]: CU_DEC["update_id"]}, source="windows_update")
+    assert r.status_code == 400 and "source" in r.text
+
+
+def test_install_from_microsoft_update_needs_a_new_agent():
+    old = add_node("Microsoft Windows Server 2025 Standard", "26100.100", prefix="muinst", agent="0.9.67")
+    report(old, [CU_NOV], {"status": "succeeded", "updates": [CU_DEC]})
+    assert available(old)["comparison"]["install"] == {"supported": False, "required_agent": MU_AGENT}
+    r = mu_install(node_uuid(old), [CU_DEC["kb_id"]], {CU_DEC["kb_id"]: CU_DEC["update_id"]})
+    assert r.status_code == 400 and f"needs agent {MU_AGENT} or later" in r.text
+    # without a known version neither
+    unknown = add_node("Microsoft Windows Server 2025 Standard", "26100.100", prefix="muinst")
+    report(unknown, [CU_NOV], {"status": "succeeded", "updates": [CU_DEC]})
+    assert available(unknown)["comparison"]["install"]["supported"] is False
+    assert mu_install(node_uuid(unknown), [CU_DEC["kb_id"]], {CU_DEC["kb_id"]: CU_DEC["update_id"]}).status_code == 400
+
+
+def test_install_from_microsoft_update_passes_search_anyway_on():
+    hostname = add_node("Microsoft Windows 11 Pro", "26200.150", prefix="muinst", agent=MU_AGENT)
+    overridden = {"drivers_excluded": False, "drivers_excluded_by": [], "online_blocked": False, "blocked": False,
+                  "policy_overridden": True}
+    report(hostname, [CU_NOV], {"status": "succeeded", "updates": [CU_DEC]}, policy=overridden)
+    assert available(hostname)["comparison"]["policy_overridden"] is True
+    # never from the request: a client cannot add it ...
+    r = mu_install(node_uuid(hostname), [CU_DEC["kb_id"]], {CU_DEC["kb_id"]: CU_DEC["update_id"]}, ignore_access_policy=False)
+    assert r.status_code in (200, 201), r.text
+    try:
+        assert job_data(r.json()["id"])[1]["ignore_access_policy"] is True
+    finally:
+        requests.delete(f"{API}/jobs/{r.json()['id']}", headers=HEADERS, timeout=10)
+
+
+def test_install_from_microsoft_update_history_and_audit(mu_node):
+    uid = node_uuid(mu_node)
+    r = mu_install(uid, [CU_DEC["kb_id"], NET["kb_id"]], {CU_DEC["kb_id"]: CU_DEC["update_id"], NET["kb_id"]: NET["update_id"]},
+                   ignore_access_policy=True)
+    assert r.status_code in (200, 201), r.text
+    job_id = r.json()["id"]
+    # ... and a comparison without the override does not get it
+    assert "ignore_access_policy" not in job_data(job_id)[1]
+    entries = requests.get(f"{API}/audit", headers=HEADERS, timeout=10,
+                           params={"action": "patch.install_from_microsoft_update", "resource_id": uid}).json()["entries"]
+    assert entries and entries[0]["details"]["job_id"] == job_id
+    assert entries[0]["details"]["note"] == "installed from Microsoft Update (not approved in WSUS)"
+    assert entries[0]["details"]["updates"] == ["KB9911012", "KB9911013"]
+    instance, _ = agent_payload(mu_node, job_id)
+    stdout = ('=== MAIN COMMAND ===\n{"installed":["KB9911012"],"failed":["KB9911013"],"reboot_required":false,'
+              '"source":"microsoft_update","outcomes":{"KB9911012":{"outcome":"installed"},"KB9911013":{"outcome":"failed"}},'
+              '"details":{"KB9911013":{"result_code":4,"hresult":"0x00000000","source":"search",'
+              '"hint":"no longer offered by Microsoft Update"}}}')
+    r = requests.post(f"{API}/jobs/instances/{instance}/result", headers=AGENT, timeout=10,
+                      json={"success": False, "exitCode": 1, "stdout": stdout})
+    assert r.status_code == 200, r.text
+    outcomes = requests.get(f"{API}/patches/install-outcomes/{uid}", headers=HEADERS, timeout=10).json()["outcomes"]
+    by_kb = {o["kb_id"]: o for o in outcomes}
+    assert by_kb["KB9911012"]["outcome"] == "installed" and by_kb["KB9911012"]["source"] == "microsoft_update"
+    assert by_kb["KB9911013"]["outcome"] == "failed" and by_kb["KB9911013"]["hint"] == "no longer offered by Microsoft Update"
+    # the installed update leaves the block at once; the failed one stays
+    assert [u["kb_id"] for u in available(mu_node)["comparison"]["updates"] if u["category"] != "driver"] == ["KB9911013"]

@@ -8,7 +8,9 @@ import { API_URL, getAuthHeaders } from './helpers';
 // revisions), and "WSUS offers none; drivers come from Microsoft Update" in the driver line. Round 2: "Search
 // anyway (ignores the policy, this time)" on a node with "Turn off access to all Windows Update features", and
 // "<month> data - <current> not loaded yet" while the current Patch Tuesday month is not stored (CI: MSRC_SYNC=off,
-// so the newest stored month is always older than today's). Names, KBs and IDs are invented.
+// so the newest stored month is always older than today's). Round 3: "Install from Microsoft Update" - ticked rows
+// of the block, the install dialog's line, the job's source and update IDs; an agent before 0.9.69 shows it
+// disabled with the version it needs. Names, KBs and IDs are invented.
 const PRODUCT = '21946'; // MSRC: Windows 11 Version 26H2 for x64-based Systems (build 26300)
 const WSUS = 'https://wsus.example.com:8531';
 const update = (kb: string, title: string, n: number, extra = {}) => ({
@@ -46,10 +48,14 @@ async function msrc(request: APIRequestContext, withFixes: boolean) {
 const POLICY = { drivers_excluded: false, drivers_excluded_by: [], online_blocked: false, blocked: false };
 
 async function windowsNode(request: APIRequestContext, name: string, build: string, source: 'wsus' | 'windows_update', comparison?: object,
-  scan: object = { status: 'succeeded', policy: POLICY }) {
+  scan: object = { status: 'succeeded', policy: POLICY }, agent?: string) {
   const h = await headers();
   expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers: h, data: {
     hostname: name, nodeId: name, system: { os: { name: 'Microsoft Windows 11 Pro', version: '10.0', build } } } })).ok()).toBeTruthy();
+  if (agent) {
+    expect((await request.post(`${API_URL}/api/v1/inventory/system`, { headers: h, data: {
+      hostname: name, nodeId: name, os: { name: 'Microsoft Windows 11 Pro', version: '10.0', build, agentVersion: agent } } })).ok()).toBeTruthy();
+  }
   const r = await request.post(`${API_URL}/api/v1/patches/scan-results`, { headers: h, data: {
     node_id: name, patches: [CU_NOV],
     scan: { source, server: source === 'wsus' ? WSUS : null, ...scan },
@@ -92,13 +98,15 @@ test('WSUS node with a comparison: tick box off, collapsed block below the list,
   expect(await block.getAttribute('open')).toBeNull();
   await expect(block.locator('summary')).toContainText(/Not offered by WSUS \(2\) - from a Microsoft Update search on \d/);
   await expect(block.locator('table')).toBeHidden();
-  await block.locator('summary').click();
+  await block.locator('summary').getByText(/^Not offered by WSUS/).click();
   await expect(block.locator('tbody tr')).toHaveCount(2);
   await expect(block.locator('tbody tr').first()).toContainText('KB9970012');
   await expect(block.locator('tbody tr').first()).toContainText('critical');
   await expect(block).not.toContainText('KB9970011');
-  await expect(block.getByRole('checkbox')).toHaveCount(0);
-  await expect(block).toContainText('Detection only');
+  // the agent does not say its version here: picking is offered, but disabled with the version it needs
+  await expect(block.getByRole('checkbox')).toHaveCount(3);
+  await expect(block.getByTestId('install-from-mu')).toBeDisabled();
+  await expect(block).toContainText('install them from Microsoft Update on this node only');
 
   // drivers included, the WSUS search found none: the driver line says where drivers come from (how, on hover)
   await expect(list.getByTestId('driver-setting-effective')).toHaveText('Included - default - WSUS offers none; drivers come from Microsoft Update');
@@ -205,4 +213,91 @@ test('WSUS node pinned by the access policy: Microsoft Update only with "Search 
   await expect(page.getByTestId('patch-scan-status')).toContainText(/Succeeded\s*- searched despite the policy/);
   // the policy is still set: the option stays
   await expect(page.getByTestId('search-ignore-policy')).toBeVisible();
+});
+
+// --- "Install from Microsoft Update" ---------------------------------------------------------------------------
+
+test('Install from Microsoft Update: two ticked rows, the dialog line, the job carries the source and the update IDs', async ({ page, request }) => {
+  const name = `e2e-beyond-mi-${Date.now()}`;
+  await windowsNode(request, name, '26300.150', 'wsus', { status: 'succeeded', updates: [CU_DEC, CU_NOV, NET] }, undefined, '0.9.69');
+  // No agent answers in the test: the job's state comes back as finished
+  await page.route(/\/api\/v1\/jobs\/[0-9a-f-]{36}$/, (route) => route.request().method() === 'GET'
+    ? route.fulfill({ json: { instances: [{ status: 'success', stdout: '{"installed":["KB9970012","KB9970013"],"failed":[],"source":"microsoft_update"}' }] } })
+    : route.continue());
+  await page.goto(`/nodes/${name}?tab=updates`, { waitUntil: 'domcontentloaded' });
+  const block = page.getByTestId('not-offered-by-wsus');
+  await block.locator('summary').getByText(/^Not offered by WSUS/).click();
+  const button = block.getByTestId('install-from-mu');
+  await expect(button).toHaveText('Install from Microsoft Update');
+  await expect(button).toBeDisabled();
+  await expect(block.getByTestId('mu-install-needs-agent')).toHaveCount(0);
+
+  // tick two rows: the button is enabled and counts them
+  await block.getByRole('checkbox', { name: 'Select KB9970012' }).check();
+  await block.getByRole('checkbox', { name: 'Select KB9970013' }).check();
+  await expect(button).toBeEnabled();
+  await expect(button).toHaveText('Install from Microsoft Update (2)');
+  await expect(block.getByTestId('mu-select-all')).toBeChecked();
+  // the click does not close the block
+  await button.click();
+  await expect(block.locator('table')).toBeVisible();
+
+  // the existing install dialog, with one line about where they come from (more on hover)
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('KB9970012, KB9970013');
+  const note = dialog.getByTestId('mu-install-note');
+  await expect(note).toHaveText('Not approved in WSUS: installed directly from Microsoft Update on this node only.');
+  await expect(note).toHaveAttribute('title', /installs exactly the ticked updates, by their update ID\. The node's WSUS configuration is not changed/);
+
+  const created = page.waitForRequest((r) => r.url().endsWith('/api/v1/jobs') && r.method() === 'POST');
+  const answer = page.waitForResponse((r) => r.url().endsWith('/api/v1/jobs') && r.request().method() === 'POST');
+  // not approved in the catalog: the admin approves them for this node, as for any installation
+  await dialog.getByRole('button', { name: 'Approve for this node and install' }).click();
+  const job = (await created).postDataJSON();
+  expect(job.commandType).toBe('patch_install');
+  expect(job.commandData).toMatchObject({
+    source: 'microsoft_update', kb_ids: ['KB9970012', 'KB9970013'],
+    update_ids: { KB9970012: CU_DEC.update_id, KB9970013: NET.update_id },
+  });
+  expect(job.commandData.search_first).toBeUndefined();
+  expect(job.name).toBe('Install from Microsoft Update: KB9970012, KB9970013');
+  const response = await answer;
+  expect(response.ok(), await response.text()).toBeTruthy();
+  const id = (await response.json()).id;
+  // the server stored what the agent gets, with the job's text
+  const stored = await (await request.get(`${API_URL}/api/v1/jobs/${id}`, { headers: await headers() })).json();
+  const data = typeof (stored.commandData ?? stored.command_data) === 'string' ? JSON.parse(stored.commandData ?? stored.command_data) : (stored.commandData ?? stored.command_data);
+  expect(data).toMatchObject({ source: 'microsoft_update', update_ids: { KB9970012: CU_DEC.update_id, KB9970013: NET.update_id } });
+  expect(stored.description).toMatch(/^Installed from Microsoft Update \(not approved in WSUS\): KB9970012, KB9970013/);
+  await request.delete(`${API_URL}/api/v1/jobs/${id}`, { headers: await headers() });
+});
+
+test('Install from Microsoft Update after "Search anyway": the dialog line says the policy is ignored too', async ({ page, request }) => {
+  const name = `e2e-beyond-ma-${Date.now()}`;
+  await windowsNode(request, name, '26300.150', 'wsus', { status: 'succeeded', updates: [CU_DEC] },
+    { status: 'succeeded', policy: { ...POLICY, policy_overridden: true } }, '0.9.69');
+  await page.goto(`/nodes/${name}?tab=updates`, { waitUntil: 'domcontentloaded' });
+  const block = page.getByTestId('not-offered-by-wsus');
+  await block.locator('summary').getByText(/^Not offered by WSUS/).click();
+  await block.getByRole('checkbox', { name: 'Select KB9970012' }).check();
+  await block.getByTestId('install-from-mu').click();
+  const note = page.getByRole('dialog').getByTestId('mu-install-note');
+  await expect(note).toHaveText('Not approved in WSUS: installed directly from Microsoft Update on this node only, despite the access policy (as the search they come from).');
+  await expect(note).toHaveAttribute('title', /"Search anyway", so this installation also ignores "Turn off access to all Windows Update features" - this time only/);
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('Install from Microsoft Update with an older agent: disabled, with the version it needs', async ({ page, request }) => {
+  const name = `e2e-beyond-mo-${Date.now()}`;
+  await windowsNode(request, name, '26300.150', 'wsus', { status: 'succeeded', updates: [CU_DEC, NET] }, undefined, '0.9.67');
+  await page.goto(`/nodes/${name}?tab=updates`, { waitUntil: 'domcontentloaded' });
+  const block = page.getByTestId('not-offered-by-wsus');
+  await expect(block.getByTestId('mu-install-needs-agent')).toHaveText('needs agent 0.9.69 or later');
+  await expect(block.getByTestId('install-from-mu')).toBeDisabled();
+  await expect(block.getByTestId('install-from-mu')).toHaveAttribute('title', 'needs agent 0.9.69 or later');
+  await block.locator('summary').getByText(/^Not offered by WSUS/).click();
+  const boxes = block.getByRole('checkbox');
+  await expect(boxes).toHaveCount(3);
+  for (const box of await boxes.all()) await expect(box).toBeDisabled();
 });
