@@ -24,6 +24,17 @@ try
         Assert(NativeSecurityProbes.TpmFrom(oldTpm, true).ManufacturerIdTxt == "IFX",
             "New TPM schemas retain the same manufacturer text");
     }
+    // Patch levels: the highest file version of the component's major (and minor/build) version
+    Assert(ComponentVersions.HighestVersion(new[] { "4.8.9032.0 built by: NET481REL1", "4.8.9366.0 built by: NET481REL1LAST_C",
+        "4.8.9300.0", null, "", "14.8.9400.0", "garbage" }, 4) == "4.8.9366.0",
+        ".NET 4.x: the highest 4.x file version, without the build text");
+    Assert(ComponentVersions.HighestVersion(new[] { "2.0.50727.9192 (WinRelRS6.050727-9100)", "2.0.50727.8990", "6.1.7600.16385" },
+        2, 0, 50727) == "2.0.50727.9192", ".NET 3.5: CLR 2.0 file versions only");
+    Assert(ComponentVersions.HighestVersion(new[] { "16.0.20326.20440", "16.0.20326.20278", "16.0.17928.20238" }, 16, 0)
+        == "16.0.20326.20440", "SharePoint: the newest patched Microsoft.SharePoint file");
+    Assert(ComponentVersions.HighestVersion(new[] { "4.8" }, 4) == "4.8.0.0", "Short versions are written with four parts");
+    Assert(ComponentVersions.HighestVersion(Array.Empty<string?>(), 4) == null, "No files: no version");
+
     var database = Path.Combine(testRoot, "Cookies");
     using (var connection = new SQLiteConnection($"Data Source={database};Pooling=False;"))
     {

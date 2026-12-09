@@ -21,6 +21,8 @@ public class SoftwareResult
 {
     public int Count { get; set; }
     public List<SoftwareItem> Software { get; set; } = new();
+    // Patch levels the program list does not show (.NET Framework, SharePoint): ComponentVersions
+    public List<ComponentVersion> Components { get; set; } = new();
 }
 
 /// <summary>
@@ -55,7 +57,8 @@ public static class SoftwareCollector
             return new SoftwareResult
             {
                 Count = software.Count,
-                Software = software.OrderBy(s => s.Name).ToList()
+                Software = software.OrderBy(s => s.Name).ToList(),
+                Components = ComponentVersions.Collect()
             };
         });
     }
