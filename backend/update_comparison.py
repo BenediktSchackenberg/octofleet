@@ -58,7 +58,10 @@ COMPARISON_DDL = [
 
 STATUSES = ("succeeded", "partial", "failed")
 # Why a comparison failed (MicrosoftUpdateComparison in the agent); anything else is "error"
-REASONS = ("not_wsus", "blocked_by_policy", "no_connection", "proxy", "registration_failed", "time_limit", "error")
+# previous_still_running: a comparison past its time limit still runs in the background (the agent starts one
+# Microsoft Update search at a time); install_running: an installation from Microsoft Update runs on the node
+REASONS = ("not_wsus", "blocked_by_policy", "no_connection", "proxy", "registration_failed", "time_limit",
+           "previous_still_running", "install_running", "error")
 # More is not a quick pick: a search that returns more is cut, and the state says so (`found`)
 MAX_UPDATES = 500
 
