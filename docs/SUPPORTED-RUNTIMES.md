@@ -24,6 +24,22 @@ Notes:
 - The TimescaleDB image is pinned to an exact version, so a fresh install and CI run what a running server runs. Change it in all three files together. Keep the `-pg16` suffix: a PostgreSQL major needs a dump and restore, not just a new image.
 - Pick LTS versions (Node.js even majors, .NET even majors, PowerShell LTS).
 
+## History
+
+Why each version moved: the old one reached, or was about to reach, its support end.
+
+| Date | Component | From | To | Reason |
+|---|---|---|---|---|
+| 2026-12 | .NET (Windows agent, screen helper, tray app) | 8 | 10 (LTS) | .NET 8 support ended 2026-11-10 (.NET 9 ended the same day) |
+| 2026-12 | PowerShell SDK (tray app) | 7.4 | 7.6 (LTS) | 7.4 support ended 2026-11-10; 7.6 runs on .NET 10 |
+| 2026-12 | Node.js (frontend image, CI) | 20 | 24 (LTS) | Node.js 20 support ended 2026-04-30 |
+| 2026-12 | Alpine (provisioning image) | 3.19 | 3.25 | 3.19 support ended 2025-11-01 |
+| 2026-12 | Python (CI) | 3.11 | 3.12 | CI now uses the version the backend image runs |
+| 2026-12 | TimescaleDB image | `latest-pg16` (floating) | `2.31.0-pg16` (pinned) | A fresh install and CI run the version a running server runs |
+| 2026-12 | pip (backend image) | 25.0.1 | current at build | Known vulnerabilities in the old pip |
+
+Add a row whenever a runtime moves.
+
 ## How to check
 
 Vulnerabilities in what is shipped:
