@@ -72,7 +72,7 @@ class QueryTests(unittest.TestCase):
         # read only for them (grouping every match of "CVE-2024" first read the whole prefix)
         ids, details = CVE_SUGGESTIONS_SQL.split("LATERAL")
         self.assertIn("SELECT DISTINCT cve_id", ids)
-        self.assertEqual(ids.count("LIMIT $2"), 3)  # each source, and the merged list
+        self.assertEqual(ids.count("LIMIT $2"), 4)  # each source (NVD/OSV, Windows, other Microsoft products), and the merged list
         self.assertIn('cve_id COLLATE "C" = ids.cve_id', details)
         self.assertNotIn("LIMIT", details)
 
