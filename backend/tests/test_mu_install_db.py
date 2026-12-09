@@ -2,7 +2,7 @@
 CREATE DATABASE):
 
 - POST /jobs takes a patch_install with `source: "microsoft_update"` only for update IDs of the node's latest
-  stored comparison (400 for anything else), on one Windows node whose agent can do it (0.9.69 or later);
+  stored comparison (400 for anything else), on one Windows node whose agent reports it can (`mu_install`);
   the payload gets the IDs as stored, `include_drivers` for a picked driver, `ignore_access_policy` when the
   comparison was made with "Ignore the Windows Update policy" - never from the request.
 - The job's description and the audit log say "installed from Microsoft Update (not approved in WSUS)"; the
@@ -19,6 +19,7 @@ from unittest import mock
 import asyncpg
 from fastapi import HTTPException
 
+import agent_capabilities
 import job_failures
 import job_results
 import msrc
@@ -43,13 +44,26 @@ DRIVER = {"kb_id": "UPDATE-dddd3333", "title": "Intel - Display - 32.0.101.7092"
 IDS = {EXCHANGE["kb_id"]: EXCHANGE["update_id"], MONTHLY["kb_id"]: MONTHLY["update_id"]}
 
 
-class AgentVersion(unittest.TestCase):
-    def test_agent_can_install(self):
-        for version, ok in (("0.9.69", True), ("0.9.70", True), ("0.10.0", True), ("1.0.0", True), ("0.9.69-beta", True),
-                            ("0.9.68", False), ("0.9.67", False), ("0.8.99", False), (None, False), ("", False),
-                            ("dev", False), ("0.9.69-linux", False)):
-            self.assertEqual(update_comparison.agent_can_install(version), ok, version)
-        self.assertEqual(update_comparison.MU_INSTALL_AGENT, "0.9.69")
+# what an agent with "Install from Microsoft Update" and both lists in one job reports (agent_capabilities.py)
+CAPS = ["combined_install", "mu_install"]
+
+
+class AgentCapabilities(unittest.TestCase):
+    def test_the_gate_is_the_reported_list_not_the_version(self):
+        self.assertEqual((agent_capabilities.MU_INSTALL, agent_capabilities.COMBINED_INSTALL), ("mu_install", "combined_install"))
+        for caps, ok in ((CAPS, True), (["mu_install"], True), (("mu_install",), True), (["combined_install"], False),
+                         ([], False), (None, False), ("mu_install", False), ({"mu_install": True}, False)):
+            self.assertEqual(agent_capabilities.has(caps, agent_capabilities.MU_INSTALL), ok, caps)
+        self.assertFalse(hasattr(update_comparison, "MU_INSTALL_AGENT"))  # no version number decides
+
+    def test_normalize(self):
+        self.assertEqual(agent_capabilities.normalize([" MU_install", "combined_install", "mu_install", 7, None, "",
+                                                       "no spaces", "x" * 65, "1st", "a-b"]),
+                         ["combined_install", "mu_install"])
+        self.assertEqual(agent_capabilities.normalize([]), [])
+        for value in (None, "mu_install", {"mu_install": True}, 1):
+            self.assertIsNone(agent_capabilities.normalize(value), value)
+        self.assertEqual(len(agent_capabilities.normalize([f"c{i}" for i in range(200)])), agent_capabilities.MAX_NAMES)
         self.assertEqual(update_comparison.INSTALLED_FROM, "installed from Microsoft Update (not approved in WSUS)")
 
 
@@ -72,9 +86,10 @@ class InstallFromMicrosoftUpdateDb(unittest.IsolatedAsyncioTestCase):
         for p in self.patches:
             p.start()
         async with self.pool.acquire() as conn:
-            self.wsus = str(await self.node(conn, "srv-mx", "Microsoft Windows Server 2025 Standard", "0.9.69"))
-            self.old = str(await self.node(conn, "srv-old", "Microsoft Windows Server 2025 Standard", "0.9.67"))
-            self.other = str(await self.node(conn, "srv-two", "Microsoft Windows Server 2025 Standard", "0.9.69"))
+            # a release number lower than the old build's: the reported list decides, not the version
+            self.wsus = str(await self.node(conn, "srv-mx", "Microsoft Windows Server 2025 Standard", "0.9.10", CAPS))
+            self.old = str(await self.node(conn, "srv-old", "Microsoft Windows Server 2025 Standard", "0.9.72"))
+            self.other = str(await self.node(conn, "srv-two", "Microsoft Windows Server 2025 Standard", "0.9.10", CAPS))
             self.linux = str(await self.node(conn, "lnx-c", "Ubuntu 26.04 LTS", "0.5.54-linux"))
             self.group = str(await conn.fetchval("INSERT INTO groups (name) VALUES ('pilot') RETURNING id"))
         for node in (self.wsus, self.old):
@@ -88,9 +103,9 @@ class InstallFromMicrosoftUpdateDb(unittest.IsolatedAsyncioTestCase):
         await self.admin.execute(f'DROP DATABASE "{self.name}" WITH (FORCE)')
         await self.admin.close()
 
-    async def node(self, conn, host, os_name, agent):
-        return await conn.fetchval("INSERT INTO nodes (node_id, hostname, os_name, agent_version) VALUES ($1, $1, $2, $3) RETURNING id",
-                                   host, os_name, agent)
+    async def node(self, conn, host, os_name, agent, caps=None):
+        return await conn.fetchval("""INSERT INTO nodes (node_id, hostname, os_name, agent_version, agent_capabilities)
+                                      VALUES ($1, $1, $2, $3, $4) RETURNING id""", host, os_name, agent, caps)
 
     async def report(self, node, patches_, comparison=None, policy=None, **scan):
         data = {"node_id": node, "scan": {"status": "succeeded", "source": "wsus", "server": WSUS, **scan,
@@ -174,12 +189,14 @@ class InstallFromMicrosoftUpdateDb(unittest.IsolatedAsyncioTestCase):
 
     async def test_old_agents_are_refused(self):
         comparison = (await patches.get_available_updates(self.old))["comparison"]
-        self.assertEqual(comparison["install"], {"supported": False, "required_agent": "0.9.69",
-                                                 "combined": False, "combined_agent": "0.9.71"})
-        self.assertEqual((await patches.get_available_updates(self.wsus))["comparison"]["install"]["supported"], True)
+        # a build without the list (0.9.72 here) is old, whatever its number
+        self.assertEqual(comparison["install"], {"supported": False, "combined": False})
+        self.assertEqual((await patches.get_available_updates(self.wsus))["comparison"]["install"],
+                         {"supported": True, "combined": True})
         code, detail = await self.refused(self.install(list(IDS), IDS, node=self.old))
         self.assertEqual(code, 400)
-        self.assertIn("needs agent 0.9.69 or later (this node runs 0.9.67)", detail)
+        self.assertIn("Installing from Microsoft Update needs a newer agent: this node's agent (0.9.72) does not report "
+                      "mu_install", detail)
 
     async def test_same_permission_as_installing(self):
         self.assertEqual((await self.refused(self.install(list(IDS), IDS, user=SEARCHER)))[0], 403)

@@ -49,9 +49,11 @@ DRIVER = {"kb_id": f"UPDATE-{HEX}4", "title": "Intel - Display - 32.0.101.7092",
           "update_id": f"{HEX}4-0000-4000-8000-000000000001", "driver": {"class": "Display", "model": "Intel Graphics"}}
 
 
-def add_node(os_name="Microsoft Windows 11 Pro", build="26200.150", prefix="beyond", agent=None):
-    hostname = f"{prefix}-{uuid.uuid4().hex[:8]}"
-    os_info = {"name": os_name, "version": "10.0", "build": build, **({"agentVersion": agent} if agent else {})}
+def add_node(os_name="Microsoft Windows 11 Pro", build="26200.150", prefix="beyond", agent=None, caps=None, hostname=None):
+    """A node as its agent's system report creates it; `caps`: the agent's agentCapabilities (none: an older agent)."""
+    hostname = hostname or f"{prefix}-{uuid.uuid4().hex[:8]}"
+    os_info = {"name": os_name, "version": "10.0", "build": build, **({"agentVersion": agent} if agent else {}),
+               **({"agentCapabilities": caps} if caps is not None else {})}
     r = requests.post(f"{API}/inventory/system", headers=HEADERS, timeout=30,
                       json={"hostname": hostname, "nodeId": hostname, "os": os_info})
     assert r.status_code == 200, r.text
@@ -405,8 +407,9 @@ def test_current_msrc_month(msrc):
 
 # --- "Install from Microsoft Update" --------------------------------------------------------------------
 
-MU_AGENT = "0.9.69"
-BOTH_AGENT = "0.9.71"  # updates ticked in both lists in one job
+# The agent reports what it can (agentCapabilities, next to agentVersion); its version number does not decide
+MU_AGENT, MU_CAPS = "0.9.69", ["mu_install"]
+BOTH_AGENT, BOTH_CAPS = "0.9.10", ["mu_install", "combined_install"]  # updates ticked in both lists in one job
 
 
 def mu_install(uid, kbs, ids, **extra):
@@ -437,7 +440,7 @@ def agent_payload(hostname, job_id):
 @pytest.fixture
 def mu_node():
     assert API_KEY, "INVENTORY_API_KEY must be set"
-    hostname = add_node("Microsoft Windows Server 2025 Standard", "26100.100", prefix="muinst", agent=MU_AGENT)
+    hostname = add_node("Microsoft Windows Server 2025 Standard", "26100.100", prefix="muinst", agent=MU_AGENT, caps=MU_CAPS)
     report(hostname, [CU_NOV], {"status": "succeeded", "updates": [CU_DEC, NET, DRIVER]}, drivers_this_time=True)
     return hostname
 
@@ -445,7 +448,7 @@ def mu_node():
 def test_install_from_microsoft_update_accepts_ids_of_the_comparison(mu_node):
     uid = node_uuid(mu_node)
     comparison = available(mu_node)["comparison"]
-    assert comparison["install"] == {"supported": True, "required_agent": MU_AGENT, "combined": False, "combined_agent": BOTH_AGENT}
+    assert comparison["install"] == {"supported": True, "combined": False}
     assert comparison["policy_overridden"] is False
     r = mu_install(uid, [CU_DEC["kb_id"], NET["kb_id"]],
                    {CU_DEC["kb_id"]: CU_DEC["update_id"].upper(), NET["kb_id"]: NET["update_id"]}, search_first=True)
@@ -487,7 +490,7 @@ def test_install_from_microsoft_update_refuses_foreign_ids(mu_node):
     r = mu_install(uid, [CU_DEC["kb_id"]], {CU_DEC["kb_id"]: foreign})
     assert "Not in this node's latest Microsoft Update search" in r.text
     # another node's comparison does not count; one node only; no other source
-    other = add_node("Microsoft Windows Server 2025 Standard", "26100.100", prefix="muinst", agent=MU_AGENT)
+    other = add_node("Microsoft Windows Server 2025 Standard", "26100.100", prefix="muinst", agent=MU_AGENT, caps=MU_CAPS)
     report(other, [CU_NOV])
     assert mu_install(node_uuid(other), [CU_DEC["kb_id"]], {CU_DEC["kb_id"]: CU_DEC["update_id"]}).status_code == 400
     assert mu_install(uid, [CU_DEC["kb_id"]], {CU_DEC["kb_id"]: CU_DEC["update_id"]}, target_type="all", target_id=None).status_code == 400
@@ -496,12 +499,12 @@ def test_install_from_microsoft_update_refuses_foreign_ids(mu_node):
 
 
 def test_install_from_microsoft_update_needs_a_new_agent():
-    old = add_node("Microsoft Windows Server 2025 Standard", "26100.100", prefix="muinst", agent="0.9.67")
+    # a build that reports no list - whatever its number (0.9.72: higher than the ones above)
+    old = add_node("Microsoft Windows Server 2025 Standard", "26100.100", prefix="muinst", agent="0.9.72")
     report(old, [CU_NOV], {"status": "succeeded", "updates": [CU_DEC]})
-    assert available(old)["comparison"]["install"] == {"supported": False, "required_agent": MU_AGENT, "combined": False,
-                                                       "combined_agent": BOTH_AGENT}
+    assert available(old)["comparison"]["install"] == {"supported": False, "combined": False}
     r = mu_install(node_uuid(old), [CU_DEC["kb_id"]], {CU_DEC["kb_id"]: CU_DEC["update_id"]})
-    assert r.status_code == 400 and f"needs agent {MU_AGENT} or later" in r.text
+    assert r.status_code == 400 and "needs a newer agent: this node's agent (0.9.72) does not report mu_install" in r.text
     # without a known version neither
     unknown = add_node("Microsoft Windows Server 2025 Standard", "26100.100", prefix="muinst")
     report(unknown, [CU_NOV], {"status": "succeeded", "updates": [CU_DEC]})
@@ -510,7 +513,7 @@ def test_install_from_microsoft_update_needs_a_new_agent():
 
 
 def test_install_from_microsoft_update_passes_search_anyway_on():
-    hostname = add_node("Microsoft Windows 11 Pro", "26200.150", prefix="muinst", agent=MU_AGENT)
+    hostname = add_node("Microsoft Windows 11 Pro", "26200.150", prefix="muinst", agent=MU_AGENT, caps=MU_CAPS)
     overridden = {"drivers_excluded": False, "drivers_excluded_by": [], "online_blocked": False, "blocked": False,
                   "policy_overridden": True}
     report(hostname, [CU_NOV], {"status": "succeeded", "updates": [CU_DEC]}, policy=overridden)
@@ -566,7 +569,7 @@ def both_install(uid, wsus_kbs, mu_kbs, mu_ids, **extra):
 @pytest.fixture
 def both_node():
     assert API_KEY, "INVENTORY_API_KEY must be set"
-    hostname = add_node("Microsoft Windows Server 2025 Standard", "26100.100", prefix="muboth", agent=BOTH_AGENT)
+    hostname = add_node("Microsoft Windows Server 2025 Standard", "26100.100", prefix="muboth", agent=BOTH_AGENT, caps=BOTH_CAPS)
     report(hostname, [CU_NOV], {"status": "succeeded", "updates": [CU_DEC, NET]})
     return hostname
 
@@ -622,10 +625,34 @@ def test_both_lists_refuse_a_foreign_microsoft_update_id(both_node):
 
 
 def test_both_lists_need_a_new_agent():
-    older = add_node("Microsoft Windows Server 2025 Standard", "26100.100", prefix="muboth", agent="0.9.70")
+    older = add_node("Microsoft Windows Server 2025 Standard", "26100.100", prefix="muboth", agent="0.9.71", caps=MU_CAPS)
     report(older, [CU_NOV], {"status": "succeeded", "updates": [CU_DEC]})
-    install = available(older)["comparison"]["install"]
-    assert (install["supported"], install["combined"], install["combined_agent"]) == (True, False, BOTH_AGENT)
+    assert available(older)["comparison"]["install"] == {"supported": True, "combined": False}
     r = both_install(node_uuid(older), [CU_NOV["kb_id"]], [CU_DEC["kb_id"]], {CU_DEC["kb_id"]: CU_DEC["update_id"]})
     assert r.status_code == 400
-    assert "Installing from WSUS and Microsoft Update in one job needs agent 0.9.71 or later (this node runs 0.9.70)" in r.text
+    assert ("Installing from WSUS and Microsoft Update in one job needs a newer agent: this node's agent (0.9.71) "
+            "does not report combined_install") in r.text
+
+
+def test_the_agent_report_decides_not_the_version():
+    """The list comes with the system report: 0.9.72 without it is refused, the same node is accepted once its agent
+    reports the list (at any number), and refused again when a report without the list follows (an older agent)."""
+    wsus = ("Microsoft Windows Server 2025 Standard", "26100.100")
+    hostname = add_node(*wsus, prefix="mucaps", agent="0.9.72")
+    report(hostname, [CU_NOV], {"status": "succeeded", "updates": [CU_DEC]})
+    uid = node_uuid(hostname)
+    job = (uid, [CU_NOV["kb_id"]], [CU_DEC["kb_id"]], {CU_DEC["kb_id"]: CU_DEC["update_id"]})
+    assert available(hostname)["comparison"]["install"] == {"supported": False, "combined": False}
+    assert both_install(*job).status_code == 400
+    add_node(*wsus, hostname=hostname, agent="0.9.73", caps=["Combined_Install", "mu_install", "not a name", 7])
+    assert available(hostname)["comparison"]["install"] == {"supported": True, "combined": True}
+    r = both_install(*job)
+    assert r.status_code in (200, 201), r.text
+    requests.delete(f"{API}/jobs/{r.json()['id']}", headers=HEADERS, timeout=10)
+    # an upstream release number below this server's builds, with the list: accepted
+    add_node(*wsus, hostname=hostname, agent="0.9.10", caps=BOTH_CAPS)
+    assert available(hostname)["comparison"]["install"]["combined"] is True
+    # a report without the list (the node went back to an older agent): refused again
+    add_node(*wsus, hostname=hostname, agent="0.9.72")
+    assert available(hostname)["comparison"]["install"] == {"supported": False, "combined": False}
+    assert both_install(*job).status_code == 400

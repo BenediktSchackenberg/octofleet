@@ -3,8 +3,8 @@ TimescaleDB (TEST_DATABASE_URL must permit CREATE DATABASE):
 
 - POST /jobs takes a patch_install with the WSUS updates as always (`kb_ids`, `update_ids`) plus a
   `microsoft_update` part (`{kb_ids, update_ids}`), checked as an installation from Microsoft Update alone: one
-  Windows node, every pair in the node's latest comparison (400 otherwise), and agent 0.9.71 or later (older ones
-  ignore the part) - refused with the version in the text.
+  Windows node, every pair in the node's latest comparison (400 otherwise), and an agent that reports
+  `combined_install` (older ones ignore the part; their version number does not decide) - refused otherwise.
 - The job's description names the source per update; the audit has both lists; the node's update history gives
   `source` microsoft_update only for the part's updates; installed ones leave the block.
 - An agent that ignored the part (a build without it): its updates are recorded as not installed.
@@ -20,6 +20,7 @@ from unittest import mock
 import asyncpg
 from fastapi import HTTPException
 
+import agent_capabilities
 import job_failures
 import job_results
 import msrc
@@ -43,12 +44,15 @@ MU_IDS = {EXCHANGE["kb_id"]: EXCHANGE["update_id"], DEFENDER["kb_id"]: DEFENDER[
 WSUS_IDS = {NOV["kb_id"]: NOV["update_id"], DOTNET["kb_id"]: DOTNET["update_id"]}
 
 
-class CombinedAgentVersion(unittest.TestCase):
+# what an agent with both lists in one job reports (agent_capabilities.py)
+CAPS = ["combined_install", "mu_install"]
+
+
+class CombinedAgentCapability(unittest.TestCase):
     def test_combined_gate(self):
-        self.assertEqual(update_comparison.COMBINED_INSTALL_AGENT, "0.9.71")
-        for version, ok in (("0.9.71", True), ("0.9.80", True), ("1.0.0", True), ("0.9.70", False), ("0.9.69", False),
-                            (None, False), ("0.9.71-linux", False)):
-            self.assertEqual(update_comparison.agent_can_install(version, update_comparison.COMBINED_INSTALL_AGENT), ok, version)
+        for caps, ok in ((CAPS, True), (["combined_install"], True), (["mu_install"], False), ([], False), (None, False)):
+            self.assertEqual(agent_capabilities.has(caps, agent_capabilities.COMBINED_INSTALL), ok, caps)
+        self.assertFalse(hasattr(update_comparison, "COMBINED_INSTALL_AGENT"))  # no version number decides
 
     def test_microsoft_update_kbs(self):
         self.assertEqual(update_comparison.microsoft_update_kbs({"source": "microsoft_update", "kb_ids": ["KB1"]}), ["KB1"])
@@ -76,9 +80,13 @@ class CombinedInstallDb(unittest.IsolatedAsyncioTestCase):
         for p in self.patches:
             p.start()
         async with self.pool.acquire() as conn:
-            self.node = str(await self.add_node(conn, "mx-demo-01", "0.9.71"))
-            self.older = str(await self.add_node(conn, "mx-demo-02", "0.9.70"))
-        for node in (self.node, self.older):
+            # a lower release number than the builds below: the reported list decides
+            self.node = str(await self.add_node(conn, "mx-demo-01", "0.9.10", CAPS))
+            # an agent that installs from Microsoft Update alone but not both lists in one job
+            self.older = str(await self.add_node(conn, "mx-demo-02", "0.9.71", ["mu_install"]))
+            # a build that reports nothing (0.9.72: round 6 missing although the number is higher)
+            self.none = str(await self.add_node(conn, "mx-demo-03", "0.9.72"))
+        for node in (self.node, self.older, self.none):
             await self.report(node, [NOV, DOTNET], {"status": "succeeded", "updates": [NOV, DOTNET, EXCHANGE, DEFENDER]})
 
     async def asyncTearDown(self):
@@ -88,10 +96,10 @@ class CombinedInstallDb(unittest.IsolatedAsyncioTestCase):
         await self.admin.execute(f'DROP DATABASE "{self.name}" WITH (FORCE)')
         await self.admin.close()
 
-    async def add_node(self, conn, host, agent):
+    async def add_node(self, conn, host, agent, caps=None):
         return await conn.fetchval(
-            "INSERT INTO nodes (node_id, hostname, os_name, agent_version) VALUES ($1, $1, 'Microsoft Windows Server 2025 Standard', $2) RETURNING id",
-            host, agent)
+            """INSERT INTO nodes (node_id, hostname, os_name, agent_version, agent_capabilities)
+               VALUES ($1, $1, 'Microsoft Windows Server 2025 Standard', $2, $3) RETURNING id""", host, agent, caps)
 
     async def report(self, node, patches_, comparison):
         return await patches.import_patches({"node_id": node, "scan": {"status": "succeeded", "source": "wsus", "server": WSUS},
@@ -154,18 +162,38 @@ class CombinedInstallDb(unittest.IsolatedAsyncioTestCase):
         async with self.pool.acquire() as conn:
             self.assertEqual(await conn.fetchval("SELECT count(*) FROM jobs"), 0)
 
-    async def test_an_old_agent_is_refused_with_the_version(self):
+    async def test_an_agent_without_the_capability_is_refused(self):
         install = (await patches.get_available_updates(self.older))["comparison"]["install"]
-        self.assertEqual(install, {"supported": True, "required_agent": "0.9.69", "combined": False, "combined_agent": "0.9.71"})
+        self.assertEqual(install, {"supported": True, "combined": False})
         code, detail = await self.refused(self.install([NOV["kb_id"]], list(MU_IDS), node=self.older))
         self.assertEqual(code, 400)
-        self.assertIn("Installing from WSUS and Microsoft Update in one job needs agent 0.9.71 or later (this node runs 0.9.70)", detail)
+        self.assertIn("Installing from WSUS and Microsoft Update in one job needs a newer agent: this node's agent "
+                      "(0.9.71) does not report combined_install", detail)
         # the Microsoft Update updates alone still go (round 3)
         out = await jobs_router.create_job({
             "name": "x", "targetType": "device", "targetId": self.older, "commandType": "patch_install",
             "commandData": {"source": "microsoft_update", "kb_ids": list(MU_IDS), "update_ids": MU_IDS, "approveForNode": True}},
             db=self.pool, _user=DEPLOYER)
         self.assertEqual(out["status"], "created")
+
+    async def test_a_build_without_the_list_is_refused_whatever_its_number(self):
+        # 0.9.72 (no list) is refused for both, also for Microsoft Update alone; the node on 0.9.10 with the list
+        # takes the same job - a version gate (">= 0.9.71") would have done the opposite
+        self.assertEqual((await patches.get_available_updates(self.none))["comparison"]["install"],
+                         {"supported": False, "combined": False})
+        code, detail = await self.refused(self.install([NOV["kb_id"]], list(MU_IDS), node=self.none))
+        self.assertEqual(code, 400)
+        self.assertIn("needs a newer agent: this node's agent (0.9.72) does not report combined_install", detail)
+        code, _ = await self.refused(jobs_router.create_job({
+            "name": "x", "targetType": "device", "targetId": self.none, "commandType": "patch_install",
+            "commandData": {"source": "microsoft_update", "kb_ids": list(MU_IDS), "update_ids": MU_IDS, "approveForNode": True}},
+            db=self.pool, _user=DEPLOYER))
+        self.assertEqual(code, 400)
+        async with self.pool.acquire() as conn:
+            self.assertEqual(await conn.fetchval("SELECT count(*) FROM jobs"), 0)
+        self.assertEqual((await patches.get_available_updates(self.node))["comparison"]["install"],
+                         {"supported": True, "combined": True})
+        self.assertEqual((await self.install([NOV["kb_id"]], list(MU_IDS)))["status"], "created")
 
     async def test_approval_covers_both_parts(self):
         code, _ = await self.refused(jobs_router.create_job({
