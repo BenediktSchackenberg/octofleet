@@ -114,8 +114,8 @@ test('admin agents: release section with the mirror status and "Check now"', asy
   await page.goto('/admin/agents', { waitUntil: 'domcontentloaded' });
   const section = page.getByTestId('agent-releases');
   await expect(section).toContainText('Agent releases on this server');
-  await expect(section).toContainText('Off - this server does not download agent releases');
-  await expect(section.getByRole('button', { name: 'Check now' })).toHaveCount(0);
+  await expect(section).toContainText('Turned off by the server configuration (AGENT_RELEASE_MIRROR=off)');
+  await expect(section.getByRole('button', { name: 'Check now' })).toBeDisabled();
 
   // a failing mirror: the error, and GitHub's newer release against what is served
   await page.route('**/api/v1/admin/agent-releases', (route) => route.fulfill({ json: MIRROR_FAILING }));

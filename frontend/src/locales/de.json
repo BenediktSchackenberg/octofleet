@@ -6660,7 +6660,26 @@
     "notStarted": {
       "running": "Eine Prüfung läuft.",
       "rate_limited": "GitHubs Abfragelimit: später erneut versuchen.",
-      "off": "Der Spiegel ist aus."
-    }
+      "off": "Von der Serverkonfiguration ausgeschaltet (AGENT_RELEASE_MIRROR=off).",
+      "disabled": "Der Spiegel ist aus - zum Prüfen einschalten."
+    },
+    "mirrorSetting": "Release-Spiegel",
+    "switchLabel": "Neue Agent-Versionen von GitHub herunterladen",
+    "on": "An",
+    "off": "Aus",
+    "interval": "Prüfen",
+    "every": {
+      "1": "stündlich",
+      "6": "alle 6 Stunden",
+      "24": "täglich",
+      "168": "wöchentlich"
+    },
+    "envOff": "Von der Serverkonfiguration ausgeschaltet (AGENT_RELEASE_MIRROR=off)",
+    "offServing": "Aus - liefert die bereits heruntergeladenen Pakete aus ({versions})",
+    "unreachable": "GitHub nicht erreichbar seit {since} ({count} fehlgeschlagene Prüfungen), nächster Versuch {next}",
+    "unreachableOne": "GitHub nicht erreichbar seit {since} (1 fehlgeschlagene Prüfung), nächster Versuch {next}",
+    "nextCheck": "nächste Prüfung {time}",
+    "saved": "Einstellung des Release-Spiegels gespeichert",
+    "saveFailed": "Die Einstellung des Release-Spiegels wurde nicht gespeichert"
   }
 }

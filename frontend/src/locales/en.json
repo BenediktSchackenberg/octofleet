@@ -6660,7 +6660,26 @@
     "notStarted": {
       "running": "A check is running.",
       "rate_limited": "GitHub's rate limit: try again later.",
-      "off": "The mirror is off."
-    }
+      "off": "Turned off by the server configuration (AGENT_RELEASE_MIRROR=off).",
+      "disabled": "The mirror is off - turn it on to check GitHub."
+    },
+    "mirrorSetting": "Release mirror",
+    "switchLabel": "Download new agent releases from GitHub",
+    "on": "On",
+    "off": "Off",
+    "interval": "Check",
+    "every": {
+      "1": "every hour",
+      "6": "every 6 hours",
+      "24": "daily",
+      "168": "weekly"
+    },
+    "envOff": "Turned off by the server configuration (AGENT_RELEASE_MIRROR=off)",
+    "offServing": "Off - serving the packages already downloaded ({versions})",
+    "unreachable": "GitHub not reachable since {since} ({count} failed checks), next try {next}",
+    "unreachableOne": "GitHub not reachable since {since} (1 failed check), next try {next}",
+    "nextCheck": "next check {time}",
+    "saved": "Release mirror setting saved",
+    "saveFailed": "The release mirror setting was not saved"
   }
 }

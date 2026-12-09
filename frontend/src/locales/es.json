@@ -6660,7 +6660,26 @@
     "notStarted": {
       "running": "Hay una comprobación en curso.",
       "rate_limited": "Límite de solicitudes de GitHub: inténtelo más tarde.",
-      "off": "La réplica está desactivada."
-    }
+      "off": "Desactivada por la configuración del servidor (AGENT_RELEASE_MIRROR=off).",
+      "disabled": "La réplica está desactivada - actívela para comprobar GitHub."
+    },
+    "mirrorSetting": "Réplica de versiones",
+    "switchLabel": "Descargar nuevas versiones del agente desde GitHub",
+    "on": "Activada",
+    "off": "Desactivada",
+    "interval": "Comprobar",
+    "every": {
+      "1": "cada hora",
+      "6": "cada 6 horas",
+      "24": "a diario",
+      "168": "semanalmente"
+    },
+    "envOff": "Desactivada por la configuración del servidor (AGENT_RELEASE_MIRROR=off)",
+    "offServing": "Desactivada - sirve los paquetes ya descargados ({versions})",
+    "unreachable": "GitHub no accesible desde {since} ({count} comprobaciones fallidas), próximo intento {next}",
+    "unreachableOne": "GitHub no accesible desde {since} (1 comprobación fallida), próximo intento {next}",
+    "nextCheck": "próxima comprobación {time}",
+    "saved": "Ajuste de la réplica guardado",
+    "saveFailed": "El ajuste de la réplica no se guardó"
   }
 }
