@@ -9,5 +9,9 @@
   <ItemGroup>
     <!-- The client's update policies -> the criteria and server selection of the agent's searches -->
     <Compile Include="../../src/OctofleetAgent.Service/UpdateSearchPolicy.cs" Link="UpdateSearchPolicy.cs" />
+    <!-- The comparison search against Microsoft Update (COM objects as dynamic: plain .NET fakes here) and the
+         reading of its updates -->
+    <Compile Include="../../src/OctofleetAgent.Service/MicrosoftUpdateComparison.cs" Link="MicrosoftUpdateComparison.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/WindowsUpdateItems.cs" Link="WindowsUpdateItems.cs" />
   </ItemGroup>
 </Project>

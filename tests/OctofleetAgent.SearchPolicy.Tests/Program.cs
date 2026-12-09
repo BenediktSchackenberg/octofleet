@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using OctofleetAgent.Service;
 
 // The client's update policies decide the agent's own Windows Update searches (UpdateSearchPolicy).
@@ -121,6 +122,85 @@ var broken = UpdateSearchPolicy.Decide(UpdateSearchPolicyValues.Read((_, _) => t
 Assert(broken.Criteria == UpdateSearchPolicy.AllUpdates && !broken.Blocked, "unreadable registry: as without policy");
 Assert(!Plan((Wu, "ExcludeWUDriversInQualityUpdate", new byte[] { 1 })).DriversExcluded, "a binary value is not a number");
 
+// --- "Also search Microsoft Update (ignores WSUS)": the comparison search (MicrosoftUpdateComparison) ---
+// The search runs only when asked: the policy decision alone never plans it, and a node that is no WSUS
+// client or whose policy keeps it off Microsoft Update is refused before anything is searched
+Assert(MicrosoftUpdateComparison.NotAllowed(Plan(wsus)) == null, "compare: allowed on a WSUS node without blocking policies");
+Assert(MicrosoftUpdateComparison.NotAllowed(Plan())?.Reason == "not_wsus", "compare: not on a node without WSUS (its normal search asks Microsoft already)");
+var blockedAccess = MicrosoftUpdateComparison.NotAllowed(Plan(With((Wu, "DisableWindowsUpdateAccess", 1))));
+Assert(blockedAccess?.Reason == "blocked_by_policy" && blockedAccess.Error!.Contains("Turn off access to all Windows Update features"), "compare: DisableWindowsUpdateAccess refuses it with the policy's name");
+var blockedInternet = MicrosoftUpdateComparison.NotAllowed(Plan(With((Wu, "DoNotConnectToWindowsUpdateInternetLocations", 1))));
+Assert(blockedInternet?.Reason == "blocked_by_policy" && blockedInternet.Error!.Contains("Do not connect to any Windows Update Internet locations"), "compare: DoNotConnectToWindowsUpdateInternetLocations refuses it");
+Assert(MicrosoftUpdateComparison.NotAllowed(Plan(With((Wu, "DoNotConnectToWindowsUpdateInternetLocations", 0)))) == null, "compare: the policy set to 0 does not");
+Assert(Plan(wsus).ServerSelection == UpdateSearchPolicy.SsDefault, "compare: the normal search's selection is unchanged");
+
+// It uses ssOthers + the Microsoft Update service ID with the normal search's criteria
+var registered = new FakeServiceManager(MicrosoftUpdateComparison.MicrosoftUpdateServiceId.ToUpperInvariant());
+var session = new FakeSession(new FakeSearchResult(2, new FakeMuUpdate("2026-12 Cumulative Update for Windows 11 Version 25H2 for x64-based Systems (KB5135566)", "aaaa1111-0000-4000-8000-000000000001", new DateTime(2026, 12, 8)),
+    new FakeMuUpdate(".NET Framework 4.8.1 update (KB5135001)", "aaaa1111-0000-4000-8000-000000000002", null)));
+var found = MicrosoftUpdateComparison.Search(session, registered, Plan(wsus));
+Assert(session.Searcher.ServerSelection == 3 && session.Searcher.ServiceID == "7971f918-a847-4430-9279-4a52d1efe18d", "compare: ServerSelection ssOthers (3) with the Microsoft Update service ID");
+Assert(session.Searcher.Criteria == UpdateSearchPolicy.AllUpdates, "compare: the same criteria as the normal search (not installed, not hidden)");
+Assert(found.Status == "succeeded" && found.Reason == null && found.Patches.Count == 2, "compare: its updates are read");
+Assert(found.Patches[0].KbId == "KB5135566" && found.Patches[0].ReleaseDate == "2026-12-08" && found.Patches[1].ReleaseDate == null, "compare: KB and release date (LastDeploymentChangeTime) as the list shows them");
+Assert(!found.ServiceRegistered && registered.Added.Count == 0 && registered.Removed.Count == 0, "compare: a registered service (ID case-insensitive) is used as it is");
+
+// The driver setting is applied the same way: drivers excluded by a policy are excluded here too
+var driversOff = new FakeSession(new FakeSearchResult(2));
+MicrosoftUpdateComparison.Search(driversOff, registered, Plan(With((Wu, "ExcludeWUDriversInQualityUpdate", 1))));
+Assert(driversOff.Searcher.Criteria == UpdateSearchPolicy.SoftwareOnly, "compare: drivers excluded by policy -> software only, as the normal search");
+var driversThisTime = new FakeSession(new FakeSearchResult(2));
+MicrosoftUpdateComparison.Search(driversThisTime, registered, UpdateSearchPolicy.Decide(UpdateSearchPolicyValues.Read((k, n) =>
+    (k, n) switch { (Wu, "ExcludeWUDriversInQualityUpdate") => 1, (Wu, "WUServer") => "https://wsus.example.com:8531", (Au, "UseWUServer") => 1, _ => null }), includeDriversThisTime: true));
+Assert(driversThisTime.Searcher.Criteria == UpdateSearchPolicy.AllUpdates, "compare: 'Include drivers this time' includes them here too");
+
+// The service is registered when missing - for the API only, not with Automatic Updates - and removed again
+var missing = new FakeServiceManager("9482f4b4-e343-43b6-b170-9a65bc822c77");
+var withRegistration = MicrosoftUpdateComparison.Search(new FakeSession(new FakeSearchResult(2)), missing, Plan(wsus));
+Assert(missing.Added.SequenceEqual(new[] { ("7971f918-a847-4430-9279-4a52d1efe18d", 2) }), "compare: a missing service is registered (AddService2, asfAllowOnlineRegistration only - not with AU)");
+Assert(withRegistration.ServiceRegistered && withRegistration.Status == "succeeded", "compare: the outcome says it was registered");
+Assert(missing.Removed.SequenceEqual(new[] { "7971f918-a847-4430-9279-4a52d1efe18d" }), "compare: and removed again afterwards (the node stays as it was)");
+var denied = new FakeServiceManager() { AddError = new COMException("Access is denied.", unchecked((int)0x80070005)) };
+var deniedSession = new FakeSession(new FakeSearchResult(2));
+var refusedRegistration = MicrosoftUpdateComparison.Search(deniedSession, denied, Plan(wsus));
+Assert(refusedRegistration.Status == "failed" && refusedRegistration.Reason == "registration_failed" && refusedRegistration.Error!.Contains("0x80070005"), "compare: a denied registration fails with a reason");
+Assert(deniedSession.Searcher.Criteria == null && denied.Removed.Count == 0, "compare: then nothing is searched and nothing removed");
+var removedAfterFailure = new FakeServiceManager();
+MicrosoftUpdateComparison.Search(new FakeSession(new COMException("no route", unchecked((int)0x8024402C))), removedAfterFailure, Plan(wsus));
+Assert(removedAfterFailure.Removed.Count == 1, "compare: a service registered for a search that failed is removed too");
+
+// Its failure is reported with a plain reason (the normal result is reported apart and stays as it is)
+var offline = MicrosoftUpdateComparison.Search(new FakeSession(new COMException("The server name could not be resolved", unchecked((int)0x8024402C))), registered, Plan(wsus));
+Assert(offline.Status == "failed" && offline.Reason == "no_connection" && offline.Error == "0x8024402C: The server name could not be resolved" && offline.Patches.Count == 0, "compare: no internet -> failed, no_connection, the HRESULT kept");
+Assert(MicrosoftUpdateComparison.Search(new FakeSession(new COMException("proxy", unchecked((int)0x8024401B))), registered, Plan(wsus)).Reason == "proxy", "compare: proxy authentication -> proxy");
+Assert(MicrosoftUpdateComparison.Search(new FakeSession(new COMException("disabled", unchecked((int)0x8024002E))), registered, Plan(wsus)).Reason == "blocked_by_policy", "compare: WU_E_WU_DISABLED -> blocked_by_policy");
+Assert(MicrosoftUpdateComparison.Search(new FakeSession(new FakeSearchResult(4)), registered, Plan(wsus)) is { Status: "failed", Reason: "error" } r4 && r4.Error!.Contains("result code 4"), "compare: result code 4 -> failed");
+Assert(MicrosoftUpdateComparison.Search(new FakeSession(new FakeSearchResult(3)), registered, Plan(wsus)).Status == "partial", "compare: result code 3 -> partial");
+Assert(MicrosoftUpdateComparison.Search(new FakeSession(new FakeSearchResult(2)), null, Plan(wsus)).Reason == "registration_failed", "compare: without a service manager the missing service cannot be registered");
+
+// The job's time limit: what is left after the normal search, less the upload, at most 20 minutes
+Assert(MicrosoftUpdateComparison.Budget(TimeSpan.FromSeconds(2700), TimeSpan.FromSeconds(300)) == TimeSpan.FromMinutes(20), "budget: capped at 20 min");
+Assert(MicrosoftUpdateComparison.Budget(TimeSpan.FromSeconds(1500), TimeSpan.FromSeconds(1000)) == TimeSpan.FromSeconds(440), "budget: the rest of the job's limit less 60 s for the upload");
+Assert(MicrosoftUpdateComparison.Budget(TimeSpan.FromSeconds(1500), TimeSpan.FromSeconds(1400)) == TimeSpan.Zero, "budget: under a minute left -> none");
+Assert(MicrosoftUpdateComparison.Budget(null, TimeSpan.FromSeconds(400)) == TimeSpan.FromSeconds(1040), "budget: without a job timeout, the page's 1500 s");
+var notStarted = false;
+var noTime = MicrosoftUpdateComparison.RunWithTimeLimitAsync(() => { notStarted = true; return new ComparisonOutcome(); }, TimeSpan.Zero, CancellationToken.None).GetAwaiter().GetResult();
+Assert(!notStarted && noTime.Status == "failed" && noTime.Reason == "time_limit", "time limit: no time left -> not started, failed with time_limit");
+var release = new ManualResetEventSlim(false);
+var clock = System.Diagnostics.Stopwatch.StartNew();
+var hanging = MicrosoftUpdateComparison.RunWithTimeLimitAsync(() => { release.Wait(10_000); return new ComparisonOutcome { Status = "succeeded" }; },
+    TimeSpan.FromMilliseconds(300), CancellationToken.None).GetAwaiter().GetResult();
+Assert(hanging.Status == "failed" && hanging.Reason == "time_limit" && clock.Elapsed < TimeSpan.FromSeconds(5), "time limit: a search that hangs is reported failed at the limit, not waited for");
+release.Set();
+var quick = MicrosoftUpdateComparison.RunWithTimeLimitAsync(() => new ComparisonOutcome { Status = "succeeded" }, TimeSpan.FromSeconds(5), CancellationToken.None).GetAwaiter().GetResult();
+Assert(quick.Status == "succeeded" && quick.DurationSeconds < 5, "time limit: a search within it is kept, with its duration");
+var throwing = MicrosoftUpdateComparison.RunWithTimeLimitAsync(() => throw new COMException("timeout", unchecked((int)0x80072EE2)), TimeSpan.FromSeconds(5), CancellationToken.None).GetAwaiter().GetResult();
+Assert(throwing.Status == "failed" && throwing.Reason == "no_connection", "time limit: an exception becomes a failed outcome with its reason");
+
+// The report: a block apart from the list (an older server ignores it)
+var payload = System.Text.Json.JsonSerializer.Serialize(MicrosoftUpdateComparison.ToPayload(found));
+Assert(payload.Contains("\"status\":\"succeeded\"") && payload.Contains("\"kb_id\":\"KB5135566\"") && payload.Contains("\"release_date\":\"2026-12-08\""), "report: status and updates with KB and release date");
+
 Console.WriteLine(failures == 0 ? $"ALL {passes} PASSED" : $"{failures} FAILED, {passes} passed");
 return failures == 0 ? 0 : 1;
 
@@ -132,4 +212,66 @@ partial class Program
         if (condition) { passes++; Console.WriteLine($"PASS {what}"); }
         else { failures++; Console.WriteLine($"FAIL {what}"); }
     }
+}
+
+public sealed class FakeSearcher
+{
+    private readonly object _result;
+    public FakeSearcher(object result) { _result = result; }
+    public int ServerSelection { get; set; }
+    public string? ServiceID { get; set; }
+    public string? Criteria { get; private set; }
+    public object Search(string criteria)
+    {
+        Criteria = criteria;
+        if (_result is Exception ex) throw ex;
+        return _result;
+    }
+}
+
+public sealed class FakeSession
+{
+    public FakeSearcher Searcher { get; }
+    public FakeSession(object result) { Searcher = new FakeSearcher(result); }
+    public object CreateUpdateSearcher() => Searcher;
+}
+
+public sealed class FakeSearchResult
+{
+    public FakeSearchResult(int code, params object[] updates) { ResultCode = code; Updates = updates.ToList(); }
+    public int ResultCode { get; }
+    public List<object> Updates { get; }
+}
+
+public sealed class FakeMuIdentity { public string? UpdateID { get; set; } }
+
+public sealed class FakeMuUpdate
+{
+    public FakeMuUpdate(string title, string id, DateTime? published)
+    {
+        Title = title; Identity = new FakeMuIdentity { UpdateID = id };
+        if (published is DateTime d) LastDeploymentChangeTime = d;
+    }
+    public string Title { get; }
+    public FakeMuIdentity Identity { get; }
+    public object? LastDeploymentChangeTime { get; }
+    public string? MsrcSeverity => "Critical";
+}
+
+public sealed class FakeService { public string ServiceID { get; set; } = ""; }
+
+public sealed class FakeServiceManager
+{
+    public FakeServiceManager(params string[] services) { Services = services.Select(id => new FakeService { ServiceID = id }).ToList(); }
+    public List<FakeService> Services { get; }
+    public Exception? AddError { get; set; }
+    public List<(string, int)> Added { get; } = new();
+    public List<string> Removed { get; } = new();
+    public object AddService2(string id, int flags, string cab)
+    {
+        if (AddError != null) throw AddError;
+        Added.Add((id, flags));
+        return new FakeService { ServiceID = id };
+    }
+    public void RemoveService(string id) => Removed.Add(id);
 }

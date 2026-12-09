@@ -50,7 +50,12 @@ public class PatchScanner : BackgroundService
     /// <param name="includeDrivers">"Include drivers this time": this one search lists drivers although a
     /// driver policy or the server's setting excludes them (UpdateSearchPolicy; never past a blocked online
     /// access)</param>
-    public async Task RunOnDemandScanAsync(CancellationToken ct, bool includeDrivers = false)
+    /// <param name="compareMicrosoftUpdate">"Also search Microsoft Update (ignores WSUS)": after the normal
+    /// search, a comparison search against Microsoft Update (MicrosoftUpdateComparison), reported apart</param>
+    /// <param name="jobLimit">The job's time limit (its payload's timeout): the comparison gets what is left</param>
+    /// <returns>A line about the comparison for the job's output, null without one</returns>
+    public async Task<string?> RunOnDemandScanAsync(CancellationToken ct, bool includeDrivers = false,
+        bool compareMicrosoftUpdate = false, TimeSpan? jobLimit = null)
     {
         var config = ServiceConfig.Load();
         var baseUrl = config.InventoryApiUrl?.TrimEnd('/');
@@ -59,13 +64,66 @@ public class PatchScanner : BackgroundService
         if (string.IsNullOrEmpty(baseUrl))
             throw new InvalidOperationException("InventoryApiUrl not configured");
 
-        _logger.LogInformation("On-demand patch scan starting for {NodeId}{Drivers}...", nodeId, includeDrivers ? " (drivers included this time)" : "");
+        _logger.LogInformation("On-demand patch scan starting for {NodeId}{Drivers}{Compare}...", nodeId,
+            includeDrivers ? " (drivers included this time)" : "", compareMicrosoftUpdate ? " (with a Microsoft Update comparison)" : "");
+        var started = System.Diagnostics.Stopwatch.StartNew();
         var outcome = await ScanWithTimeLimitAsync(ct, includeDrivers);
+        // the comparison only after a normal search that worked: "not offered by WSUS" needs WSUS's list
+        if (compareMicrosoftUpdate && outcome.Status != "failed")
+            outcome.Comparison = await CompareWithMicrosoftUpdateAsync(outcome, MicrosoftUpdateComparison.Budget(jobLimit, started.Elapsed), ct);
         await ReportScanResultsAsync(baseUrl, nodeId, outcome, ct, Array.Empty<TimeSpan>());
 
         // A failed search must fail the patch_scan job, not report "completed"
         if (outcome.Status == "failed")
             throw new InvalidOperationException($"Windows Update search failed: {outcome.Error}");
+        // a failed comparison does not fail the job: the normal result counts
+        return outcome.Comparison switch
+        {
+            null => null,
+            { Status: "failed" } c => $"Microsoft Update comparison failed ({c.Reason}): {c.Error}",
+            var c => $"Microsoft Update comparison: {c.Patches.Count} updates found in {c.DurationSeconds} s",
+        };
+    }
+
+    /// <summary>The comparison search against Microsoft Update within <paramref name="budget"/>; never on a
+    /// node that is no WSUS client or whose policy keeps it off Microsoft Update</summary>
+    private async Task<ComparisonOutcome> CompareWithMicrosoftUpdateAsync(ScanOutcome normal, TimeSpan budget, CancellationToken ct)
+    {
+        ComparisonOutcome result;
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            result = ComparisonOutcome.Failed("error", "PatchScanner only works on Windows");
+        else if (normal.Plan == null)
+            result = ComparisonOutcome.Failed("error", "Update policies not readable");
+        else if (MicrosoftUpdateComparison.NotAllowed(normal.Plan) is { } refused)
+            result = refused;
+        else
+        {
+            var plan = normal.Plan;
+            result = await MicrosoftUpdateComparison.RunWithTimeLimitAsync(() =>
+            {
+                object? session = null, manager = null;
+                try
+                {
+                    var sessionType = Type.GetTypeFromProgID("Microsoft.Update.Session");
+                    session = sessionType == null ? null : Activator.CreateInstance(sessionType);
+                    if (session == null) return ComparisonOutcome.Failed("error", "Windows Update Session COM not available");
+                    var managerType = Type.GetTypeFromProgID("Microsoft.Update.ServiceManager");
+                    manager = managerType == null ? null : Activator.CreateInstance(managerType);
+                    return MicrosoftUpdateComparison.Search(session, manager, plan, message => _logger.LogDebug("{Message}", message));
+                }
+                finally
+                {
+                    foreach (var com in new[] { session, manager })
+                        if (com != null) try { Marshal.ReleaseComObject(com); } catch { /* released with the thread */ }
+                }
+            }, budget, ct);
+        }
+        if (result.Status == "failed")
+            _logger.LogWarning("Microsoft Update comparison failed after {Seconds} s ({Reason}): {Error}", result.DurationSeconds, result.Reason, result.Error);
+        else
+            _logger.LogInformation("Microsoft Update comparison {Status}: {Count} updates in {Seconds} s{Registered}", result.Status,
+                result.Patches.Count, result.DurationSeconds, result.ServiceRegistered ? " (service registered for the search and removed again)" : "");
+        return result;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -363,7 +421,9 @@ public class PatchScanner : BackgroundService
                         provider = p.Driver.Provider,
                         ver_date = p.Driver.VerDate,
                     },
-                }).ToArray()
+                }).ToArray(),
+                // "Also search Microsoft Update": apart from the list (an older server ignores it)
+                comparison = outcome.Comparison == null ? null : MicrosoftUpdateComparison.ToPayload(outcome.Comparison),
             };
 
             var config = ServiceConfig.Load();
@@ -404,6 +464,8 @@ public class PatchScanner : BackgroundService
         /// <summary>The policies the search applied (null when they could not be read)</summary>
         public UpdateSearchPlan? Plan { get; set; }
         public List<PendingPatch> Patches { get; } = new();
+        /// <summary>The comparison search against Microsoft Update (asked for this search only)</summary>
+        public ComparisonOutcome? Comparison { get; set; }
     }
 
     /// <summary>Whether Windows waits for a reboot (Microsoft.Update.SystemInfo); null if unknown</summary>

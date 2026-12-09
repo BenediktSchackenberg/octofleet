@@ -26,6 +26,10 @@ public sealed record UpdateSearchPolicyValues
     /// <summary>Group Policy "Turn off access to all Windows Update features":
     /// HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate DisableWindowsUpdateAccess</summary>
     public int? DisableWindowsUpdateAccess { get; init; }
+    /// <summary>Group Policy "Do not connect to any Windows Update Internet locations":
+    /// HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate DoNotConnectToWindowsUpdateInternetLocations.
+    /// Only the comparison search against Microsoft Update reads it (MicrosoftUpdateComparison)</summary>
+    public int? DoNotConnectToInternetLocations { get; init; }
     /// <summary>WindowsUpdate\AU UseWUServer = 1</summary>
     public bool UseWsus { get; init; }
     /// <summary>WindowsUpdate WUServer</summary>
@@ -85,6 +89,7 @@ public sealed record UpdateSearchPolicyValues
             DontSearchWindowsUpdate = Int(DriverSearchingKey, "DontSearchWindowsUpdate"),
             SearchOrderConfig = Int(DriverSearchingKey, "SearchOrderConfig"),
             DisableWindowsUpdateAccess = Int(WindowsUpdateKey, "DisableWindowsUpdateAccess"),
+            DoNotConnectToInternetLocations = Int(WindowsUpdateKey, "DoNotConnectToWindowsUpdateInternetLocations"),
             UseWsus = Int(AuKey, "UseWUServer") == 1,
             WsusServer = string.IsNullOrWhiteSpace(server) ? null : server.Trim(),
             ReadProblems = problems,
@@ -100,7 +105,8 @@ public sealed class UpdateSearchPlan
 {
     /// <summary>The IUpdateSearcher.Search criteria</summary>
     public string Criteria { get; init; } = UpdateSearchPolicy.AllUpdates;
-    /// <summary>IUpdateSearcher.ServerSelection: 0 ssDefault, 1 ssManagedServer (WSUS)</summary>
+    /// <summary>IUpdateSearcher.ServerSelection: 0 ssDefault, 1 ssManagedServer (WSUS), 3 ssOthers (a service
+    /// by its ServiceID: the comparison search against Microsoft Update)</summary>
     public int ServerSelection { get; init; }
     /// <summary>Drivers are left out of this search</summary>
     public bool DriversExcluded { get; init; }

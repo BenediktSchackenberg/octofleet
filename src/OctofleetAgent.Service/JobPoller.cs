@@ -938,10 +938,13 @@ if ($svc) {{
             // "Include drivers this time" (one node, by hand): this search lists drivers although a policy
             // or the node's setting excludes them - never past a blocked online access (UpdateSearchPolicy)
             bool includeDrivers = IncludeDrivers(payload);
-            _logger.LogInformation("On-demand patch scan triggered via job{Drivers}", includeDrivers ? " (drivers included this time)" : "");
+            // "Also search Microsoft Update (ignores WSUS)": this one search, within the job's time limit
+            bool compare = PayloadTrue(payload, "compare_microsoft_update");
+            _logger.LogInformation("On-demand patch scan triggered via job{Drivers}{Compare}", includeDrivers ? " (drivers included this time)" : "",
+                compare ? " (with a Microsoft Update comparison)" : "");
             var scanner = new PatchScanner(_patchScanLogger, _config);
-            await scanner.RunOnDemandScanAsync(ct, includeDrivers);
-            return new CommandResult { ExitCode = 0, Stdout = "Patch scan completed and results submitted." };
+            var comparison = await scanner.RunOnDemandScanAsync(ct, includeDrivers, compare, PayloadTimeout(payload));
+            return new CommandResult { ExitCode = 0, Stdout = "Patch scan completed and results submitted." + (comparison != null ? "\n" + comparison : "") };
         }
         catch (Exception ex)
         {
@@ -951,8 +954,20 @@ if ($svc) {{
     }
 
     /// <summary>A patch_scan / patch_install payload's "include_drivers": true</summary>
-    private static bool IncludeDrivers(JsonElement payload) =>
-        payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("include_drivers", out var v) && v.ValueKind == JsonValueKind.True;
+    private static bool IncludeDrivers(JsonElement payload) => PayloadTrue(payload, "include_drivers");
+
+    private static bool PayloadTrue(JsonElement payload, string name) =>
+        payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
+
+    /// <summary>The payload's "timeout" in seconds (a number or a string of digits, as the server counts it);
+    /// null when there is none</summary>
+    private static TimeSpan? PayloadTimeout(JsonElement payload)
+    {
+        if (payload.ValueKind != JsonValueKind.Object || !payload.TryGetProperty("timeout", out var v)) return null;
+        if (v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var n) && n > 0) return TimeSpan.FromSeconds(n);
+        if (v.ValueKind == JsonValueKind.String && int.TryParse(v.GetString(), out var s) && s > 0) return TimeSpan.FromSeconds(s);
+        return null;
+    }
 
     private async Task<CommandResult> ExecutePatchInstallAsync(JsonElement payload, CancellationToken ct)
     {
