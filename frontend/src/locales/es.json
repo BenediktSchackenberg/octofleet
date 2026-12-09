@@ -444,7 +444,7 @@
         "thisTime": "Controladores de una búsqueda con \"Incluir controladores esta vez\": seleccione los que quiera instalar. La próxima búsqueda programada los vuelve a omitir.",
         "includeThisTime": "Incluir controladores esta vez",
         "thisTimeHint": "Esta búsqueda lista controladores aunque el ajuste del nodo o una directiva del cliente los excluya",
-        "thisTimeBlocked": "No es posible mientras el acceso a Windows Update esté desactivado por directiva - marque \"Buscar de todos modos\" para esta búsqueda",
+        "thisTimeBlocked": "No es posible mientras el acceso a Windows Update esté desactivado por directiva - marque \"Ignorar la directiva de Windows Update\" para esta búsqueda",
         "thisTimeHintWsus": "Esta búsqueda lista controladores aunque el ajuste del nodo o una directiva del cliente los excluya. Con \"Buscar también en Microsoft Update\" busca controladores también allí - en un nodo WSUS los controladores vienen de allí"
       },
       "supersededBy": "Reemplazada por {title}",
@@ -467,11 +467,11 @@
           "time_limit": "no terminó dentro del límite de tiempo del trabajo",
           "error": "Windows Update notificó un error"
         },
-        "blockedHint": "El acceso a Windows Update está desactivado por directiva: marque \"Buscar de todos modos\" para buscar en Microsoft Update esta vez"
+        "blockedHint": "El acceso a Windows Update está desactivado por directiva: marque \"Ignorar la directiva de Windows Update\" para buscar en Microsoft Update esta vez"
       },
       "anyway": {
-        "label": "Buscar de todos modos (ignora la directiva, esta vez)",
-        "hint": "\"Desactivar el acceso a todas las características de Windows Update\" está establecida en este nodo. Desactiva las funciones de actualización propias de Windows; Windows sigue permitiendo una búsqueda mediante la API de Windows Update. Marcada, esta búsqueda ignora la directiva - no se cambia nada en el nodo y las búsquedas programadas la siguen respetando."
+        "label": "Ignorar la directiva de Windows Update (solo esta búsqueda)",
+        "hint": "La directiva \"Desactivar el acceso a todas las características de Windows Update\" está establecida en este nodo. Bloquea aquí las funciones de actualización propias de Windows: Windows Update en Configuración y las búsquedas en Windows Update o Microsoft Update (un cliente WSUS sigue recibiendo de WSUS sus actualizaciones aprobadas). Windows sigue permitiendo una búsqueda mediante la API de Windows Update; por eso, marcada, esta búsqueda ignora la directiva. No se cambia nada en el nodo: la directiva sigue establecida y las búsquedas programadas la siguen respetando."
       },
       "muInstall": {
         "button": "Instalar desde Microsoft Update",
@@ -482,10 +482,12 @@
         "selectAll": "Seleccionar todas las actualizaciones no ofrecidas por WSUS",
         "noId": "Busque de nuevo: esta entrada no tiene ID de actualización",
         "dialogLine": "No aprobadas en WSUS: se instalan directamente desde Microsoft Update, solo en este nodo.",
-        "dialogLineAnyway": "No aprobadas en WSUS: se instalan directamente desde Microsoft Update, solo en este nodo, a pesar de la directiva de acceso (como la búsqueda de la que proceden).",
+        "dialogLineAnyway": "No aprobadas en WSUS: se instalan directamente desde Microsoft Update, solo en este nodo, a pesar de la directiva de Windows Update (como la búsqueda de la que proceden).",
         "dialogHint": "El agente busca en Microsoft Update como para la comparación e instala exactamente las actualizaciones marcadas, por su ID de actualización. La configuración WSUS del nodo no cambia: sigue siendo cliente de WSUS y WSUS no se entera de la instalación.",
-        "dialogHintAnyway": "La búsqueda de la que proceden se hizo con \"Buscar de todos modos\", así que esta instalación también ignora \"Desactivar el acceso a todas las características de Windows Update\" - solo esta vez.",
-        "historyNote": "desde Microsoft Update (no aprobada en WSUS)"
+        "dialogHintAnyway": "La búsqueda de la que proceden ignoró la directiva de Windows Update, así que esta instalación también ignora \"Desactivar el acceso a todas las características de Windows Update\" - solo esta vez.",
+        "historyNote": "desde Microsoft Update (no aprobada en WSUS)",
+        "confirmText": "El agente instala {count} actualizaciones desde Microsoft Update: {updates}. Después vuelve a buscar actualizaciones.",
+        "confirmTextOne": "El agente instala 1 actualización desde Microsoft Update: {updates}. Después vuelve a buscar actualizaciones."
       }
     },
     "vulnerabilities": {
@@ -573,7 +575,18 @@
       "fixNotOfferedLine": "Todavía no se ofrece a ningún nodo una versión que corrija estas CVEs.",
       "updateWithoutFixLine": "A {count} nodos más se les ofrece una actualización que aún no las corrige.",
       "installHint": "Instálela en la pestaña Actualizaciones del nodo o en",
-      "fleetUpdatesLink": "Parches → Actualizaciones de la flota"
+      "fleetUpdatesLink": "Parches → Actualizaciones de la flota",
+      "microsoftData": {
+        "loaded": "Datos de Microsoft: {month}",
+        "notLoaded": "Datos de Microsoft: {month} - {current} aún no cargado",
+        "noneLoaded": "Datos de Microsoft: aún no cargados",
+        "checked": "{what}, comprobado {time}",
+        "unchecked": "{what}, aún no comprobado",
+        "off": "{what} - no comprobado: la descarga está desactivada en este servidor (MSRC_SYNC=off)",
+        "failed": "No se pudieron comprobar los datos de Microsoft: {error}",
+        "failedHint": "Los CVE mostrados usan los datos de {month} guardados antes.",
+        "hint": "Los CVE de Windows provienen de la Security Update Guide de Microsoft. El servidor la comprueba cada pocas horas (cada hora tras el Patch Tuesday hasta que el mes esté cargado) y antes de cada análisis de un nodo Windows."
+      }
     },
     "removal": {
       "button": "Eliminar nodo…",
@@ -2689,8 +2702,8 @@
       "notLoaded": "Microsoft: datos de {month} - {current} aún no cargado",
       "notLoadedHint": "Las actualizaciones de Microsoft de {current} aún no están en los datos del servidor (tras el Patch Tuesday comprueba cada hora). Frente a los datos de {month} este nodo está al día."
     },
-    "policyOverridden": "buscado a pesar de la directiva",
-    "policyOverriddenHint": "Esta búsqueda ignoró \"Desactivar el acceso a todas las características de Windows Update\" (Buscar de todos modos); la directiva sigue establecida"
+    "policyOverridden": "buscado a pesar de la directiva de Windows Update",
+    "policyOverriddenHint": "Esta búsqueda ignoró la directiva de Windows Update \"Desactivar el acceso a todas las características de Windows Update\" (solo esta búsqueda); la directiva sigue establecida"
   },
   "tasksPage": {
     "title": "Tareas",

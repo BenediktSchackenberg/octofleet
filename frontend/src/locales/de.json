@@ -444,7 +444,7 @@
         "thisTime": "Treiber aus einer Suche mit \"Treiber diesmal einschließen\": die zu installierenden auswählen. Die nächste geplante Suche lässt sie wieder weg.",
         "includeThisTime": "Treiber diesmal einschließen",
         "thisTimeHint": "Diese eine Suche listet Treiber, obwohl die Einstellung des Nodes oder eine Clientrichtlinie sie ausschließt",
-        "thisTimeBlocked": "Nicht möglich, solange der Zugriff auf Windows Update per Richtlinie ausgeschaltet ist - für diese Suche \"Trotzdem suchen\" ankreuzen",
+        "thisTimeBlocked": "Nicht möglich, solange der Zugriff auf Windows Update per Richtlinie ausgeschaltet ist - für diese Suche \"Windows Update-Richtlinie ignorieren\" ankreuzen",
         "thisTimeHintWsus": "Diese eine Suche listet Treiber, obwohl die Einstellung des Nodes oder eine Clientrichtlinie sie ausschließt. Mit \"Auch Microsoft Update durchsuchen\" sucht sie auch dort Treiber - auf einem WSUS-Node kommen Treiber von dort"
       },
       "supersededBy": "Ersetzt durch {title}",
@@ -467,11 +467,11 @@
           "time_limit": "nicht innerhalb des Zeitlimits des Jobs fertig",
           "error": "Windows Update hat einen Fehler gemeldet"
         },
-        "blockedHint": "Der Zugriff auf Windows Update ist per Richtlinie ausgeschaltet: \"Trotzdem suchen\" ankreuzen, um diesmal Microsoft Update zu durchsuchen"
+        "blockedHint": "Der Zugriff auf Windows Update ist per Richtlinie ausgeschaltet: \"Windows Update-Richtlinie ignorieren\" ankreuzen, um diesmal Microsoft Update zu durchsuchen"
       },
       "anyway": {
-        "label": "Trotzdem suchen (ignoriert die Richtlinie, diesmal)",
-        "hint": "\"Zugriff auf alle Windows Update-Features deaktivieren\" ist auf diesem Node gesetzt. Die Richtlinie schaltet die Update-Funktionen von Windows selbst aus; eine Suche über die Windows Update-API lässt Windows weiterhin zu. Angekreuzt ignoriert diese eine Suche die Richtlinie - am Node wird nichts geändert, geplante Suchen halten sich weiter daran."
+        "label": "Windows Update-Richtlinie ignorieren (nur diese Suche)",
+        "hint": "Die Richtlinie \"Zugriff auf alle Windows Update-Features deaktivieren\" ist auf diesem Node gesetzt. Sie sperrt hier die Update-Funktionen von Windows selbst: Windows Update in den Einstellungen und Suchen bei Windows Update oder Microsoft Update (ein WSUS-Client bekommt seine freigegebenen Updates weiter von WSUS). Eine Suche über die Windows Update-API lässt Windows weiterhin zu; angekreuzt ignoriert diese eine Suche daher die Richtlinie. Am Node wird nichts geändert: die Richtlinie bleibt gesetzt, geplante Suchen halten sich weiter daran."
       },
       "muInstall": {
         "button": "Aus Microsoft Update installieren",
@@ -482,10 +482,12 @@
         "selectAll": "Alle nicht von WSUS angebotenen Updates auswählen",
         "noId": "Erneut suchen: Dieser Eintrag hat keine Update-ID",
         "dialogLine": "Nicht in WSUS freigegeben: wird direkt aus Microsoft Update installiert, nur auf diesem Node.",
-        "dialogLineAnyway": "Nicht in WSUS freigegeben: wird direkt aus Microsoft Update installiert, nur auf diesem Node, trotz der Zugriffsrichtlinie (wie die Suche, aus der sie stammen).",
+        "dialogLineAnyway": "Nicht in WSUS freigegeben: wird direkt aus Microsoft Update installiert, nur auf diesem Node, trotz der Windows Update-Richtlinie (wie die Suche, aus der sie stammen).",
         "dialogHint": "Der Agent durchsucht Microsoft Update wie für den Vergleich und installiert genau die angekreuzten Updates, anhand ihrer Update-ID. Die WSUS-Konfiguration des Nodes wird nicht geändert: Er bleibt WSUS-Client, und WSUS erfährt nichts von der Installation.",
-        "dialogHintAnyway": "Die Suche, aus der sie stammen, wurde mit \"Trotzdem suchen\" gemacht; daher ignoriert auch diese Installation \"Zugriff auf alle Windows Update-Funktionen deaktivieren\" - nur dieses Mal.",
-        "historyNote": "aus Microsoft Update (nicht in WSUS freigegeben)"
+        "dialogHintAnyway": "Die Suche, aus der sie stammen, hat die Windows Update-Richtlinie ignoriert; daher ignoriert auch diese Installation \"Zugriff auf alle Windows Update-Features deaktivieren\" - nur dieses Mal.",
+        "historyNote": "aus Microsoft Update (nicht in WSUS freigegeben)",
+        "confirmText": "Der Agent installiert {count} Updates aus Microsoft Update: {updates}. Danach sucht er erneut nach Updates.",
+        "confirmTextOne": "Der Agent installiert 1 Update aus Microsoft Update: {updates}. Danach sucht er erneut nach Updates."
       }
     },
     "vulnerabilities": {
@@ -573,7 +575,18 @@
       "fixNotOfferedLine": "Noch keinem Node wird eine Version angeboten, die diese CVEs behebt.",
       "updateWithoutFixLine": "{count} weiteren Nodes wird ein Update angeboten, das sie noch nicht behebt.",
       "installHint": "Installieren im Tab Updates des Nodes oder unter",
-      "fleetUpdatesLink": "Patches → Flotten-Updates"
+      "fleetUpdatesLink": "Patches → Flotten-Updates",
+      "microsoftData": {
+        "loaded": "Microsoft-Daten: {month}",
+        "notLoaded": "Microsoft-Daten: {month} - {current} noch nicht geladen",
+        "noneLoaded": "Microsoft-Daten: noch nicht geladen",
+        "checked": "{what}, geprüft {time}",
+        "unchecked": "{what}, noch nicht geprüft",
+        "off": "{what} - nicht geprüft: der Download ist auf diesem Server ausgeschaltet (MSRC_SYNC=off)",
+        "failed": "Microsoft-Daten konnten nicht geprüft werden: {error}",
+        "failedHint": "Die angezeigten CVEs beruhen auf den zuvor gespeicherten Daten von {month}.",
+        "hint": "Die CVEs von Windows selbst stammen aus Microsofts Security Update Guide. Der Server prüft ihn alle paar Stunden (nach dem Patchday stündlich, bis der Monat geladen ist) und vor jedem Scan eines Windows-Nodes."
+      }
     },
     "removal": {
       "button": "Node entfernen…",
@@ -2689,8 +2702,8 @@
       "notLoaded": "Microsoft: Daten {month} - {current} noch nicht geladen",
       "notLoadedHint": "Microsofts Updates für {current} sind noch nicht in den Daten des Servers (nach dem Patchday prüft er stündlich). Gegenüber den Daten von {month} ist dieser Node aktuell."
     },
-    "policyOverridden": "trotz Richtlinie gesucht",
-    "policyOverriddenHint": "Diese Suche hat \"Zugriff auf alle Windows Update-Features deaktivieren\" ignoriert (Trotzdem suchen); die Richtlinie bleibt gesetzt"
+    "policyOverridden": "trotz der Windows Update-Richtlinie gesucht",
+    "policyOverriddenHint": "Diese Suche hat die Windows Update-Richtlinie \"Zugriff auf alle Windows Update-Features deaktivieren\" ignoriert (nur diese Suche); die Richtlinie bleibt gesetzt"
   },
   "tasksPage": {
     "title": "Aufgaben",

@@ -44,6 +44,7 @@ import { adapterRows } from "@/lib/network";
 import { useRecentlyOpened } from "@/hooks/useRecentlyOpened";
 import { NodeRemovalBanner, RemoveNodeButton, deploymentText, installMethodText, type AgentInstallation } from "@/components/node-removal";
 import { NodeVulnerabilities, useNodeVulnerabilitySummary } from "@/components/node-vulnerabilities";
+import { useLiveReload } from "@/hooks/useLiveReload";
 import { formatDate, formatDateTime as formatDateTimeIntl, formatLocalDate, formatMonth, formatNumber } from "@/lib/format";
 import { copyText } from "@/lib/clipboard";
 import { EventSearch } from "@/components/events/event-search";
@@ -263,8 +264,10 @@ function RemoteMenu({ nodeId, screenSupported }: { nodeId: string; screenSupport
 
 /** The jobs that ran on the node: all of them (Overview, with a link to the list) and the failed ones
  *  of the last 7 days (a badge in the header when there are any) */
-function useNodeJobCounts(nodeId: string): { total: number | null; failed: number | null } {
+function useNodeJobCounts(nodeId: string, changed: string): { total: number | null; failed: number | null } {
   const [counts, setCounts] = useState<{ total: number | null; failed: number | null }>({ total: null, failed: null });
+  // loaded again after the page's own jobs (`changed`), on focus and every 60 s while visible
+  const live = useLiveReload();
   useEffect(() => {
     let active = true;
     const node = encodeURIComponent(nodeId);
@@ -274,7 +277,7 @@ function useNodeJobCounts(nodeId: string): { total: number | null; failed: numbe
         .then((d) => d?.total ?? 0).catch(() => null),
     ]).then(([total, failed]) => { if (active) setCounts({ total, failed }); });
     return () => { active = false; };
-  }, [nodeId]);
+  }, [nodeId, live, changed]);
   return counts;
 }
 
@@ -556,7 +559,8 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
     if (tab) setActiveTab(tab);
   }, [searchParams]);
   const { count: vulnerabilityCount, worst: worstVulnerability } = useNodeVulnerabilitySummary(nodeId);
-  const { total: jobsTotal, failed: failedJobs } = useNodeJobCounts(nodeId);
+  // the Jobs count follows the page's searches, installations and inventories (their jobs start and end)
+  const { total: jobsTotal, failed: failedJobs } = useNodeJobCounts(nodeId, `${openJobsKey}|${updateSearchKey}|${collecting}`);
   const lastSeen = useLiveLastSeen(nodeId, node?.last_seen);
   // Software tab: search by name, version or publisher
   const [softwareQuery, setSoftwareQuery] = useState("");

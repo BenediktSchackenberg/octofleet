@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, Archive, Bug, ChevronDown, ChevronRight, Clock, ExternalLink, Flame, ListFilter, Loader2, RefreshCw, X } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
-import { formatDateTime, formatLocalDate, formatTime } from "@/lib/format";
+import { formatDateTime, formatLocalDate, formatMonth, formatTime } from "@/lib/format";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
+import { useLiveReload } from "@/hooks/useLiveReload";
 import { Button } from "@/components/ui/button";
 import { Section } from "@/components/ui/facts";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -76,6 +77,19 @@ interface WindowsUpdates {
   up_to_date?: boolean;
 }
 
+/** Microsoft's data as the server has it (backend msrc.data_state): checked by the scheduled sync and before
+ *  each scan of a Windows node */
+export interface MicrosoftData {
+  /** false with MSRC_SYNC=off: the server does not download it */
+  enabled: boolean;
+  /** "2026-12": the newest stored month; null before the first download */
+  newest_month: string | null;
+  /** the month of the newest Patch Tuesday */
+  current_month: string | null;
+  checked_at: string | null;
+  error: string | null;
+}
+
 /** Whether the scan can check the node's OS release at all (Windows; Linux releases with an advisory source) */
 interface ScanSupport { supported: boolean | null; partial?: boolean; os: string | null }
 
@@ -86,6 +100,8 @@ interface NodeVulnerabilityGroupsResponse {
   count: number;
   scan?: ScanStatus;
   windows_updates?: WindowsUpdates | null;
+  /** Windows: Microsoft's data (MSRC) - the newest stored month and the last check; null for other nodes */
+  microsoft_data?: MicrosoftData | null;
   severity_counts?: SeverityCounts;
   /** older kernels, installed but not running: not counted, so the API sends them without CVE counts */
   old_kernels?: OldKernel[];
@@ -276,6 +292,9 @@ export function useNodeVulnerabilityCount(nodeId: string) {
  *  cannot check the node's release (0 would read as clean). */
 export function useNodeVulnerabilitySummary(nodeId: string): { count: number | "-" | null; worst: string | null } {
   const [summary, setSummary] = useState<{ count: number | "-" | null; worst: string | null }>({ count: null, worst: null });
+  // loaded again when a scan of the node finishes (the tab says so), on focus and every 60 s while visible
+  const live = useLiveReload();
+  const changed = useVulnerabilitiesChanged(nodeId);
   useEffect(() => {
     let active = true;
     apiClient.get<NodeVulnerabilitiesResponse & { scan_support?: ScanSupport }>(`/vulnerabilities/node/${encodeURIComponent(nodeId)}?limit=1`, { showErrorToast: false })
@@ -286,8 +305,26 @@ export function useNodeVulnerabilitySummary(nodeId: string): { count: number | "
       })
       .catch(() => { if (active) setSummary({ count: null, worst: null }); });
     return () => { active = false; };
-  }, [nodeId]);
+  }, [nodeId, live, changed]);
   return summary;
+}
+
+const CHANGED_EVENT = "octofleet:node-vulnerabilities-changed";
+
+/** A scan of the node finished (or a fleet scan the tab followed): the page's other readers load again. */
+function notifyVulnerabilitiesChanged(nodeId: string) {
+  window.dispatchEvent(new CustomEvent(CHANGED_EVENT, { detail: nodeId }));
+}
+
+/** A counter that grows with each notifyVulnerabilitiesChanged for this node. */
+function useVulnerabilitiesChanged(nodeId: string): number {
+  const [version, setVersion] = useState(0);
+  useEffect(() => {
+    const changed = (event: Event) => { if ((event as CustomEvent<string>).detail === nodeId) setVersion((v) => v + 1); };
+    window.addEventListener(CHANGED_EVENT, changed);
+    return () => window.removeEventListener(CHANGED_EVENT, changed);
+  }, [nodeId]);
+  return version;
 }
 
 /** GET path; a new `version` loads it again and keeps the old data until the new one arrives. */
@@ -509,6 +546,44 @@ function WindowsUpdatesNote({ state }: { state?: WindowsUpdates | null }) {
   return (
     <p className="text-sm text-muted-foreground">
       {w("checked", params)} {w(state.up_to_date ? "upToDate" : "behind", params)}
+    </p>
+  );
+}
+
+/** "checked 14:05" today, with the date on other days */
+function checkedTime(value: string): string {
+  const today = new Date().toDateString() === new Date(value).toDateString();
+  return formatDateTime(value, today ? { hour: "numeric", minute: "2-digit" }
+    : { year: "numeric", month: "2-digit", day: "2-digit", hour: "numeric", minute: "2-digit" });
+}
+
+/** One line on Microsoft's data a Windows node's CVEs come from: the month, whether the current Patch Tuesday's
+ *  month is loaded (the wording of the Updates tab's "Microsoft:" item) and when it was checked - a scan checks
+ *  it first - or why it could not be checked. */
+export function MicrosoftDataLine({ data }: { data?: MicrosoftData | null }) {
+  const { t } = useI18n();
+  if (!data) return null;
+  const m = (key: string, params?: Record<string, string | number>) => t(`nodes.vulnerabilities.microsoftData.${key}`, params);
+  const month = formatMonth(data.newest_month), current = formatMonth(data.current_month);
+  const notLoaded = !data.newest_month ? "none" : !!data.current_month && data.newest_month < data.current_month ? "older" : null;
+  let text: string;
+  let state: string;
+  if (data.error) {
+    state = "failed";
+    text = m("failed", { error: data.error });
+  } else {
+    const what = notLoaded === "none" ? m("noneLoaded") : notLoaded === "older" ? m("notLoaded", { month, current }) : m("loaded", { month });
+    state = !data.enabled ? "off" : !data.checked_at ? "unchecked" : notLoaded ? "not-loaded" : "ok";
+    text = !data.enabled ? m("off", { what }) : !data.checked_at ? m("unchecked", { what })
+      : m("checked", { what, time: checkedTime(data.checked_at) });
+  }
+  const hint = [m("hint"), data.error && data.newest_month && m("failedHint", { month }),
+    data.checked_at && formatDateTime(data.checked_at)].filter(Boolean).join("\n");
+  return (
+    <p data-testid="microsoft-data" data-state={state} title={hint}
+      className={`flex items-start gap-2 text-sm ${state === "failed" ? "text-amber-600 dark:text-amber-500" : "text-muted-foreground"}`}>
+      {state === "failed" && <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />}
+      {text}
     </p>
   );
 }
@@ -833,6 +908,7 @@ function useNodeScan(nodeId: string, onProgress: () => void) {
       onProgress();
       if (scan.status === "running") return;
       setScanId(null);
+      notifyVulnerabilitiesChanged(nodeId);
       setMessage(scan.status === "completed" || scan.status === "partial"
         ? { text: t("nodes.vulnerabilities.scanDone", { count: scan.packages_scanned ?? 0 }), error: false }
         : { text: t("nodes.vulnerabilities.scanFailed", { error: scan.error_message ?? scan.status }), error: true });
@@ -914,7 +990,12 @@ export function NodeVulnerabilities({ nodeId }: { nodeId: string }) {
   const { hasPermission } = useAuth();
   const [version, setVersion] = useState(0);
   const reload = () => setVersion((v) => v + 1);
-  const groups = useApi<NodeVulnerabilityGroupsResponse>(`/vulnerabilities/node/${encodeURIComponent(nodeId)}/groups`, { version, keepWhileLoading: true });
+  // Findings change without a scan of this page (the scheduled check of Microsoft's data, inventories):
+  // loaded again on focus and every 60 s while the page is visible. Both counters only grow, so their sum is
+  // a new version whenever either changes.
+  const live = useLiveReload();
+  const loaded = version + live;
+  const groups = useApi<NodeVulnerabilityGroupsResponse>(`/vulnerabilities/node/${encodeURIComponent(nodeId)}/groups`, { version: loaded, keepWhileLoading: true });
   const data = groups.data;
   // Links open a severity (?view=cves&severity=HIGH) or a CVE (?view=cves&q=CVE-…); the tab renders on the client
   const [filter, setFilterState] = useState<VulnerabilityFilter>(() => (typeof window === "undefined" ? "groups" : filterFromUrl()));
@@ -929,6 +1010,13 @@ export function NodeVulnerabilities({ nodeId }: { nodeId: string }) {
     const timer = setTimeout(reload, running.node_scan ? NODE_SCAN_POLL_MS : FLEET_SCAN_POLL_MS);
     return () => clearTimeout(timer);
   }, [running, scan.scanning]);
+  // ... and when it has, the tab's count follows
+  const wasRunning = useRef(false);
+  useEffect(() => {
+    if (wasRunning.current && !running) notifyVulnerabilitiesChanged(nodeId);
+    wasRunning.current = !!running;
+  }, [running, nodeId]);
+
   const busy = scan.scanning || !!running;
   const unsupported = data?.scan_support?.supported === false;
   // The search goes to the server once typing pauses
@@ -979,6 +1067,7 @@ export function NodeVulnerabilities({ nodeId }: { nodeId: string }) {
             </p>
           )}
           <WindowsUpdatesNote state={data?.windows_updates} />
+          <MicrosoftDataLine data={data?.microsoft_data} />
         </div>
         {groups.failed ? (
           <p className="text-sm text-muted-foreground">{t("nodes.vulnerabilities.error")}</p>
@@ -1026,7 +1115,7 @@ export function NodeVulnerabilities({ nodeId }: { nodeId: string }) {
                     )}
                   </div>
                 </div>
-                <CveList nodeId={nodeId} severity={filter} query={query} version={version} total={data.count}
+                <CveList nodeId={nodeId} severity={filter} query={query} version={loaded} total={data.count}
                   onShowAll={() => { setSearch(""); setQuery(""); setFilterState("ALL"); writeFilterToUrl("ALL", ""); }} />
               </>
             )}

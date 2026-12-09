@@ -444,7 +444,7 @@
         "thisTime": "Drivers listed by a search with \"Include drivers this time\": select the ones to install. The next scheduled search leaves them out again.",
         "includeThisTime": "Include drivers this time",
         "thisTimeHint": "This one search lists drivers although the node's setting or a client policy excludes them",
-        "thisTimeBlocked": "Not possible while access to Windows Update is turned off by policy - tick \"Search anyway\" for this search",
+        "thisTimeBlocked": "Not possible while access to Windows Update is turned off by policy - tick \"Ignore the Windows Update policy\" for this search",
         "thisTimeHintWsus": "This one search lists drivers although the node's setting or a client policy excludes them. With \"Also search Microsoft Update\" it searches drivers there too - on a WSUS node that is where drivers come from"
       },
       "supersededBy": "Superseded by {title}",
@@ -467,11 +467,11 @@
           "time_limit": "not finished within the job's time limit",
           "error": "Windows Update reported an error"
         },
-        "blockedHint": "Access to Windows Update is turned off by policy: tick \"Search anyway\" to search Microsoft Update this time"
+        "blockedHint": "Access to Windows Update is turned off by policy: tick \"Ignore the Windows Update policy\" to search Microsoft Update this time"
       },
       "anyway": {
-        "label": "Search anyway (ignores the policy, this time)",
-        "hint": "\"Turn off access to all Windows Update features\" is set on this node. It turns off Windows' own update features; Windows still allows a search through the Windows Update API. Ticked, this one search ignores the policy - nothing on the node is changed, scheduled searches keep respecting it."
+        "label": "Ignore the Windows Update policy (this search only)",
+        "hint": "The policy \"Turn off access to all Windows Update features\" is set on this node. It blocks Windows' own update features here: Windows Update in Settings and searches of Windows Update or Microsoft Update (a WSUS client still gets its approved updates from WSUS). Windows still allows a search through the Windows Update API, so ticked, this one search ignores the policy. Nothing on the node is changed: the policy stays set and scheduled searches keep respecting it."
       },
       "muInstall": {
         "button": "Install from Microsoft Update",
@@ -482,10 +482,12 @@
         "selectAll": "Select all updates not offered by WSUS",
         "noId": "Search again: this entry has no update ID",
         "dialogLine": "Not approved in WSUS: installed directly from Microsoft Update on this node only.",
-        "dialogLineAnyway": "Not approved in WSUS: installed directly from Microsoft Update on this node only, despite the access policy (as the search they come from).",
+        "dialogLineAnyway": "Not approved in WSUS: installed directly from Microsoft Update on this node only, despite the Windows Update policy (as the search they come from).",
         "dialogHint": "The agent searches Microsoft Update as for the comparison and installs exactly the ticked updates, by their update ID. The node's WSUS configuration is not changed: it stays a WSUS client, and WSUS does not learn about the installation.",
-        "dialogHintAnyway": "The search they come from was made with \"Search anyway\", so this installation also ignores \"Turn off access to all Windows Update features\" - this time only.",
-        "historyNote": "from Microsoft Update (not approved in WSUS)"
+        "dialogHintAnyway": "The search they come from ignored the Windows Update policy, so this installation also ignores \"Turn off access to all Windows Update features\" - this time only.",
+        "historyNote": "from Microsoft Update (not approved in WSUS)",
+        "confirmText": "The agent installs {count} updates from Microsoft Update: {updates}. Afterwards it searches for updates again.",
+        "confirmTextOne": "The agent installs 1 update from Microsoft Update: {updates}. Afterwards it searches for updates again."
       }
     },
     "vulnerabilities": {
@@ -573,7 +575,18 @@
       "fixNotOfferedLine": "No node is offered a version that fixes these CVEs yet.",
       "updateWithoutFixLine": "{count} more nodes are offered an update that does not fix them yet.",
       "installHint": "Install it on the node's Updates tab or in",
-      "fleetUpdatesLink": "Patches → Fleet updates"
+      "fleetUpdatesLink": "Patches → Fleet updates",
+      "microsoftData": {
+        "loaded": "Microsoft data: {month}",
+        "notLoaded": "Microsoft data: {month} - {current} not loaded yet",
+        "noneLoaded": "Microsoft data: not loaded yet",
+        "checked": "{what}, checked {time}",
+        "unchecked": "{what}, not checked yet",
+        "off": "{what} - not checked: downloading is turned off on this server (MSRC_SYNC=off)",
+        "failed": "Microsoft data could not be checked: {error}",
+        "failedHint": "The CVEs shown use the {month} data stored before.",
+        "hint": "Windows' own CVEs come from Microsoft's Security Update Guide. The server checks it every few hours (every hour after Patch Tuesday until the month is loaded) and before each scan of a Windows node."
+      }
     },
     "removal": {
       "button": "Remove node…",
@@ -2689,8 +2702,8 @@
       "notLoaded": "Microsoft: {month} data - {current} not loaded yet",
       "notLoadedHint": "Microsoft's {current} updates are not in the server's data yet (after Patch Tuesday it checks every hour). Against the {month} data this node is up to date."
     },
-    "policyOverridden": "searched despite the policy",
-    "policyOverriddenHint": "This search ignored \"Turn off access to all Windows Update features\" (Search anyway); the policy stays set"
+    "policyOverridden": "searched despite the Windows Update policy",
+    "policyOverriddenHint": "This search ignored the Windows Update policy \"Turn off access to all Windows Update features\" (this search only); the policy stays set"
   },
   "tasksPage": {
     "title": "Tasks",
