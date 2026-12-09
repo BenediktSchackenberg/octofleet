@@ -411,6 +411,16 @@ function ExploitedBadge({ count }: { count?: number }) {
   );
 }
 
+/** Count of exploited CVEs in a group row: red text with an icon, like the severity counts next to it */
+function ExploitedText({ count }: { count: number }) {
+  const { t } = useI18n();
+  return (
+    <span className="inline-flex items-center gap-1 text-red-500" title={t("nodes.vulnerabilities.exploitedHint")}>
+      <Flame className="size-3.5 shrink-0" aria-hidden="true" />
+      {t("nodes.vulnerabilities.exploitedCount", { count })}
+    </span>
+  );
+}
 
 function KernelBadge({ state }: { state: VulnerabilityGroup["kernel_state"] }) {
   const { t } = useI18n();
@@ -768,7 +778,7 @@ function VulnerabilityGroups({ nodeId, groups }: { nodeId: string; groups: Vulne
                   )}
                   <span className="text-muted-foreground">{g.fix_unit_version}</span>
                   <KernelText state={g.kernel_state} />
-                  {(g.exploited_count ?? 0) > 0 && <ExploitedBadge count={g.exploited_count} />}
+                  {(g.exploited_count ?? 0) > 0 && <ExploitedText count={g.exploited_count ?? 0} />}
                 </span>
               </TableCell>
               <TableCell className="text-right font-mono">{g.cve_count}</TableCell>
