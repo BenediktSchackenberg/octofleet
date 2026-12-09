@@ -1,478 +1,849 @@
 {
-  "cpe:2.3:a:openslp:openslp:3.0.0:*:*:*:*:*:*:*": {
-    "resultsPerPage": 0,
-    "startIndex": 0,
-    "totalResults": 0,
-    "format": "NVD_CVE",
-    "version": "2.0",
-    "vulnerabilities": []
-  },
-  "cpe:2.3:a:openssl:openssl:3.1.2:*:*:*:*:*:*:*": {
-    "resultsPerPage": 4,
-    "startIndex": 0,
-    "totalResults": 4,
-    "format": "NVD_CVE",
-    "version": "2.0",
-    "vulnerabilities": [
+ "cpe:2.3:a:openslp:openslp:3.0.0:*:*:*:*:*:*:*": {
+  "resultsPerPage": 0,
+  "startIndex": 0,
+  "totalResults": 0,
+  "format": "NVD_CVE",
+  "version": "2.0",
+  "vulnerabilities": []
+ },
+ "cpe:2.3:a:openssl:openssl:3.1.2:*:*:*:*:*:*:*": {
+  "resultsPerPage": 4,
+  "startIndex": 0,
+  "totalResults": 4,
+  "format": "NVD_CVE",
+  "version": "2.0",
+  "vulnerabilities": [
+   {
+    "cve": {
+     "id": "CVE-2009-1390",
+     "vulnStatus": "Modified",
+     "published": "2009-06-16T21:00:00.343",
+     "descriptions": [
       {
-        "cve": {
-          "id": "CVE-2009-1390",
-          "vulnStatus": "Modified",
-          "published": "2009-06-16T21:00:00.343",
-          "descriptions": [
-            {
-              "lang": "en",
-              "value": "Mutt 1.5.19, when linked against (1) OpenSSL (mutt_ssl.c) or (2) GnuTLS (mutt_ssl_gnutls.c), allows connections when only one TLS certificate in the chain is accepted instead of verifying the entire chain, which allows remote attackers to spoof trusted servers via a man-in-the-middle attack."
-            }
-          ],
-          "metrics": {},
-          "configurations": [
-            {
-              "operator": "AND",
-              "nodes": [
-                {
-                  "operator": "OR",
-                  "negate": false,
-                  "cpeMatch": [
-                    {
-                      "vulnerable": true,
-                      "criteria": "cpe:2.3:a:mutt:mutt:1.5.19:*:*:*:*:*:*:*",
-                      "matchCriteriaId": "89C33B31-B9BC-4E43-8221-219380B4B682"
-                    }
-                  ]
-                },
-                {
-                  "operator": "OR",
-                  "negate": false,
-                  "cpeMatch": [
-                    {
-                      "vulnerable": false,
-                      "criteria": "cpe:2.3:a:openssl:openssl:*:*:*:*:*:*:*:*",
-                      "matchCriteriaId": "DDA1CA86-1405-4C25-9BC2-5A5E6A76B911"
-                    }
-                  ]
-                },
-                {
-                  "operator": "OR",
-                  "negate": false,
-                  "cpeMatch": [
-                    {
-                      "vulnerable": false,
-                      "criteria": "cpe:2.3:a:gnu:gnutls:*:*:*:*:*:*:*:*",
-                      "matchCriteriaId": "2745A1E0-C586-4686-A5AC-C82ABE726D5C"
-                    }
-                  ]
-                }
-              ]
-            }
-          ],
-          "references": [
-            {
-              "url": "http://dev.mutt.org/hg/mutt/rev/64bf199c8d8a",
-              "source": "secalert@redhat.com"
-            },
-            {
-              "url": "http://dev.mutt.org/hg/mutt/rev/8f11dd00c770",
-              "source": "secalert@redhat.com"
-            }
-          ]
-        }
-      },
-      {
-        "cve": {
-          "id": "CVE-2023-4807",
-          "vulnStatus": "Modified",
-          "published": "2023-09-08T12:15:08.043",
-          "descriptions": [
-            {
-              "lang": "en",
-              "value": "Issue summary: The POLY1305 MAC (message authentication code) implementation\ncontains a bug that might corrupt the internal state of applications on the\nWindows 64 platform when running on newer X86_64 processors supporting the\nAVX512-IFMA instructions.\n\nImpact summary: If in an application that uses the OpenSSL library an attacker\ncan influence whether the POLY1305 MAC algorithm is used, the application\nstate might be corrupted with various application dependent consequences.\n\nThe POLY1305 MAC (message authentication code) implementation in OpenSSL does\nnot save the contents of non-volatile XMM registers on Windows 64 platform\nwhen calculating the MAC of data larger than 64 bytes. Before returning to\nthe caller all the XMM registers are set to zero rather than restoring their\nprevious content. The vulnerable code is used only on newer x86_64 processors\nsupporting the AVX512-IFMA instructions.\n\nThe consequences of this kind of internal application state corruption can\nbe various - from no consequences, if the calling application does not\ndepend on the contents of non-volatile XMM registers at all, to the worst\nconsequences, where the attacker could get complete control of the application\nprocess. However given the contents of the registers are just zeroized so\nthe attacker cannot put arbitrary values inside, the most likely consequence,\nif any, would be an incorrect result of some application dependent\ncalculations or a crash leading to a denial of service.\n\nThe POLY1305 MAC algorithm is most frequently used as part of the\nCHACHA20-POLY1305 AEAD (authenticated encryption with associated data)\nalgorithm. The most common usage of this AEAD cipher is with TLS protocol\nversions 1.2 and 1.3 and a malicious client can influence whether this AEAD\ncipher is used by the server. This implies that server applications using\nOpenSSL can be potentially impacted. However we are currently not aware of\nany concrete application that would be affected by this issue therefore we\nconsider this a Low severity security issue.\n\nAs a workaround the AVX512-IFMA instructions support can be disabled at\nruntime by setting the environment variable OPENSSL_ia32cap:\n\n   OPENSSL_ia32cap=:~0x200000\n\nThe FIPS provider is not affected by this issue."
-            }
-          ],
-          "metrics": {
-            "cvssMetricV31": [
-              {
-                "source": "nvd@nist.gov",
-                "type": "Primary",
-                "cvssData": {
-                  "version": "3.1",
-                  "vectorString": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
-                  "baseScore": 7.8,
-                  "baseSeverity": "HIGH",
-                  "attackVector": "LOCAL",
-                  "attackComplexity": "LOW",
-                  "privilegesRequired": "LOW",
-                  "userInteraction": "NONE",
-                  "scope": "UNCHANGED",
-                  "confidentialityImpact": "HIGH",
-                  "integrityImpact": "HIGH",
-                  "availabilityImpact": "HIGH"
-                },
-                "exploitabilityScore": 1.8,
-                "impactScore": 5.9
-              }
-            ]
-          },
-          "configurations": [
-            {
-              "nodes": [
-                {
-                  "operator": "OR",
-                  "negate": false,
-                  "cpeMatch": [
-                    {
-                      "vulnerable": true,
-                      "criteria": "cpe:2.3:a:openssl:openssl:*:*:*:*:*:*:*:*",
-                      "versionStartIncluding": "1.1.1",
-                      "versionEndExcluding": "1.1.1w",
-                      "matchCriteriaId": "AE28C377-98B8-48F3-9869-A5085F95D22C"
-                    },
-                    {
-                      "vulnerable": true,
-                      "criteria": "cpe:2.3:a:openssl:openssl:*:*:*:*:*:*:*:*",
-                      "versionStartIncluding": "3.0.0",
-                      "versionEndExcluding": "3.0.11",
-                      "matchCriteriaId": "F9CA5322-712C-46EC-85D4-82BBCD86A370"
-                    },
-                    {
-                      "vulnerable": true,
-                      "criteria": "cpe:2.3:a:openssl:openssl:*:*:*:*:*:*:*:*",
-                      "versionStartIncluding": "3.1.0",
-                      "versionEndExcluding": "3.1.3",
-                      "matchCriteriaId": "8CD493DA-9CA9-4D3C-A2C0-BE0A06D7E265"
-                    }
-                  ]
-                }
-              ]
-            }
-          ],
-          "references": [
-            {
-              "url": "https://git.openssl.org/gitweb/?p=openssl.git;a=commitdiff;h=4bfac4471f53c4f74c8d81020beb938f92d84ca5",
-              "source": "openssl-security@openssl.org"
-            },
-            {
-              "url": "https://git.openssl.org/gitweb/?p=openssl.git;a=commitdiff;h=6754de4a121ec7f261b16723180df6592cbb4508",
-              "source": "openssl-security@openssl.org"
-            }
-          ]
-        }
-      },
-      {
-        "cve": {
-          "id": "CVE-2023-5363",
-          "vulnStatus": "Modified",
-          "published": "2023-10-25T18:17:43.613",
-          "descriptions": [
-            {
-              "lang": "en",
-              "value": "Issue summary: A bug has been identified in the processing of key and\ninitialisation vector (IV) lengths.  This can lead to potential truncation\nor overruns during the initialisation of some symmetric ciphers.\n\nImpact summary: A truncation in the IV can result in non-uniqueness,\nwhich could result in loss of confidentiality for some cipher modes.\n\nWhen calling EVP_EncryptInit_ex2(), EVP_DecryptInit_ex2() or\nEVP_CipherInit_ex2() the provided OSSL_PARAM array is processed after\nthe key and IV have been established.  Any alterations to the key length,\nvia the \"keylen\" parameter or the IV length, via the \"ivlen\" parameter,\nwithin the OSSL_PARAM array will not take effect as intended, potentially\ncausing truncation or overreading of these values.  The following ciphers\nand cipher modes are impacted: RC2, RC4, RC5, CCM, GCM and OCB.\n\nFor the CCM, GCM and OCB cipher modes, truncation of the IV can result in\nloss of confidentiality.  For example, when following NIST's SP 800-38D\nsection 8.2.1 guidance for constructing a deterministic IV for AES in\nGCM mode, truncation of the counter portion could lead to IV reuse.\n\nBoth truncations and overruns of the key and overruns of the IV will\nproduce incorrect results and could, in some cases, trigger a memory\nexception.  However, these issues are not currently assessed as security\ncritical.\n\nChanging the key and/or IV lengths is not considered to be a common operation\nand the vulnerable API was recently introduced. Furthermore it is likely that\napplication developers will have spotted this problem during testing since\ndecryption would fail unless both peers in the communication were similarly\nvulnerable. For these reasons we expect the probability of an application being\nvulnerable to this to be quite low. However if an application is vulnerable then\nthis issue is considered very serious. For these reasons we have assessed this\nissue as Moderate severity overall.\n\nThe OpenSSL SSL/TLS implementation is not affected by this issue.\n\nThe OpenSSL 3.0 and 3.1 FIPS providers are not affected by this because\nthe issue lies outside of the FIPS provider boundary.\n\nOpenSSL 3.1 and 3.0 are vulnerable to this issue."
-            }
-          ],
-          "metrics": {
-            "cvssMetricV31": [
-              {
-                "source": "nvd@nist.gov",
-                "type": "Primary",
-                "cvssData": {
-                  "version": "3.1",
-                  "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N",
-                  "baseScore": 7.5,
-                  "baseSeverity": "HIGH",
-                  "attackVector": "NETWORK",
-                  "attackComplexity": "LOW",
-                  "privilegesRequired": "NONE",
-                  "userInteraction": "NONE",
-                  "scope": "UNCHANGED",
-                  "confidentialityImpact": "HIGH",
-                  "integrityImpact": "NONE",
-                  "availabilityImpact": "NONE"
-                },
-                "exploitabilityScore": 3.9,
-                "impactScore": 3.6
-              }
-            ]
-          },
-          "configurations": [
-            {
-              "nodes": [
-                {
-                  "operator": "OR",
-                  "negate": false,
-                  "cpeMatch": [
-                    {
-                      "vulnerable": true,
-                      "criteria": "cpe:2.3:a:openssl:openssl:*:*:*:*:*:*:*:*",
-                      "versionStartIncluding": "3.0.0",
-                      "versionEndExcluding": "3.0.12",
-                      "matchCriteriaId": "2240B7FC-1779-4714-AA52-C4F4E2AB6FA5"
-                    },
-                    {
-                      "vulnerable": true,
-                      "criteria": "cpe:2.3:a:openssl:openssl:*:*:*:*:*:*:*:*",
-                      "versionStartIncluding": "3.1.0",
-                      "versionEndExcluding": "3.1.4",
-                      "matchCriteriaId": "FB1AEA3A-8C1A-4A57-8932-DDCCB9DE798C"
-                    }
-                  ]
-                }
-              ]
-            },
-            {
-              "nodes": [
-                {
-                  "operator": "OR",
-                  "negate": false,
-                  "cpeMatch": [
-                    {
-                      "vulnerable": true,
-                      "criteria": "cpe:2.3:o:debian:debian_linux:12.0:*:*:*:*:*:*:*",
-                      "matchCriteriaId": "46D69DCC-AE4D-4EA5-861C-D60951444C6C"
-                    }
-                  ]
-                }
-              ]
-            },
-            {
-              "operator": "AND",
-              "nodes": [
-                {
-                  "operator": "OR",
-                  "negate": false,
-                  "cpeMatch": [
-                    {
-                      "vulnerable": true,
-                      "criteria": "cpe:2.3:o:netapp:h300s_firmware:-:*:*:*:*:*:*:*",
-                      "matchCriteriaId": "6770B6C3-732E-4E22-BF1C-2D2FD610061C"
-                    }
-                  ]
-                },
-                {
-                  "operator": "OR",
-                  "negate": false,
-                  "cpeMatch": [
-                    {
-                      "vulnerable": false,
-                      "criteria": "cpe:2.3:h:netapp:h300s:*:*:*:*:*:*:*:*",
-                      "matchCriteriaId": "A4F5761B-B747-4110-9849-B6D4C14B24A6"
-                    }
-                  ]
-                }
-              ]
-            },
-            {
-              "operator": "AND",
-              "nodes": [
-                {
-                  "operator": "OR",
-                  "negate": false,
-                  "cpeMatch": [
-                    {
-                      "vulnerable": true,
-                      "criteria": "cpe:2.3:o:netapp:h410s_firmware:-:*:*:*:*:*:*:*",
-                      "matchCriteriaId": "D0B4AD8A-F172-4558-AEC6-FF424BA2D912"
-                    }
-                  ]
-                },
-                {
-                  "operator": "OR",
-                  "negate": false,
-                  "cpeMatch": [
-                    {
-                      "vulnerable": false,
-                      "criteria": "cpe:2.3:h:netapp:h410s:*:*:*:*:*:*:*:*",
-                      "matchCriteriaId": "D033CBC9-59FE-48D6-9D30-C4895FB957B8"
-                    }
-                  ]
-                }
-              ]
-            },
-            {
-              "operator": "AND",
-              "nodes": [
-                {
-                  "operator": "OR",
-                  "negate": false,
-                  "cpeMatch": [
-                    {
-                      "vulnerable": true,
-                      "criteria": "cpe:2.3:o:netapp:h500s_firmware:-:*:*:*:*:*:*:*",
-                      "matchCriteriaId": "7FFF7106-ED78-49BA-9EC5-B889E3685D53"
-                    }
-                  ]
-                },
-                {
-                  "operator": "OR",
-                  "negate": false,
-                  "cpeMatch": [
-                    {
-                      "vulnerable": false,
-                      "criteria": "cpe:2.3:h:netapp:h500s:*:*:*:*:*:*:*:*",
-                      "matchCriteriaId": "09B76C01-3DA1-461D-98F2-4858AF542D84"
-                    }
-                  ]
-                }
-              ]
-            },
-            {
-              "operator": "AND",
-              "nodes": [
-                {
-                  "operator": "OR",
-                  "negate": false,
-                  "cpeMatch": [
-                    {
-                      "vulnerable": true,
-                      "criteria": "cpe:2.3:o:netapp:h700s_firmware:-:*:*:*:*:*:*:*",
-                      "matchCriteriaId": "56409CEC-5A1E-4450-AA42-641E459CC2AF"
-                    }
-                  ]
-                },
-                {
-                  "operator": "OR",
-                  "negate": false,
-                  "cpeMatch": [
-                    {
-                      "vulnerable": false,
-                      "criteria": "cpe:2.3:h:netapp:h700s:*:*:*:*:*:*:*:*",
-                      "matchCriteriaId": "6D3E5A63-DA59-4582-9D38-26E9225B0BA0"
-                    }
-                  ]
-                }
-              ]
-            },
-            {
-              "operator": "AND",
-              "nodes": [
-                {
-                  "operator": "OR",
-                  "negate": false,
-                  "cpeMatch": [
-                    {
-                      "vulnerable": true,
-                      "criteria": "cpe:2.3:o:netapp:h410c_firmware:-:*:*:*:*:*:*:*",
-                      "matchCriteriaId": "234DEFE0-5CE5-4B0A-96B8-5D227CB8ED31"
-                    }
-                  ]
-                },
-                {
-                  "operator": "OR",
-                  "negate": false,
-                  "cpeMatch": [
-                    {
-                      "vulnerable": false,
-                      "criteria": "cpe:2.3:h:netapp:h410c:-:*:*:*:*:*:*:*",
-                      "matchCriteriaId": "CDDF61B7-EC5C-467C-B710-B89F502CD04F"
-                    }
-                  ]
-                }
-              ]
-            }
-          ],
-          "references": [
-            {
-              "url": "https://git.openssl.org/gitweb/?p=openssl.git;a=commitdiff;h=0df40630850fb2740e6be6890bb905d3fc623b2d",
-              "source": "openssl-security@openssl.org"
-            },
-            {
-              "url": "https://git.openssl.org/gitweb/?p=openssl.git;a=commitdiff;h=5f69f5c65e483928c4b28ed16af6e5742929f1ee",
-              "source": "openssl-security@openssl.org"
-            }
-          ]
-        }
-      },
-      {
-        "cve": {
-          "id": "CVE-2024-0727",
-          "vulnStatus": "Modified",
-          "published": "2024-01-26T09:15:07.637",
-          "descriptions": [
-            {
-              "lang": "en",
-              "value": "Issue summary: Processing a maliciously formatted PKCS12 file may lead OpenSSL\nto crash leading to a potential Denial of Service attack\n\nImpact summary: Applications loading files in the PKCS12 format from untrusted\nsources might terminate abruptly.\n\nA file in PKCS12 format can contain certificates and keys and may come from an\nuntrusted source. The PKCS12 specification allows certain fields to be NULL, but\nOpenSSL does not correctly check for this case. This can lead to a NULL pointer\ndereference that results in OpenSSL crashing. If an application processes PKCS12\nfiles from an untrusted source using the OpenSSL APIs then that application will\nbe vulnerable to this issue.\n\nOpenSSL APIs that are vulnerable to this are: PKCS12_parse(),\nPKCS12_unpack_p7data(), PKCS12_unpack_p7encdata(), PKCS12_unpack_authsafes()\nand PKCS12_newpass().\n\nWe have also fixed a similar issue in SMIME_write_PKCS7(). However since this\nfunction is related to writing data we do not consider it security significant.\n\nThe FIPS modules in 3.2, 3.1 and 3.0 are not affected by this issue."
-            }
-          ],
-          "metrics": {
-            "cvssMetricV31": [
-              {
-                "source": "nvd@nist.gov",
-                "type": "Primary",
-                "cvssData": {
-                  "version": "3.1",
-                  "vectorString": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:N/I:N/A:H",
-                  "baseScore": 5.5,
-                  "baseSeverity": "MEDIUM",
-                  "attackVector": "LOCAL",
-                  "attackComplexity": "LOW",
-                  "privilegesRequired": "NONE",
-                  "userInteraction": "REQUIRED",
-                  "scope": "UNCHANGED",
-                  "confidentialityImpact": "NONE",
-                  "integrityImpact": "NONE",
-                  "availabilityImpact": "HIGH"
-                },
-                "exploitabilityScore": 1.8,
-                "impactScore": 3.6
-              }
-            ]
-          },
-          "configurations": [
-            {
-              "nodes": [
-                {
-                  "operator": "OR",
-                  "negate": false,
-                  "cpeMatch": [
-                    {
-                      "vulnerable": true,
-                      "criteria": "cpe:2.3:a:openssl:openssl:*:*:*:*:*:*:*:*",
-                      "versionStartIncluding": "1.0.2",
-                      "versionEndExcluding": "1.0.2zj",
-                      "matchCriteriaId": "E30B9424-68AA-4ED4-A1CB-3DA32A2350EC"
-                    },
-                    {
-                      "vulnerable": true,
-                      "criteria": "cpe:2.3:a:openssl:openssl:*:*:*:*:*:*:*:*",
-                      "versionStartIncluding": "1.1.1",
-                      "versionEndExcluding": "1.1.1x",
-                      "matchCriteriaId": "93CF937D-2520-44AF-B40B-B41720BEAB36"
-                    },
-                    {
-                      "vulnerable": true,
-                      "criteria": "cpe:2.3:a:openssl:openssl:*:*:*:*:*:*:*:*",
-                      "versionStartIncluding": "3.0.0",
-                      "versionEndExcluding": "3.0.13",
-                      "matchCriteriaId": "21346C7C-ED3A-43D4-BBCB-41D62F7ACBF2"
-                    },
-                    {
-                      "vulnerable": true,
-                      "criteria": "cpe:2.3:a:openssl:openssl:*:*:*:*:*:*:*:*",
-                      "versionStartIncluding": "3.1.0",
-                      "versionEndExcluding": "3.1.5",
-                      "matchCriteriaId": "AAD34F57-90D2-415F-9544-70B594D04E53"
-                    },
-                    {
-                      "vulnerable": true,
-                      "criteria": "cpe:2.3:a:openssl:openssl:3.2.0:-:*:*:*:*:*:*",
-                      "matchCriteriaId": "AA5220D8-3CAD-4524-BA73-1656FB437446"
-                    }
-                  ]
-                }
-              ]
-            }
-          ],
-          "references": [
-            {
-              "url": "https://github.com/openssl/openssl/commit/09df4395b5071217b76dc7d3d2e630eb8c5a79c2",
-              "source": "openssl-security@openssl.org"
-            },
-            {
-              "url": "https://github.com/openssl/openssl/commit/775acfdbd0c6af9ac855f34969cdab0c0c90844a",
-              "source": "openssl-security@openssl.org"
-            }
-          ]
-        }
+       "lang": "en",
+       "value": "Mutt 1.5.19, when linked against (1) OpenSSL (mutt_ssl.c) or (2) GnuTLS (mutt_ssl_gnutls.c), allows connections when only one TLS certificate in the chain is accepted instead of verifying the entire chain, which allows remote attackers to spoof trusted servers via a man-in-the-middle attack."
       }
-    ]
-  }
+     ],
+     "metrics": {},
+     "configurations": [
+      {
+       "operator": "AND",
+       "nodes": [
+        {
+         "operator": "OR",
+         "negate": false,
+         "cpeMatch": [
+          {
+           "vulnerable": true,
+           "criteria": "cpe:2.3:a:mutt:mutt:1.5.19:*:*:*:*:*:*:*",
+           "matchCriteriaId": "89C33B31-B9BC-4E43-8221-219380B4B682"
+          }
+         ]
+        },
+        {
+         "operator": "OR",
+         "negate": false,
+         "cpeMatch": [
+          {
+           "vulnerable": false,
+           "criteria": "cpe:2.3:a:openssl:openssl:*:*:*:*:*:*:*:*",
+           "matchCriteriaId": "DDA1CA86-1405-4C25-9BC2-5A5E6A76B911"
+          }
+         ]
+        },
+        {
+         "operator": "OR",
+         "negate": false,
+         "cpeMatch": [
+          {
+           "vulnerable": false,
+           "criteria": "cpe:2.3:a:gnu:gnutls:*:*:*:*:*:*:*:*",
+           "matchCriteriaId": "2745A1E0-C586-4686-A5AC-C82ABE726D5C"
+          }
+         ]
+        }
+       ]
+      }
+     ],
+     "references": [
+      {
+       "url": "http://dev.mutt.org/hg/mutt/rev/64bf199c8d8a",
+       "source": "secalert@redhat.com"
+      },
+      {
+       "url": "http://dev.mutt.org/hg/mutt/rev/8f11dd00c770",
+       "source": "secalert@redhat.com"
+      }
+     ]
+    }
+   },
+   {
+    "cve": {
+     "id": "CVE-2023-4807",
+     "vulnStatus": "Modified",
+     "published": "2023-09-08T12:15:08.043",
+     "descriptions": [
+      {
+       "lang": "en",
+       "value": "Issue summary: The POLY1305 MAC (message authentication code) implementation\ncontains a bug that might corrupt the internal state of applications on the\nWindows 64 platform when running on newer X86_64 processors supporting the\nAVX512-IFMA instructions.\n\nImpact summary: If in an application that uses the OpenSSL library an attacker\ncan influence whether the POLY1305 MAC algorithm is used, the application\nstate might be corrupted with various application dependent consequences.\n\nThe POLY1305 MAC (message authentication code) implementation in OpenSSL does\nnot save the contents of non-volatile XMM registers on Windows 64 platform\nwhen calculating the MAC of data larger than 64 bytes. Before returning to\nthe caller all the XMM registers are set to zero rather than restoring their\nprevious content. The vulnerable code is used only on newer x86_64 processors\nsupporting the AVX512-IFMA instructions.\n\nThe consequences of this kind of internal application state corruption can\nbe various - from no consequences, if the calling application does not\ndepend on the contents of non-volatile XMM registers at all, to the worst\nconsequences, where the attacker could get complete control of the application\nprocess. However given the contents of the registers are just zeroized so\nthe attacker cannot put arbitrary values inside, the most likely consequence,\nif any, would be an incorrect result of some application dependent\ncalculations or a crash leading to a denial of service.\n\nThe POLY1305 MAC algorithm is most frequently used as part of the\nCHACHA20-POLY1305 AEAD (authenticated encryption with associated data)\nalgorithm. The most common usage of this AEAD cipher is with TLS protocol\nversions 1.2 and 1.3 and a malicious client can influence whether this AEAD\ncipher is used by the server. This implies that server applications using\nOpenSSL can be potentially impacted. However we are currently not aware of\nany concrete application that would be affected by this issue therefore we\nconsider this a Low severity security issue.\n\nAs a workaround the AVX512-IFMA instructions support can be disabled at\nruntime by setting the environment variable OPENSSL_ia32cap:\n\n   OPENSSL_ia32cap=:~0x200000\n\nThe FIPS provider is not affected by this issue."
+      }
+     ],
+     "metrics": {
+      "cvssMetricV31": [
+       {
+        "source": "nvd@nist.gov",
+        "type": "Primary",
+        "cvssData": {
+         "version": "3.1",
+         "vectorString": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+         "baseScore": 7.8,
+         "baseSeverity": "HIGH",
+         "attackVector": "LOCAL",
+         "attackComplexity": "LOW",
+         "privilegesRequired": "LOW",
+         "userInteraction": "NONE",
+         "scope": "UNCHANGED",
+         "confidentialityImpact": "HIGH",
+         "integrityImpact": "HIGH",
+         "availabilityImpact": "HIGH"
+        },
+        "exploitabilityScore": 1.8,
+        "impactScore": 5.9
+       }
+      ]
+     },
+     "configurations": [
+      {
+       "nodes": [
+        {
+         "operator": "OR",
+         "negate": false,
+         "cpeMatch": [
+          {
+           "vulnerable": true,
+           "criteria": "cpe:2.3:a:openssl:openssl:*:*:*:*:*:*:*:*",
+           "versionStartIncluding": "1.1.1",
+           "versionEndExcluding": "1.1.1w",
+           "matchCriteriaId": "AE28C377-98B8-48F3-9869-A5085F95D22C"
+          },
+          {
+           "vulnerable": true,
+           "criteria": "cpe:2.3:a:openssl:openssl:*:*:*:*:*:*:*:*",
+           "versionStartIncluding": "3.0.0",
+           "versionEndExcluding": "3.0.11",
+           "matchCriteriaId": "F9CA5322-712C-46EC-85D4-82BBCD86A370"
+          },
+          {
+           "vulnerable": true,
+           "criteria": "cpe:2.3:a:openssl:openssl:*:*:*:*:*:*:*:*",
+           "versionStartIncluding": "3.1.0",
+           "versionEndExcluding": "3.1.3",
+           "matchCriteriaId": "8CD493DA-9CA9-4D3C-A2C0-BE0A06D7E265"
+          }
+         ]
+        }
+       ]
+      }
+     ],
+     "references": [
+      {
+       "url": "https://git.openssl.org/gitweb/?p=openssl.git;a=commitdiff;h=4bfac4471f53c4f74c8d81020beb938f92d84ca5",
+       "source": "openssl-security@openssl.org"
+      },
+      {
+       "url": "https://git.openssl.org/gitweb/?p=openssl.git;a=commitdiff;h=6754de4a121ec7f261b16723180df6592cbb4508",
+       "source": "openssl-security@openssl.org"
+      }
+     ]
+    }
+   },
+   {
+    "cve": {
+     "id": "CVE-2023-5363",
+     "vulnStatus": "Modified",
+     "published": "2023-10-25T18:17:43.613",
+     "descriptions": [
+      {
+       "lang": "en",
+       "value": "Issue summary: A bug has been identified in the processing of key and\ninitialisation vector (IV) lengths.  This can lead to potential truncation\nor overruns during the initialisation of some symmetric ciphers.\n\nImpact summary: A truncation in the IV can result in non-uniqueness,\nwhich could result in loss of confidentiality for some cipher modes.\n\nWhen calling EVP_EncryptInit_ex2(), EVP_DecryptInit_ex2() or\nEVP_CipherInit_ex2() the provided OSSL_PARAM array is processed after\nthe key and IV have been established.  Any alterations to the key length,\nvia the \"keylen\" parameter or the IV length, via the \"ivlen\" parameter,\nwithin the OSSL_PARAM array will not take effect as intended, potentially\ncausing truncation or overreading of these values.  The following ciphers\nand cipher modes are impacted: RC2, RC4, RC5, CCM, GCM and OCB.\n\nFor the CCM, GCM and OCB cipher modes, truncation of the IV can result in\nloss of confidentiality.  For example, when following NIST's SP 800-38D\nsection 8.2.1 guidance for constructing a deterministic IV for AES in\nGCM mode, truncation of the counter portion could lead to IV reuse.\n\nBoth truncations and overruns of the key and overruns of the IV will\nproduce incorrect results and could, in some cases, trigger a memory\nexception.  However, these issues are not currently assessed as security\ncritical.\n\nChanging the key and/or IV lengths is not considered to be a common operation\nand the vulnerable API was recently introduced. Furthermore it is likely that\napplication developers will have spotted this problem during testing since\ndecryption would fail unless both peers in the communication were similarly\nvulnerable. For these reasons we expect the probability of an application being\nvulnerable to this to be quite low. However if an application is vulnerable then\nthis issue is considered very serious. For these reasons we have assessed this\nissue as Moderate severity overall.\n\nThe OpenSSL SSL/TLS implementation is not affected by this issue.\n\nThe OpenSSL 3.0 and 3.1 FIPS providers are not affected by this because\nthe issue lies outside of the FIPS provider boundary.\n\nOpenSSL 3.1 and 3.0 are vulnerable to this issue."
+      }
+     ],
+     "metrics": {
+      "cvssMetricV31": [
+       {
+        "source": "nvd@nist.gov",
+        "type": "Primary",
+        "cvssData": {
+         "version": "3.1",
+         "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N",
+         "baseScore": 7.5,
+         "baseSeverity": "HIGH",
+         "attackVector": "NETWORK",
+         "attackComplexity": "LOW",
+         "privilegesRequired": "NONE",
+         "userInteraction": "NONE",
+         "scope": "UNCHANGED",
+         "confidentialityImpact": "HIGH",
+         "integrityImpact": "NONE",
+         "availabilityImpact": "NONE"
+        },
+        "exploitabilityScore": 3.9,
+        "impactScore": 3.6
+       }
+      ]
+     },
+     "configurations": [
+      {
+       "nodes": [
+        {
+         "operator": "OR",
+         "negate": false,
+         "cpeMatch": [
+          {
+           "vulnerable": true,
+           "criteria": "cpe:2.3:a:openssl:openssl:*:*:*:*:*:*:*:*",
+           "versionStartIncluding": "3.0.0",
+           "versionEndExcluding": "3.0.12",
+           "matchCriteriaId": "2240B7FC-1779-4714-AA52-C4F4E2AB6FA5"
+          },
+          {
+           "vulnerable": true,
+           "criteria": "cpe:2.3:a:openssl:openssl:*:*:*:*:*:*:*:*",
+           "versionStartIncluding": "3.1.0",
+           "versionEndExcluding": "3.1.4",
+           "matchCriteriaId": "FB1AEA3A-8C1A-4A57-8932-DDCCB9DE798C"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "nodes": [
+        {
+         "operator": "OR",
+         "negate": false,
+         "cpeMatch": [
+          {
+           "vulnerable": true,
+           "criteria": "cpe:2.3:o:debian:debian_linux:12.0:*:*:*:*:*:*:*",
+           "matchCriteriaId": "46D69DCC-AE4D-4EA5-861C-D60951444C6C"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "operator": "AND",
+       "nodes": [
+        {
+         "operator": "OR",
+         "negate": false,
+         "cpeMatch": [
+          {
+           "vulnerable": true,
+           "criteria": "cpe:2.3:o:netapp:h300s_firmware:-:*:*:*:*:*:*:*",
+           "matchCriteriaId": "6770B6C3-732E-4E22-BF1C-2D2FD610061C"
+          }
+         ]
+        },
+        {
+         "operator": "OR",
+         "negate": false,
+         "cpeMatch": [
+          {
+           "vulnerable": false,
+           "criteria": "cpe:2.3:h:netapp:h300s:*:*:*:*:*:*:*:*",
+           "matchCriteriaId": "A4F5761B-B747-4110-9849-B6D4C14B24A6"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "operator": "AND",
+       "nodes": [
+        {
+         "operator": "OR",
+         "negate": false,
+         "cpeMatch": [
+          {
+           "vulnerable": true,
+           "criteria": "cpe:2.3:o:netapp:h410s_firmware:-:*:*:*:*:*:*:*",
+           "matchCriteriaId": "D0B4AD8A-F172-4558-AEC6-FF424BA2D912"
+          }
+         ]
+        },
+        {
+         "operator": "OR",
+         "negate": false,
+         "cpeMatch": [
+          {
+           "vulnerable": false,
+           "criteria": "cpe:2.3:h:netapp:h410s:*:*:*:*:*:*:*:*",
+           "matchCriteriaId": "D033CBC9-59FE-48D6-9D30-C4895FB957B8"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "operator": "AND",
+       "nodes": [
+        {
+         "operator": "OR",
+         "negate": false,
+         "cpeMatch": [
+          {
+           "vulnerable": true,
+           "criteria": "cpe:2.3:o:netapp:h500s_firmware:-:*:*:*:*:*:*:*",
+           "matchCriteriaId": "7FFF7106-ED78-49BA-9EC5-B889E3685D53"
+          }
+         ]
+        },
+        {
+         "operator": "OR",
+         "negate": false,
+         "cpeMatch": [
+          {
+           "vulnerable": false,
+           "criteria": "cpe:2.3:h:netapp:h500s:*:*:*:*:*:*:*:*",
+           "matchCriteriaId": "09B76C01-3DA1-461D-98F2-4858AF542D84"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "operator": "AND",
+       "nodes": [
+        {
+         "operator": "OR",
+         "negate": false,
+         "cpeMatch": [
+          {
+           "vulnerable": true,
+           "criteria": "cpe:2.3:o:netapp:h700s_firmware:-:*:*:*:*:*:*:*",
+           "matchCriteriaId": "56409CEC-5A1E-4450-AA42-641E459CC2AF"
+          }
+         ]
+        },
+        {
+         "operator": "OR",
+         "negate": false,
+         "cpeMatch": [
+          {
+           "vulnerable": false,
+           "criteria": "cpe:2.3:h:netapp:h700s:*:*:*:*:*:*:*:*",
+           "matchCriteriaId": "6D3E5A63-DA59-4582-9D38-26E9225B0BA0"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "operator": "AND",
+       "nodes": [
+        {
+         "operator": "OR",
+         "negate": false,
+         "cpeMatch": [
+          {
+           "vulnerable": true,
+           "criteria": "cpe:2.3:o:netapp:h410c_firmware:-:*:*:*:*:*:*:*",
+           "matchCriteriaId": "234DEFE0-5CE5-4B0A-96B8-5D227CB8ED31"
+          }
+         ]
+        },
+        {
+         "operator": "OR",
+         "negate": false,
+         "cpeMatch": [
+          {
+           "vulnerable": false,
+           "criteria": "cpe:2.3:h:netapp:h410c:-:*:*:*:*:*:*:*",
+           "matchCriteriaId": "CDDF61B7-EC5C-467C-B710-B89F502CD04F"
+          }
+         ]
+        }
+       ]
+      }
+     ],
+     "references": [
+      {
+       "url": "https://git.openssl.org/gitweb/?p=openssl.git;a=commitdiff;h=0df40630850fb2740e6be6890bb905d3fc623b2d",
+       "source": "openssl-security@openssl.org"
+      },
+      {
+       "url": "https://git.openssl.org/gitweb/?p=openssl.git;a=commitdiff;h=5f69f5c65e483928c4b28ed16af6e5742929f1ee",
+       "source": "openssl-security@openssl.org"
+      }
+     ]
+    }
+   },
+   {
+    "cve": {
+     "id": "CVE-2024-0727",
+     "vulnStatus": "Modified",
+     "published": "2024-01-26T09:15:07.637",
+     "descriptions": [
+      {
+       "lang": "en",
+       "value": "Issue summary: Processing a maliciously formatted PKCS12 file may lead OpenSSL\nto crash leading to a potential Denial of Service attack\n\nImpact summary: Applications loading files in the PKCS12 format from untrusted\nsources might terminate abruptly.\n\nA file in PKCS12 format can contain certificates and keys and may come from an\nuntrusted source. The PKCS12 specification allows certain fields to be NULL, but\nOpenSSL does not correctly check for this case. This can lead to a NULL pointer\ndereference that results in OpenSSL crashing. If an application processes PKCS12\nfiles from an untrusted source using the OpenSSL APIs then that application will\nbe vulnerable to this issue.\n\nOpenSSL APIs that are vulnerable to this are: PKCS12_parse(),\nPKCS12_unpack_p7data(), PKCS12_unpack_p7encdata(), PKCS12_unpack_authsafes()\nand PKCS12_newpass().\n\nWe have also fixed a similar issue in SMIME_write_PKCS7(). However since this\nfunction is related to writing data we do not consider it security significant.\n\nThe FIPS modules in 3.2, 3.1 and 3.0 are not affected by this issue."
+      }
+     ],
+     "metrics": {
+      "cvssMetricV31": [
+       {
+        "source": "nvd@nist.gov",
+        "type": "Primary",
+        "cvssData": {
+         "version": "3.1",
+         "vectorString": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:N/I:N/A:H",
+         "baseScore": 5.5,
+         "baseSeverity": "MEDIUM",
+         "attackVector": "LOCAL",
+         "attackComplexity": "LOW",
+         "privilegesRequired": "NONE",
+         "userInteraction": "REQUIRED",
+         "scope": "UNCHANGED",
+         "confidentialityImpact": "NONE",
+         "integrityImpact": "NONE",
+         "availabilityImpact": "HIGH"
+        },
+        "exploitabilityScore": 1.8,
+        "impactScore": 3.6
+       }
+      ]
+     },
+     "configurations": [
+      {
+       "nodes": [
+        {
+         "operator": "OR",
+         "negate": false,
+         "cpeMatch": [
+          {
+           "vulnerable": true,
+           "criteria": "cpe:2.3:a:openssl:openssl:*:*:*:*:*:*:*:*",
+           "versionStartIncluding": "1.0.2",
+           "versionEndExcluding": "1.0.2zj",
+           "matchCriteriaId": "E30B9424-68AA-4ED4-A1CB-3DA32A2350EC"
+          },
+          {
+           "vulnerable": true,
+           "criteria": "cpe:2.3:a:openssl:openssl:*:*:*:*:*:*:*:*",
+           "versionStartIncluding": "1.1.1",
+           "versionEndExcluding": "1.1.1x",
+           "matchCriteriaId": "93CF937D-2520-44AF-B40B-B41720BEAB36"
+          },
+          {
+           "vulnerable": true,
+           "criteria": "cpe:2.3:a:openssl:openssl:*:*:*:*:*:*:*:*",
+           "versionStartIncluding": "3.0.0",
+           "versionEndExcluding": "3.0.13",
+           "matchCriteriaId": "21346C7C-ED3A-43D4-BBCB-41D62F7ACBF2"
+          },
+          {
+           "vulnerable": true,
+           "criteria": "cpe:2.3:a:openssl:openssl:*:*:*:*:*:*:*:*",
+           "versionStartIncluding": "3.1.0",
+           "versionEndExcluding": "3.1.5",
+           "matchCriteriaId": "AAD34F57-90D2-415F-9544-70B594D04E53"
+          },
+          {
+           "vulnerable": true,
+           "criteria": "cpe:2.3:a:openssl:openssl:3.2.0:-:*:*:*:*:*:*",
+           "matchCriteriaId": "AA5220D8-3CAD-4524-BA73-1656FB437446"
+          }
+         ]
+        }
+       ]
+      }
+     ],
+     "references": [
+      {
+       "url": "https://github.com/openssl/openssl/commit/09df4395b5071217b76dc7d3d2e630eb8c5a79c2",
+       "source": "openssl-security@openssl.org"
+      },
+      {
+       "url": "https://github.com/openssl/openssl/commit/775acfdbd0c6af9ac855f34969cdab0c0c90844a",
+       "source": "openssl-security@openssl.org"
+      }
+     ]
+    }
+   }
+  ]
+ },
+ "cpe:2.3:a:openslp:openslp:2.0.0:*:*:*:*:*:*:*": {
+  "resultsPerPage": 2,
+  "startIndex": 0,
+  "totalResults": 2,
+  "format": "NVD_CVE",
+  "version": "2.0",
+  "vulnerabilities": [
+   {
+    "cve": {
+     "id": "CVE-2016-4912",
+     "vulnStatus": "Modified",
+     "published": "2017-03-27T17:59:00.430",
+     "lastModified": "2026-06-17T00:48:26.440",
+     "descriptions": [
+      {
+       "lang": "en",
+       "value": "The _xrealloc function in xlsp_xmalloc.c in OpenSLP 2.0.0 allows remote attackers to cause a denial of service (NULL pointer dereference and crash) via a large number of crafted packets, which triggers a memory allocation failure."
+      }
+     ],
+     "metrics": {
+      "cvssMetricV30": [
+       {
+        "source": "nvd@nist.gov",
+        "type": "Primary",
+        "cvssData": {
+         "version": "3.0",
+         "vectorString": "CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+         "baseScore": 7.5,
+         "baseSeverity": "HIGH",
+         "attackVector": "NETWORK",
+         "attackComplexity": "LOW",
+         "privilegesRequired": "NONE",
+         "userInteraction": "NONE",
+         "scope": "UNCHANGED",
+         "confidentialityImpact": "NONE",
+         "integrityImpact": "NONE",
+         "availabilityImpact": "HIGH"
+        },
+        "exploitabilityScore": 3.9,
+        "impactScore": 3.6
+       }
+      ],
+      "cvssMetricV2": [
+       {
+        "source": "nvd@nist.gov",
+        "type": "Primary",
+        "cvssData": {
+         "version": "2.0",
+         "vectorString": "AV:N/AC:L/Au:N/C:N/I:N/A:P",
+         "baseScore": 5.0,
+         "accessVector": "NETWORK",
+         "accessComplexity": "LOW",
+         "authentication": "NONE",
+         "confidentialityImpact": "NONE",
+         "integrityImpact": "NONE",
+         "availabilityImpact": "PARTIAL"
+        },
+        "baseSeverity": "MEDIUM",
+        "exploitabilityScore": 10.0,
+        "impactScore": 2.9,
+        "acInsufInfo": false,
+        "obtainAllPrivilege": false,
+        "obtainUserPrivilege": false,
+        "obtainOtherPrivilege": false,
+        "userInteractionRequired": false
+       }
+      ]
+     },
+     "configurations": [
+      {
+       "nodes": [
+        {
+         "operator": "OR",
+         "negate": false,
+         "cpeMatch": [
+          {
+           "vulnerable": true,
+           "criteria": "cpe:2.3:a:openslp:openslp:2.0.0:*:*:*:*:*:*:*",
+           "matchCriteriaId": "7C6553F9-2E7C-4935-93A4-F6C55ACEA2DA"
+          }
+         ]
+        }
+       ]
+      }
+     ],
+     "references": [
+      {
+       "url": "http://www.openwall.com/lists/oss-security/2016/05/18/6",
+       "source": "cve@mitre.org",
+       "tags": [
+        "Mailing List",
+        "Third Party Advisory"
+       ]
+      },
+      {
+       "url": "http://www.securitytracker.com/id/1035916",
+       "source": "cve@mitre.org",
+       "tags": [
+        "Third Party Advisory",
+        "VDB Entry"
+       ]
+      },
+      {
+       "url": "https://bugzilla.redhat.com/show_bug.cgi?id=1329295",
+       "source": "cve@mitre.org",
+       "tags": [
+        "Exploit",
+        "Issue Tracking",
+        "Third Party Advisory",
+        "VDB Entry"
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "cve": {
+     "id": "CVE-2016-7567",
+     "vulnStatus": "Modified",
+     "published": "2017-01-23T21:59:02.580",
+     "lastModified": "2026-06-17T00:53:15.357",
+     "descriptions": [
+      {
+       "lang": "en",
+       "value": "Buffer overflow in the SLPFoldWhiteSpace function in common/slp_compare.c in OpenSLP 2.0 allows remote attackers to have unspecified impact via a crafted string."
+      }
+     ],
+     "metrics": {
+      "cvssMetricV31": [
+       {
+        "source": "nvd@nist.gov",
+        "type": "Primary",
+        "cvssData": {
+         "version": "3.1",
+         "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+         "baseScore": 9.8,
+         "baseSeverity": "CRITICAL",
+         "attackVector": "NETWORK",
+         "attackComplexity": "LOW",
+         "privilegesRequired": "NONE",
+         "userInteraction": "NONE",
+         "scope": "UNCHANGED",
+         "confidentialityImpact": "HIGH",
+         "integrityImpact": "HIGH",
+         "availabilityImpact": "HIGH"
+        },
+        "exploitabilityScore": 3.9,
+        "impactScore": 5.9
+       }
+      ],
+      "cvssMetricV2": [
+       {
+        "source": "nvd@nist.gov",
+        "type": "Primary",
+        "cvssData": {
+         "version": "2.0",
+         "vectorString": "AV:N/AC:L/Au:N/C:P/I:P/A:P",
+         "baseScore": 7.5,
+         "accessVector": "NETWORK",
+         "accessComplexity": "LOW",
+         "authentication": "NONE",
+         "confidentialityImpact": "PARTIAL",
+         "integrityImpact": "PARTIAL",
+         "availabilityImpact": "PARTIAL"
+        },
+        "baseSeverity": "HIGH",
+        "exploitabilityScore": 10.0,
+        "impactScore": 6.4,
+        "acInsufInfo": true,
+        "obtainAllPrivilege": false,
+        "obtainUserPrivilege": false,
+        "obtainOtherPrivilege": false,
+        "userInteractionRequired": false
+       }
+      ]
+     },
+     "configurations": [
+      {
+       "nodes": [
+        {
+         "operator": "OR",
+         "negate": false,
+         "cpeMatch": [
+          {
+           "vulnerable": true,
+           "criteria": "cpe:2.3:a:openslp:openslp:2.0.0:-:*:*:*:*:*:*",
+           "matchCriteriaId": "E52C2A69-3CDA-442B-8CC9-653964C883B7"
+          }
+         ]
+        }
+       ]
+      }
+     ],
+     "references": [
+      {
+       "url": "http://www.openwall.com/lists/oss-security/2016/09/27/4",
+       "source": "cve@mitre.org",
+       "tags": [
+        "Mailing List",
+        "Patch",
+        "Third Party Advisory"
+       ]
+      },
+      {
+       "url": "http://www.openwall.com/lists/oss-security/2016/09/28/1",
+       "source": "cve@mitre.org",
+       "tags": [
+        "Mailing List",
+        "Third Party Advisory"
+       ]
+      },
+      {
+       "url": "http://www.securityfocus.com/bid/93186",
+       "source": "cve@mitre.org",
+       "tags": [
+        "Third Party Advisory",
+        "VDB Entry"
+       ]
+      }
+     ]
+    }
+   }
+  ]
+ },
+ "cpe:2.3:a:microsoft:visual_c\\+\\+_redistributable:14.31.31103:*:*:*:*:*:*:*": {
+  "resultsPerPage": 1,
+  "startIndex": 0,
+  "totalResults": 1,
+  "format": "NVD_CVE",
+  "version": "2.0",
+  "vulnerabilities": [
+   {
+    "cve": {
+     "id": "CVE-2024-43590",
+     "vulnStatus": "Analyzed",
+     "published": "2024-10-08T18:15:26.913",
+     "lastModified": "2026-07-07T15:55:16.167",
+     "descriptions": [
+      {
+       "lang": "en",
+       "value": "Visual C++ Redistributable Installer Elevation of Privilege Vulnerability"
+      }
+     ],
+     "metrics": {
+      "cvssMetricV31": [
+       {
+        "source": "secure@microsoft.com",
+        "type": "Secondary",
+        "cvssData": {
+         "version": "3.1",
+         "vectorString": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+         "baseScore": 7.8,
+         "baseSeverity": "HIGH",
+         "attackVector": "LOCAL",
+         "attackComplexity": "LOW",
+         "privilegesRequired": "LOW",
+         "userInteraction": "NONE",
+         "scope": "UNCHANGED",
+         "confidentialityImpact": "HIGH",
+         "integrityImpact": "HIGH",
+         "availabilityImpact": "HIGH"
+        },
+        "exploitabilityScore": 1.8,
+        "impactScore": 5.9
+       }
+      ],
+      "ssvcV203": [
+       {
+        "source": "134c704f-9b21-4f2e-91b3-4a467353bcc0",
+        "ssvcData": {
+         "timestamp": "2024-10-08T18:34:14.182011Z",
+         "id": "CVE-2024-43590",
+         "options": [
+          {
+           "exploitation": "none"
+          },
+          {
+           "automatable": "no"
+          },
+          {
+           "technicalImpact": "total"
+          }
+         ],
+         "role": "CISA Coordinator",
+         "version": "2.0.3"
+        }
+       }
+      ]
+     },
+     "configurations": [
+      {
+       "nodes": [
+        {
+         "operator": "OR",
+         "negate": false,
+         "cpeMatch": [
+          {
+           "vulnerable": true,
+           "criteria": "cpe:2.3:a:microsoft:visual_c\\+\\+_redistributable:*:*:*:*:*:*:*:*",
+           "versionStartIncluding": "10.0.0",
+           "versionEndExcluding": "14.40.33816",
+           "matchCriteriaId": "05C4FCAA-8638-476C-A60F-C1FE9922D613"
+          },
+          {
+           "vulnerable": true,
+           "criteria": "cpe:2.3:a:microsoft:visual_studio_2017:*:*:*:*:*:*:*:*",
+           "versionStartIncluding": "15.0",
+           "versionEndExcluding": "15.9.67",
+           "matchCriteriaId": "00680F8D-9858-4706-8888-4130E4CDA76B"
+          },
+          {
+           "vulnerable": true,
+           "criteria": "cpe:2.3:a:microsoft:visual_studio_2019:*:*:*:*:*:*:*:*",
+           "versionStartIncluding": "15.0",
+           "versionEndExcluding": "15.9.67",
+           "matchCriteriaId": "1915924B-3EB6-4EF4-9DC8-31A98C858ADD"
+          },
+          {
+           "vulnerable": true,
+           "criteria": "cpe:2.3:a:microsoft:visual_studio_2019:*:*:*:*:*:*:*:*",
+           "versionStartIncluding": "16.0",
+           "versionEndExcluding": "16.11.41",
+           "matchCriteriaId": "111ACA28-0E8E-4F6D-BE67-F2E0703BC33F"
+          },
+          {
+           "vulnerable": true,
+           "criteria": "cpe:2.3:a:microsoft:visual_studio_2022:*:*:*:*:*:*:*:*",
+           "versionStartIncluding": "17.6.0",
+           "versionEndExcluding": "17.6.20",
+           "matchCriteriaId": "18D2A92E-FB5F-4892-A7EF-0DBD26281248"
+          },
+          {
+           "vulnerable": true,
+           "criteria": "cpe:2.3:a:microsoft:visual_studio_2022:*:*:*:*:*:*:*:*",
+           "versionStartIncluding": "17.8.0",
+           "versionEndExcluding": "17.8.15",
+           "matchCriteriaId": "34609790-24EF-448C-8AED-9BF831D73629"
+          },
+          {
+           "vulnerable": true,
+           "criteria": "cpe:2.3:a:microsoft:visual_studio_2022:*:*:*:*:*:*:*:*",
+           "versionStartIncluding": "17.10.0",
+           "versionEndExcluding": "17.10.8",
+           "matchCriteriaId": "480AA116-1C38-4778-A84D-321278AEC747"
+          },
+          {
+           "vulnerable": true,
+           "criteria": "cpe:2.3:a:microsoft:visual_studio_2022:*:*:*:*:*:*:*:*",
+           "versionStartIncluding": "17.11.0",
+           "versionEndExcluding": "17.11.5",
+           "matchCriteriaId": "AD8D6C06-D7AB-4E82-AAD6-4240603B6AC6"
+          }
+         ]
+        }
+       ]
+      }
+     ],
+     "references": [
+      {
+       "url": "https://msrc.microsoft.com/update-guide/vulnerability/CVE-2024-43590",
+       "source": "secure@microsoft.com",
+       "tags": [
+        "Patch",
+        "Vendor Advisory"
+       ]
+      }
+     ]
+    }
+   }
+  ]
+ }
 }

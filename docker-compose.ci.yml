@@ -41,6 +41,16 @@ services:
       # automatic scans after inventories: due after a day, so none runs during the tests (tests that need one
       # lower the setting vulnerability_autoscan_delay for their node)
       VULNERABILITY_AUTOSCAN_DELAY: "86400"
+      # the local vulnerability store, CVE.org, the OSV mirror and CISA's KEV catalog from the fixture server too;
+      # the background pulls start after 5 s; no scheduled fleet scan during the tests
+      NVD_FEED_URL: http://nvd-fixture:8000/feeds
+      CVE_ORG_URL: http://nvd-fixture:8000/cvelist
+      CVE_ORG_RELEASES: http://nvd-fixture:8000/cvelist/releases/latest
+      OSV_BUCKET_URL: http://nvd-fixture:8000/osv
+      OSV_API_URL: http://nvd-fixture:8000/osv-api/v1
+      KEV_URL: http://nvd-fixture:8000/kev/known_exploited_vulnerabilities.json
+      VULNERABILITY_WORKER_DELAY: "5"
+      VULNERABILITY_SCHEDULE_DEFAULT: "off"
       CORS_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
     volumes:
       # As in docker-compose.yml: the Linux agent the server offers for installs and updates
