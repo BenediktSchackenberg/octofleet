@@ -17,7 +17,7 @@ async function windowsNode(request: APIRequestContext, hostname: string) {
 }
 
 test('a new node is not scanned yet; after its scan the skipped programs are named next to the count', async ({ page, request }) => {
-  const hostname = `e2e-cpemap-${Date.now()}`;
+  const hostname = `e2e-cpe-coverage-${Date.now()}`;
   await windowsNode(request, hostname);
   await page.addInitScript(() => localStorage.setItem('locale', 'en'));
   await page.goto(`/nodes/${hostname}?tab=vulnerabilities`, { waitUntil: 'domcontentloaded' });
@@ -48,7 +48,7 @@ test('a new node is not scanned yet; after its scan the skipped programs are nam
 });
 
 test('German: the tab label and the line say the same', async ({ page, request }) => {
-  const hostname = `e2e-cpemap-de-${Date.now()}`;
+  const hostname = `e2e-cpe-coverage-de-${Date.now()}`;
   await windowsNode(request, hostname);
   await page.addInitScript(() => localStorage.setItem('locale', 'de'));
   await page.goto(`/nodes/${hostname}?tab=vulnerabilities`, { waitUntil: 'domcontentloaded' });
