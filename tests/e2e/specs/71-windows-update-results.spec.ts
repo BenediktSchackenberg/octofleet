@@ -84,7 +84,7 @@ test('Windows Updates tab: stale list, search first, Defender left out, readable
   await expect(dialog).toContainText('The agent installs 3 updates');
   await expect(dialog).not.toContainText('KB2267602, ');
   await expect(dialog).toContainText('the agent searches for updates first');
-  await expect(dialog).toContainText('1 Defender signature updates are not included');
+  await expect(dialog).toContainText('1 Defender signature update is not included');
   await dialog.getByRole('button', { name: /^Install updates/ }).click();
 
   // one sentence in the toast, no JSON

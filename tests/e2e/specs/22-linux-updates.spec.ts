@@ -59,8 +59,9 @@ test('Linux updates: last search, reboot flag, search and install with confirmat
   // here, so no job is created
   await page.getByRole('checkbox', { name: 'Select openssl' }).check();
   await page.getByRole('button', { name: /Install selected \(1\)/ }).click();
-  await expect(dialog.getByText('Install the selected updates?')).toBeVisible();
-  await expect(dialog).toContainText('these packages with apt: openssl');
+  // one package selected: singular title and text
+  await expect(dialog.getByText('Install the selected update?')).toBeVisible();
+  await expect(dialog).toContainText('this package with apt: openssl');
   await expect(dialog).toContainText('Not approved yet (1): openssl');
   await expect(dialog.getByRole('button', { name: 'Approve for this node and install' })).toBeVisible();
   await dialog.getByRole('button', { name: 'Cancel' }).click();

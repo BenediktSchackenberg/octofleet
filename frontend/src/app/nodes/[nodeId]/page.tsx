@@ -1241,7 +1241,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                     </>
                   )}
                 </p>
-                {phasedPackages.length > 0 && <p>{t("nodes.updates.phasedNote", { count: phasedPackages.length })}</p>}
+                {phasedPackages.length > 0 && <p>{t(phasedPackages.length === 1 ? "nodes.updates.phasedNoteOne" : "nodes.updates.phasedNote", { count: phasedPackages.length })}</p>}
                 {linuxUpdates.packageManager === "pacman" && (
                   <p>
                     {t("nodes.updates.pacmanAllAtOnce")}{" "}
