@@ -96,7 +96,7 @@ docker compose logs backend | grep "One-time admin password"
 
 ### Add your first device
 
-Open **Nodes → Add Device** (or **Settings → Add Device**) in the web UI. Choose Windows or Linux and copy the command generated for *your* server. It includes the server address and agent key; treat it as a secret. The Windows command installs the service, and the Linux installer sets up a systemd service.
+Open **Nodes → Add Device** (or **Settings → Add Device**) in the web UI. Choose Windows or Linux and copy the command generated for *your* server. It includes the server address and agent key; treat it as a secret. The Windows command installs the service, and the Linux installer sets up a systemd service. For GPO, Intune or ConfigMgr, the **MSI** tab under Windows offers the server's agent MSI and the matching `msiexec` command line.
 
 For Windows deployments, download the signed MSI from [v0.9.7](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.9.7) and pass `SERVER_URL` and `API_KEY` to `msiexec`. A manually installed MSI agent can update itself from a newer signed MSI on the server. If Group Policy or Intune deploys the agent, upgrade it through that tool. See the [agent guide](docs/AGENT-SETUP.md) and [MSI deployment guide](installer/README.md).
 

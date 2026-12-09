@@ -54,7 +54,7 @@ Nodes are the endpoints (servers, workstations) that Octofleet manages. You have
 
 ### Option A: Windows Agent
 
-In Octofleet, open **Nodes → Add Device**, choose **Windows**, and copy the command for your server. Run it in PowerShell as Administrator. The generated command includes the server URL and API key; keep it private. The agent installs as a Windows service and starts sending inventory data automatically.
+In Octofleet, open **Nodes → Add Device**, choose **Windows**, and copy the command for your server. Run it in PowerShell as Administrator. The generated command includes the server URL and API key; keep it private. The agent installs as a Windows service and starts sending inventory data automatically. To deploy with GPO, Intune or ConfigMgr, use the **MSI** tab instead: it offers the agent MSI and the `msiexec` command line for your server.
 
 For GPO, Intune or ConfigMgr, use the signed MSI from the [latest release](https://github.com/BenediktSchackenberg/octofleet/releases/latest) and follow the [MSI deployment guide](../installer/README.md).
 
