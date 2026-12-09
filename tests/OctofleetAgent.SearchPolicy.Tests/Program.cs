@@ -93,6 +93,33 @@ var manualBlocked = Manual((Wu, "ExcludeWUDriversInQualityUpdate", 1), (Wu, "Dis
 Assert(manualBlocked.Blocked && manualBlocked.OnlineBlocked, "manual with drivers never overrides a blocked online access without WSUS");
 Assert(Manual((Wu, "DisableWindowsUpdateAccess", 1)).Blocked, "manual with drivers alone: still blocked without WSUS");
 
+// "Search anyway (ignores the policy, this time)": a manual search may ignore "Turn off access to all Windows
+// Update features" (Windows itself still searches under it); every other search keeps the block
+UpdateSearchPlan Anyway(bool drivers, params (string Key, string Name, object Value)[] values)
+{
+    var map = values.ToDictionary(v => (v.Key, v.Name), v => v.Value);
+    return UpdateSearchPolicy.Decide(UpdateSearchPolicyValues.Read((k, n) => map.TryGetValue((k, n), out var v) ? v : null),
+        includeDriversThisTime: drivers, ignoreAccessPolicy: true);
+}
+var byDefault = Plan((Wu, "DisableWindowsUpdateAccess", 1));
+Assert(byDefault.Blocked && !byDefault.AccessPolicyOverridden, "access policy: blocked by default (no flag), not overridden");
+var anyway = Anyway(false, (Wu, "DisableWindowsUpdateAccess", 1), (Au, "NoAutoUpdate", 1));
+Assert(!anyway.Blocked && !anyway.OnlineBlocked && anyway.AccessPolicyOverridden, "search anyway: not blocked, and it says the policy was overridden");
+Assert(anyway.ServerSelection == UpdateSearchPolicy.SsDefault && anyway.Source == "windows_update" && anyway.Criteria == UpdateSearchPolicy.AllUpdates,
+    "search anyway: searched as without the policy (default selection, Windows Update)");
+var anywayDrivers = Anyway(true, (Wu, "DisableWindowsUpdateAccess", 1), (Wu, "ExcludeWUDriversInQualityUpdate", 1));
+Assert(!anywayDrivers.Blocked && anywayDrivers.Criteria == UpdateSearchPolicy.AllUpdates && anywayDrivers.DriversIncludedThisTime,
+    "search anyway with 'Include drivers this time': drivers too, past the driver policy");
+var anywayNoDrivers = Anyway(false, (Wu, "DisableWindowsUpdateAccess", 1), (Wu, "ExcludeWUDriversInQualityUpdate", 1));
+Assert(anywayNoDrivers.Criteria == UpdateSearchPolicy.SoftwareOnly && anywayNoDrivers.DriversExcluded, "search anyway without drivers: a driver policy still applies");
+var anywayWsus = Anyway(false, With((Wu, "DisableWindowsUpdateAccess", 1)));
+Assert(!anywayWsus.OnlineBlocked && anywayWsus.ServerSelection == UpdateSearchPolicy.SsDefault && anywayWsus.Source == "wsus" && anywayWsus.AccessPolicyOverridden,
+    "search anyway with WSUS: not pinned to WSUS (as without the policy)");
+var anywayNoPolicy = Anyway(false, wsus);
+Assert(!anywayNoPolicy.AccessPolicyOverridden && anywayNoPolicy.ServerSelection == 0 && anywayNoPolicy.Source == "wsus", "search anyway without the policy: nothing overridden, WSUS as before");
+var pinnedStill = Plan(With((Wu, "DisableWindowsUpdateAccess", 1)));
+Assert(pinnedStill.OnlineBlocked && pinnedStill.ServerSelection == UpdateSearchPolicy.SsManagedServer && !pinnedStill.AccessPolicyOverridden, "WSUS with the policy, no flag: pinned to WSUS as before");
+
 // Installing what such a search found: a driver only by its exact, chosen update ID
 var chosen = new[] { "6F1C2E4A-1111-4222-8333-944455556666" };
 Assert(UpdateSearchPolicy.MayInstall(manualNone, UpdateSearchPolicy.DriverType, "6f1c2e4a-1111-4222-8333-944455556666", chosen), "the chosen driver is installed (ID case-insensitive)");
@@ -132,6 +159,9 @@ Assert(blockedAccess?.Reason == "blocked_by_policy" && blockedAccess.Error!.Cont
 var blockedInternet = MicrosoftUpdateComparison.NotAllowed(Plan(With((Wu, "DoNotConnectToWindowsUpdateInternetLocations", 1))));
 Assert(blockedInternet?.Reason == "blocked_by_policy" && blockedInternet.Error!.Contains("Do not connect to any Windows Update Internet locations"), "compare: DoNotConnectToWindowsUpdateInternetLocations refuses it");
 Assert(MicrosoftUpdateComparison.NotAllowed(Plan(With((Wu, "DoNotConnectToWindowsUpdateInternetLocations", 0)))) == null, "compare: the policy set to 0 does not");
+Assert(MicrosoftUpdateComparison.NotAllowed(Anyway(false, With((Wu, "DisableWindowsUpdateAccess", 1)))) == null, "compare: allowed when the search ignores the access policy this time");
+Assert(MicrosoftUpdateComparison.NotAllowed(Anyway(false, With((Wu, "DisableWindowsUpdateAccess", 1), (Wu, "DoNotConnectToWindowsUpdateInternetLocations", 1))))?.Reason == "blocked_by_policy",
+    "compare: 'Search anyway' does not override 'Do not connect to any Windows Update Internet locations'");
 Assert(Plan(wsus).ServerSelection == UpdateSearchPolicy.SsDefault, "compare: the normal search's selection is unchanged");
 
 // It uses ssOthers + the Microsoft Update service ID with the normal search's criteria
@@ -153,6 +183,20 @@ var driversThisTime = new FakeSession(new FakeSearchResult(2));
 MicrosoftUpdateComparison.Search(driversThisTime, registered, UpdateSearchPolicy.Decide(UpdateSearchPolicyValues.Read((k, n) =>
     (k, n) switch { (Wu, "ExcludeWUDriversInQualityUpdate") => 1, (Wu, "WUServer") => "https://wsus.example.com:8531", (Au, "UseWUServer") => 1, _ => null }), includeDriversThisTime: true));
 Assert(driversThisTime.Searcher.Criteria == UpdateSearchPolicy.AllUpdates, "compare: 'Include drivers this time' includes them here too");
+// Drivers from Microsoft Update: a WSUS node rarely gets any from WSUS - the comparison reports them as drivers
+var driverSession = new FakeSession(new FakeSearchResult(2,
+    new FakeMuDriver("Intel - Display - 31.0.101.5590", "bbbb2222-0000-4000-8000-000000000001", "Display", "Intel(R) UHD Graphics"),
+    new FakeMuUpdate("2026-12 Cumulative Update (KB5135566)", "aaaa1111-0000-4000-8000-000000000001", new DateTime(2026, 12, 8))));
+var withDrivers = MicrosoftUpdateComparison.Search(driverSession, registered, Anyway(true, With((Wu, "ExcludeWUDriversInQualityUpdate", 1))));
+Assert(driverSession.Searcher.Criteria == UpdateSearchPolicy.AllUpdates && withDrivers.Patches.Count == 2, "compare with drivers: drivers are searched and read");
+var drv = withDrivers.Patches.Single(p => p.Driver != null);
+Assert(drv.Category == "driver" && drv.Driver!.Class == "Display" && drv.Driver.Model == "Intel(R) UHD Graphics" && drv.KbId.StartsWith("UPDATE-"),
+    "compare with drivers: the driver keeps its class and model (listed as type Driver)");
+var driverPayload = System.Text.Json.JsonSerializer.Serialize(MicrosoftUpdateComparison.ToPayload(withDrivers));
+Assert(driverPayload.Contains("\"category\":\"driver\"") && driverPayload.Contains("\"class\":\"Display\""), "compare with drivers: reported with category and class");
+var noDriverSession = new FakeSession(new FakeSearchResult(2));
+MicrosoftUpdateComparison.Search(noDriverSession, registered, Plan(With((Wu, "ExcludeWUDriversInQualityUpdate", 1))));
+Assert(noDriverSession.Searcher.Criteria == UpdateSearchPolicy.SoftwareOnly, "compare without 'Include drivers this time': the driver policy is respected");
 
 // The service is registered when missing - for the API only, not with Automatic Updates - and removed again
 var missing = new FakeServiceManager("9482f4b4-e343-43b6-b170-9a65bc822c77");
@@ -257,6 +301,25 @@ public sealed class FakeMuUpdate
     public object? LastDeploymentChangeTime { get; }
     public string? MsrcSeverity => "Critical";
 }
+
+public sealed class FakeMuDriver
+{
+    public FakeMuDriver(string title, string id, string cls, string model)
+    {
+        Title = title; Identity = new FakeMuIdentity { UpdateID = id }; DriverClass = cls; DriverModel = model;
+    }
+    public string Title { get; }
+    public FakeMuIdentity Identity { get; }
+    public int Type => 2;
+    public string DriverClass { get; }
+    public string DriverModel { get; }
+    public string DriverHardwareID => "PCI\\VEN_8086&DEV_9A49";
+    public string DriverProvider => "Intel";
+    public object? LastDeploymentChangeTime => null;
+    public List<FakeCategory> Categories { get; } = new() { new FakeCategory { CategoryID = UpdateClassifications.Drivers, Type = "UpdateClassification", Name = "Drivers" } };
+}
+
+public sealed class FakeCategory { public string CategoryID { get; set; } = ""; public string Type { get; set; } = ""; public string Name { get; set; } = ""; }
 
 public sealed class FakeService { public string ServiceID { get; set; } = ""; }
 

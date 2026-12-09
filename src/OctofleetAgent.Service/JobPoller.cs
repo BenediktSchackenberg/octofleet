@@ -940,11 +940,14 @@ if ($svc) {{
             bool includeDrivers = IncludeDrivers(payload);
             // "Also search Microsoft Update (ignores WSUS)": this one search, within the job's time limit
             bool compare = PayloadTrue(payload, "compare_microsoft_update");
-            _logger.LogInformation("On-demand patch scan triggered via job{Drivers}{Compare}", includeDrivers ? " (drivers included this time)" : "",
-                compare ? " (with a Microsoft Update comparison)" : "");
+            // "Search anyway (ignores the policy, this time)": this one search ignores "Turn off access to all
+            // Windows Update features" (UpdateSearchPolicy.Decide); scheduled searches keep it
+            bool ignorePolicy = PayloadTrue(payload, "ignore_access_policy");
+            _logger.LogInformation("On-demand patch scan triggered via job{Drivers}{Compare}{Policy}", includeDrivers ? " (drivers included this time)" : "",
+                compare ? " (with a Microsoft Update comparison)" : "", ignorePolicy ? " (ignoring the access policy this time)" : "");
             var scanner = new PatchScanner(_patchScanLogger, _config);
-            var comparison = await scanner.RunOnDemandScanAsync(ct, includeDrivers, compare, PayloadTimeout(payload));
-            return new CommandResult { ExitCode = 0, Stdout = "Patch scan completed and results submitted." + (comparison != null ? "\n" + comparison : "") };
+            var extra = await scanner.RunOnDemandScanAsync(ct, includeDrivers, compare, PayloadTimeout(payload), ignorePolicy);
+            return new CommandResult { ExitCode = 0, Stdout = "Patch scan completed and results submitted." + (extra != null ? "\n" + extra : "") };
         }
         catch (Exception ex)
         {

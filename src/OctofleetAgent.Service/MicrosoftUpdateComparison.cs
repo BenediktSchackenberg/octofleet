@@ -30,7 +30,12 @@ public sealed class ComparisonOutcome
 ///   WSUS. When the Microsoft Update service is not registered, it is registered for the Windows Update API
 ///   only (AddService2 with asfAllowOnlineRegistration, without asfRegisterServiceWithAU) and removed again.
 /// - It never runs past a policy that keeps the node off Microsoft Update ("Turn off access to all Windows
-///   Update features", "Do not connect to any Windows Update Internet locations"): failed with that reason.
+///   Update features", "Do not connect to any Windows Update Internet locations"): failed with that reason -
+///   unless the same search was asked to ignore "Turn off access to all Windows Update features" this time
+///   ("Search anyway": the plan is then not OnlineBlocked).
+/// - Drivers as the normal search: included unless a driver policy excludes them, and with "Include drivers
+///   this time" also then (the server keeps them by the node's setting or that tick) - on a WSUS node this is
+///   where drivers come from, since WSUS rarely offers any.
 /// - It is bounded by the job's time limit (<see cref="Budget"/>); when it fails or runs out of time, the
 ///   normal search's result still counts and the comparison says why.
 /// COM objects are passed as <c>dynamic</c> (plain .NET fakes in the tests), so this file is Windows-free.

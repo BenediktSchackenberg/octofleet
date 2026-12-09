@@ -53,9 +53,12 @@ public class PatchScanner : BackgroundService
     /// <param name="compareMicrosoftUpdate">"Also search Microsoft Update (ignores WSUS)": after the normal
     /// search, a comparison search against Microsoft Update (MicrosoftUpdateComparison), reported apart</param>
     /// <param name="jobLimit">The job's time limit (its payload's timeout): the comparison gets what is left</param>
-    /// <returns>A line about the comparison for the job's output, null without one</returns>
+    /// <param name="ignoreAccessPolicy">"Search anyway (ignores the policy, this time)": this one search is made
+    /// as if "Turn off access to all Windows Update features" were not set (UpdateSearchPolicy.Decide); nothing
+    /// on the node is changed</param>
+    /// <returns>Lines for the job's output (the overridden policy, the comparison), null without any</returns>
     public async Task<string?> RunOnDemandScanAsync(CancellationToken ct, bool includeDrivers = false,
-        bool compareMicrosoftUpdate = false, TimeSpan? jobLimit = null)
+        bool compareMicrosoftUpdate = false, TimeSpan? jobLimit = null, bool ignoreAccessPolicy = false)
     {
         var config = ServiceConfig.Load();
         var baseUrl = config.InventoryApiUrl?.TrimEnd('/');
@@ -64,10 +67,11 @@ public class PatchScanner : BackgroundService
         if (string.IsNullOrEmpty(baseUrl))
             throw new InvalidOperationException("InventoryApiUrl not configured");
 
-        _logger.LogInformation("On-demand patch scan starting for {NodeId}{Drivers}{Compare}...", nodeId,
-            includeDrivers ? " (drivers included this time)" : "", compareMicrosoftUpdate ? " (with a Microsoft Update comparison)" : "");
+        _logger.LogInformation("On-demand patch scan starting for {NodeId}{Drivers}{Compare}{Policy}...", nodeId,
+            includeDrivers ? " (drivers included this time)" : "", compareMicrosoftUpdate ? " (with a Microsoft Update comparison)" : "",
+            ignoreAccessPolicy ? " (ignoring \"Turn off access to all Windows Update features\" this time)" : "");
         var started = System.Diagnostics.Stopwatch.StartNew();
-        var outcome = await ScanWithTimeLimitAsync(ct, includeDrivers);
+        var outcome = await ScanWithTimeLimitAsync(ct, includeDrivers, ignoreAccessPolicy);
         // the comparison only after a normal search that worked: "not offered by WSUS" needs WSUS's list
         if (compareMicrosoftUpdate && outcome.Status != "failed")
             outcome.Comparison = await CompareWithMicrosoftUpdateAsync(outcome, MicrosoftUpdateComparison.Budget(jobLimit, started.Elapsed), ct);
@@ -77,13 +81,16 @@ public class PatchScanner : BackgroundService
         if (outcome.Status == "failed")
             throw new InvalidOperationException($"Windows Update search failed: {outcome.Error}");
         // a failed comparison does not fail the job: the normal result counts
-        return outcome.Comparison switch
-        {
-            null => null,
-            { Status: "failed" } c => $"Microsoft Update comparison failed ({c.Reason}): {c.Error}",
-            var c => $"Microsoft Update comparison: {c.Patches.Count} updates found in {c.DurationSeconds} s",
-        };
+        var lines = new List<string>();
+        if (outcome.Plan?.AccessPolicyOverridden == true) lines.Add(PolicyOverriddenLine);
+        if (outcome.Comparison is { } c)
+            lines.Add(c.Status == "failed" ? $"Microsoft Update comparison failed ({c.Reason}): {c.Error}"
+                : $"Microsoft Update comparison: {c.Patches.Count} updates found in {c.DurationSeconds} s");
+        return lines.Count == 0 ? null : string.Join("\n", lines);
     }
+
+    /// <summary>The job output's line for a search that ignored the access policy this time</summary>
+    public const string PolicyOverriddenLine = "Searched despite the policy \"Turn off access to all Windows Update features\" (this search only; nothing on the node was changed)";
 
     /// <summary>The comparison search against Microsoft Update within <paramref name="budget"/>; never on a
     /// node that is no WSUS client or whose policy keeps it off Microsoft Update</summary>
@@ -187,10 +194,10 @@ public class PatchScanner : BackgroundService
     /// Runs the search with <see cref="SearchTimeout"/>. A search that hangs is reported as failed;
     /// the COM call itself cannot be cancelled and ends in the background.
     /// </summary>
-    private async Task<ScanOutcome> ScanWithTimeLimitAsync(CancellationToken ct, bool includeDrivers = false)
+    private async Task<ScanOutcome> ScanWithTimeLimitAsync(CancellationToken ct, bool includeDrivers = false, bool ignoreAccessPolicy = false)
     {
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-        var scan = ScanForUpdatesAsync(ct, includeDrivers);
+        var scan = ScanForUpdatesAsync(ct, includeDrivers, ignoreAccessPolicy);
         ScanOutcome outcome;
         if (await Task.WhenAny(scan, Task.Delay(SearchTimeout, ct)) != scan)
         {
@@ -201,7 +208,7 @@ public class PatchScanner : BackgroundService
                 Error = $"Windows Update search did not finish within {SearchTimeout.TotalMinutes:0} min",
             };
             (outcome.Source, outcome.Server) = ReadUpdateSource();
-            try { outcome.Plan = CurrentPlan(includeDrivers); } catch { /* the error says enough */ }
+            try { outcome.Plan = CurrentPlan(includeDrivers, ignoreAccessPolicy); } catch { /* the error says enough */ }
         }
         else
         {
@@ -219,6 +226,8 @@ public class PatchScanner : BackgroundService
             _logger.LogInformation("Update search policies: {Values} -> drivers {Drivers}", values.Describe(),
                 outcome.Plan.DriversExcluded ? "excluded by " + string.Join(", ", outcome.Plan.DriversExcludedBy.Select(e => e.Policy))
                 : outcome.Plan.DriversIncludedThisTime ? "included this time" : "included");
+        if (outcome.Plan?.AccessPolicyOverridden == true)
+            _logger.LogInformation("Update search made despite \"Turn off access to all Windows Update features\" (asked for this search only)");
         return outcome;
     }
 
@@ -228,14 +237,14 @@ public class PatchScanner : BackgroundService
     /// Microsoft Update; drivers left out when a policy excludes them; no online search when
     /// "Turn off access to all Windows Update features" is on. Used by the scan and the installation.
     /// </summary>
-    internal static UpdateSearchPlan CurrentPlan(bool includeDriversThisTime = false)
+    internal static UpdateSearchPlan CurrentPlan(bool includeDriversThisTime = false, bool ignoreAccessPolicy = false)
     {
-        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) return UpdateSearchPolicy.Decide(new UpdateSearchPolicyValues(), includeDriversThisTime);
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) return UpdateSearchPolicy.Decide(new UpdateSearchPolicyValues(), includeDriversThisTime, ignoreAccessPolicy);
         return UpdateSearchPolicy.Decide(UpdateSearchPolicyValues.Read((key, name) =>
         {
             using var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(key);
             return k?.GetValue(name);
-        }), includeDriversThisTime);
+        }), includeDriversThisTime, ignoreAccessPolicy);
     }
 
     private static (string Source, string? Server) ReadUpdateSource()
@@ -257,7 +266,7 @@ public class PatchScanner : BackgroundService
     /// A search that fails is reported as failed - before, it came back as an empty list, which the
     /// server took for "no pending updates" and cleared the node's update list.
     /// </summary>
-    private async Task<ScanOutcome> ScanForUpdatesAsync(CancellationToken ct, bool includeDrivers = false)
+    private async Task<ScanOutcome> ScanForUpdatesAsync(CancellationToken ct, bool includeDrivers = false, bool ignoreAccessPolicy = false)
     {
         // COM calls must run on a separate thread
         return await Task.Run(() =>
@@ -272,7 +281,7 @@ public class PatchScanner : BackgroundService
             }
 
             UpdateSearchPlan plan;
-            try { plan = CurrentPlan(includeDrivers); }
+            try { plan = CurrentPlan(includeDrivers, ignoreAccessPolicy); }
             catch (Exception ex)
             {
                 outcome.Error = $"Update policies not readable: {ex.Message}";
@@ -396,6 +405,8 @@ public class PatchScanner : BackgroundService
                         drivers_excluded_by = outcome.Plan.DriversExcludedBy.Select(e => new { policy = e.Policy, origin = e.Origin }).ToArray(),
                         online_blocked = outcome.Plan.OnlineBlocked,
                         blocked = outcome.Plan.Blocked,
+                        // "Search anyway": searched despite "Turn off access to all Windows Update features"
+                        policy_overridden = outcome.Plan.AccessPolicyOverridden,
                     },
                     // a manual "Include drivers this time" search: the server keeps its drivers although
                     // the node's setting excludes them

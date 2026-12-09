@@ -119,6 +119,10 @@ public sealed class UpdateSearchPlan
     public UpdateSearchPolicyValues? Values { get; init; }
     /// <summary>Microsoft Update / Windows Update online may not be searched (DisableWindowsUpdateAccess)</summary>
     public bool OnlineBlocked { get; init; }
+    /// <summary>"Search anyway (ignores the policy, this time)": a manual search on one node searched as if
+    /// "Turn off access to all Windows Update features" were not set (the policy is set; nothing on the node
+    /// is changed - Windows itself allows a Windows Update API search under it)</summary>
+    public bool AccessPolicyOverridden { get; init; }
     /// <summary>No search at all: online is blocked and there is no WSUS server to search instead</summary>
     public bool Blocked { get; init; }
     /// <summary>wsus or windows_update</summary>
@@ -139,7 +143,8 @@ public sealed class UpdateSearchPlan
 ///   (SearchOrderConfig 0): each says the admin does not want drivers from Windows Update. Values 1 and 2
 ///   of SearchOrderConfig allow Windows Update and exclude nothing.
 /// - "Turn off access to all Windows Update features" blocks Microsoft Update online: with a WSUS server
-///   the search is pinned to it (ssManagedServer), without one nothing is searched.
+///   the search is pinned to it (ssManagedServer), without one nothing is searched - unless a manual search
+///   asks to ignore it this time ("Search anyway"): then it is searched as if the policy were not set.
 /// </summary>
 public static class UpdateSearchPolicy
 {
@@ -151,9 +156,13 @@ public static class UpdateSearchPolicy
 
     /// <param name="includeDriversThisTime">A deliberate manual search (or the installation of drivers it
     /// found) on this node: drivers are searched although a driver policy or the server's setting excludes
-    /// them. Never overrides "Turn off access to all Windows Update features": the search stays on WSUS, and
-    /// without WSUS there is none.</param>
-    public static UpdateSearchPlan Decide(UpdateSearchPolicyValues v, bool includeDriversThisTime = false)
+    /// them. Never overrides "Turn off access to all Windows Update features" by itself: the search stays on
+    /// WSUS, and without WSUS there is none.</param>
+    /// <param name="ignoreAccessPolicy">"Search anyway (ignores the policy, this time)": a deliberate manual
+    /// search on one node is planned as if "Turn off access to all Windows Update features" were not set -
+    /// the policy only turns off Windows' own Windows Update features; the Windows Update API still searches
+    /// under it. Scheduled searches and every other search keep the block.</param>
+    public static UpdateSearchPlan Decide(UpdateSearchPolicyValues v, bool includeDriversThisTime = false, bool ignoreAccessPolicy = false)
     {
         var exclusions = new List<DriverExclusion>();
 
@@ -167,7 +176,8 @@ public static class UpdateSearchPolicy
         if (v.SearchOrderConfig == 0) exclusions.Add(new DriverExclusion("searchOrderConfig", "gpo"));
 
         bool wsus = v.UseWsus && v.WsusServer != null;
-        bool onlineBlocked = v.DisableWindowsUpdateAccess == 1;
+        bool accessPolicy = v.DisableWindowsUpdateAccess == 1;
+        bool onlineBlocked = accessPolicy && !ignoreAccessPolicy;
         bool excluded = exclusions.Count > 0 && !includeDriversThisTime;
         return new UpdateSearchPlan
         {
@@ -177,6 +187,7 @@ public static class UpdateSearchPolicy
             DriversExcludedBy = exclusions,
             Values = v,
             OnlineBlocked = onlineBlocked,
+            AccessPolicyOverridden = accessPolicy && ignoreAccessPolicy,
             Blocked = onlineBlocked && !wsus,
             // pinned to WSUS when online is blocked: the default selection may still reach Microsoft
             // Update (dual scan, per-class sources)
