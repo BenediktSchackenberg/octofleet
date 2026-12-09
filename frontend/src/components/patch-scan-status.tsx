@@ -21,7 +21,7 @@ export interface PatchScan {
    *  behind; null for other nodes and releases without MSRC data */
   microsoft?: BehindMicrosoft | null;
   /** Windows: the client policies the search applied (backend scan_policy); `policy_overridden`: made despite
-   *  "Turn off access to all Windows Update features" ("Search anyway") */
+   *  "Turn off access to all Windows Update features" ("Ignore the Windows Update policy") */
   policy?: { policy_overridden?: boolean } | null;
 }
 

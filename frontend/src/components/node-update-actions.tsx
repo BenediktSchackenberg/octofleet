@@ -43,7 +43,7 @@ export interface MicrosoftUpdatePicks {
   titles: Record<string, string>;
   rebootBehavior: Record<string, RebootBehavior>;
   approvedIds: string[];
-  /** The comparison was made with "Search anyway": the installation ignores the access policy too (the server
+  /** The comparison was made with "Ignore the Windows Update policy": the installation ignores the access policy too (the server
    *  passes it on; the dialog says so) */
   policyOverridden: boolean;
   requestKey: number;
@@ -155,7 +155,7 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
    *  search with drivers cannot override that */
   searchBlocked?: boolean;
   /** Windows: "Turn off access to all Windows Update features" is set on the node (its last search was blocked,
-   *  pinned to WSUS or made despite it) - the search offers "Search anyway (ignores the policy, this time)"
+   *  pinned to WSUS or made despite it) - the search offers "Ignore the Windows Update policy (this search only)"
    *  (`ignore_access_policy`), which also makes the driver and Microsoft Update options usable */
   accessPolicy?: boolean;
   /** Windows: the node gets its updates from WSUS - the search offers "Also search Microsoft Update (ignores
@@ -179,7 +179,7 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
   const [withDrivers, setWithDrivers] = useState(false);
   // "Also search Microsoft Update (ignores WSUS)": off by default, for this one search only
   const [compareMu, setCompareMu] = useState(false);
-  // "Search anyway (ignores the policy, this time)": off by default, for this one search only
+  // "Ignore the Windows Update policy (this search only)": off by default, for this one search only
   const [ignorePolicy, setIgnorePolicy] = useState(false);
   const anyway = os === "windows" && accessPolicy && ignorePolicy;
   // what the access policy still blocks for the next search: everything without WSUS, Microsoft Update with it
@@ -248,7 +248,7 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
     // No reboot choice shown (no update needs one, none pending): never reboot
     const kbs = items.length ? items : allIds;
     // from Microsoft Update: the picked KBs with their update IDs; the server checks them against the node's
-    // comparison and adds the driver flag and the "Search anyway" override itself
+    // comparison and adds the driver flag and the "Ignore the Windows Update policy" override itself
     const target = picks ? {
       source: "microsoft_update",
       kb_ids: kbs,
@@ -317,7 +317,7 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
     try {
       result = await runNodeJob(nodeUuid, {
         name: kind === "scan" ? (os === "windows" && (drivers || compare || overridePolicy)
-          ? `Search for updates (${[overridePolicy && "despite the access policy", drivers && "with drivers", compare && "also Microsoft Update"].filter(Boolean).join(", ")})` : "Search for updates")
+          ? `Search for updates (${[overridePolicy && "despite the Windows Update policy", drivers && "with drivers", compare && "also Microsoft Update"].filter(Boolean).join(", ")})` : "Search for updates")
           : picks ? `Install from Microsoft Update: ${items.map((kb) => updateName(kb, names)).join(", ")}`.slice(0, 200)
           : items.length ? `Install updates: ${items.map((kb) => updateName(kb, titles)).join(", ")}`.slice(0, 200) : "Install updates",
         commandType: kind === "scan" ? "patch_scan" : "patch_install",
@@ -384,7 +384,7 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
     state: t(shownApproval.status === "failed" ? "nodes.updates.approval.stateFailed" : "nodes.updates.approval.stateInstalling"),
   };
   // the options of the next search: drivers where they are excluded, on WSUS (for the Microsoft Update search) and
-  // under the access policy; "Search anyway" under the access policy (in place of the hidden Microsoft Update
+  // under the access policy; "Ignore the Windows Update policy" under the access policy (in place of the hidden Microsoft Update
   // option without WSUS)
   const driverOption = os === "windows" && (driversExcluded || wsusSource || accessPolicy);
   const searchOptions = os === "windows" && (driverOption || wsusSource || accessPolicy);
@@ -459,8 +459,11 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
                 : t(count === 1 ? "nodes.updates.installConfirmTitleOne" : "nodes.updates.installConfirmTitle")}
             </DialogTitle>
             <DialogDescription>
+              {/* from Microsoft Update (picked in "Not offered by WSUS"): said so, not "with Windows Update" */}
               {os === "windows"
-                ? t(count === 1 ? "nodes.updates.installConfirmTextWindowsOne" : "nodes.updates.installConfirmTextWindows", { count, updates: (confirming?.length ? confirming : allIds).map((kb) => updateName(kb, confirmTitles)).join(", ") })
+                ? t(mu ? (count === 1 ? "nodes.updates.muInstall.confirmTextOne" : "nodes.updates.muInstall.confirmText")
+                  : count === 1 ? "nodes.updates.installConfirmTextWindowsOne" : "nodes.updates.installConfirmTextWindows",
+                { count, updates: (confirming?.length ? confirming : allIds).map((kb) => updateName(kb, confirmTitles)).join(", ") })
                 : confirming?.length
                   ? t(confirming.length === 1 ? "nodes.updates.installSelectedConfirmTextOne" : "nodes.updates.installSelectedConfirmText", { manager, packages: confirming.join(", ") })
                   : t(updateCount === 1 ? "nodes.updates.installConfirmTextOne" : "nodes.updates.installConfirmText", { count: updateCount, manager })}

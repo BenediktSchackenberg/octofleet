@@ -58,9 +58,9 @@ export interface DriverState {
   /** The last WSUS search included drivers and WSUS offered none (drivers come from Microsoft Update) */
   wsus_offers_none?: boolean;
   /** "Turn off access to all Windows Update features" is set (the last search was blocked, pinned to WSUS or made
-   *  despite it): the search offers "Search anyway" */
+   *  despite it): the search offers "Ignore the Windows Update policy" */
   access_policy?: boolean;
-  /** The last search was made despite that policy ("Search anyway") */
+  /** The last search was made despite that policy ("Ignore the Windows Update policy") */
   policy_overridden?: boolean;
 }
 
@@ -85,7 +85,7 @@ export interface UpdateComparison {
   /** Why it failed: not_wsus, blocked_by_policy, no_connection, proxy, registration_failed, time_limit, error */
   reason: string | null;
   error: string | null;
-  /** Made with "Search anyway": an installation from it ignores the access policy too (the server passes it on) */
+  /** Made with "Ignore the Windows Update policy": an installation from it ignores the access policy too (the server passes it on) */
   policy_overridden?: boolean;
   /** Whether the node's agent can install from Microsoft Update (older ones ignore the source) */
   install?: { supported: boolean; required_agent: string } | null;
