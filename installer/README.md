@@ -1,6 +1,6 @@
 # Octofleet Agent – Windows installer (MSI)
 
-`OctofleetAgent-v<version>.msi` installs the Windows agent like `Install-OctofleetAgent.ps1` does, but as a Windows Installer package: listed under *Programs and Features*, silent install with the server URL and agent key as properties, major upgrade, repair, uninstall and standard return codes – deployable with GPO, Intune and ConfigMgr without a wrapper. Each release attaches the MSI next to the ZIP, with its SHA256 in `OctofleetAgent-v<version>.msi.sha256.txt`. The v0.9.4 MSI is Certum signed. The examples below use `<version>`: take the MSI of the [latest release](https://github.com/BenediktSchackenberg/octofleet/releases/latest).
+`OctofleetAgent-v<version>.msi` installs the Windows agent like `Install-OctofleetAgent.ps1` does, but as a Windows Installer package: listed under *Programs and Features*, silent install with the server URL and agent key as properties, major upgrade, repair, uninstall and standard return codes – deployable with GPO, Intune and ConfigMgr without a wrapper. Each release attaches the MSI next to the ZIP, with its SHA256 in `OctofleetAgent-v<version>.msi.sha256.txt`. Release MSIs are Certum signed. The examples below use `<version>`: take the MSI of the [latest release](https://github.com/BenediktSchackenberg/octofleet/releases/latest).
 
 For a single machine the one-liner from *Add Device* in the console (`Install-OctofleetAgent.ps1`) is still the quickest way; see [docs/AGENT-SETUP.md](../docs/AGENT-SETUP.md).
 
