@@ -3904,12 +3904,23 @@
       "job_failed": "Job failed",
       "job_success": "Job succeeded",
       "disk_warning": "Disk warning",
-      "vulnerability_critical": "Critical vulnerability"
+      "vulnerability_critical": "Critical vulnerability",
+      "vulnerability_kev": "Exploited CVE (CISA KEV) on a node",
+      "vulnerability_scan_failed": "Scheduled vulnerability scan failed",
+      "vulnerability_feed_stale": "Vulnerability data out of date",
+      "vulnerability_coverage_drop": "Vulnerability coverage dropped",
+      "vulnerability_unknown_program": "New program without a vulnerability check"
     },
     "status": {
       "sent": "Sent",
       "failed": "Failed",
       "throttled": "Throttled"
+    },
+    "thresholds": {
+      "min_points": "Only from a drop of (points)",
+      "min_nodes": "Only from (nodes)",
+      "min_pointsValue": "at least {value} points",
+      "min_nodesValue": "at least {value} nodes"
     }
   },
   "eventlogPage": {
@@ -4984,7 +4995,8 @@
     "saveError": "Could not save the CPE mapping.",
     "saved": "Mapping saved. Run a scan to check this software again.",
     "scanStarted": "Scan {id} started.",
-    "scanError": "Could not start the scan."
+    "scanError": "Could not start the scan.",
+    "onlyName": "Only \"{name}\""
   },
   "discoveredPage": {
     "title": "Discovered systems",
@@ -6712,6 +6724,105 @@
         "label": "Read",
         "description": "See the audit log"
       }
+    }
+  },
+  "cveLinks": {
+    "reportedBy": "Reported by {source}",
+    "otherSources": "Other sources",
+    "source": {
+      "microsoft": "Microsoft Security Update Guide",
+      "osv": "OSV (distribution advisory)",
+      "nvd": "NVD",
+      "cna": "CVE.org (the CNA's record)",
+      "cisa-adp": "CVE.org (CISA's additions)"
+    },
+    "other": {
+      "cveOrg": "CVE.org",
+      "nvd": "NVD",
+      "microsoft": "Microsoft",
+      "osv": "OSV",
+      "vendor": "Vendor advisory"
+    }
+  },
+  "vulnReliability": {
+    "kev": "Exploited (CISA KEV)",
+    "kevHint": "In CISA's Known Exploited Vulnerabilities catalog since {date}: {name}",
+    "kevCount": "{count} exploited (CISA KEV)",
+    "kevCountHint": "CVEs in CISA's Known Exploited Vulnerabilities catalog",
+    "staleNever": "{feed} data has never been downloaded: findings from it may be missing.",
+    "staleMonth": "{feed}: the Patch Tuesday month {month} is still missing 24 hours after its release.",
+    "staleError": "{feed} unreachable since {since}: its data is {hours} h old and still used, findings may be out of date.",
+    "staleOld": "{feed} data is {hours} h old (limit {limit} h): findings may be out of date.",
+    "feeds": {
+      "msrc": "Microsoft (MSRC)",
+      "nvd": "NVD",
+      "cve_org": "CVE.org",
+      "osv": "OSV",
+      "kev": "CISA KEV"
+    },
+    "coverage": "Checked: {checked} of {total} programs ({percent}%)",
+    "coveragePackages": "Checked: {checked} of {total} packages ({percent}%)",
+    "source": {
+      "microsoft": "Microsoft {count}",
+      "nvd": "NVD {count}",
+      "osv": "OSV {count}"
+    },
+    "notChecked": "not checked {count}",
+    "cardTitle": "Scheduled scan and data sources",
+    "scheduleTitle": "Fleet scan without a button",
+    "scheduleMode": "Schedule",
+    "mode": {
+      "daily": "Daily at",
+      "interval": "Every few hours",
+      "off": "Off"
+    },
+    "scheduleTime": "Time of day (server time)",
+    "everyHours": "Every (hours)",
+    "scheduleSave": "Save",
+    "scheduleSaved": "Schedule saved",
+    "scheduleError": "Schedule could not be saved",
+    "scheduleDisabled": "Scheduled scans are turned off on this server (VULNERABILITY_SCHEDULE=off).",
+    "nextRun": "Next run: {time}",
+    "scheduleOff": "No scheduled scan.",
+    "lastRun": "last run {time}: {status}",
+    "feedsTitle": "Data sources",
+    "colFeed": "Source",
+    "colSuccess": "Last success",
+    "colAge": "Age",
+    "colError": "Last error",
+    "feedOff": "off",
+    "hours": "{hours} h (limit {limit} h)",
+    "unreachableSince": "Unreachable since {time}: {error}",
+    "canaryOk": "Self-check passed {time}",
+    "canaryFailed": "Self-check failed: {count} differences"
+  },
+  "vulnReview": {
+    "noPermission": "You need the settings permission to see the review list.",
+    "title": "Programs without a vulnerability check",
+    "description": "Every program no source can check, so none is skipped silently: map it to a CPE, or accept it.",
+    "back": "Vulnerabilities",
+    "loadError": "The review list could not be loaded.",
+    "summary": "{count} programs, {new} new since your last visit",
+    "previousVisit": "last visit {time}",
+    "unknownTitle": "Not checked",
+    "none": "Every program is checked by a source.",
+    "colProgram": "Program",
+    "colPublisher": "Publisher",
+    "colVersions": "Versions",
+    "colNodes": "Nodes",
+    "colReason": "Reason",
+    "colFirstSeen": "First seen",
+    "mapHint": "Map it to a CPE on the matching page",
+    "new": "New",
+    "noSourceTitle": "No vulnerability source exists ({count})",
+    "noSourceText": "Drivers and hardware tools: no CVE source covers them (no CPE, no vendor feed). Listed once, not alerted.",
+    "reasons": {
+      "noCpe": "No unambiguous CPE (map it, or it stays unchecked)",
+      "never": "Not checked yet (waiting for a scan)",
+      "unsafeVersion": "The version cannot be written as a CPE version",
+      "rolling": "Rolling distribution: only key packages are checked",
+      "unsupportedRelease": "No advisory source for this Linux release",
+      "oldKernel": "Installed kernel that is not running"
     }
   }
 }

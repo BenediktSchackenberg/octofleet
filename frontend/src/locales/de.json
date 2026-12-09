@@ -3904,12 +3904,23 @@
       "job_failed": "Job fehlgeschlagen",
       "job_success": "Job erfolgreich",
       "disk_warning": "Speicherplatz-Warnung",
-      "vulnerability_critical": "Kritische Schwachstelle"
+      "vulnerability_critical": "Kritische Schwachstelle",
+      "vulnerability_kev": "Ausgenutzte CVE (CISA KEV) auf einem Node",
+      "vulnerability_scan_failed": "Geplanter Schwachstellenscan fehlgeschlagen",
+      "vulnerability_feed_stale": "Schwachstellendaten veraltet",
+      "vulnerability_coverage_drop": "Prüfabdeckung gesunken",
+      "vulnerability_unknown_program": "Neues Programm ohne Schwachstellenprüfung"
     },
     "status": {
       "sent": "Gesendet",
       "failed": "Fehlgeschlagen",
       "throttled": "Gedrosselt"
+    },
+    "thresholds": {
+      "min_points": "Erst ab einem Rückgang von (Punkte)",
+      "min_nodes": "Erst ab (Nodes)",
+      "min_pointsValue": "mindestens {value} Punkte",
+      "min_nodesValue": "mindestens {value} Nodes"
     }
   },
   "eventlogPage": {
@@ -4984,7 +4995,8 @@
     "saveError": "Die CPE-Zuordnung konnte nicht gespeichert werden.",
     "saved": "Zuordnung gespeichert. Ein Scan prüft diese Software erneut.",
     "scanStarted": "Scan {id} gestartet.",
-    "scanError": "Der Scan konnte nicht gestartet werden."
+    "scanError": "Der Scan konnte nicht gestartet werden.",
+    "onlyName": "Nur „{name}“"
   },
   "discoveredPage": {
     "title": "Erkannte Systeme",
@@ -6712,6 +6724,105 @@
         "label": "Lesen",
         "description": "Das Audit-Log sehen"
       }
+    }
+  },
+  "cveLinks": {
+    "reportedBy": "Gemeldet von {source}",
+    "otherSources": "Weitere Quellen",
+    "source": {
+      "microsoft": "Microsoft Security Update Guide",
+      "osv": "OSV (Hinweis der Distribution)",
+      "nvd": "NVD",
+      "cna": "CVE.org (Eintrag der CNA)",
+      "cisa-adp": "CVE.org (Ergänzungen der CISA)"
+    },
+    "other": {
+      "cveOrg": "CVE.org",
+      "nvd": "NVD",
+      "microsoft": "Microsoft",
+      "osv": "OSV",
+      "vendor": "Hinweis des Herstellers"
+    }
+  },
+  "vulnReliability": {
+    "kev": "Ausgenutzt (CISA KEV)",
+    "kevHint": "Seit {date} im CISA-Katalog ausgenutzter Schwachstellen (KEV): {name}",
+    "kevCount": "{count} ausgenutzt (CISA KEV)",
+    "kevCountHint": "CVEs im CISA-Katalog ausgenutzter Schwachstellen (KEV)",
+    "staleNever": "{feed}-Daten wurden noch nie geladen: Funde daraus können fehlen.",
+    "staleMonth": "{feed}: Der Patchday-Monat {month} fehlt 24 Stunden nach Veröffentlichung noch.",
+    "staleError": "{feed} seit {since} nicht erreichbar: Die Daten sind {hours} h alt und werden weiter verwendet, Funde können veraltet sein.",
+    "staleOld": "{feed}-Daten sind {hours} h alt (Grenze {limit} h): Funde können veraltet sein.",
+    "feeds": {
+      "msrc": "Microsoft (MSRC)",
+      "nvd": "NVD",
+      "cve_org": "CVE.org",
+      "osv": "OSV",
+      "kev": "CISA KEV"
+    },
+    "coverage": "Geprüft: {checked} von {total} Programmen ({percent} %)",
+    "coveragePackages": "Geprüft: {checked} von {total} Paketen ({percent} %)",
+    "source": {
+      "microsoft": "Microsoft {count}",
+      "nvd": "NVD {count}",
+      "osv": "OSV {count}"
+    },
+    "notChecked": "nicht geprüft {count}",
+    "cardTitle": "Geplanter Scan und Datenquellen",
+    "scheduleTitle": "Flottenscan ohne Knopfdruck",
+    "scheduleMode": "Zeitplan",
+    "mode": {
+      "daily": "Täglich um",
+      "interval": "Alle paar Stunden",
+      "off": "Aus"
+    },
+    "scheduleTime": "Uhrzeit (Serverzeit)",
+    "everyHours": "Alle (Stunden)",
+    "scheduleSave": "Speichern",
+    "scheduleSaved": "Zeitplan gespeichert",
+    "scheduleError": "Zeitplan konnte nicht gespeichert werden",
+    "scheduleDisabled": "Geplante Scans sind auf diesem Server abgeschaltet (VULNERABILITY_SCHEDULE=off).",
+    "nextRun": "Nächster Lauf: {time}",
+    "scheduleOff": "Kein geplanter Scan.",
+    "lastRun": "letzter Lauf {time}: {status}",
+    "feedsTitle": "Datenquellen",
+    "colFeed": "Quelle",
+    "colSuccess": "Letzter Erfolg",
+    "colAge": "Alter",
+    "colError": "Letzter Fehler",
+    "feedOff": "aus",
+    "hours": "{hours} h (Grenze {limit} h)",
+    "unreachableSince": "Nicht erreichbar seit {time}: {error}",
+    "canaryOk": "Selbsttest bestanden {time}",
+    "canaryFailed": "Selbsttest fehlgeschlagen: {count} Abweichungen"
+  },
+  "vulnReview": {
+    "noPermission": "Für die Prüfliste ist die Berechtigung für Einstellungen nötig.",
+    "title": "Programme ohne Schwachstellenprüfung",
+    "description": "Jedes Programm, das keine Quelle prüfen kann, damit keines still übergangen wird: einer CPE zuordnen oder hinnehmen.",
+    "back": "Schwachstellen",
+    "loadError": "Die Prüfliste konnte nicht geladen werden.",
+    "summary": "{count} Programme, {new} neu seit Ihrem letzten Besuch",
+    "previousVisit": "letzter Besuch {time}",
+    "unknownTitle": "Nicht geprüft",
+    "none": "Jedes Programm wird von einer Quelle geprüft.",
+    "colProgram": "Programm",
+    "colPublisher": "Herausgeber",
+    "colVersions": "Versionen",
+    "colNodes": "Nodes",
+    "colReason": "Grund",
+    "colFirstSeen": "Zuerst gesehen",
+    "mapHint": "Auf der Zuordnungsseite einer CPE zuordnen",
+    "new": "Neu",
+    "noSourceTitle": "Keine Schwachstellenquelle vorhanden ({count})",
+    "noSourceText": "Treiber und Hardware-Werkzeuge: Keine CVE-Quelle deckt sie ab (keine CPE, kein Hersteller-Feed). Einmal aufgeführt, ohne Alarm.",
+    "reasons": {
+      "noCpe": "Keine eindeutige CPE (zuordnen, sonst bleibt es ungeprüft)",
+      "never": "Noch nicht geprüft (wartet auf einen Scan)",
+      "unsafeVersion": "Die Version lässt sich nicht als CPE-Version schreiben",
+      "rolling": "Rolling-Distribution: Nur wichtige Pakete werden geprüft",
+      "unsupportedRelease": "Keine Hinweisquelle für dieses Linux-Release",
+      "oldKernel": "Installierter Kernel, der nicht läuft"
     }
   }
 }

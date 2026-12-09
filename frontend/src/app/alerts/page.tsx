@@ -32,6 +32,17 @@ interface AlertRule {
   channel_name: string;
   cooldown_minutes: number;
   enabled: boolean;
+  /** optional filter, e.g. {"min_nodes": 5} (a JSON string from older servers) */
+  condition?: Record<string, unknown> | string | null;
+}
+
+/** "at least 5 nodes" for a rule's threshold, if it has one */
+function ruleThreshold(rule: AlertRule): [string, unknown] | null {
+  let condition = rule.condition;
+  if (typeof condition === 'string') { try { condition = JSON.parse(condition); } catch { condition = null; } }
+  const key = EVENT_THRESHOLDS[rule.event_type];
+  const value = key && condition && typeof condition === 'object' ? (condition as Record<string, unknown>)[key] : undefined;
+  return key && value != null ? [key, value] : null;
 }
 
 interface AlertHistoryEntry {
@@ -52,7 +63,19 @@ const EVENT_TYPES = [
   { value: 'job_success', icon: '✅' },
   { value: 'disk_warning', icon: '💾' },
   { value: 'vulnerability_critical', icon: '🛡️' },
+  { value: 'vulnerability_kev', icon: '🔥' },
+  { value: 'vulnerability_scan_failed', icon: '⚠️' },
+  { value: 'vulnerability_feed_stale', icon: '⏳' },
+  { value: 'vulnerability_coverage_drop', icon: '📉' },
+  { value: 'vulnerability_unknown_program', icon: '❓' },
 ];
+
+/** Events with a threshold: the rule's condition ({"min_points": 5}: a drop of at least 5 points). */
+const EVENT_THRESHOLDS: Record<string, string> = {
+  vulnerability_coverage_drop: 'min_points',
+  vulnerability_unknown_program: 'min_nodes',
+  vulnerability_kev: 'min_nodes',
+};
 
 const HISTORY_STATUSES = ['sent', 'failed', 'throttled'];
 
@@ -81,6 +104,7 @@ export default function AlertsPage() {
   const [newRuleName, setNewRuleName] = useState('');
   const [newRuleEvent, setNewRuleEvent] = useState('job_failed');
   const [newRuleChannel, setNewRuleChannel] = useState('');
+  const [newRuleThreshold, setNewRuleThreshold] = useState('');
 
   useEffect(() => {
     fetchData();
@@ -128,6 +152,8 @@ export default function AlertsPage() {
         name: newRuleName,
         event_type: newRuleEvent,
         channel_id: newRuleChannel,
+        condition: EVENT_THRESHOLDS[newRuleEvent] && newRuleThreshold
+          ? { [EVENT_THRESHOLDS[newRuleEvent]]: Number(newRuleThreshold) } : {},
         cooldown_minutes: 15,
         enabled: true
       }, { showErrorToast: false });
@@ -271,6 +297,13 @@ export default function AlertsPage() {
                     <option key={et.value} value={et.value}>{eventLabel(et.value)}</option>
                   ))}
                 </select>
+                {EVENT_THRESHOLDS[newRuleEvent] && (
+                  <label className="flex items-center gap-2 text-sm">
+                    {t(`alertsPage.thresholds.${EVENT_THRESHOLDS[newRuleEvent]}`)}
+                    <Input type="number" min={1} className="w-24" data-testid="rule-threshold"
+                      value={newRuleThreshold} onChange={e => setNewRuleThreshold(e.target.value)} />
+                  </label>
+                )}
                 <select 
                   className="w-full border rounded px-3 py-2"
                   value={newRuleChannel}
@@ -302,6 +335,7 @@ export default function AlertsPage() {
                       <p className="font-medium">{rule.name}</p>
                       <p className="text-xs text-muted-foreground">
                         {eventLabel(rule.event_type)}
+                        {ruleThreshold(rule) && <> ({t(`alertsPage.thresholds.${ruleThreshold(rule)![0]}Value`, { value: String(ruleThreshold(rule)![1]) })})</>}
                         {' → '}{rule.channel_name}
                       </p>
                     </div>

@@ -12,6 +12,8 @@ import { Button } from "@/components/ui/button";
 import { Section } from "@/components/ui/facts";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { CveLink, type CveSource } from "@/components/cve-link";
+import { CoverageLine, KevBadge, StaleFeedsLine, type Coverage, type KevEntry, type StaleFeed } from "@/components/vulnerability-reliability";
 
 export interface NodeVulnerability {
   cve_id: string;
@@ -33,6 +35,14 @@ export interface NodeVulnerability {
   exploited?: boolean;
   /** A finding from Microsoft's Security Update Guide; with fix_status "none": no fix yet (mitigation on MSRC). */
   microsoft?: boolean;
+  /** In CISA's Known Exploited Vulnerabilities catalog */
+  kev?: KevEntry | null;
+  /** The source that reported the CVE (its link) and, for OSV, the advisory */
+  source?: CveSource;
+  osv_id?: string | null;
+  reference_urls?: string[] | null;
+  /** Microsoft's mitigation text of a CVE without a fix */
+  mitigation?: string | null;
 }
 
 /** CVEs by their worst severity on the node (each CVE once) */
@@ -56,6 +66,7 @@ interface NodeVulnerabilitiesResponse {
   matching?: number;
   /** One update across the fleet: nodes offered a version of it, and nodes where that version fixes a CVE. */
   update_offered_nodes?: number;
+  kev_count?: number;
   fix_offered_nodes?: number;
 }
 
@@ -75,6 +86,8 @@ export interface VulnerabilityGroup {
   max_severity: string;
   max_cvss: number | null;
   exploited_count?: number;
+  /** CVEs of the update in CISA's KEV catalog */
+  kev_count?: number;
 }
 
 /** Whether a Windows node's build could be checked against Microsoft's Security Update Guide. */
@@ -117,6 +130,9 @@ interface NodeVulnerabilityGroupsResponse {
   programs?: NodePrograms;
   /** older kernels, installed but not running: not counted, so the API sends them without CVE counts */
   old_kernels?: OldKernel[];
+  /** checked share of the node's software by source, and the feeds whose data is out of date */
+  coverage?: Coverage | null;
+  stale_feeds?: StaleFeed[];
 }
 
 /** An older kernel that is installed but not running (a cleanup hint) */
@@ -265,9 +281,6 @@ export function severityClass(severity?: string | null): string {
   }
 }
 
-function nvdUrl(cveId: string) {
-  return `https://nvd.nist.gov/vuln/detail/${encodeURIComponent(cveId)}`;
-}
 
 /** CVSS version label: "v3.1", or for 4.0 the FIRST nomenclature, e.g. "v4.0-BT" (base + threat metrics). */
 export function cvssVersionLabel(vector?: string | null): string | null {
@@ -681,13 +694,14 @@ function KernelText({ state }: { state: VulnerabilityGroup["kernel_state"] }) {
   return null;
 }
 
+/** The CVE, linked to the source that reported it (Microsoft, OSV, NVD or CVE.org), with its badges */
 function NvdLink({ v }: { v: NodeVulnerability }) {
   return (
     <span className="inline-flex items-center gap-2">
-      <a href={nvdUrl(v.cve_id)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-blue-400 hover:underline" title={v.description || undefined}>
-        {v.cve_id} <ExternalLink className="size-3" aria-hidden="true" />
-      </a>
+      <CveLink cveId={v.cve_id} source={v.source ?? (v.microsoft ? "microsoft" : undefined)} osvId={v.osv_id}
+        references={v.reference_urls} title={v.description} />
       {v.exploited && <ExploitedBadge />}
+      <KevBadge entry={v.kev} />
     </span>
   );
 }
@@ -718,6 +732,8 @@ function FixedInCell({ v }: { v: NodeVulnerability }) {
             {t("nodes.vulnerabilities.mitigation")} <ExternalLink className="size-3" aria-hidden="true" />
           </a>
         </span>
+        {/* Microsoft's own workaround text, stored with the CVE: readable without leaving Octofleet */}
+        {v.mitigation && <p data-testid="mitigation-text" className="mt-1 max-w-md whitespace-normal text-xs text-muted-foreground">{v.mitigation}</p>}
       </TableCell>
     );
   }
@@ -811,6 +827,7 @@ function VulnerabilityGroups({ nodeId, groups }: { nodeId: string; groups: Vulne
                   <span className="text-muted-foreground">{g.fix_unit_version}</span>
                   <KernelText state={g.kernel_state} />
                   {(g.exploited_count ?? 0) > 0 && <ExploitedText count={g.exploited_count ?? 0} />}
+                  {(g.kev_count ?? 0) > 0 && <KevBadge count={g.kev_count} />}
                 </span>
               </TableCell>
               <TableCell className="text-right font-mono">{g.cve_count}</TableCell>
@@ -1201,6 +1218,10 @@ export function NodeVulnerabilities({ nodeId }: { nodeId: string }) {
           )}
           <WindowsUpdatesNote state={data?.windows_updates} />
           <MicrosoftDataLine data={data?.microsoft_data} />
+          {/* a feed this node's findings come from is out of date (NVD down, Microsoft's month missing, ...) */}
+          <StaleFeedsLine feeds={data?.stale_feeds} />
+          {/* checked: n of m programs, by source; the rest is not checked (the review list) */}
+          <CoverageLine coverage={data?.coverage} packages={data?.scan_support?.os ? !/windows/i.test(data.scan_support.os) : false} reviewLink />
         </div>
         {groups.failed ? (
           <p className="text-sm text-muted-foreground">{t("nodes.vulnerabilities.error")}</p>
@@ -1282,6 +1303,7 @@ export function NodeVulnerabilityPreview({ nodeId, limit = 5 }: { nodeId: string
             <span className="text-muted-foreground">{g.fix_unit_version}</span>
             <KernelBadge state={g.kernel_state} />
             {(g.exploited_count ?? 0) > 0 && <ExploitedBadge count={g.exploited_count} />}
+                  {(g.kev_count ?? 0) > 0 && <KevBadge count={g.kev_count} />}
             <span className="text-muted-foreground">· {t("nodes.vulnerabilities.cveCount", { count: g.cve_count })}:</span>
             <SeverityCounts group={g} />
             <span className="text-muted-foreground">·</span>

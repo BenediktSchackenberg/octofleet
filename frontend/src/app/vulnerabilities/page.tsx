@@ -13,6 +13,8 @@ import { CvssScore, ScanStatusBanner, UpdateCves, UpdateNodes, nodeVulnerabiliti
 import { CveLookup } from "@/components/cve-lookup";
 import { LoadingSpinner } from "@/components/ui-components";
 import { OsvCacheCard } from "@/components/OsvCacheCard";
+import { cveSourceUrl, type CveSource } from "@/components/cve-link";
+import { CoverageLine, KevBadge, StaleFeedsLine, VulnerabilityFeedsCard, type Coverage, type KevEntry, type StaleFeed } from "@/components/vulnerability-reliability";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/button";
 import { FactGroup, FactGroups, Section } from "@/components/ui/facts";
@@ -30,6 +32,9 @@ interface VulnerabilitySummary {
     severity: string;
     description: string;
     affected_nodes: number;
+    kev?: KevEntry | null;
+    source?: CveSource;
+    osv_id?: string | null;
   }>;
   last_scan: string | null;
   /** OS releases the scan cannot check, with their number of nodes */
@@ -39,6 +44,9 @@ interface VulnerabilitySummary {
   last_completed_scan: ScanStatus["last_completed_scan"];
   /** The numbers come from the vulnerability cache, as of refreshed_at */
   cache?: { refreshed_at: string | null; refreshing: boolean; pending_nodes: number };
+  /** checked share of the fleet's software (stored, refreshed hourly) and the stale feeds */
+  coverage?: { fleet: (Coverage & { day: string; nodes: number }) | null; counted_at: string | null; by_os: Array<Coverage & { scope: string; nodes: number }> };
+  stale_feeds?: StaleFeed[];
 }
 
 const NODE_PAGE = 100;
@@ -62,6 +70,8 @@ interface NodeVulnInfo {
   max_cvss_unit?: string | null;
   max_cvss_severity?: string | null;
   max_cvss_vector?: string | null;
+  /** open CVEs in CISA's KEV catalog */
+  kev_count?: number;
 }
 
 interface SoftwareVulnInfo {
@@ -307,6 +317,9 @@ export default function VulnerabilitiesPage() {
         </p>
       )}
 
+      {/* a feed the findings come from is out of date */}
+      <StaleFeedsLine feeds={summary?.stale_feeds} />
+
       {/* The fleet's numbers once: CVEs by severity, how many nodes, how current */}
       <Section title={p("summaryTitle")} icon={Bug} action={
         <VulnerabilitySummaryFreshness
@@ -337,6 +350,10 @@ export default function VulnerabilitiesPage() {
           ]} />
           </div>
         </FactGroups>
+        {/* checked: n of m software versions, by source; per OS in the tooltip */}
+        <div className="mt-4" title={(summary?.coverage?.by_os ?? []).map((o) => `${o.scope.slice(3)}: ${o.checked}/${o.total} (${o.percent ?? 0}%)`).join("\n")}>
+          <CoverageLine coverage={summary?.coverage?.fleet} reviewLink />
+        </div>
         {/* one search line under the numbers; its answer opens below it */}
         <div className="mt-6">
           <CveLookup cve={lookedUpCve} onCveChange={setLookedUpCve} lastScan={lastScan} />
@@ -391,6 +408,7 @@ export default function VulnerabilitiesPage() {
                         <TableRow key={node.id} className="cursor-pointer" onClick={() => router.push(href)}>
                           <TableCell className="font-medium">
                             <Link href={href} onClick={(e) => e.stopPropagation()} className="hover:underline">{node.hostname}</Link>
+                            {(node.kev_count ?? 0) > 0 && <span className="ml-2"><KevBadge count={node.kev_count} /></span>}
                             {(node.not_checked ?? 0) > 0 && (
                               <span className="block text-xs font-normal text-muted-foreground">{p("notCheckedCount", { count: node.not_checked ?? 0 })}</span>
                             )}
@@ -539,10 +557,12 @@ export default function VulnerabilitiesPage() {
                         <TableCell className="font-mono whitespace-nowrap">
                           <button type="button" className="text-blue-400 hover:underline" title={p("lookUpHint")}
                             onClick={(e) => { e.stopPropagation(); lookUp(cve.cve_id); }}>{cve.cve_id}</button>
-                          <a href={`https://nvd.nist.gov/vuln/detail/${encodeURIComponent(cve.cve_id)}`} target="_blank" rel="noopener noreferrer"
-                            onClick={(e) => e.stopPropagation()} className="ml-1.5 inline-flex text-muted-foreground hover:text-foreground" aria-label="NVD" /* i18n-ignore */>
+                          <a href={cveSourceUrl(cve.cve_id, cve.source, cve.osv_id)} target="_blank" rel="noopener noreferrer" data-cve-source={cve.source || "nvd"}
+                            onClick={(e) => e.stopPropagation()} className="ml-1.5 inline-flex text-muted-foreground hover:text-foreground"
+                            aria-label={t(`cveLinks.source.${cve.source || "nvd"}`)}>
                             <ExternalLink className="size-3" aria-hidden="true" />
                           </a>
+                          {cve.kev && <span className="ml-2"><KevBadge entry={cve.kev} /></span>}
                         </TableCell>
                         <TableCell className={SEVERITY_TEXT[severity] ?? ""}>{sev(severity)}</TableCell>
                         <TableCell className="font-mono"><CvssScore score={cve.cvss_score} vector={cve.cvss_vector} /></TableCell>
@@ -620,6 +640,7 @@ export default function VulnerabilitiesPage() {
                   </TableBody>
                 </Table>
               )}
+              <VulnerabilityFeedsCard />
               <OsvCacheCard scanRunning={scanRunning} onFullScan={triggerFullScan} />
             </div>
           )}
