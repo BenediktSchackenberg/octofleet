@@ -3,6 +3,7 @@ import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
 import { useAuth } from "@/lib/auth-context";
 import { parsePatchResult, patchResultSentence } from "@/lib/patch-result";
+import { translateJobLogMessage } from "@/lib/job-log-messages";
 
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -183,7 +184,8 @@ const LOG_LEVEL_CLASS: Record<string, string> = { error: "text-red-500", warn: "
 
 /** An opened run's history (GET /jobs/{id}/instances/{run}/logs): one line per step the server recorded
  *  (started, cancelled, timed out, completed). Read when the run is opened and again when its state
- *  changes - never for the closed runs of the page. The messages are the server's, in English. */
+ *  changes - never for the closed runs of the page. The server writes the messages in English: the known ones are
+ *  shown in the user's language (the server's text as hover text), others as sent. */
 function RunHistory({ jobId, runId, version }: { jobId: string; runId: string; version: string }) {
   const { t } = useI18n();
   const [history, setHistory] = useState<{ key: string; logs: RunLogLine[]; total: number; truncated: boolean } | null>(null);
@@ -218,15 +220,18 @@ function RunHistory({ jobId, runId, version }: { jobId: string; runId: string; v
               </p>
             )}
             <ol className="space-y-0.5 text-xs">
-              {shown.logs.map((line, i) => (
-                <li key={i} className="grid grid-cols-[auto_4.5rem_1fr] gap-x-3">
-                  <span className="whitespace-nowrap text-muted-foreground">{formatDateTime(line.timestamp)}</span>
-                  <span className={LOG_LEVEL_CLASS[line.level] ?? "text-muted-foreground"}>
-                    {t(`jobDetail.history.level.${["info", "warn", "error", "debug"].includes(line.level) ? line.level : "info"}`)}
-                  </span>
-                  <span className="break-words">{line.message}</span>
-                </li>
-              ))}
+              {shown.logs.map((line, i) => {
+                const translated = translateJobLogMessage(line.message, t);
+                return (
+                  <li key={i} className="grid grid-cols-[auto_4.5rem_1fr] gap-x-3">
+                    <span className="whitespace-nowrap text-muted-foreground">{formatDateTime(line.timestamp)}</span>
+                    <span className={LOG_LEVEL_CLASS[line.level] ?? "text-muted-foreground"}>
+                      {t(`jobDetail.history.level.${["info", "warn", "error", "debug"].includes(line.level) ? line.level : "info"}`)}
+                    </span>
+                    <span className="break-words" title={translated !== null ? line.message : undefined}>{translated ?? line.message}</span>
+                  </li>
+                );
+              })}
             </ol>
           </>
         )}

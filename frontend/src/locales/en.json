@@ -2678,6 +2678,16 @@
         "warn": "Warning",
         "error": "Error",
         "debug": "Debug"
+      },
+      "message": {
+        "started": "Run started",
+        "retried": "Retried manually",
+        "completed": "Completed with exit code {code}",
+        "completedNoCode": "Completed without an exit code",
+        "timedOut": "No result within the timeout (agent restarted or stopped?) - marked failed {seconds} s after the start",
+        "lateAfterCancel": "Result arrived after the run was cancelled; it replaces the cancelled state",
+        "lateAfterTimeout": "Result arrived after the run was failed for its timeout; it replaces that state",
+        "startSkipped": "The agent asked to start the run, which is already in the state {status}: current agents skip it; an older agent runs it, and its result replaces this state"
       }
     }
   },
