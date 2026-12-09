@@ -448,7 +448,25 @@
       },
       "supersededBy": "Superseded by {title}",
       "showSuperseded": "Show superseded ({count})",
-      "hideSuperseded": "Hide superseded ({count})"
+      "hideSuperseded": "Hide superseded ({count})",
+      "compare": {
+        "label": "Also search Microsoft Update (ignores WSUS)",
+        "hint": "This one search also asks Microsoft Update what it would offer beyond WSUS. The node's WSUS configuration stays as it is; nothing found there is installed from Octofleet.",
+        "title": "Not offered by WSUS ({count}) - from a Microsoft Update search on {date}",
+        "note": "Microsoft Update offers these; WSUS does not offer them to this node (not approved, or its products and classifications are not synced). Detection only - to install one, approve it in WSUS.",
+        "none": "Microsoft Update offers nothing beyond WSUS (search on {date})",
+        "failed": "Microsoft Update comparison on {date} failed: {reason}",
+        "released": "Released",
+        "reason": {
+          "not_wsus": "the node does not use WSUS",
+          "blocked_by_policy": "a policy keeps the node off Microsoft Update",
+          "no_connection": "no connection to Microsoft Update",
+          "proxy": "the proxy or a firewall refused the connection",
+          "registration_failed": "the Microsoft Update service could not be registered",
+          "time_limit": "not finished within the job's time limit",
+          "error": "Windows Update reported an error"
+        }
+      }
     },
     "vulnerabilities": {
       "tab": "Vulnerabilities ({count})",
@@ -1654,7 +1672,12 @@
     "eventsSecurity": "{count} security",
     "eventsTotal": "{count} in total",
     "eventLogColumn": "Log",
-    "eventsShown": "The newest {shown} of {total} events"
+    "eventsShown": "The newest {shown} of {total} events",
+    "msrcHotfix": {
+      "title": "{month} security update - {product}",
+      "hint": "From Microsoft's Security Update Guide: released {date}, fixes {count} CVEs",
+      "cves": "{count} CVEs"
+    }
   },
   "navGroups": {
     "fleet": "Fleet",
@@ -2632,7 +2655,18 @@
     },
     "sourcePackageManager": "via {manager}",
     "definitions": "+ {count} Defender signatures",
-    "definitionsOne": "+ 1 Defender signature"
+    "definitionsOne": "+ 1 Defender signature",
+    "sourceWsusApproved": "via WSUS (approved updates only)",
+    "sourceWsusServer": "WSUS server: {server}. The list shows what WSUS approved for this node.",
+    "mayBeIncomplete": "the list may be incomplete",
+    "microsoft": {
+      "upToDate": "Microsoft: up to date ({month})",
+      "behindOne": "Microsoft: {month} (1 month behind)",
+      "behindMany": "Microsoft: {month} ({count} months behind)",
+      "behindOlder": "Microsoft: {month} (behind since before {oldest})",
+      "newerBuild": "Microsoft: {month} (newer build available)",
+      "hint": "Latest from Microsoft for {product}: {kb} ({month}, build {build}) - this node: build {nodeBuild}. From Microsoft's Security Update Guide."
+    }
   },
   "tasksPage": {
     "title": "Tasks",
@@ -6435,7 +6469,8 @@
     "exclude": "Exclude driver updates",
     "groupSection": "Updates",
     "groupHint": "Excluded: scheduled update searches list no drivers, and no group, ring or fleet installation installs one on these nodes. A manual search with \"Include drivers this time\" on one node still can.",
-    "policyExcludes": "a client policy on this node excludes them"
+    "policyExcludes": "a client policy on this node excludes them",
+    "wsusOffersNone": "WSUS offers none"
   },
   "rolePermissions": {
     "nodes": {

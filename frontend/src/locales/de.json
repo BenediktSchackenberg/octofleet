@@ -448,7 +448,25 @@
       },
       "supersededBy": "Ersetzt durch {title}",
       "showSuperseded": "Ersetzte anzeigen ({count})",
-      "hideSuperseded": "Ersetzte ausblenden ({count})"
+      "hideSuperseded": "Ersetzte ausblenden ({count})",
+      "compare": {
+        "label": "Auch Microsoft Update durchsuchen (ohne WSUS)",
+        "hint": "Diese eine Suche fragt auch Microsoft Update, was es über WSUS hinaus anbieten würde. Die WSUS-Konfiguration des Nodes bleibt, wie sie ist; nichts davon wird aus Octofleet installiert.",
+        "title": "Nicht von WSUS angeboten ({count}) - aus einer Suche bei Microsoft Update am {date}",
+        "note": "Microsoft Update bietet sie an, WSUS bietet sie diesem Node nicht an (nicht freigegeben oder Produkte und Klassifizierungen nicht synchronisiert). Nur zur Anzeige - zum Installieren in WSUS freigeben.",
+        "none": "Microsoft Update bietet nichts über WSUS hinaus (Suche am {date})",
+        "failed": "Vergleich mit Microsoft Update am {date} fehlgeschlagen: {reason}",
+        "released": "Veröffentlicht",
+        "reason": {
+          "not_wsus": "der Node nutzt kein WSUS",
+          "blocked_by_policy": "eine Richtlinie hält den Node von Microsoft Update fern",
+          "no_connection": "keine Verbindung zu Microsoft Update",
+          "proxy": "der Proxy oder eine Firewall hat die Verbindung abgelehnt",
+          "registration_failed": "der Dienst Microsoft Update konnte nicht registriert werden",
+          "time_limit": "nicht innerhalb des Zeitlimits des Jobs fertig",
+          "error": "Windows Update hat einen Fehler gemeldet"
+        }
+      }
     },
     "vulnerabilities": {
       "tab": "Schwachstellen ({count})",
@@ -1654,7 +1672,12 @@
     "eventsSecurity": "{count} Sicherheit",
     "eventsTotal": "{count} insgesamt",
     "eventLogColumn": "Protokoll",
-    "eventsShown": "Die neuesten {shown} von {total} Ereignissen"
+    "eventsShown": "Die neuesten {shown} von {total} Ereignissen",
+    "msrcHotfix": {
+      "title": "Sicherheitsupdate {month} - {product}",
+      "hint": "Aus Microsofts Security Update Guide: veröffentlicht am {date}, behebt {count} CVEs",
+      "cves": "{count} CVEs"
+    }
   },
   "navGroups": {
     "fleet": "Flotte",
@@ -2632,7 +2655,18 @@
     },
     "sourcePackageManager": "über {manager}",
     "definitions": "+ {count} Defender-Signaturen",
-    "definitionsOne": "+ 1 Defender-Signatur"
+    "definitionsOne": "+ 1 Defender-Signatur",
+    "sourceWsusApproved": "über WSUS (nur freigegebene Updates)",
+    "sourceWsusServer": "WSUS-Server: {server}. Die Liste zeigt, was WSUS für diesen Node freigegeben hat.",
+    "mayBeIncomplete": "die Liste ist eventuell unvollständig",
+    "microsoft": {
+      "upToDate": "Microsoft: aktuell ({month})",
+      "behindOne": "Microsoft: {month} (1 Monat zurück)",
+      "behindMany": "Microsoft: {month} ({count} Monate zurück)",
+      "behindOlder": "Microsoft: {month} (zurück seit vor {oldest})",
+      "newerBuild": "Microsoft: {month} (neuerer Build verfügbar)",
+      "hint": "Neuestes Update von Microsoft für {product}: {kb} ({month}, Build {build}) - dieser Node: Build {nodeBuild}. Aus Microsofts Security Update Guide."
+    }
   },
   "tasksPage": {
     "title": "Aufgaben",
@@ -6435,7 +6469,8 @@
     "exclude": "Treiberupdates ausschließen",
     "groupSection": "Updates",
     "groupHint": "Ausgeschlossen: Geplante Updatesuchen listen keine Treiber, und keine Gruppen-, Ring- oder Flotteninstallation installiert einen auf diesen Nodes. Eine manuelle Suche mit \"Treiber diesmal einschließen\" auf einem Node kann es weiterhin.",
-    "policyExcludes": "eine Client-Richtlinie auf diesem Node schließt sie aus"
+    "policyExcludes": "eine Client-Richtlinie auf diesem Node schließt sie aus",
+    "wsusOffersNone": "WSUS bietet keine an"
   },
   "rolePermissions": {
     "nodes": {

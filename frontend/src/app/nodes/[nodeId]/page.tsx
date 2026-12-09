@@ -44,7 +44,7 @@ import { adapterRows } from "@/lib/network";
 import { useRecentlyOpened } from "@/hooks/useRecentlyOpened";
 import { NodeRemovalBanner, RemoveNodeButton, deploymentText, installMethodText, type AgentInstallation } from "@/components/node-removal";
 import { NodeVulnerabilities, useNodeVulnerabilitySummary } from "@/components/node-vulnerabilities";
-import { formatDate, formatDateTime as formatDateTimeIntl, formatLocalDate, formatNumber } from "@/lib/format";
+import { formatDate, formatDateTime as formatDateTimeIntl, formatLocalDate, formatMonth, formatNumber } from "@/lib/format";
 import { copyText } from "@/lib/clipboard";
 import { EventSearch } from "@/components/events/event-search";
 import { jobToast } from "@/lib/job-toast";
@@ -1204,6 +1204,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                     driverIds={(availableUpdates ?? []).filter((u) => u.kb_id && u.category === "driver").map((u) => u.kb_id as string)}
                     driversExcluded={availableUpdates?.drivers?.excluded === true}
                     searchBlocked={availableUpdates?.drivers?.blocked === true}
+                    wsusSource={patchScan?.source === "wsus"}
                     definitionCount={(availableUpdates ?? []).filter((u) => u.kb_id && u.definition).length}
                     updateIds={Object.fromEntries((availableUpdates ?? []).filter((u) => u.kb_id && u.update_id)
                       .map((u) => [u.kb_id as string, u.update_id as string]))}
@@ -1349,6 +1350,13 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                                   "Update" / "Security Update" for a hotfix without a history entry */}
                               {hf.title || entry?.title
                                 ? <TableCell className="truncate" title={hf.title || entry?.title}>{hf.title || entry?.title}</TableCell>
+                                // no source names it, but Microsoft's Security Update Guide knows the KB: its month,
+                                // release and the CVEs it fixes for the node's release
+                                : hf.msrc ? <TableCell className="truncate" data-testid="hotfix-msrc"
+                                    title={t("nodeDetail.msrcHotfix.hint", { date: formatDate(hf.msrc.released), count: hf.msrc.cves })}>
+                                    {t("nodeDetail.msrcHotfix.title", { month: formatMonth(hf.msrc.month), product: hf.msrc.product })}
+                                    <span className="text-muted-foreground"> · {t("nodeDetail.msrcHotfix.cves", { count: hf.msrc.cves })}</span>
+                                  </TableCell>
                                 : <TableCell className="truncate text-muted-foreground" title={t("nodeDetail.hotfixNoTitle")}>
                                     {hf.description || '-'}
                                     {kbCatalogUrl(hf.hotfixId) && (
@@ -1358,7 +1366,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                                       </a>
                                     )}
                                   </TableCell>}
-                              <TableCell>{t(`nodeDetail.installedUpdateType.${hotfixUpdateType(hf.kind, hf.title || entry?.title, hf.description)}`)}</TableCell>
+                              <TableCell>{t(`nodeDetail.installedUpdateType.${hotfixUpdateType(hf.kind ?? (hf.msrc && !(hf.title || entry?.title) ? "cumulative" : null), hf.title || entry?.title, hf.description)}`)}</TableCell>
                               <TableCell>{formatLocalDate(hf.installedOn)}</TableCell>
                               <TableCell>
                                 <StateText tone={result?.ok === false ? "bad" : undefined}>

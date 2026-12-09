@@ -76,6 +76,8 @@ const LIMITS = {
   // Windows: after 30 minutes the job reports a still running installation (it is never stopped)
   windows: { scan: { timeoutSeconds: 1500, waitMs: 25 * 60_000 }, install: { timeoutSeconds: 1800, waitMs: 35 * 60_000 } },
 };
+// "Also search Microsoft Update": the normal search (up to 20 min) and the comparison in what is left of 45 min
+const COMPARE_LIMITS = { timeoutSeconds: 2700, waitMs: 46 * 60_000 };
 
 type Os = "linux" | "windows";
 /** The last lines of a job's output, for a toast */
@@ -101,7 +103,7 @@ function tail(text?: string, lines = 4): string | undefined {
  */
 export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageManager, selected, allIds = [], rebootBehavior = {},
   rebootPending = false, approvedIds, canApprove = false, updateIds = {}, titles = {}, staleSearch = false, definitionCount = 0,
-  driverIds = [], driversExcluded = false, searchBlocked = false, openJobs, onJobCreated, onChanged }: {
+  driverIds = [], driversExcluded = false, searchBlocked = false, wsusSource = false, openJobs, onJobCreated, onChanged }: {
   os: Os;
   nodeUuid: string | undefined;
   /** The node's name: the result popup names it (it can outlive this page) */
@@ -136,6 +138,9 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
   /** Windows: the last search was blocked by policy (no WSUS, access to Windows Update turned off) - a
    *  search with drivers cannot override that */
   searchBlocked?: boolean;
+  /** Windows: the node gets its updates from WSUS - the search offers "Also search Microsoft Update (ignores
+   *  WSUS)" for this one search (`compare_microsoft_update`) */
+  wsusSource?: boolean;
   /** The node's unfinished update searches and installations (useOpenUpdateJobs): the buttons show them
    *  whoever started them; undefined while unknown */
   openJobs?: OpenUpdateJob[];
@@ -149,6 +154,8 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
   const [running, setRunning] = useState<"scan" | "install" | null>(null);
   // "Include drivers this time": this one search lists drivers although the setting or a policy excludes them
   const [withDrivers, setWithDrivers] = useState(false);
+  // "Also search Microsoft Update (ignores WSUS)": off by default, for this one search only
+  const [compareMu, setCompareMu] = useState(false);
   const openInstall = openJobs?.find((j) => j.command_type === "patch_install");
   const openScan = openJobs?.find((j) => j.command_type === "patch_scan");
   const busy = running ?? (openInstall ? "install" : openScan ? "scan" : null);
@@ -246,20 +253,23 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
     if (!nodeUuid) return;
     setRunning(kind);
     if (approve) setApprovedNow({ at: new Date(), ids: approvalOf(items).unapproved });
-    const limits = LIMITS[os][kind];
+    const compare = kind === "scan" && os === "windows" && wsusSource && compareMu;
+    const limits = compare ? COMPARE_LIMITS : LIMITS[os][kind];
     let result: NodeJobResult;
     try {
       result = await runNodeJob(nodeUuid, {
-        name: kind === "scan" ? (os === "windows" && withDrivers ? "Search for updates (with drivers)" : "Search for updates")
+        name: kind === "scan" ? (os === "windows" && (withDrivers || compare)
+          ? `Search for updates (${[withDrivers && "with drivers", compare && "also Microsoft Update"].filter(Boolean).join(", ")})` : "Search for updates")
           : items.length ? `Install updates: ${items.map((kb) => updateName(kb, titles)).join(", ")}`.slice(0, 200) : "Install updates",
         commandType: kind === "scan" ? "patch_scan" : "patch_install",
         commandData: kind === "scan"
-          ? { timeout: limits.timeoutSeconds, ...(os === "windows" && withDrivers && driversExcluded ? { include_drivers: true } : {}) }
+          ? { timeout: limits.timeoutSeconds, ...(os === "windows" && withDrivers && driversExcluded ? { include_drivers: true } : {}),
+              ...(compare ? { compare_microsoft_update: true } : {}) }
           : installData(items, limits.timeoutSeconds, approve),
       }, limits.waitMs, onJobCreated);
     } finally {
       setRunning(null);
-      if (kind === "scan") setWithDrivers(false);
+      if (kind === "scan") { setWithDrivers(false); setCompareMu(false); }
       setApprovedNow(null);
       setApprovalKey((k) => k + 1);
       ownRunEnded.current = true;
@@ -332,6 +342,14 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
           <Checkbox checked={withDrivers} disabled={busy !== null || searchBlocked}
             onCheckedChange={(checked) => setWithDrivers(checked === true)} aria-label={t("nodes.updates.drivers.includeThisTime")} />
           {t("nodes.updates.drivers.includeThisTime")}
+        </label>
+      )}
+      {os === "windows" && wsusSource && (
+        <label className="flex items-center gap-1.5 text-xs text-muted-foreground" data-testid="search-compare-mu"
+          title={t("nodes.updates.compare.hint")}>
+          <Checkbox checked={compareMu} disabled={busy !== null}
+            onCheckedChange={(checked) => setCompareMu(checked === true)} aria-label={t("nodes.updates.compare.label")} />
+          {t("nodes.updates.compare.label")}
         </label>
       )}
       <Button variant="outline" size="sm" disabled={!nodeUuid || busy !== null}

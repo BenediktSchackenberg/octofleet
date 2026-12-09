@@ -28,7 +28,11 @@ function url(level: Level, id?: string) {
 /** The effective value in words with where it comes from: "Excluded - by group Workstations". `policyExcludes`:
  *  the node's last search found a client policy that excludes drivers - said after "Included", which the
  *  setting alone would claim */
-export function DriverSettingText({ effective, policyExcludes = false }: { effective: DriverSettingEffective; policyExcludes?: boolean }) {
+export function DriverSettingText({ effective, policyExcludes = false, wsusOffersNone = false }: {
+  effective: DriverSettingEffective; policyExcludes?: boolean;
+  /** The last WSUS search included drivers and WSUS offered none: "Included - default - WSUS offers none" */
+  wsusOffersNone?: boolean;
+}) {
   const { t } = useI18n();
   const d = (key: string, vars?: Record<string, string | number>) => t(`driverSetting.${key}`, vars);
   return (
@@ -43,6 +47,9 @@ export function DriverSettingText({ effective, policyExcludes = false }: { effec
       {effective.include_drivers && policyExcludes && (
         <span data-testid="driver-setting-policy">{" - "}<StateText tone="warn">{d("policyExcludes")}</StateText></span>
       )}
+      {wsusOffersNone && !(effective.include_drivers && policyExcludes) && (
+        <span className="text-muted-foreground" data-testid="driver-setting-wsus-none">{" - "}{d("wsusOffersNone")}</span>
+      )}
     </span>
   );
 }
@@ -53,8 +60,9 @@ export function DriverSettingText({ effective, policyExcludes = false }: { effec
  * no bulk or scheduled installation installs one; a manual "Include drivers this time" search on one node may.
  * `canEdit`: packages:write. `onChanged` after a change (the node page reloads its list).
  */
-export function DriverSetting({ level, id, canEdit, onChanged, compact = false, policyExcludes = false }: {
+export function DriverSetting({ level, id, canEdit, onChanged, compact = false, policyExcludes = false, wsusOffersNone = false }: {
   level: Level; id?: string; canEdit: boolean; onChanged?: () => void; compact?: boolean; policyExcludes?: boolean;
+  wsusOffersNone?: boolean;
 }) {
   const { t } = useI18n();
   const d = (key: string, vars?: Record<string, string | number>) => t(`driverSetting.${key}`, vars);
@@ -95,7 +103,7 @@ export function DriverSetting({ level, id, canEdit, onChanged, compact = false, 
   return (
     <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 text-sm ${compact ? "" : "py-1.5"}`} data-testid={`driver-setting-${level}`}>
       <span className="text-muted-foreground">{d(level === "fleet" ? "labelFleet" : "label")}</span>
-      {effective && <DriverSettingText effective={effective} policyExcludes={policyExcludes} />}
+      {effective && <DriverSettingText effective={effective} policyExcludes={policyExcludes} wsusOffersNone={wsusOffersNone} />}
       {canEdit ? (
         <Select value={toChoice(value)} onValueChange={(v) => void change(v as Choice)} disabled={saving}>
           <SelectTrigger className="h-8 w-auto min-w-[11rem]" aria-label={d("change")} data-testid={`driver-setting-${level}-select`}>

@@ -130,6 +130,14 @@ export function formatLocalDate(value: DateInput, options?: Intl.DateTimeFormatO
   return m ? formatDate(new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])), options, fallback) : formatDate(value, options, fallback);
 }
 
+/** A month ("2026-12", as the server sends MSRC months) as month and year in the UI language, e.g. "Dec 2026"
+ *  (en) or "Dez. 2026" (de); other values like formatDate. */
+export function formatMonth(value: string | null | undefined, fallback = "-"): string {
+  const m = typeof value === "string" ? /^(\d{4})-(\d{2})$/.exec(value) : null;
+  return m ? formatDate(new Date(Number(m[1]), Number(m[2]) - 1, 1), { year: "numeric", month: "short" }, fallback)
+    : formatDate(value, { year: "numeric", month: "short" }, fallback);
+}
+
 /** Time only. */
 export function formatTime(value: DateInput, options?: Intl.DateTimeFormatOptions, fallback = "-"): string {
   const date = toDate(value);

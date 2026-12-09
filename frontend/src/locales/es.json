@@ -448,7 +448,25 @@
       },
       "supersededBy": "Reemplazada por {title}",
       "showSuperseded": "Mostrar reemplazadas ({count})",
-      "hideSuperseded": "Ocultar reemplazadas ({count})"
+      "hideSuperseded": "Ocultar reemplazadas ({count})",
+      "compare": {
+        "label": "Buscar también en Microsoft Update (sin WSUS)",
+        "hint": "Esta búsqueda pregunta también a Microsoft Update qué ofrecería además de WSUS. La configuración WSUS del nodo no cambia; nada de lo encontrado se instala desde Octofleet.",
+        "title": "No ofrecidas por WSUS ({count}) - de una búsqueda en Microsoft Update del {date}",
+        "note": "Microsoft Update las ofrece; WSUS no las ofrece a este nodo (no aprobadas, o sus productos y clasificaciones no se sincronizan). Solo detección - para instalar una, apruébela en WSUS.",
+        "none": "Microsoft Update no ofrece nada más allá de WSUS (búsqueda del {date})",
+        "failed": "La comparación con Microsoft Update del {date} falló: {reason}",
+        "released": "Publicada",
+        "reason": {
+          "not_wsus": "el nodo no usa WSUS",
+          "blocked_by_policy": "una directiva impide al nodo usar Microsoft Update",
+          "no_connection": "sin conexión con Microsoft Update",
+          "proxy": "el proxy o un firewall rechazó la conexión",
+          "registration_failed": "no se pudo registrar el servicio Microsoft Update",
+          "time_limit": "no terminó dentro del límite de tiempo del trabajo",
+          "error": "Windows Update notificó un error"
+        }
+      }
     },
     "vulnerabilities": {
       "tab": "Vulnerabilidades ({count})",
@@ -1654,7 +1672,12 @@
     "eventsSecurity": "{count} de seguridad",
     "eventsTotal": "{count} en total",
     "eventLogColumn": "Registro",
-    "eventsShown": "Los {shown} eventos más recientes de {total}"
+    "eventsShown": "Los {shown} eventos más recientes de {total}",
+    "msrcHotfix": {
+      "title": "Actualización de seguridad {month} - {product}",
+      "hint": "De la Security Update Guide de Microsoft: publicada el {date}, corrige {count} CVE",
+      "cves": "{count} CVE"
+    }
   },
   "navGroups": {
     "fleet": "Flota",
@@ -2632,7 +2655,18 @@
     },
     "sourcePackageManager": "mediante {manager}",
     "definitions": "+ {count} firmas de Defender",
-    "definitionsOne": "+ 1 firma de Defender"
+    "definitionsOne": "+ 1 firma de Defender",
+    "sourceWsusApproved": "mediante WSUS (solo actualizaciones aprobadas)",
+    "sourceWsusServer": "Servidor WSUS: {server}. La lista muestra lo que WSUS aprobó para este nodo.",
+    "mayBeIncomplete": "la lista puede estar incompleta",
+    "microsoft": {
+      "upToDate": "Microsoft: al día ({month})",
+      "behindOne": "Microsoft: {month} (1 mes de retraso)",
+      "behindMany": "Microsoft: {month} ({count} meses de retraso)",
+      "behindOlder": "Microsoft: {month} (con retraso desde antes de {oldest})",
+      "newerBuild": "Microsoft: {month} (hay una compilación más reciente)",
+      "hint": "Lo último de Microsoft para {product}: {kb} ({month}, compilación {build}) - este nodo: compilación {nodeBuild}. De la Security Update Guide de Microsoft."
+    }
   },
   "tasksPage": {
     "title": "Tareas",
@@ -6435,7 +6469,8 @@
     "exclude": "Excluir actualizaciones de controladores",
     "groupSection": "Actualizaciones",
     "groupHint": "Excluidas: las búsquedas programadas no listan controladores y ninguna instalación de grupo, anillo o flota instala uno en estos nodos. Una búsqueda manual con \"Incluir controladores esta vez\" en un nodo sí puede.",
-    "policyExcludes": "una directiva del cliente en este nodo las excluye"
+    "policyExcludes": "una directiva del cliente en este nodo las excluye",
+    "wsusOffersNone": "WSUS no ofrece ninguna"
   },
   "rolePermissions": {
     "nodes": {

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { StateText } from "@/components/ui/facts";
 import { apiClient } from "@/lib/api-client";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, formatMonth } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
 
 export interface PatchScan {
@@ -17,6 +17,47 @@ export interface PatchScan {
   update_count?: number | null;
   /** Windows: whether a reboot is pending (from the last search); null if unknown */
   reboot_pending?: boolean | null;
+  /** Windows: the newest update Microsoft published for the node's release (MSRC) and how far its build is
+   *  behind; null for other nodes and releases without MSRC data */
+  microsoft?: BehindMicrosoft | null;
+}
+
+/** "Behind Microsoft" (backend msrc.behind_state) */
+export interface BehindMicrosoft {
+  product: string;
+  latest_kb: string;
+  latest_build: string;
+  /** "2026-12" */
+  latest_month: string;
+  latest_released: string | null;
+  node_build: string;
+  /** null: older than every month the server keeps (oldest_month) */
+  node_month: string | null;
+  oldest_month: string | null;
+  /** null when older than every kept month */
+  months_behind: number | null;
+  up_to_date: boolean;
+}
+
+/** A list older than this may be incomplete (the list's header says so) */
+export const INCOMPLETE_SEARCH_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** "Microsoft: Dec 2026 (1 month behind)" - one item of the search line, the KB and builds on hover */
+export function BehindMicrosoftText({ fact }: { fact: BehindMicrosoft }) {
+  const { t } = useI18n();
+  const month = formatMonth(fact.latest_month);
+  const text = fact.up_to_date ? t("patchScan.microsoft.upToDate", { month })
+    : fact.months_behind === null ? t("patchScan.microsoft.behindOlder", { month, oldest: formatMonth(fact.oldest_month) })
+      : fact.months_behind === 0 ? t("patchScan.microsoft.newerBuild", { month })
+        : fact.months_behind === 1 ? t("patchScan.microsoft.behindOne", { month })
+          : t("patchScan.microsoft.behindMany", { month, count: fact.months_behind });
+  return (
+    <span className={fact.up_to_date ? "text-muted-foreground" : undefined} data-testid="behind-microsoft"
+      data-up-to-date={fact.up_to_date ? "true" : "false"}
+      title={t("patchScan.microsoft.hint", { product: fact.product, kb: fact.latest_kb, month, build: fact.latest_build, nodeBuild: fact.node_build })}>
+      {text}
+    </span>
+  );
 }
 
 /** An update list older than this may be out of date: Windows installs and replaces updates by itself
@@ -65,10 +106,12 @@ export function PatchScanStatus({ scan, pending, definitions = 0 }: {
   if (scan === undefined) return null;
   const age = searchAgeHours(scan);
   const stale = !!scan && isSearchStale(scan);
+  // the list says what it is: on WSUS what WSUS approved; after a failed search or none for 7 days it may be incomplete
+  const incomplete = !!scan && (scan.status === "failed" || (age !== null && age * 3_600_000 > INCOMPLETE_SEARCH_MS));
   const ageText = age === null ? "" : age < 1 ? t("patchScan.ageMinutes", { count: Math.max(1, Math.round(age * 60)) })
     : age < 48 ? t("patchScan.ageHours", { count: Math.floor(age) }) : t("patchScan.ageDays", { count: Math.floor(age / 24) });
   const source = scan?.source === "wsus"
-    ? t("patchScan.sourceWsus", { server: scan.server ?? "?" })
+    ? t("patchScan.sourceWsusApproved")
     : !scan?.source || scan.source === "windows_update"
       ? t("patchScan.sourceWindowsUpdate")
       : t("patchScan.sourcePackageManager", { manager: scan.source });
@@ -83,19 +126,24 @@ export function PatchScanStatus({ scan, pending, definitions = 0 }: {
             <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <span className="text-muted-foreground">{t("patchScan.last")}</span>
               <span>{formatDateTime(scan.scanned_at)}</span>
-              <span className={stale ? "text-amber-500" : "text-muted-foreground"} data-testid="patch-scan-age">
-                {t(stale ? "patchScan.stale" : "patchScan.age", { age: ageText })}
+              {/* one warning at a time: past 7 days the source item says the list may be incomplete */}
+              <span className={stale && !incomplete ? "text-amber-500" : "text-muted-foreground"} data-testid="patch-scan-age">
+                {t(stale && !incomplete ? "patchScan.stale" : "patchScan.age", { age: ageText })}
               </span>
               <span aria-hidden="true" className="text-muted-foreground">·</span>
               <StateText tone={scan.status === "failed" ? "bad" : scan.status === "partial" ? "warn" : "good"}>
                 {t(`patchScan.status.${scan.status}`)}
               </StateText>
               <span aria-hidden="true" className="text-muted-foreground">·</span>
-              <span className="text-muted-foreground">{source}</span>
+              <span className={incomplete ? "text-amber-500" : "text-muted-foreground"} data-testid="patch-scan-source"
+                title={scan.source === "wsus" ? t("patchScan.sourceWsusServer", { server: scan.server ?? "?" }) : undefined}>
+                {source}{incomplete && <> - <span data-testid="patch-scan-incomplete">{t("patchScan.mayBeIncomplete")}</span></>}
+              </span>
               {scan.status !== "failed" && <><span aria-hidden="true" className="text-muted-foreground">·</span><span>{t("patchScan.updates", { count: pending ?? scan.update_count ?? 0 })}</span></>}
               {scan.status !== "failed" && definitions > 0 && (
                 <span className="text-muted-foreground">{t(definitions === 1 ? "patchScan.definitionsOne" : "patchScan.definitions", { count: definitions })}</span>
               )}
+              {scan.microsoft && <><span aria-hidden="true" className="text-muted-foreground">·</span><BehindMicrosoftText fact={scan.microsoft} /></>}
             </p>
             {scan.status === "failed" && (
               <p className="text-destructive">
