@@ -23,7 +23,7 @@ Open **Nodes → Add Device** in the Octofleet web UI, choose **Windows**, and c
 Each release also has `OctofleetAgent-vX.Y.Z.msi`: a Windows Installer package that shows up in *Programs and Features* and installs silently with the server URL and agent key as properties:
 
 ```powershell
-msiexec /i OctofleetAgent-v0.9.4.msi SERVER_URL=https://octofleet.example.com API_KEY=<agent key> /qn /l*v C:\Windows\Temp\octofleet-install.log
+msiexec /i OctofleetAgent-v<version>.msi SERVER_URL=https://octofleet.example.com API_KEY=<agent key> /qn /l*v C:\Windows\Temp\octofleet-install.log
 ```
 
 **Nodes → Add Device → Windows → MSI** shows this command for your server, with your server URL and agent key (the key masked; the copy button copies it in full), and a download of the newest MSI on the server with its version and SHA-256. The server offers the MSI that lies with its `.msi.sha256.txt` in its `agent-releases/` folder (next to the ZIP); without one the tab says so and points to the GitHub release. The tab also sums up the Intune, ConfigMgr and GPO ways.
