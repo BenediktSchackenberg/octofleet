@@ -13,6 +13,7 @@ import re
 from typing import Any, Dict, List, Optional
 
 import patch_outcomes
+import update_comparison
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +79,9 @@ async def apply_patch_install(conn, command_data, node_id: str, success: bool, s
         command_data = json.loads(command_data)
     if not isinstance(command_data, dict):
         return
+    if command_data.get("source") == update_comparison.SOURCE:
+        # installed from Microsoft Update: those updates leave the node's "Not offered by WSUS" block
+        await update_comparison.remove_installed(conn, str(node_id), per_kb)
     deployment_id = command_data.get("deployment_id")
     patch_ids = command_data.get("patches") or []
     if not patch_ids and not deployment_id:

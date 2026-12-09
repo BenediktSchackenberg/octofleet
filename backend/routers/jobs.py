@@ -17,6 +17,7 @@ import job_results
 import job_upkeep
 import package_jobs
 import patch_approval
+import update_comparison
 from auth import CurrentUser, require_permission, require_user_permission
 from dependencies import get_db, log_audit, not_found, sanitize_for_postgres, verify_api_key
 from json_columns import decode_json
@@ -493,6 +494,12 @@ async def create_job(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db),
     for an unknown node), group (`targetId`: group UUID), tag (`targetTag`: tag name) or all. Optional: `priority` (lower runs first, default 5), `scheduledAt` (not before),
     `expiresAt` (not after; ISO 8601) and `timeoutSeconds` (default 300).
 
+    Windows patch_install with `commandData.source: "microsoft_update"`: updates picked from the node's latest
+    Microsoft Update search (`kb_ids` and `update_ids`, a KB -> update ID object), installed from Microsoft Update
+    on that one node; 400 for another node, a group, an agent before update_comparison.MU_INSTALL_AGENT or an
+    update ID that search did not list. Same permission and approval as any installation; audited as
+    `patch.install_from_microsoft_update`.
+
     Package jobs (install_package, update_package, uninstall_package) with repository packages:
     `commandData` `{"source": "repository", "packageNames": [...], "allowDependents": false}` - 1 to 50
     plain package names, `allowDependents` a boolean; update_package and uninstall_package need
@@ -527,11 +534,22 @@ async def create_job(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db),
             except ValueError:
                 raise HTTPException(status_code=400, detail="targetId: a group UUID") from None
         approved_for_node: list = []
+        from_microsoft_update = False
+        description = data.get("description")
         if data.get("commandType") == "patch_install":
             # Updates are installed only when approved - as on every other install path (patch_approval) -
             # and by users who may deploy updates there (packages:deploy), not with jobs:create alone
             if not _user.has_permission("packages:deploy"):
                 raise HTTPException(status_code=403, detail="Permission denied: packages:deploy")
+            # "Install from Microsoft Update": updates picked from the node's latest Microsoft Update search, by
+            # update ID - only those IDs, only on one Windows node whose agent can do it (update_comparison)
+            if isinstance(command_data, dict) and "source" in command_data:
+                if command_data["source"] != update_comparison.SOURCE:
+                    raise HTTPException(status_code=400, detail=f"source: {update_comparison.SOURCE} or none")
+                command_data = await update_comparison.checked_install(conn, command_data, target_type, target_id)
+                from_microsoft_update = True
+                description = (f"{update_comparison.INSTALLED_FROM[0].upper()}{update_comparison.INSTALLED_FROM[1:]}: "
+                               f"{', '.join(command_data['kb_ids'][:20])}{' ...' if len(command_data['kb_ids']) > 20 else ''}")
             command_data, approved_for_node = await patch_approval.checked_install_payload(
                 conn, command_data, target_id if target_type == "device" else None,
                 can_approve=_user.has_permission("packages:write"))
@@ -554,7 +572,9 @@ async def create_job(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db),
         # "Search anyway (ignores the policy, this time)": one manual search on one Windows node that ignores
         # "Turn off access to all Windows Update features" - the same permission as any search; older agents
         # ignore the flag (the search stays blocked)
-        if isinstance(command_data, dict) and "ignore_access_policy" in command_data:
+        # An installation from Microsoft Update carries it when its comparison was made that way (set above, never
+        # taken from the request)
+        if isinstance(command_data, dict) and "ignore_access_policy" in command_data and not from_microsoft_update:
             if data.get("commandType") != "patch_scan":
                 raise HTTPException(status_code=400, detail="ignore_access_policy: only for an update search (patch_scan)")
             if not isinstance(command_data["ignore_access_policy"], bool):
@@ -570,7 +590,7 @@ async def create_job(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db),
             INSERT INTO jobs (id, name, description, target_type, target_id, target_tag, command_type, command_data,
                               priority, scheduled_at, expires_at, timeout_seconds, created_by)
             VALUES ($1, $2, $3, $4, $5::uuid, $6, $7, $8::jsonb, $9, $10, $11, $12, $13)
-        """, job_uuid, data.get("name"), data.get("description"), target_type, target_id,
+        """, job_uuid, data.get("name"), description, target_type, target_id,
             target_tag if target_type == "tag" else None, data.get("commandType"), json.dumps(command_data),
             priority, scheduled_at, expires_at, timeout_seconds, job_creator(_user))
 
@@ -600,6 +620,13 @@ async def create_job(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db),
             """, job_uuid, nid)
         agent_wait.notify(node_ids, "jobs")
 
+        if from_microsoft_update:
+            await log_audit(conn, uuid.UUID(_user.id) if _user.id != "system" else None, "patch.install_from_microsoft_update",
+                            "node", str(target_id), {
+                                "job_id": str(job_uuid), "note": update_comparison.INSTALLED_FROM,
+                                "updates": command_data["kb_ids"][:200],
+                                "update_ids": dict(list(command_data["update_ids"].items())[:200]),
+                                "ignore_access_policy": command_data.get("ignore_access_policy") is True})
         if approved_for_node:
             # one node, by hand: the installation approved what the catalog / the rules did not
             await log_audit(conn, uuid.UUID(_user.id) if _user.id != "system" else None, "patch.approved_for_node",

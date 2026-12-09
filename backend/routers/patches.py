@@ -555,7 +555,10 @@ async def import_patches(data: dict):
             # drivers from Microsoft Update only when this search asked for them ("Include drivers this time"):
             # agents before that send them by the node's setting
             include_drivers = scan.get("drivers_this_time") is True
-            comparison["stored"] = await update_comparison.store(conn, node_uuid, comparison, offered, include_drivers)
+            # made despite the access policy ("Search anyway"): an installation from it passes the override on
+            overridden = (scan_policy(scan) or {}).get("policy_overridden") is True
+            comparison["stored"] = await update_comparison.store(conn, node_uuid, comparison, offered, include_drivers,
+                                                                 overridden)
     return {"imported": imported, "total": len(patches), "resolved": resolved,
             "comparison": update_comparison.summary(comparison)}
 
@@ -720,7 +723,9 @@ async def get_available_updates(node_id: str):
     from Microsoft Update); `access_policy`: "Turn off access to all Windows Update features" is set (the
     page offers "Search anyway"), `policy_overridden`: the last search was made despite it.
     `comparison`: the last "Also search Microsoft Update" search ({searched_at, status, reason, error,
-    updates}: the updates Microsoft Update offers that WSUS does not - detection only), null without one.
+    policy_overridden, install: {supported, required_agent}, updates}: the updates Microsoft Update offers that
+    WSUS does not, with `approved`; they can be installed from Microsoft Update on this node with an agent that
+    supports it - update_comparison.checked_install), null without one.
     Indexed lookups, none per row."""
     async with get_pool().acquire() as conn:
         node = await find_node(conn, node_id)
@@ -739,7 +744,7 @@ async def get_available_updates(node_id: str):
         setting = await update_settings.effective(conn, node["id"])
         scan = await conn.fetchrow("SELECT policy, source, status FROM node_patch_scans WHERE node_id = $1", node["id"])
         policy = decode_json(scan["policy"]) if scan else None
-        comparison = await update_comparison.read(conn, node["id"])
+        comparison = await update_comparison.read(conn, node["id"], node["agent_version"])
     titles = {r["kb_id"]: r["title"] for r in rows if r["kb_id"]}
     policy = policy if isinstance(policy, dict) else {}
     by_policy = bool(policy.get("drivers_excluded_by")) or policy.get("drivers_excluded") is True
@@ -820,7 +825,9 @@ async def get_install_outcomes(node_id: str, limit: int = 50, offset: int = 0):
     """What the node's update installations from Octofleet did per KB, newest first (node_id or UUID):
     `outcome` installed / failed / already_installed / replaced (`replaced_by`) / not_offered, the
     `installed_at` Windows reported for an earlier installation, `hresult`/`hint` of a failure, and the
-    job instance, `title` from the patch catalog (names updates without a KB). `limit` 1-200, `offset` >= 0; 404 for an unknown node."""
+    job instance, `title` from the patch catalog (names updates without a KB), `source` microsoft_update for an
+    installation from Microsoft Update (not approved in WSUS), else null. `limit` 1-200, `offset` >= 0; 404 for an
+    unknown node."""
     if not 1 <= limit <= 200 or offset < 0:
         raise HTTPException(status_code=422, detail="limit: 1-200, offset: >= 0")
     async with get_pool().acquire() as conn:
@@ -830,8 +837,11 @@ async def get_install_outcomes(node_id: str, limit: int = 50, offset: int = 0):
         total = await conn.fetchval("SELECT COUNT(*) FROM patch_install_outcomes WHERE node_id = $1", node)
         rows = await conn.fetch("""
             SELECT o.kb_id, o.outcome, o.replaced_by, o.installed_at, o.hresult, o.hint, o.recorded_at,
-                   o.instance_id::text AS instance_id, ji.job_id::text AS job_id, pc.title
+                   o.instance_id::text AS instance_id, ji.job_id::text AS job_id, pc.title,
+                   CASE WHEN jsonb_typeof(j.command_data) = 'object' AND j.command_data->>'source' = 'microsoft_update'
+                        THEN 'microsoft_update' END AS source
             FROM patch_install_outcomes o LEFT JOIN job_instances ji ON ji.id = o.instance_id
+            LEFT JOIN jobs j ON j.id = ji.job_id
             LEFT JOIN LATERAL (SELECT c.title FROM patch_catalog c WHERE c.kb_id = o.kb_id LIMIT 1) pc ON TRUE
             WHERE o.node_id = $1 ORDER BY o.id DESC LIMIT $2 OFFSET $3
         """, node, limit, offset)

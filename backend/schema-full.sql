@@ -2110,7 +2110,8 @@ CREATE TABLE IF NOT EXISTS node_update_comparisons (
     result_code INTEGER,
     duration_seconds REAL,
     found INTEGER,
-    service_registered BOOLEAN
+    service_registered BOOLEAN,
+    policy_overridden BOOLEAN
 );
 CREATE TABLE IF NOT EXISTS node_update_comparison_updates (
     node_id UUID NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,

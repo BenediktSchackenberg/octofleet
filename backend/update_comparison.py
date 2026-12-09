@@ -3,8 +3,15 @@
 On a WSUS node the Updates tab lists what WSUS approved for it. A manual search can also ask Microsoft
 Update (the Windows agent searches it after the normal search, with the same criteria, without changing the
 node's WSUS configuration) to show what Microsoft would offer beyond that - updates WSUS has not approved
-or not even synced (products, classifications). Detection only: nothing here can be installed from Octofleet;
-installations stay under WSUS approval.
+or not even synced (products, classifications).
+
+"Install from Microsoft Update": updates picked from that block are installed from Microsoft Update on that node
+only (a patch_install job with `source: "microsoft_update"`, KBs and their update IDs; the agent searches
+Microsoft Update as for the comparison and selects by update ID - the node stays a WSUS client). Checked by
+`checked_install` when the job is created: one Windows node, an agent that can do it (MU_INSTALL_AGENT; older
+agents ignore `source` and would search WSUS), and only update IDs of the node's latest stored comparison -
+anything else is 400. A comparison made with "Search anyway" (`policy_overridden`) passes the override on.
+Afterwards (`remove_installed`) the installed updates leave the block; the agent searches and compares again.
 
 - The agent reports it as `comparison` next to the scan's `patches` ({status, reason, error, result_code,
   duration_seconds, service_registered, updates: [...]}); an older server ignores it, an older agent sends
@@ -18,6 +25,8 @@ installations stay under WSUS approval.
 import re
 from datetime import datetime
 
+from fastapi import HTTPException
+
 COMPARISON_DDL = [
     """CREATE TABLE IF NOT EXISTS node_update_comparisons (
         node_id UUID PRIMARY KEY REFERENCES nodes(id) ON DELETE CASCADE,
@@ -30,6 +39,8 @@ COMPARISON_DDL = [
         found INTEGER,
         service_registered BOOLEAN
     )""",
+    # made by a "Search anyway" search: an installation from it needs the same override
+    "ALTER TABLE node_update_comparisons ADD COLUMN IF NOT EXISTS policy_overridden BOOLEAN",
     """CREATE TABLE IF NOT EXISTS node_update_comparison_updates (
         node_id UUID NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
         kb_id TEXT NOT NULL,
@@ -135,25 +146,26 @@ INSERT_SQL = f"""
     FROM unnest({', '.join(f'${i + 2}::{t}[]' for i, t in enumerate(TYPES))}) AS u({', '.join(COLUMNS)})"""
 
 
-async def store(conn, node_uuid: str, comparison: dict, offered: list, include_drivers: bool) -> int:
+async def store(conn, node_uuid: str, comparison: dict, offered: list, include_drivers: bool,
+                policy_overridden: bool = False) -> int:
     """Replaces the node's comparison (state and updates) - one statement for the updates. Drivers are kept
     only when the search asked for them (`include_drivers`: an "Include drivers this time" search - on a WSUS
     node that is where its drivers come from); agents before that send them by the node's setting.
     A failed comparison keeps no updates: its list would be from an earlier search. Returns how many were
-    stored."""
+    stored. `policy_overridden`: the search was made despite the access policy ("Search anyway")."""
     rows = [r for r in comparison["updates"] if include_drivers or r["category"] != "driver"]
     missing = not_offered(rows, offered)[:MAX_UPDATES]
     async with conn.transaction():
         await conn.execute("""
             INSERT INTO node_update_comparisons (node_id, searched_at, status, reason, error, result_code,
-                                                 duration_seconds, found, service_registered)
-            VALUES ($1::uuid, NOW(), $2, $3, $4, $5, $6, $7, $8)
+                                                 duration_seconds, found, service_registered, policy_overridden)
+            VALUES ($1::uuid, NOW(), $2, $3, $4, $5, $6, $7, $8, $9)
             ON CONFLICT (node_id) DO UPDATE SET searched_at = NOW(), status = EXCLUDED.status,
                 reason = EXCLUDED.reason, error = EXCLUDED.error, result_code = EXCLUDED.result_code,
                 duration_seconds = EXCLUDED.duration_seconds, found = EXCLUDED.found,
-                service_registered = EXCLUDED.service_registered""",
+                service_registered = EXCLUDED.service_registered, policy_overridden = EXCLUDED.policy_overridden""",
             node_uuid, comparison["status"], comparison["reason"], comparison["error"], comparison["result_code"],
-            comparison["duration_seconds"], len(rows), comparison["service_registered"])
+            comparison["duration_seconds"], len(rows), comparison["service_registered"], policy_overridden)
         await conn.execute("DELETE FROM node_update_comparison_updates WHERE node_id = $1::uuid", node_uuid)
         if missing:
             await conn.execute(INSERT_SQL, node_uuid, *([r[c] for r in missing] for c in COLUMNS))
@@ -163,7 +175,9 @@ async def store(conn, node_uuid: str, comparison: dict, offered: list, include_d
 # The stored updates WSUS still does not offer the node (its current list, by KB key or update ID)
 READ_SQL = """
     SELECT c.kb_id, c.title, c.severity, c.category, c.update_id, c.release_date, c.reboot_behavior,
-           c.driver_class, c.driver_model
+           c.driver_class, c.driver_model,
+           EXISTS (SELECT 1 FROM patch_catalog p WHERE p.kb_id = c.kb_id AND p.is_approved
+                                                 AND NOT COALESCE(p.is_excluded, false)) AS approved
     FROM node_update_comparison_updates c
     WHERE c.node_id = $1
       AND NOT EXISTS (SELECT 1 FROM node_available_updates u WHERE u.node_id = c.node_id
@@ -171,8 +185,10 @@ READ_SQL = """
     ORDER BY c.release_date DESC NULLS LAST, c.kb_id"""
 
 
-async def read(conn, node_uuid) -> dict | None:
-    """The node's last comparison ({searched_at, status, reason, error, updates}) or None when none was made."""
+async def read(conn, node_uuid, agent_version: str | None = None) -> dict | None:
+    """The node's last comparison ({searched_at, status, reason, error, policy_overridden, install, updates}) or
+    None when none was made. `install`: whether the node's agent can install from Microsoft Update
+    ({supported, required_agent}); `approved` per update as in the node's list (the patch catalog)."""
     state = await conn.fetchrow("SELECT * FROM node_update_comparisons WHERE node_id = $1", node_uuid)
     if state is None:
         return None
@@ -180,8 +196,10 @@ async def read(conn, node_uuid) -> dict | None:
     return {
         "searched_at": state["searched_at"].isoformat(), "status": state["status"], "reason": state["reason"],
         "error": state["error"], "duration_seconds": state["duration_seconds"],
+        "policy_overridden": state.get("policy_overridden") is True,
+        "install": {"supported": agent_can_install(agent_version), "required_agent": MU_INSTALL_AGENT},
         "updates": [{
-            **{k: r[k] for k in ("kb_id", "title", "severity", "category", "update_id", "reboot_behavior")},
+            **{k: r[k] for k in ("kb_id", "title", "severity", "category", "update_id", "reboot_behavior", "approved")},
             "release_date": r["release_date"].isoformat() if r["release_date"] else None,
             "driver": {"class": r["driver_class"], "model": r["driver_model"]}
             if r["category"] == "driver" and (r["driver_class"] or r["driver_model"]) else None,
@@ -195,3 +213,109 @@ def summary(comparison) -> dict | str | None:
         return comparison
     return {"status": comparison["status"], "found": comparison["found"], "stored": comparison.get("stored", 0)}
 
+
+
+# --- "Install from Microsoft Update" -------------------------------------------------------------------------
+
+SOURCE = "microsoft_update"
+# The first Windows agent that installs from Microsoft Update; older ones ignore `source` and would search WSUS
+MU_INSTALL_AGENT = "0.9.69"
+# What the job and the update history say about such an installation
+INSTALLED_FROM = "installed from Microsoft Update (not approved in WSUS)"
+UPDATE_ID = re.compile(r"[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}")
+
+
+def _version(text) -> tuple | None:
+    match = re.match(r"\s*(\d+)\.(\d+)\.(\d+)", text or "")
+    return tuple(int(p) for p in match.groups()) if match else None
+
+
+def agent_can_install(agent_version: str | None) -> bool:
+    """The node's agent installs from Microsoft Update (MU_INSTALL_AGENT or later; the Linux agent never)."""
+    version = _version(agent_version)
+    return bool(version) and not (agent_version or "").strip().lower().endswith("-linux") \
+        and version >= _version(MU_INSTALL_AGENT)
+
+
+# The node's agent and its latest stored comparison, with the picked updates it holds (one statement)
+CHECK_SQL = """
+    SELECT n.os_name, n.agent_version, c.status, c.policy_overridden,
+           COALESCE((SELECT jsonb_agg(jsonb_build_object('kb_id', u.kb_id, 'update_id', u.update_id,
+                                                         'category', u.category))
+                       FROM node_update_comparison_updates u
+                      WHERE u.node_id = n.id AND u.update_id IS NOT NULL
+                        AND lower(u.update_id) = ANY($2::text[])), '[]'::jsonb) AS picked
+      FROM nodes n LEFT JOIN node_update_comparisons c ON c.node_id = n.id
+     WHERE n.id = $1::uuid"""
+
+
+async def checked_install(conn, command_data: dict, target_type: str, node_uuid) -> dict:
+    """A patch_install payload with `source: "microsoft_update"`, checked (400 otherwise): one Windows node whose
+    agent can do it, `kb_ids` and `update_ids` ({KB: update ID} for each), and every pair in the node's latest
+    stored comparison - nobody installs an update ID the node's Microsoft Update search did not list. Returns the
+    payload as the agent gets it: the IDs as stored, `include_drivers` when a driver is picked (installed by its
+    ID), `ignore_access_policy` when the comparison was made with "Search anyway" - set here, never taken from
+    the request; no `search_first` (the agent searches Microsoft Update itself)."""
+    from json_columns import decode_json  # noqa: PLC0415
+    data = dict(command_data)
+    if target_type != "device" or not node_uuid:
+        raise HTTPException(status_code=400, detail="source microsoft_update: only for one node (targetType device)")
+    for key in ("patches", "deployment_id", "packages", "all"):
+        if key in data:
+            raise HTTPException(status_code=400, detail=f"source microsoft_update: {key} is not allowed - pick updates by KB and update ID")
+    kb_ids = data.get("kb_ids")
+    if not isinstance(kb_ids, list) or not kb_ids or not all(isinstance(k, str) and k.strip() for k in kb_ids) \
+            or len(kb_ids) > MAX_UPDATES:
+        raise HTTPException(status_code=400, detail="source microsoft_update: kb_ids, a nonempty list of KB keys")
+    kb_ids = list(dict.fromkeys(k.strip() for k in kb_ids))
+    ids = data.get("update_ids")
+    if not isinstance(ids, dict) or any(not isinstance(ids.get(kb), str) or not UPDATE_ID.fullmatch(ids[kb].strip())
+                                        for kb in kb_ids):
+        raise HTTPException(status_code=400, detail="source microsoft_update: update_ids needs the update ID of each KB")
+    wanted = {kb: ids[kb].strip().lower() for kb in kb_ids}
+    row = await conn.fetchrow(CHECK_SQL, str(node_uuid), list(set(wanted.values())))
+    if row is None:
+        raise HTTPException(status_code=404, detail="Node not found")
+    if "windows" not in (row["os_name"] or "").lower():
+        raise HTTPException(status_code=400, detail="source microsoft_update: only for a Windows node")
+    if not agent_can_install(row["agent_version"]):
+        raise HTTPException(status_code=400, detail=(
+            f"Installing from Microsoft Update needs agent {MU_INSTALL_AGENT} or later "
+            f"(this node runs {row['agent_version'] or 'an unknown version'})"))
+    if row["status"] is None or row["status"] == "failed":
+        raise HTTPException(status_code=400, detail="source microsoft_update: the node has no Microsoft Update search to install from")
+    picked = decode_json(row["picked"]) or []
+    listed = {(p["kb_id"], (p["update_id"] or "").lower()): p for p in picked}
+    foreign = [kb for kb in kb_ids if (kb, wanted[kb]) not in listed]
+    if foreign:
+        raise HTTPException(status_code=400, detail=(
+            "Not in this node's latest Microsoft Update search: " + ", ".join(foreign[:10])
+            + (" ..." if len(foreign) > 10 else "") + " - search again with \"Also search Microsoft Update\""))
+    rows = [listed[(kb, wanted[kb])] for kb in kb_ids]
+    data.pop("search_first", None)
+    data.pop("ignore_access_policy", None)
+    data.update({
+        "source": SOURCE, "kb_ids": kb_ids,
+        "update_ids": {r["kb_id"]: r["update_id"] for r in rows},
+        **({"include_drivers": True} if any(r["category"] == "driver" for r in rows) else {}),
+    })
+    if data.get("include_drivers") is not True:
+        data.pop("include_drivers", None)
+    if row["policy_overridden"] is True:
+        data["ignore_access_policy"] = True
+    return data
+
+
+async def remove_installed(conn, node_text: str, outcomes: dict) -> int:
+    """After an installation from Microsoft Update: the updates it installed (or found installed) leave the
+    node's stored comparison at once - the agent's search afterwards compares again, this keeps the block right
+    when that comparison fails. One statement; returns how many were removed."""
+    done = [kb for kb, o in outcomes.items() if o.get("outcome") in ("installed", "already_installed")]
+    if not done:
+        return 0
+    result = await conn.execute("""
+        DELETE FROM node_update_comparison_updates
+         WHERE node_id = (SELECT id FROM nodes WHERE id::text = $1 OR node_id = $1
+                           ORDER BY (id::text = $1) DESC LIMIT 1)
+           AND kb_id = ANY($2::text[])""", node_text, done)
+    return int(result.split()[-1])
