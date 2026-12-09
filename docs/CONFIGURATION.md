@@ -34,6 +34,8 @@ The database container uses these fixed values (change in `docker-compose.yml` i
 | `AGENT_WAIT_SECONDS` | `55` | Longest hold time of the agents' long-poll (`GET /api/v1/agent/wait/{node_id}`, see [AGENT-SETUP.md](AGENT-SETUP.md#long-poll)); keep it below the idle limit of a proxy in front of the backend. |
 | `JOB_RUN_MARGIN_SECONDS` | `600` | Margin after a running job's time limit before a run without a result is marked failed (the agent was restarted or stopped); see *Runs without a result* in [API-REFERENCE.md](API-REFERENCE.md). Not in `docker-compose.yml`: add it to the backend's `environment` to change it. |
 | `JOB_UPKEEP_INTERVAL` / `JOB_UPKEEP_BATCH` | `60` / `1000` | How often (seconds) that check runs, and the most runs one statement changes. |
+| `AGENT_RELEASE_MIRROR` | `on` | Downloads GitHub's newest agent release (MSI and ZIP) into the volume `agent_release_mirror` hourly and offers it next to `agent-releases/`; `off` for servers without internet access (outbound HTTPS to `api.github.com`, `github.com` and its download host). See [agent-releases/README.md](../agent-releases/README.md#mirror-of-the-github-releases). |
+| `AGENT_RELEASE_PUBLISHER` | `CN=Open Source Developer Jan-Benedikt Schackenberg` | The signer a downloaded MSI must have: every attribute given must match the certificate's subject (case-insensitive). |
 | `LOG_MAX_SIZE` / `LOG_MAX_FILE` | `20m` / `5` | Docker log rotation per container (db, backend, frontend): size of one log file and how many are kept. |
 | `OCTOFLEET_GATEWAY_URL` | *(empty)* | Gateway URL for inter-service communication |
 | `OCTOFLEET_GATEWAY_TOKEN` | *(empty)* | Token for gateway authentication |
@@ -271,7 +273,7 @@ services:
 
 ### Persistent Data
 
-Database data is stored in the `postgres_data` Docker volume; files uploaded to or cached in the software repository (*Deploy -> Repository*) in `repo_data` (`/data/repo` in the backend, `REPO_BASE_PATH`). To back up the database:
+Database data is stored in the `postgres_data` Docker volume; files uploaded to or cached in the software repository (*Deploy -> Repository*) in `repo_data` (`/data/repo` in the backend, `REPO_BASE_PATH`); the agent releases downloaded from GitHub in `agent_release_mirror` (`/app/agent-releases-mirror`; it can be deleted, the next check downloads the newest release again). To back up the database:
 
 ```bash
 docker exec octofleet-inventory-db pg_dump -U octofleet inventory > backup.sql

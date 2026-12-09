@@ -146,7 +146,9 @@ curl -X POST http://localhost:8080/api/v1/jobs \
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| GET | `/api/v1/admin/agent-status` | Agents with status, request and error counts, running jobs and remediation. `q` (part of the hostname or a pattern with `*`/`?`), `status` (`active`, `idle`, `stale`, `offline`, `unknown`, `errors`), `sort` (`hostname`, `last_seen`, `errors`), `dir`, `limit` (≤ 200), `offset`; `total` and `summary` (all agents) |
+| GET | `/api/v1/admin/agent-status` | Agents with status, request and error counts, running jobs and remediation. `q` (part of the hostname or a pattern with `*`/`?`), `status` (`active`, `idle`, `stale`, `offline`, `unknown`, `errors`, `outdated`), `sort` (`hostname`, `last_seen`, `errors`), `dir`, `limit` (≤ 200), `offset`; `total` and `summary` (all agents; `outdated`: agents older than what this server offers them). Per agent `agent_outdated`, `agent_latest` and `agent_update_reason` (`no_newer_msi`: an MSI agent, and the server has no newer MSI) |
+| GET | `/api/v1/admin/agent-releases` | What this server offers (`served`: `zip`, `msi`, `linux` with `version`, `source` `admin`/`mirror`, `since`) and the release mirror (`enabled`, `mirror`: `checked_at`, `succeeded_at`, `running`, `error`, `notes`, `retry_after`, `held`; `github`: `version`, `newer_than_served`) |
+| POST | `/api/v1/admin/agent-releases/check` | *Check now*: starts a mirror check in the background; `started`, `reason` (`running`, `rate_limited`, `off`) and the `status` as above. User `settings:write` |
 | GET | `/api/v1/admin/agent-activity` | Sampled agent requests, newest first: `node` (UUID, node ID or hostname; that node's last 10), `errors=true` (last 1,000 errors), otherwise the last 1,000; `action`, `since` (epoch seconds), `limit` (≤ 1,000); `oldest` and `buffer` say what the sample covers |
 
 ## 🔄 WebSocket Endpoints

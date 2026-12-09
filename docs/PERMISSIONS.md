@@ -69,6 +69,8 @@ Every API route with its check: "user `p`" = `require_user_permission`, "agent `
 |---|---|
 | `/api/v1/admin/agent-activity` | GET: user `settings:read` |
 | `/api/v1/admin/agent-live` | GET: user `settings:read` (token in query) |
+| `/api/v1/admin/agent-releases` | GET: user `settings:read` |
+| `/api/v1/admin/agent-releases/check` | POST: user `settings:write` |
 | `/api/v1/admin/agent-status` | GET: user `settings:read` |
 
 ### agent
