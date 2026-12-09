@@ -26,7 +26,9 @@ export interface NodeVulnerability {
   published_date?: string | null;
   packages?: string[];
   fixed_version?: string | null;
-  fix_status?: "fixed" | "none" | "unknown";
+  /** other_line: a side-by-side product (Visual C++, .NET, Java) whose fix is only in another line */
+  fix_status?: "fixed" | "none" | "unknown" | "other_line";
+  fixed_other_line?: OtherLineFix | null;
   /** Fleet views: the number of nodes the CVE affects. */
   affected_nodes?: number;
   /** Fleet views: on how many of them the package manager offers the fixed version now. */
@@ -79,6 +81,9 @@ export interface VulnerabilityGroup {
   cve_count: number;
   fixable_count: number;
   unknown_fix_count: number;
+  /** CVEs fixed only in another line of a side-by-side product (not fixable here) */
+  other_line_count?: number;
+  fixed_other_line?: OtherLineFix | null;
   critical: number;
   high: number;
   medium: number;
@@ -395,11 +400,26 @@ function useApi<T>(path: string | null, { version = 0, keepWhileLoading = false 
   return { data: current?.data ?? kept, failed: current !== null && current.data === null };
 }
 
+/** A fix NVD names in another line of a side-by-side product: that line installs next to this one, it does not replace it */
+export interface OtherLineFix {
+  version: string;
+  line: string;
+  installed_line: string;
+}
+
 /** Whether an update fixes the group's CVEs: how many are fixed, no fix yet, or not known (NVD). */
 function GroupFix({ group }: { group: VulnerabilityGroup }) {
   const { t } = useI18n();
   if (group.fixable_count > 0) {
     return <span className="text-emerald-500">{t("nodes.vulnerabilities.fixAvailable", { count: group.fixable_count, total: group.cve_count })}</span>;
+  }
+  const other = group.fixed_other_line;
+  if ((group.other_line_count ?? 0) > 0 && other) {
+    return (
+      <span data-testid="group-other-line" className="text-muted-foreground" title={t("nodes.vulnerabilities.otherLineHint", { line: other.line, installed: other.installed_line })}>
+        {t("nodes.vulnerabilities.otherLineGroup", { line: other.line, installed: other.installed_line })}
+      </span>
+    );
   }
   return <span className="text-muted-foreground">{t(group.unknown_fix_count > 0 ? "nodes.vulnerabilities.fixUnknown" : "nodes.vulnerabilities.noFix")}</span>;
 }
@@ -734,6 +754,15 @@ function FixedInCell({ v }: { v: NodeVulnerability }) {
         </span>
         {/* Microsoft's own workaround text, stored with the CVE: readable without leaving Octofleet */}
         {v.mitigation && <p data-testid="mitigation-text" className="mt-1 max-w-md whitespace-normal text-xs text-muted-foreground">{v.mitigation}</p>}
+      </TableCell>
+    );
+  }
+  const other = v.fixed_other_line;
+  if (v.fix_status === "other_line" && other) {
+    return (
+      <TableCell data-testid="fix-other-line" className="text-muted-foreground">
+        {t("nodes.vulnerabilities.otherLine", { line: other.line, installed: other.installed_line, version: other.version })}
+        <p className="mt-1 max-w-md whitespace-normal text-xs">{t("nodes.vulnerabilities.otherLineHint", { line: other.line, installed: other.installed_line })}</p>
       </TableCell>
     );
   }
