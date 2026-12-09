@@ -27,12 +27,18 @@ def cve(cve_id, rank, unit="openssl", packages=("libssl3",), fixed=None, exploit
             "reference_urls": None, "fixed_version": fixed, "distribution_data": True, "exploited": exploited}
 
 
+# the node's programs and scan state (one row): 3 programs, 1 not checked, scanned
+STATE = {"total": 3, "not_checked": 1, "created_at": None, "software_changed_at": None, "has_software": True,
+         "scanned": True, "ever": True}
+
+
 class FakeConn:
     def __init__(self, rows):
-        self.rows, self.queries = rows, []
+        self.rows, self.queries, self.rows_read = rows, [], []
 
     async def fetchrow(self, query, *args):
-        return NODE
+        self.rows_read.append(query)
+        return STATE if query == vulnerability.NODE_SCAN_STATE_SQL else NODE
 
     async def fetch(self, query, *args):
         self.queries.append((query, args))
@@ -91,7 +97,11 @@ class ListTests(unittest.TestCase):
         self.assertEqual(result["count"], 5)
         self.assertEqual(result["severity_counts"], {"CRITICAL": 1, "HIGH": 2, "MEDIUM": 1, "LOW": 0, "UNKNOWN": 1})
         self.assertEqual(result["matching"], 5)
-        self.assertEqual(len(conn.queries), 1)  # one statement
+        self.assertEqual(len(conn.queries), 1)  # one statement for the CVEs
+        # and one row for the tab label's "n not checked" / "not scanned": the node lookup, then the state
+        self.assertEqual(conn.rows_read[1:], [vulnerability.NODE_SCAN_STATE_SQL])
+        self.assertEqual((result["programs"], result["not_scanned_yet"]),
+                         ({"total": 3, "not_checked": 1, "windows": False}, None))
 
     def test_severity_and_search_filter_counts_stay(self):
         result, _ = run(self.ROWS, severity="high", query=" LINUX-image ")
