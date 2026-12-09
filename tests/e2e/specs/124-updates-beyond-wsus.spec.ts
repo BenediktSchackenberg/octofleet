@@ -341,7 +341,7 @@ async function bothLists(page: import('@playwright/test').Page, request: APIRequ
   const list = page.getByTestId('available-updates');
   const block = list.getByTestId('not-offered-by-wsus');
   await block.locator('summary').getByText(/^Not offered by WSUS/).click();
-  return { list: list.locator('table').first(), block, button: page.getByTestId('install-updates') };
+  return { name, list: list.locator('table').first(), block, button: page.getByTestId('install-updates') };
 }
 
 /** Confirms the open install dialog (approving for the node) and returns the job request and the server's answer */
@@ -439,11 +439,10 @@ test('an agent without combined_install: each list alone, not both - disabled, "
 });
 
 test('the agent\'s list decides, not its number: 0.9.72 without it cannot, the next report with it can', async ({ page, request }) => {
-  const { list, block, button } = await bothLists(page, request, '0.9.72');
+  const { name, list, block, button } = await bothLists(page, request, '0.9.72');
   await expect(block.getByTestId('mu-install-needs-agent')).toHaveText('needs a newer agent');
   for (const box of await block.getByRole('checkbox').all()) await expect(box).toBeDisabled();
   // the agent updates and reports its list with the next system report (a higher or a lower number alike)
-  const name = page.url().split('/nodes/')[1].split('?')[0];
   await systemReport(request, name, '26300.150', '0.9.10', BOTH);
   await page.reload({ waitUntil: 'domcontentloaded' });
   await block.locator('summary').getByText(/^Not offered by WSUS/).click();
