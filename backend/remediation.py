@@ -117,6 +117,8 @@ async def ensure_schema(db_pool) -> None:
     """Columns added after the initial schema (existing installations)."""
     async with db_pool.acquire() as conn:
         await conn.execute("ALTER TABLE remediation_packages ADD COLUMN IF NOT EXISTS winget_id TEXT")
+        # read by scan_and_create_jobs (vulnerability.ensure_schema adds it too)
+        await conn.execute("ALTER TABLE vulnerabilities ADD COLUMN IF NOT EXISTS fixed_other_line JSONB")
         # One job per node and update (#197): the CVEs and findings the update closes.
         await conn.execute("ALTER TABLE remediation_jobs ADD COLUMN IF NOT EXISTS cve_ids TEXT[]")
         await conn.execute("ALTER TABLE remediation_jobs ADD COLUMN IF NOT EXISTS vulnerability_ids INTEGER[]")
@@ -683,6 +685,8 @@ class RemediationEngine:
                     sc.architecture
                 FROM verified_vulnerabilities v
                 JOIN software_current sc ON sc.name = v.software_name AND sc.version = v.software_version
+                -- a side-by-side product fixed only in another line: installing that line fixes nothing here
+                JOIN vulnerabilities o ON o.id = v.id AND o.fixed_other_line IS NULL
                 WHERE v.severity IS NOT NULL AND v.match_source = 'nvd_cpe'
             """
             params = []
