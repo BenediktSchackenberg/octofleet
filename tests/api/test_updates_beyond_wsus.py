@@ -3,7 +3,10 @@
 - The comparison search against Microsoft Update ("Also search Microsoft Update (ignores WSUS)") is stored
   apart from the node's list: only what the same scan's WSUS list did not offer, returned as `comparison`
   by GET /patches/available; reports without it (older agents) keep it as it is; an invalid one is ignored
-  and the list is stored all the same; drivers follow the node's setting; a job asks for it on one node only.
+  and the list is stored all the same; drivers only from an "Include drivers this time" search (on a WSUS
+  node they come from Microsoft Update); a job asks for it on one node only.
+- "Search anyway (ignores the policy, this time)": a search job carries `ignore_access_policy` for one Windows
+  node; the scan's policy keeps `policy_overridden` and the list says the access policy is set.
 - "Behind Microsoft" from MSRC rows the fixtures import (two made-up monthly documents, 1998-Nov and
   1998-Dec, for Windows 11 25H2 and Windows Server 2025, with very low revisions): the scan status names
   Microsoft's newest update and the months behind; installed updates without a title get MSRC's facts.
@@ -148,6 +151,19 @@ def test_validation(node):
     assert set(titles) == {"KB9911012", "KB9911014"} and len(titles["KB9911014"]) == 500
     report(node, [CU_NOV], {"status": "failed", "reason": "made up"})
     assert available(node)["comparison"]["reason"] == "error"
+
+
+def test_drivers_only_when_asked_for(node):
+    # the setting includes drivers (default), but the search did not ask for them: not kept (older agents send them)
+    answer = report(node, [CU_NOV], {"status": "succeeded", "updates": [CU_DEC, DRIVER]})
+    assert answer["comparison"] == {"status": "succeeded", "found": 2, "stored": 1}  # found: what Microsoft Update returned
+    assert [u["category"] for u in available(node)["comparison"]["updates"]] == ["security"]
+    # "Include drivers this time" with "Also search Microsoft Update": the driver row, type driver, class and model
+    answer = report(node, [CU_NOV], {"status": "succeeded", "updates": [CU_DEC, DRIVER]}, drivers_this_time=True)
+    assert answer["comparison"] == {"status": "succeeded", "found": 2, "stored": 2}
+    rows = available(node)["comparison"]["updates"]
+    assert [u["category"] for u in rows] == ["security", "driver"]
+    assert rows[1]["kb_id"] == DRIVER["kb_id"] and rows[1]["driver"] == {"class": "Display", "model": "Intel Graphics"}
 
 
 def test_drivers_follow_the_setting(node):
@@ -313,3 +329,55 @@ def test_fleet_list_500_nodes_one_statement(msrc):
     print(f"\n[beyond-wsus] 500 fixture nodes created in {created:.1f} s; /patches/fleet page of 500 with "
           f"`microsoft`: {seconds * 1000:.0f} ms (page of 10: {small_seconds * 1000:.0f} ms)")
     assert seconds < 10
+
+
+# --- "Search anyway" -------------------------------------------------------------------------------------
+
+def test_search_anyway_job_on_one_windows_node(node):
+    uid = node_uuid(node)
+
+    def job(data, target_type="device", target_id=uid, command_type="patch_scan"):
+        return requests.post(f"{API}/jobs", headers=HEADERS, timeout=10, json={
+            "name": "Search for updates (despite the access policy)", "targetType": target_type, "targetId": target_id,
+            "commandType": command_type, "commandData": data})
+
+    r = job({"timeout": 1500, "ignore_access_policy": True, "include_drivers": True})
+    assert r.status_code in (200, 201), r.text
+    job_id = r.json()["id"]
+    try:
+        r = requests.get(f"{API}/jobs/{job_id}", headers=HEADERS, timeout=10)
+        assert r.status_code == 200, r.text
+        data = r.json().get("commandData") or r.json().get("command_data")
+        data = data if isinstance(data, dict) else __import__("json").loads(data)
+        assert data["ignore_access_policy"] is True and data["include_drivers"] is True
+    finally:
+        requests.delete(f"{API}/jobs/{job_id}", headers=HEADERS, timeout=10)
+    assert job({"ignore_access_policy": "yes"}).status_code == 400
+    assert job({"ignore_access_policy": True}, command_type="inventory").status_code == 400
+    linux = add_node("Ubuntu 24.04 LTS", "")
+    r = job({"ignore_access_policy": True}, target_id=node_uuid(linux))
+    assert r.status_code == 400 and "Windows" in r.text
+
+
+def test_search_anyway_is_stored_and_shown(node):
+    blocked = {"drivers_excluded": False, "drivers_excluded_by": [], "online_blocked": True, "blocked": True}
+    requests.post(f"{API}/patches/scan-results", headers=AGENT, timeout=30, json={
+        "node_id": node, "scan": {"status": "failed", "source": "windows_update", "error": "Blocked by policy", "policy": blocked},
+        "patches": []}).raise_for_status()
+    drivers = available(node)["drivers"]
+    assert drivers["blocked"] is True and drivers["access_policy"] is True and drivers["policy_overridden"] is False
+    requests.post(f"{API}/patches/scan-results", headers=AGENT, timeout=30, json={
+        "node_id": node, "scan": {"status": "succeeded", "source": "windows_update",
+                                  "policy": {**blocked, "online_blocked": False, "blocked": False, "policy_overridden": True}},
+        "patches": [CU_DEC]}).raise_for_status()
+    status = scan_status(node)
+    assert status["status"] == "succeeded" and status["policy"]["policy_overridden"] is True
+    drivers = available(node)["drivers"]
+    assert drivers["blocked"] is False and drivers["access_policy"] is True and drivers["policy_overridden"] is True
+
+
+def test_current_msrc_month(msrc):
+    # CI: MSRC_SYNC=off - the newest stored month is the fixtures' (1998), never the current Patch Tuesday month
+    state = behind("26200.200")
+    assert state["up_to_date"] is True and state["current_loaded"] is False
+    assert state["data_month"] >= "1998-12" and state["current_month"] > state["data_month"]
