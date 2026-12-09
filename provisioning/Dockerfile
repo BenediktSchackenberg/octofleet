@@ -1,4 +1,4 @@
-FROM alpine:3.19
+FROM alpine:3.25
 
 # Install dnsmasq (DHCP/TFTP) + nginx (HTTP) + tools
 RUN apk add --no-cache \
