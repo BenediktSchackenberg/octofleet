@@ -1229,7 +1229,6 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                       selected: selectedMu.filter((kb) => pickableComparison(availableUpdates?.comparison).some((u) => u.kb_id === kb)),
                       supported: availableUpdates?.comparison?.install?.supported === true,
                       combined: availableUpdates?.comparison?.install?.combined === true,
-                      combinedAgent: availableUpdates?.comparison?.install?.combined_agent ?? "",
                       updateIds: Object.fromEntries(pickableComparison(availableUpdates?.comparison).map((u) => [u.kb_id, u.update_id as string])),
                       titles: Object.fromEntries((availableUpdates?.comparison?.updates ?? []).map((u) => [u.kb_id, u.title])),
                       rebootBehavior: Object.fromEntries((availableUpdates?.comparison?.updates ?? [])

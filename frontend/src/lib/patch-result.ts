@@ -6,7 +6,7 @@
 
 import { updateName } from "@/lib/update-tables";
 
-/** postponed: the Microsoft Update part of a job with both lists waited for a restart (agents from 0.9.71) */
+/** postponed: the Microsoft Update part of a job with both lists waited for a restart (agents that report combined_install) */
 export type PatchOutcomeKind = "installed" | "failed" | "already_installed" | "replaced" | "not_offered" | "postponed";
 
 export interface PatchInstallResult {

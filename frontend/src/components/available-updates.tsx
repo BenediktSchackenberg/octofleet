@@ -88,10 +88,10 @@ export interface UpdateComparison {
   error: string | null;
   /** Made with "Ignore the Windows Update policy": an installation from it ignores the access policy too (the server passes it on) */
   policy_overridden?: boolean;
-  /** Whether the node's agent can install from Microsoft Update (older ones ignore the source) */
-  install?: { supported: boolean; required_agent: string;
-    /** ... and installs updates ticked in both lists in one job (`combined_agent` or later) */
-    combined?: boolean; combined_agent?: string } | null;
+  /** Whether the node's agent reports that it installs from Microsoft Update (older ones ignore the source) */
+  install?: { supported: boolean;
+    /** ... and that it installs updates ticked in both lists in one job */
+    combined?: boolean } | null;
   updates: ComparisonUpdate[];
 }
 
@@ -183,8 +183,7 @@ export function NotOfferedByWsus({ comparison, picking }: { comparison: UpdateCo
   const supported = comparison.install?.supported === true;
   const pickable = pickableComparison(comparison).map((u) => u.kb_id);
   const chosen = (picking?.selected ?? []).filter((kb) => pickable.includes(kb));
-  const needsAgent = !supported && comparison.install?.required_agent
-    ? t("nodes.updates.muInstall.needsAgent", { version: comparison.install.required_agent }) : undefined;
+  const needsAgent = !supported && comparison.install ? t("nodes.updates.muInstall.needsAgent") : undefined;
   return (
     <details className="group mt-10" data-testid="not-offered-by-wsus">
       <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 text-sm font-semibold [&::-webkit-details-marker]:hidden">

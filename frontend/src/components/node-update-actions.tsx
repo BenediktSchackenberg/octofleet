@@ -51,8 +51,6 @@ export interface MicrosoftUpdatePicks {
   supported: boolean;
   /** ... and the updates of both lists in one job; else ticks in both lists cannot be installed together */
   combined: boolean;
-  /** The agent version that installs both lists in one job */
-  combinedAgent: string;
 }
 
 /** How often the open update jobs are read again while the page is visible: the node page's interval */
@@ -429,12 +427,12 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
         </Button>
         {mixBlocked && (
           <span className="text-xs text-muted-foreground" data-testid="install-both-needs-agent">
-            {t("nodes.updates.muInstall.needsAgentBoth", { version: microsoftUpdate?.combinedAgent ?? "" })}
+            {t("nodes.updates.muInstall.needsAgentBoth")}
           </span>
         )}
         <Button variant="outline" size="sm" data-testid="install-updates"
           disabled={!nodeUuid || busy !== null || (updateCount === 0 && ticked === 0) || mixBlocked}
-          title={mixBlocked ? t("nodes.updates.muInstall.needsAgentBothHint", { version: microsoftUpdate?.combinedAgent ?? "" })
+          title={mixBlocked ? t("nodes.updates.muInstall.needsAgentBothHint")
             : muPicks.length ? t("nodes.updates.muInstall.buttonHint") : undefined}
           onClick={() => { setConfirming([...selected]); setConfirmingMu([...muPicks]); }}>
           {busy === "install" ? <><Loader2 className="animate-spin" aria-hidden="true" />
