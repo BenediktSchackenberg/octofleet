@@ -1204,6 +1204,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                     driverIds={(availableUpdates ?? []).filter((u) => u.kb_id && u.category === "driver").map((u) => u.kb_id as string)}
                     driversExcluded={availableUpdates?.drivers?.excluded === true}
                     searchBlocked={availableUpdates?.drivers?.blocked === true}
+                    accessPolicy={availableUpdates?.drivers?.access_policy === true}
                     wsusSource={patchScan?.source === "wsus"}
                     definitionCount={(availableUpdates ?? []).filter((u) => u.kb_id && u.definition).length}
                     updateIds={Object.fromEntries((availableUpdates ?? []).filter((u) => u.kb_id && u.update_id)

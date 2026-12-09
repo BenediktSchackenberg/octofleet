@@ -30,7 +30,8 @@ function url(level: Level, id?: string) {
  *  setting alone would claim */
 export function DriverSettingText({ effective, policyExcludes = false, wsusOffersNone = false }: {
   effective: DriverSettingEffective; policyExcludes?: boolean;
-  /** The last WSUS search included drivers and WSUS offered none: "Included - default - WSUS offers none" */
+  /** The last WSUS search included drivers and WSUS offered none: "Included - default - WSUS offers none; drivers
+   *  come from Microsoft Update" (how to search them there on hover) */
   wsusOffersNone?: boolean;
 }) {
   const { t } = useI18n();
@@ -48,7 +49,7 @@ export function DriverSettingText({ effective, policyExcludes = false, wsusOffer
         <span data-testid="driver-setting-policy">{" - "}<StateText tone="warn">{d("policyExcludes")}</StateText></span>
       )}
       {wsusOffersNone && !(effective.include_drivers && policyExcludes) && (
-        <span className="text-muted-foreground" data-testid="driver-setting-wsus-none">{" - "}{d("wsusOffersNone")}</span>
+        <span className="text-muted-foreground" data-testid="driver-setting-wsus-none" title={d("wsusOffersNoneHint")}>{" - "}{d("wsusOffersNone")}</span>
       )}
     </span>
   );

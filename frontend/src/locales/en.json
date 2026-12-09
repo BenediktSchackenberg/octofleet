@@ -444,7 +444,8 @@
         "thisTime": "Drivers listed by a search with \"Include drivers this time\": select the ones to install. The next scheduled search leaves them out again.",
         "includeThisTime": "Include drivers this time",
         "thisTimeHint": "This one search lists drivers although the node's setting or a client policy excludes them",
-        "thisTimeBlocked": "Not possible: access to Windows Update is turned off by policy and there is no WSUS server"
+        "thisTimeBlocked": "Not possible while access to Windows Update is turned off by policy - tick \"Search anyway\" for this search",
+        "thisTimeHintWsus": "This one search lists drivers although the node's setting or a client policy excludes them. With \"Also search Microsoft Update\" it searches drivers there too - on a WSUS node that is where drivers come from"
       },
       "supersededBy": "Superseded by {title}",
       "showSuperseded": "Show superseded ({count})",
@@ -465,7 +466,12 @@
           "registration_failed": "the Microsoft Update service could not be registered",
           "time_limit": "not finished within the job's time limit",
           "error": "Windows Update reported an error"
-        }
+        },
+        "blockedHint": "Access to Windows Update is turned off by policy: tick \"Search anyway\" to search Microsoft Update this time"
+      },
+      "anyway": {
+        "label": "Search anyway (ignores the policy, this time)",
+        "hint": "\"Turn off access to all Windows Update features\" is set on this node. It turns off Windows' own update features; Windows still allows a search through the Windows Update API. Ticked, this one search ignores the policy - nothing on the node is changed, scheduled searches keep respecting it."
       }
     },
     "vulnerabilities": {
@@ -2665,8 +2671,12 @@
       "behindMany": "Microsoft: {month} ({count} months behind)",
       "behindOlder": "Microsoft: {month} (behind since before {oldest})",
       "newerBuild": "Microsoft: {month} (newer build available)",
-      "hint": "Latest from Microsoft for {product}: {kb} ({month}, build {build}) - this node: build {nodeBuild}. From Microsoft's Security Update Guide."
-    }
+      "hint": "Latest from Microsoft for {product}: {kb} ({month}, build {build}) - this node: build {nodeBuild}. From Microsoft's Security Update Guide.",
+      "notLoaded": "Microsoft: {month} data - {current} not loaded yet",
+      "notLoadedHint": "Microsoft's {current} updates are not in the server's data yet (after Patch Tuesday it checks every hour). Against the {month} data this node is up to date."
+    },
+    "policyOverridden": "searched despite the policy",
+    "policyOverriddenHint": "This search ignored \"Turn off access to all Windows Update features\" (Search anyway); the policy stays set"
   },
   "tasksPage": {
     "title": "Tasks",
@@ -6470,7 +6480,8 @@
     "groupSection": "Updates",
     "groupHint": "Excluded: scheduled update searches list no drivers, and no group, ring or fleet installation installs one on these nodes. A manual search with \"Include drivers this time\" on one node still can.",
     "policyExcludes": "a client policy on this node excludes them",
-    "wsusOffersNone": "WSUS offers none"
+    "wsusOffersNone": "WSUS offers none; drivers come from Microsoft Update",
+    "wsusOffersNoneHint": "WSUS offers only the drivers it synced and approved - rarely any. Search Microsoft Update for them: \"Also search Microsoft Update\" with \"Include drivers this time\"; they are listed under \"Not offered by WSUS\" as type Driver."
   },
   "rolePermissions": {
     "nodes": {

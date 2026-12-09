@@ -103,7 +103,7 @@ function tail(text?: string, lines = 4): string | undefined {
  */
 export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageManager, selected, allIds = [], rebootBehavior = {},
   rebootPending = false, approvedIds, canApprove = false, updateIds = {}, titles = {}, staleSearch = false, definitionCount = 0,
-  driverIds = [], driversExcluded = false, searchBlocked = false, wsusSource = false, openJobs, onJobCreated, onChanged }: {
+  driverIds = [], driversExcluded = false, searchBlocked = false, accessPolicy = false, wsusSource = false, openJobs, onJobCreated, onChanged }: {
   os: Os;
   nodeUuid: string | undefined;
   /** The node's name: the result popup names it (it can outlive this page) */
@@ -138,6 +138,10 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
   /** Windows: the last search was blocked by policy (no WSUS, access to Windows Update turned off) - a
    *  search with drivers cannot override that */
   searchBlocked?: boolean;
+  /** Windows: "Turn off access to all Windows Update features" is set on the node (its last search was blocked,
+   *  pinned to WSUS or made despite it) - the search offers "Search anyway (ignores the policy, this time)"
+   *  (`ignore_access_policy`), which also makes the driver and Microsoft Update options usable */
+  accessPolicy?: boolean;
   /** Windows: the node gets its updates from WSUS - the search offers "Also search Microsoft Update (ignores
    *  WSUS)" for this one search (`compare_microsoft_update`) */
   wsusSource?: boolean;
@@ -156,6 +160,12 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
   const [withDrivers, setWithDrivers] = useState(false);
   // "Also search Microsoft Update (ignores WSUS)": off by default, for this one search only
   const [compareMu, setCompareMu] = useState(false);
+  // "Search anyway (ignores the policy, this time)": off by default, for this one search only
+  const [ignorePolicy, setIgnorePolicy] = useState(false);
+  const anyway = os === "windows" && accessPolicy && ignorePolicy;
+  // what the access policy still blocks for the next search: everything without WSUS, Microsoft Update with it
+  const blockedNow = searchBlocked && !anyway;
+  const muBlocked = accessPolicy && !anyway;
   const openInstall = openJobs?.find((j) => j.command_type === "patch_install");
   const openScan = openJobs?.find((j) => j.command_type === "patch_scan");
   const busy = running ?? (openInstall ? "install" : openScan ? "scan" : null);
@@ -253,23 +263,25 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
     if (!nodeUuid) return;
     setRunning(kind);
     if (approve) setApprovedNow({ at: new Date(), ids: approvalOf(items).unapproved });
-    const compare = kind === "scan" && os === "windows" && wsusSource && compareMu;
+    const compare = kind === "scan" && os === "windows" && wsusSource && compareMu && !muBlocked;
+    const drivers = kind === "scan" && os === "windows" && withDrivers && !blockedNow;
+    const overridePolicy = kind === "scan" && anyway;
     const limits = compare ? COMPARE_LIMITS : LIMITS[os][kind];
     let result: NodeJobResult;
     try {
       result = await runNodeJob(nodeUuid, {
-        name: kind === "scan" ? (os === "windows" && (withDrivers || compare)
-          ? `Search for updates (${[withDrivers && "with drivers", compare && "also Microsoft Update"].filter(Boolean).join(", ")})` : "Search for updates")
+        name: kind === "scan" ? (os === "windows" && (drivers || compare || overridePolicy)
+          ? `Search for updates (${[overridePolicy && "despite the access policy", drivers && "with drivers", compare && "also Microsoft Update"].filter(Boolean).join(", ")})` : "Search for updates")
           : items.length ? `Install updates: ${items.map((kb) => updateName(kb, titles)).join(", ")}`.slice(0, 200) : "Install updates",
         commandType: kind === "scan" ? "patch_scan" : "patch_install",
         commandData: kind === "scan"
-          ? { timeout: limits.timeoutSeconds, ...(os === "windows" && withDrivers && driversExcluded ? { include_drivers: true } : {}),
-              ...(compare ? { compare_microsoft_update: true } : {}) }
+          ? { timeout: limits.timeoutSeconds, ...(drivers ? { include_drivers: true } : {}),
+              ...(compare ? { compare_microsoft_update: true } : {}), ...(overridePolicy ? { ignore_access_policy: true } : {}) }
           : installData(items, limits.timeoutSeconds, approve),
       }, limits.waitMs, onJobCreated);
     } finally {
       setRunning(null);
-      if (kind === "scan") { setWithDrivers(false); setCompareMu(false); }
+      if (kind === "scan") { setWithDrivers(false); setCompareMu(false); setIgnorePolicy(false); }
       setApprovedNow(null);
       setApprovalKey((k) => k + 1);
       ownRunEnded.current = true;
@@ -323,7 +335,11 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
     time: formatTime(shownApproval.at, { hour: "2-digit", minute: "2-digit" }),
     state: t(shownApproval.status === "failed" ? "nodes.updates.approval.stateFailed" : "nodes.updates.approval.stateInstalling"),
   };
-  const searchOptions = os === "windows" && (driversExcluded || wsusSource);
+  // the options of the next search: drivers where they are excluded, on WSUS (for the Microsoft Update search) and
+  // under the access policy; "Search anyway" under the access policy (in place of the hidden Microsoft Update
+  // option without WSUS)
+  const driverOption = os === "windows" && (driversExcluded || wsusSource || accessPolicy);
+  const searchOptions = os === "windows" && (driverOption || wsusSource || accessPolicy);
   return (
     <div className="flex flex-col items-end gap-1.5">
       <div className="flex flex-wrap items-center justify-end gap-2">
@@ -359,18 +375,27 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
       {/* options for the next search, on a line of their own so the buttons stay as they were */}
       {searchOptions && (
         <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1">
-          {os === "windows" && driversExcluded && (
+          {os === "windows" && accessPolicy && (
+            <label className="flex items-center gap-1.5 text-xs text-muted-foreground" data-testid="search-ignore-policy"
+              title={t("nodes.updates.anyway.hint")}>
+              <Checkbox checked={ignorePolicy} disabled={busy !== null}
+                onCheckedChange={(checked) => setIgnorePolicy(checked === true)} aria-label={t("nodes.updates.anyway.label")} />
+              {t("nodes.updates.anyway.label")}
+            </label>
+          )}
+          {driverOption && (
             <label className="flex items-center gap-1.5 text-xs text-muted-foreground" data-testid="search-with-drivers"
-              title={t(searchBlocked ? "nodes.updates.drivers.thisTimeBlocked" : "nodes.updates.drivers.thisTimeHint")}>
-              <Checkbox checked={withDrivers} disabled={busy !== null || searchBlocked}
+              title={t(blockedNow ? "nodes.updates.drivers.thisTimeBlocked"
+                : wsusSource ? "nodes.updates.drivers.thisTimeHintWsus" : "nodes.updates.drivers.thisTimeHint")}>
+              <Checkbox checked={withDrivers && !blockedNow} disabled={busy !== null || blockedNow}
                 onCheckedChange={(checked) => setWithDrivers(checked === true)} aria-label={t("nodes.updates.drivers.includeThisTime")} />
               {t("nodes.updates.drivers.includeThisTime")}
             </label>
           )}
           {os === "windows" && wsusSource && (
             <label className="flex items-center gap-1.5 text-xs text-muted-foreground" data-testid="search-compare-mu"
-              title={t("nodes.updates.compare.hint")}>
-              <Checkbox checked={compareMu} disabled={busy !== null}
+              title={t(muBlocked ? "nodes.updates.compare.blockedHint" : "nodes.updates.compare.hint")}>
+              <Checkbox checked={compareMu && !muBlocked} disabled={busy !== null || muBlocked}
                 onCheckedChange={(checked) => setCompareMu(checked === true)} aria-label={t("nodes.updates.compare.label")} />
               {t("nodes.updates.compare.label")}
             </label>

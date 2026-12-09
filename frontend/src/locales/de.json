@@ -444,7 +444,8 @@
         "thisTime": "Treiber aus einer Suche mit \"Treiber diesmal einschließen\": die zu installierenden auswählen. Die nächste geplante Suche lässt sie wieder weg.",
         "includeThisTime": "Treiber diesmal einschließen",
         "thisTimeHint": "Diese eine Suche listet Treiber, obwohl die Einstellung des Nodes oder eine Clientrichtlinie sie ausschließt",
-        "thisTimeBlocked": "Nicht möglich: Der Zugriff auf Windows Update ist per Richtlinie ausgeschaltet und es gibt keinen WSUS-Server"
+        "thisTimeBlocked": "Nicht möglich, solange der Zugriff auf Windows Update per Richtlinie ausgeschaltet ist - für diese Suche \"Trotzdem suchen\" ankreuzen",
+        "thisTimeHintWsus": "Diese eine Suche listet Treiber, obwohl die Einstellung des Nodes oder eine Clientrichtlinie sie ausschließt. Mit \"Auch Microsoft Update durchsuchen\" sucht sie auch dort Treiber - auf einem WSUS-Node kommen Treiber von dort"
       },
       "supersededBy": "Ersetzt durch {title}",
       "showSuperseded": "Ersetzte anzeigen ({count})",
@@ -465,7 +466,12 @@
           "registration_failed": "der Dienst Microsoft Update konnte nicht registriert werden",
           "time_limit": "nicht innerhalb des Zeitlimits des Jobs fertig",
           "error": "Windows Update hat einen Fehler gemeldet"
-        }
+        },
+        "blockedHint": "Der Zugriff auf Windows Update ist per Richtlinie ausgeschaltet: \"Trotzdem suchen\" ankreuzen, um diesmal Microsoft Update zu durchsuchen"
+      },
+      "anyway": {
+        "label": "Trotzdem suchen (ignoriert die Richtlinie, diesmal)",
+        "hint": "\"Zugriff auf alle Windows Update-Features deaktivieren\" ist auf diesem Node gesetzt. Die Richtlinie schaltet die Update-Funktionen von Windows selbst aus; eine Suche über die Windows Update-API lässt Windows weiterhin zu. Angekreuzt ignoriert diese eine Suche die Richtlinie - am Node wird nichts geändert, geplante Suchen halten sich weiter daran."
       }
     },
     "vulnerabilities": {
@@ -2665,8 +2671,12 @@
       "behindMany": "Microsoft: {month} ({count} Monate zurück)",
       "behindOlder": "Microsoft: {month} (zurück seit vor {oldest})",
       "newerBuild": "Microsoft: {month} (neuerer Build verfügbar)",
-      "hint": "Neuestes Update von Microsoft für {product}: {kb} ({month}, Build {build}) - dieser Node: Build {nodeBuild}. Aus Microsofts Security Update Guide."
-    }
+      "hint": "Neuestes Update von Microsoft für {product}: {kb} ({month}, Build {build}) - dieser Node: Build {nodeBuild}. Aus Microsofts Security Update Guide.",
+      "notLoaded": "Microsoft: Daten {month} - {current} noch nicht geladen",
+      "notLoadedHint": "Microsofts Updates für {current} sind noch nicht in den Daten des Servers (nach dem Patchday prüft er stündlich). Gegenüber den Daten von {month} ist dieser Node aktuell."
+    },
+    "policyOverridden": "trotz Richtlinie gesucht",
+    "policyOverriddenHint": "Diese Suche hat \"Zugriff auf alle Windows Update-Features deaktivieren\" ignoriert (Trotzdem suchen); die Richtlinie bleibt gesetzt"
   },
   "tasksPage": {
     "title": "Aufgaben",
@@ -6470,7 +6480,8 @@
     "groupSection": "Updates",
     "groupHint": "Ausgeschlossen: Geplante Updatesuchen listen keine Treiber, und keine Gruppen-, Ring- oder Flotteninstallation installiert einen auf diesen Nodes. Eine manuelle Suche mit \"Treiber diesmal einschließen\" auf einem Node kann es weiterhin.",
     "policyExcludes": "eine Client-Richtlinie auf diesem Node schließt sie aus",
-    "wsusOffersNone": "WSUS bietet keine an"
+    "wsusOffersNone": "WSUS bietet keine an; Treiber kommen von Microsoft Update",
+    "wsusOffersNoneHint": "WSUS bietet nur die Treiber an, die es synchronisiert und freigegeben hat - selten welche. Microsoft Update danach durchsuchen: \"Auch Microsoft Update durchsuchen\" mit \"Treiber diesmal einschließen\"; sie stehen unter \"Nicht von WSUS angeboten\" mit Typ Treiber."
   },
   "rolePermissions": {
     "nodes": {

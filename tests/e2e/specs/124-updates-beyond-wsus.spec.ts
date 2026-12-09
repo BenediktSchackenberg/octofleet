@@ -5,7 +5,10 @@ import { API_URL, getAuthHeaders } from './helpers';
 // search (WSUS nodes only, off), the comparison's updates in one collapsed block below the list (absent without
 // a comparison), the list's header "via WSUS (approved updates only)", "behind Microsoft" in the search line
 // from MSRC rows the test imports (made-up documents 1997-Nov / 1997-Dec for Windows 11 26H2, very low
-// revisions), and "WSUS offers none" in the driver line. Names, KBs and IDs are invented.
+// revisions), and "WSUS offers none; drivers come from Microsoft Update" in the driver line. Round 2: "Search
+// anyway (ignores the policy, this time)" on a node with "Turn off access to all Windows Update features", and
+// "<month> data - <current> not loaded yet" while the current Patch Tuesday month is not stored (CI: MSRC_SYNC=off,
+// so the newest stored month is always older than today's). Names, KBs and IDs are invented.
 const PRODUCT = '21946'; // MSRC: Windows 11 Version 26H2 for x64-based Systems (build 26300)
 const WSUS = 'https://wsus.example.com:8531';
 const update = (kb: string, title: string, n: number, extra = {}) => ({
@@ -40,14 +43,16 @@ async function msrc(request: APIRequestContext, withFixes: boolean) {
   }
 }
 
-async function windowsNode(request: APIRequestContext, name: string, build: string, source: 'wsus' | 'windows_update', comparison?: object) {
+const POLICY = { drivers_excluded: false, drivers_excluded_by: [], online_blocked: false, blocked: false };
+
+async function windowsNode(request: APIRequestContext, name: string, build: string, source: 'wsus' | 'windows_update', comparison?: object,
+  scan: object = { status: 'succeeded', policy: POLICY }) {
   const h = await headers();
   expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers: h, data: {
     hostname: name, nodeId: name, system: { os: { name: 'Microsoft Windows 11 Pro', version: '10.0', build } } } })).ok()).toBeTruthy();
   const r = await request.post(`${API_URL}/api/v1/patches/scan-results`, { headers: h, data: {
     node_id: name, patches: [CU_NOV],
-    scan: { status: 'succeeded', source, server: source === 'wsus' ? WSUS : null,
-      policy: { drivers_excluded: false, drivers_excluded_by: [], online_blocked: false, blocked: false } },
+    scan: { source, server: source === 'wsus' ? WSUS : null, ...scan },
     ...(comparison ? { comparison } : {}),
   } });
   expect(r.ok(), await r.text()).toBeTruthy();
@@ -95,11 +100,15 @@ test('WSUS node with a comparison: tick box off, collapsed block below the list,
   await expect(block.getByRole('checkbox')).toHaveCount(0);
   await expect(block).toContainText('Detection only');
 
-  // drivers included, the WSUS search found none: said in the driver line
-  await expect(list.getByTestId('driver-setting-effective')).toHaveText('Included - default - WSUS offers none');
+  // drivers included, the WSUS search found none: the driver line says where drivers come from (how, on hover)
+  await expect(list.getByTestId('driver-setting-effective')).toHaveText('Included - default - WSUS offers none; drivers come from Microsoft Update');
+  await expect(list.getByTestId('driver-setting-wsus-none')).toHaveAttribute('title', /"Also search Microsoft Update" with "Include drivers this time"/);
+  // and the search offers drivers for the Microsoft Update search (drivers are not excluded here)
+  await expect(page.getByTestId('search-with-drivers')).toContainText('Include drivers this time');
+  await expect(page.getByTestId('search-with-drivers')).toHaveAttribute('title', /With "Also search Microsoft Update" it searches drivers there too/);
 });
 
-test('no comparison: no block; up to date with Microsoft; Windows Update node: no tick box, no driver note', async ({ page, request }) => {
+test('no comparison: no block; up to date with old data: not loaded yet; Windows Update node: no tick box, no driver note', async ({ page, request }) => {
   const wsus = `e2e-beyond-n-${Date.now()}`;
   await windowsNode(request, wsus, '26300.200', 'wsus');
   await page.goto(`/nodes/${wsus}?tab=updates`, { waitUntil: 'domcontentloaded' });
@@ -107,7 +116,13 @@ test('no comparison: no block; up to date with Microsoft; Windows Update node: n
   await expect(list.locator('tbody tr')).toHaveCount(1);
   await expect(list.getByTestId('not-offered-by-wsus')).toHaveCount(0);
   await expect(list.getByTestId('not-offered-by-wsus-failed')).toHaveCount(0);
-  await expect(page.getByTestId('behind-microsoft')).toHaveText('Microsoft: up to date (Dec 1997)');
+  // up to date with the stored data, but the current Patch Tuesday month is not stored: not "up to date", not green
+  const behind = page.getByTestId('behind-microsoft');
+  await expect(behind).toHaveText(/^Microsoft: [A-Z][a-z]{2} \d{4} data - [A-Z][a-z]{2} \d{4} not loaded yet$/);
+  await expect(behind).not.toContainText('up to date');
+  await expect(behind).toHaveAttribute('data-not-loaded', 'true');
+  await expect(behind).toHaveClass(/text-muted-foreground/);
+  await expect(behind).toHaveAttribute('title', /not in the server's data yet .* Against the [A-Z][a-z]{2} \d{4} data this node is up to date/);
   await expect(page.getByTestId('search-compare-mu')).toBeVisible();
 
   const wu = `e2e-beyond-wu-${Date.now()}`;
@@ -128,4 +143,66 @@ test('a failed comparison is one line with its reason; the list stays', async ({
   await expect(list.getByTestId('not-offered-by-wsus-failed')).toHaveAttribute('title', /0x8024402C/);
   await expect(list.getByTestId('not-offered-by-wsus')).toHaveCount(0);
   await expect(list.locator('tbody tr')).toHaveCount(1);
+});
+
+test('blocked by the access policy: "Search anyway" makes drivers usable, the job carries the flag, unticked after', async ({ page, request }) => {
+  const name = `e2e-beyond-p-${Date.now()}`;
+  // no WSUS, "Turn off access to all Windows Update features": the agent did not search
+  await windowsNode(request, name, '26300.150', 'windows_update', undefined, { status: 'failed',
+    error: 'Blocked by policy: "Turn off access to all Windows Update features" is enabled and no WSUS server is configured',
+    policy: { ...POLICY, online_blocked: true, blocked: true } });
+  // No agent answers in the test: the job's state comes back as finished
+  await page.route(/\/api\/v1\/jobs\/[0-9a-f-]{36}$/, (route) => route.request().method() === 'GET'
+    ? route.fulfill({ json: { instances: [{ status: 'success', stdout: 'Patch scan completed and results submitted.' }] } })
+    : route.continue());
+  await page.goto(`/nodes/${name}?tab=updates`, { waitUntil: 'domcontentloaded' });
+
+  // the option in place of the (hidden) Microsoft Update option; what the policy is on hover
+  const anyway = page.getByTestId('search-ignore-policy');
+  await expect(anyway).toHaveText('Search anyway (ignores the policy, this time)');
+  await expect(anyway).toHaveAttribute('title', /"Turn off access to all Windows Update features" is set .* Windows still allows a search/);
+  await expect(anyway.getByRole('checkbox')).not.toBeChecked();
+  await expect(page.getByTestId('search-compare-mu')).toHaveCount(0);
+  const drivers = page.getByTestId('search-with-drivers').getByRole('checkbox');
+  await expect(drivers).toBeDisabled();
+  await expect(page.getByTestId('search-with-drivers')).toHaveAttribute('title', /tick "Search anyway"/);
+
+  await anyway.getByRole('checkbox').click();
+  await expect(drivers).toBeEnabled();
+  await drivers.click();
+  const created = page.waitForRequest((r) => r.url().endsWith('/api/v1/jobs') && r.method() === 'POST');
+  const answer = page.waitForResponse((r) => r.url().endsWith('/api/v1/jobs') && r.request().method() === 'POST');
+  await page.getByRole('button', { name: /Search for updates/ }).click();
+  const job = (await created).postDataJSON();
+  expect(job.commandType).toBe('patch_scan');
+  expect(job.commandData).toMatchObject({ ignore_access_policy: true, include_drivers: true });
+  expect(job.name).toContain('despite the access policy');
+  const response = await answer;
+  expect(response.ok(), await response.text()).toBeTruthy();
+  // one search only: both unticked again once it finished
+  await expect(anyway.getByRole('checkbox')).not.toBeChecked({ timeout: 20_000 });
+  await expect(drivers).not.toBeChecked();
+  await request.delete(`${API_URL}/api/v1/jobs/${(await response.json()).id}`, { headers: await headers() });
+});
+
+test('WSUS node pinned by the access policy: Microsoft Update only with "Search anyway"; a search past it says so', async ({ page, request }) => {
+  const name = `e2e-beyond-pw-${Date.now()}`;
+  await windowsNode(request, name, '26300.150', 'wsus', undefined, { status: 'succeeded', policy: { ...POLICY, online_blocked: true } });
+  await page.goto(`/nodes/${name}?tab=updates`, { waitUntil: 'domcontentloaded' });
+  const compare = page.getByTestId('search-compare-mu');
+  await expect(compare.getByRole('checkbox')).toBeDisabled();
+  await expect(compare).toHaveAttribute('title', /tick "Search anyway"/);
+  await expect(page.getByTestId('search-with-drivers').getByRole('checkbox')).toBeEnabled();  // WSUS still searches
+  await page.getByTestId('search-ignore-policy').getByRole('checkbox').click();
+  await expect(compare.getByRole('checkbox')).toBeEnabled();
+  await expect(page.getByTestId('patch-scan-policy-overridden')).toHaveCount(0);
+
+  // the agent searched despite the policy: the status line says so
+  await windowsNode(request, name, '26300.150', 'wsus', undefined, { status: 'succeeded',
+    policy: { ...POLICY, policy_overridden: true } });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('patch-scan-policy-overridden')).toHaveText('- searched despite the policy');
+  await expect(page.getByTestId('patch-scan-status')).toContainText(/Succeeded\s*- searched despite the policy/);
+  // the policy is still set: the option stays
+  await expect(page.getByTestId('search-ignore-policy')).toBeVisible();
 });

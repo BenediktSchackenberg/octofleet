@@ -444,7 +444,8 @@
         "thisTime": "Controladores de una búsqueda con \"Incluir controladores esta vez\": seleccione los que quiera instalar. La próxima búsqueda programada los vuelve a omitir.",
         "includeThisTime": "Incluir controladores esta vez",
         "thisTimeHint": "Esta búsqueda lista controladores aunque el ajuste del nodo o una directiva del cliente los excluya",
-        "thisTimeBlocked": "No es posible: el acceso a Windows Update está desactivado por directiva y no hay servidor WSUS"
+        "thisTimeBlocked": "No es posible mientras el acceso a Windows Update esté desactivado por directiva - marque \"Buscar de todos modos\" para esta búsqueda",
+        "thisTimeHintWsus": "Esta búsqueda lista controladores aunque el ajuste del nodo o una directiva del cliente los excluya. Con \"Buscar también en Microsoft Update\" busca controladores también allí - en un nodo WSUS los controladores vienen de allí"
       },
       "supersededBy": "Reemplazada por {title}",
       "showSuperseded": "Mostrar reemplazadas ({count})",
@@ -465,7 +466,12 @@
           "registration_failed": "no se pudo registrar el servicio Microsoft Update",
           "time_limit": "no terminó dentro del límite de tiempo del trabajo",
           "error": "Windows Update notificó un error"
-        }
+        },
+        "blockedHint": "El acceso a Windows Update está desactivado por directiva: marque \"Buscar de todos modos\" para buscar en Microsoft Update esta vez"
+      },
+      "anyway": {
+        "label": "Buscar de todos modos (ignora la directiva, esta vez)",
+        "hint": "\"Desactivar el acceso a todas las características de Windows Update\" está establecida en este nodo. Desactiva las funciones de actualización propias de Windows; Windows sigue permitiendo una búsqueda mediante la API de Windows Update. Marcada, esta búsqueda ignora la directiva - no se cambia nada en el nodo y las búsquedas programadas la siguen respetando."
       }
     },
     "vulnerabilities": {
@@ -2665,8 +2671,12 @@
       "behindMany": "Microsoft: {month} ({count} meses de retraso)",
       "behindOlder": "Microsoft: {month} (con retraso desde antes de {oldest})",
       "newerBuild": "Microsoft: {month} (hay una compilación más reciente)",
-      "hint": "Lo último de Microsoft para {product}: {kb} ({month}, compilación {build}) - este nodo: compilación {nodeBuild}. De la Security Update Guide de Microsoft."
-    }
+      "hint": "Lo último de Microsoft para {product}: {kb} ({month}, compilación {build}) - este nodo: compilación {nodeBuild}. De la Security Update Guide de Microsoft.",
+      "notLoaded": "Microsoft: datos de {month} - {current} aún no cargado",
+      "notLoadedHint": "Las actualizaciones de Microsoft de {current} aún no están en los datos del servidor (tras el Patch Tuesday comprueba cada hora). Frente a los datos de {month} este nodo está al día."
+    },
+    "policyOverridden": "buscado a pesar de la directiva",
+    "policyOverriddenHint": "Esta búsqueda ignoró \"Desactivar el acceso a todas las características de Windows Update\" (Buscar de todos modos); la directiva sigue establecida"
   },
   "tasksPage": {
     "title": "Tareas",
@@ -6470,7 +6480,8 @@
     "groupSection": "Actualizaciones",
     "groupHint": "Excluidas: las búsquedas programadas no listan controladores y ninguna instalación de grupo, anillo o flota instala uno en estos nodos. Una búsqueda manual con \"Incluir controladores esta vez\" en un nodo sí puede.",
     "policyExcludes": "una directiva del cliente en este nodo las excluye",
-    "wsusOffersNone": "WSUS no ofrece ninguna"
+    "wsusOffersNone": "WSUS no ofrece ninguna; los controladores vienen de Microsoft Update",
+    "wsusOffersNoneHint": "WSUS solo ofrece los controladores que sincronizó y aprobó - rara vez alguno. Búsquelos en Microsoft Update: \"Buscar también en Microsoft Update\" con \"Incluir controladores esta vez\"; aparecen en \"No ofrecidas por WSUS\" con el tipo Controlador."
   },
   "rolePermissions": {
     "nodes": {

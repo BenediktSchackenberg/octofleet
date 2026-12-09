@@ -20,6 +20,9 @@ export interface PatchScan {
   /** Windows: the newest update Microsoft published for the node's release (MSRC) and how far its build is
    *  behind; null for other nodes and releases without MSRC data */
   microsoft?: BehindMicrosoft | null;
+  /** Windows: the client policies the search applied (backend scan_policy); `policy_overridden`: made despite
+   *  "Turn off access to all Windows Update features" ("Search anyway") */
+  policy?: { policy_overridden?: boolean } | null;
 }
 
 /** "Behind Microsoft" (backend msrc.behind_state) */
@@ -37,6 +40,12 @@ export interface BehindMicrosoft {
   /** null when older than every kept month */
   months_behind: number | null;
   up_to_date: boolean;
+  /** The newest MSRC month the server has stored ("2026-11") */
+  data_month?: string | null;
+  /** The month of the newest Patch Tuesday that has passed ("2026-12") */
+  current_month?: string | null;
+  /** That month's data is stored (older servers: not sent - counts as loaded) */
+  current_loaded?: boolean;
 }
 
 /** A list older than this may be incomplete (the list's header says so) */
@@ -46,15 +55,20 @@ export const INCOMPLETE_SEARCH_MS = 7 * 24 * 60 * 60 * 1000;
 export function BehindMicrosoftText({ fact }: { fact: BehindMicrosoft }) {
   const { t } = useI18n();
   const month = formatMonth(fact.latest_month);
-  const text = fact.up_to_date ? t("patchScan.microsoft.upToDate", { month })
+  // up to date with data a month old (Patch Tuesday passed, its document not stored yet): said so, not green
+  const notLoaded = fact.up_to_date && fact.current_loaded === false && !!fact.current_month;
+  const dataMonth = formatMonth(fact.data_month ?? fact.latest_month), current = formatMonth(fact.current_month);
+  const text = notLoaded ? t("patchScan.microsoft.notLoaded", { month: dataMonth, current })
+    : fact.up_to_date ? t("patchScan.microsoft.upToDate", { month })
     : fact.months_behind === null ? t("patchScan.microsoft.behindOlder", { month, oldest: formatMonth(fact.oldest_month) })
       : fact.months_behind === 0 ? t("patchScan.microsoft.newerBuild", { month })
         : fact.months_behind === 1 ? t("patchScan.microsoft.behindOne", { month })
           : t("patchScan.microsoft.behindMany", { month, count: fact.months_behind });
   return (
     <span className={fact.up_to_date ? "text-muted-foreground" : undefined} data-testid="behind-microsoft"
-      data-up-to-date={fact.up_to_date ? "true" : "false"}
-      title={t("patchScan.microsoft.hint", { product: fact.product, kb: fact.latest_kb, month, build: fact.latest_build, nodeBuild: fact.node_build })}>
+      data-up-to-date={fact.up_to_date ? "true" : "false"} data-not-loaded={notLoaded ? "true" : undefined}
+      title={[t("patchScan.microsoft.hint", { product: fact.product, kb: fact.latest_kb, month, build: fact.latest_build, nodeBuild: fact.node_build }),
+        notLoaded && t("patchScan.microsoft.notLoadedHint", { month: dataMonth, current })].filter(Boolean).join("\n")}>
       {text}
     </span>
   );
@@ -134,6 +148,11 @@ export function PatchScanStatus({ scan, pending, definitions = 0 }: {
               <StateText tone={scan.status === "failed" ? "bad" : scan.status === "partial" ? "warn" : "good"}>
                 {t(`patchScan.status.${scan.status}`)}
               </StateText>
+              {scan.status !== "failed" && scan.policy?.policy_overridden && (
+                <span className="text-muted-foreground" data-testid="patch-scan-policy-overridden" title={t("patchScan.policyOverriddenHint")}>
+                  - {t("patchScan.policyOverridden")}
+                </span>
+              )}
               <span aria-hidden="true" className="text-muted-foreground">·</span>
               <span className={incomplete ? "text-amber-500" : "text-muted-foreground"} data-testid="patch-scan-source"
                 title={scan.source === "wsus" ? t("patchScan.sourceWsusServer", { server: scan.server ?? "?" }) : undefined}>

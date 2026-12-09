@@ -55,8 +55,13 @@ export interface DriverState {
   this_time: boolean;
   /** The last search was blocked by policy (no WSUS, Windows Update access turned off) */
   blocked?: boolean;
-  /** The last WSUS search included drivers and WSUS offered none */
+  /** The last WSUS search included drivers and WSUS offered none (drivers come from Microsoft Update) */
   wsus_offers_none?: boolean;
+  /** "Turn off access to all Windows Update features" is set (the last search was blocked, pinned to WSUS or made
+   *  despite it): the search offers "Search anyway" */
+  access_policy?: boolean;
+  /** The last search was made despite that policy ("Search anyway") */
+  policy_overridden?: boolean;
 }
 
 /** An update Microsoft Update offers that WSUS does not offer the node (detection only) */
