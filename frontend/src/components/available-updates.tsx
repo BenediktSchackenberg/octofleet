@@ -189,11 +189,12 @@ export function NotOfferedByWsus({ comparison, picking }: { comparison: UpdateCo
         <ChevronRight className="h-4 w-4 text-muted-foreground transition-transform group-open:rotate-90" aria-hidden="true" />
         {t("nodes.updates.compare.title", { count: comparison.updates.length, date })}
         {picking && (
-          // a click here does not open or close the block
-          <span className="ml-auto flex items-center gap-2 font-normal" onClick={(e) => e.preventDefault()}>
+          <span className="ml-auto flex items-center gap-2 font-normal">
             {needsAgent && <span className="text-xs text-muted-foreground" data-testid="mu-install-needs-agent">{needsAgent}</span>}
             <Button variant="outline" size="sm" data-testid="install-from-mu" title={needsAgent ?? t("nodes.updates.muInstall.buttonHint")}
-              disabled={!supported || chosen.length === 0 || picking.busy === true} onClick={() => picking.onInstall()}>
+              disabled={!supported || chosen.length === 0 || picking.busy === true}
+              // the button does not open or close the block
+              onClick={(e) => { e.preventDefault(); picking.onInstall(); }}>
               <Download aria-hidden="true" />
               {chosen.length ? t("nodes.updates.muInstall.buttonCount", { count: chosen.length }) : t("nodes.updates.muInstall.button")}
             </Button>
