@@ -1,0 +1,113 @@
+"use client";
+// Admin -> Agents: the agent releases this server serves (from the admin's agent-releases folder or the
+// release mirror) and the mirror's state, with "Check now" (settings:write). Backend: agent_mirror.py.
+import { useCallback, useEffect, useState } from "react";
+import { LoaderCircle, Package, RefreshCw } from "lucide-react";
+import { apiClient } from "@/lib/api-client";
+import { useAuth } from "@/lib/auth-context";
+import { formatDateTime } from "@/lib/format";
+import { useI18n } from "@/lib/i18n-context";
+import { Button } from "@/components/ui/button";
+import { Facts, Section, StateText } from "@/components/ui/facts";
+
+interface Served { version: string; source?: "admin" | "mirror"; since?: string | null }
+
+export interface AgentReleaseStatus {
+  enabled: boolean;
+  repository: string;
+  publisher: string;
+  served: { zip: Served | null; msi: Served | null; linux: Served | null };
+  mirror: {
+    checked_at: string | null;
+    succeeded_at: string | null;
+    running: boolean;
+    error: string | null;
+    notes: string | null;
+    retry_after: string | null;
+    held: { package: string; version: string; file: string; size: number }[];
+  };
+  github: { version: string | null; published_at: string | null; newer_than_served: ("zip" | "msi")[] };
+}
+
+const SLOW_MS = 30_000;
+const RUNNING_MS = 5_000;
+
+export function AgentReleases() {
+  const { t } = useI18n();
+  const { hasPermission } = useAuth();
+  const [status, setStatus] = useState<AgentReleaseStatus | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    const s = await apiClient.get<AgentReleaseStatus>("/admin/agent-releases", { showErrorToast: false });
+    if (s) setStatus(s);
+  }, []);
+
+  // every 30 s while the page is visible; every 5 s while a check runs
+  const running = !!status?.mirror.running;
+  useEffect(() => {
+    const first = setTimeout(load, 0);
+    const timer = setInterval(() => { if (document.visibilityState === "visible") load(); }, running ? RUNNING_MS : SLOW_MS);
+    return () => { clearTimeout(first); clearInterval(timer); };
+  }, [load, running]);
+
+  const checkNow = async () => {
+    setStarting(true);
+    setNotice(null);
+    try {
+      const r = await apiClient.post<{ started: boolean; reason: string | null; status: AgentReleaseStatus }>("/admin/agent-releases/check", {});
+      if (r?.status) setStatus(r.status);
+      if (r && !r.started && r.reason) setNotice(t(`agentReleases.notStarted.${r.reason}`));
+      if (r?.started) setStatus((s) => s && { ...s, mirror: { ...s.mirror, running: true } });
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  if (!status) return null;
+  const { served, mirror, github } = status;
+  const source = (s: Served | null) => s?.source ? ` · ${t(`agentReleases.source.${s.source}`)}` : "";
+  const servedText = (s: Served | null) => s ? `${s.version}${source(s)}` : <span className="text-muted-foreground">{t("agentReleases.none")}</span>;
+
+  const mirrorValue = !status.enabled
+    ? <span className="text-muted-foreground">{t("agentReleases.mirrorOff")}</span>
+    : mirror.running
+      ? <span className="inline-flex items-center gap-1.5"><LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />{t("agentReleases.checking")}</span>
+      : mirror.error
+        ? <span title={mirror.error}><StateText tone="bad">{t("agentReleases.failed", { time: mirror.checked_at ? formatDateTime(mirror.checked_at) : "-" })}</StateText>
+            <span className="text-muted-foreground"> · {mirror.error}</span></span>
+        : mirror.checked_at
+          ? <span title={mirror.notes ?? undefined}>{t("agentReleases.checked", { time: formatDateTime(mirror.checked_at) })}
+              {mirror.notes && <span className="text-muted-foreground"> · {t("agentReleases.crlNotChecked")}</span>}</span>
+          : <span className="text-muted-foreground">{t("agentReleases.notCheckedYet")}</span>;
+
+  // shown only when known: GitHub has a newer version than this server serves (mirror off or failing)
+  const behind = github.version && github.newer_than_served.length > 0
+    ? <StateText tone="warn">{t("agentReleases.githubNewer", {
+        version: github.version,
+        served: github.newer_than_served.map((p) => served[p]?.version ?? t("agentReleases.none")).filter((v, i, a) => a.indexOf(v) === i).join(" / "),
+      })}</StateText>
+    : github.version ? `v${github.version}` : null;
+
+  return (
+    <Section title={t("agentReleases.title")} icon={Package} testId="agent-releases"
+      action={status.enabled && hasPermission("settings:write") ? (
+        <span className="flex items-center gap-3">
+          {notice && <span className="text-sm text-muted-foreground">{notice}</span>}
+          <Button size="sm" variant="outline" onClick={checkNow} disabled={starting || mirror.running}>
+            {starting || mirror.running ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <RefreshCw aria-hidden="true" />}
+            {t("agentReleases.checkNow")}
+          </Button>
+        </span>
+      ) : undefined}>
+      <Facts columns={2} items={[
+        [t("agentReleases.zip"), servedText(served.zip)],
+        [t("agentReleases.msi"), servedText(served.msi)],
+        [t("agentReleases.linux"), servedText(served.linux)],
+        [t("agentReleases.mirror"), mirrorValue],
+        [t("agentReleases.github"), behind],
+      ]} />
+    </Section>
+  );
+}
