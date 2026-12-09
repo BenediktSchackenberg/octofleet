@@ -139,7 +139,8 @@ class StoreTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(upsert[1:], ("ubuntu:24.04", ["openssl"], ["amd64"], ["3.6"], ["noble-security"], [True], [None]))
         node_rows = conn.execute.call_args_list[0].args
         self.assertIn("linux_node_updates", node_rows[0])
-        self.assertEqual(node_rows[1:], ("n1", [42], ["openssl"], ["3.5"], [False]))
+        # the version of each row: a row replacing one of the same package and version keeps its first-seen time
+        self.assertEqual(node_rows[1:], ("n1", [42], ["openssl"], ["3.5"], [False], ["3.6"]))
         dirty = conn.execute.call_args_list[-2].args
         self.assertIn("linux_approval_dirty", dirty[0])  # the approval cache re-evaluates the node
         final = conn.execute.call_args_list[-1].args
