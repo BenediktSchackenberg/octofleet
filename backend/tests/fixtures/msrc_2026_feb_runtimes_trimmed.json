@@ -1,0 +1,584 @@
+{
+ "DocumentTitle": {
+  "Value": "February 2026 Security Updates"
+ },
+ "DocumentType": {
+  "Value": "Security Update"
+ },
+ "DocumentPublisher": {
+  "ContactDetails": {
+   "Value": "secure@microsoft.com"
+  },
+  "IssuingAuthority": {
+   "Value": "The Microsoft Security Response Center (MSRC) identifies, monitors, resolves, and responds to security incidents and Microsoft software security vulnerabilities. For more information, see http://www.microsoft.com/security/msrc."
+  },
+  "Type": 0
+ },
+ "DocumentTracking": {
+  "Identification": {
+   "ID": {
+    "Value": "2026-Feb"
+   },
+   "Alias": {
+    "Value": "2026-Feb"
+   }
+  },
+  "Status": 2,
+  "Version": "1.0",
+  "RevisionHistory": [
+   {
+    "Number": "551",
+    "Date": "2026-12-09T01:18:39",
+    "Description": {
+     "Value": "February 2026 Security Updates"
+    }
+   }
+  ],
+  "InitialReleaseDate": "2026-02-10T08:00:00",
+  "CurrentReleaseDate": "2026-12-09T01:18:39"
+ },
+ "ProductTree": {
+  "FullProductName": [
+   {
+    "ProductID": "12414",
+    "CPE": "cpe:2.3:a:microsoft:.net:8.0.0:*:*:*:*:*:*:*",
+    "Value": ".NET 8.0 runtime installed on Windows"
+   },
+   {
+    "ProductID": "12415",
+    "CPE": "cpe:2.3:a:microsoft:.net:8.0.0:*:*:*:*:*:*:*",
+    "Value": ".NET 8.0 runtime installed on Linux"
+   },
+   {
+    "ProductID": "12416",
+    "CPE": "cpe:2.3:a:microsoft:.net:8.0.0:*:*:*:*:*:*:*",
+    "Value": ".NET 8.0 runtime installed on Mac OS"
+   },
+   {
+    "ProductID": "12432",
+    "CPE": "cpe:2.3:a:microsoft:.net:9.0.0:*:*:*:*:*:*:*",
+    "Value": ".NET 9.0 runtime installed on Linux"
+   },
+   {
+    "ProductID": "12433",
+    "CPE": "cpe:2.3:a:microsoft:.net:9.0.0:*:*:*:*:*:*:*",
+    "Value": ".NET 9.0 runtime installed on Mac OS"
+   },
+   {
+    "ProductID": "12434",
+    "CPE": "cpe:2.3:a:microsoft:.net:9.0.0:*:*:*:*:*:*:*",
+    "Value": ".NET 9.0 runtime installed on Windows"
+   },
+   {
+    "ProductID": "20837",
+    "CPE": "cpe:2.3:a:microsoft:.net:10.0.0:*:*:*:*:*:*:*",
+    "Value": ".NET 10.0 runtime installed on Windows"
+   },
+   {
+    "ProductID": "20838",
+    "CPE": "cpe:2.3:a:microsoft:.net:10.0.0:*:*:*:*:*:*:*",
+    "Value": ".NET 10.0 runtime installed on Mac OS"
+   },
+   {
+    "ProductID": "20839",
+    "CPE": "cpe:2.3:a:microsoft:.net:10.0.0:*:*:*:*:*:*:*",
+    "Value": ".NET 10.0 runtime installed on Linux"
+   }
+  ]
+ },
+ "Vulnerability": [
+  {
+   "Title": {
+    "Value": ".NET Spoofing Vulnerability"
+   },
+   "Notes": [
+    {
+     "Title": "Description",
+     "Type": 2,
+     "Ordinal": "0",
+     "Value": "<p>Improper handling of missing special element in .NET allows an unauthorized attacker to perform spoofing over a network.</p>\n"
+    },
+    {
+     "Title": "FAQ",
+     "Type": 4,
+     "Ordinal": "10",
+     "Value": "<p><strong>According to the CVSS metric, the privileges required is none (PR:N). What does that mean for this vulnerability?</strong></p>\n<p>The score is based on no user account is needed to perform the attack.</p>\n"
+    },
+    {
+     "Title": "FAQ",
+     "Type": 4,
+     "Ordinal": "10",
+     "Value": "<p><strong>According to the CVSS metrics, successful exploitation of this vulnerability could lead to no loss of confidentiality (C:N) and availability (A:L), but could lead to major loss of integrity (I:H). What does that mean for this vulnerability?</strong></p>\n<p>An attacker who successfully exploited this vulnerability could bypass critical-header validation and the service may accept a message it should reject.</p>\n"
+    },
+    {
+     "Title": ".NET",
+     "Type": 7,
+     "Ordinal": "20",
+     "Value": ".NET"
+    },
+    {
+     "Title": "Microsoft",
+     "Type": 8,
+     "Ordinal": "30",
+     "Value": "Microsoft"
+    },
+    {
+     "Title": "Customer Action Required",
+     "Type": 6,
+     "Ordinal": "40",
+     "Value": "Yes"
+    }
+   ],
+   "DiscoveryDate": "0001-01-01T00:00:00",
+   "DiscoveryDateSpecified": false,
+   "ReleaseDate": "0001-01-01T00:00:00",
+   "ReleaseDateSpecified": false,
+   "CVE": "CVE-2026-21218",
+   "CWE": [
+    {
+     "ID": "CWE-166",
+     "Value": "Improper Handling of Missing Special Element"
+    }
+   ],
+   "ProductStatuses": [
+    {
+     "ProductID": [
+      "20838",
+      "20837",
+      "12415",
+      "12414",
+      "20839",
+      "12416",
+      "12433",
+      "12432",
+      "12434"
+     ],
+     "Type": 3
+    }
+   ],
+   "Threats": [
+    {
+     "Description": {
+      "Value": "Spoofing"
+     },
+     "ProductID": [
+      "20838"
+     ],
+     "Type": 0,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false
+    },
+    {
+     "Description": {
+      "Value": "Spoofing"
+     },
+     "ProductID": [
+      "20837"
+     ],
+     "Type": 0,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false
+    },
+    {
+     "Description": {
+      "Value": "Spoofing"
+     },
+     "ProductID": [
+      "12415"
+     ],
+     "Type": 0,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false
+    },
+    {
+     "Description": {
+      "Value": "Spoofing"
+     },
+     "ProductID": [
+      "12414"
+     ],
+     "Type": 0,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false
+    },
+    {
+     "Description": {
+      "Value": "Spoofing"
+     },
+     "ProductID": [
+      "20839"
+     ],
+     "Type": 0,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false
+    },
+    {
+     "Description": {
+      "Value": "Spoofing"
+     },
+     "ProductID": [
+      "12416"
+     ],
+     "Type": 0,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false
+    },
+    {
+     "Description": {
+      "Value": "Spoofing"
+     },
+     "ProductID": [
+      "12433"
+     ],
+     "Type": 0,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false
+    },
+    {
+     "Description": {
+      "Value": "Spoofing"
+     },
+     "ProductID": [
+      "12432"
+     ],
+     "Type": 0,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false
+    },
+    {
+     "Description": {
+      "Value": "Spoofing"
+     },
+     "ProductID": [
+      "12434"
+     ],
+     "Type": 0,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false
+    },
+    {
+     "Description": {
+      "Value": "Important"
+     },
+     "ProductID": [
+      "20838"
+     ],
+     "Type": 3,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false
+    },
+    {
+     "Description": {
+      "Value": "Important"
+     },
+     "ProductID": [
+      "20837"
+     ],
+     "Type": 3,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false
+    },
+    {
+     "Description": {
+      "Value": "Important"
+     },
+     "ProductID": [
+      "12415"
+     ],
+     "Type": 3,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false
+    },
+    {
+     "Description": {
+      "Value": "Important"
+     },
+     "ProductID": [
+      "12414"
+     ],
+     "Type": 3,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false
+    },
+    {
+     "Description": {
+      "Value": "Important"
+     },
+     "ProductID": [
+      "20839"
+     ],
+     "Type": 3,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false
+    },
+    {
+     "Description": {
+      "Value": "Important"
+     },
+     "ProductID": [
+      "12416"
+     ],
+     "Type": 3,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false
+    },
+    {
+     "Description": {
+      "Value": "Important"
+     },
+     "ProductID": [
+      "12433"
+     ],
+     "Type": 3,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false
+    },
+    {
+     "Description": {
+      "Value": "Important"
+     },
+     "ProductID": [
+      "12432"
+     ],
+     "Type": 3,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false
+    },
+    {
+     "Description": {
+      "Value": "Important"
+     },
+     "ProductID": [
+      "12434"
+     ],
+     "Type": 3,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false
+    },
+    {
+     "Description": {
+      "Value": "Publicly Disclosed:No;Exploited:No;Latest Software Release:Exploitation Unlikely"
+     },
+     "Type": 1,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false
+    }
+   ],
+   "CVSSScoreSets": [
+    {
+     "BaseScore": 7.5,
+     "TemporalScore": 6.5,
+     "EnvironmentalScore": 0,
+     "Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:N/E:U/RL:O/RC:C",
+     "ProductID": [
+      "20838"
+     ],
+     "IsTemporalScoreFieldSpecified": false
+    },
+    {
+     "BaseScore": 7.5,
+     "TemporalScore": 6.5,
+     "EnvironmentalScore": 0,
+     "Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:N/E:U/RL:O/RC:C",
+     "ProductID": [
+      "20837"
+     ],
+     "IsTemporalScoreFieldSpecified": false
+    },
+    {
+     "BaseScore": 7.5,
+     "TemporalScore": 6.5,
+     "EnvironmentalScore": 0,
+     "Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:N/E:U/RL:O/RC:C",
+     "ProductID": [
+      "12415"
+     ],
+     "IsTemporalScoreFieldSpecified": false
+    },
+    {
+     "BaseScore": 7.5,
+     "TemporalScore": 6.5,
+     "EnvironmentalScore": 0,
+     "Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:N/E:U/RL:O/RC:C",
+     "ProductID": [
+      "12414"
+     ],
+     "IsTemporalScoreFieldSpecified": false
+    },
+    {
+     "BaseScore": 7.5,
+     "TemporalScore": 6.5,
+     "EnvironmentalScore": 0,
+     "Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:N/E:U/RL:O/RC:C",
+     "ProductID": [
+      "20839"
+     ],
+     "IsTemporalScoreFieldSpecified": false
+    },
+    {
+     "BaseScore": 7.5,
+     "TemporalScore": 6.5,
+     "EnvironmentalScore": 0,
+     "Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:N/E:U/RL:O/RC:C",
+     "ProductID": [
+      "12416"
+     ],
+     "IsTemporalScoreFieldSpecified": false
+    },
+    {
+     "BaseScore": 7.5,
+     "TemporalScore": 6.5,
+     "EnvironmentalScore": 0,
+     "Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:N/E:U/RL:O/RC:C",
+     "ProductID": [
+      "12433"
+     ],
+     "IsTemporalScoreFieldSpecified": false
+    },
+    {
+     "BaseScore": 7.5,
+     "TemporalScore": 6.5,
+     "EnvironmentalScore": 0,
+     "Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:N/E:U/RL:O/RC:C",
+     "ProductID": [
+      "12432"
+     ],
+     "IsTemporalScoreFieldSpecified": false
+    },
+    {
+     "BaseScore": 7.5,
+     "TemporalScore": 6.5,
+     "EnvironmentalScore": 0,
+     "Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:N/E:U/RL:O/RC:C",
+     "ProductID": [
+      "12434"
+     ],
+     "IsTemporalScoreFieldSpecified": false
+    }
+   ],
+   "Remediations": [
+    {
+     "Description": {
+      "Value": "5077862"
+     },
+     "URL": "https://dotnet.microsoft.com/download/dotnet/10.0",
+     "ProductID": [
+      "20838",
+      "20837",
+      "20839"
+     ],
+     "Type": 2,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "RestartRequired": {
+      "Value": "Maybe"
+     },
+     "SubType": "Security Update",
+     "FixedBuild": "10.0.3"
+    },
+    {
+     "URL": "https://support.microsoft.com/help/5077862",
+     "ProductID": [
+      "20838",
+      "20837",
+      "20839"
+     ],
+     "Type": 3,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "SubType": "5077862"
+    },
+    {
+     "Description": {
+      "Value": "5077863"
+     },
+     "URL": "https://dotnet.microsoft.com/download/dotnet/8.0",
+     "ProductID": [
+      "12415",
+      "12414",
+      "12416"
+     ],
+     "Type": 2,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "RestartRequired": {
+      "Value": "Maybe"
+     },
+     "SubType": "Security Update",
+     "FixedBuild": "8.0.24"
+    },
+    {
+     "URL": "https://support.microsoft.com/help/5077863",
+     "ProductID": [
+      "12415",
+      "12414",
+      "12416"
+     ],
+     "Type": 3,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "SubType": "5077863"
+    },
+    {
+     "Description": {
+      "Value": "5077864"
+     },
+     "URL": "https://dotnet.microsoft.com/download/dotnet/9.0",
+     "ProductID": [
+      "12433",
+      "12432",
+      "12434"
+     ],
+     "Type": 2,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "RestartRequired": {
+      "Value": "Maybe"
+     },
+     "SubType": "Security Update",
+     "FixedBuild": "9.0.13"
+    },
+    {
+     "URL": "https://support.microsoft.com/help/5077864",
+     "ProductID": [
+      "12433",
+      "12432",
+      "12434"
+     ],
+     "Type": 3,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "SubType": "5077864"
+    }
+   ],
+   "Acknowledgments": [
+    {
+     "Name": [
+      {
+       "Value": "<a href=\"https://github.com/vcsjones\">vcsjones</a> with GitHub"
+      }
+     ],
+     "URL": [
+      ""
+     ]
+    }
+   ],
+   "Ordinal": "150",
+   "RevisionHistory": [
+    {
+     "Number": "1.0",
+     "Date": "2026-02-10T08:00:00",
+     "Description": {
+      "Value": "<p>Information published.</p>\n"
+     }
+    }
+   ]
+  }
+ ]
+}

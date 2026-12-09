@@ -1,0 +1,173 @@
+{
+ "DocumentTitle": {
+  "Value": "December 2026 Security Updates"
+ },
+ "DocumentType": {
+  "Value": "Security Update"
+ },
+ "DocumentPublisher": {
+  "ContactDetails": {
+   "Value": "secure@microsoft.com"
+  },
+  "IssuingAuthority": {
+   "Value": "The Microsoft Security Response Center (MSRC) identifies, monitors, resolves, and responds to security incidents and Microsoft software security vulnerabilities. For more information, see http://www.microsoft.com/security/msrc."
+  },
+  "Type": 0
+ },
+ "DocumentTracking": {
+  "Identification": {
+   "ID": {
+    "Value": "2026-Dec"
+   },
+   "Alias": {
+    "Value": "2026-Dec"
+   }
+  },
+  "Status": 2,
+  "Version": "1.0",
+  "RevisionHistory": [
+   {
+    "Number": "1833",
+    "Date": "2026-12-09T01:19:05",
+    "Description": {
+     "Value": "December 2026 Security Updates"
+    }
+   }
+  ],
+  "InitialReleaseDate": "2026-12-08T08:00:00",
+  "CurrentReleaseDate": "2026-12-09T01:19:05"
+ },
+ "ProductTree": {
+  "FullProductName": [
+   {
+    "ProductID": "11961",
+    "Value": "Microsoft SharePoint Server Subscription Edition"
+   }
+  ]
+ },
+ "Vulnerability": [
+  {
+   "Title": {
+    "Value": "Microsoft Office Elevation of Privilege Vulnerability"
+   },
+   "Notes": [
+    {
+     "Title": "FAQ",
+     "Type": 4,
+     "Ordinal": "10",
+     "Value": "<p><strong>Is the Preview Pane an attack vector for this vulnerability?</strong></p>\n<p>No, the Preview Pane is not an attack vector.</p>\n"
+    },
+    {
+     "Title": "FAQ",
+     "Type": 4,
+     "Ordinal": "10",
+     "Value": "<p><strong>What privileges could be gained by an attacker who successfully exploited this vulnerability?</strong></p>\n<p>An attacker who successfully exploited this vulnerability could gain SYSTEM privileges.</p>\n"
+    }
+   ],
+   "DiscoveryDate": "0001-01-01T00:00:00",
+   "DiscoveryDateSpecified": false,
+   "ReleaseDate": "0001-01-01T00:00:00",
+   "ReleaseDateSpecified": false,
+   "CVE": "CVE-2026-122553",
+   "CWE": [
+    {
+     "ID": "CWE-908",
+     "Value": "Use of Uninitialized Resource"
+    }
+   ],
+   "ProductStatuses": [
+    {
+     "ProductID": [
+      "11961"
+     ],
+     "Type": 3
+    }
+   ],
+   "Threats": [
+    {
+     "Description": {
+      "Value": "Elevation of Privilege"
+     },
+     "ProductID": [
+      "11961"
+     ],
+     "Type": 0,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false
+    },
+    {
+     "Description": {
+      "Value": "Important"
+     },
+     "ProductID": [
+      "11961"
+     ],
+     "Type": 3,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false
+    },
+    {
+     "Description": {
+      "Value": "Publicly Disclosed:No;Exploited:No;Latest Software Release:Exploitation Less Likely"
+     },
+     "Type": 1,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false
+    }
+   ],
+   "CVSSScoreSets": [
+    {
+     "BaseScore": 7.8,
+     "TemporalScore": 6.8,
+     "EnvironmentalScore": 0,
+     "Vector": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H/E:U/RL:O/RC:C",
+     "ProductID": [
+      "11961"
+     ],
+     "IsTemporalScoreFieldSpecified": false
+    }
+   ],
+   "Remediations": [
+    {
+     "Description": {
+      "Value": "5002953"
+     },
+     "URL": "https://www.microsoft.com/download/details.aspx?familyid=](https://www.microsoft.com/download/details.aspx?familyid=2c203b5e-c8ac-48e8-a234-63b6aa070999",
+     "Supercedence": "5002945",
+     "ProductID": [
+      "11961"
+     ],
+     "Type": 2,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "RestartRequired": {},
+     "SubType": "Security Update",
+     "FixedBuild": "16.0.20326.20440"
+    },
+    {
+     "URL": "https://support.microsoft.com/help/5002953",
+     "ProductID": [
+      "11961"
+     ],
+     "Type": 3,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "SubType": "5002953"
+    }
+   ],
+   "Acknowledgments": [],
+   "Ordinal": "894",
+   "RevisionHistory": [
+    {
+     "Number": "1.0",
+     "Date": "2026-12-08T08:00:00",
+     "Description": {
+      "Value": "<p>Information published.</p>\n"
+     }
+    }
+   ]
+  }
+ ]
+}

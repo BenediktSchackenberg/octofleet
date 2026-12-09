@@ -31,16 +31,25 @@ import html
 import re
 from typing import Iterable, Optional
 
-FAMILIES = ("exchange", "sharepoint", "sqlserver", "dotnet")
+FAMILIES = ("exchange", "sharepoint", "sqlserver", "dotnet", "dotnetcore", "dotnetsdk", "aspnetcore", "edge")
+# Products installed side by side in many versions, matched by the version their program list entry names (the
+# generated column software_current.ms_runtime): the .NET runtimes and SDKs, ASP.NET Core and Edge with Edge WebView2.
+# Their fixes name a version, not always a KB ("Release Notes" for Edge): the update to install is the version.
+VERSIONED = ("dotnetcore", "dotnetsdk", "aspnetcore", "edge")
+# The kb of a versioned product's vendor fix that names no comparable build.
+UNKNOWN_BUILD = "v?"
 # Stored with each document (msrc_documents.products) next to the Windows product IDs: a document parsed
 # before these products were added is downloaded again (msrc.documents_due).
-PARSE_SCOPE = ("beyond-windows:exchange,sharepoint,sqlserver,dotnet:1",)
+PARSE_SCOPE = ("beyond-windows:exchange,sharepoint,sqlserver,dotnet,dotnetcore,aspnetcore,edge:3",)
 
 EXCHANGE_RE = re.compile(r"^Microsoft Exchange Server (Subscription Edition|2019|2016)\b(.*)$")
 EXCHANGE_CU_RE = re.compile(r"(?:Cumulative Update|CU) ?(\d+)", re.I)
 SHAREPOINT_RE = re.compile(r"^Microsoft SharePoint (?:Enterprise )?Server (Subscription Edition|2019|2016)$")
 SQL_RE = re.compile(r"^Microsoft SQL Server (20\d\d) for x64-based Systems\b(.*)$")
 DOTNET_RE = re.compile(r"^Microsoft \.NET Framework ([0-9./ ANDand]+?) on (Windows .+)$")
+DOTNET_CORE_RE = re.compile(r"^\.NET (\d+\.0) (?:runtime )?installed on Windows$")
+ASPNET_CORE_RE = re.compile(r"^ASP\.NET Core (\d+\.\d+)$")
+EDGE_NAME = "Microsoft Edge (Chromium-based)"
 VERSION_RE = re.compile(r"^\d{1,9}(?:\.\d{1,9}){1,3}$")
 EDITIONS = {"Subscription Edition": "se", "2019": "2019", "2016": "2016"}
 
@@ -91,6 +100,16 @@ def classify(name: str, product_id: str, windows: Optional[dict] = None) -> Opti
         line = "GDR" if "GDR" in m.group(2) else "CU"
         return {"family": "sqlserver", "edition": m.group(1), "label": f"SQL Server {m.group(1)} {line}",
                 "windows_product": None, "version": None}
+    m = DOTNET_CORE_RE.match(name)
+    if m:  # the runtime; SDK fixes of the product are split off by their version (_split_sdk)
+        return {"family": "dotnetcore", "edition": m.group(1), "label": f".NET {m.group(1)} Runtime",
+                "windows_product": None, "version": None}
+    m = ASPNET_CORE_RE.match(name)
+    if m:
+        return {"family": "aspnetcore", "edition": m.group(1), "label": f"ASP.NET Core {m.group(1)} Runtime",
+                "windows_product": None, "version": None}
+    if name == EDGE_NAME:
+        return {"family": "edge", "edition": "stable", "label": "Microsoft Edge", "windows_product": None, "version": None}
     m = DOTNET_RE.match(name)
     if m and "-" in product_id:
         windows = windows if windows is not None else _windows_names()
@@ -139,6 +158,17 @@ def _mitigation(vuln: dict, product_id: str) -> Optional[str]:
     return text[:2000] or None
 
 
+def _split_sdk(row: dict) -> dict:
+    """A .NET product lists the runtime's fix (8.0.34) and each SDK feature band's (8.0.134, 8.0.428): a fix whose
+    patch number is 100 or more is the SDK's, a product of its own per band (product ID "<id>:sdk4")."""
+    key = row.get("fixed_key")
+    if row["family"] != "dotnetcore" or not key or len(key) < 3 or key[2] < 100:
+        return row
+    band = key[2] // 100
+    return {**row, "product_id": f"{row['product_id']}:sdk{band}", "family": "dotnetsdk",
+            "edition": f"{row['edition']}-sdk{band}", "label": f".NET {row['edition']} SDK {key[0]}.{key[1]}.{band}xx"}
+
+
 def parse_document(document: dict) -> list[dict]:
     """The Exchange, SharePoint, SQL Server and .NET Framework rows of one CVRF document: one per CVE, product
     and KB of a vendor fix, or one with kb "" for a product the CVE affects without a vendor fix."""
@@ -171,9 +201,25 @@ def parse_document(document: dict) -> list[dict]:
             if remediation.get("Type") != 2:
                 continue  # vendor fixes only
             kb = str((remediation.get("Description") or {}).get("Value") or "").strip().upper().removeprefix("KB")
-            if not kb.isdigit():
+            # "v136.0.3240.64" (Edge, May 2025): the version without its "v"
+            build = re.sub(r"^[vV](?=\d)", "", (remediation.get("FixedBuild") or "").strip())
+            versioned = any(products.get(pid, {}).get("family") in VERSIONED for pid in remediation.get("ProductID") or [])
+            if versioned and "," in build:
+                # "9.0.319, 9.0.122": the SDK bands' fixes in one remediation - the lowest one per product (they are
+                # split into runtime and SDK bands by _split_sdk; a band with a later fix keeps its first one)
+                for part in (p.strip() for p in build.split(",")):
+                    if version_key(part):
+                        for pid in remediation.get("ProductID") or []:
+                            if pid in affected:
+                                fixes.setdefault(pid, []).append((kb if kb.isdigit() else "v" + part, part))
                 continue
-            build = (remediation.get("FixedBuild") or "").strip()
+            if not kb.isdigit():
+                # versioned products: the version is the fix ("Release Notes", or no KB at all)
+                if not versioned:
+                    continue
+                # a vendor fix without a comparable build (Edge, July 2026: 78 CVEs; previews "11.0 RC1"): fixed,
+                # its build taken from the line's later fixes (UNKNOWN_BUILD_SQL)
+                kb = "v" + ".".join(map(str, version_key(build))) if version_key(build) else UNKNOWN_BUILD
             for pid in remediation.get("ProductID") or []:
                 if pid in affected:
                     fixes.setdefault(pid, []).append((kb, build))
@@ -198,19 +244,24 @@ def parse_document(document: dict) -> list[dict]:
                     "exploited": exploited, "publicly_disclosed": disclosed, "title": title, "published": published}
             rows = []
             for kb, build in fixes.get(pid, []):
+                if kb.startswith("v") and product["family"] not in VERSIONED:
+                    continue
                 if product["family"] == "dotnet":
                     rows.append({**base, "kb": kb, "fixed_build": build or None, "fixed_key": None, "mitigation": None})
                     continue
                 key = version_key(build)
                 if key is None:
-                    continue  # a vendor fix without a comparable build
+                    if kb == UNKNOWN_BUILD:
+                        rows.append({**base, "kb": kb, "fixed_build": None, "fixed_key": None, "mitigation": None})
+                    continue  # a KB-numbered product's fix without a comparable build
                 rows.append({**base, "kb": kb, "fixed_build": ".".join(map(str, key)), "fixed_key": key,
                              "mitigation": None})
             if not fixes.get(pid):
                 rows.append({**base, "kb": "", "fixed_build": None, "fixed_key": None,
                              "mitigation": _mitigation(vuln, pid)})
+            rows = [_split_sdk(row) for row in rows]
             for row in rows:
-                key = (cve, pid, row["kb"])
+                key = (cve, row["product_id"], row["kb"])
                 known = found_rows.get(key)
                 if known is None or (row["fixed_key"] or []) < (known["fixed_key"] or []):
                     found_rows[key] = row
@@ -244,6 +295,8 @@ SCHEMA = [
         line_id TEXT PRIMARY KEY, family TEXT NOT NULL, edition TEXT NOT NULL, label TEXT NOT NULL,
         band INT[], windows_product TEXT, version INT[],
         latest_kb TEXT, latest_build TEXT, latest_month DATE)""",
+    # the oldest fixed version of a versioned line in the stored documents: older versions are checked against NVD
+    "ALTER TABLE msrc_product_lines ADD COLUMN IF NOT EXISTS window_key INT[]",
     "CREATE INDEX IF NOT EXISTS idx_msrc_product_lines_match ON msrc_product_lines (family, edition)",
     "CREATE INDEX IF NOT EXISTS idx_msrc_product_lines_windows ON msrc_product_lines (windows_product) WHERE family = 'dotnet'",
     # Per line and CVE: the fixed build (or, .NET, the month of the first fix), or no_fix.
@@ -265,26 +318,65 @@ SCHEMA = [
     "CREATE INDEX IF NOT EXISTS idx_msrc_node_dotnet_line ON msrc_node_dotnet (line_id)",
     """CREATE TABLE IF NOT EXISTS msrc_inventory_names (
         name TEXT PRIMARY KEY, family TEXT NOT NULL, edition TEXT NOT NULL)""",
+    # Patch levels the program list does not show, as the agent reports them with the software inventory (agents
+    # that do; ComponentVersions.cs): netfx4 / netfx2 (the highest .NET Framework 4.x / 3.5 file version),
+    # sharepoint (the highest Microsoft.SharePoint file version).
+    """CREATE TABLE IF NOT EXISTS node_component_versions (
+        node_id UUID NOT NULL REFERENCES nodes(id) ON DELETE CASCADE, component TEXT NOT NULL,
+        version TEXT NOT NULL, version_key INT[] NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (node_id, component))""",
+    # .NET: each CVE's fixed builds per runtime ("2.0.50727.9192 AND 4.8.9366.0": runtime 2 and 4), compared with
+    # those file versions; and the runtimes and 4.x families (4.8.4xxx = 4.8, 4.8.9xxx = 4.8.1) of each .NET product.
+    """CREATE TABLE IF NOT EXISTS msrc_dotnet_fix_parts (
+        line_id TEXT NOT NULL, cve_id TEXT NOT NULL, runtime INT NOT NULL, part INT[] NOT NULL,
+        PRIMARY KEY (line_id, cve_id, runtime))""",
+    """CREATE TABLE IF NOT EXISTS msrc_dotnet_line_families (
+        line_id TEXT NOT NULL, runtime INT NOT NULL, family INT[] NOT NULL, PRIMARY KEY (line_id, runtime, family))""",
 ]
+
+COMPONENTS = ("netfx4", "netfx2", "sharepoint")
 
 # The findings of the products (appended to msrc.py's msrc_node_findings view; same columns).
 # Exchange / SharePoint / SQL Server: the product's inventory entry (by name, an index lookup) against its
 # line; .NET: the node's Windows release, its .NET product (msrc_node_dotnet) and month.
+# The check's reason when Microsoft's data is the source (vulnerability_coverage counts it as "microsoft").
+MICROSOFT_DATA_REASON = "Checked with Microsoft's security update data"
+MICROSOFT_DATA_REASON_SQL = MICROSOFT_DATA_REASON.replace("'", "''")
+
 FINDINGS_SQL = r"""
         SELECT s.node_id, c.cve_id, c.severity, c.cvss_score, c.cvss_vector, c.title AS description, c.published,
-            l.label AS product, s.version AS node_build, c.fixed_build, NULLIF(c.kb, '') AS kb,
+            l.label AS product, v.version AS node_build, c.fixed_build, NULLIF(c.kb, '') AS kb,
             CASE WHEN c.no_fix THEN l.label ELSE 'KB' || l.latest_kb END AS fix_unit,
-            CASE WHEN c.no_fix THEN s.version ELSE l.latest_build END AS fix_unit_version,
+            CASE WHEN c.no_fix THEN v.version ELSE l.latest_build END AS fix_unit_version,
             c.exploited, c.publicly_disclosed
         FROM software_current s
         JOIN msrc_inventory_names i ON i.name = s.name
-        CROSS JOIN LATERAL (SELECT CASE WHEN s.version ~ '^\d{1,9}(\.\d{1,9}){1,3}$'
-                                        THEN string_to_array(s.version, '.')::int[] END AS k) v
+        -- SharePoint: the patch level the agent reports (the program list keeps the installed version); else the entry's
+        LEFT JOIN node_component_versions cv ON i.family = 'sharepoint' AND cv.node_id = s.node_id
+            AND cv.component = 'sharepoint'
+        CROSS JOIN LATERAL (SELECT COALESCE(cv.version_key, CASE WHEN s.version ~ '^\d{1,9}(\.\d{1,9}){1,3}$'
+                                        THEN string_to_array(s.version, '.')::int[] END) AS k,
+                                   COALESCE(cv.version, s.version) AS version) v
         JOIN msrc_product_lines l ON l.family = i.family AND l.edition = i.edition
             AND (l.band IS NULL OR l.band = CASE i.family WHEN 'exchange' THEN v.k[1:3]
                                                           WHEN 'sqlserver' THEN ARRAY[v.k[1], v.k[2], v.k[3] / 1000] END)
         JOIN msrc_product_cves c ON c.line_id = l.line_id AND (c.no_fix OR v.k < c.fixed_key)
         WHERE v.k IS NOT NULL AND COALESCE(s.publisher, '') ~* '^microsoft'
+        UNION ALL
+        -- versioned products (.NET runtimes and SDKs, ASP.NET Core, Edge and Edge WebView2): the version the entry
+        -- names against the line's fixed versions; the update to install is the line's newest version
+        SELECT s.node_id, c.cve_id, c.severity, c.cvss_score, c.cvss_vector, c.title, c.published,
+            l.label, s.ms_runtime[3], c.fixed_build, CASE WHEN c.kb ~ '^\d+$' THEN c.kb END,
+            l.label, CASE WHEN c.no_fix THEN s.ms_runtime[3] ELSE l.latest_build END,
+            c.exploited, c.publicly_disclosed
+        FROM software_current s
+        -- the source the scan chose for this version (runtime_checked): Microsoft's data, else NVD - never both
+        JOIN software_vulnerability_checks k ON k.name = s.name AND k.version = s.version
+            AND k.publisher = COALESCE(s.publisher, '') AND k.status = 'checked' AND k.reason = '{MICROSOFT_DATA_REASON_SQL}'
+        JOIN msrc_product_lines l ON l.family = s.ms_runtime[1] AND l.edition = s.ms_runtime[2]
+        JOIN msrc_product_cves c ON c.line_id = l.line_id
+            AND (c.no_fix OR string_to_array(s.ms_runtime[3], '.')::int[] < c.fixed_key)
+        WHERE s.ms_runtime IS NOT NULL AND COALESCE(s.publisher, '') ~* '^microsoft'
         UNION ALL
         SELECT d.node_id, c.cve_id, c.severity, c.cvss_score, c.cvss_vector, c.title, c.published,
             d.label, d.kb_id, CASE WHEN c.no_fix THEN NULL ELSE 'KB' || c.kb END, NULLIF(c.kb, ''),
@@ -299,15 +391,125 @@ FINDINGS_SQL = r"""
                 AND p.server = (COALESCE(n.os_name, '') ~* 'server')
             JOIN msrc_product_lines l ON l.family = 'dotnet' AND l.windows_product = p.product_id
             LEFT JOIN msrc_node_dotnet nd ON nd.node_id = n.id AND nd.line_id = l.line_id
-            WHERE n.windows_build IS NOT NULL
+            -- nodes whose agent reports the .NET file versions: matched by them (below)
+            WHERE n.windows_build IS NOT NULL AND NOT EXISTS (SELECT 1 FROM node_component_versions x
+                WHERE x.node_id = n.id AND x.component = 'netfx4')
             ORDER BY n.id, nd.month DESC NULLS LAST, (l.version[1] >= 4) DESC,
                 CASE WHEN nd.month IS NULL THEN l.version END, l.version DESC, l.line_id) d
-        JOIN msrc_product_cves c ON c.line_id = d.line_id AND (c.no_fix OR d.month IS NULL OR c.month > d.month)"""
+        JOIN msrc_product_cves c ON c.line_id = d.line_id AND (c.no_fix OR d.month IS NULL OR c.month > d.month)
+        UNION ALL
+        -- .NET Framework by the installed file versions: every .NET product of the release whose runtime and release
+        -- (4.8 / 4.8.1 / 4.7.2, 3.5) the node has - two at once on Windows Server 2016 (3.5 with the Windows update,
+        -- 4.8 with its own); open when a file version is lower than the CVE's fixed build for that runtime. An update
+        -- Microsoft does not list (a preview) raises the file versions too, so it counts.
+        SELECT d.node_id, c.cve_id, c.severity, c.cvss_score, c.cvss_vector, c.title, c.published,
+            l.label, CASE WHEN d.v4 IS NOT NULL THEN d.s4 ELSE d.s2 END,
+            c.fixed_build, NULLIF(c.kb, ''),
+            CASE WHEN c.no_fix THEN l.label ELSE 'KB' || l.latest_kb END,
+            CASE WHEN c.no_fix THEN '' ELSE l.label END,
+            c.exploited, c.publicly_disclosed
+        FROM (SELECT n.id AS node_id, p.product_id, c4.version_key AS v4, c4.version AS s4,
+                     c2.version_key AS v2, c2.version AS s2
+              FROM nodes n
+              JOIN msrc_windows_products p ON p.build = n.windows_build[1]
+                  AND p.server = (COALESCE(n.os_name, '') ~* 'server')
+              JOIN node_component_versions c4 ON c4.node_id = n.id AND c4.component = 'netfx4'
+              LEFT JOIN node_component_versions c2 ON c2.node_id = n.id AND c2.component = 'netfx2'
+              WHERE n.windows_build IS NOT NULL) d
+        JOIN msrc_product_lines l ON l.family = 'dotnet' AND l.windows_product = d.product_id
+        -- own4: the product is the node's 4.x release; own2: it brings the node's 3.5 fixes - unless the node's 4.x
+        -- product brings them too (Server 2022: "3.5 AND 4.8.1", not also "3.5 AND 4.8")
+        CROSS JOIN LATERAL (SELECT EXISTS (SELECT 1 FROM msrc_dotnet_line_families lf WHERE lf.line_id = l.line_id
+            AND lf.runtime = 4 AND lf.family = ARRAY[d.v4[1], d.v4[2], d.v4[3] / 1000]) AS own4) o4
+        CROSS JOIN LATERAL (SELECT d.v2 IS NOT NULL
+            AND EXISTS (SELECT 1 FROM msrc_dotnet_line_families lf WHERE lf.line_id = l.line_id AND lf.runtime = 2)
+            AND (o4.own4 OR NOT EXISTS (
+                SELECT 1 FROM msrc_product_lines l2
+                JOIN msrc_dotnet_line_families f4 ON f4.line_id = l2.line_id AND f4.runtime = 4
+                    AND f4.family = ARRAY[d.v4[1], d.v4[2], d.v4[3] / 1000]
+                JOIN msrc_dotnet_line_families f2 ON f2.line_id = l2.line_id AND f2.runtime = 2
+                WHERE l2.family = 'dotnet' AND l2.windows_product = d.product_id)) AS own2) o2
+        JOIN msrc_product_cves c ON c.line_id = l.line_id AND (o4.own4 OR o2.own2) AND (
+            (c.no_fix AND o4.own4) OR EXISTS (
+                SELECT 1 FROM msrc_dotnet_fix_parts x WHERE x.line_id = c.line_id AND x.cve_id = c.cve_id
+                  AND ((o4.own4 AND x.runtime = 4 AND x.part[1:2] = d.v4[1:2] AND x.part[3] / 1000 = d.v4[3] / 1000
+                        AND d.v4 < x.part)
+                       OR (o2.own2 AND x.runtime = 2 AND d.v2 < x.part))))""".replace("{MICROSOFT_DATA_REASON_SQL}", MICROSOFT_DATA_REASON_SQL)
+
+
+# Each program list entry of a versioned product: [family, edition, version] from its name ("Microsoft .NET Runtime -
+# 8.0.11 (x64)", "Microsoft Windows Desktop Runtime 10.0.16 (x64)", "Microsoft ASP.NET Core 8.0.11 - Shared Framework
+# (x64)", "Microsoft ASP.NET Core Runtime - 10.0.16 (x64)", "Microsoft .NET SDK 8.0.428 (x64)") or, for Edge and
+# Edge WebView2 (which ships with Edge's version), its version. Previews and other names: NULL.
+MS_RUNTIME_SQL = r"""CASE
+    WHEN name ~ '^Microsoft (\.NET|Windows Desktop) Runtime (- )?\d+\.\d+\.\d+( \(|$)' THEN ARRAY['dotnetcore',
+        (regexp_match(name, 'Runtime (?:- )?(\d+\.\d+)\.\d+'))[1], (regexp_match(name, 'Runtime (?:- )?(\d+\.\d+\.\d+)'))[1]]
+    WHEN name ~ '^Microsoft ASP\.NET Core (Runtime - )?\d+\.\d+\.\d+( - Shared Framework)?( \(|$)' THEN ARRAY['aspnetcore',
+        (regexp_match(name, 'Core (?:Runtime - )?(\d+\.\d+)\.\d+'))[1], (regexp_match(name, 'Core (?:Runtime - )?(\d+\.\d+\.\d+)'))[1]]
+    WHEN name ~ '^Microsoft \.NET SDK \d+\.\d+\.\d{3}( \(|$)' THEN ARRAY['dotnetsdk',
+        (regexp_match(name, 'SDK (\d+\.\d+)\.\d'))[1] || '-sdk' || (regexp_match(name, 'SDK \d+\.\d+\.(\d)\d\d'))[1],
+        (regexp_match(name, 'SDK (\d+\.\d+\.\d{3})'))[1]]
+    WHEN name IN ('Microsoft Edge', 'Microsoft Edge WebView2 Runtime') AND version ~ '^\d{1,9}(\.\d{1,9}){3}$'
+        THEN ARRAY['edge', 'stable', version]
+END"""
+MS_RUNTIME_MARKER = "WebView2"
+
+# The same, in Python, for the scan: (family, edition, version) or None.
+_RUNTIME_PATTERNS = (
+    (re.compile(r"^Microsoft (?:\.NET|Windows Desktop) Runtime (?:- )?((\d+\.\d+)\.\d+)(?: \(|$)"), "dotnetcore"),
+    (re.compile(r"^Microsoft ASP\.NET Core (?:Runtime - )?((\d+\.\d+)\.\d+)(?: - Shared Framework)?(?: \(|$)"), "aspnetcore"),
+)
+_SDK_RE = re.compile(r"^Microsoft \.NET SDK ((\d+\.\d+)\.(\d)\d\d)(?: \(|$)")
+_EDGE_VERSION_RE = re.compile(r"^\d{1,9}(?:\.\d{1,9}){3}$")
+
+
+def runtime_of(name: str, version: str) -> Optional[tuple[str, str, str]]:
+    """software_current.ms_runtime for one program list entry (MS_RUNTIME_SQL)."""
+    for pattern, family in _RUNTIME_PATTERNS:
+        m = pattern.match(name or "")
+        if m:
+            return family, m.group(2), m.group(1)
+    m = _SDK_RE.match(name or "")
+    if m:
+        return "dotnetsdk", f"{m.group(2)}-sdk{m.group(3)}", m.group(1)
+    if name in ("Microsoft Edge", "Microsoft Edge WebView2 Runtime") and _EDGE_VERSION_RE.match(version or ""):
+        return "edge", "stable", version
+    return None
+
+
+async def runtime_windows(conn) -> dict[tuple[str, str], Optional[list[int]]]:
+    """Per versioned line Microsoft's documents list: the oldest fixed version they hold (once per scan)."""
+    return {(r["family"], r["edition"]): r["window_key"] for r in await conn.fetch(
+        "SELECT family, edition, MIN(window_key) AS window_key FROM msrc_product_lines "
+        "WHERE family IN ('dotnetcore', 'aspnetcore', 'dotnetsdk', 'edge') GROUP BY 1, 2")}
+
+
+def runtime_checked(name: str, version: str, windows: dict) -> bool:
+    """Whether Microsoft's data is the source for this runtime version: its line is in the stored documents and the
+    version is not older than their oldest fix. An older version could have CVEs fixed before the documents' 24
+    months (MSRC_HISTORY_MONTHS), and a line Microsoft no longer lists (.NET 6) none at all: those are checked
+    against NVD (the built-in entries), one source per version."""
+    runtime = runtime_of(name, version)
+    if not runtime or (runtime[0], runtime[1]) not in windows:
+        return False
+    floor = windows[(runtime[0], runtime[1])]
+    return floor is None or [int(p) for p in runtime[2].split(".")] >= list(floor)
 
 
 async def ensure_schema(conn) -> None:
     for statement in SCHEMA:
         await conn.execute(statement)
+    # the generated column cannot change its expression: an older one is dropped first (with the view reading it,
+    # created again by msrc.ensure_schema)
+    old_expr = await conn.fetchval("""SELECT pg_get_expr(d.adbin, d.adrelid) FROM pg_attrdef d
+        JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum
+        WHERE d.adrelid = 'software_current'::regclass AND a.attname = 'ms_runtime'""")
+    if old_expr is not None and MS_RUNTIME_MARKER not in old_expr:
+        await conn.execute("DROP VIEW IF EXISTS node_vulnerability_findings, msrc_node_findings, msrc_product_node_findings")
+        await conn.execute("ALTER TABLE software_current DROP COLUMN ms_runtime")
+    await conn.execute(f"ALTER TABLE software_current ADD COLUMN IF NOT EXISTS ms_runtime TEXT[] GENERATED ALWAYS AS ({MS_RUNTIME_SQL}) STORED")
+    await conn.execute("""CREATE INDEX IF NOT EXISTS idx_software_ms_runtime ON software_current ((ms_runtime[1]), (ms_runtime[2]))
+        WHERE ms_runtime IS NOT NULL""")
     names = [n for n, _, _ in INVENTORY_NAMES]
     await conn.execute("DELETE FROM msrc_inventory_names WHERE NOT (name = ANY($1::text[]))", names)
     await conn.executemany("""INSERT INTO msrc_inventory_names (name, family, edition) VALUES ($1, $2, $3)
@@ -402,6 +604,26 @@ LATEST_SQL = f"""
           ORDER BY p.line_id, f.fixed_key DESC NULLS LAST, {MONTH} DESC, f.kb DESC) x
     WHERE l.line_id = x.line_id"""
 
+# A versioned line's fix without a build (UNKNOWN_BUILD): the line's first fixed build of a later document (Edge and
+# .NET are cumulative: a later release holds the fix), else the highest of the same month. Without either it stays
+# without a build and does not count as open.
+UNKNOWN_BUILD_SQL = f"""
+    UPDATE msrc_product_cves c SET fixed_key = b.k, fixed_build = array_to_string(b.k, '.')
+    FROM (SELECT c2.line_id, c2.cve_id, COALESCE(
+            (SELECT MIN(f.fixed_key) FROM msrc_product_fixes f JOIN msrc_products p USING (product_id)
+             WHERE p.line_id = c2.line_id AND f.fixed_key IS NOT NULL AND {MONTH} > c2.month),
+            (SELECT MAX(f.fixed_key) FROM msrc_product_fixes f JOIN msrc_products p USING (product_id)
+             WHERE p.line_id = c2.line_id AND f.fixed_key IS NOT NULL AND {MONTH} = c2.month)) AS k
+          FROM msrc_product_cves c2 JOIN msrc_product_lines l USING (line_id)
+          WHERE c2.line_id = ANY($1::text[]) AND l.family = ANY($2::text[]) AND NOT c2.no_fix AND c2.fixed_key IS NULL) b
+    WHERE c.line_id = b.line_id AND c.cve_id = b.cve_id AND b.k IS NOT NULL"""
+
+# Versioned lines: the oldest fix the stored documents list (see runtime_checked).
+WINDOW_SQL = """
+    UPDATE msrc_product_lines l SET window_key = (SELECT MIN(c.fixed_key) FROM msrc_product_cves c
+                                                  WHERE c.line_id = l.line_id AND NOT c.no_fix)
+    WHERE l.line_id = ANY($1::text[])"""
+
 MONTHLY_SQL = f"""
     INSERT INTO msrc_dotnet_monthly (line_id, month, kb_id)
     SELECT DISTINCT p.line_id, {MONTH}, 'KB' || f.kb
@@ -429,6 +651,8 @@ MARK_NODES_SQL = """
         SELECT s.node_id FROM software_current s JOIN msrc_inventory_names i ON i.name = s.name
         WHERE i.family = ANY($1::text[])
         UNION
+        SELECT s.node_id FROM software_current s WHERE s.ms_runtime IS NOT NULL AND s.ms_runtime[1] = ANY($1::text[])
+        UNION
         SELECT n.id FROM nodes n JOIN msrc_windows_products p ON p.build = n.windows_build[1]
             AND p.server = (COALESCE(n.os_name, '') ~* 'server')
         WHERE n.windows_build IS NOT NULL AND p.product_id = ANY($2::text[])))"""
@@ -450,18 +674,80 @@ async def rebuild_products(conn, products: Iterable[str]) -> bool:
         "SELECT line_id FROM msrc_products WHERE product_id = ANY($1::text[])", products)}
     lines = sorted(old_lines | new_lines)
     scope = await conn.fetch(LINE_SCOPE_SQL, lines)
-    for table in ("msrc_product_cves", "msrc_dotnet_monthly", "msrc_node_dotnet", "msrc_product_lines"):
+    for table in ("msrc_product_cves", "msrc_dotnet_monthly", "msrc_node_dotnet", "msrc_product_lines",
+                  "msrc_dotnet_fix_parts", "msrc_dotnet_line_families"):
         await conn.execute(f"DELETE FROM {table} WHERE line_id = ANY($1::text[])", lines)
     await conn.execute(LINES_SQL, lines)
     await conn.execute(CVES_SQL, lines)
+    await conn.execute(UNKNOWN_BUILD_SQL, lines, list(VERSIONED))
     await conn.execute(LATEST_SQL, lines)
+    await conn.execute(WINDOW_SQL, lines)
     await conn.execute(MONTHLY_SQL, lines)
     await conn.execute(NODE_DOTNET_LINES_SQL, lines)
+    await _rebuild_dotnet_parts(conn, lines)
     scope += await conn.fetch(LINE_SCOPE_SQL, lines)
     families = sorted({r["family"] for r in scope if r["family"] != "dotnet"})
     windows = sorted({r["windows_product"] for r in scope if r["family"] == "dotnet" and r["windows_product"]})
     await conn.execute(MARK_NODES_SQL, families, windows)
     return True
+
+
+async def _rebuild_dotnet_parts(conn, lines: list[str]) -> None:
+    """The fixed file versions of the .NET lines' CVEs per runtime, and each line's runtimes and families (from every
+    fixed build its documents list)."""
+    cves = await conn.fetch("""SELECT c.line_id, c.cve_id, c.fixed_build FROM msrc_product_cves c
+        JOIN msrc_product_lines l ON l.line_id = c.line_id
+        WHERE c.line_id = ANY($1::text[]) AND l.family = 'dotnet' AND NOT c.no_fix""", lines)
+    parts = {(r["line_id"], r["cve_id"], runtime): key for r in cves for runtime, key in dotnet_parts(r["fixed_build"])}
+    if parts:
+        await conn.executemany("INSERT INTO msrc_dotnet_fix_parts (line_id, cve_id, runtime, part) VALUES ($1, $2, $3, $4)",
+                               [(*k, v) for k, v in sorted(parts.items())])
+    builds = await conn.fetch("""SELECT DISTINCT p.line_id, f.fixed_build FROM msrc_product_fixes f
+        JOIN msrc_products p USING (product_id)
+        WHERE p.line_id = ANY($1::text[]) AND p.family = 'dotnet' AND f.kb <> ''""", lines)
+    families = {(r["line_id"], runtime, tuple(dotnet_family(key))) for r in builds
+                for runtime, key in dotnet_parts(r["fixed_build"])}
+    if families:
+        await conn.executemany("INSERT INTO msrc_dotnet_line_families (line_id, runtime, family) VALUES ($1, $2, $3)",
+                               [(line, runtime, list(family)) for line, runtime, family in sorted(families)])
+
+
+async def store_components(conn, node_id, components: list) -> bool:
+    """Replace the node's reported patch levels (the software upload's "components"); returns whether they changed.
+    Unknown components and versions that are not plain numbers are left out."""
+    new = {}
+    for item in components:
+        if not isinstance(item, dict):
+            continue
+        component, version = item.get("component"), str(item.get("version") or "").strip()
+        if component in COMPONENTS and version_key(version) is not None:
+            new[component] = version
+    old = {r["component"]: r["version"] for r in await conn.fetch(
+        "SELECT component, version FROM node_component_versions WHERE node_id = $1", node_id)}
+    if old == new:
+        return False
+    await conn.execute("DELETE FROM node_component_versions WHERE node_id = $1", node_id)
+    if new:
+        await conn.executemany("""INSERT INTO node_component_versions (node_id, component, version, version_key)
+            VALUES ($1, $2, $3, $4)""", [(node_id, c, v, version_key(v)) for c, v in sorted(new.items())])
+    return True
+
+
+def dotnet_parts(fixed_build: Optional[str]) -> list[tuple[int, list[int]]]:
+    """"2.0.50727.9192 AND 4.8.9366.0" -> [(2, [2, 0, 50727, 9192]), (4, [4, 8, 9366, 0])]: the fixed file version per
+    .NET runtime (CLR 2.0 for 3.5, 4.x)."""
+    parts = []
+    for text in re.split(r"\s+AND\s+", (fixed_build or "").strip(), flags=re.I):
+        key = version_key(text)
+        if key and len(key) == 4 and key[0] in (2, 4) and not (key[0] == 2 and key[1:3] != [0, 50727]):
+            parts.append((key[0], key))
+    return parts
+
+
+def dotnet_family(part: list[int]) -> list[int]:
+    """The .NET release a fixed file version belongs to: 4.8.9366 -> [4, 8, 9] (4.8.1), 4.8.4813 -> [4, 8, 4] (4.8),
+    4.7.4152 -> [4, 7, 4] (4.7.2); 2.0.50727.x -> [2, 0, 50727] (3.5)."""
+    return part[:3] if part[0] == 2 else [part[0], part[1], part[2] // 1000]
 
 
 async def refresh_node_dotnet(conn, node_id) -> bool:
