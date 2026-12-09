@@ -172,10 +172,15 @@ export function AgentReleases() {
         [t("agentReleases.zip"), servedText(served.zip)],
         [t("agentReleases.msi"), servedText(served.msi)],
         [t("agentReleases.linux"), servedText(served.linux)],
-        [t("agentReleases.mirrorSetting"), controls],
-        [t("agentReleases.mirror"), mirrorValue],
         [t("agentReleases.github"), behind],
       ]} />
+      {/* the mirror's switch and its state in full width: the state line is read in full, a screenshot has no hover text */}
+      <div className="-mt-px">
+        <Facts items={[
+          [t("agentReleases.mirrorSetting"), controls],
+          [t("agentReleases.mirror"), mirrorValue],
+        ]} />
+      </div>
     </Section>
   );
 }

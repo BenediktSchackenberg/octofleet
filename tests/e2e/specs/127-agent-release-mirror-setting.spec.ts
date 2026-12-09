@@ -95,10 +95,10 @@ test('GitHub not reachable: since when, how many checks failed, the next try', a
 test('the server\'s hard off (AGENT_RELEASE_MIRROR=off): switch disabled, stored interval shown', async ({ page, request }) => {
   const headers = { ...(await getAuthHeaders()), 'Content-Type': 'application/json' };
   // the setting can be stored while the server has the mirror off; it applies once the server allows it
-  const put = await request.put(`${API_URL}/api/v1/admin/agent-releases/setting`, { headers, data: { interval_hours: 24 } });
-  expect(put.ok()).toBeTruthy();
-  expect((await put.json()).active).toBe(false);
   try {
+    const put = await request.put(`${API_URL}/api/v1/admin/agent-releases/setting`, { headers, data: { interval_hours: 24 } });
+    expect(put.ok()).toBeTruthy();
+    expect((await put.json()).active).toBe(false);
     await english(page);
     await page.goto('/admin/agents', { waitUntil: 'domcontentloaded' });
     const section = page.getByTestId('agent-releases');
