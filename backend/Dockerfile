@@ -7,9 +7,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     && rm -rf /var/lib/apt/lists/*
 
-# Install Python dependencies
+# Install Python dependencies. The base image's pip (25.0.1) has known vulnerabilities fixed in 26.2;
+# a floor instead of a pin, so every image build gets the current pip
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --upgrade "pip>=26.2" && \
+    pip install --no-cache-dir -r requirements.txt
 
 # Copy application code
 COPY . .
