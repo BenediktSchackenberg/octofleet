@@ -78,9 +78,11 @@ out=$(PATH="$BIN:$PATH" FAKE_CHARMAP=UTF-8 show_banner)
 check "agent banner, UTF-8: the block letters stay" has_utf8 "$out"
 
 # 4. Quiet package installs: remediation's install_package (patch jobs already run this way)
-eval "$(awk '/^install_package\(\) \{/ { f = 1 } f { print } f && /^}$/ { exit }' "$LA/agent.sh")"
+for fn in valid_package_name install_package package_manager run_package_command; do
+    eval "$(awk -v fn="$fn" '$0 ~ "^" fn "\\(\\) \\{" { f = 1 } f { print } f && /^}$/ { exit }' "$LA/agent.sh")"
+done
 declare -F install_package >/dev/null || { echo "install_package not found in agent.sh"; exit 2; }
-detect_distro() { echo debian; }
+unset INVOCATION_ID  # not under systemd: run_package_command calls apt-get directly
 info() { :; }
 cat > "$BIN/apt-get" <<'APT'
 #!/bin/sh

@@ -63,6 +63,8 @@ jobs:
         run: dotnet run --project tests/OctofleetAgent.Update.Tests -c Release
       - name: Test patch installation results (update history, updates no longer offered), reading update COM objects, hotfix dates
         run: dotnet run --project tests/OctofleetAgent.Patch.Tests -c Release
+      - name: Test the update search policies (drivers excluded by policy, online access blocked, WSUS only)
+        run: dotnet run --project tests/OctofleetAgent.SearchPolicy.Tests -c Release
       - name: Test the connection handling (transient errors, rate-limited warnings, backoff) and the security event batch uploads
         run: dotnet run --project tests/OctofleetAgent.Http.Tests -c Release
       - name: Test the spread of the scheduled inventory push
@@ -101,6 +103,8 @@ jobs:
         run: dotnet run --project tests/OctofleetAgent.AgentInstall.Tests -c Release
       - name: Test the local administrators (well-known SIDs, localized group names)
         run: dotnet run --project tests/OctofleetAgent.LocalAdmins.Tests -c Release
+      - name: Test the service reconcile job (the server's job shape, no service definition, package names, time limit)
+        run: dotnet run --project tests/OctofleetAgent.ServiceReconcile.Tests -c Release
       - name: Test isolated release packaging
         shell: pwsh
         run: ./tests/windows/Release-Package.Tests.ps1

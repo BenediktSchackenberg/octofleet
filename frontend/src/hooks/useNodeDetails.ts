@@ -216,8 +216,9 @@ export interface LinuxData {
     securitySource?: string | null;
     /** reboot_behavior: the server's estimate from the package name (always / can / never) */
     /** phased: held back by apt while Ubuntu phases it in (phasedPercent: the share already getting it) */
+    /** first_seen_at: the server's - when the node first reported this version (null when unknown) */
     updates?: { name: string; newVersion: string; repository?: string; security: boolean; reboot_behavior?: RebootBehavior;
-      phased?: boolean; phasedPercent?: number | null }[];
+      phased?: boolean; phasedPercent?: number | null; first_seen_at?: string | null }[];
   };
   diskHealth?: {
     smartctlAvailable?: boolean;

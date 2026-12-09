@@ -76,9 +76,46 @@ export interface UpdateClientView {
   };
   os?: { name: string | null; build: number | null; displayVersion: string | null; edition: string | null };
   windows11?: boolean;
+  /** The client policies Octofleet's last update search applied (Windows agents with UpdateSearchPolicy) */
+  searchPolicy?: SearchPolicy | null;
+}
+
+export interface SearchPolicy {
+  drivers_excluded: boolean;
+  drivers_excluded_by: { policy: string; origin: "gpo" | "mdm" | null }[];
+  online_blocked: boolean;
+  blocked: boolean;
+  scannedAt: string;
+  /** a manual "Include drivers this time" search overrode the driver policies */
+  drivers_this_time?: boolean;
+}
+
+/** What Octofleet's own search applied: drivers excluded (by which policy and origin), online blocked, or no
+ *  search at all - one line each, the blocked search in red */
+export function SearchPolicyText({ policy }: { policy: SearchPolicy }) {
+  const { t } = useI18n();
+  const u = (key: string, vars?: Record<string, string | number>) => t(`updateClient.${key}`, vars);
+  const names = policy.drivers_excluded_by
+    // the agent sees a value under the Policies key, not where it came from (domain, local GPO or reg add):
+    // "Group Policy" without "(domain)"
+    .map((e) => `${u(`searchPolicy.policies.${e.policy}`)}${e.origin
+      ? ` · ${u(e.origin === "gpo" ? "searchPolicy.originGpo" : `origins.${e.origin}`)}` : ""}`).join("; ");
+  return (
+    <ul data-testid="update-client-search-policy" className="space-y-0.5" title={u("searchPolicy.asOf", { time: formatDateTime(policy.scannedAt) })}>
+      {policy.blocked && <li data-policy="blocked"><StateText tone="bad">{u("searchPolicy.blocked")}</StateText></li>}
+      <li data-policy={policy.drivers_excluded ? "driversExcluded" : "driversIncluded"}>
+        {policy.drivers_excluded ? u("searchPolicy.driversExcluded", { policies: names || "-" })
+          : policy.drivers_this_time && names ? `${u("searchPolicy.driversExcluded", { policies: names })} - ${u("searchPolicy.includedThisTime")}`
+          : u("searchPolicy.driversIncluded")}
+      </li>
+      {policy.online_blocked && !policy.blocked && <li data-policy="onlineBlocked">{u("searchPolicy.onlineBlocked")}</li>}
+    </ul>
+  );
 }
 
 const GROUPS = ["source", "automatic", "deferral", "restart", "access", "delivery", "other"] as const;
+/** the update classes in the order of the Group Policy "Specify source service for specific classes of Windows Updates" */
+const CLASS_ORDER: string[] = ["feature", "quality", "driver", "other"];
 
 type Row = [label: string, value: React.ReactNode, labelTitle?: string];
 
@@ -174,8 +211,22 @@ function UpdateClientBody({ view }: { view: UpdateClientView }) {
     source.kind === "other" ? u("sourceKinds.other", { name: source.defaultService ?? "?" }) : u(`sourceKinds.${source.kind}`, { url: source.url ?? "?" }),
     source.fallback ? u(`fallback.${source.fallback}`) : null,
   ].filter(Boolean).join(" - ");
-  const classes = source.classes ? Object.entries(source.classes)
-    .map(([c, s]) => `${u(`classes.${c}`)}: ${u(`classSources.${s}`)}`).join(" · ") : null;
+  // one class per line, in Windows' order; WSUS and Windows Update told apart by colour as well as by name
+  const order = (c: string) => (CLASS_ORDER.indexOf(c) + 1) || 99;
+  const classEntries = Object.entries(source.classes ?? {}).sort(([a], [b]) => order(a) - order(b));
+  const classes = classEntries.length > 0 ? (
+    <dl data-testid="update-client-class-sources" className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5">
+      {classEntries.map(([c, s]) => (
+        <div key={c} className="contents" data-class={c} data-source={s}>
+          <dt className="text-muted-foreground">{u(`classes.${c}`)}</dt>
+          <dd className={s === "wsus" ? "text-sky-600 dark:text-sky-400" : "text-violet-600 dark:text-violet-400"}>{u(`classSources.${s}`)}</dd>
+        </div>
+      ))}
+    </dl>
+  ) : null;
+  // Windows reports "dual scan" in its policy state also when the source per update class mixes WSUS and
+  // Windows Update - that is configured, not the old dual scan
+  const mixedClasses = classEntries.some(([, s]) => s === "wsus") && classEntries.some(([, s]) => s === "windowsUpdate");
   const au = state.automaticUpdates;
   const updating = state.automaticUpdating ?? null;
 
@@ -201,6 +252,7 @@ function UpdateClientBody({ view }: { view: UpdateClientView }) {
       <FactGroups>
         <SettingGroup title={u("whereItSearches")} items={[
           [u("source"), <span data-testid="update-client-source">{sourceText}</span>],
+          [u("octofleetSearch"), view.searchPolicy ? <SearchPolicyText policy={view.searchPolicy} /> : null],
           [u("targetGroup"), source.targetGroup],
           [u("perClass"), classes],
           [u("services"), services.length > 0 ? (
@@ -254,7 +306,9 @@ function UpdateClientBody({ view }: { view: UpdateClientView }) {
           [u("wufbApplied"), state.wufbApplied && state.wufbApplied.configured !== undefined ? (
             <span data-testid="update-client-wufb-applied">
               {state.wufbApplied.configured ? u("wufbConfigured") : u("wufbNotConfigured")}
-              {state.wufbApplied.dualScan && <StateText tone="warn"> · {u("wufbDualScan")}</StateText>}
+              {state.wufbApplied.dualScan && (source.classes
+                ? <span className="text-muted-foreground"> · {u(mixedClasses ? "wufbMixedSources" : "wufbClassSources")}</span>
+                : <StateText tone="warn"> · {u("wufbDualScan")}</StateText>)}
             </span>
           ) : null],
           [u("wsusServer"), state.wsusServer ? u("wsusServerYes") : null],

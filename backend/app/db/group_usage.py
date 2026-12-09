@@ -26,6 +26,7 @@ USES = (
     ("maintenance_windows", "maintenance_windows", "target_type = 'group' AND target_id = $1::uuid", "name", "deactivated"),
     ("remediation_windows", "maintenance_window_groups", "group_id = $1::uuid", None, "removed"),
     ("monitoring_assignments", "monitoring_assignments", "target_type = 'group' AND target_id = $1::text", None, "deleted"),
+    ("update_settings", "update_settings", "target_type = 'group' AND target_id = $1::uuid", None, "deleted"),
     ("config_baselines", "config_baseline_assignments", "target_type = 'group' AND target_id = $1::uuid", None, "deleted"),
     ("software_baselines", "software_baseline_assignments", "group_id = $1::uuid", None, "deleted"),
     ("sql_server", "mssql_group_assignments", "group_id = $1::uuid", None, "deleted"),
@@ -40,6 +41,7 @@ CLEANUP = (
     ("maintenance_windows", "UPDATE maintenance_windows SET is_active = false WHERE target_type = 'group' AND target_id = $1::uuid AND is_active"),
     ("monitoring_assignments", "DELETE FROM monitoring_assignments WHERE target_type = 'group' AND target_id = $1::text"),
     ("config_baseline_assignments", "DELETE FROM config_baseline_assignments WHERE target_type = 'group' AND target_id = $1::uuid"),
+    ("update_settings", "DELETE FROM update_settings WHERE target_type = 'group' AND target_id = $1::uuid"),
 )
 
 

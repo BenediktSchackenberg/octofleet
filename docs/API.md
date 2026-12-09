@@ -105,6 +105,28 @@ curl -H "Authorization: Bearer your-jwt-token" http://localhost:8080/api/v1/node
 | POST | `/api/v1/services/{id}/nodes` | Assign nodes to service |
 | POST | `/api/v1/services/{id}/reconcile` | Trigger reconciliation |
 
+#### Service reconcile jobs
+
+`POST /api/v1/services/{id}/reconcile` creates one `service_reconcile` job per assigned node. Its payload:
+
+```json
+{"type": "service_reconcile", "role": "primary", "assignmentId": "...",
+ "serviceDefinition": {"serviceId": "...", "serviceName": "...", "className": "...", "serviceType": "...",
+                       "requiredPackages": ["7zip"], "configTemplate": "<JSON text or null>",
+                       "configValues": {"port": 8080}, "healthCheck": {"type": "http", "port": "{{port}}", "path": "/"},
+                       "desiredStateVersion": 1}}
+```
+
+Both agents read it the same way:
+
+- **Packages** (`requiredPackages`): Linux uses the distribution's package manager; Windows tries Chocolatey, then winget. On Windows only plain package ids (letters, digits, `.`, `_`, `-`, `+`, starting with a letter or digit) are installed. Any other name fails the whole job before anything is installed. The id goes to `choco`/`winget` as an argument of its own, never inside a command line. An empty or missing list is fine.
+- **Configuration** (`configTemplate`, a JSON text): `files` `[{"path": "..." or {"windows": "...", "linux": "..."}, "content": "..."}]` and `commands` `{"linux": [...], "windows": [...]}`. `{{key}}` and `{{key|default:value}}` are filled from `configValues`. Windows writes only files with a full Windows path (`C:\...` or `\\server\share\...`) and lists Linux-only files as skipped; it runs `commands.windows` with PowerShell.
+- **Health check** (`healthCheck`): `http` (`port`, `path`, `expectedStatus`) or `tcp` (`port`), plus `service` (`serviceName`) on Windows: the agent starts that Windows service if it is stopped and checks that it runs. An empty `{}` means no check on Windows. A class created without `healthCheck` gets `{"type": "tcp", "port": 80}`.
+- **Time limit**: the payload's `timeout`, else the job's `timeoutSeconds` (300 by default). It covers the whole job, every install included. A process past the limit is ended.
+- **Result**: the job fails, with a message, when the payload has no `serviceDefinition` object, a package name is refused, an install or command fails, or the time limit is reached. The agent reports the state to `POST /api/v1/services/{id}/nodes/{node}/status` (`status`, `healthStatus`, `stateVersion`, `message`). `stateVersion` is sent only when the node reached the desired state (healthy, or no health check).
+
+The Windows agent also polls `GET /api/v1/nodes/{node}/service-assignments` every minute and reconciles assignments whose version is behind (winget first, then Chocolatey, with the same package name check). A reconcile job and this poll never run at the same time on a node.
+
 ## 📝 Example: Create a Job
 
 ```bash

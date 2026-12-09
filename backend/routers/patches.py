@@ -16,8 +16,10 @@ import node_reboot
 import patch_approval
 import patch_outcomes
 import patch_withdraw
+import update_settings
 from auth import CurrentUser, require_permission, require_user_permission
 from dependencies import get_pool, log_audit, sanitize_for_postgres
+from json_columns import decode_json
 from node_ref import find_node
 
 logger = logging.getLogger(__name__)
@@ -58,7 +60,8 @@ NODE_PATCH_SCANS_DDL = """
         error TEXT,
         duration_seconds REAL,
         update_count INTEGER,
-        reboot_pending BOOLEAN
+        reboot_pending BOOLEAN,
+        policy JSONB
     )
 """
 
@@ -188,6 +191,93 @@ DRIVER_SEVERITY_REPAIR = """
 """
 
 
+# Columns of node_available_updates added for drivers and superseded updates (ensure_schema, schema-full.sql)
+NODE_UPDATE_COLUMNS = (("superseded_by", "TEXT"), ("driver_hardware_id", "TEXT"), ("driver_model", "TEXT"),
+                       ("driver_class", "TEXT"), ("driver_provider", "TEXT"), ("driver_ver_date", "DATE"))
+
+_VERSION = re.compile(r"(\d+(?:\.\d+)+)")
+
+
+def _version(title) -> tuple:
+    """The last dotted version number in a title ("Intel Corporation - Extension - 32.0.101.7092")"""
+    found = _VERSION.findall(title or "")
+    return tuple(int(part) for part in found[-1].split(".")) if found else ()
+
+
+def driver_info(patch: dict) -> dict:
+    """A driver's device facts as the agent reports them (IWindowsDriverUpdate), cut to sane lengths"""
+    driver = patch.get("driver") if patch_category(patch) == "driver" else None
+    if not isinstance(driver, dict):
+        return {}
+    def text(key, limit=500):
+        value = driver.get(key)
+        return value.strip()[:limit] if isinstance(value, str) and value.strip() else None
+    date = text("ver_date", 10)
+    try:
+        date = datetime.strptime(date, "%Y-%m-%d").date() if date else None
+    except ValueError:
+        date = None
+    return {"hardware_id": text("hardware_id"), "model": text("model"), "class": text("class", 100),
+            "provider": text("provider", 200), "ver_date": date}
+
+
+def superseded_by(patches: list) -> list:
+    """Per update of one search: the kb_id of the update that replaces it, None when nothing does.
+
+    The rule, decided once per scan:
+    1. An update whose update_id is in another found update's `superseded_ids` (IUpdate.SupersededUpdateIDs)
+       is superseded by it - cumulative updates, .NET, and drivers Microsoft links that way.
+    2. Drivers: per device (hardware ID) and driver class only the newest is offered - newest by the
+       driver date (DriverVerDate), then by the version in the title, then the update ID. The class is
+       part of the key: an extension INF (class "Extension") adds to the device's base driver ("Display")
+       and does not replace it.
+    Chains end at the update that is not superseded itself (A by B, B by C: A and B by C)."""
+    by_id = {str(p.get("update_id")).lower(): i for i, p in enumerate(patches) if p.get("update_id")}
+    newer: dict = {}
+    for i, p in enumerate(patches):
+        for sid in p.get("superseded_ids") or []:
+            j = by_id.get(str(sid).lower())
+            if j is not None and j != i:
+                newer.setdefault(j, i)
+    devices: dict = {}
+    for i, p in enumerate(patches):
+        info = driver_info(p)
+        if info.get("hardware_id"):
+            devices.setdefault((info["hardware_id"].lower(), (info.get("class") or "").lower()), []).append((i, info))
+    for rows in devices.values():
+        if len(rows) < 2:
+            continue
+        def rank(row):
+            i, info = row
+            return (info.get("ver_date") or datetime.min.date(), _version(patches[i].get("title")), str(patches[i].get("update_id") or ""))
+        best = max(rows, key=rank)[0]
+        for i, _ in rows:
+            if i != best:
+                newer.setdefault(i, best)
+    result = []
+    for i in range(len(patches)):
+        j, seen = newer.get(i), {i}
+        while j is not None and j in newer and newer[j] not in seen:
+            seen.add(j)
+            j = newer[j]
+        result.append(patches[j].get("kb_id") if j is not None and j not in (i,) else None)
+    return result
+
+
+def without_duplicates(patches: list) -> list:
+    """The same update (the same update ID) once: a search result can name an update twice (two devices
+    that need the same driver package). Updates without an ID (older agents) are kept as before - two
+    updates can share a KB."""
+    seen, kept = set(), []
+    for p in patches:
+        key = str(p.get("update_id") or "").lower()
+        if key and key in seen:
+            continue
+        seen.add(key)
+        kept.append(p)
+    return kept
+
+
 async def ensure_schema(pool) -> None:
     """Tables added after the initial schema (existing installations)."""
     async with pool.acquire() as conn:
@@ -196,6 +286,11 @@ async def ensure_schema(pool) -> None:
         # whether Windows waits for a reboot (scan), whether an update needs one (never/always/can)
         await conn.execute("ALTER TABLE node_patch_scans ADD COLUMN IF NOT EXISTS reboot_pending BOOLEAN")
         await conn.execute("ALTER TABLE node_available_updates ADD COLUMN IF NOT EXISTS reboot_behavior TEXT")
+        # the client policies the Windows search applied (drivers excluded and by which, online blocked)
+        await conn.execute("ALTER TABLE node_patch_scans ADD COLUMN IF NOT EXISTS policy JSONB")
+        # decided once per scan (supersedence): the update that replaces this one, and a driver's device facts
+        for column, kind in NODE_UPDATE_COLUMNS:
+            await conn.execute(f"ALTER TABLE node_available_updates ADD COLUMN IF NOT EXISTS {column} {kind}")
         # the update's UpdateID: the agent finds an update that a newer one replaced by it (patch_install update_ids)
         await conn.execute("ALTER TABLE node_available_updates ADD COLUMN IF NOT EXISTS update_id TEXT")
         await patch_outcomes.ensure_schema(conn)
@@ -221,18 +316,54 @@ def scan_info(data: dict):
     return scan
 
 
-async def record_scan(conn, node_uuid: str, scan: dict, update_count) -> None:
+# The policies a Windows search can apply (UpdateSearchPolicy in the agent) and where each is set
+DRIVER_POLICIES = ("excludeWuDriversInQualityUpdate", "dontSearchWindowsUpdate", "searchOrderConfig")
+POLICY_ORIGINS = ("gpo", "mdm")
+
+
+def scan_policy(scan: dict | None):
+    """The client policies the agent's search applied ({drivers_excluded, drivers_excluded_by: [{policy,
+    origin}], online_blocked, blocked}), normalised to known values; None when the agent sends none
+    (agents before it, the Linux agent)."""
+    policy = (scan or {}).get("policy")
+    if not isinstance(policy, dict):
+        return None
+    by = []
+    for entry in policy.get("drivers_excluded_by") or []:
+        if isinstance(entry, dict) and entry.get("policy") in DRIVER_POLICIES:
+            item = {"policy": entry["policy"], "origin": entry.get("origin") if entry.get("origin") in POLICY_ORIGINS else None}
+            if item not in by:
+                by.append(item)
+    return {
+        "drivers_excluded": policy.get("drivers_excluded") is True or (bool(by) and scan.get("drivers_this_time") is not True),
+        "drivers_excluded_by": by,
+        "online_blocked": policy.get("online_blocked") is True,
+        "blocked": policy.get("blocked") is True,
+    }
+
+
+async def record_scan(conn, node_uuid: str, scan: dict, update_count, setting: dict | None = None) -> None:
+    policy = scan_policy(scan)
+    if setting is not None:
+        # what the server applied: the node's "Include driver updates" and a manual "this time" search
+        # (the client policies stay absent when the agent sent none - it did not check them)
+        policy = {**(policy or {}),
+                  "setting": {"include_drivers": setting["include_drivers"], "source": setting["source"],
+                              "group": setting.get("group")},
+                  "drivers_this_time": scan.get("drivers_this_time") is True}
     await conn.execute("""
         INSERT INTO node_patch_scans (node_id, scanned_at, status, source, server, result_code, error,
-                                      duration_seconds, reboot_pending, update_count)
-        VALUES ($1::uuid, NOW(), $2, $3, $4, $5, $6, $7, $8, $9)
+                                      duration_seconds, reboot_pending, update_count, policy)
+        VALUES ($1::uuid, NOW(), $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb)
         ON CONFLICT (node_id) DO UPDATE SET scanned_at = NOW(), status = EXCLUDED.status,
             source = EXCLUDED.source, server = EXCLUDED.server, result_code = EXCLUDED.result_code,
             error = EXCLUDED.error, duration_seconds = EXCLUDED.duration_seconds,
-            reboot_pending = EXCLUDED.reboot_pending, update_count = EXCLUDED.update_count
+            reboot_pending = EXCLUDED.reboot_pending, update_count = EXCLUDED.update_count,
+            policy = EXCLUDED.policy
     """, node_uuid, scan["status"], scan.get("source"), scan.get("server"), scan.get("result_code"),
         (scan.get("error") or None) and str(scan["error"])[:2000], scan.get("duration_seconds"),
-        scan.get("reboot_pending") if isinstance(scan.get("reboot_pending"), bool) else None, update_count)
+        scan.get("reboot_pending") if isinstance(scan.get("reboot_pending"), bool) else None, update_count,
+        json.dumps(policy) if policy is not None else None)
 
 
 @router.get("/api/v1/patches/catalog", dependencies=[Depends(require_user_permission("packages:read"))])
@@ -337,6 +468,17 @@ async def import_patches(data: dict):
         async with get_pool().acquire() as conn:
             await record_scan(conn, node_id, scan, None)
         return {"imported": 0, "total": 0, "resolved": 0, "scan": "failed"}
+    # The node's "Include driver updates", resolved once per scan: off leaves drivers out of the list
+    # (with every agent), unless the agent searched with "Include drivers this time" on a manual search
+    setting = None
+    patches = [p for p in patches if isinstance(p, dict)]
+    if node_id and _is_uuid(str(node_id)):
+        async with get_pool().acquire() as conn:
+            setting = await update_settings.effective(conn, node_id)
+        if not setting["include_drivers"] and (scan or {}).get("drivers_this_time") is not True:
+            patches = [p for p in patches if patch_category(p) != "driver"]
+    patches = without_duplicates(patches)
+    replaced_by = superseded_by(patches)
     imported = 0
     reported_ids = []
     async with get_pool().acquire() as conn:
@@ -381,16 +523,21 @@ async def import_patches(data: dict):
         node_uuid = node_id
         source = (scan or {}).get("source") or "windows_update"
         await conn.execute("DELETE FROM node_available_updates WHERE node_id = $1::uuid", node_uuid)
-        for p in patches:
+        for p, newer in zip(patches, replaced_by):
+            driver = driver_info(p)
             await conn.execute("""
                 INSERT INTO node_available_updates (node_id, kb_id, title, severity, category, source,
-                                                    is_reboot_required, reboot_behavior, update_id)
-                VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9)
+                                                    is_reboot_required, reboot_behavior, update_id, superseded_by,
+                                                    driver_hardware_id, driver_model, driver_class, driver_provider,
+                                                    driver_ver_date)
+                VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
             """, node_uuid, p.get("kb_id"), p.get("title", ""),
                 patch_severity(p), patch_category(p), source,
-                reboot_behavior(p) == "always", reboot_behavior(p), update_id(p))
+                reboot_behavior(p) == "always", reboot_behavior(p), update_id(p), newer,
+                driver.get("hardware_id"), driver.get("model"), driver.get("class"), driver.get("provider"),
+                driver.get("ver_date"))
         if scan is not None:
-            await record_scan(conn, node_uuid, scan, len(patches))
+            await record_scan(conn, node_uuid, scan, len(patches), setting)
     return {"imported": imported, "total": len(patches), "resolved": resolved}
 
 
@@ -545,23 +692,89 @@ async def get_open_update_jobs(node_id: str):
 async def get_available_updates(node_id: str):
     """The updates the node's last successful update search found (node_id or UUID), newest first.
     `definition` marks Microsoft Defender signature updates, `approved` an update the patch catalog
-    approves (Operate -> Patches); `update_id` is Windows Update's ID (null from agents before 0.9.50)."""
+    approves (Operate -> Patches); `update_id` is Windows Update's ID (null from agents before 0.9.50).
+    `superseded_by` / `superseded_by_title`: a newer update of the same search replaces it (decided when
+    the scan was stored); `driver`: a driver's device facts. `drivers`: whether drivers are excluded for
+    the node - by its setting (`setting`: include_drivers, source node / group / fleet / default) or by a
+    client policy the last search applied - and whether the list came from an "Include drivers this time"
+    search. Three indexed lookups, none per row."""
     async with get_pool().acquire() as conn:
+        node = await find_node(conn, node_id)
+        if node is None:
+            return {"updates": [], "drivers": None}
         rows = await conn.fetch("""
             SELECT u.kb_id, u.title, u.severity, u.category, u.source, u.is_reboot_required, u.reboot_behavior,
-                   u.discovered_at, u.update_id,
+                   u.discovered_at, u.update_id, u.superseded_by, u.driver_hardware_id, u.driver_model,
+                   u.driver_class, u.driver_provider, u.driver_ver_date,
                    EXISTS (SELECT 1 FROM patch_catalog c WHERE c.kb_id = u.kb_id AND c.is_approved
                                                          AND NOT COALESCE(c.is_excluded, false)) AS approved
-            FROM node_available_updates u JOIN nodes n ON n.id = u.node_id
-            WHERE n.node_id = $1 OR n.id::text = $1
+            FROM node_available_updates u
+            WHERE u.node_id = $1
             ORDER BY u.discovered_at DESC NULLS LAST, u.kb_id
-        """, node_id)
+        """, node["id"])
+        setting = await update_settings.effective(conn, node["id"])
+        policy = decode_json(await conn.fetchval("SELECT policy FROM node_patch_scans WHERE node_id = $1", node["id"]))
+    titles = {r["kb_id"]: r["title"] for r in rows if r["kb_id"]}
+    policy = policy if isinstance(policy, dict) else {}
+    by_policy = bool(policy.get("drivers_excluded_by")) or policy.get("drivers_excluded") is True
     return {"updates": [{
-        **dict(r),
+        **{k: r.get(k) for k in ("kb_id", "title", "severity", "category", "source", "reboot_behavior", "update_id",
+                                 "approved", "superseded_by")},
         "is_reboot_required": bool(r["is_reboot_required"]),
         "discovered_at": r["discovered_at"].isoformat() if r["discovered_at"] else None,
         "definition": is_definition_update(r["kb_id"], r["title"]),
-    } for r in rows]}
+        "superseded_by_title": titles.get(r.get("superseded_by")) if r.get("superseded_by") else None,
+        "driver": {"hardware_id": r.get("driver_hardware_id"), "model": r.get("driver_model"), "class": r.get("driver_class"),
+                   "provider": r.get("driver_provider"),
+                   "ver_date": r["driver_ver_date"].isoformat() if r.get("driver_ver_date") else None}
+        if r["category"] == "driver" and (r.get("driver_hardware_id") or r.get("driver_model") or r.get("driver_class")) else None,
+    } for r in rows], "drivers": {
+        "setting": setting,
+        "excluded_by_policy": by_policy,
+        "excluded": not setting["include_drivers"] or by_policy,
+        "this_time": policy.get("drivers_this_time") is True,
+        "blocked": policy.get("blocked") is True,
+    }}
+
+
+# The node's open installations: their driver rows stay when drivers are cleared
+CLEAR_DRIVERS_SQL = """
+    DELETE FROM node_available_updates
+     WHERE node_id = $1 AND category = 'driver' AND NOT (COALESCE(kb_id, '') = ANY($2::text[]))
+"""
+
+
+@router.post("/api/v1/patches/available/{node_id}/clear-drivers")
+async def clear_driver_updates(node_id: str, user: CurrentUser = Depends(require_user_permission("packages:deploy"))):
+    """Remove the node's listed driver updates (e.g. from an "Include drivers this time" search) - the
+    ones an unfinished installation installs stay with their job. Their catalog entries that still wait
+    (detected, approved) become `not_required`; installed drivers stay in the history. Drivers excluded
+    by the node's setting or a client policy do not come back with the next search. Audited."""
+    async with get_pool().acquire() as conn:
+        node = await find_node(conn, node_id)
+        if node is None:
+            raise HTTPException(status_code=404, detail="Node not found")
+        open_jobs = await conn.fetch(OPEN_UPDATE_JOBS_SQL, [str(node["id"]), node["node_id"]],
+                                     OPEN_UPDATE_RUN_MAX_HOURS, OPEN_UPDATE_JOBS_LIMIT)
+        keep = []
+        for r in open_jobs:
+            if r["command_type"] == "patch_install":
+                keep += _update_job_items(decode_json(r["command_data"]))[1]
+        async with conn.transaction():
+            removed = await conn.fetch(CLEAR_DRIVERS_SQL + " RETURNING kb_id", node["id"], keep)
+            removed_kbs = [r["kb_id"] for r in removed if r["kb_id"]]
+            if removed_kbs:
+                await conn.execute(f"""
+                    UPDATE patch_catalog_nodes e SET status = 'not_required'
+                      FROM patch_catalog c
+                     WHERE c.id = e.patch_id AND c.kb_id = ANY($2::text[]) AND c.category = 'driver'
+                       AND e.{_node_entries(1)} AND e.status = ANY($3::text[])
+                """, str(node["id"]), removed_kbs, list(UNRESOLVED_STATES))
+            kept = await conn.fetchval(
+                "SELECT COUNT(*) FROM node_available_updates WHERE node_id = $1 AND category = 'driver'", node["id"])
+        await log_audit(conn, patch_withdraw.audit_user(user), "patch.drivers_cleared", "node", str(node["id"]),
+                        {"removed": len(removed), "kept": kept, "updates": removed_kbs[:50]})
+    return {"removed": len(removed), "kept": kept}
 
 
 @router.get("/api/v1/patches/install-outcomes/{node_id}", dependencies=[Depends(require_user_permission("packages:read"))])
@@ -604,6 +817,7 @@ async def get_patch_scan_status(node_id: str):
     data = dict(row)
     data["node_id"] = str(data["node_id"])
     data["scanned_at"] = data["scanned_at"].isoformat()
+    data["policy"] = decode_json(data.get("policy"))
     return {"data": data}
 
 
@@ -1124,6 +1338,91 @@ async def submit_patch_results(data: dict):
                     if remaining == 0:
                         await conn.execute("UPDATE patch_deployments SET status='completed', completed_at=NOW() WHERE id=$1", pdr["deployment_id"])
         return {"status": "ok"}
+
+
+# ---------------------------------------------------------------------------
+# Update settings: "Include driver updates" for the fleet, a group, a node (update_settings)
+# ---------------------------------------------------------------------------
+
+async def _set_update_setting(target_type: str, target_id, data, user: CurrentUser, audit_type: str, audit_id: str):
+    try:
+        value = update_settings.parse_value(data)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from None
+    async with get_pool().acquire() as conn, conn.transaction():
+        before = await update_settings.get_value(conn, target_type, target_id)
+        await update_settings.set_value(conn, target_type, target_id, value, user.username)
+        if before != value:
+            await log_audit(conn, patch_withdraw.audit_user(user), "update_settings.changed", audit_type, audit_id,
+                            {"include_drivers": value, "before": before})
+    return {"include_drivers": value}
+
+
+@router.get("/api/v1/patches/update-settings", dependencies=[Depends(require_user_permission("packages:read"))])
+async def get_fleet_update_settings():
+    """The fleet default of "Include driver updates" (null: not set - drivers are included)"""
+    async with get_pool().acquire() as conn:
+        value = await update_settings.get_value(conn, "all", None)
+    return {"include_drivers": value, "default": update_settings.DEFAULT_INCLUDE_DRIVERS}
+
+
+@router.put("/api/v1/patches/update-settings")
+async def put_fleet_update_settings(data: dict = Body(...), user: CurrentUser = Depends(require_user_permission("packages:write"))):
+    """Set the fleet default: `{"include_drivers": true | false | null}` (null: back to the built-in default). Audited."""
+    return await _set_update_setting("all", None, data, user, "fleet", "update_settings")
+
+
+@router.get("/api/v1/patches/update-settings/groups/{group_id}", dependencies=[Depends(require_user_permission("packages:read"))])
+async def get_group_update_settings(group_id: str):
+    """A group's own value (null: inherits) and the fleet default"""
+    if not update_settings.is_uuid(group_id):
+        raise HTTPException(status_code=400, detail="group_id: a group ID")
+    async with get_pool().acquire() as conn:
+        if not await conn.fetchval("SELECT 1 FROM groups WHERE id = $1::uuid", group_id):
+            raise HTTPException(status_code=404, detail="Group not found")
+        value = await update_settings.get_value(conn, "group", group_id)
+        fleet = await update_settings.get_value(conn, "all", None)
+    return {"include_drivers": value, "fleet": fleet if fleet is not None else update_settings.DEFAULT_INCLUDE_DRIVERS}
+
+
+@router.put("/api/v1/patches/update-settings/groups/{group_id}")
+async def put_group_update_settings(group_id: str, data: dict = Body(...),
+                                    user: CurrentUser = Depends(require_user_permission("packages:write"))):
+    """Set (true / false) or clear (null) a group's value; it applies to the group's nodes and its sub-groups'
+    nodes. "Off" wins when a node's groups disagree. Audited."""
+    if not update_settings.is_uuid(group_id):
+        raise HTTPException(status_code=400, detail="group_id: a group ID")
+    async with get_pool().acquire() as conn:
+        if not await conn.fetchval("SELECT 1 FROM groups WHERE id = $1::uuid", group_id):
+            raise HTTPException(status_code=404, detail="Group not found")
+    return await _set_update_setting("group", group_id, data, user, "group", group_id)
+
+
+@router.get("/api/v1/patches/update-settings/nodes/{node_id}", dependencies=[Depends(require_user_permission("packages:read"))])
+async def get_node_update_settings(node_id: str):
+    """The node's own value (null: inherits) and the effective one with where it comes from (`source`
+    node / group / fleet / default, the deciding `group`)"""
+    async with get_pool().acquire() as conn:
+        node = await find_node(conn, node_id)
+        if node is None:
+            raise HTTPException(status_code=404, detail="Node not found")
+        value = await update_settings.get_value(conn, "node", str(node["id"]))
+        effective = await update_settings.effective(conn, node["id"])
+    return {"include_drivers": value, "effective": effective}
+
+
+@router.put("/api/v1/patches/update-settings/nodes/{node_id}")
+async def put_node_update_settings(node_id: str, data: dict = Body(...),
+                                   user: CurrentUser = Depends(require_user_permission("packages:write"))):
+    """Set (true / false) or clear (null: inherit) the node's own value. Audited."""
+    async with get_pool().acquire() as conn:
+        node = await find_node(conn, node_id)
+        if node is None:
+            raise HTTPException(status_code=404, detail="Node not found")
+    result = await _set_update_setting("node", str(node["id"]), data, user, "node", str(node["id"]))
+    async with get_pool().acquire() as conn:
+        result["effective"] = await update_settings.effective(conn, node["id"])
+    return result
 
 
 # ---------------------------------------------------------------------------
@@ -1775,6 +2074,8 @@ async def fleet_install(data: dict, request: Request):
     async with get_pool().acquire() as conn, conn.transaction():
         await conn.execute("SELECT pg_advisory_xact_lock(hashtext('octofleet:fleet-updates'))")
         rows = {r["id"]: r for r in await _fleet_rows(conn, _valid_uuids(_node_ids(data)))}
+        # "Include driver updates" of all these nodes in one statement: never drivers where it is off
+        settings = await update_settings.effective_many(conn, list(rows))
         for node_uuid in _node_ids(data):
             row = rows.get(node_uuid)
             if row is None:
@@ -1806,9 +2107,13 @@ async def fleet_install(data: dict, request: Request):
                     conn, node_uuid, "Install approved updates", "patch_install", payload, username)})
                 continue
             available = await conn.fetch("""
-                SELECT u.kb_id, u.title, u.update_id FROM node_available_updates u
+                SELECT u.kb_id, u.title, u.update_id, u.category, u.superseded_by FROM node_available_updates u
                  WHERE u.node_id = $1::uuid AND u.kb_id IS NOT NULL""", node_uuid)
-            wanted = [r for r in available if include_definitions or not is_definition_update(r["kb_id"], r["title"])]
+            drivers = (settings.get(node_uuid) or {}).get("include_drivers", update_settings.DEFAULT_INCLUDE_DRIVERS)
+            # never automatically: a superseded update (the newer one is installed), a driver where the
+            # node's setting excludes them
+            wanted = [r for r in available if (include_definitions or not is_definition_update(r["kb_id"], r["title"]))
+                      and not r["superseded_by"] and (drivers or r["category"] != "driver")]
             # the shared approval check (patch_approval): only approved KBs go into the payload
             unapproved = set(await patch_approval.unapproved_kbs(conn, list(dict.fromkeys(r["kb_id"] for r in wanted))))
             kb_ids = list(dict.fromkeys(r["kb_id"] for r in wanted if r["kb_id"] not in unapproved))

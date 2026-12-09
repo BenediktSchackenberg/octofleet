@@ -42,8 +42,12 @@ jobs:
         run: bash tests/linux-agent/jobs.test.sh
       - name: Test the job time limit (run, script, service_reconcile installs) and skipping cancelled runs
         run: bash tests/linux-agent/job-limits.test.sh
+      - name: Test service_reconcile (installs through the package unit, installed check, package names, config errors, status JSON, health check)
+        run: bash tests/linux-agent/service-reconcile.test.sh
       - name: Test the patch jobs (patch_scan, patch_install with apt, dnf, pacman)
         run: bash tests/linux-agent/patch-jobs.test.sh
+      - name: Test the package jobs (install, update and remove repository packages with apt, dnf, yum, pacman; removal safety)
+        run: bash tests/linux-agent/package-jobs.test.sh
       - name: Test the retry of a failed inventory push
         run: bash tests/linux-agent/push-retry.test.sh
       - name: Test the terminal and screen poll pacing (idle request rate, session start delay)
@@ -87,3 +91,7 @@ jobs:
         run: bash tests/linux-agent/long-poll.test.sh
       - name: Test the network section (link speed per interface, DNS servers behind systemd-resolved)
         run: bash tests/linux-agent/network.test.sh
+      - name: Test the installer and agent output (ASCII unless UTF-8, quiet package installs)
+        run: bash tests/linux-agent/installer-output.test.sh
+      - name: Test the first inventory push before the live data (server does not know the node)
+        run: bash tests/linux-agent/live-before-inventory.test.sh

@@ -75,6 +75,8 @@ import logging_config
 import monitoring_defaults
 import msrc
 import node_ref
+import package_jobs
+from remote_capabilities import is_linux_agent
 import node_reboot
 import node_removal
 import password_policy
@@ -82,6 +84,7 @@ import pending_registration
 import query_schema
 import remediation
 import retention
+import update_settings
 import vulnerability
 import vulnerability_cache
 from agent_monitor import monitor as agent_monitor
@@ -198,6 +201,7 @@ async def lifespan(app: FastAPI):
     from app.db import group_tree, group_usage
     await group_usage.ensure_schema(db_pool)
     await group_tree.ensure_schema(db_pool)  # before the Linux rules: their triggers call it
+    await update_settings.ensure_schema(db_pool)  # "Include driver updates" (uses node_group_ids)
     async with db_pool.acquire() as conn:
         # the live view's process details (command line, hosted services): nullable, no rewrite
         await conn.execute("ALTER TABLE node_processes ADD COLUMN IF NOT EXISTS command_line text")
@@ -648,6 +652,15 @@ async def get_install_script():
     return FileResponse(INSTALL_SCRIPT_PATH, media_type="text/plain; charset=utf-8")
 
 
+# A run the node's agent cannot do fails on the server, with the reason as its error and in the job log
+PACKAGE_JOB_REFUSED_SQL = """
+    WITH failed AS (
+        UPDATE job_instances SET status = 'failed', completed_at = NOW(), updated_at = NOW(), error_message = $2
+        WHERE id = $1 AND status = 'pending'
+        RETURNING id)
+    INSERT INTO job_logs (instance_id, level, message) SELECT id, 'error', $2 FROM failed"""
+
+
 @app.get("/api/v1/jobs/pending/{node_id}", dependencies=[Depends(require_permission("jobs:poll"))])
 async def get_pending_jobs(node_id: str, db: asyncpg.Pool = Depends(get_db)):
     """Agent endpoint: Get pending jobs for a specific node.
@@ -664,12 +677,16 @@ async def get_pending_jobs(node_id: str, db: asyncpg.Pool = Depends(get_db)):
     async with db.acquire() as conn:
         # Resolve hostname to UUID if needed
         resolved_id = lookup_id
+        # the OS in the same lookup: package jobs go only to the agent that can run them
         node_row = await conn.fetchrow(
-            "SELECT id FROM nodes WHERE UPPER(hostname) = UPPER($1) OR UPPER(node_id) = UPPER($1) OR id::text = $1",
+            "SELECT id, os_name, agent_version FROM nodes"
+            " WHERE UPPER(hostname) = UPPER($1) OR UPPER(node_id) = UPPER($1) OR id::text = $1",
             lookup_id
         )
+        linux_node = False
         if node_row:
             resolved_id = str(node_row["id"])
+            linux_node = is_linux_agent(node_row["os_name"], node_row["agent_version"])
         # Queued instances past their timeout go back to pending in job_upkeep (a background task), not on
         # every poll: that was one UPDATE over all nodes' queued instances per agent request.
 
@@ -688,12 +705,6 @@ async def get_pending_jobs(node_id: str, db: asyncpg.Pool = Depends(get_db)):
         
         jobs = []
         for row in rows:
-            # Mark as queued
-            await conn.execute("""
-                UPDATE job_instances SET status = 'queued', updated_at = NOW()
-                WHERE id = $1
-            """, row["id"])
-            
             command_data = row["command_data"]
             if isinstance(command_data, str):
                 try:
@@ -703,9 +714,25 @@ async def get_pending_jobs(node_id: str, db: asyncpg.Pool = Depends(get_db)):
             
             command_type = row["command_type"] or "run"
             command_payload = command_data
+
+            # A package job this node's agent cannot run (a software library installer on Linux, a
+            # repository job on Windows) is not sent: the run fails here, with the reason
+            refusal = package_jobs.handout_refusal(command_type, command_data, linux_node)
+            if refusal:
+                await conn.execute(PACKAGE_JOB_REFUSED_SQL, row["id"], refusal)
+                jobs_log.info("Job instance %s (job %s, %s) not sent to %s: %s", row["id"], row["job_id"],
+                              command_type, node_id, refusal)
+                continue
+
+            # Mark as queued
+            await conn.execute("""
+                UPDATE job_instances SET status = 'queued', updated_at = NOW()
+                WHERE id = $1
+            """, row["id"])
             
-            # Convert install_package to a run command with PowerShell script
-            if command_type == "install_package":
+            # A software library install on Windows: a run command with a PowerShell script
+            # (repository package jobs go to the Linux agent unchanged)
+            if command_type == "install_package" and not package_jobs.is_repository(command_data):
                 package_id = command_data.get("packageId")
                 version_id = command_data.get("versionId")
                 
@@ -793,6 +820,9 @@ try {{
                         }
                     else:
                         command_payload = {"kb_ids": kb_ids, "reboot_policy": "no_reboot"}
+                # per node: no drivers where its "Include driver updates" is off, nothing superseded
+                if isinstance(command_payload, dict) and _is_uuid(resolved_id):
+                    command_payload = await update_settings.node_install_payload(conn, resolved_id, command_payload)
 
             jobs.append({
                 # camelCase (new agents)

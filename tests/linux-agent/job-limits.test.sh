@@ -14,7 +14,8 @@ command -v jq >/dev/null 2>&1 || { echo "jq is required"; exit 2; }
 load() {
     eval "$(awk -v fn="$1" '$0 ~ "^" fn "\\(\\) \\{" { f = 1 } f { print } f && /^}$/ { exit }' "$AGENT")"
 }
-for fn in job_time_limit limit_note install_package reconcile_service; do load "$fn"; done
+for fn in job_time_limit limit_note valid_package_name installed_packages install_package package_manager \
+    run_package_command reconcile_fail reconcile_service; do load "$fn"; done
 # execute_job has a JSON here-document with a "}" at the start of a line: it ends at the first "}" after "EOF"
 eval "$(awk '/^execute_job\(\) \{/ { f = 1 } f { print } f && /^EOF$/ { e = 1 } e && /^}$/ { exit }' "$AGENT")"
 declare -F execute_job >/dev/null || { echo "execute_job not found in $AGENT"; exit 2; }
@@ -48,10 +49,10 @@ cat > "$BIN/apt-get" <<'EOF'
 #!/bin/bash
 sleep 5; echo "Setting up $*"
 EOF
-printf '#!/bin/bash\nexit 1\n' > "$BIN/dpkg"
+printf '#!/bin/bash\nexit 1\n' > "$BIN/dpkg-query"  # nothing is installed
 chmod +x "$BIN"/*
 export WORK PATH="$BIN:$PATH"
-detect_distro() { echo debian; }
+unset INVOCATION_ID  # not under systemd: run_package_command calls the package manager directly
 report_service_status() { echo "status $*" >> "$WORK/service-status"; }
 render_template() { echo "$1"; }
 check_service_health() { echo healthy; }

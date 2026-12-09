@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Download, Loader2, Search } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -100,7 +101,7 @@ function tail(text?: string, lines = 4): string | undefined {
  */
 export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageManager, selected, allIds = [], rebootBehavior = {},
   rebootPending = false, approvedIds, canApprove = false, updateIds = {}, titles = {}, staleSearch = false, definitionCount = 0,
-  openJobs, onJobCreated, onChanged }: {
+  driverIds = [], driversExcluded = false, searchBlocked = false, openJobs, onJobCreated, onChanged }: {
   os: Os;
   nodeUuid: string | undefined;
   /** The node's name: the result popup names it (it can outlive this page) */
@@ -127,6 +128,14 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
   staleSearch?: boolean;
   /** Windows: Defender signature updates on the list, not part of "all" */
   definitionCount?: number;
+  /** Windows: the KB keys of the listed drivers */
+  driverIds?: string[];
+  /** Windows: drivers are excluded for the node (its setting or a client policy): the search offers "Include
+   *  drivers this time", and installing a selected driver asks for it (`include_drivers`) */
+  driversExcluded?: boolean;
+  /** Windows: the last search was blocked by policy (no WSUS, access to Windows Update turned off) - a
+   *  search with drivers cannot override that */
+  searchBlocked?: boolean;
   /** The node's unfinished update searches and installations (useOpenUpdateJobs): the buttons show them
    *  whoever started them; undefined while unknown */
   openJobs?: OpenUpdateJob[];
@@ -138,6 +147,8 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
   // The job this page started and waits for; the server's open jobs (openJobs) say the same after a
   // reload, in another tab or for another user
   const [running, setRunning] = useState<"scan" | "install" | null>(null);
+  // "Include drivers this time": this one search lists drivers although the setting or a policy excludes them
+  const [withDrivers, setWithDrivers] = useState(false);
   const openInstall = openJobs?.find((j) => j.command_type === "patch_install");
   const openScan = openJobs?.find((j) => j.command_type === "patch_scan");
   const busy = running ?? (openInstall ? "install" : openScan ? "scan" : null);
@@ -172,8 +183,11 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
     const by = (b: RebootBehavior) => ids.filter((id) => (rebootBehavior[id] ?? "unknown") === b);
     const always = by("always"), can = by("can"), unknown = by("unknown");
     const kind = always.length ? "needed" : can.length ? "maybe" : unknown.length ? "unknown" : "none";
-    const list = (kind === "needed" ? always : kind === "maybe" ? can : []).map((id) => updateName(id, titles)).join(", ");
-    return { kind, list, offer: rebootPending || kind !== "none" };
+    const named = kind === "needed" ? always : kind === "maybe" ? can : [];
+    const list = named.map((id) => updateName(id, titles)).join(", ");
+    // One update: "This update needs a reboot", not "These updates"
+    const one = kind === "none" ? ids.length === 1 : named.length === 1;
+    return { kind, list, one, offer: rebootPending || kind !== "none" };
   }
 
   function installData(items: string[], timeout: number, approve = false): Record<string, unknown> {
@@ -183,6 +197,9 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
       kb_ids: kbs,
       update_ids: Object.fromEntries(kbs.filter((kb) => updateIds[kb]).map((kb) => [kb, updateIds[kb]])),
       ...(staleSearch ? { search_first: true } : {}),
+      // a driver chosen from an "Include drivers this time" search: installed by its exact update ID although
+      // drivers are excluded (one node, by hand)
+      ...(driversExcluded && kbs.some((kb) => driverIds.includes(kb)) ? { include_drivers: true } : {}),
     };
     return { ...target, ...reboot.payload(rebootOutlook(items).offer), timeout, ...(approve ? { approveForNode: true } : {}) };
   }
@@ -222,7 +239,7 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
     if (total === 0) notify("info", t("nodes.updates.installNonePending"), jobId, description);
     else if (installed === 0) notify("warning", t("nodes.updates.installNothing", { total }), jobId, description);
     else if (installed < total) notify("warning", t("nodes.updates.installPartial", { installed, total }), jobId, description);
-    else notify("success", t("nodes.updates.installDoneCount", { installed }), jobId, description);
+    else notify("success", t(installed === 1 ? "nodes.updates.installDoneCountOne" : "nodes.updates.installDoneCount", { installed }), jobId, description);
   }
 
   async function run(kind: "scan" | "install", items: string[] = [], approve = false) {
@@ -233,13 +250,16 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
     let result: NodeJobResult;
     try {
       result = await runNodeJob(nodeUuid, {
-        name: kind === "scan" ? "Search for updates"
+        name: kind === "scan" ? (os === "windows" && withDrivers ? "Search for updates (with drivers)" : "Search for updates")
           : items.length ? `Install updates: ${items.map((kb) => updateName(kb, titles)).join(", ")}`.slice(0, 200) : "Install updates",
         commandType: kind === "scan" ? "patch_scan" : "patch_install",
-        commandData: kind === "scan" ? { timeout: limits.timeoutSeconds } : installData(items, limits.timeoutSeconds, approve),
+        commandData: kind === "scan"
+          ? { timeout: limits.timeoutSeconds, ...(os === "windows" && withDrivers && driversExcluded ? { include_drivers: true } : {}) }
+          : installData(items, limits.timeoutSeconds, approve),
       }, limits.waitMs, onJobCreated);
     } finally {
       setRunning(null);
+      if (kind === "scan") setWithDrivers(false);
       setApprovedNow(null);
       setApprovalKey((k) => k + 1);
       ownRunEnded.current = true;
@@ -306,6 +326,14 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
           </Link>
         </span>
       )}
+      {os === "windows" && driversExcluded && (
+        <label className="flex items-center gap-1.5 text-xs text-muted-foreground" data-testid="search-with-drivers"
+          title={t(searchBlocked ? "nodes.updates.drivers.thisTimeBlocked" : "nodes.updates.drivers.thisTimeHint")}>
+          <Checkbox checked={withDrivers} disabled={busy !== null || searchBlocked}
+            onCheckedChange={(checked) => setWithDrivers(checked === true)} aria-label={t("nodes.updates.drivers.includeThisTime")} />
+          {t("nodes.updates.drivers.includeThisTime")}
+        </label>
+      )}
       <Button variant="outline" size="sm" disabled={!nodeUuid || busy !== null}
         title={t(os === "windows" ? "nodes.updates.searchHintWindows" : "nodes.updates.searchHint")} onClick={() => run("scan")}>
         {busy === "scan" ? <><Loader2 className="animate-spin" aria-hidden="true" />
@@ -327,28 +355,30 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              {confirming?.length ? t("nodes.updates.installSelectedConfirmTitle") : t("nodes.updates.installConfirmTitle")}
+              {confirming?.length
+                ? t(count === 1 ? "nodes.updates.installSelectedConfirmTitleOne" : "nodes.updates.installSelectedConfirmTitle")
+                : t(count === 1 ? "nodes.updates.installConfirmTitleOne" : "nodes.updates.installConfirmTitle")}
             </DialogTitle>
             <DialogDescription>
               {os === "windows"
-                ? t("nodes.updates.installConfirmTextWindows", { count, updates: (confirming?.length ? confirming : allIds).map((kb) => updateName(kb, titles)).join(", ") })
+                ? t(count === 1 ? "nodes.updates.installConfirmTextWindowsOne" : "nodes.updates.installConfirmTextWindows", { count, updates: (confirming?.length ? confirming : allIds).map((kb) => updateName(kb, titles)).join(", ") })
                 : confirming?.length
-                  ? t("nodes.updates.installSelectedConfirmText", { manager, packages: confirming.join(", ") })
-                  : t("nodes.updates.installConfirmText", { count: updateCount, manager })}
+                  ? t(confirming.length === 1 ? "nodes.updates.installSelectedConfirmTextOne" : "nodes.updates.installSelectedConfirmText", { manager, packages: confirming.join(", ") })
+                  : t(updateCount === 1 ? "nodes.updates.installConfirmTextOne" : "nodes.updates.installConfirmText", { count: updateCount, manager })}
             </DialogDescription>
           </DialogHeader>
           {/* Whether a reboot is needed - stated in any case; the choice only when it can be */}
           <div className="space-y-1 text-sm">
             {rebootPending && <p className="text-amber-500">{t("nodes.updates.rebootOutlook.pending")}</p>}
             <p className={outlook.kind === "none" ? "text-muted-foreground" : "text-amber-500"}>
-              {t(`nodes.updates.rebootOutlook.${outlook.kind}`, { items: outlook.list })}
+              {t(`nodes.updates.rebootOutlook.${outlook.kind}${outlook.one && outlook.kind !== "unknown" ? "One" : ""}`, { items: outlook.list })}
               {os === "linux" && outlook.kind !== "unknown" && ` ${t("nodes.updates.rebootOutlook.estimated")}`}
             </p>
           </div>
           {os === "windows" && (staleSearch || (!confirming?.length && definitionCount > 0)) && (
             <div className="space-y-1 text-sm text-muted-foreground">
               {staleSearch && <p className="text-amber-500">{t("nodes.updates.searchFirstNote")}</p>}
-              {!confirming?.length && definitionCount > 0 && <p>{t("nodes.updates.definitionsLeftOut", { count: definitionCount })}</p>}
+              {!confirming?.length && definitionCount > 0 && <p>{t(definitionCount === 1 ? "nodes.updates.definitionsLeftOutOne" : "nodes.updates.definitionsLeftOut", { count: definitionCount })}</p>}
             </div>
           )}
           <RebootChoice choice={reboot} offer={outlook.offer} windows={os === "windows"} />
@@ -361,7 +391,7 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
               </p>
               <p className="text-muted-foreground">
                 {canApprove ? t("nodes.updates.approval.approveNote")
-                  : approval.approvedItems.length ? t("nodes.updates.approval.onlyApproved", { count: approval.approvedItems.length })
+                  : approval.approvedItems.length ? t(approval.approvedItems.length === 1 ? "nodes.updates.approval.onlyApprovedOne" : "nodes.updates.approval.onlyApproved", { count: approval.approvedItems.length })
                   : t("nodes.updates.approval.noneApproved")}{" "}
                 {!canApprove && (
                   <Link href={approvePage} className="text-primary hover:underline">

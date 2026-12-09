@@ -47,7 +47,10 @@ public class PatchScanner : BackgroundService
     /// <summary>
     /// Run a single scan + report cycle on demand (called from JobPoller for patch_scan jobs).
     /// </summary>
-    public async Task RunOnDemandScanAsync(CancellationToken ct)
+    /// <param name="includeDrivers">"Include drivers this time": this one search lists drivers although a
+    /// driver policy or the server's setting excludes them (UpdateSearchPolicy; never past a blocked online
+    /// access)</param>
+    public async Task RunOnDemandScanAsync(CancellationToken ct, bool includeDrivers = false)
     {
         var config = ServiceConfig.Load();
         var baseUrl = config.InventoryApiUrl?.TrimEnd('/');
@@ -56,8 +59,8 @@ public class PatchScanner : BackgroundService
         if (string.IsNullOrEmpty(baseUrl))
             throw new InvalidOperationException("InventoryApiUrl not configured");
 
-        _logger.LogInformation("On-demand patch scan starting for {NodeId}...", nodeId);
-        var outcome = await ScanWithTimeLimitAsync(ct);
+        _logger.LogInformation("On-demand patch scan starting for {NodeId}{Drivers}...", nodeId, includeDrivers ? " (drivers included this time)" : "");
+        var outcome = await ScanWithTimeLimitAsync(ct, includeDrivers);
         await ReportScanResultsAsync(baseUrl, nodeId, outcome, ct, Array.Empty<TimeSpan>());
 
         // A failed search must fail the patch_scan job, not report "completed"
@@ -126,10 +129,10 @@ public class PatchScanner : BackgroundService
     /// Runs the search with <see cref="SearchTimeout"/>. A search that hangs is reported as failed;
     /// the COM call itself cannot be cancelled and ends in the background.
     /// </summary>
-    private async Task<ScanOutcome> ScanWithTimeLimitAsync(CancellationToken ct)
+    private async Task<ScanOutcome> ScanWithTimeLimitAsync(CancellationToken ct, bool includeDrivers = false)
     {
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-        var scan = ScanForUpdatesAsync(ct);
+        var scan = ScanForUpdatesAsync(ct, includeDrivers);
         ScanOutcome outcome;
         if (await Task.WhenAny(scan, Task.Delay(SearchTimeout, ct)) != scan)
         {
@@ -140,6 +143,7 @@ public class PatchScanner : BackgroundService
                 Error = $"Windows Update search did not finish within {SearchTimeout.TotalMinutes:0} min",
             };
             (outcome.Source, outcome.Server) = ReadUpdateSource();
+            try { outcome.Plan = CurrentPlan(includeDrivers); } catch { /* the error says enough */ }
         }
         else
         {
@@ -152,23 +156,36 @@ public class PatchScanner : BackgroundService
         else
             _logger.LogInformation("Windows Update search {Status} via {Source}: {Count} pending updates in {Seconds} s",
                 outcome.Status, outcome.Server ?? outcome.Source, outcome.Patches.Count, outcome.DurationSeconds);
+        // which client policies the search applied, as read: the page shows only the result
+        if (outcome.Plan?.Values is { } values)
+            _logger.LogInformation("Update search policies: {Values} -> drivers {Drivers}", values.Describe(),
+                outcome.Plan.DriversExcluded ? "excluded by " + string.Join(", ", outcome.Plan.DriversExcludedBy.Select(e => e.Policy))
+                : outcome.Plan.DriversIncludedThisTime ? "included this time" : "included");
         return outcome;
     }
 
     /// <summary>
-    /// Where Windows Update gets its updates: WSUS when the policy says so (UseWUServer = 1 and
-    /// WUServer set), otherwise Windows Update / Microsoft Update.
+    /// What the agent's searches may look for and where, from the client's policies (UpdateSearchPolicy):
+    /// WSUS when the policy says so (UseWUServer = 1 and WUServer set), otherwise Windows Update /
+    /// Microsoft Update; drivers left out when a policy excludes them; no online search when
+    /// "Turn off access to all Windows Update features" is on. Used by the scan and the installation.
     /// </summary>
+    internal static UpdateSearchPlan CurrentPlan(bool includeDriversThisTime = false)
+    {
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) return UpdateSearchPolicy.Decide(new UpdateSearchPolicyValues(), includeDriversThisTime);
+        return UpdateSearchPolicy.Decide(UpdateSearchPolicyValues.Read((key, name) =>
+        {
+            using var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(key);
+            return k?.GetValue(name);
+        }), includeDriversThisTime);
+    }
+
     private static (string Source, string? Server) ReadUpdateSource()
     {
         try
         {
-            if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) return ("windows_update", null);
-            using var wu = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate");
-            using var au = wu?.OpenSubKey("AU");
-            var server = wu?.GetValue("WUServer") as string;
-            var useServer = au?.GetValue("UseWUServer") is int value && value == 1;
-            return useServer && !string.IsNullOrWhiteSpace(server) ? ("wsus", server) : ("windows_update", null);
+            var plan = CurrentPlan();
+            return (plan.Source, plan.Server);
         }
         catch
         {
@@ -182,18 +199,33 @@ public class PatchScanner : BackgroundService
     /// A search that fails is reported as failed - before, it came back as an empty list, which the
     /// server took for "no pending updates" and cleared the node's update list.
     /// </summary>
-    private async Task<ScanOutcome> ScanForUpdatesAsync(CancellationToken ct)
+    private async Task<ScanOutcome> ScanForUpdatesAsync(CancellationToken ct, bool includeDrivers = false)
     {
         // COM calls must run on a separate thread
         return await Task.Run(() =>
         {
             var outcome = new ScanOutcome();
-            (outcome.Source, outcome.Server) = ReadUpdateSource();
             var patches = outcome.Patches;
 
             if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
             {
                 outcome.Error = "PatchScanner only works on Windows";
+                return outcome;
+            }
+
+            UpdateSearchPlan plan;
+            try { plan = CurrentPlan(includeDrivers); }
+            catch (Exception ex)
+            {
+                outcome.Error = $"Update policies not readable: {ex.Message}";
+                return outcome;
+            }
+            outcome.Plan = plan;
+            (outcome.Source, outcome.Server) = (plan.Source, plan.Server);
+            if (plan.Blocked)
+            {
+                // never a search against Microsoft Update on a node whose policy turns access to it off
+                outcome.Error = UpdateSearchPlan.BlockedError;
                 return outcome;
             }
 
@@ -215,10 +247,11 @@ public class PatchScanner : BackgroundService
                 }
 
                 dynamic searcher = session.CreateUpdateSearcher();
+                searcher.ServerSelection = plan.ServerSelection;
 
-                // Search for updates that are not installed and not hidden
-                _logger.LogDebug("Searching for pending updates...");
-                dynamic searchResult = searcher.Search("IsInstalled=0 AND IsHidden=0");
+                // Updates that are not installed and not hidden - without drivers when a policy excludes them
+                _logger.LogDebug("Searching for pending updates ({Criteria}, server selection {Selection})...", plan.Criteria, plan.ServerSelection);
+                dynamic searchResult = searcher.Search(plan.Criteria);
 
                 // OperationResultCode: 2 = succeeded, 3 = succeeded with errors, 4 = failed, 5 = aborted
                 outcome.ResultCode = (int)searchResult.ResultCode;
@@ -299,6 +332,16 @@ public class PatchScanner : BackgroundService
                     server = outcome.Server,
                     duration_seconds = outcome.DurationSeconds,
                     reboot_pending = RebootPending(),
+                    policy = outcome.Plan == null ? null : new
+                    {
+                        drivers_excluded = outcome.Plan.DriversExcluded,
+                        drivers_excluded_by = outcome.Plan.DriversExcludedBy.Select(e => new { policy = e.Policy, origin = e.Origin }).ToArray(),
+                        online_blocked = outcome.Plan.OnlineBlocked,
+                        blocked = outcome.Plan.Blocked,
+                    },
+                    // a manual "Include drivers this time" search: the server keeps its drivers although
+                    // the node's setting excludes them
+                    drivers_this_time = outcome.Plan?.DriversIncludedThisTime == true ? true : (bool?)null,
                 },
                 patches = patches.Select(p => new
                 {
@@ -310,7 +353,16 @@ public class PatchScanner : BackgroundService
                     download_size_bytes = p.DownloadSizeBytes,
                     is_mandatory = p.IsMandatory,
                     update_id = p.UpdateId,
-                    reboot_behavior = p.RebootBehavior
+                    reboot_behavior = p.RebootBehavior,
+                    superseded_ids = p.SupersededIds.Count > 0 ? p.SupersededIds : null,
+                    driver = p.Driver == null ? null : new
+                    {
+                        hardware_id = p.Driver.HardwareId,
+                        model = p.Driver.Model,
+                        @class = p.Driver.Class,
+                        provider = p.Driver.Provider,
+                        ver_date = p.Driver.VerDate,
+                    },
                 }).ToArray()
             };
 
@@ -349,6 +401,8 @@ public class PatchScanner : BackgroundService
         /// <summary>WSUS server URL (WUServer policy)</summary>
         public string? Server { get; set; }
         public double DurationSeconds { get; set; }
+        /// <summary>The policies the search applied (null when they could not be read)</summary>
+        public UpdateSearchPlan? Plan { get; set; }
         public List<PendingPatch> Patches { get; } = new();
     }
 

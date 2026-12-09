@@ -21,18 +21,18 @@ test('Windows Updates tab: available updates and the pending highlight without D
   await page.reload({ waitUntil: 'domcontentloaded' });
   const panel = page.getByRole('tabpanel').first();
   // the heading counts like the status line and the tab: the Defender update apart
-  await expect(panel.getByText('Available updates (0 + 1 Defender signatures)')).toBeVisible();
+  await expect(panel.getByText('Available updates (0 + 1 Defender signature)')).toBeVisible();
   await expect(panel.getByText('Defender signatures', { exact: true })).toBeVisible();
   const tab = page.getByRole('tab', { name: /Updates/ });
   await expect(tab).not.toHaveClass(/text-amber-500/);
   // The status line counts like the tab: none pending, the Defender update separately
   await expect(panel.getByText('Pending updates: 0')).toBeVisible();
-  await expect(panel.getByText('+ 1 Defender signatures', { exact: true })).toBeVisible();
+  await expect(panel.getByText('+ 1 Defender signature', { exact: true })).toBeVisible();
 
   // A cumulative update as well: the tab turns amber, counting only that one
   expect((await report([defender, { kb_id: 'KB5130001', title: '2026-11 Cumulative Update for Microsoft server operating system', severity: 'critical', category: 'security', reboot_behavior: 'always' }])).ok()).toBeTruthy();
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await expect(panel.getByText('Available updates (1 + 1 Defender signatures)')).toBeVisible();
+  await expect(panel.getByText('Available updates (1 + 1 Defender signature)')).toBeVisible();
   await expect(tab).toHaveClass(/text-amber-500/);
   await expect(tab).toHaveAttribute('title', 'Pending updates: 1');
   await expect(panel.getByText('Pending updates: 1')).toBeVisible();
@@ -45,9 +45,9 @@ test('Windows Updates tab: available updates and the pending highlight without D
   await panel.getByRole('checkbox', { name: 'Select KB5130001' }).check();
   await panel.getByRole('button', { name: /Install selected \(1\)/ }).click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText('KB5130001');
+  await expect(dialog).toContainText('The agent installs 1 update with Windows Update: KB5130001.');
   // the dialog says whether a reboot is needed (Windows reports it per update)
-  await expect(dialog).toContainText('These updates need a reboot: KB5130001.');
+  await expect(dialog).toContainText('This update needs a reboot: KB5130001.');
   await expect(dialog.getByLabel(/^Don't reboot/)).toBeChecked();
   await expect(dialog).toContainText('Windows may still restart by itself');
   await dialog.getByLabel('Reboot at').check();
@@ -61,7 +61,7 @@ test('Windows Updates tab: available updates and the pending highlight without D
   await panel.getByRole('checkbox', { name: 'Select KB5130001' }).uncheck();
   await panel.getByRole('checkbox', { name: 'Select KB2267602' }).check();
   await panel.getByRole('button', { name: /Install selected \(1\)/ }).click();
-  await expect(dialog).toContainText('These updates do not need a reboot.');
+  await expect(dialog).toContainText('This update does not need a reboot.');
   await expect(dialog.getByLabel('Reboot at')).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(panel.getByText('Needs a reboot')).toBeVisible();

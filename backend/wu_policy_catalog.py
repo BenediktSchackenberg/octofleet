@@ -487,7 +487,14 @@ def translate(stored: Optional[dict], os_name: Optional[str] = None, os_build: O
     classes = {SOURCE_CLASS_IDS[e["id"]]: ("wsus" if e["value"] == 1 else "windowsUpdate")
                for e in policies if e["id"] in SOURCE_CLASS_IDS and e["value"] in (0, 1)}
     no_internet = val("doNotConnectToWindowsUpdateInternetLocations") == 1
-    dual_scan = bool(use_wsus and wsus_url and deferrals and val("disableDualScan") != 1 and not classes)
+    build = stored.get("osBuild")
+    if build is None and os_build:
+        m = re.match(r"^(?:10\.0\.)?(\d{5})", os_build.strip())
+        build = int(m.group(1)) if m else None
+    windows11 = bool(build and build >= 22000 and "server" not in ((stored.get("osEdition") or "") + (os_name or "")).lower())
+    # dual scan (WSUS + deferral policies -> also Windows Update) exists on Windows 10 and Windows Server only:
+    # Windows 11 keeps WSUS as the source unless the source per update class says otherwise (Microsoft, wufb-wsus)
+    dual_scan = bool(use_wsus and wsus_url and deferrals and val("disableDualScan") != 1 and not classes and not windows11)
 
     if stored.get("configMgrClient"):
         kind = "configMgr"
@@ -545,10 +552,6 @@ def translate(stored: Optional[dict], os_name: Optional[str] = None, os_build: O
     group_order = ("source", "automatic", "deferral", "restart", "access", "delivery", "other")
     policies.sort(key=lambda e: (group_order.index(e["group"]) if e["group"] in group_order else 99,
                                  _CATALOG_ORDER.get(e["id"], 999), e["name"].lower(), e["origin"]))
-    build = stored.get("osBuild")
-    if build is None and os_build:
-        m = re.match(r"^(?:10\.0\.)?(\d{5})", os_build.strip())
-        build = int(m.group(1)) if m else None
     do = next((e for e in policies if e["id"] == "doDownloadMode"), None)
     return {
         "available": True,
@@ -571,7 +574,7 @@ def translate(stored: Optional[dict], os_name: Optional[str] = None, os_build: O
         },
         "os": {"name": windows_name(build, stored.get("osEdition"), os_name), "build": build,
                "displayVersion": stored.get("osDisplayVersion"), "edition": stored.get("osEdition")},
-        "windows11": bool(build and build >= 22000 and "server" not in ((stored.get("osEdition") or "") + (os_name or "")).lower()),
+        "windows11": windows11,
         "sources": list(SOURCES),
     }
 

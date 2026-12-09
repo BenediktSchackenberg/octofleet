@@ -399,3 +399,24 @@ def test_malformed_collections_do_not_reject_inventory():
     assert stored["windowsServices"] == []
     assert stored["groupPolicyObjects"] == []
     assert stored["errors"] == []
+
+
+def test_no_dual_scan_on_windows_11():
+    # Microsoft: dual scan is not supported on Windows 11 - WSUS stays the source unless the source per
+    # update class says otherwise; Windows 10 and Windows Server with WSUS + deferral policies still dual scan
+    pols = [pol("WindowsUpdate", "WUServer", "http://updates.example.test:8530"), pol("AU", "UseWUServer", 1),
+            pol("WindowsUpdate", "WUStatusServer", "http://updates.example.test:8530"),
+            pol("WindowsUpdate", "DeferQualityUpdates", 1), pol("WindowsUpdate", "DeferQualityUpdatesPeriodInDays", 7)]
+    win11 = agent(pols, [svc("Windows Server Update Service", WSUS, default=True)], osBuild=26100, osEdition="Professional")
+    v = view(win11, "Microsoft Windows 11 Pro", "26100.2605")
+    assert v["windows11"] is True
+    assert "dualScan" not in [w["id"] for w in v["warnings"]]
+    assert v["source"]["fallback"] == "none"
+    win10 = agent(pols, [svc("Windows Server Update Service", WSUS, default=True)], osBuild=19045, osEdition="Professional")
+    v = view(win10, "Microsoft Windows 10 Pro", "19045.5247")
+    assert v["windows11"] is False
+    assert [w["id"] for w in v["warnings"]] == ["dualScan"]
+    assert v["source"]["fallback"] == "dualScan"
+    # the build from the OS string when the agent does not send one
+    no_build = agent(pols, [svc("Windows Server Update Service", WSUS, default=True)])
+    assert "dualScan" not in [w["id"] for w in view(no_build, "Microsoft Windows 11 Pro", "10.0.26100")["warnings"]]
