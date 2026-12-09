@@ -31,6 +31,9 @@ test.describe('deploy pages in the style guide', () => {
   let nodeId: string;
   let fileId: string;
   let profileId: string;
+  let groupId: string;
+  let assignmentId: string | undefined;
+  let groupDeploymentId: string | undefined;
   const host = `e2e-deploy-style-${tag}`;
   const pkgName = `E2E style package ${tag}`;
   const fileName = `e2e-style-${tag}.txt`;
@@ -51,15 +54,21 @@ test.describe('deploy pages in the style guide', () => {
     expect(upload.ok()).toBeTruthy();
     fileId = (await upload.json()).id;
     // a SQL Server profile: a stored setting, nothing is installed with it
-    profileId = (await json(request, 'post', '/mssql/configs', { name: `E2E style profile ${tag}`, edition: 'developer', version: '2022', port: 1433 })).id;
+    profileId = (await json(request, 'post', '/mssql/configs', { name: `E2E style profile ${tag}`, edition: 'developer', version: '2022', port: 1433,
+      diskConfigs: [{ purpose: 'data', diskNumber: 1, driveLetter: 'D', folder: 'Data' }],
+    })).id;
+    groupId = (await json(request, 'post', '/groups', { name: `E2E style group ${tag}` })).group.id;
   });
 
   test.afterAll(async ({ request }) => {
     const headers = await getAuthHeaders();
     if (deployment) await request.delete(`${API_URL}/api/v1/deployments/${deployment.id}`, { headers });
+    if (groupDeploymentId) await request.delete(`${API_URL}/api/v1/deployments/${groupDeploymentId}`, { headers });
     if (pkg) await request.delete(`${API_URL}/api/v1/packages/${pkg.id}`, { headers });
     if (fileId) await request.delete(`${API_URL}/api/v1/repo/files/${fileId}`, { headers });
+    if (assignmentId) await request.delete(`${API_URL}/api/v1/mssql/assignments/${assignmentId}`, { headers });
     if (profileId) await request.delete(`${API_URL}/api/v1/mssql/configs/${profileId}`, { headers });
+    if (groupId) await request.delete(`${API_URL}/api/v1/groups/${groupId}`, { headers });
   });
 
   test.beforeEach(async ({ page }) => {
@@ -148,6 +157,29 @@ test.describe('deploy pages in the style guide', () => {
     await expect(page.getByRole('link', { name: host })).toHaveAttribute('href', `/nodes/${nodeId}`);
   });
 
+  test('new deployment: a group target can be selected and created', async ({ page, request }) => {
+    await page.goto('/deployments', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: 'New deployment' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('combobox').nth(1).click();
+    await page.getByRole('option', { name: 'Group', exact: true }).click();
+    await dialog.getByRole('combobox').nth(2).click();
+    await expect(page.getByRole('option', { name: `E2E style group ${tag}` })).toBeVisible();
+    await page.getByRole('option', { name: `E2E style group ${tag}` }).click();
+    await expect(dialog).toContainText(`E2E style group ${tag}`);
+    await dialog.getByRole('textbox', { name: 'Name' }).fill(`E2E group deployment ${tag}`);
+    await dialog.getByRole('combobox').first().click();
+    await page.getByRole('option', { name: new RegExp(`E2E style package ${tag}`) }).click();
+    await dialog.getByRole('button', { name: 'Create deployment' }).click();
+    await expect(dialog).toHaveCount(0);
+    const deployments = await json(request, 'get', '/deployments');
+    const created = deployments.find((d: { name: string }) => d.name === `E2E group deployment ${tag}`);
+    expect(created).toBeTruthy();
+    expect(created.target_type).toBe('group');
+    expect(created.target_id).toBe(groupId);
+    groupDeploymentId = created.id;
+  });
+
   test('SQL Server: back link, header, profile tabs with counts, the profile form', async ({ page }) => {
     await page.goto('/deployments/mssql', { waitUntil: 'domcontentloaded' });
     await expect(page.getByRole('heading', { level: 1, name: 'SQL Server deployments' })).toBeVisible();
@@ -166,5 +198,26 @@ test.describe('deploy pages in the style guide', () => {
     await expect(form).toHaveCount(0);
     await page.getByRole('tab', { name: /Assignments \d+/ }).click();
     await expect(page.getByRole('button', { name: 'New assignment' })).toBeVisible();
+  });
+
+  test('SQL Server: disks render and an assignment can be created without exposing its password', async ({ page, request }) => {
+    await page.goto('/deployments/mssql?tab=configs', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByRole('row', { name: new RegExp(`E2E style profile ${tag}`) })).toContainText('D:\\Data');
+    await page.getByRole('tab', { name: /Assignments \d+/ }).click();
+    await page.getByRole('button', { name: 'New assignment' }).click();
+    const form = page.getByTestId('mssql-assignment-form');
+    await form.getByRole('combobox', { name: 'Profile' }).click();
+    await page.getByRole('option', { name: new RegExp(`E2E style profile ${tag}`) }).click();
+    await form.getByRole('combobox', { name: 'Group' }).click();
+    await page.getByRole('option', { name: new RegExp(`E2E style group ${tag}`) }).click();
+    const password = `E2E-only-${tag}!`;
+    await form.locator('input[type="password"]').fill(password);
+    await form.getByRole('button', { name: 'Assign' }).click();
+    await expect(form).toHaveCount(0);
+    await expect(page.getByRole('row', { name: new RegExp(`E2E style profile ${tag}`) })).toContainText(`E2E style group ${tag}`);
+    const assignments = await json(request, 'get', '/mssql/assignments');
+    assignmentId = assignments.assignments.find((a: { configId: string; groupId: string }) => a.configId === profileId && a.groupId === groupId)?.id;
+    expect(assignmentId).toBeTruthy();
+    expect(JSON.stringify(assignments)).not.toContain(password);
   });
 });
