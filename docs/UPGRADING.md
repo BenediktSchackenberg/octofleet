@@ -1,0 +1,72 @@
+# Upgrading a server
+
+How to bring an existing Octofleet server to a newer version and keep its data. There are two ways, depending on how the server was installed:
+
+- **From a git checkout** (installed with `git clone` and `./setup.sh`, see [Getting Started](GETTING-STARTED.md)): the images are built on the server.
+- **From the release bundle** (offline Linux/amd64 images): follow `SERVER-RELEASE.md` in the bundle of the [latest release](https://github.com/BenediktSchackenberg/octofleet/releases/latest).
+
+Both keep the same database volume, Compose project, `.env`, secrets and mounts. Keep `JWT_SECRET` unchanged: stored SQL Server assignment credentials are encrypted with it.
+
+## Before the upgrade
+
+1. **Read the release notes** of the [latest release](https://github.com/BenediktSchackenberg/octofleet/releases/latest) and of every release you skip. They say when an upgrade needs more than these steps.
+2. **Wait for running work.** Restarting the backend stops what it is doing: a running vulnerability scan ends and has to be started again, and agents cannot report job results while it is down. Check that nothing runs - **Deploy → Jobs** shows no running jobs, **Secure → Vulnerabilities** no running scan - or ask the database:
+
+   ```bash
+   docker exec -i octofleet-inventory-db psql -U octofleet inventory -At -c \
+     "SELECT (SELECT count(*) FROM job_instances WHERE status IN ('queued','running'))
+           + (SELECT count(*) FROM vulnerability_scans WHERE status = 'running')"
+   ```
+
+   `0` means nothing is running. Pending jobs (waiting for a node that is offline, or for their start time) do not matter: they stay in the database and are handed out after the restart.
+3. **Back up** the database and the configuration (see [Configuration - Persistent Data](CONFIGURATION.md#persistent-data)):
+
+   ```bash
+   docker exec octofleet-inventory-db pg_dump -U octofleet inventory | gzip > octofleet-db-$(date +%Y%m%d-%H%M).sql.gz
+   cp .env .env.backup
+   ```
+
+   Check the dump (`gunzip -t` and its size) before you go on.
+
+## From a git checkout
+
+In the checkout the server runs from:
+
+```bash
+git status                     # local changes would be lost or block the update
+git fetch --tags origin
+git checkout v<version>        # the release you upgrade to; `git pull` on main gives unreleased changes
+docker compose up -d --build backend frontend
+```
+
+`<version>` is the number of the [latest release](https://github.com/BenediktSchackenberg/octofleet/releases/latest), or of the release you chose. Only `backend` and `frontend` are rebuilt and restarted; the database container and its volume stay as they are. Never use `docker compose down -v`: `-v` deletes the volumes, and with them the database.
+
+The backend updates the database schema itself when it starts. On a large installation this can take some minutes; the release notes say when.
+
+### Agent packages
+
+The Windows agent packages are not part of the repository (`agent-releases/` holds only its README). Download the signed packages of the same release into it, so the server offers them to installers and agents:
+
+```bash
+cd agent-releases
+for f in OctofleetAgent-v<version>.zip OctofleetAgent-v<version>.sha256 \
+         OctofleetAgent-v<version>.msi OctofleetAgent-v<version>.msi.sha256.txt; do
+  curl -fLO "https://github.com/BenediktSchackenberg/octofleet/releases/download/v<version>/$f"
+done
+```
+
+Keep older packages you still need; the newest version in the folder is offered. Agents update themselves from the server (see [agent-releases/README.md](../agent-releases/README.md)); MSI installations managed by GPO, Intune or ConfigMgr are upgraded through those tools. The Linux agent (`linux-agent/`) is part of the repository, so the checkout above already updated it.
+
+## After the upgrade
+
+```bash
+docker compose ps                                  # backend and frontend running, backend healthy
+curl -fsS http://localhost:8080/health
+docker compose logs --since 10m backend | grep -E "WARNING|ERROR"
+```
+
+Then open the UI, sign in and check a node page. Agents reconnect by themselves; their versions are on **Fleet → Nodes**.
+
+## Going back
+
+Starting an older backend does not undo the schema changes of a newer one. To go back, restore the backup taken before the upgrade, then check out the previous release (`git checkout v<previous version>`) and run `docker compose up -d --build backend frontend` again. This is what the backup is for: test a restore before you need it.
