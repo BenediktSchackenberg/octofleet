@@ -338,6 +338,7 @@
       },
       "searchFirstNote": "Die Update-Liste ist älter als 6 Stunden: Der Agent sucht zuerst nach Updates und installiert dann die, die Windows noch anbietet. Inzwischen installierte oder ersetzte Updates werden gemeldet, nicht als Fehler.",
       "definitionsLeftOut": "{count} Defender-Signaturupdates sind nicht enthalten: Defender installiert sie mehrmals täglich selbst. Zum Installieren einzeln auswählen.",
+      "definitionsLeftOutOne": "1 Defender-Signaturupdate ist nicht enthalten: Defender installiert sie mehrmals täglich selbst. Zum Installieren einzeln auswählen.",
       "packageUpdates": "Paket-Updates ({count})",
       "summary": "Paketmanager: {manager} · Sicherheitsupdates: {security}",
       "pacmanAllAtOnce": "pacman installiert alle Updates auf einmal (Arch unterstützt keine Teil-Upgrades).",
@@ -350,7 +351,8 @@
       "phasedBadge": "Gestaffelt",
       "phasedBadgePercent": "Gestaffelt ({percent} %)",
       "phasedHint": "Ubuntu verteilt dieses Update schrittweise an einen Teil der Rechner (Phased Update). apt hält es auf diesem Node vorerst zurück – eine Installation jetzt bewirkt nichts; sobald der Node an der Reihe ist, nimmt die nächste Update-Installation es mit.",
-      "phasedNote": "{count} gestaffelte(s) Update(s): Ubuntu verteilt sie noch, apt hält sie hier vorerst zurück – nicht als ausstehend gezählt; die nächste Installation, sobald der Node an der Reihe ist, nimmt sie mit.",
+      "phasedNote": "{count} gestaffelte Updates: Ubuntu verteilt sie noch, apt hält sie hier vorerst zurück - nicht als ausstehend gezählt; die nächste Installation, sobald der Node an der Reihe ist, nimmt sie mit.",
+      "phasedNoteOne": "1 gestaffeltes Update: Ubuntu verteilt es noch, apt hält es hier vorerst zurück - nicht als ausstehend gezählt; die nächste Installation, sobald der Node an der Reihe ist, nimmt es mit.",
       "none": "Keine Updates verfügbar",
       "search": "Nach Updates suchen",
       "searching": "Suche läuft… (warte auf den Agent)",
@@ -363,9 +365,12 @@
       "installRunning": "Installation läuft…",
       "rowInstalling": "Wird installiert",
       "installConfirmTitle": "Alle Updates installieren?",
+      "installConfirmTitleOne": "Update installieren?",
       "installConfirmText": "Der Agent installiert alle {count} Paket-Updates mit {manager}. Dienste können neu starten; der Node wird nicht automatisch neu gestartet.",
+      "installConfirmTextOne": "Der Agent installiert das eine Paket-Update mit {manager}. Dienste können neu starten; der Node wird nicht automatisch neu gestartet.",
       "installDone": "Updates installiert",
       "installDoneCount": "{installed} Updates installiert",
+      "installDoneCountOne": "1 Update installiert",
       "installPartial": "{installed} von {total} Updates installiert",
       "installNothing": "Kein Update installiert – {total} stehen weiter aus",
       "installNonePending": "Keines dieser Updates stand aus",
@@ -380,6 +385,7 @@
         "notApproved": "Noch nicht freigegeben ({count}): {items}",
         "approveNote": "Mit der Installation werden sie nur für diesen Node freigegeben - das Audit-Log hält es fest. Gruppen, Ringe und die Flotte brauchen weiter eine Regel oder eine Katalogfreigabe.",
         "onlyApproved": "Nur die {count} freigegebenen Updates werden installiert; die anderen brauchen zuerst eine Freigabe.",
+        "onlyApprovedOne": "Nur das 1 freigegebene Update wird installiert; die anderen brauchen zuerst eine Freigabe.",
         "noneApproved": "Keines davon ist freigegeben - jemand, der Updates freigeben darf, muss sie zuerst freigeben.",
         "approveAndInstall": "Für diesen Node freigeben und installieren",
         "approvedForNode": "für diesen Node freigegeben von {by}, {time} ({state})",
@@ -392,11 +398,14 @@
       "rebootRequired": "Neustart erforderlich",
       "installSelected": "Ausgewählte installieren ({count})",
       "installSelectedConfirmTitle": "Ausgewählte Updates installieren?",
+      "installSelectedConfirmTitleOne": "Ausgewähltes Update installieren?",
       "installSelectedConfirmText": "Der Agent aktualisiert diese Pakete mit {manager}: {packages}. Der Paketmanager aktualisiert dabei ggf. auch Pakete, von denen sie abhängen. Dienste können neu starten; der Node wird nicht automatisch neu gestartet.",
+      "installSelectedConfirmTextOne": "Der Agent aktualisiert dieses Paket mit {manager}: {packages}. Der Paketmanager aktualisiert dabei ggf. auch Pakete, von denen es abhängt. Dienste können neu starten; der Node wird nicht automatisch neu gestartet.",
       "selectAll": "Alle Updates auswählen",
       "selectPackage": "{name} auswählen",
       "searchHintWindows": "Sucht mit Windows Update nach Updates (auf WSUS-Clients: die in WSUS freigegebenen)",
       "installConfirmTextWindows": "Der Agent installiert {count} Updates mit Windows Update: {updates}. Danach sucht er erneut nach Updates.",
+      "installConfirmTextWindowsOne": "Der Agent installiert 1 Update mit Windows Update: {updates}. Danach sucht er erneut nach Updates.",
       "rebootLegend": "Wenn ein installiertes Update einen Neustart braucht (sonst passiert nichts)",
       "rebootAt": "Neustart-Zeitpunkt",
       "rebootOption": {
@@ -413,8 +422,11 @@
       "rebootOutlook": {
         "pending": "Auf diesem Node steht bereits ein Neustart aus.",
         "needed": "Diese Updates brauchen einen Neustart: {items}.",
+        "neededOne": "Dieses Update braucht einen Neustart: {items}.",
         "maybe": "Diese Updates brauchen eventuell einen Neustart: {items}.",
+        "maybeOne": "Dieses Update braucht eventuell einen Neustart: {items}.",
         "none": "Diese Updates brauchen keinen Neustart.",
+        "noneOne": "Dieses Update braucht keinen Neustart.",
         "unknown": "Ob ein Neustart nötig ist, steht erst nach der Installation fest.",
         "estimated": "(geschätzt anhand der Paketnamen)"
       },
@@ -645,6 +657,24 @@
     "windows": {
       "step1": "PowerShell auf dem Zielrechner als Administrator öffnen.",
       "whatText": "Lädt den Installer von diesem Octofleet-Server. Der Installer nimmt das neueste Agent-Release von diesem Server (GitHub nur, wenn der Server keines hat), prüft die SHA256-Prüfsumme, installiert den Agent als Windows-Dienst und konfiguriert ihn mit Server-URL und API-Schlüssel."
+    },
+    "msi": {
+      "tab": "MSI",
+      "tabTitle": "MSI-Paket (GPO, Intune, ConfigMgr)",
+      "step1": "Agent-MSI von diesem Server herunterladen:",
+      "version": "Version {version}",
+      "none": "Auf diesem Server ist noch kein MSI veröffentlicht.",
+      "noneBefore": "OctofleetAgent-v<Version>.msi von",
+      "noneAfter": "laden oder es mit seiner .msi.sha256.txt in den Ordner agent-releases des Servers legen.",
+      "step2": "In einer Eingabeaufforderung als Administrator im Ordner des MSI ausführen:",
+      "semicolon": "Die Server-URL oder der Agent-Schlüssel enthält \";\". MSIs bis v0.9.2 scheitern daran (1603) - ein neueres MSI oder die automatische Installation verwenden.",
+      "logNote": "Das Protokoll steht in C:\\Windows\\Temp\\octofleet-install.log; der Schlüssel steht nicht darin.",
+      "managed": "Verwaltete Installation",
+      "intune": "Win32-App (Befehlszeile oben) oder Branchen-App (die Eigenschaften als Argumente); Erkennung über den Produktcode des MSI.",
+      "configmgr": "eine Anwendung mit dem Bereitstellungstyp Windows Installer (MSI) und derselben Befehlszeile.",
+      "gpoName": "Gruppenrichtlinie",
+      "gpo": "die Softwareinstallation kann keine Eigenschaften übergeben - SERVER_URL und API_KEY mit einer Transformation (.mst) setzen.",
+      "readme": "Details: installer/README.md auf GitHub"
     },
     "linux": {
       "step1": "Auf dem Zielrechner eine Shell mit sudo-Rechten öffnen.",
@@ -1406,6 +1436,7 @@
     "service": "Dienst",
     "availableUpdates": "Verfügbare Updates ({count})",
     "availableUpdatesWithDefinitions": "Verfügbare Updates ({count} + {definitions} Defender-Signaturen)",
+    "availableUpdatesWithDefinitionsOne": "Verfügbare Updates ({count} + 1 Defender-Signatur)",
     "morePackages": "+{count} weitere Pakete",
     "diskHealth": "Datenträgerzustand (SMART)",
     "device": "Gerät",
@@ -2556,7 +2587,8 @@
       "failed": "Fehlgeschlagen"
     },
     "sourcePackageManager": "über {manager}",
-    "definitions": "+ {count} Defender-Signaturen"
+    "definitions": "+ {count} Defender-Signaturen",
+    "definitionsOne": "+ 1 Defender-Signatur"
   },
   "tasksPage": {
     "title": "Aufgaben",
@@ -2675,6 +2707,16 @@
         "warn": "Warnung",
         "error": "Fehler",
         "debug": "Debug"
+      },
+      "message": {
+        "started": "Lauf gestartet",
+        "retried": "Manuell wiederholt",
+        "completed": "Beendet mit Exit-Code {code}",
+        "completedNoCode": "Beendet ohne Exit-Code",
+        "timedOut": "Kein Ergebnis innerhalb des Zeitlimits (Agent neu gestartet oder beendet?) - {seconds} s nach dem Start als fehlgeschlagen markiert",
+        "lateAfterCancel": "Ergebnis nach dem Abbruch des Laufs eingetroffen; es ersetzt den Status Abgebrochen",
+        "lateAfterTimeout": "Ergebnis eingetroffen, nachdem der Lauf wegen des Zeitlimits als fehlgeschlagen markiert wurde; es ersetzt diesen Status",
+        "startSkipped": "Der Agent wollte den Lauf starten, der bereits den Status {status} hat: aktuelle Agenten überspringen ihn; ein älterer Agent führt ihn aus, und sein Ergebnis ersetzt diesen Status"
       }
     }
   },

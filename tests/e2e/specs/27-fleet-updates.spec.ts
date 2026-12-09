@@ -32,7 +32,7 @@ test('Fleet updates: list, filters with Back, link to the Updates tab', async ({
 
   const winRow = rows.filter({ hasText: win });
   await expect(winRow).toContainText('1 security');
-  await expect(winRow).toContainText('+ 1 Defender signatures');
+  await expect(winRow).toContainText(/\+ 1 Defender signature(?!s)/);
   await expect(winRow).toContainText('May need a reboot');
   await expect(winRow).toContainText('With errors');
   await expect(rows.filter({ hasText: linux })).toContainText('Reboot pending');

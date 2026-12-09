@@ -183,8 +183,11 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
     const by = (b: RebootBehavior) => ids.filter((id) => (rebootBehavior[id] ?? "unknown") === b);
     const always = by("always"), can = by("can"), unknown = by("unknown");
     const kind = always.length ? "needed" : can.length ? "maybe" : unknown.length ? "unknown" : "none";
-    const list = (kind === "needed" ? always : kind === "maybe" ? can : []).map((id) => updateName(id, titles)).join(", ");
-    return { kind, list, offer: rebootPending || kind !== "none" };
+    const named = kind === "needed" ? always : kind === "maybe" ? can : [];
+    const list = named.map((id) => updateName(id, titles)).join(", ");
+    // One update: "This update needs a reboot", not "These updates"
+    const one = kind === "none" ? ids.length === 1 : named.length === 1;
+    return { kind, list, one, offer: rebootPending || kind !== "none" };
   }
 
   function installData(items: string[], timeout: number, approve = false): Record<string, unknown> {
@@ -236,7 +239,7 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
     if (total === 0) notify("info", t("nodes.updates.installNonePending"), jobId, description);
     else if (installed === 0) notify("warning", t("nodes.updates.installNothing", { total }), jobId, description);
     else if (installed < total) notify("warning", t("nodes.updates.installPartial", { installed, total }), jobId, description);
-    else notify("success", t("nodes.updates.installDoneCount", { installed }), jobId, description);
+    else notify("success", t(installed === 1 ? "nodes.updates.installDoneCountOne" : "nodes.updates.installDoneCount", { installed }), jobId, description);
   }
 
   async function run(kind: "scan" | "install", items: string[] = [], approve = false) {
@@ -352,28 +355,30 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              {confirming?.length ? t("nodes.updates.installSelectedConfirmTitle") : t("nodes.updates.installConfirmTitle")}
+              {confirming?.length
+                ? t(count === 1 ? "nodes.updates.installSelectedConfirmTitleOne" : "nodes.updates.installSelectedConfirmTitle")
+                : t(count === 1 ? "nodes.updates.installConfirmTitleOne" : "nodes.updates.installConfirmTitle")}
             </DialogTitle>
             <DialogDescription>
               {os === "windows"
-                ? t("nodes.updates.installConfirmTextWindows", { count, updates: (confirming?.length ? confirming : allIds).map((kb) => updateName(kb, titles)).join(", ") })
+                ? t(count === 1 ? "nodes.updates.installConfirmTextWindowsOne" : "nodes.updates.installConfirmTextWindows", { count, updates: (confirming?.length ? confirming : allIds).map((kb) => updateName(kb, titles)).join(", ") })
                 : confirming?.length
-                  ? t("nodes.updates.installSelectedConfirmText", { manager, packages: confirming.join(", ") })
-                  : t("nodes.updates.installConfirmText", { count: updateCount, manager })}
+                  ? t(confirming.length === 1 ? "nodes.updates.installSelectedConfirmTextOne" : "nodes.updates.installSelectedConfirmText", { manager, packages: confirming.join(", ") })
+                  : t(updateCount === 1 ? "nodes.updates.installConfirmTextOne" : "nodes.updates.installConfirmText", { count: updateCount, manager })}
             </DialogDescription>
           </DialogHeader>
           {/* Whether a reboot is needed - stated in any case; the choice only when it can be */}
           <div className="space-y-1 text-sm">
             {rebootPending && <p className="text-amber-500">{t("nodes.updates.rebootOutlook.pending")}</p>}
             <p className={outlook.kind === "none" ? "text-muted-foreground" : "text-amber-500"}>
-              {t(`nodes.updates.rebootOutlook.${outlook.kind}`, { items: outlook.list })}
+              {t(`nodes.updates.rebootOutlook.${outlook.kind}${outlook.one && outlook.kind !== "unknown" ? "One" : ""}`, { items: outlook.list })}
               {os === "linux" && outlook.kind !== "unknown" && ` ${t("nodes.updates.rebootOutlook.estimated")}`}
             </p>
           </div>
           {os === "windows" && (staleSearch || (!confirming?.length && definitionCount > 0)) && (
             <div className="space-y-1 text-sm text-muted-foreground">
               {staleSearch && <p className="text-amber-500">{t("nodes.updates.searchFirstNote")}</p>}
-              {!confirming?.length && definitionCount > 0 && <p>{t("nodes.updates.definitionsLeftOut", { count: definitionCount })}</p>}
+              {!confirming?.length && definitionCount > 0 && <p>{t(definitionCount === 1 ? "nodes.updates.definitionsLeftOutOne" : "nodes.updates.definitionsLeftOut", { count: definitionCount })}</p>}
             </div>
           )}
           <RebootChoice choice={reboot} offer={outlook.offer} windows={os === "windows"} />
@@ -386,7 +391,7 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
               </p>
               <p className="text-muted-foreground">
                 {canApprove ? t("nodes.updates.approval.approveNote")
-                  : approval.approvedItems.length ? t("nodes.updates.approval.onlyApproved", { count: approval.approvedItems.length })
+                  : approval.approvedItems.length ? t(approval.approvedItems.length === 1 ? "nodes.updates.approval.onlyApprovedOne" : "nodes.updates.approval.onlyApproved", { count: approval.approvedItems.length })
                   : t("nodes.updates.approval.noneApproved")}{" "}
                 {!canApprove && (
                   <Link href={approvePage} className="text-primary hover:underline">

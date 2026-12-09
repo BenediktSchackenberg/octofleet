@@ -139,15 +139,17 @@ export function AvailableUpdates({ updates, selected, onSelectedChange, actions,
   // a superseded update is not selected: the newer one is what to install
   const selectable = shown.filter((u) => !u.superseded_by).map((u) => u.kb_id).filter((kb): kb is string => !!kb);
   const chosen = selected ?? [];
+  const definitions = current.filter((u) => u.definition).length;
   const drivers = updates.drivers;
   const driverRows = updates.filter((u) => u.category === "driver");
   // "Clear drivers": only when drivers are listed although the setting or a policy excludes them
   const clear = canClearDrivers && nodeUuid && drivers?.excluded && driverRows.length > 0
     ? <ClearDrivers nodeUuid={nodeUuid} count={driverRows.length} onCleared={onDriversChanged} /> : null;
   return (
-    <Section title={(updates.some((u) => u.definition)
+    <Section title={(definitions > 0
       // the same numbers as the search line and the tab: updates that need attention, Defender signatures apart
-      ? t("nodeDetail.availableUpdatesWithDefinitions", { count: relevantUpdateCount(updates), definitions: updates.filter((u) => u.definition).length })
+      ? t(definitions === 1 ? "nodeDetail.availableUpdatesWithDefinitionsOne" : "nodeDetail.availableUpdatesWithDefinitions",
+        { count: relevantUpdateCount(updates), definitions })
       : t("nodeDetail.availableUpdates", { count: relevantUpdateCount(updates) }))} icon={Download}
       action={clear ? <div className="flex flex-wrap items-center gap-2">{clear}{actions}</div> : actions} testId="available-updates">
         {nodeUuid && drivers && (

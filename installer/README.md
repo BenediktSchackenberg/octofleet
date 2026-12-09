@@ -20,7 +20,7 @@ There is no *Test connection* button: the agent reports to the server when the i
 ## Silent install
 
 
-Run as Administrator (or from a deployment tool, which runs as SYSTEM):
+Run as Administrator (or from a deployment tool, which runs as SYSTEM). *Add Device* → *Windows* → *MSI* in the console shows this command with your server URL and agent key, and a download of the MSI the server holds in `agent-releases/`:
 
 ```powershell
 msiexec /i OctofleetAgent-v0.9.4.msi SERVER_URL=https://octofleet.example.com API_KEY=<agent key> /qn /l*v C:\Windows\Temp\octofleet-install.log

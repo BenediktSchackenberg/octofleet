@@ -117,7 +117,7 @@ Agents push inventory data; the frontend reads it.
 | GET | `/api/v1/inventory/security/{node_id}` | - | Security status (firewall, AV, TPM, BitLocker, UAC, local admins; `appControl`, `appLocker`, `vbs` – see below; `audit`: `processCreation`, `commandLine` (true/false/null) and `processMonitorSource` (`audit4688`, `processTrace`, `wmi`, null)) |
 | GET | `/api/v1/inventory/update-client/{node_id}` | User: `inventory:read` | How the Windows Update client is configured, translated (see below); `available: false` with `requiredAgent` for agents before 0.9.50 |
 | GET | `/api/v1/inventory/network/{node_id}` | - | Network interfaces & connections |
-| GET | `/api/v1/inventory/linux/{node_id}` | - | Linux-specific inventory |
+| GET | `/api/v1/inventory/linux/{node_id}` | - | Linux-specific inventory (node by UUID, agent ID or hostname). Each pending update in `updates.updates` also has `reboot_behavior` (the server's estimate from the package name) and `first_seen_at`: when the node first reported that version - kept while it keeps reporting it, a newer version is newly found; null when unknown (pending before the upgrade that added it, or an agent that sends no release) |
 | GET | `/api/v1/inventory/browser/{node_id}` | - | Browser extensions |
 | GET | `/api/v1/inventory/browser/{node_id}/cookies` | - | Browser cookies |
 | GET | `/api/v1/inventory/browser/{node_id}/critical` | User: `inventory:read` | Critical browser findings |

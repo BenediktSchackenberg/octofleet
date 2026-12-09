@@ -3,11 +3,12 @@
 import { useState, useEffect, type ReactNode } from "react";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api-client";
+import { API_BASE } from "@/lib/api-config";
 import { copyText } from "@/lib/clipboard";
 import { useI18n } from "@/lib/i18n-context";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogTrigger } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Download, Copy, Check, Terminal, FileJson, Monitor, Eye, EyeOff } from "lucide-react";
+import { Download, Copy, Check, Terminal, FileJson, Monitor, Eye, EyeOff, Package, AlertTriangle } from "lucide-react";
 
 interface OnboardingData {
   command: string;
@@ -24,6 +25,53 @@ interface OnboardingDialogProps {
 const WINDOWS_CONFIG_PATH = "C:\\ProgramData\\Octofleet\\service-config.json";
 const WINDOWS_RESTART_COMMAND = "Restart-Service OctofleetNodeAgent";
 const KEY_MASK = "••••••••••••";
+const GITHUB_RELEASES = "https://github.com/BenediktSchackenberg/octofleet/releases/latest";
+const MSI_README = "https://github.com/BenediktSchackenberg/octofleet/blob/main/installer/README.md#deployment";
+const MSI_LOG = "C:\\Windows\\Temp\\octofleet-install.log";
+const MSI_PLACEHOLDER = "OctofleetAgent-vX.Y.Z.msi";
+const SHA256_HEX = /^[0-9A-Fa-f]{64}$/;
+
+/** The MSI this server serves (GET /agent/releases/latest?package=msi, GitHub releases format). */
+interface MsiRelease {
+  name: string;
+  version: string;
+  sha256: string | null;
+}
+
+interface ReleaseAsset {
+  name: string;
+}
+
+/** Quotes a property value for msiexec: only when needed (space or quote), a quote inside doubled. */
+function msiQuote(value: string): string {
+  return /[\s"]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+}
+
+/** Silent MSI install with the same server URL and key as the other ways; the key is Hidden in the /l*v log. */
+function msiCommand(file: string, apiUrl: string, apiKey: string): string {
+  return `msiexec /i ${msiQuote(file)} SERVER_URL=${msiQuote(apiUrl)} API_KEY=${msiQuote(apiKey)} /qn /l*v ${MSI_LOG}`;
+}
+
+/**
+ * The newest MSI on this server and its SHA-256 (from its .msi.sha256.txt), or null when the server
+ * has none. Asked only when the MSI tab is opened; the checksum file is a few bytes.
+ */
+async function loadMsiRelease(): Promise<MsiRelease | null> {
+  const release = await apiClient.get<{ tag_name?: string; assets?: ReleaseAsset[] }>(
+    "/agent/releases/latest?package=msi", { showErrorToast: false });
+  const msi = release?.assets?.find((a) => a.name.endsWith(".msi"));
+  if (!release || !msi) return null;
+  let sha256: string | null = null;
+  const shaFile = release.assets?.find((a) => a.name === `${msi.name}.sha256.txt`);
+  if (shaFile) {
+    try {
+      const response = await fetch(`${API_BASE}/agent/releases/download/${encodeURIComponent(shaFile.name)}`);
+      const first = response.ok ? (await response.text()).trim().split(/\s+/)[0] : "";
+      sha256 = SHA256_HEX.test(first) ? first.toLowerCase() : null;
+    } catch { /* shown without a checksum */ }
+  }
+  return { name: msi.name, version: (release.tag_name || "").replace(/^v/, ""), sha256 };
+}
 
 /** Quotes a value for a POSIX shell command line. */
 function shellQuote(value: string): string {
@@ -81,7 +129,7 @@ function CodeLine({ display, value, copied, onCopy, color = "text-green-400" }: 
 
 /** Compact segmented control used for the OS and the install method. */
 function Segmented<T extends string>({ value, options, onChange }: {
-  value: T; options: { value: T; label: string; icon?: ReactNode }[]; onChange: (value: T) => void;
+  value: T; options: { value: T; label: string; icon?: ReactNode; title?: string }[]; onChange: (value: T) => void;
 }) {
   return (
     <div className="inline-flex rounded-lg border border-border bg-card p-0.5" role="tablist">
@@ -91,6 +139,7 @@ function Segmented<T extends string>({ value, options, onChange }: {
           type="button"
           role="tab"
           aria-selected={value === o.value}
+          title={o.title}
           onClick={() => onChange(o.value)}
           className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
             value === o.value ? "bg-purple-500/15 text-purple-300" : "text-muted-foreground hover:text-foreground"
@@ -110,10 +159,17 @@ export function OnboardingDialog({ trigger, open, onOpenChange }: OnboardingDial
   const [copied, setCopied] = useState<string | null>(null);
   const [internalOpen, setInternalOpen] = useState(false);
   const [os, setOs] = useState<"windows" | "linux">("windows");
-  const [activeTab, setActiveTab] = useState<"auto" | "manual">("auto");
+  const [activeTab, setActiveTab] = useState<"auto" | "manual" | "msi">("auto");
+  // undefined: not asked yet (or loading), null: this server has no MSI
+  const [msi, setMsi] = useState<MsiRelease | null | undefined>(undefined);
   const [showKey, setShowKey] = useState(false);
   const dialogOpen = open ?? internalOpen;
-  const setDialogOpen = onOpenChange ?? setInternalOpen;
+  const changeOpen = onOpenChange ?? setInternalOpen;
+  // Closing forgets the MSI, so the next opening shows one published meanwhile.
+  const setDialogOpen = (value: boolean) => {
+    if (!value) setMsi(undefined);
+    changeOpen(value);
+  };
 
   useEffect(() => {
     if (!dialogOpen) return;
@@ -121,6 +177,15 @@ export function OnboardingDialog({ trigger, open, onOpenChange }: OnboardingDial
       .then(d => { if (d) setData(d); })
       .catch(() => {});
   }, [dialogOpen]);
+
+  // The MSI is looked up when its tab is shown, once per opening of the dialog.
+  const showMsi = dialogOpen && os === "windows" && activeTab === "msi";
+  useEffect(() => {
+    if (!showMsi || msi !== undefined) return;
+    let current = true;
+    loadMsiRelease().then((r) => { if (current) setMsi(r); }).catch(() => { if (current) setMsi(null); });
+    return () => { current = false; };
+  }, [showMsi, msi]);
 
   const copyToClipboard = async (text: string, label: string) => {
     if (!(await copyText(text))) {
@@ -156,6 +221,9 @@ export function OnboardingDialog({ trigger, open, onOpenChange }: OnboardingDial
 
   const windowsCommand = data?.command || "";
   const linuxInstall = data ? linuxCommand(data.apiUrl, data.apiKey) : "";
+  const msiInstall = data ? msiCommand(msi?.name || MSI_PLACEHOLDER, data.apiUrl, data.apiKey) : "";
+  // MSIs up to v0.9.2 split the values at ";" and fail; newer ones keep it, but older packages are still around
+  const msiSemicolon = !!data && (data.apiUrl.includes(";") || data.apiKey.includes(";"));
   const loading = t("onboarding.loading");
 
   const keyToggle = data?.apiKey ? (
@@ -202,6 +270,7 @@ export function OnboardingDialog({ trigger, open, onOpenChange }: OnboardingDial
               options={[
                 { value: "auto", label: t("onboarding.automatic"), icon: <Terminal className="h-3.5 w-3.5" /> },
                 { value: "manual", label: t("onboarding.manual"), icon: <FileJson className="h-3.5 w-3.5" /> },
+                { value: "msi", label: t("onboarding.msi.tab"), title: t("onboarding.msi.tabTitle"), icon: <Package className="h-3.5 w-3.5" /> },
               ]}
             />
           )}
@@ -271,6 +340,66 @@ export function OnboardingDialog({ trigger, open, onOpenChange }: OnboardingDial
                   InventoryApiKey: config.InventoryApiKey || "your-api-key",
                 }, null, 2))}
               </pre>
+            </div>
+          </div>
+        )}
+
+        {os === "windows" && activeTab === "msi" && (
+          <div className="space-y-4">
+            <Step n={1} title={t("onboarding.msi.step1")}>
+              {msi === undefined ? (
+                <p className="text-xs text-muted-foreground">{loading}</p>
+              ) : msi ? (
+                <div className="space-y-1.5">
+                  <Button variant="outline" size="sm" asChild>
+                    <a href={`${API_BASE}/agent/releases/download/${encodeURIComponent(msi.name)}`} download={msi.name}>
+                      <Download className="h-4 w-4 mr-2" /> {msi.name}
+                    </a>
+                  </Button>
+                  <p className="text-xs text-muted-foreground">
+                    {t("onboarding.msi.version", { version: msi.version })}
+                    {msi.sha256 && <> · SHA-256{/* i18n-ignore */} <span className="font-mono break-all text-foreground">{msi.sha256}</span></>}
+                  </p>
+                </div>
+              ) : (
+                <p className="text-xs text-amber-600 dark:text-amber-400" data-testid="msi-none">
+                  {t("onboarding.msi.none")}{" "}
+                  <span className="text-muted-foreground">
+                    {t("onboarding.msi.noneBefore")}{" "}
+                    <a href={GITHUB_RELEASES} target="_blank" rel="noopener noreferrer" className="text-purple-600 dark:text-purple-400 hover:underline">GitHub Releases{/* i18n-ignore */}</a>{" "}
+                    {t("onboarding.msi.noneAfter")}
+                  </span>
+                </p>
+              )}
+            </Step>
+            <Step n={2} title={t("onboarding.msi.step2")}>
+              {msiSemicolon && (
+                <p className="mb-2 flex items-start gap-1.5 text-xs text-amber-600 dark:text-amber-400">
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-px" /> {t("onboarding.msi.semicolon")}
+                </p>
+              )}
+              <CodeLine
+                display={msiInstall ? mask(msiInstall) : loading}
+                value={msiInstall}
+                copied={copied === "msi"}
+                onCopy={(v) => v && copyToClipboard(v, "msi")}
+              />
+              <div className="mt-1.5">{keyToggle}</div>
+              <p className="mt-1.5 text-xs text-muted-foreground">{t("onboarding.msi.logNote")}</p>
+            </Step>
+            <Step n={3} title={t("onboarding.done")}>
+              <p className="text-xs text-muted-foreground">{t("onboarding.appearsSoon")}</p>
+            </Step>
+            <div className="bg-muted/50 border border-border rounded-lg p-3 text-xs text-muted-foreground space-y-1.5">
+              <p className="font-medium text-foreground">{t("onboarding.msi.managed")}</p>
+              <p><strong className="text-foreground">Intune{/* i18n-ignore */}:</strong> {t("onboarding.msi.intune")}</p>
+              <p><strong className="text-foreground">ConfigMgr{/* i18n-ignore */}:</strong> {t("onboarding.msi.configmgr")}</p>
+              <p><strong className="text-foreground">{t("onboarding.msi.gpoName")}:</strong> {t("onboarding.msi.gpo")}</p>
+              <p>
+                <a href={MSI_README} target="_blank" rel="noopener noreferrer" className="text-purple-600 dark:text-purple-400 hover:underline">
+                  {t("onboarding.msi.readme")}
+                </a>
+              </p>
             </div>
           </div>
         )}
