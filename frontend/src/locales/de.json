@@ -452,9 +452,9 @@
       "hideSuperseded": "Ersetzte ausblenden ({count})",
       "compare": {
         "label": "Auch Microsoft Update durchsuchen (ohne WSUS)",
-        "hint": "Diese eine Suche fragt auch Microsoft Update, was es über WSUS hinaus anbieten würde. Die WSUS-Konfiguration des Nodes bleibt, wie sie ist; nichts davon wird aus Octofleet installiert.",
+        "hint": "Diese eine Suche fragt auch Microsoft Update, was es über WSUS hinaus anbieten würde. Die WSUS-Konfiguration des Nodes bleibt, wie sie ist; installiert wird davon nur, was Sie auswählen.",
         "title": "Nicht von WSUS angeboten ({count}) - aus einer Suche bei Microsoft Update am {date}",
-        "note": "Microsoft Update bietet sie an, WSUS bietet sie diesem Node nicht an (nicht freigegeben oder Produkte und Klassifizierungen nicht synchronisiert). Nur zur Anzeige - zum Installieren in WSUS freigeben.",
+        "note": "Microsoft Update bietet sie an, WSUS bietet sie diesem Node nicht an (nicht freigegeben oder Produkte und Klassifizierungen nicht synchronisiert). In WSUS freigeben oder einzelne ankreuzen und nur auf diesem Node aus Microsoft Update installieren.",
         "none": "Microsoft Update bietet nichts über WSUS hinaus (Suche am {date})",
         "failed": "Vergleich mit Microsoft Update am {date} fehlgeschlagen: {reason}",
         "released": "Veröffentlicht",
@@ -472,6 +472,20 @@
       "anyway": {
         "label": "Trotzdem suchen (ignoriert die Richtlinie, diesmal)",
         "hint": "\"Zugriff auf alle Windows Update-Features deaktivieren\" ist auf diesem Node gesetzt. Die Richtlinie schaltet die Update-Funktionen von Windows selbst aus; eine Suche über die Windows Update-API lässt Windows weiterhin zu. Angekreuzt ignoriert diese eine Suche die Richtlinie - am Node wird nichts geändert, geplante Suchen halten sich weiter daran."
+      },
+      "muInstall": {
+        "button": "Aus Microsoft Update installieren",
+        "buttonCount": "Aus Microsoft Update installieren ({count})",
+        "buttonHint": "Installiert die angekreuzten Updates direkt aus Microsoft Update, nur auf diesem Node. Der Node bleibt WSUS-Client.",
+        "needsAgent": "benötigt Agent {version} oder neuer",
+        "select": "{name} auswählen",
+        "selectAll": "Alle nicht von WSUS angebotenen Updates auswählen",
+        "noId": "Erneut suchen: Dieser Eintrag hat keine Update-ID",
+        "dialogLine": "Nicht in WSUS freigegeben: wird direkt aus Microsoft Update installiert, nur auf diesem Node.",
+        "dialogLineAnyway": "Nicht in WSUS freigegeben: wird direkt aus Microsoft Update installiert, nur auf diesem Node, trotz der Zugriffsrichtlinie (wie die Suche, aus der sie stammen).",
+        "dialogHint": "Der Agent durchsucht Microsoft Update wie für den Vergleich und installiert genau die angekreuzten Updates, anhand ihrer Update-ID. Die WSUS-Konfiguration des Nodes wird nicht geändert: Er bleibt WSUS-Client, und WSUS erfährt nichts von der Installation.",
+        "dialogHintAnyway": "Die Suche, aus der sie stammen, wurde mit \"Trotzdem suchen\" gemacht; daher ignoriert auch diese Installation \"Zugriff auf alle Windows Update-Funktionen deaktivieren\" - nur dieses Mal.",
+        "historyNote": "aus Microsoft Update (nicht in WSUS freigegeben)"
       }
     },
     "vulnerabilities": {

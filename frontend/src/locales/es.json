@@ -452,9 +452,9 @@
       "hideSuperseded": "Ocultar reemplazadas ({count})",
       "compare": {
         "label": "Buscar también en Microsoft Update (sin WSUS)",
-        "hint": "Esta búsqueda pregunta también a Microsoft Update qué ofrecería además de WSUS. La configuración WSUS del nodo no cambia; nada de lo encontrado se instala desde Octofleet.",
+        "hint": "Esta búsqueda pregunta también a Microsoft Update qué ofrecería además de WSUS. La configuración WSUS del nodo no cambia; de lo encontrado solo se instala lo que usted elija.",
         "title": "No ofrecidas por WSUS ({count}) - de una búsqueda en Microsoft Update del {date}",
-        "note": "Microsoft Update las ofrece; WSUS no las ofrece a este nodo (no aprobadas, o sus productos y clasificaciones no se sincronizan). Solo detección - para instalar una, apruébela en WSUS.",
+        "note": "Microsoft Update las ofrece; WSUS no las ofrece a este nodo (no aprobadas, o sus productos y clasificaciones no se sincronizan). Apruébelas en WSUS, o marque algunas e instálelas desde Microsoft Update solo en este nodo.",
         "none": "Microsoft Update no ofrece nada más allá de WSUS (búsqueda del {date})",
         "failed": "La comparación con Microsoft Update del {date} falló: {reason}",
         "released": "Publicada",
@@ -472,6 +472,20 @@
       "anyway": {
         "label": "Buscar de todos modos (ignora la directiva, esta vez)",
         "hint": "\"Desactivar el acceso a todas las características de Windows Update\" está establecida en este nodo. Desactiva las funciones de actualización propias de Windows; Windows sigue permitiendo una búsqueda mediante la API de Windows Update. Marcada, esta búsqueda ignora la directiva - no se cambia nada en el nodo y las búsquedas programadas la siguen respetando."
+      },
+      "muInstall": {
+        "button": "Instalar desde Microsoft Update",
+        "buttonCount": "Instalar desde Microsoft Update ({count})",
+        "buttonHint": "Instala las actualizaciones marcadas directamente desde Microsoft Update, solo en este nodo. El nodo sigue siendo cliente de WSUS.",
+        "needsAgent": "requiere el agente {version} o posterior",
+        "select": "Seleccionar {name}",
+        "selectAll": "Seleccionar todas las actualizaciones no ofrecidas por WSUS",
+        "noId": "Busque de nuevo: esta entrada no tiene ID de actualización",
+        "dialogLine": "No aprobadas en WSUS: se instalan directamente desde Microsoft Update, solo en este nodo.",
+        "dialogLineAnyway": "No aprobadas en WSUS: se instalan directamente desde Microsoft Update, solo en este nodo, a pesar de la directiva de acceso (como la búsqueda de la que proceden).",
+        "dialogHint": "El agente busca en Microsoft Update como para la comparación e instala exactamente las actualizaciones marcadas, por su ID de actualización. La configuración WSUS del nodo no cambia: sigue siendo cliente de WSUS y WSUS no se entera de la instalación.",
+        "dialogHintAnyway": "La búsqueda de la que proceden se hizo con \"Buscar de todos modos\", así que esta instalación también ignora \"Desactivar el acceso a todas las características de Windows Update\" - solo esta vez.",
+        "historyNote": "desde Microsoft Update (no aprobada en WSUS)"
       }
     },
     "vulnerabilities": {

@@ -452,9 +452,9 @@
       "hideSuperseded": "Hide superseded ({count})",
       "compare": {
         "label": "Also search Microsoft Update (ignores WSUS)",
-        "hint": "This one search also asks Microsoft Update what it would offer beyond WSUS. The node's WSUS configuration stays as it is; nothing found there is installed from Octofleet.",
+        "hint": "This one search also asks Microsoft Update what it would offer beyond WSUS. The node's WSUS configuration stays as it is; nothing found there is installed unless you pick it.",
         "title": "Not offered by WSUS ({count}) - from a Microsoft Update search on {date}",
-        "note": "Microsoft Update offers these; WSUS does not offer them to this node (not approved, or its products and classifications are not synced). Detection only - to install one, approve it in WSUS.",
+        "note": "Microsoft Update offers these; WSUS does not offer them to this node (not approved, or its products and classifications are not synced). Approve them in WSUS, or tick some and install them from Microsoft Update on this node only.",
         "none": "Microsoft Update offers nothing beyond WSUS (search on {date})",
         "failed": "Microsoft Update comparison on {date} failed: {reason}",
         "released": "Released",
@@ -472,6 +472,20 @@
       "anyway": {
         "label": "Search anyway (ignores the policy, this time)",
         "hint": "\"Turn off access to all Windows Update features\" is set on this node. It turns off Windows' own update features; Windows still allows a search through the Windows Update API. Ticked, this one search ignores the policy - nothing on the node is changed, scheduled searches keep respecting it."
+      },
+      "muInstall": {
+        "button": "Install from Microsoft Update",
+        "buttonCount": "Install from Microsoft Update ({count})",
+        "buttonHint": "Installs the ticked updates directly from Microsoft Update on this node only. The node stays a WSUS client.",
+        "needsAgent": "needs agent {version} or later",
+        "select": "Select {name}",
+        "selectAll": "Select all updates not offered by WSUS",
+        "noId": "Search again: this entry has no update ID",
+        "dialogLine": "Not approved in WSUS: installed directly from Microsoft Update on this node only.",
+        "dialogLineAnyway": "Not approved in WSUS: installed directly from Microsoft Update on this node only, despite the access policy (as the search they come from).",
+        "dialogHint": "The agent searches Microsoft Update as for the comparison and installs exactly the ticked updates, by their update ID. The node's WSUS configuration is not changed: it stays a WSUS client, and WSUS does not learn about the installation.",
+        "dialogHintAnyway": "The search they come from was made with \"Search anyway\", so this installation also ignores \"Turn off access to all Windows Update features\" - this time only.",
+        "historyNote": "from Microsoft Update (not approved in WSUS)"
       }
     },
     "vulnerabilities": {

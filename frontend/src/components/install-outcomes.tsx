@@ -20,6 +20,8 @@ export interface InstallOutcome {
   title?: string | null;
   recorded_at: string;
   job_id: string | null;
+  /** microsoft_update: installed from Microsoft Update, picked from the "Not offered by WSUS" block */
+  source?: string | null;
 }
 
 const PAGE = 20;
@@ -75,6 +77,9 @@ export function InstallOutcomes({ nodeId, refreshKey = 0 }: { nodeId: string; re
                 </span>
                 {o.outcome === "failed" && o.hresult && <span className="ml-2 font-mono text-xs text-muted-foreground">{o.hresult}</span>}
                 {o.outcome === "failed" && o.hint && <span className="ml-2 text-xs text-muted-foreground">{o.hint}</span>}
+                {o.source === "microsoft_update" && (
+                  <span className="ml-2 text-xs text-muted-foreground" data-testid="outcome-from-mu">{t("nodes.updates.muInstall.historyNote")}</span>
+                )}
               </TableCell>
               <TableCell className="whitespace-nowrap text-muted-foreground">{formatDateTime(o.recorded_at)}</TableCell>
               <TableCell>
