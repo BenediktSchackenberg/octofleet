@@ -174,7 +174,8 @@ class InstallFromMicrosoftUpdateDb(unittest.IsolatedAsyncioTestCase):
 
     async def test_old_agents_are_refused(self):
         comparison = (await patches.get_available_updates(self.old))["comparison"]
-        self.assertEqual(comparison["install"], {"supported": False, "required_agent": "0.9.69"})
+        self.assertEqual(comparison["install"], {"supported": False, "required_agent": "0.9.69",
+                                                 "combined": False, "combined_agent": "0.9.71"})
         self.assertEqual((await patches.get_available_updates(self.wsus))["comparison"]["install"]["supported"], True)
         code, detail = await self.refused(self.install(list(IDS), IDS, node=self.old))
         self.assertEqual(code, 400)
