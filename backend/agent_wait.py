@@ -33,8 +33,11 @@ WAIT_SECONDS = float(os.getenv("AGENT_WAIT_SECONDS", "55"))
 WAIT_JITTER = 0.1
 # A wake-up for a node without a waiting request is kept this long
 PENDING_TTL = 120.0
-# A held request checks this often whether the agent is still connected (agent restarted)
-DISCONNECT_CHECK_SECONDS = 5.0
+# A held request checks this often whether the agent is still connected (agent restarted). Each check
+# costs the event loop a task group behind the HTTP middleware: with 5 s, 5,000 held requests were 1,000
+# checks/s and a third of the backend's CPU (tests/perf/README.md). A wake-up for an agent that went away is
+# still kept for its next request: the check before answering with work stays.
+DISCONNECT_CHECK_SECONDS = 30.0
 
 
 def node_keys(*ids) -> set:
