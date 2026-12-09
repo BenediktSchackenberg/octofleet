@@ -153,6 +153,17 @@ test('a failed comparison is one line with its reason; the list stays', async ({
   await expect(list.locator('tbody tr')).toHaveCount(1);
 });
 
+test('a comparison refused while the previous one still runs in the background says so; the list stays', async ({ page, request }) => {
+  const name = `e2e-beyond-r-${Date.now()}`;
+  await windowsNode(request, name, '26300.150', 'wsus', { status: 'failed', reason: 'previous_still_running',
+    error: 'The previous Microsoft Update search is still running in the background (it did not finish within its time limit); try again later' });
+  await page.goto(`/nodes/${name}?tab=updates`, { waitUntil: 'domcontentloaded' });
+  const list = page.getByTestId('available-updates');
+  await expect(list.getByTestId('not-offered-by-wsus-failed')).toContainText(
+    'failed: the previous Microsoft Update search is still running in the background (it did not finish within its time limit); try again later');
+  await expect(list.locator('tbody tr')).toHaveCount(1);
+});
+
 test('blocked by the access policy: "Ignore the Windows Update policy" makes drivers usable, the job carries the flag, unticked after', async ({ page, request }) => {
   const name = `e2e-beyond-p-${Date.now()}`;
   // no WSUS, "Turn off access to all Windows Update features": the agent did not search

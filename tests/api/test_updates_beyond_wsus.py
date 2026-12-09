@@ -136,6 +136,20 @@ def test_failed_comparison_keeps_the_list_and_says_why(node):
     assert body["comparison"]["error"].startswith("0x8024402C") and body["comparison"]["updates"] == []
 
 
+def test_one_search_at_a_time_reasons(node):
+    # a comparison refused because an earlier one still runs in the background (or an installation from
+    # Microsoft Update runs) keeps its reason; the normal list is stored as usual
+    still_running = ("The previous Microsoft Update search is still running in the background "
+                     "(it did not finish within its time limit); try again later")
+    for reason, error in (("previous_still_running", still_running),
+                          ("install_running", "An installation from Microsoft Update is running on this node; try again later")):
+        answer = report(node, [CU_NOV], {"status": "failed", "reason": reason, "error": error})
+        assert answer["comparison"] == {"status": "failed", "found": 0, "stored": 0} and answer["total"] == 1
+        body = available(node)
+        assert [u["kb_id"] for u in body["updates"]] == ["KB9911011"]
+        assert (body["comparison"]["status"], body["comparison"]["reason"], body["comparison"]["error"]) == ("failed", reason, error)
+
+
 def test_not_stored_with_a_failed_normal_search(node):
     report(node, [CU_NOV])
     answer = report(node, [], {"status": "succeeded", "updates": [CU_DEC]}, status="failed", error="0x8024401C: WSUS not reachable")
