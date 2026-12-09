@@ -29,6 +29,14 @@ Octofleet brings the work of running a fleet into one place: see what is install
 
 ## What changed recently
 
+The [v0.9.8 release](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.9.8) brings the agents and console up to date:
+
+- **Agent reliability:** Windows service reconciliation, Linux package jobs, and update handling have new checks and clearer results. Windows update policy can include drivers when you choose to enable them.
+- **Deployments:** the group target selector works again. SQL Server profiles show their disk paths, and assignments can be created without storing their passwords in plain text or returning them through the API. Existing plaintext assignment credentials are encrypted when the upgraded server starts.
+- **Console and onboarding:** the Deploy pages follow the shared style, the MSI has a guided first-install flow, and more screens have English, German and Spanish text.
+
+The release includes Linux/amd64 server images, Linux agent `0.5.5-linux`, signed Windows v0.9.8 ZIP and MSI packages, checksums and an offline upgrade guide. [Read the release notes](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.9.8) before upgrading. Keep `JWT_SECRET` stable so the server can read encrypted SQL Server assignment credentials. Thanks to [@sabieler](https://github.com/sabieler) for the fixes, tests and careful follow-up.
+
 The [v0.9.7 release](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.9.7) makes jobs easier to follow and safer to cancel:
 
 - **Job progress:** the job page shows each run's recorded history, and the node Updates tab keeps showing an installation or search after a reload.
@@ -98,7 +106,7 @@ docker compose logs backend | grep "One-time admin password"
 
 Open **Nodes → Add Device** (or **Settings → Add Device**) in the web UI. Choose Windows or Linux and copy the command generated for *your* server. It includes the server address and agent key; treat it as a secret. The Windows command installs the service, and the Linux installer sets up a systemd service. For GPO, Intune or ConfigMgr, the **MSI** tab under Windows offers the server's agent MSI and the matching `msiexec` command line.
 
-For Windows deployments, download the signed MSI from [v0.9.7](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.9.7) and pass `SERVER_URL` and `API_KEY` to `msiexec`. A manually installed MSI agent can update itself from a newer signed MSI on the server. If Group Policy or Intune deploys the agent, upgrade it through that tool. See the [agent guide](docs/AGENT-SETUP.md) and [MSI deployment guide](installer/README.md).
+For Windows deployments, download the signed MSI from [v0.9.8](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.9.8) and pass `SERVER_URL` and `API_KEY` to `msiexec`. A manually installed MSI agent can update itself from a newer signed MSI on the server. If Group Policy or Intune deploys the agent, upgrade it through that tool. See the [agent guide](docs/AGENT-SETUP.md) and [MSI deployment guide](installer/README.md).
 
 ## How it fits together
 
@@ -118,8 +126,8 @@ The web UI, API and database run in Docker Compose. Windows and Linux agents rep
 
 | Package | Use |
 | --- | --- |
-| [Windows agent ZIP](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.9.7) | Installer-script deployments and server-first agent updates. |
-| [Windows agent MSI](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.9.7) | Manual installs, GPO, Intune and ConfigMgr deployments. |
+| [Windows agent ZIP](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.9.8) | Installer-script deployments and server-first agent updates. |
+| [Windows agent MSI](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.9.8) | Manual installs, GPO, Intune and ConfigMgr deployments. |
 | [Server bundle](https://github.com/BenediktSchackenberg/octofleet/releases/latest) | Offline Linux/amd64 Docker images and Compose overrides. |
 | [Linux agent](linux-agent/README.md) | systemd-based agent, installed from the repository or the Octofleet server. |
 
