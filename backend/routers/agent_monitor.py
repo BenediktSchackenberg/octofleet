@@ -1,11 +1,15 @@
-"""Agent Monitor (Admin → Agent Monitor): agents with their latest requests, and sampled requests.
+"""Agent Monitor (Admin → Agent Monitor): agents with their latest requests, and sampled requests;
+the agent releases this server serves and the release mirror (agent_mirror.py).
 
-Both routes read the in-memory state of `agent_monitor`; the only database reads are the shared,
-cached job counts (one grouped query per JOB_COUNTS_TTL_SECONDS for all viewers)."""
+Both monitor routes read the in-memory state of `agent_monitor`; the only database reads are the
+shared, cached job counts (one grouped query per JOB_COUNTS_TTL_SECONDS for all viewers) and GitHub's
+newest version (cached for a minute)."""
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, Query
 
+import agent_mirror
+import agent_outdated
 from agent_monitor import ACTIONS, monitor
 from auth import require_user_permission
 from dependencies import get_pool
@@ -16,16 +20,37 @@ router = APIRouter(prefix="/api/v1/admin", tags=["Agent Monitor"])
 @router.get("/agent-status", dependencies=[Depends(require_user_permission("settings:read"))])
 async def get_agent_status(
     q: str = Query("", max_length=200, description="Part of the hostname, or a pattern with * and ?"),
-    status: Literal["", "active", "idle", "stale", "offline", "unknown", "errors"] = "",
+    status: Literal["", "active", "idle", "stale", "offline", "unknown", "errors", "outdated"] = "",
     sort: Literal["hostname", "last_seen", "errors"] = "hostname",
     dir: Literal["asc", "desc"] = "asc",
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
 ):
     """Agents in a stable order (hostname, case-insensitive) with search, status filter and paging.
-    `summary` counts all agents, independent of the filter."""
-    counts = await monitor.job_counts(get_pool())
-    return monitor.agents(counts, q=q.strip(), status=status, sort=sort, direction=dir, limit=limit, offset=offset)
+    `summary` counts all agents, independent of the filter; `outdated` the agents behind what this server
+    serves (status=outdated lists them)."""
+    pool = get_pool()
+    counts = await monitor.job_counts(pool)
+    latest = agent_outdated.Latest.load(await agent_mirror.github_version(pool))
+    return monitor.agents(counts, q=q.strip(), status=status, sort=sort, direction=dir, limit=limit, offset=offset,
+                          latest=latest)
+
+
+@router.get("/agent-releases", dependencies=[Depends(require_user_permission("settings:read"))])
+async def get_agent_releases():
+    """What this server serves (ZIP, MSI, Linux agent; from the admin's folder or the mirror) and the
+    release mirror's state: last check, last error, GitHub's newest release."""
+    return await agent_mirror.status(get_pool())
+
+
+@router.post("/agent-releases/check", dependencies=[Depends(require_user_permission("settings:write"))])
+async def check_agent_releases():
+    """"Check now": asks GitHub for its newest release in the background (a download can take minutes);
+    the status shows when it is done. Not started while a check runs, during a rate limit or with the
+    mirror off."""
+    pool = get_pool()
+    started = await agent_mirror.check_now(pool)
+    return {**started, "status": await agent_mirror.status(pool)}
 
 
 @router.get("/agent-activity", dependencies=[Depends(require_user_permission("settings:read"))])

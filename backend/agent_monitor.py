@@ -22,6 +22,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Deque, Dict, Iterable, Optional, Tuple
 
+import agent_outdated
+
 logger = logging.getLogger(__name__)
 
 PER_NODE_EVENTS = 10
@@ -62,6 +64,7 @@ class NodeInfo:
     os_name: Optional[str] = None
     agent_version: Optional[str] = None
     last_seen: Optional[float] = None  # epoch seconds from the DB
+    install_method: Optional[str] = None  # "msi" | "script" | "unknown" (Windows agents that report it)
 
 
 class NodeDirectory:
@@ -89,7 +92,8 @@ class NodeDirectory:
             last_seen = r.get("last_seen")
             node = NodeInfo(id=str(r["id"]), node_id=r.get("node_id") or "", hostname=r.get("hostname") or "",
                             os_name=r.get("os_name"), agent_version=r.get("agent_version"),
-                            last_seen=last_seen.timestamp() if last_seen else None)
+                            last_seen=last_seen.timestamp() if last_seen else None,
+                            install_method=r.get("install_method"))
             nodes[node.id] = node
             for k in self.keys_for(node):
                 if k:
@@ -194,8 +198,11 @@ class AgentMonitor:
 
     async def refresh_directory(self, pool) -> None:
         async with pool.acquire() as conn:
-            rows = await conn.fetch(
-                "SELECT id, node_id, hostname, os_name, agent_version, last_seen FROM nodes WHERE uninstalled_at IS NULL")
+            rows = await conn.fetch("""
+                SELECT n.id, n.node_id, n.hostname, n.os_name, n.agent_version, n.last_seen,
+                       sc.agent_installation->>'method' AS install_method
+                FROM nodes n LEFT JOIN system_current sc ON sc.node_id = n.id
+                WHERE n.uninstalled_at IS NULL""")
         self.directory.load(dict(r) for r in rows)
         # requests recorded under a name before its node was known move to the node
         for key in [k for k in self.activity if k.startswith("?") and k != "?other"]:
@@ -258,8 +265,11 @@ class AgentMonitor:
 
     # -- reading (admin page) -----------------------------------------------------------------
 
-    def _agent_row(self, key: str, act: Optional[NodeActivity], now: float, counts: Dict[str, Dict[str, int]]) -> Dict[str, Any]:
+    def _agent_row(self, key: str, act: Optional[NodeActivity], now: float, counts: Dict[str, Dict[str, int]],
+                   latest: Optional[agent_outdated.Latest] = None) -> Dict[str, Any]:
         node = self.directory.nodes.get(key)
+        update = agent_outdated.agent_update(latest, node.os_name, node.agent_version, node.install_method) \
+            if node and latest else None
         heard = max(filter(None, [act.last if act else None, node.last_seen if node else None]), default=None)
         ago = now - heard if heard else None
         c = counts.get(key, {})
@@ -272,6 +282,10 @@ class AgentMonitor:
             "reported_names": sorted(act.names) if act else [],
             "os_name": node.os_name if node else None,
             "agent_version": node.agent_version if node else None,
+            # behind what this server serves (agent_outdated.py); "outdated" is also a status filter
+            "agent_outdated": bool(update and update["outdated"]),
+            "agent_latest": update["latest"] if update and update["outdated"] else None,
+            "agent_update_reason": update["reason"] if update and update["outdated"] else None,
             "last_seen": datetime.fromtimestamp(heard, timezone.utc).isoformat() if heard else None,
             "seconds_ago": int(ago) if ago is not None else None,
             "status": status_for(ago),
@@ -287,22 +301,28 @@ class AgentMonitor:
         }
 
     def agents(self, counts: Dict[str, Dict[str, int]], q: str = "", status: str = "", sort: str = "hostname",
-               direction: str = "asc", limit: int = 50, offset: int = 0, now: Optional[float] = None) -> Dict[str, Any]:
+               direction: str = "asc", limit: int = 50, offset: int = 0, now: Optional[float] = None,
+               latest: Optional[agent_outdated.Latest] = None) -> Dict[str, Any]:
+        """`latest`: what this server serves (read once per request), for the outdated markers."""
         now = time.time() if now is None else now
         keys = list(self.directory.nodes) + [k for k in self.activity if k.startswith("?")]
-        rows = [self._agent_row(k, self.activity.get(k), now, counts) for k in keys]
+        rows = [self._agent_row(k, self.activity.get(k), now, counts, latest) for k in keys]
         summary = {s: 0 for s in STATUSES}
         for r in rows:
             summary[r["status"]] += 1
         summary.update(total=len(rows), with_errors=sum(1 for r in rows if r["errors"]),
                        running_jobs=sum(r["running_jobs"] for r in rows),
-                       remediation=sum(r["pending_remediation"] + r["running_remediation"] for r in rows))
+                       remediation=sum(r["pending_remediation"] + r["running_remediation"] for r in rows),
+                       outdated=sum(1 for r in rows if r["agent_outdated"]),
+                       registered=sum(1 for r in rows if r["registered"]))
         if q:
             pattern = q.lower() if any(ch in q for ch in "*?") else f"*{q.lower()}*"
             rows = [r for r in rows if fnmatch.fnmatchcase(r["hostname"].lower(), pattern)
                     or any(fnmatch.fnmatchcase(n.lower(), pattern) for n in r["reported_names"])]
         if status == "errors":
             rows = [r for r in rows if r["errors"]]
+        elif status == "outdated":
+            rows = [r for r in rows if r["agent_outdated"]]
         elif status in STATUSES:
             rows = [r for r in rows if r["status"] == status]
         reverse = direction == "desc"
