@@ -79,6 +79,7 @@ This document describes the high-level architecture of Octofleet, how its compon
 ### Windows Agent (.NET 10)
 
 - **Technology:** .NET 10 (self-contained), runs as a Windows service
+- **Runtime history:** moved from .NET 8 to .NET 10 in 2026-12, because .NET 8 support ended on 2026-11-10; the tray app moved with it from PowerShell SDK 7.4 to 7.6. Nothing changes on the nodes: the agent brings its runtime, so the move came with an agent update
 - **Location:** `src/OctofleetAgent.Service/`
 - **Features:**
   - Hardware/software/security inventory collection
