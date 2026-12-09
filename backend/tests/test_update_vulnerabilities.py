@@ -50,7 +50,9 @@ class UpdateNodesSqlTest(unittest.TestCase):
         self.assertIn("EXISTS (SELECT 1 FROM uc JOIN node_vulnerability_cache c ON c.node_id = n.id AND c.unit_cve_id = uc.id)", UPDATE_NODES_SQL)
         self.assertNotIn("ANY(", UPDATE_NODES_SQL)
         self.assertIn(UPDATE_PACKAGES_SQL, UPDATE_NODES_SQL)
-        self.assertIn("FROM msrc_node_findings m WHERE m.fix_unit = $1", UPDATE_NODES_SQL)
+        # Windows and the other Microsoft products apart (through the union every column of every Windows row is computed)
+        self.assertIn("FROM msrc_windows_node_findings m WHERE m.fix_unit = $1", UPDATE_NODES_SQL)
+        self.assertIn("FROM msrc_product_node_findings m WHERE m.fix_unit = $1", UPDATE_NODES_SQL)
         self.assertIn("ORDER BY n.hostname, n.id LIMIT $3 OFFSET $4", UPDATE_NODES_SQL)
 
 

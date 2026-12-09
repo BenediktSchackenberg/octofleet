@@ -302,7 +302,7 @@ SCHEMA = [
 # A node's MSRC findings: Windows itself (CVEs of its release fixed in a later build than its own; the update
 # to install is the release's newest one, cumulative updates contain every fix), then Exchange, SharePoint,
 # SQL Server and the .NET Framework (msrc_products.FINDINGS_SQL).
-FINDINGS_VIEW_SQL = """CREATE OR REPLACE VIEW msrc_node_findings AS
+WINDOWS_FINDINGS_VIEW_SQL = """CREATE OR REPLACE VIEW msrc_windows_node_findings AS
         SELECT n.id AS node_id, c.cve_id, c.severity, c.cvss_score, c.cvss_vector, c.title AS description,
             c.published, p.name AS product,
             '10.0.' || n.windows_build[1] || '.' || n.windows_build[2] AS node_build,
@@ -313,7 +313,12 @@ FINDINGS_VIEW_SQL = """CREATE OR REPLACE VIEW msrc_node_findings AS
         JOIN msrc_windows_products p ON p.build = n.windows_build[1]
             AND p.server = (COALESCE(n.os_name, '') ~* 'server')
         JOIN msrc_windows_cves c ON c.product_id = p.product_id AND c.fixed_revision > n.windows_build[2]
-        UNION ALL""" + msrc_products.FINDINGS_SQL
+"""
+PRODUCT_FINDINGS_VIEW_SQL = "CREATE OR REPLACE VIEW msrc_product_node_findings AS" + msrc_products.FINDINGS_SQL
+# Both. Queries over the whole fleet by update (vulnerability.UPDATE_CVES_SQL / UPDATE_NODES_SQL) read the two
+# views apart: through the union PostgreSQL computes every column of millions of Windows rows (1.6 -> 2.9 s).
+FINDINGS_VIEW_SQL = """CREATE OR REPLACE VIEW msrc_node_findings AS
+    SELECT * FROM msrc_windows_node_findings UNION ALL SELECT * FROM msrc_product_node_findings"""
 
 
 async def ensure_schema(conn) -> None:
@@ -321,6 +326,8 @@ async def ensure_schema(conn) -> None:
     for statement in SCHEMA:
         await conn.execute(statement)
     await msrc_products.ensure_schema(conn)
+    await conn.execute(WINDOWS_FINDINGS_VIEW_SQL)
+    await conn.execute(PRODUCT_FINDINGS_VIEW_SQL)
     await conn.execute(FINDINGS_VIEW_SQL)
     await conn.execute("DELETE FROM msrc_windows_products WHERE NOT (product_id = ANY($1::text[]))", list(PRODUCTS))
     for build, server, product_id, name in WINDOWS_RELEASES:

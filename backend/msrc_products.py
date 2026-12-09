@@ -286,24 +286,23 @@ FINDINGS_SQL = r"""
         JOIN msrc_product_cves c ON c.line_id = l.line_id AND (c.no_fix OR v.k < c.fixed_key)
         WHERE v.k IS NOT NULL AND COALESCE(s.publisher, '') ~* '^microsoft'
         UNION ALL
-        SELECT n.id, c.cve_id, c.severity, c.cvss_score, c.cvss_vector, c.title, c.published,
+        SELECT d.node_id, c.cve_id, c.severity, c.cvss_score, c.cvss_vector, c.title, c.published,
             d.label, d.kb_id, CASE WHEN c.no_fix THEN NULL ELSE 'KB' || c.kb END, NULLIF(c.kb, ''),
             CASE WHEN c.no_fix THEN d.label ELSE 'KB' || d.latest_kb END,
             CASE WHEN c.no_fix THEN '' ELSE d.label END,
             c.exploited, c.publicly_disclosed
-        FROM nodes n
-        JOIN msrc_windows_products p ON p.build = n.windows_build[1]
-            AND p.server = (COALESCE(n.os_name, '') ~* 'server')
-        CROSS JOIN LATERAL (
-            SELECT l.line_id, l.label, l.latest_kb, nd.month, nd.kb_id
-            FROM msrc_product_lines l
+        FROM (
+            -- each Windows node's .NET product: one set-based pass (a node filter is pushed into it)
+            SELECT DISTINCT ON (n.id) n.id AS node_id, l.line_id, l.label, l.latest_kb, nd.month, nd.kb_id
+            FROM nodes n
+            JOIN msrc_windows_products p ON p.build = n.windows_build[1]
+                AND p.server = (COALESCE(n.os_name, '') ~* 'server')
+            JOIN msrc_product_lines l ON l.family = 'dotnet' AND l.windows_product = p.product_id
             LEFT JOIN msrc_node_dotnet nd ON nd.node_id = n.id AND nd.line_id = l.line_id
-            WHERE l.family = 'dotnet' AND l.windows_product = p.product_id
-            ORDER BY nd.month DESC NULLS LAST, (l.version[1] >= 4) DESC,
-                CASE WHEN nd.month IS NULL THEN l.version END, l.version DESC, l.line_id
-            LIMIT 1) d
-        JOIN msrc_product_cves c ON c.line_id = d.line_id AND (c.no_fix OR d.month IS NULL OR c.month > d.month)
-        WHERE n.windows_build IS NOT NULL"""
+            WHERE n.windows_build IS NOT NULL
+            ORDER BY n.id, nd.month DESC NULLS LAST, (l.version[1] >= 4) DESC,
+                CASE WHEN nd.month IS NULL THEN l.version END, l.version DESC, l.line_id) d
+        JOIN msrc_product_cves c ON c.line_id = d.line_id AND (c.no_fix OR d.month IS NULL OR c.month > d.month)"""
 
 
 async def ensure_schema(conn) -> None:
