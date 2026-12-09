@@ -4,7 +4,10 @@ Agents and the installers ask this server for updates before falling back to
 GitHub. Release files contain no secrets.
 
 Windows: ZIP/SHA256 pairs produced by scripts/Build-Release.ps1 (or
-scripts/publish-local-agent-release.sh), placed in AGENT_RELEASES_DIR. The
+scripts/publish-local-agent-release.sh), placed in AGENT_RELEASES_DIR (the admin's folder,
+read-only for the backend), or downloaded from GitHub's newest release into AGENT_MIRROR_DIR
+(agent_mirror.py). Per package the newest version of both folders is served; a file in the
+admin's folder wins over the mirror's copy of the same version. The
 response of /latest mirrors GitHub's releases API, so the same parsing code
 works for both sources. MSI/checksum pairs (OctofleetAgent-vX.Y.Z.msi and
 .msi.sha256.txt, as the release workflow attaches them to a GitHub release) can
@@ -28,6 +31,8 @@ from starlette.responses import FileResponse
 router = APIRouter(prefix="/api/v1/agent/releases", tags=["agent-releases"])
 
 AGENT_RELEASES_DIR = Path(os.getenv("AGENT_RELEASES_DIR", "/app/agent-releases"))
+# The releases downloaded from GitHub (agent_mirror.py): a writable volume, the admin's folder stays as it is
+AGENT_MIRROR_DIR = Path(os.getenv("AGENT_MIRROR_DIR", "/app/agent-releases-mirror"))
 RELEASE_ZIP = re.compile(r"^OctofleetAgent-v(\d+)\.(\d+)\.(\d+)\.zip$")
 RELEASE_MSI = re.compile(r"^OctofleetAgent-v(\d+)\.(\d+)\.(\d+)\.msi$")
 RELEASE_FILE = re.compile(r"^OctofleetAgent-v\d+\.\d+\.\d+\.(zip|sha256|msi|msi\.sha256\.txt)$")
@@ -51,16 +56,22 @@ class Release(NamedTuple):
     zip_path: Path  # the package: the ZIP, or the MSI for package "msi"
     zip_stat: os.stat_result
     sha_path: Path | None
+    source: str = "admin"  # "admin": AGENT_RELEASES_DIR, "mirror": AGENT_MIRROR_DIR
 
 
-def _releases(pattern: re.Pattern = RELEASE_ZIP) -> list[tuple[tuple[int, int, int], Path]]:
-    """All release packages (ZIPs, or MSIs with RELEASE_MSI) in AGENT_RELEASES_DIR, newest first.
+def _folders() -> list[tuple[str, Path]]:
+    """The folders releases are served from, the admin's first (it wins on the same version)."""
+    return [("admin", AGENT_RELEASES_DIR), ("mirror", AGENT_MIRROR_DIR)]
+
+
+def release_files(folder: Path, pattern: re.Pattern = RELEASE_ZIP) -> list[tuple[tuple[int, int, int], Path]]:
+    """The release packages (ZIPs, or MSIs with RELEASE_MSI) in one folder, newest first.
 
     A missing or unreadable directory counts as no release; entries that vanish or cannot be
     checked while the directory is read are skipped. One directory listing, no file is opened.
     """
     try:
-        entries = list(AGENT_RELEASES_DIR.iterdir())
+        entries = list(folder.iterdir())
     except OSError:
         return []
     found = []
@@ -77,6 +88,16 @@ def _releases(pattern: re.Pattern = RELEASE_ZIP) -> list[tuple[tuple[int, int, i
     return sorted(found, reverse=True)
 
 
+def _releases(pattern: re.Pattern = RELEASE_ZIP) -> list[tuple[tuple[int, int, int], str, Path]]:
+    """The release packages of the admin's folder and the mirror, newest first; on the same version
+    the admin's file comes first."""
+    found = []
+    for rank, (source, folder) in enumerate(_folders()):
+        found.extend((version, -rank, source, path) for version, path in release_files(folder, pattern))
+    found.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    return [(version, source, path) for version, _, source, path in found]
+
+
 def latest_release(package: str = "zip") -> Release | None:
     """Newest release ZIP (or MSI) this server can serve, or None.
 
@@ -85,7 +106,7 @@ def latest_release(package: str = "zip") -> Release | None:
     separately: a server may hold an MSI only for some versions.
     """
     pattern, sha_name = PACKAGES[package]
-    for version_parts, zip_path in _releases(pattern):
+    for version_parts, source, zip_path in _releases(pattern):
         try:
             zip_stat = zip_path.stat()
         except OSError:
@@ -98,8 +119,37 @@ def latest_release(package: str = "zip") -> Release | None:
             has_sha = sha_path.is_file()
         except OSError:
             has_sha = False
-        return Release(version, zip_path, zip_stat, sha_path if has_sha else None)
+        return Release(version, zip_path, zip_stat, sha_path if has_sha else None, source)
     return None
+
+
+def linux_agent_version() -> str | None:
+    """The VERSION="..." of the Linux agent this server offers (agent.sh), or None."""
+    try:
+        with (LINUX_AGENT_DIR / "agent.sh").open("rb") as handle:
+            head = handle.read(8192).decode("utf-8", errors="replace")
+    except OSError:
+        return None
+    match = LINUX_VERSION.search(head)
+    return match.group(1) if match else None
+
+
+def served() -> dict:
+    """What this server serves now: per package the version, where it comes from and since when
+    (the file's time). One directory listing per folder; the Linux agent's first lines."""
+    result: dict = {}
+    for package in PACKAGES:
+        release = latest_release(package)
+        result[package] = None if release is None else {
+            "version": release.version, "source": release.source,
+            "since": datetime.fromtimestamp(release.zip_stat.st_mtime, tz=timezone.utc).isoformat()}
+    linux = linux_agent_version()
+    try:
+        linux_since = datetime.fromtimestamp((LINUX_AGENT_DIR / "agent.sh").stat().st_mtime, tz=timezone.utc).isoformat()
+    except OSError:
+        linux_since = None
+    result["linux"] = {"version": linux, "since": linux_since} if linux else None
+    return result
 
 
 NO_RELEASE = "No agent release available on this server"
@@ -183,8 +233,9 @@ async def download_agent_release(filename: str):
     """Download a release ZIP or MSI, or its checksum file."""
     if not RELEASE_FILE.match(filename):
         raise HTTPException(status_code=404, detail="Release file not found")
-    path = AGENT_RELEASES_DIR / filename
-    if not path.is_file():
+    # the admin's file first: it wins over the mirror's copy of the same version
+    path = next((folder / filename for _, folder in _folders() if (folder / filename).is_file()), None)
+    if path is None:
         raise HTTPException(status_code=404, detail="Release file not found")
     extension = filename.rsplit(".", 1)[1]
     media_type = MEDIA_TYPES.get(extension, "text/plain; charset=utf-8")

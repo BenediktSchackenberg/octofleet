@@ -3,8 +3,11 @@ FROM python:3.12-slim
 WORKDIR /app
 
 # Install system dependencies
+# osslsigncode: the agent release mirror checks the Authenticode signature of a downloaded MSI (agent_mirror.py)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
+    ca-certificates \
+    osslsigncode \
     && rm -rf /var/lib/apt/lists/*
 
 # Install Python dependencies
@@ -16,8 +19,9 @@ COPY . .
 
 # Create non-root user
 # /data/repo: the software repository's files (a volume in docker-compose.yml takes this owner)
+# /app/agent-releases-mirror: agent releases downloaded from GitHub (a volume as well, see agent_mirror.py)
 RUN useradd --create-home --shell /bin/bash appuser && \
-    mkdir -p /data/repo && \
+    mkdir -p /data/repo /app/agent-releases-mirror && \
     chown -R appuser:appuser /app /data/repo
 USER appuser
 

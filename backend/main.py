@@ -54,6 +54,7 @@ from reportlab.platypus import (
     TableStyle,
 )
 
+import agent_mirror
 import agent_wait
 import alert_notify
 import audit_query
@@ -229,6 +230,7 @@ async def lifespan(app: FastAPI):
         await eventlog_store.ensure_schema(conn)
     await pending_registration.ensure_schema(db_pool)
     await discovered_systems.ensure_schema(db_pool)
+    await agent_mirror.ensure_schema(db_pool)
     await query_schema.ensure_schema(db_pool)
     # provisioning platforms: the values the templates and tasks use (task create was a 500)
     await ensure_provisioning_schema(db_pool)
@@ -238,6 +240,8 @@ async def lifespan(app: FastAPI):
     vulnerability_cache_task = asyncio.create_task(vulnerability_cache.worker(db_pool))
     # Windows fixes from Microsoft's Security Update Guide (#192): first sync a minute after startup
     msrc_task = asyncio.create_task(msrc.worker(db_pool))
+    # GitHub's newest agent release into the mirror folder: first check shortly after startup, then hourly
+    agent_mirror_task = asyncio.create_task(agent_mirror.worker(db_pool))
     removal_task = asyncio.create_task(node_removal.removal_loop(db_pool))
     # Linux approval rules (#271): keeps the per-node approval counts current
     linux_approval_task = asyncio.create_task(linux_rules.approval_loop(db_pool))
@@ -357,6 +361,7 @@ async def lifespan(app: FastAPI):
     job_upkeep_task.cancel()
     vulnerability_cache_task.cancel()
     msrc_task.cancel()
+    agent_mirror_task.cancel()
     linux_approval_task.cancel()
     if db_pool:
         await db_pool.close()
