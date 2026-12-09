@@ -310,7 +310,7 @@ LOG_LEVEL=info
 | `API_KEY` | API key for authentication | - | **Yes** |
 | `NODE_ID` | Override node identifier | hostname | No |
 | `PUSH_INTERVAL` | Full inventory push interval (seconds). The push after the start comes a random 0–60 s after it, the first scheduled one at a random 50–150 % of the interval, then every interval ±10 %, so nodes started together do not push together. Jobs and *Collect inventory* push immediately. Older installs have `1800` in `config.env`, which stays (also when `install.sh` runs again) | `3600` | No |
-| `LIVE_DATA_INTERVAL` | Live data (CPU, memory, processes, network) is sent this often (seconds). The server knows a new node only from its first inventory push: when live data gets a 404 before a push has worked, the agent pushes the inventory at once (not after the random 0-60 s) and sends live data after it; a 404 later (the node was deleted on the server) pauses live data until the next inventory push works | `5` | No |
+| `LIVE_DATA_INTERVAL` | Live data (CPU, memory, processes, network) is sent this often (seconds) to a server that does not pace the agent (an older version). A current server sets the pace: everything every 5 s while someone has the node's live view open, otherwise only the performance data at the node's interval - see [Live data](#live-data-linux-agent). The server knows a new node only from its first inventory push: when live data gets a 404 before a push has worked, the agent pushes the inventory at once (not after the random 0-60 s) and sends live data after it; a 404 later (the node was deleted on the server) pauses live data until the next inventory push works | `5` | No |
 | `PUSH_RETRY_INTERVAL` | First retry of a failed inventory push (seconds), e.g. while the server is still starting after a reboot; doubles with every further failure up to `PUSH_INTERVAL`, plus 0–50 % random jitter so a large fleet does not retry in lockstep | `60` | No |
 | `LOG_DIR` | Folder of the [logs](#logs), one file per component | `/var/log/octofleet-agent` | No |
 | `LOG_LEVEL` | Level of all components: `debug`, `info`, `warn` or `error`. `debug` logs more, e.g. the server's raw answer to a rejected inventory push | `info` | No |
@@ -338,13 +338,26 @@ The agent keeps one request open to the server, `GET /api/v1/agent/wait/{node_id
 | Delay until the agent notices a new terminal page | up to 5 s | about 1 s |
 | 10,000 idle nodes | about 2,200 requests per second | about 230, most of them held |
 
-The inventory push is not a poll and stays as it is. The Windows agent uses the same long-poll and sends live data at full rate only while someone watches - see [Windows agent: idle by default](#windows-agent-idle-by-default).
+The inventory push is not a poll and stays as it is. Both agents also send live data at full rate only while someone watches - see [Live data (Linux agent)](#live-data-linux-agent) and [Windows agent: idle by default](#windows-agent-idle-by-default).
 
 - **Older servers:** the agent asks once; on a 404 it keeps its timers and asks again after `LONG_POLL_RECHECK_INTERVAL`. Older agents keep their timers against a new server: the poll routes stay.
 - **Errors and server restarts:** the agent falls back to its timers at once and reconnects after a random delay (7–22 s after the first failure, growing up to 5 minutes), so a large fleet does not come back in the same second. When the server stops it answers the held requests first, so a restart does not wait for them.
 - **Server side:** one held request per node, handled asynchronously. The backend's open-file limit (`ulimit -n`; Docker's default is high enough) must allow one connection per node plus the usual load. The wake-up runs inside the backend process, which is how Octofleet runs (one `uvicorn` process; terminal, screen and shell sessions live there too). With several backend instances an agent would learn about new work only with its next request (up to 55 s later); that would need Postgres `LISTEN/NOTIFY`.
 - **Proxies:** the hold time (55 s) is below the usual 60 s idle limit of proxies and load balancers. Behind a proxy with a shorter limit set `LONG_POLL_SECONDS` lower.
 - Jobs created by paths that do not wake the agent (e.g. scheduled jobs that become due, baselines, provisioning) start with the agent's next long-poll, at most about 55 s later.
+
+### Live data (Linux agent)
+
+The Linux agent paces its live data as the Windows agent does: the answer to `POST /api/v1/live-data` says when to come back (`watched`, `intervalSeconds`; kept within 5-3600 s).
+
+| | While nobody watches | While someone has the live view open |
+|---|---|---|
+| Live data | CPU, memory and disk, network rates and logged-on users at the node's interval (the node's monitoring profile, else the fleet default; 10-3600 s). The process list and the agent log are neither collected nor sent; the server keeps the last process list it has | everything every 5 s: also the top 20 processes and the agent log |
+
+The long-poll asks for `live` as well: opening the live view wakes the agent, which sends everything within a few seconds instead of at its next (slow) push, then every 5 s. When the view closes, the server answers `watched: false` to the next push and the agent goes back to its interval. The agent logs *Live view opened* / *Live view closed* in `LiveData.log`, nothing per push.
+
+- **Older servers:** an answer without `watched` and `intervalSeconds` (or one that is not JSON, or an error) keeps the old pace: everything every `LIVE_DATA_INTERVAL` (5) seconds.
+- **Older agents** against a current server: they ignore the two fields and keep sending everything every `LIVE_DATA_INTERVAL` seconds; the server stores it as before.
 
 ### Windows agent: idle by default
 
