@@ -406,6 +406,7 @@ def test_current_msrc_month(msrc):
 # --- "Install from Microsoft Update" --------------------------------------------------------------------
 
 MU_AGENT = "0.9.69"
+BOTH_AGENT = "0.9.71"  # updates ticked in both lists in one job
 
 
 def mu_install(uid, kbs, ids, **extra):
@@ -444,7 +445,7 @@ def mu_node():
 def test_install_from_microsoft_update_accepts_ids_of_the_comparison(mu_node):
     uid = node_uuid(mu_node)
     comparison = available(mu_node)["comparison"]
-    assert comparison["install"] == {"supported": True, "required_agent": MU_AGENT}
+    assert comparison["install"] == {"supported": True, "required_agent": MU_AGENT, "combined": False, "combined_agent": BOTH_AGENT}
     assert comparison["policy_overridden"] is False
     r = mu_install(uid, [CU_DEC["kb_id"], NET["kb_id"]],
                    {CU_DEC["kb_id"]: CU_DEC["update_id"].upper(), NET["kb_id"]: NET["update_id"]}, search_first=True)
@@ -497,7 +498,8 @@ def test_install_from_microsoft_update_refuses_foreign_ids(mu_node):
 def test_install_from_microsoft_update_needs_a_new_agent():
     old = add_node("Microsoft Windows Server 2025 Standard", "26100.100", prefix="muinst", agent="0.9.67")
     report(old, [CU_NOV], {"status": "succeeded", "updates": [CU_DEC]})
-    assert available(old)["comparison"]["install"] == {"supported": False, "required_agent": MU_AGENT}
+    assert available(old)["comparison"]["install"] == {"supported": False, "required_agent": MU_AGENT, "combined": False,
+                                                       "combined_agent": BOTH_AGENT}
     r = mu_install(node_uuid(old), [CU_DEC["kb_id"]], {CU_DEC["kb_id"]: CU_DEC["update_id"]})
     assert r.status_code == 400 and f"needs agent {MU_AGENT} or later" in r.text
     # without a known version neither
@@ -549,3 +551,81 @@ def test_install_from_microsoft_update_history_and_audit(mu_node):
     assert by_kb["KB9911013"]["outcome"] == "failed" and by_kb["KB9911013"]["hint"] == "no longer offered by Microsoft Update"
     # the installed update leaves the block at once; the failed one stays
     assert [u["kb_id"] for u in available(mu_node)["comparison"]["updates"] if u["category"] != "driver"] == ["KB9911013"]
+
+
+# --- Round 6: one installation for updates ticked in both lists -------------------------------------------------
+
+def both_install(uid, wsus_kbs, mu_kbs, mu_ids, **extra):
+    return requests.post(f"{API}/jobs", headers=HEADERS, timeout=10, json={
+        "name": "Install updates", "targetType": "device", "targetId": uid, "commandType": "patch_install",
+        "commandData": {"kb_ids": wsus_kbs, "update_ids": {kb: CU_NOV["update_id"] for kb in wsus_kbs if kb == CU_NOV["kb_id"]},
+                        "microsoft_update": {"kb_ids": mu_kbs, "update_ids": mu_ids}, "reboot_policy": "force",
+                        "timeout": 1800, "approveForNode": True, **extra}})
+
+
+@pytest.fixture
+def both_node():
+    assert API_KEY, "INVENTORY_API_KEY must be set"
+    hostname = add_node("Microsoft Windows Server 2025 Standard", "26100.100", prefix="muboth", agent=BOTH_AGENT)
+    report(hostname, [CU_NOV], {"status": "succeeded", "updates": [CU_DEC, NET]})
+    return hostname
+
+
+def test_both_lists_in_one_job(both_node):
+    uid = node_uuid(both_node)
+    assert available(both_node)["comparison"]["install"]["combined"] is True
+    r = both_install(uid, [CU_NOV["kb_id"]], [CU_DEC["kb_id"], NET["kb_id"]],
+                     {CU_DEC["kb_id"]: CU_DEC["update_id"].upper(), NET["kb_id"]: NET["update_id"]})
+    assert r.status_code in (200, 201), r.text
+    job_id = r.json()["id"]
+    try:
+        body, data = job_data(job_id)
+        assert data["kb_ids"] == [CU_NOV["kb_id"]] and "source" not in data and data["reboot_policy"] == "force"
+        assert data["microsoft_update"] == {"kb_ids": ["KB9911012", "KB9911013"],
+                                            "update_ids": {"KB9911012": CU_DEC["update_id"], "KB9911013": NET["update_id"]}}
+        assert body["description"] == ("From WSUS: KB9911011; installed from Microsoft Update (not approved in WSUS): "
+                                       "KB9911012, KB9911013")
+        # the agent gets both parts
+        instance, payload = agent_payload(both_node, job_id)
+        assert payload["kb_ids"] == [CU_NOV["kb_id"]] and payload["microsoft_update"]["kb_ids"] == ["KB9911012", "KB9911013"]
+        # its result: one outcome per update; the history gives the source per update
+        stdout = ('=== MAIN COMMAND ===\n{"installed":["KB9911011","KB9911012"],"failed":[],"reboot_required":true,"source":"wsus",'
+                  '"outcomes":{"KB9911011":{"outcome":"installed","source":"wsus"},'
+                  '"KB9911012":{"outcome":"installed","source":"microsoft_update"},'
+                  '"KB9911013":{"outcome":"postponed","source":"microsoft_update",'
+                  '"hint":"postponed until after the restart: Windows needs a restart before more updates can install"}}}')
+        r = requests.post(f"{API}/jobs/instances/{instance}/result", headers=AGENT, timeout=10,
+                          json={"success": False, "exitCode": 1, "stdout": stdout})
+        assert r.status_code == 200, r.text
+        by_kb = {o["kb_id"]: o for o in requests.get(f"{API}/patches/install-outcomes/{uid}", headers=HEADERS,
+                                                    timeout=10).json()["outcomes"]}
+        assert (by_kb["KB9911011"]["outcome"], by_kb["KB9911011"]["source"]) == ("installed", None)
+        assert (by_kb["KB9911012"]["outcome"], by_kb["KB9911012"]["source"]) == ("installed", "microsoft_update")
+        assert (by_kb["KB9911013"]["outcome"], by_kb["KB9911013"]["source"]) == ("postponed", "microsoft_update")
+        assert "postponed until after the restart" in by_kb["KB9911013"]["hint"]
+        # installed from Microsoft Update: out of the block; the postponed one stays
+        assert [u["kb_id"] for u in available(both_node)["comparison"]["updates"]] == ["KB9911013"]
+    finally:
+        requests.delete(f"{API}/jobs/{job_id}", headers=HEADERS, timeout=10)
+
+
+def test_both_lists_refuse_a_foreign_microsoft_update_id(both_node):
+    uid = node_uuid(both_node)
+    foreign = f"{HEX}9-0000-4000-8000-00000000beef"
+    r = both_install(uid, [CU_NOV["kb_id"]], [CU_DEC["kb_id"]], {CU_DEC["kb_id"]: foreign})
+    assert r.status_code == 400 and "Not in this node's latest Microsoft Update search: KB9911012" in r.text
+    # the WSUS list's update in the part, both forms at once, no WSUS update
+    assert both_install(uid, [CU_NOV["kb_id"]], [CU_NOV["kb_id"]], {CU_NOV["kb_id"]: CU_NOV["update_id"]}).status_code == 400
+    assert both_install(uid, [CU_NOV["kb_id"]], [CU_DEC["kb_id"]], {CU_DEC["kb_id"]: CU_DEC["update_id"]},
+                        source="microsoft_update").status_code == 400
+    assert both_install(uid, [], [CU_DEC["kb_id"]], {CU_DEC["kb_id"]: CU_DEC["update_id"]}).status_code == 400
+
+
+def test_both_lists_need_a_new_agent():
+    older = add_node("Microsoft Windows Server 2025 Standard", "26100.100", prefix="muboth", agent="0.9.70")
+    report(older, [CU_NOV], {"status": "succeeded", "updates": [CU_DEC]})
+    install = available(older)["comparison"]["install"]
+    assert (install["supported"], install["combined"], install["combined_agent"]) == (True, False, BOTH_AGENT)
+    r = both_install(node_uuid(older), [CU_NOV["kb_id"]], [CU_DEC["kb_id"]], {CU_DEC["kb_id"]: CU_DEC["update_id"]})
+    assert r.status_code == 400
+    assert "Installing from WSUS and Microsoft Update in one job needs agent 0.9.71 or later (this node runs 0.9.70)" in r.text
