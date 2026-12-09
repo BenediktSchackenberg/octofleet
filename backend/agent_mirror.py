@@ -17,10 +17,20 @@ Before a file is served:
 6. it is renamed into place (atomic).
 A ZIP is not Authenticode-signed: its trust is GitHub's (HTTPS from github.com, SHA256 from the same release).
 
-When: shortly after startup, then hourly (an unchanged release costs one 304 thanks to the ETag), and on
-"Check now" in Admin -> Agents. One backend process at a time (a PostgreSQL session lock). GitHub's rate limits
-(Retry-After, 403/429) are respected. AGENT_RELEASE_MIRROR=off turns it off (no internet access).
-The mirror keeps the newest two versions per package and removes older mirror files.
+When: shortly after startup, then every 1 h, 6 h, 24 h or week (an unchanged release costs one 304 thanks to
+the ETag), and on "Check now" in Admin -> Agents. One backend process at a time (a PostgreSQL session lock).
+GitHub's rate limits (Retry-After, 403/429) are respected. The mirror keeps the newest two versions per package
+and removes older mirror files.
+
+On or off, and how often: the setting `agent_release_mirror` in system_settings ({"enabled", "interval_hours"},
+Admin -> Agents, no restart: a change wakes the scheduler). AGENT_RELEASE_MIRROR=off in the environment is a
+hard off that the setting cannot undo. Off means no request to GitHub at all (no DNS lookup, no osslsigncode
+run); the files already mirrored are still served.
+
+Without internet access: a failed check is retried after 15 min, then 30 min, 1 h, ... up to the interval.
+One WARNING when checks start failing, the further failures at DEBUG, one INFO when a check works again; the
+status shows since when and how many checks failed. A proxy works through HTTPS_PROXY / NO_PROXY on the
+backend container (httpx reads them).
 """
 from __future__ import annotations
 
@@ -43,6 +53,7 @@ from routers import agent_releases
 
 log = logging.getLogger(__name__)
 
+# AGENT_RELEASE_MIRROR=off: a hard off (locked-down installs). Unset or "on": the setting decides.
 ENABLED = os.environ.get("AGENT_RELEASE_MIRROR", "on").strip().lower() not in ("off", "0", "false", "no")
 REPO = os.environ.get("AGENT_RELEASE_REPO", "BenediktSchackenberg/octofleet").strip()
 # The signer of the release MSIs. Every attribute given here must match the signer's certificate subject
@@ -52,8 +63,10 @@ PUBLISHER = os.environ.get("AGENT_RELEASE_PUBLISHER", "").strip() or DEFAULT_PUB
 OSSLSIGNCODE = os.environ.get("OSSLSIGNCODE", "osslsigncode")
 
 START_DELAY_SECONDS = 90
-CHECK_INTERVAL_SECONDS = 3600
-RETRY_SECONDS = 15 * 60
+RETRY_SECONDS = 15 * 60  # the first retry after a failed check; it doubles up to the interval
+POLL_SECONDS = 600  # the scheduler reads the setting again at least this often (a change in another process)
+SETTING_KEY = "agent_release_mirror"
+INTERVAL_HOURS = (1, 6, 24, 168)
 DEFAULT_RATE_LIMIT_WAIT = timedelta(hours=1)
 KEEP_VERSIONS = 2
 MAX_PACKAGE_BYTES = 512 * 1024 * 1024
@@ -371,7 +384,8 @@ async def _mirror_package(client, release: dict, version: str, package: str, fol
     except (httpx.HTTPError, OSError) as error:
         outcome.transient = True
         outcome.errors.append(f"{name}: download failed ({error.__class__.__name__}: {str(error)[:200]})")
-        log.warning("Agent release mirror: %s download failed: %s", name, error)
+        # a failing streak is logged once by run_once
+        log.debug("Agent release mirror: %s download failed: %s", name, error)
     finally:
         for path in (partial, partial_sha):
             try:
@@ -417,6 +431,94 @@ async def check(client: httpx.AsyncClient, folder: Path, etag: Optional[str] = N
     return outcome
 
 
+# --- setting -----------------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Setting:
+    """The admin's choice (system_settings `agent_release_mirror`); the defaults when none is stored."""
+    enabled: bool = True
+    interval_hours: int = 1
+
+    def as_dict(self) -> dict:
+        return {"enabled": self.enabled, "interval_hours": self.interval_hours}
+
+
+def parse_setting(value) -> Setting:
+    """A stored or submitted setting -> Setting. ValueError if it is not {"enabled": bool, "interval_hours": 1|6|24|168}."""
+    if isinstance(value, (str, bytes)):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            raise ValueError("the setting is not JSON") from None
+    if not isinstance(value, dict) or set(value) - {"enabled", "interval_hours"}:
+        raise ValueError('the setting is {"enabled": true|false, "interval_hours": 1|6|24|168}')
+    default = Setting()
+    enabled = value.get("enabled", default.enabled)
+    interval = value.get("interval_hours", default.interval_hours)
+    if not isinstance(enabled, bool):
+        raise ValueError("enabled must be true or false")
+    if isinstance(interval, bool) or interval not in INTERVAL_HOURS:
+        raise ValueError(f"interval_hours must be one of {', '.join(map(str, INTERVAL_HOURS))}")
+    return Setting(enabled, int(interval))
+
+
+async def load_setting(conn) -> Setting:
+    """The stored setting; the defaults when there is none, it is broken or the table is missing."""
+    try:
+        raw = await conn.fetchval("SELECT value FROM system_settings WHERE key = $1", SETTING_KEY)
+    except Exception:  # noqa: BLE001 - a missing table (fresh database) means the defaults
+        return Setting()
+    if not raw:
+        return Setting()
+    try:
+        return parse_setting(raw)
+    except ValueError:
+        log.warning("Agent release mirror: the stored setting is invalid; using the defaults")
+        return Setting()
+
+
+def resolve(setting: Setting, env_enabled: Optional[bool] = None) -> dict:
+    """Precedence: AGENT_RELEASE_MIRROR=off wins; otherwise the setting decides."""
+    env_enabled = ENABLED if env_enabled is None else env_enabled
+    return {"active": env_enabled and setting.enabled, "env_off": not env_enabled,
+            "enabled": setting.enabled, "interval_hours": setting.interval_hours}
+
+
+async def save_setting(pool, setting: Setting, username: str, user_id, ip) -> Setting:
+    """Stores the setting with an audit entry (before/after) and wakes the scheduler."""
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            before = await load_setting(conn)
+            await conn.execute("""INSERT INTO system_settings (key, value, updated_at, updated_by) VALUES ($1, $2, NOW(), $3)
+                ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW(), updated_by = EXCLUDED.updated_by""",
+                SETTING_KEY, json.dumps(setting.as_dict()), username)
+            await conn.execute("""INSERT INTO audit_log (user_id, action, resource_type, resource_id, details, ip_address)
+                VALUES ($1, 'settings.agent_release_mirror', 'settings', $2, $3::jsonb, $4::inet)""",
+                user_id, SETTING_KEY, json.dumps({"by": username, "before": before.as_dict(), "after": setting.as_dict()}), ip)
+    wake()
+    return setting
+
+
+def backoff_seconds(failed_checks: int, interval_hours: int) -> float:
+    """The wait after the n-th failed check in a row: 15 min, 30 min, 1 h, ... never longer than the interval."""
+    interval = interval_hours * 3600
+    if failed_checks <= 0:
+        return interval
+    return min(RETRY_SECONDS * 2 ** min(failed_checks - 1, 20), interval)
+
+
+def next_due(state, setting: Setting, now: datetime) -> datetime:
+    """When the scheduler checks next, from the status row: after a rate limit, a failing streak or the interval."""
+    retry_after = state and state["retry_after"]
+    if retry_after and retry_after > now:
+        return retry_after
+    checked_at = state and state["checked_at"]
+    if not checked_at:
+        return now
+    failed = (state["failed_checks"] or 0) if state else 0
+    return checked_at + timedelta(seconds=backoff_seconds(failed, setting.interval_hours))
+
+
 # --- status and schedule -----------------------------------------------------------------------
 
 SCHEMA = [
@@ -427,6 +529,10 @@ SCHEMA = [
         github_version text, github_published_at text,
         held jsonb NOT NULL DEFAULT '[]'::jsonb, last_result jsonb)""",
     "INSERT INTO agent_release_mirror (id) VALUES (1) ON CONFLICT (id) DO NOTHING",
+    # a failing streak (GitHub not reachable) and the scheduler's next check
+    """ALTER TABLE agent_release_mirror ADD COLUMN IF NOT EXISTS failing_since timestamptz,
+        ADD COLUMN IF NOT EXISTS failed_checks integer NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS next_check_at timestamptz""",
 ]
 
 
@@ -440,83 +546,169 @@ def _client() -> httpx.AsyncClient:
     return httpx.AsyncClient(timeout=httpx.Timeout(30.0, read=120.0), follow_redirects=True)
 
 
+def _streak(state, setting: Setting, now: datetime, failure: Optional[str]) -> tuple[Optional[datetime], int]:
+    """The failing streak after this check (failing_since, failed_checks) and its log line: one WARNING when
+    checks start failing, DEBUG for the further failures, one INFO when a check works again."""
+    failed = (state["failed_checks"] or 0) if state else 0
+    since = state["failing_since"] if state else None
+    if failure is None:
+        if failed:
+            log.info("Agent release mirror: GitHub reachable again (%d failed checks since %s)", failed,
+                     since.strftime("%Y-%m-%d %H:%M UTC") if since else "-")
+        return None, 0
+    failed += 1
+    since = since or now
+    next_at = (now + timedelta(seconds=backoff_seconds(failed, setting.interval_hours))).strftime("%Y-%m-%d %H:%M UTC")
+    if failed == 1:
+        log.warning("Agent release mirror: GitHub not reachable: %s; retrying, next at %s", failure, next_at)
+    else:
+        log.debug("Agent release mirror: GitHub still not reachable (%d failed checks): %s; next at %s",
+                  failed, failure, next_at)
+    return since, failed
+
+
 async def run_once(pool, force: bool = False, client_factory: Callable = _client,
                    folder: Optional[Path] = None, now: Optional[datetime] = None,
                    run: Callable = subprocess.run) -> dict:
     """One check, by one backend process at a time (a PostgreSQL session lock). force: without the ETag ("Check now").
-    Returns {"ran": bool, "ok": bool, "retry_after": datetime | None}."""
+    Reads the setting once; off (environment or setting) creates no client. Returns {"ran": bool, "ok": bool,
+    "retry_after": datetime | None, "reason": None | "off" | "disabled" | "busy" | "rate_limited"}."""
     if not ENABLED:
-        return {"ran": False, "ok": True, "retry_after": None}
+        return {"ran": False, "ok": True, "retry_after": None, "reason": "off"}
     folder = folder or agent_releases.AGENT_MIRROR_DIR
     now = now or datetime.now(timezone.utc)
     async with pool.acquire() as lock_conn:
+        setting = await load_setting(lock_conn)
+        if not setting.enabled:
+            return {"ran": False, "ok": True, "retry_after": None, "reason": "disabled"}
         if not await lock_conn.fetchval(f"SELECT pg_try_advisory_lock({LOCK_KEY})"):
-            return {"ran": False, "ok": True, "retry_after": None}  # another process checks
+            return {"ran": False, "ok": True, "retry_after": None, "reason": "busy"}  # another process checks
         try:
-            state = await lock_conn.fetchrow("SELECT etag, retry_after FROM agent_release_mirror WHERE id = 1")
+            state = await lock_conn.fetchrow("""SELECT etag, retry_after, failing_since, failed_checks
+                FROM agent_release_mirror WHERE id = 1""")
             if state and state["retry_after"] and state["retry_after"] > now:
-                return {"ran": False, "ok": False, "retry_after": state["retry_after"]}
+                return {"ran": False, "ok": False, "retry_after": state["retry_after"], "reason": "rate_limited"}
             await lock_conn.execute("UPDATE agent_release_mirror SET checked_at = $1, running_since = $1 WHERE id = 1", now)
             try:
                 async with client_factory() as client:
                     outcome = await check(client, folder, None if force else (state and state["etag"]), now, run)
             except RateLimited as limited:
+                # GitHub answered: no change to a failing streak
                 await lock_conn.execute("""UPDATE agent_release_mirror SET error = $1, retry_after = $2,
                     running_since = NULL WHERE id = 1""", str(limited), limited.until)
                 log.warning("Agent release mirror: %s", limited)
-                return {"ran": True, "ok": False, "retry_after": limited.until}
-            except Exception as error:  # recorded for the status, retried later
-                message = f"GitHub not reachable or no answer: {error.__class__.__name__}: {str(error)[:300]}"
-                await lock_conn.execute("UPDATE agent_release_mirror SET error = $1, running_since = NULL WHERE id = 1",
-                                        message)
-                log.warning("Agent release mirror: %s", message)
-                return {"ran": True, "ok": False, "retry_after": None}
+                return {"ran": True, "ok": False, "retry_after": limited.until, "reason": "rate_limited"}
+            except Exception as error:  # recorded for the status, retried with a growing wait
+                reason = f"{error.__class__.__name__}: {str(error)[:300]}".rstrip(": ")
+                since, failed = _streak(state, setting, now, reason)
+                await lock_conn.execute("""UPDATE agent_release_mirror SET error = $1, running_since = NULL,
+                    failing_since = $2, failed_checks = $3 WHERE id = 1""", f"GitHub not reachable: {reason}", since, failed)
+                return {"ran": True, "ok": False, "retry_after": None, "reason": None}
             if outcome.unchanged:
                 # nothing changed since the last check: the stored error (a failed check) stays
+                since, failed = _streak(state, setting, now, None)
                 await lock_conn.execute("""UPDATE agent_release_mirror SET succeeded_at = $1, retry_after = NULL,
-                    running_since = NULL WHERE id = 1""", now)
-                return {"ran": True, "ok": True, "retry_after": None}
+                    running_since = NULL, failing_since = $2, failed_checks = $3,
+                    error = CASE WHEN error LIKE 'GitHub not reachable%' OR error LIKE 'GitHub rate limit%'
+                        THEN NULL ELSE error END WHERE id = 1""",
+                    now, since, failed)
+                return {"ran": True, "ok": True, "retry_after": None, "reason": None}
             error = "; ".join(outcome.errors) or None
-            # a failed download is tried again; a failed check only when the release changes (new ETag)
+            # a failed download counts as GitHub not reachable (retried soon); a failed check is tried again
+            # only when the release changes (new ETag)
+            since, failed = _streak(state, setting, now, outcome.errors[-1] if outcome.transient else None)
             etag = None if outcome.transient else outcome.etag
             result = {"downloaded": outcome.downloaded, "skipped": outcome.skipped, "removed": outcome.removed}
             await lock_conn.execute("""UPDATE agent_release_mirror SET succeeded_at = CASE WHEN $2::text IS NULL THEN $1 ELSE succeeded_at END,
                 error = $2, notes = $3, etag = $4, retry_after = NULL, running_since = NULL,
                 github_version = COALESCE($5, github_version), github_published_at = COALESCE($6, github_published_at),
-                held = $7::jsonb, last_result = $8::jsonb WHERE id = 1""",
+                held = $7::jsonb, last_result = $8::jsonb, failing_since = $9, failed_checks = $10 WHERE id = 1""",
                 now, error, "; ".join(outcome.notes) or None, etag, outcome.github_version,
-                outcome.github_published_at, json.dumps(held(folder)), json.dumps(result))
+                outcome.github_published_at, json.dumps(held(folder)), json.dumps(result), since, failed)
             _github_cache.clear()
             if outcome.downloaded or outcome.removed:
                 log.info("Agent release mirror: downloaded %s, removed %s",
                          [d["file"] for d in outcome.downloaded], outcome.removed)
-            return {"ran": True, "ok": error is None, "retry_after": None}
+            return {"ran": True, "ok": error is None, "retry_after": None, "reason": None}
         finally:
             await lock_conn.execute("UPDATE agent_release_mirror SET running_since = NULL WHERE id = 1 AND running_since IS NOT NULL")
             await lock_conn.execute(f"SELECT pg_advisory_unlock({LOCK_KEY})")
 
 
-async def worker(pool) -> None:
-    """Background check: shortly after startup, then hourly (sooner after a failure, later after a rate limit)."""
-    if not ENABLED:
-        log.info("Agent release mirror disabled (AGENT_RELEASE_MIRROR=off)")
+_wake_event: Optional[asyncio.Event] = None
+
+
+def wake() -> None:
+    """A changed setting or a finished "Check now": the scheduler works out its next check at once."""
+    if _wake_event is not None:
+        _wake_event.set()
+
+
+async def _sleep(seconds: float) -> None:
+    """Sleeps, or less when woken."""
+    event = _wake_event
+    if event is None:
+        await asyncio.sleep(max(0.0, seconds))
         return
-    await asyncio.sleep(START_DELAY_SECONDS)
+    try:
+        await asyncio.wait_for(event.wait(), timeout=max(0.0, seconds))
+    except asyncio.TimeoutError:
+        pass
+    event.clear()
+
+
+async def _set_next(pool, value: Optional[datetime]) -> None:
+    async with pool.acquire() as conn:
+        await conn.execute("UPDATE agent_release_mirror SET next_check_at = $1 WHERE id = 1", value)
+
+
+async def worker(pool, start_delay: float = START_DELAY_SECONDS, run_check: Optional[Callable] = None) -> None:
+    """Background check: shortly after startup, then per the setting's interval (sooner after a failure - 15 min,
+    30 min, ... up to the interval - later after a rate limit). Off in the setting: no check until it is on again;
+    a setting change wakes this loop (wake()). AGENT_RELEASE_MIRROR=off: returns at once."""
+    global _wake_event
+    if not ENABLED:
+        log.info("Agent release mirror off (AGENT_RELEASE_MIRROR=off): no requests to GitHub")
+        return
+    run_check = run_check or run_once
+    _wake_event = asyncio.Event()
+    await _sleep(start_delay)
+    startup, written = True, object()
     while True:
         try:
-            result = await run_once(pool)
+            async with pool.acquire() as conn:
+                setting = await load_setting(conn)
+                state = await conn.fetchrow("""SELECT checked_at, retry_after, failed_checks
+                    FROM agent_release_mirror WHERE id = 1""")
+            now = datetime.now(timezone.utc)
+            due = None
+            if setting.enabled:
+                due = next_due(state, setting, now)
+                if startup and not (state and state["retry_after"] and state["retry_after"] > now):
+                    due = now
+            if due is not None and due <= now:
+                startup = False
+                result = await run_check(pool)
+                if not result.get("ran") and result.get("reason") == "busy":
+                    await _sleep(60)  # another process checks
+                continue
+            if due != written:
+                await _set_next(pool, due)
+                written = due
+            await _sleep(POLL_SECONDS if due is None else min((due - now).total_seconds(), POLL_SECONDS))
         except asyncio.CancelledError:
             raise
         except Exception:
             log.exception("Agent release mirror failed")
-            result = {"ok": False, "retry_after": None}
-        wait = CHECK_INTERVAL_SECONDS if result["ok"] else RETRY_SECONDS
-        if result.get("retry_after"):
-            wait = max(wait, (result["retry_after"] - datetime.now(timezone.utc)).total_seconds() + 5)
-        await asyncio.sleep(wait)
+            await _sleep(RETRY_SECONDS)
 
 
 _check_now_tasks: set = set()
+
+
+def _check_now_done(task) -> None:
+    _check_now_tasks.discard(task)
+    wake()
 
 
 async def check_now(pool) -> dict:
@@ -524,7 +716,10 @@ async def check_now(pool) -> dict:
     if not ENABLED:
         return {"started": False, "reason": "off"}
     async with pool.acquire() as conn:
+        setting = await load_setting(conn)
         row = await conn.fetchrow("SELECT running_since, retry_after FROM agent_release_mirror WHERE id = 1")
+    if not setting.enabled:
+        return {"started": False, "reason": "disabled"}
     now = datetime.now(timezone.utc)
     if row and row["running_since"] and now - row["running_since"] < RUNNING_STALE:
         return {"started": False, "reason": "running"}
@@ -532,7 +727,7 @@ async def check_now(pool) -> dict:
         return {"started": False, "reason": "rate_limited", "retry_after": row["retry_after"].isoformat()}
     task = asyncio.create_task(run_once(pool, force=True))
     _check_now_tasks.add(task)
-    task.add_done_callback(_check_now_tasks.discard)
+    task.add_done_callback(_check_now_done)
     return {"started": True, "reason": None}
 
 
@@ -558,10 +753,13 @@ async def github_version(pool) -> Optional[str]:
 async def status(pool) -> dict:
     """What this server serves and the mirror's state (Admin -> Agents)."""
     async with pool.acquire() as conn:
+        setting = await load_setting(conn)
         row = await conn.fetchrow("""SELECT checked_at, succeeded_at, running_since, error, notes, retry_after,
-            github_version, github_published_at, held, last_result FROM agent_release_mirror WHERE id = 1""")
+            github_version, github_published_at, held, last_result, failing_since, failed_checks, next_check_at
+            FROM agent_release_mirror WHERE id = 1""")
     iso = lambda value: value.isoformat() if value else None  # noqa: E731
     now = datetime.now(timezone.utc)
+    resolved = resolve(setting)
     running = bool(row and row["running_since"] and now - row["running_since"] < RUNNING_STALE)
     served = agent_releases.served()
     held_now = held(agent_releases.AGENT_MIRROR_DIR)
@@ -571,7 +769,10 @@ async def status(pool) -> dict:
     behind = [package for package in FILES if github_parts and
               (served.get(package) is None or github_parts > parse_version(served[package]["version"]))]
     return {
-        "enabled": ENABLED,
+        "enabled": resolved["active"],
+        "env_off": resolved["env_off"],
+        "setting": setting.as_dict(),
+        "interval_hours_choices": list(INTERVAL_HOURS),
         "repository": REPO,
         "publisher": PUBLISHER,
         "served": served,
@@ -579,6 +780,9 @@ async def status(pool) -> dict:
             "checked_at": iso(row and row["checked_at"]), "succeeded_at": iso(row and row["succeeded_at"]),
             "running": running, "error": row["error"] if row else None, "notes": row["notes"] if row else None,
             "retry_after": iso(row and row["retry_after"]),
+            "failing_since": iso(row and row["failing_since"]),
+            "failed_checks": (row["failed_checks"] or 0) if row else 0,
+            "next_check_at": iso(row and row["next_check_at"]) if resolved["active"] else None,
             "held": held_now,
         },
         "github": {"version": github, "published_at": row["github_published_at"] if row else None,

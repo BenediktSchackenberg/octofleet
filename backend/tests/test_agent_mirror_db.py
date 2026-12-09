@@ -2,6 +2,7 @@
 a check records what it did, a failed check keeps its error across an unchanged release (304), a rate limit
 stores when GitHub may be asked again and holds back "Check now", and one process checks at a time."""
 import asyncio
+import logging
 import os
 import tempfile
 import unittest
@@ -11,6 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 import asyncpg
+import httpx
 
 import agent_mirror
 import routers.agent_releases as agent_releases
@@ -26,6 +28,11 @@ class MirrorStatusDb(unittest.IsolatedAsyncioTestCase):
         self.pool = await asyncpg.create_pool(os.environ["TEST_DATABASE_URL"], database=self.name, min_size=1, max_size=3)
         await agent_mirror.ensure_schema(self.pool)
         await agent_mirror.ensure_schema(self.pool)  # twice: startup runs it on every start
+        await self.pool.execute("""CREATE TABLE system_settings (key TEXT PRIMARY KEY, value TEXT,
+            updated_at TIMESTAMPTZ DEFAULT NOW(), updated_by TEXT)""")
+        await self.pool.execute("""CREATE TABLE audit_log (id bigserial PRIMARY KEY, "timestamp" timestamptz DEFAULT now(),
+            user_id uuid, action varchar(100) NOT NULL, resource_type varchar(50), resource_id varchar(255),
+            details jsonb, ip_address inet)""")
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
         self.admin, self.mirror = root / "admin", root / "mirror"
@@ -129,6 +136,87 @@ class MirrorStatusDb(unittest.IsolatedAsyncioTestCase):
         result = await self.run_once(github)
         self.assertFalse(result["ok"])
         self.assertIn("GitHub not reachable", (await agent_mirror.status(self.pool))["mirror"]["error"])
+
+
+    async def test_failing_streak_in_the_status_one_warning_then_info(self):
+        offline = GitHub()
+        def unreachable(request):
+            raise httpx.ConnectError("[Errno -3] Temporary failure in name resolution")
+        offline.handler = unreachable
+        with self.assertLogs("agent_mirror", logging.DEBUG) as logs:
+            for n in range(3):
+                result = await self.run_once(offline, now=NOW + timedelta(minutes=15 * n))
+                self.assertEqual((result["ran"], result["ok"]), (True, False))
+            mirror = (await agent_mirror.status(self.pool))["mirror"]
+            self.assertEqual(mirror["failed_checks"], 3)
+            self.assertEqual(mirror["failing_since"], NOW.isoformat())
+            self.assertTrue(mirror["error"].startswith("GitHub not reachable: ConnectError"))
+            result = await self.run_once(GitHub(), now=NOW + timedelta(hours=1))
+            self.assertEqual((result["ran"], result["ok"]), (True, True))
+        warnings = [r for r in logs.records if r.levelno == logging.WARNING]
+        infos = [r.getMessage() for r in logs.records if r.levelno == logging.INFO]
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("GitHub not reachable", warnings[0].getMessage())
+        self.assertTrue(any("GitHub reachable again (3 failed checks" in m for m in infos))
+        mirror = (await agent_mirror.status(self.pool))["mirror"]
+        self.assertEqual((mirror["failed_checks"], mirror["failing_since"], mirror["error"]), (0, None, None))
+
+    async def test_streak_survives_a_restart_without_a_second_warning(self):
+        offline = GitHub()
+        def unreachable(request):
+            raise httpx.ConnectError("unreachable")
+        offline.handler = unreachable
+        await self.run_once(offline)
+        with self.assertNoLogs("agent_mirror", logging.WARNING):
+            await self.run_once(offline, now=NOW + timedelta(minutes=15))
+        row = await self.pool.fetchrow("SELECT failed_checks, failing_since FROM agent_release_mirror")
+        self.assertEqual((row["failed_checks"], row["failing_since"]), (2, NOW))
+
+    async def test_setting_saved_with_audit_and_read_once_per_check(self):
+        user = uuid.uuid4()
+        await agent_mirror.save_setting(self.pool, agent_mirror.Setting(False, 24), "admin", user, "10.0.0.5")
+        async with self.pool.acquire() as conn:
+            self.assertEqual(await agent_mirror.load_setting(conn), agent_mirror.Setting(False, 24))
+        audit = await self.pool.fetchrow("SELECT user_id, action, resource_id, details::text, ip_address::text FROM audit_log")
+        self.assertEqual((audit["user_id"], audit["action"], audit["resource_id"]),
+                         (user, "settings.agent_release_mirror", "agent_release_mirror"))
+        self.assertIn('"before": {"enabled": true, "interval_hours": 1}', audit["details"])
+        self.assertIn('"after": {"enabled": false, "interval_hours": 24}', audit["details"])
+        status = await agent_mirror.status(self.pool)
+        self.assertEqual((status["enabled"], status["env_off"], status["setting"]),
+                         (False, False, {"enabled": False, "interval_hours": 24}))
+        github = GitHub()
+        result = await self.run_once(github)
+        self.assertEqual((result["ran"], result["reason"]), (False, "disabled"))
+        self.assertEqual(github.requests, [])
+        self.assertEqual((await agent_mirror.check_now(self.pool))["reason"], "disabled")
+
+    async def test_setting_change_wakes_the_scheduler(self):
+        await agent_mirror.save_setting(self.pool, agent_mirror.Setting(False, 1), "admin", None, None)
+        calls = []
+
+        async def run_check(pool):
+            calls.append(1)
+            await pool.execute("UPDATE agent_release_mirror SET checked_at = now()")
+            return {"ran": True, "ok": True}
+
+        task = asyncio.create_task(agent_mirror.worker(self.pool, start_delay=0, run_check=run_check))
+        try:
+            await asyncio.sleep(0.5)
+            self.assertEqual(calls, [])
+            self.assertIsNone(await self.pool.fetchval("SELECT next_check_at FROM agent_release_mirror"))
+            await agent_mirror.save_setting(self.pool, agent_mirror.Setting(True, 6), "admin", None, None)
+            for _ in range(100):
+                if calls and await self.pool.fetchval("SELECT next_check_at FROM agent_release_mirror"):
+                    break
+                await asyncio.sleep(0.05)
+            self.assertEqual(len(calls), 1)  # at once, not after POLL_SECONDS
+            next_at = await self.pool.fetchval("SELECT next_check_at - checked_at FROM agent_release_mirror")
+            self.assertEqual(next_at, timedelta(hours=6))
+            self.assertIsNotNone((await agent_mirror.status(self.pool))["mirror"]["next_check_at"])
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
 
 
 if __name__ == "__main__":

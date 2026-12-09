@@ -4,12 +4,14 @@ the agent releases this server serves and the release mirror (agent_mirror.py).
 Both monitor routes read the in-memory state of `agent_monitor`; the only database reads are the
 shared, cached job counts (one grouped query per JOB_COUNTS_TTL_SECONDS for all viewers) and GitHub's
 newest version (cached for a minute)."""
+import uuid
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
 
 import agent_mirror
 import agent_outdated
+import client_ip
 from agent_monitor import ACTIONS, monitor
 from auth import require_user_permission
 from dependencies import get_pool
@@ -51,6 +53,36 @@ async def check_agent_releases():
     pool = get_pool()
     started = await agent_mirror.check_now(pool)
     return {**started, "status": await agent_mirror.status(pool)}
+
+
+@router.get("/agent-releases/setting", dependencies=[Depends(require_user_permission("settings:read"))])
+async def get_agent_release_setting():
+    """The release mirror's setting: on or off and how often it checks (`interval_hours`: 1, 6, 24 or 168).
+    `active` is what applies: `env_off` (AGENT_RELEASE_MIRROR=off on the server) wins over the setting."""
+    async with get_pool().acquire() as conn:
+        setting = await agent_mirror.load_setting(conn)
+    return {**agent_mirror.resolve(setting), "interval_hours_choices": list(agent_mirror.INTERVAL_HOURS)}
+
+
+@router.put("/agent-releases/setting")
+async def put_agent_release_setting(data: dict = Body(...), user=Depends(require_user_permission("settings:write"))):
+    """Turns the release mirror on or off and sets its interval; the fields not given keep their value.
+    Applies at once (the scheduler wakes), no restart. Audited (`settings.agent_release_mirror`)."""
+    pool = get_pool()
+    async with pool.acquire() as conn:
+        current = await agent_mirror.load_setting(conn)
+    try:
+        setting = agent_mirror.parse_setting({**current.as_dict(), **data} if isinstance(data, dict) else data)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    try:
+        user_id = uuid.UUID(str(getattr(user, "id", "")))
+    except ValueError:
+        user_id = None
+    await agent_mirror.save_setting(pool, setting, getattr(user, "username", None) or "system", user_id,
+                                    client_ip.current())
+    return {**agent_mirror.resolve(setting), "interval_hours_choices": list(agent_mirror.INTERVAL_HOURS),
+            "status": await agent_mirror.status(pool)}
 
 
 @router.get("/agent-activity", dependencies=[Depends(require_user_permission("settings:read"))])

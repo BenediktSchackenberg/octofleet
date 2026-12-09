@@ -3,6 +3,8 @@
 The CI stack runs with AGENT_RELEASE_MIRROR=off and without an agent-releases folder: the status says the
 mirror is off and names the Linux agent only; "Check now" needs settings:write and starts nothing. A Linux
 node whose agent is older than the server's agent.sh is outdated in the node, Nodes list and agents answers.
+The mirror's setting (on/off, interval) is read with settings:read, changed with settings:write, validated,
+audited, and shown in the status - with AGENT_RELEASE_MIRROR=off winning over it.
 """
 import os
 import time
@@ -100,3 +102,56 @@ def test_outdated_fields_in_node_list_and_agents():
     assert (row["agent_outdated"], row["agent_latest"]) == (True, latest)
     assert body["summary"]["outdated"] >= 1 and body["summary"]["registered"] >= 3
     assert all(a["agent_outdated"] for a in body["agents"])
+
+
+SETTING = f"{API}/admin/agent-releases/setting"
+
+
+def test_setting_permissions_and_validation():
+    user_id, viewer = _viewer()
+    try:
+        r = requests.get(SETTING, headers=viewer, timeout=10)
+        assert r.status_code == 200, r.text
+        assert r.json()["interval_hours_choices"] == [1, 6, 24, 168]
+        assert requests.put(SETTING, headers=viewer, json={"enabled": False}, timeout=10).status_code == 403
+    finally:
+        requests.delete(f"{API}/users/{user_id}", headers=ADMIN, timeout=10)
+    assert requests.get(SETTING, timeout=10).status_code in (401, 403)
+    assert requests.put(SETTING, headers=AGENT, json={"enabled": False}, timeout=10).status_code in (401, 403)
+    for bad in ({"interval_hours": 2}, {"interval_hours": "1"}, {"interval_hours": True}, {"enabled": "no"},
+                {"enabled": True, "other": 1}):
+        r = requests.put(SETTING, headers=ADMIN, json=bad, timeout=10)
+        assert r.status_code == 400, (bad, r.status_code, r.text)
+
+
+def test_setting_stored_audited_and_in_the_status():
+    try:
+        r = requests.put(SETTING, headers=ADMIN, json={"enabled": False, "interval_hours": 168}, timeout=10)
+        assert r.status_code == 200, r.text
+        body = r.json()
+        # the CI stack has AGENT_RELEASE_MIRROR=off: that wins, whatever the setting says
+        assert (body["enabled"], body["interval_hours"], body["active"], body["env_off"]) == (False, 168, False, True)
+        # a partial change keeps the other field
+        r = requests.put(SETTING, headers=ADMIN, json={"enabled": True}, timeout=10)
+        assert (r.json()["enabled"], r.json()["interval_hours"], r.json()["active"]) == (True, 168, False)
+        got = requests.get(SETTING, headers=ADMIN, timeout=10).json()
+        assert (got["enabled"], got["interval_hours"], got["env_off"]) == (True, 168, True)
+
+        status = requests.get(f"{API}/admin/agent-releases", headers=ADMIN, timeout=10).json()
+        assert status["setting"] == {"enabled": True, "interval_hours": 168}
+        assert (status["enabled"], status["env_off"]) == (False, True)
+        mirror = status["mirror"]
+        assert (mirror["failed_checks"], mirror["failing_since"], mirror["next_check_at"]) == (0, None, None)
+
+        audit = requests.get(f"{API}/audit", headers=ADMIN, timeout=10,
+                             params={"action": "settings.agent_release_mirror", "limit": 5}).json()["entries"]
+        assert audit, "no audit entry"
+        details = audit[0]["details"]
+        details = details if isinstance(details, dict) else __import__("json").loads(details)
+        assert details["after"] == {"enabled": True, "interval_hours": 168}
+        assert details["before"] == {"enabled": False, "interval_hours": 168}
+
+        r = requests.post(f"{API}/admin/agent-releases/check", headers=ADMIN, timeout=10)
+        assert (r.json()["started"], r.json()["reason"]) == (False, "off")
+    finally:
+        requests.put(SETTING, headers=ADMIN, json={"enabled": True, "interval_hours": 1}, timeout=10)
