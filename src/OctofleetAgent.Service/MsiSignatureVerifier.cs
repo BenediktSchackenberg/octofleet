@@ -35,8 +35,12 @@ public static class MsiSignatureVerifier
 
         try
         {
+            // CreateFromSignedFile is obsolete since .NET 9 (SYSLIB0057), but X509CertificateLoader cannot read the
+            // signer of an Authenticode-signed file; both signatures were verified by WinVerifyTrust above.
+#pragma warning disable SYSLIB0057
             using var agentSigner = new X509Certificate2(X509Certificate.CreateFromSignedFile(installedAgentPath));
             using var msiSigner = new X509Certificate2(X509Certificate.CreateFromSignedFile(msiPath));
+#pragma warning restore SYSLIB0057
             if (!SamePublisher(agentSigner.Subject, msiSigner.Subject))
             {
                 reason = "MSI signer differs from the installed agent's publisher";

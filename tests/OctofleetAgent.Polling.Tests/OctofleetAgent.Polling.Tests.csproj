@@ -1,8 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <!-- Plain net8.0: the poll pacing has no Windows dependencies, so this runs anywhere. -->
-    <TargetFramework>net8.0</TargetFramework>
+    <!-- Plain net10.0: the poll pacing has no Windows dependencies, so this runs anywhere. -->
+    <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
