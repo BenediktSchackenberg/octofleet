@@ -16,7 +16,7 @@ public static class PatchInstaller
     public static async Task<PatchInstallResult> InstallPatchesAsync(
         List<string> kbIds, string rebootPolicy, string? rebootScheduleTime,
         ILogger logger, CancellationToken ct, IReadOnlyDictionary<string, string>? updateIds = null, bool includeDrivers = false,
-        string? source = null, bool ignoreAccessPolicy = false)
+        string? source = null, bool ignoreAccessPolicy = false, bool deferReboot = false)
     {
         updateIds ??= new Dictionary<string, string>();
         // "Install from Microsoft Update": updates picked from the Microsoft Update search, by update ID
@@ -289,6 +289,13 @@ public static class PatchInstaller
             }
             finally
             {
+                // A pass of a job that installs from two sources (CombinedPatchInstall): does Windows need a restart
+                // before anything else can install? Then the next pass is postponed.
+                if (deferReboot && session != null)
+                {
+                    try { result.RebootRequiredBeforeMore = (bool)session!.CreateUpdateInstaller().RebootRequiredBeforeInstallation; }
+                    catch (Exception ex) { logger.LogDebug("PatchInstaller: RebootRequiredBeforeInstallation not readable: {Error}", ex.Message); }
+                }
                 // a Microsoft Update service registered for this installation is removed again: nothing persistent
                 MicrosoftUpdateComparison.Unregister(serviceManager, serviceRegisteredHere, m => logger.LogWarning("PatchInstaller: {Message}", m));
                 if (muGuard != 0) MicrosoftUpdateGuard.Exit(muGuard);
@@ -299,8 +306,17 @@ public static class PatchInstaller
             }
         }, ct);
 
-        // --- Reboot policy ---
-        if (result.RebootRequired)
+        // --- Reboot policy --- (a pass of a two-source job leaves it to the job: one decision for both passes)
+        if (!deferReboot) ApplyRebootPolicy(result.RebootRequired, rebootPolicy, rebootScheduleTime, logger);
+
+        return result;
+    }
+
+    /// <summary>The job's reboot policy after the installation: force (in 60 s), schedule (at the given time, at
+    /// least 60 s ahead) or no_reboot - only when a restart is required</summary>
+    public static void ApplyRebootPolicy(bool rebootRequired, string? rebootPolicy, string? rebootScheduleTime, ILogger logger)
+    {
+        if (rebootRequired)
         {
             switch (rebootPolicy?.ToLowerInvariant())
             {
@@ -324,8 +340,6 @@ public static class PatchInstaller
                     break;
             }
         }
-
-        return result;
     }
 
     private static string JoinErrors(string? first, string second) => string.IsNullOrEmpty(first) ? second : $"{first}; {second}";

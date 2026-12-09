@@ -46,6 +46,12 @@ public class PatchInstallResult
     /// <summary>Per KB: why it failed in words, when Windows gave no code for it (e.g. "no longer offered by
     /// Microsoft Update") - the result's hint</summary>
     public Dictionary<string, string> Reasons { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Per update: the source it was installed from, when one job installed from two (WSUS and Microsoft
+    /// Update, <see cref="CombinedPatchInstall"/>); empty otherwise (the job's <see cref="Source"/> holds for all)</summary>
+    public Dictionary<string, string> Sources { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Windows needs a restart before anything else can install (IUpdateInstaller.RebootRequiredBeforeInstallation
+    /// after this installation): a following pass of the same job is postponed. Not part of the JSON.</summary>
+    public bool RebootRequiredBeforeMore { get; set; }
 
     /// <summary>Keeps the title of a KB-less update (key "UPDATE-..."); KB updates are named by their KB</summary>
     public void AddTitle(string key, string? title)
@@ -71,6 +77,8 @@ public class PatchInstallResult
             outcome = o.Value.Outcome,
             replaced_by = o.Value.ReplacedBy,
             date = o.Value.DateUtc?.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture),
+            source = Sources.TryGetValue(o.Key, out var from) ? from : null,
+            hint = o.Value.Outcome == CombinedPatchInstall.PostponedOutcome && Reasons.TryGetValue(o.Key, out var why) ? why : null,
         }),
         details = Details.ToDictionary(d => d.Key, d => new
         {

@@ -1007,13 +1007,16 @@ if ($svc) {{
             && src.ValueKind == JsonValueKind.String ? src.GetString() : null;
         bool fromMicrosoftUpdate = MicrosoftUpdateInstall.Requested(source);
         bool ignorePolicy = fromMicrosoftUpdate && PayloadTrue(payload, "ignore_access_policy");
-        if (kbIds.Count == 0 && payload.TryGetProperty("skipped", out var skippedInfo) && skippedInfo.ValueKind == JsonValueKind.Object)
+        // Updates ticked in both lists: the WSUS part above plus a "microsoft_update" part - one job, two passes,
+        // one reboot decision (CombinedPatchInstall). Not with source microsoft_update (that is one source already).
+        var muPart = fromMicrosoftUpdate ? null : CombinedPatchInstall.MicrosoftUpdatePart(payload);
+        if (kbIds.Count == 0 && muPart == null && payload.TryGetProperty("skipped", out var skippedInfo) && skippedInfo.ValueKind == JsonValueKind.Object)
         {
             // The server left every update of this installation out for this node (drivers excluded by
             // the node's setting, superseded updates): nothing to do, not an error
             return new CommandResult { ExitCode = 0, Stdout = $"Nothing to install on this node: {skippedInfo.GetRawText()}" };
         }
-        if (kbIds.Count == 0)
+        if (kbIds.Count == 0 && muPart == null)
         {
             return new CommandResult
             {
@@ -1050,8 +1053,25 @@ if ($svc) {{
                         searchBefore = $"failed: {ex.Message}";
                     }
                 }
-                var r = await PatchInstaller.InstallPatchesAsync(kbIds, rebootPolicy, rebootScheduleTime, _patchInstallLogger,
-                    CancellationToken.None, updateIds, includeDrivers, source, ignorePolicy);
+                PatchInstallResult r;
+                if (muPart != null)
+                {
+                    // first the WSUS updates, then the Microsoft Update ones, each without restarting; then the
+                    // job's reboot policy once
+                    r = await CombinedPatchInstall.RunAsync(
+                        new InstallPass(CombinedPatchInstall.Wsus, kbIds, updateIds, includeDrivers, false), muPart,
+                        pass => PatchInstaller.InstallPatchesAsync(pass.KbIds, rebootPolicy, rebootScheduleTime, _patchInstallLogger,
+                            CancellationToken.None, pass.UpdateIds, pass.IncludeDrivers,
+                            pass.Source == CombinedPatchInstall.MicrosoftUpdate ? MicrosoftUpdateInstall.Source : null,
+                            pass.Source == CombinedPatchInstall.MicrosoftUpdate && pass.IgnoreAccessPolicy, deferReboot: true),
+                        needed => PatchInstaller.ApplyRebootPolicy(needed, rebootPolicy, rebootScheduleTime, _patchInstallLogger),
+                        m => _patchInstallLogger.LogInformation("PatchInstaller: {Message}", m));
+                }
+                else
+                {
+                    r = await PatchInstaller.InstallPatchesAsync(kbIds, rebootPolicy, rebootScheduleTime, _patchInstallLogger,
+                        CancellationToken.None, updateIds, includeDrivers, source, ignorePolicy);
+                }
                 r.SearchBefore = searchBefore;
 
                 // Keep the guard until the follow-up search has refreshed the update list. After an installation
@@ -1059,9 +1079,10 @@ if ($svc) {{
                 // installed updates leave the "Not offered by WSUS" block.
                 try
                 {
-                    if (fromMicrosoftUpdate)
-                        await new PatchScanner(_patchScanLogger, _config).RunOnDemandScanAsync(CancellationToken.None, includeDrivers,
-                            compareMicrosoftUpdate: true, jobLimit: null, ignoreAccessPolicy: ignorePolicy);
+                    if (fromMicrosoftUpdate || muPart != null)
+                        await new PatchScanner(_patchScanLogger, _config).RunOnDemandScanAsync(CancellationToken.None,
+                            includeDrivers || muPart?.IncludeDrivers == true, compareMicrosoftUpdate: true, jobLimit: null,
+                            ignoreAccessPolicy: ignorePolicy || muPart?.IgnoreAccessPolicy == true);
                     else
                         await new PatchScanner(_patchScanLogger, _config).RunOnDemandScanAsync(CancellationToken.None);
                     r.SearchAfter = "succeeded";
