@@ -103,6 +103,7 @@ class ScanStatusTests(unittest.IsolatedAsyncioTestCase):
                                           {"policy": "x"}, "y"]}
         _, calls = await _import({"node_id": NODE, "patches": PATCHES, "scan": _scan("succeeded", policy=policy)})
         stored = json.loads(_sql(calls, "INSERT INTO node_patch_scans")[0][10])
+        stored = {k: v for k, v in stored.items() if k not in ("setting", "drivers_this_time")}  # the server's own part
         self.assertEqual(stored, {"drivers_excluded": True, "online_blocked": True, "blocked": False, "drivers_excluded_by": [
             {"policy": "excludeWuDriversInQualityUpdate", "origin": "mdm"},
             {"policy": "dontSearchWindowsUpdate", "origin": None}]})
@@ -114,4 +115,6 @@ class ScanStatusTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_no_policy_from_older_agents(self):
         _, calls = await _import({"node_id": NODE, "patches": PATCHES, "scan": _scan("succeeded")})
-        self.assertIsNone(_sql(calls, "INSERT INTO node_patch_scans")[0][10])
+        # only what the server applied (the node's driver setting): the client policies were not checked
+        stored = json.loads(_sql(calls, "INSERT INTO node_patch_scans")[0][10])
+        self.assertEqual(set(stored), {"setting", "drivers_this_time"})

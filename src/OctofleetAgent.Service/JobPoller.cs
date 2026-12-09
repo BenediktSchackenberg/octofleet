@@ -392,7 +392,7 @@ public class JobPoller : BackgroundService
                 return await ExecutePatchInstallAsync(payload, ct);
 
             case "patch_scan":
-                return await ExecutePatchScanAsync(ct);
+                return await ExecutePatchScanAsync(payload, ct);
 
             case "reboot":
                 return ExecuteReboot(payload);
@@ -931,13 +931,16 @@ if ($svc) {{
     /// <summary>
     /// Trigger an on-demand Windows Update scan and submit results to backend.
     /// </summary>
-    private async Task<CommandResult> ExecutePatchScanAsync(CancellationToken ct)
+    private async Task<CommandResult> ExecutePatchScanAsync(JsonElement payload, CancellationToken ct)
     {
         try
         {
-            _logger.LogInformation("On-demand patch scan triggered via job");
+            // "Include drivers this time" (one node, by hand): this search lists drivers although a policy
+            // or the node's setting excludes them - never past a blocked online access (UpdateSearchPolicy)
+            bool includeDrivers = IncludeDrivers(payload);
+            _logger.LogInformation("On-demand patch scan triggered via job{Drivers}", includeDrivers ? " (drivers included this time)" : "");
             var scanner = new PatchScanner(_patchScanLogger, _config);
-            await scanner.RunOnDemandScanAsync(ct);
+            await scanner.RunOnDemandScanAsync(ct, includeDrivers);
             return new CommandResult { ExitCode = 0, Stdout = "Patch scan completed and results submitted." };
         }
         catch (Exception ex)
@@ -946,6 +949,10 @@ if ($svc) {{
             return new CommandResult { ExitCode = 1, Stdout = $"Patch scan failed: {ex.Message}" };
         }
     }
+
+    /// <summary>A patch_scan / patch_install payload's "include_drivers": true</summary>
+    private static bool IncludeDrivers(JsonElement payload) =>
+        payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("include_drivers", out var v) && v.ValueKind == JsonValueKind.True;
 
     private async Task<CommandResult> ExecutePatchInstallAsync(JsonElement payload, CancellationToken ct)
     {
@@ -974,6 +981,13 @@ if ($svc) {{
                 if (p.Value.ValueKind == JsonValueKind.String && p.Value.GetString() is string id && id.Length > 0)
                     updateIds[p.Name] = id;
 
+        bool includeDrivers = IncludeDrivers(payload);
+        if (kbIds.Count == 0 && payload.TryGetProperty("skipped", out var skippedInfo) && skippedInfo.ValueKind == JsonValueKind.Object)
+        {
+            // The server left every update of this installation out for this node (drivers excluded by
+            // the node's setting, superseded updates): nothing to do, not an error
+            return new CommandResult { ExitCode = 0, Stdout = $"Nothing to install on this node: {skippedInfo.GetRawText()}" };
+        }
         if (kbIds.Count == 0)
         {
             return new CommandResult
@@ -1001,7 +1015,7 @@ if ($svc) {{
                 {
                     try
                     {
-                        await new PatchScanner(_patchScanLogger, _config).RunOnDemandScanAsync(CancellationToken.None);
+                        await new PatchScanner(_patchScanLogger, _config).RunOnDemandScanAsync(CancellationToken.None, includeDrivers);
                         searchBefore = "succeeded";
                     }
                     catch (Exception ex)
@@ -1012,7 +1026,7 @@ if ($svc) {{
                     }
                 }
                 var r = await PatchInstaller.InstallPatchesAsync(kbIds, rebootPolicy, rebootScheduleTime, _patchInstallLogger,
-                    CancellationToken.None, updateIds);
+                    CancellationToken.None, updateIds, includeDrivers);
                 r.SearchBefore = searchBefore;
 
                 // Keep the guard until the follow-up search has refreshed the update list.

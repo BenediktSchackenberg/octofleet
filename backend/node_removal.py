@@ -226,6 +226,9 @@ async def delete_node(conn, node, user, forced: bool = False) -> dict:
                 f"DELETE FROM {table} WHERE {_ident(column)} = $1", node[refcol])  # regclass text is already quoted
             if not result.endswith(" 0"):
                 removed[table] = int(result.split()[-1])
+        # node-level settings name the node by UUID without a foreign key (update_settings)
+        if await conn.fetchval("SELECT to_regclass('public.update_settings')"):
+            await conn.execute("DELETE FROM update_settings WHERE target_type = 'node' AND target_id = $1", node["id"])
         await conn.execute("DELETE FROM nodes WHERE id = $1", node["id"])  # cascades to the remaining tables
         await _audit(conn, user, "node.deleted", node["id"], {
             "hostname": node["hostname"], "nodeId": node["node_id"], "forced": forced,

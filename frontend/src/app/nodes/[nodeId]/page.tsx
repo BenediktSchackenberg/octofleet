@@ -23,7 +23,7 @@ import { NodeLaps } from "@/components/node-laps";
 import { NodeUpdateClient } from "@/components/node-update-client";
 import { PatchScanStatus, isSearchStale, usePatchScan } from "@/components/patch-scan-status";
 import { InstallOutcomes } from "@/components/install-outcomes";
-import { AvailableUpdates, UpdateRebootBadge, relevantUpdateCount, useAvailableUpdates } from "@/components/available-updates";
+import { AvailableUpdates, UpdateRebootBadge, installableAll, relevantUpdateCount, useAvailableUpdates } from "@/components/available-updates";
 import { RebootButton, useNodeRebootStatus } from "@/components/reboot-dialog";
 import { UpdateActions, installingUpdates, useLinuxApprovedPackages, useOpenUpdateJobs } from "@/components/node-update-actions";
 import { UPDATE_COLS, installedUpdateType, historyUpdateType, hotfixUpdateType, kbCatalogUrl, type RebootBehavior, latestInstallEntry, groupHistory } from "@/lib/update-tables";
@@ -1193,12 +1193,17 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
             )}
             {/* Windows: the pending updates of the last search */}
             {!linuxUpdates && !isLinuxNode && (
-              <AvailableUpdates updates={availableUpdates}
+              <AvailableUpdates updates={availableUpdates} nodeUuid={node ? String(node.id) : undefined}
+                canEditSetting={hasPermission("packages:write")} canClearDrivers={hasPermission("packages:deploy")}
+                onDriversChanged={() => { setSelectedKbs([]); setUpdateSearchKey((k) => k + 1); }}
                 selected={selectedKbs} onSelectedChange={hasPermission("jobs:create") ? setSelectedKbs : undefined}
                 actions={hasPermission("jobs:create") ? (
                   <UpdateActions os="windows" nodeUuid={node ? String(node.id) : undefined} nodeName={node?.hostname || undefined}
-                    updateCount={(availableUpdates ?? []).filter((u) => u.kb_id && !u.definition).length}
-                    allIds={(availableUpdates ?? []).filter((u) => !u.definition).map((u) => u.kb_id).filter((kb): kb is string => !!kb)}
+                    updateCount={installableAll(availableUpdates).length}
+                    allIds={installableAll(availableUpdates).map((u) => u.kb_id as string)}
+                    driverIds={(availableUpdates ?? []).filter((u) => u.kb_id && u.category === "driver").map((u) => u.kb_id as string)}
+                    driversExcluded={availableUpdates?.drivers?.excluded === true}
+                    searchBlocked={availableUpdates?.drivers?.blocked === true}
                     definitionCount={(availableUpdates ?? []).filter((u) => u.kb_id && u.definition).length}
                     updateIds={Object.fromEntries((availableUpdates ?? []).filter((u) => u.kb_id && u.update_id)
                       .map((u) => [u.kb_id as string, u.update_id as string]))}

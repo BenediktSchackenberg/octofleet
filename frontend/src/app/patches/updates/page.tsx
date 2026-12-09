@@ -8,6 +8,7 @@ import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
 import { formatDateTime } from "@/lib/format";
 import { StandardPage } from "@/components/ui/StandardPage";
+import { DriverSetting } from "@/components/driver-setting";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -328,6 +329,8 @@ export default function FleetUpdatesPage() {
       onRetry={load}
     >
       <div className="space-y-4">
+        {/* the fleet default of "Include driver updates" (groups and nodes may set their own) */}
+        <DriverSetting level="fleet" canEdit={hasPermission("packages:write")} compact />
         {/* States as line tabs with their counts (over all nodes): the tab is the filter, kept in the URL.
             An older link with several states keeps them; then no tab is marked. */}
         <Tabs value={!f.flags.length ? "nodes" : f.flags.length === 1 ? f.flags[0] : ""}

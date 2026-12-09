@@ -31,6 +31,20 @@ public sealed record UpdateSearchPolicyValues
     /// <summary>WindowsUpdate WUServer</summary>
     public string? WsusServer { get; init; }
 
+    /// <summary>Values that are there but could not be used (an exception while reading, or a type that is
+    /// no number), for the agent's log: such a value counts as not set</summary>
+    public IReadOnlyList<string> ReadProblems { get; init; } = Array.Empty<string>();
+
+    /// <summary>The values as read, one line for the agent's log ("-": not set)</summary>
+    public string Describe()
+    {
+        static string S(int? v) => v?.ToString() ?? "-";
+        var text = $"ExcludeWUDriversInQualityUpdate GP {S(ExcludeDriversGpo)} MDM {S(ExcludeDriversMdm)}, MDMWinsOverGP {S(MdmWinsOverGp)}, "
+            + $"DriverSearching DontSearchWindowsUpdate {S(DontSearchWindowsUpdate)} SearchOrderConfig {S(SearchOrderConfig)}, "
+            + $"DisableWindowsUpdateAccess {S(DisableWindowsUpdateAccess)}, UseWUServer {(UseWsus ? "1" : "-")}, WUServer {(WsusServer != null ? "set" : "-")}";
+        return ReadProblems.Count == 0 ? text : $"{text}; not usable: {string.Join("; ", ReadProblems)}";
+    }
+
     public const string WindowsUpdateKey = @"SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate";
     public const string AuKey = @"SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU";
     public const string DriverSearchingKey = @"SOFTWARE\Policies\Microsoft\Windows\DriverSearching";
@@ -43,14 +57,25 @@ public sealed record UpdateSearchPolicyValues
     /// </summary>
     public static UpdateSearchPolicyValues Read(Func<string, string, object?> read)
     {
-        object? Raw(string key, string name) { try { return read(key, name); } catch { return null; } }
-        int? Int(string key, string name) => Raw(key, name) switch
+        var problems = new List<string>();
+        object? Raw(string key, string name)
         {
-            int i => i,
-            long l => (int)l,
-            string s when int.TryParse(s.Trim(), out var i) => i,
-            _ => null,
-        };
+            try { return read(key, name); }
+            catch (Exception ex) { problems.Add($"{name}: {ex.GetType().Name} {ex.Message}"); return null; }
+        }
+        int? Int(string key, string name)
+        {
+            var raw = Raw(key, name);
+            switch (raw)
+            {
+                case null: return null;
+                case int i: return i;
+                case long l: return (int)l;
+                case uint u: return (int)u;
+                case string s when int.TryParse(s.Trim(), out var i): return i;
+                default: problems.Add($"{name}: {raw.GetType().Name}"); return null;
+            }
+        }
         var server = Raw(WindowsUpdateKey, "WUServer") as string;
         return new UpdateSearchPolicyValues
         {
@@ -62,6 +87,7 @@ public sealed record UpdateSearchPolicyValues
             DisableWindowsUpdateAccess = Int(WindowsUpdateKey, "DisableWindowsUpdateAccess"),
             UseWsus = Int(AuKey, "UseWUServer") == 1,
             WsusServer = string.IsNullOrWhiteSpace(server) ? null : server.Trim(),
+            ReadProblems = problems,
         };
     }
 }
@@ -78,8 +104,13 @@ public sealed class UpdateSearchPlan
     public int ServerSelection { get; init; }
     /// <summary>Drivers are left out of this search</summary>
     public bool DriversExcluded { get; init; }
+    /// <summary>A manual search or installation asked for drivers this time ("Include drivers this time"):
+    /// searched with drivers although a policy excludes them (never past a blocked online access)</summary>
+    public bool DriversIncludedThisTime { get; init; }
     /// <summary>The policies that exclude drivers (empty when none)</summary>
     public IReadOnlyList<DriverExclusion> DriversExcludedBy { get; init; } = Array.Empty<DriverExclusion>();
+    /// <summary>The policy values this plan was made from (for the agent's log)</summary>
+    public UpdateSearchPolicyValues? Values { get; init; }
     /// <summary>Microsoft Update / Windows Update online may not be searched (DisableWindowsUpdateAccess)</summary>
     public bool OnlineBlocked { get; init; }
     /// <summary>No search at all: online is blocked and there is no WSUS server to search instead</summary>
@@ -112,7 +143,11 @@ public static class UpdateSearchPolicy
     /// <summary>IUpdateSearcher.ServerSelection values</summary>
     public const int SsDefault = 0, SsManagedServer = 1;
 
-    public static UpdateSearchPlan Decide(UpdateSearchPolicyValues v)
+    /// <param name="includeDriversThisTime">A deliberate manual search (or the installation of drivers it
+    /// found) on this node: drivers are searched although a driver policy or the server's setting excludes
+    /// them. Never overrides "Turn off access to all Windows Update features": the search stays on WSUS, and
+    /// without WSUS there is none.</param>
+    public static UpdateSearchPlan Decide(UpdateSearchPolicyValues v, bool includeDriversThisTime = false)
     {
         var exclusions = new List<DriverExclusion>();
 
@@ -127,11 +162,14 @@ public static class UpdateSearchPolicy
 
         bool wsus = v.UseWsus && v.WsusServer != null;
         bool onlineBlocked = v.DisableWindowsUpdateAccess == 1;
+        bool excluded = exclusions.Count > 0 && !includeDriversThisTime;
         return new UpdateSearchPlan
         {
-            Criteria = exclusions.Count > 0 ? SoftwareOnly : AllUpdates,
-            DriversExcluded = exclusions.Count > 0,
+            Criteria = excluded ? SoftwareOnly : AllUpdates,
+            DriversExcluded = excluded,
+            DriversIncludedThisTime = includeDriversThisTime,
             DriversExcludedBy = exclusions,
+            Values = v,
             OnlineBlocked = onlineBlocked,
             Blocked = onlineBlocked && !wsus,
             // pinned to WSUS when online is blocked: the default selection may still reach Microsoft
@@ -140,5 +178,20 @@ public static class UpdateSearchPolicy
             Source = wsus ? "wsus" : "windows_update",
             Server = wsus ? v.WsusServer : null,
         };
+    }
+
+    /// <summary>IUpdate.Type of a driver</summary>
+    public const int DriverType = 2;
+
+    /// <summary>
+    /// Whether an installation may install this found update. Only one case is refused: a driver found by
+    /// an "Include drivers this time" search whose update ID is not one of the chosen ones - drivers are
+    /// installed by their exact update ID (the keys of KB-less updates are only the ID's first eight
+    /// characters), never because they happened to be found too.
+    /// </summary>
+    public static bool MayInstall(UpdateSearchPlan plan, int updateType, string? updateId, IEnumerable<string> chosenUpdateIds)
+    {
+        if (!plan.DriversIncludedThisTime || updateType != DriverType) return true;
+        return updateId != null && chosenUpdateIds.Any(id => string.Equals(id, updateId, StringComparison.OrdinalIgnoreCase));
     }
 }
