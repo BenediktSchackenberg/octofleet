@@ -56,6 +56,8 @@ interface NodeVulnInfo {
   max_cvss: number | null;
   max_severity: string | null;
   affected_software_count: number;
+  /** software versions of the node the last scan did not check */
+  not_checked?: number;
   max_cvss_cve?: string | null;
   max_cvss_unit?: string | null;
   max_cvss_severity?: string | null;
@@ -389,6 +391,9 @@ export default function VulnerabilitiesPage() {
                         <TableRow key={node.id} className="cursor-pointer" onClick={() => router.push(href)}>
                           <TableCell className="font-medium">
                             <Link href={href} onClick={(e) => e.stopPropagation()} className="hover:underline">{node.hostname}</Link>
+                            {(node.not_checked ?? 0) > 0 && (
+                              <span className="block text-xs font-normal text-muted-foreground">{p("notCheckedCount", { count: node.not_checked ?? 0 })}</span>
+                            )}
                           </TableCell>
                           <TableCell className="text-muted-foreground">{node.os_type || "-"}</TableCell>
                           <TableCell className={`text-right font-mono ${SEVERITY_TEXT[worst] ?? ""}`}>{node.total_vulns}</TableCell>

@@ -595,7 +595,18 @@
         "failed": "No se pudieron comprobar los datos de Microsoft: {error}",
         "failedHint": "Los CVE mostrados usan los datos de {month} guardados antes.",
         "hint": "Los CVE de Windows provienen de la Security Update Guide de Microsoft. El servidor la comprueba cada pocas horas (cada hora tras el Patch Tuesday hasta que el mes esté cargado) y antes de cada análisis de un nodo Windows."
-      }
+      },
+      "tabNotScanned": "Vulnerabilidades (sin escanear)",
+      "tabCountNotScanned": "Vulnerabilidades ({count} · sin escanear)",
+      "tabNotChecked": "Vulnerabilidades ({count} · {notChecked} sin verificar)",
+      "notCheckedPrograms": "{count} de {total} programas sin verificar",
+      "notCheckedPackages": "{count} de {total} paquetes sin verificar",
+      "notCheckedMapping": "Asignar programas a productos de NVD",
+      "notCheckedProgram": "Programa",
+      "notCheckedPackage": "Paquete",
+      "notCheckedVersion": "Versión",
+      "notCheckedPublisher": "Editor",
+      "notCheckedReason": "Por qué no se verificó"
     },
     "removal": {
       "button": "Eliminar nodo…",
@@ -1096,7 +1107,8 @@
     "updateOfferedHelp": "Nodos cuyo gestor de paquetes ofrece una versión más nueva de una actualización vulnerable, y cuántas actualizaciones de ese tipo hay.",
     "colBySeverityHelp": "Gravedad según la distribución califica el CVE (prioridad de Ubuntu, Debian y Alpine), si no a partir de la puntuación CVSS. Una distribución puede calificar como Media un CVE con CVSS 9,1.",
     "maxCvssHelp": "La puntuación base CVSS más alta de los CVE de esta actualización (rangos NVD: desde 9,0 crítica, desde 7,0 alta, desde 4,0 media).",
-    "offeredHint": "Actualizaciones vulnerables para las que el gestor de paquetes de los nodos ofrece ahora una actualización. Abra una para ver qué CVEs corrige la versión ofrecida."
+    "offeredHint": "Actualizaciones vulnerables para las que el gestor de paquetes de los nodos ofrece ahora una actualización. Abra una para ver qué CVEs corrige la versión ofrecida.",
+    "notCheckedCount": "{count} sin verificar"
   },
   "vulnerabilityScan": {
     "running": "Análisis en curso desde las {time} ({minutes} min): {checked} de {total} versiones de software comprobadas. Las cifras pueden estar incompletas hasta que termine.",
@@ -1107,7 +1119,9 @@
     "stale": "Los datos tienen más de {days} días: inicie un nuevo análisis.",
     "none": "Aún no se ha completado ningún análisis: las cifras no se basan en un análisis.",
     "nodeRunning": "Escaneo de este nodo en curso desde {time} ({minutes} min) - {checked} de {total} versiones de software comprobadas.",
-    "nodeDataFrom": "Datos del escaneo de este nodo del {time} ({age})."
+    "nodeDataFrom": "Datos del escaneo de este nodo del {time} ({age}).",
+    "notScannedNew": "Aún sin escanear - el nodo se añadió el {time} y desde entonces ningún escaneo ha verificado su software.",
+    "notScannedChanged": "Aún sin escanear desde que su software cambió el {time}."
   },
   "dateTime": {
     "menuTitle": "Idioma, hora y fecha",
