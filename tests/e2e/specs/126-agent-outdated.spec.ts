@@ -27,7 +27,8 @@ test('node header: outdated Linux agent in amber, why in the hover text', async 
   const hint = page.getByTestId('agent-outdated');
   await expect(hint).toHaveText(`agent 0.0.1-linux - update available (${latest})`);
   await expect(hint).toHaveClass(/text-amber-500/);
-  await expect(hint).toHaveAttribute('title', /update check \(every 6 hours\)/);
+  // waiting for the next check, or "should have updated by" once 6 h have passed since the server began serving it
+  await expect(hint).toHaveAttribute('title', /every 6 hours/);
 });
 
 test('node header: a failed MSI upgrade and an MSI agent without a newer MSI', async ({ page, request }) => {
