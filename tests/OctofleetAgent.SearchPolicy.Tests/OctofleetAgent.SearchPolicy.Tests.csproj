@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- Plain net8.0: the search policy decision has no Windows dependencies, so this runs anywhere. -->
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The client's update policies -> the criteria and server selection of the agent's searches -->
+    <Compile Include="../../src/OctofleetAgent.Service/UpdateSearchPolicy.cs" Link="UpdateSearchPolicy.cs" />
+  </ItemGroup>
+</Project>

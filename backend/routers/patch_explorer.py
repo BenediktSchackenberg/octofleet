@@ -13,6 +13,7 @@ from starlette.responses import StreamingResponse
 
 import agent_wait
 import patch_approval
+import update_settings
 from auth import require_permission, require_user_permission
 from dependencies import get_pool, require_permission_or_query
 from node_ref import node_uuid as resolve_node_uuid
@@ -323,21 +324,35 @@ async def explorer_deploy(data: DeployRequest, request: Request):
                 raise HTTPException(status_code=400, detail=f"Unknown nodes: {', '.join(unknown[:5])}")
             # The KB of each (node, update) from the node's own update list - one query for all
             rows = await conn.fetch("""
-                SELECT u.node_id::text AS node_id, u.id, u.kb_id FROM node_available_updates u
+                SELECT u.node_id::text AS node_id, u.id, u.kb_id, u.category, u.superseded_by FROM node_available_updates u
                   JOIN unnest($1::uuid[], $2::text[]) AS r(node_id, update_id)
                     ON u.node_id = r.node_id AND u.id = r.update_id
                  WHERE u.kb_id IS NOT NULL AND u.kb_id <> ''
             """, [str(_uuid.UUID(u.node_id)) for u in data.updates], [u.update_id for u in data.updates])
             stored = {(r["node_id"], r["id"]): r["kb_id"] for r in rows}
+            # A bulk installation never installs a superseded update, nor a driver on a node whose "Include
+            # driver updates" is off (one statement for all nodes); they are named in `skipped`
+            settings = await update_settings.effective_many(conn, node_ids)
+            left_out = {(r["node_id"], r["id"]): "superseded" if r["superseded_by"] else "drivers_excluded"
+                        for r in rows if r["superseded_by"] or (
+                            r["category"] == "driver" and not settings.get(r["node_id"], {}).get("include_drivers", True))}
             per_node: dict = {n: [] for n in node_ids}
-            no_kb = []
+            no_kb, skipped = [], []
             for u in data.updates:
                 nid = str(_uuid.UUID(u.node_id))
+                if (nid, u.update_id) in left_out:
+                    skipped.append({"node_id": nid, "update_id": u.update_id, "reason": left_out[(nid, u.update_id)]})
+                    continue
                 kb = stored.get((nid, u.update_id)) or (u.kb_id or "").strip()
                 if not kb:
                     no_kb.append(u.update_id)
                 elif kb not in per_node[nid]:
                     per_node[nid].append(kb)
+            per_node = {n: kbs for n, kbs in per_node.items() if kbs}
+            node_ids = [n for n in node_ids if n in per_node]
+            if not node_ids:
+                raise HTTPException(status_code=400, detail=(
+                    "Nothing to install: the chosen updates are superseded or drivers excluded on their nodes"))
             if no_kb:
                 raise HTTPException(status_code=400, detail=(
                     f"Updates without a KB ID cannot be installed through Windows Update: {', '.join(no_kb[:5])}"))
@@ -376,7 +391,7 @@ async def explorer_deploy(data: DeployRequest, request: Request):
     agent_wait.notify(node_ids, "jobs")
     return {"deployment_id": str(deployment_id), "job_ids": [str(j) for j in job_ids],
             "message": f"Deployment created with {len(all_kbs)} updates on {len(node_ids)} nodes",
-            "updates_count": len(data.updates), "nodes_count": len(node_ids)}
+            "updates_count": len(data.updates), "nodes_count": len(node_ids), "skipped": skipped}
 
 
 # ---------------------------------------------------------------------------

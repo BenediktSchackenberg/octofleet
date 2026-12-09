@@ -524,6 +524,14 @@ async def create_job(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db),
             command_data, approved_for_node = await patch_approval.checked_install_payload(
                 conn, command_data, target_id if target_type == "device" else None,
                 can_approve=_user.has_permission("packages:write"))
+        # "Include drivers this time": a deliberate search (and the installation of drivers chosen from it) on
+        # one node, which may override the node's driver setting and policy - never a group or the fleet
+        if data.get("commandType") in ("patch_scan", "patch_install") and isinstance(command_data, dict) \
+                and "include_drivers" in command_data:
+            if not isinstance(command_data["include_drivers"], bool):
+                raise HTTPException(status_code=400, detail="include_drivers: true or false")
+            if command_data["include_drivers"] and target_type != "device":
+                raise HTTPException(status_code=400, detail="include_drivers: only for one node (targetType device)")
         job_uuid = uuid.uuid4()
         await conn.execute("""
             INSERT INTO jobs (id, name, description, target_type, target_id, target_tag, command_type, command_data,

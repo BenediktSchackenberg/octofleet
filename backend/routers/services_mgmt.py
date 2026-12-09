@@ -3,10 +3,12 @@ Octofleet API - Services Routes
 """
 import json
 from typing import Any, Dict
+from uuid import UUID
 
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException
 
+import agent_wait
 from auth import require_any_permission, require_permission, require_user_permission
 from dependencies import bad_request, get_db, not_found, sanitize_for_postgres
 from node_ref import node_uuid as resolve_node_uuid
@@ -373,7 +375,7 @@ async def trigger_reconciliation(service_id: str, db: asyncpg.Pool = Depends(get
         
         # Get all node assignments
         assignments = await conn.fetch("""
-            SELECT sna.*, n.id as node_uuid, n.hostname, n.os_name
+            SELECT sna.*, n.id as node_uuid, n.node_id as agent_node_id, n.hostname, n.os_name
             FROM service_node_assignments sna
             JOIN nodes n ON sna.node_id = n.id
             WHERE sna.service_id = $1
@@ -381,6 +383,15 @@ async def trigger_reconciliation(service_id: str, db: asyncpg.Pool = Depends(get
         
         if not assignments:
             raise HTTPException(status_code=400, detail="No nodes assigned to service")
+        result = await _create_reconcile_jobs(conn, service_id, service, assignments)
+    # after the commit: waiting agents fetch their job at once (keys as for other jobs: UUID and agent ID)
+    agent_wait.notify([key for a in assignments for key in (str(a["node_uuid"]), a["agent_node_id"]) if key], "jobs")
+    return result
+
+
+async def _create_reconcile_jobs(conn, service_id: str, service, assignments):
+    """One service_reconcile job per assigned node, all or none."""
+    async with conn.transaction():
         
         # Build service definition
         service_def = {
@@ -413,11 +424,13 @@ async def trigger_reconciliation(service_id: str, db: asyncpg.Pool = Depends(get
             """, f"Reconcile: {service['name']} on {assignment['hostname']}", json.dumps(job_data), assignment['node_uuid'])
             
             # Create job instance for this node
+            # The node's UUID, as every other job: the pending-jobs poll, the job page and the node's job list
+            # find runs by it (a hostname here was never handed out to any agent).
             instance = await conn.fetchrow("""
                 INSERT INTO job_instances (job_id, node_id)
                 VALUES ($1, $2)
                 RETURNING id
-            """, job["id"], assignment["hostname"])
+            """, job["id"], str(assignment["node_uuid"]))
             
             # Log reconciliation start
             await conn.execute("""
@@ -433,9 +446,10 @@ async def trigger_reconciliation(service_id: str, db: asyncpg.Pool = Depends(get
                 "role": assignment["role"]
             })
         
-        # Update service status
+        # Update service status ('provisioning': services.status allows provisioning, healthy, degraded,
+        # failed, stopped - 'reconciling' was refused after the jobs were created)
         await conn.execute("""
-            UPDATE services SET status = 'reconciling', updated_at = NOW()
+            UPDATE services SET status = 'provisioning', updated_at = NOW()
             WHERE id = $1
         """, service_id)
         
@@ -508,6 +522,25 @@ async def get_node_service_assignments(node_id: str, db: asyncpg.Pool = Depends(
         return {"nodeId": node_id, "services": services}
 
 
+ASSIGNMENT_STATUSES = {"pending", "provisioning", "active", "draining", "removed"}
+HEALTH_STATUSES = {"healthy", "unhealthy", "unknown"}
+LOG_STATUSES = {"started", "success", "failed", "skipped"}
+
+
+def _status_values(data: Dict[str, Any]):
+    """(assignment status, health, log status, state version) as the tables' check constraints take them.
+    A failed reconcile stays "provisioning"; "drifted" health is "unhealthy"; a "warning" result is "failed"."""
+    status = data.get("status")
+    status = status if status in ASSIGNMENT_STATUSES else "provisioning" if status == "failed" else "active"
+    health = data.get("healthStatus")
+    health = health if health in HEALTH_STATUSES else "unhealthy" if health in ("drifted", "degraded") else "unknown"
+    result = data.get("result")
+    result = result if result in LOG_STATUSES else "failed" if result == "warning" else "success"
+    version = data.get("stateVersion")
+    version = version if isinstance(version, int) and not isinstance(version, bool) and 0 <= version < 2**31 else None
+    return status, health, result, version
+
+
 @router.post("/api/v1/services/{service_id}/nodes/{node_id}/status", dependencies=[Depends(require_permission("inventory:write"))])
 async def update_node_service_status(
     service_id: str,
@@ -515,9 +548,23 @@ async def update_node_service_status(
     data: Dict[str, Any],
     db: asyncpg.Pool = Depends(get_db)
 ):
-    """Agent reports service status after reconciliation"""
+    """Agent reports service status after reconciliation.
+    node_id can be the node's UUID, its agent ID or its hostname (any case, as agents send it).
+    Values the tables do not take are stored as the nearest one (agents send "failed", "warning", "drifted").
+    """
+    try:
+        UUID(service_id)
+    except ValueError:
+        raise not_found("Service", service_id)
     data = sanitize_for_postgres(data)  # no NUL or lone surrogates for PostgreSQL text/jsonb
+    status, health, result_status, state_version = _status_values(data)
     async with db.acquire() as conn:
+        uid = await resolve_node_uuid(conn, node_id)
+        if uid is None:
+            uid = await conn.fetchval("SELECT id FROM nodes WHERE UPPER(hostname) = UPPER($1) LIMIT 1", node_id)
+        if uid is None:
+            raise not_found("Node", node_id)
+        node_id = uid
         # Update assignment status
         result = await conn.execute("""
             UPDATE service_node_assignments SET
@@ -530,10 +577,12 @@ async def update_node_service_status(
         """,
             service_id,
             node_id,
-            data.get("status", "active"),
-            data.get("healthStatus", "unknown"),
-            data.get("stateVersion")
+            status,
+            health,
+            state_version
         )
+        if result == "UPDATE 0":
+            raise HTTPException(status_code=404, detail="The service is not assigned to this node")
         
         # Log the status update
         await conn.execute("""
@@ -543,9 +592,9 @@ async def update_node_service_status(
         """,
             service_id,
             node_id,
-            data.get("action", "status_update"),
-            data.get("result", "success"),
-            data.get("message", "Status updated"),
+            str(data.get("action") or "status_update")[:50],
+            result_status,
+            str(data.get("message") or "Status updated"),
             json.dumps(data.get("details", {}))
         )
         

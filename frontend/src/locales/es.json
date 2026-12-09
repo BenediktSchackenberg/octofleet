@@ -338,6 +338,7 @@
       },
       "searchFirstNote": "La lista de actualizaciones tiene más de 6 horas: el agente busca actualizaciones primero y luego instala las que Windows aún ofrece. Las instaladas o reemplazadas entretanto se informan, no como error.",
       "definitionsLeftOut": "No se incluyen {count} actualizaciones de firmas de Defender: Defender las instala solo varias veces al día. Selecciónelas para instalarlas de todos modos.",
+      "definitionsLeftOutOne": "No se incluye 1 actualización de firmas de Defender: Defender las instala solo varias veces al día. Selecciónela para instalarla de todos modos.",
       "packageUpdates": "Actualizaciones de paquetes ({count})",
       "summary": "Gestor de paquetes: {manager} · actualizaciones de seguridad: {security}",
       "pacmanAllAtOnce": "pacman instala todas las actualizaciones a la vez (Arch no admite actualizaciones parciales).",
@@ -350,7 +351,8 @@
       "phasedBadge": "Escalonada",
       "phasedBadgePercent": "Escalonada ({percent} %)",
       "phasedHint": "Ubuntu publica esta actualización para una parte de las máquinas cada vez (actualización escalonada). apt la retiene en este nodo por ahora – instalarla ahora no hace nada; cuando le toque al nodo, la próxima instalación de actualizaciones la incluye.",
-      "phasedNote": "{count} actualización(es) escalonada(s): Ubuntu aún las está distribuyendo, apt las retiene aquí por ahora – no cuentan como pendientes; la próxima instalación cuando le toque al nodo las incluye.",
+      "phasedNote": "{count} actualizaciones escalonadas: Ubuntu aún las está distribuyendo, apt las retiene aquí por ahora - no cuentan como pendientes; la próxima instalación cuando le toque al nodo las incluye.",
+      "phasedNoteOne": "1 actualización escalonada: Ubuntu aún la está distribuyendo, apt la retiene aquí por ahora - no cuenta como pendiente; la próxima instalación cuando le toque al nodo la incluye.",
       "none": "No hay actualizaciones disponibles",
       "search": "Buscar actualizaciones",
       "searching": "Buscando… (esperando al agente)",
@@ -363,9 +365,12 @@
       "installRunning": "Instalando…",
       "rowInstalling": "Instalando",
       "installConfirmTitle": "¿Instalar todas las actualizaciones?",
+      "installConfirmTitleOne": "¿Instalar la actualización?",
       "installConfirmText": "El agente instala las {count} actualizaciones de paquetes con {manager}. Los servicios pueden reiniciarse; el nodo no se reinicia automáticamente.",
+      "installConfirmTextOne": "El agente instala la única actualización de paquetes con {manager}. Los servicios pueden reiniciarse; el nodo no se reinicia automáticamente.",
       "installDone": "Actualizaciones instaladas",
       "installDoneCount": "{installed} actualizaciones instaladas",
+      "installDoneCountOne": "1 actualización instalada",
       "installPartial": "{installed} de {total} actualizaciones instaladas",
       "installNothing": "No se instaló ninguna actualización – {total} siguen pendientes",
       "installNonePending": "Ninguna de estas actualizaciones estaba pendiente",
@@ -380,6 +385,7 @@
         "notApproved": "Aún no aprobadas ({count}): {items}",
         "approveNote": "Al instalarlas se aprueban solo para este nodo - el registro de auditoría lo guarda. Los grupos, anillos y la flota siguen necesitando una regla o una aprobación en el catálogo.",
         "onlyApproved": "Solo se instalan las {count} actualizaciones aprobadas; las demás necesitan primero una aprobación.",
+        "onlyApprovedOne": "Solo se instala la 1 actualización aprobada; las demás necesitan primero una aprobación.",
         "noneApproved": "Ninguna está aprobada todavía - alguien con permiso para aprobar actualizaciones debe aprobarlas primero.",
         "approveAndInstall": "Aprobar para este nodo e instalar",
         "approvedForNode": "aprobadas para este nodo por {by}, {time} ({state})",
@@ -392,11 +398,14 @@
       "rebootRequired": "Reinicio necesario",
       "installSelected": "Instalar seleccionadas ({count})",
       "installSelectedConfirmTitle": "¿Instalar las actualizaciones seleccionadas?",
+      "installSelectedConfirmTitleOne": "¿Instalar la actualización seleccionada?",
       "installSelectedConfirmText": "El agente actualiza estos paquetes con {manager}: {packages}. El gestor de paquetes puede actualizar también paquetes de los que dependen. Los servicios pueden reiniciarse; el nodo no se reinicia automáticamente.",
+      "installSelectedConfirmTextOne": "El agente actualiza este paquete con {manager}: {packages}. El gestor de paquetes puede actualizar también paquetes de los que depende. Los servicios pueden reiniciarse; el nodo no se reinicia automáticamente.",
       "selectAll": "Seleccionar todas las actualizaciones",
       "selectPackage": "Seleccionar {name}",
       "searchHintWindows": "Busca actualizaciones con Windows Update (en clientes WSUS: las aprobadas en WSUS)",
       "installConfirmTextWindows": "El agente instala {count} actualizaciones con Windows Update: {updates}. Después vuelve a buscar actualizaciones.",
+      "installConfirmTextWindowsOne": "El agente instala 1 actualización con Windows Update: {updates}. Después vuelve a buscar actualizaciones.",
       "rebootLegend": "Si una actualización instalada requiere reiniciar (si no, no pasa nada)",
       "rebootAt": "Hora del reinicio",
       "rebootOption": {
@@ -413,8 +422,11 @@
       "rebootOutlook": {
         "pending": "En este nodo ya hay un reinicio pendiente.",
         "needed": "Estas actualizaciones requieren reiniciar: {items}.",
+        "neededOne": "Esta actualización requiere reiniciar: {items}.",
         "maybe": "Estas actualizaciones pueden requerir reiniciar: {items}.",
+        "maybeOne": "Esta actualización puede requerir reiniciar: {items}.",
         "none": "Estas actualizaciones no requieren reiniciar.",
+        "noneOne": "Esta actualización no requiere reiniciar.",
         "unknown": "Si hace falta reiniciar solo se sabe tras la instalación.",
         "estimated": "(estimado por los nombres de los paquetes)"
       },
@@ -425,7 +437,18 @@
       "rebootDay": "Día del reinicio",
       "today": "Hoy",
       "tomorrow": "Mañana",
-      "rebootPast": "Esta hora ya ha pasado: elige una posterior."
+      "rebootPast": "Esta hora ya ha pasado: elige una posterior.",
+      "drivers": {
+        "clear": "Quitar controladores ({count})",
+        "clearHint": "Quita las actualizaciones de controladores listadas. Los controladores están excluidos, así que la próxima búsqueda no los vuelve a traer; una instalación de controladores en curso conserva su fila.",
+        "thisTime": "Controladores de una búsqueda con \"Incluir controladores esta vez\": seleccione los que quiera instalar. La próxima búsqueda programada los vuelve a omitir.",
+        "includeThisTime": "Incluir controladores esta vez",
+        "thisTimeHint": "Esta búsqueda lista controladores aunque el ajuste del nodo o una directiva del cliente los excluya",
+        "thisTimeBlocked": "No es posible: el acceso a Windows Update está desactivado por directiva y no hay servidor WSUS"
+      },
+      "supersededBy": "Reemplazada por {title}",
+      "showSuperseded": "Mostrar reemplazadas ({count})",
+      "hideSuperseded": "Ocultar reemplazadas ({count})"
     },
     "vulnerabilities": {
       "tab": "Vulnerabilidades ({count})",
@@ -634,6 +657,24 @@
     "windows": {
       "step1": "Abre PowerShell como administrador en el equipo de destino.",
       "whatText": "Carga el instalador desde este servidor de Octofleet. El instalador toma la última versión del agente de este servidor (GitHub solo si el servidor no tiene ninguna), comprueba su suma SHA256, lo instala como servicio de Windows y lo configura con la URL del servidor y la clave API."
+    },
+    "msi": {
+      "tab": "MSI",
+      "tabTitle": "Paquete MSI (GPO, Intune, ConfigMgr)",
+      "step1": "Descarga el MSI del agente desde este servidor:",
+      "version": "Versión {version}",
+      "none": "Este servidor aún no tiene ningún MSI publicado.",
+      "noneBefore": "Descarga OctofleetAgent-v<versión>.msi de",
+      "noneAfter": "o colócalo con su .msi.sha256.txt en la carpeta agent-releases del servidor.",
+      "step2": "Ejecuta esto en un Símbolo del sistema como administrador, en la carpeta del MSI:",
+      "semicolon": "La URL del servidor o la clave del agente contiene \";\". Los MSI hasta v0.9.2 fallan con ello (1603) - usa un MSI más reciente o la instalación automática.",
+      "logNote": "El registro se escribe en C:\\Windows\\Temp\\octofleet-install.log; no contiene la clave.",
+      "managed": "Instalaciones administradas",
+      "intune": "aplicación Win32 (la línea de comandos de arriba) o aplicación de línea de negocio (las propiedades como argumentos); detección por el código de producto del MSI.",
+      "configmgr": "una aplicación con un tipo de implementación Windows Installer (MSI) y la misma línea de comandos.",
+      "gpoName": "Directiva de grupo",
+      "gpo": "la instalación de software no puede pasar propiedades - define SERVER_URL y API_KEY con una transformación (.mst).",
+      "readme": "Detalles: installer/README.md en GitHub"
     },
     "linux": {
       "step1": "Abre una shell con permisos de sudo en el equipo de destino.",
@@ -1395,6 +1436,7 @@
     "service": "Servicio",
     "availableUpdates": "Actualizaciones disponibles ({count})",
     "availableUpdatesWithDefinitions": "Actualizaciones disponibles ({count} + {definitions} firmas de Defender)",
+    "availableUpdatesWithDefinitionsOne": "Actualizaciones disponibles ({count} + 1 firma de Defender)",
     "morePackages": "+{count} paquetes más",
     "diskHealth": "Estado de los discos (SMART)",
     "device": "Dispositivo",
@@ -2545,7 +2587,8 @@
       "failed": "Fallida"
     },
     "sourcePackageManager": "mediante {manager}",
-    "definitions": "+ {count} firmas de Defender"
+    "definitions": "+ {count} firmas de Defender",
+    "definitionsOne": "+ 1 firma de Defender"
   },
   "tasksPage": {
     "title": "Tareas",
@@ -2664,6 +2707,16 @@
         "warn": "Advertencia",
         "error": "Error",
         "debug": "Depuración"
+      },
+      "message": {
+        "started": "Ejecución iniciada",
+        "retried": "Reintentada manualmente",
+        "completed": "Finalizada con código de salida {code}",
+        "completedNoCode": "Finalizada sin código de salida",
+        "timedOut": "Sin resultado dentro del tiempo límite (¿agente reiniciado o detenido?) - marcada como fallida {seconds} s después del inicio",
+        "lateAfterCancel": "El resultado llegó después de cancelar la ejecución; reemplaza el estado cancelado",
+        "lateAfterTimeout": "El resultado llegó después de marcar la ejecución como fallida por el tiempo límite; reemplaza ese estado",
+        "startSkipped": "El agente pidió iniciar la ejecución, que ya está en el estado {status}: los agentes actuales la omiten; un agente anterior la ejecuta y su resultado reemplaza este estado"
       }
     }
   },
@@ -3919,6 +3972,7 @@
       "maintenance_windows": "Ventanas de mantenimiento: {count}",
       "remediation_windows": "Vínculos con ventanas de corrección: {count}",
       "monitoring_assignments": "Asignaciones de monitorización: {count}",
+      "update_settings": "Ajuste de actualizaciones de controladores",
       "config_baselines": "Asignaciones de líneas base de configuración: {count}",
       "software_baselines": "Asignaciones de líneas base de software: {count}",
       "sql_server": "Asignaciones de SQL Server: {count}",
@@ -3935,6 +3989,7 @@
       "maintenance_windows": "se desactivan",
       "remediation_windows": "se quitan; la corrección en estos nodos espera otra ventana",
       "monitoring_assignments": "se eliminan",
+      "update_settings": "se elimina; sus nodos siguen sus otros grupos o el valor predeterminado de la flota",
       "config_baselines": "se eliminan",
       "software_baselines": "se eliminan",
       "sql_server": "se eliminan",
@@ -4424,7 +4479,7 @@
       },
       "disableWindowsUpdateAccess": {
         "0": "Permitido",
-        "1": "Desactivado - ni los usuarios ni Windows reciben actualizaciones; las instalaciones de Octofleet siguen funcionando"
+        "1": "Desactivado - ni los usuarios ni Windows reciben actualizaciones; Octofleet busca e instala solo a través de un servidor WSUS, nunca en línea"
       },
       "setDisableUxWuAccess": {
         "0": "Permitido",
@@ -4481,7 +4536,7 @@
       "autoUpdatesOff": "Las actualizaciones automáticas están desactivadas por directiva ({origin}): el nodo no instala nada por sí mismo.",
       "autoUpdatesOffLocal": "Las actualizaciones automáticas están desactivadas en el nodo (ninguna directiva lo define): el nodo no instala nada por sí mismo.",
       "componentsMissing": "Faltan en el nodo los componentes de Windows Update que necesita la actualización automática, o no se pueden usar.",
-      "wuAccessDisabled": "Windows Update está desactivado para los usuarios y para Windows por directiva ({origin}): las actualizaciones solo llegan a través de Octofleet (u otra herramienta).",
+      "wuAccessDisabled": "Windows Update está desactivado para los usuarios y para Windows por directiva ({origin}): las actualizaciones solo llegan a través de Octofleet (u otra herramienta) - Octofleet busca solo en un servidor WSUS, nunca en Microsoft Update en línea.",
       "serviceDisabled": "El servicio Windows Update (wuauserv) está deshabilitado.",
       "wsusWithoutUrl": "'Usar el servidor WSUS' está activado, pero no hay ningún servidor WSUS definido ({origin}).",
       "wsusWithoutStatusServer": "Hay un servidor WSUS sin servidor de estadísticas: WSUS no recibe informes de instalación de este nodo.",
@@ -4512,6 +4567,21 @@
       "access": "Acceso de los usuarios",
       "delivery": "Optimización de distribución",
       "other": "Otros valores"
+    },
+    "octofleetSearch": "Búsqueda de Octofleet",
+    "searchPolicy": {
+      "driversExcluded": "Controladores excluidos por directiva: {policies}",
+      "driversIncluded": "Controladores incluidos - ninguna directiva los excluye",
+      "onlineBlocked": "Microsoft Update en línea bloqueado por directiva: busca e instala solo a través del servidor WSUS",
+      "blocked": "Bloqueado por directiva: el acceso a todas las características de Windows Update está desactivado y no hay servidor WSUS - Octofleet no busca",
+      "asOf": "Según lo aplicó la búsqueda de actualizaciones del {time}",
+      "policies": {
+        "excludeWuDriversInQualityUpdate": "No incluir controladores con las actualizaciones de Windows",
+        "dontSearchWindowsUpdate": "Desactivar la búsqueda de controladores de dispositivos en Windows Update",
+        "searchOrderConfig": "Especificar el orden de búsqueda de las ubicaciones de origen de controladores de dispositivos: No buscar en Windows Update"
+      },
+      "originGpo": "Directiva de grupo",
+      "includedThisTime": "incluidos esta vez por una búsqueda manual con controladores"
     }
   },
   "securityOverview": {
@@ -6241,5 +6311,26 @@
     "roles": "Roles",
     "apiKeys": "Claves de API",
     "audit": "Auditoría"
+  },
+  "driverSetting": {
+    "label": "Actualizaciones de controladores",
+    "labelFleet": "Actualizaciones de controladores (valor de la flota)",
+    "included": "Incluidas",
+    "excluded": "Excluidas",
+    "byGroupPrefix": "por el grupo",
+    "source": {
+      "node": "definido en este nodo",
+      "fleet": "valor de la flota",
+      "default": "predeterminado"
+    },
+    "change": "Cambiar actualizaciones de controladores",
+    "inherit": "Heredar (grupo o flota)",
+    "inheritFleet": "Heredar de la flota ({value})",
+    "defaultIncluded": "Predeterminado (incluidas)",
+    "include": "Incluir actualizaciones de controladores",
+    "exclude": "Excluir actualizaciones de controladores",
+    "groupSection": "Actualizaciones",
+    "groupHint": "Excluidas: las búsquedas programadas no listan controladores y ninguna instalación de grupo, anillo o flota instala uno en estos nodos. Una búsqueda manual con \"Incluir controladores esta vez\" en un nodo sí puede.",
+    "policyExcludes": "una directiva del cliente en este nodo las excluye"
   }
 }

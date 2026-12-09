@@ -23,7 +23,7 @@ import { NodeLaps } from "@/components/node-laps";
 import { NodeUpdateClient } from "@/components/node-update-client";
 import { PatchScanStatus, isSearchStale, usePatchScan } from "@/components/patch-scan-status";
 import { InstallOutcomes } from "@/components/install-outcomes";
-import { AvailableUpdates, UpdateRebootBadge, relevantUpdateCount, useAvailableUpdates } from "@/components/available-updates";
+import { AvailableUpdates, UpdateRebootBadge, installableAll, relevantUpdateCount, useAvailableUpdates } from "@/components/available-updates";
 import { RebootButton, useNodeRebootStatus } from "@/components/reboot-dialog";
 import { UpdateActions, installingUpdates, useLinuxApprovedPackages, useOpenUpdateJobs } from "@/components/node-update-actions";
 import { UPDATE_COLS, installedUpdateType, historyUpdateType, hotfixUpdateType, kbCatalogUrl, type RebootBehavior, latestInstallEntry, groupHistory } from "@/lib/update-tables";
@@ -1193,12 +1193,17 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
             )}
             {/* Windows: the pending updates of the last search */}
             {!linuxUpdates && !isLinuxNode && (
-              <AvailableUpdates updates={availableUpdates}
+              <AvailableUpdates updates={availableUpdates} nodeUuid={node ? String(node.id) : undefined}
+                canEditSetting={hasPermission("packages:write")} canClearDrivers={hasPermission("packages:deploy")}
+                onDriversChanged={() => { setSelectedKbs([]); setUpdateSearchKey((k) => k + 1); }}
                 selected={selectedKbs} onSelectedChange={hasPermission("jobs:create") ? setSelectedKbs : undefined}
                 actions={hasPermission("jobs:create") ? (
                   <UpdateActions os="windows" nodeUuid={node ? String(node.id) : undefined} nodeName={node?.hostname || undefined}
-                    updateCount={(availableUpdates ?? []).filter((u) => u.kb_id && !u.definition).length}
-                    allIds={(availableUpdates ?? []).filter((u) => !u.definition).map((u) => u.kb_id).filter((kb): kb is string => !!kb)}
+                    updateCount={installableAll(availableUpdates).length}
+                    allIds={installableAll(availableUpdates).map((u) => u.kb_id as string)}
+                    driverIds={(availableUpdates ?? []).filter((u) => u.kb_id && u.category === "driver").map((u) => u.kb_id as string)}
+                    driversExcluded={availableUpdates?.drivers?.excluded === true}
+                    searchBlocked={availableUpdates?.drivers?.blocked === true}
                     definitionCount={(availableUpdates ?? []).filter((u) => u.kb_id && u.definition).length}
                     updateIds={Object.fromEntries((availableUpdates ?? []).filter((u) => u.kb_id && u.update_id)
                       .map((u) => [u.kb_id as string, u.update_id as string]))}
@@ -1241,7 +1246,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                     </>
                   )}
                 </p>
-                {phasedPackages.length > 0 && <p>{t("nodes.updates.phasedNote", { count: phasedPackages.length })}</p>}
+                {phasedPackages.length > 0 && <p>{t(phasedPackages.length === 1 ? "nodes.updates.phasedNoteOne" : "nodes.updates.phasedNote", { count: phasedPackages.length })}</p>}
                 {linuxUpdates.packageManager === "pacman" && (
                   <p>
                     {t("nodes.updates.pacmanAllAtOnce")}{" "}
@@ -1264,6 +1269,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                         <TableHead>{t("nodes.updates.package")}</TableHead>
                         <TableHead className={UPDATE_COLS.version}>{t("nodes.updates.newVersion")}</TableHead>
                         <TableHead className={UPDATE_COLS.source}>{t("nodes.updates.source")}</TableHead>
+                        <TableHead className={UPDATE_COLS.date}>{t("nodeDetail.availableUpdateFound")}</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -1297,7 +1303,10 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                             </span>
                           </TableCell>
                           <TableCell className="font-mono">{pkg.newVersion}</TableCell>
-                          <TableCell className="text-muted-foreground">{pkg.repository || '-'}</TableCell>
+                          {/* several archives ("resolute-updates,resolute-security"): one per line inside the column, not over the next one */}
+                          <TableCell className="whitespace-normal break-words text-muted-foreground">{pkg.repository ? pkg.repository.split(",").join(", ") : '-'}</TableCell>
+                          {/* when the node first reported this version (as the Windows list's "Found on"); "-" when unknown */}
+                          <TableCell>{formatDate(pkg.first_seen_at)}</TableCell>
                         </TableRow>
                       ))}
                     </TableBody>

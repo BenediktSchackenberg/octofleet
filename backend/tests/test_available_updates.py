@@ -18,9 +18,14 @@ class AvailableUpdatesTests(unittest.IsolatedAsyncioTestCase):
              "severity": "critical", "category": "security", "source": "wsus", "is_reboot_required": True,
              "discovered_at": None},
         ]
+        conn.fetchval.return_value = None  # no update search recorded
         pool = MagicMock()
         pool.acquire.return_value.__aenter__.return_value = conn
-        with patch("routers.patches.get_pool", return_value=pool):
+        node = {"id": "6f1c2e4a-1111-4222-8333-944455556666", "node_id": "SRV-TEST"}
+        default = {"include_drivers": True, "source": "default", "group": None}
+        with patch("routers.patches.get_pool", return_value=pool), \
+                patch("routers.patches.find_node", AsyncMock(return_value=node)) as find, \
+                patch("routers.patches.update_settings.effective", AsyncMock(return_value=default)):
             result = await get_available_updates("SRV-TEST")
         defender, cumulative = result["updates"]
         self.assertTrue(defender["definition"])
@@ -29,7 +34,9 @@ class AvailableUpdatesTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(cumulative["definition"])
         self.assertTrue(cumulative["is_reboot_required"])
         self.assertIsNone(cumulative["discovered_at"])
-        self.assertEqual(conn.fetch.call_args.args[1], "SRV-TEST")
+        self.assertEqual(find.call_args.args[1], "SRV-TEST")
+        self.assertEqual(conn.fetch.call_args.args[1], node["id"])  # the list by the node's UUID
+        self.assertEqual(result["drivers"], {"setting": default, "excluded_by_policy": False, "excluded": False, "this_time": False, "blocked": False})
 
     def test_definition_update_by_kb_or_title(self):
         self.assertTrue(is_definition_update("KB2267602", ""))

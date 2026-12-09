@@ -203,7 +203,7 @@ public class RemediationPoller : BackgroundService
     private async Task<CommandResult> ExecuteFixCommandAsync(string command, CancellationToken ct)
     {
         // Resolve winget/choco paths for SYSTEM context
-        command = ResolvePackageManagerPaths(command);
+        command = ResolvePackageManagerPaths(command, out var wingetExe);
         
         // Wrap command in PowerShell for proper execution
         var psi = new ProcessStartInfo
@@ -214,6 +214,10 @@ public class RemediationPoller : BackgroundService
             RedirectStandardError = true,
             CreateNoWindow = true
         };
+        // winget from its WindowsApps folder needs its own and the VCLibs folders on PATH (else 0xC0000135)
+        if (wingetExe != null)
+            PackageManagerPaths.ApplyWingetSearchPath(psi, wingetExe, PackageManagerPaths.Architecture,
+                Directory.EnumerateDirectories);
         
         psi.ArgumentList.Add("-NoProfile");
         psi.ArgumentList.Add("-NonInteractive");
@@ -257,51 +261,22 @@ public class RemediationPoller : BackgroundService
     /// <summary>
     /// Resolve winget/choco to full paths since SYSTEM service doesn't have them in PATH.
     /// </summary>
-    private string ResolvePackageManagerPaths(string command)
+    private string ResolvePackageManagerPaths(string command, out string? wingetExe)
     {
-        // Common winget locations (for SYSTEM context)
-        var wingetPaths = new[]
+        wingetExe = null;
+        // winget (App Installer) is installed per user: the newest package for this machine's architecture
+        // under %ProgramFiles%\WindowsApps, by version number (shared with the service reconcile)
+        string? wingetPath = PackageManagerPaths.Resolve("winget");
+        if (!Path.IsPathRooted(wingetPath))
         {
-            @"C:\Program Files\WindowsApps\Microsoft.DesktopAppInstaller_*_x64__8wekyb3d8bbwe\winget.exe",
-            @"C:\Users\*\AppData\Local\Microsoft\WindowsApps\winget.exe",
-            Environment.ExpandEnvironmentVariables(@"%LOCALAPPDATA%\Microsoft\WindowsApps\winget.exe"),
-            @"C:\Windows\System32\winget.exe"
-        };
-
-        // Find actual winget path
-        string? wingetPath = null;
-        foreach (var pattern in wingetPaths)
-        {
-            if (pattern.Contains('*'))
+            wingetPath = null;
+            foreach (var candidate in new[]
+                     {
+                         Environment.ExpandEnvironmentVariables(@"%LOCALAPPDATA%\Microsoft\WindowsApps\winget.exe"),
+                         @"C:\Windows\System32\winget.exe",
+                     })
             {
-                var dir = Path.GetDirectoryName(pattern);
-                var file = Path.GetFileName(pattern);
-                if (dir != null && Directory.Exists(Path.GetDirectoryName(dir)))
-                {
-                    try
-                    {
-                        var matches = Directory.GetDirectories(Path.GetDirectoryName(dir)!, Path.GetFileName(dir))
-                            .OrderByDescending(d => d)
-                            .FirstOrDefault();
-                        if (matches != null)
-                        {
-                            var candidate = Path.Combine(matches, file.Replace("*", ""));
-                            // For WindowsApps, just look in the dir
-                            var exePath = Directory.GetFiles(matches, "winget.exe").FirstOrDefault();
-                            if (exePath != null && File.Exists(exePath))
-                            {
-                                wingetPath = exePath;
-                                break;
-                            }
-                        }
-                    }
-                    catch { }
-                }
-            }
-            else if (File.Exists(pattern))
-            {
-                wingetPath = pattern;
-                break;
+                if (File.Exists(candidate)) { wingetPath = candidate; break; }
             }
         }
 
@@ -310,6 +285,7 @@ public class RemediationPoller : BackgroundService
         if (wingetPath != null && command.StartsWith("winget ", StringComparison.OrdinalIgnoreCase))
         {
             _logger.LogDebug("Resolved winget to: {Path}", wingetPath);
+            wingetExe = wingetPath;
             command = $"& \"{wingetPath}\" {command[7..]}";
         }
         else if (command.StartsWith("winget ", StringComparison.OrdinalIgnoreCase))

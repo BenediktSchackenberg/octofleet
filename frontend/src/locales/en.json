@@ -338,6 +338,7 @@
       },
       "searchFirstNote": "The update list is more than 6 hours old: the agent searches for updates first, then installs the ones Windows still offers. Updates installed or replaced meanwhile are reported, not failed.",
       "definitionsLeftOut": "{count} Defender signature updates are not included: Defender installs them itself several times a day. Select them to install them anyway.",
+      "definitionsLeftOutOne": "1 Defender signature update is not included: Defender installs them itself several times a day. Select it to install it anyway.",
       "packageUpdates": "Package updates ({count})",
       "summary": "Package manager: {manager} · security updates: {security}",
       "pacmanAllAtOnce": "pacman installs all updates at once (Arch supports no partial upgrades).",
@@ -350,7 +351,8 @@
       "phasedBadge": "Phased",
       "phasedBadgePercent": "Phased ({percent} %)",
       "phasedHint": "Ubuntu releases this update to a share of machines at a time (phased update). apt holds it back on this node for now – installing it now does nothing; once the node's turn comes, the next update installation includes it.",
-      "phasedNote": "{count} phased update(s): Ubuntu is still rolling them out, apt holds them back here for now – not counted as pending; the next installation after the node's turn includes them.",
+      "phasedNote": "{count} phased updates: Ubuntu is still rolling them out, apt holds them back here for now - not counted as pending; the next installation after the node's turn includes them.",
+      "phasedNoteOne": "1 phased update: Ubuntu is still rolling it out, apt holds it back here for now - not counted as pending; the next installation after the node's turn includes it.",
       "none": "No updates available",
       "search": "Search for updates",
       "searching": "Searching… (waiting for the agent)",
@@ -363,9 +365,12 @@
       "installRunning": "Installing…",
       "rowInstalling": "Installing",
       "installConfirmTitle": "Install all updates?",
+      "installConfirmTitleOne": "Install the update?",
       "installConfirmText": "The agent installs all {count} package updates with {manager}. Services may restart; the node is not rebooted automatically.",
+      "installConfirmTextOne": "The agent installs the one package update with {manager}. Services may restart; the node is not rebooted automatically.",
       "installDone": "Updates installed",
       "installDoneCount": "{installed} updates installed",
+      "installDoneCountOne": "1 update installed",
       "installPartial": "{installed} of {total} updates installed",
       "installNothing": "No update installed – {total} still pending",
       "installNonePending": "None of these updates was pending",
@@ -380,6 +385,7 @@
         "notApproved": "Not approved yet ({count}): {items}",
         "approveNote": "Installing approves them for this node only - the audit log records it. Groups, rings and the fleet still need a rule or a catalog approval.",
         "onlyApproved": "Only the {count} approved updates are installed; the others need an approval first.",
+        "onlyApprovedOne": "Only the 1 approved update is installed; the others need an approval first.",
         "noneApproved": "None of them is approved yet - someone who may approve updates has to approve them first.",
         "approveAndInstall": "Approve for this node and install",
         "approvedForNode": "approved for this node by {by}, {time} ({state})",
@@ -392,11 +398,14 @@
       "rebootRequired": "Reboot required",
       "installSelected": "Install selected ({count})",
       "installSelectedConfirmTitle": "Install the selected updates?",
+      "installSelectedConfirmTitleOne": "Install the selected update?",
       "installSelectedConfirmText": "The agent upgrades these packages with {manager}: {packages}. The package manager may also upgrade packages they depend on. Services may restart; the node is not rebooted automatically.",
+      "installSelectedConfirmTextOne": "The agent upgrades this package with {manager}: {packages}. The package manager may also upgrade packages it depends on. Services may restart; the node is not rebooted automatically.",
       "selectAll": "Select all updates",
       "selectPackage": "Select {name}",
       "searchHintWindows": "Searches for updates with Windows Update (on WSUS clients: the updates approved in WSUS)",
       "installConfirmTextWindows": "The agent installs {count} updates with Windows Update: {updates}. Afterwards it searches for updates again.",
+      "installConfirmTextWindowsOne": "The agent installs 1 update with Windows Update: {updates}. Afterwards it searches for updates again.",
       "rebootLegend": "If an installed update needs a reboot (otherwise nothing happens)",
       "rebootAt": "Reboot time",
       "rebootOption": {
@@ -413,8 +422,11 @@
       "rebootOutlook": {
         "pending": "A reboot is already pending on this node.",
         "needed": "These updates need a reboot: {items}.",
+        "neededOne": "This update needs a reboot: {items}.",
         "maybe": "These updates may need a reboot: {items}.",
+        "maybeOne": "This update may need a reboot: {items}.",
         "none": "These updates do not need a reboot.",
+        "noneOne": "This update does not need a reboot.",
         "unknown": "Whether a reboot is needed is only known after the installation.",
         "estimated": "(estimated from the package names)"
       },
@@ -425,7 +437,18 @@
       "rebootDay": "Reboot day",
       "today": "Today",
       "tomorrow": "Tomorrow",
-      "rebootPast": "This time has passed – choose a later one."
+      "rebootPast": "This time has passed – choose a later one.",
+      "drivers": {
+        "clear": "Clear drivers ({count})",
+        "clearHint": "Remove the listed driver updates. Drivers are excluded, so the next search does not bring them back; a driver installation that is still running keeps its row.",
+        "thisTime": "Drivers listed by a search with \"Include drivers this time\": select the ones to install. The next scheduled search leaves them out again.",
+        "includeThisTime": "Include drivers this time",
+        "thisTimeHint": "This one search lists drivers although the node's setting or a client policy excludes them",
+        "thisTimeBlocked": "Not possible: access to Windows Update is turned off by policy and there is no WSUS server"
+      },
+      "supersededBy": "Superseded by {title}",
+      "showSuperseded": "Show superseded ({count})",
+      "hideSuperseded": "Hide superseded ({count})"
     },
     "vulnerabilities": {
       "tab": "Vulnerabilities ({count})",
@@ -634,6 +657,24 @@
     "windows": {
       "step1": "Open PowerShell as Administrator on the target machine.",
       "whatText": "Loads the installer from this Octofleet server. The installer takes the latest agent release from this server (GitHub only if the server has none), verifies its SHA256 checksum, installs it as a Windows service and configures it with your server URL and API key."
+    },
+    "msi": {
+      "tab": "MSI",
+      "tabTitle": "MSI package (GPO, Intune, ConfigMgr)",
+      "step1": "Download the agent MSI from this server:",
+      "version": "Version {version}",
+      "none": "No MSI published on this server yet.",
+      "noneBefore": "Take OctofleetAgent-v<version>.msi from",
+      "noneAfter": "or put it with its .msi.sha256.txt into the server's agent-releases folder.",
+      "step2": "Run this in a Command Prompt as Administrator, in the folder of the MSI:",
+      "semicolon": "The server URL or the agent key contains \";\". MSIs up to v0.9.2 fail with it (1603) - use a newer MSI or the automatic install.",
+      "logNote": "The log is written to C:\\Windows\\Temp\\octofleet-install.log; it does not contain the key.",
+      "managed": "Managed installs",
+      "intune": "Win32 app (msiexec command line above) or line-of-business app (the properties as arguments); detection by the MSI's product code.",
+      "configmgr": "an application with a Windows Installer (MSI) deployment type and the same command line.",
+      "gpoName": "Group Policy",
+      "gpo": "software installation cannot pass properties - set SERVER_URL and API_KEY with a transform (.mst).",
+      "readme": "Details: installer/README.md on GitHub"
     },
     "linux": {
       "step1": "Open a shell with sudo rights on the target machine.",
@@ -1395,6 +1436,7 @@
     "service": "Service",
     "availableUpdates": "Available updates ({count})",
     "availableUpdatesWithDefinitions": "Available updates ({count} + {definitions} Defender signatures)",
+    "availableUpdatesWithDefinitionsOne": "Available updates ({count} + 1 Defender signature)",
     "morePackages": "+{count} more packages",
     "diskHealth": "Disk health (SMART)",
     "device": "Device",
@@ -2545,7 +2587,8 @@
       "failed": "Failed"
     },
     "sourcePackageManager": "via {manager}",
-    "definitions": "+ {count} Defender signatures"
+    "definitions": "+ {count} Defender signatures",
+    "definitionsOne": "+ 1 Defender signature"
   },
   "tasksPage": {
     "title": "Tasks",
@@ -2664,6 +2707,16 @@
         "warn": "Warning",
         "error": "Error",
         "debug": "Debug"
+      },
+      "message": {
+        "started": "Run started",
+        "retried": "Retried manually",
+        "completed": "Completed with exit code {code}",
+        "completedNoCode": "Completed without an exit code",
+        "timedOut": "No result within the timeout (agent restarted or stopped?) - marked failed {seconds} s after the start",
+        "lateAfterCancel": "Result arrived after the run was cancelled; it replaces the cancelled state",
+        "lateAfterTimeout": "Result arrived after the run was failed for its timeout; it replaces that state",
+        "startSkipped": "The agent asked to start the run, which is already in the state {status}: current agents skip it; an older agent runs it, and its result replaces this state"
       }
     }
   },
@@ -3919,6 +3972,7 @@
       "maintenance_windows": "Maintenance windows: {count}",
       "remediation_windows": "Remediation window links: {count}",
       "monitoring_assignments": "Monitoring assignments: {count}",
+      "update_settings": "Driver update setting",
       "config_baselines": "Configuration baseline assignments: {count}",
       "software_baselines": "Software baseline assignments: {count}",
       "sql_server": "SQL Server assignments: {count}",
@@ -3935,6 +3989,7 @@
       "maintenance_windows": "deactivated",
       "remediation_windows": "removed; remediation on these nodes waits for another window",
       "monitoring_assignments": "deleted",
+      "update_settings": "deleted; its nodes follow their other groups or the fleet default",
       "config_baselines": "deleted",
       "software_baselines": "deleted",
       "sql_server": "deleted",
@@ -4424,7 +4479,7 @@
       },
       "disableWindowsUpdateAccess": {
         "0": "Allowed",
-        "1": "Turned off - users and Windows itself get no updates; installations by Octofleet still work"
+        "1": "Turned off - users and Windows itself get no updates; Octofleet searches and installs only through a WSUS server, never online"
       },
       "setDisableUxWuAccess": {
         "0": "Allowed",
@@ -4481,7 +4536,7 @@
       "autoUpdatesOff": "Automatic updates are turned off by policy ({origin}): the node installs nothing by itself.",
       "autoUpdatesOffLocal": "Automatic Updates are off on the node (no policy sets it): the node installs nothing by itself.",
       "componentsMissing": "The Windows Update components that automatic updating needs are missing or not usable on the node.",
-      "wuAccessDisabled": "Windows Update is turned off for users and for Windows itself by policy ({origin}): updates come only through Octofleet (or another tool).",
+      "wuAccessDisabled": "Windows Update is turned off for users and for Windows itself by policy ({origin}): updates come only through Octofleet (or another tool) - Octofleet searches only a WSUS server, never Microsoft Update online.",
       "serviceDisabled": "The Windows Update service (wuauserv) is disabled.",
       "wsusWithoutUrl": "'Use the WSUS server' is on, but no WSUS server is set ({origin}).",
       "wsusWithoutStatusServer": "A WSUS server is set without a statistics server: WSUS gets no installation reports from this node.",
@@ -4512,6 +4567,21 @@
       "access": "User access",
       "delivery": "Delivery Optimization",
       "other": "Other values"
+    },
+    "octofleetSearch": "Octofleet's search",
+    "searchPolicy": {
+      "driversExcluded": "Drivers excluded by policy: {policies}",
+      "driversIncluded": "Drivers included - no policy excludes them",
+      "onlineBlocked": "Microsoft Update online blocked by policy: searches and installs only through the WSUS server",
+      "blocked": "Blocked by policy: access to all Windows Update features is turned off and there is no WSUS server - Octofleet does not search",
+      "asOf": "As applied by the update search of {time}",
+      "policies": {
+        "excludeWuDriversInQualityUpdate": "Do not include drivers with Windows Updates",
+        "dontSearchWindowsUpdate": "Turn off Windows Update device driver searching",
+        "searchOrderConfig": "Specify search order for device driver source locations: Do not search Windows Update"
+      },
+      "originGpo": "Group Policy",
+      "includedThisTime": "included this time by a manual search with drivers"
     }
   },
   "securityOverview": {
@@ -6241,5 +6311,26 @@
     "roles": "Roles",
     "apiKeys": "API keys",
     "audit": "Audit"
+  },
+  "driverSetting": {
+    "label": "Driver updates",
+    "labelFleet": "Driver updates (fleet default)",
+    "included": "Included",
+    "excluded": "Excluded",
+    "byGroupPrefix": "by group",
+    "source": {
+      "node": "set on this node",
+      "fleet": "fleet default",
+      "default": "default"
+    },
+    "change": "Change driver updates",
+    "inherit": "Inherit (group or fleet)",
+    "inheritFleet": "Inherit from the fleet ({value})",
+    "defaultIncluded": "Default (included)",
+    "include": "Include driver updates",
+    "exclude": "Exclude driver updates",
+    "groupSection": "Updates",
+    "groupHint": "Excluded: scheduled update searches list no drivers, and no group, ring or fleet installation installs one on these nodes. A manual search with \"Include drivers this time\" on one node still can.",
+    "policyExcludes": "a client policy on this node excludes them"
   }
 }

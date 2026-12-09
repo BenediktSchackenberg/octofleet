@@ -1,4 +1,5 @@
 """Patch scan results: a failed search keeps the node's lists, a successful one resolves the catalog."""
+import json
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
@@ -65,7 +66,7 @@ class ScanStatusTests(unittest.IsolatedAsyncioTestCase):
         # the Patch Explorer list is replaced, with the reported source
         self.assertEqual(len(_sql(calls, "DELETE FROM node_available_updates")), 1)
         self.assertEqual(_sql(calls, "INSERT INTO node_available_updates")[0][6], "wsus")
-        self.assertEqual(_sql(calls, "INSERT INTO node_patch_scans")[0][-1], 1)
+        self.assertEqual(_sql(calls, "INSERT INTO node_patch_scans")[0][9], 1)  # the update count, before the policy
 
     async def test_offered_entries_are_added_or_wait_again(self):
         _, calls = await _import({"node_id": NODE, "patches": PATCHES * 2, "scan": _scan("succeeded")})
@@ -93,3 +94,27 @@ class ScanStatusTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(_sql(calls, "node_patch_scans"), [])
         self.assertEqual(_sql(calls, "INSERT INTO node_available_updates")[0][6], "windows_update")
         self.assertEqual(result["resolved"], 0)
+
+    async def test_search_policy_is_stored_normalised(self):
+        policy = {"drivers_excluded": True, "online_blocked": True, "blocked": "yes",
+                  "drivers_excluded_by": [{"policy": "excludeWuDriversInQualityUpdate", "origin": "mdm"},
+                                          {"policy": "excludeWuDriversInQualityUpdate", "origin": "mdm"},
+                                          {"policy": "dontSearchWindowsUpdate", "origin": "registry"},
+                                          {"policy": "x"}, "y"]}
+        _, calls = await _import({"node_id": NODE, "patches": PATCHES, "scan": _scan("succeeded", policy=policy)})
+        stored = json.loads(_sql(calls, "INSERT INTO node_patch_scans")[0][10])
+        stored = {k: v for k, v in stored.items() if k not in ("setting", "drivers_this_time")}  # the server's own part
+        self.assertEqual(stored, {"drivers_excluded": True, "online_blocked": True, "blocked": False, "drivers_excluded_by": [
+            {"policy": "excludeWuDriversInQualityUpdate", "origin": "mdm"},
+            {"policy": "dontSearchWindowsUpdate", "origin": None}]})
+
+    async def test_failed_search_keeps_its_policy(self):
+        _, calls = await _import({"node_id": NODE, "patches": [], "scan": _scan(
+            "failed", error="Blocked by policy", policy={"blocked": True, "online_blocked": True})})
+        self.assertTrue(json.loads(_sql(calls, "INSERT INTO node_patch_scans")[0][10])["blocked"])
+
+    async def test_no_policy_from_older_agents(self):
+        _, calls = await _import({"node_id": NODE, "patches": PATCHES, "scan": _scan("succeeded")})
+        # only what the server applied (the node's driver setting): the client policies were not checked
+        stored = json.loads(_sql(calls, "INSERT INTO node_patch_scans")[0][10])
+        self.assertEqual(set(stored), {"setting", "drivers_this_time"})

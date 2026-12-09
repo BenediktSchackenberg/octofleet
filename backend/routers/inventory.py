@@ -13,6 +13,7 @@ import hotfix_dates
 
 import linux_rules
 import linux_updates
+import node_ref
 import security_hardening
 import vulnerability_cache
 import wu_policy_catalog
@@ -22,6 +23,7 @@ from auth import require_permission, require_user_permission
 from dependencies import get_db, not_found, parse_datetime, sanitize_for_postgres
 from disk_inventory import distinct_volumes
 from disk_inventory import physical_disks as real_disks
+from json_columns import decode_json
 from routers.patches import (
     linux_reboot_behavior,
     linux_updates_for_list,
@@ -327,7 +329,14 @@ async def get_update_client(node_id: str, db: asyncpg.Pool = Depends(get_db)):
         node = await conn.fetchrow("SELECT id, os_name, os_build FROM nodes WHERE node_id = $1 OR id::text = $1", node_id)
         if not node: raise not_found("Node", node_id)
         stored = await conn.fetchval("SELECT update_client FROM security_current WHERE node_id = $1", node["id"])
-    return {"data": wu_policy_catalog.translate(json.loads(stored) if stored else None, node["os_name"], node["os_build"])}
+        # the policies the agent's last update search applied (drivers excluded, online blocked)
+        scan = await conn.fetchrow("SELECT policy, scanned_at FROM node_patch_scans WHERE node_id = $1", node["id"])
+    data = wu_policy_catalog.translate(json.loads(stored) if stored else None, node["os_name"], node["os_build"])
+    policy = decode_json(scan["policy"]) if scan and scan["policy"] else None
+    # only when an agent reported the client policies: the view stays as it was otherwise
+    if isinstance(policy, dict) and "drivers_excluded" in policy:
+        data["searchPolicy"] = {**policy, "scannedAt": scan["scanned_at"].isoformat()}
+    return {"data": data}
 
 @router.get("/network/{node_id}", dependencies=_auth)
 async def get_network(node_id: str, db: asyncpg.Pool = Depends(get_db)):
@@ -344,18 +353,25 @@ async def get_network(node_id: str, db: asyncpg.Pool = Depends(get_db)):
 
 @router.get("/linux/{node_id}", dependencies=_auth)
 async def get_linux_data(node_id: str, db: asyncpg.Pool = Depends(get_db)):
-    """Get Linux-specific data for a node"""
+    """Get Linux-specific data for a node (UUID, agent ID or hostname). Each pending update carries
+    its reboot estimate and `first_seen_at`: when the node first reported that version (null when
+    unknown - stored before Octofleet recorded it, or not stored as a row: an agent without a release)."""
     async with db.acquire() as conn:
-        node = await conn.fetchrow("SELECT id FROM nodes WHERE node_id = $1 OR id::text = $1", node_id)
+        node = await node_ref.find_node(conn, node_id)
         if not node: raise not_found("Node", node_id)
         row = await conn.fetchrow("SELECT performance, services, updates, disk_health, updated_at FROM linux_data_current WHERE node_id = $1", str(node['id']))
         if not row: return {"data": None}
         updates = json.loads(row['updates']) if row['updates'] else None
-        # each pending update with its reboot estimate (the same one the fleet view uses)
         if isinstance(updates, dict) and isinstance(updates.get("updates"), list):
+            # one indexed read for the whole list (the node's rows by primary key)
+            first_seen = await linux_updates.first_seen(conn, node["id"])
             for update in updates["updates"]:
                 if isinstance(update, dict):
+                    # its reboot estimate (the same one the fleet view uses)
                     update["reboot_behavior"] = linux_reboot_behavior(str(update.get("name") or ""))
+                    name, version = update.get("name"), update.get("newVersion")
+                    seen = first_seen.get((name, version)) if isinstance(name, str) and isinstance(version, str) else None
+                    update["first_seen_at"] = seen.isoformat() if seen else None
         return {"data": {
             "performance": json.loads(row['performance']) if row['performance'] else None, "services": json.loads(row['services']) if row['services'] else None,
             "updates": updates, "diskHealth": json.loads(row['disk_health']) if row['disk_health'] else None,

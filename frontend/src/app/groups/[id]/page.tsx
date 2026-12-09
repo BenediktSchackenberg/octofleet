@@ -4,7 +4,7 @@ import { apiClient } from "@/lib/api-client";
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, ChevronRight, FolderPlus, FolderTree, ListFilter, Loader2, Pencil, RefreshCw, Sparkles, Trash2, Users } from "lucide-react";
+import { ArrowLeft, ChevronRight, Download, FolderPlus, FolderTree, ListFilter, Loader2, Pencil, RefreshCw, Sparkles, Trash2, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -14,6 +14,7 @@ import { AddDevicesDialog } from "@/components/add-devices-dialog";
 import { statusFromLastSeen } from "@/lib/node-status";
 import { GroupFormDialog, MAX_GROUP_LEVELS, passGroupNotice, takeGroupNotice } from "@/components/group-form-dialog";
 import { GroupDeleteDialog } from "@/components/group-delete-dialog";
+import { DriverSetting } from "@/components/driver-setting";
 import type { GroupRule } from "@/components/group-rule-builder";
 import { formatDateTime } from "@/lib/format";
 import { useRecentlyOpened } from "@/hooks/useRecentlyOpened";
@@ -165,6 +166,14 @@ export default function GroupDetailPage() {
         <Section title={g("ruleTitle")} icon={ListFilter}
           action={canWrite ? <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>{g("editRule")}</Button> : undefined}>
           <RuleText rule={group.dynamic_rule} />
+        </Section>
+      )}
+
+      {/* the group's update settings: "Include driver updates" for its nodes (and its sub-groups' nodes) */}
+      {hasPermission("packages:read") && (
+        <Section title={t("driverSetting.groupSection")} icon={Download} testId="group-update-settings">
+          <DriverSetting level="group" id={group.id} canEdit={hasPermission("packages:write")} />
+          <p className="text-xs text-muted-foreground">{t("driverSetting.groupHint")}</p>
         </Section>
       )}
 

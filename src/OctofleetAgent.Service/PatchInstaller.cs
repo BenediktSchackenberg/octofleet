@@ -15,7 +15,7 @@ public static class PatchInstaller
 
     public static async Task<PatchInstallResult> InstallPatchesAsync(
         List<string> kbIds, string rebootPolicy, string? rebootScheduleTime,
-        ILogger logger, CancellationToken ct, IReadOnlyDictionary<string, string>? updateIds = null)
+        ILogger logger, CancellationToken ct, IReadOnlyDictionary<string, string>? updateIds = null, bool includeDrivers = false)
     {
         updateIds ??= new Dictionary<string, string>();
         logger.LogInformation("PatchInstaller: Installing {Count} patches: {KBs}", kbIds.Count, string.Join(", ", kbIds));
@@ -44,10 +44,24 @@ public static class PatchInstaller
                 session = Activator.CreateInstance(sessionType);
                 if (session == null) { result.ErrorMessage = "Failed to create Update Session"; return; }
 
-                // --- Search ---
-                logger.LogInformation("PatchInstaller: Searching for updates...");
+                // --- Search --- with the scan's criteria (UpdateSearchPolicy): an update the list hid by
+                // policy (a driver) is never installed, and Microsoft Update is never searched online when
+                // a policy turns access to it off
+                // includeDrivers: drivers chosen from an "Include drivers this time" search - searched with the
+                // same criteria, and only the chosen update IDs (UpdateSearchPolicy.MayInstall)
+                var plan = PatchScanner.CurrentPlan(includeDrivers);
+                if (plan.Blocked)
+                {
+                    result.ErrorMessage = UpdateSearchPlan.BlockedError;
+                    foreach (var kb in kbIds) result.FailedKBs.Add(kb);
+                    PatchInstallCheck.FillOutcomes(result);
+                    logger.LogWarning("PatchInstaller: {Error}", result.ErrorMessage);
+                    return;
+                }
+                logger.LogInformation("PatchInstaller: Searching for updates ({Criteria}, server selection {Selection})...", plan.Criteria, plan.ServerSelection);
                 dynamic searcher = session.CreateUpdateSearcher();
-                dynamic searchResult = searcher.Search("IsInstalled=0 AND IsHidden=0");
+                searcher.ServerSelection = plan.ServerSelection;
+                dynamic searchResult = searcher.Search(plan.Criteria);
 
                 // Filter to requested KB IDs
                 var kbSet = new HashSet<string>(kbIds, StringComparer.OrdinalIgnoreCase);
@@ -72,6 +86,11 @@ public static class PatchInstaller
                     string? oldKey = WindowsUpdateItems.UpdateKey(title, id);
                     string? kb = key != null && kbSet.Contains(key) ? key
                         : oldKey != null && kbSet.Contains(oldKey) ? oldKey : null;
+                    if (kb != null && !UpdateSearchPolicy.MayInstall(plan, WindowsUpdateItems.Read(() => Convert.ToInt32((object?)update.Type ?? 1), 1, "Type"), id, updateIds.Values))
+                    {
+                        logger.LogWarning("PatchInstaller: {KB} is a driver that was not chosen by its update ID - not installed", kb);
+                        kb = null;
+                    }
                     if (kb != null && !matched.ContainsKey(kb))
                     {
                         // Accept EULA if needed

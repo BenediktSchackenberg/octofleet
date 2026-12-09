@@ -271,6 +271,24 @@ int reads = 0;
 CbsPackages.Resolve(many, n => { reads++; return Mum("p", "t", "KB5100000", "Update"); });
 Assert(reads == CbsPackages.MaxPackages, "at most MaxPackages manifests are read");
 
+
+// --- Drivers: device facts and superseded IDs are reported (the server keeps the newest per device) ---
+var driverCat = new object[] { new FakeCategory { CategoryID = UpdateClassifications.Drivers, Type = "UpdateClassification", Name = "Drivers" } };
+var drv = WindowsUpdateItems.ReadPending(new FakeDriverUpdate
+{
+    Title = "Intel Corporation - Extension - 32.0.101.7092", Identity = new FakeIdentity { UpdateID = "aa000001-1111-4222-8333-944455556666" },
+    Categories = driverCat, DriverHardwareID = " PCI\\VEN_8086&DEV_A7A0 ", DriverModel = "Intel(R) Iris(R) Xe Graphics", DriverClass = "Extension",
+    DriverProvider = "Intel Corporation", DriverVerDate = new DateTime(2026, 10, 2), SupersededUpdateIDs = new[] { "aa000000-1111-4222-8333-944455556666" },
+})!;
+Assert(drv.Category == "driver" && drv.Driver != null, "a driver carries its device facts");
+Assert(drv.Driver!.HardwareId == "PCI\\VEN_8086&DEV_A7A0" && drv.Driver.Class == "Extension" && drv.Driver.Provider == "Intel Corporation", "hardware ID (trimmed), class and provider");
+Assert(drv.Driver.VerDate == "2026-10-02" && drv.Driver.Model == "Intel(R) Iris(R) Xe Graphics", "driver date as yyyy-MM-dd and model");
+Assert(drv.SupersededIds.SequenceEqual(new[] { "aa000000-1111-4222-8333-944455556666" }), "the IDs it replaces");
+var cuSuperseding = WindowsUpdateItems.ReadPending(new FakeUpdate { Title = "2026-12 Cumulative Update (KB5990001)", SupersededUpdateIDs = new[] { "bb" } })!;
+Assert(cuSuperseding.Driver == null && cuSuperseding.SupersededIds.SequenceEqual(new[] { "bb" }), "a software update: superseded IDs, no driver facts");
+var odd = WindowsUpdateItems.ReadPending(new ThrowingDriver())!;
+Assert(odd.Category == "driver" && odd.Driver is { HardwareId: null, VerDate: null, Model: "Firmware" }, "unreadable driver properties cost only themselves");
+
 Console.WriteLine("Patch install result tests passed");
 
 static void Assert(bool condition, string message)
@@ -303,6 +321,15 @@ public class FakeUpdate
     public string[] SupersededUpdateIDs { get; set; } = Array.Empty<string>();
     public string[] KBArticleIDs { get; set; } = Array.Empty<string>();
 }
+/// <summary>A driver update (IWindowsDriverUpdate's properties on the same object)</summary>
+public class FakeDriverUpdate : FakeUpdate
+{
+    public object? DriverHardwareID { get; set; }
+    public object? DriverModel { get; set; }
+    public object? DriverClass { get; set; }
+    public object? DriverProvider { get; set; }
+    public object? DriverVerDate { get; set; }
+}
 /// <summary>A COM object whose optional properties fail (as some do on real systems)</summary>
 public class ThrowingUpdate
 {
@@ -317,4 +344,19 @@ public class ThrowingUpdate
     public object InstallationBehavior => throw new System.Runtime.InteropServices.COMException("behavior");
     public object SupersededUpdateIDs => throw new System.Runtime.InteropServices.COMException("superseded");
     public object KBArticleIDs => throw new System.Runtime.InteropServices.COMException("kb");
+}
+/// <summary>A driver whose device properties fail</summary>
+public class ThrowingDriver : FakeUpdate
+{
+    public ThrowingDriver()
+    {
+        Title = "Dell Inc. - Firmware - 0.1.31.0";
+        Identity = new FakeIdentity { UpdateID = "cc000001-1111-4222-8333-944455556666" };
+        Categories = new object[] { new FakeCategory { CategoryID = UpdateClassifications.Drivers } };
+    }
+    public object DriverHardwareID => throw new System.Runtime.InteropServices.COMException("hw");
+    public object DriverModel => "Firmware";
+    public object DriverClass => throw new System.Runtime.InteropServices.COMException("class");
+    public object DriverProvider => throw new NotSupportedException();
+    public object DriverVerDate => throw new System.Runtime.InteropServices.COMException("date");
 }

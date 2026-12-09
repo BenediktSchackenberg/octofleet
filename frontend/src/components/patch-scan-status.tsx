@@ -94,12 +94,12 @@ export function PatchScanStatus({ scan, pending, definitions = 0 }: {
               <span className="text-muted-foreground">{source}</span>
               {scan.status !== "failed" && <><span aria-hidden="true" className="text-muted-foreground">·</span><span>{t("patchScan.updates", { count: pending ?? scan.update_count ?? 0 })}</span></>}
               {scan.status !== "failed" && definitions > 0 && (
-                <span className="text-muted-foreground">{t("patchScan.definitions", { count: definitions })}</span>
+                <span className="text-muted-foreground">{t(definitions === 1 ? "patchScan.definitionsOne" : "patchScan.definitions", { count: definitions })}</span>
               )}
             </p>
             {scan.status === "failed" && (
               <p className="text-destructive">
-                {t("patchScan.failedKeep")} {scan.error && <span className="font-mono">{scan.error}</span>}
+                {t("patchScan.failedKeep")} {scan.error && <span data-testid="patch-scan-error">{scan.error}</span>}
               </p>
             )}
           </>
