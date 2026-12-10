@@ -442,7 +442,10 @@ FINDINGS_SQL = r"""
 # 8.0.11 (x64)", "Microsoft Windows Desktop Runtime 10.0.16 (x64)", "Microsoft ASP.NET Core 8.0.11 - Shared Framework
 # (x64)", "Microsoft ASP.NET Core Runtime - 10.0.16 (x64)", "Microsoft .NET SDK 8.0.428 (x64)") or, for Edge and
 # Edge WebView2 (which ships with Edge's version), its version. Previews and other names: NULL.
-MS_RUNTIME_SQL = r"""CASE
+# The prefix test first: a regular expression per program row cost about 37 microseconds (1,000,000 rows:
+# 37 s against 0.4 s without the column); LIKE with a fixed prefix rejects the other programs at once.
+MS_RUNTIME_SQL = r"""CASE WHEN name LIKE 'Microsoft .NET %' OR name LIKE 'Microsoft Windows Desktop Runtime%'
+        OR name LIKE 'Microsoft ASP.NET Core %' OR name IN ('Microsoft Edge', 'Microsoft Edge WebView2 Runtime') THEN CASE
     WHEN name ~ '^Microsoft (\.NET|Windows Desktop) Runtime (- )?\d+\.\d+\.\d+( \(|$)' THEN ARRAY['dotnetcore',
         (regexp_match(name, 'Runtime (?:- )?(\d+\.\d+)\.\d+'))[1], (regexp_match(name, 'Runtime (?:- )?(\d+\.\d+\.\d+)'))[1]]
     WHEN name ~ '^Microsoft ASP\.NET Core (Runtime - )?\d+\.\d+\.\d+( - Shared Framework)?( \(|$)' THEN ARRAY['aspnetcore',
@@ -452,8 +455,9 @@ MS_RUNTIME_SQL = r"""CASE
         (regexp_match(name, 'SDK (\d+\.\d+\.\d{3})'))[1]]
     WHEN name IN ('Microsoft Edge', 'Microsoft Edge WebView2 Runtime') AND version ~ '^\d{1,9}(\.\d{1,9}){3}$'
         THEN ARRAY['edge', 'stable', version]
-END"""
-MS_RUNTIME_MARKER = "WebView2"
+END END"""
+# in the stored expression of the current version (an older one is replaced at startup)
+MS_RUNTIME_MARKER = "'Microsoft Windows Desktop Runtime%'"
 
 # The same, in Python, for the scan: (family, edition, version) or None.
 _RUNTIME_PATTERNS = (

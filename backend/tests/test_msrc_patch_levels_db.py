@@ -259,6 +259,32 @@ class PatchLevels(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(types["node_build"], "character varying")
         await vulnerability.ensure_schema(self.pool)  # a restart: the views are replaced in place
 
+    async def test_the_runtime_column_of_an_older_version_is_replaced(self):
+        """A server with the previous expression of software_current.ms_runtime (regular expressions on every row)
+        gets the current one at startup - the views reading it are created again - and the values stay."""
+        old = msrc_products.MS_RUNTIME_SQL.split(" THEN ", 1)[1].rsplit(" END", 1)[0]  # the inner CASE, as before
+        async with self.pool.acquire() as conn:
+            await conn.execute("DROP VIEW IF EXISTS node_vulnerability_findings, msrc_node_findings, msrc_product_node_findings")
+            await conn.execute("ALTER TABLE software_current DROP COLUMN ms_runtime")
+            await conn.execute(f"ALTER TABLE software_current ADD COLUMN ms_runtime TEXT[] GENERATED ALWAYS AS ({old}) STORED")
+            node = await conn.fetchval("""INSERT INTO nodes (node_id, hostname, os_name) VALUES ('rt-old', 'rt-old',
+                'Microsoft Windows Server 2025 Datacenter') RETURNING id""")
+            await conn.execute("""INSERT INTO software_current (node_id, name, version, publisher) VALUES
+                ($1, 'Microsoft ASP.NET Core 8.0.20 - Shared Framework (x64)', '8.0.20.25426', 'Microsoft Corporation'),
+                ($1, 'Contoso Tool', '1.0', 'Contoso')""", node)
+        await vulnerability.ensure_schema(self.pool)
+        async with self.pool.acquire() as conn:
+            expr = await conn.fetchval("""SELECT pg_get_expr(d.adbin, d.adrelid) FROM pg_attrdef d
+                JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum
+                WHERE d.adrelid = 'software_current'::regclass AND a.attname = 'ms_runtime'""")
+            rows = dict(await conn.fetch("SELECT name, ms_runtime FROM software_current WHERE node_id = $1", node))
+            views = await conn.fetchval("SELECT count(*) FROM pg_views WHERE viewname = ANY($1::text[])",
+                                        ["node_vulnerability_findings", "msrc_node_findings", "msrc_product_node_findings"])
+        self.assertIn(msrc_products.MS_RUNTIME_MARKER, expr)
+        self.assertEqual(rows["Microsoft ASP.NET Core 8.0.20 - Shared Framework (x64)"], ["aspnetcore", "8.0", "8.0.20"])
+        self.assertIsNone(rows["Contoso Tool"])
+        self.assertEqual(views, 3)
+
     async def test_components_are_replaced_and_validated(self):
         node = await self.node("comp", SERVER_2025)
         async with self.pool.acquire() as conn:
