@@ -497,6 +497,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
   const [selectedMu, setSelectedMu] = useState<string[]>([]);
   // The Windows Update history: the newest rows, all on request (a node has hundreds); searchable
   const [showAllHistory, setShowAllHistory] = useState(false);
+  const [showAllProductUpdates, setShowAllProductUpdates] = useState(false);
   const [historyQuery, setHistoryQuery] = useState("");
   // The Updates tab in color: amber with pending updates (Linux: the package list; Windows: the
   // available updates without Defender signature updates - the tab's count there is the installed
@@ -1422,6 +1423,45 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                   </>
                 )}
                 
+                {/* Updates of products with their own setup (SQL Server, Exchange): Windows and DISM do not list them,
+                    their installed program does - installed while it is there */}
+                {(hotfixes.productUpdates?.length ?? 0) > 0 && (
+                  <div className="mt-6" data-testid="product-updates">
+                    <h3 className="mb-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground" title={t("nodeDetail.productUpdates.hint")}>
+                      {t("nodeDetail.productUpdates.title", { count: hotfixes.productUpdates!.length })}
+                    </h3>
+                    <Table className="table-fixed">
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead className={UPDATE_COLS.select} />
+                          <TableHead className={UPDATE_COLS.kb}>KB</TableHead>
+                          <TableHead>{t("nodeDetail.title")}</TableHead>
+                          <TableHead className={UPDATE_COLS.type}>{t("nodeDetail.productUpdates.version")}</TableHead>
+                          <TableHead className={UPDATE_COLS.date}>{t("nodeDetail.installedOn")}</TableHead>
+                          <TableHead className={UPDATE_COLS.status}>{t("common.status")}</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {hotfixes.productUpdates!.slice(0, showAllProductUpdates ? undefined : 10).map((u) => (
+                          <TableRow key={u.kbId}>
+                            <TableCell />
+                            <TableCell className="font-mono">{u.kbId}</TableCell>
+                            <TableCell className="truncate" title={u.title}>{u.title}</TableCell>
+                            <TableCell className="font-mono text-xs">{u.version || "-"}</TableCell>
+                            <TableCell>{u.installedOn ? formatLocalDate(u.installedOn) : "-"}</TableCell>
+                            <TableCell><StateText>{t("nodeDetail.installedUpdateInstalled")}</StateText></TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                    {hotfixes.productUpdates!.length > 10 && !showAllProductUpdates && (
+                      <Button variant="link" size="sm" className="mt-1 px-0" onClick={() => setShowAllProductUpdates(true)}>
+                        {t("nodeDetail.productUpdates.all", { count: hotfixes.productUpdates!.length })}
+                      </Button>
+                    )}
+                  </div>
+                )}
+
                 {/* What Octofleet's installations did per KB: also "already installed" / "replaced",
                     which the Windows Update history cannot show */}
                 <InstallOutcomes nodeId={nodeId} refreshKey={updateSearchKey} />

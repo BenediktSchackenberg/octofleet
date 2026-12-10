@@ -194,3 +194,29 @@ def test_hotfix_servicing_state():
     assert r.status_code == 200, r.text
     by_kb = {h["hotfixId"]: h["state"] for h in r.json()["data"]["hotfixes"]}
     assert by_kb == {"KB5143580": "installPending", "KB5137282": "installed", "KB5000010": None, "KB5000011": None}
+
+
+def test_product_updates_from_the_installed_programs():
+    """SQL Server, Exchange and other products install their updates with their own setup: Windows and DISM do not list
+    them, their installed program does (user 2026-12-11: "SQL packages are not reflected by DISM"). Update names only,
+    each KB once, not the KBs Windows lists already; newest first."""
+    node = f"hotfix-product-{uuid.uuid4().hex[:8]}"
+    common = {"hostname": node, "nodeId": node}
+    r = requests.post(f"{API_URL}/api/v1/inventory/software", headers=HEADERS, timeout=30, json={**common, "programs": [
+        {"name": "Hotfix 3570 for SQL Server 2017 (KB9950002) (64-bit)", "version": "14.0.3570.2", "installDate": "20261114"},
+        {"name": "Hotfix 3560 for SQL Server 2017 (KB9950001) (64-bit)", "version": "14.0.3560.2", "installDate": "20261016"},
+        {"name": "Security Update for Exchange Server Subscription Edition (KB9950003)", "version": "15.2.2562.37"},
+        {"name": "Microsoft Report Viewer Redistributable 2008 (KB9950004)", "version": "9.0.30731"},
+        {"name": "Update for Windows (KB9950005)", "version": "1.0"},
+        {"name": "Microsoft SQL Server 2017 (64-bit)", "version": "14.0.1000.169"},
+    ]})
+    assert r.status_code == 200, r.text
+    r = requests.post(f"{API_URL}/api/v1/inventory/hotfixes", headers=HEADERS, timeout=30, json={
+        **common, "hotfixes": [{"hotfixId": "KB9950005", "description": "Update", "installedOn": "2026-11-12"}], "updateHistory": []})
+    assert r.status_code == 200, r.text
+    r = requests.get(f"{API_URL}/api/v1/inventory/hotfixes/{node}", headers=user_headers(), timeout=10)
+    assert r.status_code == 200, r.text
+    products = r.json()["data"]["productUpdates"]
+    assert [p["kbId"] for p in products] == ["KB9950002", "KB9950001", "KB9950003"], products
+    assert products[0]["title"] == "Hotfix 3570 for SQL Server 2017 (KB9950002) (64-bit)" and products[0]["version"] == "14.0.3570.2"
+    assert products[0]["installedOn"].startswith("2026-11-14") and products[2]["installedOn"] is None

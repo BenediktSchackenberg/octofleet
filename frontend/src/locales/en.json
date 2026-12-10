@@ -1767,6 +1767,12 @@
       "partiallyInstalled": "Partially installed",
       "laterFailed": "(history: {result})",
       "laterFailedHint": "Windows lists this update as installed. The Windows Update history's newest entry for it is a failed attempt, e.g. a download of Windows' own update client that was cancelled because the update was already being installed."
+    },
+    "productUpdates": {
+      "title": "Product updates ({count})",
+      "version": "Version",
+      "all": "Show all {count}",
+      "hint": "Updates of products with their own setup (SQL Server, Exchange, Visual Studio). Windows and DISM do not list them; their entry in the installed programs does: installed while it is there."
     }
   },
   "navGroups": {

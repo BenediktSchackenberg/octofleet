@@ -301,7 +301,23 @@ async def get_hotfixes(node_id: str, db: asyncpg.Pool = Depends(get_db)):
         for h in hotfixes:
             if not h.get("title") and h["hotfixId"] in facts:
                 h["msrc"] = facts[h["hotfixId"]]
-        return {"data": {"hotfixes": hotfixes, "updateHistory": update_history, "hotfixCount": len(hotfix_rows), "updateHistoryCount": len(update_history)}}
+        # Updates of products with their own setup (SQL Server, Exchange, Visual Studio): not Windows packages, so
+        # neither Win32_QuickFixEngineering nor DISM lists them - their installed program does ("Hotfix 3525 for SQL
+        # Server 2017 (KB5084818) (64-bit)", with its version). Update names only (not "Report Viewer ... (KB...)"),
+        # each KB once, without the KBs Windows lists already; newest first.
+        product_rows = await conn.fetch("""
+            SELECT DISTINCT ON (kb) kb, name, version, install_date FROM (
+                SELECT upper(substring(s.name from '\\((KB[0-9]{6,8})\\)')) AS kb, s.name, s.version, s.install_date
+                FROM software_current s
+                WHERE s.node_id = $1 AND s.name ~* $2) p
+            WHERE NOT EXISTS (SELECT 1 FROM hotfixes_current h WHERE h.node_id = $1 AND upper(h.kb_id) = p.kb)
+            ORDER BY kb, install_date DESC NULLS LAST
+        """, node['id'], PRODUCT_UPDATE_NAME)
+        product_updates = sorted(({"kbId": r["kb"], "title": r["name"], "version": r["version"],
+                                   "installedOn": r["install_date"].isoformat() if r["install_date"] else None}
+                                  for r in product_rows), key=lambda u: (u["installedOn"] or "", u["version"] or ""), reverse=True)
+        return {"data": {"hotfixes": hotfixes, "updateHistory": update_history, "productUpdates": product_updates,
+                         "hotfixCount": len(hotfix_rows), "updateHistoryCount": len(update_history)}}
 
 @router.get("/system/{node_id}", dependencies=_auth)
 async def get_system(node_id: str, db: asyncpg.Pool = Depends(get_db)):
@@ -493,6 +509,8 @@ async def submit_software(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_d
 HOTFIX_KINDS = ("servicingStack", "enablement", "cumulative", "dotnet")
 # Servicing states of an installed KB's package, as DISM shows them: installPending/uninstallPending wait for the restart
 HOTFIX_STATES = ("installed", "installPending", "partiallyInstalled", "uninstallPending", "permanent")
+# An installed program that is an update of a product with its own setup: its name says so and names the KB
+PRODUCT_UPDATE_NAME = r"^(hotfix|gdr|service pack|cumulative update|security update|update rollup|update)\y.*\(KB[0-9]{6,8}\)"
 
 @router.post("/hotfixes", dependencies=[Depends(require_permission("inventory:write"))])
 async def submit_hotfixes(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db)):

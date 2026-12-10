@@ -1767,6 +1767,12 @@
       "partiallyInstalled": "Instalada parcialmente",
       "laterFailed": "(historial: {result})",
       "laterFailedHint": "Windows indica esta actualización como instalada. La entrada más reciente del historial de Windows Update es un intento fallido, p. ej. una descarga del cliente de actualizaciones de Windows cancelada porque la actualización ya se estaba instalando."
+    },
+    "productUpdates": {
+      "title": "Actualizaciones de productos ({count})",
+      "version": "Versión",
+      "all": "Mostrar las {count}",
+      "hint": "Actualizaciones de productos con instalador propio (SQL Server, Exchange, Visual Studio). Windows y DISM no las muestran; su entrada en los programas instalados sí: instalada mientras exista."
     }
   },
   "navGroups": {

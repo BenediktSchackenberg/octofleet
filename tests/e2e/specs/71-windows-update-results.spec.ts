@@ -355,6 +355,29 @@ test('Updates tab: installed updates show their package state; a later failed at
   await expect(panel.locator('tr', { hasText: 'KB9940003' }).first().getByTestId('hotfix-later-failed')).toHaveText(/^Installed\s*\(history: Failed\)$/);
 });
 
+test('Updates tab: SQL Server updates from the installed programs, as Windows and DISM do not list them', async ({ page, request }) => {
+  const hostname = `e2e-win-product-${Date.now()}`;
+  const headers = { ...(await getAuthHeaders()), 'Content-Type': 'application/json' };
+  expect((await request.post(`${API_URL}/api/v1/inventory/full`, {
+    headers, data: { hostname, nodeId: hostname, system: { os: { name: 'Microsoft Windows Server 2025 Datacenter' } } },
+  })).ok()).toBeTruthy();
+  expect((await request.post(`${API_URL}/api/v1/inventory/software`, { headers, data: { hostname, nodeId: hostname, programs: [
+    { name: 'Hotfix 3570 for SQL Server 2017 (KB9960002) (64-bit)', version: '14.0.3570.2', installDate: '20261114' },
+    { name: 'Hotfix 3560 for SQL Server 2017 (KB9960001) (64-bit)', version: '14.0.3560.2', installDate: '20261016' },
+    { name: 'Microsoft Report Viewer Redistributable 2008 (KB9960004)', version: '9.0.30731' },
+  ] } })).ok()).toBeTruthy();
+  expect((await request.post(`${API_URL}/api/v1/inventory/hotfixes`, { headers, data: { hostname, nodeId: hostname,
+    hotfixes: [{ hotfixId: 'KB9960010', description: 'Security Update', installedOn: '2026-12-10' }], updateHistory: [] } })).ok()).toBeTruthy();
+  await page.addInitScript(() => localStorage.setItem('locale', 'en'));
+  await page.goto(`/nodes/${hostname}?tab=updates`, { waitUntil: 'domcontentloaded' });
+  const products = page.getByTestId('product-updates');
+  await expect(products).toContainText('Product updates (2)');
+  await expect(products.locator('tbody tr').first()).toContainText('KB9960002');
+  await expect(products.locator('tbody tr').first()).toContainText('14.0.3570.2');
+  await expect(products.locator('tbody tr').first()).toContainText('Installed');
+  await expect(products).not.toContainText('Report Viewer');
+});
+
 test('Updates tab: installed updates with their history title, repeated Store updates as one row', async ({ page, request }) => {
   const hostname = `e2e-win-history-${Date.now()}`;
   const headers = { ...(await getAuthHeaders()), 'Content-Type': 'application/json' };

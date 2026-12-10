@@ -1767,6 +1767,12 @@
       "partiallyInstalled": "Teilweise installiert",
       "laterFailed": "(Verlauf: {result})",
       "laterFailedHint": "Windows führt dieses Update als installiert. Der neueste Eintrag im Windows-Update-Verlauf ist ein fehlgeschlagener Versuch, z. B. ein Download des Windows-eigenen Update-Clients, der abgebrochen wurde, weil das Update bereits installiert wurde."
+    },
+    "productUpdates": {
+      "title": "Produkt-Updates ({count})",
+      "version": "Version",
+      "all": "Alle {count} anzeigen",
+      "hint": "Updates von Produkten mit eigenem Setup (SQL Server, Exchange, Visual Studio). Windows und DISM führen sie nicht; ihr Eintrag in den installierten Programmen schon: installiert, solange er da ist."
     }
   },
   "navGroups": {
