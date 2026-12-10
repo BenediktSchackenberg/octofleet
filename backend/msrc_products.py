@@ -28,8 +28,11 @@ after a sync like the Windows tables; msrc_node_dotnet holds each node's newest 
 .NET product (rebuilt per product after a sync and per node when its installed updates change).
 """
 import html
+import logging
 import re
 from typing import Iterable, Optional
+
+log = logging.getLogger(__name__)
 
 FAMILIES = ("exchange", "sharepoint", "sqlserver", "dotnet", "dotnetcore", "dotnetsdk", "aspnetcore", "edge")
 # Products installed side by side in many versions, matched by the version their program list entry names (the
@@ -442,8 +445,10 @@ FINDINGS_SQL = r"""
 # 8.0.11 (x64)", "Microsoft Windows Desktop Runtime 10.0.16 (x64)", "Microsoft ASP.NET Core 8.0.11 - Shared Framework
 # (x64)", "Microsoft ASP.NET Core Runtime - 10.0.16 (x64)", "Microsoft .NET SDK 8.0.428 (x64)") or, for Edge and
 # Edge WebView2 (which ships with Edge's version), its version. Previews and other names: NULL.
-# The prefix test first: a regular expression per program row cost about 37 microseconds (1,000,000 rows:
-# 37 s against 0.4 s without the column); LIKE with a fixed prefix rejects the other programs at once.
+# Set by a trigger (MS_RUNTIME_TRIGGER), not as a generated column: the agents' program lists are inserted row by
+# row, and PostgreSQL prepares a generated column's expression for every INSERT statement - 85 microseconds per row
+# with these regular expressions (300,000 rows: 44.7 s against 19.2 s without the column; 21.1 s with the trigger,
+# whose LIKE prefix test skips the function for every other program; 19.2 s plus 2.2 s with the trigger and its index).
 MS_RUNTIME_SQL = r"""CASE WHEN name LIKE 'Microsoft .NET %' OR name LIKE 'Microsoft Windows Desktop Runtime%'
         OR name LIKE 'Microsoft ASP.NET Core %' OR name IN ('Microsoft Edge', 'Microsoft Edge WebView2 Runtime') THEN CASE
     WHEN name ~ '^Microsoft (\.NET|Windows Desktop) Runtime (- )?\d+\.\d+\.\d+( \(|$)' THEN ARRAY['dotnetcore',
@@ -456,8 +461,29 @@ MS_RUNTIME_SQL = r"""CASE WHEN name LIKE 'Microsoft .NET %' OR name LIKE 'Micros
     WHEN name IN ('Microsoft Edge', 'Microsoft Edge WebView2 Runtime') AND version ~ '^\d{1,9}(\.\d{1,9}){3}$'
         THEN ARRAY['edge', 'stable', version]
 END END"""
-# in the stored expression of the current version (an older one is replaced at startup)
-MS_RUNTIME_MARKER = "'Microsoft Windows Desktop Runtime%'"
+MS_RUNTIME_FUNCTION = f"""CREATE OR REPLACE FUNCTION ms_runtime_of(name TEXT, version TEXT) RETURNS TEXT[]
+    LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE AS $fn$
+BEGIN
+    RETURN {MS_RUNTIME_SQL};
+END $fn$"""
+MS_RUNTIME_PREFIX_SQL = ("{n} LIKE 'Microsoft .NET %' OR {n} LIKE 'Microsoft Windows Desktop Runtime%' "
+                         "OR {n} LIKE 'Microsoft ASP.NET Core %' OR {n} LIKE 'Microsoft Edge%'")
+MS_RUNTIME_TRIGGER = [
+    f"""CREATE OR REPLACE FUNCTION software_current_ms_runtime() RETURNS trigger LANGUAGE plpgsql AS $fn$
+    BEGIN
+        IF {MS_RUNTIME_PREFIX_SQL.format(n='NEW.name')} THEN
+            NEW.ms_runtime := ms_runtime_of(NEW.name, NEW.version);
+        ELSE
+            NEW.ms_runtime := NULL;
+        END IF;
+        RETURN NEW;
+    END $fn$""",
+    "DROP TRIGGER IF EXISTS software_current_ms_runtime ON software_current",
+    """CREATE TRIGGER software_current_ms_runtime BEFORE INSERT OR UPDATE OF name, version ON software_current
+        FOR EACH ROW EXECUTE FUNCTION software_current_ms_runtime()""",
+]
+# The rule's version, in the column's comment: when it changes, the stored rows are computed again at startup.
+MS_RUNTIME_VERSION = "ms_runtime 2"
 
 # The same, in Python, for the scan: (family, edition, version) or None.
 _RUNTIME_PATTERNS = (
@@ -504,17 +530,28 @@ def runtime_checked(name: str, version: str, windows: dict) -> bool:
 async def ensure_schema(conn) -> None:
     for statement in SCHEMA:
         await conn.execute(statement)
-    # the generated column cannot change its expression: an older one is dropped first (with the view reading it,
-    # created again by msrc.ensure_schema)
-    old_expr = await conn.fetchval("""SELECT pg_get_expr(d.adbin, d.adrelid) FROM pg_attrdef d
-        JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum
-        WHERE d.adrelid = 'software_current'::regclass AND a.attname = 'ms_runtime'""")
-    if old_expr is not None and MS_RUNTIME_MARKER not in old_expr:
+    # earlier versions had a generated column (its expression ran for every INSERT statement): dropped once, with
+    # the views reading it (created again by msrc.ensure_schema)
+    generated = await conn.fetchval("""SELECT attgenerated = 's' FROM pg_attribute
+        WHERE attrelid = 'software_current'::regclass AND attname = 'ms_runtime' AND NOT attisdropped""")
+    if generated:
         await conn.execute("DROP VIEW IF EXISTS node_vulnerability_findings, msrc_node_findings, msrc_product_node_findings")
         await conn.execute("ALTER TABLE software_current DROP COLUMN ms_runtime")
-    await conn.execute(f"ALTER TABLE software_current ADD COLUMN IF NOT EXISTS ms_runtime TEXT[] GENERATED ALWAYS AS ({MS_RUNTIME_SQL}) STORED")
-    await conn.execute("""CREATE INDEX IF NOT EXISTS idx_software_ms_runtime ON software_current ((ms_runtime[1]), (ms_runtime[2]))
-        WHERE ms_runtime IS NOT NULL""")
+    await conn.execute(MS_RUNTIME_FUNCTION)
+    await conn.execute("ALTER TABLE software_current ADD COLUMN IF NOT EXISTS ms_runtime TEXT[]")
+    for statement in MS_RUNTIME_TRIGGER:
+        await conn.execute(statement)
+    if await conn.fetchval("SELECT col_description('software_current'::regclass, "
+                           "(SELECT attnum FROM pg_attribute WHERE attrelid = 'software_current'::regclass "
+                           "AND attname = 'ms_runtime'))") != MS_RUNTIME_VERSION:
+        changed = await conn.execute(f"""UPDATE software_current SET ms_runtime = CASE WHEN {MS_RUNTIME_PREFIX_SQL.format(n='name')}
+            THEN ms_runtime_of(name, version) END WHERE ms_runtime IS NOT NULL OR {MS_RUNTIME_PREFIX_SQL.format(n='name')}""")
+        await conn.execute(f"COMMENT ON COLUMN software_current.ms_runtime IS '{MS_RUNTIME_VERSION}'")
+        log.info("Microsoft runtimes: software_current.ms_runtime computed for the stored programs (%s)", changed)
+    # a plain index (it finds "ms_runtime IS NOT NULL"): an index with an expression or a WHERE clause is prepared for
+    # every INSERT statement too (300,000 rows: 2.5 s more)
+    await conn.execute("DROP INDEX IF EXISTS idx_software_ms_runtime")
+    await conn.execute("CREATE INDEX IF NOT EXISTS idx_software_ms_runtime_set ON software_current (ms_runtime)")
     names = [n for n, _, _ in INVENTORY_NAMES]
     await conn.execute("DELETE FROM msrc_inventory_names WHERE NOT (name = ANY($1::text[]))", names)
     await conn.executemany("""INSERT INTO msrc_inventory_names (name, family, edition) VALUES ($1, $2, $3)
