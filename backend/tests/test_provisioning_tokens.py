@@ -6,15 +6,15 @@ from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
 
-from auth import CurrentUser, get_current_user
 import main as backend_main
-from main import app, get_db as main_get_db
+from auth import CurrentUser, get_current_user
 from logging_config import safe_path
+from main import app
+from main import get_db as main_get_db
 from provisioning_config import ProvisioningConfig
 from provisioning_tokens import token_for_task
 from routers import provisioning
 from routers.provisioning_domain import generate_autounattend
-
 
 TASK_ID = "7d5102f4-4d18-4f4b-9bbf-84ec637b53e4"
 MAC = "00-11-22-33-44-55"
