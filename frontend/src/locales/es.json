@@ -424,8 +424,8 @@
       },
       "windowsReboot": {
         "no_reboot": "reinicio necesario",
-        "schedule": "reinicio programado",
-        "force": "reinicio en un minuto"
+        "schedule": "reinicio programado para {time}",
+        "force": "reinicio a las {time} (un minuto después de la instalación)"
       },
       "windowsOwnRestart": "Windows puede reiniciarse por sí mismo según su directiva de actualizaciones (p. ej. instalación automática con reinicio programado, horas activas, plazos). Con «notificar el reinicio» (AUOptions 7) no lo hace.",
       "rebootOutlook": {
@@ -505,7 +505,8 @@
         "confirmTextBoth": "El agente instala {count} actualizaciones en una sola instalación: primero desde WSUS, luego desde Microsoft Update. Después vuelve a buscar actualizaciones.",
         "groupWsus": "Desde WSUS ({count})",
         "groupMu": "Desde Microsoft Update - no aprobadas en WSUS ({count})"
-      }
+      },
+      "restartingAt": "Reinicio a las {time}"
     },
     "vulnerabilities": {
       "tab": "Vulnerabilidades ({count})",
@@ -1566,7 +1567,8 @@
       "succeeded": "Correcta",
       "succeededWithErrors": "Correcta con errores",
       "failed": "Fallida",
-      "aborted": "Cancelada"
+      "aborted": "Cancelada",
+      "waitingRestart": "Esperando reinicio"
     },
     "virtualMachine": "Máquina virtual",
     "memoryAssigned": "Asignada por {hypervisor}",
@@ -2814,7 +2816,9 @@
       "newerBuild": "Microsoft: {month} (hay una compilación más reciente)",
       "hint": "Lo último de Microsoft para {product}: {kb} ({month}, compilación {build}) - este nodo: compilación {nodeBuild}. De la Security Update Guide de Microsoft.",
       "notLoaded": "Microsoft: datos de {month} - {current} aún no cargado",
-      "notLoadedHint": "Las actualizaciones de Microsoft de {current} aún no están en los datos del servidor (tras el Patch Tuesday comprueba cada hora). Frente a los datos de {month} este nodo está al día."
+      "notLoadedHint": "Las actualizaciones de Microsoft de {current} aún no están en los datos del servidor (tras el Patch Tuesday comprueba cada hora). Frente a los datos de {month} este nodo está al día.",
+      "muOffers": "Microsoft Update ofrece {count} actualizaciones más allá de WSUS",
+      "muOffersOne": "Microsoft Update ofrece 1 actualización más allá de WSUS"
     },
     "policyOverridden": "buscado a pesar de la directiva de Windows Update",
     "policyOverriddenHint": "Esta búsqueda ignoró la directiva de Windows Update \"Desactivar el acceso a todas las características de Windows Update\" (solo esta búsqueda); la directiva sigue establecida"
@@ -6645,7 +6649,11 @@
     "groupHint": "Excluidas: las búsquedas programadas no listan controladores y ninguna instalación de grupo, anillo o flota instala uno en estos nodos. Una búsqueda manual con \"Incluir controladores esta vez\" en un nodo sí puede.",
     "policyExcludes": "una directiva del cliente en este nodo las excluye",
     "wsusOffersNone": "WSUS no ofrece ninguna; los controladores vienen de Microsoft Update",
-    "wsusOffersNoneHint": "WSUS solo ofrece los controladores que sincronizó y aprobó - rara vez alguno. Búsquelos en Microsoft Update: \"Buscar también en Microsoft Update\" con \"Incluir controladores esta vez\"; aparecen en \"No ofrecidas por WSUS\" con el tipo Controlador."
+    "wsusOffersNoneHint": "WSUS solo ofrece los controladores que sincronizó y aprobó - rara vez alguno. Búsquelos en Microsoft Update: \"Buscar también en Microsoft Update\" con \"Incluir controladores esta vez\"; aparecen en \"No ofrecidas por WSUS\" con el tipo Controlador.",
+    "whereGroup": "Ajuste del grupo:",
+    "groupsPage": "página del grupo (Actualizaciones)",
+    "whereFleet": "valor predeterminado de la flota:",
+    "fleetPage": "Actualizaciones de la flota"
   },
   "rolePermissions": {
     "nodes": {

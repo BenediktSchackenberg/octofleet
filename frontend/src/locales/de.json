@@ -424,8 +424,8 @@
       },
       "windowsReboot": {
         "no_reboot": "Neustart erforderlich",
-        "schedule": "Neustart geplant",
-        "force": "Neustart in einer Minute"
+        "schedule": "Neustart geplant für {time}",
+        "force": "Neustart um {time} (eine Minute nach der Installation)"
       },
       "windowsOwnRestart": "Windows kann trotzdem selbst neu starten, je nach seiner Update-Richtlinie (z. B. automatische Installation mit geplantem Neustart, Nutzungszeit, Fristen). Mit „Neustart melden“ (AUOptions 7) nicht.",
       "rebootOutlook": {
@@ -505,7 +505,8 @@
         "confirmTextBoth": "Der Agent installiert {count} Updates in einer Installation: zuerst von WSUS, dann von Microsoft Update. Danach sucht er erneut nach Updates.",
         "groupWsus": "Von WSUS ({count})",
         "groupMu": "Von Microsoft Update - in WSUS nicht freigegeben ({count})"
-      }
+      },
+      "restartingAt": "Neustart um {time}"
     },
     "vulnerabilities": {
       "tab": "Schwachstellen ({count})",
@@ -1566,7 +1567,8 @@
       "succeeded": "Erfolgreich",
       "succeededWithErrors": "Mit Fehlern abgeschlossen",
       "failed": "Fehlgeschlagen",
-      "aborted": "Abgebrochen"
+      "aborted": "Abgebrochen",
+      "waitingRestart": "Wartet auf Neustart"
     },
     "virtualMachine": "Virtuelle Maschine",
     "memoryAssigned": "Zugewiesen von {hypervisor}",
@@ -2814,7 +2816,9 @@
       "newerBuild": "Microsoft: {month} (neuerer Build verfügbar)",
       "hint": "Neuestes Update von Microsoft für {product}: {kb} ({month}, Build {build}) - dieser Node: Build {nodeBuild}. Aus Microsofts Security Update Guide.",
       "notLoaded": "Microsoft: Daten {month} - {current} noch nicht geladen",
-      "notLoadedHint": "Microsofts Updates für {current} sind noch nicht in den Daten des Servers (nach dem Patchday prüft er stündlich). Gegenüber den Daten von {month} ist dieser Node aktuell."
+      "notLoadedHint": "Microsofts Updates für {current} sind noch nicht in den Daten des Servers (nach dem Patchday prüft er stündlich). Gegenüber den Daten von {month} ist dieser Node aktuell.",
+      "muOffers": "Microsoft Update bietet {count} Updates über WSUS hinaus",
+      "muOffersOne": "Microsoft Update bietet 1 Update über WSUS hinaus"
     },
     "policyOverridden": "trotz der Windows Update-Richtlinie gesucht",
     "policyOverriddenHint": "Diese Suche hat die Windows Update-Richtlinie \"Zugriff auf alle Windows Update-Features deaktivieren\" ignoriert (nur diese Suche); die Richtlinie bleibt gesetzt"
@@ -6645,7 +6649,11 @@
     "groupHint": "Ausgeschlossen: Geplante Updatesuchen listen keine Treiber, und keine Gruppen-, Ring- oder Flotteninstallation installiert einen auf diesen Nodes. Eine manuelle Suche mit \"Treiber diesmal einschließen\" auf einem Node kann es weiterhin.",
     "policyExcludes": "eine Client-Richtlinie auf diesem Node schließt sie aus",
     "wsusOffersNone": "WSUS bietet keine an; Treiber kommen von Microsoft Update",
-    "wsusOffersNoneHint": "WSUS bietet nur die Treiber an, die es synchronisiert und freigegeben hat - selten welche. Microsoft Update danach durchsuchen: \"Auch Microsoft Update durchsuchen\" mit \"Treiber diesmal einschließen\"; sie stehen unter \"Nicht von WSUS angeboten\" mit Typ Treiber."
+    "wsusOffersNoneHint": "WSUS bietet nur die Treiber an, die es synchronisiert und freigegeben hat - selten welche. Microsoft Update danach durchsuchen: \"Auch Microsoft Update durchsuchen\" mit \"Treiber diesmal einschließen\"; sie stehen unter \"Nicht von WSUS angeboten\" mit Typ Treiber.",
+    "whereGroup": "Gruppeneinstellung:",
+    "groupsPage": "Gruppenseite (Updates)",
+    "whereFleet": "Flotten-Standard:",
+    "fleetPage": "Updates der Flotte"
   },
   "rolePermissions": {
     "nodes": {

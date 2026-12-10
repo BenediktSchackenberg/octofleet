@@ -14,7 +14,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { apiClient } from "@/lib/api-client";
-import { formatTime } from "@/lib/format";
+import { formatDateTime, formatTime } from "@/lib/format";
 import { jobToast, type JobToastKind } from "@/lib/job-toast";
 import { useI18n } from "@/lib/i18n-context";
 import { runNodeJob, type NodeJobResult } from "@/lib/node-jobs";
@@ -102,6 +102,14 @@ type Os = "linux" | "windows";
 /** The last lines of a job's output, for a toast */
 // Lines of the Linux agent's installation result shown in the toast (the rest is the package manager's output)
 const RESULT_LINES = ["Installed updates:", "Not installed:", "Reboot", "Update search afterwards:"];
+
+/** The agent's restart line in the popup as a clock time: "Reboot in one minute" (Windows and Linux restart a minute
+ *  after the installation) or "Reboot in 5 min" -> "Restarting at 22:26". `now`: when the job's end was seen. */
+export function restartLine(line: string, now: Date, at: (date: Date) => string): string | null {
+  const one = /^Reboot in one minute\b/i.test(line);
+  const minutes = one ? 1 : Number(/^Reboot in (\d+) min\b/i.exec(line)?.[1] ?? NaN);
+  return Number.isFinite(minutes) ? at(new Date(now.getTime() + minutes * 60_000)) : null;
+}
 
 function tail(text?: string, lines = 4): string | undefined {
   return text?.trim().split("\n").slice(-lines).join("\n") || undefined;
@@ -305,7 +313,14 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
   function windowsSummary(output?: string, fallback?: string, names: Record<string, string> = titles): string | undefined {
     const result = parsePatchResult(output);
     if (!result) return tail(fallback ?? output, 1);
-    return patchResultSentence(result, t, t(`nodes.updates.windowsReboot.${reboot.policy}`), names);
+    // the restart as a clock time: a minute after the installation, or the time chosen in this job
+    const clock = (date: Date) => formatTime(date, { hour: "2-digit", minute: "2-digit" });
+    const rebootText = reboot.policy === "force"
+      ? t("nodes.updates.windowsReboot.force", { time: clock(new Date(new Date().getTime() + 60_000)) })
+      : reboot.policy === "schedule"
+        ? t("nodes.updates.windowsReboot.schedule", { time: formatDateTime(reboot.at, { dateStyle: "short", timeStyle: "short" }) })
+        : t("nodes.updates.windowsReboot.no_reboot");
+    return patchResultSentence(result, t, rebootText, names);
   }
 
   /** The toast of a finished Linux installation: what was really installed. The agent ends with
@@ -313,7 +328,12 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
    * older agents send only the package manager's output. One line per fact. */
   function linuxInstallToast(output?: string, jobId?: string) {
     const count = output?.match(/^Installed updates: (\d+) of (\d+)/m);
-    const lines = (output ?? "").split("\n").filter((line) => RESULT_LINES.some((prefix) => line.startsWith(prefix)));
+    const now = new Date();
+    const lines = (output ?? "").split("\n").filter((line) => RESULT_LINES.some((prefix) => line.startsWith(prefix)))
+      .map((line) => {
+        const time = restartLine(line, now, (date) => formatTime(date, { hour: "2-digit", minute: "2-digit" }));
+        return time ? t("nodes.updates.restartingAt", { time }) : line;
+      });
     const description = <div className="whitespace-pre-line">{(lines.length ? lines.join("\n") : tail(output, 2)) ?? ""}</div>;
     if (!count) return notify("success", t("nodes.updates.installDone"), jobId, description);
     const installed = Number(count[1]), total = Number(count[2]);

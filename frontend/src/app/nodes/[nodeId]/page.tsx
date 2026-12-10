@@ -584,10 +584,10 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
     return rows.filter(({ entry }) => {
       const result = UPDATE_RESULTS[String(entry.resultCode ?? "")];
       return [entry.title, entry.kbId, entry.kb, t(`nodeDetail.installedUpdateType.${historyUpdateType(entry)}`),
-        result ? t(`nodeDetail.updateResult.${result.key}`) : entry.resultCode]
+        result ? t(`nodeDetail.updateResult.${result.key === "inProgress" && rebootRequired ? "waitingRestart" : result.key}`) : entry.resultCode]
         .some((v) => String(v ?? "").toLowerCase().includes(needle));
     });
-  }, [hotfixes.updateHistory, historyQuery, t]);
+  }, [hotfixes.updateHistory, historyQuery, rebootRequired, t]);
   // Linux packages have no publisher or install date: only show columns some entry fills
   const showPublisher = software.some((sw: any) => sw.publisher);
   const showInstallDate = software.some((sw: any) => sw.installDate);
@@ -1205,7 +1205,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
             )}
             <TabsContent value="updates" className="space-y-14">
             {/* The agent's last update search: WSUS / Windows Update, or the package lists on Linux */}
-            <PatchScanStatus scan={patchScan} pending={pendingUpdates}
+            <PatchScanStatus scan={patchScan} pending={pendingUpdates} muOffers={pickableComparison(availableUpdates?.comparison).length}
               definitions={linuxUpdates ? 0 : (availableUpdates ?? []).filter((u) => u.definition).length} />
             {/* Windows: the pending updates of the last search */}
             {!linuxUpdates && !isLinuxNode && (
@@ -1392,8 +1392,8 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                               <TableCell>{t(`nodeDetail.installedUpdateType.${hotfixUpdateType(hf.kind ?? (hf.msrc && !(hf.title || entry?.title) ? "cumulative" : null), hf.title || entry?.title, hf.description)}`)}</TableCell>
                               <TableCell>{formatLocalDate(hf.installedOn)}</TableCell>
                               <TableCell>
-                                <StateText tone={result?.ok === false ? "bad" : undefined}>
-                                  {result ? t(`nodeDetail.updateResult.${result.key}`) : t("nodeDetail.installedUpdateInstalled")}
+                                <StateText tone={result?.key === "inProgress" ? undefined : result?.ok === false ? "bad" : undefined}>
+                                  {result ? t(`nodeDetail.updateResult.${result.key === "inProgress" && rebootRequired ? "waitingRestart" : result.key}`) : t("nodeDetail.installedUpdateInstalled")}
                                 </StateText>
                               </TableCell>
                             </TableRow>
@@ -1447,8 +1447,8 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                               {(() => {
                                 const result = UPDATE_RESULTS[String(upd.resultCode ?? "")];
                                 return (
-                                  <StateText tone={result?.ok === false ? "bad" : undefined}>
-                                    {result ? t(`nodeDetail.updateResult.${result.key}`) : (upd.resultCode ?? "-")}
+                                  <StateText tone={result?.key === "inProgress" ? undefined : result?.ok === false ? "bad" : undefined}>
+                                    {result ? t(`nodeDetail.updateResult.${result.key === "inProgress" && rebootRequired ? "waitingRestart" : result.key}`) : (upd.resultCode ?? "-")}
                                   </StateText>
                                 );
                               })()}

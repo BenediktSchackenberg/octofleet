@@ -500,3 +500,18 @@ test('the agent\'s list decides, not its number: 0.9.72 without it cannot, the n
   await expect(button).toBeEnabled();
   await expect(page.getByTestId('install-both-needs-agent')).toHaveCount(0);
 });
+
+test('up to date by the monthly data, but Microsoft Update offers more (an out-of-band update): not "up to date"', async ({ page, request }) => {
+  const name = `e2e-beyond-oob-${Date.now()}`;
+  // the newest monthly build is installed; the comparison still finds an update WSUS does not offer
+  await windowsNode(request, name, '26300.200', 'wsus', { status: 'succeeded', duration_seconds: 20.5, updates: [NET] });
+  await page.goto(`/nodes/${name}?tab=updates`, { waitUntil: 'domcontentloaded' });
+  const behind = page.getByTestId('patch-scan-status').getByTestId('behind-microsoft');
+  await expect(behind).toHaveText('Microsoft Update offers 1 update beyond WSUS');
+  await expect(behind).toHaveAttribute('data-up-to-date', 'false');
+  await expect(behind).not.toHaveClass(/text-muted-foreground/);
+  // the driver line says where "Inherit" comes from: the group's and the fleet's setting, one click away
+  const where = page.getByTestId('driver-setting-where');
+  await expect(where.getByRole('link', { name: 'group page (Updates)' })).toHaveAttribute('href', '/groups');
+  await expect(where.getByRole('link', { name: 'Fleet updates' })).toHaveAttribute('href', '/patches/updates');
+});

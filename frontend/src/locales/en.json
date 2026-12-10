@@ -424,8 +424,8 @@
       },
       "windowsReboot": {
         "no_reboot": "reboot required",
-        "schedule": "reboot scheduled",
-        "force": "rebooting in one minute"
+        "schedule": "restart scheduled for {time}",
+        "force": "restarting at {time} (one minute after the installation)"
       },
       "windowsOwnRestart": "Windows may still restart by itself, depending on its update policy (e.g. automatic installation with a scheduled restart, active hours, deadlines). With \"notify to restart\" (AUOptions 7) it does not.",
       "rebootOutlook": {
@@ -505,7 +505,8 @@
         "confirmTextBoth": "The agent installs {count} updates in one installation: first from WSUS, then from Microsoft Update. Afterwards it searches for updates again.",
         "groupWsus": "From WSUS ({count})",
         "groupMu": "From Microsoft Update - not approved in WSUS ({count})"
-      }
+      },
+      "restartingAt": "Restarting at {time}"
     },
     "vulnerabilities": {
       "tab": "Vulnerabilities ({count})",
@@ -1566,7 +1567,8 @@
       "succeeded": "Succeeded",
       "succeededWithErrors": "Succeeded with errors",
       "failed": "Failed",
-      "aborted": "Aborted"
+      "aborted": "Aborted",
+      "waitingRestart": "Waiting for restart"
     },
     "virtualMachine": "Virtual machine",
     "memoryAssigned": "Assigned by {hypervisor}",
@@ -2814,7 +2816,9 @@
       "newerBuild": "Microsoft: {month} (newer build available)",
       "hint": "Latest from Microsoft for {product}: {kb} ({month}, build {build}) - this node: build {nodeBuild}. From Microsoft's Security Update Guide.",
       "notLoaded": "Microsoft: {month} data - {current} not loaded yet",
-      "notLoadedHint": "Microsoft's {current} updates are not in the server's data yet (after Patch Tuesday it checks every hour). Against the {month} data this node is up to date."
+      "notLoadedHint": "Microsoft's {current} updates are not in the server's data yet (after Patch Tuesday it checks every hour). Against the {month} data this node is up to date.",
+      "muOffers": "Microsoft Update offers {count} updates beyond WSUS",
+      "muOffersOne": "Microsoft Update offers 1 update beyond WSUS"
     },
     "policyOverridden": "searched despite the Windows Update policy",
     "policyOverriddenHint": "This search ignored the Windows Update policy \"Turn off access to all Windows Update features\" (this search only); the policy stays set"
@@ -6645,7 +6649,11 @@
     "groupHint": "Excluded: scheduled update searches list no drivers, and no group, ring or fleet installation installs one on these nodes. A manual search with \"Include drivers this time\" on one node still can.",
     "policyExcludes": "a client policy on this node excludes them",
     "wsusOffersNone": "WSUS offers none; drivers come from Microsoft Update",
-    "wsusOffersNoneHint": "WSUS offers only the drivers it synced and approved - rarely any. Search Microsoft Update for them: \"Also search Microsoft Update\" with \"Include drivers this time\"; they are listed under \"Not offered by WSUS\" as type Driver."
+    "wsusOffersNoneHint": "WSUS offers only the drivers it synced and approved - rarely any. Search Microsoft Update for them: \"Also search Microsoft Update\" with \"Include drivers this time\"; they are listed under \"Not offered by WSUS\" as type Driver.",
+    "whereGroup": "Group setting:",
+    "groupsPage": "group page (Updates)",
+    "whereFleet": "fleet default:",
+    "fleetPage": "Fleet updates"
   },
   "rolePermissions": {
     "nodes": {

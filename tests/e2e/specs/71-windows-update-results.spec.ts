@@ -341,3 +341,27 @@ test('Updates tab: installed updates with their history title, repeated Store up
   await page.getByRole('tab', { name: 'Security' }).click();
   await expect(page).not.toHaveURL(/updates=/);
 });
+
+test('Updates tab: "Reboot when the installation is done" - the popup says the restart as a clock time', async ({ page, request }) => {
+  const hostname = `e2e-win-restart-${Date.now()}`;
+  await windowsNode(request, hostname);
+  await page.addInitScript(() => localStorage.setItem('locale', 'en'));
+  // the server answers the job; the agent's result: one update installed, a reboot needed
+  await page.route('**/api/v1/jobs', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    await route.fulfill({ json: { id: '00000000-0000-4000-8000-0000000000cc' } });
+  });
+  const stdout = `${header}\n${JSON.stringify({ installed: [CU], failed: [], reboot_required: true, error: null, note: null,
+    outcomes: { [CU]: { outcome: 'installed', replaced_by: null, date: null } }, details: {} })}\n`;
+  await page.route('**/api/v1/jobs/00000000-0000-4000-8000-0000000000cc', (route) =>
+    route.fulfill({ json: { instances: [{ status: 'success', stdout, stderr: '' }] } }));
+  await page.goto(`/nodes/${hostname}?tab=updates`, { waitUntil: 'domcontentloaded' });
+  await page.getByRole('tabpanel').first().getByRole('button', { name: /^Install updates/ }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByText('Reboot when the installation is done (one minute later)').click();
+  await dialog.getByRole('button', { name: /^Install updates/ }).click();
+  const toast = page.locator('[data-sonner-toast]').filter({ hasText: 'Updates installed' });
+  // a clock time a minute from now, never "in one minute"
+  await expect(toast).toContainText(/restarting at \d{2}:\d{2}( [AP]M)? \(one minute after the installation\)/, { timeout: 20_000 });
+  await expect(toast).not.toContainText('in one minute');
+});
