@@ -243,7 +243,8 @@ all findings takes seconds with a few nodes and hours with 100,000: `node_vulner
 `vulnerability_fleet_summary` (fleet counts, top 10 CVEs and updates, last scan). A node is
 recalculated when its software inventory changes (only if it really changed), when a scan changes
 the vulnerability data of one of its packages, when one of its findings is marked as fixed, when
-its OS, OS build or kernel changes, when the MSRC sync changes the fixes of its Windows release,
+its OS, OS build or kernel changes, when the MSRC sync changes the fixes of its Windows release or of a product it has (Exchange, SharePoint,
+SQL Server, .NET Framework), when its installed updates change its newest .NET Framework update,
 when another node's change decides whether its findings count, and with
 `POST /api/v1/vulnerabilities/summary/refresh`. The backend recalculates waiting nodes in the
 background, 100 at a time in one transaction; there is no timer. A recalculation reads each
@@ -275,15 +276,20 @@ are) and checked against the cache at backend start, after each scan and with th
 | POST | `/api/v1/vulnerabilities/osv-cache/verify?sample=50` | JWT (`settings:write`) | Download a random sample (1–500) again, compare, correct differing entries |
 | GET | `/api/v1/vulnerabilities/scans?limit=10&node=<UUID, agent ID or hostname>` | JWT (`vulnerabilities:read`) | Past fleet scans, newest first (`limit` 1-1000); with `node` the scans of that node instead |
 | GET | `/api/v1/vulnerabilities/scans/{scan_id}` | JWT (`vulnerabilities:read`) | One scan (fleet or node, `node_id`): status, counts, error, `msrc` (the check of Microsoft's data before the scan of a Windows node or the fleet: `checked_at`, `newest_month` and `current_month` as "2026-12", `downloaded` document IDs, `error`, `reused` for a check younger than 10 minutes, `skipped` "off" with `MSRC_SYNC=off`; null when the scan did not check, e.g. a Linux node); 404 if unknown |
-| GET | `/api/v1/vulnerabilities/msrc` | JWT (`vulnerabilities:read`) | Microsoft's Security Update Guide for Windows itself (see below): sync state, mapped releases, Windows nodes checked or not |
-| POST | `/api/v1/vulnerabilities/msrc/documents` | JWT (`settings:write`) | Import one monthly CVRF document (body: the JSON from `api.msrc.microsoft.com/cvrf/v3.0/cvrf/<id>`); replaces an earlier version of the month; 400 if it is no monthly document |
+| GET | `/api/v1/vulnerabilities/msrc` | JWT (`vulnerabilities:read`) | Microsoft's Security Update Guide for Windows itself and Microsoft's server products (see below): sync state, mapped releases, Windows nodes checked or not |
+| POST | `/api/v1/vulnerabilities/msrc/documents` | JWT (`settings:write`) | Import one monthly CVRF document (body: the JSON from `api.msrc.microsoft.com/cvrf/v3.0/cvrf/<id>`); replaces an earlier version of the month; returns `id`, `fixes` (Windows), `product_fixes` (Exchange, SharePoint, SQL Server, .NET Framework) and `changed_products`; 400 if it is no monthly document |
 
 **Windows itself (MSRC)**: findings from Microsoft's Security Update Guide have `match_source`
 `msrc`; their *package* is the Windows release (e.g. `Windows 11 Version 24H2 for x64-based
 Systems`) at the node's build, `fixed_version` the build with the fix, and the update
 (`fix_unit` / `software_name` in the per-node lists) the release's newest cumulative update, e.g.
-`KB5132061` / `10.0.26100.9974`. The per-node and per-update CVE lists have `exploited` (Microsoft
-reports the CVE as exploited) and list exploited CVEs first; `/node/{node_id}/groups` has
+`KB5132061` / `10.0.26100.9974`. Exchange, SharePoint, SQL Server and .NET Framework findings come the
+same way: *package* the product (`Exchange Server SE`, `SQL Server 2022 CU`, `.NET Framework 4.8.1`),
+the update the product line's newest KB (`KB5133455` / `15.2.2562.58`; .NET: `KB5137282` /
+`.NET Framework 4.8.1`); a CVE without a vendor fix has `fixed_version` null, `fix_status` `none` and the
+product as its update (`Exchange Server SE` / the installed version). The per-node and per-update CVE lists
+have `exploited` (Microsoft reports the CVE as exploited) and `microsoft` (a finding from MSRC: with
+`fix_status` `none`, Microsoft's page has the mitigation) and list exploited CVEs first; `/node/{node_id}/groups` has
 `exploited_count` per update (groups with exploited CVEs first) and `windows_updates`:
 
 ```json

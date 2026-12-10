@@ -110,5 +110,6 @@ test('node page: Vulnerabilities tab with line tabs, coloured severities and old
   // a link to one severity opens it
   await page.goto(`/nodes/${hostname}?tab=vulnerabilities&view=cves&severity=CRITICAL`, { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('tablist', { name: 'Show vulnerabilities' }).getByRole('tab', { name: 'Critical 1' })).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('row', { name: /CVE-2026-0001/ }).getByText('Exploited', { exact: true })).toHaveClass(/text-red-500/);
+  // an exploited CVE row carries the Exploited badge (the group rows keep their count as red text, above)
+  await expect(page.getByRole('row', { name: /CVE-2026-0001/ }).getByText('Exploited', { exact: true })).toHaveClass(/bg-red-700/);
 });

@@ -178,7 +178,7 @@ UPDATES = [
 
 def stored(current, fetched_ago, products=None):
     return {"current_release": msrc._release_stamp(current), "fetched_at": NOW - fetched_ago,
-            "products": sorted(msrc.PRODUCTS) if products is None else products}
+            "products": msrc.document_scope() if products is None else products}
 
 
 class DocumentSelectionTests(unittest.TestCase):

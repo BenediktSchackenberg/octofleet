@@ -521,6 +521,8 @@
       "fixAvailable": "{count} von {total} in neuerer Version behoben",
       "noFix": "Noch kein Fix",
       "fixUnknown": "Fix unbekannt",
+      "mitigation": "Abhilfe",
+      "noFixYetHint": "Microsoft führt diese Schwachstelle noch ohne Update. Die Seite beschreibt die Umgehung oder Abhilfe.",
       "fixedIn": "Behoben in",
       "nodesColumn": "Nodes",
       "updateNodes": "Betroffene Nodes ({count})",

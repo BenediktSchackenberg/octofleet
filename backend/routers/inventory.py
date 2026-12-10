@@ -15,6 +15,7 @@ import hotfix_dates
 import linux_rules
 import linux_updates
 import msrc
+import msrc_products
 import node_ref
 import security_hardening
 import vulnerability_cache
@@ -481,6 +482,10 @@ async def submit_hotfixes(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_d
                 await conn.execute("INSERT INTO hotfixes_current (node_id, kb_id, description, installed_on, installed_by, title, kind, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, NOW()) ON CONFLICT (node_id, kb_id) DO UPDATE SET description = EXCLUDED.description, installed_on = EXCLUDED.installed_on, installed_by = EXCLUDED.installed_by, title = EXCLUDED.title, kind = EXCLUDED.kind, updated_at = NOW()", uuid, kb_id, hf.get("description"), hotfix_dates.installed_on(hf.get("installedOn")), hf.get("installedBy"), title[:300] if title else None, kind)
             elif isinstance(hf, str) and hf:
                 await conn.execute("INSERT INTO hotfixes_current (node_id, kb_id, description, installed_on, installed_by, updated_at) VALUES ($1, $2, $3, $4, $5, NOW()) ON CONFLICT (node_id, kb_id) DO UPDATE SET updated_at = NOW()", uuid, hf, None, None, None)
+        # .NET Framework findings (MSRC) depend on the installed .NET updates: the node's newest one per
+        # .NET product, and the node's findings when that changed
+        if await msrc_products.refresh_node_dotnet(conn, uuid):
+            await vulnerability_cache.mark_nodes(conn, [uuid])
         await conn.execute("DELETE FROM update_history WHERE node_id = $1", uuid)
         for upd in update_history:
             update_id = upd.get("updateId") or upd.get("title", "")[:100]

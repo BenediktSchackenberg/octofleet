@@ -15,6 +15,9 @@ plus severity, CVSS and whether the CVE is exploited or publicly disclosed
   fixed build of all its security updates). A Windows node is affected when its build has the
   product's build number and a lower revision (UBR). Cumulative updates contain every earlier fix,
   so the update to install for all of them is the newest one of the product (fix unit "KB…").
+- Beyond Windows: Exchange Server, SharePoint Server, SQL Server and the .NET Framework from the same
+  documents, matched by the software inventory and the installed updates (msrc_products.py); they
+  appear in msrc_node_findings like Windows itself.
 - A Windows node without a usable build, of a release that is not mapped, or of a release without
   synced data is "unknown", never "not affected" (node_status).
 """
@@ -27,6 +30,8 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Iterable, Optional
 
 import httpx
+
+import msrc_products
 
 log = logging.getLogger(__name__)
 
@@ -189,6 +194,18 @@ def parse_document_bytes(body: bytes) -> list[dict]:
     return parse_document(json.loads(body))
 
 
+def parse_all_bytes(body: bytes) -> tuple[list[dict], list[dict]]:
+    """Windows rows and the other products' rows (msrc_products) of one document, parsed once."""
+    document = json.loads(body)
+    return parse_document(document), msrc_products.parse_document(document)
+
+
+def document_scope() -> list[str]:
+    """What a stored document was parsed for (msrc_documents.products): the Windows product IDs and the
+    other products' parser version. Another scope: the document is downloaded again."""
+    return sorted(PRODUCTS) + list(msrc_products.PARSE_SCOPE)
+
+
 # --- which documents to download ---------------------------------------------------------------
 
 def wanted_documents(updates: list[dict], months: int = HISTORY_MONTHS) -> list[dict]:
@@ -201,13 +218,14 @@ def wanted_documents(updates: list[dict], months: int = HISTORY_MONTHS) -> list[
 
 
 def documents_due(wanted: list[dict], stored: dict, now: datetime) -> list[dict]:
-    """Documents to download: new ones, those parsed for another release mapping, and revised ones
+    """Documents to download: new ones, those parsed for another release mapping (or an older product parser,
+    document_scope), and revised ones
     (another CurrentReleaseDate) once their last download is old enough. `stored`: id ->
     {current_release, fetched_at, products}."""
     due = []
     for update in wanted:
         known = stored.get(update["ID"])
-        if known is None or sorted(known["products"] or []) != sorted(PRODUCTS):
+        if known is None or sorted(known["products"] or []) != document_scope():
             due.append(update)
             continue
         if _release_stamp(update.get("CurrentReleaseDate")) == known["current_release"]:
@@ -278,9 +296,13 @@ SCHEMA = [
         GENERATED ALWAYS AS (CASE WHEN COALESCE(os_name, '') ~* 'windows' THEN string_to_array(
             (regexp_match(COALESCE(os_build, ''), '^(?:10\.0\.)?(\d{5}\.\d+)$'))[1], '.')::int[] END) STORED""",
     "CREATE INDEX IF NOT EXISTS idx_nodes_windows_build ON nodes ((windows_build[1])) WHERE windows_build IS NOT NULL",
-    # A Windows node's MSRC findings: CVEs of its release fixed in a later build than its own.
-    # The update to install is the release's newest one (cumulative updates contain every fix).
-    """CREATE OR REPLACE VIEW msrc_node_findings AS
+]
+
+
+# A node's MSRC findings: Windows itself (CVEs of its release fixed in a later build than its own; the update
+# to install is the release's newest one, cumulative updates contain every fix), then Exchange, SharePoint,
+# SQL Server and the .NET Framework (msrc_products.FINDINGS_SQL).
+WINDOWS_FINDINGS_VIEW_SQL = """CREATE OR REPLACE VIEW msrc_windows_node_findings AS
         SELECT n.id AS node_id, c.cve_id, c.severity, c.cvss_score, c.cvss_vector, c.title AS description,
             c.published, p.name AS product,
             '10.0.' || n.windows_build[1] || '.' || n.windows_build[2] AS node_build,
@@ -290,14 +312,23 @@ SCHEMA = [
         FROM nodes n
         JOIN msrc_windows_products p ON p.build = n.windows_build[1]
             AND p.server = (COALESCE(n.os_name, '') ~* 'server')
-        JOIN msrc_windows_cves c ON c.product_id = p.product_id AND c.fixed_revision > n.windows_build[2]""",
-]
+        JOIN msrc_windows_cves c ON c.product_id = p.product_id AND c.fixed_revision > n.windows_build[2]
+"""
+PRODUCT_FINDINGS_VIEW_SQL = "CREATE OR REPLACE VIEW msrc_product_node_findings AS" + msrc_products.FINDINGS_SQL
+# Both. Queries over the whole fleet by update (vulnerability.UPDATE_CVES_SQL / UPDATE_NODES_SQL) read the two
+# views apart: through the union PostgreSQL computes every column of millions of Windows rows (1.6 -> 2.9 s).
+FINDINGS_VIEW_SQL = """CREATE OR REPLACE VIEW msrc_node_findings AS
+    SELECT * FROM msrc_windows_node_findings UNION ALL SELECT * FROM msrc_product_node_findings"""
 
 
 async def ensure_schema(conn) -> None:
     """Tables, the node build column and the findings view; the release mapping from WINDOWS_RELEASES."""
     for statement in SCHEMA:
         await conn.execute(statement)
+    await msrc_products.ensure_schema(conn)
+    await conn.execute(WINDOWS_FINDINGS_VIEW_SQL)
+    await conn.execute(PRODUCT_FINDINGS_VIEW_SQL)
+    await conn.execute(FINDINGS_VIEW_SQL)
     await conn.execute("DELETE FROM msrc_windows_products WHERE NOT (product_id = ANY($1::text[]))", list(PRODUCTS))
     for build, server, product_id, name in WINDOWS_RELEASES:
         await conn.execute("""INSERT INTO msrc_windows_products (product_id, build, server, name) VALUES ($1, $2, $3, $4)
@@ -315,8 +346,9 @@ INSERT_FIX_SQL = f"""INSERT INTO msrc_windows_fixes (document_id, {', '.join(FIX
     VALUES ($1, {', '.join(f'${i + 2}' for i in range(len(FIX_COLUMNS)))})"""
 
 
-async def store_document(conn, update: dict, rows: list[dict]) -> set[str]:
-    """Replace a document's fixes; returns the products whose fixes changed."""
+async def store_document(conn, update: dict, rows: list[dict], product_rows: list[dict] = ()) -> set[str]:
+    """Replace a document's fixes (Windows and, msrc_products, the other products); returns the products
+    whose fixes changed."""
     async with conn.transaction():
         old = await conn.fetch(STORED_ROWS_SQL, update["ID"])
         await conn.execute("""INSERT INTO msrc_documents (id, title, initial_release, current_release, fetched_at, products, fixes)
@@ -325,11 +357,12 @@ async def store_document(conn, update: dict, rows: list[dict]) -> set[str]:
                 current_release = EXCLUDED.current_release, fetched_at = NOW(), products = EXCLUDED.products,
                 fixes = EXCLUDED.fixes""",
                            update["ID"], update.get("DocumentTitle"), _parse_date(update.get("InitialReleaseDate")),
-                           _release_stamp(update.get("CurrentReleaseDate")), sorted(PRODUCTS), len(rows))
+                           _release_stamp(update.get("CurrentReleaseDate")), document_scope(), len(rows) + len(product_rows))
         await conn.execute("DELETE FROM msrc_windows_fixes WHERE document_id = $1", update["ID"])
         if rows:
             await conn.executemany(INSERT_FIX_SQL, [(update["ID"], *(row[c] for c in FIX_COLUMNS)) for row in rows])
-    return changed_products(old, rows)
+        changed_others = await msrc_products.store_rows(conn, update["ID"], list(product_rows))
+    return changed_products(old, rows) | changed_others
 
 
 async def remove_documents(conn, ids: list[str]) -> set[str]:
@@ -338,8 +371,9 @@ async def remove_documents(conn, ids: list[str]) -> set[str]:
         return set()
     async with conn.transaction():
         rows = await conn.fetch("SELECT DISTINCT product_id FROM msrc_windows_fixes WHERE document_id = ANY($1::text[])", ids)
+        others = await msrc_products.products_of_documents(conn, ids)
         await conn.execute("DELETE FROM msrc_documents WHERE id = ANY($1::text[])", ids)
-    return {row["product_id"] for row in rows}
+    return {row["product_id"] for row in rows} | others
 
 
 # Per product and CVE: the lowest fixed build with its KB, the worst severity, the highest score
@@ -386,18 +420,24 @@ MARK_NODES_SQL = """
 
 
 async def rebuild_products(conn, products: Iterable[str]) -> None:
-    """Recompute the CVEs and the newest update of these products, and mark their nodes."""
+    """Recompute the CVEs and the newest update of these products, and mark their nodes: Windows releases here,
+    Exchange, SharePoint, SQL Server and .NET products in msrc_products."""
     import vulnerability_cache
     products = sorted(set(products))
     if not products:
         return
+    windows = [p for p in products if p in PRODUCTS]
+    others = [p for p in products if p not in PRODUCTS]
     async with conn.transaction():
-        await conn.execute("DELETE FROM msrc_windows_cves WHERE product_id = ANY($1::text[])", products)
-        await conn.execute(REBUILD_CVES_SQL, products)
-        await conn.execute(LATEST_UPDATE_SQL, products)
-        await conn.execute("DELETE FROM msrc_windows_monthly WHERE product_id = ANY($1::text[])", products)
-        await conn.execute(REBUILD_MONTHLY_SQL, products)
-        await conn.execute(MARK_NODES_SQL, products)
+        if windows:
+            await conn.execute("DELETE FROM msrc_windows_cves WHERE product_id = ANY($1::text[])", windows)
+            await conn.execute(REBUILD_CVES_SQL, windows)
+            await conn.execute(LATEST_UPDATE_SQL, windows)
+            await conn.execute("DELETE FROM msrc_windows_monthly WHERE product_id = ANY($1::text[])", windows)
+            await conn.execute(REBUILD_MONTHLY_SQL, windows)
+            await conn.execute(MARK_NODES_SQL, windows)
+        if others:
+            await msrc_products.rebuild_products(conn, others)
     vulnerability_cache.request_fleet_refresh(correct=True)
 
 
@@ -409,13 +449,14 @@ async def import_document(conn, document: dict) -> dict:
     if not DOCUMENT_ID_RE.match(doc_id):
         raise ValueError("Not a monthly MSRC CVRF document (DocumentTracking.Identification.ID like 2026-Oct)")
     rows = await asyncio.to_thread(parse_document, document)
+    product_rows = await asyncio.to_thread(msrc_products.parse_document, document)
     title = document.get("DocumentTitle")
     update = {"ID": doc_id, "DocumentTitle": title.get("Value") if isinstance(title, dict) else title,
               "InitialReleaseDate": tracking.get("InitialReleaseDate"),
               "CurrentReleaseDate": tracking.get("CurrentReleaseDate")}
-    changed = await store_document(conn, update, rows)
+    changed = await store_document(conn, update, rows, product_rows)
     await rebuild_products(conn, changed)
-    return {"id": doc_id, "fixes": len(rows), "changed_products": sorted(changed)}
+    return {"id": doc_id, "fixes": len(rows), "product_fixes": len(product_rows), "changed_products": sorted(changed)}
 
 
 # --- sync --------------------------------------------------------------------------------------
@@ -481,12 +522,14 @@ async def sync(pool, client: httpx.AsyncClient, now: Optional[datetime] = None) 
             if not url.startswith(MSRC_API_BASE + "/"):
                 url = f"{MSRC_API_BASE}/cvrf/{update['ID']}"
             body = await _get(client, url)
-            rows = await asyncio.to_thread(parse_document_bytes, body)
+            rows, product_rows = await asyncio.to_thread(parse_all_bytes, body)
             del body
             async with pool.acquire() as conn:
-                changed |= await store_document(conn, update, rows)
+                changed |= await store_document(conn, update, rows, product_rows)
             result["downloaded"].append(update["ID"])
-            log.info("MSRC %s: %d Windows fixes", update["ID"], len(rows))
+            log.info("MSRC %s: %d Windows fixes, %d Exchange/SharePoint/SQL Server/.NET rows",
+                     update["ID"], len(rows), len(product_rows))
+            del rows, product_rows
     finally:
         if changed:
             async with pool.acquire() as conn:

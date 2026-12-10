@@ -29,8 +29,10 @@ export interface NodeVulnerability {
   affected_nodes?: number;
   /** Fleet views: on how many of them the package manager offers the fixed version now. */
   fix_offered_nodes?: number;
-  /** Microsoft reports the CVE as exploited (Windows itself, MSRC). */
+  /** Microsoft reports the CVE as exploited (MSRC: Windows, Exchange, SharePoint, SQL Server, .NET Framework). */
   exploited?: boolean;
+  /** A finding from Microsoft's Security Update Guide; with fix_status "none": no fix yet (mitigation on MSRC). */
+  microsoft?: boolean;
 }
 
 /** CVEs by their worst severity on the node (each CVE once) */
@@ -357,6 +359,17 @@ function GroupFix({ group }: { group: VulnerabilityGroup }) {
   return <span className="text-muted-foreground">{t(group.unknown_fix_count > 0 ? "nodes.vulnerabilities.fixUnknown" : "nodes.vulnerabilities.noFix")}</span>;
 }
 
+/** Microsoft's page for a CVE: its FAQ has the workaround or mitigation while there is no fix */
+export function msrcUrl(cveId: string) {
+  return `https://msrc.microsoft.com/update-guide/vulnerability/${encodeURIComponent(cveId)}`;
+}
+
+/** The product a Microsoft update is for ("Exchange Server SE"), when the unit is a KB and does not name it */
+function microsoftProduct(unit: string, version: string, packages?: string[]) {
+  const product = packages?.length === 1 ? packages[0] : null;
+  return product && /^KB\d+$/.test(unit) && product !== version ? product : null;
+}
+
 function fixedIn(v: NodeVulnerability, t: (key: string) => string) {
   if (v.fixed_version) return v.fixed_version;
   return v.fix_status === "unknown" ? t("nodes.vulnerabilities.fixUnknown") : t("nodes.vulnerabilities.noFix");
@@ -391,12 +404,23 @@ function SeverityBadge({ severity }: { severity?: string | null }) {
 function ExploitedBadge({ count }: { count?: number }) {
   const { t } = useI18n();
   return (
-    <span className="px-2 py-0.5 rounded text-xs font-sans font-bold bg-red-700 text-white" title={t("nodes.vulnerabilities.exploitedHint")}>
+    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-sans font-bold bg-red-700 text-white" title={t("nodes.vulnerabilities.exploitedHint")}>
+      <Flame className="size-3 shrink-0" aria-hidden="true" />
       {count ? t("nodes.vulnerabilities.exploitedCount", { count }) : t("nodes.vulnerabilities.exploited")}
     </span>
   );
 }
 
+/** Count of exploited CVEs in a group row: red text with an icon, like the severity counts next to it */
+function ExploitedText({ count }: { count: number }) {
+  const { t } = useI18n();
+  return (
+    <span className="inline-flex items-center gap-1 text-red-500" title={t("nodes.vulnerabilities.exploitedHint")}>
+      <Flame className="size-3.5 shrink-0" aria-hidden="true" />
+      {t("nodes.vulnerabilities.exploitedCount", { count })}
+    </span>
+  );
+}
 
 function KernelBadge({ state }: { state: VulnerabilityGroup["kernel_state"] }) {
   const { t } = useI18n();
@@ -617,17 +641,6 @@ function GroupSeverities({ group }: { group: VulnerabilityGroup }) {
   );
 }
 
-/** Known to be exploited (Microsoft): red text with an icon */
-function ExploitedText({ count }: { count?: number }) {
-  const { t } = useI18n();
-  return (
-    <span className="inline-flex items-center gap-1 text-red-500" title={t("nodes.vulnerabilities.exploitedHint")}>
-      <Flame className="size-3.5 shrink-0" aria-hidden="true" />
-      {count ? t("nodes.vulnerabilities.exploitedCount", { count }) : t("nodes.vulnerabilities.exploited")}
-    </span>
-  );
-}
-
 /** The running kernel (quiet) or a newer one waiting for a reboot (amber) */
 function KernelText({ state }: { state: VulnerabilityGroup["kernel_state"] }) {
   const { t } = useI18n();
@@ -642,7 +655,7 @@ function NvdLink({ v }: { v: NodeVulnerability }) {
       <a href={nvdUrl(v.cve_id)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-blue-400 hover:underline" title={v.description || undefined}>
         {v.cve_id} <ExternalLink className="size-3" aria-hidden="true" />
       </a>
-      {v.exploited && <span className="font-sans"><ExploitedText /></span>}
+      {v.exploited && <ExploitedBadge />}
     </span>
   );
 }
@@ -661,6 +674,21 @@ function CveCells({ v }: { v: NodeVulnerability }) {
 
 function FixedInCell({ v }: { v: NodeVulnerability }) {
   const { t } = useI18n();
+  if (v.microsoft && v.fix_status === "none") {
+    // Microsoft lists the CVE without a fix: a neutral badge, and Microsoft's page with the mitigation
+    return (
+      <TableCell>
+        <span className="inline-flex items-center gap-2">
+          <span className="px-2 py-0.5 rounded text-xs border text-muted-foreground" title={t("nodes.vulnerabilities.noFixYetHint")}>
+            {t("nodes.vulnerabilities.noFix")}
+          </span>
+          <a href={msrcUrl(v.cve_id)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-blue-400 hover:underline">
+            {t("nodes.vulnerabilities.mitigation")} <ExternalLink className="size-3" aria-hidden="true" />
+          </a>
+        </span>
+      </TableCell>
+    );
+  }
   return <TableCell className={v.fixed_version ? "font-mono" : "text-muted-foreground"}>{fixedIn(v, t)}</TableCell>;
 }
 
@@ -745,9 +773,12 @@ function VulnerabilityGroups({ nodeId, groups }: { nodeId: string; groups: Vulne
                 <span className="inline-flex items-center gap-2">
                   <Chevron className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                   <span className="font-medium">{g.fix_unit}</span>
+                  {microsoftProduct(g.fix_unit, g.fix_unit_version, g.packages) && (
+                    <span>{microsoftProduct(g.fix_unit, g.fix_unit_version, g.packages)}</span>
+                  )}
                   <span className="text-muted-foreground">{g.fix_unit_version}</span>
                   <KernelText state={g.kernel_state} />
-                  {(g.exploited_count ?? 0) > 0 && <ExploitedText count={g.exploited_count} />}
+                  {(g.exploited_count ?? 0) > 0 && <ExploitedText count={g.exploited_count ?? 0} />}
                 </span>
               </TableCell>
               <TableCell className="text-right font-mono">{g.cve_count}</TableCell>
@@ -858,6 +889,9 @@ function CveList({ nodeId, severity, query, version, total, onShowAll }: {
               <CveCells v={v} />
               <TableCell title={(v.packages || []).join(", ") || undefined}>
                 <span className="font-medium">{v.software_name}</span>
+                {microsoftProduct(v.software_name, v.software_version, v.packages) && (
+                  <span> {microsoftProduct(v.software_name, v.software_version, v.packages)}</span>
+                )}
                 <span className="text-muted-foreground"> {v.software_version}</span>
                 {(v.packages?.length ?? 0) > 1 && (
                   <span className="text-xs text-muted-foreground"> {t("nodes.vulnerabilities.morePackages", { count: (v.packages?.length ?? 1) - 1 })}</span>

@@ -521,6 +521,8 @@
       "fixAvailable": "{count} of {total} fixed in a newer version",
       "noFix": "No fix yet",
       "fixUnknown": "Fix unknown",
+      "mitigation": "Mitigation",
+      "noFixYetHint": "Microsoft lists this vulnerability without an update yet. Its page describes the workaround or mitigation.",
       "fixedIn": "Fixed in",
       "nodesColumn": "Nodes",
       "updateNodes": "Affected nodes ({count})",
