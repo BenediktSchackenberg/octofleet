@@ -387,6 +387,33 @@ def test_search_anyway_job_on_one_windows_node(node):
     assert r.status_code == 400 and "Windows" in r.text
 
 
+def test_install_despite_the_policy_needs_an_agent_that_honors_it(node):
+    """A manual installation on one node may ignore the policy too (seen 2026-12-11: updates found by a search that
+    ignored it could not be installed). Refused for an agent that honors it only for Microsoft Update installations."""
+    uid = node_uuid(node)
+
+    def install(data, target_type="device", target_id=uid):
+        return requests.post(f"{API}/jobs", headers=HEADERS, timeout=10, json={
+            "name": "Install updates", "targetType": target_type, "targetId": target_id,
+            "commandType": "patch_install", "commandData": {"kb_ids": ["KB9930001"], **data}})
+
+    add_node(hostname=node, agent="0.10.1", caps=["mu_install", "combined_install"])
+    r = install({"ignore_access_policy": True})
+    assert r.status_code == 400 and "newer agent" in r.text, r.text
+    assert available(node)["agent"]["install_ignore_policy"] is False
+    add_node(hostname=node, agent="0.10.1", caps=["mu_install", "combined_install", "install_ignore_policy"])
+    assert available(node)["agent"]["install_ignore_policy"] is True
+    r = install({"ignore_access_policy": True})
+    assert r.status_code in (200, 201), r.text
+    job_id = r.json()["id"]
+    try:
+        data = job_data(job_id)[1]
+        assert data["ignore_access_policy"] is True and data["kb_ids"] == ["KB9930001"]
+    finally:
+        requests.delete(f"{API}/jobs/{job_id}", headers=HEADERS, timeout=10)
+    assert install({"ignore_access_policy": True}, target_type="tag", target_id="any").status_code == 400
+
+
 def test_search_anyway_is_stored_and_shown(node):
     blocked = {"drivers_excluded": False, "drivers_excluded_by": [], "online_blocked": True, "blocked": True}
     requests.post(f"{API}/patches/scan-results", headers=AGENT, timeout=30, json={

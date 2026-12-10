@@ -474,8 +474,8 @@
         "needsAgent": "Requiere un agente más reciente: el agente de este nodo no puede buscar en Microsoft Update - solo buscaría en WSUS."
       },
       "anyway": {
-        "label": "Ignorar la directiva de Windows Update (solo esta búsqueda)",
-        "hint": "La directiva \"Desactivar el acceso a todas las características de Windows Update\" está establecida en este nodo. Bloquea aquí las funciones de actualización propias de Windows: Windows Update en Configuración y las búsquedas en Windows Update o Microsoft Update (un cliente WSUS sigue recibiendo de WSUS sus actualizaciones aprobadas). Windows sigue permitiendo una búsqueda mediante la API de Windows Update; por eso, marcada, esta búsqueda ignora la directiva. No se cambia nada en el nodo: la directiva sigue establecida y las búsquedas programadas la siguen respetando.",
+        "label": "Ignorar la directiva de Windows Update (esta búsqueda o instalación)",
+        "hint": "La directiva \"Desactivar el acceso a todas las características de Windows Update\" está activa en este nodo. Bloquea las funciones de actualización propias de Windows: Windows Update en Configuración y las búsquedas en Windows Update o Microsoft Update (un cliente WSUS sigue recibiendo sus actualizaciones aprobadas de WSUS). Windows permite búsquedas e instalaciones mediante la API de Windows Update: marcado, la próxima búsqueda o instalación iniciada aquí ignora la directiva. Sin WSUS viene marcado, ya que allí la directiva lo bloquea todo. No se cambia nada en el nodo: la directiva sigue activa y las búsquedas e instalaciones programadas la siguen respetando.",
         "needsAgent": "Requiere un agente más reciente: el agente de este nodo no puede ignorar la directiva para una búsqueda."
       },
       "muInstall": {

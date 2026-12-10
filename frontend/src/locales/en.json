@@ -474,8 +474,8 @@
         "needsAgent": "Needs a newer agent: this node's agent cannot search Microsoft Update - it would search WSUS only."
       },
       "anyway": {
-        "label": "Ignore the Windows Update policy (this search only)",
-        "hint": "The policy \"Turn off access to all Windows Update features\" is set on this node. It blocks Windows' own update features here: Windows Update in Settings and searches of Windows Update or Microsoft Update (a WSUS client still gets its approved updates from WSUS). Windows still allows a search through the Windows Update API, so ticked, this one search ignores the policy. Nothing on the node is changed: the policy stays set and scheduled searches keep respecting it.",
+        "label": "Ignore the Windows Update policy (this search or installation)",
+        "hint": "The policy \"Turn off access to all Windows Update features\" is set on this node. It blocks Windows' own update features here: Windows Update in Settings and searches of Windows Update or Microsoft Update (a WSUS client still gets its approved updates from WSUS). Windows still allows searches and installations through the Windows Update API, so ticked, the next search or installation started here ignores the policy. Without WSUS it is ticked by default, as the policy blocks everything there. Nothing on the node is changed: the policy stays set and scheduled searches and installations keep respecting it.",
         "needsAgent": "Needs a newer agent: this node's agent cannot ignore the policy for one search."
       },
       "muInstall": {

@@ -768,7 +768,9 @@ async def get_available_updates(node_id: str):
     }, "comparison": comparison,
         # the agent searches Microsoft Update on request and honors "Ignore the Windows Update policy"
         # (agent_capabilities.can_search_microsoft_update): without, the page disables both options
-        "agent": {"mu_search": agent_capabilities.can_search_microsoft_update(capabilities)}}
+        # and a manual installation can ignore the policy too (agent_capabilities.can_install_ignoring_policy)
+        "agent": {"mu_search": agent_capabilities.can_search_microsoft_update(capabilities),
+                  "install_ignore_policy": agent_capabilities.can_install_ignoring_policy(capabilities)}}
 
 
 # The node's open installations: their driver rows stay when drivers are cleared

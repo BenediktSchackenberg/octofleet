@@ -20,7 +20,8 @@ public static class PatchInstaller
     {
         updateIds ??= new Dictionary<string, string>();
         // "Install from Microsoft Update": updates picked from the Microsoft Update search, by update ID
-        // (MicrosoftUpdateInstall); ignoreAccessPolicy only for that, as the comparison they come from
+        // (MicrosoftUpdateInstall). ignoreAccessPolicy: a manual installation that ignores "Turn off access to all
+        // Windows Update features" (as the search it was picked from could)
         bool fromMicrosoftUpdate = MicrosoftUpdateInstall.Requested(source);
         logger.LogInformation("PatchInstaller: Installing {Count} patches{From}: {KBs}", kbIds.Count,
             fromMicrosoftUpdate ? " from Microsoft Update (not approved in WSUS)" : "", string.Join(", ", kbIds));
@@ -57,7 +58,7 @@ public static class PatchInstaller
                 // a policy turns access to it off
                 // includeDrivers: drivers chosen from an "Include drivers this time" search - searched with the
                 // same criteria, and only the chosen update IDs (UpdateSearchPolicy.MayInstall)
-                var plan = PatchScanner.CurrentPlan(includeDrivers, fromMicrosoftUpdate && ignoreAccessPolicy);
+                var plan = PatchScanner.CurrentPlan(includeDrivers, ignoreAccessPolicy);
                 result.Source = fromMicrosoftUpdate ? MicrosoftUpdateInstall.Source : plan.Source;
                 var updateCollType = Type.GetTypeFromProgID("Microsoft.Update.UpdateColl");
                 dynamic toDownload = Activator.CreateInstance(updateCollType!)!;

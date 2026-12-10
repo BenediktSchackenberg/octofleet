@@ -175,7 +175,7 @@ test('a comparison refused while the previous one still runs in the background s
   await expect(list.locator('tbody tr')).toHaveCount(1);
 });
 
-test('blocked by the access policy: "Ignore the Windows Update policy" makes drivers usable, the job carries the flag, unticked after', async ({ page, request }) => {
+test('blocked by the access policy without WSUS: "Ignore the Windows Update policy" ticked by default, drivers usable, the job carries the flag', async ({ page, request }) => {
   const name = `e2e-beyond-p-${Date.now()}`;
   // no WSUS, "Turn off access to all Windows Update features": the agent did not search
   await windowsNode(request, name, '26300.150', 'windows_update', undefined, { status: 'failed',
@@ -189,14 +189,17 @@ test('blocked by the access policy: "Ignore the Windows Update policy" makes dri
 
   // the option in place of the (hidden) Microsoft Update option; what the policy is on hover
   const anyway = page.getByTestId('search-ignore-policy');
-  await expect(anyway).toHaveText('Ignore the Windows Update policy (this search only)');
-  await expect(anyway).toHaveAttribute('title', /The policy "Turn off access to all Windows Update features" is set on this node\. It blocks .* Windows still allows a search .* Nothing on the node is changed/);
-  await expect(anyway.getByRole('checkbox')).not.toBeChecked();
+  await expect(anyway).toHaveText('Ignore the Windows Update policy (this search or installation)');
+  await expect(anyway).toHaveAttribute('title', /The policy "Turn off access to all Windows Update features" is set on this node\. It blocks .* Windows still allows searches and installations .* Without WSUS it is ticked by default .* Nothing on the node is changed/);
+  // without WSUS the policy blocks everything: a search started here by hand is meant (user 2026-12-11)
+  await expect(anyway.getByRole('checkbox')).toBeChecked();
   await expect(page.getByTestId('search-compare-mu')).toHaveCount(0);
   const drivers = page.getByTestId('search-with-drivers').getByRole('checkbox');
+  await expect(drivers).toBeEnabled();
+  // unticked: as before, drivers cannot be searched past the policy
+  await anyway.getByRole('checkbox').click();
   await expect(drivers).toBeDisabled();
   await expect(page.getByTestId('search-with-drivers')).toHaveAttribute('title', /tick "Ignore the Windows Update policy"/);
-
   await anyway.getByRole('checkbox').click();
   await expect(drivers).toBeEnabled();
   await drivers.click();
@@ -209,9 +212,9 @@ test('blocked by the access policy: "Ignore the Windows Update policy" makes dri
   expect(job.name).toContain('despite the Windows Update policy');
   const response = await answer;
   expect(response.ok(), await response.text()).toBeTruthy();
-  // one search only: both unticked again once it finished
-  await expect(anyway.getByRole('checkbox')).not.toBeChecked({ timeout: 20_000 });
-  await expect(drivers).not.toBeChecked();
+  // one search only: the drivers option unticked again once it finished, the policy box back to its default
+  await expect(drivers).not.toBeChecked({ timeout: 20_000 });
+  await expect(anyway.getByRole('checkbox')).toBeChecked();
   await request.delete(`${API_URL}/api/v1/jobs/${(await response.json()).id}`, { headers: await headers() });
 });
 
@@ -235,6 +238,27 @@ test('WSUS node pinned by the access policy: Microsoft Update only with "Ignore 
   await expect(page.getByTestId('patch-scan-status')).toContainText(/Succeeded\s*- searched despite the Windows Update policy/);
   // the policy is still set: the option stays
   await expect(page.getByTestId('search-ignore-policy')).toBeVisible();
+});
+
+test('an installation despite the access policy: the list\'s updates install with the flag; an older agent keeps respecting it', async ({ page, request }) => {
+  // seen 2026-12-11: updates found by a search that ignored the policy failed to install ("Blocked by policy")
+  const name = `e2e-beyond-pi-${Date.now()}`;
+  const overridden = { status: 'succeeded', policy: { ...POLICY, online_blocked: true, policy_overridden: true } };
+  await windowsNode(request, name, '26300.150', 'windows_update', undefined, overridden, '0.10.1', [...MU, 'install_ignore_policy']);
+  await page.goto(`/nodes/${name}?tab=updates`, { waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('search-ignore-policy').getByRole('checkbox')).toBeChecked();
+  await page.getByTestId('install-updates').click();
+  const { job } = await confirmInstall(page, request);
+  expect(job.commandType).toBe('patch_install');
+  expect(job.commandData).toMatchObject({ kb_ids: ['KB9970011'], ignore_access_policy: true });
+  expect(job.name).toContain('despite the Windows Update policy');
+
+  // an agent that honors it only for searches: the installation goes without it (the server would refuse it)
+  await windowsNode(request, name, '26300.150', 'windows_update', undefined, overridden, '0.10.1', MU);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByTestId('install-updates').click();
+  const older = (await confirmInstall(page, request)).job;
+  expect(older.commandData.ignore_access_policy).toBeUndefined();
 });
 
 // --- "Install from Microsoft Update" ---------------------------------------------------------------------------

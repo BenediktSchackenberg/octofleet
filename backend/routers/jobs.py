@@ -596,14 +596,15 @@ async def create_job(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db),
             if command_data["compare_microsoft_update"] and not agent_capabilities.can_search_microsoft_update(
                     await conn.fetchval("SELECT agent_capabilities FROM nodes WHERE id = $1::uuid", target_id)):
                 raise HTTPException(status_code=400, detail=NEEDS_MU_AGENT.format(flag="compare_microsoft_update"))
-        # "Ignore the Windows Update policy (this search only)": one manual search on one Windows node that ignores
-        # "Turn off access to all Windows Update features" - the same permission as any search; older agents
-        # ignore the flag (the search stays blocked)
+        # "Ignore the Windows Update policy": one manual search or installation on one Windows node that ignores
+        # "Turn off access to all Windows Update features" - the same permission as any search or installation;
+        # refused for an agent that would ignore the flag
         # An installation from Microsoft Update carries it when its comparison was made that way (set above, never
         # taken from the request)
         if isinstance(command_data, dict) and "ignore_access_policy" in command_data and not (from_microsoft_update and combined is None):
-            if data.get("commandType") != "patch_scan":
-                raise HTTPException(status_code=400, detail="ignore_access_policy: only for an update search (patch_scan)")
+            if data.get("commandType") not in ("patch_scan", "patch_install"):
+                raise HTTPException(status_code=400,
+                                    detail="ignore_access_policy: only for an update search or installation (patch_scan, patch_install)")
             if not isinstance(command_data["ignore_access_policy"], bool):
                 raise HTTPException(status_code=400, detail="ignore_access_policy: true or false")
             if command_data["ignore_access_policy"]:
@@ -612,7 +613,9 @@ async def create_job(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db),
                 node_row = await conn.fetchrow("SELECT os_name, agent_capabilities FROM nodes WHERE id = $1::uuid", target_id)
                 if "windows" not in ((node_row and node_row["os_name"]) or "").lower():
                     raise HTTPException(status_code=400, detail="ignore_access_policy: only for a Windows node")
-                if not agent_capabilities.can_search_microsoft_update(node_row["agent_capabilities"]):
+                if not agent_capabilities.can_search_microsoft_update(node_row["agent_capabilities"]) or (
+                        data.get("commandType") == "patch_install"
+                        and not agent_capabilities.can_install_ignoring_policy(node_row["agent_capabilities"])):
                     raise HTTPException(status_code=400, detail=NEEDS_MU_AGENT.format(flag="ignore_access_policy"))
         job_uuid = uuid.uuid4()
         await conn.execute("""

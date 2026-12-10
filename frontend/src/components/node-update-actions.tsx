@@ -122,7 +122,7 @@ function tail(text?: string, lines = 4): string | undefined {
  */
 export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageManager, selected, allIds = [], rebootBehavior = {},
   rebootPending = false, approvedIds, canApprove = false, updateIds = {}, titles = {}, staleSearch = false, definitionCount = 0,
-  driverIds = [], driversExcluded = false, searchBlocked = false, accessPolicy = false, wsusSource = false, muSearchSupported = false, openJobs, onJobCreated, onChanged,
+  driverIds = [], driversExcluded = false, searchBlocked = false, accessPolicy = false, wsusSource = false, muSearchSupported = false, installIgnoreSupported = false, openJobs, onJobCreated, onChanged,
   microsoftUpdate }: {
   os: Os;
   nodeUuid: string | undefined;
@@ -169,6 +169,9 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
    *  (GET /patches/available `agent.mu_search`). False: both options are disabled - "needs a newer agent" -
    *  because an older agent ignores them and would search WSUS only, without a word */
   muSearchSupported?: boolean;
+  /** Windows: the node's agent can ignore the policy for a manual installation too (`agent.install_ignore_policy`);
+   *  without, an installation keeps respecting it */
+  installIgnoreSupported?: boolean;
   /** The node's unfinished update searches and installations (useOpenUpdateJobs): the buttons show them
    *  whoever started them; undefined while unknown */
   openJobs?: OpenUpdateJob[];
@@ -188,7 +191,11 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
   // "Also search Microsoft Update (ignores WSUS)": off by default, for this one search only
   const [compareMu, setCompareMu] = useState(false);
   // "Ignore the Windows Update policy (this search only)": off by default, for this one search only
-  const [ignorePolicy, setIgnorePolicy] = useState(false);
+  // "Ignore the Windows Update policy (this search or installation)": for the next search or installation only. On by
+  // default without WSUS, where the policy blocks every search and installation: a search or installation started
+  // here by hand is meant (user 2026-12-11); scheduled ones keep respecting the policy
+  const [ignoreChoice, setIgnorePolicy] = useState<boolean | null>(null);
+  const ignorePolicy = ignoreChoice ?? (accessPolicy && !wsusSource);
   const anyway = os === "windows" && accessPolicy && ignorePolicy && muSearchSupported;
   // what the access policy still blocks for the next search: everything without WSUS, Microsoft Update with it
   const blockedNow = searchBlocked && !anyway;
@@ -324,7 +331,7 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
     const muNames = muList.map((kb) => updateName(kb, names)).join(", ");
     const compare = kind === "scan" && os === "windows" && wsusSource && compareMu && !muBlocked && muSearchSupported;
     const drivers = kind === "scan" && os === "windows" && withDrivers && !blockedNow;
-    const overridePolicy = kind === "scan" && anyway;
+    const overridePolicy = anyway && (kind === "scan" || installIgnoreSupported);
     const limits = compare ? COMPARE_LIMITS : LIMITS[os][kind];
     let result: NodeJobResult;
     try {
@@ -334,16 +341,20 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
           // the source per update: the list's (WSUS), then those from Microsoft Update (not approved in WSUS)
           : muList.length && items.length ? `Install updates: ${items.map((kb) => updateName(kb, names)).join(", ")} (WSUS); ${muNames} (from Microsoft Update, not approved in WSUS)`.slice(0, 200)
           : muList.length ? `Install from Microsoft Update: ${muNames}`.slice(0, 200)
-          : items.length ? `Install updates: ${items.map((kb) => updateName(kb, titles)).join(", ")}`.slice(0, 200) : "Install updates",
+          : items.length ? `Install updates${overridePolicy ? " (despite the Windows Update policy)" : ""}: ${items.map((kb) => updateName(kb, titles)).join(", ")}`.slice(0, 200)
+          : overridePolicy ? "Install updates (despite the Windows Update policy)" : "Install updates",
         commandType: kind === "scan" ? "patch_scan" : "patch_install",
         commandData: kind === "scan"
           ? { timeout: limits.timeoutSeconds, ...(drivers ? { include_drivers: true } : {}),
               ...(compare ? { compare_microsoft_update: true } : {}), ...(overridePolicy ? { ignore_access_policy: true } : {}) }
-          : installData(items, limits.timeoutSeconds, approve, muList),
+          : { ...installData(items, limits.timeoutSeconds, approve, muList),
+              // the list's updates (the server sets it for Microsoft Update ones from their comparison)
+              ...(overridePolicy && os === "windows" && (items.length > 0 || !muList.length) ? { ignore_access_policy: true } : {}) },
       }, limits.waitMs, onJobCreated);
     } finally {
       setRunning(null);
-      if (kind === "scan") { setWithDrivers(false); setCompareMu(false); setIgnorePolicy(false); }
+      if (kind === "scan") { setWithDrivers(false); setCompareMu(false); }
+      setIgnorePolicy(null);
       setApprovedNow(null);
       setApprovalKey((k) => k + 1);
       ownRunEnded.current = true;
