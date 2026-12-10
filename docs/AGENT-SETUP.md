@@ -563,6 +563,16 @@ The Windows agent includes an **AutoUpdater** that asks the Octofleet server (th
 
 The script logs each step to `C:\Windows\Logs\Octofleet\update.log`. In the System event log an update shows as the service stopping and starting (7036), not as a crash (7031). If the script ends without installing the update (for example because the installed version is already newer), the old version keeps running and `SelfUpdate.log` says so.
 
+### Agent versions
+
+Agent versions only move forward, and git sets them - nobody types one in. An agent updates only to a version above its own.
+
+- **Windows releases** are `<version>` (three numbers), taken from the release's tag `v<version>`. The release workflow (`.github/workflows/release.yml`) runs on that tag only and refuses a version that is not above the newest published release (the same or lower), or a tag whose commit is not on `main` ([MANUAL-RELEASE.md](MANUAL-RELEASE.md)). The project file says `0.0.0`: a build that shows `0.0.0` was built neither as a release nor as a local build.
+- **Local and test builds** (`scripts/publish-local-agent-release.sh`) are `<version>.<n>`: the newest release in the build's git history and the number of commits since it. Such a build sorts above `<version>` and below the next release, so agents update to it and later take the next release by themselves: `<version>` < `<version>.1` < `<version>.12` < the next release. A version typed by hand is refused unless it is `<version>.<m>` with `<m>` at least the computed number, and a build not above the newest one in `agent-releases/` is refused too. The agent reports and compares all four numbers.
+- **MSI only for releases.** Windows Installer compares only the first three numbers of an MSI's version, so `<version>.<n>` to `<version>.<n+1>` would be no upgrade. `Build-Release.ps1 -Msi` and the installer project refuse a four-part version, and the server offers MSIs with three numbers only. Local builds are ZIPs; agents installed by the MSI update with released MSIs.
+- **Linux agent:** `VERSION="<version>-linux"` in `linux-agent/agent.sh`. A pull request that changes `agent.sh` raises it above the base branch's (checked by `.github/workflows/versions.yml`). A build of `agent.sh` that is not a release appends `.local.<n>`: `<version>-linux.local.<n>` sorts after `<version>-linux` and before the next release, in the agent's `sort -V` and on the server alike.
+- On the same version, the file in `agent-releases/` wins over the mirror's copy.
+
 ### Agents installed by the MSI
 
 An agent installed by the MSI updates with the MSI, because Windows Installer owns its files (replacing them would leave *Programs and Features* on the old version, and a repair would bring it back). At the same times it asks the Octofleet server for its newest MSI (`/api/v1/agent/releases/latest?package=msi`; GitHub as above, if allowed). When that is newer:

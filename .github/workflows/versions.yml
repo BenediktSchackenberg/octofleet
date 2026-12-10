@@ -1,6 +1,6 @@
 name: Agent versions
 
-# Agent versions only move forward, and only git sets them (docs/AGENT-RELEASES.md):
+# Agent versions only move forward, and only git sets them (docs/AGENT-SETUP.md#agent-versions):
 # a pull request that changes linux-agent/agent.sh raises its VERSION above the base branch's,
 # the Windows agent's csproj keeps 0.0.0 (the build sets the version from git), and the rules
 # that compute and check versions are tested.
