@@ -8,7 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- The agent's CMS parser (already a dependency of the agent) -->
-    <PackageReference Include="BouncyCastle.Cryptography" Version="2.4.0" />
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />
   </ItemGroup>
   <ItemGroup>
     <!-- Compile only the Secure Boot certificate rules: never start the service. -->
