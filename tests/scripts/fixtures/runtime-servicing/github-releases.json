@@ -1,0 +1,167 @@
+[
+ {
+  "tag_name": "v0.8.0",
+  "draft": true,
+  "prerelease": false,
+  "published_at": null,
+  "html_url": "https://github.com/BenediktSchackenberg/octofleet/releases/tag/untagged-601d94864b8bd868731f",
+  "assets": [
+   {
+    "name": "Install-OctofleetAgent.ps1",
+    "browser_download_url": "https://github.com/BenediktSchackenberg/octofleet/releases/download/untagged-601d94864b8bd868731f/Install-OctofleetAgent.ps1"
+   },
+   {
+    "name": "OctofleetServer-v0.8.0.tar.gz",
+    "browser_download_url": "https://github.com/BenediktSchackenberg/octofleet/releases/download/untagged-601d94864b8bd868731f/OctofleetServer-v0.8.0.tar.gz"
+   },
+   {
+    "name": "SERVER-RELEASE.md",
+    "browser_download_url": "https://github.com/BenediktSchackenberg/octofleet/releases/download/untagged-601d94864b8bd868731f/SERVER-RELEASE.md"
+   }
+  ]
+ },
+ {
+  "tag_name": "v0.4.42",
+  "draft": true,
+  "prerelease": false,
+  "published_at": null,
+  "html_url": "https://github.com/BenediktSchackenberg/octofleet/releases/tag/untagged-a29698b6cb2cd0fd4e80",
+  "assets": [
+   {
+    "name": "OctofleetAgent-v0.4.42.sha256",
+    "browser_download_url": "https://github.com/BenediktSchackenberg/octofleet/releases/download/untagged-a29698b6cb2cd0fd4e80/OctofleetAgent-v0.4.42.sha256"
+   },
+   {
+    "name": "OctofleetAgent-v0.4.42.zip",
+    "browser_download_url": "https://github.com/BenediktSchackenberg/octofleet/releases/download/untagged-a29698b6cb2cd0fd4e80/OctofleetAgent-v0.4.42.zip"
+   }
+  ]
+ },
+ {
+  "tag_name": "v0.9.8",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-09T08:41:11Z",
+  "html_url": "https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.9.8",
+  "assets": [
+   {
+    "name": "BUILD-INFO.json",
+    "browser_download_url": "https://github.com/BenediktSchackenberg/octofleet/releases/download/v0.9.8/BUILD-INFO.json"
+   },
+   {
+    "name": "Install-OctofleetAgent.ps1",
+    "browser_download_url": "https://github.com/BenediktSchackenberg/octofleet/releases/download/v0.9.8/Install-OctofleetAgent.ps1"
+   },
+   {
+    "name": "OctofleetAgent-v0.9.8.msi",
+    "browser_download_url": "https://github.com/BenediktSchackenberg/octofleet/releases/download/v0.9.8/OctofleetAgent-v0.9.8.msi"
+   },
+   {
+    "name": "OctofleetAgent-v0.9.8.msi.sha256.txt",
+    "browser_download_url": "https://github.com/BenediktSchackenberg/octofleet/releases/download/v0.9.8/OctofleetAgent-v0.9.8.msi.sha256.txt"
+   },
+   {
+    "name": "OctofleetAgent-v0.9.8.sha256",
+    "browser_download_url": "https://github.com/BenediktSchackenberg/octofleet/releases/download/v0.9.8/OctofleetAgent-v0.9.8.sha256"
+   },
+   {
+    "name": "OctofleetAgent-v0.9.8.zip",
+    "browser_download_url": "https://github.com/BenediktSchackenberg/octofleet/releases/download/v0.9.8/OctofleetAgent-v0.9.8.zip"
+   },
+   {
+    "name": "OctofleetServer-v0.9.8.tar.gz",
+    "browser_download_url": "https://github.com/BenediktSchackenberg/octofleet/releases/download/v0.9.8/OctofleetServer-v0.9.8.tar.gz"
+   },
+   {
+    "name": "RELEASE-NOTES.md",
+    "browser_download_url": "https://github.com/BenediktSchackenberg/octofleet/releases/download/v0.9.8/RELEASE-NOTES.md"
+   },
+   {
+    "name": "SERVER-RELEASE.md",
+    "browser_download_url": "https://github.com/BenediktSchackenberg/octofleet/releases/download/v0.9.8/SERVER-RELEASE.md"
+   },
+   {
+    "name": "SHA256SUMS.txt",
+    "browser_download_url": "https://github.com/BenediktSchackenberg/octofleet/releases/download/v0.9.8/SHA256SUMS.txt"
+   }
+  ]
+ },
+ {
+  "tag_name": "v0.9.9",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-09T19:30:02Z",
+  "html_url": "https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.9.9",
+  "assets": [
+   {
+    "name": "BUILD-INFO.json",
+    "browser_download_url": "https://github.com/BenediktSchackenberg/octofleet/releases/download/v0.9.9/BUILD-INFO.json"
+   },
+   {
+    "name": "Install-OctofleetAgent.ps1",
+    "browser_download_url": "https://github.com/BenediktSchackenberg/octofleet/releases/download/v0.9.9/Install-OctofleetAgent.ps1"
+   },
+   {
+    "name": "OctofleetAgent-v0.9.9.msi",
+    "browser_download_url": "https://github.com/BenediktSchackenberg/octofleet/releases/download/v0.9.9/OctofleetAgent-v0.9.9.msi"
+   },
+   {
+    "name": "OctofleetAgent-v0.9.9.msi.sha256.txt",
+    "browser_download_url": "https://github.com/BenediktSchackenberg/octofleet/releases/download/v0.9.9/OctofleetAgent-v0.9.9.msi.sha256.txt"
+   },
+   {
+    "name": "OctofleetAgent-v0.9.9.sha256",
+    "browser_download_url": "https://github.com/BenediktSchackenberg/octofleet/releases/download/v0.9.9/OctofleetAgent-v0.9.9.sha256"
+   },
+   {
+    "name": "OctofleetAgent-v0.9.9.zip",
+    "browser_download_url": "https://github.com/BenediktSchackenberg/octofleet/releases/download/v0.9.9/OctofleetAgent-v0.9.9.zip"
+   },
+   {
+    "name": "OctofleetServer-v0.9.9.tar.gz",
+    "browser_download_url": "https://github.com/BenediktSchackenberg/octofleet/releases/download/v0.9.9/OctofleetServer-v0.9.9.tar.gz"
+   },
+   {
+    "name": "RELEASE-NOTES.md",
+    "browser_download_url": "https://github.com/BenediktSchackenberg/octofleet/releases/download/v0.9.9/RELEASE-NOTES.md"
+   },
+   {
+    "name": "SERVER-RELEASE.md",
+    "browser_download_url": "https://github.com/BenediktSchackenberg/octofleet/releases/download/v0.9.9/SERVER-RELEASE.md"
+   },
+   {
+    "name": "SHA256SUMS.txt",
+    "browser_download_url": "https://github.com/BenediktSchackenberg/octofleet/releases/download/v0.9.9/SHA256SUMS.txt"
+   }
+  ]
+ },
+ {
+  "tag_name": "v0.9.5",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-05T14:30:33Z",
+  "html_url": "https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.9.5",
+  "assets": [
+   {
+    "name": "BUILD-INFO.json",
+    "browser_download_url": "https://github.com/BenediktSchackenberg/octofleet/releases/download/v0.9.5/BUILD-INFO.json"
+   },
+   {
+    "name": "OctofleetServer-v0.9.5.tar.gz",
+    "browser_download_url": "https://github.com/BenediktSchackenberg/octofleet/releases/download/v0.9.5/OctofleetServer-v0.9.5.tar.gz"
+   },
+   {
+    "name": "RELEASE-NOTES.md",
+    "browser_download_url": "https://github.com/BenediktSchackenberg/octofleet/releases/download/v0.9.5/RELEASE-NOTES.md"
+   },
+   {
+    "name": "SERVER-RELEASE.md",
+    "browser_download_url": "https://github.com/BenediktSchackenberg/octofleet/releases/download/v0.9.5/SERVER-RELEASE.md"
+   },
+   {
+    "name": "SHA256SUMS.txt",
+    "browser_download_url": "https://github.com/BenediktSchackenberg/octofleet/releases/download/v0.9.5/SHA256SUMS.txt"
+   }
+  ]
+ }
+]
