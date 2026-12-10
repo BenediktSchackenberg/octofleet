@@ -22,6 +22,9 @@ public class PendingPatch
     public List<string> SupersededIds { get; set; } = new();
     /// <summary>A driver's device and version facts (IWindowsDriverUpdate); null for other updates</summary>
     public DriverInfo? Driver { get; set; }
+    /// <summary>When Microsoft published the update or last changed its deployment
+    /// (IUpdate.LastDeploymentChangeTime), "yyyy-MM-dd"; null if unknown</summary>
+    public string? ReleaseDate { get; set; }
 }
 
 /// <summary>IWindowsDriverUpdate of a driver update: the device it is for (hardware ID, model, class),
@@ -206,6 +209,10 @@ public static class WindowsUpdateItems
                 Prop(() => (object?)update.DriverProvider, "DriverProvider"), verDate);
         }
 
+        // DATE in COM; 0001-01-01 / 1899-12-30 when Windows Update has none
+        string? releaseDate = Read(() => (object?)update.LastDeploymentChangeTime is DateTime d && d.Year > 1900
+            ? d.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) : null, null, "LastDeploymentChangeTime", Debug);
+
         return new PendingPatch
         {
             KbId = key,
@@ -219,6 +226,7 @@ public static class WindowsUpdateItems
             RebootBehavior = rebootBehavior,
             SupersededIds = SupersededIds(updateObject, Debug),
             Driver = driver,
+            ReleaseDate = releaseDate,
         };
     }
 }

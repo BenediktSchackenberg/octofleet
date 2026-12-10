@@ -12,10 +12,12 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 
 import agent_wait
 import linux_rules
+import msrc
 import node_reboot
 import patch_approval
 import patch_outcomes
 import patch_withdraw
+import update_comparison
 import update_settings
 from auth import CurrentUser, require_permission, require_user_permission
 from dependencies import get_pool, log_audit, sanitize_for_postgres
@@ -294,6 +296,9 @@ async def ensure_schema(pool) -> None:
         # the update's UpdateID: the agent finds an update that a newer one replaced by it (patch_install update_ids)
         await conn.execute("ALTER TABLE node_available_updates ADD COLUMN IF NOT EXISTS update_id TEXT")
         await patch_outcomes.ensure_schema(conn)
+        # "Also search Microsoft Update": the comparison search's state and the updates WSUS did not offer
+        for statement in update_comparison.COMPARISON_DDL:
+            await conn.execute(statement)
         # drivers have no MSRC severity: older agents and the scan import stored the default "moderate"
         await conn.execute(DRIVER_SEVERITY_REPAIR)
         # 'not_required' entries; counts per patch and status (catalog list, compliance)
@@ -323,8 +328,9 @@ POLICY_ORIGINS = ("gpo", "mdm")
 
 def scan_policy(scan: dict | None):
     """The client policies the agent's search applied ({drivers_excluded, drivers_excluded_by: [{policy,
-    origin}], online_blocked, blocked}), normalised to known values; None when the agent sends none
-    (agents before it, the Linux agent)."""
+    origin}], online_blocked, blocked, policy_overridden}), normalised to known values; None when the agent
+    sends none (agents before it, the Linux agent). `policy_overridden`: an "Ignore the Windows Update policy" search made
+    despite "Turn off access to all Windows Update features" (then online_blocked and blocked are false)."""
     policy = (scan or {}).get("policy")
     if not isinstance(policy, dict):
         return None
@@ -339,6 +345,7 @@ def scan_policy(scan: dict | None):
         "drivers_excluded_by": by,
         "online_blocked": policy.get("online_blocked") is True,
         "blocked": policy.get("blocked") is True,
+        "policy_overridden": policy.get("policy_overridden") is True,
     }
 
 
@@ -456,6 +463,8 @@ async def import_patches(data: dict):
     node_id = data.get("node_id")
     patches = data.get("patches", [])
     scan = scan_info(data)
+    # "Also search Microsoft Update": checked here, stored apart after the list (None: the agent sent none)
+    comparison = update_comparison.validate(data)
     # Resolve hostname to UUID if needed
     if node_id and not _is_uuid(node_id):
         async with get_pool().acquire() as conn:
@@ -467,11 +476,14 @@ async def import_patches(data: dict):
     if scan is not None and scan["status"] == "failed":
         async with get_pool().acquire() as conn:
             await record_scan(conn, node_id, scan, None)
-        return {"imported": 0, "total": 0, "resolved": 0, "scan": "failed"}
+        # without WSUS's list there is nothing to compare with: a comparison is not stored
+        return {"imported": 0, "total": 0, "resolved": 0, "scan": "failed", "comparison": None}
     # The node's "Include driver updates", resolved once per scan: off leaves drivers out of the list
     # (with every agent), unless the agent searched with "Include drivers this time" on a manual search
     setting = None
-    patches = [p for p in patches if isinstance(p, dict)]
+    patches = [p for p in patches if isinstance(p, dict)] if isinstance(patches, list) else []
+    # what the normal search offered, drivers included: the comparison lists only what it did not
+    offered = list(patches)
     if node_id and _is_uuid(str(node_id)):
         async with get_pool().acquire() as conn:
             setting = await update_settings.effective(conn, node_id)
@@ -538,7 +550,17 @@ async def import_patches(data: dict):
                 driver.get("ver_date"))
         if scan is not None:
             await record_scan(conn, node_uuid, scan, len(patches), setting)
-    return {"imported": imported, "total": len(patches), "resolved": resolved}
+        # the comparison only with a scan block (the agents that can make one send it) and a known node
+        if isinstance(comparison, dict) and scan is not None and _is_uuid(str(node_uuid)):
+            # drivers from Microsoft Update only when this search asked for them ("Include drivers this time"):
+            # agents before that send them by the node's setting
+            include_drivers = scan.get("drivers_this_time") is True
+            # made despite the Windows Update policy ("Ignore the Windows Update policy"): an installation from it passes the override on
+            overridden = (scan_policy(scan) or {}).get("policy_overridden") is True
+            comparison["stored"] = await update_comparison.store(conn, node_uuid, comparison, offered, include_drivers,
+                                                                 overridden)
+    return {"imported": imported, "total": len(patches), "resolved": resolved,
+            "comparison": update_comparison.summary(comparison)}
 
 
 PATCH_SEVERITIES = ("critical", "important", "moderate", "low")
@@ -697,7 +719,14 @@ async def get_available_updates(node_id: str):
     the scan was stored); `driver`: a driver's device facts. `drivers`: whether drivers are excluded for
     the node - by its setting (`setting`: include_drivers, source node / group / fleet / default) or by a
     client policy the last search applied - and whether the list came from an "Include drivers this time"
-    search. Three indexed lookups, none per row."""
+    search; `wsus_offers_none`: the last WSUS search included drivers and WSUS offered none (drivers come
+    from Microsoft Update); `access_policy`: "Turn off access to all Windows Update features" is set (the
+    page offers "Ignore the Windows Update policy"), `policy_overridden`: the last search was made despite it.
+    `comparison`: the last "Also search Microsoft Update" search ({searched_at, status, reason, error,
+    policy_overridden, install: {supported, combined}, updates}: the updates Microsoft Update offers that
+    WSUS does not, with `approved`; they can be installed from Microsoft Update on this node with an agent that
+    supports it - update_comparison.checked_install), null without one.
+    Indexed lookups, none per row."""
     async with get_pool().acquire() as conn:
         node = await find_node(conn, node_id)
         if node is None:
@@ -713,10 +742,18 @@ async def get_available_updates(node_id: str):
             ORDER BY u.discovered_at DESC NULLS LAST, u.kb_id
         """, node["id"])
         setting = await update_settings.effective(conn, node["id"])
-        policy = decode_json(await conn.fetchval("SELECT policy FROM node_patch_scans WHERE node_id = $1", node["id"]))
+        scan = await conn.fetchrow("SELECT policy, source, status FROM node_patch_scans WHERE node_id = $1", node["id"])
+        policy = decode_json(scan["policy"]) if scan else None
+        comparison = await update_comparison.read(conn, node["id"])
     titles = {r["kb_id"]: r["title"] for r in rows if r["kb_id"]}
     policy = policy if isinstance(policy, dict) else {}
     by_policy = bool(policy.get("drivers_excluded_by")) or policy.get("drivers_excluded") is True
+    excluded = not setting["include_drivers"] or by_policy
+    # the last WSUS search included drivers and WSUS offered none: said in the setting's line, so that it does
+    # not look as if the driver option were missing (WSUS offers only the drivers it synced and approved)
+    wsus_offers_none = bool(scan and scan["source"] == "wsus" and scan["status"] != "failed"
+                            and (not excluded or policy.get("drivers_this_time") is True)
+                            and not any(r["category"] == "driver" for r in rows))
     return {"updates": [{
         **{k: r.get(k) for k in ("kb_id", "title", "severity", "category", "source", "reboot_behavior", "update_id",
                                  "approved", "superseded_by")},
@@ -731,10 +768,16 @@ async def get_available_updates(node_id: str):
     } for r in rows], "drivers": {
         "setting": setting,
         "excluded_by_policy": by_policy,
-        "excluded": not setting["include_drivers"] or by_policy,
+        "excluded": excluded,
         "this_time": policy.get("drivers_this_time") is True,
         "blocked": policy.get("blocked") is True,
-    }}
+        # "Turn off access to all Windows Update features" is set on the node (its last search was blocked or
+        # pinned to WSUS by it, or made despite it): the page offers "Ignore the Windows Update policy" for one search
+        "access_policy": policy.get("blocked") is True or policy.get("online_blocked") is True
+                         or policy.get("policy_overridden") is True,
+        "policy_overridden": policy.get("policy_overridden") is True,
+        "wsus_offers_none": wsus_offers_none,
+    }, "comparison": comparison}
 
 
 # The node's open installations: their driver rows stay when drivers are cleared
@@ -782,7 +825,10 @@ async def get_install_outcomes(node_id: str, limit: int = 50, offset: int = 0):
     """What the node's update installations from Octofleet did per KB, newest first (node_id or UUID):
     `outcome` installed / failed / already_installed / replaced (`replaced_by`) / not_offered, the
     `installed_at` Windows reported for an earlier installation, `hresult`/`hint` of a failure, and the
-    job instance, `title` from the patch catalog (names updates without a KB). `limit` 1-200, `offset` >= 0; 404 for an unknown node."""
+    job instance, `title` from the patch catalog (names updates without a KB), `source` microsoft_update for an
+    update installed from Microsoft Update (not approved in WSUS - alone or as the Microsoft Update part of a job
+    with both lists), else null; `outcome` postponed: such a part waited for a restart. `limit` 1-200, `offset` >= 0; 404 for an
+    unknown node."""
     if not 1 <= limit <= 200 or offset < 0:
         raise HTTPException(status_code=422, detail="limit: 1-200, offset: >= 0")
     async with get_pool().acquire() as conn:
@@ -792,8 +838,15 @@ async def get_install_outcomes(node_id: str, limit: int = 50, offset: int = 0):
         total = await conn.fetchval("SELECT COUNT(*) FROM patch_install_outcomes WHERE node_id = $1", node)
         rows = await conn.fetch("""
             SELECT o.kb_id, o.outcome, o.replaced_by, o.installed_at, o.hresult, o.hint, o.recorded_at,
-                   o.instance_id::text AS instance_id, ji.job_id::text AS job_id, pc.title
+                   o.instance_id::text AS instance_id, ji.job_id::text AS job_id, pc.title,
+                   CASE WHEN jsonb_typeof(j.command_data) = 'object'
+                         AND (j.command_data->>'source' = 'microsoft_update'
+                              OR (jsonb_typeof(j.command_data->'microsoft_update') = 'object'
+                                  AND jsonb_typeof(j.command_data->'microsoft_update'->'kb_ids') = 'array'
+                                  AND j.command_data->'microsoft_update'->'kb_ids' ? o.kb_id))
+                        THEN 'microsoft_update' END AS source
             FROM patch_install_outcomes o LEFT JOIN job_instances ji ON ji.id = o.instance_id
+            LEFT JOIN jobs j ON j.id = ji.job_id
             LEFT JOIN LATERAL (SELECT c.title FROM patch_catalog c WHERE c.kb_id = o.kb_id LIMIT 1) pc ON TRUE
             WHERE o.node_id = $1 ORDER BY o.id DESC LIMIT $2 OFFSET $3
         """, node, limit, offset)
@@ -806,15 +859,19 @@ async def get_install_outcomes(node_id: str, limit: int = 50, offset: int = 0):
 
 @router.get("/api/v1/patches/scan-status/{node_id}", dependencies=[Depends(require_user_permission("packages:read"))])
 async def get_patch_scan_status(node_id: str):
-    """The node's last update search (node_id or UUID): when, status, source, error, update count."""
+    """The node's last update search (node_id or UUID): when, status, source, error, update count.
+    `microsoft`: on a Windows node of a release with MSRC data, the newest update Microsoft published for it
+    and how far the node's build is behind (msrc.behind_microsoft; null otherwise)."""
     async with get_pool().acquire() as conn:
         row = await conn.fetchrow("""
             SELECT s.* FROM node_patch_scans s JOIN nodes n ON n.id = s.node_id
             WHERE n.node_id = $1 OR n.id::text = $1
         """, node_id)
+        behind = (await msrc.behind_microsoft(conn, [row["node_id"]])).get(str(row["node_id"])) if row else None
     if not row:
         return {"data": None}
     data = dict(row)
+    data["microsoft"] = behind
     data["node_id"] = str(data["node_id"])
     data["scanned_at"] = data["scanned_at"].isoformat()
     data["policy"] = decode_json(data.get("policy"))
@@ -1638,6 +1695,8 @@ async def _fleet_rows(conn, node_ids: list | None = None) -> list:
           AND ($1::uuid[] IS NULL OR n.id = ANY($1::uuid[]))
     """, node_ids)
     linux_approval = await _linux_approval(conn, node_ids)
+    # behind Microsoft: one statement for the rows' Windows nodes
+    behind = await msrc.behind_microsoft(conn, [r["id"] for r in rows if "windows" in (r["os_name"] or "").lower()])
     out = []
     now = datetime.now(timezone.utc)
     for r in rows:
@@ -1720,6 +1779,8 @@ async def _fleet_rows(conn, node_ids: list | None = None) -> list:
                 "status": r["search_status"], "source": r["search_source"], "server": r["search_server"],
                 "error": r["search_error"],
             },
+            # the newest update Microsoft published for the node's release and how far its build is behind
+            "microsoft": behind.get(str(r["id"])),
             # the newest search or installation; `running` while the agent has not answered
             "last_job": last_job,
             "running": last_job["type"] if last_job and last_job["status"] in ("pending", "queued", "running") else None,

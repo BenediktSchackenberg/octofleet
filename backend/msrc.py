@@ -5,8 +5,8 @@ per CVE and Windows release the update (KB) that fixes it and the build that con
 plus severity, CVSS and whether the CVE is exploited or publicly disclosed
 (https://api.msrc.microsoft.com/cvrf/v3.0/, public, one document per month).
 
-- Sync (worker, in the background, not part of the vulnerability scan): the list of documents is
-  read every few hours; a document is downloaded when it is new, when Microsoft revised it (its
+- Sync (worker, in the background; a scan of a Windows node and every fleet scan run it first,
+  check_for_scan): the list of documents is read every few hours; a document is downloaded when it is new, when Microsoft revised it (its
   CurrentReleaseDate changed; at most daily for the last two months, weekly for older ones) or when
   the release mapping below changed. Only the Windows releases of WINDOWS_RELEASES are stored
   (msrc_windows_fixes, one row per document, CVE, product and KB). A revised document replaces its
@@ -23,7 +23,7 @@ import json
 import logging
 import os
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Iterable, Optional
 
 import httpx
@@ -39,6 +39,12 @@ HISTORY_MONTHS = max(1, int(os.environ.get("MSRC_HISTORY_MONTHS", "24")))
 START_DELAY_SECONDS = 60
 CHECK_INTERVAL_SECONDS = 6 * 3600
 RETRY_SECONDS = 30 * 60
+# Patch Tuesday (the second Tuesday of the month, published about 17:00 UTC): in the days after it the list is
+# read every hour until that month's document is stored - otherwise it could be up to 6 h late, and on Patch
+# Tuesday Microsoft adds it hours after the release
+PATCH_TUESDAY_HOUR_UTC = 17
+CATCH_UP_DAYS = 3
+CATCH_UP_SECONDS = 3600
 # A revised document is downloaded again at most this often (they are revised almost daily and
 # are about 30 MB each).
 RECENT_DOCUMENT_DAYS = 62
@@ -254,6 +260,16 @@ SCHEMA = [
     "CREATE INDEX IF NOT EXISTS idx_msrc_windows_cves_revision ON msrc_windows_cves (product_id, fixed_revision)",
     "CREATE INDEX IF NOT EXISTS idx_msrc_windows_cves_cve ON msrc_windows_cves (cve_id)",
     'CREATE INDEX IF NOT EXISTS idx_msrc_windows_cves_cve_c ON msrc_windows_cves (cve_id COLLATE "C")',
+    # A KB's facts for installed updates without a title (inventory hotfixes): by KB number
+    "CREATE INDEX IF NOT EXISTS idx_msrc_windows_fixes_kb ON msrc_windows_fixes (kb)",
+    # Per product and monthly document: its newest update (KB and revision) - "behind Microsoft" reads a
+    # node's month from it (the newest month whose update the node's revision contains). A few rows per
+    # product (one per kept month), rebuilt with the product's CVEs.
+    """CREATE TABLE IF NOT EXISTS msrc_windows_monthly (
+        product_id TEXT NOT NULL, document_id TEXT NOT NULL, month DATE NOT NULL, kb TEXT NOT NULL,
+        revision INT NOT NULL, released TIMESTAMPTZ,
+        PRIMARY KEY (product_id, document_id))""",
+    "CREATE INDEX IF NOT EXISTS idx_msrc_windows_monthly_revision ON msrc_windows_monthly (product_id, revision)",
     """CREATE TABLE IF NOT EXISTS msrc_sync_status (
         id INT PRIMARY KEY CHECK (id = 1), checked_at TIMESTAMPTZ, succeeded_at TIMESTAMPTZ, error TEXT)""",
     "INSERT INTO msrc_sync_status (id) VALUES (1) ON CONFLICT (id) DO NOTHING",
@@ -288,6 +304,10 @@ async def ensure_schema(conn) -> None:
             ON CONFLICT (product_id) DO UPDATE SET build = EXCLUDED.build, server = EXCLUDED.server, name = EXCLUDED.name""",
                            product_id, build, server, name)
     await conn.execute("DELETE FROM msrc_windows_cves WHERE NOT (product_id = ANY($1::text[]))", list(PRODUCTS))
+    await conn.execute("DELETE FROM msrc_windows_monthly WHERE NOT (product_id = ANY($1::text[]))", list(PRODUCTS))
+    # installations that synced before the monthly table existed: filled once from the stored fixes
+    if not await conn.fetchval("SELECT EXISTS (SELECT 1 FROM msrc_windows_monthly)"):
+        await conn.execute(REBUILD_MONTHLY_SQL, list(PRODUCTS))
 
 
 STORED_ROWS_SQL = f"SELECT {', '.join(FIX_COLUMNS)} FROM msrc_windows_fixes WHERE document_id = $1"
@@ -347,6 +367,16 @@ LATEST_UPDATE_SQL = """
           WHERE p2.product_id = ANY($1::text[])) l
     WHERE p.product_id = l.product_id"""
 
+# Per product and monthly document the newest update. The month is the document's ID ("2026-Dec").
+REBUILD_MONTHLY_SQL = """
+    INSERT INTO msrc_windows_monthly (product_id, document_id, month, kb, revision, released)
+    SELECT DISTINCT ON (f.product_id, f.document_id) f.product_id, f.document_id,
+        to_date(f.document_id, 'YYYY-Mon'), f.kb, f.fixed_revision, d.initial_release
+    FROM msrc_windows_fixes f JOIN msrc_documents d ON d.id = f.document_id
+    WHERE f.product_id = ANY($1::text[])
+    ORDER BY f.product_id, f.document_id, f.fixed_revision DESC, f.kb DESC
+    ON CONFLICT (product_id, document_id) DO NOTHING"""
+
 # Windows nodes of these products: their findings change.
 MARK_NODES_SQL = """
     SELECT mark_vulnerability_nodes(ARRAY(
@@ -365,6 +395,8 @@ async def rebuild_products(conn, products: Iterable[str]) -> None:
         await conn.execute("DELETE FROM msrc_windows_cves WHERE product_id = ANY($1::text[])", products)
         await conn.execute(REBUILD_CVES_SQL, products)
         await conn.execute(LATEST_UPDATE_SQL, products)
+        await conn.execute("DELETE FROM msrc_windows_monthly WHERE product_id = ANY($1::text[])", products)
+        await conn.execute(REBUILD_MONTHLY_SQL, products)
         await conn.execute(MARK_NODES_SQL, products)
     vulnerability_cache.request_fleet_refresh(correct=True)
 
@@ -387,6 +419,41 @@ async def import_document(conn, document: dict) -> dict:
 
 
 # --- sync --------------------------------------------------------------------------------------
+
+def patch_tuesday(year: int, month: int) -> datetime:
+    """The month's Patch Tuesday: its second Tuesday, 17:00 UTC."""
+    first = datetime(year, month, 1, PATCH_TUESDAY_HOUR_UTC, tzinfo=timezone.utc)
+    return first + timedelta(days=(1 - first.weekday()) % 7 + 7)
+
+
+def current_patch_month(now: datetime) -> date:
+    """The month of the newest Patch Tuesday that has passed (the first of it): this month's from its Patch
+    Tuesday on, the month before until then."""
+    if now >= patch_tuesday(now.year, now.month):
+        return date(now.year, now.month, 1)
+    return date(now.year - 1, 12, 1) if now.month == 1 else date(now.year, now.month - 1, 1)
+
+
+def next_check_seconds(now: datetime, newest_month: Optional[date]) -> int:
+    """Seconds until the next sync after one that worked: every hour in the CATCH_UP_DAYS after a Patch Tuesday
+    while its month's document is not stored (`newest_month`: the newest stored document's month), otherwise
+    CHECK_INTERVAL_SECONDS - but never sleeping past the start of this month's Patch Tuesday."""
+    tuesday = patch_tuesday(now.year, now.month)
+    month = date(now.year, now.month, 1)
+    if tuesday <= now < tuesday + timedelta(days=CATCH_UP_DAYS) and (newest_month is None or newest_month < month):
+        return CATCH_UP_SECONDS
+    if now < tuesday and (newest_month is None or newest_month < month):
+        return max(START_DELAY_SECONDS, min(CHECK_INTERVAL_SECONDS, int((tuesday - now).total_seconds())))
+    return CHECK_INTERVAL_SECONDS
+
+
+# The newest monthly document stored (its month, the first of it); none without documents
+NEWEST_MONTH_SQL = r"""SELECT MAX(to_date(id, 'YYYY-Mon')) FROM msrc_documents WHERE id ~ '^\d{4}-[A-Z][a-z]{2}$'"""
+
+
+async def newest_month(conn) -> Optional[date]:
+    return await conn.fetchval(NEWEST_MONTH_SQL)
+
 
 async def _get(client: httpx.AsyncClient, url: str) -> bytes:
     response = await client.get(url, headers={"Accept": "application/json"})
@@ -428,31 +495,115 @@ async def sync(pool, client: httpx.AsyncClient, now: Optional[datetime] = None) 
     return result
 
 
+def _new_client() -> httpx.AsyncClient:
+    return httpx.AsyncClient(timeout=httpx.Timeout(60.0, read=300.0), follow_redirects=True)
+
+
+async def _sync_locked(pool, lock_conn) -> tuple[Optional[dict], Optional[str]]:
+    """One sync while holding the lock, recorded in msrc_sync_status: (what it did, None) or (None, the error)."""
+    await lock_conn.execute("UPDATE msrc_sync_status SET checked_at = NOW() WHERE id = 1")
+    try:
+        async with _new_client() as client:
+            result = await sync(pool, client)
+    except Exception as error:  # recorded for the status, retried later
+        message = (str(error) or repr(error))[:500]
+        await lock_conn.execute("UPDATE msrc_sync_status SET error = $1 WHERE id = 1", message)
+        log.warning("MSRC sync failed: %s", error)
+        return None, message
+    await lock_conn.execute("UPDATE msrc_sync_status SET succeeded_at = NOW(), error = NULL WHERE id = 1")
+    if result["downloaded"] or result["removed"]:
+        log.info("MSRC sync: downloaded %s, removed %s", result["downloaded"], result["removed"])
+    return result, None
+
+
 async def run_once(pool) -> bool:
     """One sync, by one backend process at a time (advisory lock). Returns whether it succeeded."""
     async with pool.acquire() as lock_conn:
         if not await lock_conn.fetchval(f"SELECT pg_try_advisory_lock({LOCK_KEY})"):
             return True  # another process syncs
         try:
-            await lock_conn.execute("UPDATE msrc_sync_status SET checked_at = NOW() WHERE id = 1")
-            try:
-                timeout = httpx.Timeout(60.0, read=300.0)
-                async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
-                    result = await sync(pool, client)
-            except Exception as error:  # recorded for the status, retried later
-                await lock_conn.execute("UPDATE msrc_sync_status SET error = $1 WHERE id = 1", (str(error) or repr(error))[:500])
-                log.warning("MSRC sync failed: %s", error)
-                return False
-            await lock_conn.execute("UPDATE msrc_sync_status SET succeeded_at = NOW(), error = NULL WHERE id = 1")
-            if result["downloaded"] or result["removed"]:
-                log.info("MSRC sync: downloaded %s, removed %s", result["downloaded"], result["removed"])
-            return True
+            _, error = await _sync_locked(pool, lock_conn)
+            return error is None
         finally:
             await lock_conn.execute(f"SELECT pg_advisory_unlock({LOCK_KEY})")
 
 
+# --- the check before a vulnerability scan --------------------------------------------------------
+# A scan of a Windows node and every fleet scan check Microsoft's data first (check_for_scan): the same sync as
+# the timer - one request for the list of documents, a download only of what documents_due selects - so "Scan"
+# means current. A check younger than SCAN_CHECK_REUSE is reused (ten node scans in a row read the list once);
+# while the timer's sync runs, the scan waits for it (up to SCAN_CHECK_WAIT) instead of starting a second one.
+SCAN_CHECK_REUSE = timedelta(minutes=10)
+SCAN_CHECK_WAIT_SECONDS = 300
+SCAN_CHECK_LOCK_POLL_SECONDS = 2.0
+STILL_RUNNING = "The scheduled check of Microsoft's data was still running after 5 minutes"
+
+
+def _month_text(value: Optional[date]) -> Optional[str]:
+    return value.strftime("%Y-%m") if value else None
+
+
+async def check_for_scan(pool, now: Optional[datetime] = None) -> dict:
+    """Check Microsoft's data before a scan; never raises. Returns what the scan record keeps (vulnerability_scans.msrc):
+    checked_at (this check, or the reused one), newest_month and current_month ("2026-12": the newest stored
+    document, the month of the newest Patch Tuesday), downloaded (document IDs), error, reused, and
+    skipped ("off" with MSRC_SYNC=off: no check)."""
+    now = now or datetime.now(timezone.utc)
+    result = {"checked_at": None, "newest_month": None, "current_month": _month_text(current_patch_month(now)),
+              "downloaded": [], "error": None, "reused": False, "skipped": None}
+    try:
+        if not SYNC_ENABLED:
+            result["skipped"] = "off"
+            return result
+        async with pool.acquire() as lock_conn:
+            deadline = asyncio.get_running_loop().time() + SCAN_CHECK_WAIT_SECONDS
+            # the timer's sync (or another scan's check) holds the lock: wait for it, then use its result
+            while not await lock_conn.fetchval(f"SELECT pg_try_advisory_lock({LOCK_KEY})"):
+                if asyncio.get_running_loop().time() >= deadline:
+                    result["error"] = STILL_RUNNING
+                    return result
+                await asyncio.sleep(SCAN_CHECK_LOCK_POLL_SECONDS)
+            try:
+                last = await lock_conn.fetchrow("SELECT checked_at, succeeded_at, error FROM msrc_sync_status WHERE id = 1")
+                finished = last and last["checked_at"] and (last["error"] is not None or (
+                    last["succeeded_at"] is not None and last["succeeded_at"] >= last["checked_at"]))
+                if finished and now - last["checked_at"] < SCAN_CHECK_REUSE:
+                    result.update(reused=True, error=last["error"],
+                                  checked_at=(last["succeeded_at"] if last["error"] is None else last["checked_at"]).isoformat())
+                else:
+                    synced, error = await _sync_locked(pool, lock_conn)
+                    result.update(checked_at=datetime.now(timezone.utc).isoformat(), error=error,
+                                  downloaded=(synced or {}).get("downloaded", []))
+            finally:
+                await lock_conn.execute(f"SELECT pg_advisory_unlock({LOCK_KEY})")
+    except Exception as error:  # the scan goes on with the data it has
+        log.warning("MSRC check before the scan failed: %s", error)
+        result["error"] = (str(error) or repr(error))[:500]
+    finally:
+        try:
+            async with pool.acquire() as conn:
+                result["newest_month"] = _month_text(await newest_month(conn))
+        except Exception:
+            pass
+    return result
+
+
+async def data_state(conn, now: Optional[datetime] = None) -> dict:
+    """Microsoft's data as the node's vulnerability tab shows it (one line): the newest stored month, the month
+    of the newest Patch Tuesday, the last check (timer's or a scan's) and its error; enabled False with
+    MSRC_SYNC=off."""
+    now = now or datetime.now(timezone.utc)
+    row = await conn.fetchrow("SELECT checked_at, succeeded_at, error FROM msrc_sync_status WHERE id = 1")
+    error = row["error"] if row else None
+    checked = row and (row["checked_at"] if error else row["succeeded_at"])
+    return {"enabled": SYNC_ENABLED, "newest_month": _month_text(await newest_month(conn)),
+            "current_month": _month_text(current_patch_month(now)),
+            "checked_at": checked.isoformat() if checked else None, "error": error}
+
+
 async def worker(pool) -> None:
-    """Background sync: shortly after startup, then every few hours (sooner after a failure)."""
+    """Background sync: shortly after startup, then every few hours (sooner after a failure); hourly in the days
+    after a Patch Tuesday until its document is stored (next_check_seconds)."""
     if not SYNC_ENABLED:
         log.info("MSRC sync disabled (MSRC_SYNC=off)")
         return
@@ -460,12 +611,16 @@ async def worker(pool) -> None:
     while True:
         try:
             ok = await run_once(pool)
+            delay = RETRY_SECONDS
+            if ok:
+                async with pool.acquire() as conn:
+                    delay = next_check_seconds(datetime.now(timezone.utc), await newest_month(conn))
         except asyncio.CancelledError:
             raise
         except Exception:
             log.exception("MSRC sync failed")
-            ok = False
-        await asyncio.sleep(CHECK_INTERVAL_SECONDS if ok else RETRY_SECONDS)
+            delay = RETRY_SECONDS
+        await asyncio.sleep(delay)
 
 
 # --- reading -----------------------------------------------------------------------------------
@@ -532,3 +687,103 @@ async def status(conn) -> dict:
         "windows_nodes": {"checked": states.get("checked", 0),
                           "unknown": {reason: states.get(reason, 0) for reason in ("no_build", "unsupported_release", "no_data")}},
     }
+
+
+# --- behind Microsoft ----------------------------------------------------------------------------
+# Per Windows node: the newest update Microsoft published for its release (KB, month) and the month of the
+# newest monthly update its build contains - one statement for any number of nodes (the node page asks for
+# one, the Fleet updates list for its page), two index lookups per node in msrc_windows_monthly
+# (a few rows per product), never a query per node.
+BEHIND_SQL = """
+    SELECT n.id AS node_id, n.windows_build[2] AS revision, p.build, p.name AS product, p.latest_kb, p.latest_revision,
+        latest.month AS latest_month, latest.released AS latest_released, cur.month AS node_month,
+        oldest.month AS oldest_month
+    FROM nodes n
+    JOIN msrc_windows_products p ON p.build = n.windows_build[1] AND p.server = (COALESCE(n.os_name, '') ~* 'server')
+    LEFT JOIN LATERAL (SELECT m.month, m.released FROM msrc_windows_monthly m WHERE m.product_id = p.product_id
+                       ORDER BY m.revision DESC, m.month DESC LIMIT 1) latest ON TRUE
+    LEFT JOIN LATERAL (SELECT m.month FROM msrc_windows_monthly m WHERE m.product_id = p.product_id
+                       AND m.revision <= n.windows_build[2] ORDER BY m.revision DESC, m.month DESC LIMIT 1) cur ON TRUE
+    LEFT JOIN LATERAL (SELECT m.month FROM msrc_windows_monthly m WHERE m.product_id = p.product_id
+                       ORDER BY m.month LIMIT 1) oldest ON TRUE
+    WHERE n.id = ANY($1::uuid[]) AND n.windows_build IS NOT NULL AND p.latest_kb IS NOT NULL
+      AND latest.month IS NOT NULL"""
+
+
+def _month(value) -> Optional[str]:
+    return value.strftime("%Y-%m") if value else None
+
+
+def behind_state(row, data_month: Optional[date] = None, current_month: Optional[date] = None) -> dict:
+    """{latest_kb, latest_build, latest_month ("2026-12"), latest_released, node_month (None: older than every
+    kept month, see oldest_month), months_behind (None when older than every kept month), up_to_date,
+    data_month (the newest stored MSRC document), current_month (the newest Patch Tuesday's month),
+    current_loaded (that month's document is stored, or unknown: then true)}. "Up to date" is up to date with
+    the stored data: the page says so only while `current_loaded`, else "<data_month> data - <current_month>
+    not loaded yet"."""
+    up_to_date = row["revision"] >= row["latest_revision"]
+    latest, node = row["latest_month"], row["node_month"]
+    months = None
+    if up_to_date:
+        months = 0
+    elif node is not None:
+        months = max(0, (latest.year - node.year) * 12 + latest.month - node.month)
+    return {
+        "product": row["product"],
+        "latest_kb": f"KB{row['latest_kb']}",
+        "latest_build": f"10.0.{row['build']}.{row['latest_revision']}",
+        "latest_month": _month(latest),
+        "latest_released": row["latest_released"].isoformat() if row["latest_released"] else None,
+        "node_build": f"10.0.{row['build']}.{row['revision']}",
+        "node_month": _month(latest) if up_to_date else _month(node),
+        "oldest_month": _month(row["oldest_month"]),
+        "months_behind": months,
+        "up_to_date": up_to_date,
+        "data_month": _month(data_month),
+        "current_month": _month(current_month),
+        "current_loaded": data_month is None or current_month is None or data_month >= current_month,
+    }
+
+
+async def behind_microsoft(conn, node_ids: list, now: Optional[datetime] = None) -> dict:
+    """Per node UUID (str) its "behind Microsoft" state (behind_state); nodes that are not Windows, of a
+    release without MSRC data or without a build are left out. With the newest stored month and the current
+    Patch Tuesday month (one more statement for all nodes)."""
+    if not node_ids:
+        return {}
+    rows = await conn.fetch(BEHIND_SQL, [str(i) for i in node_ids])
+    if not rows:
+        return {}
+    data_month = await newest_month(conn)
+    current = current_patch_month(now or datetime.now(timezone.utc))
+    return {str(r["node_id"]): behind_state(r, data_month, current) for r in rows}
+
+
+# An installed update's facts from MSRC by its KB number ("KB5135566"): the month, the release and the
+# number of CVEs it fixes for the release - for updates whose title no source knows.
+KB_FACTS_SQL = """
+    SELECT 'KB' || f.kb AS kb_id, d.id AS document_id, d.initial_release, p.name AS product,
+        COUNT(DISTINCT f.cve_id) AS cves
+    FROM msrc_windows_fixes f JOIN msrc_documents d ON d.id = f.document_id
+    JOIN msrc_windows_products p ON p.product_id = f.product_id
+    WHERE f.kb = ANY($1::text[])
+    GROUP BY f.kb, d.id, d.initial_release, p.name"""
+
+
+async def kb_facts(conn, kb_ids: list) -> dict:
+    """Per KB ("KB5135566") {month, released, product, cves} from the stored MSRC fixes; KBs MSRC does not
+    know are left out. One statement for all of them (idx_msrc_windows_fixes_kb)."""
+    numbers = sorted({k[2:] for k in kb_ids if isinstance(k, str) and re.fullmatch(r"KB\d+", k)})
+    if not numbers:
+        return {}
+    facts: dict = {}
+    for r in await conn.fetch(KB_FACTS_SQL, numbers):
+        known = facts.get(r["kb_id"])
+        # a KB of two documents (re-released): the first month; of two products (same KB): the one with more CVEs
+        if known is None or (r["initial_release"] or datetime.max.replace(tzinfo=timezone.utc)) < known["_released"] \
+                or (r["initial_release"] == known["_released"] and r["cves"] > known["cves"]):
+            facts[r["kb_id"]] = {"_released": r["initial_release"] or datetime.max.replace(tzinfo=timezone.utc),
+                                 "month": _month(datetime.strptime(r["document_id"], "%Y-%b")),
+                                 "released": r["initial_release"].isoformat() if r["initial_release"] else None,
+                                 "product": r["product"], "cves": r["cves"]}
+    return {kb: {k: v for k, v in f.items() if not k.startswith("_")} for kb, f in facts.items()}

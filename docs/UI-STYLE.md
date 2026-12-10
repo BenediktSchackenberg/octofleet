@@ -60,7 +60,7 @@ A tab whose parts are long or rarely needed gets the same row of `line` tabs as 
   - the frequent ones as small outline buttons (*Remote ▾*, *Collect inventory*, *Reboot*);
   - everything else in the **⋯** menu;
   - destructive actions in red, last.
-- **Tabs:** the `line` variant (underlined), one row, an icon on each tab. The tab label carries the count. It is coloured when the content needs attention, e.g. *Vulnerabilities* red for a critical finding, amber for a high one. A tab that can never have content on this object is left out. Retired tabs keep working as links (`useTabParam` with a `retired` map).
+- **Tabs:** the `line` variant (underlined), one row, an icon on each tab. The tab label carries the count. The count stays current while the page is open: it loads again when the page's own action that changes it has finished (a scan of the node, an update search, an inventory), when the window regains focus and every 60 s while the page is visible - never while it is hidden (`useLiveReload`). It is coloured when the content needs attention, e.g. *Vulnerabilities* red for a critical finding, amber for a high one. A tab that can never have content on this object is left out. Retired tabs keep working as links (`useTabParam` with a `retired` map).
 
 ## List pages (e.g. Jobs)
 

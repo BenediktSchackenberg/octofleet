@@ -25,7 +25,8 @@ class AvailableUpdatesTests(unittest.IsolatedAsyncioTestCase):
         default = {"include_drivers": True, "source": "default", "group": None}
         with patch("routers.patches.get_pool", return_value=pool), \
                 patch("routers.patches.find_node", AsyncMock(return_value=node)) as find, \
-                patch("routers.patches.update_settings.effective", AsyncMock(return_value=default)):
+                patch("routers.patches.update_settings.effective", AsyncMock(return_value=default)), \
+                patch("routers.patches.update_comparison.read", AsyncMock(return_value=None)):
             result = await get_available_updates("SRV-TEST")
         defender, cumulative = result["updates"]
         self.assertTrue(defender["definition"])
@@ -36,7 +37,8 @@ class AvailableUpdatesTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(cumulative["discovered_at"])
         self.assertEqual(find.call_args.args[1], "SRV-TEST")
         self.assertEqual(conn.fetch.call_args.args[1], node["id"])  # the list by the node's UUID
-        self.assertEqual(result["drivers"], {"setting": default, "excluded_by_policy": False, "excluded": False, "this_time": False, "blocked": False})
+        self.assertEqual(result["drivers"], {"setting": default, "excluded_by_policy": False, "excluded": False, "this_time": False, "blocked": False,
+                                             "access_policy": False, "policy_overridden": False, "wsus_offers_none": False})
 
     def test_definition_update_by_kb_or_title(self):
         self.assertTrue(is_definition_update("KB2267602", ""))

@@ -459,6 +459,7 @@ CREATE TABLE public.nodes (
     created_at timestamp with time zone DEFAULT now(),
     updated_at timestamp with time zone DEFAULT now(),
     agent_version text,
+    agent_capabilities text[],
     removal_state text,
     removal_requested_at timestamp with time zone,
     removal_requested_by text,
@@ -2098,6 +2099,34 @@ CREATE TABLE IF NOT EXISTS node_patch_scans (
     reboot_pending BOOLEAN,
     policy JSONB
 );
+
+-- "Also search Microsoft Update (ignores WSUS)": the last comparison search per node and the updates Microsoft
+-- Update offered that WSUS did not (backend/update_comparison.py; detection only)
+CREATE TABLE IF NOT EXISTS node_update_comparisons (
+    node_id UUID PRIMARY KEY REFERENCES nodes(id) ON DELETE CASCADE,
+    searched_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    status TEXT NOT NULL,
+    reason TEXT,
+    error TEXT,
+    result_code INTEGER,
+    duration_seconds REAL,
+    found INTEGER,
+    service_registered BOOLEAN,
+    policy_overridden BOOLEAN
+);
+CREATE TABLE IF NOT EXISTS node_update_comparison_updates (
+    node_id UUID NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
+    kb_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    severity TEXT,
+    category TEXT,
+    update_id TEXT,
+    release_date DATE,
+    reboot_behavior TEXT,
+    driver_class TEXT,
+    driver_model TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_node_update_comparison_updates_node ON node_update_comparison_updates (node_id);
 
 -- "Include driver updates" for the fleet ('all'), a group or a node (backend/update_settings.py)
 CREATE TABLE IF NOT EXISTS update_settings (

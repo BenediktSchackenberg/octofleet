@@ -159,9 +159,11 @@ async def node_install_payload(conn, node_id, payload: dict) -> dict:
     group, a ring or the fleet names the same KBs for every node, so drivers (the node's "Include driver
     updates" is off) and updates the node's search marked superseded are left out per node and named in
     `skipped`; their deployment results become 'excluded'. An installation from "Include drivers this time"
-    (`include_drivers: true`, one node, chosen by hand) is handed out as it is."""
+    (`include_drivers: true`, one node, chosen by hand) or from Microsoft Update (`source`) is handed out as it is."""
     kb_ids = payload.get("kb_ids")
-    if not isinstance(kb_ids, list) or not kb_ids or payload.get("include_drivers") is True:
+    # chosen by hand on one node: drivers from "Include drivers this time", updates from Microsoft Update (by ID)
+    if not isinstance(kb_ids, list) or not kb_ids or payload.get("include_drivers") is True \
+            or payload.get("source") == "microsoft_update":
         return payload
     kb_ids = [kb for kb in kb_ids if isinstance(kb, str)]
     rows = await conn.fetch(INSTALL_KBS_SQL, str(node_id), kb_ids)

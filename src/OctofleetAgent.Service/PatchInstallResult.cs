@@ -40,6 +40,18 @@ public class PatchInstallResult
     /// <summary>Titles of requested updates without a KB ("UPDATE-..." keys), so the server and the UI can
     /// name them by title instead of the key</summary>
     public Dictionary<string, string> Titles { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Where the updates were searched and installed from: wsus or windows_update (the node's normal
+    /// source), microsoft_update (picked from the Microsoft Update search, not approved in WSUS)</summary>
+    public string? Source { get; set; }
+    /// <summary>Per KB: why it failed in words, when Windows gave no code for it (e.g. "no longer offered by
+    /// Microsoft Update") - the result's hint</summary>
+    public Dictionary<string, string> Reasons { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Per update: the source it was installed from, when one job installed from two (WSUS and Microsoft
+    /// Update, <see cref="CombinedPatchInstall"/>); empty otherwise (the job's <see cref="Source"/> holds for all)</summary>
+    public Dictionary<string, string> Sources { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Windows needs a restart before anything else can install (IUpdateInstaller.RebootRequiredBeforeInstallation
+    /// after this installation): a following pass of the same job is postponed. Not part of the JSON.</summary>
+    public bool RebootRequiredBeforeMore { get; set; }
 
     /// <summary>Keeps the title of a KB-less update (key "UPDATE-..."); KB updates are named by their KB</summary>
     public void AddTitle(string key, string? title)
@@ -59,20 +71,31 @@ public class PatchInstallResult
         search_before = SearchBefore,
         note = Note,
         titles = Titles,
+        source = Source,
         outcomes = Outcomes.ToDictionary(o => o.Key, o => new
         {
             outcome = o.Value.Outcome,
             replaced_by = o.Value.ReplacedBy,
             date = o.Value.DateUtc?.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture),
+            source = Sources.TryGetValue(o.Key, out var from) ? from : null,
+            hint = o.Value.Outcome == CombinedPatchInstall.PostponedOutcome && Reasons.TryGetValue(o.Key, out var why) ? why : null,
         }),
         details = Details.ToDictionary(d => d.Key, d => new
         {
             result_code = d.Value.ResultCode,
             hresult = $"0x{d.Value.HResult:X8}",
             source = d.Value.Source,
-            hint = PatchInstallCheck.Hint(d.Value.HResult),
+            hint = Reasons.TryGetValue(d.Key, out var reason) ? reason : PatchInstallCheck.Hint(d.Value.HResult),
         }),
     });
+
+    /// <summary>A requested update that failed before the installation, with the reason in words (no code)</summary>
+    public void FailBeforeInstall(string key, string reason)
+    {
+        if (!FailedKBs.Contains(key, StringComparer.OrdinalIgnoreCase)) FailedKBs.Add(key);
+        Details[key] = new PatchDetail(PatchInstallCheck.Failed, 0, "search");
+        Reasons[key] = reason;
+    }
 }
 
 public static class PatchInstallCheck

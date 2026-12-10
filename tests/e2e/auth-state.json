@@ -5,20 +5,24 @@
       "origin": "http://localhost:3000",
       "localStorage": [
         {
+          "name": "octofleet-recently-opened",
+          "value": "[{\"href\":\"/\",\"timestamp\":1796815616026}]"
+        },
+        {
           "name": "token",
-          "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIyN2QzNDMyMi1iMmMxLTQzNjYtYTcyYS1iMjc4ZTg5Yjk4ZTUiLCJ1c2VybmFtZSI6ImFkbWluIiwicGVybWlzc2lvbnMiOlsiKiJdLCJleHAiOjE3NzIxMTQ5MjIsInR5cGUiOiJhY2Nlc3MifQ.8EsOK40wuopUW_uiB4SupzWB14igcC6Th71gm2_dep8"
+          "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxN2IxZDNlNi1mNGY1LTQ3YTEtOGY1YS1kODJmMWY5YmM3NDAiLCJ1c2VybmFtZSI6ImFkbWluIiwicGVybWlzc2lvbnMiOlsiKiJdLCJzZXNzaW9uX3ZlcnNpb24iOjEsImV4cCI6MTc5NjkwMjAxNSwidHlwZSI6ImFjY2VzcyJ9.PbUH-QWqLhVq8yV8Twp0RIJE-eshQ02dNkNOfcxb7PI"
         },
         {
           "name": "access_token",
-          "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIyN2QzNDMyMi1iMmMxLTQzNjYtYTcyYS1iMjc4ZTg5Yjk4ZTUiLCJ1c2VybmFtZSI6ImFkbWluIiwicGVybWlzc2lvbnMiOlsiKiJdLCJleHAiOjE3NzIxMTQ5MjEsInR5cGUiOiJhY2Nlc3MifQ.Wvrl35CT5GUtb5SQmeY1aXjaLY0PCPP7tLz1Bq5GxT0"
+          "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxN2IxZDNlNi1mNGY1LTQ3YTEtOGY1YS1kODJmMWY5YmM3NDAiLCJ1c2VybmFtZSI6ImFkbWluIiwicGVybWlzc2lvbnMiOlsiKiJdLCJzZXNzaW9uX3ZlcnNpb24iOjEsImV4cCI6MTc5NjkwMjAxNCwidHlwZSI6ImFjY2VzcyJ9.SYvZCNjKmYor2-0uLf3ZIoNmf1dFWi_DMb-YfaHy2C0"
         },
         {
           "name": "authToken",
-          "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIyN2QzNDMyMi1iMmMxLTQzNjYtYTcyYS1iMjc4ZTg5Yjk4ZTUiLCJ1c2VybmFtZSI6ImFkbWluIiwicGVybWlzc2lvbnMiOlsiKiJdLCJleHAiOjE3NzIxMTQ5MjEsInR5cGUiOiJhY2Nlc3MifQ.Wvrl35CT5GUtb5SQmeY1aXjaLY0PCPP7tLz1Bq5GxT0"
+          "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxN2IxZDNlNi1mNGY1LTQ3YTEtOGY1YS1kODJmMWY5YmM3NDAiLCJ1c2VybmFtZSI6ImFkbWluIiwicGVybWlzc2lvbnMiOlsiKiJdLCJzZXNzaW9uX3ZlcnNpb24iOjEsImV4cCI6MTc5NjkwMjAxNCwidHlwZSI6ImFjY2VzcyJ9.SYvZCNjKmYor2-0uLf3ZIoNmf1dFWi_DMb-YfaHy2C0"
         },
         {
           "name": "user",
-          "value": "{\"id\":\"27d34322-b2c1-4366-a72a-b278e89b98e5\",\"username\":\"admin\",\"email\":\"admin@local\",\"display_name\":\"Administrator\",\"is_active\":true,\"is_superuser\":true,\"created_at\":\"2026-02-16T17:14:14.819314Z\",\"last_login\":\"2026-02-25T14:08:41.617124Z\",\"roles\":[]}"
+          "value": "{\"id\":\"17b1d3e6-f4f5-47a1-8f5a-d82f1f9bc740\",\"username\":\"admin\",\"email\":\"admin@test.local\",\"display_name\":\"Test Admin\",\"is_active\":true,\"is_superuser\":true,\"created_at\":\"2026-12-09T11:24:33.701533Z\",\"last_login\":\"2026-12-09T11:26:54.804257Z\",\"roles\":[],\"must_change_password\":false}"
         }
       ]
     }

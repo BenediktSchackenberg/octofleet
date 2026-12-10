@@ -23,7 +23,7 @@ import { NodeLaps } from "@/components/node-laps";
 import { NodeUpdateClient } from "@/components/node-update-client";
 import { PatchScanStatus, isSearchStale, usePatchScan } from "@/components/patch-scan-status";
 import { InstallOutcomes } from "@/components/install-outcomes";
-import { AvailableUpdates, UpdateRebootBadge, installableAll, relevantUpdateCount, useAvailableUpdates } from "@/components/available-updates";
+import { AvailableUpdates, UpdateRebootBadge, installableAll, pickableComparison, relevantUpdateCount, useAvailableUpdates } from "@/components/available-updates";
 import { RebootButton, useNodeRebootStatus } from "@/components/reboot-dialog";
 import { UpdateActions, installingUpdates, useLinuxApprovedPackages, useOpenUpdateJobs } from "@/components/node-update-actions";
 import { UPDATE_COLS, installedUpdateType, historyUpdateType, hotfixUpdateType, kbCatalogUrl, type RebootBehavior, latestInstallEntry, groupHistory } from "@/lib/update-tables";
@@ -44,7 +44,8 @@ import { adapterRows } from "@/lib/network";
 import { useRecentlyOpened } from "@/hooks/useRecentlyOpened";
 import { NodeRemovalBanner, RemoveNodeButton, deploymentText, installMethodText, type AgentInstallation } from "@/components/node-removal";
 import { NodeVulnerabilities, useNodeVulnerabilitySummary } from "@/components/node-vulnerabilities";
-import { formatDate, formatDateTime as formatDateTimeIntl, formatLocalDate, formatNumber } from "@/lib/format";
+import { useLiveReload } from "@/hooks/useLiveReload";
+import { formatDate, formatDateTime as formatDateTimeIntl, formatLocalDate, formatMonth, formatNumber } from "@/lib/format";
 import { copyText } from "@/lib/clipboard";
 import { EventSearch } from "@/components/events/event-search";
 import { jobToast } from "@/lib/job-toast";
@@ -264,8 +265,10 @@ function RemoteMenu({ nodeId, screenSupported }: { nodeId: string; screenSupport
 
 /** The jobs that ran on the node: all of them (Overview, with a link to the list) and the failed ones
  *  of the last 7 days (a badge in the header when there are any) */
-function useNodeJobCounts(nodeId: string): { total: number | null; failed: number | null } {
+function useNodeJobCounts(nodeId: string, changed: string): { total: number | null; failed: number | null } {
   const [counts, setCounts] = useState<{ total: number | null; failed: number | null }>({ total: null, failed: null });
+  // loaded again after the page's own jobs (`changed`), on focus and every 60 s while visible
+  const live = useLiveReload();
   useEffect(() => {
     let active = true;
     const node = encodeURIComponent(nodeId);
@@ -275,7 +278,7 @@ function useNodeJobCounts(nodeId: string): { total: number | null; failed: numbe
         .then((d) => d?.total ?? 0).catch(() => null),
     ]).then(([total, failed]) => { if (active) setCounts({ total, failed }); });
     return () => { active = false; };
-  }, [nodeId]);
+  }, [nodeId, live, changed]);
   return counts;
 }
 
@@ -488,6 +491,8 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
   const [selectedPackages, setSelectedPackages] = useState<string[]>([]);
   // Windows KB IDs selected on the Updates tab
   const [selectedKbs, setSelectedKbs] = useState<string[]>([]);
+  // Updates ticked in the "Not offered by WSUS" block: "Install selected" installs them with the list's ticked ones
+  const [selectedMu, setSelectedMu] = useState<string[]>([]);
   // The Windows Update history: the newest rows, all on request (a node has hundreds); searchable
   const [showAllHistory, setShowAllHistory] = useState(false);
   const [historyQuery, setHistoryQuery] = useState("");
@@ -554,7 +559,8 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
     if (tab) setActiveTab(tab);
   }, [searchParams]);
   const { count: vulnerabilityCount, worst: worstVulnerability } = useNodeVulnerabilitySummary(nodeId);
-  const { total: jobsTotal, failed: failedJobs } = useNodeJobCounts(nodeId);
+  // the Jobs count follows the page's searches, installations and inventories (their jobs start and end)
+  const { total: jobsTotal, failed: failedJobs } = useNodeJobCounts(nodeId, `${openJobsKey}|${updateSearchKey}|${collecting}`);
   const lastSeen = useLiveLastSeen(nodeId, node?.last_seen);
   // Software tab: search by name, version or publisher
   const [softwareQuery, setSoftwareQuery] = useState("");
@@ -1202,8 +1208,9 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
             {!linuxUpdates && !isLinuxNode && (
               <AvailableUpdates updates={availableUpdates} nodeUuid={node ? String(node.id) : undefined}
                 canEditSetting={hasPermission("packages:write")} canClearDrivers={hasPermission("packages:deploy")}
-                onDriversChanged={() => { setSelectedKbs([]); setUpdateSearchKey((k) => k + 1); }}
+                onDriversChanged={() => { setSelectedKbs([]); setSelectedMu([]); setUpdateSearchKey((k) => k + 1); }}
                 selected={selectedKbs} onSelectedChange={hasPermission("jobs:create") ? setSelectedKbs : undefined}
+                comparisonPicking={hasPermission("jobs:create") ? { selected: selectedMu, onSelectedChange: setSelectedMu } : undefined}
                 actions={hasPermission("jobs:create") ? (
                   <UpdateActions os="windows" nodeUuid={node ? String(node.id) : undefined} nodeName={node?.hostname || undefined}
                     updateCount={installableAll(availableUpdates).length}
@@ -1211,6 +1218,8 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                     driverIds={(availableUpdates ?? []).filter((u) => u.kb_id && u.category === "driver").map((u) => u.kb_id as string)}
                     driversExcluded={availableUpdates?.drivers?.excluded === true}
                     searchBlocked={availableUpdates?.drivers?.blocked === true}
+                    accessPolicy={availableUpdates?.drivers?.access_policy === true}
+                    wsusSource={patchScan?.source === "wsus"}
                     definitionCount={(availableUpdates ?? []).filter((u) => u.kb_id && u.definition).length}
                     updateIds={Object.fromEntries((availableUpdates ?? []).filter((u) => u.kb_id && u.update_id)
                       .map((u) => [u.kb_id as string, u.update_id as string]))}
@@ -1222,8 +1231,20 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                     approvedIds={availableUpdates ? availableUpdates.filter((u) => u.kb_id && u.approved).map((u) => u.kb_id as string) : undefined}
                     canApprove={hasPermission("packages:write")}
                     selected={selectedKbs}
+                    microsoftUpdate={{
+                      // only what can still be picked (a newer search may have dropped a ticked one)
+                      selected: selectedMu.filter((kb) => pickableComparison(availableUpdates?.comparison).some((u) => u.kb_id === kb)),
+                      supported: availableUpdates?.comparison?.install?.supported === true,
+                      combined: availableUpdates?.comparison?.install?.combined === true,
+                      updateIds: Object.fromEntries(pickableComparison(availableUpdates?.comparison).map((u) => [u.kb_id, u.update_id as string])),
+                      titles: Object.fromEntries((availableUpdates?.comparison?.updates ?? []).map((u) => [u.kb_id, u.title])),
+                      rebootBehavior: Object.fromEntries((availableUpdates?.comparison?.updates ?? [])
+                        .map((u) => [u.kb_id, (u.reboot_behavior ?? "unknown") as RebootBehavior])),
+                      approvedIds: (availableUpdates?.comparison?.updates ?? []).filter((u) => u.approved).map((u) => u.kb_id),
+                      policyOverridden: availableUpdates?.comparison?.policy_overridden === true,
+                    }}
                     openJobs={openUpdateJobs} onJobCreated={() => setOpenJobsKey((k) => k + 1)}
-                    onChanged={async () => { await refreshInventory(); setSelectedKbs([]); setUpdateSearchKey((k) => k + 1); }} />
+                    onChanged={async () => { await refreshInventory(); setSelectedKbs([]); setSelectedMu([]); setUpdateSearchKey((k) => k + 1); }} />
                 ) : undefined} installing={installing} />
             )}
             {linuxUpdates ? (
@@ -1356,6 +1377,13 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                                   "Update" / "Security Update" for a hotfix without a history entry */}
                               {hf.title || entry?.title
                                 ? <TableCell className="truncate" title={hf.title || entry?.title}>{hf.title || entry?.title}</TableCell>
+                                // no source names it, but Microsoft's Security Update Guide knows the KB: its month,
+                                // release and the CVEs it fixes for the node's release
+                                : hf.msrc ? <TableCell className="truncate" data-testid="hotfix-msrc"
+                                    title={t("nodeDetail.msrcHotfix.hint", { date: formatDate(hf.msrc.released), count: hf.msrc.cves })}>
+                                    {t("nodeDetail.msrcHotfix.title", { month: formatMonth(hf.msrc.month), product: hf.msrc.product })}
+                                    <span className="text-muted-foreground"> · {t("nodeDetail.msrcHotfix.cves", { count: hf.msrc.cves })}</span>
+                                  </TableCell>
                                 : <TableCell className="truncate text-muted-foreground" title={t("nodeDetail.hotfixNoTitle")}>
                                     {hf.description || '-'}
                                     {kbCatalogUrl(hf.hotfixId) && (
@@ -1365,7 +1393,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                                       </a>
                                     )}
                                   </TableCell>}
-                              <TableCell>{t(`nodeDetail.installedUpdateType.${hotfixUpdateType(hf.kind, hf.title || entry?.title, hf.description)}`)}</TableCell>
+                              <TableCell>{t(`nodeDetail.installedUpdateType.${hotfixUpdateType(hf.kind ?? (hf.msrc && !(hf.title || entry?.title) ? "cumulative" : null), hf.title || entry?.title, hf.description)}`)}</TableCell>
                               <TableCell>{formatLocalDate(hf.installedOn)}</TableCell>
                               <TableCell>
                                 <StateText tone={result?.ok === false ? "bad" : undefined}>

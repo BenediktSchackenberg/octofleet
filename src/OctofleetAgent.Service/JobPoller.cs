@@ -938,10 +938,16 @@ if ($svc) {{
             // "Include drivers this time" (one node, by hand): this search lists drivers although a policy
             // or the node's setting excludes them - never past a blocked online access (UpdateSearchPolicy)
             bool includeDrivers = IncludeDrivers(payload);
-            _logger.LogInformation("On-demand patch scan triggered via job{Drivers}", includeDrivers ? " (drivers included this time)" : "");
+            // "Also search Microsoft Update (ignores WSUS)": this one search, within the job's time limit
+            bool compare = PayloadTrue(payload, "compare_microsoft_update");
+            // "Search anyway (ignores the policy, this time)": this one search ignores "Turn off access to all
+            // Windows Update features" (UpdateSearchPolicy.Decide); scheduled searches keep it
+            bool ignorePolicy = PayloadTrue(payload, "ignore_access_policy");
+            _logger.LogInformation("On-demand patch scan triggered via job{Drivers}{Compare}{Policy}", includeDrivers ? " (drivers included this time)" : "",
+                compare ? " (with a Microsoft Update comparison)" : "", ignorePolicy ? " (ignoring the access policy this time)" : "");
             var scanner = new PatchScanner(_patchScanLogger, _config);
-            await scanner.RunOnDemandScanAsync(ct, includeDrivers);
-            return new CommandResult { ExitCode = 0, Stdout = "Patch scan completed and results submitted." };
+            var extra = await scanner.RunOnDemandScanAsync(ct, includeDrivers, compare, PayloadTimeout(payload), ignorePolicy);
+            return new CommandResult { ExitCode = 0, Stdout = "Patch scan completed and results submitted." + (extra != null ? "\n" + extra : "") };
         }
         catch (Exception ex)
         {
@@ -951,8 +957,20 @@ if ($svc) {{
     }
 
     /// <summary>A patch_scan / patch_install payload's "include_drivers": true</summary>
-    private static bool IncludeDrivers(JsonElement payload) =>
-        payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("include_drivers", out var v) && v.ValueKind == JsonValueKind.True;
+    private static bool IncludeDrivers(JsonElement payload) => PayloadTrue(payload, "include_drivers");
+
+    private static bool PayloadTrue(JsonElement payload, string name) =>
+        payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
+
+    /// <summary>The payload's "timeout" in seconds (a number or a string of digits, as the server counts it);
+    /// null when there is none</summary>
+    private static TimeSpan? PayloadTimeout(JsonElement payload)
+    {
+        if (payload.ValueKind != JsonValueKind.Object || !payload.TryGetProperty("timeout", out var v)) return null;
+        if (v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var n) && n > 0) return TimeSpan.FromSeconds(n);
+        if (v.ValueKind == JsonValueKind.String && int.TryParse(v.GetString(), out var s) && s > 0) return TimeSpan.FromSeconds(s);
+        return null;
+    }
 
     private async Task<CommandResult> ExecutePatchInstallAsync(JsonElement payload, CancellationToken ct)
     {
@@ -982,13 +1000,23 @@ if ($svc) {{
                     updateIds[p.Name] = id;
 
         bool includeDrivers = IncludeDrivers(payload);
-        if (kbIds.Count == 0 && payload.TryGetProperty("skipped", out var skippedInfo) && skippedInfo.ValueKind == JsonValueKind.Object)
+        // "Install from Microsoft Update": picked from the Microsoft Update search, installed from there by update ID
+        // on this node only (the node stays a WSUS client); ignore_access_policy only with it, as the comparison
+        // they come from was made ("Search anyway")
+        string? source = payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("source", out var src)
+            && src.ValueKind == JsonValueKind.String ? src.GetString() : null;
+        bool fromMicrosoftUpdate = MicrosoftUpdateInstall.Requested(source);
+        bool ignorePolicy = fromMicrosoftUpdate && PayloadTrue(payload, "ignore_access_policy");
+        // Updates ticked in both lists: the WSUS part above plus a "microsoft_update" part - one job, two passes,
+        // one reboot decision (CombinedPatchInstall). Not with source microsoft_update (that is one source already).
+        var muPart = fromMicrosoftUpdate ? null : CombinedPatchInstall.MicrosoftUpdatePart(payload);
+        if (kbIds.Count == 0 && muPart == null && payload.TryGetProperty("skipped", out var skippedInfo) && skippedInfo.ValueKind == JsonValueKind.Object)
         {
             // The server left every update of this installation out for this node (drivers excluded by
             // the node's setting, superseded updates): nothing to do, not an error
             return new CommandResult { ExitCode = 0, Stdout = $"Nothing to install on this node: {skippedInfo.GetRawText()}" };
         }
-        if (kbIds.Count == 0)
+        if (kbIds.Count == 0 && muPart == null)
         {
             return new CommandResult
             {
@@ -1025,14 +1053,38 @@ if ($svc) {{
                         searchBefore = $"failed: {ex.Message}";
                     }
                 }
-                var r = await PatchInstaller.InstallPatchesAsync(kbIds, rebootPolicy, rebootScheduleTime, _patchInstallLogger,
-                    CancellationToken.None, updateIds, includeDrivers);
+                PatchInstallResult r;
+                if (muPart != null)
+                {
+                    // first the WSUS updates, then the Microsoft Update ones, each without restarting; then the
+                    // job's reboot policy once
+                    r = await CombinedPatchInstall.RunAsync(
+                        new InstallPass(CombinedPatchInstall.Wsus, kbIds, updateIds, includeDrivers, false), muPart,
+                        pass => PatchInstaller.InstallPatchesAsync(pass.KbIds, rebootPolicy, rebootScheduleTime, _patchInstallLogger,
+                            CancellationToken.None, pass.UpdateIds, pass.IncludeDrivers,
+                            pass.Source == CombinedPatchInstall.MicrosoftUpdate ? MicrosoftUpdateInstall.Source : null,
+                            pass.Source == CombinedPatchInstall.MicrosoftUpdate && pass.IgnoreAccessPolicy, deferReboot: true),
+                        needed => PatchInstaller.ApplyRebootPolicy(needed, rebootPolicy, rebootScheduleTime, _patchInstallLogger),
+                        m => _patchInstallLogger.LogInformation("PatchInstaller: {Message}", m));
+                }
+                else
+                {
+                    r = await PatchInstaller.InstallPatchesAsync(kbIds, rebootPolicy, rebootScheduleTime, _patchInstallLogger,
+                        CancellationToken.None, updateIds, includeDrivers, source, ignorePolicy);
+                }
                 r.SearchBefore = searchBefore;
 
-                // Keep the guard until the follow-up search has refreshed the update list.
+                // Keep the guard until the follow-up search has refreshed the update list. After an installation
+                // from Microsoft Update the comparison runs again too (as the search it was picked from), so
+                // installed updates leave the "Not offered by WSUS" block.
                 try
                 {
-                    await new PatchScanner(_patchScanLogger, _config).RunOnDemandScanAsync(CancellationToken.None);
+                    if (fromMicrosoftUpdate || muPart != null)
+                        await new PatchScanner(_patchScanLogger, _config).RunOnDemandScanAsync(CancellationToken.None,
+                            includeDrivers || muPart?.IncludeDrivers == true, compareMicrosoftUpdate: true, jobLimit: null,
+                            ignoreAccessPolicy: ignorePolicy || muPart?.IgnoreAccessPolicy == true);
+                    else
+                        await new PatchScanner(_patchScanLogger, _config).RunOnDemandScanAsync(CancellationToken.None);
                     r.SearchAfter = "succeeded";
                 }
                 catch (Exception ex)

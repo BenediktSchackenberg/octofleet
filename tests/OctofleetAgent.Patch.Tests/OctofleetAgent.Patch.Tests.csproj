@@ -9,6 +9,10 @@
   <ItemGroup>
     <!-- Compile only the result handling: no COM, no Windows Update calls. -->
     <Compile Include="../../src/OctofleetAgent.Service/PatchInstallResult.cs" Link="PatchInstallResult.cs" />
+    <!-- One installation for updates from both lists (WSUS and Microsoft Update): passes and reboot as delegates -->
+    <Compile Include="../../src/OctofleetAgent.Service/CombinedPatchInstall.cs" Link="CombinedPatchInstall.cs" />
+    <!-- What the agent reports it can do (the server gates the installs above on it) -->
+    <Compile Include="../../src/OctofleetAgent.Service/AgentCapabilities.cs" Link="AgentCapabilities.cs" />
     <!-- Reading Windows Update COM objects (passed as dynamic): tested with plain .NET fakes. -->
     <Compile Include="../../src/OctofleetAgent.Service/WindowsUpdateItems.cs" Link="WindowsUpdateItems.cs" />
     <Compile Include="../../src/OctofleetAgent.Service/Inventory/HotfixDates.cs" Link="HotfixDates.cs" />

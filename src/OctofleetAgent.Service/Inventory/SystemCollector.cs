@@ -31,6 +31,8 @@ public class OsInfo
     public string? UptimeFormatted { get; set; }
     // Agent version
     public string? AgentVersion { get; set; }
+    /// <summary>What this agent can do (AgentCapabilities): the server gates features on it, not on the version.</summary>
+    public IReadOnlyList<string>? AgentCapabilities { get; set; }
     public string? Error { get; set; }
 }
 
@@ -241,6 +243,7 @@ public static class SystemCollector
             // Agent version - read from assembly
             result.AgentVersion = System.Reflection.Assembly.GetExecutingAssembly()
                 .GetName().Version?.ToString(3) ?? "unknown";
+            result.AgentCapabilities = OctofleetAgent.Service.AgentCapabilities.All;
             
             return result;
         }

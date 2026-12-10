@@ -1,14 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Download, Eraser, Loader2 } from "lucide-react";
+import { ChevronRight, Download, Eraser, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DriverSetting, type DriverSettingEffective } from "@/components/driver-setting";
 import { Section, StateText } from "@/components/ui/facts";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { apiClient } from "@/lib/api-client";
-import { formatDate } from "@/lib/format";
+import { formatDate, formatLocalDate } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
 import { UPDATE_COLS, availableUpdateType, isKblessKey } from "@/lib/update-tables";
 
@@ -55,10 +55,60 @@ export interface DriverState {
   this_time: boolean;
   /** The last search was blocked by policy (no WSUS, Windows Update access turned off) */
   blocked?: boolean;
+  /** The last WSUS search included drivers and WSUS offered none (drivers come from Microsoft Update) */
+  wsus_offers_none?: boolean;
+  /** "Turn off access to all Windows Update features" is set (the last search was blocked, pinned to WSUS or made
+   *  despite it): the search offers "Ignore the Windows Update policy" */
+  access_policy?: boolean;
+  /** The last search was made despite that policy ("Ignore the Windows Update policy") */
+  policy_overridden?: boolean;
 }
 
-/** The list, with the node's driver state from the same answer */
-export type AvailableUpdateList = AvailableUpdate[] & { drivers?: DriverState | null };
+/** An update Microsoft Update offers that WSUS does not offer the node (detection only) */
+export interface ComparisonUpdate {
+  kb_id: string;
+  title: string;
+  severity: string | null;
+  category: string;
+  update_id: string | null;
+  release_date: string | null;
+  reboot_behavior?: string | null;
+  driver?: { class: string | null; model: string | null } | null;
+  /** Approved for installation by the patch catalog (as in the node's list) */
+  approved?: boolean;
+}
+
+/** The last "Also search Microsoft Update (ignores WSUS)" search; null without one */
+export interface UpdateComparison {
+  searched_at: string;
+  status: "succeeded" | "partial" | "failed";
+  /** Why it failed: not_wsus, blocked_by_policy, no_connection, proxy, registration_failed, time_limit,
+   * previous_still_running, install_running, error */
+  reason: string | null;
+  error: string | null;
+  /** Made with "Ignore the Windows Update policy": an installation from it ignores the access policy too (the server passes it on) */
+  policy_overridden?: boolean;
+  /** Whether the node's agent reports that it installs from Microsoft Update (older ones ignore the source) */
+  install?: { supported: boolean;
+    /** ... and that it installs updates ticked in both lists in one job */
+    combined?: boolean } | null;
+  updates: ComparisonUpdate[];
+}
+
+/** The comparison's updates that can be picked for "Install from Microsoft Update": they need an update ID */
+export function pickableComparison(comparison: UpdateComparison | null | undefined): ComparisonUpdate[] {
+  return (comparison?.status === "failed" ? [] : comparison?.updates ?? []).filter((u) => !!u.update_id);
+}
+
+/** Picking from the comparison: the ticked keys - "Install selected" of the list (UpdateActions) counts and installs
+ *  them with the list's */
+export interface ComparisonPicking {
+  selected: string[];
+  onSelectedChange: (kbIds: string[]) => void;
+}
+
+/** The list, with the node's driver state and the last comparison search from the same answer */
+export type AvailableUpdateList = AvailableUpdate[] & { drivers?: DriverState | null; comparison?: UpdateComparison | null };
 
 /** The updates "Install updates" installs: not Defender signatures, not superseded, no drivers while they are
  *  excluded (a driver from "Include drivers this time" is installed by selecting it) */
@@ -71,8 +121,9 @@ export function installableAll(updates: AvailableUpdateList | undefined): Availa
 export function useAvailableUpdates(nodeId: string, refreshKey = 0): AvailableUpdateList | undefined {
   const [updates, setUpdates] = useState<AvailableUpdateList | undefined>(undefined);
   useEffect(() => {
-    apiClient.get<{ updates?: AvailableUpdate[]; drivers?: DriverState | null }>(`/patches/available/${encodeURIComponent(nodeId)}`, { showErrorToast: false })
-      .then((res) => setUpdates(Object.assign([...(res?.updates ?? [])], { drivers: res?.drivers ?? null })))
+    apiClient.get<{ updates?: AvailableUpdate[]; drivers?: DriverState | null; comparison?: UpdateComparison | null }>(
+      `/patches/available/${encodeURIComponent(nodeId)}`, { showErrorToast: false })
+      .then((res) => setUpdates(Object.assign([...(res?.updates ?? [])], { drivers: res?.drivers ?? null, comparison: res?.comparison ?? null })))
       .catch(() => setUpdates([]));
   }, [nodeId, refreshKey]);
   return updates;
@@ -104,9 +155,108 @@ function ClearDrivers({ nodeUuid, count, onCleared }: { nodeUuid: string; count:
   );
 }
 
+const COMPARE_REASONS = ["not_wsus", "blocked_by_policy", "no_connection", "proxy", "registration_failed", "time_limit",
+  "previous_still_running", "install_running", "error"];
+
+/**
+ * What a Microsoft Update search found beyond WSUS: one collapsed block below the list, closed by default -
+ * never mixed into it. With `picking` (who may install): checkboxes - the ticked updates are installed from Microsoft
+ * Update on this node only by the list's "Install selected" (one button for both lists, UpdateActions); disabled
+ * with "needs agent <version> or later" for agents that cannot do it. Not shown
+ * without a comparison search; a failed or empty one is one line.
+ */
+export function NotOfferedByWsus({ comparison, picking }: { comparison: UpdateComparison | null | undefined; picking?: ComparisonPicking }) {
+  const { t } = useI18n();
+  if (!comparison) return null;
+  const date = formatDate(comparison.searched_at);
+  if (comparison.status === "failed") {
+    const reason = COMPARE_REASONS.includes(comparison.reason ?? "") ? comparison.reason! : "error";
+    return (
+      <p className="mt-10 text-sm text-muted-foreground" data-testid="not-offered-by-wsus-failed" title={comparison.error ?? undefined}>
+        {t("nodes.updates.compare.failed", { date, reason: t(`nodes.updates.compare.reason.${reason}`) })}
+      </p>
+    );
+  }
+  if (comparison.updates.length === 0) {
+    return <p className="mt-10 text-sm text-muted-foreground" data-testid="not-offered-by-wsus-none">{t("nodes.updates.compare.none", { date })}</p>;
+  }
+  const supported = comparison.install?.supported === true;
+  const pickable = pickableComparison(comparison).map((u) => u.kb_id);
+  const chosen = (picking?.selected ?? []).filter((kb) => pickable.includes(kb));
+  const needsAgent = !supported && comparison.install ? t("nodes.updates.muInstall.needsAgent") : undefined;
+  return (
+    <details className="group mt-10" data-testid="not-offered-by-wsus">
+      <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 text-sm font-semibold [&::-webkit-details-marker]:hidden">
+        <ChevronRight className="h-4 w-4 text-muted-foreground transition-transform group-open:rotate-90" aria-hidden="true" />
+        {t("nodes.updates.compare.title", { count: comparison.updates.length, date })}
+        {picking && (needsAgent || chosen.length > 0) && (
+          <span className="ml-auto text-xs font-normal text-muted-foreground"
+            data-testid={needsAgent ? "mu-install-needs-agent" : "mu-ticked"}>
+            {needsAgent ?? t("nodes.updates.muInstall.ticked", { count: chosen.length })}
+          </span>
+        )}
+      </summary>
+      <p className="mt-2 text-xs text-muted-foreground">{t("nodes.updates.compare.note")}</p>
+      <Table className="mt-2 table-fixed">
+        <TableHeader>
+          <TableRow>
+            {picking && (
+              <TableHead className={UPDATE_COLS.select}>
+                <Checkbox aria-label={t("nodes.updates.muInstall.selectAll")} disabled={!supported || pickable.length === 0}
+                  title={needsAgent} data-testid="mu-select-all"
+                  checked={chosen.length > 0 && chosen.length === pickable.length}
+                  onCheckedChange={(checked) => picking.onSelectedChange(checked ? pickable : [])} />
+              </TableHead>
+            )}
+            <TableHead className={UPDATE_COLS.kb}>KB{/* i18n-ignore */}</TableHead>
+            <TableHead>{t("nodeDetail.title")}</TableHead>
+            <TableHead className={UPDATE_COLS.type}>{t("nodeDetail.type")}</TableHead>
+            <TableHead className={UPDATE_COLS.date}>{t("nodes.updates.compare.released")}</TableHead>
+            <TableHead className={UPDATE_COLS.status}>{t("nodeDetail.availableUpdateSeverity")}</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {comparison.updates.map((u, i) => (
+            <TableRow key={`${u.update_id ?? u.kb_id}-${i}`} data-testid="mu-row">
+              {picking && (
+                <TableCell>
+                  <Checkbox aria-label={t("nodes.updates.muInstall.select", { name: isKblessKey(u.kb_id) ? u.title : u.kb_id })}
+                    disabled={!supported || !u.update_id} title={needsAgent ?? (!u.update_id ? t("nodes.updates.muInstall.noId") : undefined)}
+                    checked={chosen.includes(u.kb_id)}
+                    onCheckedChange={(checked) => picking.onSelectedChange(checked
+                      ? [...chosen.filter((kb) => kb !== u.kb_id), u.kb_id] : chosen.filter((kb) => kb !== u.kb_id))} />
+                </TableCell>
+              )}
+              <TableCell className="font-mono">
+                {!isKblessKey(u.kb_id) ? u.kb_id
+                  : <span className="text-muted-foreground" title={u.update_id ?? u.kb_id}>-</span>}
+              </TableCell>
+              <TableCell>
+                <span className="block truncate" title={[u.title, u.driver?.model].filter(Boolean).join("\n")}>{u.title}</span>
+              </TableCell>
+              <TableCell>
+                <div className="truncate">
+                  {t(`nodeDetail.installedUpdateType.${availableUpdateType(u)}`)}
+                  {u.driver?.class && <span className="text-muted-foreground"> · {u.driver.class}</span>}
+                </div>
+              </TableCell>
+              <TableCell>{formatLocalDate(u.release_date)}</TableCell>
+              <TableCell>
+                {u.severity
+                  ? <StateText tone={u.severity === "critical" || u.severity === "important" ? "bad" : undefined}>{u.severity}</StateText>
+                  : <span className="text-muted-foreground">-</span>}
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </details>
+  );
+}
+
 /** The Windows node's available (pending) updates from its last update search */
 export function AvailableUpdates({ updates, selected, onSelectedChange, actions, installing, nodeUuid, canEditSetting = false,
-  canClearDrivers = false, onDriversChanged }: {
+  canClearDrivers = false, onDriversChanged, comparisonPicking }: {
   updates: AvailableUpdateList | undefined;
   /** KB IDs selected for "Install selected"; without onSelectedChange there are no checkboxes */
   selected?: string[];
@@ -123,6 +273,8 @@ export function AvailableUpdates({ updates, selected, onSelectedChange, actions,
   canClearDrivers?: boolean;
   /** The driver setting changed or drivers were cleared: reload the list */
   onDriversChanged?: () => void;
+  /** Who may install: updates of the "Not offered by WSUS" block can be ticked and installed from Microsoft Update */
+  comparisonPicking?: ComparisonPicking;
 }) {
   const { t } = useI18n();
   // Superseded updates (a newer one of the same search replaces them) are hidden, as Windows Update and WSUS
@@ -155,7 +307,7 @@ export function AvailableUpdates({ updates, selected, onSelectedChange, actions,
         {nodeUuid && drivers && (
           <div className="mb-2 space-y-0.5">
             <DriverSetting level="node" id={nodeUuid} canEdit={canEditSetting} onChanged={onDriversChanged} compact
-              policyExcludes={drivers.excluded_by_policy} />
+              policyExcludes={drivers.excluded_by_policy} wsusOffersNone={drivers.wsus_offers_none === true} />
             {drivers.this_time && driverRows.length > 0 && (
               <p className="text-xs text-muted-foreground" data-testid="drivers-this-time">{t("nodes.updates.drivers.thisTime")}</p>
             )}
@@ -248,6 +400,8 @@ export function AvailableUpdates({ updates, selected, onSelectedChange, actions,
             {t(showSuperseded ? "nodes.updates.hideSuperseded" : "nodes.updates.showSuperseded", { count: superseded.length })}
           </button>
         )}
+        {/* "Also search Microsoft Update": apart from the list, below it, closed */}
+        <NotOfferedByWsus comparison={updates.comparison} picking={comparisonPicking} />
     </Section>
   );
 }

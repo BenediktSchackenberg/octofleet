@@ -289,6 +289,119 @@ Assert(cuSuperseding.Driver == null && cuSuperseding.SupersededIds.SequenceEqual
 var odd = WindowsUpdateItems.ReadPending(new ThrowingDriver())!;
 Assert(odd.Category == "driver" && odd.Driver is { HardwareId: null, VerDate: null, Model: "Firmware" }, "unreadable driver properties cost only themselves");
 
+// "Install from Microsoft Update": the result says the source; a picked update Microsoft Update no longer
+// offers fails with that reason (the result's hint), not as "not found"
+var fromMu = new PatchInstallResult { Source = "microsoft_update" };
+fromMu.InstalledKBs.Add("KB5133455");
+fromMu.FailBeforeInstall("KB5134635", "no longer offered by Microsoft Update");
+PatchInstallCheck.FillOutcomes(fromMu);
+var muJson = fromMu.ToJson();
+Assert(muJson.Contains("\"source\":\"microsoft_update\""), "the result names the source");
+Assert(!fromMu.Success && fromMu.Outcomes["KB5134635"].Outcome == "failed" && fromMu.Outcomes["KB5133455"].Outcome == "installed", "a picked update that is gone fails; the other one is installed");
+Assert(muJson.Contains("\"hint\":\"no longer offered by Microsoft Update\""), "the failure's hint says Microsoft Update no longer offers it");
+fromMu.FailBeforeInstall("KB5134635", "no longer offered by Microsoft Update");
+Assert(fromMu.FailedKBs.Count(kb => kb == "KB5134635") == 1, "failing twice lists the update once");
+Assert(new PatchInstallResult().ToJson().Contains("\"source\":null"), "a result without a source says none (older behaviour)");
+
+// --- One installation for updates ticked in both lists (CombinedPatchInstall) ---
+var bothLists = JsonDocument.Parse("""
+    {"kb_ids":["KB5100001"],"update_ids":{"KB5100001":"11111111-1111-4111-8111-111111111111"},"reboot_policy":"force",
+     "microsoft_update":{"kb_ids":["KB5200002","KB5200002","UPDATE-6f1c2e4a"],"update_ids":{"KB5200002":"22222222-2222-4222-8222-222222222222",
+       "UPDATE-6f1c2e4a":"6f1c2e4a-1111-4222-8333-944455556666"},"include_drivers":true,"ignore_access_policy":true}}
+    """).RootElement;
+var muPart = CombinedPatchInstall.MicrosoftUpdatePart(bothLists);
+Assert(muPart != null && muPart.Source == "microsoft_update" && muPart.KbIds.SequenceEqual(new[] { "KB5200002", "UPDATE-6f1c2e4a" }),
+    "the payload with both parts: the Microsoft Update part is read, each update once");
+Assert(muPart!.UpdateIds["kb5200002"] == "22222222-2222-4222-8222-222222222222" && muPart.IncludeDrivers && muPart.IgnoreAccessPolicy,
+    "the part's update IDs, driver flag and policy override are read");
+Assert(CombinedPatchInstall.Keys(bothLists).SequenceEqual(new[] { "KB5100001" }), "the WSUS part stays the top-level kb_ids");
+// Old payloads (one source per job) have no Microsoft Update part: installed exactly as before
+foreach (var old in new[]
+{
+    """{"kb_ids":["KB5100001"],"reboot_policy":"no_reboot"}""",
+    """{"source":"microsoft_update","kb_ids":["KB5200002"],"update_ids":{"KB5200002":"22222222-2222-4222-8222-222222222222"}}""",
+    """{"kb_ids":["KB5100001"],"microsoft_update":{"kb_ids":[]}}""",
+    """{"kb_ids":["KB5100001"],"microsoft_update":"KB5200002"}""",
+})
+    Assert(CombinedPatchInstall.MicrosoftUpdatePart(JsonDocument.Parse(old).RootElement) == null, $"no Microsoft Update part: {old}");
+
+PatchInstallResult Pass(string source, bool reboot = false, bool beforeMore = false, string[]? ok = null, string[]? bad = null)
+{
+    var r = new PatchInstallResult { Source = source, RebootRequired = reboot, RebootRequiredBeforeMore = beforeMore };
+    foreach (var kb in ok ?? Array.Empty<string>()) { r.InstalledKBs.Add(kb); r.Details[kb] = new PatchDetail(2, 0, "installer"); }
+    foreach (var kb in bad ?? Array.Empty<string>()) { r.FailedKBs.Add(kb); r.Details[kb] = new PatchDetail(4, unchecked((int)0x80240022), "installer"); }
+    if (bad?.Length > 0) r.ErrorMessage = "Install failed";
+    PatchInstallCheck.FillOutcomes(r);
+    return r;
+}
+var wsusPass = new InstallPass(CombinedPatchInstall.Wsus, new() { "KB5100001" }, new(StringComparer.OrdinalIgnoreCase), false, false);
+async Task<(PatchInstallResult Result, List<string> Order, List<bool> Reboots)> Combined(Func<InstallPass, PatchInstallResult> pass, InstallPass? first = null)
+{
+    var order = new List<string>();
+    var reboots = new List<bool>();
+    var result = await CombinedPatchInstall.RunAsync(first ?? wsusPass, muPart!, p => { order.Add(p.Source); return Task.FromResult(pass(p)); }, reboots.Add);
+    return (result, order, reboots);
+}
+
+// Order of the passes: WSUS first, then Microsoft Update; both installed -> one result, each update with its source
+var c1 = await Combined(p => p.Source == "wsus" ? Pass("wsus", ok: new[] { "KB5100001" }) : Pass("microsoft_update", ok: p.KbIds.ToArray()));
+Assert(c1.Order.SequenceEqual(new[] { "wsus", "microsoft_update" }), "the WSUS pass runs first, then the Microsoft Update pass");
+Assert(c1.Result.Success && c1.Result.InstalledKBs.SequenceEqual(new[] { "KB5100001", "KB5200002", "UPDATE-6f1c2e4a" }), "one result with the updates of both passes");
+var c1Json = JsonDocument.Parse(c1.Result.ToJson()).RootElement.GetProperty("outcomes");
+Assert(c1Json.GetProperty("KB5100001").GetProperty("source").GetString() == "wsus"
+       && c1Json.GetProperty("KB5200002").GetProperty("source").GetString() == "microsoft_update"
+       && c1Json.GetProperty("KB5200002").GetProperty("outcome").GetString() == "installed", "one outcome per update with its source");
+Assert(c1.Reboots.SequenceEqual(new[] { false }), "no restart needed: one reboot decision, no restart");
+
+// One reboot decision: a restart needed in pass 1 only, in pass 2 only, in both -> the policy once
+var c2 = await Combined(p => Pass(p.Source, reboot: p.Source == "wsus", ok: p.KbIds.ToArray()));
+Assert(c2.Reboots.SequenceEqual(new[] { true }) && c2.Result.RebootRequired, "restart needed by the WSUS pass only: one decision, restart");
+var c3 = await Combined(p => Pass(p.Source, reboot: p.Source == "microsoft_update", ok: p.KbIds.ToArray()));
+Assert(c3.Reboots.SequenceEqual(new[] { true }) && c3.Order.Count == 2, "restart needed by the Microsoft Update pass only: one decision, restart");
+var c4 = await Combined(p => Pass(p.Source, reboot: true, ok: p.KbIds.ToArray()));
+Assert(c4.Reboots.SequenceEqual(new[] { true }), "restart needed by both passes: still one decision");
+
+// Pass 1 fails -> pass 2 still runs
+var c5 = await Combined(p => p.Source == "wsus" ? Pass("wsus", bad: new[] { "KB5100001" }) : Pass("microsoft_update", ok: p.KbIds.ToArray()));
+Assert(c5.Order.SequenceEqual(new[] { "wsus", "microsoft_update" }) && c5.Result.InstalledKBs.Contains("KB5200002"), "a failed WSUS pass does not skip the Microsoft Update pass");
+Assert(!c5.Result.Success && c5.Result.FailedKBs.SequenceEqual(new[] { "KB5100001" }) && c5.Result.ErrorMessage == "WSUS: Install failed", "the failure is reported with its source");
+var c6 = await Combined(p => p.Source == "wsus" ? throw new InvalidOperationException("COM error") : Pass("microsoft_update", ok: p.KbIds.ToArray()));
+Assert(c6.Order.Count == 2 && c6.Result.Outcomes["KB5100001"].Outcome == "failed" && c6.Result.Outcomes["KB5200002"].Outcome == "installed"
+       && c6.Reboots.Count == 1, "a WSUS pass that throws fails its updates; the Microsoft Update pass still runs");
+var c7 = await Combined(p => p.Source == "wsus" ? Pass("wsus", ok: new[] { "KB5100001" }) : Pass("microsoft_update", bad: p.KbIds.ToArray()));
+Assert(!c7.Result.Success && c7.Result.InstalledKBs.SequenceEqual(new[] { "KB5100001" }) && c7.Result.ErrorMessage == "Microsoft Update: Install failed",
+    "a failed Microsoft Update pass keeps the WSUS result");
+
+// Windows needs a restart before more can install -> the Microsoft Update pass is postponed, not started
+var c8 = await Combined(p => Pass(p.Source, reboot: true, beforeMore: true, ok: p.KbIds.ToArray()));
+Assert(c8.Order.SequenceEqual(new[] { "wsus" }), "restart required before more can install: the Microsoft Update pass is not started");
+Assert(c8.Result.Outcomes["KB5200002"].Outcome == "postponed" && c8.Result.Outcomes["UPDATE-6f1c2e4a"].Outcome == "postponed"
+       && c8.Result.InstalledKBs.SequenceEqual(new[] { "KB5100001" }), "its updates are reported postponed");
+Assert(!c8.Result.Success && c8.Result.ErrorMessage!.Contains("postponed until after the restart") && c8.Reboots.SequenceEqual(new[] { true }),
+    "the job says so and the reboot policy runs once");
+var c8Json = JsonDocument.Parse(c8.Result.ToJson()).RootElement.GetProperty("outcomes").GetProperty("KB5200002");
+Assert(c8Json.GetProperty("hint").GetString() == CombinedPatchInstall.Postponed && c8Json.GetProperty("source").GetString() == "microsoft_update",
+    "the postponed outcome carries the reason and its source");
+var c9 = await Combined(p => Pass(p.Source, beforeMore: p.Source == "microsoft_update", ok: p.KbIds.ToArray()));
+Assert(c9.Result.Success && c9.Order.Count == 2, "a restart needed before more after the last pass postpones nothing");
+
+// Nothing for WSUS (all left out by the server): only the Microsoft Update pass
+var c10 = await Combined(p => Pass(p.Source, ok: p.KbIds.ToArray()), wsusPass with { KbIds = new() });
+Assert(c10.Order.SequenceEqual(new[] { "microsoft_update" }) && c10.Result.Success && c10.Reboots.Count == 1, "without WSUS updates only the Microsoft Update pass runs");
+
+// An old single-source result has no per-update source (unchanged JSON fields)
+var single = JsonDocument.Parse(Pass("wsus", ok: new[] { "KB5100001" }).ToJson()).RootElement.GetProperty("outcomes").GetProperty("KB5100001");
+Assert(single.GetProperty("source").ValueKind == JsonValueKind.Null && single.GetProperty("hint").ValueKind == JsonValueKind.Null, "a one-source result names no source per update");
+
+// --- What the agent reports it can do (AgentCapabilities): the server gates both installs on these names ---
+Assert(AgentCapabilities.All.Contains("mu_install"), "the agent reports mu_install (Install from Microsoft Update)");
+Assert(AgentCapabilities.All.Contains("combined_install"), "the agent reports combined_install (both lists in one job)");
+Assert(AgentCapabilities.All.All(c => System.Text.RegularExpressions.Regex.IsMatch(c, "^[a-z][a-z0-9_]{0,63}$")),
+    "every name is one the server keeps (lower case, letters, digits, _)");
+Assert(AgentCapabilities.All.Distinct().Count() == AgentCapabilities.All.Count, "each name once");
+var reported = JsonDocument.Parse(JsonSerializer.Serialize(new { agentCapabilities = AgentCapabilities.All })).RootElement;
+Assert(reported.GetProperty("agentCapabilities").GetArrayLength() == AgentCapabilities.All.Count, "serialized as a JSON list");
+
 Console.WriteLine("Patch install result tests passed");
 
 static void Assert(bool condition, string message)

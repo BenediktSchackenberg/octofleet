@@ -30,7 +30,11 @@ test('a failed update search keeps the list and shows the error', async ({ page,
   const panel = page.getByRole('tabpanel').first();
   await expect(panel.getByText('Last search by Octofleet:')).toBeVisible();
   await expect(panel.getByText('Failed', { exact: true })).toBeVisible();
-  await expect(panel.getByText('via WSUS https://wsus.example:8531')).toBeVisible();
+  // the list says what it is - what WSUS approved - and, after a failed search, that it may be incomplete;
+  // the server is in the hover text
+  const source = panel.getByTestId('patch-scan-source');
+  await expect(source).toHaveText('via WSUS (approved updates only) - the list may be incomplete');
+  await expect(source).toHaveAttribute('title', /WSUS server: https:\/\/wsus\.example:8531/);
   await expect(panel.getByText('0x8024401C: WSUS not reachable')).toBeVisible();
   // The update kept from the last successful search is listed on the Updates tab
   await expect(panel.getByText('Available updates (1)')).toBeVisible();

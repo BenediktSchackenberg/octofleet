@@ -334,7 +334,8 @@
         "nothing": "Nada instalado",
         "rebootRequired": "reinicio necesario",
         "noReboot": "no hace falta reiniciar",
-        "nothingNeeded": "No hace falta instalar nada"
+        "nothingNeeded": "No hace falta instalar nada",
+        "postponed": "{list} pospuesta(s) hasta después del reinicio"
       },
       "searchFirstNote": "La lista de actualizaciones tiene más de 6 horas: el agente busca actualizaciones primero y luego instala las que Windows aún ofrece. Las instaladas o reemplazadas entretanto se informan, no como error.",
       "definitionsLeftOut": "No se incluyen {count} actualizaciones de firmas de Defender: Defender las instala solo varias veces al día. Selecciónelas para instalarlas de todos modos.",
@@ -444,11 +445,57 @@
         "thisTime": "Controladores de una búsqueda con \"Incluir controladores esta vez\": seleccione los que quiera instalar. La próxima búsqueda programada los vuelve a omitir.",
         "includeThisTime": "Incluir controladores esta vez",
         "thisTimeHint": "Esta búsqueda lista controladores aunque el ajuste del nodo o una directiva del cliente los excluya",
-        "thisTimeBlocked": "No es posible: el acceso a Windows Update está desactivado por directiva y no hay servidor WSUS"
+        "thisTimeBlocked": "No es posible mientras el acceso a Windows Update esté desactivado por directiva - marque \"Ignorar la directiva de Windows Update\" para esta búsqueda",
+        "thisTimeHintWsus": "Esta búsqueda lista controladores aunque el ajuste del nodo o una directiva del cliente los excluya. Con \"Buscar también en Microsoft Update\" busca controladores también allí - en un nodo WSUS los controladores vienen de allí"
       },
       "supersededBy": "Reemplazada por {title}",
       "showSuperseded": "Mostrar reemplazadas ({count})",
-      "hideSuperseded": "Ocultar reemplazadas ({count})"
+      "hideSuperseded": "Ocultar reemplazadas ({count})",
+      "compare": {
+        "label": "Buscar también en Microsoft Update (sin WSUS)",
+        "hint": "Esta búsqueda pregunta también a Microsoft Update qué ofrecería además de WSUS. La configuración WSUS del nodo no cambia; de lo encontrado solo se instala lo que usted elija.",
+        "title": "No ofrecidas por WSUS ({count}) - de una búsqueda en Microsoft Update del {date}",
+        "note": "Microsoft Update las ofrece; WSUS no las ofrece a este nodo (no aprobadas, o sus productos y clasificaciones no se sincronizan). Apruébelas en WSUS, o marque algunas e instálelas desde Microsoft Update solo en este nodo.",
+        "none": "Microsoft Update no ofrece nada más allá de WSUS (búsqueda del {date})",
+        "failed": "La comparación con Microsoft Update del {date} falló: {reason}",
+        "released": "Publicada",
+        "reason": {
+          "not_wsus": "el nodo no usa WSUS",
+          "blocked_by_policy": "una directiva impide al nodo usar Microsoft Update",
+          "no_connection": "sin conexión con Microsoft Update",
+          "proxy": "el proxy o un firewall rechazó la conexión",
+          "registration_failed": "no se pudo registrar el servicio Microsoft Update",
+          "time_limit": "no terminó dentro del límite de tiempo del trabajo",
+          "previous_still_running": "la búsqueda anterior en Microsoft Update sigue en curso en segundo plano (no terminó dentro de su límite de tiempo); inténtalo más tarde",
+          "install_running": "hay una instalación desde Microsoft Update en curso en este nodo; inténtalo más tarde",
+          "error": "Windows Update notificó un error"
+        },
+        "blockedHint": "El acceso a Windows Update está desactivado por directiva: marque \"Ignorar la directiva de Windows Update\" para buscar en Microsoft Update esta vez"
+      },
+      "anyway": {
+        "label": "Ignorar la directiva de Windows Update (solo esta búsqueda)",
+        "hint": "La directiva \"Desactivar el acceso a todas las características de Windows Update\" está establecida en este nodo. Bloquea aquí las funciones de actualización propias de Windows: Windows Update en Configuración y las búsquedas en Windows Update o Microsoft Update (un cliente WSUS sigue recibiendo de WSUS sus actualizaciones aprobadas). Windows sigue permitiendo una búsqueda mediante la API de Windows Update; por eso, marcada, esta búsqueda ignora la directiva. No se cambia nada en el nodo: la directiva sigue establecida y las búsquedas programadas la siguen respetando."
+      },
+      "muInstall": {
+        "buttonHint": "Instala las actualizaciones marcadas directamente desde Microsoft Update, solo en este nodo. El nodo sigue siendo cliente de WSUS.",
+        "needsAgent": "requiere un agente más reciente",
+        "select": "Seleccionar {name}",
+        "selectAll": "Seleccionar todas las actualizaciones no ofrecidas por WSUS",
+        "noId": "Busque de nuevo: esta entrada no tiene ID de actualización",
+        "dialogLine": "No aprobadas en WSUS: se instalan directamente desde Microsoft Update, solo en este nodo.",
+        "dialogLineAnyway": "No aprobadas en WSUS: se instalan directamente desde Microsoft Update, solo en este nodo, a pesar de la directiva de Windows Update (como la búsqueda de la que proceden).",
+        "dialogHint": "El agente busca en Microsoft Update como para la comparación e instala exactamente las actualizaciones marcadas, por su ID de actualización. La configuración WSUS del nodo no cambia: sigue siendo cliente de WSUS y WSUS no se entera de la instalación.",
+        "dialogHintAnyway": "La búsqueda de la que proceden ignoró la directiva de Windows Update, así que esta instalación también ignora \"Desactivar el acceso a todas las características de Windows Update\" - solo esta vez.",
+        "historyNote": "desde Microsoft Update (no aprobada en WSUS)",
+        "confirmText": "El agente instala {count} actualizaciones desde Microsoft Update: {updates}. Después vuelve a buscar actualizaciones.",
+        "confirmTextOne": "El agente instala 1 actualización desde Microsoft Update: {updates}. Después vuelve a buscar actualizaciones.",
+        "needsAgentBoth": "Ambas listas en una instalación: requiere un agente más reciente",
+        "needsAgentBothHint": "El agente de este nodo instala cada lista por separado; con un agente más reciente, las actualizaciones marcadas en ambas listas van en una sola tarea. Desmarca una lista o instálalas una tras otra.",
+        "ticked": "{count} marcadas - \"Instalar seleccionadas\" las instala",
+        "confirmTextBoth": "El agente instala {count} actualizaciones en una sola instalación: primero desde WSUS, luego desde Microsoft Update. Después vuelve a buscar actualizaciones.",
+        "groupWsus": "Desde WSUS ({count})",
+        "groupMu": "Desde Microsoft Update - no aprobadas en WSUS ({count})"
+      }
     },
     "vulnerabilities": {
       "tab": "Vulnerabilidades ({count})",
@@ -535,7 +582,18 @@
       "fixNotOfferedLine": "Todavía no se ofrece a ningún nodo una versión que corrija estas CVEs.",
       "updateWithoutFixLine": "A {count} nodos más se les ofrece una actualización que aún no las corrige.",
       "installHint": "Instálela en la pestaña Actualizaciones del nodo o en",
-      "fleetUpdatesLink": "Parches → Actualizaciones de la flota"
+      "fleetUpdatesLink": "Parches → Actualizaciones de la flota",
+      "microsoftData": {
+        "loaded": "Datos de Microsoft: {month}",
+        "notLoaded": "Datos de Microsoft: {month} - {current} aún no cargado",
+        "noneLoaded": "Datos de Microsoft: aún no cargados",
+        "checked": "{what}, comprobado {time}",
+        "unchecked": "{what}, aún no comprobado",
+        "off": "{what} - no comprobado: la descarga está desactivada en este servidor (MSRC_SYNC=off)",
+        "failed": "No se pudieron comprobar los datos de Microsoft: {error}",
+        "failedHint": "Los CVE mostrados usan los datos de {month} guardados antes.",
+        "hint": "Los CVE de Windows provienen de la Security Update Guide de Microsoft. El servidor la comprueba cada pocas horas (cada hora tras el Patch Tuesday hasta que el mes esté cargado) y antes de cada análisis de un nodo Windows."
+      }
     },
     "removal": {
       "button": "Eliminar nodo…",
@@ -1658,7 +1716,12 @@
     "eventsSecurity": "{count} de seguridad",
     "eventsTotal": "{count} en total",
     "eventLogColumn": "Registro",
-    "eventsShown": "Los {shown} eventos más recientes de {total}"
+    "eventsShown": "Los {shown} eventos más recientes de {total}",
+    "msrcHotfix": {
+      "title": "Actualización de seguridad {month} - {product}",
+      "hint": "De la Security Update Guide de Microsoft: publicada el {date}, corrige {count} CVE",
+      "cves": "{count} CVE"
+    }
   },
   "navGroups": {
     "fleet": "Flota",
@@ -2636,7 +2699,22 @@
     },
     "sourcePackageManager": "mediante {manager}",
     "definitions": "+ {count} firmas de Defender",
-    "definitionsOne": "+ 1 firma de Defender"
+    "definitionsOne": "+ 1 firma de Defender",
+    "sourceWsusApproved": "mediante WSUS (solo actualizaciones aprobadas)",
+    "sourceWsusServer": "Servidor WSUS: {server}. La lista muestra lo que WSUS aprobó para este nodo.",
+    "mayBeIncomplete": "la lista puede estar incompleta",
+    "microsoft": {
+      "upToDate": "Microsoft: al día ({month})",
+      "behindOne": "Microsoft: {month} (1 mes de retraso)",
+      "behindMany": "Microsoft: {month} ({count} meses de retraso)",
+      "behindOlder": "Microsoft: {month} (con retraso desde antes de {oldest})",
+      "newerBuild": "Microsoft: {month} (hay una compilación más reciente)",
+      "hint": "Lo último de Microsoft para {product}: {kb} ({month}, compilación {build}) - este nodo: compilación {nodeBuild}. De la Security Update Guide de Microsoft.",
+      "notLoaded": "Microsoft: datos de {month} - {current} aún no cargado",
+      "notLoadedHint": "Las actualizaciones de Microsoft de {current} aún no están en los datos del servidor (tras el Patch Tuesday comprueba cada hora). Frente a los datos de {month} este nodo está al día."
+    },
+    "policyOverridden": "buscado a pesar de la directiva de Windows Update",
+    "policyOverriddenHint": "Esta búsqueda ignoró la directiva de Windows Update \"Desactivar el acceso a todas las características de Windows Update\" (solo esta búsqueda); la directiva sigue establecida"
   },
   "tasksPage": {
     "title": "Tareas",
@@ -4345,7 +4423,8 @@
       "failed": "Falló",
       "already_installed": "Ya instalada",
       "replaced": "Reemplazada por una actualización más reciente",
-      "not_offered": "Windows Update ya no la ofrece"
+      "not_offered": "Windows Update ya no la ofrece",
+      "postponed": "Pospuesta hasta después del reinicio"
     }
   },
   "updateClient": {
@@ -6444,7 +6523,9 @@
     "exclude": "Excluir actualizaciones de controladores",
     "groupSection": "Actualizaciones",
     "groupHint": "Excluidas: las búsquedas programadas no listan controladores y ninguna instalación de grupo, anillo o flota instala uno en estos nodos. Una búsqueda manual con \"Incluir controladores esta vez\" en un nodo sí puede.",
-    "policyExcludes": "una directiva del cliente en este nodo las excluye"
+    "policyExcludes": "una directiva del cliente en este nodo las excluye",
+    "wsusOffersNone": "WSUS no ofrece ninguna; los controladores vienen de Microsoft Update",
+    "wsusOffersNoneHint": "WSUS solo ofrece los controladores que sincronizó y aprobó - rara vez alguno. Búsquelos en Microsoft Update: \"Buscar también en Microsoft Update\" con \"Incluir controladores esta vez\"; aparecen en \"No ofrecidas por WSUS\" con el tipo Controlador."
   },
   "rolePermissions": {
     "nodes": {
