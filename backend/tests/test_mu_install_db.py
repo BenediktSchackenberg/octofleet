@@ -256,6 +256,14 @@ class InstallFromMicrosoftUpdateDb(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rows[MONTHLY["kb_id"]], ("1998-12 Security Update (KB9911035) (26100.1)", "security"))  # history, type from the comparison
         self.assertEqual(rows[EXCHANGE["kb_id"]], (EXCHANGE["title"], "security"))           # comparison
         self.assertEqual(rows[DRIVER["kb_id"]], (DRIVER["title"], "driver"))
+        # the catalog is fleet-wide: another node's language or edition there does not rename this node's update
+        async with self.pool.acquire() as conn:
+            await conn.execute("UPDATE patch_catalog SET title = 'Update für Windows (KB9911011) - Client' WHERE kb_id = $1", NOV["kb_id"])
+            on_list = await conn.fetchval("SELECT count(*) FROM node_available_updates WHERE node_id = $1 AND kb_id = $2",
+                                          uuid.UUID(self.wsus), NOV["kb_id"])
+        self.assertEqual(on_list, 1)
+        rows = {o["kb_id"]: (o["title"], o["category"]) for o in (await patches.get_install_outcomes(self.wsus))["outcomes"]}
+        self.assertEqual(rows[NOV["kb_id"]], (NOV["title"], "security"))                     # the node's own list
         # another node's history does not name this node's installation
         async with self.pool.acquire() as conn:
             await job_results.apply_patch_install(conn, {"kb_ids": [EXCHANGE["kb_id"]]}, self.other, True,
