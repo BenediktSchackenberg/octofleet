@@ -92,17 +92,28 @@ public static class MicrosoftUpdateInstall
         return selection;
     }
 
-    /// <summary>The search for the installation: Microsoft Update with the plan's criteria (the comparison's).
-    /// Returns the searcher and its updates; the caller keeps the service registered until the installation is
-    /// done (<see cref="MicrosoftUpdateComparison.Unregister"/>).</summary>
-    public static (object Searcher, List<object> Updates, int ResultCode) Search(object session, UpdateSearchPlan plan, Action<string>? log = null)
+    /// <summary>How long the search before an installation may take (the installation itself is never stopped)</summary>
+    public static readonly TimeSpan SearchLimit = MicrosoftUpdateComparison.MaximumBudget;
+
+    /// <summary>The search for the installation: Microsoft Update with the plan's criteria (the comparison's),
+    /// asynchronously - <paramref name="control"/>'s time limit (or the agent's stop) cancels it
+    /// (<see cref="MicrosoftUpdateSearchJob"/>); it returns when the search has ended. Returns the searcher, its
+    /// updates and result code, or <c>Cancelled</c> (the text for the job) when it was cancelled. The caller
+    /// keeps the service registered until the installation is done
+    /// (<see cref="MicrosoftUpdateComparison.Unregister"/>).</summary>
+    public static (object Searcher, List<object> Updates, int ResultCode, string? Cancelled) Search(object session, UpdateSearchPlan plan,
+        Action<string>? log = null, SearchControl? control = null)
     {
+        control ??= SearchControl.None;
         dynamic searcher = MicrosoftUpdateComparison.Searcher(session);
         var criteria = MicrosoftUpdateComparison.Criteria(plan);
         log?.Invoke($"Search against Microsoft Update for the installation ({criteria})");
-        dynamic result = searcher.Search(criteria);
+        var run = MicrosoftUpdateSearchJob.Run((object)searcher, criteria, control, log);
         var updates = new List<object>();
+        if (run.Result == null)
+            return ((object)searcher, updates, MicrosoftUpdateSearchJob.OrcAborted, run.CancelledText(control.Limit));
+        dynamic result = run.Result;
         foreach (object update in result.Updates) updates.Add(update);
-        return ((object)searcher, updates, (int)result.ResultCode);
+        return ((object)searcher, updates, (int)result.ResultCode, null);
     }
 }

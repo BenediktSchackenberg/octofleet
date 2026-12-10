@@ -98,11 +98,17 @@ public static class PatchInstaller
                         return;
                     }
                     logger.LogInformation("PatchInstaller: Searching Microsoft Update ({Criteria}); the node stays a WSUS client", MicrosoftUpdateComparison.Criteria(plan));
-                    var (muSearcher, found, code) = MicrosoftUpdateInstall.Search((object)session, plan);
+                    // cancelled at its time limit or when the agent stops (RequestAbort); it returns once the
+                    // search has ended, so the service is removed below only then
+                    using var searchLimit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    searchLimit.CancelAfter(MicrosoftUpdateInstall.SearchLimit);
+                    var (muSearcher, found, code, cancelled) = MicrosoftUpdateInstall.Search((object)session, plan,
+                        m => logger.LogInformation("PatchInstaller: {Message}", m),
+                        new SearchControl(searchLimit.Token, MicrosoftUpdateInstall.SearchLimit, SearchControl.DefaultGrace, SearchControl.DefaultPoll));
                     searcher = muSearcher;
                     if (code != 2 && code != 3)
                     {
-                        result.ErrorMessage = $"The Microsoft Update search ended with result code {code}";
+                        result.ErrorMessage = cancelled ?? $"The Microsoft Update search ended with result code {code}";
                         foreach (var kb in kbIds) result.FailBeforeInstall(kb, result.ErrorMessage);
                         PatchInstallCheck.FillOutcomes(result);
                         return;

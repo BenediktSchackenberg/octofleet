@@ -4,13 +4,14 @@ namespace OctofleetAgent.Service;
 
 /// <summary>
 /// One Microsoft Update search (or installation from Microsoft Update) at a time in this process.
-/// A comparison that runs past its time limit is reported as failed (time_limit), but its COM call cannot be
-/// cancelled: it keeps running in the background, and when it returns it removes a Microsoft Update service it
-/// registered (<see cref="MicrosoftUpdateComparison.Unregister"/>). Until then no other comparison and no
-/// installation from Microsoft Update starts - otherwise the second one would find the service registered,
-/// use it, and lose it when the first one's cleanup removes it (and two Microsoft Update searches would run).
-/// The guard is released when the search returns, also when it throws. The normal (WSUS) search does not take
-/// it: it never registers or removes a service.
+/// A comparison that reaches its time limit is cancelled (ISearchJob.RequestAbort, <see cref="MicrosoftUpdateSearchJob"/>)
+/// and removes a Microsoft Update service it registered once it has stopped
+/// (<see cref="MicrosoftUpdateComparison.Unregister"/>); the guard is then free. Only a cancelled search that does
+/// not stop within the grace period keeps running in the background and keeps the guard until it ends. Until
+/// then no other comparison and no installation from Microsoft Update starts - otherwise the second one would
+/// find the service registered, use it, and lose it when the first one's cleanup removes it (and two Microsoft
+/// Update searches would run). The guard is released when the search returns, also when it throws. The normal
+/// (WSUS) search does not take it: it never registers or removes a service.
 /// </summary>
 public static class MicrosoftUpdateGuard
 {

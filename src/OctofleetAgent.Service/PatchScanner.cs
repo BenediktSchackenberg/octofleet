@@ -108,7 +108,7 @@ public class PatchScanner : BackgroundService
         else
         {
             var plan = normal.Plan;
-            result = await MicrosoftUpdateComparison.RunWithTimeLimitAsync(() =>
+            result = await MicrosoftUpdateComparison.RunWithTimeLimitAsync(control =>
             {
                 object? session = null, manager = null;
                 try
@@ -118,7 +118,7 @@ public class PatchScanner : BackgroundService
                     if (session == null) return ComparisonOutcome.Failed("error", "Windows Update Session COM not available");
                     var managerType = Type.GetTypeFromProgID("Microsoft.Update.ServiceManager");
                     manager = managerType == null ? null : Activator.CreateInstance(managerType);
-                    return MicrosoftUpdateComparison.Search(session, manager, plan, message => _logger.LogDebug("{Message}", message));
+                    return MicrosoftUpdateComparison.Search(session, manager, plan, message => _logger.LogDebug("{Message}", message), control);
                 }
                 finally
                 {

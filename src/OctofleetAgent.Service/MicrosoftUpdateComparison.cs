@@ -41,9 +41,12 @@ public sealed class ComparisonOutcome
 ///   from: WSUS rarely offers any.
 /// - It is bounded by the job's time limit (<see cref="Budget"/>); when it fails or runs out of time, the
 ///   normal search's result still counts and the comparison says why.
-/// - One at a time (<see cref="MicrosoftUpdateGuard"/>): a search past its time limit keeps running in the
-///   background until its COM call returns, and only that search removes a service it registered. Until it
-///   has returned, a new comparison is not started (previous_still_running); the normal search still runs.
+/// - The time limit cancels the search: it runs asynchronously (BeginSearch, <see cref="MicrosoftUpdateSearchJob"/>)
+///   and at the limit ISearchJob.RequestAbort stops it; then a service registered for it is removed.
+/// - One at a time (<see cref="MicrosoftUpdateGuard"/>): the guard is released when the search has really ended
+///   (completed or cancelled). Only a search whose cancellation does not complete within the grace period keeps
+///   it, running in the background until it ends - only that search removes a service it registered. Until
+///   then a new comparison is not started (previous_still_running); the normal search still runs.
 /// - No registration is left behind: a marker is written before the service is registered and deleted when it
 ///   is removed again (<see cref="MicrosoftUpdateMarker"/>); a marker left by a stopped agent is cleaned up at
 ///   the next start and before the next search (<see cref="CleanUpLeftover"/>).
@@ -109,13 +112,19 @@ public static class MicrosoftUpdateComparison
     }
 
     /// <summary>
-    /// Runs <paramref name="search"/> on its own thread within <paramref name="budget"/>. A search that does
-    /// not finish in time is reported as failed (time_limit); the COM call itself cannot be cancelled and ends
-    /// in the background - it keeps <see cref="MicrosoftUpdateGuard"/> until it returns (or throws), so no other
-    /// comparison starts meanwhile (previous_still_running). With no budget left the search is not started.
+    /// Runs <paramref name="search"/> on its own thread within <paramref name="budget"/>. The search gets a
+    /// <see cref="SearchControl"/> whose token fires at the budget (or when the agent stops): it cancels the
+    /// Windows Update search (RequestAbort) and returns time_limit ("cancelled after N s"), and the guard is free
+    /// again. A search that has not returned within the budget plus the grace period (its cancellation did not
+    /// complete, or a COM call before the search hangs) is reported as failed (time_limit, "did not stop within
+    /// the grace period") and ends in the background - it keeps <see cref="MicrosoftUpdateGuard"/> until it
+    /// returns (or throws), so no other comparison starts meanwhile (previous_still_running). With no budget left
+    /// the search is not started.
     /// </summary>
-    public static async Task<ComparisonOutcome> RunWithTimeLimitAsync(Func<ComparisonOutcome> search, TimeSpan budget, CancellationToken ct)
+    public static async Task<ComparisonOutcome> RunWithTimeLimitAsync(Func<SearchControl, ComparisonOutcome> search, TimeSpan budget, CancellationToken ct,
+        TimeSpan? grace = null, TimeSpan? poll = null)
     {
+        var graceTime = grace ?? SearchControl.DefaultGrace;
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
         ComparisonOutcome outcome;
         if (budget <= TimeSpan.Zero)
@@ -128,18 +137,23 @@ public static class MicrosoftUpdateComparison
         }
         else
         {
+            // the token cancels the search at the budget, or when the agent stops
+            var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limit.CancelAfter(budget);
+            var control = new SearchControl(limit.Token, budget, graceTime, poll ?? SearchControl.DefaultPoll);
             // the guard is released when the search returns - also long after its time limit, also when it throws
             var task = Task.Run(() =>
             {
-                try { return search(); }
-                finally { MicrosoftUpdateGuard.Exit(lease); }
+                try { return search(control); }
+                finally { MicrosoftUpdateGuard.Exit(lease); limit.Dispose(); }
             }, CancellationToken.None);
-            if (await Task.WhenAny(task, Task.Delay(budget, ct)) != task)
+            if (await Task.WhenAny(task, Task.Delay(budget + graceTime, ct)) != task)
             {
                 MicrosoftUpdateGuard.MarkBackground(lease);
                 _ = task.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
                 ct.ThrowIfCancellationRequested();
-                outcome = ComparisonOutcome.Failed("time_limit", $"The Microsoft Update search did not finish within {Math.Round(budget.TotalSeconds)} s (the job's time limit)");
+                outcome = ComparisonOutcome.Failed("time_limit", $"The Microsoft Update search did not finish within {Math.Round(budget.TotalSeconds)} s (the job's time limit) "
+                    + $"and did not stop within the grace period ({Math.Round(graceTime.TotalSeconds)} s) after it was cancelled; it ends in the background");
             }
             else
             {
@@ -152,14 +166,18 @@ public static class MicrosoftUpdateComparison
     }
 
     /// <summary>
-    /// The search itself (synchronous, on a COM thread): registers the Microsoft Update service when it is
-    /// missing, searches with ssOthers + its service ID and the plan's criteria, reads each update as the normal
-    /// search does, and removes a service it registered. Never throws: a failure is the outcome.
+    /// The search itself (on a COM thread, returns when the search has ended): registers the Microsoft Update
+    /// service when it is missing, searches with ssOthers + its service ID and the plan's criteria
+    /// (asynchronously: <paramref name="control"/>'s time limit cancels it), reads each update as the normal
+    /// search does, and removes a service it registered - after a cancelled search too, once it has stopped.
+    /// Never throws: a failure is the outcome.
     /// </summary>
     /// <param name="session">Microsoft.Update.Session</param>
     /// <param name="serviceManager">Microsoft.Update.ServiceManager (null: cannot register)</param>
-    public static ComparisonOutcome Search(object session, object? serviceManager, UpdateSearchPlan plan, Action<string>? log = null)
+    /// <param name="control">The time limit (null: none)</param>
+    public static ComparisonOutcome Search(object session, object? serviceManager, UpdateSearchPlan plan, Action<string>? log = null, SearchControl? control = null)
     {
+        control ??= SearchControl.None;
         var outcome = new ComparisonOutcome();
         bool registeredHere = false;
         try
@@ -172,7 +190,15 @@ public static class MicrosoftUpdateComparison
             dynamic searcher = Searcher(session);
             var criteria = Criteria(plan);
             log?.Invoke($"Comparison search against Microsoft Update ({criteria})");
-            dynamic result = searcher.Search(criteria);
+            var run = MicrosoftUpdateSearchJob.Run((object)searcher, criteria, control, log);
+            if (run.Result == null)
+            {
+                outcome.Reason = "time_limit";
+                outcome.Error = run.CancelledText(control.Limit);
+                log?.Invoke(outcome.Error);
+                return outcome;
+            }
+            dynamic result = run.Result;
 
             outcome.ResultCode = (int)result.ResultCode;
             outcome.Status = outcome.ResultCode switch { 2 => "succeeded", 3 => "partial", _ => "failed" };
