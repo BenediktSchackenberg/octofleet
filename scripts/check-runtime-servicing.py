@@ -2,8 +2,8 @@
 """Weekly servicing check of the runtimes Octofleet ships but does not update by itself.
 
 Checks, against the vendors' own data:
-  (a) .NET: a .NET security release that came out after the latest Windows agent release was built.
-      The agent is self-contained, so it carries the runtime of the SDK that built it.
+  (a) .NET: a .NET security release newer than the latest Windows agent's bundled runtime,
+      or a published agent still targeting the previous .NET major.
   (b) PowerShell SDK: a newer patch of the tray app's Microsoft.PowerShell.SDK that has been on NuGet
       for more than 14 days (Dependabot proposes it; this only reports a stuck update).
   (c) Support ends: each runtime of docs/SUPPORTED-RUNTIMES.md whose support end is within 90 days or past.

@@ -1,5 +1,5 @@
 # Weekly check of the runtimes Octofleet ships but does not update by itself (docs/SUPPORTED-RUNTIMES.md):
-# .NET security releases after the last Windows agent release, a stuck PowerShell SDK patch,
+# .NET security releases missing from the last Windows agent, a stuck PowerShell SDK patch,
 # support ends within 90 days, and base image digest pins that fall behind.
 # One issue per finding; an open issue with the same title is updated. Nothing happens when all is current.
 # The same check runs locally: python3 scripts/check-runtime-servicing.py

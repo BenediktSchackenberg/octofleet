@@ -16,7 +16,10 @@ screen helper as CI without installing or starting either program.
    builds it. Check that the newest .NET 10 runtime is installed with its SDK:
 
    ```powershell
-   $dotnetRuntime = (Invoke-RestMethod 'https://builds.dotnet.microsoft.com/dotnet/release-metadata/10.0/releases.json').'latest-runtime'
+   $dotnetRelease = Invoke-RestMethod 'https://builds.dotnet.microsoft.com/dotnet/release-metadata/10.0/releases.json'
+   $dotnetRuntime = $dotnetRelease.'latest-runtime'
+   $dotnetSdk = $dotnetRelease.'latest-sdk'
+   if ((dotnet --version).Trim() -ne $dotnetSdk) { throw "Use .NET SDK $dotnetSdk for this build" }
    if (-not (dotnet --list-runtimes | Select-String -SimpleMatch "Microsoft.NETCore.App $dotnetRuntime ")) { throw "Install the .NET SDK with runtime $dotnetRuntime first" }
    ```
 
