@@ -1,0 +1,6 @@
+{
+ "version": "0.10.0",
+ "builtAt": "2026-12-10T14:00:53Z",
+ "targetFramework": "net10.0-windows",
+ "runtime": "Microsoft.NETCore.App 10.0.16"
+}

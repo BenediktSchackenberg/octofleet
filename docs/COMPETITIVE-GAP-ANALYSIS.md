@@ -395,7 +395,7 @@ Q4 2026 ──── Sprint 9-12 ───────────────�
 - **Alerting:** Rules, notifications, fleet incidents
 - **Service Orchestration:** Classes, assignments, reconciliation, desired-state versioning
 - **MSSQL Lifecycle:** CU catalog, group assignments, update tracking
-- **Agent:** Windows (.NET 8) + Linux (bash), auto-update, Ed25519 crypto
+- **Agent:** Windows (.NET 10) + Linux (bash), auto-update, Ed25519 crypto
 - **UI:** Next.js 16, dark mode, i18n (DE/EN), Command Palette, keyboard shortcuts, notification center
 
 ---

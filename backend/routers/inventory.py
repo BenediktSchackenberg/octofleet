@@ -447,11 +447,13 @@ async def submit_software(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_d
         # vulnerability cache.
         before = await vulnerability_cache.software_state(conn, uuid)
         await conn.execute("DELETE FROM software_current WHERE node_id = $1", uuid)
-        for prog in programs:
-            await conn.execute("""
-                INSERT INTO software_current (node_id, name, version, publisher, source_package, source_version, install_date, install_path, architecture, updated_at)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())
-            """, uuid, prog.get("name", "Unknown")[:500], prog.get("version", "")[:100] if prog.get("version") else None, prog.get("publisher", "")[:255] if prog.get("publisher") else None, (prog.get("sourcePackage") or None), (prog.get("sourceVersion") or None), install_date_from(prog.get("installDate")), prog.get("installLocation"), software_architecture(prog))
+        # One executemany (one pipelined round of messages) instead of one awaited statement per
+        # program: a push carries hundreds of them, and each round trip cost the event loop and the DB
+        await conn.executemany("""
+            INSERT INTO software_current (node_id, name, version, publisher, source_package, source_version, install_date, install_path, architecture, updated_at)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())
+        """, [(uuid, prog.get("name", "Unknown")[:500], prog.get("version", "")[:100] if prog.get("version") else None, prog.get("publisher", "")[:255] if prog.get("publisher") else None, (prog.get("sourcePackage") or None), (prog.get("sourceVersion") or None), install_date_from(prog.get("installDate")), prog.get("installLocation"), software_architecture(prog))
+              for prog in programs])
         await vulnerability_cache.mark_software_change(conn, uuid, before, await vulnerability_cache.software_state(conn, uuid))
     return {"status": "ok", "node_id": str(uuid), "type": "software", "count": len(programs)}
 
@@ -547,24 +549,37 @@ LINUX_SECURITY_KEYS = ("ssh", "sudoUsers", "loginUsers", "mandatoryAccessControl
 HISTORY_KB_INDEX = "idx_update_history_kb"
 
 
+# The agents' routes find their node by any name it is known by: UPPER(hostname) = UPPER($1) OR
+# UPPER(node_id) = UPPER($1) OR id::text = $1 (job, remediation and long-poll routes, live data). Without an
+# index per branch PostgreSQL scans all nodes for every agent request - at 10,000 nodes 6-10 ms per long-poll
+# under load (tests/perf/README.md). With these three the OR becomes a BitmapOr of index scans.
+NODE_LOOKUP_INDEXES = (
+    ("idx_nodes_upper_hostname", "nodes (UPPER(hostname))"),
+    ("idx_nodes_upper_node_id", "nodes (UPPER(node_id))"),
+    ("idx_nodes_id_text", "nodes ((id::text))"),
+)
+
+
 async def ensure_indexes(pool: asyncpg.Pool) -> None:
-    """The Updates tab's title lookup by KB over all nodes' history, built in the background after
-    startup without blocking the agents' writes (CONCURRENTLY; an index left invalid by an
-    interrupted build is dropped and built again). Until then the lookup works, only slower."""
-    try:
-        async with pool.acquire() as conn:
-            await conn.execute("SET max_parallel_maintenance_workers = 0")
-            valid = await conn.fetchval(
-                "SELECT i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname = $1",
-                HISTORY_KB_INDEX)
-            if valid:
-                return
-            if valid is False:
-                await conn.execute(f"DROP INDEX CONCURRENTLY IF EXISTS {HISTORY_KB_INDEX}")
-            await conn.execute(f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {HISTORY_KB_INDEX} "
-                               "ON update_history (kb_id) WHERE kb_id IS NOT NULL")
-    except Exception as exc:  # pragma: no cover - the lookup works without it, only slower
-        logging.getLogger(__name__).error("inventory: creating %s failed: %s", HISTORY_KB_INDEX, exc)
+    """Indexes built in the background after startup without blocking the agents' writes (CONCURRENTLY;
+    an index left invalid by an interrupted build is dropped and built again). Until then the lookups work,
+    only slower: the Updates tab's title lookup by KB over all nodes' history, and the node lookups of the
+    agents' routes (NODE_LOOKUP_INDEXES)."""
+    indexes = ((HISTORY_KB_INDEX, "update_history (kb_id) WHERE kb_id IS NOT NULL"), *NODE_LOOKUP_INDEXES)
+    for name, target in indexes:
+        try:
+            async with pool.acquire() as conn:
+                await conn.execute("SET max_parallel_maintenance_workers = 0")
+                valid = await conn.fetchval(
+                    "SELECT i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname = $1",
+                    name)
+                if valid:
+                    continue
+                if valid is False:
+                    await conn.execute(f"DROP INDEX CONCURRENTLY IF EXISTS {name}")
+                await conn.execute(f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {name} ON {target}")
+        except Exception as exc:  # pragma: no cover - the lookups work without them, only slower
+            logging.getLogger(__name__).error("inventory: creating %s failed: %s", name, exc)
 
 
 async def ensure_schema(pool: asyncpg.Pool) -> None:

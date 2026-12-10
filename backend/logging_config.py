@@ -60,6 +60,7 @@ MODULES = {
     "retention": "Retention",
     "event_counts": "Security", "security_hardening": "Security", "routers.security": "Security",
     "routers.agent_releases": "SelfUpdate",
+    "agent_mirror": "SelfUpdate",
     "linux_rules": "Updates", "linux_updates": "Updates", "node_reboot": "Updates", "routers.patches": "Updates",
     "routers.patch_explorer": "Updates", "routers.linux_rules": "Updates", "routers.node_reboot": "Updates",
     "msrc": "Vulnerabilities", "vulnerability": "Vulnerabilities", "vulnerability_cache": "Vulnerabilities",

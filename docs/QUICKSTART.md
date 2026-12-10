@@ -31,7 +31,7 @@ Open http://localhost:3000 and log in as `admin` with `ADMIN_PASSWORD`, or with 
 - Ubuntu 22.04+ (or similar Linux)
 - PostgreSQL 16 with TimescaleDB
 - Python 3.12+
-- Node.js 20+
+- Node.js 24 (LTS)
 - Octofleet Gateway
 
 ### Step 1: Database
