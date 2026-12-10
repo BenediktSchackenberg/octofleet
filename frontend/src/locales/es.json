@@ -6900,7 +6900,8 @@
     "msrcHours": "{count} h",
     "msrcHint": "Con qué frecuencia se lee la lista de documentos mensuales de Microsoft y cuándo se vuelve a descargar un documento revisado de los dos últimos meses. Microsoft añade las actualizaciones de seguridad fuera de banda al documento del mes como revisión: con 1 h aparecen en aproximadamente una hora.",
     "msrcSaved": "Guardado - se aplica de inmediato",
-    "msrcError": "No se pudo guardar la configuración"
+    "msrcError": "No se pudo guardar la configuración",
+    "msrcSave": "Guardar el intervalo de comprobación"
   },
   "vulnReview": {
     "noPermission": "Necesita el permiso de configuración para ver la lista de revisión.",

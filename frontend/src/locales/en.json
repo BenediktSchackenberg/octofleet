@@ -6900,7 +6900,8 @@
     "msrcHours": "{count} h",
     "msrcHint": "How often the list of Microsoft's monthly documents is read, and how soon a revised document of the last two months is downloaded again. Microsoft adds out-of-band security updates to the month's document as a revision: with 1 h they show within about an hour.",
     "msrcSaved": "Saved - applies at once",
-    "msrcError": "Could not save the setting"
+    "msrcError": "Could not save the setting",
+    "msrcSave": "Save the check interval"
   },
   "vulnReview": {
     "noPermission": "You need the settings permission to see the review list.",
