@@ -605,8 +605,9 @@
         "unchecked": "{what}, not checked yet",
         "off": "{what} - not checked: downloading is turned off on this server (MSRC_SYNC=off)",
         "failed": "Microsoft data could not be checked: {error}",
+        "limited": "Microsoft's Security Update Guide is limiting requests - next try at {time}",
         "failedHint": "The CVEs shown use the {month} data stored before.",
-        "hint": "Windows' own CVEs come from Microsoft's Security Update Guide. The server checks it every few hours (every hour after Patch Tuesday until the month is loaded) and before each scan of a Windows node."
+        "hint": "Windows' own CVEs come from Microsoft's Security Update Guide. The server checks it at the interval set under Vulnerabilities -> Scans (default every hour; every hour after Patch Tuesday until the month is loaded) and before each scan of a Windows node."
       },
       "tabNotScanned": "Vulnerabilities (not scanned)",
       "tabCountNotScanned": "Vulnerabilities ({count} · not scanned)",

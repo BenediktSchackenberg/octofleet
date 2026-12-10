@@ -605,8 +605,9 @@
         "unchecked": "{what}, aún no comprobado",
         "off": "{what} - no comprobado: la descarga está desactivada en este servidor (MSRC_SYNC=off)",
         "failed": "No se pudieron comprobar los datos de Microsoft: {error}",
+        "limited": "La Security Update Guide de Microsoft limita las solicitudes - próximo intento a las {time}",
         "failedHint": "Los CVE mostrados usan los datos de {month} guardados antes.",
-        "hint": "Los CVE de Windows provienen de la Security Update Guide de Microsoft. El servidor la comprueba cada pocas horas (cada hora tras el Patch Tuesday hasta que el mes esté cargado) y antes de cada análisis de un nodo Windows."
+        "hint": "Los CVE de Windows provienen de la Security Update Guide de Microsoft. El servidor la comprueba con el intervalo de Vulnerabilidades -> Análisis (por defecto cada hora; cada hora tras el Patch Tuesday hasta que el mes esté cargado) y antes de cada análisis de un nodo Windows."
       },
       "tabNotScanned": "Vulnerabilidades (sin escanear)",
       "tabCountNotScanned": "Vulnerabilidades ({count} · sin escanear)",

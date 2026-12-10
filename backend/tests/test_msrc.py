@@ -17,6 +17,8 @@ from decimal import Decimal
 from pathlib import Path
 from unittest import mock
 
+import httpx
+
 import msrc
 
 FIXTURE = Path(__file__).parent / "fixtures" / "msrc_2026_oct_trimmed.json"
@@ -343,7 +345,7 @@ class SyncTests(unittest.TestCase):
             async def get(self, url, headers=None):
                 requested.append(url)
                 content = json.dumps({"value": UPDATES}).encode() if url.endswith("/updates") else body
-                return mock.Mock(content=content, raise_for_status=lambda: None)
+                return httpx.Response(200, content=content, request=httpx.Request("GET", url))
 
         conn = FakeConn()
         known = {"2026-Nov": stored("2026-11-24T01:41:42Z", timedelta(hours=1)),
@@ -374,7 +376,7 @@ class SyncTests(unittest.TestCase):
             async def get(self, url, headers=None):
                 requested.append(url)
                 content = json.dumps({"value": updates}).encode() if url.endswith("/updates") else b'{"Vulnerability": []}'
-                return mock.Mock(content=content, raise_for_status=lambda: None)
+                return httpx.Response(200, content=content, request=httpx.Request("GET", url))
 
         conn = FakeConn()
         with mock.patch.object(msrc, "rebuild_products", mock.AsyncMock()):

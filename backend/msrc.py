@@ -28,6 +28,7 @@ import logging
 import os
 import re
 from datetime import date, datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from typing import Iterable, Optional
 
 import httpx
@@ -51,6 +52,13 @@ SETTING_KEY = "msrc_sync"
 INTERVAL_HOURS = (1, 2, 3, 6, 12, 24)
 DEFAULT_INTERVAL_HOURS = 1
 RETRY_SECONDS = 30 * 60
+# Microsoft limits requests (HTTP 429, or 503 with Retry-After): a wait of up to RATE_LIMIT_WAIT_SECONDS is waited
+# out once within the request; a longer one ends the check, and until then neither the timer nor a scan asks again
+# (msrc_sync_status.retry_at) - the stored data is used meanwhile. Without Retry-After: RATE_LIMIT_DEFAULT_SECONDS.
+RATE_LIMIT_WAIT_SECONDS = 30
+RATE_LIMIT_DEFAULT_SECONDS = 10 * 60
+RATE_LIMIT_MIN_SECONDS = 60
+RATE_LIMIT_MAX_SECONDS = 6 * 3600
 # Patch Tuesday (the second Tuesday of the month, published about 17:00 UTC): in the days after it the list is
 # read every hour until that month's document is stored - otherwise it could be up to CHECK_INTERVAL_SECONDS late, and on Patch
 # Tuesday Microsoft adds it hours after the release
@@ -365,6 +373,8 @@ SCHEMA = [
     """CREATE TABLE IF NOT EXISTS msrc_sync_status (
         id INT PRIMARY KEY CHECK (id = 1), checked_at TIMESTAMPTZ, succeeded_at TIMESTAMPTZ, error TEXT)""",
     "INSERT INTO msrc_sync_status (id) VALUES (1) ON CONFLICT (id) DO NOTHING",
+    # until when Microsoft asked us not to call again (rate limit); NULL otherwise
+    "ALTER TABLE msrc_sync_status ADD COLUMN IF NOT EXISTS retry_at TIMESTAMPTZ",
     # Build number and revision of a Windows node (os_build 26100.33650 -> {26100,33650}).
     r"""ALTER TABLE nodes ADD COLUMN IF NOT EXISTS windows_build INT[]
         GENERATED ALWAYS AS (CASE WHEN COALESCE(os_name, '') ~* 'windows' THEN string_to_array(
@@ -623,10 +633,50 @@ async def newest_month(conn) -> Optional[date]:
     return await conn.fetchval(NEWEST_MONTH_SQL)
 
 
+class MsrcError(Exception):
+    """Microsoft's API answered with an error: a readable message (no library text, no links)."""
+
+
+class RateLimited(MsrcError):
+    """Microsoft limits requests: `seconds` until it may be asked again (from Retry-After, or the default)."""
+
+    def __init__(self, status: int, seconds: float):
+        self.seconds = min(max(seconds, RATE_LIMIT_MIN_SECONDS), RATE_LIMIT_MAX_SECONDS)
+        super().__init__(f"Microsoft's Security Update Guide is limiting requests (HTTP {status})")
+
+
+def retry_after_seconds(value: Optional[str], now: Optional[datetime] = None) -> Optional[float]:
+    """Retry-After as seconds from now: a number of seconds or an HTTP date; None when missing or unreadable."""
+    value = (value or "").strip()
+    if not value:
+        return None
+    if value.isdigit():
+        return float(value)
+    try:
+        when = parsedate_to_datetime(value)
+    except (TypeError, ValueError):
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    return max(0.0, (when - (now or datetime.now(timezone.utc))).total_seconds())
+
+
 async def _get(client: httpx.AsyncClient, url: str) -> bytes:
-    response = await client.get(url, headers={"Accept": "application/json"})
-    response.raise_for_status()
-    return response.content
+    """GET from Microsoft's API. A rate limit with a short Retry-After is waited out once; a longer one, or a second
+    one, raises RateLimited; any other error status raises MsrcError with the status."""
+    for attempt in (1, 2):
+        response = await client.get(url, headers={"Accept": "application/json"})
+        status = response.status_code
+        wait = retry_after_seconds(response.headers.get("Retry-After"))
+        if status == 429 or (status == 503 and wait is not None):
+            if attempt == 1 and wait is not None and wait <= RATE_LIMIT_WAIT_SECONDS:
+                await asyncio.sleep(max(wait, 1.0))
+                continue
+            raise RateLimited(status, wait if wait is not None else RATE_LIMIT_DEFAULT_SECONDS)
+        if response.is_error:
+            raise MsrcError(f"Microsoft's Security Update Guide answered HTTP {status} {response.reason_phrase}".strip())
+        return response.content
+    raise AssertionError("unreachable")
 
 
 async def sync(pool, client: httpx.AsyncClient, now: Optional[datetime] = None) -> dict:
@@ -677,12 +727,14 @@ async def _sync_locked(pool, lock_conn) -> tuple[Optional[dict], Optional[str]]:
     try:
         async with _new_client() as client:
             result = await sync(pool, client)
-    except Exception as error:  # recorded for the status, retried later
+    except Exception as error:  # recorded for the status, retried later (a rate limit: not before retry_at)
         message = (str(error) or repr(error))[:500]
-        await lock_conn.execute("UPDATE msrc_sync_status SET error = $1 WHERE id = 1", message)
-        log.warning("MSRC sync failed: %s", error)
+        retry = timedelta(seconds=error.seconds) if isinstance(error, RateLimited) else None
+        await lock_conn.execute("UPDATE msrc_sync_status SET error = $1, retry_at = NOW() + $2::interval WHERE id = 1",
+                                message, retry)
+        log.warning("MSRC sync failed: %s%s", message, f" - next try in {int(retry.total_seconds())} s" if retry else "")
         return None, message
-    await lock_conn.execute("UPDATE msrc_sync_status SET succeeded_at = NOW(), error = NULL WHERE id = 1")
+    await lock_conn.execute("UPDATE msrc_sync_status SET succeeded_at = NOW(), error = NULL, retry_at = NULL WHERE id = 1")
     if result["downloaded"] or result["removed"]:
         log.info("MSRC sync: downloaded %s, removed %s", result["downloaded"], result["removed"])
     return result, None
@@ -722,7 +774,7 @@ async def check_for_scan(pool, now: Optional[datetime] = None) -> dict:
     skipped ("off" with MSRC_SYNC=off: no check)."""
     now = now or datetime.now(timezone.utc)
     result = {"checked_at": None, "newest_month": None, "current_month": _month_text(current_patch_month(now)),
-              "downloaded": [], "error": None, "reused": False, "skipped": None}
+              "downloaded": [], "error": None, "reused": False, "skipped": None, "retry_at": None}
     try:
         if not SYNC_ENABLED:
             result["skipped"] = "off"
@@ -736,16 +788,23 @@ async def check_for_scan(pool, now: Optional[datetime] = None) -> dict:
                     return result
                 await asyncio.sleep(SCAN_CHECK_LOCK_POLL_SECONDS)
             try:
-                last = await lock_conn.fetchrow("SELECT checked_at, succeeded_at, error FROM msrc_sync_status WHERE id = 1")
+                last = await lock_conn.fetchrow(
+                    "SELECT checked_at, succeeded_at, error, retry_at FROM msrc_sync_status WHERE id = 1")
                 finished = last and last["checked_at"] and (last["error"] is not None or (
                     last["succeeded_at"] is not None and last["succeeded_at"] >= last["checked_at"]))
-                if finished and now - last["checked_at"] < SCAN_CHECK_REUSE:
+                if last and last["retry_at"] and now < last["retry_at"]:
+                    # Microsoft asked not to call before retry_at: the scan uses the stored data, no request
+                    result.update(reused=True, error=last["error"], retry_at=last["retry_at"].isoformat(),
+                                  checked_at=last["checked_at"].isoformat() if last["checked_at"] else None)
+                elif finished and now - last["checked_at"] < SCAN_CHECK_REUSE:
                     result.update(reused=True, error=last["error"],
                                   checked_at=(last["succeeded_at"] if last["error"] is None else last["checked_at"]).isoformat())
                 else:
                     synced, error = await _sync_locked(pool, lock_conn)
+                    retry_at = await lock_conn.fetchval("SELECT retry_at FROM msrc_sync_status WHERE id = 1")
                     result.update(checked_at=datetime.now(timezone.utc).isoformat(), error=error,
-                                  downloaded=(synced or {}).get("downloaded", []))
+                                  downloaded=(synced or {}).get("downloaded", []),
+                                  retry_at=retry_at.isoformat() if retry_at else None)
             finally:
                 await lock_conn.execute(f"SELECT pg_advisory_unlock({LOCK_KEY})")
     except Exception as error:  # the scan goes on with the data it has
@@ -765,12 +824,14 @@ async def data_state(conn, now: Optional[datetime] = None) -> dict:
     of the newest Patch Tuesday, the last check (timer's or a scan's) and its error; enabled False with
     MSRC_SYNC=off."""
     now = now or datetime.now(timezone.utc)
-    row = await conn.fetchrow("SELECT checked_at, succeeded_at, error FROM msrc_sync_status WHERE id = 1")
+    row = await conn.fetchrow("SELECT checked_at, succeeded_at, error, retry_at FROM msrc_sync_status WHERE id = 1")
     error = row["error"] if row else None
     checked = row and (row["checked_at"] if error else row["succeeded_at"])
+    retry_at = row["retry_at"] if row and error and row["retry_at"] and row["retry_at"] > now else None
     return {"enabled": SYNC_ENABLED, "newest_month": _month_text(await newest_month(conn)),
             "current_month": _month_text(current_patch_month(now)),
-            "checked_at": checked.isoformat() if checked else None, "error": error}
+            "checked_at": checked.isoformat() if checked else None, "error": error,
+            "retry_at": retry_at.isoformat() if retry_at else None}
 
 
 # --- the admin's interval (system_settings `msrc_sync`: {"interval_hours": 1|2|3|6|12|24}) -----------------------
@@ -835,10 +896,14 @@ async def worker(pool) -> None:
         try:
             ok = await run_once(pool)
             delay = RETRY_SECONDS
-            if ok:
-                async with pool.acquire() as conn:
+            async with pool.acquire() as conn:
+                if ok:
                     hours = await load_interval_hours(conn)
                     delay = next_check_seconds(datetime.now(timezone.utc), await newest_month(conn), hours * 3600)
+                else:  # rate limited: when Microsoft allows it again
+                    wait = await conn.fetchval("SELECT EXTRACT(EPOCH FROM retry_at - NOW()) FROM msrc_sync_status WHERE id = 1")
+                    if wait is not None:
+                        delay = max(float(wait), RATE_LIMIT_MIN_SECONDS)
         except asyncio.CancelledError:
             raise
         except Exception:

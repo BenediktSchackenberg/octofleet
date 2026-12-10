@@ -117,6 +117,8 @@ export interface MicrosoftData {
   current_month: string | null;
   checked_at: string | null;
   error: string | null;
+  /** Microsoft limits requests: not asked again before this time (the stored data is used meanwhile) */
+  retry_at?: string | null;
 }
 
 /** Whether the scan can check the node's OS release at all (Windows; Linux releases with an advisory source) */
@@ -694,7 +696,11 @@ export function MicrosoftDataLine({ data }: { data?: MicrosoftData | null }) {
   const notLoaded = !data.newest_month ? "none" : !!data.current_month && data.newest_month < data.current_month ? "older" : null;
   let text: string;
   let state: string;
-  if (data.error) {
+  if (data.error && data.retry_at) {
+    // Microsoft limits requests: when it is asked again, not the raw error
+    state = "limited";
+    text = m("limited", { time: checkedTime(data.retry_at) });
+  } else if (data.error) {
     state = "failed";
     text = m("failed", { error: data.error });
   } else {
@@ -707,8 +713,8 @@ export function MicrosoftDataLine({ data }: { data?: MicrosoftData | null }) {
     data.checked_at && formatDateTime(data.checked_at)].filter(Boolean).join("\n");
   return (
     <p data-testid="microsoft-data" data-state={state} title={hint}
-      className={`flex items-start gap-2 text-sm ${state === "failed" ? "text-amber-600 dark:text-amber-500" : "text-muted-foreground"}`}>
-      {state === "failed" && <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />}
+      className={`flex items-start gap-2 text-sm ${state === "failed" || state === "limited" ? "text-amber-600 dark:text-amber-500" : "text-muted-foreground"}`}>
+      {(state === "failed" || state === "limited") && <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />}
       {text}
     </p>
   );

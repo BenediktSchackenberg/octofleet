@@ -605,8 +605,9 @@
         "unchecked": "{what}, noch nicht geprüft",
         "off": "{what} - nicht geprüft: der Download ist auf diesem Server ausgeschaltet (MSRC_SYNC=off)",
         "failed": "Microsoft-Daten konnten nicht geprüft werden: {error}",
+        "limited": "Microsofts Security Update Guide begrenzt die Anfragen - nächster Versuch um {time}",
         "failedHint": "Die angezeigten CVEs beruhen auf den zuvor gespeicherten Daten von {month}.",
-        "hint": "Die CVEs von Windows selbst stammen aus Microsofts Security Update Guide. Der Server prüft ihn alle paar Stunden (nach dem Patchday stündlich, bis der Monat geladen ist) und vor jedem Scan eines Windows-Nodes."
+        "hint": "Die CVEs von Windows selbst stammen aus Microsofts Security Update Guide. Der Server prüft ihn im Intervall unter Schwachstellen -> Scans (Standard stündlich; nach dem Patchday stündlich, bis der Monat geladen ist) und vor jedem Scan eines Windows-Nodes."
       },
       "tabNotScanned": "Schwachstellen (nicht gescannt)",
       "tabCountNotScanned": "Schwachstellen ({count} · nicht gescannt)",
