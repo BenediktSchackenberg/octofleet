@@ -103,7 +103,8 @@ public static class SecureBootCertificates
                     hashes++;
                     continue;
                 }
-                var certificate = new X509Certificate2(payload);
+                // An EFI_CERT_X509 entry holds exactly one DER certificate (the loader replaces the obsolete constructor)
+                var certificate = X509CertificateLoader.LoadCertificate(payload);
                 certificates.Add(new SecureBootCertificate
                 {
                     Store = store,

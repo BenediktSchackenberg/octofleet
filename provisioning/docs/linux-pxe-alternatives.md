@@ -27,11 +27,13 @@ boot
 Super klein, schnell, perfekt für PXE.
 
 ```bash
-# Download Alpine 3.19 netboot
-mkdir -p images/alpine/3.19
-wget https://dl-cdn.alpinelinux.org/alpine/v3.19/releases/x86_64/netboot/vmlinuz-lts -O images/alpine/3.19/vmlinuz
-wget https://dl-cdn.alpinelinux.org/alpine/v3.19/releases/x86_64/netboot/initramfs-lts -O images/alpine/3.19/initramfs
-wget https://dl-cdn.alpinelinux.org/alpine/v3.19/releases/x86_64/netboot/modloop-lts -O images/alpine/3.19/modloop
+# Download Alpine netboot; choose a supported release (https://alpinelinux.org/releases/)
+printf 'Supported Alpine version (for example 3.25): '
+read -r v
+mkdir -p images/alpine/$v
+wget https://dl-cdn.alpinelinux.org/alpine/v$v/releases/x86_64/netboot/vmlinuz-lts -O images/alpine/$v/vmlinuz
+wget https://dl-cdn.alpinelinux.org/alpine/v$v/releases/x86_64/netboot/initramfs-lts -O images/alpine/$v/initramfs
+wget https://dl-cdn.alpinelinux.org/alpine/v$v/releases/x86_64/netboot/modloop-lts -O images/alpine/$v/modloop
 ```
 
 ## Option 3: Ubuntu via memdisk (ISO in RAM)

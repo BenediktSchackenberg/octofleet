@@ -590,7 +590,7 @@ export function PerformanceTab({ nodeId, highlight, overviewExtra, eventLog = tr
                       <Tooltip
                         {...chartTooltip}
                         labelFormatter={(label) => tooltipLabel(Number(label))}
-                        formatter={(value: number | undefined) => value !== undefined ? `${value.toFixed(1)}%` : ""}
+                        formatter={(value) => typeof value === "number" ? `${value.toFixed(1)}%` : ""}
                       />
                       <Area type="monotone" dataKey="cpu" name="CPU" stroke="#3b82f6" fill="#3b82f6" fillOpacity={0.3} isAnimationActive={false} />
                       <Area type="monotone" dataKey="memory" name="RAM" stroke="#22c55e" fill="#22c55e" fillOpacity={0.3} isAnimationActive={false} />

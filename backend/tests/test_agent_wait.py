@@ -177,6 +177,20 @@ class HubTest(unittest.TestCase):
             self.assertLess(time.monotonic() - started, 1)
         self.assertEqual(hub.waiting(), 0)
 
+    def test_idle_wait_checks_the_connection_rarely(self):
+        # each check is a task group behind the HTTP middleware: a held request checks at most once per
+        # DISCONNECT_CHECK_SECONDS, never at every wake-up of its loop
+        hub = AgentWaitHub()
+        calls = []
+
+        async def connected():
+            calls.append(1)
+            return False
+        with mock.patch.object(agent_wait, "DISCONNECT_CHECK_SECONDS", 0.1):
+            self.assertEqual(run(hub.wait(["NODE-A"], ALL, 0.35, disconnected=connected)), [])
+        self.assertLessEqual(len(calls), 4)
+        self.assertGreaterEqual(agent_wait.DISCONNECT_CHECK_SECONDS, 30)
+
     def test_two_requests_of_one_node_both_wake(self):
         hub = AgentWaitHub()
 

@@ -12,6 +12,8 @@ First off, thank you for considering contributing to Octofleet! It's people like
 
 ## 🛠️ Development Setup
 
+The runtimes (Node.js, Python, .NET, PostgreSQL/TimescaleDB) and their support ends: [docs/SUPPORTED-RUNTIMES.md](docs/SUPPORTED-RUNTIMES.md).
+
 ### Backend (Python/FastAPI)
 
 ```bash
@@ -30,7 +32,7 @@ npm install
 npm run dev
 ```
 
-### Windows Agent (C#/.NET 8)
+### Windows Agent (C#/.NET 10)
 
 ```bash
 dotnet build src/OctofleetAgent.Service/OctofleetAgent.Service.csproj -p:EnableWindowsTargeting=true

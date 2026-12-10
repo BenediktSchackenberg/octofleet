@@ -26,12 +26,12 @@ public class ServiceController
             // Check sibling project output (during development)
             var baseDir = AppDomain.CurrentDomain.BaseDirectory;
             var devPath = Path.GetFullPath(Path.Combine(baseDir, "..", "..", "..", "..", 
-                "OctofleetAgent.Service", "bin", "Debug", "net8.0-windows", "win-x64", "OctofleetAgent.Service.exe"));
+                "OctofleetAgent.Service", "bin", "Debug", "net10.0-windows", "win-x64", "OctofleetAgent.Service.exe"));
             if (File.Exists(devPath)) return devPath;
 
             // Try without win-x64
             var devPath2 = Path.GetFullPath(Path.Combine(baseDir, "..", "..", "..", "..", 
-                "OctofleetAgent.Service", "bin", "Debug", "net8.0-windows", "OctofleetAgent.Service.exe"));
+                "OctofleetAgent.Service", "bin", "Debug", "net10.0-windows", "OctofleetAgent.Service.exe"));
             if (File.Exists(devPath2)) return devPath2;
 
             // Fallback to same directory

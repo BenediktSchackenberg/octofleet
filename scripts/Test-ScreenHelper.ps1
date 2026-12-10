@@ -32,8 +32,8 @@ if ($Build) {
 }
 
 # Find built executables
-$helperExe = Join-Path $RepoRoot "src\OctofleetScreenHelper\bin\Debug\net8.0-windows\OctofleetScreenHelper.exe"
-$serviceExe = Join-Path $RepoRoot "src\OctofleetAgent.Service\bin\Debug\net8.0-windows\OctofleetAgent.Service.exe"
+$helperExe = Join-Path $RepoRoot "src\OctofleetScreenHelper\bin\Debug\net10.0-windows\OctofleetScreenHelper.exe"
+$serviceExe = Join-Path $RepoRoot "src\OctofleetAgent.Service\bin\Debug\net10.0-windows\OctofleetAgent.Service.exe"
 
 if (-not (Test-Path $helperExe)) {
     Write-Host "Screen Helper not found at: $helperExe" -ForegroundColor Red

@@ -1,6 +1,6 @@
 # Permissions
 
-Who may call which API route in Octofleet v0.9.4, which routes are open on purpose, and how roles work. The route table at the end lists every route with its check, taken from the running app's route dependencies; `backend/tests/test_route_authentication.py`, `test_write_route_permissions.py`, `test_read_route_permissions.py` and `test_permission_catalog.py` fail when a route loses its check or the role editor's list drifts from the routes.
+Who may call which API route in Octofleet, which routes are open on purpose, and how roles work. The route table at the end lists every route with its check, taken from the running app's route dependencies; `backend/tests/test_route_authentication.py`, `test_write_route_permissions.py`, `test_read_route_permissions.py` and `test_permission_catalog.py` fail when a route loses its check or the role editor's list drifts from the routes.
 
 ## Who calls the API
 
@@ -69,6 +69,9 @@ Every API route with its check: "user `p`" = `require_user_permission`, "agent `
 |---|---|
 | `/api/v1/admin/agent-activity` | GET: user `settings:read` |
 | `/api/v1/admin/agent-live` | GET: user `settings:read` (token in query) |
+| `/api/v1/admin/agent-releases` | GET: user `settings:read` |
+| `/api/v1/admin/agent-releases/check` | POST: user `settings:write` |
+| `/api/v1/admin/agent-releases/setting` | GET: user `settings:read`; PUT: user `settings:write` |
 | `/api/v1/admin/agent-status` | GET: user `settings:read` |
 
 ### agent

@@ -8,10 +8,12 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ColorDot } from "@/components/ui/inline-icon";
+import { AgentReleases } from "@/components/agent-releases";
 import {
   Activity,
   AlertTriangle,
   ArrowDownToLine,
+  ArrowUpCircle,
   ChevronLeft,
   ChevronRight,
   Cpu,
@@ -42,6 +44,10 @@ interface AgentRow {
   reported_names: string[];
   os_name: string | null;
   agent_version: string | null;
+  /** behind what this server serves (absent from older servers) */
+  agent_outdated?: boolean;
+  agent_latest?: string | null;
+  agent_update_reason?: "no_newer_msi" | null;
   last_seen: string | null;
   seconds_ago: number | null;
   status: AgentStatusName;
@@ -58,7 +64,8 @@ interface StatusResponse {
   total: number;
   limit: number;
   offset: number;
-  summary: Record<AgentStatusName, number> & { total: number; with_errors: number; running_jobs: number; remediation: number };
+  summary: Record<AgentStatusName, number> & { total: number; with_errors: number; running_jobs: number; remediation: number;
+    outdated?: number; registered?: number };
 }
 
 interface ActivityEvent {
@@ -249,8 +256,19 @@ export default function AgentMonitorPage() {
         <p className="flex flex-wrap gap-x-6 text-sm text-muted-foreground">
           <span className="flex items-center gap-1.5"><Cpu className="h-4 w-4" aria-hidden="true" />{t("agentMonitor.cards.runningJobs")}: <span className="text-foreground tabular-nums">{formatNumber(summary?.running_jobs ?? 0)}</span></span>
           <span className="flex items-center gap-1.5"><Wrench className="h-4 w-4" aria-hidden="true" />{t("agentMonitor.cards.remediation")}: <span className="text-foreground tabular-nums">{formatNumber(summary?.remediation ?? 0)}</span></span>
+          {/* agents behind what this server serves; a click lists them */}
+          {summary?.outdated !== undefined && (
+            <button type="button" data-testid="agents-outdated-summary" onClick={() => { setStatusFilter(statusFilter === "outdated" ? "" : "outdated"); setOffset(0); }}
+              aria-pressed={statusFilter === "outdated"}
+              className={`flex items-center gap-1.5 hover:underline ${summary.outdated > 0 ? "text-amber-500" : ""}`}>
+              <ArrowUpCircle className="h-4 w-4" aria-hidden="true" />
+              {t("agentMonitor.outdatedSummary", { count: formatNumber(summary.outdated), total: formatNumber(summary.registered ?? summary.total) })}
+            </button>
+          )}
         </p>
       </div>
+
+      <AgentReleases />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Agent list */}
@@ -275,7 +293,7 @@ export default function AgentMonitorPage() {
               aria-label={t("agentMonitor.statusFilter")}
             >
               <option value="">{t("agentMonitor.status.all")}</option>
-              {(["active", "idle", "stale", "offline", "errors"] as const).map((s) => (
+              {(["active", "idle", "stale", "offline", "errors", "outdated"] as const).map((s) => (
                 <option key={s} value={s}>{t(`agentMonitor.status.${s}`)}</option>
               ))}
             </select>
@@ -320,6 +338,12 @@ export default function AgentMonitorPage() {
                   {agent.registered
                     ? <span>{agent.agent_version ? `v${agent.agent_version}` : t("agentMonitor.noVersion")}</span>
                     : <span className="text-orange-500">{t("agentMonitor.notRegistered")}</span>}
+                  {agent.agent_outdated && agent.agent_latest && (
+                    <span className="text-amber-500" data-testid="agent-outdated-marker"
+                      title={t(agent.agent_update_reason === "no_newer_msi" ? "agentMonitor.outdatedNoMsi" : "agentMonitor.outdatedTitle", { version: agent.agent_latest })}>
+                      {t("agentMonitor.outdated")}
+                    </span>
+                  )}
                   {agent.running_jobs > 0 && (
                     <span className="flex items-center gap-1" title={t("agentMonitor.cards.runningJobs")}><Zap className="h-3 w-3" /> {agent.running_jobs}</span>
                   )}
