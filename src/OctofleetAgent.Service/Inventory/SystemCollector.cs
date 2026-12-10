@@ -240,9 +240,8 @@ public static class SystemCollector
                 }
             }
             
-            // Agent version - read from assembly
-            result.AgentVersion = System.Reflection.Assembly.GetExecutingAssembly()
-                .GetName().Version?.ToString(3) ?? "unknown";
+            // Agent version: X.Y.Z, or X.Y.Z.N for a local build
+            result.AgentVersion = OctofleetAgent.Service.AgentVersion.Running;
             result.AgentCapabilities = OctofleetAgent.Service.AgentCapabilities.All;
             
             return result;

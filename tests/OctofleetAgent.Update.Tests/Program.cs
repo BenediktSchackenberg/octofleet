@@ -13,6 +13,12 @@ void Assert(bool condition, string description)
     if (!condition) failures++;
 }
 
+static bool Throws(Func<bool> action)
+{
+    try { action(); return false; }
+    catch (Exception ex) when (ex is FormatException or ArgumentException or OverflowException) { return true; }
+}
+
 string Release(string tag, bool zip = true, bool sha256 = true)
 {
     var assets = new List<string>();
@@ -161,6 +167,53 @@ if (OperatingSystem.IsWindows())
         }
         finally { File.Delete(tampered); }
     }
+}
+
+// --- AgentVersion: a release is X.Y.Z, a local build X.Y.Z.N; all four parts count ---
+// order: 0.9.76 < 0.10.0 < 0.10.0.1 < 0.10.0.4 < 0.10.0.12 < 0.10.1
+string[] order = ["0.9.76", "0.10.0", "0.10.0.1", "0.10.0.4", "0.10.0.12", "0.10.1"];
+for (var i = 0; i < order.Length; i++)
+    for (var j = 0; j < order.Length; j++)
+        Assert(AgentVersion.IsNewer(order[j], order[i]) == (j > i), $"version order: {order[j]} {(j > i ? "is" : "is not")} newer than {order[i]}");
+Assert(!AgentVersion.IsNewer("0.10.0.0", "0.10.0") && !AgentVersion.IsNewer("0.10.0", "0.10.0.0"), "a release's assembly version X.Y.Z.0 equals X.Y.Z");
+Assert(AgentVersion.Format(new Version(0, 10, 0, 0)) == "0.10.0", "a release reports X.Y.Z");
+Assert(AgentVersion.Format(new Version(0, 10, 0, 4)) == "0.10.0.4", "a local build reports X.Y.Z.N, not X.Y.Z (else it would take its own build forever)");
+Assert(AgentVersion.Format(null) == "0.0.0", "no assembly version: 0.0.0");
+Assert(Throws(() => AgentVersion.IsNewer("0.10.0-beta", "0.10.0")) && Throws(() => AgentVersion.IsNewer("", "0.10.0")), "a non-version throws (the updater then logs and does not update)");
+
+// the update script's Compare-Version, run by PowerShell: $installed is the EXE's FileVersion (four parts)
+(string Installed, string New, int Expected)[] scriptCases =
+[
+    ("0.10.0.0", "0.10.0.4", 1),   // a v0.10.0 release takes the local build 0.10.0.4
+    ("0.10.0.4", "0.10.0.4", 0),   // the same local build: no update (the loop that X.Y.Z alone would cause)
+    ("0.10.0.4", "0.10.0.12", 1),
+    ("0.10.0.12", "0.10.0.4", -1),
+    ("0.10.0.12", "0.10.1", 1),    // the next release wins over every local build
+    ("0.10.0.4", "0.10.0", -1),    // never back to the release the build is based on
+    ("0.9.76.0", "0.10.0.4", 1),
+    ("0.10.0.0", "not-a-version", 0),
+];
+var scriptText = AgentVersion.PowerShellCompare + "\n" + string.Join("\n",
+    scriptCases.Select(c => $"Write-Output (Compare-Version -installed '{c.Installed}' -new '{c.New}')"));
+var scriptFile = Path.Combine(Path.GetTempPath(), $"compare-version-{Guid.NewGuid():N}.ps1");
+File.WriteAllText(scriptFile, scriptText);
+try
+{
+    using var pwsh = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("pwsh", ["-NoProfile", "-NonInteractive", "-File", scriptFile])
+        { RedirectStandardOutput = true, UseShellExecute = false })!;
+    var lines = pwsh.StandardOutput.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    pwsh.WaitForExit();
+    Assert(lines.Length == scriptCases.Length, $"Compare-Version: PowerShell answered every case ({lines.Length}/{scriptCases.Length})");
+    for (var i = 0; i < Math.Min(lines.Length, scriptCases.Length); i++)
+        Assert(lines[i] == scriptCases[i].Expected.ToString(), $"Compare-Version {scriptCases[i].Installed} -> {scriptCases[i].New}: {scriptCases[i].Expected} (got {lines[i]})");
+}
+catch (System.ComponentModel.Win32Exception ex)
+{
+    Assert(false, $"Compare-Version: pwsh must be installed to test the update script ({ex.Message})");
+}
+finally
+{
+    File.Delete(scriptFile);
 }
 
 Console.WriteLine(failures == 0 ? "All update tests passed." : $"{failures} test(s) failed.");

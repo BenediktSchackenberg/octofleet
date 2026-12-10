@@ -49,15 +49,8 @@ public class AutoUpdater : BackgroundService
     public static string MsiUpdateDir => Path.Combine(ServiceConfig.GetConfigDir(), "update");
     public static string MsiStatePath => Path.Combine(MsiUpdateDir, "last-update.json");
 
-    /// <summary>This agent's version as x.y.z (the assembly version)</summary>
-    public static string RunningVersion
-    {
-        get
-        {
-            var version = typeof(AutoUpdater).Assembly.GetName().Version;
-            return version != null ? $"{version.Major}.{version.Minor}.{version.Build}" : "0.0.0";
-        }
-    }
+    /// <summary>This agent's version: X.Y.Z, or X.Y.Z.N for a local build (AgentVersion)</summary>
+    public static string RunningVersion => AgentVersion.Running;
     
     public AutoUpdater(ILogger<AutoUpdater> logger)
     {
@@ -322,16 +315,7 @@ public class AutoUpdater : BackgroundService
     {
         try
         {
-            var latestParts = latest.Split('.').Select(int.Parse).ToArray();
-            var currentParts = current.Split('.').Select(int.Parse).ToArray();
-            
-            for (int i = 0; i < Math.Min(latestParts.Length, currentParts.Length); i++)
-            {
-                if (latestParts[i] > currentParts[i]) return true;
-                if (latestParts[i] < currentParts[i]) return false;
-            }
-            
-            return latestParts.Length > currentParts.Length;
+            return AgentVersion.IsNewer(latest, current);
         }
         catch (Exception ex)
         {
@@ -476,23 +460,8 @@ function Log {{
     Add-Content -Path $logFile -Value $line -ErrorAction SilentlyContinue
 }}
 
-# Version comparison function
-function Compare-Version {{
-    param($installed, $new)
-    try {{
-        $instParts = $installed.Split('.') | ForEach-Object {{ [int]$_ }}
-        $newParts = $new.Split('.') | ForEach-Object {{ [int]$_ }}
-        for ($i = 0; $i -lt [Math]::Max($instParts.Count, $newParts.Count); $i++) {{
-            $inst = if ($i -lt $instParts.Count) {{ $instParts[$i] }} else {{ 0 }}
-            $newV = if ($i -lt $newParts.Count) {{ $newParts[$i] }} else {{ 0 }}
-            if ($newV -gt $inst) {{ return 1 }}   # new is higher
-            if ($newV -lt $inst) {{ return -1 }}  # new is lower (downgrade!)
-        }}
-        return 0  # equal
-    }} catch {{
-        return 0
-    }}
-}}
+# Version comparison function (AgentVersion.PowerShellCompare)
+{AgentVersion.PowerShellCompare}
 
 Log ""========================================""
 Log ""Octofleet Update Script starting""
@@ -507,9 +476,8 @@ try {{
     # Check installed version first - prevent downgrades!
     $existingExe = Join-Path $targetPath 'OctofleetAgent.Service.exe'
     if (Test-Path $existingExe) {{
+        # all four parts: X.Y.Z.0 for a release, X.Y.Z.N for a local build N commits after it
         $installedVersion = (Get-Item $existingExe).VersionInfo.FileVersion
-        # Clean up version string (remove .0 suffix if present)
-        $installedVersion = ($installedVersion -split '\.')[0..2] -join '.'
         Log ""Installed version: $installedVersion, New version: $newVersion""
         
         $cmp = Compare-Version -installed $installedVersion -new $newVersion
