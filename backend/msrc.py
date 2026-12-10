@@ -6,8 +6,9 @@ plus severity, CVSS and whether the CVE is exploited or publicly disclosed
 (https://api.msrc.microsoft.com/cvrf/v3.0/, public, one document per month).
 
 - Sync (worker, in the background; a scan of a Windows node and every fleet scan run it first,
-  check_for_scan): the list of documents is read every hour; a document is downloaded when it is new, when Microsoft revised it (its
-  CurrentReleaseDate changed; at most hourly for the last two months, weekly for older ones) or when
+  check_for_scan): the list of documents is read every hour (the admin's setting `msrc_sync`, 1-24 h); a document is downloaded
+  when it is new, when Microsoft revised it (its CurrentReleaseDate changed; for the last two months once the same interval has
+  passed since its last download, weekly for older ones) or when
   the release mapping below changed. Only the Windows releases of WINDOWS_RELEASES are stored
   (msrc_windows_fixes, one row per document, CVE, product and KB). A revised document replaces its
   rows, so fixes Microsoft changed or withdrew change or disappear with the next download.
@@ -43,9 +44,12 @@ SYNC_ENABLED = os.environ.get("MSRC_SYNC", "on").strip().lower() not in ("off", 
 # months, and the update that fixes them is the same.
 HISTORY_MONTHS = max(1, int(os.environ.get("MSRC_HISTORY_MONTHS", "24")))
 START_DELAY_SECONDS = 60
-# The list is one small request: read it every hour, so a revision (an out-of-band update Microsoft adds to the
-# month's document) is in within about an hour, not up to 6
+# The list is one small request: read it every hour by default, so a revision (an out-of-band update Microsoft
+# adds to the month's document) is in within about an hour. Admins set it (system setting `msrc_sync`).
 CHECK_INTERVAL_SECONDS = 3600
+SETTING_KEY = "msrc_sync"
+INTERVAL_HOURS = (1, 2, 3, 6, 12, 24)
+DEFAULT_INTERVAL_HOURS = 1
 RETRY_SECONDS = 30 * 60
 # Patch Tuesday (the second Tuesday of the month, published about 17:00 UTC): in the days after it the list is
 # read every hour until that month's document is stored - otherwise it could be up to CHECK_INTERVAL_SECONDS late, and on Patch
@@ -271,7 +275,7 @@ def wanted_documents(updates: list[dict], months: int = HISTORY_MONTHS) -> list[
     return docs[:months]
 
 
-def documents_due(wanted: list[dict], stored: dict, now: datetime) -> list[dict]:
+def documents_due(wanted: list[dict], stored: dict, now: datetime, recent_refetch: timedelta = RECENT_REFETCH) -> list[dict]:
     """Documents to download: new ones, those parsed for another release mapping (or an older product parser,
     document_scope), and revised ones
     (another CurrentReleaseDate) once their last download is old enough. `stored`: id ->
@@ -285,7 +289,7 @@ def documents_due(wanted: list[dict], stored: dict, now: datetime) -> list[dict]
         if _release_stamp(update.get("CurrentReleaseDate")) == known["current_release"]:
             continue
         recent = now - _parse_date(update["InitialReleaseDate"]) <= timedelta(days=RECENT_DOCUMENT_DAYS)
-        if now - known["fetched_at"] >= (RECENT_REFETCH if recent else OLD_REFETCH):
+        if now - known["fetched_at"] >= (recent_refetch if recent else OLD_REFETCH):
             due.append(update)
     return due
 
@@ -598,7 +602,7 @@ def current_patch_month(now: datetime) -> date:
     return date(now.year - 1, 12, 1) if now.month == 1 else date(now.year, now.month - 1, 1)
 
 
-def next_check_seconds(now: datetime, newest_month: Optional[date]) -> int:
+def next_check_seconds(now: datetime, newest_month: Optional[date], interval_seconds: int = CHECK_INTERVAL_SECONDS) -> int:
     """Seconds until the next sync after one that worked: every hour in the CATCH_UP_DAYS after a Patch Tuesday
     while its month's document is not stored (`newest_month`: the newest stored document's month), otherwise
     CHECK_INTERVAL_SECONDS - but never sleeping past the start of this month's Patch Tuesday."""
@@ -607,8 +611,8 @@ def next_check_seconds(now: datetime, newest_month: Optional[date]) -> int:
     if tuesday <= now < tuesday + timedelta(days=CATCH_UP_DAYS) and (newest_month is None or newest_month < month):
         return CATCH_UP_SECONDS
     if now < tuesday and (newest_month is None or newest_month < month):
-        return max(START_DELAY_SECONDS, min(CHECK_INTERVAL_SECONDS, int((tuesday - now).total_seconds())))
-    return CHECK_INTERVAL_SECONDS
+        return max(START_DELAY_SECONDS, min(interval_seconds, int((tuesday - now).total_seconds())))
+    return interval_seconds
 
 
 # The newest monthly document stored (its month, the first of it); none without documents
@@ -633,6 +637,8 @@ async def sync(pool, client: httpx.AsyncClient, now: Optional[datetime] = None) 
     async with pool.acquire() as conn:
         stored = {row["id"]: dict(row) for row in
                   await conn.fetch("SELECT id, current_release, fetched_at, products FROM msrc_documents")}
+        # a revised recent document is downloaded again after the admin's interval (default an hour)
+        recent_refetch = timedelta(hours=await load_interval_hours(conn))
     changed: set[str] = set()
     result = {"documents": len(wanted), "downloaded": [], "removed": []}
     try:
@@ -640,7 +646,7 @@ async def sync(pool, client: httpx.AsyncClient, now: Optional[datetime] = None) 
         async with pool.acquire() as conn:
             changed |= await remove_documents(conn, gone)
         result["removed"] = gone
-        for update in documents_due(wanted, stored, now):
+        for update in documents_due(wanted, stored, now, recent_refetch):
             url = update.get("CvrfUrl") or f"{MSRC_API_BASE}/cvrf/{update['ID']}"
             if not url.startswith(MSRC_API_BASE + "/"):
                 url = f"{MSRC_API_BASE}/cvrf/{update['ID']}"
@@ -767,9 +773,60 @@ async def data_state(conn, now: Optional[datetime] = None) -> dict:
             "checked_at": checked.isoformat() if checked else None, "error": error}
 
 
+# --- the admin's interval (system_settings `msrc_sync`: {"interval_hours": 1|2|3|6|12|24}) -----------------------
+
+_WAKE = asyncio.Event()
+
+
+def parse_interval(value) -> int:
+    """A stored or submitted setting -> its interval in hours. ValueError unless {"interval_hours": one of INTERVAL_HOURS}."""
+    if isinstance(value, (str, bytes)):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            raise ValueError("the setting is not JSON") from None
+    if not isinstance(value, dict) or set(value) != {"interval_hours"}:
+        raise ValueError('the setting is {"interval_hours": %s}' % "|".join(map(str, INTERVAL_HOURS)))
+    hours = value["interval_hours"]
+    if isinstance(hours, bool) or hours not in INTERVAL_HOURS:
+        raise ValueError(f"interval_hours must be one of {', '.join(map(str, INTERVAL_HOURS))}")
+    return int(hours)
+
+
+async def load_interval_hours(conn) -> int:
+    """How often the list is read and a revised recent document downloaded again; the default without a (valid) setting."""
+    try:
+        raw = await conn.fetchval("SELECT value FROM system_settings WHERE key = $1", SETTING_KEY)
+    except Exception:  # noqa: BLE001 - a missing table (fresh database) means the default
+        return DEFAULT_INTERVAL_HOURS
+    if not raw:
+        return DEFAULT_INTERVAL_HOURS
+    try:
+        return parse_interval(raw)
+    except ValueError:
+        log.warning("MSRC: the stored setting %s is invalid; using %d h", SETTING_KEY, DEFAULT_INTERVAL_HOURS)
+        return DEFAULT_INTERVAL_HOURS
+
+
+async def save_interval_hours(pool, hours: int, username: str, user_id, ip) -> int:
+    """Stores the interval with an audit entry (before/after) and wakes the worker, so it applies at once."""
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            before = await load_interval_hours(conn)
+            await conn.execute("""INSERT INTO system_settings (key, value, updated_at, updated_by) VALUES ($1, $2, NOW(), $3)
+                ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW(), updated_by = EXCLUDED.updated_by""",
+                SETTING_KEY, json.dumps({"interval_hours": hours}), username)
+            await conn.execute("""INSERT INTO audit_log (user_id, action, resource_type, resource_id, details, ip_address)
+                VALUES ($1, 'settings.msrc_sync', 'settings', $2, $3::jsonb, $4::inet)""",
+                user_id, SETTING_KEY, json.dumps({"by": username, "before": {"interval_hours": before},
+                                                  "after": {"interval_hours": hours}}), ip)
+    _WAKE.set()
+    return hours
+
+
 async def worker(pool) -> None:
-    """Background sync: shortly after startup, then every few hours (sooner after a failure); hourly in the days
-    after a Patch Tuesday until its document is stored (next_check_seconds)."""
+    """Background sync: shortly after startup, then every `msrc_sync` interval (default an hour; sooner after a
+    failure); hourly in the days after a Patch Tuesday until its document is stored (next_check_seconds)."""
     if not SYNC_ENABLED:
         log.info("MSRC sync disabled (MSRC_SYNC=off)")
         return
@@ -780,13 +837,19 @@ async def worker(pool) -> None:
             delay = RETRY_SECONDS
             if ok:
                 async with pool.acquire() as conn:
-                    delay = next_check_seconds(datetime.now(timezone.utc), await newest_month(conn))
+                    hours = await load_interval_hours(conn)
+                    delay = next_check_seconds(datetime.now(timezone.utc), await newest_month(conn), hours * 3600)
         except asyncio.CancelledError:
             raise
         except Exception:
             log.exception("MSRC sync failed")
             delay = RETRY_SECONDS
-        await asyncio.sleep(delay)
+        # a changed setting applies at once (save_interval_hours wakes the worker)
+        _WAKE.clear()
+        try:
+            await asyncio.wait_for(_WAKE.wait(), timeout=delay)
+        except asyncio.TimeoutError:
+            pass
 
 
 # --- reading -----------------------------------------------------------------------------------

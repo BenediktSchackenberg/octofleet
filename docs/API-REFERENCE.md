@@ -283,6 +283,8 @@ are) and checked against the cache at backend start, after each scan and with th
 | POST | `/api/v1/vulnerabilities/store/import` | JWT (`settings:write`) | Start the imports now (202): NVD's feeds, CVE.org's baseline, the OSV dumps of the fleet's releases; one at a time, resumable |
 | GET | `/api/v1/vulnerabilities/schedule` | JWT (`vulnerabilities:read`) | The scheduled fleet scan: `mode` (`daily`, `interval`, `off`), `time`, `interval_hours`, `next_run_at`, the last scheduled run |
 | PUT | `/api/v1/vulnerabilities/schedule` | JWT (`settings:write`) | `{"mode": "daily", "time": "03:00"}`, `{"mode": "interval", "interval_hours": 6}` (1-168) or `{"mode": "off"}` |
+| GET | `/api/v1/vulnerabilities/msrc/setting` | JWT (`vulnerabilities:read`) | How often Microsoft's Security Update Guide is checked: `interval_hours` (default 1) and `choices` (1, 2, 3, 6, 12, 24). The list is read at that interval, and a revised document of the last two months is downloaded again once it has passed |
+| PUT | `/api/v1/vulnerabilities/msrc/setting` | JWT (`settings:write`) | `{"interval_hours": 6}` (one of `choices`, else 400); applies at once, audited (`settings.msrc_sync`) |
 | GET | `/api/v1/vulnerabilities/kev` | JWT (`vulnerabilities:read`) | CISA's KEV catalog: version, release date, number of CVEs, last download |
 | POST | `/api/v1/vulnerabilities/kev/catalog` | JWT (`settings:write`) | Import CISA's `known_exploited_vulnerabilities.json` (installations without internet access) |
 | GET | `/api/v1/vulnerabilities/coverage?days=30` | JWT (`vulnerabilities:read`) | The fleet's checked share by source (Microsoft, NVD, OSV, not checked), per OS family, and its daily history |

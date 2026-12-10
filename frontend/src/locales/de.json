@@ -6894,7 +6894,13 @@
     "hours": "{hours} h (Grenze {limit} h)",
     "unreachableSince": "Nicht erreichbar seit {time}: {error}",
     "canaryOk": "Selbsttest bestanden {time}",
-    "canaryFailed": "Selbsttest fehlgeschlagen: {count} Abweichungen"
+    "canaryFailed": "Selbsttest fehlgeschlagen: {count} Abweichungen",
+    "msrcTitle": "Microsofts Security Update Guide",
+    "msrcEvery": "Prüfen alle",
+    "msrcHours": "{count} h",
+    "msrcHint": "Wie oft die Liste der monatlichen Dokumente von Microsoft gelesen wird und wie bald ein überarbeitetes Dokument der letzten zwei Monate erneut geladen wird. Microsoft fügt Out-of-Band-Sicherheitsupdates dem Dokument des Monats als Überarbeitung hinzu: Mit 1 h erscheinen sie innerhalb von etwa einer Stunde.",
+    "msrcSaved": "Gespeichert - gilt sofort",
+    "msrcError": "Die Einstellung konnte nicht gespeichert werden"
   },
   "vulnReview": {
     "noPermission": "Für die Prüfliste ist die Berechtigung für Einstellungen nötig.",
