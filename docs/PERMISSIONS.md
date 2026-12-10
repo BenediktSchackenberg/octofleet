@@ -1,6 +1,6 @@
 # Permissions
 
-Who may call which API route in Octofleet v0.9.4, which routes are open on purpose, and how roles work. The route table at the end lists every route with its check, taken from the running app's route dependencies; `backend/tests/test_route_authentication.py`, `test_write_route_permissions.py`, `test_read_route_permissions.py` and `test_permission_catalog.py` fail when a route loses its check or the role editor's list drifts from the routes.
+Who may call which API route in Octofleet, which routes are open on purpose, and how roles work. The route table at the end lists every route with its check, taken from the running app's route dependencies; `backend/tests/test_route_authentication.py`, `test_write_route_permissions.py`, `test_read_route_permissions.py` and `test_permission_catalog.py` fail when a route loses its check or the role editor's list drifts from the routes.
 
 ## Who calls the API
 

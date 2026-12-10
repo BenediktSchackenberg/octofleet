@@ -114,7 +114,7 @@ docker compose logs backend | grep "One-time admin password"
 
 Open **Nodes → Add Device** (or **Settings → Add Device**) in the web UI. Choose Windows or Linux and copy the command generated for *your* server. It includes the server address and agent key; treat it as a secret. The Windows command installs the service, and the Linux installer sets up a systemd service. For GPO, Intune or ConfigMgr, the **MSI** tab under Windows offers the server's agent MSI and the matching `msiexec` command line.
 
-For Windows deployments, download the signed MSI from [v0.9.9](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.9.9) and pass `SERVER_URL` and `API_KEY` to `msiexec`. A manually installed MSI agent can update itself from a newer signed MSI on the server. If Group Policy or Intune deploys the agent, upgrade it through that tool. See the [agent guide](docs/AGENT-SETUP.md) and [MSI deployment guide](installer/README.md).
+For Windows deployments, download the signed MSI from the [latest release](https://github.com/BenediktSchackenberg/octofleet/releases/latest) and pass `SERVER_URL` and `API_KEY` to `msiexec`. A manually installed MSI agent can update itself from a newer signed MSI on the server. If Group Policy or Intune deploys the agent, upgrade it through that tool. See the [agent guide](docs/AGENT-SETUP.md) and [MSI deployment guide](installer/README.md).
 
 ## How it fits together
 
@@ -134,12 +134,12 @@ The web UI, API and database run in Docker Compose. Windows and Linux agents rep
 
 | Package | Use |
 | --- | --- |
-| [Windows agent ZIP](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.9.9) | Installer-script deployments and server-first agent updates. |
-| [Windows agent MSI](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.9.9) | Manual installs, GPO, Intune and ConfigMgr deployments. |
+| [Windows agent ZIP](https://github.com/BenediktSchackenberg/octofleet/releases/latest) | Installer-script deployments and server-first agent updates. |
+| [Windows agent MSI](https://github.com/BenediktSchackenberg/octofleet/releases/latest) | Manual installs, GPO, Intune and ConfigMgr deployments. |
 | [Server bundle](https://github.com/BenediktSchackenberg/octofleet/releases/latest) | Offline Linux/amd64 Docker images and Compose overrides. |
 | [Linux agent](linux-agent/README.md) | systemd-based agent, installed from the repository or the Octofleet server. |
 
-Each release includes SHA-256 checksums. The current Windows executables and MSI are Certum signed. For an existing installation, keep the same database volume, Compose project, secrets and mounts; read the release's upgrade notes before replacing images.
+Each release includes SHA-256 checksums. The current Windows executables and MSI are Certum signed. For an existing installation, keep the same database volume, Compose project, secrets and mounts; read the release's upgrade notes before replacing images. [Upgrading a server](docs/UPGRADING.md) covers both ways: a git checkout and the release bundle.
 
 ## Documentation
 
@@ -150,7 +150,7 @@ Each release includes SHA-256 checksums. The current Windows executables and MSI
 | [Patch management](docs/PATCH-MANAGEMENT.md) | [Security Center](docs/SECURITY-CENTER.md) |
 | [Provisioning](docs/PROVISIONING-CONFIGURATION.md) | [Troubleshooting](docs/TROUBLESHOOTING.md) |
 | [Manual release process](docs/MANUAL-RELEASE.md) | [Full documentation index](docs/README.md) |
-| [Roles and permissions](docs/PERMISSIONS.md) | |
+| [Roles and permissions](docs/PERMISSIONS.md) | [Upgrading a server](docs/UPGRADING.md) |
 
 The running server also exposes interactive API documentation at `http://localhost:8080/docs`.
 
