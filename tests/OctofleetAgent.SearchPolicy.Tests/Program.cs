@@ -235,18 +235,18 @@ Assert(MicrosoftUpdateComparison.Budget(TimeSpan.FromSeconds(1500), TimeSpan.Fro
 Assert(MicrosoftUpdateComparison.Budget(TimeSpan.FromSeconds(1500), TimeSpan.FromSeconds(1400)) == TimeSpan.Zero, "budget: under a minute left -> none");
 Assert(MicrosoftUpdateComparison.Budget(null, TimeSpan.FromSeconds(400)) == TimeSpan.FromSeconds(1040), "budget: without a job timeout, the page's 1500 s");
 var notStarted = false;
-var noTime = MicrosoftUpdateComparison.RunWithTimeLimitAsync(() => { notStarted = true; return new ComparisonOutcome(); }, TimeSpan.Zero, CancellationToken.None).GetAwaiter().GetResult();
+var noTime = MicrosoftUpdateComparison.RunWithTimeLimitAsync(_ => { notStarted = true; return new ComparisonOutcome(); }, TimeSpan.Zero, CancellationToken.None).GetAwaiter().GetResult();
 Assert(!notStarted && noTime.Status == "failed" && noTime.Reason == "time_limit", "time limit: no time left -> not started, failed with time_limit");
 var release = new ManualResetEventSlim(false);
 var clock = System.Diagnostics.Stopwatch.StartNew();
-var hanging = MicrosoftUpdateComparison.RunWithTimeLimitAsync(() => { release.Wait(10_000); return new ComparisonOutcome { Status = "succeeded" }; },
-    TimeSpan.FromMilliseconds(300), CancellationToken.None).GetAwaiter().GetResult();
+var hanging = MicrosoftUpdateComparison.RunWithTimeLimitAsync(_ => { release.Wait(10_000); return new ComparisonOutcome { Status = "succeeded" }; },
+    TimeSpan.FromMilliseconds(300), CancellationToken.None, grace: TimeSpan.FromMilliseconds(300)).GetAwaiter().GetResult();
 Assert(hanging.Status == "failed" && hanging.Reason == "time_limit" && clock.Elapsed < TimeSpan.FromSeconds(5), "time limit: a search that hangs is reported failed at the limit, not waited for");
 release.Set();
 WaitFree();
-var quick = MicrosoftUpdateComparison.RunWithTimeLimitAsync(() => new ComparisonOutcome { Status = "succeeded" }, TimeSpan.FromSeconds(5), CancellationToken.None).GetAwaiter().GetResult();
+var quick = MicrosoftUpdateComparison.RunWithTimeLimitAsync(_ => new ComparisonOutcome { Status = "succeeded" }, TimeSpan.FromSeconds(5), CancellationToken.None).GetAwaiter().GetResult();
 Assert(quick.Status == "succeeded" && quick.DurationSeconds < 5, "time limit: a search within it is kept, with its duration");
-var throwing = MicrosoftUpdateComparison.RunWithTimeLimitAsync(() => throw new COMException("timeout", unchecked((int)0x80072EE2)), TimeSpan.FromSeconds(5), CancellationToken.None).GetAwaiter().GetResult();
+var throwing = MicrosoftUpdateComparison.RunWithTimeLimitAsync(_ => throw new COMException("timeout", unchecked((int)0x80072EE2)), TimeSpan.FromSeconds(5), CancellationToken.None).GetAwaiter().GetResult();
 Assert(throwing.Status == "failed" && throwing.Reason == "no_connection", "time limit: an exception becomes a failed outcome with its reason");
 
 // The report: a block apart from the list (an older server ignores it)
@@ -284,7 +284,7 @@ var driverPick = MicrosoftUpdateInstall.Select(muFound, new[] { "UPDATE-dddd3333
     new Dictionary<string, string> { ["UPDATE-dddd3333"] = "dddd3333-0000-4000-8000-000000000001" }, Anyway(true, With((Wu, "ExcludeWUDriversInQualityUpdate", 1))));
 Assert(driverPick.Picked.Count == 1 && ReferenceEquals(driverPick.Picked[0].Update, muDriver), "install: a driver picked by its update ID (include_drivers) is installed");
 var muSession = new FakeSession(new FakeSearchResult(2, exchangeSu, monthlySu));
-var (muSearcher, muUpdates, muCode) = MicrosoftUpdateInstall.Search(muSession, Plan(wsus));
+var (muSearcher, muUpdates, muCode, _) = MicrosoftUpdateInstall.Search(muSession, Plan(wsus));
 Assert(muSession.Searcher.ServerSelection == 3 && muSession.Searcher.ServiceID == MicrosoftUpdateComparison.MicrosoftUpdateServiceId, "install: searched against Microsoft Update (ssOthers + its service ID)");
 Assert(muSession.Searcher.Criteria == UpdateSearchPolicy.SoftwareOnly && muUpdates.Count == 2 && muCode == 2 && ReferenceEquals(muSearcher, muSession.Searcher), "install: the comparison's criteria, its updates and result code");
 var muDriverSession = new FakeSession(new FakeSearchResult(2));
@@ -306,22 +306,24 @@ var markerDir = Path.Combine(Path.GetTempPath(), $"octofleet-mu-{Guid.NewGuid():
 MicrosoftUpdateMarker.FilePath = MicrosoftUpdateMarker.PathIn(markerDir);
 var slowManager = new FakeServiceManager();
 var slowGate = new ManualResetEventSlim(false);
-var slowSession = new FakeSession(new FakeSearchResult(2)) { Searcher = { Gate = slowGate } };
-var slow = MicrosoftUpdateComparison.RunWithTimeLimitAsync(() => MicrosoftUpdateComparison.Search(slowSession, slowManager, Plan(wsus)),
-    TimeSpan.FromMilliseconds(200), CancellationToken.None).GetAwaiter().GetResult();
-Assert(slow.Status == "failed" && slow.Reason == "time_limit", "one at a time: a search that outlives its budget -> time_limit");
+var slowSession = new FakeSession(new FakeSearchResult(2)) { Searcher = { Gate = slowGate, IgnoresAbort = true } };
+var slow = MicrosoftUpdateComparison.RunWithTimeLimitAsync(c => MicrosoftUpdateComparison.Search(slowSession, slowManager, Plan(wsus), null, c),
+    TimeSpan.FromMilliseconds(200), CancellationToken.None, grace: TimeSpan.FromMilliseconds(300), poll: TimeSpan.FromMilliseconds(20)).GetAwaiter().GetResult();
+Assert(slow.Status == "failed" && slow.Reason == "time_limit" && slow.Error!.Contains("did not stop within the grace period"),
+    "one at a time: a cancelled search that does not stop within the grace period -> time_limit, 'did not stop within the grace period'");
+Assert(slowSession.Searcher.Job!.AbortRequests == 1, "abort not completing: RequestAbort was called once");
 Assert(slowManager.Added.Count == 1 && slowManager.Removed.Count == 0 && MicrosoftUpdateGuard.BackgroundSearchRunning,
     "one at a time: it registered the service and still runs in the background (not removed yet)");
 Assert(MicrosoftUpdateMarker.Exists, "marker: written before the registration, kept while the search runs");
 var secondStarted = false;
 var clock2 = System.Diagnostics.Stopwatch.StartNew();
-var second = MicrosoftUpdateComparison.RunWithTimeLimitAsync(() => { secondStarted = true; return new ComparisonOutcome { Status = "succeeded" }; },
+var second = MicrosoftUpdateComparison.RunWithTimeLimitAsync(_ => { secondStarted = true; return new ComparisonOutcome { Status = "succeeded" }; },
     TimeSpan.FromSeconds(5), CancellationToken.None).GetAwaiter().GetResult();
 Assert(!secondStarted && second.Status == "failed" && second.Reason == "previous_still_running" && second.Error == MicrosoftUpdateGuard.PreviousStillRunning
     && clock2.Elapsed < TimeSpan.FromSeconds(2), "one at a time: a second comparison meanwhile is not started -> previous_still_running, at once");
 var normalRan = false;
 var (normalResult, withComparison) = MicrosoftUpdateComparison.ScanThenCompareAsync(() => { normalRan = true; return Task.FromResult("wsus list"); },
-    _ => true, true, _ => MicrosoftUpdateComparison.RunWithTimeLimitAsync(() => new ComparisonOutcome { Status = "succeeded" }, TimeSpan.FromSeconds(5), CancellationToken.None))
+    _ => true, true, _ => MicrosoftUpdateComparison.RunWithTimeLimitAsync(_ => new ComparisonOutcome { Status = "succeeded" }, TimeSpan.FromSeconds(5), CancellationToken.None))
     .GetAwaiter().GetResult();
 Assert(normalRan && normalResult == "wsus list" && withComparison?.Reason == "previous_still_running", "one at a time: the normal search of that job still runs and keeps its result");
 Assert(!MicrosoftUpdateGuard.TryEnter(MicrosoftUpdateGuard.Install, out _, out var installBusy) && installBusy?.Reason == "previous_still_running",
@@ -329,24 +331,108 @@ Assert(!MicrosoftUpdateGuard.TryEnter(MicrosoftUpdateGuard.Install, out _, out v
 slowGate.Set();
 Assert(WaitFree(), "one at a time: the guard is free once the background search has returned");
 Assert(slowManager.Removed.Count == 1, "one at a time: the search that registered the service removes it - exactly once");
+Assert(slowSession.Searcher.EndSearches == 1 && slowSession.Searcher.Job!.CleanUps == 1 && !slowSession.Searcher.Job.CleanedUpBeforeCompleted,
+    "abort not completing: EndSearch and CleanUp once the search has ended, never before");
 Assert(!MicrosoftUpdateMarker.Exists, "marker: deleted after the service was removed");
-var next = MicrosoftUpdateComparison.RunWithTimeLimitAsync(() => new ComparisonOutcome { Status = "succeeded" }, TimeSpan.FromSeconds(5), CancellationToken.None).GetAwaiter().GetResult();
+var next = MicrosoftUpdateComparison.RunWithTimeLimitAsync(_ => new ComparisonOutcome { Status = "succeeded" }, TimeSpan.FromSeconds(5), CancellationToken.None).GetAwaiter().GetResult();
 Assert(next.Status == "succeeded", "one at a time: the next comparison runs");
 // a slow search that throws releases the guard too
 var throwGate = new ManualResetEventSlim(false);
-var slowThrow = MicrosoftUpdateComparison.RunWithTimeLimitAsync(() => { throwGate.Wait(10_000); throw new InvalidOperationException("COM call failed"); },
-    TimeSpan.FromMilliseconds(200), CancellationToken.None).GetAwaiter().GetResult();
+var slowThrow = MicrosoftUpdateComparison.RunWithTimeLimitAsync(_ => { throwGate.Wait(10_000); throw new InvalidOperationException("COM call failed"); },
+    TimeSpan.FromMilliseconds(200), CancellationToken.None, grace: TimeSpan.FromMilliseconds(200)).GetAwaiter().GetResult();
 Assert(slowThrow.Reason == "time_limit" && MicrosoftUpdateGuard.BackgroundSearchRunning, "one at a time: a slow search that will throw -> time_limit, still running");
 throwGate.Set();
 Assert(WaitFree(), "one at a time: a background search that throws releases the guard");
-Assert(MicrosoftUpdateComparison.RunWithTimeLimitAsync(() => new ComparisonOutcome { Status = "succeeded" }, TimeSpan.FromSeconds(5), CancellationToken.None)
+Assert(MicrosoftUpdateComparison.RunWithTimeLimitAsync(_ => new ComparisonOutcome { Status = "succeeded" }, TimeSpan.FromSeconds(5), CancellationToken.None)
     .GetAwaiter().GetResult().Status == "succeeded", "one at a time: ... and the next comparison runs");
 // an installation from Microsoft Update holds it as well
 Assert(MicrosoftUpdateGuard.TryEnter(MicrosoftUpdateGuard.Install, out var installLease, out _), "one at a time: an installation from Microsoft Update takes the guard");
-var duringInstall = MicrosoftUpdateComparison.RunWithTimeLimitAsync(() => new ComparisonOutcome { Status = "succeeded" }, TimeSpan.FromSeconds(5), CancellationToken.None).GetAwaiter().GetResult();
+var duringInstall = MicrosoftUpdateComparison.RunWithTimeLimitAsync(_ => new ComparisonOutcome { Status = "succeeded" }, TimeSpan.FromSeconds(5), CancellationToken.None).GetAwaiter().GetResult();
 Assert(duringInstall.Reason == "install_running" && duringInstall.Error == MicrosoftUpdateGuard.InstallRunning, "one at a time: a comparison during it -> install_running");
 MicrosoftUpdateGuard.Exit(installLease);
 Assert(MicrosoftUpdateGuard.Holder == null, "one at a time: released after the installation");
+
+// --- The time limit cancels the search: BeginSearch + ISearchJob.RequestAbort (MicrosoftUpdateSearchJob) ---
+TimeSpan Ms(int ms) => TimeSpan.FromMilliseconds(ms);
+ComparisonOutcome Compare(FakeSession s, FakeServiceManager m, TimeSpan budget, TimeSpan? grace = null, CancellationToken ct = default) =>
+    MicrosoftUpdateComparison.RunWithTimeLimitAsync(c => MicrosoftUpdateComparison.Search(s, m, Plan(wsus), null, c), budget, ct, grace ?? TimeSpan.FromSeconds(5), Ms(20))
+        .GetAwaiter().GetResult();
+// success: asynchronous, completed, cleaned up, registration removed, guard free
+var asyncOk = new FakeSession(new FakeSearchResult(2, new FakeMuUpdate("2026-12 Cumulative Update (KB5135566)", "aaaa1111-0000-4000-8000-000000000001", new DateTime(2026, 12, 8))));
+var asyncOkManager = new FakeServiceManager();
+var asyncOkResult = Compare(asyncOk, asyncOkManager, TimeSpan.FromSeconds(5));
+Assert(asyncOkResult.Status == "succeeded" && asyncOkResult.Patches.Count == 1 && asyncOk.Searcher.SyncSearches == 0 && asyncOk.Searcher.Callbacks.Single() is SearchCompletedCallback,
+    "abort: the search runs asynchronously (BeginSearch with a completion callback, not Search)");
+Assert(asyncOk.Searcher.Job!.AbortRequests == 0 && asyncOk.Searcher.EndSearches == 1 && asyncOk.Searcher.Job.CleanUps == 1, "abort: success -> EndSearch and CleanUp once, no RequestAbort");
+Assert(asyncOkManager.Removed.Count == 1 && !MicrosoftUpdateMarker.Exists && MicrosoftUpdateGuard.Holder == null, "abort: success -> registration removed, marker deleted, guard free");
+// failure: EndSearch throws / result code 4
+var asyncFail = new FakeSession(new COMException("no route", unchecked((int)0x8024402C)));
+var asyncFailManager = new FakeServiceManager();
+var asyncFailResult = Compare(asyncFail, asyncFailManager, TimeSpan.FromSeconds(5));
+Assert(asyncFailResult.Reason == "no_connection" && asyncFail.Searcher.Job!.CleanUps == 1 && asyncFailManager.Removed.Count == 1 && !MicrosoftUpdateMarker.Exists
+    && MicrosoftUpdateGuard.Holder == null, "abort: failure (EndSearch throws) -> its reason, CleanUp, registration removed, guard free");
+var asyncCode4 = new FakeSession(new FakeSearchResult(4));
+var asyncCode4Manager = new FakeServiceManager();
+var asyncCode4Result = Compare(asyncCode4, asyncCode4Manager, TimeSpan.FromSeconds(5));
+Assert(asyncCode4Result is { Status: "failed", Reason: "error" } && asyncCode4Manager.Removed.Count == 1 && !MicrosoftUpdateMarker.Exists && MicrosoftUpdateGuard.Holder == null,
+    "abort: failure (result code 4) -> failed, registration removed, guard free");
+// timeout: RequestAbort once, the search stops, EndSearch + CleanUp, registration removed, guard free at once
+var stuck = new FakeSession(new FakeSearchResult(2)) { Searcher = { Gate = new ManualResetEventSlim(false) } };
+var stuckManager = new FakeServiceManager();
+var clock3 = System.Diagnostics.Stopwatch.StartNew();
+var cancelledResult = Compare(stuck, stuckManager, Ms(200));
+Assert(cancelledResult.Status == "failed" && cancelledResult.Reason == "time_limit" && cancelledResult.Error!.Contains("was cancelled after")
+    && !cancelledResult.Error.Contains("grace") && clock3.Elapsed < TimeSpan.FromSeconds(3), "abort: timeout -> time_limit, 'cancelled after N s', at the limit");
+Assert(stuck.Searcher.Job!.AbortRequests == 1, "abort: timeout -> RequestAbort called once");
+Assert(stuck.Searcher.EndSearches == 1 && stuck.Searcher.Job.CleanUps == 1 && !stuck.Searcher.Job.CleanedUpBeforeCompleted, "abort: timeout -> EndSearch and CleanUp after the job completed");
+Assert(cancelledResult.ServiceRegistered && stuckManager.Removed.Count == 1 && stuckManager.Services.Count == 0 && !MicrosoftUpdateMarker.Exists,
+    "abort: timeout -> the registration made for the search is removed after the abort, marker deleted");
+Assert(MicrosoftUpdateGuard.Holder == null && !MicrosoftUpdateGuard.BackgroundSearchRunning, "abort: timeout -> the guard is free (nothing runs in the background)");
+Assert(Compare(new FakeSession(new FakeSearchResult(2)), new FakeServiceManager(), TimeSpan.FromSeconds(5)).Status == "succeeded", "abort: timeout -> the next comparison runs at once");
+var stuckThrows = new FakeSession(new FakeSearchResult(2)) { Searcher = { Gate = new ManualResetEventSlim(false), AbortThrows = true } };
+var stuckThrowsManager = new FakeServiceManager();
+var cancelledThrows = Compare(stuckThrows, stuckThrowsManager, Ms(200));
+Assert(cancelledThrows.Reason == "time_limit" && cancelledThrows.Error!.Contains("was cancelled after") && stuckThrows.Searcher.Job!.CleanUps == 1
+    && stuckThrowsManager.Removed.Count == 1 && MicrosoftUpdateGuard.Holder == null, "abort: EndSearch throwing after the abort counts as cancelled too");
+// an administrator's registration (with Automatic Updates) is used and never removed - after success and after a timeout
+var adminOk = new FakeServiceManager(MicrosoftUpdateComparison.MicrosoftUpdateServiceId) { WithAu = true };
+Compare(new FakeSession(new FakeSearchResult(2)), adminOk, TimeSpan.FromSeconds(5));
+var adminStuck = new FakeServiceManager(MicrosoftUpdateComparison.MicrosoftUpdateServiceId) { WithAu = true };
+var adminTimeout = Compare(new FakeSession(new FakeSearchResult(2)) { Searcher = { Gate = new ManualResetEventSlim(false) } }, adminStuck, Ms(200));
+Assert(adminTimeout.Reason == "time_limit" && !adminTimeout.ServiceRegistered && adminOk.Added.Count + adminOk.Removed.Count + adminStuck.Added.Count + adminStuck.Removed.Count == 0
+    && adminStuck.Services.Count == 1, "abort: an administrator's registration with Automatic Updates is never removed (success, timeout)");
+// the agent stops during the search: cancelled too, the registration removed once it has stopped
+var stopping = new FakeSession(new FakeSearchResult(2)) { Searcher = { Gate = new ManualResetEventSlim(false) } };
+var stoppingManager = new FakeServiceManager();
+using (var agentStop = new CancellationTokenSource(Ms(150)))
+{
+    var threw = false;
+    try { Compare(stopping, stoppingManager, TimeSpan.FromSeconds(30), ct: agentStop.Token); }
+    catch (OperationCanceledException) { threw = true; }
+    Assert(threw && WaitFree() && stopping.Searcher.Job!.AbortRequests == 1 && stoppingManager.Removed.Count == 1 && !MicrosoftUpdateMarker.Exists,
+        "abort: the agent stopping cancels the search too; registration removed, guard free");
+}
+// BeginSearch refusing the callback: without one; not usable at all: synchronous (as before, not cancellable)
+var noCallback = new FakeSession(new FakeSearchResult(2)) { Searcher = { RefusesCallback = true } };
+Assert(Compare(noCallback, new FakeServiceManager(), TimeSpan.FromSeconds(5)).Status == "succeeded" && noCallback.Searcher.Callbacks.Single() == null
+    && noCallback.Searcher.SyncSearches == 0, "abort: BeginSearch refusing the callback -> asynchronous without one");
+var noAsync = new FakeSession(new FakeSearchResult(2)) { Searcher = { NoAsync = true } };
+Assert(Compare(noAsync, new FakeServiceManager(), TimeSpan.FromSeconds(5)).Status == "succeeded" && noAsync.Searcher.SyncSearches == 1,
+    "abort: BeginSearch not usable -> synchronous search (as before)");
+// the search before an installation from Microsoft Update: the same cancellation
+using (var installLimit = new CancellationTokenSource(Ms(200)))
+{
+    var installStuck = new FakeSession(new FakeSearchResult(2)) { Searcher = { Gate = new ManualResetEventSlim(false) } };
+    var (_, installFound, installCode, installCancelled) = MicrosoftUpdateInstall.Search(installStuck, Plan(wsus), null,
+        new SearchControl(installLimit.Token, Ms(200), TimeSpan.FromSeconds(5), Ms(20)));
+    Assert(installCancelled!.Contains("was cancelled after") && installCode == MicrosoftUpdateSearchJob.OrcAborted && installFound.Count == 0
+        && installStuck.Searcher.Job!.AbortRequests == 1 && installStuck.Searcher.Job.CleanUps == 1, "abort: the install's search is cancelled at its time limit (RequestAbort, CleanUp)");
+}
+var installAsync = new FakeSession(new FakeSearchResult(2, exchangeSu));
+var installOk = MicrosoftUpdateInstall.Search(installAsync, Plan(wsus));
+Assert(installOk.Cancelled == null && installOk.Updates.Count == 1 && installAsync.Searcher.SyncSearches == 0 && installAsync.Searcher.EndSearches == 1,
+    "abort: the install's search runs asynchronously too");
+Assert(MicrosoftUpdateInstall.SearchLimit == TimeSpan.FromMinutes(20), "abort: the install's search may take at most 20 minutes");
 
 // --- No registration left behind: the marker (MicrosoftUpdateMarker) ---
 var orderManager = new FakeServiceManager();
@@ -424,15 +510,63 @@ public sealed class FakeSearcher
     public int ServerSelection { get; set; }
     public string? ServiceID { get; set; }
     public string? Criteria { get; private set; }
-    /// <summary>A slow search: waits for this gate before it returns</summary>
+    /// <summary>A slow search: waits for this gate before it returns (or, asynchronously, completes)</summary>
     public ManualResetEventSlim? Gate { get; set; }
+    /// <summary>RequestAbort does not stop the search: it ends only when <see cref="Gate"/> is set</summary>
+    public bool IgnoresAbort { get; set; }
+    /// <summary>EndSearch of a cancelled search throws (else it returns result code 5, orcAborted)</summary>
+    public bool AbortThrows { get; set; }
+    /// <summary>BeginSearch refuses a callback (E_INVALIDARG) / refuses every call (asynchronous search not usable)</summary>
+    public bool RefusesCallback { get; set; }
+    public bool NoAsync { get; set; }
+    public int SyncSearches { get; private set; }
+    public List<object?> Callbacks { get; } = new();
+    /// <summary>The search itself has finished (no gate, or the gate is set)</summary>
+    public bool FinishedOnItsOwn => Gate == null || Gate.IsSet;
+    public FakeSearchJob? Job { get; private set; }
+    public int EndSearches { get; private set; }
     public object Search(string criteria)
     {
+        SyncSearches++;
         Criteria = criteria;
         Gate?.Wait(10_000);
         if (_result is Exception ex) throw ex;
         return _result;
     }
+    public object BeginSearch(string criteria, object? onCompleted, object? state)
+    {
+        if (NoAsync || (RefusesCallback && onCompleted != null)) throw new COMException("The parameter is incorrect.", unchecked((int)0x80070057));
+        Criteria = criteria;
+        Callbacks.Add(onCompleted);
+        return Job = new FakeSearchJob(this);
+    }
+    public object EndSearch(object job)
+    {
+        EndSearches++;
+        var j = (FakeSearchJob)job;
+        if (!j.IsCompleted) throw new InvalidOperationException("EndSearch before the job completed");
+        if (j.AbortRequests > 0 && !FinishedOnItsOwn)
+        {
+            if (AbortThrows) throw new COMException("Operation aborted", unchecked((int)0x80240026));
+            return new FakeSearchResult(MicrosoftUpdateSearchJob.OrcAborted);
+        }
+        if (_result is Exception ex) throw ex;
+        return _result;
+    }
+}
+
+/// <summary>ISearchJob: completed when the searcher's gate is set (or there is none), or when it was cancelled
+/// (unless the search ignores it)</summary>
+public sealed class FakeSearchJob
+{
+    private readonly FakeSearcher _searcher;
+    public FakeSearchJob(FakeSearcher searcher) { _searcher = searcher; }
+    public int AbortRequests { get; private set; }
+    public int CleanUps { get; private set; }
+    public bool CleanedUpBeforeCompleted { get; private set; }
+    public bool IsCompleted => _searcher.FinishedOnItsOwn || (AbortRequests > 0 && !_searcher.IgnoresAbort);
+    public void RequestAbort() => AbortRequests++;
+    public void CleanUp() { CleanUps++; if (!IsCompleted) CleanedUpBeforeCompleted = true; }
 }
 
 public sealed class FakeSession

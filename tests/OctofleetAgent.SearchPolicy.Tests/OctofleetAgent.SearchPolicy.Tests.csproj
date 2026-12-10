@@ -17,5 +17,7 @@
     <Compile Include="../../src/OctofleetAgent.Service/MicrosoftUpdateRegistration.cs" Link="MicrosoftUpdateRegistration.cs" />
     <!-- "Install from Microsoft Update": picked updates selected by update ID -->
     <Compile Include="../../src/OctofleetAgent.Service/MicrosoftUpdateInstall.cs" Link="MicrosoftUpdateInstall.cs" />
+    <!-- The Microsoft Update search that its time limit cancels (BeginSearch + ISearchJob.RequestAbort) -->
+    <Compile Include="../../src/OctofleetAgent.Service/MicrosoftUpdateSearchJob.cs" Link="MicrosoftUpdateSearchJob.cs" />
   </ItemGroup>
 </Project>
