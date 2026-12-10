@@ -205,6 +205,11 @@ def test_drivers_follow_the_setting(node):
 
 def test_job_asks_for_it_on_one_node_only(node):
     uid = node_uuid(node)
+    # an agent that cannot search Microsoft Update is refused (it would search WSUS only); then a capable one
+    r = requests.post(f"{API}/jobs", headers=HEADERS, timeout=10, json={"name": "beyond-wsus test", "targetType": "device",
+                      "targetId": uid, "commandType": "patch_scan", "commandData": {"compare_microsoft_update": True}})
+    assert r.status_code == 400 and "cannot search Microsoft Update" in r.text, r.text
+    add_node(hostname=node, agent="0.10.1", caps=["mu_install", "combined_install"])
 
     def job(command_type, data, target_type="device", target_id=uid):
         return requests.post(f"{API}/jobs", headers=HEADERS, timeout=10, json={
@@ -357,6 +362,7 @@ def test_fleet_list_500_nodes_one_statement(msrc):
 
 def test_search_anyway_job_on_one_windows_node(node):
     uid = node_uuid(node)
+    add_node(hostname=node, agent="0.10.1", caps=["mu_install", "combined_install"])  # an agent that can search past the policy
 
     def job(data, target_type="device", target_id=uid, command_type="patch_scan"):
         return requests.post(f"{API}/jobs", headers=HEADERS, timeout=10, json={
