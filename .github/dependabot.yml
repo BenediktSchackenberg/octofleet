@@ -50,6 +50,8 @@ updates:
       - dependency-name: "Microsoft.PowerShell.SDK"
         update-types: [version-update:semver-major, version-update:semver-minor]
 
+  # The base images are pinned by digest (image:tag@sha256:...): a rebuilt tag comes as a new digest.
+  # The TimescaleDB pin in the compose files and regressions.yml is moved by hand (docs/SUPPORTED-RUNTIMES.md).
   - package-ecosystem: docker
     directories:
       - /frontend
