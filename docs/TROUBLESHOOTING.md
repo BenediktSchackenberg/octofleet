@@ -121,7 +121,7 @@ sc.exe delete OctofleetNodeAgent
 Remove-Item "C:\Program Files\Octofleet" -Recurse -Force -EA SilentlyContinue
 
 # 2. Download latest release
-$version = "0.4.57"  # Update to latest
+$version = (Invoke-RestMethod https://api.github.com/repos/BenediktSchackenberg/octofleet/releases/latest).tag_name.TrimStart('v')
 $url = "https://github.com/BenediktSchackenberg/octofleet/releases/download/v$version/OctofleetAgent-v$version.zip"
 Invoke-WebRequest -Uri $url -OutFile "$env:TEMP\agent.zip"
 

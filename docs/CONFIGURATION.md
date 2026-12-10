@@ -34,6 +34,8 @@ The database container uses these fixed values (change in `docker-compose.yml` i
 | `AGENT_WAIT_SECONDS` | `55` | Longest hold time of the agents' long-poll (`GET /api/v1/agent/wait/{node_id}`, see [AGENT-SETUP.md](AGENT-SETUP.md#long-poll)); keep it below the idle limit of a proxy in front of the backend. |
 | `JOB_RUN_MARGIN_SECONDS` | `600` | Margin after a running job's time limit before a run without a result is marked failed (the agent was restarted or stopped); see *Runs without a result* in [API-REFERENCE.md](API-REFERENCE.md). Not in `docker-compose.yml`: add it to the backend's `environment` to change it. |
 | `JOB_UPKEEP_INTERVAL` / `JOB_UPKEEP_BATCH` | `60` / `1000` | How often (seconds) that check runs, and the most runs one statement changes. |
+| `AGENT_RELEASE_MIRROR` | `on` | Downloads GitHub's newest agent release (MSI and ZIP) into the volume `agent_release_mirror` and offers it next to `agent-releases/`. Unset or `on`: the setting in *Admin -> Agents* decides (on or off, every 1 h, 6 h, 24 h or week; default on, hourly; no restart). `off`: a hard off the setting cannot undo, for locked-down installs - nothing contacts GitHub. Needs outbound HTTPS to `api.github.com`, `github.com` and its download host; a proxy through `HTTPS_PROXY` / `NO_PROXY` on the backend container. See [agent-releases/README.md](../agent-releases/README.md#on-off-and-how-often). |
+| `AGENT_RELEASE_PUBLISHER` | `CN=Open Source Developer Jan-Benedikt Schackenberg` | The signer a downloaded MSI must have: every attribute given must match the certificate's subject (case-insensitive). |
 | `LOG_MAX_SIZE` / `LOG_MAX_FILE` | `20m` / `5` | Docker log rotation per container (db, backend, frontend): size of one log file and how many are kept. |
 | `OCTOFLEET_GATEWAY_URL` | *(empty)* | Gateway URL for inter-service communication |
 | `OCTOFLEET_GATEWAY_TOKEN` | *(empty)* | Token for gateway authentication |
@@ -146,7 +148,7 @@ API_KEY="your-api-key"
 NODE_ID=""               # Defaults to hostname if empty
 PUSH_INTERVAL=3600       # Inventory push interval in seconds (default: 60 min, spread)
 JOB_POLL_INTERVAL=60     # Job polling interval in seconds
-LIVE_DATA_INTERVAL=5     # Live metrics interval in seconds
+LIVE_DATA_INTERVAL=5     # Live data interval in seconds when the server does not pace the agent
 POLL_IDLE_INTERVAL=5     # Terminal/screen requests when idle, in seconds
 SESSION_ACTIVE_GRACE=60  # Poll every second this long after a session, in seconds
 LONG_POLL=true           # One held request instead of the idle polls (false: off)
@@ -159,7 +161,7 @@ LONG_POLL=true           # One held request instead of the idle polls (false: of
 | `NODE_ID` | hostname | Unique node identifier |
 | `PUSH_INTERVAL` | `3600` | How often to push full inventory (seconds); spread over the interval (see AGENT-SETUP.md) |
 | `JOB_POLL_INTERVAL` | `60` | How often to check for pending jobs (seconds) |
-| `LIVE_DATA_INTERVAL` | `5` | How often to push live metrics (seconds) |
+| `LIVE_DATA_INTERVAL` | `5` | How often to push live data to a server that does not pace the agent (seconds). A current server sets the pace: everything every 5 s while the node's live view is open, else only the performance data at the node's interval ([Live data](AGENT-SETUP.md#live-data-linux-agent)) |
 | `POLL_IDLE_INTERVAL` | `5` | How often to ask for terminal commands and screen sessions while none is open (seconds, ±1 s). While a terminal page for the node is open: every second. A new session waits up to this long |
 | `SESSION_ACTIVE_GRACE` | `60` | How long the agent keeps polling every second after a session (seconds) |
 | `LONG_POLL` | `true` | One request the server holds until there is work for the node; the job, terminal and screen polls then run only every `LONG_POLL_FALLBACK_INTERVAL` (`600`) seconds. Servers without it: the polls above. Details and further settings: [AGENT-SETUP.md](AGENT-SETUP.md#long-poll) |
@@ -290,7 +292,7 @@ services:
 
 ### Persistent Data
 
-Database data is stored in the `postgres_data` Docker volume; files uploaded to or cached in the software repository (*Deploy -> Repository*) in `repo_data` (`/data/repo` in the backend, `REPO_BASE_PATH`). To back up the database:
+Database data is stored in the `postgres_data` Docker volume; files uploaded to or cached in the software repository (*Deploy -> Repository*) in `repo_data` (`/data/repo` in the backend, `REPO_BASE_PATH`); the agent releases downloaded from GitHub in `agent_release_mirror` (`/app/agent-releases-mirror`; it can be deleted, the next check downloads the newest release again). To back up the database:
 
 ```bash
 docker exec octofleet-inventory-db pg_dump -U octofleet inventory > backup.sql

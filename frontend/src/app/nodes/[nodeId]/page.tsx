@@ -2,7 +2,7 @@
 /* eslint-disable react/jsx-key -- fact rows are [label, value] tuples, not lists: Facts renders each value once in its own row */
 
 import { useTabParam } from "@/hooks/useTabParam";
-import { useState, useEffect, useRef, useSyncExternalStore, useMemo } from "react";
+import { Fragment, useState, useEffect, useRef, useSyncExternalStore, useMemo } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useNodeDetails, type NodeDetails } from "@/hooks/useNodeDetails";
 import { FactGroup, FactGroups, Section, StateText } from "@/components/ui/facts";
@@ -49,6 +49,7 @@ import { formatDate, formatDateTime as formatDateTimeIntl, formatLocalDate, form
 import { copyText } from "@/lib/clipboard";
 import { EventSearch } from "@/components/events/event-search";
 import { jobToast } from "@/lib/job-toast";
+import { agentUpdateHint } from "@/lib/agent-update";
 
 type Translate = ReturnType<typeof useI18n>["t"];
 
@@ -650,9 +651,15 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
             {node && (
               <p className="mt-1 text-sm text-muted-foreground">
                 {[nodeOsName || null,
-                  node.agent_version ? t("nodeDetail.facts.agent", { version: node.agent_version }) : null,
+                  node.agent_version ? (node.agent_update?.outdated && node.agent_update.latest
+                    // behind what this server serves: amber, the reason it has not updated in the hover text
+                    ? <span key="agent" className="text-amber-500" data-testid="agent-outdated"
+                        title={agentUpdateHint(t, node.agent_update, sysData.agentInstallation)}>
+                        {t("nodeDetail.facts.agentOutdated", { version: node.agent_version, latest: node.agent_update.latest })}
+                      </span>
+                    : t("nodeDetail.facts.agent", { version: node.agent_version })) : null,
                   lastSeen ? t("nodeDetail.facts.lastSeen", { time: formatDateTime(lastSeen) }) : null,
-                ].filter(Boolean).join(" · ")}
+                ].filter(Boolean).map((part, i) => <Fragment key={i}>{i > 0 && " · "}{part}</Fragment>)}
               </p>
             )}
             {/* Groups and tags, each labelled: they looked alike as coloured badges. A group opens its page,

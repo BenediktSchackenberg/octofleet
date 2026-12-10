@@ -1,6 +1,7 @@
 "use client";
 
 import type { AgentInstallation } from "@/components/node-removal";
+import type { AgentUpdate } from "@/lib/agent-update";
 import type { AppControlData, AppLockerData, AuditData, VbsData } from "@/components/node-app-control";
 import type { LapsData } from "@/components/node-laps";
 import type { NodeRemovalInfo } from "@/components/node-removal";
@@ -22,6 +23,8 @@ export interface NodeDetails extends NodeRemovalInfo {
   first_seen: string;
   is_online: boolean;
   agent_version: string | null;
+  /** Whether the agent is behind what this server serves (absent from older servers) */
+  agent_update?: AgentUpdate | null;
   /** The remote tools its agent can serve; absent from servers before this field (then all are offered) */
   remote?: { screen: boolean };
   cpuName: string | null;

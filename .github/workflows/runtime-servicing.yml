@@ -1,0 +1,39 @@
+# Weekly check of the runtimes Octofleet ships but does not update by itself (docs/SUPPORTED-RUNTIMES.md):
+# .NET security releases missing from the last Windows agent, a stuck PowerShell SDK patch,
+# support ends within 90 days, and base image digest pins that fall behind.
+# One issue per finding; an open issue with the same title is updated. Nothing happens when all is current.
+# The same check runs locally: python3 scripts/check-runtime-servicing.py
+name: Runtime servicing
+
+on:
+  schedule:
+    # Wednesday morning (UTC): a .NET security release, usually out on the second Tuesday, is seen the next day
+    - cron: '23 6 * * 3'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: runtime-servicing
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The base image check reads when each digest pin was committed
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Test the check (offline, recorded data)
+        run: python -m unittest tests/scripts/test_runtime_servicing.py
+      - name: Check and file issues
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python scripts/check-runtime-servicing.py --issues

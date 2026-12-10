@@ -18,7 +18,7 @@ export LC_NUMERIC=C
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONFIG_FILE="${SCRIPT_DIR}/config.env"
-VERSION="0.5.4-linux"
+VERSION="0.5.6-linux"
 
 # Load config
 if [[ -f "$CONFIG_FILE" ]]; then
@@ -35,6 +35,9 @@ PUSH_INTERVAL="${PUSH_INTERVAL:-3600}"
 # it doubles with every further failure, up to PUSH_INTERVAL, with random jitter (see next_push_time)
 PUSH_RETRY_INTERVAL="${PUSH_RETRY_INTERVAL:-60}"
 JOB_POLL_INTERVAL="${JOB_POLL_INTERVAL:-60}"
+# Live data: the server paces it (live_apply_pacing). While someone has the node's live view open,
+# everything every 5 s; otherwise only the performance data at the node's interval (monitoring profile,
+# fleet default). A server that does not pace (older version) gets everything every LIVE_DATA_INTERVAL s.
 LIVE_DATA_INTERVAL="${LIVE_DATA_INTERVAL:-5}"
 # Terminal commands: asked for about every POLL_IDLE_INTERVAL seconds while nothing happens, every
 # second while a terminal page is open and SESSION_ACTIVE_GRACE seconds after (see poll_pace)
@@ -84,6 +87,11 @@ LAST_NET_TIME=0
 LIVE_PROC_SAMPLE=""
 declare -A LIVE_USER_NAMES
 LIVE_PROCESSES="[]"
+# Live data pacing (live_apply_pacing): the server paces this agent, someone watches the live view, and
+# the seconds until the next push
+LIVE_SERVER_PACES=0
+LIVE_WATCHED=0
+LIVE_PACE="$LIVE_DATA_INTERVAL"
 
 # Colors for output
 RED='\033[0;31m'
@@ -1352,39 +1360,79 @@ collect_agent_logs() {
     echo "$logs"
 }
 
+# push_live_data: one live data push. Everything while someone watches the live view or the server
+# does not pace the agent; otherwise only the performance data (metrics, network, logged-on users):
+# no process list and no agent logs, which only the live view shows - they are not even collected.
+# The server's answer sets the next push (live_apply_pacing). Returns 0 sent, 4 the server does not
+# know the node (404), 1 any other error.
 push_live_data() {
+    local full=$(( LIVE_WATCHED || ! LIVE_SERVER_PACES ))
     local metrics=$(collect_live_metrics)
-    collect_live_processes   # not in $(...): it keeps its CPU sample for the next push
-    local processes=$LIVE_PROCESSES
+    local processes="" logs=""
+    if (( full )); then
+        collect_live_processes   # not in $(...): it keeps its CPU sample for the next push
+        processes=$'\n    "processes": '"$LIVE_PROCESSES,"
+        logs=$'\n    "agentLogs": '"$(collect_agent_logs),"
+    else
+        # the next full push takes a new baseline: CPU over minutes would not be "now"
+        LIVE_PROC_SAMPLE=""
+    fi
     local network=$(collect_live_network)
-    local logs=$(collect_agent_logs)
     refresh_logged_on_users
     
     local payload=$(cat << EOF
 {
     "nodeId": "$NODE_ID",
     "timestamp": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
-    "metrics": $metrics,
-    "processes": $processes,
-    "network": $network,
-    "agentLogs": $logs,
+    "metrics": $metrics,${processes}
+    "network": $network,${logs}
     "loggedOnUsers": $LOGGED_ON_USERS
 }
 EOF
 )
     
-    local code
-    code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST \
+    local response code
+    response=$(curl -sS -w '\n%{http_code}' -X POST \
         -H "Content-Type: application/json" \
         -H "X-API-Key: $API_KEY" \
         -d "$payload" \
-        "${API_URL}/api/v1/live-data" 2>/dev/null) || { debug LiveData "Live data push failed (curl exit $?)"; return 1; }
+        "${API_URL}/api/v1/live-data" 2>/dev/null) || {
+        debug LiveData "Live data push failed (curl exit $?)"; live_apply_pacing ""; return 1; }
+    code=${response##*$'\n'}
     case "$code" in
-        2??) return 0 ;;
+        2??) live_apply_pacing "${response%$'\n'*}"; return 0 ;;
         # The server does not know the node yet: it learns about it from the first inventory push
         404) return 4 ;;
-        *) debug LiveData "Live data push: HTTP $code"; return 1 ;;
+        *) debug LiveData "Live data push: HTTP $code"; live_apply_pacing ""; return 1 ;;
     esac
+}
+
+# live_apply_pacing BODY: the live data answer says when to come back, as for the Windows agent:
+# {"watched": true|false, "intervalSeconds": n}. Sets LIVE_WATCHED, LIVE_SERVER_PACES and LIVE_PACE
+# (n, kept within 5-3600 s). An answer without both, one that is not JSON, or an error keeps the pace
+# of agents before it: everything every LIVE_DATA_INTERVAL s. Logs only when the live view opens or
+# closes.
+live_apply_pacing() {
+    local pace
+    pace=$(jq -r 'if type == "object" and (.watched | type) == "boolean"
+                     and (.intervalSeconds | type) == "number" and (.intervalSeconds | floor) == .intervalSeconds
+                  then "\(.watched) \([([.intervalSeconds, 5] | max), 3600] | min | floor)" else empty end' <<< "$1" 2>/dev/null)
+    if [[ "$pace" =~ ^(true|false)\ ([0-9]+)$ ]]; then
+        local was=$LIVE_WATCHED
+        LIVE_SERVER_PACES=1
+        if [[ ${BASH_REMATCH[1]} == true ]]; then LIVE_WATCHED=1; else LIVE_WATCHED=0; fi
+        LIVE_PACE=${BASH_REMATCH[2]}
+        if (( was != LIVE_WATCHED )); then
+            if (( LIVE_WATCHED )); then
+                info LiveData "Live view opened: sending everything every ${LIVE_PACE} s"
+            else
+                info LiveData "Live view closed: sending performance data every ${LIVE_PACE} s"
+            fi
+        fi
+        return 0
+    fi
+    LIVE_SERVER_PACES=0
+    LIVE_PACE=$LIVE_DATA_INTERVAL
 }
 
 # live_after_push LIVE_RC PUSHED_ONCE: what the main loop does after a live data push. Prints
@@ -3056,9 +3104,10 @@ poll_pace() {
 # ============================================================================
 
 # The kinds of work this agent handles: no remediation, no shell and no screen sessions on Linux. The
-# server does not wake the agent for the others.
+# server does not wake the agent for the others. live: someone opened the node's live view - the
+# agent pushes live data at once, not at its next (slow) interval.
 long_poll_kinds() {
-    echo "jobs,terminal"
+    echo "jobs,terminal,live"
 }
 
 # One long-poll. Prints the kinds of work there is now (space-separated, empty after the hold time).
@@ -3072,7 +3121,7 @@ long_poll_once() {
     code=$(tail -n1 <<< "$response")
     body=$(sed '$d' <<< "$response")
     case "$code" in
-        200) jq -er '.wake | if type == "array" then map(select(. == "jobs" or . == "terminal")) | join(" ") else error("no wake list") end' <<< "$body" 2>/dev/null || return 2 ;;
+        200) jq -er '.wake | if type == "array" then map(select(. == "jobs" or . == "terminal" or . == "live")) | join(" ") else error("no wake list") end' <<< "$body" 2>/dev/null || return 2 ;;
         404) return 2 ;;
         *) echo "HTTP ${code:-000}"; return 1 ;;
     esac
@@ -3110,7 +3159,7 @@ long_poll_loop() {
                 # Give the main loop time to run the polls before asking again (else the same work
                 # wakes the agent twice), at most 30 s
                 for (( i = 0; i < 30; i++ )); do
-                    [[ -e "$dir/jobs" || -e "$dir/terminal" ]] || break
+                    [[ -e "$dir/jobs" || -e "$dir/terminal" || -e "$dir/live" ]] || break
                     sleep 1
                 done
                 (( SECONDS - started < 1 )) && sleep 1
@@ -3214,7 +3263,7 @@ run_service() {
     info Agent "Octofleet Linux Agent v$VERSION starting..."
     info Agent "Node ID: $NODE_ID"
     info Agent "API URL: $API_URL"
-    info Agent "Push interval: ${PUSH_INTERVAL}s, Job poll: ${JOB_POLL_INTERVAL}s, Live data: ${LIVE_DATA_INTERVAL}s"
+    info Agent "Push interval: ${PUSH_INTERVAL}s, Job poll: ${JOB_POLL_INTERVAL}s, Live data: as the server paces it (every ${LIVE_DATA_INTERVAL}s from servers that do not)"
     info Agent "Auto-update: ${AUTO_UPDATE} (every ${UPDATE_CHECK_INTERVAL}s from the Octofleet server)"
     local level_var levels=""
     for level_var in $(compgen -v LOG_LEVEL_); do levels+=", ${level_var#LOG_LEVEL_} ${!level_var}"; done
@@ -3253,9 +3302,16 @@ run_service() {
     while true; do
         local now=$(date +%s)
         
-        # Push live data (every 5 seconds for real-time dashboard). A new node is not known to the
-        # server before its first inventory push: then the inventory goes first (live_after_push).
-        if (( ! live_paused && now - last_live >= LIVE_DATA_INTERVAL )); then
+        # Push live data at the pace the server gives (live_apply_pacing): everything every 5 s while
+        # the live view is open, else the performance data at the node's interval. Opening the live view
+        # wakes the agent (long-poll): push everything now. A new node is not known to the server before
+        # its first inventory push: then the inventory goes first (live_after_push).
+        if [[ -n "$wake_dir" && -e "$wake_dir/live" ]]; then
+            (( LIVE_WATCHED )) || info LiveData "Live view opened: sending everything now"
+            LIVE_WATCHED=1; last_live=0
+            rm -f "$wake_dir/live"
+        fi
+        if (( ! live_paused && now - last_live >= LIVE_PACE )); then
             push_live_data; live_rc=$?
             last_live=$now
             live_next=$(live_after_push "$live_rc" "$(( push_first == 0 ))")

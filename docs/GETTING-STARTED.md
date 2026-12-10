@@ -140,6 +140,8 @@ docker compose up -d
 docker compose logs -f backend
 ```
 
+To move to a newer version and keep your data, see [Upgrading a server](UPGRADING.md).
+
 ## Next Steps
 
 - 📖 [Architecture Overview](ARCHITECTURE.md) - How the system works

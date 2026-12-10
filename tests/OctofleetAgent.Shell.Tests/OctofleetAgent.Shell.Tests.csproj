@@ -1,8 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <!-- Plain net8.0: the shell protocol and the redirected fallback run anywhere; ConPTY itself needs Windows. -->
-    <TargetFramework>net8.0</TargetFramework>
+    <!-- Plain net10.0: the shell protocol and the redirected fallback run anywhere; ConPTY itself needs Windows. -->
+    <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
