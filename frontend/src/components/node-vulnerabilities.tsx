@@ -766,6 +766,17 @@ function FixedInCell({ v }: { v: NodeVulnerability }) {
       </TableCell>
     );
   }
+  if (other && v.fixed_version) {
+    // one CVE, several packages: a fix for one line (e.g. 2015), and an old line next to it with none of its own
+    return (
+      <TableCell>
+        <span className="font-mono">{fixedIn(v, t)}</span>
+        <p data-testid="fix-other-line" className="mt-1 max-w-md whitespace-normal text-xs text-muted-foreground">
+          {t("nodes.vulnerabilities.otherLine", { line: other.line, installed: other.installed_line, version: other.version })}
+        </p>
+      </TableCell>
+    );
+  }
   return <TableCell className={v.fixed_version ? "font-mono" : "text-muted-foreground"}>{fixedIn(v, t)}</TableCell>;
 }
 
