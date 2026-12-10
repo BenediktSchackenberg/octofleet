@@ -13,6 +13,9 @@ public class HotfixInfo
     /// <summary>From the KB's servicing package (CbsPackages): its display name and kind, when it has one</summary>
     public string? Title { get; set; }
     public string? Kind { get; set; }
+    /// <summary>The servicing state of the KB's package, as DISM shows it (CbsPackages.StateName): installed,
+    /// installPending (waits for the restart), partiallyInstalled, uninstallPending, permanent; null without a package</summary>
+    public string? State { get; set; }
 }
 
 public class UpdateHistoryEntry
@@ -87,7 +90,7 @@ public static class HotfixCollector
                 result.Error = ex.Message;
             }
 
-            // 1b. Names of the KBs from their servicing packages (servicing stack, enablement package):
+            // 1b. Names and servicing states of the KBs from their servicing packages (servicing stack, enablement package):
             //     Win32_QuickFixEngineering says only "Update" / "Security Update" for them
             if (result.Hotfixes.Count > 0)
             {
@@ -100,6 +103,7 @@ public static class HotfixCollector
                         {
                             h.Title = info.Title;
                             h.Kind = info.Kind;
+                            h.State = info.State;
                         }
                     }
                 }

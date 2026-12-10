@@ -1760,6 +1760,13 @@
       "title": "Actualización de seguridad {month} - {product}",
       "hint": "De la Security Update Guide de Microsoft: publicada el {date}, corrige {count} CVE",
       "cves": "{count} CVE"
+    },
+    "packageState": {
+      "installPending": "Esperando reinicio",
+      "uninstallPending": "La eliminación espera el reinicio",
+      "partiallyInstalled": "Instalada parcialmente",
+      "laterFailed": "(historial: {result})",
+      "laterFailedHint": "Windows indica esta actualización como instalada. La entrada más reciente del historial de Windows Update es un intento fallido, p. ej. una descarga del cliente de actualizaciones de Windows cancelada porque la actualización ya se estaba instalando."
     }
   },
   "navGroups": {

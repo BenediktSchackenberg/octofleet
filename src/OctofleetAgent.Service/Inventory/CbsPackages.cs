@@ -9,7 +9,9 @@ namespace OctofleetAgent.Service.Inventory;
 /// Windows 11 25H2 via Enablement Package (KB5054156)"); null when it has none ("default")</param>
 /// <param name="Kind">servicingStack, enablement, cumulative, dotnet - or null</param>
 /// <param name="ReleaseType">The manifest's releaseType ("Security Update", "Update", "Feature Pack")</param>
-public record CbsPackageInfo(string Kb, string? Title, string? Kind, string? ReleaseType);
+/// <param name="State">The package's servicing state, as DISM shows it (CbsPackages.StateName): installed, installPending
+/// (waits for the restart), partiallyInstalled, uninstallPending, permanent</param>
+public record CbsPackageInfo(string Kb, string? Title, string? Kind, string? ReleaseType, string State = CbsPackages.InstalledState);
 
 /// <summary>
 /// Names of installed KBs from Component Based Servicing. Win32_QuickFixEngineering lists a servicing stack
@@ -27,6 +29,22 @@ public static class CbsPackages
 {
     /// <summary>CBS state "installed" (CurrentState 112 = 0x70)</summary>
     public const int Installed = 112;
+    public const string InstalledState = "installed";
+
+    /// <summary>The CBS states (the package key's CurrentState) of a package that is on the node or about to change,
+    /// by the names DISM shows for them (dism /online /get-packages, Get-WindowsPackage): what the agent reports per KB.
+    /// Absent, resolved, staged and superseded packages are not installed and are left out.</summary>
+    private static readonly Dictionary<int, string> States = new()
+    {
+        [0x05] = "uninstallPending",
+        [0x60] = "installPending",
+        [0x65] = "partiallyInstalled",
+        [Installed] = InstalledState,
+        [0x80] = "permanent",
+    };
+
+    /// <summary>The state name of a package that is installed or about to change; null for any other state</summary>
+    public static string? StateName(int? state) => state is int s && States.TryGetValue(s, out var name) ? name : null;
 
     /// <summary>At most this many packages are read, and manifests up to this size</summary>
     public const int MaxPackages = 64;
@@ -89,9 +107,10 @@ public static class CbsPackages
         return new CbsPackageInfo(identifier.Trim().ToUpperInvariant(), title, Kind(keyName, title), string.IsNullOrWhiteSpace(releaseType) ? null : releaseType.Trim());
     }
 
-    /// <summary>KB -> package, from the installed candidate packages. <paramref name="packages"/> gives each key's
-    /// name, CurrentState and InstallName; <paramref name="readManifest"/> the manifest's text by InstallName (null
-    /// when missing or too large). A KB with several packages keeps the one with a title.</summary>
+    /// <summary>KB -> package, from the candidate packages that are installed or about to change (StateName).
+    /// <paramref name="packages"/> gives each key's name, CurrentState and InstallName; <paramref name="readManifest"/>
+    /// the manifest's text by InstallName (null when missing or too large). A KB with several packages keeps a pending
+    /// one (installPending, uninstallPending: the change Windows waits to finish), else the one with a title.</summary>
     public static Dictionary<string, CbsPackageInfo> Resolve(IEnumerable<(string Name, int? State, string? InstallName)> packages,
         Func<string, string?> readManifest)
     {
@@ -100,7 +119,8 @@ public static class CbsPackages
         foreach (var (name, state, installName) in packages)
         {
             if (read >= MaxPackages) break;
-            if (state != Installed || !IsCandidate(name) || string.IsNullOrWhiteSpace(installName)) continue;
+            var stateName = StateName(state);
+            if (stateName == null || !IsCandidate(name) || string.IsNullOrWhiteSpace(installName)) continue;
             // InstallName is a file name in the servicing folder, never a path
             if (installName.IndexOfAny(new[] { '\\', '/', ':' }) >= 0 || !installName.EndsWith(".mum", StringComparison.OrdinalIgnoreCase)) continue;
             read++;
@@ -109,9 +129,20 @@ public static class CbsPackages
             catch (Exception) { continue; }
             var info = FromManifest(name, xml);
             if (info == null) continue;
-            if (!result.TryGetValue(info.Kb, out var known) || (known.Title == null && info.Title != null))
+            info = info with { State = stateName };
+            if (!result.TryGetValue(info.Kb, out var known))
+            {
+                result[info.Kb] = info;
+                continue;
+            }
+            bool pending = Pending(info.State), knownPending = Pending(known.State);
+            if (pending && !knownPending)
+                result[info.Kb] = info with { Title = info.Title ?? known.Title };
+            else if (pending == knownPending && known.Title == null && info.Title != null)
                 result[info.Kb] = info;
         }
         return result;
     }
+
+    private static bool Pending(string state) => state is "installPending" or "uninstallPending";
 }

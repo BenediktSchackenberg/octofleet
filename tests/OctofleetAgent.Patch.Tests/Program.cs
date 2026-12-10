@@ -271,6 +271,33 @@ int reads = 0;
 CbsPackages.Resolve(many, n => { reads++; return Mum("p", "t", "KB5100000", "Update"); });
 Assert(reads == CbsPackages.MaxPackages, "at most MaxPackages manifests are read");
 
+// The servicing state per KB, as DISM shows it (seen 2026-12-11: a cumulative update installed and running, but the
+// Windows Update history's newest entry was a failed attempt of Windows' own client - the list said "Failed")
+Assert(cbs.Values.All(p => p.State == "installed"), "installed packages say so");
+Assert(CbsPackages.StateName(0x60) == "installPending" && CbsPackages.StateName(0x05) == "uninstallPending"
+    && CbsPackages.StateName(0x65) == "partiallyInstalled" && CbsPackages.StateName(0x80) == "permanent", "DISM's names");
+Assert(CbsPackages.StateName(0x50) == null && CbsPackages.StateName(0x40) == null && CbsPackages.StateName(0) == null
+    && CbsPackages.StateName(null) == null, "superseded, staged and absent packages are not installed");
+var lcuNew = "Package_for_RollupFix~31bf3856ad364e35~amd64~~26100.34034.1.8";
+var pendingMums = new Dictionary<string, string?>
+{
+    [lcuNew + ".mum"] = Mum("Package_for_RollupFix", "default", "KB5143580", "Security Update"),
+    ["kb.mum"] = Mum("Package_for_KB5143580", "2026-12 Cumulative Update (KB5143580)", "KB5143580", "Security Update"),
+    [lcuOld + ".mum"] = Mum("Package_for_RollupFix", "default", "KB5127648", "Security Update"),
+    [ssuKey + ".mum"] = Mum("Package_for_ServicingStack_9971", "Servicing Stack 10.0.26100.9971", "KB5132688", "Security Update"),
+};
+var states = CbsPackages.Resolve(new (string, int?, string?)[]
+{
+    ("Package_for_KB5143580~31bf3856ad364e35~amd64~~26100.34034.1.8", 112, "kb.mum"),
+    (lcuNew, 0x60, lcuNew + ".mum"),       // waits for the restart
+    (lcuOld, 0x05, lcuOld + ".mum"),       // the replaced one is removed with the restart
+    (ssuKey, 0x40, ssuKey + ".mum"),       // staged: not installed
+}, name => pendingMums.TryGetValue(name, out var x) ? x : null);
+Assert(states["KB5143580"].State == "installPending" && states["KB5143580"].Title == "2026-12 Cumulative Update (KB5143580)",
+    "a pending package wins over an installed one of the same KB, keeping the title");
+Assert(states["KB5127648"].State == "uninstallPending", "a package Windows removes with the restart");
+Assert(!states.ContainsKey("KB5132688"), "a staged package is not reported");
+
 
 // --- Drivers: device facts and superseded IDs are reported (the server keeps the newest per device) ---
 var driverCat = new object[] { new FakeCategory { CategoryID = UpdateClassifications.Drivers, Type = "UpdateClassification", Name = "Drivers" } };

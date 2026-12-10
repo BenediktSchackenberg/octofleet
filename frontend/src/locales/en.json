@@ -1760,6 +1760,13 @@
       "title": "{month} security update - {product}",
       "hint": "From Microsoft's Security Update Guide: released {date}, fixes {count} CVEs",
       "cves": "{count} CVEs"
+    },
+    "packageState": {
+      "installPending": "Waiting for restart",
+      "uninstallPending": "Removal waits for restart",
+      "partiallyInstalled": "Partially installed",
+      "laterFailed": "(history: {result})",
+      "laterFailedHint": "Windows lists this update as installed. The Windows Update history's newest entry for it is a failed attempt, e.g. a download of Windows' own update client that was cancelled because the update was already being installed."
     }
   },
   "navGroups": {

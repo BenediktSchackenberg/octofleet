@@ -244,10 +244,11 @@ async def get_hotfixes(node_id: str, db: asyncpg.Pool = Depends(get_db)):
         # read (servicing stack, enablement package), else any node's history (a KB installed with a
         # cumulative update or offline has no history entry here, but often on another node), else the
         # patch catalog; null when none knows it. Each fallback is one index lookup (idx_update_history_kb,
-        # idx_patch_catalog_kb), only for hotfixes without a title on this node. `kind` from the package.
+        # idx_patch_catalog_kb), only for hotfixes without a title on this node. `kind` and `state` (installed,
+        # installPending, ... as DISM shows it; null from older agents) from the package.
         hotfix_rows = await conn.fetch("""
             SELECT h.kb_id AS "hotfixId", h.description, h.installed_on AS "installedOn", h.installed_by AS "installedBy",
-                   h.kind,
+                   h.kind, h.state,
                    COALESCE(t.title, h.title,
                      (SELECT u.title FROM update_history u
                       WHERE u.kb_id = h.kb_id AND u.title IS NOT NULL AND u.title <> '' LIMIT 1),
@@ -490,6 +491,8 @@ async def submit_software(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_d
 
 # Kinds of an installed KB the Windows agent reads from its servicing package
 HOTFIX_KINDS = ("servicingStack", "enablement", "cumulative", "dotnet")
+# Servicing states of an installed KB's package, as DISM shows them: installPending/uninstallPending wait for the restart
+HOTFIX_STATES = ("installed", "installPending", "partiallyInstalled", "uninstallPending", "permanent")
 
 @router.post("/hotfixes", dependencies=[Depends(require_permission("inventory:write"))])
 async def submit_hotfixes(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db)):
@@ -509,7 +512,8 @@ async def submit_hotfixes(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_d
                 # title/kind: from the KB's servicing package (agent 0.9.52+), e.g. "Servicing Stack 10.0.26100.9971"
                 title = hf.get("title") if isinstance(hf.get("title"), str) and hf.get("title").strip() else None
                 kind = hf.get("kind") if hf.get("kind") in HOTFIX_KINDS else None
-                await conn.execute("INSERT INTO hotfixes_current (node_id, kb_id, description, installed_on, installed_by, title, kind, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, NOW()) ON CONFLICT (node_id, kb_id) DO UPDATE SET description = EXCLUDED.description, installed_on = EXCLUDED.installed_on, installed_by = EXCLUDED.installed_by, title = EXCLUDED.title, kind = EXCLUDED.kind, updated_at = NOW()", uuid, kb_id, hf.get("description"), hotfix_dates.installed_on(hf.get("installedOn")), hf.get("installedBy"), title[:300] if title else None, kind)
+                state = hf.get("state") if hf.get("state") in HOTFIX_STATES else None
+                await conn.execute("INSERT INTO hotfixes_current (node_id, kb_id, description, installed_on, installed_by, title, kind, state, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW()) ON CONFLICT (node_id, kb_id) DO UPDATE SET description = EXCLUDED.description, installed_on = EXCLUDED.installed_on, installed_by = EXCLUDED.installed_by, title = EXCLUDED.title, kind = EXCLUDED.kind, state = EXCLUDED.state, updated_at = NOW()", uuid, kb_id, hf.get("description"), hotfix_dates.installed_on(hf.get("installedOn")), hf.get("installedBy"), title[:300] if title else None, kind, state)
             elif isinstance(hf, str) and hf:
                 await conn.execute("INSERT INTO hotfixes_current (node_id, kb_id, description, installed_on, installed_by, updated_at) VALUES ($1, $2, $3, $4, $5, NOW()) ON CONFLICT (node_id, kb_id) DO UPDATE SET updated_at = NOW()", uuid, hf, None, None, None)
         # .NET Framework findings (MSRC) depend on the installed .NET updates: the node's newest one per
@@ -642,6 +646,8 @@ async def ensure_schema(pool: asyncpg.Pool) -> None:
             # Windows' code of a history entry and its message in the node's language (agents with error texts)
             await conn.execute("ALTER TABLE update_history ADD COLUMN IF NOT EXISTS hresult text")
             await conn.execute("ALTER TABLE update_history ADD COLUMN IF NOT EXISTS hresult_text text")
+            # the servicing state of the KB's package, as DISM shows it (HOTFIX_STATES; Windows agent with package states)
+            await conn.execute("ALTER TABLE hotfixes_current ADD COLUMN IF NOT EXISTS state text")
 
             await linux_updates.ensure_schema(conn)
             await linux_rules.ensure_schema(conn)

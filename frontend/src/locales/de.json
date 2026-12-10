@@ -1760,6 +1760,13 @@
       "title": "Sicherheitsupdate {month} - {product}",
       "hint": "Aus Microsofts Security Update Guide: veröffentlicht am {date}, behebt {count} CVEs",
       "cves": "{count} CVEs"
+    },
+    "packageState": {
+      "installPending": "Wartet auf Neustart",
+      "uninstallPending": "Entfernen wartet auf Neustart",
+      "partiallyInstalled": "Teilweise installiert",
+      "laterFailed": "(Verlauf: {result})",
+      "laterFailedHint": "Windows führt dieses Update als installiert. Der neueste Eintrag im Windows-Update-Verlauf ist ein fehlgeschlagener Versuch, z. B. ein Download des Windows-eigenen Update-Clients, der abgebrochen wurde, weil das Update bereits installiert wurde."
     }
   },
   "navGroups": {

@@ -1394,9 +1394,25 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                               <TableCell>{t(`nodeDetail.installedUpdateType.${hotfixUpdateType(hf.kind ?? (hf.msrc && !(hf.title || entry?.title) ? "cumulative" : null), hf.title || entry?.title, hf.description)}`)}</TableCell>
                               <TableCell>{formatLocalDate(hf.installedOn)}</TableCell>
                               <TableCell>
-                                <StateText tone={result?.key === "inProgress" ? undefined : result?.ok === false ? "bad" : undefined}>
-                                  {result ? t(`nodeDetail.updateResult.${result.key === "inProgress" && rebootRequired ? "waitingRestart" : result.key}`) : t("nodeDetail.installedUpdateInstalled")}
-                                </StateText>
+                                {/* The KB's servicing package says what it is (as DISM shows it): installed, or waiting for
+                                    the restart. Windows lists the KB as installed: a failed attempt in the history (Windows'
+                                    own client, a cancelled download) does not make it "Failed" - shown as a note */}
+                                {hf.state === "installPending" || hf.state === "uninstallPending" || hf.state === "partiallyInstalled" ? (
+                                  <span data-testid="hotfix-package-state"><StateText>{t(`nodeDetail.packageState.${hf.state}`)}</StateText></span>
+                                ) : result && !result.ok && result.key !== "inProgress" ? (
+                                  <span data-testid="hotfix-later-failed">
+                                    <StateText>{t("nodeDetail.installedUpdateInstalled")}</StateText>
+                                    <span className="ml-2 text-xs text-muted-foreground" title={t("nodeDetail.packageState.laterFailedHint")}>
+                                      {t("nodeDetail.packageState.laterFailed", { result: t(`nodeDetail.updateResult.${result.key}`) })}
+                                    </span>
+                                  </span>
+                                ) : (
+                                  <StateText>
+                                    {result && !(hf.state && result.key === "inProgress")
+                                      ? t(`nodeDetail.updateResult.${result.key === "inProgress" && rebootRequired ? "waitingRestart" : result.key}`)
+                                      : t("nodeDetail.installedUpdateInstalled")}
+                                  </StateText>
+                                )}
                               </TableCell>
                             </TableRow>
                           );

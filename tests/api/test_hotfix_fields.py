@@ -172,3 +172,25 @@ def test_hotfix_name_and_kind_from_the_servicing_package():
     assert by_kb["KB5132061"]["title"] == "2026-11 Security Update (KB5132061) (26300.9974)", "the node's history title wins"
     assert by_kb["KB5132061"]["kind"] == "cumulative"
     assert by_kb["KB5000009"]["kind"] is None, "an unknown kind is not stored"
+
+
+def test_hotfix_servicing_state():
+    """The agent sends each KB package's servicing state as DISM shows it: kept for known names, dropped otherwise
+    (seen 2026-12-11: an installed cumulative update showed "Failed" from a later failed attempt in the history)."""
+    node = f"hotfix-state-{uuid.uuid4().hex[:8]}"
+    r = requests.post(f"{API_URL}/api/v1/inventory/hotfixes", headers=HEADERS, timeout=30, json={
+        "hostname": node, "nodeId": node,
+        "hotfixes": [
+            {"hotfixId": "KB5143580", "description": "Security Update", "installedOn": "2026-12-10", "kind": "cumulative",
+             "state": "installPending"},
+            {"hotfixId": "KB5137282", "description": "Update", "installedOn": "2026-12-10", "state": "installed"},
+            {"hotfixId": "KB5000010", "description": "Update", "installedOn": "2026-12-10", "state": "<b>staged</b>"},
+            {"hotfixId": "KB5000011", "description": "Update", "installedOn": "2026-12-10"},
+        ],
+        "updateHistory": [],
+    })
+    assert r.status_code == 200, r.text
+    r = requests.get(f"{API_URL}/api/v1/inventory/hotfixes/{node}", headers=user_headers(), timeout=10)
+    assert r.status_code == 200, r.text
+    by_kb = {h["hotfixId"]: h["state"] for h in r.json()["data"]["hotfixes"]}
+    assert by_kb == {"KB5143580": "installPending", "KB5137282": "installed", "KB5000010": None, "KB5000011": None}

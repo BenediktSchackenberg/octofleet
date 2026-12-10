@@ -322,6 +322,39 @@ test('Updates tab: an update without a KB shows "-" (its ID as hover text), type
   await expect(page.getByTestId('patch-output')).toContainText(`1 update installed: ${TITLE} - no reboot needed`);
 });
 
+test('Updates tab: installed updates show their package state; a later failed attempt is a note, not "Failed"', async ({ page, request }) => {
+  // seen 2026-12-11: a cumulative update installed and running, the history's newest entry a cancelled download of
+  // Windows' own client - the list said "Failed"
+  const hostname = `e2e-win-pkgstate-${Date.now()}`;
+  const headers = { ...(await getAuthHeaders()), 'Content-Type': 'application/json' };
+  expect((await request.post(`${API_URL}/api/v1/inventory/full`, {
+    headers, data: { hostname, nodeId: hostname, system: { os: { name: 'Microsoft Windows 11 Pro' } } },
+  })).ok()).toBeTruthy();
+  expect((await request.post(`${API_URL}/api/v1/inventory/hotfixes`, { headers, data: {
+    hostname, nodeId: hostname,
+    hotfixes: [{ hotfixId: 'KB9940001', description: 'Security Update', installedOn: '2026-12-10', kind: 'cumulative', state: 'installed' },
+               { hotfixId: 'KB9940002', description: 'Update', installedOn: '2026-12-10', state: 'installPending' },
+               { hotfixId: 'KB9940003', description: 'Update', installedOn: '2026-12-10' }],
+    updateHistory: [
+      { updateId: 'cu', kbId: 'KB9940001', title: '2026-12 Cumulative Update (KB9940001)', installedOn: '2026-12-10T23:21:50Z',
+        operation: 'Installation', resultCode: 'Failed' },
+      { updateId: 'net', kbId: 'KB9940002', title: '2026-12 .NET Update (KB9940002)', installedOn: '2026-12-10T23:20:00Z',
+        operation: 'Installation', resultCode: 'Succeeded' },
+      { updateId: 'old', kbId: 'KB9940003', title: '2026-12 Update (KB9940003)', installedOn: '2026-12-10T23:19:00Z',
+        operation: 'Installation', resultCode: 'Failed' },
+    ],
+  } })).ok()).toBeTruthy();
+  await page.addInitScript(() => localStorage.setItem('locale', 'en'));
+  await page.goto(`/nodes/${hostname}?tab=updates`, { waitUntil: 'domcontentloaded' });
+  const panel = page.getByRole('tabpanel').first();
+  const cu = panel.locator('tr', { hasText: 'KB9940001' }).first();
+  await expect(cu.getByTestId('hotfix-later-failed')).toHaveText('Installed (history: Failed)');
+  await expect(cu.locator('.text-red-500')).toHaveCount(0);
+  await expect(panel.locator('tr', { hasText: 'KB9940002' }).first().getByTestId('hotfix-package-state')).toHaveText('Waiting for restart');
+  // an older agent (no state): Windows lists it, so installed as well
+  await expect(panel.locator('tr', { hasText: 'KB9940003' }).first().getByTestId('hotfix-later-failed')).toHaveText('Installed (history: Failed)');
+});
+
 test('Updates tab: installed updates with their history title, repeated Store updates as one row', async ({ page, request }) => {
   const hostname = `e2e-win-history-${Date.now()}`;
   const headers = { ...(await getAuthHeaders()), 'Content-Type': 'application/json' };
