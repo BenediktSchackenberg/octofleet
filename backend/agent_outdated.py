@@ -17,14 +17,22 @@ from typing import Optional
 from remote_capabilities import is_linux_agent
 from routers import agent_releases
 
-_VERSION = re.compile(r"^v?(\d+(?:\.\d+){0,3})(?:-linux)?$")
+# Windows: X.Y.Z (a release) or X.Y.Z.N (a local build N commits after it). Linux: X.Y.Z-linux, or
+# X.Y.Z-linux.local.N for a build that is not a release (sorts like `sort -V` in the agent's self-update).
+_VERSION = re.compile(r"^v?(\d+(?:\.\d+){0,3})(?:-linux(?:\.local\.(\d+))?)?$")
 
 
 def parse(version: Optional[str]) -> Optional[tuple[int, ...]]:
+    """A version as a comparable tuple: 0.10.0 < 0.10.0.1 < 0.10.0.12 < 0.10.1, and
+    0.5.6-linux < 0.5.6-linux.local.1 < 0.5.6-linux.local.12 < 0.5.7-linux. None if it is none of these."""
     match = _VERSION.match((version or "").strip().lower())
     if not match:
         return None
     parts = [int(p) for p in match.group(1).split(".")]
+    if match.group(2) is not None:  # X.Y.Z-linux.local.N: N is the fourth part
+        if len(parts) != 3:
+            return None
+        parts.append(int(match.group(2)))
     while len(parts) > 1 and parts[-1] == 0:  # 0.9.8 == 0.9.8.0
         parts.pop()
     return tuple(parts)

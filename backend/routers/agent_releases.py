@@ -7,11 +7,13 @@ Windows: ZIP/SHA256 pairs produced by scripts/Build-Release.ps1 (or
 scripts/publish-local-agent-release.sh), placed in AGENT_RELEASES_DIR (the admin's folder,
 read-only for the backend), or downloaded from GitHub's newest release into AGENT_MIRROR_DIR
 (agent_mirror.py). Per package the newest version of both folders is served; a file in the
-admin's folder wins over the mirror's copy of the same version. The
+admin's folder wins over the mirror's copy of the same version. A ZIP's version is X.Y.Z (a
+release, named by its tag) or X.Y.Z.N (a local build, N commits after release X.Y.Z; it sorts
+above X.Y.Z and below the next release). The
 response of /latest mirrors GitHub's releases API, so the same parsing code
 works for both sources. MSI/checksum pairs (OctofleetAgent-vX.Y.Z.msi and
-.msi.sha256.txt, as the release workflow attaches them to a GitHub release) can
-sit next to them: /latest?package=msi names the newest MSI, for agents that the
+.msi.sha256.txt, as the release workflow attaches them to a GitHub release; releases only, never
+X.Y.Z.N: Windows Installer ignores a fourth field) can sit next to them: /latest?package=msi names the newest MSI, for agents that the
 MSI installed.
 
 Linux: agent.sh, octofleet-agent.service and install.sh from the server's
@@ -33,9 +35,12 @@ router = APIRouter(prefix="/api/v1/agent/releases", tags=["agent-releases"])
 AGENT_RELEASES_DIR = Path(os.getenv("AGENT_RELEASES_DIR", "/app/agent-releases"))
 # The releases downloaded from GitHub (agent_mirror.py): a writable volume, the admin's folder stays as it is
 AGENT_MIRROR_DIR = Path(os.getenv("AGENT_MIRROR_DIR", "/app/agent-releases-mirror"))
-RELEASE_ZIP = re.compile(r"^OctofleetAgent-v(\d+)\.(\d+)\.(\d+)\.zip$")
-RELEASE_MSI = re.compile(r"^OctofleetAgent-v(\d+)\.(\d+)\.(\d+)\.msi$")
-RELEASE_FILE = re.compile(r"^OctofleetAgent-v\d+\.\d+\.\d+\.(zip|sha256|msi|msi\.sha256\.txt)$")
+# X.Y.Z (a release) or X.Y.Z.N with N >= 1 (a local build after release X.Y.Z)
+WINDOWS_VERSION = r"\d+\.\d+\.\d+(?:\.[1-9]\d*)?"
+RELEASE_ZIP = re.compile(rf"^OctofleetAgent-v({WINDOWS_VERSION})\.zip$")
+RELEASE_MSI = re.compile(r"^OctofleetAgent-v(\d+\.\d+\.\d+)\.msi$")
+RELEASE_FILE = re.compile(rf"^OctofleetAgent-v{WINDOWS_VERSION}\.(zip|sha256)$"
+                          r"|^OctofleetAgent-v\d+\.\d+\.\d+\.(msi|msi\.sha256\.txt)$")
 # package -> (file name pattern, checksum file name for a version)
 PACKAGES = {
     "zip": (RELEASE_ZIP, "OctofleetAgent-v{}.sha256"),
@@ -51,6 +56,20 @@ LINUX_AGENT_FILES = ("agent.sh", "octofleet-agent.service", "install.sh")
 LINUX_VERSION = re.compile(r'^VERSION="([^"]+)"', re.MULTILINE)
 
 
+def version_key(version: str | None) -> tuple[int, int, int, int] | None:
+    """A Windows agent version as a sortable tuple: X.Y.Z -> (X, Y, Z, 0), X.Y.Z.N -> (X, Y, Z, N), so
+    0.10.0 < 0.10.0.1 < 0.10.0.12 < 0.10.1. None for anything else."""
+    if not version or not re.fullmatch(WINDOWS_VERSION, version):
+        return None
+    parts = [int(part) for part in version.split(".")]
+    return tuple(parts + [0] * (4 - len(parts)))  # type: ignore[return-value]
+
+
+def version_text(key: tuple[int, ...]) -> str:
+    """The version string of a version_key: the fourth part only for a local build."""
+    return ".".join(str(part) for part in (key if key[3:] and key[3] else key[:3]))
+
+
 class Release(NamedTuple):
     version: str
     zip_path: Path  # the package: the ZIP, or the MSI for package "msi"
@@ -64,7 +83,7 @@ def _folders() -> list[tuple[str, Path]]:
     return [("admin", AGENT_RELEASES_DIR), ("mirror", AGENT_MIRROR_DIR)]
 
 
-def release_files(folder: Path, pattern: re.Pattern = RELEASE_ZIP) -> list[tuple[tuple[int, int, int], Path]]:
+def release_files(folder: Path, pattern: re.Pattern = RELEASE_ZIP) -> list[tuple[tuple[int, int, int, int], Path]]:
     """The release packages (ZIPs, or MSIs with RELEASE_MSI) in one folder, newest first.
 
     A missing or unreadable directory counts as no release; entries that vanish or cannot be
@@ -84,11 +103,11 @@ def release_files(folder: Path, pattern: re.Pattern = RELEASE_ZIP) -> list[tuple
                 continue
         except OSError:
             continue
-        found.append((tuple(int(part) for part in match.groups()), path))
+        found.append((version_key(match.group(1)), path))
     return sorted(found, reverse=True)
 
 
-def _releases(pattern: re.Pattern = RELEASE_ZIP) -> list[tuple[tuple[int, int, int], str, Path]]:
+def _releases(pattern: re.Pattern = RELEASE_ZIP) -> list[tuple[tuple[int, int, int, int], str, Path]]:
     """The release packages of the admin's folder and the mirror, newest first; on the same version
     the admin's file comes first."""
     found = []
@@ -113,7 +132,7 @@ def latest_release(package: str = "zip") -> Release | None:
             continue
         if not os.access(zip_path, os.R_OK):
             continue
-        version = ".".join(str(part) for part in version_parts)
+        version = version_text(version_parts)
         sha_path = zip_path.with_name(sha_name.format(version))
         try:
             has_sha = sha_path.is_file()

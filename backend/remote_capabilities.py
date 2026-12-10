@@ -5,12 +5,16 @@ helper and streams frames over the screen WebSocket. The Linux agent runs as a r
 without a desktop session and has no WebSocket client, so it offers no screen viewing; the pages say
 so instead of waiting for frames that never come.
 """
+import re
+
+_LINUX_VERSION = re.compile(r"-linux(?:\.local\.\d+)?$")
 
 
 def is_linux_agent(os_name: str | None, agent_version: str | None) -> bool:
-    """True for a node served by the Linux agent: its version ends in "-linux" (set before the first
-    inventory), or its OS is known and is not Windows. A node with neither is treated as Windows."""
-    if (agent_version or "").strip().lower().endswith("-linux"):
+    """True for a node served by the Linux agent: its version ends in "-linux" or "-linux.local.N" (set
+    before the first inventory), or its OS is known and is not Windows. A node with neither is treated as
+    Windows."""
+    if _LINUX_VERSION.search((agent_version or "").strip().lower()):
         return True
     name = (os_name or "").strip().lower()
     return name != "" and "windows" not in name

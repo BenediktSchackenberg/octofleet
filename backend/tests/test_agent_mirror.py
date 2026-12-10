@@ -147,6 +147,36 @@ class ServingTests(Folders):
         self.assertIn("since", served["zip"])
 
 
+    def test_local_build_sorts_between_its_release_and_the_next(self):
+        # X.Y.Z.N: a local build N commits after release X.Y.Z (scripts/publish-local-agent-release.sh)
+        self.put(self.mirror, "0.10.0", "zip")
+        self.put(self.admin, "0.10.0.4", "zip")
+        self.put(self.admin, "0.10.0.12", "zip")
+        self.assertEqual(agent_releases.latest_release("zip")[::4], ("0.10.0.12", "admin"))
+        body = self.client.get("/api/v1/agent/releases/latest").json()
+        self.assertEqual(body["tag_name"], "v0.10.0.12")
+        self.assertEqual(self.client.get("/api/v1/agent/releases/download/OctofleetAgent-v0.10.0.12.zip").status_code, 200)
+        self.assertEqual(self.client.get("/api/v1/agent/releases/download/OctofleetAgent-v0.10.0.12.sha256").status_code, 200)
+        self.put(self.mirror, "0.10.1", "zip")  # the next release wins over every local build of 0.10.0
+        self.assertEqual(agent_releases.latest_release("zip")[::4], ("0.10.1", "mirror"))
+
+    def test_admin_file_wins_on_the_same_local_version(self):
+        own = self.put(self.admin, "0.10.0.4", "zip", content=b"admin copy")
+        self.put(self.mirror, "0.10.0.4", "zip", content=b"mirror copy")
+        self.assertEqual(agent_releases.latest_release("zip").source, "admin")
+        self.assertEqual(self.client.get("/api/v1/agent/releases/download/OctofleetAgent-v0.10.0.4.zip").content, own)
+
+    def test_msi_is_never_a_local_build(self):
+        # Windows Installer compares three fields: 0.10.0.4 -> 0.10.0.5 would be no upgrade
+        self.put(self.admin, "0.10.0", "msi")
+        self.put(self.admin, "0.10.0.4", "msi")
+        self.assertEqual(agent_releases.latest_release("msi").version, "0.10.0")
+        self.assertEqual(self.client.get("/api/v1/agent/releases/download/OctofleetAgent-v0.10.0.4.msi").status_code, 404)
+        # and a fourth part 0 is not a version (it would equal the release)
+        self.put(self.admin, "0.10.0.0", "zip")
+        self.assertIsNone(agent_releases.latest_release("zip"))
+
+
 class GitHub:
     """A fake GitHub: the latest release and its assets, with ETag, rate limits and a request log."""
 
@@ -281,6 +311,19 @@ class CheckTests(Folders):
         outcome = self.check(github)
         self.assertEqual(outcome.skipped["msi"], "served 0.9.8 (admin)")
         self.assertNotIn("OctofleetAgent-v0.9.8.msi", github.downloads())
+
+    def test_local_build_blocks_its_own_release_but_not_the_next(self):
+        self.put(self.admin, "0.10.0.4", "zip")
+        outcome = self.check(GitHub(version="0.10.0"))
+        self.assertEqual(outcome.skipped["zip"], "served 0.10.0.4 (admin)")
+        outcome = self.check(GitHub(version="0.10.1"))
+        self.assertIn("OctofleetAgent-v0.10.1.zip", [d["file"] for d in outcome.downloaded])
+        self.assertEqual(agent_releases.latest_release("zip").version, "0.10.1")
+
+    def test_a_four_part_tag_is_not_a_release(self):
+        outcome = self.check(GitHub(version="0.10.0.4"))
+        self.assertEqual(outcome.errors, ["release tag v0.10.0.4 is not a version"])
+        self.assertEqual(self.mirror_names(), [])
 
     def test_etag_304_does_nothing(self):
         github = GitHub()
