@@ -52,7 +52,9 @@ export function historyUpdateType(entry: { category?: string | null; title?: str
   if (entry.category === "feature") return "feature";
   const title = entry.title ?? "";
   if (!(entry.kbId || entry.kb) && (/\bDriver Update\b/i.test(title) || /^[^-]+ - [^-]+ - .*\d+\.\d+/.test(title))) return "driver";
-  return installedUpdateType(title);
+  const type = installedUpdateType(title);
+  // a title without "Security Update" (the Malicious Software Removal Tool) of a security update: its category says so
+  return type === "update" && entry.category === "security" ? "security" : type;
 }
 
 /** The Microsoft Update Catalog's search for a KB, for hotfixes nobody has a title for. The catalog finds
