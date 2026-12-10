@@ -24,6 +24,7 @@ Python 3.12, standard library only.
 from __future__ import annotations
 
 import argparse
+import base64
 import calendar
 import gzip
 import json
@@ -188,14 +189,14 @@ def read_repo(root: Path) -> RepoState:
         if not path.exists():
             raise CheckError(f"{path.relative_to(root)} is missing; update IMAGE_FILES in this script")
         stages: set[str] = set()
-        for line in path.read_text().splitlines():
+        for line in path.read_text(encoding="utf-8").splitlines():
             m = IMAGE_RE.match(line)
             if not m:
                 continue
             stage = re.search(r"\sAS\s+(\S+)", line, re.IGNORECASE)
             if m.group(1).lower() in stages:
                 continue
-            ref = parse_image(m.group(1), str(path.relative_to(root)))
+            ref = parse_image(m.group(1), path.relative_to(root).as_posix())
             if stage:
                 stages.add(stage.group(1).lower())
             if ref:
@@ -208,7 +209,7 @@ def read_repo(root: Path) -> RepoState:
     ps_versions: set[str] = set()
     for pattern in CSPROJ_GLOBS:
         for path in sorted(root.glob(pattern)):
-            text = path.read_text()
+            text = path.read_text(encoding="utf-8")
             for tfm in re.findall(r"<TargetFrameworks?>([^<]+)</TargetFrameworks?>", text):
                 for one in tfm.split(";"):
                     m = re.match(r"\s*net(\d+\.\d+)", one)
@@ -234,7 +235,8 @@ def git_pin_dates(root: Path, images: list[ImageRef]) -> dict[str, date]:
                 cwd=root, capture_output=True, text=True, check=True,
             ).stdout.strip()
         except (OSError, subprocess.CalledProcessError) as exc:
-            raise CheckError(f"git log for the pin {digest[:19]} failed: {exc}") from exc
+            detail = exc.stderr.strip() if isinstance(exc, subprocess.CalledProcessError) and exc.stderr else str(exc)
+            raise CheckError(f"git log for the pin {digest[:19]} failed: {detail}") from exc
         if out:
             dates[digest] = date.fromisoformat(out)
     return dates
@@ -285,6 +287,25 @@ class AgentRelease:
     built: date
     built_source: str
     url: str
+    channel: str | None = None
+    runtime_version: str | None = None
+
+
+def release_target_channel(fetcher: Fetcher, repo: str, tag: str) -> str:
+    """Older BUILD-INFO files omit the runtime; read the tagged agent project."""
+    path = "src/OctofleetAgent.Service/OctofleetAgent.Service.csproj"
+    url = f"{GITHUB_API}/repos/{repo}/contents/{path}?ref={urllib.parse.quote(tag, safe='')}"
+    data = fetcher.get_json(url)
+    if data.get("encoding") != "base64" or not data.get("content"):
+        raise CheckError(f"{url}: project content is missing")
+    try:
+        source = base64.b64decode(data["content"], validate=False).decode("utf-8")
+    except (ValueError, UnicodeError) as exc:
+        raise CheckError(f"{url}: project content is invalid") from exc
+    match = re.search(r"<TargetFramework>\s*net(\d+\.\d+)-windows\s*</TargetFramework>", source)
+    if not match:
+        raise CheckError(f"{url}: Windows agent TargetFramework is missing")
+    return match.group(1)
 
 
 def latest_agent_release(fetcher: Fetcher, repo: str, pages: int = 3) -> AgentRelease:
@@ -306,20 +327,46 @@ def latest_agent_release(fetcher: Fetcher, repo: str, pages: int = 3) -> AgentRe
     if not candidates:
         raise CheckError(f"no published release of {repo} has a Windows agent package")
     rel = max(candidates, key=lambda r: r["published_at"])
-    # The release's own build record, if it has one; else the publication date
+    # The release's own build record, if it has one; else the publication date.
     info = next((a for a in rel["assets"] if a.get("name") == "BUILD-INFO.json"), None)
+    build = {}
     if info:
-        built_at = fetcher.get_json(info["browser_download_url"]).get("builtAt")
-        if built_at:
-            return AgentRelease(rel["tag_name"], _date(built_at, "BUILD-INFO.json builtAt"),
-                                "builtAt in BUILD-INFO.json", rel.get("html_url", ""))
-    return AgentRelease(rel["tag_name"], _date(rel["published_at"], "release published_at"),
-                        "release publication date", rel.get("html_url", ""))
+        build = fetcher.get_json(info["browser_download_url"])
+        if not isinstance(build, dict):
+            raise CheckError("BUILD-INFO.json is not an object")
+    built_at = build.get("builtAt")
+    built = _date(built_at or rel["published_at"], "agent build or publication date")
+    built_source = "builtAt in BUILD-INFO.json" if built_at else "release publication date"
+    runtime = build.get("dotnetRuntimeVersion") or build.get("runtime")
+    runtime_match = re.search(r"\b(\d+\.\d+\.\d+)\b", runtime) if isinstance(runtime, str) else None
+    runtime_version = runtime_match.group(1) if runtime_match else None
+    framework = build.get("targetFramework")
+    framework_match = re.match(r"net(\d+\.\d+)-windows$", framework) if isinstance(framework, str) else None
+    channel = ".".join(runtime_version.split(".")[:2]) if runtime_version else None
+    if framework_match:
+        if channel and channel != framework_match.group(1):
+            raise CheckError("BUILD-INFO.json runtime and targetFramework disagree")
+        channel = framework_match.group(1)
+    if not channel:
+        channel = release_target_channel(fetcher, repo, rel["tag_name"])
+    return AgentRelease(rel["tag_name"], built, built_source, rel.get("html_url", ""),
+                        channel, runtime_version)
 
 
 def check_dotnet(fetcher: Fetcher, state: RepoState, agent: AgentRelease) -> list[Finding]:
+    if agent.channel and agent.channel not in state.dotnet_channels:
+        current = ", ".join(state.dotnet_channels)
+        return [Finding(
+            "dotnet",
+            f"{TITLE_PREFIX}agent {agent.tag} uses .NET {agent.channel}; source targets .NET {current}",
+            f"The newest published Windows agent {agent.tag} targets .NET {agent.channel}, while the current "
+            f"source targets .NET {current}. Release a new agent built from the current source.\n\n"
+            f"Agent release: {agent.url}",
+        )]
     findings = []
     for channel in state.dotnet_channels:
+        if agent.channel and channel != agent.channel:
+            continue
         data = fetcher.get_json(DOTNET_RELEASES_URL.format(channel=channel))
         releases = _require(data, "releases", f".NET {channel} releases.json")
         security = [r for r in releases if r.get("security")]
@@ -328,15 +375,19 @@ def check_dotnet(fetcher: Fetcher, state: RepoState, agent: AgentRelease) -> lis
         newest = max(security, key=lambda r: _date(r["release-date"], ".NET release-date"))
         released = _date(newest["release-date"], ".NET release-date")
         version = newest.get("runtime", {}).get("version") or newest["release-version"]
-        # Same day counts: Microsoft publishes in the afternoon (US time), a build that day may predate it.
-        if released < agent.built:
+        # Exact build metadata is stronger than dates: an old SDK may be used after Patch Tuesday.
+        # Without it, same day counts because the build may predate the US afternoon release.
+        if agent.runtime_version and _vkey(version) <= _vkey(agent.runtime_version):
+            continue
+        if not agent.runtime_version and released < agent.built:
             continue
         cves = ", ".join(c.get("cve-id", "") for c in newest.get("cve-list") or []) or "see the release notes"
         findings.append(Finding(
             "dotnet",
-            f"{TITLE_PREFIX}.NET {version} security release after agent {agent.tag}",
-            f"The .NET {version} security release ({released}) came out after the Windows agent {agent.tag} "
-            f"was built ({agent.built}, {agent.built_source}).\n\n"
+            f"{TITLE_PREFIX}.NET {version} security release missing from agent {agent.tag}",
+            f"The .NET {version} security release ({released}) is newer than the Windows agent {agent.tag}'s "
+            f"bundled runtime ({agent.runtime_version or 'not recorded'}). The agent was built on "
+            f"{agent.built} ({agent.built_source}).\n\n"
             "The agent is self-contained: it carries the .NET runtime of the SDK that built it, so nodes keep "
             "the old runtime until a new agent is released.\n\n"
             f"Fixed: {cves}\n\n"

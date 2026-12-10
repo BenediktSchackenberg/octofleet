@@ -87,7 +87,8 @@ Octofleet does not update the runtimes it ships by itself:
 
 | Issue title (after `Runtime servicing:`) | Meaning | What to do |
 |---|---|---|
-| `.NET 10.0.x security release after agent vX` | A .NET security release came out on or after the day the newest agent release was built | Rebuild and release the agent |
+| `.NET 10.0.x security release missing from agent vX` | The newest published agent contains an older .NET runtime than the newest security release | Rebuild and release the agent |
+| `agent vX uses .NET 8.0; source targets .NET 10.0` | The newest published agent still uses the previous .NET major | Release an agent built from the current source |
 | `PowerShell SDK 7.6.x pending for more than 14 days` | A newer 7.6 patch has been on NuGet for more than 14 days: the Dependabot PR is stuck or was closed | Merge or redo the update, release the agent |
 | `<runtime> <version> support end (<date>)` | The support end is within 90 days, or past | Move to the next supported version (rule above), add a history row |
 | `base image <image> pin is behind` | The tag has a new digest for more than 14 days, or the pin is older than 45 days while the tag moved | Merge the Dependabot PR; TimescaleDB by hand |
@@ -95,7 +96,7 @@ Octofleet does not update the runtimes it ships by itself:
 
 Sources: the vendors' own data. .NET: `releases-index.json` and `releases.json` of the .NET release metadata; PowerShell SDK: NuGet (its support end is that of the .NET its package targets); Node.js: `schedule.json` of nodejs/Release; Python: `release-cycle.json` of the PEPs; Alpine: `releases.json`; images: Docker Hub. PostgreSQL publishes no machine-readable support ends, so for it the check uses the endoflife.date API.
 
-The agent releases do not name their .NET runtime, so the .NET check compares dates: the security release against `builtAt` in the release's `BUILD-INFO.json` (else its publication date). This holds only when the build machine had the newest SDK; the release steps check that.
+From v0.10.0, `BUILD-INFO.json` names the runtime bundled in the self-contained Windows agent. The check compares that version with the newest .NET security release. For older releases without a runtime field, it reads the agent's target framework at the release tag; a major-version mismatch is reported. Within that older channel, it falls back to comparing the security release date with `builtAt` (or the publication date).
 
 ### Run it locally
 

@@ -1,5 +1,22 @@
 [
  {
+  "tag_name": "v0.10.0",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-10T14:10:00Z",
+  "html_url": "https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.10.0",
+  "assets": [
+   {
+    "name": "BUILD-INFO.json",
+    "browser_download_url": "https://github.com/BenediktSchackenberg/octofleet/releases/download/v0.10.0/BUILD-INFO.json"
+   },
+   {
+    "name": "OctofleetAgent-v0.10.0.zip",
+    "browser_download_url": "https://github.com/BenediktSchackenberg/octofleet/releases/download/v0.10.0/OctofleetAgent-v0.10.0.zip"
+   }
+  ]
+ },
+ {
   "tag_name": "v0.8.0",
   "draft": true,
   "prerelease": false,

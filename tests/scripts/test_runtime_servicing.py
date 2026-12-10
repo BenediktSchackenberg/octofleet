@@ -8,6 +8,7 @@ RUNTIME_SERVICING_SCRIPT=<path> runs the same tests against another copy of the 
 from __future__ import annotations
 
 import copy
+import base64
 import importlib.util
 import io
 import json
@@ -93,7 +94,12 @@ class FakeFetcher:
             rs.ALPINE_RELEASES_URL: fixture("alpine-releases.json"),
             rs.POSTGRES_EOL_URL: fixture("postgresql-eol.json"),
             f"{rs.GITHUB_API}/repos/{rs.DEFAULT_RELEASE_REPOSITORY}/releases?per_page=100&page=1": fixture("github-releases.json"),
+            "https://github.com/BenediktSchackenberg/octofleet/releases/download/v0.10.0/BUILD-INFO.json": fixture("build-info-v0.10.0.json"),
             "https://github.com/BenediktSchackenberg/octofleet/releases/download/v0.9.9/BUILD-INFO.json": fixture("build-info-v0.9.9.json"),
+            f"{rs.GITHUB_API}/repos/{rs.DEFAULT_RELEASE_REPOSITORY}/contents/src/OctofleetAgent.Service/OctofleetAgent.Service.csproj?ref=v0.9.9": {
+                "encoding": "base64",
+                "content": base64.b64encode(b"<Project><PropertyGroup><TargetFramework>net8.0-windows</TargetFramework></PropertyGroup></Project>").decode(),
+            },
             rs.DOCKER_HUB_TAG_URL.format(repo="library/node", tag="24-alpine"): fixture("dockerhub-node-24-alpine.json"),
             rs.DOCKER_HUB_TAG_URL.format(repo="library/python", tag="3.12-slim"): {"digest": PY_DIGEST, "last_updated": "2026-11-28T05:07:04Z"},
             rs.DOCKER_HUB_TAG_URL.format(repo="library/alpine", tag="3.25"): {"digest": ALPINE_DIGEST, "last_updated": "2026-12-04T05:24:27Z"},
@@ -141,9 +147,10 @@ class CurrentState(Base):
         self.assertEqual(self.run_check(), [])
 
     def test_agent_release_is_newest_published_with_agent_package(self):
-        # Drafts come first and one has an agent ZIP; v0.9.8 is listed before v0.9.9
+        # Drafts come first; published releases are not necessarily listed newest first.
         agent = rs.latest_agent_release(self.fetcher, rs.DEFAULT_RELEASE_REPOSITORY)
-        self.assertEqual((agent.tag, agent.built), ("v0.9.9", date(2026, 12, 9)))
+        self.assertEqual((agent.tag, agent.built, agent.channel, agent.runtime_version),
+                         ("v0.10.0", date(2026, 12, 10), "10.0", "10.0.16"))
 
     def test_real_repository_is_read_and_pinned(self):
         state = rs.read_repo(ROOT)
@@ -157,23 +164,31 @@ class CurrentState(Base):
 
 
 class DotnetSecurityRelease(Base):
-    def built(self, when):
-        info = "https://github.com/BenediktSchackenberg/octofleet/releases/download/v0.9.9/BUILD-INFO.json"
+    def built(self, when, runtime="Microsoft.NETCore.App 10.0.16"):
+        info = "https://github.com/BenediktSchackenberg/octofleet/releases/download/v0.10.0/BUILD-INFO.json"
         self.fetcher.routes[info]["builtAt"] = when
+        self.fetcher.routes[info]["runtime"] = runtime
 
     def test_security_release_after_agent_release(self):
-        self.built("2026-12-01T10:00:00Z")
+        self.built("2026-12-01T10:00:00Z", "Microsoft.NETCore.App 10.0.15")
         found = self.of(self.run_check(), "dotnet")
-        self.assertEqual([f.title for f in found], ["Runtime servicing: .NET 10.0.16 security release after agent v0.9.9"])
+        self.assertEqual([f.title for f in found], ["Runtime servicing: .NET 10.0.16 security release missing from agent v0.10.0"])
         self.assertIn("CVE-", found[0].body)
 
-    def test_security_release_on_build_day_counts(self):
-        self.built("2026-12-08T09:00:00Z")
+    def test_old_sdk_after_security_release_still_counts(self):
+        self.built("2026-12-10T09:00:00Z", "Microsoft.NETCore.App 10.0.15")
         self.assertEqual(len(self.of(self.run_check(), "dotnet")), 1)
 
-    def test_security_release_before_agent_release(self):
-        self.built("2026-12-09T19:24:22Z")  # recorded: 10.0.16 came out 2026-12-08
+    def test_current_runtime_is_quiet_even_if_build_date_is_old(self):
+        self.built("2026-12-01T19:24:22Z")
         self.assertEqual(self.of(self.run_check(), "dotnet"), [])
+
+    def test_old_release_target_is_not_compared_as_dotnet_10(self):
+        releases = f"{rs.GITHUB_API}/repos/{rs.DEFAULT_RELEASE_REPOSITORY}/releases?per_page=100&page=1"
+        self.fetcher.routes[releases] = [r for r in self.fetcher.routes[releases] if r["tag_name"] != "v0.10.0"]
+        found = self.of(self.run_check(), "dotnet")
+        self.assertEqual([f.title for f in found],
+                         ["Runtime servicing: agent v0.9.9 uses .NET 8.0; source targets .NET 10.0"])
 
 
 class SupportEnds(Base):
