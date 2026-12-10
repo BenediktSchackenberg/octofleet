@@ -1,0 +1,74 @@
+# Supported runtimes
+
+Octofleet ships runtimes in its images and in the Windows agent. Each has a support end; after it, security fixes stop. **Rule: move to the next supported version before the support end**, not after. Check this page every few months, and when a release is prepared.
+
+## Versions
+
+Checked 2026-12-10.
+
+| Component | Where | Version | Support ends | Source |
+|---|---|---|---|---|
+| Node.js | `frontend/Dockerfile` (builder and runner `node:24-alpine`), CI `node-version` in `tests.yml`, `lint.yml`, `regressions.yml`, `@types/node` in `frontend/package.json` | 24 (LTS) | 2028-04-30 | [Node.js releases](https://nodejs.org/en/about/previous-releases) |
+| Python | `backend/Dockerfile` (`python:3.12-slim`), CI `python-version` | 3.12 | 2028-10-31 | [endoflife.date/python](https://endoflife.date/python) |
+| pip | backend image, upgraded at build (`pip>=26.2`) | current | - | [pypi.org/project/pip](https://pypi.org/project/pip/) |
+| PostgreSQL / TimescaleDB | `docker-compose.yml`, `docker-compose.ci.yml`, `regressions.yml` (`timescale/timescaledb:2.31.0-pg16`) | PostgreSQL 16, TimescaleDB 2.31.0 | PostgreSQL 16: 2028-11-09 | [endoflife.date/postgresql](https://endoflife.date/postgresql) |
+| Alpine | `provisioning/Dockerfile` | 3.25 | 2028-11-01 | [Alpine release branches](https://www.alpinelinux.org/releases/) |
+| .NET | Windows agent, screen helper, tray app and agent tests (`net8.0`, `net8.0-windows`); CI `dotnet-version` | 8 (LTS) | 2026-11-10 (ended) | [.NET support](https://learn.microsoft.com/en-us/dotnet/core/releases-and-support) |
+| PowerShell SDK | tray app (`Microsoft.PowerShell.SDK`) | 7.4 (LTS, on .NET 8) | 2026-11-10 (ended) | [PowerShell support lifecycle](https://learn.microsoft.com/en-us/powershell/scripting/install/powershell-support-lifecycle) |
+| GitHub Actions | `.github/workflows` | checkout v7, setup-node v7, setup-python v7, setup-dotnet v6, upload-artifact v7, setup-buildx-action v4 | - | each action's releases page |
+
+The .NET 10 and PowerShell 7.6 migration is a separate change. Update these rows when that migration lands.
+
+Notes:
+- The Windows agent is self-contained: it brings its .NET runtime, so a .NET move is an agent release, with nothing to install on the nodes.
+- The TimescaleDB image is pinned to an exact version for fresh installs and CI. Before changing an existing server to this tag, check its installed TimescaleDB version; do not replace a newer image with an older one. Change the pin in all three files together. Keep the `-pg16` suffix: a PostgreSQL major needs a dump and restore, not just a new image.
+- Pick supported LTS versions of Node.js, .NET and PowerShell.
+
+## History
+
+Why each version moved: the old one reached, or was about to reach, its support end.
+
+| Date | Component | From | To | Reason |
+|---|---|---|---|---|
+| 2026-12 | Node.js (frontend image, CI) | 20 | 24 (LTS) | Node.js 20 is EOL ([Node.js](https://nodejs.org/en/about/eol)) |
+| 2026-12 | Alpine (provisioning image) | 3.19 | 3.25 | 3.19 support ended 2025-11-01 |
+| 2026-12 | Python (CI) | 3.11 | 3.12 | CI now uses the version the backend image runs |
+| 2026-12 | TimescaleDB image | `latest-pg16` (floating) | `2.31.0-pg16` (pinned) | A fresh install and CI run the version a running server runs |
+| 2026-12 | pip (backend image) | 25.0.1 | current at build | Known vulnerabilities in the old pip |
+
+Add a row whenever a runtime moves.
+
+## How to check
+
+Vulnerabilities in what is shipped:
+
+```bash
+# Frontend (production dependencies)
+cd frontend && npm audit --omit=dev
+
+# Backend: the packages of the built image
+# (the image runs as a normal user, so pip-audit goes to its user site)
+backend_image=$(docker inspect octofleet-inventory-api --format '{{.Config.Image}}')
+docker run --rm --entrypoint sh "$backend_image" -c "pip install -q --user pip-audit && python -m pip_audit"
+
+# Windows agent (no .NET SDK needed on the host)
+docker run --rm -v "$PWD:/w" -w /w mcr.microsoft.com/dotnet/sdk:8.0 \
+  dotnet list src/OctofleetAgent.Service/OctofleetAgent.Service.csproj package --vulnerable --include-transitive
+```
+
+The same `dotnet list ... package` with `--outdated` lists newer versions. Repeat for `src/OctofleetScreenHelper` and `src/OctofleetAgent`.
+
+Support ends: the sources in the table. `https://endoflife.date/api/<product>.json` gives them as JSON.
+
+Running versions on a server:
+
+```bash
+docker exec octofleet-inventory-ui node --version
+docker exec octofleet-inventory-api python --version
+docker exec octofleet-inventory-api pip --version
+docker exec octofleet-inventory-db postgres --version
+```
+
+## Dependency updates
+
+`.github/dependabot.yml` opens weekly update PRs for npm, pip, NuGet, the Dockerfiles and the GitHub Actions. Minor and patch updates are grouped per ecosystem and directory. Runtime majors (Node.js, Python, .NET, PowerShell, `@types/node`) are ignored there: they are moved by hand, using this page. Deleting the file turns these PRs off and changes nothing else.

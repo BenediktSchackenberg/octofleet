@@ -1,0 +1,76 @@
+# Weekly dependency update PRs, grouped so they stay few: one PR per ecosystem and folder
+# for all minor and patch updates; each major update comes as its own PR.
+# Runtime moves (Node.js, Python, .NET, PowerShell) are made by hand, before the support end
+# (docs/SUPPORTED-RUNTIMES.md), so their majors are ignored here.
+# Self-contained: deleting this file turns Dependabot's version updates off and changes nothing else.
+version: 2
+
+updates:
+  - package-ecosystem: npm
+    directories:
+      - /frontend
+      - /tests/e2e
+    schedule:
+      interval: weekly
+    groups:
+      npm-minor-patch:
+        update-types: [minor, patch]
+    ignore:
+      # Matches the Node.js major of the images and CI
+      - dependency-name: "@types/node"
+        update-types: [version-update:semver-major]
+
+  - package-ecosystem: pip
+    directories:
+      - /backend
+      - /tests/api
+    schedule:
+      interval: weekly
+    groups:
+      pip-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: nuget
+    directories:
+      - /src/*
+      - /tests/*
+      - /installer/*
+    schedule:
+      interval: weekly
+    groups:
+      nuget-minor-patch:
+        update-types: [minor, patch]
+    ignore:
+      # The Microsoft packages follow the agent's .NET version (net10.0)
+      - dependency-name: "Microsoft.Extensions.*"
+        update-types: [version-update:semver-major]
+      - dependency-name: "System.*"
+        update-types: [version-update:semver-major]
+      # PowerShell 7.6 is the LTS on .NET 10; 7.7 needs .NET 11
+      - dependency-name: "Microsoft.PowerShell.SDK"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+
+  - package-ecosystem: docker
+    directories:
+      - /frontend
+      - /backend
+      - /provisioning
+    schedule:
+      interval: weekly
+    groups:
+      docker-minor-patch:
+        update-types: [minor, patch]
+    ignore:
+      # Node.js 24 (LTS) and Python 3.12 stay until they are moved by hand
+      - dependency-name: node
+        update-types: [version-update:semver-major]
+      - dependency-name: python
+        update-types: [version-update:semver-major, version-update:semver-minor]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions-minor-patch:
+        update-types: [minor, patch]

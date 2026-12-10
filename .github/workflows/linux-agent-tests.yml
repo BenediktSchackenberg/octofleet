@@ -18,7 +18,7 @@ jobs:
     name: Shell syntax and self-update tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Check shell syntax
         run: |
           bash -n linux-agent/agent.sh

@@ -18,7 +18,7 @@ x-logging: &logging
 services:
   # PostgreSQL with TimescaleDB for inventory storage
   db:
-    image: timescale/timescaledb:latest-pg16
+    image: timescale/timescaledb:2.31.0-pg16
     container_name: octofleet-inventory-db
     # Shared memory for parallel queries (/dev/shm). Docker's default of 64 MB is too small: a
     # parallel hash join needs ~50 MB, and a second one fails with "could not resize shared memory
