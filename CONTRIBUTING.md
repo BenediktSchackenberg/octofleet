@@ -32,7 +32,7 @@ npm install
 npm run dev
 ```
 
-### Windows Agent (C#/.NET 8)
+### Windows Agent (C#/.NET 10)
 
 ```bash
 dotnet build src/OctofleetAgent.Service/OctofleetAgent.Service.csproj -p:EnableWindowsTargeting=true

@@ -1,14 +1,14 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <!-- Plain net8.0: the Secure Boot certificate rules have no Windows dependencies, so this runs anywhere. -->
-    <TargetFramework>net8.0</TargetFramework>
+    <!-- Plain net10.0: the Secure Boot certificate rules have no Windows dependencies, so this runs anywhere. -->
+    <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
     <!-- The agent's CMS parser (already a dependency of the agent) -->
-    <PackageReference Include="BouncyCastle.Cryptography" Version="2.4.0" />
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />
   </ItemGroup>
   <ItemGroup>
     <!-- Compile only the Secure Boot certificate rules: never start the service. -->
