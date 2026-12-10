@@ -36,10 +36,14 @@ services:
       JOB_RUN_MARGIN_SECONDS: "2"
       # no downloads from Microsoft's Security Update Guide (tests import their own document)
       MSRC_SYNC: "off"
+      # no downloads from GitHub's agent releases (the tests check the mirror with their own files)
+      AGENT_RELEASE_MIRROR: "off"
       CORS_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
     volumes:
       # As in docker-compose.yml: the Linux agent the server offers for installs and updates
       - ./linux-agent:/app/static/linux-agent:ro
+      # as in docker-compose.yml: the agent release mirror's folder
+      - agent_release_mirror:/app/agent-releases-mirror
     ports:
       - "8080:8080"
     depends_on:
@@ -70,6 +74,9 @@ services:
       timeout: 3s
       retries: 20
       start_period: 30s
+
+volumes:
+  agent_release_mirror:
 
 networks:
   default:

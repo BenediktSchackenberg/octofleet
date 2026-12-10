@@ -59,10 +59,16 @@ services:
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
       # level until the setting from Admin -> Settings -> Logging is loaded (error/warning/info/debug)
       LOG_LEVEL: ${LOG_LEVEL:-info}
+      # GitHub's newest agent release, checked hourly and kept in agent_release_mirror (off: no internet access)
+      AGENT_RELEASE_MIRROR: ${AGENT_RELEASE_MIRROR:-on}
+      # the signer the mirror requires for a downloaded MSI (empty: the maintainer's certificate)
+      AGENT_RELEASE_PUBLISHER: ${AGENT_RELEASE_PUBLISHER:-}
     volumes:
       - ${ISO_PATH:-/mnt/isos}:/mnt/isos:ro
       - ./Install-OctofleetAgent.ps1:/app/static/Install-OctofleetAgent.ps1:ro
+      # the admin's agent releases (read-only); the mirror's downloads go to their own volume
       - ./agent-releases:/app/agent-releases:ro
+      - agent_release_mirror:/app/agent-releases-mirror
       - ./linux-agent:/app/static/linux-agent:ro
       # files uploaded to or cached in the software repository (Deploy -> Repository)
       - repo_data:/data/repo
@@ -101,6 +107,8 @@ volumes:
   postgres_data:
     driver: local
   repo_data:
+    driver: local
+  agent_release_mirror:
     driver: local
 
 networks:
