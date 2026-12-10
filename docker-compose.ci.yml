@@ -51,6 +51,7 @@ services:
       KEV_URL: http://nvd-fixture:8000/kev/known_exploited_vulnerabilities.json
       VULNERABILITY_WORKER_DELAY: "5"
       VULNERABILITY_SCHEDULE_DEFAULT: "off"
+      VULNERABILITY_RETRY_PAUSES: "1,2,3"
       CORS_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
     volumes:
       # As in docker-compose.yml: the Linux agent the server offers for installs and updates
