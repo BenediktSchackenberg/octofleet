@@ -153,6 +153,14 @@ test('job page and Updates tab: the installation result in words, raw output on 
   await expect(outcomes).toContainText(`Replaced by ${NEWER}`);
   await expect(outcomes).toContainText('Already installed (on');
   await expect(outcomes.getByRole('link', { name: 'Open job' }).first()).toHaveAttribute('href', `/jobs/${jobId}`);
+  // title and type as in "Installed updates"; an update no source names shows "-" for both
+  const cuOutcome = outcomes.locator('tbody tr', { hasText: CU });
+  await expect(cuOutcome.getByTestId('outcome-title')).toHaveText(`2026-11 Cumulative Update for Windows 11 Version 25H2 for x64-based Systems (${CU})`);
+  await expect(cuOutcome.getByTestId('outcome-type')).toHaveText('Cumulative update');
+  await expect(outcomes.locator('tbody tr', { hasText: MSRT }).getByTestId('outcome-type')).toHaveText('Security update');
+  const newOutcome = outcomes.locator('tbody tr', { hasText: NEW });
+  await expect(newOutcome.getByTestId('outcome-title')).toHaveText('-');
+  await expect(newOutcome.getByTestId('outcome-type')).toHaveText('-');
 });
 
 test('a cancelled installation: the failed update with what its code means, the rest "not started" (no 0x00000000)', async ({ page, request }) => {
@@ -240,7 +248,8 @@ test('Updates tab: an update without a KB shows "-" (its ID as hover text), type
   await expect(cuRow.locator('td').last()).toHaveText('critical');
 
   const outcomes = page.getByTestId('install-outcomes');
-  await expect(outcomes).toContainText(TITLE);
+  await expect(outcomes.getByTestId('outcome-title')).toHaveText(TITLE);
+  await expect(outcomes.getByTestId('outcome-type')).toHaveText('Driver');
   await expect(outcomes.getByTestId('kb-none')).toHaveAttribute('title', DRIVER);
 
   await row.getByRole('checkbox', { name: `Select ${TITLE}` }).check();

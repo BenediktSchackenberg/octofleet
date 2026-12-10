@@ -7,7 +7,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { apiClient } from "@/lib/api-client";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
-import { UPDATE_COLS, isKblessKey } from "@/lib/update-tables";
+import { UPDATE_COLS, historyUpdateType, isKblessKey } from "@/lib/update-tables";
 
 export interface InstallOutcome {
   kb_id: string;
@@ -17,8 +17,10 @@ export interface InstallOutcome {
   installed_at: string | null;
   hresult: string | null;
   hint: string | null;
-  /** The update's title from the patch catalog (shown for updates without a KB) */
+  /** The update's title: the patch catalog's, else the node's Windows Update history or Microsoft Update comparison */
   title?: string | null;
+  /** security / feature / driver from the same sources; null if none has one (the type then comes from the title) */
+  category?: string | null;
   recorded_at: string;
   job_id: string | null;
   /** microsoft_update: installed from Microsoft Update, picked from the "Not offered by WSUS" block */
@@ -59,8 +61,10 @@ export function InstallOutcomes({ nodeId, refreshKey = 0 }: { nodeId: string; re
           <TableRow>
             <TableHead className={UPDATE_COLS.select} />
             <TableHead className={UPDATE_COLS.kb}>KB{/* i18n-ignore */}</TableHead>
-            <TableHead>{t("installOutcomes.result")}</TableHead>
-            <TableHead className="w-52">{t("installOutcomes.when")}</TableHead>
+            <TableHead>{t("nodeDetail.title")}</TableHead>
+            <TableHead className={UPDATE_COLS.type}>{t("nodeDetail.type")}</TableHead>
+            <TableHead className="w-72">{t("installOutcomes.result")}</TableHead>
+            <TableHead className="w-48">{t("installOutcomes.when")}</TableHead>
             <TableHead className="w-28">{t("installOutcomes.job")}</TableHead>
           </TableRow>
         </TableHeader>
@@ -71,8 +75,16 @@ export function InstallOutcomes({ nodeId, refreshKey = 0 }: { nodeId: string; re
               <TableCell className="font-mono text-xs">
                 {isKblessKey(o.kb_id) ? <span data-testid="kb-none" className="text-muted-foreground" title={o.kb_id}>-</span> : o.kb_id}
               </TableCell>
-              <TableCell className="truncate" title={o.hint ?? undefined}>
-                {isKblessKey(o.kb_id) && <span className="mr-2">{o.title || o.kb_id}</span>}
+              {/* the same title and type as in "Installed updates" above */}
+              <TableCell className="truncate" title={o.title ?? undefined} data-testid="outcome-title">
+                {o.title || (isKblessKey(o.kb_id) ? o.kb_id : <span className="text-muted-foreground">-</span>)}
+              </TableCell>
+              <TableCell className="truncate" data-testid="outcome-type">
+                {o.title || o.category
+                  ? t(`nodeDetail.installedUpdateType.${historyUpdateType({ category: o.category, title: o.title ?? "", kbId: isKblessKey(o.kb_id) ? null : o.kb_id })}`)
+                  : <span className="text-muted-foreground">-</span>}
+              </TableCell>
+              <TableCell className="truncate" title={[o.hint, o.source === "microsoft_update" ? t("nodes.updates.muInstall.historyNote") : null].filter(Boolean).join(" - ") || undefined}>
                 <span className={o.outcome === "failed" ? "text-red-500" : o.outcome === "installed" ? "" : "text-muted-foreground"}>
                   {word(o)}
                 </span>
@@ -82,7 +94,7 @@ export function InstallOutcomes({ nodeId, refreshKey = 0 }: { nodeId: string; re
                   <span className="block truncate text-xs text-muted-foreground" data-testid="outcome-hint">{o.hint}</span>
                 )}
                 {o.source === "microsoft_update" && (
-                  <span className="ml-2 text-xs text-muted-foreground" data-testid="outcome-from-mu">{t("nodes.updates.muInstall.historyNote")}</span>
+                  <span className="block truncate text-xs text-muted-foreground" data-testid="outcome-from-mu">{t("nodes.updates.muInstall.historyNote")}</span>
                 )}
               </TableCell>
               <TableCell className="whitespace-nowrap text-muted-foreground">{formatDateTime(o.recorded_at)}</TableCell>

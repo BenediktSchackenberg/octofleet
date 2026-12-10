@@ -818,7 +818,8 @@ async def get_install_outcomes(node_id: str, limit: int = 50, offset: int = 0):
     """What the node's update installations from Octofleet did per KB, newest first (node_id or UUID):
     `outcome` installed / failed / already_installed / replaced (`replaced_by`) / not_offered, the
     `installed_at` Windows reported for an earlier installation, `hresult`/`hint` of a failure, and the
-    job instance, `title` from the patch catalog (names updates without a KB), `source` microsoft_update for an
+    job instance, `title` from the patch catalog, else from the node's Windows Update history or Microsoft Update
+    comparison, `category` (security / feature / driver; null if no source has one), `source` microsoft_update for an
     update installed from Microsoft Update (not approved in WSUS - alone or as the Microsoft Update part of a job
     with both lists), else null; `outcome` postponed: such a part waited for a restart. `limit` 1-200, `offset` >= 0; 404 for an
     unknown node."""
@@ -831,7 +832,8 @@ async def get_install_outcomes(node_id: str, limit: int = 50, offset: int = 0):
         total = await conn.fetchval("SELECT COUNT(*) FROM patch_install_outcomes WHERE node_id = $1", node)
         rows = await conn.fetch("""
             SELECT o.kb_id, o.outcome, o.replaced_by, o.installed_at, o.hresult, o.hint, o.recorded_at,
-                   o.instance_id::text AS instance_id, ji.job_id::text AS job_id, pc.title,
+                   o.instance_id::text AS instance_id, ji.job_id::text AS job_id,
+                   COALESCE(pc.title, uh.title, cu.title) AS title, COALESCE(pc.category, cu.category) AS category,
                    CASE WHEN jsonb_typeof(j.command_data) = 'object'
                          AND (j.command_data->>'source' = 'microsoft_update'
                               OR (jsonb_typeof(j.command_data->'microsoft_update') = 'object'
@@ -840,7 +842,13 @@ async def get_install_outcomes(node_id: str, limit: int = 50, offset: int = 0):
                         THEN 'microsoft_update' END AS source
             FROM patch_install_outcomes o LEFT JOIN job_instances ji ON ji.id = o.instance_id
             LEFT JOIN jobs j ON j.id = ji.job_id
-            LEFT JOIN LATERAL (SELECT c.title FROM patch_catalog c WHERE c.kb_id = o.kb_id LIMIT 1) pc ON TRUE
+            LEFT JOIN LATERAL (SELECT c.title, c.category FROM patch_catalog c WHERE c.kb_id = o.kb_id LIMIT 1) pc ON TRUE
+            -- not in the catalog (installed from Microsoft Update, not approved in WSUS): the node's own
+            -- Windows Update history, else its Microsoft Update comparison names it
+            LEFT JOIN LATERAL (SELECT h.title FROM update_history h WHERE pc.title IS NULL AND h.node_id = o.node_id
+                               AND h.kb_id = o.kb_id ORDER BY h.installed_on DESC NULLS LAST LIMIT 1) uh ON TRUE
+            LEFT JOIN LATERAL (SELECT u.title, u.category FROM node_update_comparison_updates u
+                               WHERE pc.title IS NULL AND u.node_id = o.node_id AND u.kb_id = o.kb_id LIMIT 1) cu ON TRUE
             WHERE o.node_id = $1 ORDER BY o.id DESC LIMIT $2 OFFSET $3
         """, node, limit, offset)
     return {"total": total, "outcomes": [{
