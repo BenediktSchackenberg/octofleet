@@ -12,7 +12,15 @@ screen helper as CI without installing or starting either program.
    dotnet run --project tests/OctofleetAgent.Inventory.Tests -c Release
    ```
 
-3. Build from the clean commit, supplying the thumbprint of your existing
+3. The agent is self-contained and carries the .NET runtime of the SDK that
+   builds it. Check that the newest .NET 10 runtime is installed with its SDK:
+
+   ```powershell
+   $dotnetRuntime = (Invoke-RestMethod 'https://builds.dotnet.microsoft.com/dotnet/release-metadata/10.0/releases.json').'latest-runtime'
+   if (-not (dotnet --list-runtimes | Select-String -SimpleMatch "Microsoft.NETCore.App $dotnetRuntime ")) { throw "Install the .NET SDK with runtime $dotnetRuntime first" }
+   ```
+
+   Build from the clean commit, supplying the thumbprint of your existing
    code-signing certificate:
 
    ```powershell
