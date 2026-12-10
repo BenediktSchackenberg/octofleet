@@ -27,8 +27,9 @@ boot
 Super klein, schnell, perfekt für PXE.
 
 ```bash
-# Download Alpine netboot; <alpine version> e.g. 3.25 - use a supported release (https://alpinelinux.org/releases/)
-v=<alpine version>
+# Download Alpine netboot; choose a supported release (https://alpinelinux.org/releases/)
+printf 'Supported Alpine version (for example 3.25): '
+read -r v
 mkdir -p images/alpine/$v
 wget https://dl-cdn.alpinelinux.org/alpine/v$v/releases/x86_64/netboot/vmlinuz-lts -O images/alpine/$v/vmlinuz
 wget https://dl-cdn.alpinelinux.org/alpine/v$v/releases/x86_64/netboot/initramfs-lts -O images/alpine/$v/initramfs

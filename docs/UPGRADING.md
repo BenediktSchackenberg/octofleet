@@ -33,13 +33,15 @@ Both keep the same database volume, Compose project, `.env`, secrets and mounts.
 In the checkout the server runs from:
 
 ```bash
+printf 'Release version (without v): '
+read -r version                # for example, 0.9.9
 git status                     # local changes would be lost or block the update
 git fetch --tags origin
-git checkout v<version>        # the release you upgrade to; `git pull` on main gives unreleased changes
+git checkout "v$version"        # `git pull` on main gives unreleased changes
 docker compose up -d --build backend frontend
 ```
 
-`<version>` is the number of the [latest release](https://github.com/BenediktSchackenberg/octofleet/releases/latest), or of the release you chose. Only `backend` and `frontend` are rebuilt and restarted; the database container and its volume stay as they are. Never use `docker compose down -v`: `-v` deletes the volumes, and with them the database.
+Enter the number of the [latest release](https://github.com/BenediktSchackenberg/octofleet/releases/latest), or of the release you chose. Only `backend` and `frontend` are rebuilt and restarted; the database container and its volume stay as they are. Never use `docker compose down -v`: `-v` deletes the volumes, and with them the database.
 
 The backend updates the database schema itself when it starts. On a large installation this can take some minutes; the release notes say when.
 
@@ -48,11 +50,13 @@ The backend updates the database schema itself when it starts. On a large instal
 The Windows agent packages are not part of the repository (`agent-releases/` holds only its README). Download the signed packages of the same release into it, so the server offers them to installers and agents:
 
 ```bash
+release_tag=$(git describe --tags --exact-match)
 cd agent-releases
-for f in OctofleetAgent-v<version>.zip OctofleetAgent-v<version>.sha256 \
-         OctofleetAgent-v<version>.msi OctofleetAgent-v<version>.msi.sha256.txt; do
-  curl -fLO "https://github.com/BenediktSchackenberg/octofleet/releases/download/v<version>/$f"
+for f in "OctofleetAgent-${release_tag}.zip" "OctofleetAgent-${release_tag}.sha256" \
+         "OctofleetAgent-${release_tag}.msi" "OctofleetAgent-${release_tag}.msi.sha256.txt"; do
+  curl -fL "https://github.com/BenediktSchackenberg/octofleet/releases/download/${release_tag}/$f" -o "$f"
 done
+cd ..
 ```
 
 Keep older packages you still need; the newest version in the folder is offered. Agents update themselves from the server (see [agent-releases/README.md](../agent-releases/README.md)); MSI installations managed by GPO, Intune or ConfigMgr are upgraded through those tools. The Linux agent (`linux-agent/`) is part of the repository, so the checkout above already updated it.

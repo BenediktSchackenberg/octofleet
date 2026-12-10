@@ -16,7 +16,8 @@ screen helper as CI without installing or starting either program.
    code-signing certificate:
 
    ```powershell
-   ./scripts/Build-Release.ps1 -Version <version> -OutputPath ./release/v<version> -Msi -SigningThumbprint '<certificate thumbprint>'
+   $version = Read-Host 'Release version (without v)'
+   ./scripts/Build-Release.ps1 -Version $version -OutputPath "./release/v$version" -Msi -SigningThumbprint '<certificate thumbprint>'
    ```
 
    The script creates a fresh staging directory, validates its contents, signs
@@ -25,7 +26,7 @@ screen helper as CI without installing or starting either program.
    Signing failure aborts packaging. Omitting `SigningThumbprint` produces an
    unsigned test package. No files are uploaded unless `CreateRelease` is used.
 
-4. Tag the tested commit as `v<version>` and push the source and tag.
+4. Tag the tested commit as `v$version` and push the source and tag.
 5. Create the GitHub release manually for that tag. Attach the ZIP, its checksum,
    the signed MSI, its checksum and repository-root `Install-OctofleetAgent.ps1`. Include the source commit and
    test results in the release notes. Verify the attachments before publishing.
@@ -36,13 +37,14 @@ Never upload its unsigned MSI as a production asset; MSI self-update rejects it.
 
 ## Build the server images locally
 
-Use the same clean source commit as the Windows package (`<version>`: the release number without the `v`):
+Use the same clean source commit as the Windows package:
 
 ```powershell
-docker build --platform linux/amd64 -t octofleet-backend:<version> ./backend
-docker build --platform linux/amd64 -t octofleet-frontend:<version> ./frontend
-docker build --platform linux/amd64 -t octofleet-pxe:<version> ./provisioning
-docker save --output ./release/v<version>/images.tar octofleet-backend:<version> octofleet-frontend:<version> octofleet-pxe:<version>
+$version = Read-Host 'Release version (without v)'
+docker build --platform linux/amd64 -t "octofleet-backend:$version" ./backend
+docker build --platform linux/amd64 -t "octofleet-frontend:$version" ./frontend
+docker build --platform linux/amd64 -t "octofleet-pxe:$version" ./provisioning
+docker save --output "./release/v$version/images.tar" "octofleet-backend:$version" "octofleet-frontend:$version" "octofleet-pxe:$version"
 ```
 
 Check the exit code after each command before continuing. Validate the production
