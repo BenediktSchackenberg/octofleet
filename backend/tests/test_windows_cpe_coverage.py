@@ -73,6 +73,10 @@ class Pool:
     async def fetchrow(self, *_):
         return self.saved
 
+    async def fetch(self, *_):
+        # Microsoft's runtime lines (msrc_products.runtime_windows): none stored
+        return []
+
     async def execute(self, sql, *args):
         self.executed.append((sql, args))
 

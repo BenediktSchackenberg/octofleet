@@ -521,6 +521,9 @@
       "fixAvailable": "{count} de {total} corregidos en una versión más reciente",
       "noFix": "Aún sin corrección",
       "fixUnknown": "Corrección desconocida",
+      "otherLine": "No hay versión corregida para {installed} - solo corregida en la línea {line} ({version})",
+      "otherLineGroup": "No hay versión corregida para {installed} - solo corregida en la línea {line}",
+      "otherLineHint": "{line} se instala junto a {installed} y no lo reemplaza. Quite {installed} solo si nada en este nodo lo necesita.",
       "mitigation": "Mitigación",
       "noFixYetHint": "Microsoft aún no publica una actualización para esta vulnerabilidad. Su página describe la solución alternativa o la mitigación.",
       "fixedIn": "Corregido en",
@@ -3913,12 +3916,23 @@
       "job_failed": "Trabajo fallido",
       "job_success": "Trabajo correcto",
       "disk_warning": "Aviso de disco",
-      "vulnerability_critical": "Vulnerabilidad crítica"
+      "vulnerability_critical": "Vulnerabilidad crítica",
+      "vulnerability_kev": "CVE explotada (CISA KEV) en un nodo",
+      "vulnerability_scan_failed": "Falló el análisis de vulnerabilidades programado",
+      "vulnerability_feed_stale": "Datos de vulnerabilidades desactualizados",
+      "vulnerability_coverage_drop": "Bajó la cobertura de comprobación",
+      "vulnerability_unknown_program": "Programa nuevo sin comprobación de vulnerabilidades"
     },
     "status": {
       "sent": "Enviada",
       "failed": "Fallida",
       "throttled": "Limitada"
+    },
+    "thresholds": {
+      "min_points": "Solo a partir de una bajada de (puntos)",
+      "min_nodes": "Solo a partir de (nodos)",
+      "min_pointsValue": "al menos {value} puntos",
+      "min_nodesValue": "al menos {value} nodos"
     }
   },
   "eventlogPage": {
@@ -4993,7 +5007,8 @@
     "saveError": "No se pudo guardar la asignación CPE.",
     "saved": "Asignación guardada. Un análisis volverá a comprobar este software.",
     "scanStarted": "Análisis {id} iniciado.",
-    "scanError": "No se pudo iniciar el análisis."
+    "scanError": "No se pudo iniciar el análisis.",
+    "onlyName": "Solo «{name}»"
   },
   "discoveredPage": {
     "title": "Sistemas detectados",
@@ -6721,6 +6736,105 @@
         "label": "Leer",
         "description": "Ver el registro de auditoría"
       }
+    }
+  },
+  "cveLinks": {
+    "reportedBy": "Notificado por {source}",
+    "otherSources": "Otras fuentes",
+    "source": {
+      "microsoft": "Microsoft Security Update Guide",
+      "osv": "OSV (aviso de la distribución)",
+      "nvd": "NVD",
+      "cna": "CVE.org (registro de la CNA)",
+      "cisa-adp": "CVE.org (datos añadidos por CISA)"
+    },
+    "other": {
+      "cveOrg": "CVE.org",
+      "nvd": "NVD",
+      "microsoft": "Microsoft",
+      "osv": "OSV",
+      "vendor": "Aviso del fabricante"
+    }
+  },
+  "vulnReliability": {
+    "kev": "Explotada (CISA KEV)",
+    "kevHint": "En el catálogo de vulnerabilidades explotadas de CISA (KEV) desde {date}: {name}",
+    "kevCount": "{count} explotadas (CISA KEV)",
+    "kevCountHint": "CVE del catálogo de vulnerabilidades explotadas de CISA (KEV)",
+    "staleNever": "Los datos de {feed} nunca se han descargado: pueden faltar hallazgos.",
+    "staleMonth": "{feed}: el mes del Patch Tuesday {month} sigue faltando 24 horas después de su publicación.",
+    "staleError": "{feed} inaccesible desde {since}: sus datos tienen {hours} h y se siguen usando, los hallazgos pueden estar desactualizados.",
+    "staleOld": "Los datos de {feed} tienen {hours} h (límite {limit} h): los hallazgos pueden estar desactualizados.",
+    "feeds": {
+      "msrc": "Microsoft (MSRC)",
+      "nvd": "NVD",
+      "cve_org": "CVE.org",
+      "osv": "OSV",
+      "kev": "CISA KEV"
+    },
+    "coverage": "Comprobados: {checked} de {total} programas ({percent} %)",
+    "coveragePackages": "Comprobados: {checked} de {total} paquetes ({percent} %)",
+    "source": {
+      "microsoft": "Microsoft {count}",
+      "nvd": "NVD {count}",
+      "osv": "OSV {count}"
+    },
+    "notChecked": "sin comprobar {count}",
+    "cardTitle": "Análisis programado y fuentes de datos",
+    "scheduleTitle": "Análisis de la flota sin pulsar un botón",
+    "scheduleMode": "Programación",
+    "mode": {
+      "daily": "Diario a las",
+      "interval": "Cada pocas horas",
+      "off": "Desactivado"
+    },
+    "scheduleTime": "Hora del día (hora del servidor)",
+    "everyHours": "Cada (horas)",
+    "scheduleSave": "Guardar",
+    "scheduleSaved": "Programación guardada",
+    "scheduleError": "No se pudo guardar la programación",
+    "scheduleDisabled": "Los análisis programados están desactivados en este servidor (VULNERABILITY_SCHEDULE=off).",
+    "nextRun": "Próxima ejecución: {time}",
+    "scheduleOff": "Sin análisis programado.",
+    "lastRun": "última ejecución {time}: {status}",
+    "feedsTitle": "Fuentes de datos",
+    "colFeed": "Fuente",
+    "colSuccess": "Último éxito",
+    "colAge": "Antigüedad",
+    "colError": "Último error",
+    "feedOff": "desactivada",
+    "hours": "{hours} h (límite {limit} h)",
+    "unreachableSince": "Inaccesible desde {time}: {error}",
+    "canaryOk": "Autocomprobación superada {time}",
+    "canaryFailed": "Autocomprobación fallida: {count} diferencias"
+  },
+  "vulnReview": {
+    "noPermission": "Necesita el permiso de configuración para ver la lista de revisión.",
+    "title": "Programas sin comprobación de vulnerabilidades",
+    "description": "Cada programa que ninguna fuente puede comprobar, para que ninguno se omita en silencio: asígnelo a un CPE o acéptelo.",
+    "back": "Vulnerabilidades",
+    "loadError": "No se pudo cargar la lista de revisión.",
+    "summary": "{count} programas, {new} nuevos desde su última visita",
+    "previousVisit": "última visita {time}",
+    "unknownTitle": "Sin comprobar",
+    "none": "Todos los programas los comprueba una fuente.",
+    "colProgram": "Programa",
+    "colPublisher": "Editor",
+    "colVersions": "Versiones",
+    "colNodes": "Nodos",
+    "colReason": "Motivo",
+    "colFirstSeen": "Visto por primera vez",
+    "mapHint": "Asignarlo a un CPE en la página de correspondencias",
+    "new": "Nuevo",
+    "noSourceTitle": "No existe ninguna fuente de vulnerabilidades ({count})",
+    "noSourceText": "Controladores y herramientas de hardware: ninguna fuente de CVE los cubre (sin CPE ni feed del fabricante). Se listan una vez, sin alertas.",
+    "reasons": {
+      "noCpe": "Sin CPE inequívoco (asígnelo o seguirá sin comprobar)",
+      "never": "Aún sin comprobar (espera un análisis)",
+      "unsafeVersion": "La versión no se puede escribir como versión de CPE",
+      "rolling": "Distribución continua: solo se comprueban los paquetes clave",
+      "unsupportedRelease": "Sin fuente de avisos para esta versión de Linux",
+      "oldKernel": "Kernel instalado que no está en ejecución"
     }
   },
   "agentUpdate": {

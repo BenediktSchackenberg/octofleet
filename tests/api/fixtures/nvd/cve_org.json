@@ -1,0 +1,53 @@
+[
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.1",
+  "cveMetadata": {
+   "cveId": "CVE-2026-999001",
+   "state": "PUBLISHED",
+   "assignerShortName": "example",
+   "datePublished": "2026-12-01T10:00:00.000Z",
+   "dateUpdated": "2026-12-02T10:00:00.000Z"
+  },
+  "containers": {
+   "cna": {
+    "descriptions": [
+     {
+      "lang": "en",
+      "value": "Fixture: OpenSLP 2.0.0 (a CNA record NVD has not analysed)."
+     }
+    ],
+    "affected": [
+     {
+      "vendor": "OpenSLP",
+      "product": "OpenSLP",
+      "defaultStatus": "unaffected",
+      "versions": [
+       {
+        "version": "2.0.0",
+        "lessThan": "2.0.1",
+        "status": "affected",
+        "versionType": "semver"
+       }
+      ]
+     }
+    ],
+    "metrics": [
+     {
+      "cvssV3_1": {
+       "version": "3.1",
+       "baseScore": 7.5,
+       "baseSeverity": "HIGH",
+       "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H"
+      }
+     }
+    ],
+    "references": [
+     {
+      "url": "https://example.com/openslp-fixture"
+     }
+    ]
+   }
+  }
+ }
+]

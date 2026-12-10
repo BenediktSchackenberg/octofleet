@@ -18,6 +18,7 @@ import { FactGroup, FactGroups, Section, StateText } from "@/components/ui/facts
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDateTime } from "@/lib/format";
+import { CveLink, type CveSource } from "@/components/cve-link";
 
 interface RemediationJob {
   id: number;
@@ -85,6 +86,8 @@ export default function RemediationPage() {
   const [packages, setPackages] = useState<RemediationPackage[]>([]);
   const [rules, setRules] = useState<RemediationRule[]>([]);
   const [jobs, setJobs] = useState<RemediationJob[]>([]);
+  // the source that reported each CVE (GET /remediation/jobs cve_sources): its link
+  const [cveSources, setCveSources] = useState<Record<string, CveSource>>({});
   const [activeTab, setActiveTab] = useTabParam<'dashboard' | 'packages' | 'rules' | 'jobs'>('dashboard', ['dashboard', 'packages', 'rules', 'jobs']);
   const [loading, setLoading] = useState(true);
   const [scanning, setScanning] = useState(false);
@@ -138,12 +141,12 @@ export default function RemediationPage() {
         apiClient.get<Summary>(`/remediation/summary`, { showErrorToast: false }),
         apiClient.get<{ packages: RemediationPackage[] }>(`/remediation/packages`, { showErrorToast: false }),
         apiClient.get<{ rules: RemediationRule[] }>(`/remediation/rules`, { showErrorToast: false }),
-        apiClient.get<{ jobs: RemediationJob[] }>(`/remediation/jobs?limit=500`, { showErrorToast: false }),
+        apiClient.get<{ jobs: RemediationJob[]; cve_sources?: Record<string, CveSource> }>(`/remediation/jobs?limit=500`, { showErrorToast: false }),
       ]);
       if (summaryRes) setSummary(summaryRes);
       if (packagesRes) { setPackages(packagesRes.packages || []); }
       if (rulesRes) { setRules(rulesRes.rules || []); }
-      if (jobsRes) { setJobs(jobsRes.jobs || []); }
+      if (jobsRes) { setJobs(jobsRes.jobs || []); setCveSources(jobsRes.cve_sources || {}); }
     } catch (error) { console.error('Error fetching remediation data:', error); }
     setLoading(false);
   };
@@ -416,12 +419,12 @@ export default function RemediationPage() {
                             </summary>
                             <div className="mt-1 flex flex-col gap-0.5">
                               {jobCves(job).map(cve => (
-                                <a key={cve} href={`https://nvd.nist.gov/vuln/detail/${cve}`} target="_blank" rel="noopener noreferrer" className="font-mono text-xs text-primary hover:underline">{cve}</a>
+                                <CveLink key={cve} cveId={cve} source={cveSources[cve]} className="font-mono text-xs text-primary hover:underline" />
                               ))}
                             </div>
                           </details>
                         ) : (
-                          <a href={`https://nvd.nist.gov/vuln/detail/${job.cve_id}`} target="_blank" rel="noopener noreferrer" className="font-mono text-primary hover:underline">{job.cve_id}</a>
+                          <CveLink cveId={job.cve_id} source={cveSources[job.cve_id]} className="inline-flex items-center gap-1 font-mono text-primary hover:underline" />
                         )}
                       </TableCell>
                       <TableCell><span className={STATUS_TEXT[job.status] ?? ''}>{statusLabel(job.status)}</span></TableCell>

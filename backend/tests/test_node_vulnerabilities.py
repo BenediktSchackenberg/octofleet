@@ -31,16 +31,26 @@ def cve(cve_id, rank, unit="openssl", packages=("libssl3",), fixed=None, exploit
 STATE = {"total": 3, "not_checked": 1, "created_at": None, "software_changed_at": None, "has_software": True,
          "scanned": True, "ever": True}
 
+# What the node's list reads besides its findings: the KEV catalog, the coverage, the feed health.
+EXTRAS = ("kev_catalog", "software_vulnerability_checks", "vulnerability_feed_status", "vuln_cves")
+
 
 class FakeConn:
     def __init__(self, rows):
         self.rows, self.queries, self.rows_read = rows, [], []
 
     async def fetchrow(self, query, *args):
+        if "msrc_sync_status" in query:  # the feed health (EXTRAS)
+            return None
         self.rows_read.append(query)
         return STATE if query == vulnerability.NODE_SCAN_STATE_SQL else NODE
 
+    async def fetchval(self, query, *args):
+        return None
+
     async def fetch(self, query, *args):
+        if any(table in query for table in EXTRAS):
+            return []
         self.queries.append((query, args))
         return self.rows
 

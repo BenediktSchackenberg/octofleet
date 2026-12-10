@@ -130,9 +130,10 @@ class DocumentScopeTests(unittest.TestCase):
         self.assertEqual(msrc.documents_due([update], {"2026-Dec": {**known, "products": msrc.document_scope()}}, now), [])
 
     def test_parse_once(self):
-        windows, others = msrc.parse_all_bytes(FIXTURE.read_bytes())
+        windows, others, no_fix = msrc.parse_all_bytes(FIXTURE.read_bytes())
         self.assertEqual(windows, [])
         self.assertEqual(len(others), 23)
+        self.assertEqual(no_fix, [])
 
 
 if __name__ == "__main__":

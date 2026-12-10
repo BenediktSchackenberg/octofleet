@@ -190,20 +190,69 @@ def parse_document(document: dict) -> list[dict]:
     return sorted(found.values(), key=lambda r: (r["cve_id"], r["product_id"], r["kb"]))
 
 
+def parse_no_fix(document: dict) -> list[dict]:
+    """The Windows CVEs of one document that a mapped release is affected by without any vendor fix for it
+    ("no fix from Microsoft yet"): one row per CVE and product, with Microsoft's workaround or mitigation text
+    (msrc_products._mitigation). Shown as open on every node of the release until a document lists the fix."""
+    released = _parse_date((document.get("DocumentTracking") or {}).get("InitialReleaseDate"))
+    found = []
+    for vuln in document.get("Vulnerability") or []:
+        cve = (vuln.get("CVE") or "").strip().upper()
+        if not cve.startswith("CVE-"):
+            continue
+        affected = {pid for status in vuln.get("ProductStatuses") or [] if status.get("Type") == 3
+                    for pid in status.get("ProductID") or []} & set(PRODUCTS)
+        fixed = {pid for remediation in vuln.get("Remediations") or [] if remediation.get("Type") == 2
+                 for pid in remediation.get("ProductID") or []}
+        if not affected - fixed:
+            continue
+        threats = vuln.get("Threats") or []
+        scores = vuln.get("CVSSScoreSets") or []
+        dates = [d for d in (_parse_date(r.get("Date")) for r in vuln.get("RevisionHistory") or []) if d]
+        title = ((vuln.get("Title") or {}).get("Value") or "").strip() or None
+        for product_id in sorted(affected - fixed):
+            exploited = disclosed = False
+            rating = None
+            for threat in _for_product(threats, product_id):
+                text = ((threat.get("Description") or {}).get("Value") or "")
+                if threat.get("Type") == 1:
+                    exploited = exploited or "exploited:yes" in text.lower().replace(" ", "")
+                    disclosed = disclosed or "publiclydisclosed:yes" in text.lower().replace(" ", "")
+                elif threat.get("Type") == 3 and text:
+                    rating = text
+            score_set = max(_for_product(scores, product_id), key=lambda s: s.get("BaseScore") or 0, default=None)
+            score = float(score_set["BaseScore"]) if score_set and score_set.get("BaseScore") else None
+            found.append({
+                "cve_id": cve, "product_id": product_id, "severity": _severity(score, rating), "msrc_severity": rating,
+                "cvss_score": round(score, 1) if score is not None else None,
+                "cvss_vector": (score_set or {}).get("Vector") or None,
+                "exploited": exploited, "publicly_disclosed": disclosed, "title": title,
+                "published": min(dates) if dates else released,
+                "mitigation": msrc_products._mitigation(vuln, product_id),
+            })
+    return found
+
+
 def parse_document_bytes(body: bytes) -> list[dict]:
     return parse_document(json.loads(body))
 
 
-def parse_all_bytes(body: bytes) -> tuple[list[dict], list[dict]]:
-    """Windows rows and the other products' rows (msrc_products) of one document, parsed once."""
+def parse_all_bytes(body: bytes) -> tuple[list[dict], list[dict], list[dict]]:
+    """Windows rows, the other products' rows (msrc_products) and the Windows CVEs without a fix of one document,
+    parsed once."""
     document = json.loads(body)
-    return parse_document(document), msrc_products.parse_document(document)
+    return parse_document(document), msrc_products.parse_document(document), parse_no_fix(document)
+
+
+# Parser versions stored with each document next to the product IDs (msrc_documents.products): a document parsed
+# before the Windows CVEs without a fix were read is downloaded once more.
+WINDOWS_PARSE_SCOPE = ("windows-no-fix:1",)
 
 
 def document_scope() -> list[str]:
     """What a stored document was parsed for (msrc_documents.products): the Windows product IDs and the
-    other products' parser version. Another scope: the document is downloaded again."""
-    return sorted(PRODUCTS) + list(msrc_products.PARSE_SCOPE)
+    parser versions. Another scope: the document is downloaded again."""
+    return sorted(list(PRODUCTS) + list(msrc_products.PARSE_SCOPE) + list(WINDOWS_PARSE_SCOPE))
 
 
 # --- which documents to download ---------------------------------------------------------------
@@ -288,6 +337,22 @@ SCHEMA = [
         revision INT NOT NULL, released TIMESTAMPTZ,
         PRIMARY KEY (product_id, document_id))""",
     "CREATE INDEX IF NOT EXISTS idx_msrc_windows_monthly_revision ON msrc_windows_monthly (product_id, revision)",
+    # Windows CVEs a release is affected by without a vendor fix (parse_no_fix), per document ...
+    """CREATE TABLE IF NOT EXISTS msrc_windows_no_fix_rows (
+        document_id TEXT NOT NULL REFERENCES msrc_documents(id) ON DELETE CASCADE,
+        cve_id TEXT NOT NULL, product_id TEXT NOT NULL,
+        severity TEXT, msrc_severity TEXT, cvss_score NUMERIC(3,1), cvss_vector TEXT,
+        exploited BOOLEAN NOT NULL DEFAULT FALSE, publicly_disclosed BOOLEAN NOT NULL DEFAULT FALSE,
+        title TEXT, published TIMESTAMPTZ, mitigation TEXT,
+        PRIMARY KEY (document_id, cve_id, product_id))""",
+    # ... and per product the ones no kept document lists a fix for (rebuilt with the product's CVEs): open on
+    # every node of the release.
+    """CREATE TABLE IF NOT EXISTS msrc_windows_no_fix (
+        product_id TEXT NOT NULL, cve_id TEXT NOT NULL,
+        severity TEXT, msrc_severity TEXT, cvss_score NUMERIC(3,1), cvss_vector TEXT,
+        exploited BOOLEAN NOT NULL, publicly_disclosed BOOLEAN NOT NULL, title TEXT, published TIMESTAMPTZ,
+        mitigation TEXT, PRIMARY KEY (product_id, cve_id))""",
+    "CREATE INDEX IF NOT EXISTS idx_msrc_windows_no_fix_cve ON msrc_windows_no_fix (cve_id)",
     """CREATE TABLE IF NOT EXISTS msrc_sync_status (
         id INT PRIMARY KEY CHECK (id = 1), checked_at TIMESTAMPTZ, succeeded_at TIMESTAMPTZ, error TEXT)""",
     "INSERT INTO msrc_sync_status (id) VALUES (1) ON CONFLICT (id) DO NOTHING",
@@ -313,6 +378,15 @@ WINDOWS_FINDINGS_VIEW_SQL = """CREATE OR REPLACE VIEW msrc_windows_node_findings
         JOIN msrc_windows_products p ON p.build = n.windows_build[1]
             AND p.server = (COALESCE(n.os_name, '') ~* 'server')
         JOIN msrc_windows_cves c ON c.product_id = p.product_id AND c.fixed_revision > n.windows_build[2]
+        UNION ALL
+        -- no fix from Microsoft yet: open on every node of the release, grouped under the release itself
+        SELECT n.id, c.cve_id, c.severity, c.cvss_score, c.cvss_vector, c.title, c.published, p.name,
+            '10.0.' || n.windows_build[1] || '.' || n.windows_build[2], NULL, NULL, p.name,
+            '10.0.' || n.windows_build[1] || '.' || n.windows_build[2], c.exploited, c.publicly_disclosed
+        FROM nodes n
+        JOIN msrc_windows_products p ON p.build = n.windows_build[1]
+            AND p.server = (COALESCE(n.os_name, '') ~* 'server')
+        JOIN msrc_windows_no_fix c ON c.product_id = p.product_id
 """
 PRODUCT_FINDINGS_VIEW_SQL = "CREATE OR REPLACE VIEW msrc_product_node_findings AS" + msrc_products.FINDINGS_SQL
 # Both. Queries over the whole fleet by update (vulnerability.UPDATE_CVES_SQL / UPDATE_NODES_SQL) read the two
@@ -336,6 +410,7 @@ async def ensure_schema(conn) -> None:
                            product_id, build, server, name)
     await conn.execute("DELETE FROM msrc_windows_cves WHERE NOT (product_id = ANY($1::text[]))", list(PRODUCTS))
     await conn.execute("DELETE FROM msrc_windows_monthly WHERE NOT (product_id = ANY($1::text[]))", list(PRODUCTS))
+    await conn.execute("DELETE FROM msrc_windows_no_fix WHERE NOT (product_id = ANY($1::text[]))", list(PRODUCTS))
     # installations that synced before the monthly table existed: filled once from the stored fixes
     if not await conn.fetchval("SELECT EXISTS (SELECT 1 FROM msrc_windows_monthly)"):
         await conn.execute(REBUILD_MONTHLY_SQL, list(PRODUCTS))
@@ -346,11 +421,26 @@ INSERT_FIX_SQL = f"""INSERT INTO msrc_windows_fixes (document_id, {', '.join(FIX
     VALUES ($1, {', '.join(f'${i + 2}' for i in range(len(FIX_COLUMNS)))})"""
 
 
-async def store_document(conn, update: dict, rows: list[dict], product_rows: list[dict] = ()) -> set[str]:
-    """Replace a document's fixes (Windows and, msrc_products, the other products); returns the products
-    whose fixes changed."""
+NO_FIX_COLUMNS = ("cve_id", "product_id", "severity", "msrc_severity", "cvss_score", "cvss_vector", "exploited",
+                  "publicly_disclosed", "title", "published", "mitigation")
+STORED_NO_FIX_SQL = f"SELECT {', '.join(NO_FIX_COLUMNS)} FROM msrc_windows_no_fix_rows WHERE document_id = $1"
+INSERT_NO_FIX_SQL = f"""INSERT INTO msrc_windows_no_fix_rows (document_id, {', '.join(NO_FIX_COLUMNS)})
+    VALUES ($1, {', '.join(f'${i + 2}' for i in range(len(NO_FIX_COLUMNS)))})"""
+
+
+def _changed_no_fix(old_rows: Iterable, new_rows: Iterable[dict]) -> set[str]:
+    def key(row):
+        return tuple(float(row[c]) if c == "cvss_score" and row[c] is not None else row[c] for c in NO_FIX_COLUMNS)
+    return {row[1] for row in {key(r) for r in old_rows} ^ {key(r) for r in new_rows}}
+
+
+async def store_document(conn, update: dict, rows: list[dict], product_rows: list[dict] = (),
+                         no_fix_rows: list[dict] = ()) -> set[str]:
+    """Replace a document's fixes (Windows and, msrc_products, the other products) and its Windows CVEs without a
+    fix; returns the products whose rows changed."""
     async with conn.transaction():
         old = await conn.fetch(STORED_ROWS_SQL, update["ID"])
+        old_no_fix = await conn.fetch(STORED_NO_FIX_SQL, update["ID"])
         await conn.execute("""INSERT INTO msrc_documents (id, title, initial_release, current_release, fetched_at, products, fixes)
             VALUES ($1, $2, $3, $4, NOW(), $5, $6)
             ON CONFLICT (id) DO UPDATE SET title = EXCLUDED.title, initial_release = EXCLUDED.initial_release,
@@ -362,7 +452,11 @@ async def store_document(conn, update: dict, rows: list[dict], product_rows: lis
         if rows:
             await conn.executemany(INSERT_FIX_SQL, [(update["ID"], *(row[c] for c in FIX_COLUMNS)) for row in rows])
         changed_others = await msrc_products.store_rows(conn, update["ID"], list(product_rows))
-    return changed_products(old, rows) | changed_others
+        await conn.execute("DELETE FROM msrc_windows_no_fix_rows WHERE document_id = $1", update["ID"])
+        if no_fix_rows:
+            await conn.executemany(INSERT_NO_FIX_SQL, [(update["ID"], *(row[c] for c in NO_FIX_COLUMNS))
+                                                       for row in no_fix_rows])
+    return changed_products(old, rows) | changed_others | _changed_no_fix(old_no_fix, no_fix_rows)
 
 
 async def remove_documents(conn, ids: list[str]) -> set[str]:
@@ -370,7 +464,8 @@ async def remove_documents(conn, ids: list[str]) -> set[str]:
     if not ids:
         return set()
     async with conn.transaction():
-        rows = await conn.fetch("SELECT DISTINCT product_id FROM msrc_windows_fixes WHERE document_id = ANY($1::text[])", ids)
+        rows = await conn.fetch("""SELECT product_id FROM msrc_windows_fixes WHERE document_id = ANY($1::text[])
+            UNION SELECT product_id FROM msrc_windows_no_fix_rows WHERE document_id = ANY($1::text[])""", ids)
         others = await msrc_products.products_of_documents(conn, ids)
         await conn.execute("DELETE FROM msrc_documents WHERE id = ANY($1::text[])", ids)
     return {row["product_id"] for row in rows} | others
@@ -411,6 +506,23 @@ REBUILD_MONTHLY_SQL = """
     ORDER BY f.product_id, f.document_id, f.fixed_revision DESC, f.kb DESC
     ON CONFLICT (product_id, document_id) DO NOTHING"""
 
+# Per product the CVEs without a fix in any kept document: worst severity, highest score, exploited or disclosed in
+# any document, the newest mitigation text.
+REBUILD_NO_FIX_SQL = """
+    INSERT INTO msrc_windows_no_fix (product_id, cve_id, severity, msrc_severity, cvss_score, cvss_vector, exploited,
+        publicly_disclosed, title, published, mitigation)
+    SELECT r.product_id, r.cve_id,
+        (array_agg(r.severity ORDER BY array_position(ARRAY['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'], r.severity) NULLS LAST))[1],
+        (array_agg(r.msrc_severity ORDER BY array_position(ARRAY['Critical', 'Important', 'Moderate', 'Low'], r.msrc_severity) NULLS LAST))[1],
+        MAX(r.cvss_score), (array_agg(r.cvss_vector ORDER BY r.cvss_score DESC NULLS LAST, r.cvss_vector))[1],
+        BOOL_OR(r.exploited), BOOL_OR(r.publicly_disclosed),
+        (array_agg(r.title ORDER BY r.published DESC NULLS LAST) FILTER (WHERE r.title IS NOT NULL))[1], MIN(r.published),
+        (array_agg(r.mitigation ORDER BY d.initial_release DESC NULLS LAST) FILTER (WHERE r.mitigation IS NOT NULL))[1]
+    FROM msrc_windows_no_fix_rows r JOIN msrc_documents d ON d.id = r.document_id
+    WHERE r.product_id = ANY($1::text[])
+      AND NOT EXISTS (SELECT 1 FROM msrc_windows_cves c WHERE c.product_id = r.product_id AND c.cve_id = r.cve_id)
+    GROUP BY r.product_id, r.cve_id"""
+
 # Windows nodes of these products: their findings change.
 MARK_NODES_SQL = """
     SELECT mark_vulnerability_nodes(ARRAY(
@@ -435,6 +547,8 @@ async def rebuild_products(conn, products: Iterable[str]) -> None:
             await conn.execute(LATEST_UPDATE_SQL, windows)
             await conn.execute("DELETE FROM msrc_windows_monthly WHERE product_id = ANY($1::text[])", windows)
             await conn.execute(REBUILD_MONTHLY_SQL, windows)
+            await conn.execute("DELETE FROM msrc_windows_no_fix WHERE product_id = ANY($1::text[])", windows)
+            await conn.execute(REBUILD_NO_FIX_SQL, windows)
             await conn.execute(MARK_NODES_SQL, windows)
         if others:
             await msrc_products.rebuild_products(conn, others)
@@ -450,13 +564,15 @@ async def import_document(conn, document: dict) -> dict:
         raise ValueError("Not a monthly MSRC CVRF document (DocumentTracking.Identification.ID like 2026-Oct)")
     rows = await asyncio.to_thread(parse_document, document)
     product_rows = await asyncio.to_thread(msrc_products.parse_document, document)
+    no_fix_rows = await asyncio.to_thread(parse_no_fix, document)
     title = document.get("DocumentTitle")
     update = {"ID": doc_id, "DocumentTitle": title.get("Value") if isinstance(title, dict) else title,
               "InitialReleaseDate": tracking.get("InitialReleaseDate"),
               "CurrentReleaseDate": tracking.get("CurrentReleaseDate")}
-    changed = await store_document(conn, update, rows, product_rows)
+    changed = await store_document(conn, update, rows, product_rows, no_fix_rows)
     await rebuild_products(conn, changed)
-    return {"id": doc_id, "fixes": len(rows), "product_fixes": len(product_rows), "changed_products": sorted(changed)}
+    return {"id": doc_id, "fixes": len(rows), "product_fixes": len(product_rows), "windows_no_fix": len(no_fix_rows),
+            "changed_products": sorted(changed)}
 
 
 # --- sync --------------------------------------------------------------------------------------
@@ -522,14 +638,14 @@ async def sync(pool, client: httpx.AsyncClient, now: Optional[datetime] = None) 
             if not url.startswith(MSRC_API_BASE + "/"):
                 url = f"{MSRC_API_BASE}/cvrf/{update['ID']}"
             body = await _get(client, url)
-            rows, product_rows = await asyncio.to_thread(parse_all_bytes, body)
+            rows, product_rows, no_fix_rows = await asyncio.to_thread(parse_all_bytes, body)
             del body
             async with pool.acquire() as conn:
-                changed |= await store_document(conn, update, rows, product_rows)
+                changed |= await store_document(conn, update, rows, product_rows, no_fix_rows)
             result["downloaded"].append(update["ID"])
             log.info("MSRC %s: %d Windows fixes, %d Exchange/SharePoint/SQL Server/.NET rows",
                      update["ID"], len(rows), len(product_rows))
-            del rows, product_rows
+            del rows, product_rows, no_fix_rows
     finally:
         if changed:
             async with pool.acquire() as conn:

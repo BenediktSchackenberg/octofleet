@@ -205,7 +205,12 @@ async def list_remediation_jobs(
 ):
     """List remediation jobs with filters."""
     jobs = await get_remediation_jobs(get_pool(), status, node_id, limit)
-    return {"jobs": jobs}
+    # the source that reported each CVE (its link): one query for the page
+    from vulnerability import primary_sources
+    ids = [c for job in jobs for c in ([job.get("cve_id")] + list(job.get("cve_ids") or []))]
+    async with get_pool().acquire() as conn:
+        sources = await primary_sources(conn, ids)
+    return {"jobs": jobs, "cve_sources": sources}
 
 
 @router.get("/api/v1/remediation/jobs/{job_id}", dependencies=[Depends(require_permission("jobs:read"))])

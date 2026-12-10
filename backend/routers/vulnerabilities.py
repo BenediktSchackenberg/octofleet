@@ -1,29 +1,34 @@
 """
 Octofleet API - Vulnerabilities Routes
 """
+import asyncio
 import json
 import logging
-
-logger = logging.getLogger(__name__)
 import os
 import re
 from datetime import datetime, timedelta
-from typing import Any, Dict, Optional
+from typing import Annotated, Any, Dict, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
+import kev
 import msrc
 import vulnerability_cache
+import vulnerability_coverage
+import vulnerability_feeds
 import vulnerability_fixes
+import vulnerability_sync
 from auth import CurrentUser, require_user_permission
 from dependencies import get_pool, verify_api_key
 from node_ref import find_node
 from remediation import RemediationEngine
 from vulnerability import (
     VulnerabilityScanner,
+    add_sources,
     clear_osv_cache,
+    cve_sources,
     get_cve_lookup,
     get_cve_suggestions,
     get_node_not_checked,
@@ -42,6 +47,10 @@ from vulnerability import (
     verify_osv_cache,
 )
 
+logger = logging.getLogger(__name__)
+# the user of a settings change (Annotated: no call in an argument default)
+SettingsUser = Annotated[CurrentUser, Depends(require_user_permission("settings:write"))]
+
 router = APIRouter(tags=["Vulnerabilities"])
 
 
@@ -56,8 +65,10 @@ class CpeMappingUpdate(BaseModel):
 @router.get("/api/v1/vulnerabilities/checks")
 async def software_check_status(status: str | None = Query(None, pattern="^(checked|not_checked)$"),
                                 limit: int = Query(200, ge=1, le=500), offset: int = Query(0, ge=0),
+                                q: str | None = Query(None, max_length=200),
                                 _: CurrentUser = Depends(require_user_permission("settings:write"))):
-    """Show installed software that was checked or deliberately left unverified."""
+    """Show installed software that was checked or deliberately left unverified; q: the name contains it (the
+    review list links a program here)."""
     async with get_pool().acquire() as conn:
         inventory = """WITH inventory AS (
             SELECT s.name, s.version, COALESCE(s.publisher, '') AS publisher,
@@ -70,13 +81,14 @@ async def software_check_status(status: str | None = Query(None, pattern="^(chec
         base = """FROM inventory i
             LEFT JOIN software_vulnerability_checks c ON c.name = i.name AND c.version = i.version AND c.publisher = i.publisher
             LEFT JOIN software_cpe_mappings m ON m.name = i.name AND m.publisher = i.publisher
-            WHERE ($1::text IS NULL OR COALESCE(c.status, 'not_checked') = $1)"""
-        total = await conn.fetchval(f"{inventory} SELECT COUNT(*) {base}", status)
+            WHERE ($1::text IS NULL OR COALESCE(c.status, 'not_checked') = $1)
+              AND ($2::text IS NULL OR strpos(lower(i.name), lower($2)) > 0)"""
+        total = await conn.fetchval(f"{inventory} SELECT COUNT(*) {base}", status, q)
         rows = await conn.fetch(f"""{inventory} SELECT i.name, i.version, i.publisher, i.is_linux, i.is_windows,
             COALESCE(c.status, 'not_checked') AS status,
             COALESCE(c.reason, 'Never checked') AS reason,
             c.cpe_name, c.checked_at, m.cpe_vendor, m.cpe_product, m.source
-            {base} ORDER BY i.name, i.version LIMIT $2 OFFSET $3""", status, limit, offset)
+            {base} ORDER BY i.name, i.version LIMIT $3 OFFSET $4""", status, q, limit, offset)
     return {"items": [dict(row) for row in rows], "total": total, "limit": limit, "offset": offset}
 
 
@@ -114,10 +126,17 @@ async def vulnerability_summary_route():
     """Vulnerability summary from the vulnerability cache (`cache.refreshed_at`: as of when;
     `cache.pending_nodes`: nodes waiting for a rebuild). The scan status is live."""
     async with get_pool().acquire() as conn:
-        return {**await get_scan_status(conn), **await vulnerability_cache.fleet_summary(conn),
+        summary = await vulnerability_cache.fleet_summary(conn)
+        summary["top_cves"] = kev.exploited_first(await kev.mark(conn, summary.get("top_cves") or []))
+        await add_sources(conn, summary["top_cves"])
+        return {**await get_scan_status(conn), **summary,
                 "cache": await vulnerability_cache.status(conn),
                 # releases the scan cannot check: their nodes have no CVEs because nothing was checked
-                "not_scanned": await not_scanned_releases(conn)}
+                "not_scanned": await not_scanned_releases(conn),
+                # checked share of the fleet's software (stored, refreshed hourly) and the out-of-date feeds
+                "coverage": await vulnerability_coverage.fleet(conn),
+                "stale_feeds": vulnerability_feeds.stale_lines(await vulnerability_feeds.health(conn)),
+                "kev": await kev.status(conn)}
 
 
 @router.get("/api/v1/vulnerabilities/summary/status", dependencies=[Depends(require_user_permission("vulnerabilities:read"))])
@@ -170,7 +189,12 @@ async def vulnerabilities_by_node(limit: int = Query(100, ge=1, le=1000), offset
     (`total` nodes in all): distinct CVEs by their worst severity, affected updates.
     `severity=critical` / `high`: only nodes with CVEs of that severity, most first."""
     async with get_pool().acquire() as conn:
-        return await vulnerability_cache.nodes_page(conn, limit, offset, severity=severity.lower() if severity else None)
+        page = await vulnerability_cache.nodes_page(conn, limit, offset, severity=severity.lower() if severity else None)
+        # with each node: its open CVEs in CISA's KEV catalog (one query for the page)
+        counts = await kev.node_counts(conn, [UUID(n["id"]) for n in page["nodes"]])
+        for node in page["nodes"]:
+            node["kev_count"] = counts.get(node["id"], 0)
+        return page
 
 
 @router.get("/api/v1/vulnerabilities/by-software", dependencies=[Depends(require_user_permission("vulnerabilities:read"))])
@@ -190,6 +214,8 @@ async def update_vulnerabilities(unit: str, unit_version: str, _: str = Depends(
     async with get_pool().acquire() as conn:
         offers = await vulnerability_fixes.update_offers(conn, unit, unit_version)
         totals = await vulnerability_fixes.apply_offers(conn, unit, unit_version, vulnerabilities, offers)
+        await kev.mark(conn, vulnerabilities)
+        await add_sources(conn, vulnerabilities)
     return {"vulnerabilities": vulnerabilities, "count": len(vulnerabilities), **totals}
 
 
@@ -246,6 +272,10 @@ async def cve_lookup(cve_id: str, limit: int = Query(500, ge=1, le=5000), offset
     result = await get_cve_lookup(get_pool(), normalized, limit, offset)
     if result is None:
         raise HTTPException(status_code=404, detail="CVE unknown to Octofleet")
+    async with get_pool().acquire() as conn:
+        result["kev"] = (await kev.lookup(conn, [normalized])).get(normalized)
+        # the sources the CVE's findings came from (a link per source)
+        result["sources"] = await cve_sources(conn, normalized)
     return result
 
 
@@ -327,11 +357,22 @@ async def list_vulnerabilities(
             total = await conn.fetchval(count_query)
         
         return {
-            "vulnerabilities": [dict(row) for row in rows],
+            "vulnerabilities": await add_sources(conn, await kev.mark(conn, [dict(row) for row in rows])),
             "total": total,
             "limit": limit,
             "offset": offset
         }
+
+
+async def create_remediation_jobs():
+    """AUTO-REMEDIATION: after a complete fleet scan (started by hand or scheduled), create remediation jobs."""
+    engine = RemediationEngine(get_pool())
+    remediation_result = await engine.scan_and_create_jobs(
+        severity_filter=['CRITICAL', 'HIGH'],
+        dry_run=False,
+        auto_only=True
+    )
+    logger.info(f"Auto-remediation: Created {remediation_result['jobs_created']} jobs for {remediation_result['with_fix_available']} fixable vulns")
 
 
 # Serialises starting scans, so two requests cannot both see "nothing running".
@@ -380,16 +421,6 @@ async def trigger_vulnerability_scan(background_tasks: BackgroundTasks,
                                   is_windows(node_row["os_name"]))
         return {"scan_id": scan_id, "status": "started", "node": {"id": str(node_row["id"]), "hostname": node_row["hostname"]},
                 "message": "Scan of the node started in background"}
-
-    async def create_remediation_jobs():
-        # AUTO-REMEDIATION: after a complete scan, create remediation jobs
-        engine = RemediationEngine(get_pool())
-        remediation_result = await engine.scan_and_create_jobs(
-            severity_filter=['CRITICAL', 'HIGH'],
-            dry_run=False,
-            auto_only=True
-        )
-        logger.info(f"Auto-remediation: Created {remediation_result['jobs_created']} jobs for {remediation_result['with_fix_available']} fixable vulns")
 
     background_tasks.add_task(run_vulnerability_scan, get_pool(), scanner, scan_id, create_remediation_jobs)
     
@@ -498,3 +529,133 @@ async def suppress_vulnerability(
         """, cve_id, software_name, reason, username, expires_at)
         
     return {"status": "suppressed", "cve_id": cve_id}
+
+
+# --- staying current: feed health, KEV, the schedule, coverage, the review list ---------------------------------
+
+@router.get("/api/v1/vulnerabilities/feeds", dependencies=[Depends(require_user_permission("vulnerabilities:read"))])
+async def vulnerability_feed_health():
+    """Each vulnerability feed (msrc, nvd, osv, kev): last attempt, last success, last error, age of the data, its
+    limit and whether it is stale (reason: never, old, month - MSRC's current Patch Tuesday month missing 24 h after
+    its release); with the KEV catalog and the scan schedule."""
+    async with get_pool().acquire() as conn:
+        return {"feeds": await vulnerability_feeds.health(conn), "kev": await kev.status(conn),
+                "schedule": await vulnerability_sync.schedule_state(conn)}
+
+
+@router.get("/api/v1/vulnerabilities/store", dependencies=[Depends(require_user_permission("settings:write"))])
+async def vulnerability_store_status():
+    """The local vulnerability store (NVD's and CVE.org's CVEs: how many, from which source, size) and the OSV mirror
+    (the mirrored releases): what a scan answers from without asking NVD or OSV."""
+    import osv_mirror
+    import vulnerability_store
+    async with get_pool().acquire() as conn:
+        return {"store": await vulnerability_store.status(conn), "osv_mirror": await osv_mirror.status(conn)}
+
+
+_background_tasks: set = set()
+
+
+@router.post("/api/v1/vulnerabilities/store/import", status_code=202,
+             dependencies=[Depends(require_user_permission("settings:write"))])
+async def start_vulnerability_store_import():
+    """Start the stores' imports now (otherwise hourly): NVD until the store is ready, CVE.org's baseline, the OSV dump
+    of each fleet release not mirrored yet. In the background, one at a time; GET .../store shows the result."""
+    if any(not task.done() for task in _background_tasks):
+        return {"started": False}
+    task = asyncio.create_task(vulnerability_sync.store_import(get_pool()))
+    _background_tasks.add(task)
+    task.add_done_callback(_background_tasks.discard)
+    return {"started": True}
+
+
+@router.post("/api/v1/vulnerabilities/feeds/pull", status_code=202,
+             dependencies=[Depends(require_user_permission("settings:write"))])
+async def start_vulnerability_feed_pull():
+    """Pull NVD's, CVE.org's and OSV's changes now (otherwise hourly) and check the touched versions again; in the
+    background, one pull at a time, not while a scan runs. GET .../feeds shows the result."""
+    if any(not task.done() for task in _background_tasks):
+        return {"started": False}
+    task = asyncio.create_task(vulnerability_sync._incremental_task(get_pool()))
+    _background_tasks.add(task)
+    task.add_done_callback(_background_tasks.discard)
+    return {"started": True}
+
+
+class ScanSchedule(BaseModel):
+    mode: str = Field(..., pattern="^(off|daily|interval)$")
+    time: str = Field("03:00", pattern=r"^\d{1,2}:\d{2}$")
+    interval_hours: int = Field(24, ge=1, le=168)
+
+
+@router.get("/api/v1/vulnerabilities/schedule", dependencies=[Depends(require_user_permission("vulnerabilities:read"))])
+async def get_scan_schedule():
+    """The scheduled fleet scan: mode (off, daily at a time of day in the server's time zone, every N hours), the
+    next and the last run."""
+    async with get_pool().acquire() as conn:
+        return await vulnerability_sync.schedule_state(conn)
+
+
+@router.put("/api/v1/vulnerabilities/schedule")
+async def set_scan_schedule(data: ScanSchedule, user: SettingsUser):
+    """Change the schedule; the next run is the next configured time, never right away."""
+    try:
+        async with get_pool().acquire() as conn:
+            return await vulnerability_sync.save_schedule(conn, data.model_dump(), user.username)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
+
+@router.get("/api/v1/vulnerabilities/kev", dependencies=[Depends(require_user_permission("vulnerabilities:read"))])
+async def kev_catalog_status():
+    async with get_pool().acquire() as conn:
+        return await kev.status(conn)
+
+
+@router.post("/api/v1/vulnerabilities/kev/catalog", dependencies=[Depends(require_user_permission("settings:write"))])
+async def import_kev_catalog(document: Annotated[Dict[str, Any], Body()]):
+    """Import a KEV catalog file (CISA's JSON format), e.g. where the server has no internet access."""
+    async with get_pool().acquire() as conn:
+        try:
+            result = await kev.import_catalog(conn, document)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        await vulnerability_feeds.record_success(conn, "kev", detail={
+            "catalog_version": result["catalog_version"], "count": result["count"], "imported": "file"})
+    return {"catalog_version": result["catalog_version"], "count": result["count"], "added": len(result["added"]),
+            "removed": len(result["removed"])}
+
+
+@router.get("/api/v1/vulnerabilities/coverage", dependencies=[Depends(require_user_permission("vulnerabilities:read"))])
+async def vulnerability_coverage_route(days: int = Query(90, ge=1, le=730), scope: Optional[str] = Query(None, max_length=60)):
+    """The fleet's and each OS's checked share by source (as last counted, at most an hour ago) and the daily
+    history (scope: fleet, os:windows, os:debian, ...)."""
+    async with get_pool().acquire() as conn:
+        return {**await vulnerability_coverage.fleet(conn),
+                "history": await vulnerability_coverage.history(conn, days, scope)}
+
+
+@router.get("/api/v1/vulnerabilities/node/{node_id}/coverage", dependencies=[Depends(require_user_permission("vulnerabilities:read"))])
+async def node_vulnerability_coverage(node_id: str):
+    async with get_pool().acquire() as conn:
+        node = await find_node(conn, node_id)
+        if not node:
+            raise HTTPException(status_code=404, detail="Node not found")
+        return await vulnerability_coverage.node_coverage(conn, node["id"])
+
+
+@router.get("/api/v1/vulnerabilities/review")
+async def vulnerability_review_list(user: SettingsUser, mark_visit: bool = True):
+    """Programs no vulnerability source checks, by name and publisher: nodes, versions, reason, and "new" when they
+    appeared after this user's previous visit (the visit is recorded unless mark_visit=false). Drivers and hardware
+    tools are one group without a source."""
+    async with get_pool().acquire() as conn:
+        return await vulnerability_coverage.review_list(conn, user.username, mark_visit)
+
+
+@router.post("/api/v1/vulnerabilities/coverage/refresh", status_code=202,
+             dependencies=[Depends(require_user_permission("settings:write"))])
+async def refresh_vulnerability_coverage():
+    """Count the coverage and the review list now (otherwise hourly and after each scan)."""
+    result = await vulnerability_coverage.refresh(get_pool())
+    return {k: v for k, v in result.items() if k != "new_unknown"}

@@ -61,8 +61,9 @@ class StalePurgeTest(unittest.TestCase):
         self.assertIn("unnest(r.vulnerability_ids)", sql)
 
     def test_only_after_a_fleet_scan(self):
-        source = inspect.getsource(vulnerability.VulnerabilityScanner.scan_all_nodes)
-        guard = source.index("if self.node_id is None:")
+        # not after a node scan, nor after the re-check of the versions changed data touches (only_versions)
+        source = inspect.getsource(vulnerability.VulnerabilityScanner._scan_all_nodes)
+        guard = source.index("if self.node_id is None and self.only_versions is None:")
         self.assertLess(guard, source.index("purge_stale_findings(conn)"))
 
 
