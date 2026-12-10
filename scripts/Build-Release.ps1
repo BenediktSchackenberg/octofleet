@@ -1,8 +1,13 @@
 # Build-Release.ps1
 # Builds and packages the Octofleet Windows Agent for release
+#
+# Version: X.Y.Z for a release (its tag vX.Y.Z), or X.Y.Z.N for a local build N commits after release
+# X.Y.Z (scripts/publish-local-agent-release.sh computes it from git). A local build is a ZIP only:
+# Windows Installer compares just the first three fields of an MSI's ProductVersion, so 0.10.0.4 ->
+# 0.10.0.5 would be no upgrade. An MSI and a public release need X.Y.Z.
 param(
     [Parameter(Mandatory=$true)]
-    [ValidatePattern('^\d+\.\d+\.\d+$')]
+    [ValidatePattern('^\d+\.\d+\.\d+(\.[1-9]\d*)?$')]
     [string]$Version,
     
     [switch]$CreateRelease,
@@ -39,6 +44,12 @@ if ($CreateRelease -and -not ($SigningThumbprint -or $SigningCertificateFile)) {
 if ($CreateRelease -and -not $Msi) {
     throw 'A public release must include the MSI; use -Msi'
 }
+$localBuild = $Version.Split('.').Count -eq 4
+if ($localBuild -and ($Msi -or $CreateRelease)) {
+    throw "Version $Version has a fourth part (a local build): build it as a ZIP only. An MSI or a release needs X.Y.Z (Windows Installer ignores a fourth field)"
+}
+# AssemblyVersion and FileVersion have four parts: X.Y.Z.0 for a release, X.Y.Z.N for a local build
+$fourPartVersion = if ($localBuild) { $Version } else { "$Version.0" }
 
 # Find solution/project
 $projectPath = "$PSScriptRoot\..\src\OctofleetAgent.Service\OctofleetAgent.Service.csproj"
@@ -68,8 +79,8 @@ dotnet publish $projectPath `
     -p:IncludeNativeLibrariesForSelfExtract=true `
     -p:IncludeAllContentForSelfExtract=true `
     -p:Version=$Version `
-    -p:AssemblyVersion=$Version.0 `
-    -p:FileVersion=$Version.0 `
+    -p:AssemblyVersion=$fourPartVersion `
+    -p:FileVersion=$fourPartVersion `
     -p:InformationalVersion=$Version `
     -o $publishPath
 
@@ -89,8 +100,8 @@ if (Test-Path $helperProjectPath) {
         -p:IncludeNativeLibrariesForSelfExtract=true `
         -p:IncludeAllContentForSelfExtract=true `
         -p:Version=$Version `
-        -p:AssemblyVersion=$Version.0 `
-        -p:FileVersion=$Version.0 `
+        -p:AssemblyVersion=$fourPartVersion `
+        -p:FileVersion=$fourPartVersion `
         -p:InformationalVersion=$Version `
         -o $publishPath
 

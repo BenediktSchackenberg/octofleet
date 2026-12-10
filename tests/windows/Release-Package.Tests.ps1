@@ -32,6 +32,11 @@ function dotnet {
         return
     }
     $name = if ($project -like '*OctofleetScreenHelper*') { 'OctofleetScreenHelper' } else { 'OctofleetAgent.Service' }
+    # a function gets -p:Name=value split into tokens: read the versions from the joined arguments
+    $joined = $args -join ' '
+    foreach ($property in @('FileVersion', 'AssemblyVersion')) {
+        $failureState["$name.$property"] = if ($joined -match "$property=\s*(\S+)") { $Matches[1] } else { $null }
+    }
     $global:LASTEXITCODE = 0
     if ($failureState.Project -eq $name) {
         $global:LASTEXITCODE = 1
@@ -97,6 +102,19 @@ try {
     $checksum = (Get-Content -LiteralPath (Join-Path $output 'OctofleetAgent-v1.2.3.sha256') -Raw).Trim()
     Assert-True ($checksum -eq (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash) 'Checksum matches the generated ZIP'
     Assert-True (([System.IO.File]::ReadAllBytes((Join-Path $output 'OctofleetAgent-v1.2.3.sha256'))).Length -eq 64) 'ZIP checksum is exactly 64 ASCII bytes'
+    Assert-True ($failureState['OctofleetAgent.Service.AssemblyVersion'] -eq '1.2.3.0' -and $failureState['OctofleetAgent.Service.FileVersion'] -eq '1.2.3.0') 'A release X.Y.Z has the assembly and file version X.Y.Z.0'
+
+    # A local build X.Y.Z.N (publish-local-agent-release.sh): all four parts in the EXE, the ZIP only
+    $localOutput = Join-Path $testRoot 'local'
+    & $builder -Version '1.2.3.4' -OutputPath $localOutput
+    Assert-True (Test-Path -LiteralPath (Join-Path $localOutput 'OctofleetAgent-v1.2.3.4.zip')) 'A local build X.Y.Z.N is packaged as OctofleetAgent-vX.Y.Z.N.zip'
+    Assert-True ($failureState['OctofleetAgent.Service.AssemblyVersion'] -eq '1.2.3.4' -and $failureState['OctofleetScreenHelper.FileVersion'] -eq '1.2.3.4') 'A local build has the assembly and file version X.Y.Z.N'
+    $localMsiOutput = Join-Path $testRoot 'local-msi'
+    Assert-Throws { & $builder -Version '1.2.3.4' -OutputPath $localMsiOutput -Msi } 'A local build X.Y.Z.N is refused as an MSI (Windows Installer ignores a fourth field)'
+    Assert-True (-not (Test-Path -LiteralPath $localMsiOutput)) 'A refused MSI build creates nothing'
+    foreach ($bad in @('1.2.3.0', '1.2', '1.2.3.4.5', 'v1.2.3', '1.2.3-local')) {
+        Assert-Throws { & $builder -Version $bad -OutputPath (Join-Path $testRoot 'bad') } "Version '$bad' is refused"
+    }
 
     # Reject contamination before an archive can be published.
     $staging = (Get-ChildItem -LiteralPath $output -Directory -Filter 'publish-*' | Select-Object -First 1).FullName
