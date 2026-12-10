@@ -1,0 +1,229 @@
+{
+ "channel-version": "10.0",
+ "latest-release": "10.0.16",
+ "latest-release-date": "2026-12-08",
+ "latest-release-security": true,
+ "latest-runtime": "10.0.16",
+ "latest-sdk": "10.0.405",
+ "support-phase": "active",
+ "release-type": "lts",
+ "eol-date": "2028-11-14",
+ "lifecycle-policy": "https://aka.ms/dotnetcoresupport",
+ "signature": {
+  "expiration": "2027-03-08T20:16:49.8166207+00:00",
+  "file": "releases.json.20261208201649.p7s"
+ },
+ "releases": [
+  {
+   "release-date": "2026-12-08",
+   "release-version": "10.0.16",
+   "security": true,
+   "cve-list": [
+    {
+     "cve-id": "CVE-2026-133284",
+     "cve-url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-133284"
+    },
+    {
+     "cve-id": "CVE-2026-133298",
+     "cve-url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-133298"
+    },
+    {
+     "cve-id": "CVE-2026-133290",
+     "cve-url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-133290"
+    },
+    {
+     "cve-id": "CVE-2026-133291",
+     "cve-url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-133291"
+    },
+    {
+     "cve-id": "CVE-2026-136581",
+     "cve-url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-136581"
+    },
+    {
+     "cve-id": "CVE-2026-136568",
+     "cve-url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-136568"
+    },
+    {
+     "cve-id": "CVE-2026-133295",
+     "cve-url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-133295"
+    },
+    {
+     "cve-id": "CVE-2026-136567",
+     "cve-url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-136567"
+    },
+    {
+     "cve-id": "CVE-2026-133296",
+     "cve-url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-133296"
+    },
+    {
+     "cve-id": "CVE-2026-133301",
+     "cve-url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-133301"
+    },
+    {
+     "cve-id": "CVE-2026-133288",
+     "cve-url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-133288"
+    },
+    {
+     "cve-id": "CVE-2026-133292",
+     "cve-url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-133292"
+    },
+    {
+     "cve-id": "CVE-2026-133299",
+     "cve-url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-133299"
+    },
+    {
+     "cve-id": "CVE-2026-133285",
+     "cve-url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-133285"
+    },
+    {
+     "cve-id": "CVE-2026-128145",
+     "cve-url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-128145"
+    },
+    {
+     "cve-id": "CVE-2026-133297",
+     "cve-url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-133297"
+    },
+    {
+     "cve-id": "CVE-2026-133286",
+     "cve-url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-133286"
+    },
+    {
+     "cve-id": "CVE-2026-133287",
+     "cve-url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-133287"
+    },
+    {
+     "cve-id": "CVE-2026-136570",
+     "cve-url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-136570"
+    },
+    {
+     "cve-id": "CVE-2026-133289",
+     "cve-url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-133289"
+    },
+    {
+     "cve-id": "CVE-2026-133293",
+     "cve-url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-133293"
+    },
+    {
+     "cve-id": "CVE-2026-135352",
+     "cve-url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-135352"
+    },
+    {
+     "cve-id": "CVE-2026-139922",
+     "cve-url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-139922"
+    }
+   ],
+   "runtime": {
+    "version": "10.0.16"
+   },
+   "sdk": {
+    "version": "10.0.405"
+   }
+  },
+  {
+   "release-date": "2026-11-10",
+   "release-version": "10.0.15",
+   "security": true,
+   "cve-list": [
+    {
+     "cve-id": "CVE-2026-114146",
+     "cve-url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-114146"
+    },
+    {
+     "cve-id": "CVE-2026-109475",
+     "cve-url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-109475"
+    },
+    {
+     "cve-id": "CVE-2026-114147",
+     "cve-url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-114147"
+    },
+    {
+     "cve-id": "CVE-2026-105544",
+     "cve-url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-105544"
+    },
+    {
+     "cve-id": "CVE-2026-114149",
+     "cve-url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-114149"
+    },
+    {
+     "cve-id": "CVE-2026-114151",
+     "cve-url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-114151"
+    },
+    {
+     "cve-id": "CVE-2026-114152",
+     "cve-url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-114152"
+    },
+    {
+     "cve-id": "CVE-2026-114154",
+     "cve-url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-114154"
+    },
+    {
+     "cve-id": "CVE-2026-109476",
+     "cve-url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-109476"
+    },
+    {
+     "cve-id": "CVE-2026-118745",
+     "cve-url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-118745"
+    },
+    {
+     "cve-id": "CVE-2026-114155",
+     "cve-url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-114155"
+    },
+    {
+     "cve-id": "CVE-2026-70175",
+     "cve-url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-70175"
+    },
+    {
+     "cve-id": "CVE-2026-118747",
+     "cve-url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-118747"
+    },
+    {
+     "cve-id": "CVE-2026-114157",
+     "cve-url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-114157"
+    },
+    {
+     "cve-id": "CVE-2026-114158",
+     "cve-url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-114158"
+    },
+    {
+     "cve-id": "CVE-2026-114159",
+     "cve-url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-114159"
+    }
+   ],
+   "runtime": {
+    "version": "10.0.15"
+   },
+   "sdk": {
+    "version": "10.0.404"
+   }
+  },
+  {
+   "release-date": "2026-10-25",
+   "release-version": "10.0.14",
+   "security": true,
+   "cve-list": [
+    {
+     "cve-id": "CVE-2026-111497",
+     "cve-url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-111497"
+    },
+    {
+     "cve-id": "CVE-2026-70197",
+     "cve-url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-70197"
+    },
+    {
+     "cve-id": "CVE-2026-102870",
+     "cve-url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-102870"
+    },
+    {
+     "cve-id": "CVE-2026-114148",
+     "cve-url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-114148"
+    }
+   ],
+   "runtime": {
+    "version": "10.0.14"
+   },
+   "sdk": {
+    "version": "10.0.403"
+   }
+  }
+ ]
+}

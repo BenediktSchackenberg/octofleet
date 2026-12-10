@@ -19,7 +19,7 @@ Checked 2026-12-10.
 
 Notes:
 - The Windows agent is self-contained: it brings its .NET runtime, so a .NET move is an agent release, with nothing to install on the nodes.
-- The TimescaleDB image is pinned to an exact version for fresh installs and CI. Before changing an existing server to this tag, check its installed TimescaleDB version; do not replace a newer image with an older one. Change the pin in all three files together. Keep the `-pg16` suffix: a PostgreSQL major needs a dump and restore, not just a new image.
+- The TimescaleDB image is pinned to an exact version for fresh installs and CI. Before changing an existing server to this tag, check its installed TimescaleDB version; do not replace a newer image with an older one. Change the pin in all three files together; it includes the digest (`2.31.0-pg16@sha256:...`), which is the image a running server already has. Keep the `-pg16` suffix: a PostgreSQL major needs a dump and restore, not just a new image.
 - Pick supported LTS versions of Node.js, .NET and PowerShell.
 
 ## History
@@ -58,7 +58,7 @@ docker run --rm -v "$PWD:/w" -w /w mcr.microsoft.com/dotnet/sdk:10.0 \
 
 The same `dotnet list ... package` with `--outdated` lists newer versions. Repeat for `src/OctofleetScreenHelper` and `src/OctofleetAgent`.
 
-Support ends: the sources in the table. `https://endoflife.date/api/<product>.json` gives them as JSON.
+Support ends: the sources in the table. `https://endoflife.date/api/<product>.json` gives them as JSON. The weekly check (below) reads them from the vendors' own data.
 
 Running versions on a server:
 
@@ -71,4 +71,38 @@ docker exec octofleet-inventory-db postgres --version
 
 ## Dependency updates
 
-`.github/dependabot.yml` opens weekly update PRs for npm, pip, NuGet, the Dockerfiles and the GitHub Actions. Minor and patch updates are grouped per ecosystem and directory. Runtime majors (Node.js, Python, .NET, PowerShell, `@types/node`) are ignored there: they are moved by hand, using this page. Deleting the file turns these PRs off and changes nothing else.
+`.github/dependabot.yml` opens weekly update PRs for npm, pip, NuGet, the Dockerfiles and the GitHub Actions. Minor and patch updates are grouped per ecosystem and directory. Runtime majors (Node.js, Python, .NET, PowerShell, `@types/node`) are ignored there: they are moved by hand, using this page. The base images of the three Dockerfiles are pinned by digest, so a rebuilt tag also comes as an update PR. Deleting the file turns these PRs off and changes nothing else.
+
+## Servicing
+
+Octofleet does not update the runtimes it ships by itself:
+
+- **Windows agent (.NET):** it is self-contained and carries the .NET runtime of the SDK that built it. **After each .NET Patch Tuesday that has a security release, rebuild and release the agent**, with that SDK on the build machine ([MANUAL-RELEASE.md](MANUAL-RELEASE.md)).
+- **PowerShell SDK (tray app):** Dependabot proposes its patch updates. Merge them, then release the agent.
+- **Server images:** the base images are pinned by digest (`node:24-alpine@sha256:...`). A tag like `node:24-alpine` is rebuilt with security fixes without changing its name; Dependabot then proposes the new digest. Merge it; the next release builds on it. The TimescaleDB pin is moved by hand, in all three files together (see the notes above): Dependabot does not change it.
+
+### Weekly check
+
+`.github/workflows/runtime-servicing.yml` runs every Wednesday and on demand (Actions, *Runtime servicing*, *Run workflow*). It reads the versions in use from the Dockerfiles, compose files, workflows and csproj files, and opens one issue per finding. An open issue with the same title is updated instead of duplicated; close it when the work is done. When everything is current, it does nothing. A source it cannot read fails the run; it never passes silently.
+
+| Issue title (after `Runtime servicing:`) | Meaning | What to do |
+|---|---|---|
+| `.NET 10.0.x security release missing from agent vX` | The newest published agent contains an older .NET runtime than the newest security release | Rebuild and release the agent |
+| `agent vX uses .NET 8.0; source targets .NET 10.0` | The newest published agent still uses the previous .NET major | Release an agent built from the current source |
+| `PowerShell SDK 7.6.x pending for more than 14 days` | A newer 7.6 patch has been on NuGet for more than 14 days: the Dependabot PR is stuck or was closed | Merge or redo the update, release the agent |
+| `<runtime> <version> support end (<date>)` | The support end is within 90 days, or past | Move to the next supported version (rule above), add a history row |
+| `base image <image> pin is behind` | The tag has a new digest for more than 14 days, or the pin is older than 45 days while the tag moved | Merge the Dependabot PR; TimescaleDB by hand |
+| `base image <image> is not pinned by digest` / `is pinned to different digests` | A floating tag, or files that disagree | Pin the tag's current digest everywhere |
+
+Sources: the vendors' own data. .NET: `releases-index.json` and `releases.json` of the .NET release metadata; PowerShell SDK: NuGet (its support end is that of the .NET its package targets); Node.js: `schedule.json` of nodejs/Release; Python: `release-cycle.json` of the PEPs; Alpine: `releases.json`; images: Docker Hub. PostgreSQL publishes no machine-readable support ends, so for it the check uses the endoflife.date API.
+
+From v0.10.0, `BUILD-INFO.json` names the runtime bundled in the self-contained Windows agent. The check compares that version with the newest .NET security release. For older releases without a runtime field, it reads the agent's target framework at the release tag; a major-version mismatch is reported. Within that older channel, it falls back to comparing the security release date with `builtAt` (or the publication date).
+
+### Run it locally
+
+```bash
+python3 scripts/check-runtime-servicing.py
+python3 -m unittest tests/scripts/test_runtime_servicing.py
+```
+
+Python 3.12 or later, no packages. The first prints the findings and creates no issues (exit code 0: all current, 1: findings, 2: a source could not be read); the second tests it offline with recorded data. `GITHUB_TOKEN`, if set, is used for the GitHub API. `--issues` is for the workflow.
