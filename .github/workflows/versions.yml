@@ -29,6 +29,8 @@ jobs:
           python-version: '3.12'
       - name: Test the release and pull request version checks (offline)
         run: python -m unittest tests/scripts/test_check_release_version.py
+      - name: Test the version of local agent builds (X.Y.Z.N from git)
+        run: bash tests/scripts/publish-local-version.test.sh
       - name: In a pull request, agent versions only move forward
         run: |
           if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
