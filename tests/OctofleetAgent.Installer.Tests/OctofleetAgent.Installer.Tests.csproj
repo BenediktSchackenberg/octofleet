@@ -11,7 +11,7 @@
     <Compile Include="../../installer/CustomActions/ConfigFile.cs" Link="ConfigFile.cs" />
     <!-- The data handed to the deferred custom action (BuildData); no Windows Installer session is opened -->
     <Compile Include="../../installer/CustomActions/CustomActions.cs" Link="CustomActions.cs" />
-    <PackageReference Include="WixToolset.Dtf.WindowsInstaller" Version="5.0.2" />
+    <PackageReference Include="WixToolset.Dtf.WindowsInstaller" Version="7.0.1" />
     <Reference Include="System.Web.Extensions" />
     <Reference Include="System.ServiceProcess" />
     <Reference Include="System.Management" />
