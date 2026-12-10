@@ -1,17 +1,41 @@
 name: Validate Agent Package (unsigned)
 
+# Run it on the release tag, never on a branch: Run workflow -> "Use workflow from" -> Tags -> vX.Y.Z
+# (gh workflow run release.yml --ref "v$version"). The version is the tag's; no version is typed in.
 on:
   workflow_dispatch:
-    inputs:
-      version:
-        description: 'Version number (e.g., 0.7.1)'
-        required: true
 
 permissions:
   contents: read
 
 jobs:
+  version:
+    name: The tag is above the newest release and on main
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # the tags and main, to check that the tag's commit is on main
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Test the version check (offline)
+        run: python -m unittest tests/scripts/test_check_release_version.py
+      - name: Check the tag against the published releases
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [ "$REF_TYPE" != tag ]; then
+            echo "::error::Run this workflow on a release tag vX.Y.Z (Use workflow from: Tags), not on the branch $REF_NAME"
+            exit 1
+          fi
+          python scripts/check-release-version.py tag "$REF_NAME" --main origin/main
+
   build:
+    needs: version
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -22,12 +46,10 @@ jobs:
       - name: Get version
         id: version
         shell: pwsh
-        env:
-          REQUESTED_VERSION: ${{ inputs.version }}
         run: |
-          $version = if ($env:REQUESTED_VERSION) { $env:REQUESTED_VERSION } else { $env:GITHUB_REF_NAME.TrimStart('v') }
-          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid release version' }
-          "VERSION=$version" >> $env:GITHUB_OUTPUT
+          # the tag's version only (checked by the version job)
+          if ($env:GITHUB_REF_TYPE -ne 'tag' -or $env:GITHUB_REF_NAME -notmatch '^v(\d+\.\d+\.\d+)$') { throw 'Invalid release tag' }
+          "VERSION=$($Matches[1])" >> $env:GITHUB_OUTPUT
 
       - name: Test and package agent
         shell: pwsh
