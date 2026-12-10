@@ -249,6 +249,16 @@ class PatchLevels(unittest.IsolatedAsyncioTestCase):
         for e in entries:
             self.assertEqual(list(msrc_products.runtime_of(e["name"], e["version"]) or []) or None, e["ms_runtime"], e["name"])
 
+    async def test_views_keep_the_column_types_of_upgraded_servers(self):
+        """CREATE OR REPLACE VIEW cannot change a column's type: an upgraded server has msrc_product_node_findings
+        from the release before, with node_build varchar (software_current.version). A text column there stopped
+        the backend from starting on such a server, while a fresh database (CI) never noticed."""
+        async with self.pool.acquire() as conn:
+            types = dict(await conn.fetch("""SELECT column_name, data_type FROM information_schema.columns
+                WHERE table_name = 'msrc_product_node_findings'"""))
+        self.assertEqual(types["node_build"], "character varying")
+        await vulnerability.ensure_schema(self.pool)  # a restart: the views are replaced in place
+
     async def test_components_are_replaced_and_validated(self):
         node = await self.node("comp", SERVER_2025)
         async with self.pool.acquire() as conn:

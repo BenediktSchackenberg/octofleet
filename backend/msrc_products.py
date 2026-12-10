@@ -345,7 +345,8 @@ MICROSOFT_DATA_REASON_SQL = MICROSOFT_DATA_REASON.replace("'", "''")
 
 FINDINGS_SQL = r"""
         SELECT s.node_id, c.cve_id, c.severity, c.cvss_score, c.cvss_vector, c.title AS description, c.published,
-            l.label AS product, v.version AS node_build, c.fixed_build, NULLIF(c.kb, '') AS kb,
+            -- node_build stays varchar in every part: the view exists on upgraded servers, CREATE OR REPLACE keeps types
+            l.label AS product, v.version::varchar AS node_build, c.fixed_build, NULLIF(c.kb, '') AS kb,
             CASE WHEN c.no_fix THEN l.label ELSE 'KB' || l.latest_kb END AS fix_unit,
             CASE WHEN c.no_fix THEN v.version ELSE l.latest_build END AS fix_unit_version,
             c.exploited, c.publicly_disclosed
@@ -366,7 +367,7 @@ FINDINGS_SQL = r"""
         -- versioned products (.NET runtimes and SDKs, ASP.NET Core, Edge and Edge WebView2): the version the entry
         -- names against the line's fixed versions; the update to install is the line's newest version
         SELECT s.node_id, c.cve_id, c.severity, c.cvss_score, c.cvss_vector, c.title, c.published,
-            l.label, s.ms_runtime[3], c.fixed_build, CASE WHEN c.kb ~ '^\d+$' THEN c.kb END,
+            l.label, s.ms_runtime[3]::varchar, c.fixed_build, CASE WHEN c.kb ~ '^\d+$' THEN c.kb END,
             l.label, CASE WHEN c.no_fix THEN s.ms_runtime[3] ELSE l.latest_build END,
             c.exploited, c.publicly_disclosed
         FROM software_current s
@@ -379,7 +380,7 @@ FINDINGS_SQL = r"""
         WHERE s.ms_runtime IS NOT NULL AND COALESCE(s.publisher, '') ~* '^microsoft'
         UNION ALL
         SELECT d.node_id, c.cve_id, c.severity, c.cvss_score, c.cvss_vector, c.title, c.published,
-            d.label, d.kb_id, CASE WHEN c.no_fix THEN NULL ELSE 'KB' || c.kb END, NULLIF(c.kb, ''),
+            d.label, d.kb_id::varchar, CASE WHEN c.no_fix THEN NULL ELSE 'KB' || c.kb END, NULLIF(c.kb, ''),
             CASE WHEN c.no_fix THEN d.label ELSE 'KB' || d.latest_kb END,
             CASE WHEN c.no_fix THEN '' ELSE d.label END,
             c.exploited, c.publicly_disclosed
@@ -403,7 +404,7 @@ FINDINGS_SQL = r"""
         -- 4.8 with its own); open when a file version is lower than the CVE's fixed build for that runtime. An update
         -- Microsoft does not list (a preview) raises the file versions too, so it counts.
         SELECT d.node_id, c.cve_id, c.severity, c.cvss_score, c.cvss_vector, c.title, c.published,
-            l.label, CASE WHEN d.v4 IS NOT NULL THEN d.s4 ELSE d.s2 END,
+            l.label, (CASE WHEN d.v4 IS NOT NULL THEN d.s4 ELSE d.s2 END)::varchar,
             c.fixed_build, NULLIF(c.kb, ''),
             CASE WHEN c.no_fix THEN l.label ELSE 'KB' || l.latest_kb END,
             CASE WHEN c.no_fix THEN '' ELSE l.label END,
