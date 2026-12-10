@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 
+import agent_capabilities
 import agent_wait
 import linux_rules
 import msrc
@@ -707,7 +708,8 @@ async def get_available_updates(node_id: str):
     search; `wsus_offers_none`: the last WSUS search included drivers and WSUS offered none (drivers come
     from Microsoft Update); `access_policy`: "Turn off access to all Windows Update features" is set (the
     page offers "Ignore the Windows Update policy"), `policy_overridden`: the last search was made despite it.
-    `comparison`: the last "Also search Microsoft Update" search ({searched_at, status, reason, error,
+    `agent.mu_search`: the node's agent can search Microsoft Update and ignore the policy on request (else the
+    page disables both options: "needs a newer agent"). `comparison`: the last "Also search Microsoft Update" search ({searched_at, status, reason, error,
     policy_overridden, install: {supported, combined}, updates}: the updates Microsoft Update offers that
     WSUS does not, with `approved`; they can be installed from Microsoft Update on this node with an agent that
     supports it - update_comparison.checked_install), null without one.
@@ -730,6 +732,7 @@ async def get_available_updates(node_id: str):
         scan = await conn.fetchrow("SELECT policy, source, status FROM node_patch_scans WHERE node_id = $1", node["id"])
         policy = decode_json(scan["policy"]) if scan else None
         comparison = await update_comparison.read(conn, node["id"])
+        capabilities = await conn.fetchval("SELECT agent_capabilities FROM nodes WHERE id = $1", node["id"])
     titles = {r["kb_id"]: r["title"] for r in rows if r["kb_id"]}
     policy = policy if isinstance(policy, dict) else {}
     by_policy = bool(policy.get("drivers_excluded_by")) or policy.get("drivers_excluded") is True
@@ -762,7 +765,10 @@ async def get_available_updates(node_id: str):
                          or policy.get("policy_overridden") is True,
         "policy_overridden": policy.get("policy_overridden") is True,
         "wsus_offers_none": wsus_offers_none,
-    }, "comparison": comparison}
+    }, "comparison": comparison,
+        # the agent searches Microsoft Update on request and honors "Ignore the Windows Update policy"
+        # (agent_capabilities.can_search_microsoft_update): without, the page disables both options
+        "agent": {"mu_search": agent_capabilities.can_search_microsoft_update(capabilities)}}
 
 
 # The node's open installations: their driver rows stay when drivers are cleared

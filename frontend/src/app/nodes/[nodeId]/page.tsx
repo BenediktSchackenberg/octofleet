@@ -1223,6 +1223,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                     searchBlocked={availableUpdates?.drivers?.blocked === true}
                     accessPolicy={availableUpdates?.drivers?.access_policy === true}
                     wsusSource={patchScan?.source === "wsus"}
+                    muSearchSupported={availableUpdates?.agent?.mu_search === true}
                     definitionCount={(availableUpdates ?? []).filter((u) => u.kb_id && u.definition).length}
                     updateIds={Object.fromEntries((availableUpdates ?? []).filter((u) => u.kb_id && u.update_id)
                       .map((u) => [u.kb_id as string, u.update_id as string]))}

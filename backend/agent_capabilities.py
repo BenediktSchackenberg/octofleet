@@ -11,6 +11,11 @@ Names the server gates on:
   `source: "microsoft_update"`); older agents ignore `source` and would search WSUS.
 - `combined_install`: installs updates ticked in both lists in one job (the payload's `microsoft_update` part:
   WSUS first, then Microsoft Update, one reboot decision); older agents ignore the part.
+- The Microsoft Update search ("Also search Microsoft Update", `compare_microsoft_update`) and "Ignore the
+  Windows Update policy" (`ignore_access_policy`) came with the same agent as `mu_install`, so `mu_install`
+  stands for them too (can_search_microsoft_update). An older agent ignores both flags without a word - the
+  search then looks at WSUS only and finds nothing new - so the server refuses them for such an agent and the
+  page says "needs a newer agent".
 """
 import re
 
@@ -32,3 +37,9 @@ def normalize(value) -> list[str] | None:
 def has(capabilities, name: str) -> bool:
     """The node's stored list names `name` (None or anything else: no)."""
     return isinstance(capabilities, (list, tuple)) and name in capabilities
+
+
+def can_search_microsoft_update(capabilities) -> bool:
+    """The agent searches Microsoft Update on request (`compare_microsoft_update`) and honors
+    `ignore_access_policy` - both came with MU_INSTALL."""
+    return has(capabilities, MU_INSTALL)

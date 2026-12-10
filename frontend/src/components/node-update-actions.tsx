@@ -122,7 +122,7 @@ function tail(text?: string, lines = 4): string | undefined {
  */
 export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageManager, selected, allIds = [], rebootBehavior = {},
   rebootPending = false, approvedIds, canApprove = false, updateIds = {}, titles = {}, staleSearch = false, definitionCount = 0,
-  driverIds = [], driversExcluded = false, searchBlocked = false, accessPolicy = false, wsusSource = false, openJobs, onJobCreated, onChanged,
+  driverIds = [], driversExcluded = false, searchBlocked = false, accessPolicy = false, wsusSource = false, muSearchSupported = false, openJobs, onJobCreated, onChanged,
   microsoftUpdate }: {
   os: Os;
   nodeUuid: string | undefined;
@@ -165,6 +165,10 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
   /** Windows: the node gets its updates from WSUS - the search offers "Also search Microsoft Update (ignores
    *  WSUS)" for this one search (`compare_microsoft_update`) */
   wsusSource?: boolean;
+  /** Windows: the node's agent searches Microsoft Update on request and can ignore the policy for one search
+   *  (GET /patches/available `agent.mu_search`). False: both options are disabled - "needs a newer agent" -
+   *  because an older agent ignores them and would search WSUS only, without a word */
+  muSearchSupported?: boolean;
   /** The node's unfinished update searches and installations (useOpenUpdateJobs): the buttons show them
    *  whoever started them; undefined while unknown */
   openJobs?: OpenUpdateJob[];
@@ -185,7 +189,7 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
   const [compareMu, setCompareMu] = useState(false);
   // "Ignore the Windows Update policy (this search only)": off by default, for this one search only
   const [ignorePolicy, setIgnorePolicy] = useState(false);
-  const anyway = os === "windows" && accessPolicy && ignorePolicy;
+  const anyway = os === "windows" && accessPolicy && ignorePolicy && muSearchSupported;
   // what the access policy still blocks for the next search: everything without WSUS, Microsoft Update with it
   const blockedNow = searchBlocked && !anyway;
   const muBlocked = accessPolicy && !anyway;
@@ -318,7 +322,7 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
     if (approve) setApprovedNow({ at: new Date(), ids: approvalOf(items, muList).unapproved });
     const names = { ...titles, ...(muList.length && microsoftUpdate ? microsoftUpdate.titles : {}) };
     const muNames = muList.map((kb) => updateName(kb, names)).join(", ");
-    const compare = kind === "scan" && os === "windows" && wsusSource && compareMu && !muBlocked;
+    const compare = kind === "scan" && os === "windows" && wsusSource && compareMu && !muBlocked && muSearchSupported;
     const drivers = kind === "scan" && os === "windows" && withDrivers && !blockedNow;
     const overridePolicy = kind === "scan" && anyway;
     const limits = compare ? COMPARE_LIMITS : LIMITS[os][kind];
@@ -450,8 +454,8 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
         <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1">
           {os === "windows" && accessPolicy && (
             <label className="flex items-center gap-1.5 text-xs text-muted-foreground" data-testid="search-ignore-policy"
-              title={t("nodes.updates.anyway.hint")}>
-              <Checkbox checked={ignorePolicy} disabled={busy !== null}
+              title={t(muSearchSupported ? "nodes.updates.anyway.hint" : "nodes.updates.anyway.needsAgent")}>
+              <Checkbox checked={ignorePolicy && muSearchSupported} disabled={busy !== null || !muSearchSupported}
                 onCheckedChange={(checked) => setIgnorePolicy(checked === true)} aria-label={t("nodes.updates.anyway.label")} />
               {t("nodes.updates.anyway.label")}
             </label>
@@ -467,8 +471,9 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
           )}
           {os === "windows" && wsusSource && (
             <label className="flex items-center gap-1.5 text-xs text-muted-foreground" data-testid="search-compare-mu"
-              title={t(muBlocked ? "nodes.updates.compare.blockedHint" : "nodes.updates.compare.hint")}>
-              <Checkbox checked={compareMu && !muBlocked} disabled={busy !== null || muBlocked}
+              title={t(!muSearchSupported ? "nodes.updates.compare.needsAgent"
+                : muBlocked ? "nodes.updates.compare.blockedHint" : "nodes.updates.compare.hint")}>
+              <Checkbox checked={compareMu && !muBlocked && muSearchSupported} disabled={busy !== null || muBlocked || !muSearchSupported}
                 onCheckedChange={(checked) => setCompareMu(checked === true)} aria-label={t("nodes.updates.compare.label")} />
               {t("nodes.updates.compare.label")}
             </label>

@@ -64,7 +64,9 @@ async function windowsNode(request: APIRequestContext, name: string, build: stri
   const h = await headers();
   expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers: h, data: {
     hostname: name, nodeId: name, system: { os: { name: 'Microsoft Windows 11 Pro', version: '10.0', build } } } })).ok()).toBeTruthy();
+  // by default an agent that searches Microsoft Update (it reports mu_install); `agent` without `caps`: an older one
   if (agent) await systemReport(request, name, build, agent, caps);
+  else await systemReport(request, name, build, '0.10.1', MU);
   const r = await request.post(`${API_URL}/api/v1/patches/scan-results`, { headers: h, data: {
     node_id: name, patches: [CU_NOV],
     scan: { source, server: source === 'wsus' ? WSUS : null, ...scan },
@@ -309,6 +311,27 @@ test('Install from Microsoft Update after "Ignore the Windows Update policy": th
   await expect(page.getByRole('dialog')).not.toContainText('with Windows Update');
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('an agent that cannot search Microsoft Update: both search options disabled with the reason, the server refuses them', async ({ page, request }) => {
+  const name = `e2e-beyond-old-${Date.now()}`;
+  // the policy is set, so "Ignore the Windows Update policy" is offered too
+  await windowsNode(request, name, '26300.150', 'wsus', undefined, { status: 'succeeded', policy: { ...POLICY, online_blocked: true } }, '0.10.0');
+  await page.goto(`/nodes/${name}?tab=updates`, { waitUntil: 'domcontentloaded' });
+  const compare = page.getByTestId('search-compare-mu');
+  await expect(compare.getByRole('checkbox')).toBeDisabled();
+  await expect(compare).toHaveAttribute('title', /^Needs a newer agent: this node's agent cannot search Microsoft Update - it would search WSUS only\.$/);
+  const anyway = page.getByTestId('search-ignore-policy');
+  await expect(anyway.getByRole('checkbox')).toBeDisabled();
+  await expect(anyway).toHaveAttribute('title', /^Needs a newer agent/);
+  // the server: no silent "nothing found" from an agent that ignores the flag
+  const nodeId = (await (await request.get(`${API_URL}/api/v1/nodes/${name}`, { headers: await headers() })).json()).id;
+  for (const flag of ['compare_microsoft_update', 'ignore_access_policy']) {
+    const r = await request.post(`${API_URL}/api/v1/jobs`, { headers: await headers(), data: {
+      name: 'Search for updates', targetType: 'device', targetId: nodeId, commandType: 'patch_scan', commandData: { [flag]: true } } });
+    expect(r.status()).toBe(400);
+    expect((await r.json()).detail).toBe(`${flag}: this node's agent cannot search Microsoft Update (it would search WSUS only); it needs a newer agent`);
+  }
 });
 
 test('Install from Microsoft Update with an older agent: disabled, "needs a newer agent"', async ({ page, request }) => {

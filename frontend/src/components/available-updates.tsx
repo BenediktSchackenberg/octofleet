@@ -108,7 +108,9 @@ export interface ComparisonPicking {
 }
 
 /** The list, with the node's driver state and the last comparison search from the same answer */
-export type AvailableUpdateList = AvailableUpdate[] & { drivers?: DriverState | null; comparison?: UpdateComparison | null };
+export type AvailableUpdateList = AvailableUpdate[] & { drivers?: DriverState | null; comparison?: UpdateComparison | null;
+  /** mu_search: the agent searches Microsoft Update on request (agent_capabilities.can_search_microsoft_update) */
+  agent?: { mu_search?: boolean } | null };
 
 /** The updates "Install updates" installs: not Defender signatures, not superseded, no drivers while they are
  *  excluded (a driver from "Include drivers this time" is installed by selecting it) */
@@ -121,9 +123,9 @@ export function installableAll(updates: AvailableUpdateList | undefined): Availa
 export function useAvailableUpdates(nodeId: string, refreshKey = 0): AvailableUpdateList | undefined {
   const [updates, setUpdates] = useState<AvailableUpdateList | undefined>(undefined);
   useEffect(() => {
-    apiClient.get<{ updates?: AvailableUpdate[]; drivers?: DriverState | null; comparison?: UpdateComparison | null }>(
+    apiClient.get<{ updates?: AvailableUpdate[]; drivers?: DriverState | null; comparison?: UpdateComparison | null; agent?: { mu_search?: boolean } | null }>(
       `/patches/available/${encodeURIComponent(nodeId)}`, { showErrorToast: false })
-      .then((res) => setUpdates(Object.assign([...(res?.updates ?? [])], { drivers: res?.drivers ?? null, comparison: res?.comparison ?? null })))
+      .then((res) => setUpdates(Object.assign([...(res?.updates ?? [])], { drivers: res?.drivers ?? null, comparison: res?.comparison ?? null, agent: res?.agent ?? null })))
       .catch(() => setUpdates([]));
   }, [nodeId, refreshKey]);
   return updates;

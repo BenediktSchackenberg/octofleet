@@ -470,11 +470,13 @@
           "install_running": "an installation from Microsoft Update is running on this node; try again later",
           "error": "Windows Update reported an error"
         },
-        "blockedHint": "Access to Windows Update is turned off by policy: tick \"Ignore the Windows Update policy\" to search Microsoft Update this time"
+        "blockedHint": "Access to Windows Update is turned off by policy: tick \"Ignore the Windows Update policy\" to search Microsoft Update this time",
+        "needsAgent": "Needs a newer agent: this node's agent cannot search Microsoft Update - it would search WSUS only."
       },
       "anyway": {
         "label": "Ignore the Windows Update policy (this search only)",
-        "hint": "The policy \"Turn off access to all Windows Update features\" is set on this node. It blocks Windows' own update features here: Windows Update in Settings and searches of Windows Update or Microsoft Update (a WSUS client still gets its approved updates from WSUS). Windows still allows a search through the Windows Update API, so ticked, this one search ignores the policy. Nothing on the node is changed: the policy stays set and scheduled searches keep respecting it."
+        "hint": "The policy \"Turn off access to all Windows Update features\" is set on this node. It blocks Windows' own update features here: Windows Update in Settings and searches of Windows Update or Microsoft Update (a WSUS client still gets its approved updates from WSUS). Windows still allows a search through the Windows Update API, so ticked, this one search ignores the policy. Nothing on the node is changed: the policy stays set and scheduled searches keep respecting it.",
+        "needsAgent": "Needs a newer agent: this node's agent cannot ignore the policy for one search."
       },
       "muInstall": {
         "buttonHint": "Installs the ticked updates directly from Microsoft Update on this node only. The node stays a WSUS client.",

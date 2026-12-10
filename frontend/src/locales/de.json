@@ -470,11 +470,13 @@
           "install_running": "auf diesem Node läuft eine Installation von Microsoft Update; versuche es später erneut",
           "error": "Windows Update hat einen Fehler gemeldet"
         },
-        "blockedHint": "Der Zugriff auf Windows Update ist per Richtlinie ausgeschaltet: \"Windows Update-Richtlinie ignorieren\" ankreuzen, um diesmal Microsoft Update zu durchsuchen"
+        "blockedHint": "Der Zugriff auf Windows Update ist per Richtlinie ausgeschaltet: \"Windows Update-Richtlinie ignorieren\" ankreuzen, um diesmal Microsoft Update zu durchsuchen",
+        "needsAgent": "Braucht einen neueren Agent: Der Agent dieses Nodes kann Microsoft Update nicht durchsuchen - er würde nur WSUS durchsuchen."
       },
       "anyway": {
         "label": "Windows Update-Richtlinie ignorieren (nur diese Suche)",
-        "hint": "Die Richtlinie \"Zugriff auf alle Windows Update-Features deaktivieren\" ist auf diesem Node gesetzt. Sie sperrt hier die Update-Funktionen von Windows selbst: Windows Update in den Einstellungen und Suchen bei Windows Update oder Microsoft Update (ein WSUS-Client bekommt seine freigegebenen Updates weiter von WSUS). Eine Suche über die Windows Update-API lässt Windows weiterhin zu; angekreuzt ignoriert diese eine Suche daher die Richtlinie. Am Node wird nichts geändert: die Richtlinie bleibt gesetzt, geplante Suchen halten sich weiter daran."
+        "hint": "Die Richtlinie \"Zugriff auf alle Windows Update-Features deaktivieren\" ist auf diesem Node gesetzt. Sie sperrt hier die Update-Funktionen von Windows selbst: Windows Update in den Einstellungen und Suchen bei Windows Update oder Microsoft Update (ein WSUS-Client bekommt seine freigegebenen Updates weiter von WSUS). Eine Suche über die Windows Update-API lässt Windows weiterhin zu; angekreuzt ignoriert diese eine Suche daher die Richtlinie. Am Node wird nichts geändert: die Richtlinie bleibt gesetzt, geplante Suchen halten sich weiter daran.",
+        "needsAgent": "Braucht einen neueren Agent: Der Agent dieses Nodes kann die Richtlinie für eine Suche nicht ignorieren."
       },
       "muInstall": {
         "buttonHint": "Installiert die angekreuzten Updates direkt aus Microsoft Update, nur auf diesem Node. Der Node bleibt WSUS-Client.",

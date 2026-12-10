@@ -52,6 +52,8 @@ class SearchAnywayDb(unittest.IsolatedAsyncioTestCase):
             self.win = str(await self.node(conn, "wks-a", "Microsoft Windows 11 Pro"))
             self.wsus = str(await self.node(conn, "srv-b", "Microsoft Windows Server 2025 Standard"))
             self.linux = str(await self.node(conn, "lnx-c", "Ubuntu 26.04 LTS"))
+            # an agent that reports no capabilities (any build before the Microsoft Update search)
+            self.old = str(await self.node(conn, "wks-old", "Microsoft Windows 11 Pro", None))
             self.group = str(await conn.fetchval("INSERT INTO groups (name) VALUES ('pilot') RETURNING id"))
 
     async def asyncTearDown(self):
@@ -61,8 +63,9 @@ class SearchAnywayDb(unittest.IsolatedAsyncioTestCase):
         await self.admin.execute(f'DROP DATABASE "{self.name}" WITH (FORCE)')
         await self.admin.close()
 
-    async def node(self, conn, host, os_name):
-        return await conn.fetchval("INSERT INTO nodes (node_id, hostname, os_name) VALUES ($1, $1, $2) RETURNING id", host, os_name)
+    async def node(self, conn, host, os_name, caps=("mu_install",)):
+        return await conn.fetchval("""INSERT INTO nodes (node_id, hostname, os_name, agent_capabilities)
+                                      VALUES ($1, $1, $2, $3) RETURNING id""", host, os_name, list(caps) if caps else None)
 
     def job(self, command_data, command_type="patch_scan", target_type="device", target_id=None):
         return jobs_router.create_job({"name": "Search for updates", "targetType": target_type, "targetId": target_id or self.win,
@@ -92,6 +95,24 @@ class SearchAnywayDb(unittest.IsolatedAsyncioTestCase):
         # false is a plain search, on any node
         out = await self.job({"ignore_access_policy": False}, target_id=self.linux)
         self.assertEqual(out["instances"], 1)
+
+    async def test_an_agent_that_cannot_search_microsoft_update_is_refused(self):
+        """An older agent ignores both flags and searches WSUS only - a silent "nothing found". Refused instead."""
+        for flag in ("ignore_access_policy", "compare_microsoft_update"):
+            code, detail = await self.refused(self.job({flag: True}, target_id=self.old))
+            self.assertEqual((code, detail), (400, f"{flag}: this node's agent cannot search Microsoft Update "
+                                                   "(it would search WSUS only); it needs a newer agent"))
+            # false: a plain search, as before
+            self.assertEqual((await self.job({flag: False}, target_id=self.old))["instances"], 1)
+            # a capable agent
+            self.assertEqual((await self.job({flag: True}, target_id=self.wsus))["instances"], 1)
+        # the page reads it from the node's list
+        self.assertEqual((await patches.get_available_updates(self.old))["agent"], {"mu_search": False})
+        self.assertEqual((await patches.get_available_updates(self.wsus))["agent"], {"mu_search": True})
+        # another capability alone is not enough
+        async with self.pool.acquire() as conn:
+            await conn.execute("UPDATE nodes SET agent_capabilities = $2 WHERE id = $1::uuid", uuid.UUID(self.old), ["combined_install"])
+        self.assertEqual((await self.refused(self.job({"compare_microsoft_update": True}, target_id=self.old)))[0], 400)
 
     # -- the scan ---------------------------------------------------------------------------------------
 
