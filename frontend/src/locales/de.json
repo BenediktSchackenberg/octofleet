@@ -335,7 +335,15 @@
         "rebootRequired": "Neustart erforderlich",
         "noReboot": "kein Neustart nötig",
         "nothingNeeded": "Keine Installation nötig",
-        "postponed": "{list} auf nach dem Neustart verschoben"
+        "postponed": "{list} auf nach dem Neustart verschoben",
+        "notStarted": "{list} nicht gestartet (Windows hat die Installation davor abgebrochen; erneut installieren)",
+        "notStartedAfter": "{list} nicht gestartet (Windows hat die Installation nach dem Fehler von {kb} abgebrochen; erneut installieren)",
+        "failedReason": "{kb} fehlgeschlagen: {hint}",
+        "code": {
+          "cancelled": "die Installation wurde abgebrochen (ein Installer lief nicht, z. B. SQL-Server-Setup bei ausstehendem Neustart)",
+          "cancelledBefore": "Windows hat es abgebrochen, weil ein Update davor in derselben Installation fehlschlug",
+          "servicingStack": "Windows hat zuerst einen neueren Servicing Stack installiert; Node neu starten und dieses Update erneut installieren"
+        }
       },
       "searchFirstNote": "Die Update-Liste ist älter als 6 Stunden: Der Agent sucht zuerst nach Updates und installiert dann die, die Windows noch anbietet. Inzwischen installierte oder ersetzte Updates werden gemeldet, nicht als Fehler.",
       "definitionsLeftOut": "{count} Defender-Signaturupdates sind nicht enthalten: Defender installiert sie mehrmals täglich selbst. Zum Installieren einzeln auswählen.",
@@ -4532,7 +4540,8 @@
       "already_installed": "Bereits installiert",
       "replaced": "Durch ein neueres Update ersetzt",
       "not_offered": "Von Windows Update nicht mehr angeboten",
-      "postponed": "Auf nach dem Neustart verschoben"
+      "postponed": "Auf nach dem Neustart verschoben",
+      "not_started": "Nicht gestartet"
     }
   },
   "updateClient": {

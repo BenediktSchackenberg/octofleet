@@ -155,6 +155,48 @@ test('job page and Updates tab: the installation result in words, raw output on 
   await expect(outcomes.getByRole('link', { name: 'Open job' }).first()).toHaveAttribute('href', `/jobs/${jobId}`);
 });
 
+test('a cancelled installation: the failed update with what its code means, the rest "not started" (no 0x00000000)', async ({ page, request }) => {
+  // seen 2026-12-11 (agents before 0.10.0.N): SQL Server setup refused to run after the cumulative update in the same
+  // installation (0x8024000B), Windows cancelled the update after it (result code 0)
+  const hostname = `e2e-win-cancelled-${Date.now()}`;
+  const { headers, uuid } = await windowsNode(request, hostname);
+  const created = await request.post(`${API_URL}/api/v1/jobs`, { headers, data: {
+    name: 'Install updates', targetType: 'device', targetId: uuid, commandType: 'patch_install',
+    commandData: { kb_ids: ['KB9930001', 'KB9930002', 'KB9930003'] },
+  } });
+  expect(created.ok()).toBeTruthy();
+  const jobId = (await created.json()).id;
+  const pending = await (await request.get(`${API_URL}/api/v1/jobs/pending/${hostname}`, { headers })).json();
+  const job = (pending.jobs ?? pending).find((j: any) => String(j.jobId) === jobId);
+  const stdout = '=== MAIN COMMAND ===\n' + JSON.stringify({
+    installed: ['KB9930001'], failed: ['KB9930002', 'KB9930003'], reboot_required: false, error: null,
+    outcomes: { KB9930001: { outcome: 'installed' }, KB9930002: { outcome: 'failed' }, KB9930003: { outcome: 'failed' } },
+    details: {
+      KB9930001: { result_code: 2, hresult: '0x00000000', source: 'installer', hint: null },
+      KB9930002: { result_code: 5, hresult: '0x8024000B', source: 'installer', hint: null },
+      KB9930003: { result_code: 0, hresult: '0x00000000', source: 'installer', hint: null },
+    },
+  }) + '\n';
+  expect((await request.post(`${API_URL}/api/v1/jobs/instances/${job.instanceId}/result`, { headers, data: {
+    success: false, exitCode: 1, stdout, stderr: '',
+  } })).ok()).toBeTruthy();
+
+  await page.addInitScript(() => localStorage.setItem('locale', 'en'));
+  await page.goto(`/jobs/${jobId}`, { waitUntil: 'domcontentloaded' });
+  await page.locator('tbody tr', { has: page.getByRole('link', { name: hostname }) }).click();
+  const result = page.getByTestId('patch-output');
+  await expect(result).toContainText('KB9930002 failed (0x8024000B): the installation was cancelled');
+  await expect(result).toContainText('KB9930003 not started (Windows stopped the installation after KB9930002 failed; install again)');
+  await expect(result).not.toContainText('0x00000000');
+
+  await page.goto(`/nodes/${hostname}?tab=updates`, { waitUntil: 'domcontentloaded' });
+  const outcomes = page.getByTestId('install-outcomes');
+  await expect(outcomes).toContainText('Installations from Octofleet (3)');
+  await expect(outcomes.locator('tr', { hasText: 'KB9930003' })).toContainText('Not started');
+  await expect(outcomes.locator('tr', { hasText: 'KB9930002' })).toContainText('0x8024000B');
+  await expect(outcomes).not.toContainText('0x00000000');
+});
+
 test('Updates tab: an update without a KB shows "-" (its ID as hover text), type Driver, no severity; texts name it by title', async ({ page, request }) => {
   const hostname = `e2e-win-kbless-${Date.now()}`;
   const { headers, uuid } = await windowsNode(request, hostname);

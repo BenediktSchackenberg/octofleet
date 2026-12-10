@@ -402,6 +402,64 @@ Assert(AgentCapabilities.All.Distinct().Count() == AgentCapabilities.All.Count, 
 var reported = JsonDocument.Parse(JsonSerializer.Serialize(new { agentCapabilities = AgentCapabilities.All })).RootElement;
 Assert(reported.GetProperty("agentCapabilities").GetArrayLength() == AgentCapabilities.All.Count, "serialized as a JSON list");
 
+// --- Install order and a pending restart (seen 2026-12-11: SQL Server setup refused to run after the cumulative update
+// in the same installation, Windows cancelled the rest, and the installation said "no restart") ---
+var sqlTitle = "Security Update for SQL Server 2017 RTM CU (KB5136062)";
+var titles = new string?[] { "2026-12 Cumulative Update for Microsoft server operating system version 24H2 (KB5143580)",
+    sqlTitle, "2026-12 .NET 10.0.16 Security Update for x64 Server (KB5137383)", null, "Microsoft SQL Server 2022 CU22 (KB5099999)" };
+Assert(InstallOrder.NeedsNoPendingRestart(sqlTitle) && InstallOrder.NeedsNoPendingRestart("Microsoft SQL Server 2022 CU22"), "SQL Server updates are recognized");
+Assert(!InstallOrder.NeedsNoPendingRestart(titles[0]) && !InstallOrder.NeedsNoPendingRestart(null)
+    && !InstallOrder.NeedsNoPendingRestart("MySQL Server 8.4"), "others (and MySQL) are not");
+var plan = InstallOrder.Plan(titles, restartPending: false);
+Assert(plan.First.SequenceEqual(new[] { 1, 4 }) && plan.Others.SequenceEqual(new[] { 0, 2, 3 }) && plan.Postponed.Count == 0,
+    "no restart pending: SQL Server first and alone, then the rest in their order");
+var waiting = InstallOrder.Plan(titles, restartPending: true);
+Assert(waiting.First.Count == 0 && waiting.Others.SequenceEqual(new[] { 0, 2, 3 }) && waiting.Postponed.SequenceEqual(new[] { 1, 4 }),
+    "a restart pending: SQL Server postponed, the others install");
+var none = InstallOrder.Plan(new string?[] { titles[0] }, restartPending: true);
+Assert(none.First.Count == 0 && none.Others.SequenceEqual(new[] { 0 }) && none.Postponed.Count == 0, "without SQL Server nothing changes");
+
+// Not started: the installer's result code 0 after an earlier update failed - its own outcome with the reason
+var cancelled = new PatchInstallResult();
+cancelled.InstalledKBs.Add("KB5143580"); cancelled.Details["KB5143580"] = new PatchDetail(2, 0, "installer");
+cancelled.FailedKBs.Add("KB5136062"); cancelled.Details["KB5136062"] = new PatchDetail(5, PatchInstallCheck.CallCancelled, "installer");
+cancelled.FailedKBs.Add("KB5137383"); cancelled.Details["KB5137383"] = new PatchDetail(0, 0, "installer");
+cancelled.Reasons["KB5137383"] = PatchInstallCheck.NotStartedReason("KB5136062");
+PatchInstallCheck.FillOutcomes(cancelled);
+Assert(cancelled.Outcomes["KB5136062"].Outcome == "failed" && cancelled.Outcomes["KB5137383"].Outcome == PatchInstallCheck.NotStartedOutcome
+    && cancelled.Outcomes["KB5143580"].Outcome == "installed" && !cancelled.Success, "failed, not started and installed are told apart");
+var cj = JsonDocument.Parse(cancelled.ToJson()).RootElement;
+Assert(cj.GetProperty("outcomes").GetProperty("KB5137383").GetProperty("outcome").GetString() == "not_started"
+    && cj.GetProperty("outcomes").GetProperty("KB5137383").GetProperty("hint").GetString()!.Contains("stopped after KB5136062 failed"),
+    "the JSON says not_started and why");
+Assert(cj.GetProperty("details").GetProperty("KB5136062").GetProperty("hint").GetString()!.Contains("cancelled"),
+    "0x8024000B is explained");
+Assert(PatchInstallCheck.Hint(PatchInstallCheck.OperationCancelled)!.Contains("before it in the same installation failed"),
+    "0x80242008 is explained");
+Assert(PatchInstallCheck.NotStartedReason(null).Contains("stopped before it"), "a reason without the failed update");
+// a history entry (source "history") with code 0 is not "not started"
+var fromHistory = new PatchInstallResult();
+fromHistory.FailedKBs.Add("KB1"); fromHistory.Details["KB1"] = new PatchDetail(0, 0, "history");
+PatchInstallCheck.FillOutcomes(fromHistory);
+Assert(fromHistory.Outcomes["KB1"].Outcome == "failed", "only the installer's code 0 means not started");
+
+// Postponed SQL Server: kept as postponed (with the reason), the job is no success, the others count as usual
+var later = new PatchInstallResult();
+later.InstalledKBs.Add("KB5143580"); later.Details["KB5143580"] = new PatchDetail(2, 0, "installer");
+later.Outcomes["KB5136062"] = new PatchOutcome(CombinedPatchInstall.PostponedOutcome);
+later.Reasons["KB5136062"] = InstallOrder.WaitsForRestart;
+PatchInstallCheck.FillOutcomes(later);
+Assert(later.Outcomes["KB5136062"].Outcome == "postponed" && !later.Success && later.FailedKBs.Count == 0, "a postponed update stays postponed, not failed");
+var lj = JsonDocument.Parse(later.ToJson()).RootElement;
+Assert(lj.GetProperty("outcomes").GetProperty("KB5136062").GetProperty("hint").GetString()!.Contains("restart the node"), "the JSON says why it waits");
+
+// The restart: an installed update or Windows itself says so even when the cancelled installation says no
+Assert(PatchInstallCheck.RebootNeeded(false, new[] { false, true }, true, false), "an installed update that needs a restart counts");
+Assert(PatchInstallCheck.RebootNeeded(false, new[] { false }, true, true), "Windows waiting for a restart after an installation counts");
+Assert(!PatchInstallCheck.RebootNeeded(false, Array.Empty<bool>(), false, true), "nothing installed: a restart pending before is not this job's");
+Assert(PatchInstallCheck.RebootNeeded(true, Array.Empty<bool>(), false, false), "the installation's own answer still counts");
+Assert(!PatchInstallCheck.RebootNeeded(false, new[] { false }, true, false), "no restart when nobody needs one");
+
 Console.WriteLine("Patch install result tests passed");
 
 static void Assert(bool condition, string message)

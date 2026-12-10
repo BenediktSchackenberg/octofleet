@@ -508,7 +508,7 @@ public class PatchScanner : BackgroundService
     }
 
     /// <summary>Whether Windows waits for a reboot (Microsoft.Update.SystemInfo); null if unknown</summary>
-    private static bool? RebootPending()
+    internal static bool? RebootPending()
     {
         try
         {

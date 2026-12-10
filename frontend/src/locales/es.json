@@ -335,7 +335,15 @@
         "rebootRequired": "reinicio necesario",
         "noReboot": "no hace falta reiniciar",
         "nothingNeeded": "No hace falta instalar nada",
-        "postponed": "{list} pospuesta(s) hasta después del reinicio"
+        "postponed": "{list} pospuesta(s) hasta después del reinicio",
+        "notStarted": "{list} no iniciadas (Windows detuvo la instalación antes; instale de nuevo)",
+        "notStartedAfter": "{list} no iniciadas (Windows detuvo la instalación tras el fallo de {kb}; instale de nuevo)",
+        "failedReason": "{kb} falló: {hint}",
+        "code": {
+          "cancelled": "la instalación se canceló (un instalador no se ejecutó, p. ej. SQL Server con un reinicio pendiente)",
+          "cancelledBefore": "Windows la canceló porque falló una actualización anterior en la misma instalación",
+          "servicingStack": "Windows instaló primero una pila de mantenimiento más reciente; reinicie el nodo e instale esta actualización de nuevo"
+        }
       },
       "searchFirstNote": "La lista de actualizaciones tiene más de 6 horas: el agente busca actualizaciones primero y luego instala las que Windows aún ofrece. Las instaladas o reemplazadas entretanto se informan, no como error.",
       "definitionsLeftOut": "No se incluyen {count} actualizaciones de firmas de Defender: Defender las instala solo varias veces al día. Selecciónelas para instalarlas de todos modos.",
@@ -4532,7 +4540,8 @@
       "already_installed": "Ya instalada",
       "replaced": "Reemplazada por una actualización más reciente",
       "not_offered": "Windows Update ya no la ofrece",
-      "postponed": "Pospuesta hasta después del reinicio"
+      "postponed": "Pospuesta hasta después del reinicio",
+      "not_started": "No iniciada"
     }
   },
   "updateClient": {

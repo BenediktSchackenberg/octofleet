@@ -6,8 +6,9 @@
 
 import { updateName } from "@/lib/update-tables";
 
-/** postponed: the Microsoft Update part of a job with both lists waited for a restart (agents that report combined_install) */
-export type PatchOutcomeKind = "installed" | "failed" | "already_installed" | "replaced" | "not_offered" | "postponed";
+/** postponed: waits for a restart (the Microsoft Update part of a job with both lists; a SQL Server update while Windows
+ *  waits for a restart); not_started: Windows never started it - an update before it in the same installation failed */
+export type PatchOutcomeKind = "installed" | "failed" | "already_installed" | "replaced" | "not_offered" | "postponed" | "not_started";
 
 export interface PatchInstallResult {
   installed: string[];
@@ -17,13 +18,25 @@ export interface PatchInstallResult {
   note: string | null;
   /** Per KB: what happened (agents from 0.9.50; derived from installed/failed for older ones) */
   outcomes: Record<string, { outcome: PatchOutcomeKind; replacedBy: string | null; date: string | null }>;
-  /** Per failed KB: Windows' HRESULT and hint */
-  details: Record<string, { hresult: string | null; hint: string | null }>;
+  /** Per failed KB: Windows' HRESULT and hint; `notStarted`: the installer's result code 0 (never started) */
+  details: Record<string, { hresult: string | null; hint: string | null; notStarted?: boolean }>;
   /** Titles of requested updates without a KB ("UPDATE-..." keys; agents from 0.9.51) */
   titles: Record<string, string>;
 }
 
-const KINDS: PatchOutcomeKind[] = ["installed", "failed", "already_installed", "replaced", "not_offered", "postponed"];
+const KINDS: PatchOutcomeKind[] = ["installed", "failed", "already_installed", "replaced", "not_offered", "postponed", "not_started"];
+
+/** What Windows' code means, for agents that send no hint (the agent's own hint wins) */
+const KNOWN_CODES: Record<string, string> = {
+  "0x8024000B": "nodes.updates.result.code.cancelled",
+  "0x80242008": "nodes.updates.result.code.cancelledBefore",
+  "0x800F0823": "nodes.updates.result.code.servicingStack",
+};
+
+/** "0x00000000" says nothing: no code */
+function code(value: string | null | undefined): string | null {
+  return value && !/^0x0+$/i.test(value) ? value : null;
+}
 
 function strings(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string" && v.length > 0) : [];
@@ -65,8 +78,13 @@ export function parsePatchResult(output?: string | null): PatchInstallResult | n
     if (r.details && typeof r.details === "object" && !Array.isArray(r.details)) {
       for (const [kb, d] of Object.entries(r.details as Record<string, unknown>)) {
         const entry = d as Record<string, unknown> | null;
-        if (entry) details[kb] = { hresult: text(entry.hresult), hint: text(entry.hint) };
+        if (entry) details[kb] = { hresult: text(entry.hresult), hint: text(entry.hint),
+          notStarted: entry.source === "installer" && entry.result_code === 0 };
       }
+    }
+    // agents before not_started send a never-started update as failed with the installer's result code 0
+    for (const [kb, o] of Object.entries(outcomes)) {
+      if (o.outcome === "failed" && details[kb]?.notStarted) outcomes[kb] = { ...o, outcome: "not_started" };
     }
     const titles: PatchInstallResult["titles"] = {};
     if (r.titles && typeof r.titles === "object" && !Array.isArray(r.titles)) {
@@ -105,13 +123,22 @@ export function patchResultSentence(result: PatchInstallResult, t: T, rebootText
   if (gone.length) parts.push(t("nodes.updates.result.notOffered", { list: gone.join(", ") }));
   const postponed = by("postponed").map(([kb]) => kb);
   if (postponed.length) parts.push(t("nodes.updates.result.postponed", { list: postponed.join(", ") }));
-  for (const [key] of Object.entries(result.outcomes).filter(([, o]) => o.outcome === "failed")) {
+  const failedKeys = Object.entries(result.outcomes).filter(([, o]) => o.outcome === "failed").map(([key]) => key);
+  for (const key of failedKeys) {
     const d = result.details[key];
     const kb = name(key);
-    parts.push(d?.hint
-      ? t("nodes.updates.result.failedHint", { kb, code: d.hresult ?? "?", hint: d.hint })
-      : d?.hresult ? t("nodes.updates.result.failedCode", { kb, code: d.hresult }) : t("nodes.updates.result.failed", { kb }));
+    const hresult = code(d?.hresult);
+    const known = hresult ? KNOWN_CODES["0x" + hresult.slice(2).toUpperCase()] : undefined;
+    const hint = d?.hint ?? (known ? t(known) : null);
+    parts.push(hint
+      ? (hresult ? t("nodes.updates.result.failedHint", { kb, code: hresult, hint }) : t("nodes.updates.result.failedReason", { kb, hint }))
+      : hresult ? t("nodes.updates.result.failedCode", { kb, code: hresult }) : t("nodes.updates.result.failed", { kb }));
   }
+  // never started: Windows stopped the installation at a failed update before them
+  const notStarted = by("not_started").map(([kb]) => kb);
+  if (notStarted.length) parts.push(failedKeys.length === 1
+    ? t("nodes.updates.result.notStartedAfter", { list: notStarted.join(", "), kb: name(failedKeys[0]) })
+    : t("nodes.updates.result.notStarted", { list: notStarted.join(", ") }));
   if (!parts.length) parts.push(result.error ?? t("nodes.updates.result.nothing"));
   const reboot = result.rebootRequired ? (rebootText ?? t("nodes.updates.result.rebootRequired")) : t("nodes.updates.result.noReboot");
   return `${parts.join("; ")} - ${reboot}`;

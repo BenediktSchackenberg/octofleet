@@ -335,7 +335,15 @@
         "rebootRequired": "reboot required",
         "noReboot": "no reboot needed",
         "nothingNeeded": "No installation needed",
-        "postponed": "{list} postponed until after the restart"
+        "postponed": "{list} postponed until after the restart",
+        "notStarted": "{list} not started (Windows stopped the installation before them; install again)",
+        "notStartedAfter": "{list} not started (Windows stopped the installation after {kb} failed; install again)",
+        "failedReason": "{kb} failed: {hint}",
+        "code": {
+          "cancelled": "the installation was cancelled (an installer refused to run, e.g. SQL Server setup while a restart is pending)",
+          "cancelledBefore": "Windows cancelled it because an update before it in the same installation failed",
+          "servicingStack": "Windows installed a newer servicing stack first; restart the node and install this update again"
+        }
       },
       "searchFirstNote": "The update list is more than 6 hours old: the agent searches for updates first, then installs the ones Windows still offers. Updates installed or replaced meanwhile are reported, not failed.",
       "definitionsLeftOut": "{count} Defender signature updates are not included: Defender installs them itself several times a day. Select them to install them anyway.",
@@ -4532,7 +4540,8 @@
       "already_installed": "Already installed",
       "replaced": "Replaced by a newer update",
       "not_offered": "No longer offered by Windows Update",
-      "postponed": "Postponed until after the restart"
+      "postponed": "Postponed until after the restart",
+      "not_started": "Not started"
     }
   },
   "updateClient": {

@@ -17,7 +17,11 @@ logger = logging.getLogger(__name__)
 
 # postponed: a job that installs from WSUS and Microsoft Update did not start its Microsoft Update pass because
 # Windows needed a restart first (the agent's `hint` says so)
-OUTCOMES = ("installed", "failed", "already_installed", "replaced", "not_offered", "postponed")
+# not_started: Windows never started it - an update before it in the same installation failed and Windows cancelled
+# the rest (the installer's result code 0; agents before 0.10.0.N send it as failed with that code)
+OUTCOMES = ("installed", "failed", "already_installed", "replaced", "not_offered", "postponed", "not_started")
+# outcomes whose agent hint (the reason) is kept
+_HINTED = ("postponed", "not_started")
 # Outcomes kept per node (newest first); older ones are deleted when new ones arrive
 KEEP_PER_NODE = 500
 # KBs taken from one result at most (a job installs a few dozen at most)
@@ -88,14 +92,20 @@ def outcomes(result: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
         hint = d.get("hint") if isinstance(d.get("hint"), str) else None
         return (hresult[:16] if hresult else None), (hint[:500] if hint else None)
 
+    def never_started(kb) -> bool:
+        """The installer did not start it (result code 0), as agents before not_started report it"""
+        d = details.get(kb) if isinstance(details.get(kb), dict) else {}
+        return d.get("source") == "installer" and d.get("result_code") == 0
+
     for key in ("installed", "failed"):
         values = result.get(key)
         for kb in values if isinstance(values, list) else []:
             kb = _kb(kb)
             if kb:
                 hresult, hint = detail(kb)
-                found[kb] = {"outcome": key, "replaced_by": None, "installed_at": None,
-                             "hresult": hresult if key == "failed" else None, "hint": hint if key == "failed" else None}
+                outcome = "not_started" if key == "failed" and never_started(kb) else key
+                found[kb] = {"outcome": outcome, "replaced_by": None, "installed_at": None,
+                             "hresult": hresult if outcome == "failed" else None, "hint": hint if key == "failed" else None}
     sent = result.get("outcomes")
     if isinstance(sent, dict):
         for kb, value in sent.items():
@@ -103,9 +113,10 @@ def outcomes(result: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
             if not kb or not isinstance(value, dict) or value.get("outcome") not in OUTCOMES:
                 continue
             previous = found.get(kb, {})
-            hint = value.get("hint") if value["outcome"] == "postponed" and isinstance(value.get("hint"), str) else None
+            outcome = "not_started" if value["outcome"] == "failed" and never_started(kb) else value["outcome"]
+            hint = value.get("hint") if outcome in _HINTED and isinstance(value.get("hint"), str) else None
             found[kb] = {
-                "outcome": value["outcome"],
+                "outcome": outcome,
                 "replaced_by": _kb(value.get("replaced_by")),
                 "installed_at": _date(value.get("date")),
                 "hresult": previous.get("hresult"),

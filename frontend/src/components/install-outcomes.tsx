@@ -12,7 +12,7 @@ import { UPDATE_COLS, isKblessKey } from "@/lib/update-tables";
 export interface InstallOutcome {
   kb_id: string;
   /** postponed: the Microsoft Update part of a job with both lists waited for a restart */
-  outcome: "installed" | "failed" | "already_installed" | "replaced" | "not_offered" | "postponed";
+  outcome: "installed" | "failed" | "already_installed" | "replaced" | "not_offered" | "postponed" | "not_started";
   replaced_by: string | null;
   installed_at: string | null;
   hresult: string | null;
@@ -76,8 +76,11 @@ export function InstallOutcomes({ nodeId, refreshKey = 0 }: { nodeId: string; re
                 <span className={o.outcome === "failed" ? "text-red-500" : o.outcome === "installed" ? "" : "text-muted-foreground"}>
                   {word(o)}
                 </span>
-                {o.outcome === "failed" && o.hresult && <span className="ml-2 font-mono text-xs text-muted-foreground">{o.hresult}</span>}
-                {o.outcome === "failed" && o.hint && <span className="ml-2 text-xs text-muted-foreground">{o.hint}</span>}
+                {/* "0x00000000" says nothing */}
+                {o.outcome === "failed" && o.hresult && !/^0x0+$/i.test(o.hresult) && <span className="ml-2 font-mono text-xs text-muted-foreground">{o.hresult}</span>}
+                {(o.outcome === "failed" || o.outcome === "not_started" || o.outcome === "postponed") && o.hint && (
+                  <span className="ml-2 text-xs text-muted-foreground" data-testid="outcome-hint">{o.hint}</span>
+                )}
                 {o.source === "microsoft_update" && (
                   <span className="ml-2 text-xs text-muted-foreground" data-testid="outcome-from-mu">{t("nodes.updates.muInstall.historyNote")}</span>
                 )}
