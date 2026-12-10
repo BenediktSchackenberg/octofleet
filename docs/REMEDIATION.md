@@ -101,7 +101,7 @@ Jobs of rules with *Maintenance window only* wait (status *approved*) until a wi
 - **Dry Run** shows what would happen and writes nothing: *Scanned*, *With fix*, *Would create*, *Skipped* (a job exists already).
 - **Run Remediation** creates the jobs.
 
-**Automatically** after a complete vulnerability scan (*Scan* on the Vulnerabilities page): for Critical and High findings, with **auto-remediate** rules only.
+**Automatically** after a complete vulnerability scan (*Scan* on the Vulnerabilities page): for Critical and High findings, with **auto-remediate** rules only. The automatic scan after a node's software changed ([Vulnerability scanning](VULNERABILITY-SCANNING.md)) creates no jobs.
 
 **Through the API**, `POST /api/v1/remediation/scan` (`jobs:create`), with optional filters:
 

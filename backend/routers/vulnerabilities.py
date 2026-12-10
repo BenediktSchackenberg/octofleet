@@ -26,6 +26,7 @@ from vulnerability import (
     clear_osv_cache,
     get_cve_lookup,
     get_cve_suggestions,
+    get_node_not_checked,
     get_node_vulnerabilities,
     get_node_vulnerability_groups,
     get_scan_status,
@@ -272,6 +273,16 @@ async def node_vulnerabilities(node_id: str, limit: Optional[int] = Query(None, 
 async def node_vulnerability_groups(node_id: str, _: str = Depends(verify_api_key)):
     """CVEs of one node grouped by the update that fixes them."""
     result = await get_node_vulnerability_groups(get_pool(), node_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Node not found")
+    return result
+
+
+@router.get("/api/v1/vulnerabilities/node/{node_id}/not-checked", dependencies=[Depends(require_user_permission("vulnerabilities:read"))])
+async def node_not_checked(node_id: str, _: str = Depends(verify_api_key)):
+    """The node's software versions the last scan did not check (no NVD or OSV product, an unreadable version,
+    a failed request, never scanned), each with the reason; `programs` counts all and the unchecked ones."""
+    result = await get_node_not_checked(get_pool(), node_id)
     if result is None:
         raise HTTPException(status_code=404, detail="Node not found")
     return result

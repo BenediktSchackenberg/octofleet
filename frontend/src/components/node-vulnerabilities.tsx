@@ -38,8 +38,17 @@ export interface NodeVulnerability {
 /** CVEs by their worst severity on the node (each CVE once) */
 type SeverityCounts = Record<"CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "UNKNOWN", number>;
 
+/** The node's software versions a scan looks at, and how many the last scan did not check; `windows`:
+ *  they are programs (Windows), else packages. */
+export interface NodePrograms { total: number; not_checked: number; windows: boolean }
+
+/** Since when a node waits for its first scan ("new") or for a scan after its software changed. */
+export interface NotScanned { since: string | null; reason: "new" | "software_changed" }
+
 interface NodeVulnerabilitiesResponse {
   node: { id: string; hostname: string };
+  programs?: NodePrograms;
+  not_scanned_yet?: NotScanned | null;
   vulnerabilities: NodeVulnerability[];
   /** all CVEs of the node (or update); matching: those the severity and search leave */
   count: number;
@@ -105,6 +114,7 @@ interface NodeVulnerabilityGroupsResponse {
   /** Windows: Microsoft's data (MSRC) - the newest stored month and the last check; null for other nodes */
   microsoft_data?: MicrosoftData | null;
   severity_counts?: SeverityCounts;
+  programs?: NodePrograms;
   /** older kernels, installed but not running: not counted, so the API sends them without CVE counts */
   old_kernels?: OldKernel[];
 }
@@ -121,6 +131,8 @@ export interface ScanStatus {
   /** node_scan: a scan of this node only (node page), not of the fleet. */
   running_scan: { id: number; cancel_requested: boolean; started_at: string; checked: number; total: number; node_scan?: boolean } | null;
   last_completed_scan: { completed_at: string; status: string; packages_scanned: number; error_packages: number; node_scan?: boolean } | null;
+  /** node page: no finished scan covers the node's current software yet (the last scan is older than the node or its change) */
+  not_scanned_yet?: NotScanned | null;
 }
 
 /** Data older than this is marked as stale. */
@@ -214,6 +226,16 @@ function ScanStatusLine({ status }: { status: ScanStatus }) {
   }
   const last = status.last_completed_scan;
   const warn = `${line} text-amber-600 dark:text-amber-500`;
+  // a scan from before the node existed (or before its software changed) does not describe it
+  if (status.not_scanned_yet) {
+    const since = status.not_scanned_yet.since ? formatDateTime(status.not_scanned_yet.since) : "-";
+    return (
+      <p role="status" className={warn}>
+        <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+        {s(status.not_scanned_yet.reason === "new" ? "notScannedNew" : "notScannedChanged", { time: since })}
+      </p>
+    );
+  }
   if (!last) return <p role="status" className={warn}><AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />{s("none")}</p>;
   const age = now - new Date(last.completed_at).getTime();
   const stale = age > STALE_DAYS * 24 * 60 * 60 * 1000;
@@ -292,8 +314,17 @@ export function useNodeVulnerabilityCount(nodeId: string) {
 /** The node's CVE count and the worst severity among them (the list is most severe first, so the first
  *  entry of one request says it) - for the tab label and its colour. The count is "-" when the scan
  *  cannot check the node's release (0 would read as clean). */
-export function useNodeVulnerabilitySummary(nodeId: string): { count: number | "-" | null; worst: string | null } {
-  const [summary, setSummary] = useState<{ count: number | "-" | null; worst: string | null }>({ count: null, worst: null });
+export interface NodeVulnerabilitySummary {
+  count: number | "-" | null;
+  worst: string | null;
+  /** software versions the last scan did not check (null: not loaded) */
+  notChecked?: number | null;
+  /** no finished scan covers the node's current software yet */
+  notScanned?: boolean;
+}
+
+export function useNodeVulnerabilitySummary(nodeId: string): NodeVulnerabilitySummary {
+  const [summary, setSummary] = useState<NodeVulnerabilitySummary>({ count: null, worst: null });
   // loaded again when a scan of the node finishes (the tab says so), on focus and every 60 s while visible
   const live = useLiveReload();
   const changed = useVulnerabilitiesChanged(nodeId);
@@ -303,7 +334,8 @@ export function useNodeVulnerabilitySummary(nodeId: string): { count: number | "
       .then((d) => {
         if (!active) return;
         if (d?.scan_support?.supported === false) { setSummary({ count: "-", worst: null }); return; }
-        setSummary({ count: d?.count ?? null, worst: String(d?.vulnerabilities?.[0]?.severity ?? "").toUpperCase() || null });
+        setSummary({ count: d?.count ?? null, worst: String(d?.vulnerabilities?.[0]?.severity ?? "").toUpperCase() || null,
+          notChecked: d?.programs?.not_checked ?? null, notScanned: !!d?.not_scanned_yet });
       })
       .catch(() => { if (active) setSummary({ count: null, worst: null }); });
     return () => { active = false; };
@@ -952,6 +984,71 @@ function useNodeScan(nodeId: string, onProgress: () => void) {
   return { start, scanning: scanId !== null, message };
 }
 
+interface NotCheckedItem { name: string; version: string; publisher: string; reason: string }
+
+/** "10 of 13 programs not checked": the CVE count says nothing about them. Opens the list with the reasons
+ *  (loaded when opened); admins get a link to the mapping page, where a program is mapped to its NVD product. */
+export function NotCheckedLine({ nodeId, programs, version }: { nodeId: string; programs?: NodePrograms; version: number }) {
+  const { t } = useI18n();
+  const { hasPermission } = useAuth();
+  const [open, setOpen] = useState(false);
+  const [items, setItems] = useState<NotCheckedItem[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    setFailed(false);
+    apiClient.get<{ items: NotCheckedItem[] }>(`/vulnerabilities/node/${encodeURIComponent(nodeId)}/not-checked`, { showErrorToast: false })
+      .then((d) => { if (active) setItems(d?.items ?? []); })
+      .catch(() => { if (active) setFailed(true); });
+    return () => { active = false; };
+  }, [open, nodeId, version]);
+  if (!programs || programs.not_checked === 0) return null;
+  const v = (key: string, params?: Record<string, string | number>) => t(`nodes.vulnerabilities.${key}`, params);
+  const Chevron = open ? ChevronDown : ChevronRight;
+  return (
+    <div className="space-y-2">
+      <p role="status" className="flex flex-wrap items-start gap-x-2 text-sm text-amber-600 dark:text-amber-500">
+        <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+        <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open}
+          className="inline-flex items-center gap-1 hover:underline" data-testid="not-checked-toggle">
+          {v(programs.windows ? "notCheckedPrograms" : "notCheckedPackages", { count: programs.not_checked, total: programs.total })}
+          <Chevron className="size-3.5" aria-hidden="true" />
+        </button>
+        {hasPermission("settings:write") && (
+          <Link href="/settings/vulnerability-mappings" className="text-blue-500 hover:underline">{v("notCheckedMapping")}</Link>
+        )}
+      </p>
+      {open && (failed ? (
+        <p className="text-sm text-muted-foreground">{v("error")}</p>
+      ) : !items ? (
+        <p className="text-sm text-muted-foreground animate-pulse">{v("loading")}</p>
+      ) : (
+        <Table data-testid="not-checked-list">
+          <TableHeader>
+            <TableRow>
+              <TableHead>{v(programs.windows ? "notCheckedProgram" : "notCheckedPackage")}</TableHead>
+              <TableHead>{v("notCheckedVersion")}</TableHead>
+              <TableHead>{v("notCheckedPublisher")}</TableHead>
+              <TableHead>{v("notCheckedReason")}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {items.map((item) => (
+              <TableRow key={`${item.name}|${item.version}|${item.publisher}`}>
+                <TableCell className="font-medium">{item.name}</TableCell>
+                <TableCell className="font-mono">{item.version}</TableCell>
+                <TableCell className="text-muted-foreground">{item.publisher || "-"}</TableCell>
+                <TableCell className="text-muted-foreground">{item.reason}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      ))}
+    </div>
+  );
+}
+
 /** Older kernels that are installed but not running: not counted, a cleanup hint. */
 function OldKernels({ kernels }: { kernels: OldKernel[] }) {
   const { t } = useI18n();
@@ -1083,6 +1180,8 @@ export function NodeVulnerabilities({ nodeId }: { nodeId: string }) {
         <div className="mb-4 space-y-1">
           <p className="text-sm text-muted-foreground">{t("nodes.vulnerabilities.description")}</p>
           <ScanStatusBanner status={data?.scan} inline />
+          {/* skipped software next to the count: 0 CVEs is not "secure" when programs were not checked */}
+          {!data?.scan?.not_scanned_yet && !data?.scan?.running_scan && <NotCheckedLine nodeId={nodeId} programs={data?.programs} version={loaded} />}
           {scan.message && (
             <p role="status" className={`text-sm ${scan.message.error ? "text-red-500" : "text-muted-foreground"}`}>{scan.message.text}</p>
           )}
@@ -1108,7 +1207,7 @@ export function NodeVulnerabilities({ nodeId }: { nodeId: string }) {
         ) : !data ? (
           <p className="text-sm text-muted-foreground animate-pulse">{t("nodes.vulnerabilities.loading")}</p>
         ) : data.count === 0 ? (
-          unsupported ? null : <p className="text-sm text-muted-foreground">{t("nodes.vulnerabilities.none")}</p>
+          unsupported || data.scan?.not_scanned_yet ? null : <p className="text-sm text-muted-foreground">{t("nodes.vulnerabilities.none")}</p>
         ) : (
           <>
             {/* Each count once, in its tab; the tab is the filter. Critical red, high amber when there are any. */}

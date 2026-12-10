@@ -595,7 +595,18 @@
         "failed": "Microsoft data could not be checked: {error}",
         "failedHint": "The CVEs shown use the {month} data stored before.",
         "hint": "Windows' own CVEs come from Microsoft's Security Update Guide. The server checks it every few hours (every hour after Patch Tuesday until the month is loaded) and before each scan of a Windows node."
-      }
+      },
+      "tabNotScanned": "Vulnerabilities (not scanned)",
+      "tabCountNotScanned": "Vulnerabilities ({count} · not scanned)",
+      "tabNotChecked": "Vulnerabilities ({count} · {notChecked} not checked)",
+      "notCheckedPrograms": "{count} of {total} programs not checked",
+      "notCheckedPackages": "{count} of {total} packages not checked",
+      "notCheckedMapping": "Map programs to NVD products",
+      "notCheckedProgram": "Program",
+      "notCheckedPackage": "Package",
+      "notCheckedVersion": "Version",
+      "notCheckedPublisher": "Publisher",
+      "notCheckedReason": "Why not checked"
     },
     "removal": {
       "button": "Remove node…",
@@ -1099,7 +1110,8 @@
     "updateOfferedHelp": "Nodes whose package manager offers a newer version of a vulnerable update, and how many such updates there are.",
     "colBySeverityHelp": "Severity as the distribution rates the CVE (Ubuntu, Debian and Alpine priority), else from the CVSS score. A distribution can rate a CVE Medium that has a CVSS score of 9.1.",
     "maxCvssHelp": "The highest CVSS base score of the update's CVEs (NVD ranges: 9.0 critical, 7.0 high, 4.0 medium).",
-    "offeredHint": "Vulnerable updates for which nodes are offered an update now by their package manager. Open one to see which CVEs the offered version fixes."
+    "offeredHint": "Vulnerable updates for which nodes are offered an update now by their package manager. Open one to see which CVEs the offered version fixes.",
+    "notCheckedCount": "{count} not checked"
   },
   "vulnerabilityScan": {
     "running": "Scan running since {time} ({minutes} min) – {checked} of {total} software versions checked. Numbers can be incomplete until it finishes.",
@@ -1110,7 +1122,9 @@
     "stale": "The data is older than {days} days – start a new scan.",
     "none": "No scan has completed yet – the numbers are not based on a scan.",
     "nodeRunning": "Scan of this node running since {time} ({minutes} min) - {checked} of {total} software versions checked.",
-    "nodeDataFrom": "Data from the scan of this node at {time} ({age})."
+    "nodeDataFrom": "Data from the scan of this node at {time} ({age}).",
+    "notScannedNew": "Not scanned yet - the node was added at {time} and no scan has checked its software since.",
+    "notScannedChanged": "Not scanned yet since its software changed at {time}."
   },
   "dateTime": {
     "menuTitle": "Language, time and date",

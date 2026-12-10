@@ -558,7 +558,14 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
     const tab = searchParams.get("tab");
     if (tab) setActiveTab(tab);
   }, [searchParams]);
-  const { count: vulnerabilityCount, worst: worstVulnerability } = useNodeVulnerabilitySummary(nodeId);
+  const { count: vulnerabilityCount, worst: worstVulnerability, notChecked, notScanned } = useNodeVulnerabilitySummary(nodeId);
+  // the CVE count never alone when it says nothing: not scanned yet, or software the scan skipped
+  const vulnerabilityTabLabel = typeof vulnerabilityCount === "number" && notScanned
+    ? (vulnerabilityCount > 0 ? t("nodes.vulnerabilities.tabCountNotScanned", { count: vulnerabilityCount })
+      : t("nodes.vulnerabilities.tabNotScanned"))
+    : typeof vulnerabilityCount === "number" && notChecked
+      ? t("nodes.vulnerabilities.tabNotChecked", { count: vulnerabilityCount, notChecked })
+      : t("nodes.vulnerabilities.tab", { count: vulnerabilityCount ?? "…" });
   // the Jobs count follows the page's searches, installations and inventories (their jobs start and end)
   const { total: jobsTotal, failed: failedJobs } = useNodeJobCounts(nodeId, `${openJobsKey}|${updateSearchKey}|${collecting}`);
   const lastSeen = useLiveLastSeen(nodeId, node?.last_seen);
@@ -756,7 +763,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                 ? "text-red-500 data-[state=active]:text-red-500 dark:text-red-500 dark:data-[state=active]:text-red-500"
                 : worstVulnerability === "HIGH"
                   ? "text-amber-500 data-[state=active]:text-amber-500 dark:text-amber-500 dark:data-[state=active]:text-amber-500"
-                  : undefined}><Bug aria-hidden="true" />{t("nodes.vulnerabilities.tab", { count: vulnerabilityCount ?? "…" })}</TabsTrigger>
+                  : undefined}><Bug aria-hidden="true" />{vulnerabilityTabLabel}</TabsTrigger>
             <TabsTrigger value="security"><Shield aria-hidden="true" />{t("nodes.security")}</TabsTrigger>
             <TabsTrigger value="sensors"><HeartPulse aria-hidden="true" />{t("nodeDetail.tabs.sensors")}</TabsTrigger>
           </TabsList>

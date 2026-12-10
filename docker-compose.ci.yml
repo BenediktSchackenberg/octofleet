@@ -36,6 +36,11 @@ services:
       JOB_RUN_MARGIN_SECONDS: "2"
       # no downloads from Microsoft's Security Update Guide (tests import their own document)
       MSRC_SYNC: "off"
+      # NVD's API answered by tests/api/fixtures/nvd (no requests to NVD from CI)
+      NVD_API_URL: http://nvd-fixture:8000/rest/json
+      # automatic scans after inventories: due after a day, so none runs during the tests (tests that need one
+      # lower the setting vulnerability_autoscan_delay for their node)
+      VULNERABILITY_AUTOSCAN_DELAY: "86400"
       # no downloads from GitHub's agent releases (the tests check the mirror with their own files)
       AGENT_RELEASE_MIRROR: "off"
       CORS_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
@@ -49,12 +54,20 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      nvd-fixture:
+        condition: service_started
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
       interval: 5s
       timeout: 3s
       retries: 20
       start_period: 15s
+
+  nvd-fixture:
+    image: python:3.12-slim
+    command: ["python", "/nvd/server.py"]
+    volumes:
+      - ./tests/api/fixtures/nvd:/nvd:ro
 
   frontend:
     build:

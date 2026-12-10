@@ -88,6 +88,7 @@ import remediation
 import retention
 import update_settings
 import vulnerability
+import vulnerability_autoscan
 import vulnerability_cache
 from agent_monitor import monitor as agent_monitor
 from alert_notify import send_discord_webhook
@@ -240,6 +241,8 @@ async def lifespan(app: FastAPI):
     vulnerability_cache_task = asyncio.create_task(vulnerability_cache.worker(db_pool))
     # Windows fixes from Microsoft's Security Update Guide (#192): first sync a minute after startup
     msrc_task = asyncio.create_task(msrc.worker(db_pool))
+    # A node's scan after its software changed (its first inventory included), debounced, one at a time
+    vulnerability_autoscan_task = asyncio.create_task(vulnerability_autoscan.worker(db_pool))
     # GitHub's newest agent release into the mirror folder: first check shortly after startup, then hourly
     agent_mirror_task = asyncio.create_task(agent_mirror.worker(db_pool))
     removal_task = asyncio.create_task(node_removal.removal_loop(db_pool))
@@ -361,6 +364,7 @@ async def lifespan(app: FastAPI):
     job_upkeep_task.cancel()
     vulnerability_cache_task.cancel()
     msrc_task.cancel()
+    vulnerability_autoscan_task.cancel()
     agent_mirror_task.cancel()
     linux_approval_task.cancel()
     if db_pool:

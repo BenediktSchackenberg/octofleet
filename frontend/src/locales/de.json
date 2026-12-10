@@ -595,7 +595,18 @@
         "failed": "Microsoft-Daten konnten nicht geprüft werden: {error}",
         "failedHint": "Die angezeigten CVEs beruhen auf den zuvor gespeicherten Daten von {month}.",
         "hint": "Die CVEs von Windows selbst stammen aus Microsofts Security Update Guide. Der Server prüft ihn alle paar Stunden (nach dem Patchday stündlich, bis der Monat geladen ist) und vor jedem Scan eines Windows-Nodes."
-      }
+      },
+      "tabNotScanned": "Schwachstellen (nicht gescannt)",
+      "tabCountNotScanned": "Schwachstellen ({count} · nicht gescannt)",
+      "tabNotChecked": "Schwachstellen ({count} · {notChecked} nicht geprüft)",
+      "notCheckedPrograms": "{count} von {total} Programmen nicht geprüft",
+      "notCheckedPackages": "{count} von {total} Paketen nicht geprüft",
+      "notCheckedMapping": "Programme NVD-Produkten zuordnen",
+      "notCheckedProgram": "Programm",
+      "notCheckedPackage": "Paket",
+      "notCheckedVersion": "Version",
+      "notCheckedPublisher": "Hersteller",
+      "notCheckedReason": "Warum nicht geprüft"
     },
     "removal": {
       "button": "Node entfernen…",
@@ -1099,7 +1110,8 @@
     "updateOfferedHelp": "Nodes, deren Paketverwaltung eine neuere Version eines verwundbaren Updates anbietet, und wie viele solche Updates es gibt.",
     "colBySeverityHelp": "Schweregrad, wie die Distribution die CVE einstuft (Priorität von Ubuntu, Debian und Alpine), sonst aus dem CVSS-Wert. Eine Distribution kann eine CVE mit CVSS 9,1 als Mittel einstufen.",
     "maxCvssHelp": "Der höchste CVSS-Basiswert der CVEs dieses Updates (NVD-Bereiche: ab 9,0 kritisch, ab 7,0 hoch, ab 4,0 mittel).",
-    "offeredHint": "Verwundbare Updates, für die der Paketmanager der Nodes jetzt ein Update anbietet. Öffne eines, um zu sehen, welche CVEs die angebotene Version behebt."
+    "offeredHint": "Verwundbare Updates, für die der Paketmanager der Nodes jetzt ein Update anbietet. Öffne eines, um zu sehen, welche CVEs die angebotene Version behebt.",
+    "notCheckedCount": "{count} nicht geprüft"
   },
   "vulnerabilityScan": {
     "running": "Scan läuft seit {time} ({minutes} Min.) – {checked} von {total} Software-Versionen geprüft. Die Zahlen können bis zum Ende unvollständig sein.",
@@ -1110,7 +1122,9 @@
     "stale": "Die Daten sind älter als {days} Tage – bitte einen neuen Scan starten.",
     "none": "Noch kein Scan abgeschlossen – die Zahlen beruhen auf keinem Scan.",
     "nodeRunning": "Scan dieses Nodes läuft seit {time} ({minutes} Min.) - {checked} von {total} Softwareversionen geprüft.",
-    "nodeDataFrom": "Daten aus dem Scan dieses Nodes vom {time} ({age})."
+    "nodeDataFrom": "Daten aus dem Scan dieses Nodes vom {time} ({age}).",
+    "notScannedNew": "Noch nicht gescannt - der Node wurde am {time} hinzugefügt, seitdem hat kein Scan seine Software geprüft.",
+    "notScannedChanged": "Noch nicht gescannt, seit sich seine Software am {time} geändert hat."
   },
   "dateTime": {
     "menuTitle": "Sprache, Uhrzeit und Datum",
