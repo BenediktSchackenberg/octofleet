@@ -25,7 +25,7 @@ Lightweight bash-based agent for Linux systems. Collects inventory and pushes to
       - apt's dry run warns that an *Essential* package would be removed, or the dry run fails - apt's *Protected* packages, dnf's `protected_packages` and broken dependencies fail it.
       A name that is not installed is reported (*Not installed*); the output says *Removed*, *Also removed* (dependents) or *Still installed* per name.
   - **Cancelled runs are skipped:** when the server answers the job start with `cancelled` (the run was cancelled after the agent fetched it), the agent does not run the job and sends no result, and logs one line in `Jobs.log`.
-- **Live Data**: Real-time CPU, memory, disk, network metrics
+- **Live Data**: Real-time CPU, memory, disk, network metrics and processes while the live view is open
 - **Auto-Update**: Self-update from the Octofleet server (every 6 hours)
 - **Systemd Integration**: Runs as a systemd service
 
@@ -80,13 +80,23 @@ PUSH_FAIL_LOG_INTERVAL=3600  # a push failing for the same reason is logged agai
 LOG_LEVEL=info  # debug, info, warn, error; debug also logs the server's raw answer to a rejected push
 #LOG_LEVEL_UPDATES=debug  # the level of one component (LOG_LEVEL_<COMPONENT>, see Logs)
 JOB_POLL_INTERVAL=60  # 1 minute
-LIVE_DATA_INTERVAL=5  # 5 seconds (for live view)
+LIVE_DATA_INTERVAL=5  # live data pace for servers that do not set one (see Live data below)
 POLL_IDLE_INTERVAL=5  # terminal and screen requests when idle; every second while a session is open
 SESSION_ACTIVE_GRACE=60  # keep polling every second this long after a session
 LONG_POLL=true  # one request the server holds until there is work; the polls above become a 10-min fallback
 AUTO_UPDATE=true  # update agent.sh from the Octofleet server
 UPDATE_CHECK_INTERVAL=21600  # 6 hours
 ```
+
+## Live data
+
+The server sets the pace of the live data (the answer to each push). While someone has the node's
+live view open: everything every 5 seconds (metrics, network, the top 20 processes, the agent log).
+Otherwise only the performance data (CPU, memory, disk, network, logged-on users) at the node's
+interval from its monitoring profile or the fleet default; the process list and the agent log are
+not collected then. Opening the live view wakes the agent through the long-poll, so the first full
+data arrives within seconds. A server that does not pace (an older version) gets everything every
+`LIVE_DATA_INTERVAL` seconds, as before. Details: [docs/AGENT-SETUP.md](../docs/AGENT-SETUP.md#live-data-linux-agent).
 
 ## Updates
 

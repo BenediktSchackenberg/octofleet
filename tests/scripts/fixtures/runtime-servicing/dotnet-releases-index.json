@@ -1,0 +1,88 @@
+{
+ "releases-index": [
+  {
+   "channel-version": "11.0",
+   "eol-date": "2028-11-14",
+   "support-phase": "active",
+   "release-type": "sts"
+  },
+  {
+   "channel-version": "10.0",
+   "eol-date": "2028-11-14",
+   "support-phase": "active",
+   "release-type": "lts"
+  },
+  {
+   "channel-version": "9.0",
+   "eol-date": "2026-11-10",
+   "support-phase": "eol",
+   "release-type": "sts"
+  },
+  {
+   "channel-version": "8.0",
+   "eol-date": "2026-11-10",
+   "support-phase": "eol",
+   "release-type": "lts"
+  },
+  {
+   "channel-version": "7.0",
+   "eol-date": "2024-05-14",
+   "support-phase": "eol",
+   "release-type": "sts"
+  },
+  {
+   "channel-version": "6.0",
+   "eol-date": "2024-11-12",
+   "support-phase": "eol",
+   "release-type": "lts"
+  },
+  {
+   "channel-version": "5.0",
+   "eol-date": "2022-05-10",
+   "support-phase": "eol",
+   "release-type": "sts"
+  },
+  {
+   "channel-version": "3.1",
+   "eol-date": "2022-12-13",
+   "support-phase": "eol",
+   "release-type": "lts"
+  },
+  {
+   "channel-version": "3.0",
+   "eol-date": "2020-03-03",
+   "support-phase": "eol",
+   "release-type": "sts"
+  },
+  {
+   "channel-version": "2.1",
+   "eol-date": "2021-08-21",
+   "support-phase": "eol",
+   "release-type": "lts"
+  },
+  {
+   "channel-version": "2.2",
+   "eol-date": "2019-12-23",
+   "support-phase": "eol",
+   "release-type": "sts"
+  },
+  {
+   "channel-version": "2.0",
+   "eol-date": "2018-10-01",
+   "support-phase": "eol",
+   "release-type": "sts"
+  },
+  {
+   "channel-version": "1.1",
+   "eol-date": "2019-06-27",
+   "support-phase": "eol",
+   "release-type": "lts"
+  },
+  {
+   "channel-version": "1.0",
+   "eol-date": "2019-06-27",
+   "support-phase": "eol",
+   "release-type": "lts"
+  }
+ ]
+}

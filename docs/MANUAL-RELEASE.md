@@ -12,11 +12,23 @@ screen helper as CI without installing or starting either program.
    dotnet run --project tests/OctofleetAgent.Inventory.Tests -c Release
    ```
 
-3. Build from the clean commit, supplying the thumbprint of your existing
+3. The agent is self-contained and carries the .NET runtime of the SDK that
+   builds it. Check that the newest .NET 10 runtime is installed with its SDK:
+
+   ```powershell
+   $dotnetRelease = Invoke-RestMethod 'https://builds.dotnet.microsoft.com/dotnet/release-metadata/10.0/releases.json'
+   $dotnetRuntime = $dotnetRelease.'latest-runtime'
+   $dotnetSdk = $dotnetRelease.'latest-sdk'
+   if ((dotnet --version).Trim() -ne $dotnetSdk) { throw "Use .NET SDK $dotnetSdk for this build" }
+   if (-not (dotnet --list-runtimes | Select-String -SimpleMatch "Microsoft.NETCore.App $dotnetRuntime ")) { throw "Install the .NET SDK with runtime $dotnetRuntime first" }
+   ```
+
+   Build from the clean commit, supplying the thumbprint of your existing
    code-signing certificate:
 
    ```powershell
-   ./scripts/Build-Release.ps1 -Version 0.7.1 -OutputPath ./release/v0.7.1 -Msi -SigningThumbprint '<certificate thumbprint>'
+   $version = Read-Host 'Release version (without v)'
+   ./scripts/Build-Release.ps1 -Version $version -OutputPath "./release/v$version" -Msi -SigningThumbprint '<certificate thumbprint>'
    ```
 
    The script creates a fresh staging directory, validates its contents, signs
@@ -25,7 +37,7 @@ screen helper as CI without installing or starting either program.
    Signing failure aborts packaging. Omitting `SigningThumbprint` produces an
    unsigned test package. No files are uploaded unless `CreateRelease` is used.
 
-4. Tag the tested commit as `v0.7.1` and push the source and tag.
+4. Tag the tested commit as `v$version` and push the source and tag.
 5. Create the GitHub release manually for that tag. Attach the ZIP, its checksum,
    the signed MSI, its checksum and repository-root `Install-OctofleetAgent.ps1`. Include the source commit and
    test results in the release notes. Verify the attachments before publishing.
@@ -36,13 +48,14 @@ Never upload its unsigned MSI as a production asset; MSI self-update rejects it.
 
 ## Build the server images locally
 
-Use the same clean source commit as the Windows package. For example, for 0.8.1:
+Use the same clean source commit as the Windows package:
 
 ```powershell
-docker build --platform linux/amd64 -t octofleet-backend:0.8.1 ./backend
-docker build --platform linux/amd64 -t octofleet-frontend:0.8.1 ./frontend
-docker build --platform linux/amd64 -t octofleet-pxe:0.8.1 ./provisioning
-docker save --output ./release/v0.8.1/images.tar octofleet-backend:0.8.1 octofleet-frontend:0.8.1 octofleet-pxe:0.8.1
+$version = Read-Host 'Release version (without v)'
+docker build --platform linux/amd64 -t "octofleet-backend:$version" ./backend
+docker build --platform linux/amd64 -t "octofleet-frontend:$version" ./frontend
+docker build --platform linux/amd64 -t "octofleet-pxe:$version" ./provisioning
+docker save --output "./release/v$version/images.tar" "octofleet-backend:$version" "octofleet-frontend:$version" "octofleet-pxe:$version"
 ```
 
 Check the exit code after each command before continuing. Validate the production

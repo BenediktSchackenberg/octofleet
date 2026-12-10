@@ -5,7 +5,7 @@
 #
 # Usage: bash scripts/publish-local-agent-release.sh VERSION      (e.g. 0.7.2)
 #
-# Runs scripts/Build-Release.ps1 in the .NET 8 SDK container, so only Docker is
+# Runs scripts/Build-Release.ps1 in the .NET 10 SDK container, so only Docker is
 # needed. The resulting binaries are not code-signed.
 
 set -euo pipefail
@@ -18,7 +18,7 @@ fi
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TARGET="${AGENT_RELEASES_DIR:-$ROOT/agent-releases}"
-SDK_IMAGE="${DOTNET_SDK_IMAGE:-mcr.microsoft.com/dotnet/sdk:8.0}"
+SDK_IMAGE="${DOTNET_SDK_IMAGE:-mcr.microsoft.com/dotnet/sdk:10.0}"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 

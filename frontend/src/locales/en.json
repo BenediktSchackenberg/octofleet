@@ -708,7 +708,10 @@
       "nodesCount": "{count} nodes",
       "resultIncluded": "{count} already in it through a sub-group",
       "resultMoved": "{count} moved from a parent group"
-    }
+    },
+    "agentOutdated": "Agent outdated ({count})",
+    "agentOutdatedHint": "Nodes whose agent is older than the version this server serves",
+    "agentUpdateAvailable": "Update available: {version}"
   },
   "onboarding": {
     "title": "Add New Device",
@@ -1693,7 +1696,8 @@
     },
     "facts": {
       "agent": "agent {version}",
-      "lastSeen": "last report {time}"
+      "lastSeen": "last report {time}",
+      "agentOutdated": "agent {version} - update available ({latest})"
     },
     "badges": {
       "rebootPending": "Reboot pending",
@@ -3205,7 +3209,8 @@
       "idle": "Idle",
       "stale": "Stale",
       "offline": "Offline",
-      "errors": "With errors"
+      "errors": "With errors",
+      "outdated": "Outdated"
     },
     "sort": {
       "hostname": "Name",
@@ -3265,7 +3270,11 @@
     "secondsAgo": "{count} s ago",
     "minutesAgo": "{count} min ago",
     "hoursAgo": "{count} h ago",
-    "daysAgo": "{count} days ago"
+    "daysAgo": "{count} days ago",
+    "outdatedSummary": "{count} of {total} agents outdated",
+    "outdated": "Outdated",
+    "outdatedTitle": "Update available: {version}",
+    "outdatedNoMsi": "Installed with the MSI; this server has no newer MSI ({version} exists)"
   },
   "loggingPage": {
     "title": "Logging",
@@ -6713,5 +6722,61 @@
         "description": "See the audit log"
       }
     }
+  },
+  "agentUpdate": {
+    "why": {
+      "noNewerMsi": "Installed with the MSI: it updates only from this server's MSI, and this server has no newer MSI.",
+      "off": "Self-update is off on this node.",
+      "offBecause": "Self-update is off: {reason}",
+      "failed": "The last update to {version} failed on {date}:",
+      "waiting": "Waiting for the agent's next update check (every {hours} hours).",
+      "waitingUntil": "Waiting for the agent's next update check (every {hours} hours) - by {time}.",
+      "overdue": "The agent checks every {hours} hours and should have updated by {time} - see the agent's log."
+    }
+  },
+  "agentReleases": {
+    "title": "Agent releases on this server",
+    "zip": "Windows ZIP",
+    "msi": "Windows MSI",
+    "linux": "Linux agent",
+    "mirror": "GitHub mirror",
+    "github": "Newest on GitHub",
+    "none": "none",
+    "source": {
+      "admin": "agent-releases folder",
+      "mirror": "mirror"
+    },
+    "mirrorOff": "Off - this server does not download agent releases",
+    "checking": "Checking GitHub...",
+    "failed": "Check failed {time}",
+    "checked": "Checked {time}",
+    "crlNotChecked": "certificate revocation list not checked",
+    "notCheckedYet": "Not checked yet",
+    "githubNewer": "Newest release on GitHub: v{version} - this server serves {served}",
+    "checkNow": "Check now",
+    "notStarted": {
+      "running": "A check is running.",
+      "rate_limited": "GitHub's rate limit: try again later.",
+      "off": "Turned off by the server configuration (AGENT_RELEASE_MIRROR=off).",
+      "disabled": "The mirror is off - turn it on to check GitHub."
+    },
+    "mirrorSetting": "Release mirror",
+    "switchLabel": "Download new agent releases from GitHub",
+    "on": "On",
+    "off": "Off",
+    "interval": "Check",
+    "every": {
+      "1": "every hour",
+      "6": "every 6 hours",
+      "24": "daily",
+      "168": "weekly"
+    },
+    "envOff": "Turned off by the server configuration (AGENT_RELEASE_MIRROR=off)",
+    "offServing": "Off - serving the packages already downloaded ({versions})",
+    "unreachable": "GitHub not reachable since {since} ({count} failed checks), next try {next}",
+    "unreachableOne": "GitHub not reachable since {since} (1 failed check), next try {next}",
+    "nextCheck": "next check {time}",
+    "saved": "Release mirror setting saved",
+    "saveFailed": "The release mirror setting was not saved"
   }
 }

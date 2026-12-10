@@ -8,6 +8,8 @@ import asyncpg
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
+import agent_mirror
+import agent_outdated
 import node_removal
 import pending_registration
 from auth import require_permission, require_user_permission
@@ -83,9 +85,12 @@ NODE_LIST_SQL = """
            h.cpu->>'name' as cpu_name,
            (h.ram->>'totalGb')::numeric as total_memory_gb,
            COALESCE(a.critical, 0) AS critical_count, COALESCE(a.warning, 0) AS warning_count,
-           COALESCE(tg.tags, '[]'::json) AS tags
+           COALESCE(tg.tags, '[]'::json) AS tags,
+           sc.agent_installation->>'method' AS install_method
     FROM nodes n
     LEFT JOIN hardware_current h ON n.id = h.node_id
+    -- how the agent was installed: MSI agents update from the server's MSI, others from its ZIP
+    LEFT JOIN system_current sc ON sc.node_id = n.id
     LEFT JOIN (
         SELECT node_id,
                COUNT(*) FILTER (WHERE severity = 'critical') AS critical,
@@ -121,10 +126,16 @@ async def list_nodes(
         else:
             rows = await conn.fetch(NODE_LIST_SQL.format(where=""))
 
+        # what this server serves, once for all nodes (agent_outdated.py)
+        latest = agent_outdated.Latest.load(await agent_mirror.github_version(db))
         nodes_list = []
         for r in rows:
             node = dict(r)
             node["tags"] = json.loads(node["tags"]) if isinstance(node["tags"], str) else node["tags"]
+            update = agent_outdated.agent_update(latest, node.get("os_name"), node.get("agent_version"),
+                                                 node.pop("install_method", None))
+            node["agent_outdated"] = bool(update and update["outdated"])
+            node["agent_latest"] = update["latest"] if update and update["outdated"] else None
             critical = node.pop("critical_count") or 0
             warning = node.pop("warning_count") or 0
             if critical > 0:
@@ -453,6 +464,13 @@ async def get_node_detail(node_id: str, db: asyncpg.Pool = Depends(get_db)):
         result.update(node_removal.removal_info(node))
         # The remote tools its agent can serve (the node page offers Remote -> Screen only when true)
         result['remote'] = {"screen": screen_supported(node['os_name'], node['agent_version'])}
+        # whether the agent is behind what this server serves, and its self-update report (the header's hint)
+        installation = await conn.fetchval("SELECT agent_installation FROM system_current WHERE node_id = $1", uid)
+        if isinstance(installation, str):
+            installation = json.loads(installation)
+        latest = agent_outdated.Latest.load(await agent_mirror.github_version(db))
+        result['agent_update'] = agent_outdated.agent_update(
+            latest, node['os_name'], node['agent_version'], (installation or {}).get("method"))
         
         # Get hardware summary
         hw = await conn.fetchrow("""

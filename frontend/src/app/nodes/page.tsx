@@ -7,7 +7,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { LoadingSpinner } from "@/components/ui-components";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { AlertCircle, AlertTriangle, Check, X, Clock, Monitor, LayoutGrid, List, Plus, Server, FolderTree, Tag as TagIcon } from "lucide-react";
+import { AlertCircle, AlertTriangle, ArrowUpCircle, Check, X, Clock, Monitor, LayoutGrid, List, Plus, Server, FolderTree, Tag as TagIcon } from "lucide-react";
 import { INLINE_ICON, ColorDot } from "@/components/ui/inline-icon";
 import { OsIcon } from "@/components/ui/os-icon";
 import { OnboardingDialog } from "@/components/onboarding-dialog";
@@ -42,6 +42,9 @@ interface Node {
   alert_count?: number;
   removal_state?: 'uninstall_pending' | 'uninstall_failed' | 'uninstalled' | null;
   tags?: TagInfo[];
+  /** behind what this server serves (absent from older servers) */
+  agent_outdated?: boolean;
+  agent_latest?: string | null;
 }
 
 interface PendingNode {
@@ -306,6 +309,13 @@ export default function NodesPage() {
     window.history.pushState(null, "", url.toString());
   };
   const clearStatus = () => window.history.pushState(null, "", statusToUrl(window.location.href, null));
+  // ?agent=outdated - nodes whose agent is behind what this server serves (from Admin -> Agents as well)
+  const outdatedFilter = searchParams.get("agent") === "outdated";
+  const setOutdatedFilter = (on: boolean) => {
+    const url = new URL(window.location.href);
+    if (on) url.searchParams.set("agent", "outdated"); else url.searchParams.delete("agent");
+    window.history.pushState(null, "", url.toString());
+  };
   const inScope = useMemo(() => scopeNodeIds(tree, scope), [tree, scope]);
   const scopedNodes = inScope ? nodes.filter((n) => inScope.has(String(n.id))) : nodes;
   const scopeLabel = labelOfScope(tree, scope, { unassigned: t("fleetTree.unassigned"), unknownGroup: t("fleetTree.unknownGroup") });
@@ -325,8 +335,9 @@ export default function NodesPage() {
         (node.health_status && node.health_status !== 'healthy');
       
       const matchesStatus = !statusFilter || node.status === statusFilter;
+      const matchesAgent = !outdatedFilter || !!node.agent_outdated;
 
-      return matchesSearch && matchesIssueFilter && matchesStatus && matchesTag;
+      return matchesSearch && matchesIssueFilter && matchesStatus && matchesTag && matchesAgent;
     }
   ), order.sort, order.dir);
   // the selection among the nodes shown (a filter change narrows it, it never acts on hidden nodes)
@@ -341,6 +352,7 @@ export default function NodesPage() {
 
   const onlineCount = scopedNodes.filter((n) => n.status === "online").length;
   const issueCount = scopedNodes.filter((n) => n.health_status && n.health_status !== 'healthy').length;
+  const outdatedCount = scopedNodes.filter((n) => n.agent_outdated).length;
 
   return (
     <StandardPage
@@ -433,6 +445,21 @@ export default function NodesPage() {
               <AlertCircle className={INLINE_ICON} aria-hidden="true" />{t("nodes.onlyProblems", { count: issueCount })}
             </button>
           )}
+          {(outdatedCount > 0 || outdatedFilter) && (
+            <button
+              onClick={() => setOutdatedFilter(!outdatedFilter)}
+              aria-pressed={outdatedFilter}
+              data-testid="nodes-agent-outdated-filter"
+              title={t("nodes.agentOutdatedHint")}
+              className={`px-4 py-2 rounded-lg border transition-colors ${
+                outdatedFilter
+                  ? 'bg-amber-500/20 border-amber-500 text-amber-400'
+                  : 'bg-zinc-900 border-zinc-700 text-zinc-400 hover:border-amber-500'
+              }`}
+            >
+              <ArrowUpCircle className={INLINE_ICON} aria-hidden="true" />{t("nodes.agentOutdated", { count: outdatedCount })}
+            </button>
+          )}
         </div>
       }
     >
@@ -466,7 +493,10 @@ export default function NodesPage() {
                     <div>{node.os_name}</div>
                     <TagChips tags={node.tags} />
                     <div className="flex justify-between">
-                      <span>{t("nodes.agentVersionShort", { version: node.agent_version || "-" })}</span>
+                      <span className={node.agent_outdated && node.agent_latest ? "text-amber-500" : undefined}
+                        title={node.agent_outdated && node.agent_latest ? t("nodes.agentUpdateAvailable", { version: node.agent_latest }) : undefined}>
+                        {t("nodes.agentVersionShort", { version: node.agent_version || "-" })}
+                      </span>
                       <span>{formatLastSeen(node.last_seen, t)}</span>
                     </div>
                   </div>
@@ -529,7 +559,9 @@ export default function NodesPage() {
                     {node.os_name}
                   </TableCell>
                   <TableCell className="hidden lg:table-cell text-muted-foreground">
-                    {node.agent_version || "-"}
+                    {node.agent_outdated && node.agent_latest
+                      ? <span className="text-amber-500" title={t("nodes.agentUpdateAvailable", { version: node.agent_latest })}>{node.agent_version || "-"}</span>
+                      : node.agent_version || "-"}
                   </TableCell>
                   <TableCell className="text-muted-foreground">
                     {formatLastSeen(node.last_seen, t)}

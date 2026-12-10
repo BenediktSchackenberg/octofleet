@@ -708,7 +708,10 @@
       "nodesCount": "{count} Nodes",
       "resultIncluded": "{count} schon über eine Untergruppe enthalten",
       "resultMoved": "{count} aus einer übergeordneten Gruppe verschoben"
-    }
+    },
+    "agentOutdated": "Agent veraltet ({count})",
+    "agentOutdatedHint": "Nodes, deren Agent älter ist als die Version, die dieser Server anbietet",
+    "agentUpdateAvailable": "Update verfügbar: {version}"
   },
   "onboarding": {
     "title": "Neues Gerät hinzufügen",
@@ -1693,7 +1696,8 @@
     },
     "facts": {
       "agent": "Agent {version}",
-      "lastSeen": "letzte Meldung {time}"
+      "lastSeen": "letzte Meldung {time}",
+      "agentOutdated": "Agent {version} - Update verfügbar ({latest})"
     },
     "badges": {
       "rebootPending": "Neustart ausstehend",
@@ -3205,7 +3209,8 @@
       "idle": "Untätig",
       "stale": "Veraltet",
       "offline": "Offline",
-      "errors": "Mit Fehlern"
+      "errors": "Mit Fehlern",
+      "outdated": "Veraltet"
     },
     "sort": {
       "hostname": "Name",
@@ -3265,7 +3270,11 @@
     "secondsAgo": "vor {count} s",
     "minutesAgo": "vor {count} min",
     "hoursAgo": "vor {count} h",
-    "daysAgo": "vor {count} Tagen"
+    "daysAgo": "vor {count} Tagen",
+    "outdatedSummary": "{count} von {total} Agents veraltet",
+    "outdated": "Veraltet",
+    "outdatedTitle": "Update verfügbar: {version}",
+    "outdatedNoMsi": "Mit dem MSI installiert; dieser Server hat kein neueres MSI ({version} gibt es)"
   },
   "loggingPage": {
     "title": "Protokollierung",
@@ -6713,5 +6722,61 @@
         "description": "Das Audit-Log sehen"
       }
     }
+  },
+  "agentUpdate": {
+    "why": {
+      "noNewerMsi": "Mit dem MSI installiert: Er aktualisiert sich nur mit dem MSI dieses Servers, und dieser Server hat kein neueres MSI.",
+      "off": "Die Selbstaktualisierung ist auf diesem Node aus.",
+      "offBecause": "Die Selbstaktualisierung ist aus: {reason}",
+      "failed": "Das letzte Update auf {version} ist am {date} fehlgeschlagen:",
+      "waiting": "Wartet auf die nächste Update-Prüfung des Agents (alle {hours} Stunden).",
+      "waitingUntil": "Wartet auf die nächste Update-Prüfung des Agents (alle {hours} Stunden) - bis {time}.",
+      "overdue": "Der Agent prüft alle {hours} Stunden und hätte sich bis {time} aktualisieren sollen - siehe das Log des Agents."
+    }
+  },
+  "agentReleases": {
+    "title": "Agent-Versionen auf diesem Server",
+    "zip": "Windows-ZIP",
+    "msi": "Windows-MSI",
+    "linux": "Linux-Agent",
+    "mirror": "GitHub-Spiegel",
+    "github": "Neueste auf GitHub",
+    "none": "keine",
+    "source": {
+      "admin": "Ordner agent-releases",
+      "mirror": "Spiegel"
+    },
+    "mirrorOff": "Aus - dieser Server lädt keine Agent-Versionen herunter",
+    "checking": "Prüft GitHub...",
+    "failed": "Prüfung fehlgeschlagen {time}",
+    "checked": "Geprüft {time}",
+    "crlNotChecked": "Sperrliste nicht geprüft",
+    "notCheckedYet": "Noch nicht geprüft",
+    "githubNewer": "Neueste Version auf GitHub: v{version} - dieser Server bietet {served} an",
+    "checkNow": "Jetzt prüfen",
+    "notStarted": {
+      "running": "Eine Prüfung läuft.",
+      "rate_limited": "GitHubs Abfragelimit: später erneut versuchen.",
+      "off": "Von der Serverkonfiguration ausgeschaltet (AGENT_RELEASE_MIRROR=off).",
+      "disabled": "Der Spiegel ist aus - zum Prüfen einschalten."
+    },
+    "mirrorSetting": "Release-Spiegel",
+    "switchLabel": "Neue Agent-Versionen von GitHub herunterladen",
+    "on": "An",
+    "off": "Aus",
+    "interval": "Prüfen",
+    "every": {
+      "1": "stündlich",
+      "6": "alle 6 Stunden",
+      "24": "täglich",
+      "168": "wöchentlich"
+    },
+    "envOff": "Von der Serverkonfiguration ausgeschaltet (AGENT_RELEASE_MIRROR=off)",
+    "offServing": "Aus - liefert die bereits heruntergeladenen Pakete aus ({versions})",
+    "unreachable": "GitHub nicht erreichbar seit {since} ({count} fehlgeschlagene Prüfungen), nächster Versuch {next}",
+    "unreachableOne": "GitHub nicht erreichbar seit {since} (1 fehlgeschlagene Prüfung), nächster Versuch {next}",
+    "nextCheck": "nächste Prüfung {time}",
+    "saved": "Einstellung des Release-Spiegels gespeichert",
+    "saveFailed": "Die Einstellung des Release-Spiegels wurde nicht gespeichert"
   }
 }

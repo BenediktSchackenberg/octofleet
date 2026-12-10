@@ -1,0 +1,25 @@
+{
+ "version": "0.9.9",
+ "sourceCommit": "47fc5261bdfc9928874dd8094cec3aa9a4c2672e",
+ "buildMethod": "local",
+ "builtAt": "2026-12-09T19:24:22Z",
+ "linuxAgentVersion": "0.5.6-linux",
+ "windowsAgentVersion": "0.9.9",
+ "images": [
+  {
+   "tag": "octofleet-backend:0.9.9",
+   "id": "sha256:a3a549d60e1dde14d6f4122041a451cd534bad3ce7ac11c9dee8be90eab81a39",
+   "platform": "linux/amd64"
+  },
+  {
+   "tag": "octofleet-frontend:0.9.9",
+   "id": "sha256:261fddb06b093ea333a62687a85cd71df8d4491340a92990b47210a6d7160ada",
+   "platform": "linux/amd64"
+  },
+  {
+   "tag": "octofleet-pxe:0.9.9",
+   "id": "sha256:63fd28a6a6e168c7c0f8fa0170b932d281c5517f9689c5a71766cf27e25d5c1c",
+   "platform": "linux/amd64"
+  }
+ ]
+}

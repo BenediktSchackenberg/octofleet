@@ -3,7 +3,7 @@
 
 services:
   db:
-    image: timescale/timescaledb:latest-pg16
+    image: timescale/timescaledb:2.31.0-pg16@sha256:322ae364eca3321cf2a48f1ef31213b87843413b3cf8feeebf54e999a26bb731
     shm_size: 512mb  # as in docker-compose.yml: parallel queries need more than Docker's 64 MB
     environment:
       POSTGRES_USER: octofleet
@@ -41,10 +41,14 @@ services:
       # automatic scans after inventories: due after a day, so none runs during the tests (tests that need one
       # lower the setting vulnerability_autoscan_delay for their node)
       VULNERABILITY_AUTOSCAN_DELAY: "86400"
+      # no downloads from GitHub's agent releases (the tests check the mirror with their own files)
+      AGENT_RELEASE_MIRROR: "off"
       CORS_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
     volumes:
       # As in docker-compose.yml: the Linux agent the server offers for installs and updates
       - ./linux-agent:/app/static/linux-agent:ro
+      # as in docker-compose.yml: the agent release mirror's folder
+      - agent_release_mirror:/app/agent-releases-mirror
     ports:
       - "8080:8080"
     depends_on:
@@ -83,6 +87,9 @@ services:
       timeout: 3s
       retries: 20
       start_period: 30s
+
+volumes:
+  agent_release_mirror:
 
 networks:
   default:

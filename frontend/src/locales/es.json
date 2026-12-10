@@ -708,7 +708,10 @@
       "nodesCount": "{count} nodos",
       "resultIncluded": "{count} ya incluidos a través de un subgrupo",
       "resultMoved": "{count} movidos desde un grupo superior"
-    }
+    },
+    "agentOutdated": "Agente desactualizado ({count})",
+    "agentOutdatedHint": "Nodos cuyo agente es anterior a la versión que ofrece este servidor",
+    "agentUpdateAvailable": "Actualización disponible: {version}"
   },
   "onboarding": {
     "title": "Añadir dispositivo",
@@ -1693,7 +1696,8 @@
     },
     "facts": {
       "agent": "agente {version}",
-      "lastSeen": "último informe {time}"
+      "lastSeen": "último informe {time}",
+      "agentOutdated": "agente {version} - actualización disponible ({latest})"
     },
     "badges": {
       "rebootPending": "Reinicio pendiente",
@@ -3205,7 +3209,8 @@
       "idle": "Inactivo",
       "stale": "Desactualizado",
       "offline": "Sin conexión",
-      "errors": "Con errores"
+      "errors": "Con errores",
+      "outdated": "Desactualizados"
     },
     "sort": {
       "hostname": "Nombre",
@@ -3265,7 +3270,11 @@
     "secondsAgo": "hace {count} s",
     "minutesAgo": "hace {count} min",
     "hoursAgo": "hace {count} h",
-    "daysAgo": "hace {count} días"
+    "daysAgo": "hace {count} días",
+    "outdatedSummary": "{count} de {total} agentes desactualizados",
+    "outdated": "Desactualizado",
+    "outdatedTitle": "Actualización disponible: {version}",
+    "outdatedNoMsi": "Instalado con el MSI; este servidor no tiene un MSI más reciente (existe {version})"
   },
   "loggingPage": {
     "title": "Registro",
@@ -6713,5 +6722,61 @@
         "description": "Ver el registro de auditoría"
       }
     }
+  },
+  "agentUpdate": {
+    "why": {
+      "noNewerMsi": "Instalado con el MSI: solo se actualiza con el MSI de este servidor, y este servidor no tiene un MSI más reciente.",
+      "off": "La autoactualización está desactivada en este nodo.",
+      "offBecause": "La autoactualización está desactivada: {reason}",
+      "failed": "La última actualización a {version} falló el {date}:",
+      "waiting": "Esperando la próxima comprobación de actualizaciones del agente (cada {hours} horas).",
+      "waitingUntil": "Esperando la próxima comprobación de actualizaciones del agente (cada {hours} horas) - antes de {time}.",
+      "overdue": "El agente comprueba cada {hours} horas y debería haberse actualizado antes de {time} - vea el registro del agente."
+    }
+  },
+  "agentReleases": {
+    "title": "Versiones del agente en este servidor",
+    "zip": "ZIP de Windows",
+    "msi": "MSI de Windows",
+    "linux": "Agente de Linux",
+    "mirror": "Réplica de GitHub",
+    "github": "Más reciente en GitHub",
+    "none": "ninguna",
+    "source": {
+      "admin": "carpeta agent-releases",
+      "mirror": "réplica"
+    },
+    "mirrorOff": "Desactivada - este servidor no descarga versiones del agente",
+    "checking": "Comprobando GitHub...",
+    "failed": "La comprobación falló {time}",
+    "checked": "Comprobado {time}",
+    "crlNotChecked": "lista de revocación no comprobada",
+    "notCheckedYet": "Aún no comprobado",
+    "githubNewer": "Versión más reciente en GitHub: v{version} - este servidor ofrece {served}",
+    "checkNow": "Comprobar ahora",
+    "notStarted": {
+      "running": "Hay una comprobación en curso.",
+      "rate_limited": "Límite de solicitudes de GitHub: inténtelo más tarde.",
+      "off": "Desactivada por la configuración del servidor (AGENT_RELEASE_MIRROR=off).",
+      "disabled": "La réplica está desactivada - actívela para comprobar GitHub."
+    },
+    "mirrorSetting": "Réplica de versiones",
+    "switchLabel": "Descargar nuevas versiones del agente desde GitHub",
+    "on": "Activada",
+    "off": "Desactivada",
+    "interval": "Comprobar",
+    "every": {
+      "1": "cada hora",
+      "6": "cada 6 horas",
+      "24": "a diario",
+      "168": "semanalmente"
+    },
+    "envOff": "Desactivada por la configuración del servidor (AGENT_RELEASE_MIRROR=off)",
+    "offServing": "Desactivada - sirve los paquetes ya descargados ({versions})",
+    "unreachable": "GitHub no accesible desde {since} ({count} comprobaciones fallidas), próximo intento {next}",
+    "unreachableOne": "GitHub no accesible desde {since} (1 comprobación fallida), próximo intento {next}",
+    "nextCheck": "próxima comprobación {time}",
+    "saved": "Ajuste de la réplica guardado",
+    "saveFailed": "El ajuste de la réplica no se guardó"
   }
 }
