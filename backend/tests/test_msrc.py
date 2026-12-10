@@ -201,9 +201,10 @@ class DocumentSelectionTests(unittest.TestCase):
     def test_revised_documents_are_throttled(self):
         wanted = msrc.wanted_documents(UPDATES, 24)
         old = "2026-11-01T00:00:00Z"
-        # recent month: at most daily
-        self.assertEqual(msrc.documents_due(wanted[:1], {"2026-Nov": stored(old, timedelta(hours=2))}, NOW), [])
-        self.assertEqual(len(msrc.documents_due(wanted[:1], {"2026-Nov": stored(old, timedelta(days=1))}, NOW)), 1)
+        # recent month: at most hourly - a revision can bring an out-of-band security update
+        self.assertEqual(msrc.documents_due(wanted[:1], {"2026-Nov": stored(old, timedelta(minutes=30))}, NOW), [])
+        self.assertEqual(len(msrc.documents_due(wanted[:1], {"2026-Nov": stored(old, timedelta(hours=1))}, NOW)), 1)
+        self.assertEqual(len(msrc.documents_due(wanted[:1], {"2026-Nov": stored(old, timedelta(hours=2))}, NOW)), 1)
         # older month: at most weekly
         jan = wanted[2:]
         self.assertEqual(msrc.documents_due(jan, {"2026-Jan": stored(old, timedelta(days=3))}, NOW), [])

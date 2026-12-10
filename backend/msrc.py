@@ -6,8 +6,8 @@ plus severity, CVSS and whether the CVE is exploited or publicly disclosed
 (https://api.msrc.microsoft.com/cvrf/v3.0/, public, one document per month).
 
 - Sync (worker, in the background; a scan of a Windows node and every fleet scan run it first,
-  check_for_scan): the list of documents is read every few hours; a document is downloaded when it is new, when Microsoft revised it (its
-  CurrentReleaseDate changed; at most daily for the last two months, weekly for older ones) or when
+  check_for_scan): the list of documents is read every hour; a document is downloaded when it is new, when Microsoft revised it (its
+  CurrentReleaseDate changed; at most hourly for the last two months, weekly for older ones) or when
   the release mapping below changed. Only the Windows releases of WINDOWS_RELEASES are stored
   (msrc_windows_fixes, one row per document, CVE, product and KB). A revised document replaces its
   rows, so fixes Microsoft changed or withdrew change or disappear with the next download.
@@ -43,18 +43,22 @@ SYNC_ENABLED = os.environ.get("MSRC_SYNC", "on").strip().lower() not in ("off", 
 # months, and the update that fixes them is the same.
 HISTORY_MONTHS = max(1, int(os.environ.get("MSRC_HISTORY_MONTHS", "24")))
 START_DELAY_SECONDS = 60
-CHECK_INTERVAL_SECONDS = 6 * 3600
+# The list is one small request: read it every hour, so a revision (an out-of-band update Microsoft adds to the
+# month's document) is in within about an hour, not up to 6
+CHECK_INTERVAL_SECONDS = 3600
 RETRY_SECONDS = 30 * 60
 # Patch Tuesday (the second Tuesday of the month, published about 17:00 UTC): in the days after it the list is
-# read every hour until that month's document is stored - otherwise it could be up to 6 h late, and on Patch
+# read every hour until that month's document is stored - otherwise it could be up to CHECK_INTERVAL_SECONDS late, and on Patch
 # Tuesday Microsoft adds it hours after the release
 PATCH_TUESDAY_HOUR_UTC = 17
 CATCH_UP_DAYS = 3
 CATCH_UP_SECONDS = 3600
 # A revised document is downloaded again at most this often (they are revised almost daily and
-# are about 30 MB each).
+# are about 30 MB each). Recent months: an hour - a revision can carry an out-of-band security update
+# (2026-12-10: KB5143580 and its exploited CVE came as a revision of the December document), which must not
+# wait a day; older months: a week.
 RECENT_DOCUMENT_DAYS = 62
-RECENT_REFETCH = timedelta(days=1)
+RECENT_REFETCH = timedelta(hours=1)
 OLD_REFETCH = timedelta(days=7)
 LOCK_KEY = "hashtextextended('msrc_sync', 0)"
 
