@@ -90,7 +90,9 @@ def hash_password(password: str) -> str:
     return bcrypt.hashpw(password.encode(), bcrypt.gensalt(12)).decode()
 
 def verify_password(password: str, hashed: str) -> bool:
-    return bcrypt.checkpw(password.encode(), hashed.encode())
+    # bcrypt 5 rejects inputs over 72 bytes; older versions truncated them.
+    # New passwords are limited by the password policy, but legacy hashes must still verify.
+    return bcrypt.checkpw(password.encode()[:72], hashed.encode())
 
 def hash_api_key(key: str) -> str:
     return hashlib.sha256(key.encode()).hexdigest()
