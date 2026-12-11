@@ -102,10 +102,11 @@ export default function MitigationsPage() {
       <p className="flex items-start gap-2 text-sm text-muted-foreground"><ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />{m("hint")}</p>
       {em && (
         <p className="text-sm text-muted-foreground" data-testid="em-sync-state">
-          {!em.sync_enabled ? m("syncOff")
-            : !em.checked_at ? m("syncNever")
+          {/* the last read or import first; without the daily sync, an import is the only way the table changes */}
+          {!em.checked_at ? (em.sync_enabled ? m("syncNever") : m("syncOff"))
             : em.ok ? m("syncOk", { time: formatDateTime(em.checked_at), count: em.definitions ?? 0 })
             : <span className="text-amber-600 dark:text-amber-500">{m("syncFailed", { time: formatDateTime(em.checked_at), error: em.error ?? "" })}</span>}
+          {em.checked_at && !em.sync_enabled && <> {m("syncOffShort")}</>}
         </p>
       )}
       {!data ? <p className="text-sm text-muted-foreground">{t("common.loading")}</p>
@@ -213,7 +214,7 @@ function DefinitionDialog({ definition, onClose, onSaved, t }: { definition: Def
 
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent className="max-w-2xl">
+      <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
         <DialogHeader><DialogTitle>{definition ? m("edit") : m("new")}</DialogTitle></DialogHeader>
         <form onSubmit={submit} className="space-y-4 text-sm">
           <label className="block">{m("titleLabel")}<input type="text" value={title} onChange={(e) => setTitle(e.target.value)} className={FIELD} required /></label>
