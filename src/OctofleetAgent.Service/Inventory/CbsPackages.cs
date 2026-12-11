@@ -46,9 +46,22 @@ public static class CbsPackages
     /// <summary>The state name of a package that is installed or about to change; null for any other state</summary>
     public static string? StateName(int? state) => state is int s && States.TryGetValue(s, out var name) ? name : null;
 
-    /// <summary>At most this many packages are read, and manifests up to this size</summary>
+    /// <summary>At most this many packages are read</summary>
     public const int MaxPackages = 64;
-    public const int MaxManifestBytes = 1024 * 1024;
+
+    /// <summary>Only the start of a manifest is read: its assembly and package elements come first. A cumulative
+    /// update's manifest is about 1.7 MB (it lists every component), its package element within the first kilobyte;
+    /// a limit on the whole file left out every cumulative update.</summary>
+    public const int ManifestStartChars = 64 * 1024;
+
+    /// <summary>The first <see cref="ManifestStartChars"/> characters of a manifest (FromManifest stops at the package
+    /// element and gives nothing when the start does not reach it)</summary>
+    public static string ReadStart(TextReader reader)
+    {
+        var buffer = new char[ManifestStartChars];
+        int length = reader.ReadBlock(buffer, 0, buffer.Length);
+        return new string(buffer, 0, length);
+    }
 
     // The KB-level packages only: "Package_for_..." (not "Package_10_for_KB..." parts, not language packs)
     private static readonly Regex Candidate = new(@"^Package_for_(KB\d+|RollupFix|ServicingStack(_\d+)?|DotNetRollup[^~]*)~",

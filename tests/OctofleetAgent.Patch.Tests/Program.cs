@@ -263,6 +263,19 @@ Assert(cbs["kb5121794"].Kind == "enablement", "the 26H2 enablement package; look
 Assert(cbs["KB5127694"].Title == null && cbs["KB5127694"].Kind == "dotnet", "\"default\" is no title; the .NET rollup by its key");
 Assert(!cbs.ContainsKey("KB5127648"), "a superseded package is not installed");
 Assert(cbs.Count == 4, "no entries for packages without a manifest, with a path, or missing");
+// a cumulative update's manifest is ~1.7 MB: only its start is read, and the package element is in it
+var lcuKey = "Package_for_RollupFix~31bf3856ad364e35~amd64~~26100.34034.1.1";
+var bigLcu = Mum("Package_for_RollupFix", "default", "KB5143580", "Security Update").Replace("<update name=\"x\"/>", string.Concat(Enumerable.Repeat("<update name=\"component-with-a-long-name\"/>", 40000)));
+Assert(bigLcu.Length > 1024 * 1024, "the test manifest is larger than 1 MB");
+var lcuStart = CbsPackages.ReadStart(new StringReader(bigLcu));
+Assert(lcuStart.Length == CbsPackages.ManifestStartChars, "only the start of a large manifest is read");
+var lcuInfo = CbsPackages.FromManifest(lcuKey, lcuStart);
+Assert(lcuInfo != null && lcuInfo.Kb == "KB5143580" && lcuInfo.Kind == "cumulative" && lcuInfo.ReleaseType == "Security Update", "a cumulative update larger than 1 MB is found by its package identifier");
+var lateMum = "<?xml version=\"1.0\"?><assembly xmlns=\"" + NS + "\" displayName=\"default\">" + new string(' ', CbsPackages.ManifestStartChars) + "<package identifier=\"KB5000009\" releaseType=\"Update\"/></assembly>";
+Assert(CbsPackages.FromManifest(lcuKey, CbsPackages.ReadStart(new StringReader(lateMum))) == null, "a package element beyond the start gives nothing, without an error");
+Assert(CbsPackages.ReadStart(new StringReader("<a/>")) == "<a/>", "a small manifest is read whole");
+var cbsLcu = CbsPackages.Resolve(new (string, int?, string?)[] { (lcuKey, 112, lcuKey + ".mum") }, _ => CbsPackages.ReadStart(new StringReader(bigLcu)));
+Assert(cbsLcu.TryGetValue("KB5143580", out var lcuPkg) && lcuPkg.State == "installed", "the cumulative update gets its servicing state");
 Assert(CbsPackages.FromManifest(ssuKey, "<!DOCTYPE x [<!ENTITY e SYSTEM \"file:///c:/windows/win.ini\">]><assembly>&e;</assembly>") == null, "a manifest with a DTD is refused");
 Assert(CbsPackages.FromManifest(ssuKey, "not xml") == null && CbsPackages.FromManifest(ssuKey, null) == null, "broken or missing manifests give nothing");
 Assert(CbsPackages.FromManifest(ssuKey, Mum("x", "Servicing Stack", "ServicingStack 10.0", "Update")) == null, "an identifier that is not a KB gives nothing");

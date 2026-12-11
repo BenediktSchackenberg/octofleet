@@ -254,7 +254,9 @@ public static class HotfixCollector
         return CbsPackages.Resolve(Candidates(), installName =>
         {
             var file = new FileInfo(Path.Combine(servicing, installName));
-            return file.Exists && file.Length <= CbsPackages.MaxManifestBytes ? File.ReadAllText(file.FullName) : null;
+            if (!file.Exists) return null;
+            using var reader = new StreamReader(file.FullName, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            return CbsPackages.ReadStart(reader);
         });
     }
 
