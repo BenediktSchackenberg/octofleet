@@ -220,9 +220,21 @@ def test_an_installation_reboot_shows_and_can_be_cancelled(nodes):
     waits for a restart again."""
     tag, _, (win_host, win) = nodes
     at = "2099-01-01T17:30:00Z"
+    # the update as the node reports it, approved (installations need approved updates)
+    kb = f"KB59{uuid.uuid4().int % 100000:05d}"
+    r = requests.post(f"{API_URL}/api/v1/patches/scan-results", headers=HEADERS, timeout=10, json={
+        "node_id": win_host, "scan": {"status": "succeeded", "source": "wsus", "reboot_pending": False},
+        "patches": [{"kb_id": kb, "title": f"2026-12 Cumulative Update ({kb})", "severity": "critical",
+                     "category": "security", "reboot_behavior": "always"}]})
+    assert r.status_code == 200, r.text
+    r = requests.get(f"{API_URL}/api/v1/patches/catalog", headers=HEADERS, params={"search": kb}, timeout=10)
+    assert r.status_code == 200, r.text
+    patch_id = next(p["id"] for p in r.json()["items"] if p["kb_id"] == kb)
+    r = requests.patch(f"{API_URL}/api/v1/patches/catalog/{patch_id}/approve", headers=HEADERS, timeout=10)
+    assert r.status_code == 200, r.text
     r = requests.post(f"{API_URL}/api/v1/jobs", headers=HEADERS, timeout=10, json={
         "name": "Install updates", "targetType": "device", "targetId": win, "commandType": "patch_install",
-        "commandData": {"kb_ids": ["KB5900001"], "timeout": 1800, "reboot_policy": "schedule", "reboot_schedule_time": at}})
+        "commandData": {"kb_ids": [kb], "timeout": 1800, "reboot_policy": "schedule", "reboot_schedule_time": at}})
     assert r.status_code in (200, 201), r.text
     install_id = str(r.json()["id"])
     r = requests.get(f"{API_URL}/api/v1/jobs/pending/{win_host}", headers=HEADERS, timeout=10)
@@ -232,7 +244,7 @@ def test_an_installation_reboot_shows_and_can_be_cancelled(nodes):
     instance = next(j for j in pending if str(j.get("jobId")) == install_id)["instanceId"]
     r = requests.post(f"{API_URL}/api/v1/jobs/instances/{instance}/result", headers=HEADERS, timeout=10, json={
         "success": True, "status": "success", "exitCode": 0,
-        "stdout": '{"installed":["KB5900001"],"failed":[],"reboot_required":true,"error":null}'})
+        "stdout": json.dumps({"installed": [kb], "failed": [], "reboot_required": True, "error": None})})
     assert r.status_code == 200, r.text
 
     s = state(win)
