@@ -67,6 +67,20 @@ async def put_fleet(data: dict = Body(...), user: CurrentUser = Depends(require_
     return {"settings": await _save("all", None, data, user, "device_notifications"), **_describe()}
 
 
+@router.get(BASE + "/groups", dependencies=[Depends(require_user_permission("settings:read"))])
+async def list_groups():
+    """The groups with their own fields (one statement): `{groups: [{id, name, settings, updated_by, updated_at}]}`"""
+    async with get_pool().acquire() as conn:
+        rows = await conn.fetch("""
+            SELECT g.id, g.name, s.settings, s.updated_by, s.updated_at
+              FROM notification_settings s JOIN groups g ON g.id = s.target_id
+             WHERE s.target_type = 'group'
+             ORDER BY lower(g.name)
+        """)
+    return {"groups": [{"id": str(r["id"]), "name": r["name"], "settings": dn.as_object(r["settings"]),
+                        "updated_by": r["updated_by"], "updated_at": r["updated_at"].isoformat()} for r in rows]}
+
+
 @router.get(BASE + "/groups/{group_id}", dependencies=[Depends(require_user_permission("settings:read"))])
 async def get_group(group_id: str):
     """A group's own fields and what it inherits from the fleet (`inherited`: values and origins)"""

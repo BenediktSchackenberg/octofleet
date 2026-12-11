@@ -1283,7 +1283,8 @@
       "label": "Updates views",
       "updates": "Available and installed",
       "history": "History",
-      "client": "Update client"
+      "client": "Update client",
+      "notifications": "Device notifications"
     },
     "kbCatalog": "Update Catalog",
     "historyShowAll": "Show all ({count})",
@@ -3434,7 +3435,7 @@
     "atInvalid": "Choose a time at least a minute from now and at most 7 days ahead.",
     "message": "Message to logged-on users (optional)",
     "messagePlaceholder": "e.g. Updates are being installed – please save your work",
-    "messageHint": "Windows shows it in a notification, Linux sends it to the users' terminals. At most 200 characters.",
+    "messageHint": "Windows shows it in the Octofleet restart toast (or in Windows' own notice for an older agent), Linux sends it to the users' terminals. At most 200 characters.",
     "confirmWarnings": "Reboot anyway – I know users, jobs or sessions are affected",
     "typeCount": "Type the number of nodes to reboot ({count}) to confirm",
     "submitOne": "Reboot",
@@ -3453,7 +3454,13 @@
       "failed": "Reboot failed",
       "afterInstallation": "Reboot at {time} (from the installation)"
     },
-    "cancelRow": "Cancel the reboot of {name}"
+    "cancelRow": "Cancel the reboot of {name}",
+    "postpone": {
+      "line": "Restart postponed by {user} to {time} ({used} of {max} postpones used, deadline {deadline})",
+      "lineNoUser": "Restart postponed to {time} ({used} of {max} postpones used, deadline {deadline})",
+      "plannedAt": "First planned for {time}",
+      "postponedAt": "postponed at {time}"
+    }
   },
   "fleetTree": {
     "title": "Fleet",
@@ -5164,7 +5171,9 @@
       "logging": "Logging",
       "loggingText": "the backend's log level and access log",
       "mitigations": "Mitigations",
-      "mitigationsText": "Exchange emergency mitigations from Microsoft and your own checks that mark CVEs as mitigated"
+      "mitigationsText": "Exchange emergency mitigations from Microsoft and your own checks that mark CVEs as mitigated",
+      "deviceNotifications": "Device notifications",
+      "deviceNotificationsText": "what users see before a restart, postpones and deadline"
     },
     "appearance": "Appearance",
     "integrations": "Integrations",
@@ -7033,5 +7042,92 @@
     "conditions": "Conditions",
     "conditionsHint": "One per line: input and pattern, \"!\" before the input for a negated condition. The rule's precondition counts too.",
     "note": "Note"
+  },
+  "deviceNotifications": {
+    "title": "Device notifications",
+    "subtitle": "What the agent shows the signed-on user - the restart toast, \"Updates installed\", screen sharing - and how long a restart may be postponed. A group's value overrides the fleet default, a node's value overrides its groups.",
+    "fleetTitle": "Fleet default",
+    "deadlineHint": "Hidden notifications never hide the deadline: the device restarts on time, with or without a toast.",
+    "noRestartToast": "Users get no restart toast: devices restart at the planned time without asking.",
+    "consentStays": "Screen sharing still asks for consent: the consent popup cannot be hidden while consent is required.",
+    "loadFailed": "The device notification settings could not be loaded.",
+    "saved": "Device notification settings saved",
+    "saveFailed": "The device notification settings could not be saved",
+    "saving": "Saving...",
+    "unsaved": "Unsaved changes",
+    "inherit": "Inherit",
+    "builtIn": "Default",
+    "choose": "Choose",
+    "inheritText": "Inherit the text",
+    "builtInText": "Built-in text",
+    "on": "On",
+    "off": "Off",
+    "noSteps": "None (no postpone)",
+    "minutes": "{count} min",
+    "hours": "{count} h",
+    "range": "{min}-{max}",
+    "unit": {
+      "count": "times",
+      "hours": "hours",
+      "minutes": "minutes"
+    },
+    "consent": {
+      "required": "Consent required",
+      "none": "No consent"
+    },
+    "columns": {
+      "setting": "Setting",
+      "fleet": "Fleet default",
+      "group": "This group",
+      "node": "This node",
+      "effective": "In effect",
+      "origin": "Set by"
+    },
+    "origin": {
+      "node": "This node",
+      "group": "Group {name}",
+      "groupUnnamed": "A group",
+      "fleet": "Fleet default",
+      "default": "Built-in default"
+    },
+    "fields": {
+      "enabled": "All notifications",
+      "restart_show": "Restart toast",
+      "restart_text": "Restart text",
+      "postpone_steps": "Postpone steps",
+      "max_postpones": "Postpones allowed",
+      "deadline_hours": "Deadline",
+      "final_countdown_minutes": "Final countdown",
+      "update_installed_show": "Updates installed",
+      "update_installed_text": "Updates installed text",
+      "screen_share_consent": "Screen sharing consent",
+      "screen_share_show": "Screen sharing notice",
+      "screen_share_text": "Screen sharing text"
+    },
+    "help": {
+      "enabled": "Off hides every notice except the screen sharing consent. Restarts still happen on time.",
+      "restart_show": "The toast before a restart after updates or a reboot job: Restart now, Later (ConfigMgr: Computer restart; Intune: restart notifications).",
+      "restart_text": "Replaces the toast's text (one line, at most 300 characters). A reboot job's own message replaces it for that job.",
+      "postpone_steps": "What Later offers. A step is offered only when it ends after the planned time and before the deadline.",
+      "max_postpones": "How often a user may postpone one restart.",
+      "deadline_hours": "Hours after the first planned time: the restart happens then at the latest (Intune: deadline).",
+      "final_countdown_minutes": "The last minutes before the restart: a countdown that cannot be dismissed or postponed (ConfigMgr: 15 minutes; Intune: grace period).",
+      "update_installed_show": "A notice after an installation that needs no restart (ConfigMgr Computer agent: show notifications for new deployments).",
+      "update_installed_text": "Replaces the notice's text.",
+      "screen_share_consent": "Consent required: the user is asked before the screen is shared; this popup is always shown. No consent: shared without asking.",
+      "screen_share_show": "Without consent: whether the user sees that the screen is shared.",
+      "screen_share_text": "Replaces the screen sharing text."
+    },
+    "groups": {
+      "title": "Group overrides",
+      "hint": "A group's value applies to its nodes and the nodes of its sub-groups. When a node is in several groups, the nearest group decides each setting, then the group name.",
+      "none": "No group overrides the fleet default.",
+      "group": "Group",
+      "fields": "Own settings",
+      "changed": "Changed",
+      "pick": "Group",
+      "pickNone": "Choose a group...",
+      "editing": "Group {name}"
+    }
   }
 }

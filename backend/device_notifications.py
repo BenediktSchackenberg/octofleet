@@ -119,7 +119,7 @@ async def ensure_schema(pool) -> None:
         await conn.execute(SCHEMA_SQL)
 
 
-def _obj(value) -> dict:
+def as_object(value) -> dict:
     if isinstance(value, str):
         value = json.loads(value)
     return value if isinstance(value, dict) else {}
@@ -133,17 +133,17 @@ def _list(value) -> list:
 
 def resolve(node_settings, groups, fleet_settings) -> dict:
     """{values: {field: value}, origins: {field: {source: node|group|fleet|default, group: {id, name}|None}}}"""
-    node = _obj(node_settings)
+    node = as_object(node_settings)
     group_rows = [g for g in _list(groups) if isinstance(g, dict)]
-    fleet = _obj(fleet_settings)
+    fleet = as_object(fleet_settings)
     values, origins = {}, {}
     for field in FIELDS:
         if field in node:
             values[field], origins[field] = node[field], {"source": "node", "group": None}
             continue
-        group = next((g for g in group_rows if field in _obj(g.get("settings"))), None)
+        group = next((g for g in group_rows if field in as_object(g.get("settings"))), None)
         if group is not None:
-            values[field] = _obj(group["settings"])[field]
+            values[field] = as_object(group["settings"])[field]
             origins[field] = {"source": "group", "group": {"id": str(group.get("id")), "name": group.get("name")}}
         elif field in fleet:
             values[field], origins[field] = fleet[field], {"source": "fleet", "group": None}
@@ -204,7 +204,7 @@ async def get_settings(conn, target_type: str, target_id: Optional[str]) -> dict
     value = await conn.fetchval(
         "SELECT settings FROM notification_settings WHERE target_type = $1 AND target_id IS NOT DISTINCT FROM $2::uuid",
         target_type, target_id)
-    return _obj(value)
+    return as_object(value)
 
 
 async def set_settings(conn, target_type: str, target_id: Optional[str], settings: dict, user: Optional[str]) -> None:

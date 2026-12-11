@@ -1283,7 +1283,8 @@
       "label": "Ansichten der Updates",
       "updates": "Verfügbar und installiert",
       "history": "Verlauf",
-      "client": "Update-Client"
+      "client": "Update-Client",
+      "notifications": "Gerätebenachrichtigungen"
     },
     "kbCatalog": "Update-Katalog",
     "historyShowAll": "Alle anzeigen ({count})",
@@ -3434,7 +3435,7 @@
     "atInvalid": "Wähle eine Zeit frühestens in einer Minute und höchstens 7 Tage im Voraus.",
     "message": "Nachricht an angemeldete Benutzer (optional)",
     "messagePlaceholder": "z. B. Updates werden installiert – bitte Arbeit speichern",
-    "messageHint": "Windows zeigt sie als Hinweis an, Linux schickt sie an die Terminals der Benutzer. Höchstens 200 Zeichen.",
+    "messageHint": "Windows zeigt sie in der Octofleet-Neustartmeldung (bei einem älteren Agenten im Windows-eigenen Hinweis), Linux schickt sie an die Terminals der Benutzer. Höchstens 200 Zeichen.",
     "confirmWarnings": "Trotzdem neu starten – mir ist klar, dass Benutzer, Jobs oder Sitzungen betroffen sind",
     "typeCount": "Zur Bestätigung die Anzahl der Nodes eingeben ({count})",
     "submitOne": "Neu starten",
@@ -3453,7 +3454,13 @@
       "failed": "Neustart fehlgeschlagen",
       "afterInstallation": "Neustart um {time} (aus der Installation)"
     },
-    "cancelRow": "Neustart von {name} abbrechen"
+    "cancelRow": "Neustart von {name} abbrechen",
+    "postpone": {
+      "line": "Neustart von {user} auf {time} verschoben ({used} von {max} Verschiebungen genutzt, Frist {deadline})",
+      "lineNoUser": "Neustart auf {time} verschoben ({used} von {max} Verschiebungen genutzt, Frist {deadline})",
+      "plannedAt": "Zuerst geplant für {time}",
+      "postponedAt": "verschoben um {time}"
+    }
   },
   "fleetTree": {
     "title": "Flotte",
@@ -5164,7 +5171,9 @@
       "logging": "Protokollierung",
       "loggingText": "Protokollstufe und Zugriffsprotokoll des Backends",
       "mitigations": "Mitigationen",
-      "mitigationsText": "Exchange-Notfallmitigationen von Microsoft und eigene Prüfungen, die CVEs als mitigiert markieren"
+      "mitigationsText": "Exchange-Notfallmitigationen von Microsoft und eigene Prüfungen, die CVEs als mitigiert markieren",
+      "deviceNotifications": "Gerätebenachrichtigungen",
+      "deviceNotificationsText": "was Benutzer vor einem Neustart sehen, Verschieben und Frist"
     },
     "appearance": "Darstellung",
     "integrations": "Integrationen",
@@ -7033,5 +7042,92 @@
     "conditions": "Bedingungen",
     "conditionsHint": "Eine pro Zeile: Eingabe und Muster, \"!\" vor der Eingabe für eine negierte Bedingung. Die Vorbedingung der Regel zählt mit.",
     "note": "Notiz"
+  },
+  "deviceNotifications": {
+    "title": "Gerätebenachrichtigungen",
+    "subtitle": "Was der Agent dem angemeldeten Benutzer zeigt - die Neustartmeldung, \"Updates installiert\", Bildschirmfreigabe - und wie lange ein Neustart verschoben werden darf. Der Wert einer Gruppe überschreibt die Flottenvorgabe, der Wert eines Nodes seine Gruppen.",
+    "fleetTitle": "Flottenvorgabe",
+    "deadlineHint": "Ausgeblendete Benachrichtigungen blenden nie die Frist aus: das Gerät startet pünktlich neu, mit oder ohne Meldung.",
+    "noRestartToast": "Benutzer sehen keine Neustartmeldung: Geräte starten zur geplanten Zeit ohne Nachfrage neu.",
+    "consentStays": "Die Bildschirmfreigabe fragt weiterhin um Zustimmung: diese Abfrage lässt sich nicht ausblenden, solange Zustimmung nötig ist.",
+    "loadFailed": "Die Einstellungen für Gerätebenachrichtigungen konnten nicht geladen werden.",
+    "saved": "Einstellungen für Gerätebenachrichtigungen gespeichert",
+    "saveFailed": "Die Einstellungen für Gerätebenachrichtigungen konnten nicht gespeichert werden",
+    "saving": "Speichert...",
+    "unsaved": "Nicht gespeicherte Änderungen",
+    "inherit": "Erben",
+    "builtIn": "Standard",
+    "choose": "Auswählen",
+    "inheritText": "Text erben",
+    "builtInText": "Eingebauter Text",
+    "on": "An",
+    "off": "Aus",
+    "noSteps": "Keine (kein Verschieben)",
+    "minutes": "{count} Min.",
+    "hours": "{count} Std.",
+    "range": "{min}-{max}",
+    "unit": {
+      "count": "Mal",
+      "hours": "Stunden",
+      "minutes": "Minuten"
+    },
+    "consent": {
+      "required": "Zustimmung nötig",
+      "none": "Keine Zustimmung"
+    },
+    "columns": {
+      "setting": "Einstellung",
+      "fleet": "Flottenvorgabe",
+      "group": "Diese Gruppe",
+      "node": "Dieser Node",
+      "effective": "Wirksam",
+      "origin": "Gesetzt von"
+    },
+    "origin": {
+      "node": "Dieser Node",
+      "group": "Gruppe {name}",
+      "groupUnnamed": "Eine Gruppe",
+      "fleet": "Flottenvorgabe",
+      "default": "Eingebauter Standard"
+    },
+    "fields": {
+      "enabled": "Alle Benachrichtigungen",
+      "restart_show": "Neustartmeldung",
+      "restart_text": "Neustarttext",
+      "postpone_steps": "Verschiebeschritte",
+      "max_postpones": "Erlaubte Verschiebungen",
+      "deadline_hours": "Frist",
+      "final_countdown_minutes": "Letzter Countdown",
+      "update_installed_show": "Updates installiert",
+      "update_installed_text": "Text \"Updates installiert\"",
+      "screen_share_consent": "Zustimmung zur Bildschirmfreigabe",
+      "screen_share_show": "Hinweis zur Bildschirmfreigabe",
+      "screen_share_text": "Text zur Bildschirmfreigabe"
+    },
+    "help": {
+      "enabled": "Aus blendet jeden Hinweis aus, außer der Zustimmung zur Bildschirmfreigabe. Neustarts erfolgen trotzdem pünktlich.",
+      "restart_show": "Die Meldung vor einem Neustart nach Updates oder einem Neustart-Job: Jetzt neu starten, Später (ConfigMgr: Computerneustart; Intune: Neustartbenachrichtigungen).",
+      "restart_text": "Ersetzt den Text der Meldung (eine Zeile, höchstens 300 Zeichen). Die eigene Nachricht eines Neustart-Jobs ersetzt ihn für diesen Job.",
+      "postpone_steps": "Was Später anbietet. Ein Schritt wird nur angeboten, wenn er nach der geplanten Zeit und vor der Frist endet.",
+      "max_postpones": "Wie oft ein Benutzer einen Neustart verschieben darf.",
+      "deadline_hours": "Stunden nach der ersten geplanten Zeit: spätestens dann erfolgt der Neustart (Intune: Frist).",
+      "final_countdown_minutes": "Die letzten Minuten vor dem Neustart: ein Countdown, der sich weder schließen noch verschieben lässt (ConfigMgr: 15 Minuten; Intune: Toleranzzeitraum).",
+      "update_installed_show": "Ein Hinweis nach einer Installation, die keinen Neustart braucht (ConfigMgr Computer-Agent: Benachrichtigungen für neue Bereitstellungen anzeigen).",
+      "update_installed_text": "Ersetzt den Text des Hinweises.",
+      "screen_share_consent": "Zustimmung nötig: der Benutzer wird gefragt, bevor der Bildschirm geteilt wird; diese Abfrage wird immer gezeigt. Keine Zustimmung: geteilt ohne Nachfrage.",
+      "screen_share_show": "Ohne Zustimmung: ob der Benutzer sieht, dass der Bildschirm geteilt wird.",
+      "screen_share_text": "Ersetzt den Text zur Bildschirmfreigabe."
+    },
+    "groups": {
+      "title": "Gruppenvorgaben",
+      "hint": "Der Wert einer Gruppe gilt für ihre Nodes und die Nodes ihrer Untergruppen. Ist ein Node in mehreren Gruppen, entscheidet je Einstellung die nächste Gruppe, dann der Gruppenname.",
+      "none": "Keine Gruppe überschreibt die Flottenvorgabe.",
+      "group": "Gruppe",
+      "fields": "Eigene Einstellungen",
+      "changed": "Geändert",
+      "pick": "Gruppe",
+      "pickNone": "Gruppe wählen...",
+      "editing": "Gruppe {name}"
+    }
   }
 }

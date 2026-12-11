@@ -21,6 +21,7 @@ import { NodeServices } from "@/components/node-services";
 import { NodeAppControl } from "@/components/node-app-control";
 import { NodeLaps } from "@/components/node-laps";
 import { NodeUpdateClient } from "@/components/node-update-client";
+import { DeviceNotificationSettings } from "@/components/device-notification-settings";
 import { PatchScanStatus, isSearchStale, usePatchScan } from "@/components/patch-scan-status";
 import { InstallOutcomes } from "@/components/install-outcomes";
 import { AvailableUpdates, UpdateRebootBadge, installableAll, pickableComparison, relevantUpdateCount, useAvailableUpdates } from "@/components/available-updates";
@@ -28,7 +29,7 @@ import { RebootButton, useNodeRebootStatus } from "@/components/reboot-dialog";
 import { UpdateActions, installingUpdates, useLinuxApprovedPackages, useOpenUpdateJobs } from "@/components/node-update-actions";
 import { UPDATE_COLS, installedUpdateType, historyUpdateType, hotfixUpdateType, kbCatalogUrl, type RebootBehavior, latestInstallEntry, groupHistory } from "@/lib/update-tables";
 import {
-  Activity, ArrowLeft, Bug, CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Cog, Copy, Cpu, Crown, Download, Ellipsis, ExternalLink, FolderTree, HeartPulse, History, LayoutDashboard, LoaderCircle, MemoryStick, Monitor, Network, Package, Play, ScrollText, Shield, SquareChevronRight, SquareTerminal, Tag, Trash2,
+  Activity, ArrowLeft, BellRing, Bug, CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Cog, Copy, Cpu, Crown, Download, Ellipsis, ExternalLink, FolderTree, HeartPulse, History, LayoutDashboard, LoaderCircle, MemoryStick, Monitor, Network, Package, Play, ScrollText, Shield, SquareChevronRight, SquareTerminal, Tag, Trash2,
 } from "lucide-react";
 import { useFleetTree } from "@/components/fleet/FleetTree";
 import { lastNodesList, scopeFromSearch, scopeLabel, ALL_NODES, scopeHref, scopeNodeIds, scopeOfNode } from "@/lib/fleet-scope";
@@ -402,7 +403,7 @@ function formatLinkSpeed(mbps: number | null | undefined): string | null {
 
 // in the order of the tab row: the machine, then software and risk
 // Views of a Windows node's Updates tab (?updates=…): the updates, the Windows Update history, the client
-const UPDATES_VIEWS = ["updates", "history", "client"] as const;
+const UPDATES_VIEWS = ["updates", "history", "client", "notifications"] as const;
 const NODE_TABS = ["overview", "performance", "services", "events", "software", "updates", "vulnerabilities", "security", "sensors"] as const;
 // tabs folded into others (old links and bookmarks open the tab that holds their content now)
 const RETIRED_NODE_TABS = {
@@ -1201,6 +1202,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                   {t("nodeDetail.updatesViews.history")} <span className="text-muted-foreground">{hotfixes.updateHistory.length}</span>
                 </TabsTrigger>
                 <TabsTrigger value="client">{t("nodeDetail.updatesViews.client")}</TabsTrigger>
+                <TabsTrigger value="notifications">{t("nodeDetail.updatesViews.notifications")}</TabsTrigger>
               </TabsList>
             )}
             <TabsContent value="updates" className="space-y-14">
@@ -1471,6 +1473,16 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
             {/* Windows: how the Windows Update client is configured (policies with their origin, services, state) */}
             <TabsContent value="client">
               {!linuxUpdates && !isLinuxNode && <NodeUpdateClient nodeId={nodeId} />}
+            </TabsContent>
+            {/* Windows: the restart toast and other notices for the signed-on user - the node's own values and
+                what is in effect, with where it comes from (fleet default, a group, the node) */}
+            <TabsContent value="notifications">
+              {!linuxUpdates && !isLinuxNode && node && (
+                <Section title={t("nodeDetail.updatesViews.notifications")} icon={BellRing} testId="node-device-notifications">
+                  <DeviceNotificationSettings scope="node" url={`/settings/device-notifications/nodes/${node.id}`}
+                    canEdit={hasPermission("settings:write")} />
+                </Section>
+              )}
             </TabsContent>
             </Tabs>
           </TabsContent>

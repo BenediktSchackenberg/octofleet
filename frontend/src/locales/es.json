@@ -1283,7 +1283,8 @@
       "label": "Vistas de actualizaciones",
       "updates": "Disponibles e instaladas",
       "history": "Historial",
-      "client": "Cliente de actualizaciones"
+      "client": "Cliente de actualizaciones",
+      "notifications": "Notificaciones del dispositivo"
     },
     "kbCatalog": "Catálogo de Update",
     "historyShowAll": "Mostrar todo ({count})",
@@ -3434,7 +3435,7 @@
     "atInvalid": "Elige una hora dentro de al menos un minuto y como máximo 7 días.",
     "message": "Mensaje para los usuarios conectados (opcional)",
     "messagePlaceholder": "p. ej. Se están instalando actualizaciones – guarde su trabajo",
-    "messageHint": "Windows lo muestra como notificación, Linux lo envía a los terminales de los usuarios. Como máximo 200 caracteres.",
+    "messageHint": "Windows lo muestra en el aviso de reinicio de Octofleet (con un agente antiguo, en el aviso propio de Windows), Linux lo envía a los terminales de los usuarios. Como máximo 200 caracteres.",
     "confirmWarnings": "Reiniciar de todos modos – sé que afecta a usuarios, trabajos o sesiones",
     "typeCount": "Escribe el número de nodos a reiniciar ({count}) para confirmar",
     "submitOne": "Reiniciar",
@@ -3453,7 +3454,13 @@
       "failed": "El reinicio falló",
       "afterInstallation": "Reinicio a las {time} (de la instalación)"
     },
-    "cancelRow": "Cancelar el reinicio de {name}"
+    "cancelRow": "Cancelar el reinicio de {name}",
+    "postpone": {
+      "line": "Reinicio pospuesto por {user} a las {time} ({used} de {max} aplazamientos usados, plazo {deadline})",
+      "lineNoUser": "Reinicio pospuesto a las {time} ({used} de {max} aplazamientos usados, plazo {deadline})",
+      "plannedAt": "Previsto primero para {time}",
+      "postponedAt": "pospuesto a las {time}"
+    }
   },
   "fleetTree": {
     "title": "Flota",
@@ -5164,7 +5171,9 @@
       "logging": "Registro",
       "loggingText": "nivel de registro y registro de acceso del backend",
       "mitigations": "Mitigaciones",
-      "mitigationsText": "Mitigaciones de emergencia de Exchange de Microsoft y comprobaciones propias que marcan CVE como mitigadas"
+      "mitigationsText": "Mitigaciones de emergencia de Exchange de Microsoft y comprobaciones propias que marcan CVE como mitigadas",
+      "deviceNotifications": "Notificaciones del dispositivo",
+      "deviceNotificationsText": "lo que ven los usuarios antes de un reinicio, aplazamientos y plazo"
     },
     "appearance": "Apariencia",
     "integrations": "Integraciones",
@@ -7033,5 +7042,92 @@
     "conditions": "Condiciones",
     "conditionsHint": "Una por línea: entrada y patrón, \"!\" delante de la entrada para negarla. También cuenta la condición previa de la regla.",
     "note": "Nota"
+  },
+  "deviceNotifications": {
+    "title": "Notificaciones del dispositivo",
+    "subtitle": "Lo que el agente muestra al usuario conectado - el aviso de reinicio, \"Actualizaciones instaladas\", compartir pantalla - y cuánto puede posponerse un reinicio. El valor de un grupo sustituye al de la flota; el de un nodo, al de sus grupos.",
+    "fleetTitle": "Valor de la flota",
+    "deadlineHint": "Las notificaciones ocultas nunca ocultan el plazo: el dispositivo se reinicia a tiempo, con o sin aviso.",
+    "noRestartToast": "Los usuarios no ven ningún aviso de reinicio: los dispositivos se reinician a la hora prevista sin preguntar.",
+    "consentStays": "Compartir pantalla sigue pidiendo consentimiento: esa ventana no se puede ocultar mientras se requiera consentimiento.",
+    "loadFailed": "No se pudieron cargar los ajustes de notificaciones del dispositivo.",
+    "saved": "Ajustes de notificaciones del dispositivo guardados",
+    "saveFailed": "No se pudieron guardar los ajustes de notificaciones del dispositivo",
+    "saving": "Guardando...",
+    "unsaved": "Cambios sin guardar",
+    "inherit": "Heredar",
+    "builtIn": "Predeterminado",
+    "choose": "Elegir",
+    "inheritText": "Heredar el texto",
+    "builtInText": "Texto integrado",
+    "on": "Activado",
+    "off": "Desactivado",
+    "noSteps": "Ninguno (sin aplazamiento)",
+    "minutes": "{count} min",
+    "hours": "{count} h",
+    "range": "{min}-{max}",
+    "unit": {
+      "count": "veces",
+      "hours": "horas",
+      "minutes": "minutos"
+    },
+    "consent": {
+      "required": "Requiere consentimiento",
+      "none": "Sin consentimiento"
+    },
+    "columns": {
+      "setting": "Ajuste",
+      "fleet": "Valor de la flota",
+      "group": "Este grupo",
+      "node": "Este nodo",
+      "effective": "En vigor",
+      "origin": "Definido por"
+    },
+    "origin": {
+      "node": "Este nodo",
+      "group": "Grupo {name}",
+      "groupUnnamed": "Un grupo",
+      "fleet": "Valor de la flota",
+      "default": "Valor integrado"
+    },
+    "fields": {
+      "enabled": "Todas las notificaciones",
+      "restart_show": "Aviso de reinicio",
+      "restart_text": "Texto de reinicio",
+      "postpone_steps": "Pasos de aplazamiento",
+      "max_postpones": "Aplazamientos permitidos",
+      "deadline_hours": "Plazo",
+      "final_countdown_minutes": "Cuenta atrás final",
+      "update_installed_show": "Actualizaciones instaladas",
+      "update_installed_text": "Texto de actualizaciones instaladas",
+      "screen_share_consent": "Consentimiento para compartir pantalla",
+      "screen_share_show": "Aviso de compartir pantalla",
+      "screen_share_text": "Texto de compartir pantalla"
+    },
+    "help": {
+      "enabled": "Desactivado oculta todos los avisos excepto el consentimiento para compartir pantalla. Los reinicios siguen produciéndose a tiempo.",
+      "restart_show": "El aviso antes de un reinicio tras actualizaciones o una tarea de reinicio: Reiniciar ahora, Más tarde (ConfigMgr: reinicio del equipo; Intune: notificaciones de reinicio).",
+      "restart_text": "Sustituye el texto del aviso (una línea, como máximo 300 caracteres). El mensaje propio de una tarea de reinicio lo sustituye para esa tarea.",
+      "postpone_steps": "Lo que ofrece Más tarde. Un paso solo se ofrece si termina después de la hora prevista y antes del plazo.",
+      "max_postpones": "Cuántas veces puede un usuario posponer un reinicio.",
+      "deadline_hours": "Horas tras la primera hora prevista: el reinicio se produce entonces como muy tarde (Intune: plazo).",
+      "final_countdown_minutes": "Los últimos minutos antes del reinicio: una cuenta atrás que no se puede cerrar ni posponer (ConfigMgr: 15 minutos; Intune: período de gracia).",
+      "update_installed_show": "Un aviso tras una instalación que no necesita reinicio (agente de ConfigMgr: mostrar notificaciones de nuevas implementaciones).",
+      "update_installed_text": "Sustituye el texto del aviso.",
+      "screen_share_consent": "Requiere consentimiento: se pregunta al usuario antes de compartir la pantalla; esta ventana siempre se muestra. Sin consentimiento: se comparte sin preguntar.",
+      "screen_share_show": "Sin consentimiento: si el usuario ve que se comparte la pantalla.",
+      "screen_share_text": "Sustituye el texto de compartir pantalla."
+    },
+    "groups": {
+      "title": "Valores de grupo",
+      "hint": "El valor de un grupo se aplica a sus nodos y a los de sus subgrupos. Si un nodo está en varios grupos, decide cada ajuste el grupo más cercano, luego el nombre del grupo.",
+      "none": "Ningún grupo sustituye el valor de la flota.",
+      "group": "Grupo",
+      "fields": "Ajustes propios",
+      "changed": "Modificado",
+      "pick": "Grupo",
+      "pickNone": "Elija un grupo...",
+      "editing": "Grupo {name}"
+    }
   }
 }

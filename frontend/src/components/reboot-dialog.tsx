@@ -29,6 +29,38 @@ export interface RebootJobState {
   error?: string | null;
   /** GET /nodes/{id}/reboot: who planned it - a reboot job, or an installation's reboot choice */
   source?: "reboot" | "installation";
+  /** the signed-on user postponed the restart (the agent's report): who, when, how many of how many, the deadline */
+  postpone?: RestartPostpone;
+}
+
+export interface RestartPostpone {
+  by: string | null;
+  at: string | null;
+  used: number;
+  max: number | null;
+  deadline: string | null;
+  planned_at: string | null;
+}
+
+/**
+ * One line for a postponed restart: "Restart postponed by CONTOSO\anna to 01:30 (2 of 3 postpones used, deadline
+ * 09.12. 06:00)"; when it was planned first and when it was postponed as hover text.
+ */
+export function RestartPostponeLine({ postpone, restartAt }: { postpone: RestartPostpone; restartAt?: string | null }) {
+  const { t } = useI18n();
+  const short = (v: string | null | undefined) => formatDateTime(v, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  const details = [
+    postpone.planned_at ? t("reboot.postpone.plannedAt", { time: formatDateTime(postpone.planned_at) }) : null,
+    postpone.at ? t("reboot.postpone.postponedAt", { time: formatDateTime(postpone.at) }) : null,
+  ].filter(Boolean).join(" · ");
+  return (
+    <span className="text-xs text-muted-foreground" title={details || undefined} data-testid="restart-postponed">
+      {t(postpone.by ? "reboot.postpone.line" : "reboot.postpone.lineNoUser", {
+        user: postpone.by ?? "", time: formatTime(restartAt ?? null, { hour: "2-digit", minute: "2-digit" }), used: postpone.used,
+        max: postpone.max ?? "-", deadline: short(postpone.deadline),
+      })}
+    </span>
+  );
 }
 
 /** GET /nodes/{id}/reboot: the console reboot, and when the node last reported its updates and booted */
@@ -390,6 +422,7 @@ export function RebootButton({ nodeId, hostname, size = "default", label }: {
           </Badge>
         </Link>
         <CancelRebootButton nodeId={nodeId} hostname={hostname} />
+        {state.postpone && <RestartPostponeLine postpone={state.postpone} restartAt={state.restart_at} />}
       </span>
     );
   }
