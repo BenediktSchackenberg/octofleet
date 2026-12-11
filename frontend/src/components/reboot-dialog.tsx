@@ -323,22 +323,17 @@ export function RebootDialog({ nodes, open, onOpenChange, onDone }: {
  * The Reboot button for one node (node header, Updates tab): opens the dialog; while a reboot is
  * scheduled it shows when, with Cancel reboot. Hidden without `nodes:reboot`.
  */
-export function RebootButton({ nodeId, hostname, size = "default", label }: {
+/** Cancel reboot: a cancel job for the node (shutdown /a on Windows; on Linux it stops the reboot timer or
+ * runs shutdown -c) - withdraws a reboot job's reboot and the one an installation planned alike. */
+export function CancelRebootButton({ nodeId, hostname, onDone, compact = false }: {
   nodeId: string;
   hostname: string;
-  size?: "default" | "sm";
-  label?: string;
+  onDone?: () => void | Promise<void>;
+  /** a table row: small ghost button, the node named in its label */
+  compact?: boolean;
 }) {
   const { t } = useI18n();
-  const { hasPermission } = useAuth();
-  const allowed = hasPermission("nodes:reboot");
-  const [open, setOpen] = useState(false);
   const [cancelling, setCancelling] = useState(false);
-  // while a reboot is pending, follow it until the node has reported after it (shared poll)
-  const { status, reload: load } = useNodeRebootStatus(nodeId, allowed);
-  const state = status?.reboot ?? null;
-
-  if (!allowed) return null;
 
   async function cancel() {
     setCancelling(true);
@@ -349,11 +344,40 @@ export function RebootButton({ nodeId, hostname, size = "default", label }: {
       });
       if (res.ok && res.data?.jobs.length) toast.success(t("reboot.cancelSent", { name: hostname }));
       else toast.error(t("reboot.cancelFailed"), { description: res.error ?? res.data?.skipped[0]?.reason });
-      await load();
+      await loadRebootStatus(nodeId);
+      await onDone?.();
     } finally {
       setCancelling(false);
     }
   }
+
+  const icon = cancelling ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <X aria-hidden="true" />;
+  if (compact) {
+    return (
+      <Button size="sm" variant="ghost" className="h-6 px-2" onClick={cancel} disabled={cancelling}
+        aria-label={t("reboot.cancelRow", { name: hostname })} title={t("reboot.cancelRow", { name: hostname })}>
+        {icon}{t("reboot.cancel")}
+      </Button>
+    );
+  }
+  return <Button size="sm" variant="outline" onClick={cancel} disabled={cancelling}>{icon}{t("reboot.cancel")}</Button>;
+}
+
+export function RebootButton({ nodeId, hostname, size = "default", label }: {
+  nodeId: string;
+  hostname: string;
+  size?: "default" | "sm";
+  label?: string;
+}) {
+  const { t } = useI18n();
+  const { hasPermission } = useAuth();
+  const allowed = hasPermission("nodes:reboot");
+  const [open, setOpen] = useState(false);
+  // while a reboot is pending, follow it until the node has reported after it (shared poll)
+  const { status, reload: load } = useNodeRebootStatus(nodeId, allowed);
+  const state = status?.reboot ?? null;
+
+  if (!allowed) return null;
 
   if (state && state.state !== "failed") {
     return (
@@ -365,9 +389,7 @@ export function RebootButton({ nodeId, hostname, size = "default", label }: {
               : t("reboot.state.pending")}
           </Badge>
         </Link>
-        <Button size="sm" variant="outline" onClick={cancel} disabled={cancelling}>
-          {cancelling ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <X aria-hidden="true" />}{t("reboot.cancel")}
-        </Button>
+        <CancelRebootButton nodeId={nodeId} hostname={hostname} />
       </span>
     );
   }

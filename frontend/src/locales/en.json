@@ -3377,7 +3377,8 @@
       "restarting": "Reboot at {time}",
       "failed": "Reboot failed",
       "afterInstallation": "Reboot at {time} (from the installation)"
-    }
+    },
+    "cancelRow": "Cancel the reboot of {name}"
   },
   "fleetTree": {
     "title": "Fleet",

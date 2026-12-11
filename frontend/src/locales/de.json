@@ -3377,7 +3377,8 @@
       "restarting": "Neustart um {time}",
       "failed": "Neustart fehlgeschlagen",
       "afterInstallation": "Neustart um {time} (aus der Installation)"
-    }
+    },
+    "cancelRow": "Neustart von {name} abbrechen"
   },
   "fleetTree": {
     "title": "Flotte",

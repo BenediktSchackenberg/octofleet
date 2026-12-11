@@ -18,7 +18,7 @@ import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import { RebootChoice, useRebootChoice } from "@/components/reboot-choice";
-import { RebootDialog, type RebootJobState } from "@/components/reboot-dialog";
+import { CancelRebootButton, RebootDialog, type RebootJobState } from "@/components/reboot-dialog";
 import { useAuth } from "@/lib/auth-context";
 import { SearchInput } from "@/components/ui/search-input";
 
@@ -463,11 +463,14 @@ export default function FleetUpdatesPage() {
                               : null;
                           if (!planned) return <RebootBadge reboot={node.reboot} updates={node.reboot_updates} />;
                           return (
-                            <Link href={`/jobs/${planned.id}`} title={planned.title}>
-                              <Badge variant="outline" className="border-amber-500/50 text-amber-500">
-                                <RotateCw aria-hidden="true" />{planned.at ? t(planned.key, { time: formatDateTimeMinutes(planned.at) }) : t("reboot.state.pending")}
-                              </Badge>
-                            </Link>
+                            <>
+                              <Link href={`/jobs/${planned.id}`} title={planned.title}>
+                                <Badge variant="outline" className="border-amber-500/50 text-amber-500">
+                                  <RotateCw aria-hidden="true" />{planned.at ? t(planned.key, { time: formatDateTimeMinutes(planned.at) }) : t("reboot.state.pending")}
+                                </Badge>
+                              </Link>
+                              {canReboot && <CancelRebootButton compact nodeId={node.id} hostname={node.hostname} onDone={load} />}
+                            </>
                           );
                         })()}
                         {node.reboot_job && node.reboot_job.state !== "failed" ? null

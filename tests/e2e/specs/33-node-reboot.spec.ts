@@ -43,3 +43,28 @@ test('Reboot button: dialog with warnings, scheduled reboot, cancel', async ({ p
   await page.getByRole('button', { name: /Cancel reboot/ }).click();
   await expect(page.getByText(/Cancelling the reboot/)).toBeVisible();
 });
+
+// Fleet updates: a planned reboot shows on the row with Cancel reboot instead of the reboot state and button
+test('Fleet updates: the row cancels a planned reboot', async ({ page, request }) => {
+  const hostname = `e2e-reboot-row-${Date.now()}`;
+  const headers = { ...(await getAuthHeaders()), 'Content-Type': 'application/json' };
+  expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers, data: {
+    hostname, nodeId: hostname, system: { os: { name: 'CachyOS Linux' } },
+    updates: { packageManager: 'pacman', totalUpdates: 1, securityUpdates: 0, rebootRequired: true,
+      updates: [{ name: 'vim', newVersion: '9.1.1-1', repository: 'extra', security: false }] } } })).ok()).toBeTruthy();
+  const node = await (await request.get(`${API_URL}/api/v1/nodes/${hostname}`, { headers })).json();
+  expect((await request.post(`${API_URL}/api/v1/nodes/reboot`, { headers,
+    data: { node_ids: [node.id], when: 'in', minutes: 30 } })).ok()).toBeTruthy();
+
+  await page.goto(`/patches/updates?q=${hostname}`, { waitUntil: 'domcontentloaded' });
+  await page.evaluate(() => localStorage.setItem('locale', 'en'));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  const row = page.getByRole('row').filter({ hasText: hostname });
+  await expect(row).toContainText('Reboot requested');
+  await expect(row).not.toContainText('Reboot pending');
+  await row.getByRole('button', { name: `Cancel the reboot of ${hostname}` }).click();
+  await expect(page.getByText(`Cancelling the reboot of ${hostname}`)).toBeVisible();
+  // the cancel job withdraws it: the row shows the node's own state and the Reboot button again
+  await expect(row).toContainText('Reboot pending');
+  await expect(row.getByRole('button', { name: `Reboot ${hostname}` })).toBeVisible();
+});

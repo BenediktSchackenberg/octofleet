@@ -3377,7 +3377,8 @@
       "restarting": "Reinicio a las {time}",
       "failed": "El reinicio falló",
       "afterInstallation": "Reinicio a las {time} (de la instalación)"
-    }
+    },
+    "cancelRow": "Cancelar el reinicio de {name}"
   },
   "fleetTree": {
     "title": "Flota",
