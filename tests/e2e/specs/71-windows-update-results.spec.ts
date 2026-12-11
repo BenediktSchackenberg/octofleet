@@ -162,7 +162,8 @@ test('a cancelled installation: the failed update with what its code means, the 
   const { headers, uuid } = await windowsNode(request, hostname);
   const created = await request.post(`${API_URL}/api/v1/jobs`, { headers, data: {
     name: 'Install updates', targetType: 'device', targetId: uuid, commandType: 'patch_install',
-    commandData: { kb_ids: ['KB9930001', 'KB9930002', 'KB9930003'] },
+    // approved for this node by the request: unknown KBs are not approved (409 otherwise)
+    commandData: { kb_ids: ['KB9930001', 'KB9930002', 'KB9930003'], approveForNode: true },
   } });
   expect(created.ok()).toBeTruthy();
   const jobId = (await created.json()).id;
