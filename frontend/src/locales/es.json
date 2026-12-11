@@ -2434,6 +2434,71 @@
       "no_reboot": "Sin reinicio",
       "schedule": "Reinicio programado",
       "force": "Reinicio forzado"
+    },
+    "bulk": {
+      "bar": "Acciones masivas para las actualizaciones seleccionadas",
+      "selected": "{count} seleccionadas",
+      "selectedAll": "Las {count} actualizaciones que coinciden están seleccionadas",
+      "clear": "Quitar selección",
+      "pageSelected": "Las {count} actualizaciones cargadas están seleccionadas.",
+      "selectAllMatching": "Seleccionar las {count} actualizaciones que coinciden con el filtro",
+      "selectPage": "Seleccionar las {count} actualizaciones cargadas",
+      "selectRow": "Seleccionar {update}",
+      "shown": "{count} de {total} actualizaciones mostradas",
+      "loadMore": "Cargar más",
+      "failed": "El cambio masivo falló",
+      "counting": "Preguntando al servidor qué cambia...",
+      "countFailed": "No se pudo contar el cambio:",
+      "selectionChanged": "La selección cambió desde el recuento (por ejemplo, una nueva búsqueda de actualizaciones) - revise de nuevo las cifras.",
+      "nothingToChange": "No hay nada que cambiar en esta selección.",
+      "stopsNone": "Ninguna instalación de estas actualizaciones espera en la cola.",
+      "waitingAgain": "Entradas de nodo que vuelven a esperar: {count}",
+      "action": {
+        "approve": "Aprobar",
+        "withdraw_approval": "Retirar aprobación",
+        "exclude": "Excluir",
+        "withdraw_exclusion": "Retirar exclusión"
+      },
+      "title": {
+        "approve": "¿Aprobar {count} actualizaciones seleccionadas?",
+        "withdraw_approval": "¿Retirar la aprobación de {count} actualizaciones seleccionadas?",
+        "exclude": "¿Excluir {count} actualizaciones seleccionadas?",
+        "withdraw_exclusion": "¿Retirar la exclusión de {count} actualizaciones seleccionadas?"
+      },
+      "text": {
+        "approve": "Las actualizaciones aprobadas se pueden instalar con implementaciones, actualizaciones de la flota, el Patch Explorer y la página del nodo.",
+        "withdraw_approval": "Las actualizaciones dejan de estar aprobadas. Sus instalaciones en cola se cancelan ahora; las que ya empezaron terminan.",
+        "exclude": "Octofleet no instalará las actualizaciones. Las aprobadas pierden su aprobación: las instalaciones en cola se cancelan, las que se ejecutan terminan.",
+        "withdraw_exclusion": "Las actualizaciones dejan de estar excluidas (y no están aprobadas); sus entradas de nodo vuelven a esperar."
+      },
+      "changes": {
+        "approve": "Actualizaciones que aprueba: {count}",
+        "withdraw_approval": "Aprobaciones que retira: {count}",
+        "exclude": "Actualizaciones que excluye: {count}",
+        "withdraw_exclusion": "Exclusiones que retira: {count}"
+      },
+      "unchanged": {
+        "approve": "Ya aprobadas, sin cambios: {count}",
+        "withdraw_approval": "No aprobadas, sin cambios: {count}",
+        "exclude": "Ya excluidas, sin cambios: {count}",
+        "withdraw_exclusion": "No excluidas, sin cambios: {count}"
+      },
+      "skippedExcluded": {
+        "approve": "Excluidas, omitidas: {count} - retire primero la exclusión para aprobarlas",
+        "withdraw_approval": "Excluidas, omitidas: {count} - use Retirar exclusión para ellas"
+      },
+      "run": {
+        "approve": "Aprobar {count}",
+        "withdraw_approval": "Retirar {count} aprobaciones",
+        "exclude": "Excluir {count}",
+        "withdraw_exclusion": "Retirar {count} exclusiones"
+      },
+      "done": {
+        "approve": "Actualizaciones aprobadas: {count}",
+        "withdraw_approval": "Aprobaciones retiradas: {count}",
+        "exclude": "Actualizaciones excluidas: {count}",
+        "withdraw_exclusion": "Exclusiones retiradas: {count}"
+      }
     }
   },
   "decodedPowerShell": {

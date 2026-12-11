@@ -9,13 +9,14 @@ import { useAuth } from "@/lib/auth-context";
 import Link from 'next/link';
 import { toast } from "sonner";
 import { BarChart3, Layers, ListChecks, Loader2, Rocket, Shield } from 'lucide-react';
-import { formatLocalDate } from "@/lib/format";
+import { formatLocalDate, formatNumber } from "@/lib/format";
 import { StandardPage } from "@/components/ui/StandardPage";
 import { FactGroup, FactGroups, Section, StateText } from "@/components/ui/facts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SearchInput } from "@/components/ui/search-input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { PatchCatalogBulkBar, type BulkSelection } from "@/components/patch-catalog-bulk";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
@@ -66,6 +67,7 @@ type Tab = typeof TABS[number];
 const SEVERITY_TONE: Record<string, "bad" | "warn" | undefined> = { critical: "bad", important: "warn" };
 const DEPLOYMENT_TONE: Record<string, "good" | "bad" | "warn" | undefined> = { completed: "good", cancelled: "bad", paused: "warn" };
 const JSON_HEADERS = { "Content-Type": "application/json" };
+const PAGE = 100;
 
 export default function PatchesPage() {
   const { hasPermission } = useAuth();
@@ -75,6 +77,13 @@ export default function PatchesPage() {
   const [tab, setTab] = useTabParam<Tab>('catalog', TABS);
   const [compliance, setCompliance] = useState<ComplianceData|null>(null);
   const [patches, setPatches] = useState<PatchItem[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
+  // Selection: ticked rows, or every update that matches the filter (allMatching) minus the unticked ones,
+  // so "select all" covers what is not loaded yet. A filter change clears it.
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [allMatching, setAllMatching] = useState(false);
+  const [unticked, setUnticked] = useState<Set<string>>(new Set());
   const [rings, setRings] = useState<Ring[]>([]);
   const [deployments, setDeployments] = useState<Deployment[]>([]);
   const [groups, setGroups] = useState<{id:string;name:string}[]>([]);
@@ -98,30 +107,68 @@ export default function PatchesPage() {
     setNodeFilter(null);
   };
 
+  const catalogParams = useCallback((offset: number) => {
+    const params = new URLSearchParams({ limit: String(PAGE), offset: String(offset) });
+    if (search) params.set('search', search);
+    if (severityFilter) params.set('severity', severityFilter);
+    if (nodeFilter) params.set('node', nodeFilter);
+    return params;
+  }, [search, severityFilter, nodeFilter]);
+
   const fetchAll = useCallback(async () => {
     try {
-      const params = new URLSearchParams({ limit: '100' });
-      if (search) params.set('search', search);
-      if (severityFilter) params.set('severity', severityFilter);
-      if (nodeFilter) params.set('node', nodeFilter);
+      const params = catalogParams(0);
       const [compRes, catRes, ringRes, depRes, grpRes] = await Promise.all([
         apiClient.get<ComplianceData>(`/patches/compliance`, { showErrorToast: false }).catch(() => null),
-        apiClient.get<{ items: PatchItem[] }>(`/patches/catalog?${params}`, { showErrorToast: false }).catch(() => null),
+        apiClient.get<{ items: PatchItem[]; total: number }>(`/patches/catalog?${params}`, { showErrorToast: false }).catch(() => null),
         apiClient.get<Ring[]>(`/patches/rings`, { showErrorToast: false }).catch(() => null),
         apiClient.get<Deployment[]>(`/patches/deployments?limit=50`, { showErrorToast: false }).catch(() => null),
         apiClient.get<{ groups: Array<{ id: string; name: string }> }>(`/groups`, { showErrorToast: false }).catch(() => null),
       ]);
       if (compRes) setCompliance(compRes);
-      if (catRes) setPatches(catRes.items || []);
+      if (catRes) { setPatches(catRes.items || []); setTotal(catRes.total ?? (catRes.items || []).length); }
       if (Array.isArray(ringRes)) setRings(ringRes);
       if (Array.isArray(depRes)) setDeployments(depRes);
       if (grpRes) setGroups(grpRes.groups || []);
     } finally {
       setLoading(false);
     }
-  }, [search, severityFilter, nodeFilter]);
+  }, [catalogParams]);
 
   useEffect(() => { if (nodeFilter !== undefined) fetchAll(); }, [fetchAll, nodeFilter]);
+
+  /** The next page of the catalog (limit + offset, never a growing limit) */
+  const loadMore = async () => {
+    setLoadingMore(true);
+    const res = await apiClient.get<{ items: PatchItem[]; total: number }>(`/patches/catalog?${catalogParams(patches.length)}`,
+      { showErrorToast: false }).catch(() => null);
+    setLoadingMore(false);
+    if (!res) return;
+    setPatches((prev) => { const seen = new Set(prev.map((p) => p.id)); return [...prev, ...(res.items || []).filter((p) => !seen.has(p.id))]; });
+    setTotal(res.total ?? total);
+  };
+
+  const clearSelection = useCallback(() => { setSelected(new Set()); setAllMatching(false); setUnticked(new Set()); }, []);
+  // the selection belongs to the filter it was made in
+  useEffect(() => { clearSelection(); }, [search, severityFilter, nodeFilter, clearSelection]);
+  const isSelected = (id: string) => allMatching ? !unticked.has(id) : selected.has(id);
+  const selectedCount = allMatching ? Math.max(0, total - unticked.size) : selected.size;
+  const pageSelected = patches.length > 0 && patches.every((p) => isSelected(p.id));
+  const someSelected = patches.some((p) => isSelected(p.id));
+  const flip = (set: Set<string>, id: string) => { const next = new Set(set); if (next.has(id)) next.delete(id); else next.add(id); return next; };
+  const toggleRow = (id: string) => allMatching ? setUnticked((u) => flip(u, id)) : setSelected((s) => flip(s, id));
+  const togglePage = () => {
+    if (allMatching) { clearSelection(); return; }
+    setSelected((s) => {
+      const next = new Set(s);
+      patches.forEach((p) => { if (pageSelected) next.delete(p.id); else next.add(p.id); });
+      return next;
+    });
+  };
+  const selectAllMatching = () => { setAllMatching(true); setUnticked(new Set()); setSelected(new Set()); };
+  const bulkSelection = (): BulkSelection => allMatching
+    ? { filter: { search: search || undefined, severity: severityFilter || undefined, node: nodeFilter || undefined }, except_ids: [...unticked] }
+    : { ids: [...selected] };
 
   const updateName = (p: PatchItem) => (p.kb_id && !isKblessKey(p.kb_id) ? p.kb_id : p.title);
 
@@ -261,12 +308,32 @@ export default function PatchesPage() {
                 {["critical", "important", "moderate", "low"].map((s) => <option key={s} value={s}>{t(`patchesPage.severity.${s}`)}</option>)}
               </select>
             </div>
+            {canWrite && (
+              <PatchCatalogBulkBar count={selectedCount} allMatching={allMatching && unticked.size === 0} selection={bulkSelection}
+                onDone={fetchAll} onClear={clearSelection} />
+            )}
+            {canWrite && !allMatching && pageSelected && total > patches.length && (
+              <p className="text-sm" data-testid="patch-select-all-matching">
+                {t("patchesPage.bulk.pageSelected", { count: formatNumber(patches.length) })}{' '}
+                <button onClick={selectAllMatching} className="text-blue-500 hover:underline">
+                  {t("patchesPage.bulk.selectAllMatching", { count: formatNumber(total) })}
+                </button>
+              </p>
+            )}
             {patches.length === 0 ? (
               <p className="text-sm text-muted-foreground">{t("patchesPage.noPatches")}</p>
             ) : (
+              <>
               <Table>
                 <TableHeader>
                   <TableRow>
+                    {canWrite && (
+                      <TableHead className="w-8">
+                        <input type="checkbox" checked={pageSelected} onChange={togglePage} data-testid="patch-select-page"
+                          ref={(el) => { if (el) el.indeterminate = someSelected && !pageSelected; }}
+                          aria-label={t("patchesPage.bulk.selectPage", { count: patches.length })} title={t("patchesPage.bulk.selectPage", { count: patches.length })} />
+                      </TableHead>
+                    )}
                     <TableHead>{t("patchesPage.col.kb")}</TableHead>
                     <TableHead>{t("patchesPage.col.title")}</TableHead>
                     <TableHead>{t("patchesPage.col.severity")}</TableHead>
@@ -278,7 +345,13 @@ export default function PatchesPage() {
                 </TableHeader>
                 <TableBody>
                   {patches.map(p => (
-                    <TableRow key={p.id} data-testid={`patch-row-${p.kb_id || p.id}`}>
+                    <TableRow key={p.id} data-testid={`patch-row-${p.kb_id || p.id}`} data-state={isSelected(p.id) ? "selected" : undefined}>
+                      {canWrite && (
+                        <TableCell>
+                          <input type="checkbox" checked={isSelected(p.id)} onChange={() => toggleRow(p.id)}
+                            aria-label={t("patchesPage.bulk.selectRow", { update: updateName(p) })} />
+                        </TableCell>
+                      )}
                       <TableCell className="font-mono text-xs">{p.kb_id && !isKblessKey(p.kb_id) ? p.kb_id : <span className="text-muted-foreground">-</span>}</TableCell>
                       <TableCell className="max-w-md whitespace-normal">
                         <Link href={`/patches/catalog?id=${p.id}`} className="hover:underline">{p.title}</Link>
@@ -319,6 +392,15 @@ export default function PatchesPage() {
                   ))}
                 </TableBody>
               </Table>
+              <div className="flex items-center gap-3 text-sm text-muted-foreground">
+                <span data-testid="patch-shown">{t("patchesPage.bulk.shown", { count: formatNumber(patches.length), total: formatNumber(total) })}</span>
+                {patches.length < total && (
+                  <Button size="sm" variant="outline" onClick={loadMore} disabled={loadingMore}>
+                    {loadingMore && <Loader2 className="animate-spin" aria-hidden="true" />}{t("patchesPage.bulk.loadMore")}
+                  </Button>
+                )}
+              </div>
+              </>
             )}
           </div>
         )}

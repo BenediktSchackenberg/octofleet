@@ -70,6 +70,14 @@ Each row of the catalog has the action that fits its state: *Approve* and *Exclu
 - **Exclude** on an approved update does the same stop (and asks the same way); on any update it marks the node entries still waiting as `excluded` - installed ones keep their state.
 - **Withdraw exclusion** sets the update back to *not approved*; its excluded node entries wait again (`detected`) until the next update search resolves them.
 
+#### Several updates at once
+
+Tick the rows (or the header box for the loaded page) and a bar shows how many are selected with *Approve*, *Withdraw approval*, *Exclude* and *Withdraw exclusion*. The list loads 100 updates at a time (*Load more*); when the whole loaded page is ticked, *Select all N updates that match the filter* selects every update the search, severity and node filter match, also the ones not loaded yet. Rows unticked after that are left out. A new search or filter clears the selection.
+
+Each bulk action first asks the server what it would do (a dry run on the same selection) and shows it: how many updates change, how many are unchanged (already in that state), and for *Withdraw approval* and *Exclude* the same count of queued installations it stops as the single action (installations that also hold updates outside the selection are counted as *with other updates*). Confirming sends one request; the server checks the confirmed count again (`expected`) and changes nothing if the selection now matches a different number of updates (a new update search added some), so the page counts again. Excluded updates are left out of a bulk *Approve* and *Withdraw approval* (and counted): approving one would end an exclusion nobody looked at - withdraw the exclusion first.
+
+The change runs in one transaction with a fixed number of statements however many updates are selected (load and lock the selection, change the entries, stop the queued installations of all of them, update the node entries, write the audit entries); 3,000 updates take about 0.2 s. Each changed update gets its own audit entry, with the same action as the single route and `bulk` (how many changed together). Borrowed from ConfigMgr (select several software updates, one *Deploy* for the selection) and WSUS (approve or decline a selection of updates in one step), with the "select all that match" pattern of the node list.
+
 Approve, exclude and both withdrawals are audited (who, when, which update, what was stopped); doing one twice changes nothing and writes no second entry. The model: WSUS (an approved update can be set back to *Not approved*, a declined one taken back), ConfigMgr (disabling a deployment stops clients that have not started it; running installations finish) and Intune (pausing an update ring stops new installations, running ones finish).
 
 ### Patch Rings
@@ -358,6 +366,7 @@ The built-in `viewer` role can read; `operator` and `admin` can also change, dep
 | PATCH | `/api/v1/patches/catalog/{patch_id}/exclude` | Exclude the update; an approved one's queued installations are cancelled (`dry_run` counts) |
 | PATCH | `/api/v1/patches/catalog/{patch_id}/withdraw-approval` | Take an approval back and cancel the queued installations (`dry_run` counts) |
 | PATCH | `/api/v1/patches/catalog/{patch_id}/withdraw-exclusion` | Take an exclusion back: the node entries wait again |
+| POST | `/api/v1/patches/catalog/bulk` | Approve, exclude, withdraw approval or withdraw exclusion for a selection: catalog IDs, or the list's filter minus unticked rows (`dry_run` counts, `expected` guards) |
 
 ### Compliance
 

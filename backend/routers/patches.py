@@ -15,6 +15,7 @@ import linux_rules
 import msrc
 import node_reboot
 import patch_approval
+import patch_bulk
 import patch_outcomes
 import patch_withdraw
 import update_comparison
@@ -380,31 +381,14 @@ async def list_patch_catalog(
 ):
     """Patch catalog. `node` (node_id or UUID) limits it to the patches still open on that node."""
     async with get_pool().acquire() as conn:
-        conditions = []
-        params = []
-        idx = 1
-        if node:
-            conditions.append(f"id IN (SELECT patch_id FROM patch_catalog_nodes WHERE {_node_entries(idx)} "
-                              f"AND status = ANY(${idx + 1}::text[]))")
-            params.append(node); params.append(list(OPEN_STATES)); idx += 2
-        if severity:
-            conditions.append(f"severity = ${idx}")
-            params.append(severity); idx += 1
-        if category:
-            conditions.append(f"category = ${idx}")
-            params.append(category); idx += 1
-        if approved == "true":
-            conditions.append("is_approved = true")
-        elif approved == "false":
-            conditions.append("is_approved = false")
-        if search:
-            conditions.append(f"(title ILIKE ${idx} OR kb_id ILIKE ${idx} OR description ILIKE ${idx})")
-            params.append(f"%{search}%"); idx += 1
+        conditions, params, idx = patch_bulk.catalog_conditions(
+            severity=severity, category=category, approved=approved, search=search, node=node,
+            node_entries=_node_entries, open_states=OPEN_STATES)
         where = " WHERE " + " AND ".join(conditions) if conditions else ""
         total = await conn.fetchval(f"SELECT COUNT(*) FROM patch_catalog{where}", *params)
         params.append(limit); params.append(offset)
         rows = await conn.fetch(
-            f"SELECT * FROM patch_catalog{where} ORDER BY created_at DESC LIMIT ${idx} OFFSET ${idx+1}", *params
+            f"SELECT * FROM patch_catalog{where} ORDER BY created_at DESC, id LIMIT ${idx} OFFSET ${idx+1}", *params
         )
         counts = {}
         if rows:
@@ -881,6 +865,18 @@ async def get_patch_scan_status(node_id: str):
 def _dry_run(data) -> bool:
     """`{"dry_run": true}` in the body (optional): count, change nothing."""
     return isinstance(data, dict) and data.get("dry_run") is True
+
+
+@router.post("/api/v1/patches/catalog/bulk")
+async def bulk_catalog_action(data: dict = Body(...), user: CurrentUser = Depends(require_user_permission("packages:write"))):
+    """Approve, exclude, withdraw approval or withdraw exclusion for many catalog updates at once
+    (see patch_bulk): `{"action", "ids": [...]}` or `{"action", "filter": {search, severity, category,
+    approved, node}, "except_ids": [...]}` (all that match the list's filter, not only a loaded page),
+    `dry_run` counts, `expected` refuses (409) when the selection changed since the count. One
+    transaction, a fixed number of statements, one audit entry per changed update."""
+    req = patch_bulk.parse_request(data)
+    async with get_pool().acquire() as conn, conn.transaction():
+        return await patch_bulk.run(conn, req, user, _node_entries, OPEN_STATES)
 
 
 @router.patch("/api/v1/patches/catalog/{patch_id}/approve")
