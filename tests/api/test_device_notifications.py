@@ -166,7 +166,8 @@ def test_installation_restart_without_reboot_job_shows_and_can_be_cancelled(node
                             "deadline": (at + timedelta(hours=24)).isoformat(), "postpones_used": 0, "postpones_max": 3})
     assert r.status_code == 200, r.text
     state = requests.get(f"{API_URL}/api/v1/nodes/{node_uuid}/reboot", headers=HEADERS, timeout=10).json()["reboot"]
-    assert state == {"state": "restarting", "job_id": install_job, "restart_at": state["restart_at"]}
+    # `source` (-196): the install job is unknown to this server (no job row), so it counts as a reboot
+    assert state == {"state": "restarting", "job_id": install_job, "restart_at": state["restart_at"], "source": "reboot"}
     r = requests.post(f"{API_URL}/api/v1/nodes/reboot", headers=HEADERS, timeout=30,
                       json={"node_ids": [node_uuid], "action": "cancel"})
     assert r.status_code == 200 and len(r.json()["jobs"]) == 1, r.text
