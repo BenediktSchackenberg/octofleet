@@ -69,7 +69,19 @@ export interface LinuxApproval {
 const LINUX_INSTALLERS = ["apt", "dnf", "yum"];
 
 /** Answer of the bulk search / install routes */
-interface BulkResult { jobs: { node: string; job_id: string }[]; skipped: { node: string; reason: string }[] }
+interface BulkResult {
+  jobs: { node: string; job_id: string }[]; skipped: { node: string; reason: string }[];
+  /** Bulk search: the nodes searched without a ticked option, and why */
+  limited?: { node: string; hostname: string; option: SearchOption; reason: string }[];
+}
+/** The node page's search options, offered for a bulk search; the server applies each where it fits */
+const SEARCH_OPTIONS = ["ignore_access_policy", "include_drivers", "compare_microsoft_update"] as const;
+type SearchOption = typeof SEARCH_OPTIONS[number];
+const OPTION_TEXT: Record<SearchOption, { label: string; hint: string }> = {
+  ignore_access_policy: { label: "nodes.updates.anyway.label", hint: "fleetUpdates.searchOptions.hint.ignore_access_policy" }, // i18n-ignore: translation keys
+  include_drivers: { label: "nodes.updates.drivers.includeThisTime", hint: "nodes.updates.drivers.thisTimeHint" }, // i18n-ignore: translation keys
+  compare_microsoft_update: { label: "nodes.updates.compare.label", hint: "nodes.updates.compare.hint" }, // i18n-ignore: translation keys
+};
 
 type Counts = Record<"nodes" | "pending" | "security" | "reboot" | "failed" | "stale" | "offline", number>;
 
@@ -171,6 +183,9 @@ export default function FleetUpdatesPage() {
   // nodes the reboot dialog is open for (one row or the ticked ones)
   const [rebootNodes, setRebootNodes] = useState<FleetNode[] | null>(null);
   const [confirming, setConfirming] = useState(false);
+  // Search for updates: the options dialog and its ticks (all off each time it opens)
+  const [choosingSearch, setChoosingSearch] = useState(false);
+  const [searchOptions, setSearchOptions] = useState<Set<SearchOption>>(new Set());
   const [includeDefinitions, setIncludeDefinitions] = useState(false);
   const [retry, setRetry] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -265,10 +280,29 @@ export default function FleetUpdatesPage() {
   const offerReboot = installable.some((n) => n.reboot !== "none");
   const anyWindows = installable.some((n) => n.os_family === "windows");
 
+  // Search for updates: with Windows nodes ticked, first the options (all off, for this search only)
+  const startSearch = () => {
+    if (chosen.some((n) => n.os_family === "windows")) {
+      setSearchOptions(new Set());
+      setChoosingSearch(true);
+    } else {
+      bulk("search");
+    }
+  };
+  /** The nodes searched without an option: one line per option with its reasons and counts */
+  const limitedText = (limited: NonNullable<BulkResult["limited"]>) => SEARCH_OPTIONS.flatMap((option) => {
+    const rows = limited.filter((m) => m.option === option);
+    if (!rows.length) return [];
+    const reasons = [...new Set(rows.map((m) => m.reason))].map((reason) =>
+      `${t(`fleetUpdates.searchOptions.reason.${reason}`)} (${rows.filter((m) => m.reason === reason).map((m) => m.hostname).join(", ")})`);
+    return [t("fleetUpdates.searchOptions.without", { option: t(OPTION_TEXT[option].label), count: rows.length, reasons: reasons.join("; ") })];
+  }).join("\n");
+
   async function bulk(kind: "search" | "install") {
     setBusy(true);
     try {
-      const body = kind === "search" ? { node_ids: chosen.map((n) => n.id) }
+      const body = kind === "search"
+        ? { node_ids: chosen.map((n) => n.id), ...Object.fromEntries([...searchOptions].map((o) => [o, true])) }
         : { node_ids: installable.map((n) => n.id), include_definitions: includeDefinitions, retry, ...reboot.payload(offerReboot) };
       const res = await apiClient.post<BulkResult>(`/patches/fleet/${kind}`, body, { showErrorToast: false });
       if (!res) {
@@ -276,14 +310,18 @@ export default function FleetUpdatesPage() {
         return;
       }
       const skipped = (res?.skipped ?? []).length;
-      (res.jobs.length ? toast.success : toast.warning)(t(`fleetUpdates.bulk.${kind}Started`, { count: res.jobs.length }),
-        { description: skipped ? t("fleetUpdates.bulk.skipped", { count: skipped }) : undefined });
+      const description = [skipped ? t("fleetUpdates.bulk.skipped", { count: skipped }) : "",
+        kind === "search" && res.limited?.length ? limitedText(res.limited) : ""].filter(Boolean).join("\n");
+      (res.jobs.length && !res.limited?.length ? toast.success : toast.warning)(
+        t(`fleetUpdates.bulk.${kind}Started`, { count: res.jobs.length }),
+        { description: description || undefined, duration: res.limited?.length ? 15_000 : undefined });
       if (!res.jobs.length) {
         await load();
         return;
       }
       setSelected(new Map());
       setConfirming(false);
+      setChoosingSearch(false);
       await load();
     } catch (err) {
       toast.error(t("fleetUpdates.bulk.failed"), { description: err instanceof Error ? err.message : String(err) });
@@ -373,7 +411,7 @@ export default function FleetUpdatesPage() {
         {selected.size > 0 && (
           <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-sm">
             <span className="font-medium">{t("fleetUpdates.bulk.selected", { count: selected.size })}</span>
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => bulk("search")}>
+            <Button size="sm" variant="outline" disabled={busy} onClick={startSearch}>
               <Search className="h-4 w-4" aria-hidden="true" /> {t("fleetUpdates.bulk.search", { count: selected.size })}
             </Button>
             <Button size="sm" variant="outline" disabled={busy} onClick={() => { setIncludeDefinitions(false); setRetry(false); setConfirming(true); }}>
@@ -590,6 +628,36 @@ export default function FleetUpdatesPage() {
             <Button disabled={busy || installable.length === 0 || reboot.inPast(offerReboot)} onClick={() => bulk("install")}>
               {t("fleetUpdates.bulk.installOn", { count: installable.length })}
             </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      {/* Search on the ticked nodes with the node page's options; the server applies each where it fits and
+          the result names the nodes searched without one */}
+      <Dialog open={choosingSearch} onOpenChange={(open) => { if (!open) setChoosingSearch(false); }}>
+        <DialogContent className="max-w-xl">
+          <DialogHeader>
+            <DialogTitle>{t("fleetUpdates.searchOptions.title", { count: chosen.length })}</DialogTitle>
+            <DialogDescription>{t("fleetUpdates.searchOptions.text")}</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3" data-testid="bulk-search-options">
+            {SEARCH_OPTIONS.map((option) => (
+              <label key={option} className="flex items-start gap-2 text-sm">
+                <Checkbox className="mt-0.5 shrink-0" checked={searchOptions.has(option)} aria-label={t(OPTION_TEXT[option].label)}
+                  onCheckedChange={(checked) => setSearchOptions((current) => {
+                    const next = new Set(current);
+                    if (checked === true) next.add(option); else next.delete(option);
+                    return next;
+                  })} />
+                <span>
+                  {t(OPTION_TEXT[option].label)}
+                  <span className="block text-xs text-muted-foreground">{t(OPTION_TEXT[option].hint)}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setChoosingSearch(false)}>{t("common.cancel")}</Button>
+            <Button disabled={busy} onClick={() => bulk("search")}>{t("fleetUpdates.searchOptions.run", { count: chosen.length })}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

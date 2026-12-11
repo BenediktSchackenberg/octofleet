@@ -3078,7 +3078,22 @@
     "evaluating": "updating…",
     "agentTooOld": "agent too old for approval rules",
     "agentTooOldHint": "The agent does not report its distribution release yet. Update the agent (restart-agent job); until then install from the node page.",
-    "statesLabel": "State"
+    "statesLabel": "State",
+    "searchOptions": {
+      "title": "Search for updates - nodes: {count}",
+      "text": "Options for this search only, as on the node page. Each applies to Windows nodes where it fits; a node where it does not is searched without it, and the result names it with the reason.",
+      "run": "Search ({count})",
+      "without": "Without \"{option}\" on {count}: {reasons}",
+      "hint": {
+        "ignore_access_policy": "Only on nodes where \"Turn off access to all Windows Update features\" is set: this one search ignores it. Nothing on the node is changed."
+      },
+      "reason": {
+        "not_windows": "not Windows",
+        "agent_too_old": "needs a newer agent",
+        "not_wsus": "the node does not use WSUS",
+        "policy": "blocked by the Windows Update policy - tick \"Ignore the Windows Update policy\""
+      }
+    }
   },
   "retentionPage": {
     "activate": "Activate retention",

@@ -3078,7 +3078,22 @@
     "evaluating": "wird aktualisiert…",
     "agentTooOld": "Agent zu alt für Freigaberegeln",
     "agentTooOldHint": "Der Agent meldet seine Distributionsversion noch nicht. Aktualisiere den Agenten (Job restart-agent); bis dahin über die Node-Seite installieren.",
-    "statesLabel": "Zustand"
+    "statesLabel": "Zustand",
+    "searchOptions": {
+      "title": "Nach Updates suchen - Nodes: {count}",
+      "text": "Optionen nur für diese Suche, wie auf der Node-Seite. Jede gilt für Windows-Nodes, auf denen sie passt; ein Node, auf dem sie nicht passt, wird ohne sie durchsucht, und das Ergebnis nennt ihn mit dem Grund.",
+      "run": "Suchen ({count})",
+      "without": "Ohne \"{option}\" auf {count}: {reasons}",
+      "hint": {
+        "ignore_access_policy": "Nur auf Nodes, auf denen \"Zugriff auf alle Windows Update-Features deaktivieren\" gesetzt ist: diese eine Suche ignoriert es. Am Node wird nichts geändert."
+      },
+      "reason": {
+        "not_windows": "kein Windows",
+        "agent_too_old": "braucht einen neueren Agent",
+        "not_wsus": "der Node nutzt kein WSUS",
+        "policy": "durch die Windows Update-Richtlinie blockiert - \"Windows Update-Richtlinie ignorieren\" ankreuzen"
+      }
+    }
   },
   "retentionPage": {
     "activate": "Aufbewahrung aktivieren",

@@ -12,6 +12,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 
 import agent_capabilities
 import agent_wait
+import fleet_search_options
 import linux_rules
 import msrc
 import node_reboot
@@ -2049,13 +2050,20 @@ def _valid_uuids(ids: list) -> list:
 @router.post("/api/v1/patches/fleet/search", dependencies=[Depends(require_user_permission("packages:deploy"))])
 async def fleet_search(data: dict, request: Request):
     """An update search (patch_scan job) on each of the nodes; skipped (`busy`) while a search or
-    installation runs or the node restarts after one."""
+    installation runs or the node restarts after one. The node page's search options for all of them
+    (`ignore_access_policy`, `include_drivers`, `compare_microsoft_update`: true), applied where they fit
+    (fleet_search_options); `limited` lists each node that is searched without a ticked option, with the reason."""
     user = getattr(request.state, "user", None)
     username = user.get("username", "system") if user else "system"
-    jobs, skipped = [], []
+    options = fleet_search_options.wanted(data)
+    jobs, skipped, limited = [], [], []
     async with get_pool().acquire() as conn, conn.transaction():
         await conn.execute("SELECT pg_advisory_xact_lock(hashtext('octofleet:fleet-updates'))")
         rows = {r["id"]: r for r in await _fleet_rows(conn, _valid_uuids(_node_ids(data)))}
+        # what decides the options: the last search's policy facts and the agent's capabilities (one statement)
+        facts = {str(r["id"]): r for r in await conn.fetch("""
+            SELECT n.id, n.agent_capabilities, s.policy FROM nodes n LEFT JOIN node_patch_scans s ON s.node_id = n.id
+            WHERE n.id = ANY($1::uuid[])""", [r for r in rows])} if options and rows else {}
         for node_uuid in _node_ids(data):
             row = rows.get(node_uuid)
             if row is None:
@@ -2064,9 +2072,15 @@ async def fleet_search(data: dict, request: Request):
             if row["running"] or (row["installation"] or {}).get("state") in ("installing", "restarting"):
                 skipped.append({"node": node_uuid, "reason": "busy"})
                 continue
-            jobs.append({"node": node_uuid, "job_id": await _create_node_job(
-                conn, node_uuid, "Search for updates", "patch_scan", {"timeout": 1500}, username)})
-    return {"jobs": jobs, "skipped": skipped}
+            fact = facts.get(node_uuid)
+            payload, missing = fleet_search_options.for_node(
+                options, windows=row["os_family"] == "windows", source=(row["last_search"] or {}).get("source"),
+                policy=decode_json(fact["policy"]) if fact else None, capabilities=fact["agent_capabilities"] if fact else None)
+            limited += [{"node": node_uuid, "hostname": row["hostname"], **m} for m in missing]
+            jobs.append({"node": node_uuid, "options": [o for o in fleet_search_options.OPTIONS if payload.get(o) is True],
+                         "job_id": await _create_node_job(conn, node_uuid, fleet_search_options.job_name(payload),
+                                                          "patch_scan", payload, username)})
+    return {"jobs": jobs, "skipped": skipped, "limited": limited}
 
 
 @router.post("/api/v1/patches/fleet/install", dependencies=[Depends(require_user_permission("packages:deploy"))])

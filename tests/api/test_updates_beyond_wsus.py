@@ -7,6 +7,8 @@
   node they come from Microsoft Update); a job asks for it on one node only.
 - "Ignore the Windows Update policy (this search only)": a search job carries `ignore_access_policy` for one Windows
   node; the scan's policy keeps `policy_overridden` and the list says the access policy is set.
+- The bulk search (POST /patches/fleet/search) with these options: applied per node where they fit, the others
+  listed in `limited` with the reason.
 - "Behind Microsoft" from MSRC rows the fixtures import (two made-up monthly documents, 1998-Nov and
   1998-Dec, for Windows 11 25H2 and Windows Server 2025, with very low revisions): the scan status names
   Microsoft's newest update and the months behind; installed updates without a title get MSRC's facts.
@@ -690,3 +692,52 @@ def test_the_agent_report_decides_not_the_version():
     add_node(*wsus, hostname=hostname, agent="0.9.72")
     assert available(hostname)["comparison"]["install"] == {"supported": False, "combined": False}
     assert both_install(*job).status_code == 400
+
+
+def test_bulk_search_applies_the_options_per_node():
+    """Fleet updates -> Search for updates with the node page's options: each node gets the ones that fit
+    (fleet_search_options), the others are listed in `limited` with the reason - nothing silently left out."""
+    wsus = add_node("Microsoft Windows Server 2025 Standard", "26100.100", prefix="bulkopt", agent=MU_AGENT, caps=MU_CAPS)
+    report(wsus, [])
+    old = add_node("Microsoft Windows Server 2025 Standard", "26100.100", prefix="bulkopt")  # no capabilities
+    report(old, [])
+    blocked, despite = (add_node(prefix="bulkopt", agent=MU_AGENT, caps=MU_CAPS) for _ in range(2))
+    for h in (blocked, despite):
+        r = requests.post(f"{API}/patches/scan-results", headers=AGENT, timeout=30, json={
+            "node_id": h, "scan": {"status": "failed", "source": "windows_update", "error": "Blocked by policy",
+                                   "policy": {"drivers_excluded": False, "drivers_excluded_by": [],
+                                              "online_blocked": True, "blocked": True}}, "patches": []})
+        assert r.status_code == 200, r.text
+    ids = {h: node_uuid(h) for h in (wsus, old, blocked, despite)}
+
+    def search(hosts, **options):
+        r = requests.post(f"{API}/patches/fleet/search", headers=HEADERS, timeout=30,
+                          json={"node_ids": [ids[h] for h in hosts], **options})
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    def job(body, h):
+        """The job created for `h`: its name and payload."""
+        job_id = next(j["job_id"] for j in body["jobs"] if j["node"] == ids[h])
+        r = requests.get(f"{API}/jobs/{job_id}", headers=HEADERS, timeout=10)
+        assert r.status_code == 200, r.text
+        data = r.json().get("commandData") or r.json().get("command_data")
+        return r.json()["name"], data if isinstance(data, dict) else __import__("json").loads(data)
+
+    body = search((wsus, old, blocked), compare_microsoft_update=True, include_drivers=True)
+    assert len(body["jobs"]) == 3 and body["skipped"] == [], body
+    assert sorted((m["hostname"], m["option"], m["reason"]) for m in body["limited"]) == sorted([
+        (old, "compare_microsoft_update", "agent_too_old"),
+        (blocked, "include_drivers", "policy"),
+        (blocked, "compare_microsoft_update", "not_wsus")]), body
+    assert job(body, wsus) == ("Search for updates (with drivers, also Microsoft Update)",
+                               {"timeout": 2700, "include_drivers": True, "compare_microsoft_update": True})
+    assert next(j for j in body["jobs"] if j["node"] == ids[wsus])["options"] == ["include_drivers", "compare_microsoft_update"]
+    assert job(body, old)[1] == {"timeout": 1500, "include_drivers": True}
+    assert job(body, blocked) == ("Search for updates", {"timeout": 1500})
+
+    # ignoring the policy makes drivers possible on a blocked node whose agent can do it
+    body = search((despite,), ignore_access_policy=True, include_drivers=True)
+    assert body["limited"] == [], body
+    assert job(body, despite) == ("Search for updates (despite the Windows Update policy, with drivers)",
+                                  {"timeout": 1500, "ignore_access_policy": True, "include_drivers": True})

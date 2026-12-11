@@ -3078,7 +3078,22 @@
     "evaluating": "actualizando…",
     "agentTooOld": "agente demasiado antiguo para las reglas de aprobación",
     "agentTooOldHint": "El agente aún no informa de la versión de su distribución. Actualiza el agente (trabajo restart-agent); mientras tanto, instala desde la página del nodo.",
-    "statesLabel": "Estado"
+    "statesLabel": "Estado",
+    "searchOptions": {
+      "title": "Buscar actualizaciones - nodos: {count}",
+      "text": "Opciones solo para esta búsqueda, como en la página del nodo. Cada una se aplica a los nodos Windows donde encaja; un nodo donde no encaja se busca sin ella, y el resultado lo nombra con el motivo.",
+      "run": "Buscar ({count})",
+      "without": "Sin \"{option}\" en {count}: {reasons}",
+      "hint": {
+        "ignore_access_policy": "Solo en nodos donde está activada \"Desactivar el acceso a todas las características de Windows Update\": esta búsqueda la ignora. No se cambia nada en el nodo."
+      },
+      "reason": {
+        "not_windows": "no es Windows",
+        "agent_too_old": "necesita un agente más reciente",
+        "not_wsus": "el nodo no usa WSUS",
+        "policy": "bloqueado por la directiva de Windows Update - marque \"Ignorar la directiva de Windows Update\""
+      }
+    }
   },
   "retentionPage": {
     "activate": "Activar retención",
