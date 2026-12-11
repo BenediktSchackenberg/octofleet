@@ -141,7 +141,7 @@ If a winget command finds no installed package, the agent tries the same update 
 
 A status can be set by hand (`running`, `success`, `failed`, `skipped`, `rolled_back`) with `PATCH /api/v1/remediation/jobs/{id}/status?status=…` (`jobs:execute`); approving always goes through the approve endpoint.
 
-The *Dashboard* shows the counts (fixed, pending, failed), the running jobs and the job list with a status filter; it updates live.
+The *Dashboard* shows the counts (fixed, pending, failed), the running jobs and the job list with a status filter; it updates live. Each job names its node, linked to the node page (`hostname` in `GET /api/v1/remediation/jobs`; a deleted node keeps its short ID); the search also finds the node by name.
 
 ## Permissions
 

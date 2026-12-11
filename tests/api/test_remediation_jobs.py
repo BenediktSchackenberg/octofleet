@@ -84,3 +84,19 @@ def test_every_job_lists_its_cves():
         # jobs from before #197 were given their one CVE
         assert isinstance(job["cve_ids"], list) and job["cve_id"] in job["cve_ids"], job
         assert "architecture" in job
+
+
+def test_every_job_names_its_node():
+    """The list carries the node's name (nobody knows node IDs); a deleted node gives null."""
+    r = requests.get(f"{API}/remediation/jobs?limit=500", headers=ADMIN, timeout=10)
+    assert r.status_code == 200, r.text
+    names = {}
+    for job in r.json()["jobs"]:
+        assert "hostname" in job, job
+        if job["hostname"] is None:
+            continue
+        if job["node_id"] not in names:
+            node = requests.get(f"{API}/nodes/{job['node_id']}", headers=ADMIN, timeout=10)
+            assert node.status_code == 200, node.text
+            names[job["node_id"]] = node.json()["hostname"]
+        assert job["hostname"] == names[job["node_id"]], job

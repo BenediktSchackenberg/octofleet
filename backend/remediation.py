@@ -446,21 +446,23 @@ async def get_remediation_jobs(
 ) -> list[dict]:
     """Get remediation jobs with filters"""
     async with db_pool.acquire() as conn:
-        query = "SELECT * FROM remediation_jobs WHERE 1=1"
+        # the node's name with each job: nobody knows node IDs (NULL once the node is deleted)
+        query = ("SELECT rj.*, n.hostname FROM remediation_jobs rj"
+                 " LEFT JOIN nodes n ON n.id = rj.node_id WHERE 1=1")
         params = []
         idx = 1
         
         if status:
-            query += f" AND status = ${idx}"
+            query += f" AND rj.status = ${idx}"
             params.append(status)
             idx += 1
         
         if node_id:
-            query += f" AND node_id = ${idx}"
+            query += f" AND rj.node_id = ${idx}"
             params.append(node_id)
             idx += 1
         
-        query += f" ORDER BY created_at DESC LIMIT ${idx}"
+        query += f" ORDER BY rj.created_at DESC LIMIT ${idx}"
         params.append(limit)
         
         rows = await conn.fetch(query, *params)

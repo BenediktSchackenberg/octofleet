@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { Button } from "@/components/ui/button";
 import { FactGroup, FactGroups, Section, StateText } from "@/components/ui/facts";
+import Link from "next/link";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDateTime } from "@/lib/format";
@@ -25,6 +26,8 @@ interface RemediationJob {
   vulnerability_id: number;
   remediation_package_id: number;
   node_id: string;
+  /** The node's name (null once the node is deleted) */
+  hostname?: string | null;
   software_name: string;
   software_version: string;
   cve_id: string;
@@ -209,7 +212,8 @@ export default function RemediationPage() {
         jobCves(j).some(cve => cve?.toLowerCase().includes(q)) ||
         String(j.id).includes(q) ||
         j.fix_method?.toLowerCase().includes(q) ||
-        j.node_id?.toLowerCase().includes(q)
+        j.node_id?.toLowerCase().includes(q) ||
+        j.hostname?.toLowerCase().includes(q)
       );
     }
 
@@ -430,7 +434,14 @@ export default function RemediationPage() {
                       <TableCell><span className={STATUS_TEXT[job.status] ?? ''}>{statusLabel(job.status)}</span></TableCell>
                       <TableCell>{formatDateTime(job.created_at)}</TableCell>
                       <TableCell>{method(job.fix_method)}</TableCell>
-                      <TableCell className="font-mono text-xs text-muted-foreground" title={job.node_id}>{job.node_id?.slice(0, 8)}…</TableCell>
+                      <TableCell>
+                        {/* the name, linked by the node's ID (names change); a deleted node keeps its short ID */}
+                        {job.hostname ? (
+                          <Link href={`/nodes/${job.node_id}`} className="text-primary hover:underline" data-testid="autofix-node">{job.hostname}</Link>
+                        ) : (
+                          <span className="font-mono text-xs text-muted-foreground" title={job.node_id}>{job.node_id?.slice(0, 8)}…</span>
+                        )}
+                      </TableCell>
                       <TableCell>
                         {approvable(job) ? (
                           <Button size="sm" variant="outline" onClick={() => approveJobs([job.id])} disabled={approving}>{t("remediation.jobs.approve")}</Button>
