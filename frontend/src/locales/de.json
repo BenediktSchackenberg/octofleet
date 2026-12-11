@@ -2970,7 +2970,8 @@
       "installing": "Installiert…",
       "restarting": "Neustart zum Abschluss der Installation",
       "awaiting_restart": "Installiert – Neustart ausstehend",
-      "restartAt": "Neustart um {time}; abgeschlossen, sobald sich der Node wieder meldet"
+      "restartAt": "Neustart um {time}; abgeschlossen, sobald sich der Node wieder meldet",
+      "restartingAt": "Neustart um {time} zum Abschluss der Installation"
     },
     "approved": "{count} freigegeben",
     "waiting": "{count} wartend",
@@ -3376,7 +3377,8 @@
       "pending": "Neustart angefordert",
       "scheduled": "Neustart angefordert für {time}",
       "restarting": "Neustart um {time}",
-      "failed": "Neustart fehlgeschlagen"
+      "failed": "Neustart fehlgeschlagen",
+      "afterInstallation": "Neustart um {time} (aus der Installation)"
     }
   },
   "fleetTree": {

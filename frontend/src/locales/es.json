@@ -2970,7 +2970,8 @@
       "installing": "Instalando…",
       "restarting": "Reiniciando para terminar la instalación",
       "awaiting_restart": "Instalado – reinicio pendiente",
-      "restartAt": "Reinicio a las {time}; termina cuando el nodo vuelva a informar"
+      "restartAt": "Reinicio a las {time}; termina cuando el nodo vuelva a informar",
+      "restartingAt": "Reinicio a las {time} para terminar la instalación"
     },
     "approved": "{count} aprobadas",
     "waiting": "{count} en espera",
@@ -3376,7 +3377,8 @@
       "pending": "Reinicio solicitado",
       "scheduled": "Reinicio solicitado para {time}",
       "restarting": "Reinicio a las {time}",
-      "failed": "El reinicio falló"
+      "failed": "El reinicio falló",
+      "afterInstallation": "Reinicio a las {time} (de la instalación)"
     }
   },
   "fleetTree": {

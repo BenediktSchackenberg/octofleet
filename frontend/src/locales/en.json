@@ -2970,7 +2970,8 @@
       "installing": "Installing…",
       "restarting": "Restarting to finish the installation",
       "awaiting_restart": "Installed – restart pending",
-      "restartAt": "Restart at {time}; finished once the node reports again"
+      "restartAt": "Restart at {time}; finished once the node reports again",
+      "restartingAt": "Reboot at {time} to finish the installation"
     },
     "approved": "{count} approved",
     "waiting": "{count} waiting",
@@ -3376,7 +3377,8 @@
       "pending": "Reboot requested",
       "scheduled": "Reboot requested for {time}",
       "restarting": "Reboot at {time}",
-      "failed": "Reboot failed"
+      "failed": "Reboot failed",
+      "afterInstallation": "Reboot at {time} (from the installation)"
     }
   },
   "fleetTree": {

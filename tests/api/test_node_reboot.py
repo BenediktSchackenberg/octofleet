@@ -211,3 +211,40 @@ def test_boot_time_and_report_time_for_the_node_page(nodes):
     push(linux_host, {"system": {"os": {"name": "CachyOS Linux", "lastBootTime": "2026-11-25T08:00:00+01:00"}}})
     assert system_info(linux_host)["lastBootTime"] == "2026-11-25T07:00:00"
     assert reboot_status(linux)["last_boot_time"] == "2026-11-25T07:00:00"
+
+
+def test_an_installation_reboot_shows_and_can_be_cancelled(nodes):
+    """The reboot an installation planned (its reboot choice) is the node's planned reboot - on the node page
+    (GET /nodes/{id}/reboot, `source: installation`) and as the Fleet row's time - until it happens; the
+    Reboot button's cancel withdraws it (the agent's shutdown /a covers both), and the installation then
+    waits for a restart again."""
+    tag, _, (win_host, win) = nodes
+    at = "2099-01-01T17:30:00Z"
+    r = requests.post(f"{API_URL}/api/v1/jobs", headers=HEADERS, timeout=10, json={
+        "name": "Install updates", "targetType": "device", "targetId": win, "commandType": "patch_install",
+        "commandData": {"kb_ids": ["KB5900001"], "timeout": 1800, "reboot_policy": "schedule", "reboot_schedule_time": at}})
+    assert r.status_code in (200, 201), r.text
+    install_id = str(r.json()["id"])
+    r = requests.get(f"{API_URL}/api/v1/jobs/pending/{win_host}", headers=HEADERS, timeout=10)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    pending = body.get("jobs", body) if isinstance(body, dict) else body
+    instance = next(j for j in pending if str(j.get("jobId")) == install_id)["instanceId"]
+    r = requests.post(f"{API_URL}/api/v1/jobs/instances/{instance}/result", headers=HEADERS, timeout=10, json={
+        "success": True, "status": "success", "exitCode": 0,
+        "stdout": '{"installed":["KB5900001"],"failed":[],"reboot_required":true,"error":null}'})
+    assert r.status_code == 200, r.text
+
+    s = state(win)
+    assert (s["state"], s["source"], s["job_id"]) == ("restarting", "installation", install_id), s
+    assert s["restart_at"].startswith("2099-01-01T17:30:00")
+    row = fleet_row(tag, win)
+    assert row["installation"]["state"] == "restarting" and row["installation"]["restart_at"].startswith("2099-01-01T17:30")
+
+    # cancel from the console: one cancel job, nothing planned any more, the installation waits for a restart
+    r = reboot({"node_ids": [win], "action": "cancel"})
+    assert r.status_code == 200, r.text
+    assert len(r.json()["jobs"]) == 1, r.text
+    assert state(win) is None
+    assert fleet_row(tag, win)["installation"]["state"] == "awaiting_restart"
+

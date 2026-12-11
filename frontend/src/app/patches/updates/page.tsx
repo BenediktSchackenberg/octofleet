@@ -488,7 +488,9 @@ export default function FleetUpdatesPage() {
                             <Badge variant="outline" className="border-amber-500/50 text-amber-500"
                               title={node.installation.restart_at ? t("fleetUpdates.installation.restartAt",
                                 { time: formatDateTime(node.installation.restart_at) }) : undefined}>
-                              <RotateCw aria-hidden="true" />{t(`fleetUpdates.installation.${node.installation.state}`)}
+                              <RotateCw aria-hidden="true" />{node.installation.restart_at
+                                ? t("fleetUpdates.installation.restartingAt", { time: formatDateTime(node.installation.restart_at) })
+                                : t(`fleetUpdates.installation.${node.installation.state}`)}
                             </Badge>
                           </Link>
                         )}

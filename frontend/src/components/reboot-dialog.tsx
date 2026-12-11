@@ -21,12 +21,14 @@ import { useAuth } from "@/lib/auth-context";
 import { formatDate, formatDateTime, formatTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
 
-/** A console reboot until the node has reported after it (GET /nodes/{id}/reboot, fleet `reboot_job`) */
+/** A planned reboot until the node has reported after it (GET /nodes/{id}/reboot, fleet `reboot_job`) */
 export interface RebootJobState {
   state: "scheduled" | "restarting" | "failed";
   job_id: string;
   restart_at?: string | null;
   error?: string | null;
+  /** GET /nodes/{id}/reboot: who planned it - a reboot job, or an installation's reboot choice */
+  source?: "reboot" | "installation";
 }
 
 /** GET /nodes/{id}/reboot: the console reboot, and when the node last reported its updates and booted */
@@ -358,7 +360,9 @@ export function RebootButton({ nodeId, hostname, size = "default", label }: {
       <span className="inline-flex flex-wrap items-center gap-2">
         <Link href={`/jobs/${state.job_id}`}>
           <Badge variant="outline" className="border-amber-500/50 text-amber-500">
-            <RotateCcw className="h-3 w-3" aria-hidden="true" />{state.restart_at ? t(`reboot.state.${state.state}`, { time: formatDateTime(state.restart_at) }) : t("reboot.state.pending")}
+            <RotateCcw className="h-3 w-3" aria-hidden="true" />{state.restart_at
+              ? t(state.source === "installation" ? "reboot.state.afterInstallation" : `reboot.state.${state.state}`, { time: formatDateTime(state.restart_at) })
+              : t("reboot.state.pending")}
           </Badge>
         </Link>
         <Button size="sm" variant="outline" onClick={cancel} disabled={cancelling}>
