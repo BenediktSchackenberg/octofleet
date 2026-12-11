@@ -2970,8 +2970,7 @@
       "installing": "Installing…",
       "restarting": "Restarting to finish the installation",
       "awaiting_restart": "Installed – restart pending",
-      "restartAt": "Restart at {time}; finished once the node reports again",
-      "restartingAt": "Reboot at {time} to finish the installation"
+      "restartAt": "Restart at {time}; finished once the node reports again"
     },
     "approved": "{count} approved",
     "waiting": "{count} waiting",

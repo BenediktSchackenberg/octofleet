@@ -34,9 +34,12 @@ test('Reboot button: dialog with warnings, scheduled reboot, cancel', async ({ p
   await submit.click();
   await expect(page.getByText(/Reboot sent/)).toBeVisible();
 
-  // scheduled: shown with Cancel; "Reboot required" stays until the node reports after the reboot
-  await expect(page.getByText(/Reboot requested/).first()).toBeVisible();
+  // scheduled: shown once (in the header) with Cancel - not again on the Updates tab, and the header's
+  // "Reboot pending" gives way to it; "Reboot required" stays until the node reports after the reboot
+  await expect(page.getByText(/Reboot requested/)).toHaveCount(1);
+  await expect(page.getByRole('button', { name: /Cancel reboot/ })).toHaveCount(1);
+  await expect(page.getByText('Reboot pending', { exact: true })).toHaveCount(0);
   await expect(page.getByText('Reboot required')).toBeVisible();
-  await page.getByRole('button', { name: /Cancel reboot/ }).first().click();
+  await page.getByRole('button', { name: /Cancel reboot/ }).click();
   await expect(page.getByText(/Cancelling the reboot/)).toBeVisible();
 });

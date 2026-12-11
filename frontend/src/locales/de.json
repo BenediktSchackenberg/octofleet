@@ -2970,8 +2970,7 @@
       "installing": "Installiert…",
       "restarting": "Neustart zum Abschluss der Installation",
       "awaiting_restart": "Installiert – Neustart ausstehend",
-      "restartAt": "Neustart um {time}; abgeschlossen, sobald sich der Node wieder meldet",
-      "restartingAt": "Neustart um {time} zum Abschluss der Installation"
+      "restartAt": "Neustart um {time}; abgeschlossen, sobald sich der Node wieder meldet"
     },
     "approved": "{count} freigegeben",
     "waiting": "{count} wartend",

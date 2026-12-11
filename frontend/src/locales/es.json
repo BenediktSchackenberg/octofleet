@@ -2970,8 +2970,7 @@
       "installing": "Instalando…",
       "restarting": "Reiniciando para terminar la instalación",
       "awaiting_restart": "Instalado – reinicio pendiente",
-      "restartAt": "Reinicio a las {time}; termina cuando el nodo vuelva a informar",
-      "restartingAt": "Reinicio a las {time} para terminar la instalación"
+      "restartAt": "Reinicio a las {time}; termina cuando el nodo vuelva a informar"
     },
     "approved": "{count} aprobadas",
     "waiting": "{count} en espera",

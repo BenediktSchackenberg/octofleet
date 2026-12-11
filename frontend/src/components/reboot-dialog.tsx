@@ -18,7 +18,7 @@ import {
 import { REBOOT_TIMES, rebootDate } from "@/components/reboot-choice";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
-import { formatDate, formatDateTime, formatTime } from "@/lib/format";
+import { formatDate, formatDateTime, formatDateTimeMinutes, formatTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
 
 /** A planned reboot until the node has reported after it (GET /nodes/{id}/reboot, fleet `reboot_job`) */
@@ -323,11 +323,18 @@ export function RebootDialog({ nodes, open, onOpenChange, onDone }: {
  * The Reboot button for one node (node header, Updates tab): opens the dialog; while a reboot is
  * scheduled it shows when, with Cancel reboot. Hidden without `nodes:reboot`.
  */
-export function RebootButton({ nodeId, hostname, size = "default", label }: {
+/** A reboot that is still ahead (shown with Cancel reboot) */
+export function rebootPlanned(state: RebootJobState | null | undefined): boolean {
+  return !!state && state.state !== "failed";
+}
+
+export function RebootButton({ nodeId, hostname, size = "default", label, hideWhenPlanned = false }: {
   nodeId: string;
   hostname: string;
   size?: "default" | "sm";
   label?: string;
+  /** a planned reboot shows in one place only (the node header): elsewhere nothing while one is planned */
+  hideWhenPlanned?: boolean;
 }) {
   const { t } = useI18n();
   const { hasPermission } = useAuth();
@@ -355,13 +362,14 @@ export function RebootButton({ nodeId, hostname, size = "default", label }: {
     }
   }
 
-  if (state && state.state !== "failed") {
+  if (rebootPlanned(state)) {
+    if (hideWhenPlanned || !state) return null;
     return (
       <span className="inline-flex flex-wrap items-center gap-2">
         <Link href={`/jobs/${state.job_id}`}>
           <Badge variant="outline" className="border-amber-500/50 text-amber-500">
             <RotateCcw className="h-3 w-3" aria-hidden="true" />{state.restart_at
-              ? t(state.source === "installation" ? "reboot.state.afterInstallation" : `reboot.state.${state.state}`, { time: formatDateTime(state.restart_at) })
+              ? t(state.source === "installation" ? "reboot.state.afterInstallation" : `reboot.state.${state.state}`, { time: formatDateTimeMinutes(state.restart_at) })
               : t("reboot.state.pending")}
           </Badge>
         </Link>

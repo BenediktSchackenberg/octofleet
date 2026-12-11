@@ -24,7 +24,7 @@ import { NodeUpdateClient } from "@/components/node-update-client";
 import { PatchScanStatus, isSearchStale, usePatchScan } from "@/components/patch-scan-status";
 import { InstallOutcomes } from "@/components/install-outcomes";
 import { AvailableUpdates, UpdateRebootBadge, installableAll, pickableComparison, relevantUpdateCount, useAvailableUpdates } from "@/components/available-updates";
-import { RebootButton, useNodeRebootStatus } from "@/components/reboot-dialog";
+import { RebootButton, rebootPlanned, useNodeRebootStatus } from "@/components/reboot-dialog";
 import { UpdateActions, installingUpdates, useLinuxApprovedPackages, useOpenUpdateJobs } from "@/components/node-update-actions";
 import { UPDATE_COLS, installedUpdateType, historyUpdateType, hotfixUpdateType, kbCatalogUrl, type RebootBehavior, latestInstallEntry, groupHistory } from "@/lib/update-tables";
 import {
@@ -637,7 +637,8 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                 ? <Badge variant="secondary">{t("nodes.removal.badgeUninstalled")}</Badge>
                 : getStatusBadge(lastSeen ?? node.last_seen, t))}
               {/* what needs attention - only when true (the facts are not repeated elsewhere on the page) */}
-              {rebootRequired && (
+              {/* a planned reboot replaces it: the Reboot button's badge says when */}
+              {rebootRequired && !rebootPlanned(rebootStatus?.reboot) && (
                 <button type="button" onClick={() => setActiveTab("updates")}>
                   <Badge variant="outline" className="border-amber-500/50 text-amber-500">{t("nodeDetail.badges.rebootPending")}</Badge>
                 </button>
@@ -1208,7 +1209,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
             {!linuxUpdates && !isLinuxNode && patchScan?.reboot_pending === true && node && (
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="destructive">{t("nodes.updates.rebootRequired")}</Badge>
-                <RebootButton size="sm" nodeId={String(node.id)} hostname={node.hostname || nodeId} />
+                <RebootButton size="sm" nodeId={String(node.id)} hostname={node.hostname || nodeId} hideWhenPlanned />
               </div>
             )}
             {/* Windows: the pending updates of the last search */}
@@ -1277,7 +1278,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                       <span title={linuxUpdates.rebootPackages?.join(", ") || undefined}>
                         <StateText tone="bad">{t("nodes.updates.rebootRequired")}</StateText>
                       </span>
-                      {node && <RebootButton size="sm" nodeId={String(node.id)} hostname={node.hostname || nodeId} />}
+                      {node && <RebootButton size="sm" nodeId={String(node.id)} hostname={node.hostname || nodeId} hideWhenPlanned />}
                     </>
                   )}
                 </p>

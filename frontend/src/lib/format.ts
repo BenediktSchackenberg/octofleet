@@ -114,6 +114,11 @@ export function formatDateTime(value: DateInput, options?: Intl.DateTimeFormatOp
   return date ? format(date, options ?? DEFAULT_DATE_TIME) : fallback;
 }
 
+/** Date and time to the minute, e.g. "06.11.2026, 17:34" (de) - for planned times, where seconds mean nothing. */
+export function formatDateTimeMinutes(value: DateInput, fallback = "-"): string {
+  return formatDateTime(value, { year: "numeric", month: "2-digit", day: "2-digit", hour: "numeric", minute: "numeric" }, fallback);
+}
+
 /** Date only. */
 export function formatDate(value: DateInput, options?: Intl.DateTimeFormatOptions, fallback = "-"): string {
   const date = toDate(value);
