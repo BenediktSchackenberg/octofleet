@@ -19,7 +19,7 @@ vulnerability scan ──► finding (node, application, version, CVE, severity)
    a rule matches (severity, name pattern)?                                    ── no ──► "no rule"
                           │ yes
                           ▼
-   a job for this node and application version exists (not failed / rolled back)?
+   a job for this node and application version exists (not failed / rolled back; skipped: for a day)?
                           │ yes ─► "skipped (existing)"; new CVEs are added to the job while it still waits
                           │ no
                           ▼
@@ -54,7 +54,7 @@ If several enabled packages match, the first one by *target software*, then *nam
 | `choco` | `choco upgrade '<application name>' -y` |
 | `script`, `package` | none – the agent only reports "No fix command"; enter a command |
 
-Both winget commands get `--architecture x86` when the application is a **32-bit installation** on the node (e.g. Notepad++ installed as 32-bit); otherwise winget may pick the 64-bit package. The Windows agent's inventory reports where each program is registered: an uninstall entry under `WOW6432Node` (or an install path under `Program Files (x86)`) counts as 32-bit. A job keeps the architecture it was created with (`architecture`: `x86` or empty); after the server update, a node's 32-bit programs are known with its next inventory push.
+Both winget commands get `--architecture x86` when the application is a **32-bit installation** on the node (e.g. Notepad++ installed as 32-bit); otherwise winget may pick the 64-bit package. Which programs are 32-bit, the server decides from the Windows agent's inventory, in this order: the name (`x64`, `64-bit` is 64-bit; `x86`, `32-bit` is 32-bit), then where the program lies (install path or uninstall command under `Program Files (x86)`: 32-bit, under `Program Files`: 64-bit), then the uninstall entry under `WOW6432Node` (32-bit). A 64-bit program from a 32-bit installer - Wireshark x64, whose installer registers it under `WOW6432Node` - is 64-bit. A job keeps the architecture it was created with (`architecture`: `x86` or empty); after the server update, a node's 32-bit programs are known with its next inventory push.
 
 The display name does not always match the winget package and can match several; set the **winget package ID** for reliable updates. Packages without an ID keep working as before. Application names come from the node's inventory and are passed to PowerShell as a quoted string. A *Fix command* is run as it is: winget ID and architecture are not added to it.
 
@@ -136,7 +136,7 @@ If a winget command finds no installed package, the agent tries the same update 
 | `running` | The agent has taken the job. |
 | `success` | Exit code 0. The node's findings for this application – all CVEs of the job – are marked fixed (`fixed_by = remediation`); the next inventory and scan confirm it. |
 | `failed` | Any other exit code; the output and error are kept with the job. A scan may create a new job for the same application version. |
-| `skipped` | winget had nothing to upgrade (exit code 1 with "No applicable upgrade found", English or German output): neither fixed nor failed. The findings stay; the next inventory and scan show whether the application is still affected. |
+| `skipped` | winget had nothing to upgrade (exit code 1 with "No applicable upgrade found", English or German output): neither fixed nor failed. The findings stay; the next inventory and scan show whether the application is still affected. A skipped job keeps the next runs from creating a new one for a day only, and not at all once its fix package has been changed: a version winget did not offer yet, or a corrected package, is tried again. |
 | `rolled_back` | Set by hand only; there is no automatic rollback. |
 
 A status can be set by hand (`running`, `success`, `failed`, `skipped`, `rolled_back`) with `PATCH /api/v1/remediation/jobs/{id}/status?status=…` (`jobs:execute`); approving always goes through the approve endpoint.

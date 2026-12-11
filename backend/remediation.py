@@ -13,7 +13,7 @@ Epic 14 Implementation
 
 import logging
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 from uuid import UUID
 
@@ -136,6 +136,20 @@ async def ensure_schema(db_pool) -> None:
 WAITING_JOB_STATUSES = ('pending', 'approved')
 # Jobs that block a new job for the same node and update (failed / rolled back ones do not).
 OPEN_OR_DONE_JOB_STATUSES = ('pending', 'approved', 'running', 'success', 'skipped')
+# A skipped job (winget had no upgrade: not in its catalog yet, or not for this architecture) blocks a
+# new one only for a day, and not at all once its fix package was changed since: the next run tries again.
+SKIPPED_RETRY_AFTER = timedelta(days=1)
+
+
+def blocks_new_job(job: dict, now: datetime) -> bool:
+    """Whether an existing job of the same node and update keeps a scan from creating a new one."""
+    if job['status'] != 'skipped':
+        return True
+    changed, created = job.get('package_updated_at'), job.get('created_at')
+    if changed and created and changed > created:
+        return False
+    completed = job.get('completed_at')
+    return completed is None or now - completed < SKIPPED_RETRY_AFTER
 
 _SEVERITY_RANK = {'CRITICAL': 0, 'HIGH': 1, 'MEDIUM': 2, 'LOW': 3}
 
@@ -745,12 +759,16 @@ class RemediationEngine:
                 await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))",
                                    f"remediation:{group['node_id']}:{group['software_name']}:{group['software_version']}")
                 existing = await conn.fetch("""
-                    SELECT id, status, COALESCE(cve_ids, ARRAY[cve_id]) AS cve_ids FROM remediation_jobs
-                    WHERE node_id = $1 AND software_name = $2 AND software_version = $3
-                      AND status = ANY($4::text[])
-                    ORDER BY (status = 'pending') DESC, created_at DESC
+                    SELECT j.id, j.status, COALESCE(j.cve_ids, ARRAY[j.cve_id]) AS cve_ids, j.created_at,
+                           j.completed_at, p.updated_at AS package_updated_at
+                    FROM remediation_jobs j LEFT JOIN remediation_packages p ON p.id = j.remediation_package_id
+                    WHERE j.node_id = $1 AND j.software_name = $2 AND j.software_version = $3
+                      AND j.status = ANY($4::text[])
+                    ORDER BY (j.status = 'pending') DESC, j.created_at DESC
                 """, group['node_id'], group['software_name'], group['software_version'],
                     list(OPEN_OR_DONE_JOB_STATUSES))
+                now = datetime.now(timezone.utc)
+                existing = [job for job in existing if blocks_new_job(job, now)]
 
                 if existing:
                     # Also covers the jobs from before, one per CVE.
