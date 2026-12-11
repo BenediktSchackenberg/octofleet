@@ -1703,7 +1703,6 @@
       "agentOutdated": "agente {version} - actualización disponible ({latest})"
     },
     "badges": {
-      "rebootPending": "Reinicio pendiente",
       "failedJobs": "Trabajos fallidos (7 días): {count}"
     },
     "actions": {

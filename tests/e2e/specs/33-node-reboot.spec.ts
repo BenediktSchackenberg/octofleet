@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { API_URL, getAuthHeaders } from './helpers';
 
-// Reboot button: next to "Reboot required" on the node's Updates tab; the dialog names the node and
+// Reboot button: in the node header next to "Reboot required"; the dialog names the node and
 // warns about logged-on users; afterwards the node shows the scheduled reboot and can cancel it, and
 // "Reboot required" stays until the node reports after the reboot
 test('Reboot button: dialog with warnings, scheduled reboot, cancel', async ({ page, request }) => {
@@ -19,8 +19,9 @@ test('Reboot button: dialog with warnings, scheduled reboot, cancel', async ({ p
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.getByText('Reboot required')).toBeVisible();
 
-  // the Updates tab's button (the header has one too)
-  await page.getByRole('button', { name: /Reboot/ }).last().click();
+  // "Reboot required" once, in the header (not again on the Updates tab); the header's Reboot button
+  await expect(page.getByText('Reboot required')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Reboot', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText(`Reboot ${hostname}`);
   await expect(dialog).toContainText('Logged on: anna (tty2)');
@@ -34,11 +35,10 @@ test('Reboot button: dialog with warnings, scheduled reboot, cancel', async ({ p
   await submit.click();
   await expect(page.getByText(/Reboot sent/)).toBeVisible();
 
-  // scheduled: shown once (in the header) with Cancel - not again on the Updates tab, and the header's
-  // "Reboot pending" gives way to it; "Reboot required" stays until the node reports after the reboot
+  // scheduled: shown once (in the header) with Cancel, next to "Reboot required", which stays until the
+  // node reports after the reboot
   await expect(page.getByText(/Reboot requested/)).toHaveCount(1);
   await expect(page.getByRole('button', { name: /Cancel reboot/ })).toHaveCount(1);
-  await expect(page.getByText('Reboot pending', { exact: true })).toHaveCount(0);
   await expect(page.getByText('Reboot required')).toBeVisible();
   await page.getByRole('button', { name: /Cancel reboot/ }).click();
   await expect(page.getByText(/Cancelling the reboot/)).toBeVisible();

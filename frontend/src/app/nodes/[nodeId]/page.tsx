@@ -24,7 +24,7 @@ import { NodeUpdateClient } from "@/components/node-update-client";
 import { PatchScanStatus, isSearchStale, usePatchScan } from "@/components/patch-scan-status";
 import { InstallOutcomes } from "@/components/install-outcomes";
 import { AvailableUpdates, UpdateRebootBadge, installableAll, pickableComparison, relevantUpdateCount, useAvailableUpdates } from "@/components/available-updates";
-import { RebootButton, rebootPlanned, useNodeRebootStatus } from "@/components/reboot-dialog";
+import { RebootButton, useNodeRebootStatus } from "@/components/reboot-dialog";
 import { UpdateActions, installingUpdates, useLinuxApprovedPackages, useOpenUpdateJobs } from "@/components/node-update-actions";
 import { UPDATE_COLS, installedUpdateType, historyUpdateType, hotfixUpdateType, kbCatalogUrl, type RebootBehavior, latestInstallEntry, groupHistory } from "@/lib/update-tables";
 import {
@@ -637,10 +637,12 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                 ? <Badge variant="secondary">{t("nodes.removal.badgeUninstalled")}</Badge>
                 : getStatusBadge(lastSeen ?? node.last_seen, t))}
               {/* what needs attention - only when true (the facts are not repeated elsewhere on the page) */}
-              {/* a planned reboot replaces it: the Reboot button's badge says when */}
-              {rebootRequired && !rebootPlanned(rebootStatus?.reboot) && (
-                <button type="button" onClick={() => setActiveTab("updates")}>
-                  <Badge variant="outline" className="border-amber-500/50 text-amber-500">{t("nodeDetail.badges.rebootPending")}</Badge>
+              {/* the one place that says so (Windows: last update search, Linux: update list); a planned
+                  reboot shows next to it with the actions (Reboot button / Cancel reboot) */}
+              {rebootRequired && (
+                <button type="button" onClick={() => setActiveTab("updates")}
+                  title={linuxUpdates?.rebootPackages?.join(", ") || undefined}>
+                  <Badge variant="destructive">{t("nodes.updates.rebootRequired")}</Badge>
                 </button>
               )}
               {!!failedJobs && (
@@ -1205,13 +1207,6 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
             {/* The agent's last update search: WSUS / Windows Update, or the package lists on Linux */}
             <PatchScanStatus scan={patchScan} pending={pendingUpdates}
               definitions={linuxUpdates ? 0 : (availableUpdates ?? []).filter((u) => u.definition).length} />
-            {/* Windows waits for a reboot (last update search): reboot from here */}
-            {!linuxUpdates && !isLinuxNode && patchScan?.reboot_pending === true && node && (
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="destructive">{t("nodes.updates.rebootRequired")}</Badge>
-                <RebootButton size="sm" nodeId={String(node.id)} hostname={node.hostname || nodeId} hideWhenPlanned />
-              </div>
-            )}
             {/* Windows: the pending updates of the last search */}
             {!linuxUpdates && !isLinuxNode && (
               <AvailableUpdates updates={availableUpdates} nodeUuid={node ? String(node.id) : undefined}
@@ -1272,15 +1267,6 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
               <div className="mb-4 space-y-1 text-sm text-muted-foreground">
                 <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   {t("nodes.updates.summary", { manager: linuxUpdates.packageManager ?? "", security: linuxUpdates.securityUpdates || 0 })}
-                  {linuxUpdates.rebootRequired && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span title={linuxUpdates.rebootPackages?.join(", ") || undefined}>
-                        <StateText tone="bad">{t("nodes.updates.rebootRequired")}</StateText>
-                      </span>
-                      {node && <RebootButton size="sm" nodeId={String(node.id)} hostname={node.hostname || nodeId} hideWhenPlanned />}
-                    </>
-                  )}
                 </p>
                 {phasedPackages.length > 0 && <p>{t(phasedPackages.length === 1 ? "nodes.updates.phasedNoteOne" : "nodes.updates.phasedNote", { count: phasedPackages.length })}</p>}
                 {linuxUpdates.packageManager === "pacman" && (

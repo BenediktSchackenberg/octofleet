@@ -323,18 +323,11 @@ export function RebootDialog({ nodes, open, onOpenChange, onDone }: {
  * The Reboot button for one node (node header, Updates tab): opens the dialog; while a reboot is
  * scheduled it shows when, with Cancel reboot. Hidden without `nodes:reboot`.
  */
-/** A reboot that is still ahead (shown with Cancel reboot) */
-export function rebootPlanned(state: RebootJobState | null | undefined): boolean {
-  return !!state && state.state !== "failed";
-}
-
-export function RebootButton({ nodeId, hostname, size = "default", label, hideWhenPlanned = false }: {
+export function RebootButton({ nodeId, hostname, size = "default", label }: {
   nodeId: string;
   hostname: string;
   size?: "default" | "sm";
   label?: string;
-  /** a planned reboot shows in one place only (the node header): elsewhere nothing while one is planned */
-  hideWhenPlanned?: boolean;
 }) {
   const { t } = useI18n();
   const { hasPermission } = useAuth();
@@ -362,8 +355,7 @@ export function RebootButton({ nodeId, hostname, size = "default", label, hideWh
     }
   }
 
-  if (rebootPlanned(state)) {
-    if (hideWhenPlanned || !state) return null;
+  if (state && state.state !== "failed") {
     return (
       <span className="inline-flex flex-wrap items-center gap-2">
         <Link href={`/jobs/${state.job_id}`}>
