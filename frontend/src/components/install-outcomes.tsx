@@ -63,8 +63,8 @@ export function InstallOutcomes({ nodeId, refreshKey = 0 }: { nodeId: string; re
             <TableHead className={UPDATE_COLS.kb}>KB{/* i18n-ignore */}</TableHead>
             <TableHead>{t("nodeDetail.title")}</TableHead>
             <TableHead className={UPDATE_COLS.type}>{t("nodeDetail.type")}</TableHead>
-            <TableHead className="w-72">{t("installOutcomes.result")}</TableHead>
-            <TableHead className="w-48">{t("installOutcomes.when")}</TableHead>
+            <TableHead className="w-56">{t("installOutcomes.result")}</TableHead>
+            <TableHead className="w-44">{t("installOutcomes.when")}</TableHead>
             <TableHead className="w-28">{t("installOutcomes.job")}</TableHead>
           </TableRow>
         </TableHeader>
