@@ -763,7 +763,9 @@ CREATE TABLE public.update_history (
     result_code text,
     support_url text,
     categories jsonb,
-    updated_at timestamp with time zone DEFAULT now()
+    updated_at timestamp with time zone DEFAULT now(),
+    hresult text,
+    hresult_text text
 );
 CREATE TABLE public.user_roles (
     user_id uuid NOT NULL,

@@ -7052,5 +7052,25 @@
     "conditions": "Conditions",
     "conditionsHint": "One per line: input and pattern, \"!\" before the input for a negated condition. The rule's precondition counts too.",
     "note": "Note"
+  },
+  "errorCodes": {
+    "windowsSays": "Windows: {text}",
+    "advice": {
+      "restartFirst": "Windows waits for a restart: restart the node, then install again",
+      "busy": "another installation was running: install again when it has finished",
+      "network": "no connection to the update server: check DNS, proxy and firewall on the node",
+      "proxy": "a proxy or firewall blocks the update server: allow the Windows Update addresses for this node",
+      "tls": "the secure connection failed: check the node's clock and TLS settings, or a proxy that inspects TLS",
+      "policy": "a Windows Update policy blocks access: tick \"Ignore the Windows Update policy\" or remove the policy",
+      "download": "the download was broken: search and install again, Windows then downloads the update afresh",
+      "diskFull": "the disk is full: free space on the system drive, then install again",
+      "repair": "the component store is damaged: run DISM /Online /Cleanup-Image /RestoreHealth on the node, then install again",
+      "installersFailed": "a setup step failed: check free space on the System Reserved (EFI) partition and the connection to the update service, then install again",
+      "serviceDisabled": "a required service is disabled: set Windows Update and BITS back to Manual",
+      "timeout": "it took too long: install again; if it times out again, restart the node first",
+      "accessDenied": "access denied: check that security software or a policy does not block the installation",
+      "notApplicable": "the update does not apply to this node (replaced by a newer one, or another edition)",
+      "msiLog": "the product's installer failed: its log on the node names the step"
+    }
   }
 }

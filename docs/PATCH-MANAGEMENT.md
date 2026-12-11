@@ -185,6 +185,8 @@ Before the installation the confirmation says whether a reboot is needed: Window
 
 **SQL Server updates and the restart.** SQL Server setup refuses to run while Windows waits for a restart (`0x8024000B`, the installation was cancelled), and Windows then cancels every update after it in the same installation (result code 0, *Not started*; `0x80242008` when Windows names it). The agent therefore installs SQL Server updates first and on their own, then the rest. While Windows already waits for a restart, SQL Server updates are *Postponed* with that reason: restart the node, then install them again. Updates Windows never started show as *Not started* with the update that stopped the installation, also for results of older agents. Whether the node needs a restart comes from each installed update and from Windows' own pending restart after the installation, not only from the installation's answer, which says "no restart" when Windows cancelled part of it.
 
+**What a code means.** Wherever Octofleet shows a Windows code (the sentence on the job page and in the popup after an installation, *Installations from Octofleet*, failed entries of the update history, installer exit codes on job and deployment pages), it shows what the code means: its symbol and a one-line meaning on hover (e.g. `0x80070070`: *ERROR_DISK_FULL: The disk is full*), from the server's table (`GET /api/v1/reference/error-codes`: every documented Windows Update code, servicing (CBS) codes, common Windows, network and installer codes). For the frequent codes it says what to do instead, e.g. *the disk is full: free space on the system drive, then install again*. For a code the table does not know, the agent sends Windows' own message for it (`hresult_text` in the installation result, `hresultText` in the update history), in the node's language and marked *Windows:*. The agent's own hint for a code comes first. Codes and symbols are as Microsoft documents them (Windows Update error reference, winerror.h); the meanings are Octofleet's own wording.
+
 **Where installations show up.** The agent installs through the Windows Update API (`Microsoft.Update.Session`), like other management tools. Such installations appear in the API's update history (the node's *Update history* in Octofleet), in `Get-HotFix` / *Installed Updates* and in `dism /online /get-packages`, but **not** in *Settings → Windows Update → Update history*, which only lists what Windows' own update client installed. The history keeps the newest entry per update and result: an update installed a second time (as above) has a failed and a successful entry, and the installed updates show the newest; repeated successful installations of the same update (Store apps update almost daily) stay one entry.
 
 **Windows restarts by its own policy, too.** *No reboot* only means that Octofleet does not restart the node. After an installation Windows has a pending restart, and the Windows Update policy decides whether Windows restarts by itself – e.g. with automatic installation and a scheduled restart (`AUOptions` 4 under `HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU`), outside the active hours or after a deadline (Windows 10/11 and newer servers). With *notify to restart* (`AUOptions` 7, the usual server setting) it waits for an administrator. Check the policy of your nodes before choosing *no reboot* on Windows; the dialog says so as well. Linux nodes are not restarted by anything else (unattended-upgrades only with `Automatic-Reboot "true"`).
@@ -412,6 +414,12 @@ The built-in `viewer` role can read; `operator` and `admin` can also change, dep
 | POST | `/api/v1/patches/deployments/{id}/pause` | Pause deployment |
 | POST | `/api/v1/patches/deployments/{id}/resume` | Resume deployment |
 | POST | `/api/v1/patches/deployments/{id}/cancel` | Cancel deployment |
+
+### Error codes
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/v1/reference/error-codes` | What Windows codes mean: `codes` by HRESULT (`0x8024000B`: symbol, meaning), `exitCodes` by installer exit code (`1603`); needs `packages:read`, `jobs:read` or `deployments:read`; cached for a day (ETag) |
 
 ### Agent Endpoints
 

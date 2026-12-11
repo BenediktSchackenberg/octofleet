@@ -7,6 +7,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { apiClient } from "@/lib/api-client";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
+import { explainCode, useErrorCodes } from "@/lib/error-codes";
 import { UPDATE_COLS, historyUpdateType, isKblessKey } from "@/lib/update-tables";
 
 export interface InstallOutcome {
@@ -16,6 +17,8 @@ export interface InstallOutcome {
   replaced_by: string | null;
   installed_at: string | null;
   hresult: string | null;
+  /** Windows' own message for the code, in the node's language (agents with error texts) */
+  hresult_text?: string | null;
   hint: string | null;
   /** The update's title: the patch catalog's, else the node's Windows Update history or Microsoft Update comparison */
   title?: string | null;
@@ -37,6 +40,7 @@ const PAGE = 20;
  */
 export function InstallOutcomes({ nodeId, refreshKey = 0 }: { nodeId: string; refreshKey?: number }) {
   const { t } = useI18n();
+  const codes = useErrorCodes();
   const [data, setData] = useState<{ total: number; outcomes: InstallOutcome[] } | null>(null);
   const [limit, setLimit] = useState(PAGE);
   useEffect(() => {
@@ -69,7 +73,11 @@ export function InstallOutcomes({ nodeId, refreshKey = 0 }: { nodeId: string; re
           </TableRow>
         </TableHeader>
         <TableBody>
-          {data.outcomes.map((o, i) => (
+          {data.outcomes.map((o, i) => {
+            // a failure's code with its symbol and meaning; the reason: the agent's hint, else what the code means
+            const code = o.outcome === "failed" ? explainCode(codes, o.hresult, t, o.hresult_text) : null;
+            const reason = o.hint ?? code?.text ?? null;
+            return (
             <TableRow key={`${o.kb_id}-${o.recorded_at}-${i}`}>
               <TableCell />
               <TableCell className="font-mono text-xs">
@@ -84,14 +92,20 @@ export function InstallOutcomes({ nodeId, refreshKey = 0 }: { nodeId: string; re
                   ? t(`nodeDetail.installedUpdateType.${historyUpdateType({ category: o.category, title: o.title ?? "", kbId: isKblessKey(o.kb_id) ? null : o.kb_id })}`)
                   : <span className="text-muted-foreground">-</span>}
               </TableCell>
-              <TableCell className="truncate" title={[o.hint, o.source === "microsoft_update" ? t("nodes.updates.muInstall.historyNote") : null].filter(Boolean).join(" - ") || undefined}>
+              <TableCell className="truncate" title={[reason, o.source === "microsoft_update" ? t("nodes.updates.muInstall.historyNote") : null].filter(Boolean).join(" - ") || undefined}>
                 <span className={o.outcome === "failed" ? "text-red-500" : o.outcome === "installed" ? "" : "text-muted-foreground"}>
                   {word(o)}
                 </span>
                 {/* "0x00000000" says nothing */}
-                {o.outcome === "failed" && o.hresult && !/^0x0+$/i.test(o.hresult) && <span className="ml-2 font-mono text-xs text-muted-foreground">{o.hresult}</span>}
-                {(o.outcome === "failed" || o.outcome === "not_started" || o.outcome === "postponed") && o.hint && (
-                  <span className="block truncate text-xs text-muted-foreground" data-testid="outcome-hint">{o.hint}</span>
+                {code && (
+                  // the code only (the column is narrow); its symbol and meaning on hover
+                  <span className="ml-2 font-mono text-xs text-muted-foreground" data-testid="outcome-code"
+                    title={[code.symbol, code.meaning].filter(Boolean).join(": ") || undefined}>
+                    {code.code}
+                  </span>
+                )}
+                {(o.outcome === "failed" || o.outcome === "not_started" || o.outcome === "postponed") && reason && (
+                  <span className="block truncate text-xs text-muted-foreground" data-testid="outcome-hint">{reason}</span>
                 )}
                 {o.source === "microsoft_update" && (
                   <span className="block truncate text-xs text-muted-foreground" data-testid="outcome-from-mu">{t("nodes.updates.muInstall.historyNote")}</span>
@@ -102,7 +116,8 @@ export function InstallOutcomes({ nodeId, refreshKey = 0 }: { nodeId: string; re
                 {o.job_id ? <Link className="text-primary hover:underline" href={`/jobs/${o.job_id}`}>{t("installOutcomes.openJob")}</Link> : "-"}
               </TableCell>
             </TableRow>
-          ))}
+            );
+          })}
         </TableBody>
       </Table>
       {data.total > data.outcomes.length && limit < 200 && (

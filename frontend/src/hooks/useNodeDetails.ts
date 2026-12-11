@@ -98,7 +98,9 @@ export interface SoftwareItem {
 export interface HotfixData {
   hotfixes: { hotfixId: string; description?: string; installedOn?: string }[];
   /** Windows Update history (title, operation, result code per entry) */
-  updateHistory: { kbId?: string; kb?: string; title?: string; date?: string; result?: string; resultCode?: string | number; operation?: string; installedOn?: string; installedDate?: string }[];
+  updateHistory: { kbId?: string; kb?: string; title?: string; date?: string; result?: string; resultCode?: string | number; operation?: string; installedOn?: string; installedDate?: string;
+    /** Windows' code of the entry ("0x8024000B") and its message in the node's language (agents with error texts) */
+    hresult?: string | null; hresultText?: string | null }[];
 }
 
 export interface SystemData {

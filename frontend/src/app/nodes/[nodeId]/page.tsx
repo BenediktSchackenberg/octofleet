@@ -23,6 +23,7 @@ import { NodeLaps } from "@/components/node-laps";
 import { NodeUpdateClient } from "@/components/node-update-client";
 import { PatchScanStatus, isSearchStale, usePatchScan } from "@/components/patch-scan-status";
 import { InstallOutcomes } from "@/components/install-outcomes";
+import { explainCode, useErrorCodes } from "@/lib/error-codes";
 import { AvailableUpdates, UpdateRebootBadge, installableAll, pickableComparison, relevantUpdateCount, useAvailableUpdates } from "@/components/available-updates";
 import { RebootButton, useNodeRebootStatus } from "@/components/reboot-dialog";
 import { UpdateActions, installingUpdates, useLinuxApprovedPackages, useOpenUpdateJobs } from "@/components/node-update-actions";
@@ -475,6 +476,7 @@ function ResolveNodeRef({ nodeRef }: { nodeRef: string }) {
 function NodeDetail({ nodeId }: { nodeId: string }) {
   const { hasPermission } = useAuth();
   const { t } = useI18n();
+  const errorCodes = useErrorCodes();
   
   const { loading, node, history, hardware, software, hotfixes, system, events, refreshing, collecting, collectInventory, linuxData, linuxUpdates, hwData, sysData, secData, netData, ramData, gpuList, nicsList, totalUpdatesCount, refreshInventory, refreshUpdateState, fetchNodeDetails, refreshNode } = useNodeDetails(nodeId);
   const nicRows = adapterRows(nicsList, (netData as { adapters?: any[] }).adapters);
@@ -1446,10 +1448,20 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                             <TableCell>
                               {(() => {
                                 const result = UPDATE_RESULTS[String(upd.resultCode ?? "")];
+                                // a failed entry's code with what it means (agents that send the code)
+                                const code = result?.ok === false ? explainCode(errorCodes, upd.hresult, t, upd.hresultText) : null;
                                 return (
-                                  <StateText tone={result?.key === "inProgress" ? undefined : result?.ok === false ? "bad" : undefined}>
-                                    {result ? t(`nodeDetail.updateResult.${result.key === "inProgress" && rebootRequired ? "waitingRestart" : result.key}`) : (upd.resultCode ?? "-")}
-                                  </StateText>
+                                  <>
+                                    <StateText tone={result?.key === "inProgress" ? undefined : result?.ok === false ? "bad" : undefined}>
+                                      {result ? t(`nodeDetail.updateResult.${result.key === "inProgress" && rebootRequired ? "waitingRestart" : result.key}`) : (upd.resultCode ?? "-")}
+                                    </StateText>
+                                    {code && (
+                                      <span className="block truncate text-xs text-muted-foreground" data-testid="history-code"
+                                        title={[code.symbol, code.text].filter(Boolean).join(": ")}>
+                                        <span className="font-mono">{code.code}</span>{code.text && ` ${code.text}`}
+                                      </span>
+                                    )}
+                                  </>
                                 );
                               })()}
                             </TableCell>

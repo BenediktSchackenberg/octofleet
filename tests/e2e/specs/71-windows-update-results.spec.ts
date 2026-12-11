@@ -206,6 +206,62 @@ test('a cancelled installation: the failed update with what its code means, the 
   await expect(outcomes).not.toContainText('0x00000000');
 });
 
+test('error codes explained: symbol and what to do, Windows\' own text for unknown codes, also in the update history', async ({ page, request }) => {
+  const hostname = `e2e-win-codes-${Date.now()}`;
+  const { headers, uuid } = await windowsNode(request, hostname);
+  const created = await request.post(`${API_URL}/api/v1/jobs`, { headers, data: {
+    name: 'Install updates', targetType: 'device', targetId: uuid, commandType: 'patch_install',
+    commandData: { kb_ids: ['KB9940001', 'KB9940002'], approveForNode: true },
+  } });
+  expect(created.ok()).toBeTruthy();
+  const jobId = (await created.json()).id;
+  const pending = await (await request.get(`${API_URL}/api/v1/jobs/pending/${hostname}`, { headers })).json();
+  const job = (pending.jobs ?? pending).find((j: any) => String(j.jobId) === jobId);
+  // KB9940001: a code the server's table knows (disk full); KB9940002: one it does not know, with Windows' message
+  const stdout = '=== MAIN COMMAND ===\n' + JSON.stringify({
+    installed: [], failed: ['KB9940001', 'KB9940002'], reboot_required: false, error: null,
+    outcomes: { KB9940001: { outcome: 'failed' }, KB9940002: { outcome: 'failed' } },
+    details: {
+      KB9940001: { result_code: 4, hresult: '0x80070070', source: 'installer', hint: null, hresult_text: 'Nicht genügend Speicher.' },
+      KB9940002: { result_code: 4, hresult: '0x8BADF00D', source: 'installer', hint: null, hresult_text: 'Der Vorgang ist fehlgeschlagen.' },
+    },
+  }) + '\n';
+  expect((await request.post(`${API_URL}/api/v1/jobs/instances/${job.instanceId}/result`, { headers, data: {
+    success: false, exitCode: 1, stdout, stderr: '',
+  } })).ok()).toBeTruthy();
+  // a failed history entry with its code (agents with error texts)
+  expect((await request.post(`${API_URL}/api/v1/inventory/hotfixes`, { headers, data: {
+    hostname, nodeId: hostname, hotfixes: [],
+    updateHistory: [{ updateId: 'cu-1', kbId: 'KB9940003', title: '2026-12 Cumulative Update (KB9940003)',
+      installedOn: '2026-12-10T08:00:00Z', operation: 'Installation', resultCode: 'Failed',
+      hresult: '0x8024402C', hresultText: 'Der Servername konnte nicht aufgelöst werden.' }],
+  } })).ok()).toBeTruthy();
+
+  await page.addInitScript(() => localStorage.setItem('locale', 'en'));
+  await page.goto(`/jobs/${jobId}`, { waitUntil: 'domcontentloaded' });
+  await page.locator('tbody tr', { has: page.getByRole('link', { name: hostname }) }).click();
+  const result = page.getByTestId('patch-output');
+  // what to do for a frequent code; the table's meaning wins over Windows' text
+  await expect(result).toContainText('KB9940001 failed (0x80070070): the disk is full: free space on the system drive, then install again');
+  await expect(result).not.toContainText('Nicht genügend Speicher');
+  // a code the table does not know: Windows' own message, marked as such
+  await expect(result).toContainText('KB9940002 failed (0x8BADF00D): Windows: Der Vorgang ist fehlgeschlagen.');
+
+  await page.goto(`/nodes/${hostname}?tab=updates`, { waitUntil: 'domcontentloaded' });
+  const outcomes = page.getByTestId('install-outcomes');
+  const disk = outcomes.locator('tr', { hasText: 'KB9940001' });
+  await expect(disk.getByTestId('outcome-code')).toHaveText('0x80070070');
+  await expect(disk.getByTestId('outcome-code')).toHaveAttribute('title', 'ERROR_DISK_FULL: The disk is full');
+  await expect(disk.getByTestId('outcome-hint')).toHaveText('the disk is full: free space on the system drive, then install again');
+  await expect(outcomes.locator('tr', { hasText: 'KB9940002' }).getByTestId('outcome-hint')).toHaveText('Windows: Der Vorgang ist fehlgeschlagen.');
+
+  await page.goto(`/nodes/${hostname}?tab=updates&updates=history`, { waitUntil: 'domcontentloaded' });
+  const code = page.locator('tr', { hasText: 'KB9940003' }).getByTestId('history-code');
+  await expect(code).toContainText('0x8024402C');
+  await expect(code).toContainText('no connection to the update server: check DNS, proxy and firewall on the node');
+  await expect(code).toHaveAttribute('title', /^WU_E_PT_WINHTTP_NAME_NOT_RESOLVED: /);
+});
+
 test('Updates tab: an update without a KB shows "-" (its ID as hover text), type Driver, no severity; texts name it by title', async ({ page, request }) => {
   const hostname = `e2e-win-kbless-${Date.now()}`;
   const { headers, uuid } = await windowsNode(request, hostname);

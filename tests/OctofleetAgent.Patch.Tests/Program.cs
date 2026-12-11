@@ -460,6 +460,18 @@ Assert(!PatchInstallCheck.RebootNeeded(false, Array.Empty<bool>(), false, true),
 Assert(PatchInstallCheck.RebootNeeded(true, Array.Empty<bool>(), false, false), "the installation's own answer still counts");
 Assert(!PatchInstallCheck.RebootNeeded(false, new[] { false }, true, false), "no restart when nobody needs one");
 
+// Windows' own message for a code: one line, cut at 300 characters; nothing for 0 or off Windows
+Assert(WindowsErrorText.Clean("Access is denied.\r\n") == "Access is denied.", "the message loses Windows' trailing line break");
+Assert(WindowsErrorText.Clean("The update\r\nfailed.  ") == "The update failed.", "line breaks inside become spaces");
+Assert(WindowsErrorText.Clean("  ") == null && WindowsErrorText.Clean(null) == null, "an empty message is none");
+var longText = WindowsErrorText.Clean(new string('x', 400))!;
+Assert(longText.Length == 300 && longText.EndsWith("..."), "a long message is cut at 300 characters");
+Assert(WindowsErrorText.For(0) == null, "no message for code 0");
+if (!OperatingSystem.IsWindows()) Assert(WindowsErrorText.For(unchecked((int)0x80070005)) == null, "no message off Windows");
+var withText = JsonDocument.Parse(r1.ToJson()).RootElement.GetProperty("details").GetProperty("KB5136489");
+Assert(withText.TryGetProperty("hresult_text", out var textProp) && (textProp.ValueKind == JsonValueKind.Null || OperatingSystem.IsWindows()), "the JSON has Windows' message (null off Windows)");
+Assert(JsonDocument.Parse(r1.ToJson()).RootElement.GetProperty("details").GetProperty("KB890830").GetProperty("hresult_text").ValueKind == JsonValueKind.Null, "no message for a success");
+
 Console.WriteLine("Patch install result tests passed");
 
 static void Assert(bool condition, string message)

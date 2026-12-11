@@ -86,6 +86,8 @@ public class PatchInstallResult
         {
             result_code = d.Value.ResultCode,
             hresult = $"0x{d.Value.HResult:X8}",
+            // Windows' own message for the code, in the node's language (the server explains the codes it knows)
+            hresult_text = WindowsErrorText.For(d.Value.HResult),
             source = d.Value.Source,
             hint = Reasons.TryGetValue(d.Key, out var reason) ? reason : PatchInstallCheck.Hint(d.Value.HResult),
         }),

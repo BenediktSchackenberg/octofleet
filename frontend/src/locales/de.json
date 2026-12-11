@@ -7052,5 +7052,25 @@
     "conditions": "Bedingungen",
     "conditionsHint": "Eine pro Zeile: Eingabe und Muster, \"!\" vor der Eingabe für eine negierte Bedingung. Die Vorbedingung der Regel zählt mit.",
     "note": "Notiz"
+  },
+  "errorCodes": {
+    "windowsSays": "Windows: {text}",
+    "advice": {
+      "restartFirst": "Windows wartet auf einen Neustart: Node neu starten, dann erneut installieren",
+      "busy": "eine andere Installation lief: erneut installieren, wenn sie fertig ist",
+      "network": "keine Verbindung zum Update-Server: DNS, Proxy und Firewall auf dem Node prüfen",
+      "proxy": "ein Proxy oder eine Firewall sperrt den Update-Server: die Windows-Update-Adressen für diesen Node freigeben",
+      "tls": "die sichere Verbindung schlug fehl: Uhrzeit und TLS-Einstellungen des Nodes prüfen oder einen Proxy, der TLS aufbricht",
+      "policy": "eine Windows-Update-Richtlinie sperrt den Zugriff: \"Windows Update-Richtlinie ignorieren\" ankreuzen oder die Richtlinie entfernen",
+      "download": "der Download war defekt: erneut suchen und installieren, Windows lädt das Update dann neu",
+      "diskFull": "der Datenträger ist voll: auf dem Systemlaufwerk Platz schaffen, dann erneut installieren",
+      "repair": "der Komponentenspeicher ist beschädigt: DISM /Online /Cleanup-Image /RestoreHealth auf dem Node ausführen, dann erneut installieren",
+      "installersFailed": "ein Setup-Schritt schlug fehl: freien Platz auf der System-reservierten (EFI-)Partition und die Verbindung zum Update-Dienst prüfen, dann erneut installieren",
+      "serviceDisabled": "ein benötigter Dienst ist deaktiviert: Windows Update und BITS wieder auf Manuell stellen",
+      "timeout": "es dauerte zu lange: erneut installieren; läuft es wieder in die Zeitgrenze, den Node vorher neu starten",
+      "accessDenied": "Zugriff verweigert: prüfen, ob Sicherheitssoftware oder eine Richtlinie die Installation sperrt",
+      "notApplicable": "das Update gilt nicht für diesen Node (durch ein neueres ersetzt oder andere Edition)",
+      "msiLog": "der Installer des Produkts schlug fehl: sein Protokoll auf dem Node nennt den Schritt"
+    }
   }
 }

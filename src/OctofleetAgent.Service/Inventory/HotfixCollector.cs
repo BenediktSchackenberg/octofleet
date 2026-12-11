@@ -23,6 +23,10 @@ public class UpdateHistoryEntry
     public string? InstalledOn { get; set; }
     public string? Operation { get; set; }  // Installation, Uninstallation
     public string? ResultCode { get; set; }  // Succeeded, Failed, etc.
+    /// <summary>Windows' code of the entry ("0x8024000B"); null for 0</summary>
+    public string? Hresult { get; set; }
+    /// <summary>Windows' own message for that code, in the node's language</summary>
+    public string? HresultText { get; set; }
     public string? UpdateId { get; set; }
     public string? SupportUrl { get; set; }
     public List<string> Categories { get; set; } = new();
@@ -183,6 +187,9 @@ public static class HotfixCollector
                                 Log.Debug("Update history entry {Title}: categories not readable: {Error}", title, ex.Message);
                             }
                         
+                            int hresult = 0;
+                            try { hresult = (int)entry.HResult; }
+                            catch (Exception ex) { Log.Debug("Update history entry {Title}: code not readable: {Error}", title, ex.Message); }
                             updates.Add(new UpdateHistoryEntry
                             {
                                 Title = title,
@@ -191,6 +198,8 @@ public static class HotfixCollector
                                 InstalledOn = ParseComDate(entry.Date),
                                 Operation = ParseOperation(entry.Operation),
                                 ResultCode = ParseResultCode(entry.ResultCode),
+                                Hresult = hresult != 0 ? $"0x{hresult:X8}" : null,
+                                HresultText = WindowsErrorText.For(hresult),
                                 UpdateId = entry.UpdateIdentity?.UpdateID?.ToString(),
                                 SupportUrl = entry.SupportUrl?.ToString(),
                                 Categories = categories

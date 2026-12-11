@@ -817,7 +817,8 @@ async def clear_driver_updates(node_id: str, user: CurrentUser = Depends(require
 async def get_install_outcomes(node_id: str, limit: int = 50, offset: int = 0):
     """What the node's update installations from Octofleet did per KB, newest first (node_id or UUID):
     `outcome` installed / failed / already_installed / replaced (`replaced_by`) / not_offered, the
-    `installed_at` Windows reported for an earlier installation, `hresult`/`hint` of a failure, and the
+    `installed_at` Windows reported for an earlier installation, `hresult`/`hint` of a failure (`hresult_text`:
+    Windows' own message for the code, from agents that send it), and the
     job instance, `title` from the patch catalog, else from the node's Windows Update history or Microsoft Update
     comparison, `category` (security / feature / driver; null if no source has one), `source` microsoft_update for an
     update installed from Microsoft Update (not approved in WSUS - alone or as the Microsoft Update part of a job
@@ -831,7 +832,7 @@ async def get_install_outcomes(node_id: str, limit: int = 50, offset: int = 0):
             raise HTTPException(status_code=404, detail="Node not found")
         total = await conn.fetchval("SELECT COUNT(*) FROM patch_install_outcomes WHERE node_id = $1", node)
         rows = await conn.fetch("""
-            SELECT o.kb_id, o.outcome, o.replaced_by, o.installed_at, o.hresult, o.hint, o.recorded_at,
+            SELECT o.kb_id, o.outcome, o.replaced_by, o.installed_at, o.hresult, o.hresult_text, o.hint, o.recorded_at,
                    o.instance_id::text AS instance_id, ji.job_id::text AS job_id,
                    COALESCE(nu.title, uh.title, cu.title, pc.title) AS title, COALESCE(nu.category, cu.category, pc.category) AS category,
                    CASE WHEN jsonb_typeof(j.command_data) = 'object'

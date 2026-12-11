@@ -21,6 +21,7 @@ import { runNodeJob, type NodeJobResult } from "@/lib/node-jobs";
 import { RebootChoice, useRebootChoice } from "@/components/reboot-choice";
 import { updateName, type RebootBehavior } from "@/lib/update-tables";
 import { parsePatchResult, patchResultSentence } from "@/lib/patch-result";
+import { cachedErrorCodes, useErrorCodes } from "@/lib/error-codes";
 
 /** An update search or installation of the node that has not finished (GET /patches/open-jobs/{node}) */
 export interface OpenUpdateJob {
@@ -191,6 +192,7 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
   microsoftUpdate?: MicrosoftUpdatePicks;
 }) {
   const { t } = useI18n();
+  useErrorCodes(); // loads what Windows' codes mean for the toast after an installation
   // The job this page started and waits for; the server's open jobs (openJobs) say the same after a
   // reload, in another tab or for another user
   const [running, setRunning] = useState<"scan" | "install" | null>(null);
@@ -320,7 +322,7 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
       : reboot.policy === "schedule"
         ? t("nodes.updates.windowsReboot.schedule", { time: formatDateTime(reboot.at, { dateStyle: "short", timeStyle: "short" }) })
         : t("nodes.updates.windowsReboot.no_reboot");
-    return patchResultSentence(result, t, rebootText, names);
+    return patchResultSentence(result, t, rebootText, names, cachedErrorCodes());
   }
 
   /** The toast of a finished Linux installation: what was really installed. The agent ends with

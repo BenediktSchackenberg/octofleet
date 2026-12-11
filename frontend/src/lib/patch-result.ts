@@ -4,6 +4,7 @@
  * toast after an installation and for the job page, which show one sentence instead of the JSON.
  */
 
+import { explainCode, type ErrorCodeTable } from "@/lib/error-codes";
 import { updateName } from "@/lib/update-tables";
 
 /** postponed: waits for a restart (the Microsoft Update part of a job with both lists; a SQL Server update while Windows
@@ -18,20 +19,14 @@ export interface PatchInstallResult {
   note: string | null;
   /** Per KB: what happened (agents from 0.9.50; derived from installed/failed for older ones) */
   outcomes: Record<string, { outcome: PatchOutcomeKind; replacedBy: string | null; date: string | null }>;
-  /** Per failed KB: Windows' HRESULT and hint; `notStarted`: the installer's result code 0 (never started) */
-  details: Record<string, { hresult: string | null; hint: string | null; notStarted?: boolean }>;
+  /** Per failed KB: Windows' HRESULT and hint, Windows' own message for the code (`hresultText`, agents with error
+   *  texts); `notStarted`: the installer's result code 0 (never started) */
+  details: Record<string, { hresult: string | null; hint: string | null; hresultText?: string | null; notStarted?: boolean }>;
   /** Titles of requested updates without a KB ("UPDATE-..." keys; agents from 0.9.51) */
   titles: Record<string, string>;
 }
 
 const KINDS: PatchOutcomeKind[] = ["installed", "failed", "already_installed", "replaced", "not_offered", "postponed", "not_started"];
-
-/** What Windows' code means, for agents that send no hint (the agent's own hint wins) */
-const KNOWN_CODES: Record<string, string> = {
-  "0x8024000B": "nodes.updates.result.code.cancelled",
-  "0x80242008": "nodes.updates.result.code.cancelledBefore",
-  "0x800F0823": "nodes.updates.result.code.servicingStack",
-};
 
 /** "0x00000000" says nothing: no code */
 function code(value: string | null | undefined): string | null {
@@ -78,7 +73,7 @@ export function parsePatchResult(output?: string | null): PatchInstallResult | n
     if (r.details && typeof r.details === "object" && !Array.isArray(r.details)) {
       for (const [kb, d] of Object.entries(r.details as Record<string, unknown>)) {
         const entry = d as Record<string, unknown> | null;
-        if (entry) details[kb] = { hresult: text(entry.hresult), hint: text(entry.hint),
+        if (entry) details[kb] = { hresult: text(entry.hresult), hint: text(entry.hint), hresultText: text(entry.hresult_text),
           notStarted: entry.source === "installer" && entry.result_code === 0 };
       }
     }
@@ -104,10 +99,11 @@ type T = (key: string, params?: Record<string, string | number>) => string;
  * "KB5130001 replaced by KB5132061; KB890830 already installed", failures with Windows' code and hint.
  * An update without a KB is named by its title (the result's titles, else `titles` - e.g. the node's
  * update list), its key only when no title is known.
- * `rebootText` says what happens about a required reboot (the chosen reboot policy).
+ * `rebootText` says what happens about a required reboot (the chosen reboot policy). A failure's reason: the
+ * agent's hint, else what the code means (`codes`, the server's table; Windows' own text for codes it lacks).
  */
 export function patchResultSentence(result: PatchInstallResult, t: T, rebootText?: string,
-  titles?: Record<string, string | null | undefined>): string {
+  titles?: Record<string, string | null | undefined>, codes: ErrorCodeTable | null = null): string {
   const name = (kb: string) => updateName(kb, { ...titles, ...result.titles });
   const by = (kind: PatchOutcomeKind) => Object.entries(result.outcomes).filter(([, o]) => o.outcome === kind).map(([kb, o]) => [name(kb), o] as const);
   const parts: string[] = [];
@@ -128,8 +124,7 @@ export function patchResultSentence(result: PatchInstallResult, t: T, rebootText
     const d = result.details[key];
     const kb = name(key);
     const hresult = code(d?.hresult);
-    const known = hresult ? KNOWN_CODES["0x" + hresult.slice(2).toUpperCase()] : undefined;
-    const hint = d?.hint ?? (known ? t(known) : null);
+    const hint = d?.hint ?? explainCode(codes, hresult, t, d?.hresultText)?.text ?? null;
     parts.push(hint
       ? (hresult ? t("nodes.updates.result.failedHint", { kb, code: hresult, hint }) : t("nodes.updates.result.failedReason", { kb, hint }))
       : hresult ? t("nodes.updates.result.failedCode", { kb, code: hresult }) : t("nodes.updates.result.failed", { kb }));

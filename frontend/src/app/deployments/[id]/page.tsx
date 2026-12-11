@@ -13,6 +13,7 @@ import { DEPLOYMENT_STATE_TEXT } from "@/components/deployment-state";
 import { CheckCircle, XCircle, Clock, RefreshCw, Pause, Play, Trash2, ArrowLeft, Download, Package, Rocket, Server } from "lucide-react";
 import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
+import { explainExitCode, useErrorCodes } from "@/lib/error-codes";
 import { useAuth } from "@/lib/auth-context";
 
 
@@ -63,6 +64,7 @@ const statusIcons: Record<string, any> = {
 };
 
 export default function DeploymentDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const codes = useErrorCodes();
   const { id } = use(params);
   const { t } = useI18n();
   const { hasPermission } = useAuth();
@@ -251,7 +253,11 @@ export default function DeploymentDetailPage({ params }: { params: Promise<{ id:
                       <TableCell className="text-muted-foreground">
                         {n.completed_at ? formatDateTime(n.completed_at) : "-"}
                       </TableCell>
-                      <TableCell className="text-right tabular-nums">{n.exit_code ?? "-"}</TableCell>
+                      {/* an installer's exit code with what it means (1603, 1618, 3010, ...) */}
+                      <TableCell className="text-right tabular-nums"
+                        title={(() => { const e = n.exit_code ? explainExitCode(codes, n.exit_code) : null; return e ? `${e.symbol}: ${e.meaning}` : undefined; })()}>
+                        {n.exit_code ?? "-"}
+                      </TableCell>
                       <TableCell className={`max-w-xs truncate ${n.error_message ? "text-red-600 dark:text-red-500" : "text-muted-foreground"}`} title={n.error_message ?? undefined}>
                         {n.error_message || "-"}
                       </TableCell>

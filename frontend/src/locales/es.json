@@ -7052,5 +7052,25 @@
     "conditions": "Condiciones",
     "conditionsHint": "Una por línea: entrada y patrón, \"!\" delante de la entrada para negarla. También cuenta la condición previa de la regla.",
     "note": "Nota"
+  },
+  "errorCodes": {
+    "windowsSays": "Windows: {text}",
+    "advice": {
+      "restartFirst": "Windows espera un reinicio: reinicie el nodo y vuelva a instalar",
+      "busy": "otra instalación estaba en curso: vuelva a instalar cuando termine",
+      "network": "sin conexión con el servidor de actualizaciones: revise DNS, proxy y firewall en el nodo",
+      "proxy": "un proxy o firewall bloquea el servidor de actualizaciones: permita las direcciones de Windows Update para este nodo",
+      "tls": "falló la conexión segura: revise la hora y la configuración TLS del nodo, o un proxy que inspecciona TLS",
+      "policy": "una directiva de Windows Update bloquea el acceso: marque \"Ignorar la directiva de Windows Update\" o quite la directiva",
+      "download": "la descarga estaba dañada: busque e instale de nuevo, Windows descargará la actualización otra vez",
+      "diskFull": "el disco está lleno: libere espacio en la unidad del sistema y vuelva a instalar",
+      "repair": "el almacén de componentes está dañado: ejecute DISM /Online /Cleanup-Image /RestoreHealth en el nodo y vuelva a instalar",
+      "installersFailed": "falló un paso de instalación: revise el espacio libre de la partición reservada del sistema (EFI) y la conexión con el servicio de actualizaciones, y vuelva a instalar",
+      "serviceDisabled": "un servicio necesario está deshabilitado: vuelva a poner Windows Update y BITS en Manual",
+      "timeout": "tardó demasiado: vuelva a instalar; si vuelve a agotar el tiempo, reinicie antes el nodo",
+      "accessDenied": "acceso denegado: compruebe que ningún software de seguridad ni directiva bloquee la instalación",
+      "notApplicable": "la actualización no se aplica a este nodo (sustituida por una más reciente u otra edición)",
+      "msiLog": "falló el instalador del producto: su registro en el nodo indica el paso"
+    }
   }
 }

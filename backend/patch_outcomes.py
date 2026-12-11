@@ -37,6 +37,7 @@ DDL = """
         replaced_by TEXT,
         installed_at TIMESTAMPTZ,
         hresult TEXT,
+        hresult_text TEXT,
         hint TEXT,
         recorded_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
@@ -46,6 +47,8 @@ DDL = """
 
 async def ensure_schema(conn) -> None:
     await conn.execute(DDL)
+    # Windows' own message for the code (agents with error texts), shown when Octofleet does not know the code
+    await conn.execute("ALTER TABLE patch_install_outcomes ADD COLUMN IF NOT EXISTS hresult_text TEXT")
 
 
 def result_object(stdout: Optional[str]) -> Dict[str, Any]:
@@ -81,7 +84,7 @@ def _date(value) -> Optional[datetime]:
 
 
 def outcomes(result: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
-    """Per KB: {outcome, replaced_by, installed_at, hresult, hint}. From the agent's `outcomes` when it
+    """Per KB: {outcome, replaced_by, installed_at, hresult, hresult_text, hint}. From the agent's `outcomes` when it
     sends them, else from `installed`/`failed` (older agents). Unknown outcome words are left out."""
     found: Dict[str, Dict[str, Any]] = {}
     details = result.get("details") if isinstance(result.get("details"), dict) else {}
@@ -90,7 +93,9 @@ def outcomes(result: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
         d = details.get(kb) if isinstance(details.get(kb), dict) else {}
         hresult = d.get("hresult") if isinstance(d.get("hresult"), str) else None
         hint = d.get("hint") if isinstance(d.get("hint"), str) else None
-        return (hresult[:16] if hresult else None), (hint[:500] if hint else None)
+        # Windows' message for the code in the node's language (agents with error texts)
+        text = d.get("hresult_text").strip() if isinstance(d.get("hresult_text"), str) else None
+        return (hresult[:16] if hresult else None), (hint[:500] if hint else None), (text[:300] if text else None)
 
     def never_started(kb) -> bool:
         """The installer did not start it (result code 0), as agents before not_started report it"""
@@ -102,10 +107,11 @@ def outcomes(result: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
         for kb in values if isinstance(values, list) else []:
             kb = _kb(kb)
             if kb:
-                hresult, hint = detail(kb)
+                hresult, hint, text = detail(kb)
                 outcome = "not_started" if key == "failed" and never_started(kb) else key
                 found[kb] = {"outcome": outcome, "replaced_by": None, "installed_at": None,
-                             "hresult": hresult if outcome == "failed" else None, "hint": hint if key == "failed" else None}
+                             "hresult": hresult if outcome == "failed" else None,
+                             "hresult_text": text if outcome == "failed" else None, "hint": hint if key == "failed" else None}
     sent = result.get("outcomes")
     if isinstance(sent, dict):
         for kb, value in sent.items():
@@ -120,6 +126,7 @@ def outcomes(result: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
                 "replaced_by": _kb(value.get("replaced_by")),
                 "installed_at": _date(value.get("date")),
                 "hresult": previous.get("hresult"),
+                "hresult_text": previous.get("hresult_text"),
                 "hint": hint[:500] if hint else previous.get("hint"),
             }
     return dict(list(found.items())[:MAX_PER_RESULT])
@@ -131,9 +138,9 @@ async def _store(conn, node_text: str, instance_id: Optional[str], per_kb: Dict[
     if node_uuid is None:
         return
     await conn.executemany("""
-        INSERT INTO patch_install_outcomes (node_id, instance_id, kb_id, outcome, replaced_by, installed_at, hresult, hint)
-        VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8)
-    """, [(node_uuid, instance_id, kb, o["outcome"], o["replaced_by"], o["installed_at"], o["hresult"], o["hint"])
+        INSERT INTO patch_install_outcomes (node_id, instance_id, kb_id, outcome, replaced_by, installed_at, hresult, hresult_text, hint)
+        VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8, $9)
+    """, [(node_uuid, instance_id, kb, o["outcome"], o["replaced_by"], o["installed_at"], o["hresult"], o.get("hresult_text"), o["hint"])
           for kb, o in per_kb.items()])
     await conn.execute("""
         DELETE FROM patch_install_outcomes WHERE node_id = $1 AND id < (
@@ -144,7 +151,7 @@ async def _store(conn, node_text: str, instance_id: Optional[str], per_kb: Dict[
 async def record_unanswered(conn, node_text: str, instance_id: Optional[str], kbs: list, hint: str) -> Dict[str, Dict[str, Any]]:
     """Requested updates the agent's result says nothing about (an agent that ignored part of the job): stored
     as failed with `hint`, and returned as `record` does."""
-    per_kb = {kb: {"outcome": "failed", "replaced_by": None, "installed_at": None, "hresult": None, "hint": hint[:500]}
+    per_kb = {kb: {"outcome": "failed", "replaced_by": None, "installed_at": None, "hresult": None, "hresult_text": None, "hint": hint[:500]}
               for kb in list(dict.fromkeys(_kb(k) for k in kbs if _kb(k)))[:MAX_PER_RESULT]}
     if per_kb:
         await _store(conn, node_text, instance_id, per_kb)
