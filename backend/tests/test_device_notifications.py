@@ -1,0 +1,182 @@
+"""Device notifications: settings validation, fleet -> group -> node resolution with origin, the policy the
+agent gets with a job, the agent's restart reports and how the node page shows a postponed restart."""
+import unittest
+from datetime import datetime, timedelta, timezone
+
+import device_notifications as dn
+import node_reboot
+
+NOW = datetime(2026, 12, 9, 0, 0, tzinfo=timezone.utc)
+JOB = "11111111-2222-4333-8444-555555555555"
+GROUP_A = {"id": "aaaaaaaa-0000-4000-8000-000000000001", "name": "Berlin"}
+GROUP_B = {"id": "aaaaaaaa-0000-4000-8000-000000000002", "name": "Accounting"}
+
+
+class ResolveTests(unittest.TestCase):
+    def test_built_in_defaults_without_any_level(self):
+        r = dn.resolve(None, None, None)
+        self.assertEqual(r["values"], dn.DEFAULTS)
+        self.assertTrue(all(o["source"] == "default" for o in r["origins"].values()))
+
+    def test_node_wins_then_group_then_fleet(self):
+        fleet = {"max_postpones": 5, "deadline_hours": 48, "restart_show": False}
+        groups = [{**GROUP_A, "settings": {"max_postpones": 2, "deadline_hours": 12}}]
+        node = {"max_postpones": 1}
+        r = dn.resolve(node, groups, fleet)
+        self.assertEqual(r["values"]["max_postpones"], 1)
+        self.assertEqual(r["origins"]["max_postpones"], {"source": "node", "group": None})
+        self.assertEqual(r["values"]["deadline_hours"], 12)
+        self.assertEqual(r["origins"]["deadline_hours"]["source"], "group")
+        self.assertEqual(r["origins"]["deadline_hours"]["group"], {"id": GROUP_A["id"], "name": "Berlin"})
+        self.assertIs(r["values"]["restart_show"], False)
+        self.assertEqual(r["origins"]["restart_show"]["source"], "fleet")
+        self.assertEqual(r["origins"]["final_countdown_minutes"]["source"], "default")
+
+    def test_first_group_in_order_decides_each_field(self):
+        # the SQL orders the groups nearest first, then by name: the first one that sets a field decides it
+        groups = [{**GROUP_B, "settings": {"deadline_hours": 8}},
+                  {**GROUP_A, "settings": {"deadline_hours": 72, "max_postpones": 9}}]
+        r = dn.resolve(None, groups, None)
+        self.assertEqual(r["values"]["deadline_hours"], 8)
+        self.assertEqual(r["origins"]["deadline_hours"]["group"]["name"], "Accounting")
+        self.assertEqual(r["values"]["max_postpones"], 9)
+        self.assertEqual(r["origins"]["max_postpones"]["group"]["name"], "Berlin")
+
+    def test_json_text_from_the_database(self):
+        r = dn.resolve('{"enabled": false}', '[{"id": "x", "name": "g", "settings": {"max_postpones": 0}}]', "{}")
+        self.assertIs(r["values"]["enabled"], False)
+        self.assertEqual(r["values"]["max_postpones"], 0)
+
+
+class AgentPolicyTests(unittest.TestCase):
+    def test_defaults(self):
+        p = dn.agent_policy(dict(dn.DEFAULTS))
+        self.assertEqual(p["restart"], {"show": True, "text": None})
+        self.assertEqual(p["postpone_steps"], [15, 30, 60, 240, 480])
+        self.assertEqual((p["max_postpones"], p["deadline_hours"], p["final_countdown_minutes"]), (3, 24, 15))
+        self.assertEqual(p["screen_share"], {"consent": False, "show": True, "text": None})
+
+    def test_all_off_hides_every_kind_but_not_the_consent(self):
+        p = dn.agent_policy({**dn.DEFAULTS, "enabled": False, "screen_share_consent": True})
+        self.assertFalse(p["restart"]["show"])
+        self.assertFalse(p["update_installed"]["show"])
+        self.assertEqual(p["screen_share"], {"consent": True, "show": True, "text": None})
+        # the deadline is in the policy whatever is shown: hidden notifications never hide it
+        self.assertEqual(p["deadline_hours"], 24)
+
+    def test_no_consent_notice_follows_its_switch(self):
+        p = dn.agent_policy({**dn.DEFAULTS, "screen_share_show": False})
+        self.assertEqual(p["screen_share"]["show"], False)
+
+    def test_steps_are_sorted_and_known(self):
+        p = dn.agent_policy({**dn.DEFAULTS, "postpone_steps": [480, 15, 15, 7]})
+        self.assertEqual(p["postpone_steps"], [15, 480])
+
+    def test_which_jobs_carry_the_policy(self):
+        self.assertTrue(dn.payload_needs_policy("reboot", {"action": "reboot", "at": "x"}))
+        self.assertFalse(dn.payload_needs_policy("reboot", {"action": "cancel"}))
+        self.assertTrue(dn.payload_needs_policy("patch_install", {"reboot_policy": "schedule"}))
+        self.assertTrue(dn.payload_needs_policy("patch_install", {"reboot_policy": "force"}))
+        self.assertFalse(dn.payload_needs_policy("patch_install", {"reboot_policy": "no_reboot"}))
+        self.assertFalse(dn.payload_needs_policy("patch_install", {}))
+        self.assertFalse(dn.payload_needs_policy("run", {"reboot_policy": "force"}))
+        self.assertFalse(dn.payload_needs_policy("reboot", "not a dict"))
+        self.assertEqual(dn.with_policy({"a": 1}, {"b": 2}), {"a": 1, "notifications": {"b": 2}})
+
+
+class ParseSettingsTests(unittest.TestCase):
+    def test_valid_fields(self):
+        s = dn.parse_settings({"settings": {"enabled": False, "postpone_steps": [60, 15], "max_postpones": 0,
+                                            "deadline_hours": 336, "final_countdown_minutes": 5,
+                                            "restart_text": "  Please\nsave  your work ", "screen_share_consent": True}})
+        self.assertEqual(s, {"enabled": False, "postpone_steps": [15, 60], "max_postpones": 0, "deadline_hours": 336,
+                             "final_countdown_minutes": 5, "restart_text": "Please save your work",
+                             "screen_share_consent": True})
+
+    def test_null_inherits(self):
+        self.assertEqual(dn.parse_settings({"settings": {"enabled": None, "restart_text": None, "max_postpones": None}}), {})
+
+    def test_invalid(self):
+        for bad in ({"settings": {"unknown": 1}}, {"settings": {"enabled": "yes"}}, {"settings": {"max_postpones": 21}},
+                    {"settings": {"deadline_hours": 0}}, {"settings": {"final_countdown_minutes": 4}},
+                    {"settings": {"postpone_steps": [10]}}, {"settings": {"postpone_steps": [True]}},
+                    {"settings": {"max_postpones": True}}, {"settings": {"restart_text": 5}},
+                    {"settings": {"restart_text": "x" * 301}}, {"settings": []}, {}, None):
+            with self.assertRaises(ValueError, msg=bad):
+                dn.parse_settings(bad)
+
+
+class ParseReportTests(unittest.TestCase):
+    def test_postpone(self):
+        r = dn.parse_report({"state": "postponed", "job_id": JOB, "planned_at": "2026-12-08T22:00:00Z",
+                             "restart_at": "2026-12-09T01:30:00+00:00", "deadline": "2026-12-09T06:00:00Z",
+                             "postpones_used": 2, "postpones_max": 3, "postponed_by": "CONTOSO\\anna\x07",
+                             "postponed_at": "2026-12-08T23:58:00Z"})
+        self.assertEqual(r["state"], "postponed")
+        self.assertEqual(r["restart_at"], datetime(2026, 12, 9, 1, 30, tzinfo=timezone.utc))
+        self.assertEqual(r["postponed_by"], "CONTOSO\\anna")
+        self.assertEqual((r["postpones_used"], r["postpones_max"]), (2, 3))
+
+    def test_invalid(self):
+        for bad in ({"state": "maybe"}, {"state": "planned"}, {"state": "planned", "restart_at": "soon"},
+                    {"state": "cancelled", "job_id": "x"}, {"state": "postponed", "restart_at": "2026-12-09T01:30:00Z",
+                                                          "postpones_used": -1}, {"state": "cancelled", "postponed_by": 5},
+                    None):
+            with self.assertRaises(ValueError, msg=bad):
+                dn.parse_report(bad)
+
+    def test_cancel_and_restarted_need_no_time(self):
+        self.assertEqual(dn.parse_report({"state": "cancelled"})["restart_at"], None)
+        self.assertEqual(dn.parse_report({"state": "restarted"})["state"], "restarted")
+
+
+def report(**kw):
+    base = {"node_id": "n", "job_id": JOB, "state": "postponed", "planned_at": "2026-12-08T22:00:00+00:00",
+            "restart_at": "2026-12-09T01:30:00+00:00", "deadline": "2026-12-09T06:00:00+00:00",
+            "postpones_used": 2, "postpones_max": 3, "postponed_by": "CONTOSO\\anna",
+            "postponed_at": "2026-12-08T23:58:00+00:00", "updated_at": "2026-12-08T23:58:01+00:00"}
+    return {**base, **kw}
+
+
+class RebootStateWithReportTests(unittest.TestCase):
+    job = {"id": JOB, "status": "success", "completed_at": "2026-12-08T21:00:00+00:00",
+           "queued_at": "2026-12-08T20:59:00+00:00", "payload": {"action": "reboot", "at": "2026-12-08T22:00:00Z"}}
+
+    def test_postponed_reboot_job_shows_the_new_time_and_the_postpone(self):
+        s = node_reboot.reboot_state(self.job, None, NOW, report())
+        self.assertEqual(s["state"], "restarting")
+        self.assertEqual(s["restart_at"], "2026-12-09T01:30:00+00:00")
+        self.assertEqual(s["job_id"], JOB)
+        self.assertEqual(s["postpone"]["by"], "CONTOSO\\anna")
+        self.assertEqual((s["postpone"]["used"], s["postpone"]["max"]), (2, 3))
+        self.assertEqual(s["postpone"]["deadline"], "2026-12-09T06:00:00+00:00")
+
+    def test_installation_restart_without_reboot_job(self):
+        install_job = "99999999-2222-4333-8444-555555555555"
+        s = node_reboot.reboot_state(None, None, NOW, report(job_id=install_job, state="planned", postpones_used=0))
+        self.assertEqual(s, {"state": "restarting", "job_id": install_job, "restart_at": "2026-12-09T01:30:00+00:00"})
+
+    def test_newer_reboot_job_wins_over_an_older_report(self):
+        newer = {**self.job, "id": "22222222-2222-4333-8444-555555555555", "status": "pending",
+                 "queued_at": "2026-12-09T00:00:00+00:00"}
+        s = node_reboot.reboot_state(newer, None, NOW, report(job_id=None))
+        self.assertEqual(s["state"], "scheduled")
+
+    def test_report_gone_once_the_node_reported_after_the_restart(self):
+        self.assertIsNone(node_reboot.reboot_state(self.job, "2026-12-09T01:40:00+00:00", NOW + timedelta(hours=2),
+                                                   report()))
+
+    def test_report_expires_after_the_grace_time(self):
+        self.assertIsNone(node_reboot.restart_from_report(report(), self.job, None, NOW + timedelta(hours=4)))
+
+    def test_cancelled_and_restarted_reports_end_the_state(self):
+        self.assertIsNone(node_reboot.reboot_state(self.job, None, NOW, report(state="cancelled")))
+        # restarted: the job's own rule applies (the node has not reported its search yet: still restarting)
+        s = node_reboot.reboot_state(self.job, None, datetime(2026, 12, 8, 22, 5, tzinfo=timezone.utc),
+                                     report(state="restarted"))
+        self.assertEqual(s["state"], "restarting")
+        self.assertNotIn("postpone", s)
+
+
+if __name__ == "__main__":
+    unittest.main()

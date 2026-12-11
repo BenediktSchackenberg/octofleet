@@ -59,6 +59,7 @@ import agent_wait
 import alert_notify
 import audit_query
 import client_ip
+import device_notifications
 import discovered_systems
 import event_counts
 import event_recurring
@@ -121,6 +122,7 @@ from routers.baselines import router as baselines_router
 from routers.content_lifecycle import router as content_lifecycle_router
 from routers.dashboard import router as dashboard_router
 from routers.deployments import router as deployments_router
+from routers.device_notifications import router as device_notifications_router
 from routers.events_recurring import router as events_recurring_router
 from routers.groups import router as groups_router
 from routers.hardware import router as hardware_router
@@ -211,6 +213,7 @@ async def lifespan(app: FastAPI):
     await group_usage.ensure_schema(db_pool)
     await group_tree.ensure_schema(db_pool)  # before the Linux rules: their triggers call it
     await update_settings.ensure_schema(db_pool)  # "Include driver updates" (uses node_group_ids)
+    await device_notifications.ensure_schema(db_pool)  # restart toast policy, restart reports
     async with db_pool.acquire() as conn:
         # the live view's process details (command line, hosted services): nullable, no rewrite
         await conn.execute("ALTER TABLE node_processes ADD COLUMN IF NOT EXISTS command_line text")
@@ -506,6 +509,7 @@ INSTALL_SCRIPT_PATH = os.getenv("INSTALL_SCRIPT_PATH", "/app/static/Install-Octo
 app.include_router(node_reboot_router)
 app.include_router(mitigations_router)
 app.include_router(logging_settings_router)
+app.include_router(device_notifications_router)
 app.include_router(nodes_router)
 app.include_router(pending_router)
 app.include_router(inventory_router)
@@ -730,6 +734,8 @@ async def get_pending_jobs(node_id: str, db: asyncpg.Pool = Depends(get_db)):
         """, resolved_id)
         
         jobs = []
+        # the node's device notification policy, resolved once per poll for the jobs that may restart it
+        notification_policy = None
         for row in rows:
             command_data = row["command_data"]
             if isinstance(command_data, str):
@@ -849,6 +855,14 @@ try {{
                 # per node: no drivers where its "Include driver updates" is off, nothing superseded
                 if isinstance(command_payload, dict) and _is_uuid(resolved_id):
                     command_payload = await update_settings.node_install_payload(conn, resolved_id, command_payload)
+
+            # a job that may restart the machine carries the node's notification policy (restart toast,
+            # postpone steps, deadline: device_notifications); one statement per poll, not per job
+            if _is_uuid(resolved_id) and device_notifications.payload_needs_policy(command_type, command_payload):
+                if notification_policy is None:
+                    notification_policy = device_notifications.agent_policy(
+                        (await device_notifications.effective(conn, resolved_id))["values"])
+                command_payload = device_notifications.with_policy(command_payload, notification_policy)
 
             jobs.append({
                 # camelCase (new agents)

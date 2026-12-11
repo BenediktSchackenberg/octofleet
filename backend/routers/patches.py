@@ -1604,10 +1604,11 @@ async def _fleet_rows(conn, node_ids: list | None = None) -> list:
                -- the push's summary of the list; the whole list for rows from before it (_linux_counts reads both)
                l.node_id AS linux_node_id, COALESCE(l.updates_for_list, l.updates) AS linux_updates,
                GREATEST(s.scanned_at, l.updated_at) AS reported_at,
-               (SELECT json_build_object('id', j.id, 'status', ji.status, 'completed_at', ji.completed_at, 'queued_at', ji.queued_at,
-                                         'payload', j.command_data,
+               (SELECT json_build_object('id', j.id, 'status', ji.status, 'completed_at', ji.completed_at,
+                                         'queued_at', ji.queued_at, 'payload', j.command_data,
                                          'error', COALESCE(NULLIF(ji.error_message, ''), left(ji.stderr, 300), left(ji.stdout, 300)))
                   FROM {_newest_run("reboot")} ji JOIN jobs j ON j.id = ji.job_id) AS last_reboot,
+               {node_reboot.RESTART_REPORT_SQL} AS restart_report,
                (SELECT json_agg(json_build_object('kb_id', u.kb_id, 'title', u.title, 'severity', u.severity, 'category', u.category,
                                                   'reboot_behavior', u.reboot_behavior,
                                                   'approved', EXISTS (SELECT 1 FROM patch_catalog c WHERE c.kb_id = u.kb_id
@@ -1651,6 +1652,9 @@ async def _fleet_rows(conn, node_ids: list | None = None) -> list:
             last_reboot = json.loads(last_reboot)
         if last_reboot and isinstance(last_reboot.get("payload"), str):
             last_reboot["payload"] = json.loads(last_reboot["payload"])
+        restart_report = r["restart_report"]
+        if isinstance(restart_report, str):
+            restart_report = json.loads(restart_report)
         os_name = (r["os_name"] or "").lower()
         is_windows = "windows" in os_name
         is_linux = r["linux_node_id"] is not None or any(name in os_name for name in
@@ -1697,6 +1701,14 @@ async def _fleet_rows(conn, node_ids: list | None = None) -> list:
                 "package_manager": info["package_manager"] if info else None,
                 "security_data": info["security_data"] if info else None,
             }
+        installation = install_state(last_install, r["scanned_at"], r["reboot_pending"], now,
+                                     r["last_boot_time"] if os_family == "linux" else None, last_reboot)
+        reboot_job = node_reboot.reboot_state(last_reboot, r["reported_at"], now, restart_report)
+        # the installation's restart as the agent reported it (postponed by the user: the new time)
+        if installation and installation["state"] == "restarting" and reboot_job \
+                and reboot_job.get("job_id") == installation["job_id"]:
+            installation = {**installation, "restart_at": reboot_job["restart_at"],
+                            **({"postpone": reboot_job["postpone"]} if reboot_job.get("postpone") else {})}
         out.append({
             "id": str(r["id"]), "node_id": r["node_id"], "hostname": r["hostname"], "os_name": r["os_name"],
             "os_family": os_family, "online": bool(r["is_online"]),
@@ -1721,10 +1733,10 @@ async def _fleet_rows(conn, node_ids: list | None = None) -> list:
             # an installation that has not finished on the node yet (job running, restarting, awaiting restart)
             # the boot time counts for Linux nodes only: the Linux agent reports it in UTC, the Windows
             # agent in the node's local time (and searches again after its restart anyway)
-            "installation": install_state(last_install, r["scanned_at"], r["reboot_pending"], now,
-                                          r["last_boot_time"] if os_family == "linux" else None, last_reboot),
-            # a reboot from the console (Reboot button) until the node reports after it
-            "reboot_job": node_reboot.reboot_state(last_reboot, r["reported_at"], now),
+            "installation": installation,
+            # a reboot from the console (Reboot button) until the node reports after it; also the restart
+            # the agent reported (planned or postponed by the user, device_notifications)
+            "reboot_job": reboot_job,
         })
     return out
 

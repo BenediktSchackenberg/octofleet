@@ -1,0 +1,140 @@
+"""Device notifications: settings for the fleet, a group and a node, and the agent's restart reports.
+
+See device_notifications.py for the fields, how they are resolved and what is borrowed from ConfigMgr and
+Intune. Every change is audited (`settings.device_notifications`) with the level's fields before and after.
+"""
+import logging
+from typing import Optional
+
+from fastapi import APIRouter, Body, Depends, HTTPException
+
+import device_notifications as dn
+from auth import CurrentUser, require_permission, require_user_permission
+from dependencies import get_pool, log_audit
+from node_ref import find_node
+from patch_withdraw import audit_user
+
+router = APIRouter(tags=["settings"])
+log = logging.getLogger("octofleet.device_notifications")
+
+BASE = "/api/v1/settings/device-notifications"
+
+
+def _describe() -> dict:
+    """What the page needs besides the values: the built-in defaults, the postpone steps and the limits"""
+    return {"defaults": dn.DEFAULTS, "postpone_steps": list(dn.POSTPONE_STEPS),
+            "limits": {k: {"min": lo, "max": hi} for k, (lo, hi) in dn.LIMITS.items()},
+            "kinds": list(dn.KINDS), "text_max": dn.TEXT_MAX}
+
+
+async def _save(target_type: str, target_id: Optional[str], data, user: CurrentUser, audit_id: str) -> dict:
+    try:
+        settings = dn.parse_settings(data)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    async with get_pool().acquire() as conn, conn.transaction():
+        before = await dn.get_settings(conn, target_type, target_id)
+        await dn.set_settings(conn, target_type, target_id, settings, user.username)
+        if before != settings:
+            await log_audit(conn, audit_user(user), "settings.device_notifications",
+                            {"all": "fleet"}.get(target_type, target_type), audit_id,
+                            {"by": user.username, "before": before, "after": settings})
+    return settings
+
+
+async def _group_or_404(conn, group_id: str) -> dict:
+    if not dn.is_uuid(group_id):
+        raise HTTPException(status_code=400, detail="group_id: a group ID")
+    row = await conn.fetchrow("SELECT id, name FROM groups WHERE id = $1::uuid", group_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Group not found")
+    return row
+
+
+@router.get(BASE, dependencies=[Depends(require_user_permission("settings:read"))])
+async def get_fleet():
+    """The fleet default's own fields (`settings`; a field left out uses the built-in default) and the
+    built-in defaults, postpone steps and limits"""
+    async with get_pool().acquire() as conn:
+        settings = await dn.get_settings(conn, "all", None)
+    return {"settings": settings, **_describe()}
+
+
+@router.put(BASE)
+async def put_fleet(data: dict = Body(...), user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    """Replace the fleet default: `{"settings": {...}}` with only the fields to set (`{}`: built-in defaults).
+    Audited."""
+    return {"settings": await _save("all", None, data, user, "device_notifications"), **_describe()}
+
+
+@router.get(BASE + "/groups/{group_id}", dependencies=[Depends(require_user_permission("settings:read"))])
+async def get_group(group_id: str):
+    """A group's own fields and what it inherits from the fleet (`inherited`: values and origins)"""
+    async with get_pool().acquire() as conn:
+        group = await _group_or_404(conn, group_id)
+        settings = await dn.get_settings(conn, "group", group_id)
+        fleet = await dn.get_settings(conn, "all", None)
+    return {"group": {"id": str(group["id"]), "name": group["name"]}, "settings": settings,
+            "inherited": dn.resolve(None, None, fleet), **_describe()}
+
+
+@router.put(BASE + "/groups/{group_id}")
+async def put_group(group_id: str, data: dict = Body(...),
+                    user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    """Replace a group's own fields; they apply to its nodes and the nodes of its sub-groups. Audited."""
+    async with get_pool().acquire() as conn:
+        await _group_or_404(conn, group_id)
+    return {"settings": await _save("group", group_id, data, user, group_id)}
+
+
+@router.get(BASE + "/nodes/{node_id}", dependencies=[Depends(require_user_permission("nodes:read"))])
+async def get_node(node_id: str):
+    """The node's own fields and the effective ones with their origin (`effective.values`,
+    `effective.origins[field].source` node / group / fleet / default and the deciding `group`), plus the
+    policy as the agent gets it with a job (`agent`)"""
+    async with get_pool().acquire() as conn:
+        node = await find_node(conn, node_id)
+        if node is None:
+            raise HTTPException(status_code=404, detail="Node not found")
+        settings = await dn.get_settings(conn, "node", str(node["id"]))
+        effective = await dn.effective(conn, node["id"])
+    return {"settings": settings, "effective": effective, "agent": dn.agent_policy(effective["values"]), **_describe()}
+
+
+@router.put(BASE + "/nodes/{node_id}")
+async def put_node(node_id: str, data: dict = Body(...),
+                   user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    """Replace the node's own fields (`{}`: inherit everything). Audited. Answers like the GET."""
+    async with get_pool().acquire() as conn:
+        node = await find_node(conn, node_id)
+        if node is None:
+            raise HTTPException(status_code=404, detail="Node not found")
+    node_uuid = str(node["id"])
+    settings = await _save("node", node_uuid, data, user, node_uuid)
+    async with get_pool().acquire() as conn:
+        effective = await dn.effective(conn, node_uuid)
+    return {"settings": settings, "effective": effective, "agent": dn.agent_policy(effective["values"]), **_describe()}
+
+
+@router.post("/api/v1/agent/restart/{node_id}", dependencies=[Depends(require_permission("jobs:poll"))])
+async def agent_restart_report(node_id: str, data: dict = Body(...)):
+    """Agent endpoint (`jobs:poll`): a planned restart, a postpone by the signed-on user (`postponed_by`,
+    `postponed_at`, `postpones_used` of `postpones_max`, `deadline`), a cancel or the restart itself
+    (`state` planned / postponed / cancelled / restarted). The newest report per node is kept; the node page
+    shows it (GET /nodes/{node_id}/reboot)."""
+    try:
+        report = dn.parse_report(data)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    async with get_pool().acquire() as conn:
+        node = await find_node(conn, node_id)
+        if node is None:
+            raise HTTPException(status_code=404, detail="Node not found")
+        await dn.store_report(conn, node["id"], report)
+    if report["state"] == "postponed":
+        log.info("Restart of %s postponed by %s to %s (%s of %s postpones used, deadline %s)", node["hostname"],
+                 report["postponed_by"], report["restart_at"], report["postpones_used"], report["postpones_max"],
+                 report["deadline"])
+    else:
+        log.info("Restart of %s: %s (at %s)", node["hostname"], report["state"], report["restart_at"])
+    return {"status": "ok"}
