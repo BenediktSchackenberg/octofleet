@@ -33,7 +33,11 @@ public static class CbsPackages
 
     /// <summary>The CBS states (the package key's CurrentState) of a package that is on the node or about to change,
     /// by the names DISM shows for them (dism /online /get-packages, Get-WindowsPackage): what the agent reports per KB.
-    /// Absent, resolved, staged and superseded packages are not installed and are left out.</summary>
+    /// Absent, resolved, staged and superseded packages are not installed and are left out. The values are Microsoft's
+    /// "Applicable/Current State" chart (0 absent, 5 uninstall pending, 16 resolving, 32 resolved, 48 staging, 64 staged,
+    /// 80 superseded, 96 install pending, 101 partially installed, 112 installed, 128 permanent):
+    /// https://learn.microsoft.com/en-us/archive/blogs/tip_of_the_day/tip-of-the-day-cbs-servicing-states-chart-refresher
+    /// - not CbsApi.dll's enumeration on the same page, where 80 means "uninstall requested".</summary>
     private static readonly Dictionary<int, string> States = new()
     {
         [0x05] = "uninstallPending",
