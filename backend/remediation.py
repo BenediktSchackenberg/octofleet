@@ -853,7 +853,7 @@ FIXABLE_SQL = """
       JOIN software_current s ON s.name ILIKE '%' || rp.target_software || '%'
       JOIN vulnerabilities v ON v.software_name = s.name AND v.software_version = s.version
      WHERE rp.enabled = true
-       AND v.match_source = 'nvd_cpe' AND v.severity IN ('CRITICAL', 'HIGH')
+       AND v.match_source = 'nvd_cpe' AND v.severity IN ('CRITICAL', 'HIGH') AND v.unbounded_match IS NULL
        AND NOT EXISTS (SELECT 1 FROM software_current s2
                         WHERE s2.name = v.software_name AND s2.version = v.software_version
                           AND s2.on_windows IS FALSE)
