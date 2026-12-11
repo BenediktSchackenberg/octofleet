@@ -121,7 +121,8 @@
     },
     "fleetUpdates": "Fleet updates",
     "linuxRules": "Linux approval rules",
-    "events": "Events"
+    "events": "Events",
+    "deviceNotifications": "Device notifications"
   },
   "auth": {
     "login": "Login",

@@ -121,7 +121,8 @@
     },
     "fleetUpdates": "Updates der Flotte",
     "linuxRules": "Linux-Freigaberegeln",
-    "events": "Ereignisse"
+    "events": "Ereignisse",
+    "deviceNotifications": "Gerätebenachrichtigungen"
   },
   "auth": {
     "login": "Anmelden",
