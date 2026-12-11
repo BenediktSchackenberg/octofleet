@@ -79,7 +79,7 @@ export function InstallOutcomes({ nodeId, refreshKey = 0 }: { nodeId: string; re
                 {/* "0x00000000" says nothing */}
                 {o.outcome === "failed" && o.hresult && !/^0x0+$/i.test(o.hresult) && <span className="ml-2 font-mono text-xs text-muted-foreground">{o.hresult}</span>}
                 {(o.outcome === "failed" || o.outcome === "not_started" || o.outcome === "postponed") && o.hint && (
-                  <span className="ml-2 text-xs text-muted-foreground" data-testid="outcome-hint">{o.hint}</span>
+                  <span className="block truncate text-xs text-muted-foreground" data-testid="outcome-hint">{o.hint}</span>
                 )}
                 {o.source === "microsoft_update" && (
                   <span className="ml-2 text-xs text-muted-foreground" data-testid="outcome-from-mu">{t("nodes.updates.muInstall.historyNote")}</span>
