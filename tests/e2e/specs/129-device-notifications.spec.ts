@@ -1,0 +1,91 @@
+import { test, expect } from '@playwright/test';
+import { API_URL, getAuthHeaders } from './helpers';
+
+// Settings -> Device notifications: the fleet default as one settings table (this level, in effect, set by),
+// a group that overrides it, the node's view (Updates -> Device notifications) with each value's origin, and
+// a restart the user postponed in one line next to the node's reboot badge. Light and dark.
+for (const scheme of ['light', 'dark'] as const) {
+test(`device notifications: fleet, group, node and a postponed restart (${scheme})`, async ({ page, request }) => {
+  const stamp = `${scheme}-${Date.now()}`;
+  const hostname = `e2e-dn-${stamp}`;
+  const headers = { ...(await getAuthHeaders()), 'Content-Type': 'application/json' };
+  const base = `${API_URL}/api/v1/settings/device-notifications`;
+  const before = (await (await request.get(base, { headers })).json()).settings;
+
+  expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers, data: {
+    hostname, nodeId: hostname, system: { os: { name: 'Microsoft Windows 11 Pro' } } } })).ok()).toBeTruthy();
+  const node = await (await request.get(`${API_URL}/api/v1/nodes/${hostname}`, { headers })).json();
+  const groupName = `e2e-dn-group-${stamp}`;
+  const group = (await (await request.post(`${API_URL}/api/v1/groups`, { headers, data: { name: groupName } })).json()).group;
+  expect((await request.post(`${API_URL}/api/v1/groups/${group.id}/members`, { headers, data: { nodeIds: [node.id] } })).ok()).toBeTruthy();
+  expect((await request.put(`${base}/groups/${group.id}`, { headers, data: { settings: { deadline_hours: 12 } } })).ok()).toBeTruthy();
+
+  try {
+    await page.emulateMedia({ colorScheme: scheme });
+    // tall enough that the sections' screenshots are not cut by the page's scroll container
+    await page.setViewportSize({ width: 1400, height: 2200 });
+    await page.addInitScript(() => localStorage.setItem('locale', 'en'));
+    await page.goto('/settings/device-notifications', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByRole('heading', { level: 1, name: 'Device notifications' })).toBeVisible();
+    const fleet = page.getByTestId('device-notifications-fleet');
+    await expect(fleet).toContainText('Hidden notifications never hide the deadline');
+    await expect(fleet.getByTestId('dn-effective-postpone_steps')).toHaveText('15 min, 30 min, 1 h, 4 h, 8 h');
+    await expect(fleet.getByTestId('dn-effective-final_countdown_minutes')).toHaveText('15 min');
+
+    // the fleet default: 2 postpones, saved and shown after a reload with its origin
+    const save = fleet.getByRole('button', { name: 'Save' });
+    await expect(save).toBeDisabled();
+    await fleet.getByRole('spinbutton', { name: 'Postpones allowed' }).fill('2');
+    await expect(fleet.getByTestId('dn-effective-max_postpones')).toHaveText('2');
+    await save.click();
+    await expect(save).toBeDisabled();
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    const row = page.getByTestId('device-notifications-fleet').getByTestId('dn-row-max_postpones');
+    await expect(row.getByRole('spinbutton')).toHaveValue('2');
+    await expect(row.getByRole('cell').last()).toHaveText('Fleet default');
+
+    // hiding the restart toast says what still happens
+    await page.getByTestId('device-notifications-fleet').getByRole('combobox', { name: 'Restart toast' }).selectOption('off');
+    await expect(page.getByTestId('device-notifications-fleet'))
+      .toContainText('Users get no restart toast: devices restart at the planned time without asking.');
+    await page.getByTestId('device-notifications-fleet').getByRole('combobox', { name: 'Restart toast' }).selectOption('');
+
+    // the group that overrides the deadline
+    const groups = page.getByTestId('dn-groups');
+    await groups.getByRole('button', { name: groupName }).click();
+    await expect(page).toHaveURL(new RegExp(`group=${group.id}`));
+    const groupTable = page.getByTestId('device-notifications-group');
+    await expect(groupTable.getByTestId('dn-effective-deadline_hours')).toHaveText('12 h');
+    await expect(groupTable.getByTestId('dn-row-deadline_hours').getByRole('cell').last()).toHaveText(`Group ${groupName}`);
+    await expect(groupTable.getByTestId('dn-row-max_postpones').getByRole('cell').last()).toHaveText('Fleet default');
+    await page.getByTestId('dn-fleet').screenshot({ path: `screenshots/device-notifications-fleet-${scheme}.png` });
+    await groups.screenshot({ path: `screenshots/device-notifications-group-${scheme}.png` });
+
+    // the node: each value with where it comes from
+    await page.goto(`/nodes/${node.id}?tab=updates&updates=notifications`, { waitUntil: 'domcontentloaded' });
+    const nodeTable = page.getByTestId('device-notifications-node');
+    await expect(nodeTable.getByTestId('dn-effective-deadline_hours')).toHaveText('12 h');
+    await expect(nodeTable.getByTestId('dn-row-deadline_hours').getByRole('link', { name: `Group ${groupName}` })).toBeVisible();
+    await expect(nodeTable.getByTestId('dn-row-max_postpones').getByRole('link', { name: 'Fleet default' })).toBeVisible();
+    await expect(nodeTable.getByTestId('dn-row-final_countdown_minutes').getByRole('cell').last()).toHaveText('Built-in default');
+
+    // the agent reports a postpone: one line next to the reboot badge, details as hover text
+    const now = Date.now();
+    const iso = (ms: number) => new Date(ms).toISOString();
+    expect((await request.post(`${API_URL}/api/v1/agent/restart/${hostname}`, { headers, data: {
+      state: 'postponed', planned_at: iso(now + 3_600_000), restart_at: iso(now + 7_200_000), deadline: iso(now + 12 * 3_600_000),
+      postpones_used: 1, postpones_max: 2, postponed_by: 'CONTOSO\\anna', postponed_at: iso(now) } })).ok()).toBeTruthy();
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('device-notifications-node')).toBeVisible();
+    const line = page.getByTestId('restart-postponed').first();
+    await expect(line).toContainText('Restart postponed by CONTOSO\\anna to');
+    await expect(line).toContainText('(1 of 2 postpones used, deadline');
+    await expect(line).toHaveAttribute('title', /First planned for .* · postponed at /);
+    await page.screenshot({ path: `screenshots/node-restart-postponed-${scheme}.png` });
+    await page.getByTestId('node-device-notifications').screenshot({ path: `screenshots/node-device-notifications-${scheme}.png` });
+  } finally {
+    await request.put(base, { headers, data: { settings: before } });
+    await request.delete(`${API_URL}/api/v1/groups/${group.id}?confirm=true`, { headers });
+  }
+});
+}
