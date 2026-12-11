@@ -20,7 +20,7 @@ and then it is listed apart with its reason - never deleted, never silently drop
 5. by far: NVD itself names at least MIN_NEWER_LINES release lines (major versions) between that version and the
    installed one - far beyond any support window, so a flaw in every version would have been fixed or re-analysed in
    one of them. A real CVE that stays unfixed in a slow-moving product keeps counting (QEMU CVE-2023-1386: NVD knew
-   8.1 then, 11.0 is installed - three lines).
+   8.1 then, 11.0.50 is installed - two release lines in between).
 
 The version history comes from the product's CVEs in the local store (one read per product during a scan); with the
 NVD API fallback it is built from the CVEs NVD returned for the version, which name fewer versions (more stays open).

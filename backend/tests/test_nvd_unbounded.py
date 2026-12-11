@@ -128,7 +128,7 @@ class Assess(unittest.TestCase):
         self.assertIsNone(nu.assess(CVE_2007_2176, day("2007-04-24"), old, firefox_history(), NOW))
 
     def test_an_unfixed_cve_a_few_release_lines_back_stays_open(self):
-        # QEMU CVE-2023-1386 (9pfs, no upstream fix): NVD named 8.1 then, 11.0.50 is installed - three lines
+        # QEMU CVE-2023-1386 (9pfs, no upstream fix): NVD named 8.1 then, 11.0.50 is installed - NVD names two release lines in between
         cve = config(every("qemu:qemu"))
         history = nu.History([(day("2023-05-01"), config(ranged("qemu:qemu", "8.1.0"))),
                               (day("2024-04-01"), config(ranged("qemu:qemu", "9.0.0"))),
