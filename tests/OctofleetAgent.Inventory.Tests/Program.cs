@@ -35,6 +35,66 @@ try
     Assert(ComponentVersions.HighestVersion(new[] { "4.8" }, 4) == "4.8.0.0", "Short versions are written with four parts");
     Assert(ComponentVersions.HighestVersion(Array.Empty<string?>(), 4) == null, "No files: no version");
 
+    // Exchange: the rewrite rules IIS applies to each application of Default Web Site, merged from
+    // applicationHost.config, its <location> sections and the web.config files from the site down (IIS's order)
+    {
+        const string csp = "<rule name=\"EEMS M2.1 OWA CSP - outbound\" preCondition=\"EEMS M2.1 OWA SPA HTML shell - precondition\">" +
+            "<match serverVariable=\"RESPONSE_Content_Security_Policy\" pattern=\"(.*)\" />" +
+            "<action type=\"Rewrite\" value=\"{R:1}; script-src-attr 'none'\" /></rule>";
+        const string pre = "<preConditions><preCondition name=\"EEMS M2.1 OWA SPA HTML shell - precondition\">" +
+            "<add input=\"{RESPONSE_CONTENT_TYPE}\" pattern=\"^text/html\" />" +
+            "<add input=\"{REQUEST_URI}\" pattern=\"^/owa/?($|\\?|default\\.aspx)\" /></preCondition></preConditions>";
+        const string inbound = "<rules><rule name=\"X-BEResource Abort - inbound\" stopProcessing=\"true\"><match url=\".*\" />" +
+            "<conditions><add input=\"{HTTP_COOKIE}\" pattern=\"X-BEResource=.+/.+~.+\" /><add input=\"{HTTPS}\" pattern=\"off\" negate=\"true\" /></conditions>" +
+            "<action type=\"AbortRequest\" /></rule></rules>";
+        var appHost = System.Xml.Linq.XDocument.Parse(
+            "<configuration><system.applicationHost><sites><site name=\"Default Web Site\">" +
+            "<application path=\"/\"><virtualDirectory path=\"/\" physicalPath=\"C:\\site\" /></application>" +
+            "<application path=\"/owa\"><virtualDirectory path=\"/\" physicalPath=\"C:\\owa\" /></application>" +
+            "<application path=\"/owa/Calendar\"><virtualDirectory path=\"/\" physicalPath=\"C:\\cal\" /></application>" +
+            "<application path=\"/ecp\"><virtualDirectory path=\"/\" physicalPath=\"C:\\ecp\" /></application>" +
+            "</site></sites></system.applicationHost>" +
+            "<system.webServer><rewrite><outboundRules><rule name=\"Server wide\"><action type=\"Rewrite\" value=\"x\" /></rule></outboundRules></rewrite></system.webServer>" +
+            $"<location path=\"Default Web Site\"><system.webServer><rewrite>{inbound}</rewrite></system.webServer></location>" +
+            "<location path=\"Default Web Site/owa\"><system.webServer><rewrite><outboundRules><remove name=\"Server wide\" /></outboundRules></rewrite></system.webServer></location>" +
+            "</configuration>");
+        var files = new Dictionary<string, System.Xml.Linq.XDocument>(StringComparer.OrdinalIgnoreCase)
+        {
+            [Path.Combine("C:\\site", "web.config")] = System.Xml.Linq.XDocument.Parse(
+                "<configuration><system.webServer><rewrite><outboundRules><rule name=\"Site rule\" enabled=\"false\"><action type=\"Rewrite\" value=\"y\" /></rule></outboundRules></rewrite></system.webServer></configuration>"),
+            [Path.Combine("C:\\owa", "web.config")] = System.Xml.Linq.XDocument.Parse(
+                $"<configuration><system.webServer><rewrite><outboundRules>{pre}{csp}</outboundRules></rewrite></system.webServer></configuration>"),
+            [Path.Combine("C:\\ecp", "web.config")] = System.Xml.Linq.XDocument.Parse(
+                "<configuration><system.webServer><rewrite><rules><clear /></rules></rewrite></system.webServer></configuration>"),
+        };
+        var paths = ExchangeMitigations.SiteRules(appHost, path => files.GetValueOrDefault(path));
+        Assert(paths != null, "Exchange site: rules read");
+        var byPath = paths!.ToDictionary(p => p.Path);
+        Assert(byPath["/"].Inbound.Count == 1 && byPath["/"].Inbound[0].Conditions.Count == 2 && byPath["/"].Inbound[0].Conditions[1].Negate
+            && byPath["/"].Inbound[0].ActionType == "AbortRequest" && byPath["/"].Inbound[0].MatchUrl == ".*",
+            "Site: the inbound rule with its match, conditions (negate) and action");
+        var owa = byPath["/owa"];
+        Assert(owa.Outbound.Select(r => r.Name).SequenceEqual(new[] { "Site rule", "EEMS M2.1 OWA CSP - outbound" }),
+            "OWA: the site's rule is inherited, the server's is removed by <remove name>, OWA's own is added");
+        var rule = owa.Outbound[1];
+        Assert(rule.Enabled && rule.ServerVariable == "RESPONSE_Content_Security_Policy" && rule.ActionType == "Rewrite"
+            && rule.ActionValue == "{R:1}; script-src-attr 'none'" && rule.PreCondition == "EEMS M2.1 OWA SPA HTML shell - precondition",
+            "OWA: the CSP rule with its match, action and precondition");
+        Assert(!owa.Outbound[0].Enabled, "OWA: a disabled rule is reported as disabled");
+        Assert(owa.PreConditions.Count == 1 && owa.PreConditions[0].Conditions.Count == 2
+            && owa.PreConditions[0].Conditions[0].Input == "{RESPONSE_CONTENT_TYPE}", "OWA: the precondition with its conditions");
+        Assert(owa.Inbound.Count == 1, "OWA: inherits the site's inbound rule");
+        Assert(byPath["/owa/Calendar"].Outbound.Count == 2, "A nested application inherits OWA's rules");
+        Assert(!byPath.ContainsKey("/ecp"), "ECP: <clear /> takes the inherited inbound rule away (no rules: not listed)");
+        var noSite = System.Xml.Linq.XDocument.Parse("<configuration><system.applicationHost><sites /></system.applicationHost></configuration>");
+        Assert(ExchangeMitigations.SiteRules(noSite, _ => null) == null, "No Default Web Site: nothing read");
+        // the EM state from Get-ExchangeServer (ConvertTo-Json): a single value comes as a string
+        var em = ExchangeMitigations.ParseEmState("WARNING: x\n{\"enabled\":true,\"applied\":[\"PING1\",\"M2.1.0\"],\"blocked\":\"M1\"}");
+        Assert(em is { Enabled: true } && em.Value.Applied.SequenceEqual(new[] { "PING1", "M2.1.0" }) && em.Value.Blocked.SequenceEqual(new[] { "M1" }),
+            "EM state: applied and blocked mitigations");
+        Assert(ExchangeMitigations.ParseEmState("Add-PSSnapin : not found") == null, "EM state: no JSON, no state");
+    }
+
     var database = Path.Combine(testRoot, "Cookies");
     using (var connection = new SQLiteConnection($"Data Source={database};Pooling=False;"))
     {

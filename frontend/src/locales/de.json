@@ -609,7 +609,16 @@
       "notCheckedPackage": "Paket",
       "notCheckedVersion": "Version",
       "notCheckedPublisher": "Hersteller",
-      "notCheckedReason": "Warum nicht geprüft"
+      "notCheckedReason": "Warum nicht geprüft",
+      "mitigated": "Mitigiert ({count})",
+      "mitigatedHint": "Nicht gezählt: Eine Mitigation greift. Jede ist wieder offen, sobald ihre Prüfung fehlschlägt; das Update schließt sie endgültig.",
+      "mitigatedManage": "Mitigationen",
+      "product": "Produkt",
+      "mitigatedBy": "Mitigiert durch",
+      "mitigatedSince": "Seit",
+      "mitigatedApplied": "Exchange meldet {id} als angewendet",
+      "mitigatedRule": "Regel \"{rule}\" auf {path}",
+      "mitigatedService": "Dienst {service}: {state}"
     },
     "removal": {
       "button": "Node entfernen…",
@@ -1813,7 +1822,8 @@
     "maintenanceWindows": "Wartungsfenster",
     "securitySettings": "Sicherheitseinstellungen",
     "vulnerabilityMappings": "Schwachstellenzuordnungen",
-    "patchDeployments": "Patch-Deployments"
+    "patchDeployments": "Patch-Deployments",
+    "mitigations": "Mitigationen"
   },
   "palette": {
     "categories": {
@@ -5086,7 +5096,9 @@
       "retention": "Aufbewahrung",
       "retentionText": "wie lange Daten bleiben",
       "logging": "Protokollierung",
-      "loggingText": "Protokollstufe und Zugriffsprotokoll des Backends"
+      "loggingText": "Protokollstufe und Zugriffsprotokoll des Backends",
+      "mitigations": "Mitigationen",
+      "mitigationsText": "Exchange-Notfallmitigationen von Microsoft und eigene Prüfungen, die CVEs als mitigiert markieren"
     },
     "appearance": "Darstellung",
     "integrations": "Integrationen",
@@ -6892,5 +6904,67 @@
     "nextCheck": "nächste Prüfung {time}",
     "saved": "Einstellung des Release-Spiegels gespeichert",
     "saveFailed": "Die Einstellung des Release-Spiegels wurde nicht gespeichert"
+  },
+  "mitigationsPage": {
+    "title": "Mitigationen",
+    "description": "CVEs, die ein Node mitigiert hat: Microsofts Exchange-Notfallmitigationen und eigene Prüfungen.",
+    "hint": "Besteht ein Node mit seinen gemeldeten Daten eine Prüfung, gelten ihre CVEs als mitigiert: Sie zählen nicht mehr zu den offenen Funden und stehen getrennt im Tab Schwachstellen, mit dem Nachweis. Schlägt die Prüfung fehl, sind sie wieder offen. Das Update schließt sie wie bisher.",
+    "noPermission": "Für Mitigationen ist die Berechtigung vulnerabilities:read nötig.",
+    "loadError": "Mitigationen konnten nicht geladen werden",
+    "saveError": "Die Mitigation konnte nicht gespeichert werden",
+    "syncNow": "Mit Microsoft abgleichen",
+    "synced": "Microsofts Tabelle: {count} Mitigationen",
+    "syncError": "Microsofts Seite konnte nicht gelesen werden",
+    "syncOff": "Der Abgleich mit Microsoft ist aus (MSRC_SYNC=off).",
+    "syncNever": "Microsofts Tabelle wurde noch nicht gelesen.",
+    "syncOk": "Microsofts Tabelle gelesen am {time}: {count} Mitigationen mit CVEs.",
+    "syncFailed": "Microsofts Tabelle konnte am {time} nicht gelesen werden: {error}",
+    "new": "Neue Mitigation",
+    "edit": "Mitigation bearbeiten",
+    "empty": "Noch keine Mitigationen.",
+    "mitigation": "Mitigation",
+    "cves": "CVEs",
+    "checkColumn": "Prüfung",
+    "nodes": "Nodes",
+    "state": "Status",
+    "active": "Aktiv",
+    "inactive": "Aus",
+    "activate": "Einschalten",
+    "deactivate": "Ausschalten",
+    "editNamed": "{name} bearbeiten",
+    "deleteNamed": "{name} löschen",
+    "confirmDelete": "Die Mitigation \"{name}\" löschen? Ihre CVEs sind auf den betroffenen Nodes wieder offen.",
+    "fromMicrosoft": "Microsoft (Exchange Emergency Mitigation)",
+    "fromAdmin": "Angelegt von {name}",
+    "source": "Quelle",
+    "check": {
+      "exchangeEm": "Exchange meldet die EM-Mitigation {id} als angewendet",
+      "service": "Dienst {name}: {state}",
+      "rewrite": "URL-Rewrite-Regel ({direction}) auf {path}: {fields}"
+    },
+    "titleLabel": "Titel",
+    "cvesLabel": "CVEs (durch Komma getrennt)",
+    "kind": "Prüfung",
+    "kinds": {
+      "iis_rewrite_rule": "IIS-URL-Rewrite-Regel (Exchange-Site)",
+      "service": "Windows-Dienst",
+      "exchange_em": "Exchange-EM-Mitigation angewendet"
+    },
+    "emId": "EM-Mitigations-ID",
+    "serviceName": "Dienstname",
+    "startMode": "Starttyp",
+    "serviceState": "Status",
+    "any": "Beliebig",
+    "rewriteHint": "Jede aktive Regel auf dieser Anwendung der Exchange-Site, die das tut, zählt - unabhängig von Name und Herkunft. Felder werden exakt verglichen, Bedingungen ohne Groß-/Kleinschreibung.",
+    "appPath": "Anwendungspfad",
+    "direction": "Richtung",
+    "outbound": "Ausgehend",
+    "inbound": "Eingehend",
+    "serverVariable": "Servervariable",
+    "actionType": "Aktionstyp",
+    "actionValue": "Aktionswert",
+    "conditions": "Bedingungen",
+    "conditionsHint": "Eine pro Zeile: Eingabe und Muster, \"!\" vor der Eingabe für eine negierte Bedingung. Die Vorbedingung der Regel zählt mit.",
+    "note": "Notiz"
   }
 }

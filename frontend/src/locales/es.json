@@ -609,7 +609,16 @@
       "notCheckedPackage": "Paquete",
       "notCheckedVersion": "Versión",
       "notCheckedPublisher": "Editor",
-      "notCheckedReason": "Por qué no se verificó"
+      "notCheckedReason": "Por qué no se verificó",
+      "mitigated": "Mitigadas ({count})",
+      "mitigatedHint": "No se cuentan: hay una mitigación aplicada. Cada una vuelve a estar abierta en cuanto falla su comprobación; la corrección la cierra definitivamente.",
+      "mitigatedManage": "Mitigaciones",
+      "product": "Producto",
+      "mitigatedBy": "Mitigada por",
+      "mitigatedSince": "Desde",
+      "mitigatedApplied": "Exchange informa {id} como aplicada",
+      "mitigatedRule": "Regla \"{rule}\" en {path}",
+      "mitigatedService": "Servicio {service}: {state}"
     },
     "removal": {
       "button": "Eliminar nodo…",
@@ -1813,7 +1822,8 @@
     "maintenanceWindows": "Ventanas de mantenimiento",
     "securitySettings": "Ajustes de seguridad",
     "vulnerabilityMappings": "Asignaciones de vulnerabilidades",
-    "patchDeployments": "Despliegues de parches"
+    "patchDeployments": "Despliegues de parches",
+    "mitigations": "Mitigaciones"
   },
   "palette": {
     "categories": {
@@ -5086,7 +5096,9 @@
       "retention": "Retención",
       "retentionText": "cuánto tiempo se conservan los datos",
       "logging": "Registro",
-      "loggingText": "nivel de registro y registro de acceso del backend"
+      "loggingText": "nivel de registro y registro de acceso del backend",
+      "mitigations": "Mitigaciones",
+      "mitigationsText": "Mitigaciones de emergencia de Exchange de Microsoft y comprobaciones propias que marcan CVE como mitigadas"
     },
     "appearance": "Apariencia",
     "integrations": "Integraciones",
@@ -6892,5 +6904,67 @@
     "nextCheck": "próxima comprobación {time}",
     "saved": "Ajuste de la réplica guardado",
     "saveFailed": "El ajuste de la réplica no se guardó"
+  },
+  "mitigationsPage": {
+    "title": "Mitigaciones",
+    "description": "CVE que un nodo ha mitigado: las mitigaciones de emergencia de Exchange de Microsoft y comprobaciones propias.",
+    "hint": "Si los datos que informa un nodo pasan una comprobación, sus CVE quedan mitigadas: salen de los hallazgos abiertos y se listan aparte en su pestaña Vulnerabilidades, con la evidencia. Vuelven a estar abiertas en cuanto la comprobación falla. Instalar la corrección las cierra como antes.",
+    "noPermission": "Se necesita el permiso vulnerabilities:read para ver las mitigaciones.",
+    "loadError": "No se pudieron cargar las mitigaciones",
+    "saveError": "No se pudo guardar la mitigación",
+    "syncNow": "Sincronizar con Microsoft",
+    "synced": "Tabla de Microsoft: {count} mitigaciones",
+    "syncError": "No se pudo leer la página de Microsoft",
+    "syncOff": "La sincronización con Microsoft está desactivada (MSRC_SYNC=off).",
+    "syncNever": "La tabla de Microsoft aún no se ha leído.",
+    "syncOk": "Tabla de Microsoft leída el {time}: {count} mitigaciones con CVE.",
+    "syncFailed": "No se pudo leer la tabla de Microsoft el {time}: {error}",
+    "new": "Nueva mitigación",
+    "edit": "Editar mitigación",
+    "empty": "Aún no hay mitigaciones.",
+    "mitigation": "Mitigación",
+    "cves": "CVE",
+    "checkColumn": "Comprobación",
+    "nodes": "Nodos",
+    "state": "Estado",
+    "active": "Activa",
+    "inactive": "Desactivada",
+    "activate": "Activar",
+    "deactivate": "Desactivar",
+    "editNamed": "Editar {name}",
+    "deleteNamed": "Eliminar {name}",
+    "confirmDelete": "¿Eliminar la mitigación \"{name}\"? Sus CVE vuelven a estar abiertas en los nodos que cubría.",
+    "fromMicrosoft": "Microsoft (Exchange Emergency Mitigation)",
+    "fromAdmin": "Definida por {name}",
+    "source": "Fuente",
+    "check": {
+      "exchangeEm": "Exchange informa la mitigación EM {id} como aplicada",
+      "service": "Servicio {name}: {state}",
+      "rewrite": "Regla de URL Rewrite ({direction}) en {path}: {fields}"
+    },
+    "titleLabel": "Título",
+    "cvesLabel": "CVE (separadas por comas)",
+    "kind": "Comprobación",
+    "kinds": {
+      "iis_rewrite_rule": "Regla de IIS URL Rewrite (sitio de Exchange)",
+      "service": "Servicio de Windows",
+      "exchange_em": "Mitigación EM de Exchange aplicada"
+    },
+    "emId": "ID de mitigación EM",
+    "serviceName": "Nombre del servicio",
+    "startMode": "Tipo de inicio",
+    "serviceState": "Estado",
+    "any": "Cualquiera",
+    "rewriteHint": "Cuenta cualquier regla activa en esta aplicación del sitio de Exchange que haga esto, sea cual sea su nombre y quien la aplicó. Los campos se comparan exactamente; las condiciones sin distinguir mayúsculas.",
+    "appPath": "Ruta de la aplicación",
+    "direction": "Dirección",
+    "outbound": "Saliente",
+    "inbound": "Entrante",
+    "serverVariable": "Variable de servidor",
+    "actionType": "Tipo de acción",
+    "actionValue": "Valor de la acción",
+    "conditions": "Condiciones",
+    "conditionsHint": "Una por línea: entrada y patrón, \"!\" delante de la entrada para negarla. También cuenta la condición previa de la regla.",
+    "note": "Nota"
   }
 }

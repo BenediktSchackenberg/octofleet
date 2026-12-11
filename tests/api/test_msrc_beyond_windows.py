@@ -125,3 +125,116 @@ def test_cve_lookup_knows_the_product_cves(fleet):
     body = r.json()
     assert body["exploited"] is True
     assert {fleet["open"], fleet["fixed"]} <= {n["hostname"] for n in body["nodes"]}
+
+
+# Exchange's emergency mitigation for CVE-2026-145693 (Microsoft's M2: an OWA outbound rewrite rule adding a
+# Content-Security-Policy), as the Windows agent reports the rules IIS applies to OWA (exchange_mitigations.py)
+OWA_PAGES = r"^/owa/?($|\?|default\.aspx|projection\.aspx|readingPane\.aspx|popout\.aspx)"
+EM_RULE = {"name": "EEMS M2.1 OWA CSP - outbound", "enabled": True, "serverVariable": "RESPONSE_Content_Security_Policy",
+           "actionType": "Rewrite", "actionValue": "{R:1}; script-src-attr 'none'",
+           "preCondition": "EEMS M2.1 OWA SPA HTML shell - precondition"}
+EM_PRE = {"name": "EEMS M2.1 OWA SPA HTML shell - precondition", "conditions": [
+    {"input": "{RESPONSE_CONTENT_TYPE}", "pattern": "^text/html"}, {"input": "{REQUEST_URI}", "pattern": OWA_PAGES}]}
+
+
+def push_exchange(hostname, rule, em=None):
+    """The full push as the agent sends it (Exchange .58, as the node has): programs, components and the Exchange
+    facts - the EM state when read (`em`), the rewrite rules of OWA."""
+    exchange = {"build": "15.2.2562.58", "mitigationService": "Running",
+                "rewrite": [{"path": "/owa", "inbound": [], "outbound": [rule], "preConditions": [EM_PRE]}]}
+    if em is not None:
+        exchange.update({"mitigationsEnabled": True, "mitigationsApplied": em.get("applied"),
+                         "mitigationsBlocked": em.get("blocked", []), "mitigationsReadAt": "2026-12-11T17:00:00Z"})
+    r = requests.post(f"{API}/inventory/full", headers=HEADERS, timeout=30, json={
+        "hostname": hostname, "nodeId": hostname,
+        "software": {"software": copy.deepcopy(BASE) + [{"name": "Microsoft Exchange Server Subscription Edition",
+                                                         "version": "15.2.2562.58", "publisher": MICROSOFT}],
+                     "components": [], "exchange": exchange}})
+    assert r.status_code == 200, r.text
+
+
+def import_em_table():
+    """Microsoft's EM table (the saved page: the devstack has no internet access)."""
+    page = (Path(__file__).parent / "fixtures" / "exchange_em_table.html").read_bytes()
+    r = requests.post(f"{API}/vulnerabilities/mitigations/microsoft/import", timeout=60, data=page,
+                      headers={**HEADERS, "Content-Type": "text/html"})
+    assert r.status_code == 200, r.text
+    assert r.json()["definitions"] == 2, r.json()
+
+
+def wait_for(predicate, what):
+    import time
+    for _ in range(40):
+        if predicate():
+            return
+        time.sleep(0.5)
+    raise AssertionError(what)
+
+
+def node_body(hostname):
+    r = requests.get(f"{API}/vulnerabilities/node/{hostname}", headers=HEADERS, timeout=30)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_emergency_mitigation_is_listed_apart_and_reopens(fleet):
+    hostname = fleet["fixed"]   # Exchange .58: only CVE-2026-145693 (no fix) is open
+    import_em_table()
+    assert [v["cve_id"] for v in cves(hostname)] == [SE_SPOOF]
+    count_before = node_body(hostname)["count"]
+
+    # Exchange says M2 is applied (Get-ExchangeServer: "M2.1.0")
+    push_exchange(hostname, EM_RULE, em={"applied": ["PING1", "M2.1.0"]})
+    body = node_body(hostname)
+    assert SE_SPOOF not in {v["cve_id"] for v in body["vulnerabilities"]}
+    assert body["count"] == count_before - 1
+    mitigated = {m["cve_id"]: m for m in body["mitigated"]}
+    assert set(mitigated) == {SE_SPOOF}   # CVE-2026-42897 is not one of the node's findings
+    evidence = mitigated[SE_SPOOF]["evidence"]
+    assert (evidence["definition"], evidence["source"], evidence["applied"]) == ("em:M2", "microsoft_em", "M2.1.0")
+    assert mitigated[SE_SPOOF]["severity"] and mitigated[SE_SPOOF]["product"] == "Exchange Server SE"
+    groups = requests.get(f"{API}/vulnerabilities/node/{hostname}/groups", headers=HEADERS, timeout=30).json()
+    assert [m["cve_id"] for m in groups["mitigated"]] == [SE_SPOOF]
+
+    # blocked by the admin: open again although applied
+    push_exchange(hostname, EM_RULE, em={"applied": ["M2.1.0"], "blocked": ["M2.1.0"]})
+    assert SE_SPOOF in {v["cve_id"] for v in node_body(hostname)["vulnerabilities"]}
+
+    # the EM state not read: the enabled EEMS rule counts; disabled, it is open again
+    push_exchange(hostname, EM_RULE)
+    assert node_body(hostname)["mitigated"][0]["evidence"]["rule"] == EM_RULE["name"]
+    push_exchange(hostname, {**EM_RULE, "enabled": False})
+    body = node_body(hostname)
+    assert SE_SPOOF in {v["cve_id"] for v in body["vulnerabilities"]}
+    assert body["mitigated"] == [] and body["count"] == count_before
+
+
+def test_an_admin_defines_a_mitigation_check(fleet):
+    """EOMT's rule (another name, same behaviour) counts once an admin defines the check; deleted, it is open again."""
+    hostname = fleet["fixed"]
+    import_em_table()
+    push_exchange(hostname, {**EM_RULE, "name": "EOMT OWA CSP - outbound"})
+    assert SE_SPOOF in {v["cve_id"] for v in node_body(hostname)["vulnerabilities"]}
+    check = {"kind": "iis_rewrite_rule", "path": "/owa", "direction": "outbound",
+             "fields": {"serverVariable": "RESPONSE_Content_Security_Policy", "actionType": "Rewrite",
+                        "actionValue": EM_RULE["actionValue"]},
+             "conditions": EM_PRE["conditions"]}
+    bad = requests.post(f"{API}/vulnerabilities/mitigations", headers=HEADERS, timeout=30,
+                        json={"title": "x", "cves": ["CVE-1"], "check": check})
+    assert bad.status_code == 400
+    r = requests.post(f"{API}/vulnerabilities/mitigations", headers=HEADERS, timeout=30,
+                      json={"title": "OWA CSP rule (EOMT)", "cves": [SE_SPOOF], "check": check, "note": "test"})
+    assert r.status_code == 200, r.text
+    definition = r.json()
+    try:
+        wait_for(lambda: [m["evidence"].get("definition") for m in node_body(hostname)["mitigated"]] == [definition["key"]],
+                 "the custom check covers the node")
+        listed = {d["key"]: d for d in requests.get(f"{API}/vulnerabilities/mitigations", headers=HEADERS, timeout=30).json()["definitions"]}
+        assert listed[definition["key"]]["nodes"] == 1 and listed["em:M2"]["source"] == "microsoft_em"
+        em = listed["em:M2"]
+        assert requests.put(f"{API}/vulnerabilities/mitigations/{em['id']}", headers=HEADERS, timeout=30,
+                            json={"title": "renamed", "cves": [SE_SPOOF], "check": check}).status_code == 400
+        assert requests.delete(f"{API}/vulnerabilities/mitigations/{em['id']}", headers=HEADERS, timeout=30).status_code == 400
+    finally:
+        assert requests.delete(f"{API}/vulnerabilities/mitigations/{definition['id']}", headers=HEADERS, timeout=30).status_code == 200
+    wait_for(lambda: SE_SPOOF in {v["cve_id"] for v in node_body(hostname)["vulnerabilities"]}, "open again after the delete")
