@@ -107,8 +107,8 @@ class SearchAnywayDb(unittest.IsolatedAsyncioTestCase):
             # a capable agent
             self.assertEqual((await self.job({flag: True}, target_id=self.wsus))["instances"], 1)
         # the page reads it from the node's list
-        self.assertEqual((await patches.get_available_updates(self.old))["agent"], {"mu_search": False})
-        self.assertEqual((await patches.get_available_updates(self.wsus))["agent"], {"mu_search": True})
+        self.assertEqual((await patches.get_available_updates(self.old))["agent"], {"mu_search": False, "install_ignore_policy": False})
+        self.assertEqual((await patches.get_available_updates(self.wsus))["agent"], {"mu_search": True, "install_ignore_policy": False})
         # another capability alone is not enough
         async with self.pool.acquire() as conn:
             await conn.execute("UPDATE nodes SET agent_capabilities = $2 WHERE id = $1::uuid", uuid.UUID(self.old), ["combined_install"])

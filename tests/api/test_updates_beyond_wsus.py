@@ -395,7 +395,8 @@ def test_install_despite_the_policy_needs_an_agent_that_honors_it(node):
     def install(data, target_type="device", target_id=uid):
         return requests.post(f"{API}/jobs", headers=HEADERS, timeout=10, json={
             "name": "Install updates", "targetType": target_type, "targetId": target_id,
-            "commandType": "patch_install", "commandData": {"kb_ids": ["KB9930001"], **data}})
+            # approved for this node by the request: the approval check comes first (409 otherwise)
+            "commandType": "patch_install", "commandData": {"kb_ids": ["KB9930001"], "approveForNode": True, **data}})
 
     add_node(hostname=node, agent="0.10.1", caps=["mu_install", "combined_install"])
     r = install({"ignore_access_policy": True})
