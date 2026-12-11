@@ -348,11 +348,11 @@ test('Updates tab: installed updates show their package state; a later failed at
   await page.goto(`/nodes/${hostname}?tab=updates`, { waitUntil: 'domcontentloaded' });
   const panel = page.getByRole('tabpanel').first();
   const cu = panel.locator('tr', { hasText: 'KB9940001' }).first();
-  await expect(cu.getByTestId('hotfix-later-failed')).toHaveText('Installed (history: Failed)');
+  await expect(cu.getByTestId('hotfix-later-failed')).toHaveText(/^Installed\s*\(history: Failed\)$/);
   await expect(cu.locator('.text-red-500')).toHaveCount(0);
   await expect(panel.locator('tr', { hasText: 'KB9940002' }).first().getByTestId('hotfix-package-state')).toHaveText('Waiting for restart');
   // an older agent (no state): Windows lists it, so installed as well
-  await expect(panel.locator('tr', { hasText: 'KB9940003' }).first().getByTestId('hotfix-later-failed')).toHaveText('Installed (history: Failed)');
+  await expect(panel.locator('tr', { hasText: 'KB9940003' }).first().getByTestId('hotfix-later-failed')).toHaveText(/^Installed\s*\(history: Failed\)$/);
 });
 
 test('Updates tab: installed updates with their history title, repeated Store updates as one row', async ({ page, request }) => {
