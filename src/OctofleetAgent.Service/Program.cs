@@ -88,6 +88,7 @@ try
     builder.Services.AddHostedService<NodeWorker>();
     builder.Services.AddHostedService<InventoryScheduler>();
     builder.Services.AddHostedService<AgentWaiter>();  // one long-poll: wakes the polls below when the server has work
+    builder.Services.AddHostedService<OctofleetAgent.Service.Notifications.RestartCoordinator>();  // planned restarts, restart toast
     builder.Services.AddHostedService<JobPoller>();
     builder.Services.AddHostedService<DeploymentPoller>();
     builder.Services.AddHostedService<RemediationPoller>();

@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- Plain net10.0: the notification policy, the restart plan and the helper's messages need nothing from Windows. -->
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/OctofleetAgent.Service/Notifications/NotificationPolicy.cs" Link="NotificationPolicy.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/Notifications/RestartPlan.cs" Link="RestartPlan.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/Notifications/ToastMessages.cs" Link="ToastMessages.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/Notifications/ToastText.cs" Link="ToastText.cs" />
+  </ItemGroup>
+</Project>

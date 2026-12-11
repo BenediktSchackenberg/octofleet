@@ -1,0 +1,448 @@
+using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+using OctofleetAgent.Service.Notifications;
+
+namespace OctofleetScreenHelper;
+
+/// <summary>
+/// The Octofleet toast: a dark card at the bottom right of the primary screen's work area, like a Windows
+/// notification - the purple mascot on the left, "Octofleet", a close X, a heading with a green restart icon,
+/// the text and the planned time, and the buttons. Three uses:
+/// - restart: Restart now (purple, filled) and Later (outline) with the postpone steps the agent allows; in the
+///   final countdown a ticking "Restarting in mm:ss", no X and no Later (it cannot be dismissed);
+/// - info: a notice with the X only (closes itself after 30 s);
+/// - consent: Allow / Deny (closing it denies).
+/// It takes no focus from the user's work (shown without activation). Its timer runs only while a countdown or
+/// a notice is on screen.
+/// </summary>
+internal sealed class ToastForm : Form
+{
+    private enum Kind { Restart, Info, Consent }
+
+    private static readonly Color Back = Color.FromArgb(0x20, 0x20, 0x20);
+    private static readonly Color Edge = Color.FromArgb(0x3D, 0x3D, 0x3D);
+    private static readonly Color Muted = Color.FromArgb(0xB4, 0xB4, 0xB4);
+    private static readonly Color Body = Color.FromArgb(0xE6, 0xE6, 0xE6);
+    private static readonly Color Purple = Color.FromArgb(0x8B, 0x3D, 0xFF);
+    private static readonly Color PurpleHover = Color.FromArgb(0x9D, 0x5C, 0xFF);
+    private static readonly Color Green = Color.FromArgb(0x3F, 0xB9, 0x50);
+    private const int CardWidth = 380;
+    private const int Pad = 16;
+    private const int TextLeft = 84;
+
+    private readonly ToastText _text;
+    private readonly PictureBox _mascot = new() { SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.Transparent };
+    private readonly Label _title = new() { AutoSize = true, BackColor = Color.Transparent };
+    private readonly Button _close = new();
+    private readonly Panel _icon = new() { BackColor = Color.Transparent };
+    private readonly Label _heading = new() { AutoSize = false, BackColor = Color.Transparent };
+    private readonly Label _body = new() { AutoSize = false, BackColor = Color.Transparent };
+    private readonly Label _when = new() { AutoSize = false, BackColor = Color.Transparent };
+    private readonly Label _info = new() { AutoSize = false, BackColor = Color.Transparent };
+    private readonly Button _primary = new();
+    private readonly Button _secondary = new();
+    private readonly ContextMenuStrip _steps = new() { ShowImageMargin = false };
+    private readonly System.Windows.Forms.Timer _tick = new() { Interval = 1000 };
+
+    private Kind _kind;
+    private ToastCommand _command = new();
+    private DateTime _infoUntil;
+    private bool _agentClose;
+    private bool _answered;
+
+    /// <summary>The user's answer (postpone, restart_now, dismissed, consent)</summary>
+    public event Action<ToastAnswer>? Answered;
+
+    public ToastForm(ToastText text)
+    {
+        _text = text;
+        SuspendLayout();
+        // laid out by hand at the monitor's DPI (S): no WinForms auto-scaling on top
+        AutoScaleMode = AutoScaleMode.None;
+        FormBorderStyle = FormBorderStyle.None;
+        ShowInTaskbar = false;
+        TopMost = true;
+        StartPosition = FormStartPosition.Manual;
+        BackColor = Back;
+        ForeColor = Body;
+        Font = new Font("Segoe UI", 9.5F);
+        Text = text.Title;
+        _mascot.Image = LoadMascot();
+        _title.Text = text.Title;
+        _title.Font = new Font("Segoe UI", 9F);
+        _title.ForeColor = Muted;
+
+        _close.Text = "✕";
+        _close.Font = new Font("Segoe UI", 9F);
+        _close.FlatStyle = FlatStyle.Flat;
+        _close.FlatAppearance.BorderSize = 0;
+        _close.FlatAppearance.MouseOverBackColor = Color.FromArgb(0x3A, 0x3A, 0x3A);
+        _close.ForeColor = Muted;
+        _close.BackColor = Back;
+        _close.TabStop = false;
+        _close.AccessibleName = text.Close;
+        _close.Click += (_, _) => Dismiss();
+
+        _icon.Paint += PaintRestartIcon;
+        _heading.Font = new Font("Segoe UI Semibold", 11.5F);
+        _heading.ForeColor = Color.White;
+        _body.ForeColor = Body;
+        _when.Font = new Font("Segoe UI Semibold", 9.5F);
+        _when.ForeColor = Color.White;
+        _info.Font = new Font("Segoe UI", 8.5F);
+        _info.ForeColor = Muted;
+
+        StyleButton(_primary, filled: true);
+        StyleButton(_secondary, filled: false);
+        _primary.Click += (_, _) => Primary();
+        _secondary.Click += (_, _) => Secondary();
+
+        _steps.Renderer = new ToolStripProfessionalRenderer(new DarkMenuColors());
+        _steps.BackColor = Color.FromArgb(0x2B, 0x2B, 0x2B);
+        _steps.ForeColor = Color.White;
+        _steps.Font = Font;
+
+        _tick.Tick += (_, _) => Tick();
+
+        Controls.AddRange(new Control[] { _mascot, _title, _close, _icon, _heading, _body, _when, _info, _primary, _secondary });
+        ResumeLayout(false);
+    }
+
+    // shown without taking the focus from the user's work, as a tool window (not in Alt+Tab)
+    protected override bool ShowWithoutActivation => true;
+
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            var cp = base.CreateParams;
+            cp.ExStyle |= 0x00000080;   // WS_EX_TOOLWINDOW
+            cp.ExStyle |= 0x00000008;   // WS_EX_TOPMOST
+            return cp;
+        }
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        // rounded corners like a Windows 11 notification (no effect on Windows 10)
+        try
+        {
+            var round = 2;   // DWMWCP_ROUND
+            DwmSetWindowAttribute(Handle, 33, ref round, sizeof(int));
+        }
+        catch (DllNotFoundException) { }
+        catch (EntryPointNotFoundException) { }
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        using var pen = new Pen(Edge);
+        e.Graphics.DrawRectangle(pen, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        // the final countdown cannot be dismissed (Alt+F4 included); the agent may always close it
+        if (!_agentClose && e.CloseReason == CloseReason.UserClosing && _kind == Kind.Restart && _command.Countdown)
+        {
+            e.Cancel = true;
+            return;
+        }
+        _tick.Stop();
+        if (!_agentClose && !_answered)
+            Answer(_kind == Kind.Consent ? new ToastAnswer { Type = "consent", Allow = false, RequestId = _command.RequestId }
+                                         : new ToastAnswer { Type = "dismissed" });
+        base.OnFormClosing(e);
+    }
+
+    public void CloseByAgent()
+    {
+        _agentClose = true;
+        if (!IsDisposed) Close();
+    }
+
+    public void ShowRestart(ToastCommand command)
+    {
+        _kind = Kind.Restart;
+        _command = command;
+        _answered = false;
+        var job = command.Reason == "job";
+        _icon.Visible = true;
+        _heading.Text = job ? _text.RestartPlannedHeading : _text.UpdatesInstalled;
+        if (command.Countdown)
+        {
+            _body.Text = command.Text ?? _text.CountdownBody;
+        }
+        else
+        {
+            _body.Text = command.Text ?? (job ? _text.RestartPlannedBody : _text.RestartRequired);
+        }
+        var steps = command.Steps ?? Array.Empty<int>();
+        _info.Text = command.PostponesUsed > 0 && command.Deadline is { } deadline
+            ? _text.PostponeInfo(command.PostponesUsed, command.PostponesMax, deadline)
+            : !command.Countdown && steps.Length == 0 && command.PostponesMax > 0 && command.PostponesUsed >= command.PostponesMax
+                ? _text.NoPostponeLeft : "";
+        _close.Visible = !command.Countdown;
+        _primary.Enabled = _secondary.Enabled = true;
+        _primary.Text = _text.RestartNow;
+        _secondary.Text = _text.Later + " ▾";
+        _secondary.Visible = !command.Countdown && steps.Length > 0;
+        _steps.Items.Clear();
+        foreach (var minutes in steps)
+        {
+            var until = DateTimeOffset.Now.AddMinutes(minutes).ToLocalTime().ToString("t");
+            var item = new ToolStripMenuItem($"{_text.Step(minutes)}  ({until})") { ForeColor = Color.White, Tag = minutes };
+            item.Click += (_, _) => Answer(new ToastAnswer { Type = "postpone", Minutes = (int)item.Tag! });
+            _steps.Items.Add(item);
+        }
+        UpdateWhen();
+        Present(command.Countdown);
+    }
+
+    public void ShowInfo(ToastCommand command)
+    {
+        _kind = Kind.Info;
+        _command = command;
+        _answered = false;
+        _icon.Visible = false;
+        _heading.Text = command.Heading ?? _text.UpdatesInstalled;
+        _body.Text = command.Text ?? _text.UpdatesInstalledBody;
+        _when.Text = "";
+        _info.Text = "";
+        _close.Visible = true;
+        _primary.Visible = _secondary.Visible = false;
+        _infoUntil = DateTime.UtcNow.AddSeconds(30);
+        Present(true);
+    }
+
+    public void ShowConsent(ToastCommand command)
+    {
+        _kind = Kind.Consent;
+        _command = command;
+        _answered = false;
+        _icon.Visible = false;
+        _heading.Text = command.Heading ?? _text.ScreenShareHeading;
+        _body.Text = command.Text ?? _text.ScreenShareConsent;
+        _when.Text = "";
+        _info.Text = "";
+        _close.Visible = true;
+        _primary.Text = _text.Allow;
+        _secondary.Text = _text.Deny;
+        _primary.Visible = _secondary.Visible = true;
+        Present(false);
+    }
+
+    /// <summary>Pixels at the monitor's DPI for a length at 96 DPI</summary>
+    private int S(int value) => (int)Math.Round(value * DeviceDpi / 96f);
+
+    /// <summary>Lays out the card (the texts' height follows the text), places it and shows it</summary>
+    private void Present(bool ticking)
+    {
+        var width = S(CardWidth);
+        var pad = S(Pad);
+        var left = S(TextLeft);
+        _mascot.Bounds = new Rectangle(pad, pad, S(56), S(56));
+        _title.Location = new Point(left, S(12));
+        _close.Bounds = new Rectangle(width - S(8) - S(28), S(6), S(28), S(28));
+        _icon.Bounds = new Rectangle(left, S(37), S(20), S(20));
+        var headingLeft = _icon.Visible ? left + S(26) : left;
+        _heading.Bounds = new Rectangle(headingLeft, S(34), width - headingLeft - pad, S(26));
+        var textWidth = width - left - pad;
+        var y = S(64);
+        foreach (var label in new[] { _body, _when, _info })
+        {
+            if (string.IsNullOrEmpty(label.Text))
+            {
+                label.Visible = false;
+                continue;
+            }
+            var size = TextRenderer.MeasureText(label.Text, label.Font, new Size(textWidth, 0), TextFormatFlags.WordBreak);
+            label.Bounds = new Rectangle(left, y, textWidth, size.Height + S(2));
+            label.Visible = true;
+            y += size.Height + S(6);
+        }
+        var bottom = Math.Max(y, _mascot.Bottom + S(8));
+        if (_kind != Kind.Info)
+        {
+            _primary.Visible = true;
+            _primary.Bounds = new Rectangle(width - pad - S(128), bottom + S(6), S(128), S(32));
+            _secondary.Bounds = new Rectangle(_primary.Left - S(8) - S(104), bottom + S(6), S(104), S(32));
+            bottom = _primary.Bottom;
+        }
+        ClientSize = new Size(width, bottom + pad);
+        var area = Screen.PrimaryScreen?.WorkingArea ?? Screen.GetWorkingArea(Point.Empty);
+        Location = new Point(area.Right - Width - S(12), area.Bottom - Height - S(12));
+        Invalidate(true);
+        if (!Visible)
+            Show();
+        if (ticking) _tick.Start(); else _tick.Stop();
+    }
+
+    private void UpdateWhen()
+    {
+        if (_command.RestartAt is not { } at)
+        {
+            _when.Text = "";
+            return;
+        }
+        _when.Text = _command.Countdown
+            ? _text.RestartingIn(at - DateTimeOffset.UtcNow)
+            : _text.PlannedFor(at, DateTimeOffset.UtcNow);
+    }
+
+    private void Tick()
+    {
+        if (_kind == Kind.Info)
+        {
+            if (DateTime.UtcNow >= _infoUntil) Dismiss();
+            return;
+        }
+        if (_kind == Kind.Restart && _command.Countdown)
+            UpdateWhen();
+    }
+
+    private void Primary()
+    {
+        if (_kind == Kind.Consent)
+        {
+            Answer(new ToastAnswer { Type = "consent", Allow = true, RequestId = _command.RequestId });
+            CloseAnswered();
+            return;
+        }
+        Answer(new ToastAnswer { Type = "restart_now" });
+        _primary.Enabled = _secondary.Enabled = false;
+    }
+
+    private void Secondary()
+    {
+        if (_kind == Kind.Consent)
+        {
+            Answer(new ToastAnswer { Type = "consent", Allow = false, RequestId = _command.RequestId });
+            CloseAnswered();
+            return;
+        }
+        if (_steps.Items.Count > 0)
+            _steps.Show(_secondary, new Point(0, _secondary.Height));
+    }
+
+    private void Dismiss()
+    {
+        if (_kind == Kind.Restart && _command.Countdown)
+            return;
+        Close();
+    }
+
+    private void Answer(ToastAnswer answer)
+    {
+        _answered = true;
+        Answered?.Invoke(answer);
+        // a postpone takes the toast away: the agent shows it again for the final countdown
+        if (answer.Type == "postpone")
+            CloseAnswered();
+    }
+
+    private void CloseAnswered()
+    {
+        _answered = true;
+        _agentClose = true;   // not a dismissal: the answer is sent already
+        Close();
+    }
+
+    private static void StyleButton(Button button, bool filled)
+    {
+        button.FlatStyle = FlatStyle.Flat;
+        button.Font = new Font("Segoe UI Semibold", 9.5F);
+        button.Cursor = Cursors.Hand;
+        button.ForeColor = Color.White;
+        if (filled)
+        {
+            button.BackColor = Purple;
+            button.FlatAppearance.BorderColor = Purple;
+            button.FlatAppearance.MouseOverBackColor = PurpleHover;
+            button.FlatAppearance.MouseDownBackColor = Purple;
+        }
+        else
+        {
+            button.BackColor = Back;
+            button.FlatAppearance.BorderColor = Color.FromArgb(0x8A, 0x8A, 0x8A);
+            button.FlatAppearance.MouseOverBackColor = Color.FromArgb(0x33, 0x33, 0x33);
+            button.FlatAppearance.MouseDownBackColor = Color.FromArgb(0x2A, 0x2A, 0x2A);
+        }
+        button.FlatAppearance.BorderSize = 1;
+    }
+
+    /// <summary>The green restart icon: a circular arrow</summary>
+    private static void PaintRestartIcon(object? sender, PaintEventArgs e)
+    {
+        var box = ((Control)sender!).ClientRectangle;
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        var stroke = Math.Max(2f, box.Width / 9f);
+        var inset = stroke + 1;
+        var ring = new RectangleF(inset, inset, box.Width - 2 * inset, box.Height - 2 * inset);
+        using var pen = new Pen(Green, stroke) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+        g.DrawArc(pen, ring, -60, 300);
+        // the arrow head at the arc's open end (top right)
+        var cx = ring.X + ring.Width / 2;
+        var cy = ring.Y + ring.Height / 2;
+        var r = ring.Width / 2;
+        var end = new PointF(cx + r * (float)Math.Cos(-Math.PI / 3), cy + r * (float)Math.Sin(-Math.PI / 3));
+        var size = stroke * 2.2f;
+        using var brush = new SolidBrush(Green);
+        g.FillPolygon(brush, new[]
+        {
+            new PointF(end.X + size * 0.6f, end.Y - size * 0.9f),
+            new PointF(end.X + size * 0.7f, end.Y + size * 0.5f),
+            new PointF(end.X - size * 0.6f, end.Y + size * 0.1f),
+        });
+    }
+
+    /// <summary>The mascot: the embedded toast-mascot.png (one resource to swap), else the EXE's icon</summary>
+    private static Image? LoadMascot()
+    {
+        try
+        {
+            var assembly = typeof(ToastForm).Assembly;
+            using var stream = assembly.GetManifestResourceStream("OctofleetScreenHelper.Assets.toast-mascot.png")
+                               ?? assembly.GetManifestResourceStream("OctofleetScreenHelper.Assets.octofleet.ico");
+            if (stream == null) return null;
+            using var image = Image.FromStream(stream);
+            return new Bitmap(image);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _tick.Dispose();
+            _steps.Dispose();
+            _mascot.Image?.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+
+    private sealed class DarkMenuColors : ProfessionalColorTable
+    {
+        public override Color MenuItemSelected => Color.FromArgb(0x3A, 0x3A, 0x3A);
+        public override Color MenuItemBorder => Color.FromArgb(0x3A, 0x3A, 0x3A);
+        public override Color MenuBorder => Edge;
+        public override Color ToolStripDropDownBackground => Color.FromArgb(0x2B, 0x2B, 0x2B);
+        public override Color ImageMarginGradientBegin => Color.FromArgb(0x2B, 0x2B, 0x2B);
+        public override Color ImageMarginGradientMiddle => Color.FromArgb(0x2B, 0x2B, 0x2B);
+        public override Color ImageMarginGradientEnd => Color.FromArgb(0x2B, 0x2B, 0x2B);
+    }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+}

@@ -319,16 +319,27 @@ public static class PatchInstaller
     }
 
     /// <summary>The job's reboot policy after the installation: force (in 60 s), schedule (at the given time, at
-    /// least 60 s ahead) or no_reboot - only when a restart is required</summary>
-    public static void ApplyRebootPolicy(bool rebootRequired, string? rebootPolicy, string? rebootScheduleTime, ILogger logger)
+    /// least 60 s ahead) or no_reboot - only when a restart is required. With the server's notification policy
+    /// (`notifications` in the job) the restart goes to the RestartCoordinator (restart toast, postpones, deadline);
+    /// without one (an older server) shutdown.exe schedules it as before.</summary>
+    public static void ApplyRebootPolicy(bool rebootRequired, string? rebootPolicy, string? rebootScheduleTime, ILogger logger,
+        string? jobId = null, Notifications.NotificationPolicy? notifications = null)
     {
+        var coordinator = Notifications.RestartCoordinator.Current;
+        void Restart(int delaySec)
+        {
+            if (notifications != null && coordinator != null)
+                coordinator.Plan(jobId, DateTimeOffset.UtcNow.AddSeconds(delaySec), notifications, "update installation");
+            else
+                StartReboot(delaySec, logger);
+        }
         if (rebootRequired)
         {
             switch (rebootPolicy?.ToLowerInvariant())
             {
                 case "force":
                     logger.LogInformation("PatchInstaller: Forcing reboot in 60s");
-                    StartReboot(60, logger);
+                    Restart(60);
                     break;
                 case "schedule" when !string.IsNullOrEmpty(rebootScheduleTime):
                     // DateTimeOffset keeps the time's offset ("…Z", "+01:00"); DateTime.TryParse turned it
@@ -338,7 +349,7 @@ public static class PatchInstaller
                     {
                         var delay = (int)Math.Max((scheduled - DateTimeOffset.UtcNow).TotalSeconds, 60);
                         logger.LogInformation("PatchInstaller: Scheduling reboot in {Delay}s", delay);
-                        StartReboot(delay, logger);
+                        Restart(delay);
                     }
                     break;
                 default: // no_reboot

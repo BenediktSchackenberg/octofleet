@@ -217,7 +217,7 @@ public class JobPoller : BackgroundService
 
             // Execute main command
             stdout.AppendLine("=== MAIN COMMAND ===");
-            var commandResult = await ExecuteCommandAsync(baseUrl, job.CommandType, job.CommandPayload, job.TimeoutSeconds, ct);
+            var commandResult = await ExecuteCommandAsync(baseUrl, job.CommandType, job.CommandPayload, job.TimeoutSeconds, ct, job.JobId);
             
             result.ExitCode = commandResult.ExitCode;
             stdout.AppendLine(commandResult.Stdout);
@@ -350,7 +350,7 @@ public class JobPoller : BackgroundService
         }
     }
 
-    private async Task<CommandResult> ExecuteCommandAsync(string baseUrl, string commandType, string commandPayload, int timeoutSeconds, CancellationToken ct)
+    private async Task<CommandResult> ExecuteCommandAsync(string baseUrl, string commandType, string commandPayload, int timeoutSeconds, CancellationToken ct, string? jobId = null)
     {
         var result = new CommandResult();
         
@@ -389,13 +389,13 @@ public class JobPoller : BackgroundService
                 return await ExecuteServiceReconcileAsync(baseUrl, payload, timeoutSeconds, ct);
 
             case "patch_install":
-                return await ExecutePatchInstallAsync(payload, ct);
+                return await ExecutePatchInstallAsync(payload, jobId, ct);
 
             case "patch_scan":
                 return await ExecutePatchScanAsync(payload, ct);
 
             case "reboot":
-                return ExecuteReboot(payload);
+                return ExecuteReboot(payload, jobId);
                 
             default:
                 // Default to script/command execution
@@ -653,11 +653,16 @@ public class JobPoller : BackgroundService
     /// so it survives an agent restart and Windows warns the logged-on users. A reboot that is already
     /// scheduled (e.g. after an update installation) is replaced by this one.
     /// </summary>
-    private CommandResult ExecuteReboot(JsonElement payload)
+    private CommandResult ExecuteReboot(JsonElement payload, string? jobId)
     {
         var request = RebootRequest.Parse(payload, DateTimeOffset.UtcNow, out var error);
         if (request == null)
             return new CommandResult { ExitCode = 1, Stderr = error ?? "Invalid reboot request" };
+        // with the server's notification policy the agent keeps the timer and shows the restart toast
+        // (Notifications/RestartCoordinator); without one (an older server) shutdown.exe as before
+        var notifications = Notifications.NotificationPolicy.FromPayload(payload);
+        var coordinator = Notifications.RestartCoordinator.Current;
+        var withdrawn = request.Cancel && coordinator?.Cancel() == true;
 
         var output = new List<string>();
         if (!request.Cancel)
@@ -674,18 +679,35 @@ public class JobPoller : BackgroundService
             return ProcessRunner.Run(psi, TimeSpan.FromSeconds(30));
         }
 
+        if (!request.Cancel && notifications != null && coordinator != null)
+        {
+            // a restart shutdown.exe scheduled before (an older job, an older agent) is replaced by this one
+            if (Shutdown(new[] { "/a" }) is { ExitCode: 0 })
+                output.Add("Replaced the reboot that was already scheduled");
+            // the job's own message is the toast's text; else the policy's
+            if (request.Message != RebootRequest.DefaultMessage)
+                notifications = notifications with { Restart = notifications.Restart with { Text = request.Message } };
+            var planned = DateTimeOffset.UtcNow.AddSeconds(request.DelaySeconds);
+            coordinator.Plan(jobId, planned, notifications, "reboot job");
+            output.Add($"Reboot planned for {planned:yyyy-MM-dd HH:mm} UTC (in {Math.Max(1, (request.DelaySeconds + 59) / 60)} min); " +
+                (notifications.Restart.Show
+                    ? $"the signed-on user sees the restart toast and may postpone it {notifications.MaxPostpones} time(s), at the latest {notifications.DeadlineHours} h after it"
+                    : "restart notifications are hidden: it restarts on time without a toast"));
+            return new CommandResult { ExitCode = 0, Stdout = string.Join("\n", output) };
+        }
+
         try
         {
             var result = Shutdown(request.ShutdownArguments());
             if (request.Cancel)
             {
                 // 1116: no shutdown was in progress - nothing to withdraw
-                var ok = result is { ExitCode: 0 or 1116 };
+                var ok = result is { ExitCode: 0 or 1116 } || withdrawn;
                 _logger.LogInformation("Reboot cancel requested by a job: exit code {ExitCode}", result?.ExitCode);
                 return new CommandResult
                 {
                     ExitCode = ok ? 0 : 1,
-                    Stdout = result?.ExitCode == 1116 ? "No reboot was scheduled" : ok ? "Reboot cancelled" : "",
+                    Stdout = withdrawn || result?.ExitCode == 0 ? "Reboot cancelled" : ok ? "No reboot was scheduled" : "",
                     Stderr = ok ? "" : $"Cancelling the reboot failed (exit code {result?.ExitCode}): {result?.Stderr.Trim()}",
                 };
             }
@@ -972,8 +994,10 @@ if ($svc) {{
         return null;
     }
 
-    private async Task<CommandResult> ExecutePatchInstallAsync(JsonElement payload, CancellationToken ct)
+    private async Task<CommandResult> ExecutePatchInstallAsync(JsonElement payload, string? jobId, CancellationToken ct)
     {
+        // the server's device notification policy (restart toast, postpones, deadline); null from an older server
+        var notifications = Notifications.NotificationPolicy.FromPayload(payload);
         var kbIds = new List<string>();
         string rebootPolicy = "no_reboot";
         string? rebootScheduleTime = null;
@@ -1064,14 +1088,20 @@ if ($svc) {{
                             CancellationToken.None, pass.UpdateIds, pass.IncludeDrivers,
                             pass.Source == CombinedPatchInstall.MicrosoftUpdate ? MicrosoftUpdateInstall.Source : null,
                             pass.Source == CombinedPatchInstall.MicrosoftUpdate && pass.IgnoreAccessPolicy, deferReboot: true),
-                        needed => PatchInstaller.ApplyRebootPolicy(needed, rebootPolicy, rebootScheduleTime, _patchInstallLogger),
+                        needed => PatchInstaller.ApplyRebootPolicy(needed, rebootPolicy, rebootScheduleTime, _patchInstallLogger, jobId, notifications),
                         m => _patchInstallLogger.LogInformation("PatchInstaller: {Message}", m));
                 }
                 else
                 {
+                    // the reboot decision here (not in the installer): with the job's notification policy
                     r = await PatchInstaller.InstallPatchesAsync(kbIds, rebootPolicy, rebootScheduleTime, _patchInstallLogger,
-                        CancellationToken.None, updateIds, includeDrivers, source, ignorePolicy);
+                        CancellationToken.None, updateIds, includeDrivers, source, ignorePolicy, deferReboot: true);
+                    PatchInstaller.ApplyRebootPolicy(r.RebootRequired, rebootPolicy, rebootScheduleTime, _patchInstallLogger, jobId, notifications);
                 }
+                // "Updates installed" for the signed-on user when no restart follows (the restart toast says it otherwise)
+                if (notifications?.UpdateInstalled.Show == true && r.InstalledKBs.Count > 0 && !r.RebootRequired
+                    && Notifications.RestartCoordinator.Current is { } coordinator)
+                    _ = coordinator.ShowInfoAsync(null, notifications.UpdateInstalled.Text, CancellationToken.None);
                 r.SearchBefore = searchBefore;
 
                 // Keep the guard until the follow-up search has refreshed the update list. After an installation

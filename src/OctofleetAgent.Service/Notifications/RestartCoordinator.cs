@@ -1,0 +1,295 @@
+using System.Diagnostics;
+using System.Net.Http.Json;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+
+namespace OctofleetAgent.Service.Notifications;
+
+/// <summary>
+/// The restart the agent planned (after an update installation, or a reboot job) with the device notification
+/// policy the server sent: the restart toast in the signed-on user's session (Restart now / Later with the
+/// allowed postpone steps), the final countdown that cannot be dismissed, and the restart at the planned time
+/// - at the latest at the deadline, whether a toast was shown or not.
+///
+/// The agent keeps the timer (not shutdown.exe /t): Windows' own "You're about to be signed out" warning does
+/// not appear, and a postpone moves the time. The plan is kept in %ProgramData%\Octofleet\restart-plan.json, so
+/// an agent restart re-arms it; a boot after the plan reports "restarted". A cancel job withdraws it (and runs
+/// shutdown /a as before for a restart shutdown.exe scheduled). The agent reports planned, postponed, cancelled
+/// and restarted to the server (POST /api/v1/agent/restart/{node}).
+///
+/// Idle cost: one wait on a semaphore with the time of the next step (start of the final countdown, the restart);
+/// no polling. Without a plan it only waits for one.
+/// </summary>
+public sealed class RestartCoordinator : BackgroundService
+{
+    /// <summary>The running coordinator (null off Windows and before the service starts): the job code hands its restarts to it</summary>
+    public static RestartCoordinator? Current { get; private set; }
+
+    private enum Phase { None, Notice, Countdown }
+
+    private readonly ILogger<RestartCoordinator> _logger;
+    private readonly NotifyHelperClient _helper;
+    private readonly SemaphoreSlim _wake = new(0);
+    private readonly object _gate = new();
+    private readonly string _planPath;
+    private readonly HttpClient _http = AgentHttp.Create(TimeSpan.FromSeconds(30));
+    private RestartPlan? _plan;
+    private Phase _shown = Phase.None;
+    private bool _restartNow;
+
+    public RestartCoordinator(ILogger<RestartCoordinator> logger)
+    {
+        _logger = logger;
+        _helper = new NotifyHelperClient(logger);
+        _helper.Answer += OnAnswer;
+        _planPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Octofleet", "restart-plan.json");
+        Current = this;
+    }
+
+    /// <summary>Plans the restart (replaces one planned before) and shows the toast when the policy says so</summary>
+    public void Plan(string? jobId, DateTimeOffset at, NotificationPolicy policy, string reason)
+    {
+        var plan = RestartPlan.Create(jobId, at, policy, DateTimeOffset.UtcNow, reason == "reboot job" ? "job" : "updates");
+        lock (_gate)
+        {
+            _plan = plan;
+            _shown = Phase.None;
+            _restartNow = false;
+            Save(plan);
+        }
+        _logger.LogInformation("Restart planned for {At:u} ({Reason}): deadline {Deadline:u}, {Max} postpone(s), toast {Toast}",
+            plan.RestartAt, reason, plan.Deadline, plan.MaxPostpones, plan.ShowToast ? "shown" : "hidden");
+        _ = ReportAsync(plan, "planned");
+        _wake.Release();
+    }
+
+    /// <summary>Withdraws the planned restart (a cancel job); true when there was one</summary>
+    public bool Cancel()
+    {
+        RestartPlan? plan;
+        lock (_gate)
+        {
+            plan = _plan;
+            _plan = null;
+            _shown = Phase.None;
+            Delete();
+        }
+        if (plan == null)
+            return false;
+        _logger.LogInformation("Planned restart withdrawn (it was due {At:u})", plan.RestartAt);
+        _helper.Disconnect();
+        _ = ReportAsync(plan, "cancelled");
+        _wake.Release();
+        return true;
+    }
+
+    /// <summary>A notice with a close button when a user is signed on (heading null: "Updates installed"); best effort</summary>
+    public Task<bool> ShowInfoAsync(string? heading, string? text, CancellationToken ct) =>
+        _helper.SendAsync(new ToastCommand { Cmd = "info", Heading = heading, Text = text }, ct);
+
+    private void OnAnswer(ToastAnswer answer)
+    {
+        RestartPlan? changed = null;
+        lock (_gate)
+        {
+            if (_plan == null)
+            {
+                // a notice without a restart was closed: the helper's work is done, it ends with the connection
+                if (answer.Type == "dismissed")
+                    _helper.Disconnect();
+                return;
+            }
+            switch (answer.Type)
+            {
+                case "postpone":
+                    var next = _plan.Postpone(answer.Minutes, answer.User, DateTimeOffset.UtcNow);
+                    if (next == null)
+                    {
+                        _logger.LogWarning("Postpone by {Minutes} min refused (not allowed now)", answer.Minutes);
+                        break;
+                    }
+                    _plan = changed = next;
+                    _shown = Phase.Notice;   // the toast closed; the final countdown shows again
+                    Save(next);
+                    _logger.LogInformation("Restart postponed by {User} to {At:u} ({Used} of {Max} postpones used, deadline {Deadline:u})",
+                        next.PostponedBy ?? "?", next.RestartAt, next.PostponesUsed, next.MaxPostpones, next.Deadline);
+                    break;
+                case "restart_now":
+                    _logger.LogInformation("Restart now chosen by {User}", answer.User ?? "?");
+                    _restartNow = true;
+                    break;
+                case "dismissed":
+                    _logger.LogInformation("Restart toast closed by {User}; the restart stays at {At:u}", answer.User ?? "?", _plan.RestartAt);
+                    break;
+            }
+        }
+        if (changed != null)
+            _ = ReportAsync(changed, "postponed");
+        _wake.Release();
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        await ResumeAsync(stoppingToken);
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            RestartPlan? plan;
+            bool restartNow;
+            Phase shown;
+            lock (_gate)
+            {
+                plan = _plan;
+                restartNow = _restartNow;
+                shown = _shown;
+            }
+            if (plan == null)
+            {
+                await _wake.WaitAsync(stoppingToken);
+                continue;
+            }
+            var now = DateTimeOffset.UtcNow;
+            if (restartNow || plan.Due(now))
+            {
+                Restart(plan, shown == Phase.Countdown || restartNow);
+                // Windows shuts down; should it not, try again in a minute
+                await WaitAsync(TimeSpan.FromMinutes(1), stoppingToken);
+                continue;
+            }
+            var needed = plan.InFinalCountdown(now) ? Phase.Countdown : Phase.Notice;
+            if (shown < needed)
+            {
+                var sent = plan.ShowToast && await _helper.SendAsync(ToastMessages.Restart(plan, now), stoppingToken);
+                if (plan.ShowToast && !sent)
+                    _logger.LogInformation("No restart toast (nobody signed on or no helper); the restart stays at {At:u}", plan.RestartAt);
+                // not sent (nobody signed on): tried again at the next phase, the restart stays on time
+                lock (_gate)
+                {
+                    if (ReferenceEquals(_plan, plan))
+                        _shown = needed;
+                }
+                continue;
+            }
+            var until = plan.NextWake(now) - now;
+            await WaitAsync(until < TimeSpan.Zero ? TimeSpan.Zero : until, stoppingToken);
+        }
+    }
+
+    private async Task WaitAsync(TimeSpan delay, CancellationToken ct)
+    {
+        // Task.Delay takes at most ~49 days; a plan is at most two weeks ahead
+        if (delay > TimeSpan.FromDays(30)) delay = TimeSpan.FromDays(30);
+        await _wake.WaitAsync(delay, ct);
+    }
+
+    /// <summary>The plan from before the agent's restart: report the restart when the machine booted since, else re-arm</summary>
+    private async Task ResumeAsync(CancellationToken ct)
+    {
+        RestartPlan? plan = null;
+        try
+        {
+            if (File.Exists(_planPath))
+                plan = RestartPlan.FromJson(await File.ReadAllTextAsync(_planPath, ct));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning("Restart plan not readable: {Error}", ex.Message);
+        }
+        if (plan == null)
+        {
+            Delete();
+            return;
+        }
+        var bootTime = DateTimeOffset.UtcNow - TimeSpan.FromMilliseconds(Environment.TickCount64);
+        if (plan.RestartedBy(bootTime))
+        {
+            _logger.LogInformation("Restart done (planned for {At:u}, booted at {Boot:u})", plan.RestartAt, bootTime);
+            Delete();
+            // after a boot the network may need a moment
+            for (var attempt = 0; attempt < 5 && !await ReportAsync(plan, "restarted"); attempt++)
+                await Task.Delay(TimeSpan.FromSeconds(30), ct);
+            return;
+        }
+        lock (_gate)
+        {
+            _plan ??= plan;
+        }
+        _logger.LogInformation("Planned restart resumed: {At:u}", plan.RestartAt);
+    }
+
+    private void Restart(RestartPlan plan, bool countdownShown)
+    {
+        // the user saw the final countdown (or chose Restart now): at once; else a minute of Windows' own notice
+        // when someone is signed on, so nobody loses work without any warning (notifications hidden, no helper)
+        var users = LoggedOnUsers.Get();
+        var seconds = countdownShown || users is not { Count: > 0 } ? 0 : 60;
+        var psi = new ProcessStartInfo("shutdown.exe");
+        foreach (var arg in new[] { "/r", "/t", seconds.ToString(), "/d", "p:0:0", "/c", plan.Text ?? RebootRequest.DefaultMessage })
+            psi.ArgumentList.Add(arg);
+        var result = ProcessRunner.Run(psi, TimeSpan.FromSeconds(30));
+        if (result?.ExitCode == RebootRequest.AlreadyScheduled)
+        {
+            // one shutdown.exe scheduled before (an older job): replaced by this one
+            var abort = new ProcessStartInfo("shutdown.exe");
+            abort.ArgumentList.Add("/a");
+            ProcessRunner.Run(abort, TimeSpan.FromSeconds(30));
+            result = ProcessRunner.Run(psi, TimeSpan.FromSeconds(30));
+        }
+        _logger.LogInformation("Restarting now (planned for {At:u}, in {Seconds} s): shutdown exit code {Code}",
+            plan.RestartAt, seconds, result?.ExitCode);
+    }
+
+    private void Save(RestartPlan plan)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_planPath)!);
+            File.WriteAllText(_planPath, plan.ToJson());
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning("Restart plan not saved (an agent restart forgets it): {Error}", ex.Message);
+        }
+    }
+
+    private void Delete()
+    {
+        try { File.Delete(_planPath); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _logger.LogDebug("Restart plan not deleted: {Error}", ex.Message); }
+    }
+
+    private async Task<bool> ReportAsync(RestartPlan plan, string state)
+    {
+        try
+        {
+            var config = ServiceConfig.Load();
+            var baseUrl = config.InventoryApiUrl?.TrimEnd('/');
+            if (string.IsNullOrEmpty(baseUrl) || string.IsNullOrEmpty(config.InventoryApiKey))
+                return false;
+            var nodeId = $"win-{Environment.MachineName.ToLowerInvariant()}";
+            using var request = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/api/v1/agent/restart/{Uri.EscapeDataString(nodeId)}")
+            {
+                Content = JsonContent.Create(plan.Report(state)),
+            };
+            request.Headers.Add("X-API-Key", config.InventoryApiKey);
+            using var response = await _http.SendAsync(request);
+            if (!response.IsSuccessStatusCode)
+                _logger.LogWarning("Restart report ({State}) refused: {Status}", state, (int)response.StatusCode);
+            // 404: an older server without the route - nothing to retry
+            return response.IsSuccessStatusCode || response.StatusCode == System.Net.HttpStatusCode.NotFound;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            _logger.LogWarning("Restart report ({State}) not sent: {Error}", state, ex.Message);
+            return false;
+        }
+    }
+
+    public override void Dispose()
+    {
+        _helper.Dispose();
+        _http.Dispose();
+        base.Dispose();
+    }
+}

@@ -18,6 +18,8 @@
   <ItemGroup>
     <Content Include="Assets\octofleet.ico" />
     <EmbeddedResource Include="Assets\octofleet.ico" />
+    <!-- The toast's mascot: one swappable resource (purple set of issue #519; toast-mascot.svg is its source) -->
+    <EmbeddedResource Include="Assets\toast-mascot.png" LogicalName="OctofleetScreenHelper.Assets.toast-mascot.png" />
   </ItemGroup>
 
   <ItemGroup>
@@ -26,6 +28,11 @@
   <ItemGroup>
     <!-- Deletes the unpacked folders of older helper versions (the agent uses the same code) -->
     <Compile Include="../OctofleetAgent.Service/BundleExtract.cs" Link="BundleExtract.cs" />
+    <!-- The restart toast: the messages with the agent and the texts (tested in OctofleetAgent.Notifications.Tests) -->
+    <Compile Include="../OctofleetAgent.Service/Notifications/ToastMessages.cs" Link="Notifications/ToastMessages.cs" />
+    <Compile Include="../OctofleetAgent.Service/Notifications/ToastText.cs" Link="Notifications/ToastText.cs" />
+    <Compile Include="../OctofleetAgent.Service/Notifications/RestartPlan.cs" Link="Notifications/RestartPlan.cs" />
+    <Compile Include="../OctofleetAgent.Service/Notifications/NotificationPolicy.cs" Link="Notifications/NotificationPolicy.cs" />
   </ItemGroup>
 
 </Project>
