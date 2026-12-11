@@ -575,6 +575,14 @@
       "oldKernels": "Ältere Kernel, nicht laufend ({count})",
       "oldKernelsHint": "Installiert, aber nicht laufend – ihre CVEs werden nicht gezählt. Das Entfernen ihrer Pakete beseitigt sie.",
       "oldKernelsShow": "Die {count} Kernel anzeigen",
+      "notCounted": {
+        "title": "Nicht gezählt: NVD nennt jede Version ({count})",
+        "hint": "NVD nennt für diese alten CVEs jede Version des Produkts, ohne Versionsbereich. Die installierte Version erschien lange nach der CVE, und NVD gibt den späteren CVEs des Produkts Versionsbereiche - der Eintrag ist ein Überbleibsel, das kein Update schließt. Sie zählen nicht in den Zahlen oben und werden nicht automatisch behoben; im Zweifel prüfen.",
+        "show": "Die {count} CVEs anzeigen",
+        "reason": "Warum nicht gezählt",
+        "everyVersion": "NVD nennt für diese CVE von {year} jede Version von {software}, ohne Versionsbereich. Die neueste Version, die NVD damals nannte, war {known}; {version} liegt {lines} Versionslinien später.",
+        "everyVersionNoKnown": "NVD nennt für diese CVE von {year} jede Version von {software}, ohne Versionsbereich. NVD nannte damals keine Version davon; {version} liegt {lines} Versionslinien später."
+      },
       "filteredLine": "{shown} von {total} CVEs angezeigt, gefiltert nach {filters}.",
       "searchFilter": "Suche „{q}“",
       "clearSearch": "Suche leeren",
@@ -1077,6 +1085,7 @@
       "lastScan": "Letzter Scan {time}.",
       "noScan": "Es wurde noch kein Scan abgeschlossen.",
       "noneAffected": "Kein Node betroffen – letzter Scan {time}.",
+      "notCounted": "Auf {count} Node(s) nicht gezählt: NVD nennt für diese CVE jede Version des Produkts, ohne Versionsbereich, und die installierte Version erschien lange danach. Der Tab Schwachstellen des Nodes führt sie gesondert mit dem Grund auf.",
       "noneAffectedNoScan": "Kein Node betroffen. Es wurde noch kein Scan abgeschlossen.",
       "affectedOne": "{count} Node betroffen.",
       "affectedOther": "{count} Nodes betroffen.",
