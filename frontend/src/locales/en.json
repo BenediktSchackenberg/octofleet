@@ -2270,7 +2270,9 @@
       "closedAgent": "The agent ended the screen session.",
       "closedStopped": "The screen session was stopped.",
       "closedShutdown": "The server was restarted; start the session again.",
-      "connectionLost": "The connection to the server was lost."
+      "connectionLost": "The connection to the server was lost.",
+      "closedDeclined": "The user did not allow screen sharing{user}.",
+      "askingConsent": "Waiting for the user to allow screen sharing{user}..."
     },
     "shellPage": {
       "title": "Remote shell: {node}",

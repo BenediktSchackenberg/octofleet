@@ -2270,7 +2270,9 @@
       "closedAgent": "El agente finalizó la sesión de pantalla.",
       "closedStopped": "La sesión de pantalla se detuvo.",
       "closedShutdown": "El servidor se reinició; vuelva a iniciar la sesión.",
-      "connectionLost": "Se perdió la conexión con el servidor."
+      "connectionLost": "Se perdió la conexión con el servidor.",
+      "closedDeclined": "El usuario no permitió compartir la pantalla{user}.",
+      "askingConsent": "Esperando a que el usuario permita compartir la pantalla{user}..."
     },
     "shellPage": {
       "title": "Shell remota: {node}",

@@ -75,12 +75,17 @@ public class ScreenIpcClient : IDisposable
         string quality = "medium",
         int fps = 10,
         int monitorIndex = 0,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool notice = true,
+        string? noticeText = null)
     {
         await SendCommandAsync(new
         {
             cmd = "start",
             sessionId,
+            // device notifications: the "Your screen is being shared" notice, hidden when the policy says so
+            notice,
+            noticeText,
             quality,
             fps,
             monitor = monitorIndex,

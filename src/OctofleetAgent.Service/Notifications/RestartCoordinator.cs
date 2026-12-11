@@ -36,6 +36,9 @@ public sealed class RestartCoordinator : BackgroundService
     private RestartPlan? _plan;
     private Phase _shown = Phase.None;
     private bool _restartNow;
+    // the screen sharing consent question waiting for its answer (one at a time)
+    private string? _consentId;
+    private TaskCompletionSource<ToastAnswer?>? _consentAnswer;
 
     public RestartCoordinator(ILogger<RestartCoordinator> logger)
     {
@@ -87,8 +90,66 @@ public sealed class RestartCoordinator : BackgroundService
     public Task<bool> ShowInfoAsync(string? heading, string? text, CancellationToken ct) =>
         _helper.SendAsync(new ToastCommand { Cmd = "info", Heading = heading, Text = text }, ct);
 
+    /// <summary>
+    /// Asks the signed-on user whether an administrator may view the screen (device notifications: screen sharing
+    /// consent required), with the same toast as the restart: Allow / Deny, closing it denies. Returns the answer;
+    /// Allow false when nobody is signed on, the toast could not be shown or the user did not answer in time. The
+    /// toast shares the restart toast's place: a planned restart's toast comes back afterwards.
+    /// </summary>
+    public async Task<(bool Allow, string? User)> AskConsentAsync(string? text, TimeSpan timeout, CancellationToken ct)
+    {
+        var id = Guid.NewGuid().ToString("N");
+        var answer = new TaskCompletionSource<ToastAnswer?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_gate)
+        {
+            _consentAnswer?.TrySetResult(null);   // an older question is withdrawn
+            _consentId = id;
+            _consentAnswer = answer;
+        }
+        try
+        {
+            if (!await _helper.SendAsync(new ToastCommand { Cmd = "consent", Text = text, RequestId = id }, ct))
+                return (false, null);
+            var finished = await Task.WhenAny(answer.Task, Task.Delay(timeout, ct));
+            if (finished != answer.Task)
+            {
+                _logger.LogInformation("Screen sharing consent: no answer within {Seconds} s", (int)timeout.TotalSeconds);
+                await _helper.SendAsync(new ToastCommand { Cmd = "close" }, CancellationToken.None);
+                return (false, null);
+            }
+            var result = await answer.Task;
+            return (result?.Allow == true, result?.User);
+        }
+        finally
+        {
+            bool idle;
+            lock (_gate)
+            {
+                if (_consentId == id)
+                {
+                    _consentId = null;
+                    _consentAnswer = null;
+                }
+                idle = _plan == null;
+                _shown = Phase.None;   // a planned restart shows its toast again
+            }
+            if (idle)
+                _helper.Disconnect();
+            _wake.Release();
+        }
+    }
+
     private void OnAnswer(ToastAnswer answer)
     {
+        if (answer.Type == "consent")
+        {
+            lock (_gate)
+            {
+                if (_consentAnswer != null && answer.RequestId == _consentId)
+                    _consentAnswer.TrySetResult(answer);
+            }
+            return;
+        }
         RestartPlan? changed = null;
         lock (_gate)
         {

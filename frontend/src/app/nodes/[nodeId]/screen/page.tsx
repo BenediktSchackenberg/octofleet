@@ -14,7 +14,7 @@ import { Section } from '@/components/ui/facts';
 
 
 interface ScreenMessage {
-  type: 'info' | 'frame' | 'error' | 'closed' | 'ping' | 'pong';
+  type: 'info' | 'frame' | 'error' | 'closed' | 'ping' | 'pong' | 'consent';
   data?: string;
   width?: number;
   height?: number;
@@ -24,6 +24,7 @@ interface ScreenMessage {
   session_id?: string;
   node_id?: string;
   quality?: string;
+  user?: string | null;
 }
 
 export default function ScreenViewerPage() {
@@ -39,6 +40,9 @@ export default function ScreenViewerPage() {
   const [stats, setStats] = useState({ frames: 0, fps: 0, latency: 0 });
   const [quality, setQuality] = useState('medium');
   const [maxFps, setMaxFps] = useState(15);
+  // the agent asks the signed-on user first (device notifications: screen sharing consent required)
+  const [consent, setConsent] = useState<{ asking: boolean; user: string | null }>({ asking: false, user: null });
+  const consentUserRef = useRef<string | null>(null);
   
   const wsRef = useRef<WebSocket | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -63,6 +67,8 @@ export default function ScreenViewerPage() {
       }
       
       setSessionId(response.session_id);
+      consentUserRef.current = null;
+      setConsent({ asking: false, user: null });
       setStatus('pending');
       
       // Connect WebSocket
@@ -121,8 +127,14 @@ export default function ScreenViewerPage() {
         setStatus('error');
         break;
         
+      case 'consent':
+        consentUserRef.current = msg.user ?? null;
+        setConsent({ asking: msg.state === 'asking', user: msg.user ?? null });
+        break;
+
       case 'closed':
         closedToldRef.current = true;
+        setConsent({ asking: false, user: null });
         if (stoppingRef.current) break;   // our own Stop
         setStatus('closed');
         setError(closeReasonText(msg.reason));
@@ -142,6 +154,7 @@ export default function ScreenViewerPage() {
       case 'Agent disconnected': return t("nodeTools.screenPage.closedAgent");
       case 'user_request': return t("nodeTools.screenPage.closedStopped");
       case 'shutdown': return t("nodeTools.screenPage.closedShutdown");
+      case 'declined': return t("nodeTools.screenPage.closedDeclined", { user: consentUserRef.current ? ` (${consentUserRef.current})` : '' });
       default: return reason || t("nodeTools.sessionClosed");
     }
   };
@@ -362,7 +375,9 @@ export default function ScreenViewerPage() {
           <div className="flex items-center justify-center h-96 text-muted-foreground">
             <div className="text-center">
               <Loader2 className="mx-auto mb-4 size-16 animate-spin" aria-hidden="true" />
-              <p>{t("nodeTools.waitingForAgentConnect")}</p>
+              <p data-testid="screen-pending-text">{consent.asking
+                ? t("nodeTools.screenPage.askingConsent", { user: consent.user ? ` (${consent.user})` : '' })
+                : t("nodeTools.waitingForAgentConnect")}</p>
               <p className="text-sm mt-2">{t("nodeTools.sessionId", { id: sessionId ?? "" })}</p>
             </div>
           </div>

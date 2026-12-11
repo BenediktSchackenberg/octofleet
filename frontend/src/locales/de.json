@@ -2270,7 +2270,9 @@
       "closedAgent": "Der Agent hat die Bildschirmsitzung beendet.",
       "closedStopped": "Die Bildschirmsitzung wurde beendet.",
       "closedShutdown": "Der Server wurde neu gestartet; bitte die Sitzung erneut starten.",
-      "connectionLost": "Die Verbindung zum Server wurde unterbrochen."
+      "connectionLost": "Die Verbindung zum Server wurde unterbrochen.",
+      "closedDeclined": "Der Benutzer hat die Bildschirmfreigabe nicht erlaubt{user}.",
+      "askingConsent": "Warten, bis der Benutzer die Bildschirmfreigabe erlaubt{user}..."
     },
     "shellPage": {
       "title": "Remote-Shell: {node}",

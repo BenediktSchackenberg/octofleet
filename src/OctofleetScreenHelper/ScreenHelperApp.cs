@@ -39,6 +39,8 @@ public class ScreenHelperApp : ApplicationContext
     private int _maxHeight = 1080;
     private int _monitorIndex = 0;
     private int _targetFps = 10;
+    private bool _notice = true;
+    private string? _noticeText;
     private string? _currentSessionId;
     
     public ScreenHelperApp()
@@ -203,6 +205,10 @@ public class ScreenHelperApp : ApplicationContext
                     _monitorIndex = root.TryGetProperty("monitor", out var m) ? m.GetInt32() : 0;
                     _maxWidth = root.TryGetProperty("maxWidth", out var mw) ? mw.GetInt32() : 1920;
                     _maxHeight = root.TryGetProperty("maxHeight", out var mh) ? mh.GetInt32() : 1080;
+                    // an older agent sends neither: the notice as before
+                    _notice = !root.TryGetProperty("notice", out var nb) || nb.ValueKind != JsonValueKind.False;
+                    _noticeText = root.TryGetProperty("noticeText", out var nt) && nt.ValueKind == JsonValueKind.String
+                        && !string.IsNullOrWhiteSpace(nt.GetString()) ? nt.GetString() : null;
                     
                     if (_streamTask is { IsCompleted: false })
                     {
@@ -254,7 +260,8 @@ public class ScreenHelperApp : ApplicationContext
         _isStreaming = true;
         _framesSent = 0;
         UpdateStatus($"🖥️ STREAMING (Session: {_currentSessionId?.Substring(0, 8)}...)");
-        ShowBalloon("Screen Sharing Active", "Your screen is being shared.", ToolTipIcon.Info);
+        if (_notice)
+            ShowBalloon("Screen Sharing Active", _noticeText ?? "Your screen is being shared.", ToolTipIcon.Info);
         
         var frameDelayMs = 1000 / _targetFps;
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
@@ -305,7 +312,8 @@ public class ScreenHelperApp : ApplicationContext
         
         _isStreaming = false;
         UpdateStatus($"Stopped after {_framesSent} frames");
-        ShowBalloon("Screen Sharing Ended", $"Sent {_framesSent} frames.", ToolTipIcon.Info);
+        if (_notice)
+            ShowBalloon("Screen Sharing Ended", $"Sent {_framesSent} frames.", ToolTipIcon.Info);
         _currentSessionId = null;
     }
     

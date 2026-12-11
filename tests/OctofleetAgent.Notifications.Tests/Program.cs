@@ -30,6 +30,11 @@ Assert(p.ScreenShareConsent && p.ScreenShare.Show, "consent required: the popup 
 Assert(p.MaxPostpones == 20 && p.FinalCountdownMinutes == 5, "numbers clamped to the server's limits");
 Assert(p.PostponeSteps.SequenceEqual(NotificationPolicy.KnownSteps) && p.Restart.Show, "missing fields: defaults");
 Assert(NotificationPolicy.Clean(new string('x', 400))!.Length == 300 && NotificationPolicy.Clean("  ") == null, "text cut to 300, blank is null");
+// the screen session poll (GET /screen/pending): an older server sends no policy, a newer one may send null
+Assert(Policy("""{"pending":true,"session_id":"s1","quality":"medium"}""") == null, "screen poll without a policy: shared as before");
+Assert(Policy("""{"pending":true,"notifications":null}""") == null, "screen poll with a null policy");
+p = Policy("""{"pending":true,"notifications":{"screen_share":{"consent":false,"show":false,"text":"Support is looking"}}}""")!;
+Assert(!p.ScreenShareConsent && !p.ScreenShare.Show && p.ScreenShare.Text == "Support is looking", "no consent, notice hidden");
 
 // --- restart plan ---
 var now = new DateTimeOffset(2026, 12, 8, 22, 0, 0, TimeSpan.Zero);
