@@ -268,13 +268,21 @@ def planned_reboot(last_reboot: Optional[dict], last_install: Optional[dict], re
 
 
 def _report_is_newer(restart: dict, last_job: Optional[dict]) -> bool:
-    """The report is about the newest reboot job, or came after it (an update installation's restart)"""
+    """The report is about the newest reboot job, or came after it (an update installation's restart).
+    A cancel job hides a planned restart only once the agent confirmed it: the cancel succeeded after the
+    report (the agent then also reports `cancelled`). While the cancel waits, runs or failed, the restart the
+    agent reported stays visible - it is still planned on the device."""
     if not last_job:
         return True
     if restart.get("job_id") and str(restart.get("job_id")) == str(last_job.get("id")):
         return True
-    queued = _dt(last_job.get("queued_at"))
     updated = _dt(restart.get("updated_at"))
+    if (last_job.get("payload") or {}).get("action") == "cancel" and restart.get("state") in ("planned", "postponed"):
+        completed = _dt(last_job.get("completed_at"))
+        confirmed = last_job.get("status") in ("success", "completed") and completed is not None \
+            and (updated is None or completed >= updated)
+        return not confirmed
+    queued = _dt(last_job.get("queued_at"))
     return queued is None or (updated is not None and updated >= queued)
 
 
@@ -300,6 +308,8 @@ def restart_from_report(restart: Optional[dict], last_job: Optional[dict], repor
             "max": restart.get("postpones_max"),
             "deadline": deadline.isoformat() if deadline else None,
             "planned_at": planned.isoformat() if planned else None,
+            # "Restart later myself": the planned time is dropped, the restart happens at the deadline at the latest
+            "left_to_user": bool(restart.get("left_to_user")),
         }
     return out
 

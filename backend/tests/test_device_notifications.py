@@ -53,8 +53,16 @@ class AgentPolicyTests(unittest.TestCase):
         p = dn.agent_policy(dict(dn.DEFAULTS))
         self.assertEqual(p["restart"], {"show": True, "text": None})
         self.assertEqual(p["postpone_steps"], [15, 30, 60, 240, 480])
-        self.assertEqual((p["max_postpones"], p["deadline_hours"], p["final_countdown_minutes"]), (3, 24, 15))
+        self.assertEqual((p["max_postpones"], p["deadline_hours"], p["final_countdown_minutes"]), (3, 72, 15))
         self.assertEqual(p["screen_share"], {"consent": False, "show": True, "text": None})
+        # users may leave the restart to themselves, bounded by the deadline
+        self.assertIs(p["user_cancel"], True)
+
+    def test_user_cancel_off(self):
+        self.assertIs(dn.agent_policy({**dn.DEFAULTS, "user_cancel": False})["user_cancel"], False)
+        self.assertEqual(dn.parse_settings({"settings": {"user_cancel": False}}), {"user_cancel": False})
+        with self.assertRaises(ValueError):
+            dn.parse_settings({"settings": {"user_cancel": "no"}})
 
     def test_all_off_hides_every_kind_but_not_the_consent(self):
         p = dn.agent_policy({**dn.DEFAULTS, "enabled": False, "screen_share_consent": True})
@@ -62,7 +70,7 @@ class AgentPolicyTests(unittest.TestCase):
         self.assertFalse(p["update_installed"]["show"])
         self.assertEqual(p["screen_share"], {"consent": True, "show": True, "text": None})
         # the deadline is in the policy whatever is shown: hidden notifications never hide it
-        self.assertEqual(p["deadline_hours"], 24)
+        self.assertEqual(p["deadline_hours"], 72)
 
     def test_no_consent_notice_follows_its_switch(self):
         p = dn.agent_policy({**dn.DEFAULTS, "screen_share_show": False})
@@ -125,6 +133,20 @@ class ParseReportTests(unittest.TestCase):
             with self.assertRaises(ValueError, msg=bad):
                 dn.parse_report(bad)
 
+    def test_left_to_user(self):
+        r = dn.parse_report({"state": "postponed", "restart_at": "2026-12-11T22:00:00Z", "deadline": "2026-12-11T22:00:00Z",
+                             "left_to_user": True, "postponed_by": "CONTOSO\\anna"})
+        self.assertIs(r["left_to_user"], True)
+        self.assertIs(dn.parse_report({"state": "planned", "restart_at": "2026-12-11T22:00:00Z"})["left_to_user"], False)
+        for bad in ({"state": "planned", "restart_at": "2026-12-11T22:00:00Z", "left_to_user": True},
+                    {"state": "postponed", "restart_at": "2026-12-11T22:00:00Z", "left_to_user": "yes"}):
+            with self.assertRaises(ValueError, msg=bad):
+                dn.parse_report(bad)
+
+    def test_restart_never_past_the_deadline(self):
+        r = dn.parse_report({"state": "postponed", "restart_at": "2026-12-12T03:00:00Z", "deadline": "2026-12-11T22:00:00Z"})
+        self.assertEqual(r["restart_at"], datetime(2026, 12, 11, 22, 0, tzinfo=timezone.utc))
+
     def test_cancel_and_restarted_need_no_time(self):
         self.assertEqual(dn.parse_report({"state": "cancelled"})["restart_at"], None)
         self.assertEqual(dn.parse_report({"state": "restarted"})["state"], "restarted")
@@ -150,6 +172,29 @@ class RebootStateWithReportTests(unittest.TestCase):
         self.assertEqual(s["postpone"]["by"], "CONTOSO\\anna")
         self.assertEqual((s["postpone"]["used"], s["postpone"]["max"]), (2, 3))
         self.assertEqual(s["postpone"]["deadline"], "2026-12-09T06:00:00+00:00")
+
+    def test_left_to_user_shows_the_deadline(self):
+        s = node_reboot.reboot_state(self.job, None, NOW, report(restart_at="2026-12-09T06:00:00+00:00", left_to_user=True,
+                                                                 postpones_used=0))
+        self.assertEqual(s["state"], "restarting")
+        self.assertEqual(s["restart_at"], "2026-12-09T06:00:00+00:00")
+        self.assertIs(s["postpone"]["left_to_user"], True)
+        self.assertEqual(s["postpone"]["deadline"], "2026-12-09T06:00:00+00:00")
+
+    def test_cancel_hides_the_restart_only_once_the_agent_confirmed_it(self):
+        cancel = {"id": "33333333-2222-4333-8444-555555555555", "status": "pending", "completed_at": None,
+                  "queued_at": "2026-12-09T00:10:00+00:00", "payload": {"action": "cancel"}}
+        for status in ("pending", "running", "failed"):
+            s = node_reboot.reboot_state({**cancel, "status": status}, None, NOW, report())
+            self.assertEqual(s and s["restart_at"], "2026-12-09T01:30:00+00:00", status)
+        # the agent ran the cancel after its report: confirmed (it reports "cancelled" too)
+        done = {**cancel, "status": "success", "completed_at": "2026-12-09T00:11:00+00:00"}
+        self.assertIsNone(node_reboot.reboot_state(done, None, NOW, report()))
+        self.assertIsNone(node_reboot.reboot_state(done, None, NOW, report(state="cancelled",
+                                                                           updated_at="2026-12-09T00:11:01+00:00")))
+        # a newer report (planned again after the cancel) shows again
+        s = node_reboot.reboot_state(done, None, NOW, report(updated_at="2026-12-09T00:20:00+00:00"))
+        self.assertEqual(s["state"], "restarting")
 
     def test_installation_restart_without_reboot_job(self):
         install_job = "99999999-2222-4333-8444-555555555555"

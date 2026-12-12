@@ -11,8 +11,13 @@ What the fields borrow (named in docs/PATCH-MANAGEMENT.md too):
 - ConfigMgr client settings, *Computer restart*: the final countdown that cannot be dismissed (15 min
   there and here), "show a temporary notification"; *Computer agent*: show notifications for new
   deployments (here: one switch per kind, plus one for all).
+- ConfigMgr *Computer restart*: reminders before the restart (here: 60 min and the final countdown), "user
+  can snooze"; *Software Center*: the user reopens what is planned (here: the tray icon while a restart is
+  planned).
 - Intune Windows Update rings: the deadline and the grace period after it (here: `deadline_hours` from the
   first planned restart; the final countdown is the grace period), "restart notifications" on/off.
+- `user_cancel`: the user drops the planned time ("Restart later myself"); the deadline stays, so the
+  restart still happens then at the latest (Intune: the user restarts within the grace period).
 
 Hidden notifications never hide the deadline: the agent restarts on time, with or without a toast. A
 screen sharing session with `screen_share_consent` always asks the user (the consent popup cannot be
@@ -56,7 +61,11 @@ DEFAULTS = {
     "screen_share_text": None,
     "postpone_steps": list(POSTPONE_STEPS),
     "max_postpones": 3,
-    "deadline_hours": 24,
+    # users may drop the planned time and restart by themselves - at the latest at the deadline
+    "user_cancel": True,
+    # Windows has no fixed restart limit of its own without a deadline policy (Windows Update for Business /
+    # Intune: deadline days + grace period); three days here
+    "deadline_hours": 72,
     "final_countdown_minutes": 15,
 }
 FIELDS = tuple(DEFAULTS)
@@ -87,6 +96,8 @@ CREATE TABLE IF NOT EXISTS node_restart_state (
     postponed_at timestamptz,
     updated_at timestamptz NOT NULL DEFAULT now()
 );
+-- the user left the restart to themselves (state postponed, restart_at = deadline); added after the table
+ALTER TABLE node_restart_state ADD COLUMN IF NOT EXISTS left_to_user boolean NOT NULL DEFAULT false;
 """
 
 # Per node: its own row, the rows of its groups (with their parent groups, nearest first) and the fleet row.
@@ -166,6 +177,7 @@ def agent_policy(values: dict) -> dict:
                          "text": values["screen_share_text"]},
         "postpone_steps": steps,
         "max_postpones": int(values["max_postpones"]),
+        "user_cancel": bool(values["user_cancel"]),
         "deadline_hours": int(values["deadline_hours"]),
         "final_countdown_minutes": int(values["final_countdown_minutes"]),
     }
@@ -250,7 +262,7 @@ def parse_settings(data) -> dict:
             continue
         if value is None:
             continue
-        if field in ("enabled", "screen_share_consent") or field.endswith("_show"):
+        if field in ("enabled", "screen_share_consent", "user_cancel") or field.endswith("_show"):
             if not isinstance(value, bool):
                 raise ValueError(f"{field}: true, false or null")
             out[field] = value
@@ -313,16 +325,27 @@ def parse_report(data) -> dict:
     by = data.get("postponed_by")
     if by is not None and not isinstance(by, str):
         raise ValueError("postponed_by: text")
+    left = data.get("left_to_user", False)
+    if not isinstance(left, bool):
+        raise ValueError("left_to_user: true or false")
+    if left and state != "postponed":
+        raise ValueError("left_to_user: only with state postponed")
+    restart_at = _time(data.get("restart_at"), "restart_at", required=state in ("planned", "postponed"))
+    deadline = _time(data.get("deadline"), "deadline")
+    # nothing a user does moves the restart past the deadline: a later time is shown as the deadline
+    if restart_at and deadline and restart_at > deadline:
+        restart_at = deadline
     return {
         "state": state,
         "job_id": str(job_id) if job_id else None,
         "planned_at": _time(data.get("planned_at"), "planned_at"),
-        "restart_at": _time(data.get("restart_at"), "restart_at", required=state in ("planned", "postponed")),
-        "deadline": _time(data.get("deadline"), "deadline"),
+        "restart_at": restart_at,
+        "deadline": deadline,
         "postpones_used": count("postpones_used") or 0,
         "postpones_max": count("postpones_max"),
         "postponed_by": re.sub(r"[\x00-\x1f\x7f]+", "", by).strip()[:100] or None if by else None,
         "postponed_at": _time(data.get("postponed_at"), "postponed_at"),
+        "left_to_user": left,
     }
 
 
@@ -330,12 +353,13 @@ async def store_report(conn, node_uuid, report: dict) -> None:
     """One row per node: the newest report replaces the one before"""
     await conn.execute("""
         INSERT INTO node_restart_state (node_id, job_id, state, planned_at, restart_at, deadline, postpones_used,
-                                        postpones_max, postponed_by, postponed_at, updated_at)
-        VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, now())
+                                        postpones_max, postponed_by, postponed_at, left_to_user, updated_at)
+        VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11, now())
         ON CONFLICT (node_id) DO UPDATE SET job_id = EXCLUDED.job_id, state = EXCLUDED.state,
             planned_at = EXCLUDED.planned_at, restart_at = EXCLUDED.restart_at, deadline = EXCLUDED.deadline,
             postpones_used = EXCLUDED.postpones_used, postpones_max = EXCLUDED.postpones_max,
-            postponed_by = EXCLUDED.postponed_by, postponed_at = EXCLUDED.postponed_at, updated_at = now()
+            postponed_by = EXCLUDED.postponed_by, postponed_at = EXCLUDED.postponed_at,
+            left_to_user = EXCLUDED.left_to_user, updated_at = now()
     """, str(node_uuid), report["job_id"], report["state"], report["planned_at"], report["restart_at"],
         report["deadline"], report["postpones_used"], report["postpones_max"], report["postponed_by"],
-        report["postponed_at"])
+        report["postponed_at"], report.get("left_to_user", False))

@@ -134,8 +134,10 @@ async def put_node(node_id: str, data: dict = Body(...),
 async def agent_restart_report(node_id: str, data: dict = Body(...)):
     """Agent endpoint (`jobs:poll`): a planned restart, a postpone by the signed-on user (`postponed_by`,
     `postponed_at`, `postpones_used` of `postpones_max`, `deadline`), a cancel or the restart itself
-    (`state` planned / postponed / cancelled / restarted). The newest report per node is kept; the node page
-    shows it (GET /nodes/{node_id}/reboot)."""
+    (`state` planned / postponed / cancelled / restarted). "Restart later myself" is `postponed` with
+    `left_to_user: true` and `restart_at` = the deadline (an older server ignores the flag and still shows the
+    restart at that time). A `restart_at` past the deadline is stored as the deadline. The newest report per node
+    is kept; the node page shows it (GET /nodes/{node_id}/reboot)."""
     try:
         report = dn.parse_report(data)
     except ValueError as exc:
@@ -148,7 +150,10 @@ async def agent_restart_report(node_id: str, data: dict = Body(...)):
         if node is None:
             raise HTTPException(status_code=404, detail="Node not found")
         await dn.store_report(conn, node["id"], report)
-    if report["state"] == "postponed":
+    if report["left_to_user"]:
+        log.info("Restart of %s left to the user %s (at the latest %s)", node["hostname"], report["postponed_by"],
+                 report["restart_at"])
+    elif report["state"] == "postponed":
         log.info("Restart of %s postponed by %s to %s (%s of %s postpones used, deadline %s)", node["hostname"],
                  report["postponed_by"], report["restart_at"], report["postpones_used"], report["postpones_max"],
                  report["deadline"])
