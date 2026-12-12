@@ -135,7 +135,8 @@ export default function LoggingSettingsPage() {
                       onChange={(e) => setDraft({ ...draft, slow_ms: Number(e.target.value) })}
                       className={`w-24 ${FIELD}`} />
                   )}
-                  {a === "errors_slow" && draft.access_log === "errors_slow" && <span>{t("loggingPage.slowMsUnit")}</span>}
+                  {a === "errors_slow" && draft.access_log !== "errors_slow" && <span>{draft.slow_ms}</span>}
+                  {a === "errors_slow" && <span>{t("loggingPage.slowMsUnit")}</span>}
                 </label>
               ))}
               <span className="block text-xs text-muted-foreground">{t("loggingPage.accessHint")}</span>
