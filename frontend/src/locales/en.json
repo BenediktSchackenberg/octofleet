@@ -5143,7 +5143,6 @@
     "title": "Settings",
     "description": "Server-wide settings and the pages that hold the rest.",
     "addDevice": "Add device",
-    "pagesTitle": "Settings pages",
     "links": {
       "security": "Security",
       "securityText": "password policy",

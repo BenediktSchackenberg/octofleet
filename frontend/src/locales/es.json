@@ -5143,7 +5143,6 @@
     "title": "Configuración",
     "description": "Ajustes de todo el servidor y las páginas que contienen el resto.",
     "addDevice": "Añadir dispositivo",
-    "pagesTitle": "Páginas de configuración",
     "links": {
       "security": "Seguridad",
       "securityText": "directiva de contraseñas",

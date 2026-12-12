@@ -5143,7 +5143,6 @@
     "title": "Einstellungen",
     "description": "Serverweite Einstellungen und die Seiten mit dem Rest.",
     "addDevice": "Gerät hinzufügen",
-    "pagesTitle": "Einstellungsseiten",
     "links": {
       "security": "Sicherheit",
       "securityText": "Kennwortrichtlinie",
