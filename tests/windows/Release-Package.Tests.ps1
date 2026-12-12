@@ -79,6 +79,10 @@ try {
     Set-Content -LiteralPath (Join-Path $output 'publish/OpenClawAgent.Service.exe') -Value 'Stale build fixture'
     Set-Content -LiteralPath (Join-Path $output 'keep.txt') -Value 'Existing user file'
     $builder = Join-Path $fixtureRepo 'scripts/Build-Release.ps1'
+    Assert-Throws { & $builder -Version '1.2.3' -CreateRelease -Msi -OutputPath $output } 'Public release rejects missing signing parameters'
+    Assert-Throws { & $builder -Version '1.2.3' -SigningThumbprint 'abc' -SigningCertificateFile 'cert.cer' -SigningCsp 'provider' -SigningKeyContainer 'key' -OutputPath $output } 'Builder rejects ambiguous certificate selection'
+    Assert-Throws { & $builder -Version '1.2.3' -SigningCertificateFile 'cert.cer' -OutputPath $output } 'Smartcard signing requires provider and key container'
+    Assert-Throws { & $builder -Version '1.2.3' -SigningCsp 'provider' -SigningKeyContainer 'key' -OutputPath $output } 'Provider and key container require a certificate file'
     & $builder -Version '1.2.3' -OutputPath $output
 
     $zipPath = Join-Path $output 'OctofleetAgent-v1.2.3.zip'

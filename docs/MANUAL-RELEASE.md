@@ -23,18 +23,30 @@ screen helper as CI without installing or starting either program.
    if (-not (dotnet --list-runtimes | Select-String -SimpleMatch "Microsoft.NETCore.App $dotnetRuntime ")) { throw "Install the .NET SDK with runtime $dotnetRuntime first" }
    ```
 
-   Build from the clean commit, supplying the thumbprint of your existing
-   code-signing certificate:
+   Build from the clean commit. If the code-signing certificate is in the
+   Windows certificate store, supply its thumbprint:
 
    ```powershell
    $version = Read-Host 'Release version (without v)'
    ./scripts/Build-Release.ps1 -Version $version -OutputPath "./release/v$version" -Msi -SigningThumbprint '<certificate thumbprint>'
    ```
 
+   For a smartcard certificate that is not in the store, export its **public**
+   certificate to a `.cer` file and supply the provider and key container from
+   `certutil -scinfo`. Keep the smartcard connected and enter the PIN only in
+   the Windows prompt:
+
+   ```powershell
+   ./scripts/Build-Release.ps1 -Version $version -OutputPath "./release/v$version" -Msi `
+     -SigningCertificateFile './release/tools/certum-code-signing.cer' `
+     -SigningCsp 'Microsoft Base Smart Card Crypto Provider' `
+     -SigningKeyContainer '<container from certutil -scinfo>'
+   ```
+
    The script creates a fresh staging directory, validates its contents, signs
    both executables and the MSI, verifies their signatures and timestamps, and
    creates the ZIP and MSI with separate SHA256 files.
-   Signing failure aborts packaging. Omitting `SigningThumbprint` produces an
+   Signing failure aborts packaging. Omitting signing parameters produces an
    unsigned test package. No files are uploaded unless `CreateRelease` is used.
 
 4. Tag the tested commit as `v$version` and push the source and tag.

@@ -14,13 +14,27 @@ param(
 
     [string]$SigningThumbprint,
 
+    # Smartcards may expose the certificate without adding it to the Windows store.
+    [string]$SigningCertificateFile,
+    [string]$SigningCsp,
+    [string]$SigningKeyContainer,
+
     [string]$TimestampServer = "http://time.certum.pl"
 )
 
 $ErrorActionPreference = "Stop"
 
-if ($CreateRelease -and -not $SigningThumbprint) {
-    throw 'A public release requires signed executables and MSI; provide SigningThumbprint'
+if ($SigningThumbprint -and $SigningCertificateFile) {
+    throw 'Choose either SigningThumbprint or SigningCertificateFile'
+}
+if ($SigningCertificateFile -and (-not $SigningCsp -or -not $SigningKeyContainer)) {
+    throw 'SigningCertificateFile requires SigningCsp and SigningKeyContainer'
+}
+if (($SigningCsp -or $SigningKeyContainer) -and -not $SigningCertificateFile) {
+    throw 'SigningCsp and SigningKeyContainer require SigningCertificateFile'
+}
+if ($CreateRelease -and -not ($SigningThumbprint -or $SigningCertificateFile)) {
+    throw 'A public release requires signed executables and MSI; provide signing parameters'
 }
 if ($CreateRelease -and -not $Msi) {
     throw 'A public release must include the MSI; use -Msi'
@@ -98,7 +112,17 @@ Copy-Item -LiteralPath $installerSrc -Destination $publishPath
     -RequireScreenHelper:(Test-Path $helperProjectPath)
 
 # Sign before packaging so the checksum covers the signed executables.
-if ($SigningThumbprint) {
+if ($SigningThumbprint -or $SigningCertificateFile) {
+    if ($SigningCertificateFile) {
+        $certificatePath = (Resolve-Path -LiteralPath $SigningCertificateFile -ErrorAction Stop).Path
+        $certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($certificatePath)
+        $expectedThumbprint = $certificate.Thumbprint
+        $certificate.Dispose()
+        $signingArgs = @('/f', $certificatePath, '/csp', $SigningCsp, '/kc', $SigningKeyContainer)
+    } else {
+        $expectedThumbprint = $SigningThumbprint
+        $signingArgs = @('/sha1', $SigningThumbprint)
+    }
     $signtool = Get-Command signtool.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
     if (-not $signtool) {
         $signtool = Get-Item "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue |
@@ -107,13 +131,15 @@ if ($SigningThumbprint) {
     if (-not $signtool) { throw 'signtool.exe not found; install the Windows SDK before signing' }
 
     $executables = @(Get-ChildItem -LiteralPath $publishPath -Filter '*.exe' -File)
-    & $signtool sign /sha1 $SigningThumbprint /fd SHA256 /tr $TimestampServer /td SHA256 @($executables.FullName)
+    & $signtool sign @signingArgs /fd SHA256 /tr $TimestampServer /td SHA256 @($executables.FullName)
     if ($LASTEXITCODE -ne 0) { throw 'Code signing failed; refusing to package an unsigned release' }
     foreach ($executable in $executables) {
         & $signtool verify /pa $executable.FullName
         if ($LASTEXITCODE -ne 0) { throw "Signature verification failed: $($executable.Name)" }
         $signature = Get-AuthenticodeSignature -LiteralPath $executable.FullName
-        if ($signature.SignerCertificate.Thumbprint -ne $SigningThumbprint -or -not $signature.TimeStamperCertificate) {
+        if ($signature.Status -ne 'Valid' -or
+            $signature.SignerCertificate.Thumbprint -ne $expectedThumbprint -or
+            -not $signature.TimeStamperCertificate) {
             throw "Unexpected signer or missing timestamp: $($executable.Name)"
         }
     }
@@ -150,14 +176,14 @@ if ($Msi) {
     $msiPath = "$OutputPath\OctofleetAgent-v$Version.msi"
     Copy-Item -LiteralPath (Join-Path $msiBuildPath "OctofleetAgent-v$Version.msi") -Destination $msiPath -Force
 
-    if ($SigningThumbprint) {
-        & $signtool sign /sha1 $SigningThumbprint /fd SHA256 /tr $TimestampServer /td SHA256 $msiPath
+    if ($SigningThumbprint -or $SigningCertificateFile) {
+        & $signtool sign @signingArgs /fd SHA256 /tr $TimestampServer /td SHA256 $msiPath
         if ($LASTEXITCODE -ne 0) { throw 'Code signing of the MSI failed' }
         & $signtool verify /pa $msiPath
         if ($LASTEXITCODE -ne 0) { throw 'MSI signature verification failed' }
         $msiSignature = Get-AuthenticodeSignature -LiteralPath $msiPath
         if ($msiSignature.Status -ne 'Valid' -or
-            $msiSignature.SignerCertificate.Thumbprint -ne $SigningThumbprint -or
+            $msiSignature.SignerCertificate.Thumbprint -ne $expectedThumbprint -or
             -not $msiSignature.TimeStamperCertificate) {
             throw 'Unexpected MSI signer or missing timestamp'
         }
