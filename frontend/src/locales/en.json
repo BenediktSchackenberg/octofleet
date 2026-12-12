@@ -1408,6 +1408,12 @@
     "biosDate": "BIOS date",
     "bootMode": "Boot mode",
     "lastBoot": "Last boot",
+    "uptime": {
+      "days": "{days}d {hours}h {minutes}m",
+      "hours": "{hours}h {minutes}m",
+      "minutes": "{minutes}m",
+      "untilLastReport": "{uptime} until the last report"
+    },
     "virtualizationDomain": "Virtualization & domain",
     "type": "Type",
     "virtual": "Virtual",

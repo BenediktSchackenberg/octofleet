@@ -51,6 +51,7 @@ import { copyText } from "@/lib/clipboard";
 import { EventSearch } from "@/components/events/event-search";
 import { jobToast } from "@/lib/job-toast";
 import { agentUpdateHint } from "@/lib/agent-update";
+import { bootInstant, formatUptime, uptimeParts } from "@/lib/uptime";
 
 type Translate = ReturnType<typeof useI18n>["t"];
 
@@ -191,6 +192,21 @@ function useLiveLastSeen(nodeId: string, initial: string | undefined): string | 
   if (!live) return initial;
   if (!initial) return live;
   return new Date(live).getTime() > new Date(initial).getTime() ? live : initial;
+}
+
+/** The uptime counted on from the boot, re-rendered once a minute (no request). A node that is not
+ *  online (no report for 5 minutes, as the status badge) counts only up to its last report: a PC that
+ *  is off does not gain uptime. */
+function NodeUptime({ boot, lastSeen, t }: { boot: number; lastSeen?: string; t: Translate }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  const seen = lastSeen ? Date.parse(lastSeen) : Number.NaN;
+  const away = Number.isFinite(seen) && now - seen >= 5 * 60_000;
+  const text = formatUptime(uptimeParts(boot, away ? seen : now), t);
+  return <span data-testid="node-uptime">{away ? t("nodeDetail.uptime.untilLastReport", { uptime: text }) : text}</span>;
 }
 
 function getStatusBadge(lastSeen: string, t: Translate) {
@@ -483,6 +499,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
   // would look like a node with nothing to report, not like a collection problem.
   const nodeOsName = sysData.osName || node?.os_name || "";
   const isLinuxNode = !!linuxData || (nodeOsName !== "" && !/windows/i.test(nodeOsName));
+  const bootAt = bootInstant(sysData, isLinuxNode);
   const volumes = volumeRows(hwData.disks?.volumes, isLinuxNode);
   const systemPartitions = systemPartitionRows(hwData.disks);
   const winre = winreState(hwData.disks);
@@ -783,7 +800,10 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                       ? t("nodes.osBuild", { build: sysData.osBuild || node?.os_build || "" })
                       : t("nodes.kernel", { kernel: sysData.osBuild || node?.os_build || "" }))
                     : null],
-                  [t("nodes.uptime"), sysData.uptimeFormatted || null],
+                  // counted from the boot time; the agent's text of its last inventory when that is unknown
+                  [t("nodes.uptime"), bootAt !== null
+                    ? <NodeUptime boot={bootAt} lastSeen={lastSeen ?? node?.last_seen} t={t} />
+                    : sysData.uptimeFormatted || null],
                   // Linux agents report the boot time in UTC, Windows agents the node's local time (both without offset)
                   [t("nodeDetail.lastBoot"), sysData.lastBootTime
                     ? formatDateTime(isLinuxNode && !/(Z|[+-]\d\d:?\d\d)$/i.test(sysData.lastBootTime) ? `${sysData.lastBootTime}Z` : sysData.lastBootTime)
