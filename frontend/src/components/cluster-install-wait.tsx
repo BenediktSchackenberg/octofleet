@@ -54,10 +54,10 @@ export function ClusterInstallWaitLine({ detail, compact = false }: { detail: Cl
       ? t("clusterWindow.wait.closed", { windows: names })
       : t("clusterWindow.wait.none");
   return (
-    <span className={`inline-flex min-w-0 flex-wrap items-center gap-x-1 text-xs ${tone}`} role="status" title={text}
-      data-testid="cluster-install-wait" data-wait={detail.wait}>
+    <span className={`${compact ? "flex max-w-full" : "inline-flex flex-wrap"} min-w-0 items-center gap-x-1 text-xs ${tone}`}
+      role="status" title={text} data-testid="cluster-install-wait" data-wait={detail.wait}>
       <Clock className="size-3.5 shrink-0" aria-hidden="true" />
-      <span className={compact ? "truncate" : undefined}>{text}</span>
+      <span className={compact ? "min-w-0 truncate" : undefined}>{text}</span>
       {!compact && detail.wait === "no_window" && <> - <AddWindowLink /></>}
     </span>
   );
