@@ -130,6 +130,16 @@ def test_s2d_health_unknown_storage_part_and_list():
     assert r.json()["data"]["cluster"]["clusterId"] == cid
 
 
+def test_a_report_without_inventory_keeps_the_link():
+    cid = str(uuid.uuid4())
+    host = f"keep-{uuid.uuid4().hex[:6]}"
+    node_id = push(host, inventory(cid, "KEEP", "2026-12-12T09:00:00Z", {"nodes": nodes_part([host])}))
+    push(host, {"member": True, "state": "member", "name": "KEEP", "nodes": [host], "s2d": False, "error": None})
+    r = requests.get(f"{API_URL}/api/v1/inventory/system/{node_id}", headers=HEADERS, timeout=10)
+    assert r.json()["data"]["cluster"]["clusterId"] == cid
+    assert cluster(cid)["parts"]["nodes"]["state"] == "read"
+
+
 def test_a_node_that_left_the_cluster_is_no_member():
     cid = str(uuid.uuid4())
     host = f"lv-{uuid.uuid4().hex[:6]}"

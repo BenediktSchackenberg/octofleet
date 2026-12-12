@@ -249,7 +249,9 @@ async def store(conn, node_id: str, hostname: Optional[str], report) -> Optional
         return None
     inventory = normalize(report.get("inventory"), str(node_id), _text(hostname))
     if inventory is None:
-        return None
+        # no inventory this time (not read, an older agent): the cluster the node was last seen in keeps its link
+        cluster = await conn.fetchval("SELECT cluster_id FROM failover_cluster_nodes WHERE node_id = $1::uuid", node_id)
+        return str(cluster) if cluster else None
     await conn.execute(UPSERT_SQL, inventory["id"], inventory["name"], inventory["fqdn"], inventory["id_source"],
                        inventory["s2d"], json.dumps(inventory["parts"]), inventory["at"])
     await conn.execute(MEMBER_SQL, node_id, inventory["id"])
