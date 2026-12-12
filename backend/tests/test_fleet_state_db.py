@@ -11,8 +11,10 @@ from pathlib import Path
 
 import asyncpg
 
+import device_notifications
 import job_failures
 import job_types
+import msrc
 from app.db import group_tree, group_usage
 from routers import inventory, patches
 
@@ -43,6 +45,9 @@ class FleetStateMatchesRows(unittest.IsolatedAsyncioTestCase):
         await group_tree.ensure_schema(self.pool)
         await patches.ensure_schema(self.pool)
         await inventory.ensure_schema(self.pool)
+        await device_notifications.ensure_schema(self.pool)  # node_restart_state: the fleet rows read it
+        async with self.pool.acquire() as conn:
+            await msrc.ensure_schema(conn)  # msrc_windows_products: "behind Microsoft" in the fleet rows
 
     async def asyncTearDown(self):
         await self.pool.close()
