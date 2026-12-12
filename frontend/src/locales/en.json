@@ -5185,7 +5185,6 @@
       "access": "Access",
       "deployment": "Deployment",
       "vulnerabilities": "Vulnerabilities",
-      "notifications": "Notifications",
       "data": "Data and logs"
     }
   },
