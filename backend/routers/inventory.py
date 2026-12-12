@@ -316,6 +316,8 @@ async def get_system(node_id: str, db: asyncpg.Pool = Depends(get_db)):
             "workgroup": row['workgroup'] if row else None, "domainRole": row['domain_role'] if row else None,
             "isDomainJoined": row['is_domain_joined'] if row else None, "uptimeHours": row['uptime_hours'] if row else None,
             "uptimeFormatted": row['uptime_formatted'] if row else None, "lastBootTime": row['last_boot_time'].isoformat() if row and row['last_boot_time'] else None,
+            # when the server stored the report (with offset): the page counts the uptime on from it
+            "reportedAt": row['updated_at'].isoformat() if row and row['updated_at'] else None,
             "users": json.loads(row['users']) if row and row['users'] else [], "services": json.loads(row['services']) if row and row['services'] else [],
             "startupItems": json.loads(row['startup_items']) if row and row['startup_items'] else [], "scheduledTasks": json.loads(row['scheduled_tasks']) if row and row['scheduled_tasks'] else [],
             "agentInstallation": installation,
