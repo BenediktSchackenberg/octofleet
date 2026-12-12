@@ -383,6 +383,57 @@ The toast runs in `OctofleetScreenHelper.exe --notify`, started in the active us
 
 **Screen sharing consent** (Remote -> Screen, Windows): the server sends the node's policy with the agent's screen session poll (`GET /api/v1/screen/pending/{node_id}`, resolved only while a session waits). With *consent required* the agent asks the signed-on user with the same toast - *An administrator wants to view your screen.* (or the admin's text), **Allow** / **Deny** - before the screen helper starts; the viewer says *Waiting for the user to allow screen sharing*. Deny, closing the toast, no answer within 60 s or nobody signed on: the screen is not shared, the session ends with *The user did not allow screen sharing* and the audit log has `screen_session_declined`. With *no consent* the screen is shared without asking; *Screen sharing notice* decides whether the user sees the **sharing card** (ConfigMgr remote control: *session notification indicator*): a small card in the restart card's style - *Your screen is being shared.* (or the admin's text) and below it who views it (the console user who opened the session) and since when, and **Stop sharing**. Stop sharing stops the frames at once; the agent reports it (`POST /api/v1/screen/consent/{session_id}`, state `stopped`), the session ends with *The user stopped screen sharing* (in the viewer a neutral info line, not an error - like *The user did not allow screen sharing*), and the audit log has `screen_session_stopped_by_user` (like a decline). The X only hides the card; a double click on the screen helper's tray icon shows it again. Texts in English, German and Spanish, like the restart card; it replaces the screen helper's English tray balloon *Screen Sharing Active*. After a consent the card is shown too (the consent keeps the notice on). An older agent ignores the policy and shares as before.
 
+#### When the deadline restart happens - where to set it
+
+The deadline is the latest time a planned restart happens. *When the deadline restart happens* decides the exact
+time around it, so that a restart nobody postponed on purpose does not hit people at work or a server outside its
+window:
+
+| Choice | The restart happens | Fits |
+|---|---|---|
+| **At the deadline** (default) | exactly at the deadline | when a fixed limit matters more than the time of day |
+| **Outside the PC's active hours** | at the deadline if it is outside the PC's active hours, else at the end of the active hours that day (the card says so, in German "(nach Ihrer Arbeitszeit)") | PCs people work on |
+| **In a maintenance window** | at the start of the first of the node's maintenance windows after the deadline (the card says so, in German "(im Wartungsfenster)"); without a window: at the deadline, and the settings page warns | servers, shared machines |
+
+Example: a restart planned on Saturday 19:39 with a deadline of 1 hour. *At the deadline*: Saturday 20:39. *Outside
+the PC's active hours* with active hours 08:00-23:00: Saturday 23:00. *In a maintenance window* with a window Monday to
+Friday 21:00-22:00: Monday 21:00.
+
+**Where to set it** - the same settings table on three levels; each setting is resolved on its own:
+
+| Level | Where | Applies to |
+|---|---|---|
+| Fleet | *Settings -> Device notifications* | every node without a group or node value |
+| Group | *Settings -> Device notifications*, *Groups*: pick the group | the group's nodes, also those in its child groups |
+| Node | the node page, *Updates -> Device notifications* | this node only |
+
+The node's own value wins, then its groups', then the fleet default, then the built-in default. **A node in several
+groups:** the nearest group wins (a group the node is in directly before its parent group); among groups on the same
+level the first by name. Example: a node in *Berlin* and *Servers* that both set the choice gets *Berlin*'s. To be sure,
+set it on the node: the node page shows each value in effect and where it comes from (*This node*, *Group <name>*,
+*Fleet default*, *Built-in default*).
+
+**The PC's active hours** are read by the agent on the PC when it plans the restart, in this order:
+
+1. **Policy** - Group Policy *Computer Configuration -> Administrative Templates -> Windows Components -> Windows Update
+   -> Manage end user experience -> Turn off auto-restart for updates during active hours*, or Intune / the
+   Update CSP (`ActiveHoursStart` / `ActiveHoursEnd`): `HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate`,
+   `SetActiveHours` = 1 with `ActiveHoursStart` / `ActiveHoursEnd`;
+2. **Windows itself** (*Adjust active hours: Automatically*, smart active hours from the PC's use):
+   `HKLM\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings`, `SmartActiveHoursState` = 1 with `SmartActiveHoursStart` /
+   `SmartActiveHoursEnd`;
+3. **The user** (*Settings -> Windows Update -> Advanced options -> Active hours: Manually*): the same key,
+   `ActiveHoursStart` / `ActiveHoursEnd`;
+4. none of them: Windows' default, 8:00 to 17:00.
+
+Octofleet does not set active hours; set them by policy for the PCs where they matter.
+
+**Maintenance windows** are set in *Settings -> Maintenance windows* (days, start and end time, time zone). The same
+windows also decide when deployments with *Only in maintenance windows* install. A window applies to all nodes; a
+window for one group or one node is created through the API today (`POST /api/v1/maintenance-windows` with
+`targetType` `group` or `node` and `targetId`, see the [API reference](API-REFERENCE.md)). The agent gets the node's
+windows with its restart policy; the deadline moves to the start of the first window after it.
+
 #### What happens after a service restart or an agent update
 
 The plan file (`%ProgramData%\Octofleet\restart-plan.json`) survives a restart of the agent service and an agent update. Before the agent does anything with a plan it kept:
