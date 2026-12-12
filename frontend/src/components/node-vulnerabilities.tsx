@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, Archive, Bug, ChevronDown, ChevronRight, Clock, ExternalLink, Flame, ListFilter, Loader2, RefreshCw, X } from "lucide-react";
+import { AlertTriangle, Archive, Bug, ChevronDown, ChevronRight, Clock, ExternalLink, Flame, ListFilter, Loader2, RefreshCw, ShieldCheck, X } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { formatDateTime, formatLocalDate, formatMonth, formatTime } from "@/lib/format";
 import { apiClient } from "@/lib/api-client";
@@ -138,6 +138,20 @@ interface NodeVulnerabilityGroupsResponse {
   /** checked share of the node's software by source, and the feeds whose data is out of date */
   coverage?: Coverage | null;
   stale_feeds?: StaleFeed[];
+  /** CVEs a mitigation covers on the node (not counted): listed apart with their evidence */
+  mitigated?: MitigatedCve[];
+}
+
+/** A CVE the node has mitigated (Vulnerabilities -> Mitigations): open again when the check fails */
+export interface MitigatedCve {
+  cve_id: string;
+  severity: string | null;
+  cvss_score: number | null;
+  description: string | null;
+  product: string | null;
+  evidence: { definition: string; source: "microsoft_em" | "custom"; title: string; kind: string; source_url?: string | null;
+    applied?: string; rule?: string; path?: string; service?: string; startMode?: string; state?: string };
+  since: string | null;
 }
 
 /** An older kernel that is installed but not running (a cleanup hint) */
@@ -1107,6 +1121,52 @@ export function NotCheckedLine({ nodeId, programs, version }: { nodeId: string; 
 }
 
 /** Older kernels that are installed but not running: not counted, a cleanup hint. */
+/** What showed the mitigation in place: the applied EM mitigation, the rewrite rule or the service state */
+function mitigationEvidence(e: MitigatedCve["evidence"], t: (key: string, vars?: Record<string, string | number>) => string): string {
+  if (e.applied) return t("nodes.vulnerabilities.mitigatedApplied", { id: e.applied });
+  if (e.rule) return t("nodes.vulnerabilities.mitigatedRule", { rule: e.rule, path: e.path ?? "/" });
+  if (e.service) return t("nodes.vulnerabilities.mitigatedService", { service: e.service, state: [e.startMode, e.state].filter(Boolean).join(", ") });
+  return "";
+}
+
+/** CVEs a mitigation covers on the node: not counted, open again as soon as the check fails */
+function MitigatedCves({ items }: { items: MitigatedCve[] }) {
+  const { t } = useI18n();
+  return (
+    <Section title={t("nodes.vulnerabilities.mitigated", { count: items.length })} icon={ShieldCheck}>
+      <p className="mb-3 text-sm text-muted-foreground">
+        {t("nodes.vulnerabilities.mitigatedHint")}{" "}
+        <Link href="/settings/mitigations" className="text-primary hover:underline">{t("nodes.vulnerabilities.mitigatedManage")}</Link>
+      </p>
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>{t("nodes.vulnerabilities.cve")}</TableHead>
+            <TableHead>{t("nodes.vulnerabilities.severityColumn")}</TableHead>
+            <TableHead>{t("nodes.vulnerabilities.product")}</TableHead>
+            <TableHead>{t("nodes.vulnerabilities.mitigatedBy")}</TableHead>
+            <TableHead>{t("nodes.vulnerabilities.mitigatedSince")}</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {items.map((m) => (
+            <TableRow key={m.cve_id}>
+              <TableCell className="whitespace-nowrap"><CveLink cveId={m.cve_id} source="microsoft" /></TableCell>
+              <TableCell><SeverityBadge severity={m.severity} /></TableCell>
+              <TableCell>{m.product ?? "-"}</TableCell>
+              <TableCell>
+                <div>{m.evidence.title}</div>
+                <div className="text-xs text-muted-foreground">{mitigationEvidence(m.evidence, t)}</div>
+              </TableCell>
+              <TableCell className="whitespace-nowrap">{m.since ? formatDateTime(m.since) : "-"}</TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </Section>
+  );
+}
+
 function OldKernels({ kernels }: { kernels: OldKernel[] }) {
   const { t } = useI18n();
   return (
@@ -1316,6 +1376,7 @@ export function NodeVulnerabilities({ nodeId }: { nodeId: string }) {
           </>
         )}
       </Section>
+      {(data?.mitigated?.length ?? 0) > 0 && <MitigatedCves items={data!.mitigated!} />}
       {(data?.old_kernels?.length ?? 0) > 0 && <OldKernels kernels={data!.old_kernels!} />}
     </div>
   );

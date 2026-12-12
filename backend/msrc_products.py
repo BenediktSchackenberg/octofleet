@@ -346,6 +346,9 @@ COMPONENTS = ("netfx4", "netfx2", "sharepoint")
 MICROSOFT_DATA_REASON = "Checked with Microsoft's security update data"
 MICROSOFT_DATA_REASON_SQL = MICROSOFT_DATA_REASON.replace("'", "''")
 
+# Mitigated on the node (mitigations.py): not a finding, listed apart.
+NOT_MITIGATED = ("AND NOT EXISTS (SELECT 1 FROM node_cve_mitigations x WHERE x.node_id = s.node_id "
+                 "AND x.cve_id = c.cve_id)")
 FINDINGS_SQL = r"""
         SELECT s.node_id, c.cve_id, c.severity, c.cvss_score, c.cvss_vector, c.title AS description, c.published,
             -- node_build stays varchar in every part: the view exists on upgraded servers, CREATE OR REPLACE keeps types
@@ -366,6 +369,7 @@ FINDINGS_SQL = r"""
                                                           WHEN 'sqlserver' THEN ARRAY[v.k[1], v.k[2], v.k[3] / 1000] END)
         JOIN msrc_product_cves c ON c.line_id = l.line_id AND (c.no_fix OR v.k < c.fixed_key)
         WHERE v.k IS NOT NULL AND COALESCE(s.publisher, '') ~* '^microsoft'
+            {NOT_MITIGATED}
         UNION ALL
         -- versioned products (.NET runtimes and SDKs, ASP.NET Core, Edge and Edge WebView2): the version the entry
         -- names against the line's fixed versions; the update to install is the line's newest version
@@ -439,6 +443,9 @@ FINDINGS_SQL = r"""
                   AND ((o4.own4 AND x.runtime = 4 AND x.part[1:2] = d.v4[1:2] AND x.part[3] / 1000 = d.v4[3] / 1000
                         AND d.v4 < x.part)
                        OR (o2.own2 AND x.runtime = 2 AND d.v2 < x.part))))""".replace("{MICROSOFT_DATA_REASON_SQL}", MICROSOFT_DATA_REASON_SQL)
+# The same findings with the mitigated ones (mitigations.node_mitigated: those still open without it).
+FINDINGS_WITH_MITIGATED_SQL = FINDINGS_SQL.replace("{NOT_MITIGATED}", "")
+FINDINGS_SQL = FINDINGS_SQL.replace("{NOT_MITIGATED}", NOT_MITIGATED)
 
 
 # Each program list entry of a versioned product: [family, edition, version] from its name ("Microsoft .NET Runtime -

@@ -11,9 +11,9 @@ from fastapi import APIRouter, Depends, Request
 import agent_capabilities
 import agent_installation
 import hotfix_dates
-
 import linux_rules
 import linux_updates
+import mitigations
 import msrc
 import msrc_products
 import node_ref
@@ -481,6 +481,9 @@ async def submit_software(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_d
         # node's Microsoft findings depend on them
         if isinstance(data.get("components"), list) and await msrc_products.store_components(conn, uuid, data["components"]):
             await vulnerability_cache.mark_nodes(conn, [uuid])
+        # Exchange servers (agents that report it): the facts mitigation checks read (mitigations.py)
+        if "exchange" in data and await mitigations.store_exchange(conn, uuid, data["exchange"]):
+            await vulnerability_cache.mark_nodes(conn, [uuid])
     return {"status": "ok", "node_id": str(uuid), "type": "software", "count": len(programs)}
 
 # Kinds of an installed KB the Windows agent reads from its servicing package
@@ -561,6 +564,9 @@ async def submit_system(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18::jsonb, NOW())
             ON CONFLICT (node_id) DO UPDATE SET users = $2, services = $3, startup_items = $4, scheduled_tasks = $5, os_name = $6, os_version = $7, os_build = $8, computer_name = $9, domain = $10, workgroup = $11, domain_role = $12, is_domain_joined = $13, uptime_hours = $14, uptime_formatted = $15, last_boot_time = $16, agent_version = $17, agent_installation = COALESCE($18::jsonb, system_current.agent_installation), updated_at = NOW()
         """, uuid, json.dumps(data.get("users", [])), json.dumps(data.get("services", [])), json.dumps(data.get("startupItems", [])), json.dumps(data.get("scheduledTasks", [])), os_info.get("name"), os_info.get("version"), os_build, os_info.get("computerName"), os_info.get("domain"), os_info.get("workgroup"), os_info.get("domainRole"), os_info.get("isDomainJoined"), os_info.get("uptimeHours"), os_info.get("uptimeFormatted"), last_boot_time, agent_version, json.dumps(installation) if installation else None)
+        # mitigation checks on Windows services (e.g. a service disabled): evaluated again with the new list
+        if data.get("services") and await mitigations.service_checks_exist(conn):
+            await mitigations.apply(conn, [uuid])
         if agent_version:
             # what the agent can do comes with its version: a report without the list (an older agent) clears it
             await conn.execute("UPDATE nodes SET agent_version = $1, agent_capabilities = $3 WHERE id = $2",
@@ -869,7 +875,7 @@ async def submit_full(request: Request, data: Dict[str, Any], db: asyncpg.Pool =
     sw_data = sw_obj.get("software", []) if isinstance(sw_obj, dict) else sw_obj
     if sw_data:
         await submit_software({"hostname": hostname, "nodeId": data.get("nodeId", hostname), "programs": sw_data,
-                               **({"components": sw_obj["components"]} if isinstance(sw_obj, dict) and "components" in sw_obj else {})}, db)
+                               **{k: sw_obj[k] for k in ("components", "exchange") if isinstance(sw_obj, dict) and k in sw_obj}}, db)
         results["submitted"].append("software")
     hf_obj = data.get("hotfixes", {})
     hf_data = hf_obj.get("hotfixes", []) if isinstance(hf_obj, dict) else hf_obj

@@ -68,19 +68,19 @@ import eventlog_summary
 import findings_query
 import fleet_history
 import job_failures
-import job_upkeep
 import job_types
+import job_upkeep
 import json_columns
 import linux_rules
 import logging_config
+import mitigations
 import monitoring_defaults
 import msrc
 import mssql_credentials
-import node_ref
-import package_jobs
-from remote_capabilities import is_linux_agent
 import node_reboot
+import node_ref
 import node_removal
+import package_jobs
 import password_policy
 import pending_registration
 import query_schema
@@ -108,6 +108,8 @@ from auth import (
     revoke_user_sessions,
 )
 from provisioning_config import SETTINGS_KEY, load_config, safe_url, server_url
+from provisioning_tokens import require_provisioning_token, verify_provisioning_token
+from remote_capabilities import is_linux_agent
 from routers.agent_monitor import router as agent_monitor_router
 from routers.agent_releases import agent_version
 from routers.agent_releases import router as agent_releases_router
@@ -131,6 +133,7 @@ from routers.jobs import router as jobs_router
 from routers.linux_rules import router as linux_rules_router
 from routers.logging_settings import router as logging_settings_router
 from routers.metrics import router as metrics_router
+from routers.mitigations import router as mitigations_router
 from routers.monitoring_mgmt import router as monitoring_mgmt_router
 from routers.mssql import router as mssql_router
 from routers.node_reboot import router as node_reboot_router
@@ -147,7 +150,6 @@ from routers.provisioning import pxe_router
 # E7: Alerting imports
 # E19: Provisioning imports
 from routers.provisioning import router as provisioning_router
-from provisioning_tokens import require_provisioning_token, verify_provisioning_token
 from routers.provisioning_iso import iso_router as provisioning_iso_router
 from routers.provisioning_settings import router as provisioning_settings_router
 from routers.provisioning_vm import vm_router as provisioning_vm_router
@@ -241,6 +243,7 @@ async def lifespan(app: FastAPI):
     vulnerability_cache_task = asyncio.create_task(vulnerability_cache.worker(db_pool))
     # Windows fixes from Microsoft's Security Update Guide (#192): first sync a minute after startup
     msrc_task = asyncio.create_task(msrc.worker(db_pool))
+    mitigation_task = asyncio.create_task(mitigations.worker(db_pool))
     # A node's scan after its software changed (its first inventory included), debounced, one at a time
     vulnerability_autoscan_task = asyncio.create_task(vulnerability_autoscan.worker(db_pool))
     # the scheduled fleet scan, NVD/OSV changes since the last pull, feed health, coverage; CISA's KEV catalog
@@ -369,6 +372,7 @@ async def lifespan(app: FastAPI):
     job_upkeep_task.cancel()
     vulnerability_cache_task.cancel()
     msrc_task.cancel()
+    mitigation_task.cancel()
     vulnerability_autoscan_task.cancel()
     vulnerability_sync_task.cancel()
     kev_task.cancel()
@@ -500,6 +504,7 @@ INSTALL_SCRIPT_PATH = os.getenv("INSTALL_SCRIPT_PATH", "/app/static/Install-Octo
 
 # Include routers
 app.include_router(node_reboot_router)
+app.include_router(mitigations_router)
 app.include_router(logging_settings_router)
 app.include_router(nodes_router)
 app.include_router(pending_router)
