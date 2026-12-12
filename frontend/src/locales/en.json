@@ -3055,14 +3055,17 @@
       "installing": "Installing…",
       "restarting": "Restarting to finish the installation",
       "awaiting_restart": "Installed – restart pending",
-      "restartAt": "Restart at {time}; finished once the node reports again"
+      "restartAt": "Restart at {time}; finished once the node reports again",
+      "restart_blocked": "Installed - restart needed (cluster node)",
+      "restartBlockedHint": "Octofleet does not restart cluster nodes: restart it with your cluster procedure"
     },
     "approved": "{count} approved",
     "waiting": "{count} waiting",
     "evaluating": "updating…",
     "agentTooOld": "agent too old for approval rules",
     "agentTooOldHint": "The agent does not report its distribution release yet. Update the agent (restart-agent job); until then install from the node page.",
-    "statesLabel": "State"
+    "statesLabel": "State",
+    "cluster": "Cluster node - no restart"
   },
   "retentionPage": {
     "activate": "Activate retention",
@@ -3427,7 +3430,8 @@
     "notFound": "node not found",
     "blocker": {
       "removal": "agent being removed – no reboot",
-      "unsupported_os": "operating system not supported"
+      "unsupported_os": "operating system not supported",
+      "cluster_node": "failover cluster node - Octofleet does not restart it"
     },
     "usersUnknown": "Logged-on users: unknown (the agent does not report them yet)",
     "usersNone": "Nobody logged on",
@@ -3481,6 +3485,13 @@
       "no_window": "(no maintenance window: at the deadline)",
       "grace": "(grace period after an absence)",
       "back_online": "(back after an absence)"
+    },
+    "cluster": {
+      "line": "Cluster node of {cluster}{s2d} - Octofleet does not restart it; restart it with your cluster procedure",
+      "lineUnknown": "Possibly a cluster node (cluster state unknown) - Octofleet does not restart it; restart it with your cluster procedure",
+      "s2d": " (S2D)",
+      "tooltip": "Octofleet does not restart failover cluster nodes: drain the node and restart it with your cluster procedure (for example Cluster-Aware Updating). Updates still install.",
+      "unknownHint": "The cluster service is enabled but the cluster could not be read: {error}"
     }
   },
   "fleetTree": {

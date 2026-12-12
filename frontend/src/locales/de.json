@@ -3055,14 +3055,17 @@
       "installing": "Installiert…",
       "restarting": "Neustart zum Abschluss der Installation",
       "awaiting_restart": "Installiert – Neustart ausstehend",
-      "restartAt": "Neustart um {time}; abgeschlossen, sobald sich der Node wieder meldet"
+      "restartAt": "Neustart um {time}; abgeschlossen, sobald sich der Node wieder meldet",
+      "restart_blocked": "Installiert - Neustart nötig (Clusterknoten)",
+      "restartBlockedHint": "Octofleet startet Clusterknoten nicht neu: starten Sie ihn mit Ihrem Cluster-Verfahren neu"
     },
     "approved": "{count} freigegeben",
     "waiting": "{count} wartend",
     "evaluating": "wird aktualisiert…",
     "agentTooOld": "Agent zu alt für Freigaberegeln",
     "agentTooOldHint": "Der Agent meldet seine Distributionsversion noch nicht. Aktualisiere den Agenten (Job restart-agent); bis dahin über die Node-Seite installieren.",
-    "statesLabel": "Zustand"
+    "statesLabel": "Zustand",
+    "cluster": "Clusterknoten - kein Neustart"
   },
   "retentionPage": {
     "activate": "Aufbewahrung aktivieren",
@@ -3427,7 +3430,8 @@
     "notFound": "Node nicht gefunden",
     "blocker": {
       "removal": "Agent wird entfernt – kein Neustart",
-      "unsupported_os": "Betriebssystem nicht unterstützt"
+      "unsupported_os": "Betriebssystem nicht unterstützt",
+      "cluster_node": "Failovercluster-Knoten - Octofleet startet ihn nicht neu"
     },
     "usersUnknown": "Angemeldete Benutzer: unbekannt (der Agent meldet sie noch nicht)",
     "usersNone": "Niemand angemeldet",
@@ -3481,6 +3485,13 @@
       "no_window": "(kein Wartungsfenster: zur Frist)",
       "grace": "(Kulanzzeit nach Abwesenheit)",
       "back_online": "(zurück nach Abwesenheit)"
+    },
+    "cluster": {
+      "line": "Clusterknoten von {cluster}{s2d} - Octofleet startet ihn nicht neu; starten Sie ihn mit Ihrem Cluster-Verfahren neu",
+      "lineUnknown": "Möglicherweise ein Clusterknoten (Clusterstatus unbekannt) - Octofleet startet ihn nicht neu; starten Sie ihn mit Ihrem Cluster-Verfahren neu",
+      "s2d": " (S2D)",
+      "tooltip": "Octofleet startet Failovercluster-Knoten nicht neu: Knoten anhalten (Rollen verschieben) und mit Ihrem Cluster-Verfahren neu starten (zum Beispiel clusterfähiges Aktualisieren). Updates werden weiterhin installiert.",
+      "unknownHint": "Der Clusterdienst ist aktiviert, der Cluster konnte aber nicht gelesen werden: {error}"
     }
   },
   "fleetTree": {

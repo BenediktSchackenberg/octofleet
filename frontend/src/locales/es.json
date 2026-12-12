@@ -3055,14 +3055,17 @@
       "installing": "Instalando…",
       "restarting": "Reiniciando para terminar la instalación",
       "awaiting_restart": "Instalado – reinicio pendiente",
-      "restartAt": "Reinicio a las {time}; termina cuando el nodo vuelva a informar"
+      "restartAt": "Reinicio a las {time}; termina cuando el nodo vuelva a informar",
+      "restart_blocked": "Instalado - reinicio necesario (nodo de clúster)",
+      "restartBlockedHint": "Octofleet no reinicia nodos de clúster: reinícielo con su procedimiento de clúster"
     },
     "approved": "{count} aprobadas",
     "waiting": "{count} en espera",
     "evaluating": "actualizando…",
     "agentTooOld": "agente demasiado antiguo para las reglas de aprobación",
     "agentTooOldHint": "El agente aún no informa de la versión de su distribución. Actualiza el agente (trabajo restart-agent); mientras tanto, instala desde la página del nodo.",
-    "statesLabel": "Estado"
+    "statesLabel": "Estado",
+    "cluster": "Nodo de clúster - sin reinicio"
   },
   "retentionPage": {
     "activate": "Activar retención",
@@ -3427,7 +3430,8 @@
     "notFound": "nodo no encontrado",
     "blocker": {
       "removal": "el agente se está eliminando – sin reinicio",
-      "unsupported_os": "sistema operativo no compatible"
+      "unsupported_os": "sistema operativo no compatible",
+      "cluster_node": "nodo de clúster de conmutación por error - Octofleet no lo reinicia"
     },
     "usersUnknown": "Usuarios conectados: desconocido (el agente aún no los informa)",
     "usersNone": "Nadie conectado",
@@ -3481,6 +3485,13 @@
       "no_window": "(sin ventana de mantenimiento: en el plazo)",
       "grace": "(periodo de gracia tras una ausencia)",
       "back_online": "(de vuelta tras una ausencia)"
+    },
+    "cluster": {
+      "line": "Nodo del clúster {cluster}{s2d} - Octofleet no lo reinicia; reinícielo con su procedimiento de clúster",
+      "lineUnknown": "Posiblemente un nodo de clúster (estado del clúster desconocido) - Octofleet no lo reinicia; reinícielo con su procedimiento de clúster",
+      "s2d": " (S2D)",
+      "tooltip": "Octofleet no reinicia nodos de clúster de conmutación por error: drene el nodo y reinícielo con su procedimiento de clúster (por ejemplo, la actualización compatible con clústeres). Las actualizaciones se siguen instalando.",
+      "unknownHint": "El servicio de clúster está habilitado, pero no se pudo leer el clúster: {error}"
     }
   },
   "fleetTree": {

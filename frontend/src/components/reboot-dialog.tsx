@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Cog, LoaderCircle, RotateCcw, User, X } from "lucide-react";
+import { Cog, LoaderCircle, RotateCcw, Server, User, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -113,9 +113,36 @@ export function RestartPostponeLine({ postpone, restartAt, reason }: { postpone:
   );
 }
 
+/** A failover cluster node (or one whose cluster state is unknown): Octofleet never restarts it */
+export interface ClusterNode {
+  state: "member" | "unknown";
+  name: string | null;
+  nodes: string[];
+  s2d: boolean | null;
+  error?: string | null;
+}
+
+/** "Cluster node of FS-CLU (S2D) - Octofleet does not restart it; restart it with your cluster procedure" - warning tone */
+export function ClusterNodeLine({ cluster }: { cluster: ClusterNode }) {
+  const { t } = useI18n();
+  const text = cluster.state === "member" && cluster.name
+    ? t("reboot.cluster.line", { cluster: cluster.name, s2d: cluster.s2d ? t("reboot.cluster.s2d") : "" })
+    : t("reboot.cluster.lineUnknown");
+  const nodes = cluster.nodes.length ? ` (${cluster.nodes.join(", ")})` : "";
+  const hint = cluster.state === "unknown" && cluster.error ? t("reboot.cluster.unknownHint", { error: cluster.error }) : `${cluster.name ?? ""}${nodes}`;
+  return (
+    <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-400" role="status"
+      title={hint || undefined} data-testid="cluster-node">
+      <Server className="size-3.5 shrink-0" aria-hidden="true" />{text}
+    </span>
+  );
+}
+
 /** GET /nodes/{id}/reboot: the console reboot, and when the node last reported its updates and booted */
 export interface NodeRebootStatus {
   reboot: RebootJobState | null;
+  /** null, or the failover cluster the node belongs to: no Reboot (the server skips it with cluster_node) */
+  cluster?: ClusterNode | null;
   reported_at?: string | null;
   last_boot_time?: string | null;
 }
@@ -176,6 +203,8 @@ interface PreviewNode {
   running_job_count?: number;
   sessions?: { terminal: number; screen: number; shell: number };
   reboot?: RebootJobState | null;
+  /** a failover cluster node: `blocker` is cluster_node, no job */
+  cluster?: ClusterNode | null;
   blocker?: string | null;
 }
 
@@ -301,6 +330,7 @@ export function RebootDialog({ nodes, open, onOpenChange, onDone }: {
                     {n.blocker && <Badge variant="destructive">{t(`reboot.blocker.${n.blocker}`)}</Badge>}
                     {!n.found && <Badge variant="destructive">{t("reboot.notFound")}</Badge>}
                   </div>
+                  {n.cluster && <div className="mt-1"><ClusterNodeLine cluster={n.cluster} /></div>}
                   {n.found && !n.blocker && (
                     <ul className="mt-1 space-y-0.5 text-xs">
                       <li className={n.logged_on_users?.length ? "text-amber-500" : "text-muted-foreground"}>
@@ -460,6 +490,22 @@ export function RebootButton({ nodeId, hostname, size = "default", label }: {
   const state = status?.reboot ?? null;
 
   if (!allowed) return null;
+
+  // a failover cluster node: never restarted by Octofleet - the reason, a disabled button with why (a cancel of an
+  // older plan still works)
+  if (status?.cluster) {
+    return (
+      <span className="inline-flex flex-wrap items-center gap-2">
+        {state && state.state !== "failed" && <CancelRebootButton nodeId={nodeId} hostname={hostname} />}
+        <span title={t("reboot.cluster.tooltip")} data-testid="reboot-disabled-cluster">
+          <Button size={size} variant="outline" disabled aria-disabled="true" className="pointer-events-none">
+            <RotateCcw aria-hidden="true" />{label ?? t("reboot.button")}
+          </Button>
+        </span>
+        <ClusterNodeLine cluster={status.cluster} />
+      </span>
+    );
+  }
 
   if (state && state.state !== "failed") {
     return (
