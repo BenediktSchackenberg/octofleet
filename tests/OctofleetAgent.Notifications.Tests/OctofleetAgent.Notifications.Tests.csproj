@@ -8,6 +8,9 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../src/OctofleetAgent.Service/Notifications/NotificationPolicy.cs" Link="NotificationPolicy.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/Notifications/DeadlinePlanner.cs" Link="DeadlinePlanner.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/Notifications/AgentHeartbeat.cs" Link="AgentHeartbeat.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/Notifications/RestartOnce.cs" Link="RestartOnce.cs" />
     <Compile Include="../../src/OctofleetAgent.Service/Notifications/RestartComment.cs" Link="RestartComment.cs" />
     <Compile Include="../../src/OctofleetAgent.Service/Notifications/RestartPlan.cs" Link="RestartPlan.cs" />
     <Compile Include="../../src/OctofleetAgent.Service/Notifications/ToastMessages.cs" Link="ToastMessages.cs" />

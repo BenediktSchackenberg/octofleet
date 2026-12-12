@@ -49,6 +49,12 @@ public static class SystemRestart
         replaced = false;
         if (!OperatingSystem.IsWindows())
             return new Result(50, "not supported off Windows");   // ERROR_NOT_SUPPORTED
+        // one call per restart: a later trigger (the card closing during the shutdown, a timer) does nothing
+        if (!Once.MayStart())
+        {
+            logger.LogInformation("Restart already initiated; not called again ({Comment})", comment);
+            return new Result(ERROR_SUCCESS, "");
+        }
         // built by RestartComment ("Octofleet: ..."), at most 512 characters
         if (comment.Length > Notifications.RestartComment.MaxLength)
             comment = comment[..Notifications.RestartComment.MaxLength];
@@ -68,7 +74,12 @@ public static class SystemRestart
             replaced = abort.Ok;
             error = InitiateShutdownW(null, comment, (uint)graceSeconds, flags, reason);
         }
+        // already shutting down (another call, Windows itself): that restart is the one
+        if (error == ERROR_SHUTDOWN_IN_PROGRESS)
+            error = ERROR_SUCCESS;
         var result = ToResult(error);
+        if (result.Ok)
+            Once.Began();
         if (result.Ok)
             logger.LogInformation("Restart initiated (in {Seconds} s, reason 0x{Reason:X8}): {Comment}", graceSeconds, reason, comment);
         else
@@ -83,8 +94,14 @@ public static class SystemRestart
         if (!OperatingSystem.IsWindows())
             return new Result(50, "not supported off Windows");
         EnableShutdownPrivilege();
-        return AbortSystemShutdownW(null) ? new Result(ERROR_SUCCESS, "") : ToResult(Marshal.GetLastWin32Error());
+        if (!AbortSystemShutdownW(null))
+            return ToResult(Marshal.GetLastWin32Error());
+        Once.Withdrawn();
+        return new Result(ERROR_SUCCESS, "");
     }
+
+    // a restart was initiated in this process (until an abort withdraws it)
+    private static readonly Notifications.RestartOnce Once = new();
 
     private static Result ToResult(int error) =>
         error == ERROR_SUCCESS ? new Result(ERROR_SUCCESS, "") : new Result(error, new Win32Exception(error).Message);

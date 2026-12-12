@@ -47,6 +47,10 @@ public sealed class RestartCoordinator : BackgroundService
     private int _shown = NotShown;
     private bool _restartNow;
     private string? _restartNowBy;
+    // when this plan's final countdown began (the card in countdown mode, shown or not): the restart waits its full length
+    private DateTimeOffset? _countdownSince;
+    // the restart was initiated: later triggers (the card closing during the shutdown, the timer) do nothing
+    private bool _restartStarted;
     // the screen sharing consent question waiting for its answer (one at a time)
     private string? _consentId;
     private TaskCompletionSource<ToastAnswer?>? _consentAnswer;
@@ -63,17 +67,21 @@ public sealed class RestartCoordinator : BackgroundService
     /// <summary>Plans the restart (replaces one planned before) and shows the toast when the policy says so</summary>
     public void Plan(string? jobId, DateTimeOffset at, NotificationPolicy policy, string reason)
     {
-        var plan = RestartPlan.Create(jobId, at, policy, DateTimeOffset.UtcNow, reason == "reboot job" ? "job" : "updates");
+        // mode "outside the PC's active hours": Windows Update's own, read now (DeadlinePlanner)
+        var activeHours = policy.DeadlineMode == DeadlineMode.OutsideActiveHours ? ActiveHoursReader.Read() : null;
+        var plan = RestartPlan.Create(jobId, at, policy, DateTimeOffset.UtcNow, reason == "reboot job" ? "job" : "updates", activeHours);
         lock (_gate)
         {
             _plan = plan;
             _shown = NotShown;
             _restartNow = false;
             _restartNowBy = null;
+            _countdownSince = null;
+            _restartStarted = false;
             Save(plan);
         }
-        _logger.LogInformation("Restart planned for {At:u} ({Reason}): deadline {Deadline:u}, {Max} postpone(s), toast {Toast}",
-            plan.RestartAt, reason, plan.Deadline, plan.MaxPostpones, plan.ShowToast ? "shown" : "hidden");
+        _logger.LogInformation("Restart planned for {At:u} ({Reason}): deadline {Deadline:u} ({Why}), {Max} postpone(s), toast {Toast}",
+            plan.RestartAt, reason, plan.Deadline, plan.DeadlineReason, plan.MaxPostpones, plan.ShowToast ? "shown" : "hidden");
         _ = ReportAsync(plan, "planned");
         _wake.Release();
     }
@@ -87,6 +95,8 @@ public sealed class RestartCoordinator : BackgroundService
             plan = _plan;
             _plan = null;
             _shown = NotShown;
+            _countdownSince = null;
+            // also a plan file this process did not load (a stale one of an earlier agent)
             Delete();
         }
         if (plan == null)
@@ -166,6 +176,9 @@ public sealed class RestartCoordinator : BackgroundService
         ToastCommand? send = null;
         lock (_gate)
         {
+            // the machine is shutting down: the card closing (or anything else) changes nothing any more
+            if (_restartStarted)
+                return;
             if (_plan == null)
             {
                 // a notice without a restart was closed: the helper's work is done, it ends with the connection
@@ -241,23 +254,77 @@ public sealed class RestartCoordinator : BackgroundService
             bool restartNow;
             string? restartNowBy;
             int shown;
+            bool started;
+            DateTimeOffset? countdownSince;
             lock (_gate)
             {
                 plan = _plan;
                 restartNow = _restartNow;
                 restartNowBy = _restartNowBy;
                 shown = _shown;
+                started = _restartStarted;
+                countdownSince = _countdownSince;
             }
-            if (plan == null)
+            if (plan == null || started)
             {
+                // nothing planned, or the restart is under way: one shutdown call per restart, nothing more
                 await _wake.WaitAsync(stoppingToken);
                 continue;
             }
             var now = DateTimeOffset.UtcNow;
+            AgentHeartbeat.Touch(now);
+            // the PC was not running at the restart time (asleep, hibernated): the grace period after a long absence
+            // at the deadline, else as soon as it is back - the final countdown first, as usual (DeadlinePlanner)
+            if (!restartNow && plan.Due(now)
+                && plan.AfterAbsence(now, AgentHeartbeat.OfflineSince(plan.RestartAt),
+                       plan.DeadlineMode == DeadlineMode.OutsideActiveHours ? ActiveHoursReader.Read() : null) is { } back)
+            {
+                lock (_gate)
+                {
+                    if (ReferenceEquals(_plan, plan))
+                    {
+                        _plan = back;
+                        _shown = NotShown;
+                        _countdownSince = null;
+                        Save(back);
+                    }
+                }
+                _logger.LogInformation("The restart planned for {At:u} was missed (the PC was not running); now {New:u} ({Why})",
+                    plan.RestartAt, back.RestartAt, back.DeadlineReason);
+                _ = ReportAsync(back, "planned");
+                continue;
+            }
+            if (plan.InFinalCountdown(now) && countdownSince == null)
+            {
+                lock (_gate)
+                {
+                    if (ReferenceEquals(_plan, plan))
+                        _countdownSince = countdownSince = now;
+                }
+            }
+            // never a restart without the card's full final countdown (an overdue plan, a missed reminder)
+            if (!restartNow && plan.Due(now) && plan.WithFullCountdown(now, countdownSince) is { } full)
+            {
+                lock (_gate)
+                {
+                    if (ReferenceEquals(_plan, plan))
+                    {
+                        _plan = full;
+                        Save(full);
+                    }
+                }
+                _logger.LogInformation("Restart moved to {At:u}: the final countdown runs its full {Minutes} min first",
+                    full.RestartAt, full.FinalCountdownMinutes);
+                continue;
+            }
             if (restartNow || plan.Due(now))
             {
-                Restart(plan, shown == (int)RestartPlan.Stages.Countdown || restartNow, restartNow ? restartNowBy ?? "the user" : null);
-                // Windows shuts down; should it not, try again in a minute
+                if (Restart(plan, restartNow ? restartNowBy ?? "the user" : null))
+                {
+                    lock (_gate) { _restartStarted = true; }
+                    continue;
+                }
+                // not initiated (an error): try again in a minute
                 await WaitAsync(TimeSpan.FromMinutes(1), stoppingToken);
                 continue;
             }
@@ -316,24 +383,34 @@ public sealed class RestartCoordinator : BackgroundService
                 await Task.Delay(TimeSpan.FromSeconds(30), ct);
             return;
         }
+        // before anything happens: is it still the node's restart? (cancelled or superseded meanwhile, e.g. while an
+        // agent version without the coordinator ran; unknown; a stale file nobody can confirm)
+        var status = await CheckWithServerAsync(plan, ct);
+        var (keep, why) = plan.ResumeDecision(status, DateTimeOffset.UtcNow);
+        if (!keep)
+        {
+            _logger.LogWarning("Kept restart plan dropped (planned for {At:u}, job {Job}): {Reason}", plan.RestartAt, plan.JobId ?? "-", why);
+            Delete();
+            await ReportAsync(plan, "cancelled", why);
+            return;
+        }
         lock (_gate)
         {
             _plan ??= plan;
         }
-        _logger.LogInformation("Planned restart resumed: {At:u}", plan.RestartAt);
+        _logger.LogInformation("Planned restart resumed: {At:u} (server: {Status})", plan.RestartAt, status ?? "not reachable");
     }
 
-    private void Restart(RestartPlan plan, bool countdownShown, string? restartNowBy)
+    /// <summary>The restart, once: at once - the card's final countdown ran its full length before (WithFullCountdown),
+    /// or the user chose Restart now; nobody signed on: after the countdown too. True when Windows took it.</summary>
+    private bool Restart(RestartPlan plan, string? restartNowBy)
     {
-        // the user saw the final countdown (or chose Restart now): at once; else a minute of Windows' own notice
-        // when someone is signed on, so nobody loses work without any warning (notifications hidden, no helper)
-        var users = LoggedOnUsers.Get();
-        var seconds = countdownShown || users is not { Count: > 0 } ? 0 : 60;
         // event 1074 names the agent, the reason and who/why: "Octofleet: restart planned by admin (job ...), postponed 1 time"
         var comment = plan.Comment(DateTimeOffset.UtcNow, restartNowBy);
-        var result = SystemRestart.Restart(seconds, comment, plan.Reason == "job" ? RestartCause.Admin : RestartCause.Updates,
+        var result = SystemRestart.Restart(0, comment, plan.Reason == "job" ? RestartCause.Admin : RestartCause.Updates,
             _logger, out _);
-        _logger.LogInformation("Restarting now (planned for {At:u}, in {Seconds} s): {Result}", plan.RestartAt, seconds, result);
+        _logger.LogInformation("Restarting now (planned for {At:u}): {Result}", plan.RestartAt, result);
+        return result.Ok;
     }
 
     private void Save(RestartPlan plan)
@@ -355,7 +432,36 @@ public sealed class RestartCoordinator : BackgroundService
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _logger.LogDebug("Restart plan not deleted: {Error}", ex.Message); }
     }
 
-    private async Task<bool> ReportAsync(RestartPlan plan, string state)
+    /// <summary>GET /api/v1/agent/restart/{node}?job_id=: current, cancelled, superseded or unknown; null when the
+    /// server cannot be reached or does not know the route (an older server)</summary>
+    private async Task<string?> CheckWithServerAsync(RestartPlan plan, CancellationToken ct)
+    {
+        try
+        {
+            var config = ServiceConfig.Load();
+            var baseUrl = config.InventoryApiUrl?.TrimEnd('/');
+            if (string.IsNullOrEmpty(baseUrl) || string.IsNullOrEmpty(config.InventoryApiKey))
+                return null;
+            var nodeId = $"win-{Environment.MachineName.ToLowerInvariant()}";
+            var url = $"{baseUrl}/api/v1/agent/restart/{Uri.EscapeDataString(nodeId)}"
+                      + (plan.JobId is { } job ? $"?job_id={Uri.EscapeDataString(job)}" : "");
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.Add("X-API-Key", config.InventoryApiKey);
+            using var response = await _http.SendAsync(request, ct);
+            if (!response.IsSuccessStatusCode)
+                return null;
+            var answer = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>(cancellationToken: ct);
+            return answer.TryGetProperty("status", out var s) && s.ValueKind == System.Text.Json.JsonValueKind.String ? s.GetString() : null;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException
+                                       or NotSupportedException)
+        {
+            _logger.LogWarning("Restart plan not checked with the server: {Error}", ex.Message);
+            return null;
+        }
+    }
+
+    private async Task<bool> ReportAsync(RestartPlan plan, string state, string? reason = null)
     {
         try
         {
@@ -366,7 +472,7 @@ public sealed class RestartCoordinator : BackgroundService
             var nodeId = $"win-{Environment.MachineName.ToLowerInvariant()}";
             using var request = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/api/v1/agent/restart/{Uri.EscapeDataString(nodeId)}")
             {
-                Content = JsonContent.Create(plan.Report(state)),
+                Content = JsonContent.Create(plan.Report(state, reason)),
             };
             request.Headers.Add("X-API-Key", config.InventoryApiKey);
             using var response = await _http.SendAsync(request);

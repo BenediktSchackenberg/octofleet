@@ -88,6 +88,50 @@ class AgentPolicyTests(unittest.TestCase):
         self.assertFalse(dn.payload_needs_policy("patch_install", {"reboot_policy": "no_reboot"}))
         self.assertFalse(dn.payload_needs_policy("patch_install", {}))
 
+    def test_deadline_mode_grace_and_away(self):
+        self.assertEqual((dn.DEFAULTS["deadline_mode"], dn.DEFAULTS["grace_hours"], dn.DEFAULTS["away_hours"]),
+                         ("deadline", 24, 24))
+        self.assertEqual(dn.parse_settings({"settings": {"deadline_mode": "maintenance_window", "grace_hours": 0,
+                                                         "away_hours": 48}}),
+                         {"deadline_mode": "maintenance_window", "grace_hours": 0, "away_hours": 48})
+        for bad in ({"deadline_mode": "weekend"}, {"grace_hours": 169}, {"away_hours": 0}, {"grace_hours": True}):
+            with self.assertRaises(ValueError):
+                dn.parse_settings({"settings": bad})
+        values = dn.resolve(None, None, None)["values"]
+        policy = dn.agent_policy(values)
+        self.assertEqual((policy["deadline_mode"], policy["grace_hours"], policy["away_hours"]), ("deadline", 24, 24))
+        self.assertNotIn("maintenance_windows", policy)
+        window = {"days": [1, 2, 3, 4, 5], "start": "22:00", "end": "04:00", "timezone": "Europe/Berlin"}
+        policy = dn.agent_policy({**values, "deadline_mode": "maintenance_window"}, [window])
+        self.assertEqual(policy["maintenance_windows"], [window])
+        # no window for the node: an empty list - the agent restarts at the deadline
+        self.assertEqual(dn.agent_policy({**values, "deadline_mode": "maintenance_window"}, [])["maintenance_windows"], [])
+
+    def test_the_report_carries_why_the_deadline_is_then(self):
+        r = dn.parse_report({"state": "planned", "restart_at": "2026-12-09T01:30:00Z", "deadline": "2026-12-09T17:00:00Z",
+                             "deadline_reason": "active_hours"})
+        self.assertEqual(r["deadline_reason"], "active_hours")
+        self.assertIsNone(dn.parse_report({"state": "planned", "restart_at": "2026-12-09T01:30:00Z"})["deadline_reason"])
+        with self.assertRaises(ValueError):
+            dn.parse_report({"state": "planned", "restart_at": "2026-12-09T01:30:00Z", "deadline_reason": "whenever"})
+
+    def test_a_kept_plan_is_checked_with_the_server(self):
+        job = "11111111-2222-4333-8444-555555555555"
+        mine = {"id": job, "status": "success", "queued_at": "2026-12-12T08:00:00+00:00"}
+        reboot = {"id": job, "status": "success", "queued_at": "2026-12-12T08:00:00+00:00", "action": "reboot"}
+        self.assertEqual(node_reboot.plan_status(job, mine, reboot), "current")
+        cancel = {"id": "22222222-2222-4333-8444-555555555555", "status": "success",
+                  "queued_at": "2026-12-12T10:00:00+00:00", "action": "cancel"}
+        self.assertEqual(node_reboot.plan_status(job, mine, cancel), "cancelled")
+        self.assertEqual(node_reboot.plan_status(job, mine, {**cancel, "action": "reboot"}), "superseded")
+        self.assertEqual(node_reboot.plan_status(job, {**mine, "status": "cancelled"}, reboot), "cancelled")
+        self.assertEqual(node_reboot.plan_status(job, None, reboot), "unknown")
+        self.assertEqual(node_reboot.plan_status(None, None, None), "unknown")
+        # an installation's plan without a later reboot job stays
+        self.assertEqual(node_reboot.plan_status(job, mine, None), "current")
+        self.assertEqual(dn.parse_report({"state": "cancelled", "reason": "cancelled on the server\n"})["reason"],
+                         "cancelled on the server")
+
     def test_the_payload_names_who_created_the_job(self):
         # the agent's restart comment (event 1074): "Octofleet: restart planned by admin (job ...)"
         payload = dn.with_policy({"action": "reboot"}, {"deadline_hours": 72}, "admin")
@@ -205,7 +249,12 @@ class RebootStateWithReportTests(unittest.TestCase):
     def test_installation_restart_without_reboot_job(self):
         install_job = "99999999-2222-4333-8444-555555555555"
         s = node_reboot.reboot_state(None, None, NOW, report(job_id=install_job, state="planned", postpones_used=0))
-        self.assertEqual(s, {"state": "restarting", "job_id": install_job, "restart_at": "2026-12-09T01:30:00+00:00"})
+        self.assertEqual(s, {"state": "restarting", "job_id": install_job, "restart_at": "2026-12-09T01:30:00+00:00",
+                             "deadline": "2026-12-09T06:00:00+00:00", "deadline_reason": None})
+
+    def test_the_node_line_names_the_forced_time_and_why(self):
+        s = node_reboot.reboot_state(None, None, NOW, report(state="planned", postpones_used=0, deadline_reason="active_hours"))
+        self.assertEqual((s["deadline"], s["deadline_reason"]), ("2026-12-09T06:00:00+00:00", "active_hours"))
 
     def test_newer_reboot_job_wins_over_an_older_report(self):
         newer = {**self.job, "id": "22222222-2222-4333-8444-555555555555", "status": "pending",

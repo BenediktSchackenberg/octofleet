@@ -172,7 +172,10 @@ def test_installation_restart_without_reboot_job_shows_and_can_be_cancelled(node
     assert r.status_code == 200, r.text
     state = requests.get(f"{API_URL}/api/v1/nodes/{node_uuid}/reboot", headers=HEADERS, timeout=10).json()["reboot"]
     # `source` (-196): the install job is unknown to this server (no job row), so it counts as a reboot
-    assert state == {"state": "restarting", "job_id": install_job, "restart_at": state["restart_at"], "source": "reboot"}
+    assert state == {"state": "restarting", "job_id": install_job, "restart_at": state["restart_at"], "source": "reboot",
+                     # the forced time and why (none given: the plain deadline)
+                     "deadline": state["deadline"], "deadline_reason": None}
+    assert datetime.fromisoformat(state["deadline"]) == at + timedelta(hours=24)
     r = requests.post(f"{API_URL}/api/v1/nodes/reboot", headers=HEADERS, timeout=30,
                       json={"node_ids": [node_uuid], "action": "cancel"})
     assert r.status_code == 200 and len(r.json()["jobs"]) == 1, r.text
@@ -264,3 +267,79 @@ def test_user_cancel_setting_and_restart_left_to_the_user(fleet_restored, node):
     bad = {**report, "state": "planned"}
     r = requests.post(f"{API_URL}/api/v1/agent/restart/{host}", headers=AGENT, json=bad, timeout=10)
     assert r.status_code == 400, r.text
+
+
+def test_agent_checks_a_kept_restart_plan(node):
+    """GET /api/v1/agent/restart/{node}?job_id=: the agent asks before it resumes a plan it kept over a service restart
+    or an update - current, superseded by a newer reboot job, cancelled, unknown; 404 for an unknown node."""
+    host, node_uuid = node
+
+    def check(job_id, node_ref=host):
+        return requests.get(f"{API_URL}/api/v1/agent/restart/{node_ref}", headers=AGENT, params={"job_id": job_id}, timeout=10)
+
+    def reboot(minutes):
+        r = requests.post(f"{API_URL}/api/v1/nodes/reboot", headers=HEADERS, timeout=30,
+                          json={"node_ids": [node_uuid], "when": "in", "minutes": minutes})
+        assert r.status_code == 200 and r.json()["jobs"], r.text
+        job_id = r.json()["jobs"][0]["job_id"]
+        job, payload = pending_payload(host, job_id)
+        r = requests.post(f"{API_URL}/api/v1/jobs/instances/{job['instanceId']}/result", headers=AGENT, timeout=10,
+                          json={"success": True, "status": "success", "exitCode": 0, "stdout": "Reboot planned"})
+        assert r.status_code == 200, r.text
+        return job_id, payload
+
+    first, payload = reboot(120)
+    # who created the job, for the restart's event log comment (event 1074)
+    assert payload.get("requested_by"), payload
+    r = check(first)
+    assert r.status_code == 200, r.text
+    assert r.json() == {"job_id": first, "status": "current", "current_job_id": first}
+
+    second, _ = reboot(240)
+    assert check(first).json()["status"] == "superseded"
+    assert check(second).json()["status"] == "current"
+
+    r = requests.post(f"{API_URL}/api/v1/nodes/reboot", headers=HEADERS, timeout=30, json={"node_ids": [node_uuid], "action": "cancel"})
+    assert r.status_code == 200 and r.json()["jobs"], r.text
+    assert check(second).json()["status"] == "cancelled"
+    assert check(str(uuid.uuid4())).json()["status"] == "unknown"
+    assert check("not-a-job").json()["status"] == "unknown"
+    assert check(first, node_ref=f"no-such-node-{uuid.uuid4().hex[:8]}").status_code == 404
+    # the agent's report of the dropped plan says why
+    r = requests.post(f"{API_URL}/api/v1/agent/restart/{host}", headers=AGENT, timeout=10,
+                      json={"state": "cancelled", "job_id": second, "reason": "cancelled on the server"})
+    assert r.status_code == 200, r.text
+
+
+def test_deadline_mode_sends_the_nodes_maintenance_windows(node, group):
+    """deadline_mode maintenance_window: the node's windows (its own and its group's, not another node's) go with the
+    policy - resolved in one statement; none: an empty list (the agent restarts at the deadline)."""
+    host, node_uuid = node
+    assert put(f"/nodes/{node_uuid}", {"deadline_mode": "weekend"}).status_code == 400
+    assert put(f"/nodes/{node_uuid}", {"deadline_mode": "maintenance_window", "grace_hours": 0, "away_hours": 48}).status_code == 200
+    agent = get(f"/nodes/{node_uuid}")["agent"]
+    assert (agent["deadline_mode"], agent["grace_hours"], agent["away_hours"]) == ("maintenance_window", 0, 48)
+    created = []
+    try:
+        for name, target_type, target_id, start, end in (
+                ("node", "node", node_uuid, "22:00", "04:00"), ("group", "group", group["id"], "03:00", "05:00"),
+                ("other", "node", str(uuid.uuid4()), "01:00", "02:00")):
+            r = requests.post(f"{API_URL}/api/v1/maintenance-windows", headers=HEADERS, timeout=10,
+                              json={"name": f"dn-{name}-{uuid.uuid4().hex[:6]}", "startTime": start, "endTime": end,
+                                    "daysOfWeek": [1, 2, 3], "timezone": "Europe/Berlin", "targetType": target_type, "targetId": target_id})
+            assert r.status_code == 200, r.text
+            created.append(r.json()["id"])
+        agent = get(f"/nodes/{node_uuid}")["agent"]
+        mine = sorted((w["start"], w["end"]) for w in agent["maintenance_windows"])
+        assert ("22:00", "04:00") in mine and ("03:00", "05:00") in mine and ("01:00", "02:00") not in mine, mine
+        assert all(w["days"] == [1, 2, 3] and w["timezone"] == "Europe/Berlin" for w in agent["maintenance_windows"]
+                   if (w["start"], w["end"]) in (("22:00", "04:00"), ("03:00", "05:00")))
+        # the job carries them too
+        r = requests.post(f"{API_URL}/api/v1/nodes/reboot", headers=HEADERS, timeout=30,
+                          json={"node_ids": [node_uuid], "when": "in", "minutes": 60})
+        _, payload = pending_payload(host, r.json()["jobs"][0]["job_id"])
+        assert payload["notifications"]["deadline_mode"] == "maintenance_window"
+        assert ("22:00", "04:00") in [(w["start"], w["end"]) for w in payload["notifications"]["maintenance_windows"]]
+    finally:
+        for window_id in created:
+            requests.delete(f"{API_URL}/api/v1/maintenance-windows/{window_id}", headers=HEADERS, timeout=10)

@@ -39,6 +39,15 @@ public sealed record NotificationPolicy(
     /// named in the restart's event log comment (RestartComment)</summary>
     public string? RequestedBy { get; init; }
 
+    /// <summary>When the deadline restart happens: at the deadline, outside the PC's active hours, in a maintenance
+    /// window (DeadlinePlanner)</summary>
+    public DeadlineMode DeadlineMode { get; init; } = DeadlineMode.AtDeadline;
+    /// <summary>The grace period after a PC comes back that was away at the deadline for longer than <see cref="AwayHours"/></summary>
+    public int GraceHours { get; init; } = 24;
+    public int AwayHours { get; init; } = 24;
+    /// <summary>The node's maintenance windows (mode maintenance_window; empty: none - at the deadline)</summary>
+    public IReadOnlyList<MaintenanceWindow> MaintenanceWindows { get; init; } = Array.Empty<MaintenanceWindow>();
+
     /// <summary>The job's policy; null when the payload has none (an older server: the agent restarts as before).</summary>
     public static NotificationPolicy? FromPayload(JsonElement payload)
     {
@@ -77,6 +86,13 @@ public sealed record NotificationPolicy(
         {
             RequestedBy = payload.TryGetProperty("requested_by", out var by) && by.ValueKind == JsonValueKind.String
                 ? Clean(by.GetString()) : null,
+            // an older server sends none: at the deadline, as before
+            DeadlineMode = DeadlinePlanner.ParseMode(n.TryGetProperty("deadline_mode", out var dm) && dm.ValueKind == JsonValueKind.String
+                ? dm.GetString() : null),
+            GraceHours = Int(n, "grace_hours", 24, 0, 168),
+            AwayHours = Int(n, "away_hours", 24, 1, 336),
+            MaintenanceWindows = n.TryGetProperty("maintenance_windows", out var mw)
+                ? DeadlinePlanner.ParseWindows(mw) : Array.Empty<MaintenanceWindow>(),
         };
     }
 

@@ -11,5 +11,6 @@
     <Compile Include="../../src/OctofleetAgent.Service/RestartReason.cs" Link="RestartReason.cs" />
     <Compile Include="../../src/OctofleetAgent.Service/Notifications/RestartComment.cs" Link="RestartComment.cs" />
     <Compile Include="../../src/OctofleetAgent.Service/Notifications/NotificationPolicy.cs" Link="NotificationPolicy.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/Notifications/DeadlinePlanner.cs" Link="DeadlinePlanner.cs" />
   </ItemGroup>
 </Project>

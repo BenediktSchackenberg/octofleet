@@ -60,6 +60,7 @@ public static class ToastMessages
         LeftToUser = plan.LeftToUser,
         RestartAt = plan.RestartAt,
         Deadline = plan.Deadline,
+        DeadlineReason = plan.DeadlineReason,
         Steps = plan.AvailableSteps(now).ToArray(),
         Countdown = plan.InFinalCountdown(now),
         Reason = plan.Reason,
@@ -84,6 +85,8 @@ public sealed record ToastCommand
     public DateTimeOffset? Since { get; init; }
     public DateTimeOffset? RestartAt { get; init; }
     public DateTimeOffset? Deadline { get; init; }
+    /// <summary>restart: why the deadline is then (DeadlineChoice); the card names it</summary>
+    public string? DeadlineReason { get; init; }
     /// <summary>The postpone steps (minutes) the user may choose now</summary>
     public int[]? Steps { get; init; }
     /// <summary>The final countdown: no close button, no postpone</summary>

@@ -80,6 +80,8 @@ public class JobPoller : BackgroundService
         // Main polling loop
         while (!stoppingToken.IsCancellationRequested)
         {
+            // the agent runs: a long silence before this is an absence (asleep, hibernated) - see AgentHeartbeat
+            Notifications.AgentHeartbeat.Touch(DateTimeOffset.UtcNow);
             try
             {
                 var config = ServiceConfig.Load();
@@ -640,6 +642,7 @@ public class JobPoller : BackgroundService
             return new CommandResult { ExitCode = 1, Stderr = error ?? "Invalid reboot request" };
         var notifications = Notifications.NotificationPolicy.FromPayload(payload);
         var coordinator = Notifications.RestartCoordinator.Current;
+        // a cancel withdraws the plan; without one in memory it still deletes a stale plan file (RestartCoordinator.Cancel)
         var withdrawn = request.Cancel && coordinator?.Cancel() == true;
 
         var output = new List<string>();

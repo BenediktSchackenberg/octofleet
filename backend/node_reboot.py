@@ -296,11 +296,15 @@ def restart_from_report(restart: Optional[dict], last_job: Optional[dict], repor
     at = _dt(restart.get("restart_at"))
     if at is None or now >= at + RESTART_GRACE or (reported is not None and reported >= at):
         return None
+    deadline = _dt(restart.get("deadline"))
     out = {"state": "restarting",
            "job_id": str(restart.get("job_id") or (last_job or {}).get("id") or "") or None,
-           "restart_at": at.isoformat()}
+           "restart_at": at.isoformat(),
+           # the forced time and why (the agent's DeadlinePlanner): the node line names both
+           "deadline": deadline.isoformat() if deadline else None,
+           "deadline_reason": restart.get("deadline_reason")}
     if restart.get("state") == "postponed" or (restart.get("postpones_used") or 0) > 0:
-        planned, deadline, postponed_at = (_dt(restart.get(k)) for k in ("planned_at", "deadline", "postponed_at"))
+        planned, postponed_at = (_dt(restart.get(k)) for k in ("planned_at", "postponed_at"))
         out["postpone"] = {
             "by": restart.get("postponed_by"),
             "at": postponed_at.isoformat() if postponed_at else None,
@@ -346,6 +350,37 @@ STATE_SQL = """
       LEFT JOIN system_current sc ON sc.node_id = n.id
      WHERE n.id = ANY($1::uuid[])
 """
+
+
+# For the agent's check of a restart plan it kept over a service restart or an update (GET /api/v1/agent/restart/{node}):
+# the plan's job and the node's newest reboot job - one statement, by index.
+PLAN_CHECK_SQL = """
+    SELECT (SELECT json_build_object('id', j.id, 'status', ji.status, 'queued_at', ji.queued_at)
+              FROM job_instances ji JOIN jobs j ON j.id = ji.job_id
+             WHERE ji.node_id IN (n.id::text, n.node_id) AND j.id = $2::uuid
+             ORDER BY ji.queued_at DESC LIMIT 1) AS plan_job,
+           (SELECT json_build_object('id', j.id, 'status', ji.status, 'queued_at', ji.queued_at,
+                                     'action', COALESCE(j.command_data->>'action', 'reboot'))
+              FROM job_instances ji JOIN jobs j ON j.id = ji.job_id
+             WHERE ji.node_id IN (n.id::text, n.node_id) AND j.command_type = 'reboot'
+             ORDER BY ji.queued_at DESC LIMIT 1) AS last_reboot
+      FROM nodes n WHERE n.id = $1::uuid
+"""
+
+
+def plan_status(job_id: Optional[str], plan_job: Optional[dict], last_reboot: Optional[dict]) -> str:
+    """Whether a restart the agent kept (its job `job_id`: a reboot job or an installation) is still the node's:
+    `current`; `cancelled` (the job was cancelled, or a cancel job came after it); `superseded` (a newer reboot job);
+    `unknown` (no job, or not one of this node's). The agent drops every plan that is not `current`."""
+    if not job_id or not plan_job:
+        return "unknown"
+    if plan_job.get("status") == "cancelled":
+        return "cancelled"
+    if last_reboot and str(last_reboot.get("id")) != str(job_id):
+        newer, mine = _dt(last_reboot.get("queued_at")), _dt(plan_job.get("queued_at"))
+        if newer and mine and newer > mine:
+            return "cancelled" if last_reboot.get("action") == "cancel" else "superseded"
+    return "current"
 
 
 def _json(value):

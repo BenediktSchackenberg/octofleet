@@ -18,6 +18,16 @@ What the fields borrow (named in docs/PATCH-MANAGEMENT.md too):
   first planned restart; the final countdown is the grace period), "restart notifications" on/off.
 - `user_cancel`: the user drops the planned time ("Restart later myself"); the deadline stays, so the
   restart still happens then at the latest (Intune: the user restarts within the grace period).
+- `deadline_mode` - when the deadline restart happens: `deadline` exactly `deadline_hours` after the first plan;
+  `active_hours` at the first time after it outside the PC's active hours (Windows Update's own active hours,
+  read by the agent; Intune / Windows Update for Business: active hours); `maintenance_window` in the first of the
+  node's maintenance windows after it (ConfigMgr: maintenance windows; the windows of Settings -> Maintenance
+  windows that apply to the node - all nodes, the node, or one of its groups with their parents - resolved here and
+  sent with the policy; none: at the deadline, as `deadline`).
+- `grace_hours` and `away_hours` (Intune: grace period): a PC that was offline at the deadline for longer than
+  `away_hours` (vacation) gets `grace_hours` after it comes back - the restart again by the mode within it; a PC
+  that was online within `away_hours` before the deadline gets none: it restarts as soon as it is back (final
+  countdown as usual). The agent decides this (Notifications/DeadlinePlanner.cs).
 
 Hidden notifications never hide the deadline: the agent restarts on time, with or without a toast. A
 screen sharing session with `screen_share_consent` always asks the user (the consent popup cannot be
@@ -39,6 +49,8 @@ import re
 import uuid
 from datetime import datetime, timezone
 from typing import Iterable, Optional
+
+import asyncpg
 
 from app.db.group_tree import DEPTH as GROUP_DEPTH
 
@@ -67,9 +79,19 @@ DEFAULTS = {
     # Intune: deadline days + grace period); three days here
     "deadline_hours": 72,
     "final_countdown_minutes": 15,
+    # when the deadline restart happens: at the deadline, outside the PC's active hours, in a maintenance window
+    "deadline_mode": "deadline",
+    # Intune: grace period after a PC comes back that was away at the deadline for longer than away_hours
+    "grace_hours": 24,
+    "away_hours": 24,
 }
+DEADLINE_MODES = ("deadline", "active_hours", "maintenance_window")
+# why the agent chose the restart's deadline (its report, the node line): the mode's choice, no window for the node,
+# the grace period after an absence, back after a short absence
+DEADLINE_REASONS = ("deadline", "active_hours", "maintenance_window", "no_window", "grace", "back_online")
 FIELDS = tuple(DEFAULTS)
-LIMITS = {"max_postpones": (0, 20), "deadline_hours": (1, 336), "final_countdown_minutes": (5, 60)}
+LIMITS = {"max_postpones": (0, 20), "deadline_hours": (1, 336), "final_countdown_minutes": (5, 60),
+          "grace_hours": (0, 168), "away_hours": (1, 336)}
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS notification_settings (
@@ -98,6 +120,8 @@ CREATE TABLE IF NOT EXISTS node_restart_state (
 );
 -- the user left the restart to themselves (state postponed, restart_at = deadline); added after the table
 ALTER TABLE node_restart_state ADD COLUMN IF NOT EXISTS left_to_user boolean NOT NULL DEFAULT false;
+-- why the deadline is when it is (DEADLINE_REASONS); added after the table
+ALTER TABLE node_restart_state ADD COLUMN IF NOT EXISTS deadline_reason text;
 """
 
 # Per node: its own row, the rows of its groups (with their parent groups, nearest first) and the fleet row.
@@ -123,6 +147,53 @@ SELECT ids.id AS node_id, ns.settings AS node_settings, gs.groups,
   LEFT JOIN notification_settings ns ON ns.target_type = 'node' AND ns.target_id = ids.id
   LEFT JOIN gs ON gs.node_id = ids.id
 """
+
+
+# The active maintenance windows that apply to each node (Settings -> Maintenance windows: all nodes, the node, or one
+# of its groups with their parent groups) - one statement for any number of nodes, as the remediation check reads
+# them (days_of_week 1 = Monday ... 7 = Sunday, a window past midnight belongs to the day it starts).
+WINDOWS_SQL = f"""
+WITH RECURSIVE ids AS (SELECT DISTINCT id FROM unnest($1::uuid[]) AS n(id)),
+m(node_id, group_id, depth) AS (
+    SELECT dg.node_id, dg.group_id, 0 FROM device_groups dg JOIN ids ON ids.id = dg.node_id
+    UNION ALL
+    SELECT m.node_id, g.parent_id, m.depth + 1 FROM m JOIN groups g ON g.id = m.group_id
+     WHERE g.parent_id IS NOT NULL AND m.depth < {GROUP_DEPTH})
+SELECT ids.id AS node_id,
+       (SELECT json_agg(json_build_object('days', w.days_of_week, 'start', to_char(w.start_time, 'HH24:MI'),
+                                          'end', to_char(w.end_time, 'HH24:MI'), 'timezone', COALESCE(w.timezone, 'UTC'))
+                        ORDER BY w.name)
+          FROM maintenance_windows w
+         WHERE w.is_active
+           AND (w.target_type = 'all' OR w.target_type IS NULL
+                OR (w.target_type = 'node' AND w.target_id = ids.id)
+                OR (w.target_type = 'group' AND w.target_id IN (SELECT m.group_id FROM m WHERE m.node_id = ids.id)))
+       ) AS windows
+  FROM ids
+"""
+
+
+async def windows_many(conn, node_ids: Iterable) -> dict:
+    """node UUID (str) -> its maintenance windows [{days, start, end, timezone}] - one statement for all of them. A
+    database without the windows table (or an old shape of it): no windows, so the deadline stays (mode `deadline`)."""
+    ids = list(dict.fromkeys(str(n) for n in node_ids))
+    if not ids:
+        return {}
+    try:
+        rows = await conn.fetch(WINDOWS_SQL, ids)
+    except (asyncpg.UndefinedTableError, asyncpg.UndefinedColumnError):
+        return {i: [] for i in ids}
+    return {str(r["node_id"]): _list(r["windows"]) for r in rows}
+
+
+async def agent_policy_for(conn, node_id) -> dict:
+    """The node's policy for the agent: the resolved values and, in mode `maintenance_window`, its windows (two
+    statements by index, only while a job that may restart is handed out)."""
+    values = (await effective(conn, node_id))["values"]
+    windows = None
+    if values.get("deadline_mode") == "maintenance_window":
+        windows = (await windows_many(conn, [node_id])).get(str(node_id), [])
+    return agent_policy(values, windows)
 
 
 async def ensure_schema(pool) -> None:
@@ -163,9 +234,11 @@ def resolve(node_settings, groups, fleet_settings) -> dict:
     return {"values": values, "origins": origins}
 
 
-def agent_policy(values: dict) -> dict:
+def agent_policy(values: dict, windows: Optional[list] = None) -> dict:
     """The resolved policy as the agent gets it with the job. `show` already includes the switch for all
-    notifications; the screen sharing consent stays on even with notifications off (it cannot be hidden)."""
+    notifications; the screen sharing consent stays on even with notifications off (it cannot be hidden).
+    `maintenance_windows`: the node's windows in mode `maintenance_window` (an empty list: none - the agent
+    restarts at the deadline)."""
     enabled = bool(values["enabled"])
     steps = sorted({int(s) for s in values["postpone_steps"] if s in POSTPONE_STEPS})
     return {
@@ -180,6 +253,10 @@ def agent_policy(values: dict) -> dict:
         "user_cancel": bool(values["user_cancel"]),
         "deadline_hours": int(values["deadline_hours"]),
         "final_countdown_minutes": int(values["final_countdown_minutes"]),
+        "deadline_mode": values["deadline_mode"] if values.get("deadline_mode") in DEADLINE_MODES else "deadline",
+        "grace_hours": int(values["grace_hours"]),
+        "away_hours": int(values["away_hours"]),
+        **({"maintenance_windows": windows} if values.get("deadline_mode") == "maintenance_window" else {}),
     }
 
 
@@ -269,6 +346,10 @@ def parse_settings(data) -> dict:
             if not isinstance(value, bool):
                 raise ValueError(f"{field}: true, false or null")
             out[field] = value
+        elif field == "deadline_mode":
+            if value not in DEADLINE_MODES:
+                raise ValueError("deadline_mode: " + ", ".join(DEADLINE_MODES))
+            out[field] = value
         elif field == "postpone_steps":
             if not isinstance(value, list) or any(isinstance(s, bool) or s not in POSTPONE_STEPS for s in value):
                 raise ValueError("postpone_steps: a list of " + ", ".join(str(s) for s in POSTPONE_STEPS))
@@ -333,6 +414,9 @@ def parse_report(data) -> dict:
         raise ValueError("left_to_user: true or false")
     if left and state != "postponed":
         raise ValueError("left_to_user: only with state postponed")
+    reason = data.get("deadline_reason")
+    if reason is not None and reason not in DEADLINE_REASONS:
+        raise ValueError("deadline_reason: " + ", ".join(DEADLINE_REASONS))
     restart_at = _time(data.get("restart_at"), "restart_at", required=state in ("planned", "postponed"))
     deadline = _time(data.get("deadline"), "deadline")
     # nothing a user does moves the restart past the deadline: a later time is shown as the deadline
@@ -349,6 +433,10 @@ def parse_report(data) -> dict:
         "postponed_by": re.sub(r"[\x00-\x1f\x7f]+", "", by).strip()[:100] or None if by else None,
         "postponed_at": _time(data.get("postponed_at"), "postponed_at"),
         "left_to_user": left,
+        "deadline_reason": reason,
+        # why the agent dropped a plan (state cancelled): e.g. "cancelled on the server", "stale plan file"
+        "reason": re.sub(r"[\x00-\x1f\x7f]+", " ", data["reason"]).strip()[:200] or None
+        if isinstance(data.get("reason"), str) else None,
     }
 
 
@@ -356,13 +444,13 @@ async def store_report(conn, node_uuid, report: dict) -> None:
     """One row per node: the newest report replaces the one before"""
     await conn.execute("""
         INSERT INTO node_restart_state (node_id, job_id, state, planned_at, restart_at, deadline, postpones_used,
-                                        postpones_max, postponed_by, postponed_at, left_to_user, updated_at)
-        VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11, now())
+                                        postpones_max, postponed_by, postponed_at, left_to_user, deadline_reason, updated_at)
+        VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, now())
         ON CONFLICT (node_id) DO UPDATE SET job_id = EXCLUDED.job_id, state = EXCLUDED.state,
             planned_at = EXCLUDED.planned_at, restart_at = EXCLUDED.restart_at, deadline = EXCLUDED.deadline,
             postpones_used = EXCLUDED.postpones_used, postpones_max = EXCLUDED.postpones_max,
             postponed_by = EXCLUDED.postponed_by, postponed_at = EXCLUDED.postponed_at,
-            left_to_user = EXCLUDED.left_to_user, updated_at = now()
+            left_to_user = EXCLUDED.left_to_user, deadline_reason = EXCLUDED.deadline_reason, updated_at = now()
     """, str(node_uuid), report["job_id"], report["state"], report["planned_at"], report["restart_at"],
         report["deadline"], report["postpones_used"], report["postpones_max"], report["postponed_by"],
-        report["postponed_at"], report.get("left_to_user", False))
+        report["postponed_at"], report.get("left_to_user", False), report.get("deadline_reason"))

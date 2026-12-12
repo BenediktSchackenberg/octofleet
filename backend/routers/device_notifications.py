@@ -9,6 +9,7 @@ from typing import Optional
 from fastapi import APIRouter, Body, Depends, HTTPException
 
 import device_notifications as dn
+import node_reboot
 from auth import CurrentUser, require_permission, require_user_permission
 from dependencies import get_pool, log_audit
 from node_ref import find_node
@@ -22,7 +23,7 @@ BASE = "/api/v1/settings/device-notifications"
 
 def _describe() -> dict:
     """What the page needs besides the values: the built-in defaults, the postpone steps and the limits"""
-    return {"defaults": dn.DEFAULTS, "postpone_steps": list(dn.POSTPONE_STEPS),
+    return {"defaults": dn.DEFAULTS, "postpone_steps": list(dn.POSTPONE_STEPS), "deadline_modes": list(dn.DEADLINE_MODES),
             "limits": {k: {"min": lo, "max": hi} for k, (lo, hi) in dn.LIMITS.items()},
             "kinds": list(dn.KINDS), "text_max": dn.TEXT_MAX}
 
@@ -105,14 +106,16 @@ async def put_group(group_id: str, data: dict = Body(...),
 async def get_node(node_id: str):
     """The node's own fields and the effective ones with their origin (`effective.values`,
     `effective.origins[field].source` node / group / fleet / default and the deciding `group`), plus the
-    policy as the agent gets it with a job (`agent`)"""
+    policy as the agent gets it with a job (`agent`; in mode maintenance_window with the node's
+    `maintenance_windows` - an empty list: none, the restart happens at the deadline)"""
     async with get_pool().acquire() as conn:
         node = await find_node(conn, node_id)
         if node is None:
             raise HTTPException(status_code=404, detail="Node not found")
         settings = await dn.get_settings(conn, "node", str(node["id"]))
         effective = await dn.effective(conn, node["id"])
-    return {"settings": settings, "effective": effective, "agent": dn.agent_policy(effective["values"]), **_describe()}
+        agent = await dn.agent_policy_for(conn, node["id"])
+    return {"settings": settings, "effective": effective, "agent": agent, **_describe()}
 
 
 @router.put(BASE + "/nodes/{node_id}")
@@ -127,7 +130,27 @@ async def put_node(node_id: str, data: dict = Body(...),
     settings = await _save("node", node_uuid, data, user, node_uuid)
     async with get_pool().acquire() as conn:
         effective = await dn.effective(conn, node_uuid)
-    return {"settings": settings, "effective": effective, "agent": dn.agent_policy(effective["values"]), **_describe()}
+        agent = await dn.agent_policy_for(conn, node_uuid)
+    return {"settings": settings, "effective": effective, "agent": agent, **_describe()}
+
+
+@router.get("/api/v1/agent/restart/{node_id}", dependencies=[Depends(require_permission("jobs:poll"))])
+async def agent_restart_check(node_id: str, job_id: Optional[str] = None):
+    """Agent endpoint (`jobs:poll`): is the restart plan the agent kept over a service restart or an update still
+    the node's? `{"job_id", "status": current | cancelled | superseded | unknown, "current_job_id"}` (the node's newest
+    reboot job). The agent drops a plan that is not `current` and reports it `cancelled`. One statement. 404: unknown node."""
+    async with get_pool().acquire() as conn:
+        node = await find_node(conn, node_id)
+        if node is None and node_id.startswith("win-"):
+            node = await find_node(conn, node_id[4:].upper())
+        if node is None:
+            raise HTTPException(status_code=404, detail="Node not found")
+        job = job_id if job_id and dn.is_uuid(job_id) else None
+        row = await conn.fetchrow(node_reboot.PLAN_CHECK_SQL, str(node["id"]), job)
+    plan_job = dn.as_object(row["plan_job"]) if row and row["plan_job"] else None
+    last = dn.as_object(row["last_reboot"]) if row and row["last_reboot"] else None
+    status = node_reboot.plan_status(job, plan_job, last)
+    return {"job_id": job_id, "status": status, "current_job_id": str(last["id"]) if last else None}
 
 
 @router.post("/api/v1/agent/restart/{node_id}", dependencies=[Depends(require_permission("jobs:poll"))])
@@ -158,5 +181,6 @@ async def agent_restart_report(node_id: str, data: dict = Body(...)):
                  report["postponed_by"], report["restart_at"], report["postpones_used"], report["postpones_max"],
                  report["deadline"])
     else:
-        log.info("Restart of %s: %s (at %s)", node["hostname"], report["state"], report["restart_at"])
+        log.info("Restart of %s: %s (at %s)%s", node["hostname"], report["state"], report["restart_at"],
+                 f" - {report['reason']}" if report.get("reason") else "")
     return {"status": "ok"}

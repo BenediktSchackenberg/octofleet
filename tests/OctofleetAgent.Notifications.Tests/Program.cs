@@ -78,7 +78,7 @@ Assert(!hidden.ShowToast && hidden.RestartAt == now.AddHours(1), "hidden toast: 
 
 Assert(plan.RestartedBy(now.AddMinutes(1)) && !plan.RestartedBy(now.AddMinutes(-1)), "a boot after the plan means restarted");
 var back = RestartPlan.FromJson(p1.ToJson())!;
-Assert(back == p1 with { Steps = back.Steps } && back.Steps.SequenceEqual(p1.Steps), "the plan survives an agent restart (JSON)");
+Assert(back == p1 with { Steps = back.Steps, MaintenanceWindows = back.MaintenanceWindows } && back.Steps.SequenceEqual(p1.Steps) && back.MaintenanceWindows.Count == 0, "the plan survives an agent restart (JSON)");
 Assert(RestartPlan.FromJson("{not json") == null, "a broken plan file is ignored");
 
 var report = JsonSerializer.Serialize(p1.Report("postponed"));
@@ -184,8 +184,118 @@ Assert(plan.Comment(now) == "Octofleet: restart after update installation (job 1
 Assert(jobPlan.Comment(now, "CONTOSO\\anna") == "Octofleet: Restart now chosen by CONTOSO\\anna - restart planned by admin (job j1)", "Restart now");
 Assert((jobPlan with { Text = "Save your work" }).Comment(now).EndsWith(" - Save your work"), "the admin's text after the reason");
 
+// --- a kept plan after an agent restart or update; the full countdown; one restart ---
+var kept = plan with { RestartAt = now.AddMinutes(-65) };
+Assert(kept.ResumeDecision("current", now) == (true, null), "server: still the node's restart - kept");
+Assert(kept.ResumeDecision("cancelled", now) is (false, "cancelled on the server"), "server: cancelled meanwhile - dropped");
+Assert(kept.ResumeDecision("superseded", now).Keep == false && kept.ResumeDecision("unknown", now).Keep == false, "superseded, unknown - dropped");
+Assert(kept.ResumeDecision(null, now).Keep, "server not reachable, before the deadline: kept (the countdown rule applies)");
+Assert(kept.ResumeDecision(null, kept.Deadline.AddMinutes(1)) is (false, var staleWhy) && staleWhy!.Contains("stale"),
+    "server not reachable, past the deadline: a stale file - dropped");
+var overdueKept = kept.WithFullCountdown(now, null)!;
+Assert(overdueKept.RestartAt == now.AddMinutes(15), "overdue: never at once - the full 15 min countdown from now");
+Assert(kept.WithFullCountdown(now, now.AddMinutes(-5))!.RestartAt == now.AddMinutes(10), "a countdown that ran 5 min: 10 more");
+Assert(kept.WithFullCountdown(now, now.AddMinutes(-15)) == null, "the countdown ran its full length: restart now");
+var lateDeadline = kept with { Deadline = now.AddMinutes(-1) };
+Assert(lateDeadline.WithFullCountdown(now, null)!.Deadline == now.AddMinutes(15), "the deadline moves with it, never before the countdown ends");
+var restartOnce = new RestartOnce();
+Assert(restartOnce.MayStart(), "the first restart call is made");
+restartOnce.Began();
+Assert(!restartOnce.MayStart() && !restartOnce.MayStart(), "later triggers (the card closing, the timer) make no second call");
+restartOnce.Withdrawn();
+Assert(restartOnce.MayStart(), "after an abort a new restart may start");
+Assert(JsonSerializer.Serialize(kept.Report("cancelled", "cancelled on the server")).Contains("\"reason\":\"cancelled on the server\""),
+    "the cancelled report says why");
+
 // --- tray and sharing texts ---
 var local = new DateTimeOffset(2026, 12, 13, 11, 18, 0, TimeZoneInfo.Local.GetUtcOffset(new DateTime(2026, 12, 13, 11, 18, 0)));
+
+// --- the deadline: mode, active hours, maintenance windows, grace after an absence (DeadlinePlanner) ---
+var utc = TimeZoneInfo.Utc;
+var berlin = TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin");
+var hours = new ActiveHours(8, 17);
+var mon10 = new DateTimeOffset(2026, 12, 14, 10, 0, 0, TimeSpan.Zero);   // a Monday
+Assert(DeadlinePlanner.Effective(mon10, DeadlineMode.AtDeadline, hours, null, utc) == new DeadlineChoice(mon10, "deadline"), "(a) at the deadline");
+Assert(DeadlinePlanner.Effective(mon10, DeadlineMode.OutsideActiveHours, hours, null, utc) == new DeadlineChoice(mon10.AddHours(7), "active_hours"),
+    "(b) inside the active hours 8-17: at 17:00");
+Assert(DeadlinePlanner.Effective(mon10.AddHours(9), DeadlineMode.OutsideActiveHours, hours, null, utc).At == mon10.AddHours(9), "(b) outside them: unchanged");
+var night = new ActiveHours(22, 6);
+Assert(DeadlinePlanner.OutsideActiveHours(mon10.AddHours(13), night, utc) == mon10.AddHours(20), "active hours past midnight (22-6): 23:00 -> 06:00");
+Assert(DeadlinePlanner.OutsideActiveHours(mon10.AddHours(-7), night, utc) == mon10.AddHours(-4), "past midnight, after midnight: 03:00 -> 06:00");
+Assert(!new ActiveHours(5, 5).Contains(mon10.DateTime), "start = end: no active hours");
+var weeknights = new MaintenanceWindow(new[] { 1, 2, 3, 4, 5 }, TimeSpan.FromHours(22), TimeSpan.FromHours(4), "Europe/Berlin");
+var w = DeadlinePlanner.Effective(mon10, DeadlineMode.MaintenanceWindow, null, new[] { weeknights }, utc);
+Assert(w == new DeadlineChoice(new DateTimeOffset(2026, 12, 14, 21, 0, 0, TimeSpan.Zero), "maintenance_window"),
+    $"(c) the first window after it: Monday 22:00 Berlin = 21:00 UTC ({w.At:u})");
+Assert(DeadlinePlanner.NextWindow(new DateTimeOffset(2026, 12, 15, 1, 0, 0, TimeSpan.Zero), new[] { weeknights })
+       == new DateTimeOffset(2026, 12, 15, 1, 0, 0, TimeSpan.Zero), "inside a window past midnight (Mon 22:00 - Tue 04:00): now");
+var fri = new DateTimeOffset(2026, 12, 18, 23, 30, 0, TimeSpan.Zero);   // Saturday 00:30 Berlin, inside Friday's window
+Assert(DeadlinePlanner.NextWindow(fri.AddHours(4), new[] { weeknights }) == new DateTimeOffset(2026, 12, 21, 21, 0, 0, TimeSpan.Zero),
+    "after Friday's window: Monday's (weekend left out)");
+Assert(DeadlinePlanner.Effective(mon10, DeadlineMode.MaintenanceWindow, null, Array.Empty<MaintenanceWindow>(), utc) == new DeadlineChoice(mon10, "no_window"),
+    "(c) no window for the node: at the deadline, said as no_window");
+var summer = new MaintenanceWindow(new[] { 7 }, TimeSpan.FromHours(2), TimeSpan.FromHours(3), "Europe/Berlin");
+Assert(DeadlinePlanner.NextWindow(new DateTimeOffset(2027, 3, 27, 12, 0, 0, TimeSpan.Zero), new[] { summer })
+       == new DateTimeOffset(2027, 3, 28, 1, 0, 0, TimeSpan.Zero), "a window start the clock change skips (02:00 on 28.03.): 03:00 CEST");
+var parsedWindows = DeadlinePlanner.ParseWindows(JsonDocument.Parse("""[{"days":[1,2,9],"start":"22:00","end":"04:00","timezone":"Europe/Berlin"},{"days":[],"start":"1","end":"2"}]""").RootElement);
+Assert(parsedWindows.Count == 1 && parsedWindows[0].Days.SequenceEqual(new[] { 1, 2 }) && parsedWindows[0].Start == TimeSpan.FromHours(22), "windows parsed, invalid ones left out");
+var windowPolicy = Policy("""{"notifications":{"deadline_mode":"maintenance_window","grace_hours":0,"away_hours":48,"maintenance_windows":[{"days":[1],"start":"22:00","end":"23:00","timezone":"UTC"}]}}""")!;
+Assert(windowPolicy is { DeadlineMode: DeadlineMode.MaintenanceWindow, GraceHours: 0, AwayHours: 48 } && windowPolicy.MaintenanceWindows.Count == 1, "policy: mode, grace, away, windows");
+Assert(Policy("""{"notifications":{}}""")! is { DeadlineMode: DeadlineMode.AtDeadline, GraceHours: 24, AwayHours: 24 }, "an older server: at the deadline, 24 h / 24 h");
+// the plan: the effective deadline bounds the postpone steps
+var activePolicy = Policy("""{"notifications":{"deadline_mode":"active_hours","deadline_hours":24}}""")!;
+var activePlan = RestartPlan.Create("j", mon10.AddHours(-24), activePolicy, mon10.AddHours(-25), "job", hours, utc);
+Assert(activePlan.Deadline == mon10.AddHours(7) && activePlan.DeadlineReason == "active_hours", "plan: deadline 10:00 inside active hours -> 17:00");
+Assert(ToastMessages.Restart(activePlan, mon10.AddHours(-25)).DeadlineReason == "active_hours", "the card gets why");
+var nearActive = activePlan with { RestartAt = mon10.AddHours(5) };
+Assert(nearActive.AvailableSteps(mon10.AddHours(4)).SequenceEqual(new[] { 15, 30, 60, 240 }) == false
+       && nearActive.AvailableSteps(mon10.AddHours(4)).All(m => nearActive.RestartAt.AddMinutes(m) <= activePlan.Deadline),
+    "postpone steps bounded by the effective deadline");
+// away at the deadline: grace or as soon as back
+var away = TimeSpan.FromHours(24);
+var grace = TimeSpan.FromHours(24);
+var deadlineFri = new DateTimeOffset(2026, 12, 18, 18, 0, 0, TimeSpan.Zero);
+var backMon = new DateTimeOffset(2026, 12, 21, 9, 0, 0, TimeSpan.Zero);
+var g = DeadlinePlanner.AfterReturn(deadlineFri, deadlineFri.AddHours(-48), backMon, away, grace, DeadlineMode.OutsideActiveHours, hours, null, utc);
+Assert(g == new DeadlineChoice(backMon.AddHours(8), "grace"), $"away 48 h at the deadline: grace, the restart after the active hours within it ({g.At:u})");
+g = DeadlinePlanner.AfterReturn(deadlineFri, deadlineFri.AddHours(-48), backMon, away, grace, DeadlineMode.AtDeadline, hours, null, utc);
+Assert(g == new DeadlineChoice(backMon.AddHours(24), "grace"), "mode (a): at the end of the grace period");
+g = DeadlinePlanner.AfterReturn(deadlineFri, deadlineFri.AddHours(-48), backMon, away, TimeSpan.FromHours(2), DeadlineMode.MaintenanceWindow, null, new[] { weeknights }, utc);
+Assert(g == new DeadlineChoice(backMon.AddHours(2), "grace"), "the next window lies after the grace period: at its end");
+g = DeadlinePlanner.AfterReturn(deadlineFri, deadlineFri.AddHours(-3), backMon, away, grace, DeadlineMode.OutsideActiveHours, hours, null, utc);
+Assert(g == new DeadlineChoice(backMon, "back_online"), "online 3 h before the deadline: no grace - as soon as it is back, in active hours too");
+g = DeadlinePlanner.AfterReturn(deadlineFri, deadlineFri.AddHours(-48), backMon, away, TimeSpan.Zero, DeadlineMode.AtDeadline, null, null, utc);
+Assert(g.Reason == "back_online" && g.At == backMon, "grace 0: none");
+// the plan after an absence; the heartbeat knows when the agent last ran
+AgentHeartbeat.Reset();
+AgentHeartbeat.Touch(deadlineFri.AddHours(-48));
+AgentHeartbeat.Touch(backMon);
+Assert(AgentHeartbeat.OfflineSince(deadlineFri) == deadlineFri.AddHours(-48) && AgentHeartbeat.OfflineSince(backMon.AddHours(1)) == null,
+    "heartbeat: the absence that covers the deadline");
+AgentHeartbeat.Reset();
+AgentHeartbeat.Touch(backMon);
+AgentHeartbeat.Touch(backMon.AddMinutes(15));
+Assert(AgentHeartbeat.OfflineSince(backMon.AddMinutes(5)) == null, "a back-off of 15 min is no absence");
+var friPlan = RestartPlan.Create("j", deadlineFri.AddHours(-24), Policy("""{"notifications":{"deadline_hours":24}}""")!, deadlineFri.AddHours(-25), "job", null, utc)
+    with { RestartAt = deadlineFri };
+var after = friPlan.AfterAbsence(backMon, deadlineFri.AddHours(-48), null, utc)!;
+Assert(after.RestartAt == backMon.AddHours(24) && after.Deadline == after.RestartAt && after.DeadlineReason == "grace" && after.Returned,
+    "plan after a vacation: the grace period, the deadline moves with it");
+var shortAway = friPlan.AfterAbsence(backMon, deadlineFri.AddHours(-2), null, utc)!;
+Assert(shortAway.RestartAt == backMon.AddMinutes(15) && shortAway.DeadlineReason == "back_online", "short absence: as soon as back, after the final countdown");
+Assert(after.AfterAbsence(backMon.AddDays(2), null, null, utc) == null && friPlan.AfterAbsence(deadlineFri.AddMinutes(1), null, null, utc) == null,
+    "once only; not late: unchanged");
+Assert(JsonSerializer.Serialize(after.Report("planned")).Contains("\"deadline_reason\":\"grace\""), "report: deadline_reason");
+Assert(RestartPlan.FromJson(after.ToJson()) is { DeadlineReason: "grace", Returned: true } roundTrip && roundTrip.MaintenanceWindows.Count == 0,
+    "the plan file keeps the deadline's reason");
+var windowPlan = RestartPlan.Create("j", mon10, windowPolicy, mon10.AddHours(-1), "job", null, utc);
+Assert(RestartPlan.FromJson(windowPlan.ToJson())!.MaintenanceWindows.Single().Start == TimeSpan.FromHours(22), "the plan file keeps the windows");
+// the card names the forced time and why
+Assert(de.AtTheLatest(local, "active_hours") == "Ihr PC startet spätestens am 13. Dezember um 11:18 (nach Ihrer Arbeitszeit) neu.",
+    $"card: after the active hours, German ({de.AtTheLatest(local, "active_hours")})");
+Assert(en.AtTheLatest(local, "maintenance_window").EndsWith(" (in the maintenance window) at the latest.") && es.DeadlineWhy("grace") == "(plazo tras su regreso)"
+       && en.DeadlineWhy("no_window") == null && en.DeadlineWhy("deadline") == null, "card: window, grace; nothing at the plain deadline");
+
 var deText = de.TrayText(local.AddHours(-23).AddMinutes(34), local, false, local.AddHours(-23).AddMinutes(30));
 Assert(deText == "Octofleet: Neustart um 12:52 - spätestens 13. Dezember, 11:18", $"tray text, same day: time only ({deText})");
 var enText = en.TrayText(local, local, true, local.AddDays(-1));

@@ -64,15 +64,27 @@ public sealed class ToastText
 
     /// <summary>"Your PC restarts on December 13 at 11:18 at the latest." - always on the card: nothing the user does
     /// moves the restart past it</summary>
-    public string AtTheLatest(DateTimeOffset deadline)
+    public string AtTheLatest(DateTimeOffset deadline, string? reason = null)
     {
         var d = deadline.ToLocalTime();
         var day = d.ToString("M", _culture);
         var time = d.ToString("t", _culture);
-        return T($"Your PC restarts on {day} at {time} at the latest.",
-            $"Ihr PC startet spätestens am {day} um {time} neu.",
-            $"Su PC se reiniciará como muy tarde el {day} a las {time}.");
+        var why = DeadlineWhy(reason);
+        why = why == null ? "" : " " + why;
+        return T($"Your PC restarts on {day} at {time}{why} at the latest.",
+            $"Ihr PC startet spätestens am {day} um {time}{why} neu.",
+            $"Su PC se reiniciará como muy tarde el {day} a las {time}{why}.");
     }
+
+    /// <summary>Why the deadline is then, for the card: "(after your active hours)", "(in the maintenance window)",
+    /// "(grace period after your return)"; null at the plain deadline (also without a window for the node)</summary>
+    public string? DeadlineWhy(string? reason) => reason switch
+    {
+        "active_hours" => T("(after your active hours)", "(nach Ihrer Arbeitszeit)", "(fuera de su horario activo)"),
+        "maintenance_window" => T("(in the maintenance window)", "(im Wartungsfenster)", "(en la ventana de mantenimiento)"),
+        "grace" => T("(grace period after your return)", "(Frist nach Ihrer Rückkehr)", "(plazo tras su regreso)"),
+        _ => null,
+    };
 
     /// <summary>"1 of 3 postpones used"</summary>
     public string PostponesUsed(int used, int max) =>

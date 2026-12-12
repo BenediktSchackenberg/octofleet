@@ -860,8 +860,7 @@ try {{
             # postpone steps, deadline: device_notifications); one statement per poll, not per job
             if _is_uuid(resolved_id) and device_notifications.payload_needs_policy(command_type, command_payload):
                 if notification_policy is None:
-                    notification_policy = device_notifications.agent_policy(
-                        (await device_notifications.effective(conn, resolved_id))["values"])
+                    notification_policy = await device_notifications.agent_policy_for(conn, resolved_id)
                 command_payload = device_notifications.with_policy(command_payload, notification_policy, row["created_by"])
 
             jobs.append({
