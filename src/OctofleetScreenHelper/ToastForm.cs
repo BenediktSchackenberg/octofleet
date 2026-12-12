@@ -11,17 +11,21 @@ namespace OctofleetScreenHelper;
 /// <summary>
 /// The Octofleet toast: a dark card at the bottom right of the primary screen's work area, like a Windows
 /// notification - the purple mascot on the left, "Octofleet", a close X, a heading with a green restart icon,
-/// the text and the planned time, and the buttons. Three uses:
-/// - restart: Restart now (purple, filled) and Later (outline) with the postpone steps the agent allows; in the
-///   final countdown a ticking "Restarting in mm:ss", no X and no Later (it cannot be dismissed);
+/// the text and the planned time, and the buttons. Four uses:
+/// - restart: Restart now (purple, filled) and Later (outline) with the postpone steps the agent allows, drawn as a
+///   dark menu in the card's style; "Restart later myself" when the policy allows it (the planned time is dropped,
+///   the restart happens at the deadline at the latest); always the line "Your PC restarts on ... at the latest";
+///   in the final countdown a ticking "Restarting in mm:ss", no X and no Later (it cannot be dismissed);
 /// - info: a notice with the X only (closes itself after 30 s);
-/// - consent: Allow / Deny (closing it denies).
+/// - consent: Allow / Deny (closing it denies);
+/// - sharing: the screen is shared - who views it, since when, Stop sharing (ConfigMgr remote control: session
+///   notification indicator); the X only hides the card.
 /// It takes no focus from the user's work (shown without activation). Its timer runs only while a countdown or
 /// a notice is on screen.
 /// </summary>
 internal sealed class ToastForm : Form
 {
-    private enum Kind { Restart, Info, Consent }
+    private enum Kind { Restart, Info, Consent, Sharing }
 
     private static readonly Color Back = Color.FromArgb(0x20, 0x20, 0x20);
     private static readonly Color Edge = Color.FromArgb(0x3D, 0x3D, 0x3D);
@@ -30,6 +34,9 @@ internal sealed class ToastForm : Form
     private static readonly Color Purple = Color.FromArgb(0x8B, 0x3D, 0xFF);
     private static readonly Color PurpleHover = Color.FromArgb(0x9D, 0x5C, 0xFF);
     private static readonly Color Green = Color.FromArgb(0x3F, 0xB9, 0x50);
+    private static readonly Color Link = Color.FromArgb(0xC4, 0xA2, 0xFF);
+    private static readonly Color MenuBack = Color.FromArgb(0x2B, 0x2B, 0x2B);
+    private static readonly Color MenuHover = Color.FromArgb(0x3A, 0x3A, 0x3A);
     private const int CardWidth = 380;
     private const int Pad = 16;
     private const int TextLeft = 84;
@@ -44,9 +51,11 @@ internal sealed class ToastForm : Form
     private readonly Label _body = new() { AutoSize = false, BackColor = Color.Transparent };
     private readonly Label _when = new() { AutoSize = false, BackColor = Color.Transparent };
     private readonly Label _info = new() { AutoSize = false, BackColor = Color.Transparent };
+    private readonly Label _deadline = new() { AutoSize = false, BackColor = Color.Transparent };
     private readonly Button _primary = new();
     private readonly Button _secondary = new();
-    private readonly ContextMenuStrip _steps = new() { ShowImageMargin = false };
+    private readonly Button _third = new();
+    private readonly ContextMenuStrip _steps = new() { ShowImageMargin = false, ShowCheckMargin = false };
     private readonly System.Windows.Forms.Timer _tick = new() { Interval = 1000 };
 
     private Kind _kind;
@@ -96,20 +105,37 @@ internal sealed class ToastForm : Form
         _when.ForeColor = Color.White;
         _info.Font = new Font("Segoe UI", 8.5F);
         _info.ForeColor = Muted;
+        _deadline.Font = new Font("Segoe UI", 9F);
+        _deadline.ForeColor = Body;
 
         StyleButton(_primary, filled: true);
         StyleButton(_secondary, filled: false);
         _primary.Click += (_, _) => Primary();
         _secondary.Click += (_, _) => Secondary();
+        // "Restart later myself": a quiet text button below the others
+        _third.FlatStyle = FlatStyle.Flat;
+        _third.FlatAppearance.BorderSize = 0;
+        _third.FlatAppearance.MouseOverBackColor = Color.FromArgb(0x2C, 0x2C, 0x2C);
+        _third.FlatAppearance.MouseDownBackColor = Color.FromArgb(0x2A, 0x2A, 0x2A);
+        _third.BackColor = Back;
+        _third.ForeColor = Link;
+        _third.Font = new Font("Segoe UI", 9F, FontStyle.Underline);
+        _third.TextAlign = ContentAlignment.MiddleLeft;
+        _third.Cursor = Cursors.Hand;
+        _third.Padding = Padding.Empty;
+        _third.Click += (_, _) => Third();
 
-        _steps.Renderer = new ToolStripProfessionalRenderer(new DarkMenuColors());
-        _steps.BackColor = Color.FromArgb(0x2B, 0x2B, 0x2B);
+        // the Later menu in the card's style: dark, the card's font, drawn by DarkMenuRenderer (not Windows' light menu)
+        _steps.Renderer = new DarkMenuRenderer();
+        _steps.BackColor = MenuBack;
         _steps.ForeColor = Color.White;
         _steps.Font = Font;
+        _steps.Padding = new Padding(0, 4, 0, 4);
+        _steps.HandleCreated += (_, _) => RoundCorners(_steps.Handle);
 
         _tick.Tick += (_, _) => Tick();
 
-        Controls.AddRange(new Control[] { _mascot, _title, _close, _icon, _heading, _body, _when, _info, _primary, _secondary });
+        Controls.AddRange(new Control[] { _mascot, _title, _close, _icon, _heading, _body, _when, _info, _deadline, _primary, _secondary, _third });
         ResumeLayout(false);
     }
 
@@ -130,11 +156,16 @@ internal sealed class ToastForm : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        // rounded corners like a Windows 11 notification (no effect on Windows 10)
+        RoundCorners(Handle);
+    }
+
+    /// <summary>Rounded corners like a Windows 11 notification (no effect on Windows 10)</summary>
+    private static void RoundCorners(IntPtr handle)
+    {
         try
         {
             var round = 2;   // DWMWCP_ROUND
-            DwmSetWindowAttribute(Handle, 33, ref round, sizeof(int));
+            DwmSetWindowAttribute(handle, 33, ref round, sizeof(int));
         }
         catch (DllNotFoundException) { }
         catch (EntryPointNotFoundException) { }
@@ -174,37 +205,52 @@ internal sealed class ToastForm : Form
         _command = command;
         _answered = false;
         var job = command.Reason == "job";
+        var left = command.LeftToUser && !command.Countdown;
         _icon.Visible = _showIcon = true;
-        _heading.Text = job ? _text.RestartPlannedHeading : _text.UpdatesInstalled;
+        _heading.Text = left ? _text.LeftToUserHeading : job ? _text.RestartPlannedHeading : _text.UpdatesInstalled;
         if (command.Countdown)
         {
             _body.Text = command.Text ?? _text.CountdownBody;
+        }
+        else if (left)
+        {
+            _body.Text = _text.LeftToUserBody;
         }
         else
         {
             _body.Text = command.Text ?? (job ? _text.RestartPlannedBody : _text.RestartRequired);
         }
         var steps = command.Steps ?? Array.Empty<int>();
-        _info.Text = command.PostponesUsed > 0 && command.Deadline is { } deadline
-            ? _text.PostponeInfo(command.PostponesUsed, command.PostponesMax, deadline)
-            : !command.Countdown && steps.Length == 0 && command.PostponesMax > 0 && command.PostponesUsed >= command.PostponesMax
-                ? _text.NoPostponeLeft : "";
+        _info.Text = command.Countdown || left ? ""
+            : command.PostponesUsed > 0 ? _text.PostponesUsed(command.PostponesUsed, command.PostponesMax)
+            : steps.Length == 0 && command.PostponesMax > 0 && command.PostponesUsed >= command.PostponesMax ? _text.NoPostponeLeft : "";
+        // the deadline, always (before any postpone too): nothing the user does moves the restart past it
+        _deadline.Text = !command.Countdown && command.Deadline is { } deadline ? _text.AtTheLatest(deadline) : "";
         _close.Visible = !command.Countdown;
-        _primary.Enabled = _secondary.Enabled = true;
+        _primary.Enabled = _secondary.Enabled = _third.Enabled = true;
         _primary.Text = _text.RestartNow;
         _secondary.Text = _text.Later + " ▾";
         _secondary.Visible = !command.Countdown && steps.Length > 0;
+        _third.Text = _text.RestartLaterMyself;
+        _third.Visible = !command.Countdown && command.UserCancel;
         _steps.Items.Clear();
         foreach (var minutes in steps)
         {
             // a step moves the planned restart that much later (RestartPlan.PostponeBase)
             var from = command.RestartAt is { } at && at > DateTimeOffset.Now ? at : DateTimeOffset.Now;
             var until = from.AddMinutes(minutes).ToLocalTime().ToString("t");
-            var item = new ToolStripMenuItem($"{_text.Step(minutes)}  ({until})") { ForeColor = Color.White, Tag = minutes };
+            var item = new ToolStripMenuItem($"{_text.Step(minutes)}  ({until})")
+            {
+                ForeColor = Color.White, Tag = minutes, Font = Font, Padding = new Padding(8, 5, 16, 5),
+            };
             item.Click += (_, _) => Answer(new ToastAnswer { Type = "postpone", Minutes = (int)item.Tag! });
             _steps.Items.Add(item);
         }
-        UpdateWhen();
+        // left to the user: no planned time any more, the deadline line says when at the latest
+        if (left)
+            _when.Text = "";
+        else
+            UpdateWhen();
         Present(command.Countdown);
     }
 
@@ -218,8 +264,9 @@ internal sealed class ToastForm : Form
         _body.Text = command.Text ?? _text.UpdatesInstalledBody;
         _when.Text = "";
         _info.Text = "";
+        _deadline.Text = "";
         _close.Visible = true;
-        _primary.Visible = _secondary.Visible = false;
+        _primary.Visible = _secondary.Visible = _third.Visible = false;
         _infoUntil = DateTime.UtcNow.AddSeconds(30);
         Present(true);
     }
@@ -234,10 +281,33 @@ internal sealed class ToastForm : Form
         _body.Text = command.Text ?? _text.ScreenShareConsent;
         _when.Text = "";
         _info.Text = "";
+        _deadline.Text = "";
         _close.Visible = true;
         _primary.Text = _text.Allow;
         _secondary.Text = _text.Deny;
+        _primary.Enabled = _secondary.Enabled = true;
         _primary.Visible = _secondary.Visible = true;
+        _third.Visible = false;
+        Present(false);
+    }
+
+    /// <summary>The screen is shared (no consent asked, notice on): who views it, since when, Stop sharing</summary>
+    public void ShowSharing(ToastCommand command)
+    {
+        _kind = Kind.Sharing;
+        _command = command;
+        _answered = false;
+        _icon.Visible = _showIcon = false;
+        _heading.Text = _text.ScreenShareHeading;
+        _body.Text = command.Text ?? _text.ScreenShareNotice;
+        _when.Text = _text.SharedBy(command.Viewer, command.Since ?? DateTimeOffset.Now);
+        _info.Text = "";
+        _deadline.Text = "";
+        _close.Visible = true;
+        _primary.Text = _text.StopSharing;
+        _primary.Enabled = true;
+        _primary.Visible = true;
+        _secondary.Visible = _third.Visible = false;
         Present(false);
     }
 
@@ -260,7 +330,7 @@ internal sealed class ToastForm : Form
         _heading.Bounds = new Rectangle(headingLeft, S(34), width - headingLeft - pad, S(26));
         var textWidth = width - left - pad;
         var y = S(64);
-        foreach (var label in new[] { _body, _when, _info })
+        foreach (var label in new[] { _body, _when, _info, _deadline })
         {
             if (string.IsNullOrEmpty(label.Text))
             {
@@ -279,6 +349,12 @@ internal sealed class ToastForm : Form
             _primary.Bounds = new Rectangle(width - pad - S(128), bottom + S(6), S(128), S(32));
             _secondary.Bounds = new Rectangle(_primary.Left - S(8) - S(104), bottom + S(6), S(104), S(32));
             bottom = _primary.Bottom;
+            if (_third.Visible)
+            {
+                var size = TextRenderer.MeasureText(_third.Text, _third.Font);
+                _third.Bounds = new Rectangle(left - S(4), bottom + S(6), Math.Min(textWidth, size.Width + S(12)), S(26));
+                bottom = _third.Bottom;
+            }
         }
         ClientSize = new Size(width, bottom + pad);
         var area = Screen.PrimaryScreen?.WorkingArea ?? Screen.GetWorkingArea(Point.Empty);
@@ -320,8 +396,23 @@ internal sealed class ToastForm : Form
             CloseAnswered();
             return;
         }
+        if (_kind == Kind.Sharing)
+        {
+            Answer(new ToastAnswer { Type = "stop_sharing" });
+            CloseAnswered();
+            return;
+        }
         Answer(new ToastAnswer { Type = "restart_now" });
-        _primary.Enabled = _secondary.Enabled = false;
+        _primary.Enabled = _secondary.Enabled = _third.Enabled = false;
+    }
+
+    /// <summary>"Restart later myself": the agent answers with the card that says what it means</summary>
+    private void Third()
+    {
+        if (_kind != Kind.Restart || _command.Countdown)
+            return;
+        _third.Enabled = false;
+        Answer(new ToastAnswer { Type = "leave_to_user" });
     }
 
     private void Secondary()
@@ -333,7 +424,13 @@ internal sealed class ToastForm : Form
             return;
         }
         if (_steps.Items.Count > 0)
-            _steps.Show(_secondary, new Point(0, _secondary.Height));
+        {
+            // above the button when the card sits at the bottom of the screen and the menu would not fit below
+            var below = _secondary.PointToScreen(new Point(0, _secondary.Height));
+            var area = Screen.FromControl(this).WorkingArea;
+            var size = _steps.GetPreferredSize(Size.Empty);
+            _steps.Show(below.Y + size.Height > area.Bottom ? new Point(below.X, below.Y - _secondary.Height - size.Height) : below);
+        }
     }
 
     private void Dismiss()
@@ -437,15 +534,53 @@ internal sealed class ToastForm : Form
         base.Dispose(disposing);
     }
 
-    private sealed class DarkMenuColors : ProfessionalColorTable
+    /// <summary>
+    /// The Later menu drawn by hand in the card's colors and font - the background, the hover, the text and the
+    /// border - so no part of Windows' light menu (or the visual style's) shows through.
+    /// </summary>
+    private sealed class DarkMenuRenderer : ToolStripRenderer
     {
-        public override Color MenuItemSelected => Color.FromArgb(0x3A, 0x3A, 0x3A);
-        public override Color MenuItemBorder => Color.FromArgb(0x3A, 0x3A, 0x3A);
-        public override Color MenuBorder => Edge;
-        public override Color ToolStripDropDownBackground => Color.FromArgb(0x2B, 0x2B, 0x2B);
-        public override Color ImageMarginGradientBegin => Color.FromArgb(0x2B, 0x2B, 0x2B);
-        public override Color ImageMarginGradientMiddle => Color.FromArgb(0x2B, 0x2B, 0x2B);
-        public override Color ImageMarginGradientEnd => Color.FromArgb(0x2B, 0x2B, 0x2B);
+        protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
+        {
+            using var brush = new SolidBrush(MenuBack);
+            e.Graphics.FillRectangle(brush, e.AffectedBounds);
+        }
+
+        protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
+        {
+            using var pen = new Pen(Edge);
+            var r = e.ToolStrip.ClientRectangle;
+            e.Graphics.DrawRectangle(pen, 0, 0, r.Width - 1, r.Height - 1);
+        }
+
+        protected override void OnRenderImageMargin(ToolStripRenderEventArgs e) { }
+
+        protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
+        {
+            var r = new Rectangle(Point.Empty, e.Item.Size);
+            using var brush = new SolidBrush(e.Item.Selected && e.Item.Enabled ? MenuHover : MenuBack);
+            e.Graphics.FillRectangle(brush, r);
+            if (e.Item.Selected && e.Item.Enabled)
+            {
+                // the Windows 11 accent stripe on the left, in the card's purple
+                using var accent = new SolidBrush(Purple);
+                e.Graphics.FillRectangle(accent, 0, r.Height / 4, 3, r.Height / 2);
+            }
+        }
+
+        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+        {
+            e.TextColor = e.Item.Enabled ? Color.White : Muted;
+            e.TextFont = e.Item.Font;
+            base.OnRenderItemText(e);
+        }
+
+        protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
+        {
+            using var pen = new Pen(Edge);
+            var y = e.Item.Height / 2;
+            e.Graphics.DrawLine(pen, 8, y, e.Item.Width - 8, y);
+        }
     }
 
     [DllImport("dwmapi.dll")]
