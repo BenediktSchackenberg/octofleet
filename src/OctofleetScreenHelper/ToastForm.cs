@@ -4,16 +4,17 @@ using System.Drawing.Drawing2D;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
+using Microsoft.Win32;
 using OctofleetAgent.Service.Notifications;
 
 namespace OctofleetScreenHelper;
 
 /// <summary>
-/// The Octofleet toast: a dark card at the bottom right of the primary screen's work area, like a Windows
-/// notification - the purple mascot on the left, "Octofleet", a close X, a heading with a green restart icon,
-/// the text and the planned time, and the buttons. Four uses:
+/// The Octofleet toast: a card in Windows' app theme (light or dark, see CardTheme; it follows a change at once) at
+/// the bottom right of the primary screen's work area, like a Windows notification - the purple mascot on the left,
+/// "Octofleet", a close X, a heading with a green restart icon, the text and the planned time, and the buttons. Four uses:
 /// - restart: Restart now (purple, filled) and Later (outline) with the postpone steps the agent allows, drawn as a
-///   dark menu in the card's style; "Restart later myself" when the policy allows it (the planned time is dropped,
+///   menu in the card's style and theme; "Restart later myself" when the policy allows it (the planned time is dropped,
 ///   the restart happens at the deadline at the latest); always the line "Your PC restarts on ... at the latest";
 ///   before it "Restart planned for 14:45 (in 1 h 14 min)" (each minute), in the final countdown a ticking
 ///   "Restart in 14 min 54 s (at 13:44)", no X and no Later (it cannot be dismissed);
@@ -28,16 +29,8 @@ internal sealed class ToastForm : Form
 {
     private enum Kind { Restart, Info, Consent, Sharing }
 
-    private static readonly Color Back = Color.FromArgb(0x20, 0x20, 0x20);
-    private static readonly Color Edge = Color.FromArgb(0x3D, 0x3D, 0x3D);
-    private static readonly Color Muted = Color.FromArgb(0xB4, 0xB4, 0xB4);
-    private static readonly Color Body = Color.FromArgb(0xE6, 0xE6, 0xE6);
-    private static readonly Color Purple = Color.FromArgb(0x8B, 0x3D, 0xFF);
-    private static readonly Color PurpleHover = Color.FromArgb(0x9D, 0x5C, 0xFF);
-    private static readonly Color Green = Color.FromArgb(0x3F, 0xB9, 0x50);
-    private static readonly Color Link = Color.FromArgb(0xC4, 0xA2, 0xFF);
-    private static readonly Color MenuBack = Color.FromArgb(0x2B, 0x2B, 0x2B);
-    private static readonly Color MenuHover = Color.FromArgb(0x3A, 0x3A, 0x3A);
+    // Windows' app theme (light or dark), followed live like Windows' own notifications
+    private CardTheme _theme = CardTheme.Current();
     private const int CardWidth = 380;
     private const int Pad = 16;
     private const int TextLeft = 84;
@@ -82,48 +75,37 @@ internal sealed class ToastForm : Form
         ShowInTaskbar = false;
         TopMost = true;
         StartPosition = FormStartPosition.Manual;
-        BackColor = Back;
-        ForeColor = Body;
         Font = new Font("Segoe UI", 9.5F);
         Text = text.Title;
         _mascot.Image = LoadMascot();
         _title.Text = text.Title;
         _title.Font = new Font("Segoe UI", 9F);
-        _title.ForeColor = Muted;
 
         _close.Text = "✕";
         _close.Font = new Font("Segoe UI", 9F);
         _close.FlatStyle = FlatStyle.Flat;
         _close.FlatAppearance.BorderSize = 0;
-        _close.FlatAppearance.MouseOverBackColor = Color.FromArgb(0x3A, 0x3A, 0x3A);
-        _close.ForeColor = Muted;
-        _close.BackColor = Back;
         _close.TabStop = false;
         _close.AccessibleName = text.Close;
         _close.Click += (_, _) => Dismiss();
 
         _icon.Paint += PaintRestartIcon;
         _heading.Font = new Font("Segoe UI Semibold", 11.5F);
-        _heading.ForeColor = Color.White;
-        _body.ForeColor = Body;
         _when.Font = new Font("Segoe UI Semibold", 9.5F);
-        _when.ForeColor = Color.White;
         _info.Font = new Font("Segoe UI", 8.5F);
-        _info.ForeColor = Muted;
         _deadline.Font = new Font("Segoe UI", 9F);
-        _deadline.ForeColor = Body;
-
-        StyleButton(_primary, filled: true);
-        StyleButton(_secondary, filled: false);
+        foreach (var button in new[] { _primary, _secondary })
+        {
+            button.FlatStyle = FlatStyle.Flat;
+            button.Font = new Font("Segoe UI Semibold", 9.5F);
+            button.Cursor = Cursors.Hand;
+            button.FlatAppearance.BorderSize = 1;
+        }
         _primary.Click += (_, _) => Primary();
         _secondary.Click += (_, _) => Secondary();
         // "Restart later myself": a quiet text button in the button row, or a full-width line above it when it does not fit
         _third.FlatStyle = FlatStyle.Flat;
         _third.FlatAppearance.BorderSize = 0;
-        _third.FlatAppearance.MouseOverBackColor = Color.FromArgb(0x2C, 0x2C, 0x2C);
-        _third.FlatAppearance.MouseDownBackColor = Color.FromArgb(0x2A, 0x2A, 0x2A);
-        _third.BackColor = Back;
-        _third.ForeColor = Link;
         _third.Font = new Font("Segoe UI", 9F, FontStyle.Underline);
         _third.TextAlign = ContentAlignment.MiddleLeft;
         _third.AutoEllipsis = false;
@@ -131,10 +113,8 @@ internal sealed class ToastForm : Form
         _third.Padding = Padding.Empty;
         _third.Click += (_, _) => Third();
 
-        // the Later menu in the card's style: dark, the card's font, drawn by DarkMenuRenderer (not Windows' light menu)
-        _steps.Renderer = new DarkMenuRenderer();
-        _steps.BackColor = MenuBack;
-        _steps.ForeColor = Color.White;
+        // the Later menu in the card's style: its colors and font, drawn by CardMenuRenderer (not Windows' own menu)
+        _steps.Renderer = new CardMenuRenderer(() => _theme);
         _steps.Font = Font;
         _steps.Padding = new Padding(0, 4, 0, 4);
         _steps.HandleCreated += (_, _) => RoundCorners(_steps.Handle);
@@ -142,7 +122,65 @@ internal sealed class ToastForm : Form
         _tick.Tick += (_, _) => Tick();
 
         Controls.AddRange(new Control[] { _mascot, _title, _close, _icon, _heading, _body, _when, _info, _deadline, _primary, _secondary, _third });
+        ApplyTheme();
         ResumeLayout(false);
+        // the user switches the app mode: the card (and the open Later menu) follow at once, no polling
+        SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
+    }
+
+    private void OnUserPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e)
+    {
+        // the app mode is a General change (Windows broadcasts "ImmersiveColorSet")
+        if (e.Category is not (UserPreferenceCategory.General or UserPreferenceCategory.Color or UserPreferenceCategory.VisualStyle))
+            return;
+        if (IsDisposed || !IsHandleCreated)
+            return;
+        BeginInvoke(() =>
+        {
+            var theme = CardTheme.Current();
+            if (theme == _theme)
+                return;
+            _theme = theme;
+            ApplyTheme();
+        });
+    }
+
+    /// <summary>The theme's colors on the card, its buttons and the Later menu</summary>
+    private void ApplyTheme()
+    {
+        var t = _theme;
+        BackColor = t.Back;
+        ForeColor = t.Body;
+        _title.ForeColor = t.Muted;
+        _close.ForeColor = t.Muted;
+        _close.BackColor = t.Back;
+        _close.FlatAppearance.MouseOverBackColor = t.Hover;
+        _close.FlatAppearance.MouseDownBackColor = t.Pressed;
+        _heading.ForeColor = t.Strong;
+        _body.ForeColor = t.Body;
+        _when.ForeColor = t.Strong;
+        _info.ForeColor = t.Muted;
+        _deadline.ForeColor = t.Body;
+        _primary.ForeColor = Color.White;
+        _primary.BackColor = CardTheme.Purple;
+        _primary.FlatAppearance.BorderColor = CardTheme.Purple;
+        _primary.FlatAppearance.MouseOverBackColor = CardTheme.PurpleHover;
+        _primary.FlatAppearance.MouseDownBackColor = CardTheme.PurpleHover;
+        _secondary.ForeColor = t.Strong;
+        _secondary.BackColor = t.Back;
+        _secondary.FlatAppearance.BorderColor = t.OutlineBorder;
+        _secondary.FlatAppearance.MouseOverBackColor = t.Hover;
+        _secondary.FlatAppearance.MouseDownBackColor = t.Pressed;
+        _third.BackColor = t.Back;
+        _third.ForeColor = t.Link;
+        _third.FlatAppearance.MouseOverBackColor = t.Hover;
+        _third.FlatAppearance.MouseDownBackColor = t.Pressed;
+        _steps.BackColor = t.MenuBack;
+        _steps.ForeColor = t.Strong;
+        foreach (ToolStripItem item in _steps.Items)
+            item.ForeColor = t.Strong;
+        _steps.Invalidate();
+        Invalidate(true);
     }
 
     // shown without taking the focus from the user's work, as a tool window (not in Alt+Tab)
@@ -180,7 +218,7 @@ internal sealed class ToastForm : Form
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
-        using var pen = new Pen(Edge);
+        using var pen = new Pen(_theme.Edge);
         e.Graphics.DrawRectangle(pen, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
     }
 
@@ -247,7 +285,7 @@ internal sealed class ToastForm : Form
             var until = from.AddMinutes(minutes).ToLocalTime().ToString("t");
             var item = new ToolStripMenuItem($"{_text.Step(minutes)}  ({until})")
             {
-                ForeColor = Color.White, Tag = minutes, Font = Font, Padding = new Padding(8, 5, 16, 5),
+                ForeColor = _theme.Strong, Tag = minutes, Font = Font, Padding = new Padding(8, 5, 16, 5),
             };
             item.Click += (_, _) => Answer(new ToastAnswer { Type = "postpone", Minutes = (int)item.Tag! });
             _steps.Items.Add(item);
@@ -519,31 +557,8 @@ internal sealed class ToastForm : Form
         Close();
     }
 
-    private static void StyleButton(Button button, bool filled)
-    {
-        button.FlatStyle = FlatStyle.Flat;
-        button.Font = new Font("Segoe UI Semibold", 9.5F);
-        button.Cursor = Cursors.Hand;
-        button.ForeColor = Color.White;
-        if (filled)
-        {
-            button.BackColor = Purple;
-            button.FlatAppearance.BorderColor = Purple;
-            button.FlatAppearance.MouseOverBackColor = PurpleHover;
-            button.FlatAppearance.MouseDownBackColor = Purple;
-        }
-        else
-        {
-            button.BackColor = Back;
-            button.FlatAppearance.BorderColor = Color.FromArgb(0x8A, 0x8A, 0x8A);
-            button.FlatAppearance.MouseOverBackColor = Color.FromArgb(0x33, 0x33, 0x33);
-            button.FlatAppearance.MouseDownBackColor = Color.FromArgb(0x2A, 0x2A, 0x2A);
-        }
-        button.FlatAppearance.BorderSize = 1;
-    }
-
     /// <summary>The green restart icon: a circular arrow</summary>
-    private static void PaintRestartIcon(object? sender, PaintEventArgs e)
+    private void PaintRestartIcon(object? sender, PaintEventArgs e)
     {
         var box = ((Control)sender!).ClientRectangle;
         var g = e.Graphics;
@@ -551,7 +566,7 @@ internal sealed class ToastForm : Form
         var stroke = Math.Max(2f, box.Width / 9f);
         var inset = stroke + 1;
         var ring = new RectangleF(inset, inset, box.Width - 2 * inset, box.Height - 2 * inset);
-        using var pen = new Pen(Green, stroke) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+        using var pen = new Pen(_theme.Green, stroke) { StartCap = LineCap.Round, EndCap = LineCap.Round };
         g.DrawArc(pen, ring, -60, 300);
         // the arrow head at the arc's open end (top right)
         var cx = ring.X + ring.Width / 2;
@@ -559,7 +574,7 @@ internal sealed class ToastForm : Form
         var r = ring.Width / 2;
         var end = new PointF(cx + r * (float)Math.Cos(-Math.PI / 3), cy + r * (float)Math.Sin(-Math.PI / 3));
         var size = stroke * 2.2f;
-        using var brush = new SolidBrush(Green);
+        using var brush = new SolidBrush(_theme.Green);
         g.FillPolygon(brush, new[]
         {
             new PointF(end.X + size * 0.6f, end.Y - size * 0.9f),
@@ -590,6 +605,7 @@ internal sealed class ToastForm : Form
     {
         if (disposing)
         {
+            SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
             _tick.Dispose();
             _steps.Dispose();
             _mascot.Image?.Dispose();
@@ -598,20 +614,20 @@ internal sealed class ToastForm : Form
     }
 
     /// <summary>
-    /// The Later menu drawn by hand in the card's colors and font - the background, the hover, the text and the
-    /// border - so no part of Windows' light menu (or the visual style's) shows through.
+    /// The Later menu drawn by hand in the card's theme - the background, the hover, the text and the border - so no
+    /// part of Windows' own menu (or the visual style's) shows through; light or dark with the card.
     /// </summary>
-    private sealed class DarkMenuRenderer : ToolStripRenderer
+    private sealed class CardMenuRenderer(Func<CardTheme> theme) : ToolStripRenderer
     {
         protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
         {
-            using var brush = new SolidBrush(MenuBack);
+            using var brush = new SolidBrush(theme().MenuBack);
             e.Graphics.FillRectangle(brush, e.AffectedBounds);
         }
 
         protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
         {
-            using var pen = new Pen(Edge);
+            using var pen = new Pen(theme().Edge);
             var r = e.ToolStrip.ClientRectangle;
             e.Graphics.DrawRectangle(pen, 0, 0, r.Width - 1, r.Height - 1);
         }
@@ -620,27 +636,29 @@ internal sealed class ToastForm : Form
 
         protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
         {
+            var t = theme();
             var r = new Rectangle(Point.Empty, e.Item.Size);
-            using var brush = new SolidBrush(e.Item.Selected && e.Item.Enabled ? MenuHover : MenuBack);
+            using var brush = new SolidBrush(e.Item.Selected && e.Item.Enabled ? t.MenuHover : t.MenuBack);
             e.Graphics.FillRectangle(brush, r);
             if (e.Item.Selected && e.Item.Enabled)
             {
                 // the Windows 11 accent stripe on the left, in the card's purple
-                using var accent = new SolidBrush(Purple);
+                using var accent = new SolidBrush(CardTheme.Purple);
                 e.Graphics.FillRectangle(accent, 0, r.Height / 4, 3, r.Height / 2);
             }
         }
 
         protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
         {
-            e.TextColor = e.Item.Enabled ? Color.White : Muted;
+            var t = theme();
+            e.TextColor = e.Item.Enabled ? t.Strong : t.Muted;
             e.TextFont = e.Item.Font;
             base.OnRenderItemText(e);
         }
 
         protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
         {
-            using var pen = new Pen(Edge);
+            using var pen = new Pen(theme().Edge);
             var y = e.Item.Height / 2;
             e.Graphics.DrawLine(pen, 8, y, e.Item.Width - 8, y);
         }
