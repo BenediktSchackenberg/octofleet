@@ -112,6 +112,7 @@ from provisioning_config import SETTINGS_KEY, load_config, safe_url, server_url
 from provisioning_tokens import require_provisioning_token, verify_provisioning_token
 from remote_capabilities import is_linux_agent
 from routers.agent_monitor import router as agent_monitor_router
+from routers.clusters import router as clusters_router
 from routers.agent_releases import agent_version
 from routers.agent_releases import router as agent_releases_router
 from routers.agent_wait import router as agent_wait_router
@@ -550,6 +551,7 @@ app.include_router(rbac_router)
 app.include_router(hardware_router)
 app.include_router(patch_explorer_router)
 app.include_router(agent_monitor_router)
+app.include_router(clusters_router)
 
 
 # === API Endpoints ===
