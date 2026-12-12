@@ -476,7 +476,9 @@ _known_types: dict = {"at": 0.0, "types": []}
 
 
 async def known_security_types(pool) -> list:
-    if time.monotonic() - _known_types["at"] > KNOWN_TYPES_SECONDS:
+    # Zero means no types have been loaded yet. The server may start less than one TTL after
+    # the system boot, so elapsed monotonic time alone cannot identify an empty cache.
+    if not _known_types["at"] or time.monotonic() - _known_types["at"] > KNOWN_TYPES_SECONDS:
         async with pool.acquire() as conn:
             async with conn.transaction(readonly=True):
                 await conn.execute(f"SET LOCAL statement_timeout = {STATEMENT_TIMEOUT_MS}")
