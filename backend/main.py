@@ -7,7 +7,6 @@ import ntpath
 import os
 import time
 import uuid
-import zoneinfo
 from contextlib import asynccontextmanager
 from typing import Any, Dict, List, Optional
 from uuid import UUID
@@ -41,7 +40,6 @@ def _powershell_literal(value: str) -> str:
 
 
 from datetime import datetime, timedelta, timezone
-from datetime import time as dt_time
 
 import matplotlib
 
@@ -75,6 +73,7 @@ import job_upkeep
 import json_columns
 import linux_rules
 import logging_config
+import maintenance_windows
 import mitigations
 import monitoring_defaults
 import msrc
@@ -2241,7 +2240,8 @@ async def delete_api_key(
 
 @app.get("/api/v1/maintenance-windows", dependencies=[Depends(require_user_permission("settings:read"))])
 async def list_maintenance_windows():
-    """List all maintenance windows"""
+    """All maintenance windows with their target's name (`target_name`; `target_missing` when the group or
+    node was deleted - such a window applies to nothing). One statement (maintenance_windows.LIST_SQL)."""
     async with db_pool.acquire() as conn:
         # Create table if not exists
         await conn.execute("""
@@ -2260,50 +2260,53 @@ async def list_maintenance_windows():
                 updated_at TIMESTAMPTZ DEFAULT NOW()
             )
         """)
-        rows = await conn.fetch("SELECT * FROM maintenance_windows ORDER BY name")
-        return {"windows": [dict(r) for r in rows]}
+        return {"windows": await maintenance_windows.list_windows(conn)}
 
 
-def _window_time_zone(value) -> str:
-    """A maintenance window's time zone: an IANA name PostgreSQL knows (the window check converts NOW() into
-    it in SQL - an unknown name made every check fail), else 400."""
-    try:
-        zoneinfo.ZoneInfo(str(value))
-    except (zoneinfo.ZoneInfoNotFoundError, ValueError):
-        raise HTTPException(400, "timezone must be a time zone name like Europe/Berlin or UTC")
-    return str(value)
+@app.get("/api/v1/maintenance-windows/applying", dependencies=[Depends(require_user_permission("settings:read"))])
+async def applying_maintenance_windows(scope: str = "all", id: Optional[str] = None):
+    """The active windows that apply to a node (`scope=node&id=<uuid>`: its own, its groups' with their parent
+    groups', all nodes), a group (`scope=group&id=<uuid>`: its own, its parent groups', all nodes) or the fleet
+    (`scope=all`: the windows for all nodes), the most specific first. 404 for an unknown node or group."""
+    if scope not in maintenance_windows.TARGETS:
+        raise HTTPException(400, "scope must be all, group or node")
+    ref = None
+    async with db_pool.acquire() as conn:
+        if scope != "all":
+            try:
+                ref = UUID(str(id))
+            except ValueError:
+                raise not_found(scope.capitalize(), str(id))
+            table = "groups" if scope == "group" else "nodes"
+            if not await conn.fetchval(f"SELECT EXISTS (SELECT 1 FROM {table} WHERE id = $1)", ref):
+                raise not_found(scope.capitalize(), str(id))
+        return {"windows": await maintenance_windows.applying(conn, scope, ref)}
 
 
 @app.post("/api/v1/maintenance-windows", dependencies=[Depends(require_user_permission("settings:write"))])
 async def create_maintenance_window(data: dict):
-    """Create a maintenance window"""
+    """Create a maintenance window. `targetType` all (default), group or node with `targetId` the group's or
+    node's UUID - a target that does not exist is 400."""
     required = ["name", "startTime", "endTime"]
     for f in required:
         if f not in data:
             raise HTTPException(400, f"Missing required field: {f}")
-    # the columns are TIME: "22:00" from the page was passed as text and every create was a 500
-    try:
-        start_time = dt_time.fromisoformat(str(data["startTime"]))
-        end_time = dt_time.fromisoformat(str(data["endTime"]))
-    except ValueError:
-        raise HTTPException(400, "startTime and endTime must be times like 22:00")
-    days = data.get("daysOfWeek", [1, 2, 3, 4, 5])
-    if not isinstance(days, list) or not days or any(isinstance(d, bool) or not isinstance(d, int) or not 1 <= d <= 7 for d in days):
-        raise HTTPException(400, "daysOfWeek must be a non-empty list of 1 (Monday) to 7 (Sunday)")
-    time_zone = _window_time_zone(data.get("timezone", "Europe/Berlin"))
+    name = maintenance_windows.name(data["name"])
+    start_time = maintenance_windows.time_of_day(data["startTime"], "startTime")
+    end_time = maintenance_windows.time_of_day(data["endTime"], "endTime")
+    days = maintenance_windows.days(data.get("daysOfWeek", [1, 2, 3, 4, 5]))
+    time_zone = maintenance_windows.time_zone(data.get("timezone", "Europe/Berlin"))
 
     async with db_pool.acquire() as conn:
+        target_type, target_id = await maintenance_windows.target(conn, data.get("targetType"), data.get("targetId"))
         window_id = await conn.fetchval("""
-            INSERT INTO maintenance_windows (name, description, start_time, end_time, days_of_week, 
-                                             timezone, target_type, target_id)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            INSERT INTO maintenance_windows (name, description, start_time, end_time, days_of_week,
+                                             timezone, target_type, target_id, is_active)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
             RETURNING id
-        """, data["name"], data.get("description"),
-            start_time, end_time,
-            sorted(set(days)),
-            time_zone,
-            data.get("targetType", "all"),
-            data.get("targetId"))
+        """, name, data.get("description") or None,
+            start_time, end_time, days, time_zone, target_type, target_id,
+            data.get("isActive", True) is not False)
         return {"id": str(window_id), "status": "created"}
 
 
@@ -2311,7 +2314,7 @@ async def create_maintenance_window(data: dict):
 async def get_maintenance_window(window_id: str):
     """Get a specific maintenance window"""
     async with db_pool.acquire() as conn:
-        row = await conn.fetchrow("SELECT * FROM maintenance_windows WHERE id = $1", window_id)
+        row = await conn.fetchrow("SELECT * FROM maintenance_windows WHERE id = $1", maintenance_windows.window_id(window_id))
         if not row:
             raise HTTPException(404, "Maintenance window not found")
         return dict(row)
@@ -2319,26 +2322,39 @@ async def get_maintenance_window(window_id: str):
 
 @app.put("/api/v1/maintenance-windows/{window_id}", dependencies=[Depends(require_user_permission("settings:write"))])
 async def update_maintenance_window(window_id: str, data: dict):
-    """Update a maintenance window"""
-    time_zone = _window_time_zone(data["timezone"]) if data.get("timezone") is not None else None
+    """Change a maintenance window: the fields given (name, description - empty clears it -, startTime, endTime,
+    daysOfWeek, timezone, isActive, targetType with targetId), each checked like on create. Changing the target
+    sets type and id together (all: no id); a group or node that does not exist is 400. 404 for an unknown window."""
+    wid = maintenance_windows.window_id(window_id)
+    fields: dict = {}
+    if "name" in data:
+        fields["name"] = maintenance_windows.name(data["name"])
+    if "description" in data:
+        fields["description"] = data["description"] or None
+    if "startTime" in data:
+        fields["start_time"] = maintenance_windows.time_of_day(data["startTime"], "startTime")
+    if "endTime" in data:
+        fields["end_time"] = maintenance_windows.time_of_day(data["endTime"], "endTime")
+    if "daysOfWeek" in data:
+        fields["days_of_week"] = maintenance_windows.days(data["daysOfWeek"])
+    if data.get("timezone") is not None:
+        fields["timezone"] = maintenance_windows.time_zone(data["timezone"])
+    if "isActive" in data:
+        if not isinstance(data["isActive"], bool):
+            raise HTTPException(400, "isActive must be true or false")
+        fields["is_active"] = data["isActive"]
     async with db_pool.acquire() as conn:
-        await conn.execute("""
-            UPDATE maintenance_windows
-            SET name = COALESCE($2, name),
-                description = COALESCE($3, description),
-                start_time = COALESCE($4, start_time),
-                end_time = COALESCE($5, end_time),
-                days_of_week = COALESCE($6, days_of_week),
-                timezone = COALESCE($7, timezone),
-                is_active = COALESCE($8, is_active),
-                target_type = COALESCE($9, target_type),
-                target_id = COALESCE($10, target_id),
-                updated_at = NOW()
-            WHERE id = $1
-        """, window_id, data.get("name"), data.get("description"),
-            data.get("startTime"), data.get("endTime"),
-            data.get("daysOfWeek"), time_zone,
-            data.get("isActive"), data.get("targetType"), data.get("targetId"))
+        current = await conn.fetchrow("SELECT target_type FROM maintenance_windows WHERE id = $1", wid)
+        if not current:
+            raise HTTPException(404, "Maintenance window not found")
+        if "targetType" in data or "targetId" in data:
+            fields["target_type"], fields["target_id"] = await maintenance_windows.target(
+                conn, data.get("targetType", current["target_type"]), data.get("targetId"))
+        if fields:
+            columns = list(fields)
+            assignments = ", ".join(f"{c} = ${i + 2}" for i, c in enumerate(columns))  # fixed column names above
+            await conn.execute(f"UPDATE maintenance_windows SET {assignments}, updated_at = NOW() WHERE id = $1",
+                               wid, *fields.values())
         return {"status": "updated"}
 
 
@@ -2346,7 +2362,7 @@ async def update_maintenance_window(window_id: str, data: dict):
 async def delete_maintenance_window(window_id: str):
     """Delete a maintenance window"""
     async with db_pool.acquire() as conn:
-        await conn.execute("DELETE FROM maintenance_windows WHERE id = $1", window_id)
+        await conn.execute("DELETE FROM maintenance_windows WHERE id = $1", maintenance_windows.window_id(window_id))
         return {"status": "deleted"}
 
 

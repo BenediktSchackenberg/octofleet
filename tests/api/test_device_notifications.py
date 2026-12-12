@@ -366,11 +366,17 @@ def test_deadline_mode_sends_the_nodes_maintenance_windows(node, group):
     assert put(f"/nodes/{node_uuid}", {"deadline_mode": "maintenance_window", "grace_hours": 0, "away_hours": 48}).status_code == 200
     agent = get(f"/nodes/{node_uuid}")["agent"]
     assert (agent["deadline_mode"], agent["grace_hours"], agent["away_hours"]) == ("maintenance_window", 0, 48)
+    # another node's window (a target must exist: an unknown UUID is 400)
+    other = f"dn-other-{uuid.uuid4().hex[:8]}"
+    r = requests.post(f"{API_URL}/api/v1/inventory/full", headers=HEADERS, timeout=30, json={"hostname": other, "nodeId": other,
+                                                                                                 "system": {"os": {"name": "Microsoft Windows 11 Pro"}}})
+    assert r.status_code == 200, r.text
+    other_uuid = requests.get(f"{API_URL}/api/v1/nodes/{other}", headers=HEADERS, timeout=10).json()["id"]
     created = []
     try:
         for name, target_type, target_id, start, end in (
                 ("node", "node", node_uuid, "22:00", "04:00"), ("group", "group", group["id"], "03:00", "05:00"),
-                ("other", "node", str(uuid.uuid4()), "01:00", "02:00")):
+                ("other", "node", other_uuid, "01:00", "02:00")):
             r = requests.post(f"{API_URL}/api/v1/maintenance-windows", headers=HEADERS, timeout=10,
                               json={"name": f"dn-{name}-{uuid.uuid4().hex[:6]}", "startTime": start, "endTime": end,
                                     "daysOfWeek": [1, 2, 3], "timezone": "Europe/Berlin", "targetType": target_type, "targetId": target_id})
