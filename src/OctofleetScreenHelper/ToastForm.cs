@@ -46,7 +46,11 @@ internal sealed class ToastForm : Form
     private readonly Label _title = new() { AutoSize = true, BackColor = Color.Transparent };
     private readonly Button _close = new();
     private readonly Panel _icon = new() { BackColor = Color.Transparent };
+    // what the card shows: kept here, not read from Control.Visible, which reads false while the form itself is
+    // hidden (before the first Show) - the third choice then kept its default bounds at the top left
     private bool _showIcon;
+    private bool _showSecondary;
+    private bool _showThird;
     private readonly Label _heading = new() { AutoSize = false, BackColor = Color.Transparent };
     private readonly Label _body = new() { AutoSize = false, BackColor = Color.Transparent };
     private readonly Label _when = new() { AutoSize = false, BackColor = Color.Transparent };
@@ -112,7 +116,7 @@ internal sealed class ToastForm : Form
         StyleButton(_secondary, filled: false);
         _primary.Click += (_, _) => Primary();
         _secondary.Click += (_, _) => Secondary();
-        // "Restart later myself": a quiet text button below the others
+        // "Restart later myself": a quiet text button in the button row, or a full-width line above it when it does not fit
         _third.FlatStyle = FlatStyle.Flat;
         _third.FlatAppearance.BorderSize = 0;
         _third.FlatAppearance.MouseOverBackColor = Color.FromArgb(0x2C, 0x2C, 0x2C);
@@ -121,6 +125,7 @@ internal sealed class ToastForm : Form
         _third.ForeColor = Link;
         _third.Font = new Font("Segoe UI", 9F, FontStyle.Underline);
         _third.TextAlign = ContentAlignment.MiddleLeft;
+        _third.AutoEllipsis = false;
         _third.Cursor = Cursors.Hand;
         _third.Padding = Padding.Empty;
         _third.Click += (_, _) => Third();
@@ -230,9 +235,9 @@ internal sealed class ToastForm : Form
         _primary.Enabled = _secondary.Enabled = _third.Enabled = true;
         _primary.Text = _text.RestartNow;
         _secondary.Text = _text.Later + " ▾";
-        _secondary.Visible = !command.Countdown && steps.Length > 0;
+        _showSecondary = !command.Countdown && steps.Length > 0;
         _third.Text = _text.RestartLaterMyself;
-        _third.Visible = !command.Countdown && command.UserCancel;
+        _showThird = !command.Countdown && command.UserCancel;
         _steps.Items.Clear();
         foreach (var minutes in steps)
         {
@@ -266,7 +271,7 @@ internal sealed class ToastForm : Form
         _info.Text = "";
         _deadline.Text = "";
         _close.Visible = true;
-        _primary.Visible = _secondary.Visible = _third.Visible = false;
+        _showSecondary = _showThird = false;
         _infoUntil = DateTime.UtcNow.AddSeconds(30);
         Present(true);
     }
@@ -286,8 +291,8 @@ internal sealed class ToastForm : Form
         _primary.Text = _text.Allow;
         _secondary.Text = _text.Deny;
         _primary.Enabled = _secondary.Enabled = true;
-        _primary.Visible = _secondary.Visible = true;
-        _third.Visible = false;
+        _showSecondary = true;
+        _showThird = false;
         Present(false);
     }
 
@@ -306,8 +311,7 @@ internal sealed class ToastForm : Form
         _close.Visible = true;
         _primary.Text = _text.StopSharing;
         _primary.Enabled = true;
-        _primary.Visible = true;
-        _secondary.Visible = _third.Visible = false;
+        _showSecondary = _showThird = false;
         Present(false);
     }
 
@@ -343,18 +347,42 @@ internal sealed class ToastForm : Form
             y += size.Height + S(6);
         }
         var bottom = Math.Max(y, _mascot.Bottom + S(8));
+        _primary.Visible = _kind != Kind.Info;
+        _secondary.Visible = _kind != Kind.Info && _showSecondary;
+        _third.Visible = _kind != Kind.Info && _showThird;
         if (_kind != Kind.Info)
         {
-            _primary.Visible = true;
-            _primary.Bounds = new Rectangle(width - pad - S(128), bottom + S(6), S(128), S(32));
-            _secondary.Bounds = new Rectangle(_primary.Left - S(8) - S(104), bottom + S(6), S(104), S(32));
-            bottom = _primary.Bottom;
-            if (_third.Visible)
+            // the buttons as wide as their text needs (German and Spanish are longer), right-aligned
+            var row = bottom + S(6);
+            var primaryWidth = ButtonWidth(_primary, 112);
+            _primary.Bounds = new Rectangle(width - pad - primaryWidth, row, primaryWidth, S(32));
+            var rowLeft = _primary.Left;
+            if (_showSecondary)
             {
-                var size = TextRenderer.MeasureText(_third.Text, _third.Font);
-                _third.Bounds = new Rectangle(left - S(4), bottom + S(6), Math.Min(textWidth, size.Width + S(12)), S(26));
-                bottom = _third.Bottom;
+                var secondaryWidth = ButtonWidth(_secondary, 88);
+                _secondary.Bounds = new Rectangle(_primary.Left - S(8) - secondaryWidth, row, secondaryWidth, S(32));
+                rowLeft = _secondary.Left;
             }
+            if (_showThird)
+            {
+                // in the row, left of the buttons, when it fits there (from the text's left edge); else a full-width
+                // line between the text and the buttons, wrapped if need be - never clipped, never over the mascot
+                var oneLine = TextRenderer.MeasureText(_third.Text, _third.Font);
+                var room = rowLeft - S(8) - (left - S(4));
+                if (oneLine.Width + S(12) <= room)
+                {
+                    _third.Bounds = new Rectangle(left - S(4), row + (S(32) - S(26)) / 2, oneLine.Width + S(12), S(26));
+                }
+                else
+                {
+                    var wrapped = TextRenderer.MeasureText(_third.Text, _third.Font, new Size(textWidth, 0), TextFormatFlags.WordBreak);
+                    _third.Bounds = new Rectangle(left - S(4), bottom + S(2), textWidth + S(4), Math.Max(S(26), wrapped.Height + S(8)));
+                    row = _third.Bottom + S(6);
+                    _primary.Top = row;
+                    _secondary.Top = row;
+                }
+            }
+            bottom = row + S(32);
         }
         ClientSize = new Size(width, bottom + pad);
         var area = Screen.PrimaryScreen?.WorkingArea ?? Screen.GetWorkingArea(Point.Empty);
@@ -364,6 +392,10 @@ internal sealed class ToastForm : Form
             Show();
         if (ticking) _tick.Start(); else _tick.Stop();
     }
+
+    /// <summary>A button's width: its text and some room, at least <paramref name="min"/> (at 96 DPI)</summary>
+    private int ButtonWidth(Button button, int min) =>
+        Math.Max(S(min), TextRenderer.MeasureText(button.Text, button.Font).Width + S(28));
 
     private void UpdateWhen()
     {
