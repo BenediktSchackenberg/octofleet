@@ -4,6 +4,7 @@ The selection is a list of IDs or the list's filter (all that match, not only a 
 unticked rows. Each run uses KB IDs and a search tag of its own (catalog approval is global)."""
 import os
 import random
+import re
 import uuid
 
 import pytest
@@ -59,9 +60,11 @@ def test_select_all_by_filter_covers_more_than_one_page(setup):
     s = setup
     flt = {"search": s["tag"]}
     dry = bulk({"action": "approve", "filter": flt, "dry_run": True})
+    token = dry.pop("selection_token")  # the fingerprint of the selection the confirm call sends back
+    assert re.fullmatch(r"[0-9a-f]{64}", token), token
     assert dry == {"action": "approve", "dry_run": True, "matched": 120, "changed": 120, "unchanged": 0, "skipped_excluded": 0}
     assert not any(e["is_approved"] for e in catalog(s["tag"]).values())  # a dry run changes nothing
-    r = bulk({"action": "approve", "filter": flt, "expected": 120})
+    r = bulk({"action": "approve", "filter": flt, "expected": 120, "expected_token": token})
     assert r["changed"] == 120
     assert all(e["is_approved"] for e in catalog(s["tag"]).values())
     # one audit entry per update
