@@ -112,7 +112,6 @@ from provisioning_config import SETTINGS_KEY, load_config, safe_url, server_url
 from provisioning_tokens import require_provisioning_token, verify_provisioning_token
 from remote_capabilities import is_linux_agent
 from routers.agent_monitor import router as agent_monitor_router
-from routers.clusters import router as clusters_router
 from routers.agent_releases import agent_version
 from routers.agent_releases import router as agent_releases_router
 from routers.agent_wait import router as agent_wait_router
@@ -120,6 +119,7 @@ from routers.alerting import router as alerting_router
 from routers.auth import assert_manageable_user, users_router
 from routers.auth import router as auth_router
 from routers.baselines import router as baselines_router
+from routers.clusters import router as clusters_router
 from routers.content_lifecycle import router as content_lifecycle_router
 from routers.dashboard import router as dashboard_router
 from routers.deployments import router as deployments_router

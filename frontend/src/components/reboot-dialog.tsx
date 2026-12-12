@@ -147,6 +147,8 @@ export interface ClusterNode {
   nodes: string[];
   s2d: boolean | null;
   error?: string | null;
+  /** the cluster's page (/clusters/<id>), when the node's agent reported the cluster's inventory */
+  clusterId?: string | null;
 }
 
 /** "Cluster node of FS-CLU (S2D) - Octofleet does not restart it; restart it with your cluster procedure" - warning tone */
@@ -160,7 +162,10 @@ export function ClusterNodeLine({ cluster }: { cluster: ClusterNode }) {
   return (
     <span className="inline-flex items-start gap-1 text-xs font-medium text-amber-700 dark:text-amber-400" role="status"
       title={hint || undefined} data-testid="cluster-node">
-      <Server className="mt-px size-3.5 shrink-0" aria-hidden="true" />{text}
+      <Server className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+      {cluster.clusterId
+        ? <Link href={`/clusters/${cluster.clusterId}`} className="hover:underline" data-testid="cluster-node-link">{text}</Link>
+        : text}
     </span>
   );
 }

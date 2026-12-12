@@ -32,6 +32,7 @@ const ROUTE_KEYS: Record<string, string> = {
   "/nodes": "nav.nodes",
   "/groups": "nav.groups",
   "/hardware": "nav.hardware",
+  "/clusters": "nav.clusters",
   "/discovered-systems": "nav.discovered",
   "/packages": "nav.packages",
   "/repo": "nav.repo",
@@ -88,6 +89,7 @@ const ENTITY_KEYS: Record<string, string> = {
   jobs: "routes.job",
   groups: "routes.group",
   services: "routes.service",
+  clusters: "routes.cluster",
 };
 
 /** Subpages of a detail page: /nodes/<id>/<subpage>. */
