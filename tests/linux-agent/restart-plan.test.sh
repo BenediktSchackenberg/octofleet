@@ -351,6 +351,14 @@ eq "cancel job: the service loop drops the plan" "$RN_PLANNED" 0
 restart_cancel_plan; rc=$?
 eq "cancel job without a plan: nothing withdrawn" "$rc" 1
 
+# --- answers from the session helper (run by the session's user): only what the plan offers ---
+reset
+rn_plan_create "$JOB" "$(( FAKE_NOW + 3 * 3600 ))" "$(policy)" job "$FAKE_NOW"
+for key in '*' '[0-9]*' '1[5]' '15 ' 'a[$(touch '"$WORK"'/pwned)]' '-15' '9999'; do
+    rn_postpone "$key" anna "$FAKE_NOW" && echo "postpone $key accepted"
+done > "$WORK/odd.out" 2>&1
+eq "postpone: odd step values refused, nothing run" "$(cat "$WORK/odd.out")|$P_POSTPONES_USED|$([[ -e "$WORK/pwned" ]] && echo pwned)" "|0|"
+
 # --- the reboot job and the installation's reboot with the policy ---
 reset
 unset INVOCATION_ID

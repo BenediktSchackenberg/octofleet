@@ -3268,7 +3268,8 @@ rn_available_steps() {
 # rn_postpone MINUTES USER NOW: moves the restart; fails when that step is not allowed now
 rn_postpone() {
     local m="$1" user="$2" now="$3" from
-    [[ " $(rn_available_steps "$now") " == *" $m "* ]] || return 1
+    # the answer comes from a process the session's user runs: a step the plan offers, digits only
+    [[ "$m" =~ ^[0-9]{1,4}$ && " $(rn_available_steps "$now") " == *" $m "* ]] || return 1
     from=$(( P_RESTART_AT > now ? P_RESTART_AT : now ))
     P_RESTART_AT=$(( from + m * 60 )) P_POSTPONES_USED=$(( P_POSTPONES_USED + 1 ))
     P_POSTPONED_BY=$(rn_clean "$user" 100) P_POSTPONED_AT=$now
@@ -3456,10 +3457,11 @@ rn_helper_start() {
     unit="octofleet-notify-$id-$(date +%s)"
     # the helper's stdin is this pipe, its stdout the events file: systemd-run --pipe hands both to the unit.
     # The other helpers' pipes are closed in it, so each helper gets its end of input when the agent closes it.
+    # The helper runs as the session's user and the files are written as root: both capped (4 MiB, 1 MiB).
     local others="${RN_WFD[*]} ${RN_RFD[*]}"
-    exec {wfd}> >(for fd in $others; do eval "exec $fd>&-"; done; exec systemd-run --uid="$uid" --pipe --quiet --collect --unit "$unit" \
+    exec {wfd}> >(for fd in $others; do eval "exec $fd>&-"; done; systemd-run --uid="$uid" --pipe --quiet --collect --unit "$unit" \
         -E "DBUS_SESSION_BUS_ADDRESS=unix:path=$bus" -E "LANG=${RN_LANG[$id]}" -E "OCTOFLEET_ICON=$icon" \
-        python3 -I -c "$NOTIFY_HELPER_PY" >> "$events" 2>> "${LOG_DIR:-/tmp}/Notify.log")
+        python3 -I -c "$NOTIFY_HELPER_PY" 2> >(head -c 1048576 >> "${LOG_DIR:-/tmp}/Notify.log") | head -c 4194304 >> "$events")
     RN_PID[$id]=$! RN_WFD[$id]=$wfd RN_UNIT[$id]=$unit RN_MODE[$id]=helper
     exec {rfd}< "$events"
     RN_RFD[$id]=$rfd
@@ -3687,7 +3689,7 @@ rn_event() {
     IFS=$'\t' read -r event key msg <<< "$event"
     user=${RN_USER[$id]:-}
     case "$event" in
-        shown) RN_NID[$id]=$key; return 0 ;;
+        shown) [[ "$key" =~ ^[0-9]{1,10}$ ]] && RN_NID[$id]=$key; return 0 ;;
         closed) info Updates "Restart notice closed by $user; the restart stays at $(rn_iso "$P_RESTART_AT")"; return 0 ;;
         error) warn Updates "Restart notice: session $id: $msg"; return 0 ;;
         action) ;;
