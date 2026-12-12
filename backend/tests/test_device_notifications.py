@@ -87,6 +87,12 @@ class AgentPolicyTests(unittest.TestCase):
         self.assertTrue(dn.payload_needs_policy("patch_install", {"reboot_policy": "force"}))
         self.assertFalse(dn.payload_needs_policy("patch_install", {"reboot_policy": "no_reboot"}))
         self.assertFalse(dn.payload_needs_policy("patch_install", {}))
+
+    def test_the_payload_names_who_created_the_job(self):
+        # the agent's restart comment (event 1074): "Octofleet: restart planned by admin (job ...)"
+        payload = dn.with_policy({"action": "reboot"}, {"deadline_hours": 72}, "admin")
+        self.assertEqual(payload, {"action": "reboot", "notifications": {"deadline_hours": 72}, "requested_by": "admin"})
+        self.assertNotIn("requested_by", dn.with_policy({"action": "reboot"}, {}, None))
         self.assertFalse(dn.payload_needs_policy("run", {"reboot_policy": "force"}))
         self.assertFalse(dn.payload_needs_policy("reboot", "not a dict"))
         self.assertEqual(dn.with_policy({"a": 1}, {"b": 2}), {"a": 1, "notifications": {"b": 2}})

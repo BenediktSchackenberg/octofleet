@@ -722,7 +722,7 @@ async def get_pending_jobs(node_id: str, db: asyncpg.Pool = Depends(get_db)):
 
         rows = await conn.fetch("""
             SELECT ji.id, ji.job_id, j.name, j.command_type, j.command_data, j.priority,
-                   ji.attempt, ji.max_attempts, j.timeout_seconds
+                   ji.attempt, ji.max_attempts, j.timeout_seconds, j.created_by
             FROM job_instances ji
             JOIN jobs j ON j.id = ji.job_id
             WHERE (ji.node_id::text = $1 OR UPPER(ji.node_id::text) = UPPER($1))
@@ -862,7 +862,7 @@ try {{
                 if notification_policy is None:
                     notification_policy = device_notifications.agent_policy(
                         (await device_notifications.effective(conn, resolved_id))["values"])
-                command_payload = device_notifications.with_policy(command_payload, notification_policy)
+                command_payload = device_notifications.with_policy(command_payload, notification_policy, row["created_by"])
 
             jobs.append({
                 # camelCase (new agents)

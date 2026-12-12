@@ -35,6 +35,10 @@ public sealed record NotificationPolicy(
 
     public TimeSpan FinalCountdown => TimeSpan.FromMinutes(FinalCountdownMinutes);
 
+    /// <summary>Who created the job in the console (`requested_by` next to `notifications`; null from an older server):
+    /// named in the restart's event log comment (RestartComment)</summary>
+    public string? RequestedBy { get; init; }
+
     /// <summary>The job's policy; null when the payload has none (an older server: the agent restarts as before).</summary>
     public static NotificationPolicy? FromPayload(JsonElement payload)
     {
@@ -69,7 +73,11 @@ public sealed record NotificationPolicy(
             Int(n, "final_countdown_minutes", d.FinalCountdownMinutes, 5, 60),
             // an older server sends none: the user may, as the server's default says
             n.TryGetProperty("user_cancel", out var uc) && uc.ValueKind is JsonValueKind.True or JsonValueKind.False
-                ? uc.GetBoolean() : d.UserCancel);
+                ? uc.GetBoolean() : d.UserCancel)
+        {
+            RequestedBy = payload.TryGetProperty("requested_by", out var by) && by.ValueKind == JsonValueKind.String
+                ? Clean(by.GetString()) : null,
+        };
     }
 
     private static NotificationKind Kind(JsonElement n, string name, NotificationKind fallback)

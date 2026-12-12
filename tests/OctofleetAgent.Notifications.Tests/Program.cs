@@ -168,6 +168,22 @@ Assert(longCountdown.Stage(now.AddMinutes(50)) == RestartPlan.Stages.Notice && l
 var soonPlan = RestartPlan.Create(null, now.AddMinutes(30), policy, now);
 Assert(soonPlan.Stage(now) == RestartPlan.Stages.Reminder, "planned 30 min ahead: the first card is the reminder stage (shown once)");
 
+// --- the restart comment (event 1074, the agent's own event) ---
+var jobPolicy = Policy("""{"requested_by":"admin","notifications":{"deadline_hours":24}}""")!;
+Assert(jobPolicy.RequestedBy == "admin", "requested_by read from the payload");
+var jobPlan = RestartPlan.Create("j1", now.AddHours(2), jobPolicy, now, "job");
+Assert(jobPlan.Comment(now) == "Octofleet: restart planned by admin (job j1)", $"admin restart ({jobPlan.Comment(now)})");
+var once = jobPlan.Postpone(15, "CONTOSO\\anna", now)!;
+Assert(once.Comment(now) == "Octofleet: restart planned by admin (job j1), postponed 1 time", "postponed once");
+Assert(once.Postpone(15, null, now)!.Comment(now).EndsWith(", postponed 2 times"), "postponed twice");
+var leftJob = jobPlan.LeaveToUser("CONTOSO\\anna", now)!;
+Assert(leftJob.Comment(leftJob.Deadline) == "Octofleet: deadline reached - restart planned by admin (job j1), left to CONTOSO\\anna",
+    $"left to the user, at the deadline ({leftJob.Comment(leftJob.Deadline)})");
+Assert(plan.Comment(now) == "Octofleet: restart after update installation (job 11111111-2222-4333-8444-555555555555)",
+    $"after updates ({plan.Comment(now)})");
+Assert(jobPlan.Comment(now, "CONTOSO\\anna") == "Octofleet: Restart now chosen by CONTOSO\\anna - restart planned by admin (job j1)", "Restart now");
+Assert((jobPlan with { Text = "Save your work" }).Comment(now).EndsWith(" - Save your work"), "the admin's text after the reason");
+
 // --- tray and sharing texts ---
 var local = new DateTimeOffset(2026, 12, 13, 11, 18, 0, TimeZoneInfo.Local.GetUtcOffset(new DateTime(2026, 12, 13, 11, 18, 0)));
 var deText = de.TrayText(local.AddHours(-23).AddMinutes(34), local, false, local.AddHours(-23).AddMinutes(30));

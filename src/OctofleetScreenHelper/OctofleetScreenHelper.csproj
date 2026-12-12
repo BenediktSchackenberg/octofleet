@@ -32,6 +32,7 @@
     <!-- The restart toast: the messages with the agent and the texts (tested in OctofleetAgent.Notifications.Tests) -->
     <Compile Include="../OctofleetAgent.Service/Notifications/ToastMessages.cs" Link="Notifications/ToastMessages.cs" />
     <Compile Include="../OctofleetAgent.Service/Notifications/ToastText.cs" Link="Notifications/ToastText.cs" />
+    <Compile Include="../OctofleetAgent.Service/Notifications/RestartComment.cs" Link="Notifications/RestartComment.cs" />
     <Compile Include="../OctofleetAgent.Service/Notifications/RestartPlan.cs" Link="Notifications/RestartPlan.cs" />
     <Compile Include="../OctofleetAgent.Service/Notifications/NotificationPolicy.cs" Link="Notifications/NotificationPolicy.cs" />
   </ItemGroup>

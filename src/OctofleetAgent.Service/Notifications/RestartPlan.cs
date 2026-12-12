@@ -45,6 +45,8 @@ public sealed record RestartPlan
     public bool UserCancel { get; init; }
     /// <summary>The user chose "Restart later myself": <see cref="RestartAt"/> is the deadline</summary>
     public bool LeftToUser { get; init; }
+    /// <summary>Who created the job in the console (a reboot job; null: unknown or an update installation)</summary>
+    public string? RequestedBy { get; init; }
     /// <summary>When the agent made the plan: a boot after it means the restart happened</summary>
     public DateTimeOffset CreatedAt { get; init; }
 
@@ -78,6 +80,7 @@ public sealed record RestartPlan
             UserCancel = policy.UserCancel,
             Text = policy.Restart.Text,
             Reason = reason,
+            RequestedBy = policy.RequestedBy,
             CreatedAt = now,
         };
     }
@@ -151,6 +154,26 @@ public sealed record RestartPlan
         Stages.Reminder => RestartAt - FinalCountdown,
         _ => Reminder > FinalCountdown ? RestartAt - Reminder : RestartAt - FinalCountdown,
     };
+
+    /// <summary>
+    /// The comment Windows records with this restart (event 1074) and the agent's own event, e.g.
+    /// "Octofleet: restart planned by admin (job 1f0c...), postponed 1 time",
+    /// "Octofleet: deadline reached - restart after update installation (job 1f0c...), left to CONTOSO\anna",
+    /// "Octofleet: Restart now chosen by CONTOSO\anna - restart planned by admin (job 1f0c...)".
+    /// </summary>
+    public string Comment(DateTimeOffset now, string? restartNowBy = null)
+    {
+        var why = Reason == "job" ? RestartComment.Planned(RequestedBy, JobId) : RestartComment.AfterUpdates(JobId);
+        if (LeftToUser)
+            why += PostponedBy != null ? $", left to {PostponedBy}" : ", left to the user";
+        else if (PostponesUsed > 0)
+            why += PostponesUsed == 1 ? ", postponed 1 time" : $", postponed {PostponesUsed} times";
+        if (restartNowBy != null)
+            why = $"Restart now chosen by {NotificationPolicy.Clean(restartNowBy) ?? "the user"} - {why}";
+        else if (now >= Deadline - TimeSpan.FromMinutes(1) && RestartAt >= Deadline)
+            why = $"deadline reached - {why}";
+        return RestartComment.Build(why, Text);
+    }
 
     /// <summary>The machine booted after the plan was made: the restart happened</summary>
     public bool RestartedBy(DateTimeOffset bootTime) => bootTime > CreatedAt;

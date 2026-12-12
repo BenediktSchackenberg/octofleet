@@ -1,0 +1,164 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using Microsoft.Extensions.Logging;
+
+namespace OctofleetAgent.Service;
+
+/// <summary>
+/// The agent's one way to restart Windows and to withdraw a restart: InitiateShutdownW / AbortSystemShutdownW
+/// (advapi32), no longer shutdown.exe. Windows then records event 1074 (System log, source User32) with
+/// OctofleetAgent.Service.exe as the process, a real reason code (<see cref="RestartReason.Code"/>) and the comment
+/// (Notifications/RestartComment: "Octofleet: restart planned by admin (job ...)"); right before the call the agent
+/// writes the same text to its own event (Application log, source Octofleet, event <see cref="EventId"/>).
+/// The service runs as SYSTEM, which holds SeShutdownPrivilege; it is enabled for the call. A restart scheduled
+/// before (ERROR_SHUTDOWN_IS_SCHEDULED, e.g. shutdown.exe of an older agent) is withdrawn and replaced. Errors are
+/// returned with their Win32 code and text, for the log and the job output.
+/// </summary>
+public static class SystemRestart
+{
+    public const string EventSource = "Octofleet";
+    /// <summary>The agent's own event before a restart (Application log, source Octofleet)</summary>
+    public const int EventId = 1074;
+
+    // winuser.h
+    private const uint SHUTDOWN_FORCE_OTHERS = 0x00000001;
+    private const uint SHUTDOWN_FORCE_SELF = 0x00000002;
+    private const uint SHUTDOWN_RESTART = 0x00000004;
+
+    public const int ERROR_SUCCESS = 0;
+    public const int ERROR_SHUTDOWN_IN_PROGRESS = 1115;
+    public const int ERROR_NO_SHUTDOWN_IN_PROGRESS = 1116;
+    public const int ERROR_SHUTDOWN_IS_SCHEDULED = 1190;
+
+    /// <summary>A call's outcome: 0 or the Win32 error code with Windows' text</summary>
+    public sealed record Result(int Error, string Message)
+    {
+        public bool Ok => Error == ERROR_SUCCESS;
+        public override string ToString() => Ok ? "ok" : $"error {Error}: {Message}";
+    }
+
+    /// <summary>
+    /// Restarts the machine after <paramref name="graceSeconds"/> (0: now) with <paramref name="comment"/> (event 1074,
+    /// and the message Windows shows signed-on users during the grace period). With a grace period other users' and
+    /// the agent's own applications are closed without asking, as shutdown.exe /t did. A restart scheduled before is
+    /// replaced (<paramref name="replaced"/> true then).
+    /// </summary>
+    public static Result Restart(int graceSeconds, string comment, RestartCause cause, ILogger logger, out bool replaced)
+    {
+        replaced = false;
+        if (!OperatingSystem.IsWindows())
+            return new Result(50, "not supported off Windows");   // ERROR_NOT_SUPPORTED
+        // built by RestartComment ("Octofleet: ..."), at most 512 characters
+        if (comment.Length > Notifications.RestartComment.MaxLength)
+            comment = comment[..Notifications.RestartComment.MaxLength];
+        graceSeconds = Math.Max(0, graceSeconds);
+        var flags = SHUTDOWN_RESTART | (graceSeconds > 0 ? SHUTDOWN_FORCE_OTHERS | SHUTDOWN_FORCE_SELF : 0);
+        var reason = RestartReason.Code(cause);
+        WriteAgentEvent(comment, graceSeconds, logger);
+        var privilege = EnableShutdownPrivilege();
+        if (!privilege.Ok)
+            logger.LogWarning("SeShutdownPrivilege not enabled ({Error}); trying the restart anyway", privilege);
+        var error = InitiateShutdownW(null, comment, (uint)graceSeconds, flags, reason);
+        if (error == ERROR_SHUTDOWN_IS_SCHEDULED)
+        {
+            // one scheduled before (shutdown.exe /t of an older agent or job, an earlier call): replaced by this one
+            var abort = Abort();
+            logger.LogInformation("A restart was already scheduled; withdrawn ({Abort}) and replaced", abort);
+            replaced = abort.Ok;
+            error = InitiateShutdownW(null, comment, (uint)graceSeconds, flags, reason);
+        }
+        var result = ToResult(error);
+        if (result.Ok)
+            logger.LogInformation("Restart initiated (in {Seconds} s, reason 0x{Reason:X8}): {Comment}", graceSeconds, reason, comment);
+        else
+            logger.LogWarning("Restart not initiated: {Error} (in {Seconds} s, reason 0x{Reason:X8})", result, graceSeconds, reason);
+        return result;
+    }
+
+    /// <summary>Withdraws a restart that is still in its grace period (shutdown /a). ERROR_NO_SHUTDOWN_IN_PROGRESS
+    /// (1116): there was none.</summary>
+    public static Result Abort()
+    {
+        if (!OperatingSystem.IsWindows())
+            return new Result(50, "not supported off Windows");
+        EnableShutdownPrivilege();
+        return AbortSystemShutdownW(null) ? new Result(ERROR_SUCCESS, "") : ToResult(Marshal.GetLastWin32Error());
+    }
+
+    private static Result ToResult(int error) =>
+        error == ERROR_SUCCESS ? new Result(ERROR_SUCCESS, "") : new Result(error, new Win32Exception(error).Message);
+
+    /// <summary>The agent's own event right before the call, with the same text (best effort: the restart does not wait for it)</summary>
+    private static void WriteAgentEvent(string comment, int graceSeconds, ILogger logger)
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        try
+        {
+            if (!EventLog.SourceExists(EventSource))
+                EventLog.CreateEventSource(EventSource, "Application");
+            var text = graceSeconds > 0 ? $"{comment}\r\n(The restart starts in {graceSeconds} s.)" : comment;
+            EventLog.WriteEntry(EventSource, text, EventLogEntryType.Information, EventId);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or Win32Exception
+                                       or System.Security.SecurityException or UnauthorizedAccessException or IOException)
+        {
+            logger.LogWarning("Event log entry before the restart not written: {Error}", ex.Message);
+        }
+    }
+
+    private static Result EnableShutdownPrivilege()
+    {
+        if (!OpenProcessToken(Process.GetCurrentProcess().Handle, TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, out var token))
+            return ToResult(Marshal.GetLastWin32Error());
+        try
+        {
+            if (!LookupPrivilegeValueW(null, "SeShutdownPrivilege", out var luid))
+                return ToResult(Marshal.GetLastWin32Error());
+            var privileges = new TOKEN_PRIVILEGES { PrivilegeCount = 1, Luid = luid, Attributes = SE_PRIVILEGE_ENABLED };
+            if (!AdjustTokenPrivileges(token, false, ref privileges, 0, IntPtr.Zero, IntPtr.Zero))
+                return ToResult(Marshal.GetLastWin32Error());
+            // ERROR_NOT_ALL_ASSIGNED (1300): the account does not hold it
+            return ToResult(Marshal.GetLastWin32Error());
+        }
+        finally
+        {
+            CloseHandle(token);
+        }
+    }
+
+    private const uint TOKEN_ADJUST_PRIVILEGES = 0x0020;
+    private const uint TOKEN_QUERY = 0x0008;
+    private const uint SE_PRIVILEGE_ENABLED = 0x00000002;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LUID { public uint LowPart; public int HighPart; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TOKEN_PRIVILEGES { public uint PrivilegeCount; public LUID Luid; public uint Attributes; }
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern int InitiateShutdownW(string? machineName, string? message, uint gracePeriod, uint shutdownFlags, uint reason);
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool AbortSystemShutdownW(string? machineName);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool OpenProcessToken(IntPtr processHandle, uint desiredAccess, out IntPtr tokenHandle);
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool LookupPrivilegeValueW(string? systemName, string name, out LUID luid);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool AdjustTokenPrivileges(IntPtr tokenHandle, [MarshalAs(UnmanagedType.Bool)] bool disableAll,
+        ref TOKEN_PRIVILEGES newState, uint bufferLength, IntPtr previousState, IntPtr returnLength);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CloseHandle(IntPtr handle);
+}

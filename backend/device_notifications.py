@@ -208,8 +208,11 @@ def payload_needs_policy(command_type: str, payload) -> bool:
     return False
 
 
-def with_policy(payload: dict, policy: dict) -> dict:
-    return {**payload, "notifications": policy}
+def with_policy(payload: dict, policy: dict, requested_by: Optional[str] = None) -> dict:
+    """The job's payload with the node's policy and who created the job in the console (`requested_by`): the Windows
+    agent names them in the restart's event log comment ("Octofleet: restart planned by admin (job ...)", event 1074)."""
+    extra = {"requested_by": requested_by} if requested_by else {}
+    return {**payload, "notifications": policy, **extra}
 
 
 async def get_settings(conn, target_type: str, target_id: Optional[str]) -> dict:

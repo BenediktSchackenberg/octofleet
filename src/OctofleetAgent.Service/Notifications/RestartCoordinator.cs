@@ -19,10 +19,11 @@ namespace OctofleetAgent.Service.Notifications;
 /// The agent sends the plan to the helper on each change; the helper waits on its pipe (no polling) and ends with
 /// its tray icon when the plan is cancelled (the agent closes the connection) or the machine restarts.
 ///
-/// The agent keeps the timer (not shutdown.exe /t): Windows' own "You're about to be signed out" warning does
-/// not appear, and a postpone moves the time. The plan is kept in %ProgramData%\Octofleet\restart-plan.json, so
-/// an agent restart re-arms it; a boot after the plan reports "restarted". A cancel job withdraws it (and runs
-/// shutdown /a as before for a restart shutdown.exe scheduled). The agent reports planned, postponed, cancelled
+/// The agent keeps the timer (not a Windows shutdown timer): Windows' own "You're about to be signed out" warning does
+/// not appear, and a postpone moves the time. At the time it calls InitiateShutdownW (SystemRestart), so event 1074
+/// names OctofleetAgent.Service.exe with a reason code and a comment that says who and why. The plan is kept in %ProgramData%\Octofleet\restart-plan.json, so
+/// an agent restart re-arms it; a boot after the plan reports "restarted". A cancel job withdraws it (and aborts a
+/// restart Windows has scheduled, e.g. by shutdown.exe of an older agent). The agent reports planned, postponed, cancelled
 /// and restarted to the server (POST /api/v1/agent/restart/{node}).
 ///
 /// Idle cost: one wait on a semaphore with the time of the next step (the reminder, the start of the final
@@ -45,6 +46,7 @@ public sealed class RestartCoordinator : BackgroundService
     private RestartPlan? _plan;
     private int _shown = NotShown;
     private bool _restartNow;
+    private string? _restartNowBy;
     // the screen sharing consent question waiting for its answer (one at a time)
     private string? _consentId;
     private TaskCompletionSource<ToastAnswer?>? _consentAnswer;
@@ -67,6 +69,7 @@ public sealed class RestartCoordinator : BackgroundService
             _plan = plan;
             _shown = NotShown;
             _restartNow = false;
+            _restartNowBy = null;
             Save(plan);
         }
         _logger.LogInformation("Restart planned for {At:u} ({Reason}): deadline {Deadline:u}, {Max} postpone(s), toast {Toast}",
@@ -213,6 +216,7 @@ public sealed class RestartCoordinator : BackgroundService
                 case "restart_now":
                     _logger.LogInformation("Restart now chosen by {User}", answer.User ?? "?");
                     _restartNow = true;
+                    _restartNowBy = answer.User;
                     break;
                 case "dismissed":
                     _logger.LogInformation("Restart toast closed by {User}; the restart stays at {At:u}", answer.User ?? "?", _plan.RestartAt);
@@ -235,11 +239,13 @@ public sealed class RestartCoordinator : BackgroundService
         {
             RestartPlan? plan;
             bool restartNow;
+            string? restartNowBy;
             int shown;
             lock (_gate)
             {
                 plan = _plan;
                 restartNow = _restartNow;
+                restartNowBy = _restartNowBy;
                 shown = _shown;
             }
             if (plan == null)
@@ -250,7 +256,7 @@ public sealed class RestartCoordinator : BackgroundService
             var now = DateTimeOffset.UtcNow;
             if (restartNow || plan.Due(now))
             {
-                Restart(plan, shown == (int)RestartPlan.Stages.Countdown || restartNow);
+                Restart(plan, shown == (int)RestartPlan.Stages.Countdown || restartNow, restartNow ? restartNowBy ?? "the user" : null);
                 // Windows shuts down; should it not, try again in a minute
                 await WaitAsync(TimeSpan.FromMinutes(1), stoppingToken);
                 continue;
@@ -317,26 +323,17 @@ public sealed class RestartCoordinator : BackgroundService
         _logger.LogInformation("Planned restart resumed: {At:u}", plan.RestartAt);
     }
 
-    private void Restart(RestartPlan plan, bool countdownShown)
+    private void Restart(RestartPlan plan, bool countdownShown, string? restartNowBy)
     {
         // the user saw the final countdown (or chose Restart now): at once; else a minute of Windows' own notice
         // when someone is signed on, so nobody loses work without any warning (notifications hidden, no helper)
         var users = LoggedOnUsers.Get();
         var seconds = countdownShown || users is not { Count: > 0 } ? 0 : 60;
-        var psi = new ProcessStartInfo("shutdown.exe");
-        foreach (var arg in new[] { "/r", "/t", seconds.ToString(), "/d", "p:0:0", "/c", plan.Text ?? RebootRequest.DefaultMessage })
-            psi.ArgumentList.Add(arg);
-        var result = ProcessRunner.Run(psi, TimeSpan.FromSeconds(30));
-        if (result?.ExitCode == RebootRequest.AlreadyScheduled)
-        {
-            // one shutdown.exe scheduled before (an older job): replaced by this one
-            var abort = new ProcessStartInfo("shutdown.exe");
-            abort.ArgumentList.Add("/a");
-            ProcessRunner.Run(abort, TimeSpan.FromSeconds(30));
-            result = ProcessRunner.Run(psi, TimeSpan.FromSeconds(30));
-        }
-        _logger.LogInformation("Restarting now (planned for {At:u}, in {Seconds} s): shutdown exit code {Code}",
-            plan.RestartAt, seconds, result?.ExitCode);
+        // event 1074 names the agent, the reason and who/why: "Octofleet: restart planned by admin (job ...), postponed 1 time"
+        var comment = plan.Comment(DateTimeOffset.UtcNow, restartNowBy);
+        var result = SystemRestart.Restart(seconds, comment, plan.Reason == "job" ? RestartCause.Admin : RestartCause.Updates,
+            _logger, out _);
+        _logger.LogInformation("Restarting now (planned for {At:u}, in {Seconds} s): {Result}", plan.RestartAt, seconds, result);
     }
 
     private void Save(RestartPlan plan)
