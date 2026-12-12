@@ -95,6 +95,8 @@ curl -X POST "$API/api/v1/maintenance-windows" -H "Authorization: Bearer $TOKEN"
 
 Jobs of rules with *Maintenance window only* wait (status *approved*) until a window is open for their node. Jobs without a rule (one-click fix) do not wait.
 
+**Failover cluster nodes always wait for a window**, whatever the rule says and also without a rule, and only one node of a cluster gets a fix at a time: a waiting job keeps status *approved* with `waiting_reason: cluster_maintenance_window` and `waiting_detail` (`wait`: `no_window`, `window_closed` or `cluster_busy`), shown in the job list. The rule covers every install path, not only Auto-Fix - see *Cluster nodes: installs only in a maintenance window, one node at a time* in [PATCH-MANAGEMENT.md](PATCH-MANAGEMENT.md).
+
 ## Creating jobs
 
 **From the page** (*Dashboard*), for Critical and High findings:
@@ -132,7 +134,7 @@ If a winget command finds no installed package, the agent tries the same update 
 | Status | Meaning |
 |---|---|
 | `pending` | Waits for an approval. |
-| `approved` | Approved (or no approval needed); waits for the agent and, if the rule needs one, a maintenance window. |
+| `approved` | Approved (or no approval needed); waits for the agent and, if the rule needs one or the node is a failover cluster node, a maintenance window. |
 | `running` | The agent has taken the job. |
 | `success` | Exit code 0. The node's findings for this application – all CVEs of the job – are marked fixed (`fixed_by = remediation`); the next inventory and scan confirm it. |
 | `failed` | Any other exit code; the output and error are kept with the job. A scan may create a new job for the same application version. |
