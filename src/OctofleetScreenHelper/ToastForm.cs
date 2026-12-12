@@ -58,6 +58,8 @@ internal sealed class ToastForm : Form
 
     private Kind _kind;
     private ToastCommand _command = new();
+    // the restart card shows that Windows refused the restart (no buttons, the close button only)
+    private bool _failed;
     private DateTime _infoUntil;
     private bool _agentClose;
     private bool _answered;
@@ -243,11 +245,28 @@ internal sealed class ToastForm : Form
         if (!IsDisposed) Close();
     }
 
+    /// <summary>A restart card is on screen (a changed plan redraws it)</summary>
+    public bool ShowsRestart => _kind == Kind.Restart && Visible;
+
     public void ShowRestart(ToastCommand command)
     {
         _kind = Kind.Restart;
         _command = command;
         _answered = false;
+        _failed = command.Failed;
+        if (_failed)
+        {
+            // Windows refused the restart: say so, nothing to choose - the close button only
+            _icon.Visible = _showIcon = true;
+            _heading.Text = _text.RestartFailedHeading;
+            _body.Text = _text.RestartFailedBody;
+            _when.Text = _info.Text = _deadline.Text = "";
+            _close.Visible = true;
+            _showSecondary = _showThird = false;
+            _steps.Items.Clear();
+            Present();
+            return;
+        }
         var job = command.Reason == "job";
         var left = command.LeftToUser && !command.Countdown;
         _icon.Visible = _showIcon = true;
@@ -386,10 +405,12 @@ internal sealed class ToastForm : Form
             y += size.Height + S(6);
         }
         var bottom = Math.Max(y, _mascot.Bottom + S(8));
-        _primary.Visible = _kind != Kind.Info;
-        _secondary.Visible = _kind != Kind.Info && _showSecondary;
-        _third.Visible = _kind != Kind.Info && _showThird;
-        if (_kind != Kind.Info)
+        // not _primary.Visible below: it reads false while the form itself is hidden (before the first Show)
+        var buttons = _kind != Kind.Info && !(_kind == Kind.Restart && _failed);
+        _primary.Visible = buttons;
+        _secondary.Visible = buttons && _showSecondary;
+        _third.Visible = buttons && _showThird;
+        if (buttons)
         {
             // the buttons as wide as their text needs (German and Spanish are longer), right-aligned
             var row = bottom + S(6);

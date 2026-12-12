@@ -99,10 +99,16 @@ public sealed class NotifyHelperApp : ApplicationContext
             _toast = null;
             return;
         }
+        // the tray icon and an open card always show the plan as it stands now, never the first notice
         if (command.Cmd is "restart" or "plan" && command.RestartAt is { } at && command.Deadline is { } deadline)
-            UpdateTray(_text.TrayText(at, deadline, command.LeftToUser, DateTimeOffset.Now));
+            UpdateTray(command.Failed ? _text.TrayFailed : _text.TrayText(at, deadline, command.LeftToUser, DateTimeOffset.Now));
         if (command.Cmd == "plan")
-            return;   // the plan changed (a postpone): the tray icon's text only, the card stays closed
+        {
+            // the plan changed (a postpone, a move, a failure): an open restart card redraws from it; a closed one stays closed
+            if (_toast is { IsDisposed: false } open && open.ShowsRestart)
+                open.ShowRestart(command);
+            return;
+        }
         if (_toast == null || _toast.IsDisposed)
         {
             _toast = new ToastForm(_text);
