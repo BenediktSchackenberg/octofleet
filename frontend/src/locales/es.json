@@ -3790,7 +3790,9 @@
     "noMembersStatic": "Aún no hay miembros: añada dispositivos o seleccione nodos en la lista de nodos.",
     "added": "Añadido",
     "removeMember": "Quitar {name} del grupo",
-    "allGroups": "Todos los grupos"
+    "allGroups": "Todos los grupos",
+    "restartSettings": "Notificaciones del dispositivo de este grupo",
+    "maintenanceHint": "Sus propias ventanas, las de sus grupos superiores y las de todos los nodos. Un nodo también puede tener ventanas propias."
   },
   "addDevices": {
     "button": "Añadir dispositivos",
@@ -4316,7 +4318,7 @@
       "linux_exclusions": "se quedan y entonces excluyen en todos los nodos (a prueba de fallos)",
       "patch_rings": "se quedan sin nodos: sus aprobaciones se detienen, sus exclusiones cubren todos los nodos",
       "onboarding": "se vacía; los nodos nuevos no entran en ningún grupo",
-      "maintenance_windows": "se desactivan",
+      "maintenance_windows": "desactivadas; ya no se aplican a ningún nodo y muestran \"Grupo eliminado\"",
       "remediation_windows": "se quitan; la corrección en estos nodos espera otra ventana",
       "monitoring_assignments": "se eliminan",
       "update_settings": "se elimina; sus nodos siguen sus otros grupos o el valor predeterminado de la flota",
@@ -6044,7 +6046,7 @@
   },
   "maintenancePage": {
     "title": "Ventanas de mantenimiento",
-    "description": "Cuándo pueden ejecutarse las implementaciones.",
+    "description": "Cuándo se instalan las implementaciones y cuándo se reinicia tras el plazo - para todos los nodos, un grupo o un nodo.",
     "hint": "Las implementaciones con \"Solo en ventanas de mantenimiento\" instalan solo en estos horarios - para servidores y sistemas críticos.",
     "newWindow": "Nueva ventana",
     "empty": "Todavía no hay ventanas de mantenimiento.",
@@ -6071,6 +6073,47 @@
       "5": "vie",
       "6": "sáb",
       "7": "dom"
+    },
+    "hintRestart": "Las notificaciones del dispositivo en el modo \"En una ventana de mantenimiento\" reinician un PC cuyo plazo ha vencido en la primera de sus ventanas.",
+    "hintRestartLink": "Notificaciones del dispositivo",
+    "hintTargets": "Una ventana se aplica a todos los nodos, a un grupo (sus nodos y los de sus subgrupos) o a un nodo. Las horas son de la zona horaria de la ventana.",
+    "appliesTo": "Se aplica a",
+    "appliesToNothing": "No se aplica a nada",
+    "edit": "Editar",
+    "editNamed": "Editar {name}",
+    "editTitle": "Editar {name}",
+    "saveError": "No se pudo guardar la ventana.",
+    "timezone": "Zona horaria",
+    "addWindow": "Añadir una ventana de mantenimiento",
+    "target": {
+      "all": "Todos los nodos",
+      "group": "Grupo",
+      "node": "Nodo",
+      "chooseGroup": "Grupo",
+      "searchGroup": "Buscar grupos",
+      "chooseNode": "Nodo",
+      "searchNode": "Buscar nodos por nombre",
+      "deleted": {
+        "group": "Grupo eliminado",
+        "node": "Nodo eliminado"
+      },
+      "deletedHint": "La ventana no se aplica a ningún nodo hasta que tenga otro destino.",
+      "help": {
+        "all": "Todos los nodos, también los que se añadan más tarde.",
+        "group": "Los nodos del grupo y de sus subgrupos, también los que se añadan más tarde.",
+        "node": "Solo este nodo."
+      }
+    },
+    "via": {
+      "all": "todos los nodos",
+      "node": "este nodo",
+      "ownGroup": "este grupo",
+      "group": "grupo {name}"
+    },
+    "applyingNone": {
+      "all": "Ninguna ventana de mantenimiento se aplica a todos los nodos.",
+      "group": "Ninguna ventana de mantenimiento se aplica a este grupo.",
+      "node": "Ninguna ventana de mantenimiento se aplica a este nodo."
     }
   },
   "patchCatalog": {
@@ -7189,6 +7232,12 @@
         "active_hours": "el primer momento tras el plazo fuera del horario activo que usa Windows Update en el equipo (del usuario, de Windows o por directiva; de 8 a 17 si no hay ninguno). Conviene para equipos de trabajo.",
         "maintenance_window": "la primera ventana de mantenimiento del equipo tras el plazo (Configuración -> Ventanas de mantenimiento: todos los equipos, sus grupos o el equipo). Conviene para servidores y equipos compartidos. Sin ventana, el reinicio es en el plazo."
       },
+      "noWindow": {
+        "node": "Ninguna ventana de mantenimiento se aplica a este nodo: se reinicia al vencer el plazo.",
+        "group": "Ninguna ventana de mantenimiento se aplica a este grupo: sus nodos se reinician al vencer el plazo, salvo los que tengan una ventana propia.",
+        "all": "Ninguna ventana de mantenimiento se aplica a todos los nodos: los nodos sin ventana de grupo o de nodo se reinician al vencer el plazo."
+      },
+      "windowsTitle": "Ventanas de mantenimiento que se aplican",
       "noWindowFallback": "Los equipos sin ventana de mantenimiento se reinician en el plazo.",
       "noWindowNode": "Ninguna ventana de mantenimiento se aplica a este equipo: se reinicia en el plazo.",
       "linuxNote": "Los equipos Linux no tienen horario activo - en el plazo",

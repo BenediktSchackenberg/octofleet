@@ -3790,7 +3790,9 @@
     "noMembersStatic": "No members yet - add devices, or select nodes in the Nodes list.",
     "added": "Added",
     "removeMember": "Remove {name} from the group",
-    "allGroups": "All groups"
+    "allGroups": "All groups",
+    "restartSettings": "Device notifications for this group",
+    "maintenanceHint": "Its own windows, its parent groups' and those for all nodes. A node can have its own windows too."
   },
   "addDevices": {
     "button": "Add devices",
@@ -4316,7 +4318,7 @@
       "linux_exclusions": "stay, and then exclude on all nodes (fail-safe)",
       "patch_rings": "stay without nodes: their approvals stop, their exclusions cover all nodes",
       "onboarding": "cleared; new nodes join no group",
-      "maintenance_windows": "deactivated",
+      "maintenance_windows": "deactivated; they apply to no node any more and show \"Deleted group\"",
       "remediation_windows": "removed; remediation on these nodes waits for another window",
       "monitoring_assignments": "deleted",
       "update_settings": "deleted; its nodes follow their other groups or the fleet default",
@@ -6044,7 +6046,7 @@
   },
   "maintenancePage": {
     "title": "Maintenance windows",
-    "description": "When deployments may run.",
+    "description": "When deployments install and deadline restarts happen - for all nodes, a group or a node.",
     "hint": "Deployments with \"Only in maintenance windows\" install only during these times - for servers and critical systems.",
     "newWindow": "New window",
     "empty": "No maintenance windows yet.",
@@ -6071,6 +6073,47 @@
       "5": "Fri",
       "6": "Sat",
       "7": "Sun"
+    },
+    "hintRestart": "Device notifications in mode \"In a maintenance window\" restart a PC whose deadline has passed in the first of its windows.",
+    "hintRestartLink": "Device notifications",
+    "hintTargets": "A window applies to all nodes, to a group (its nodes and the nodes of its sub-groups) or to one node. Times are in the window's time zone.",
+    "appliesTo": "Applies to",
+    "appliesToNothing": "Applies to nothing",
+    "edit": "Edit",
+    "editNamed": "Edit {name}",
+    "editTitle": "Edit {name}",
+    "saveError": "The window could not be saved.",
+    "timezone": "Time zone",
+    "addWindow": "Add a maintenance window",
+    "target": {
+      "all": "All nodes",
+      "group": "Group",
+      "node": "Node",
+      "chooseGroup": "Group",
+      "searchGroup": "Search groups",
+      "chooseNode": "Node",
+      "searchNode": "Search nodes by name",
+      "deleted": {
+        "group": "Deleted group",
+        "node": "Deleted node"
+      },
+      "deletedHint": "The window applies to no node until it gets another target.",
+      "help": {
+        "all": "Every node, including nodes added later.",
+        "group": "The group's nodes and the nodes of its sub-groups, also those added later.",
+        "node": "Only this node."
+      }
+    },
+    "via": {
+      "all": "all nodes",
+      "node": "this node",
+      "ownGroup": "this group",
+      "group": "group {name}"
+    },
+    "applyingNone": {
+      "all": "No maintenance window applies to all nodes.",
+      "group": "No maintenance window applies to this group.",
+      "node": "No maintenance window applies to this node."
     }
   },
   "patchCatalog": {
@@ -7189,6 +7232,12 @@
         "active_hours": "the first time after the deadline outside the active hours Windows Update uses on the PC (set by the user, by Windows itself or by policy; 8 to 17 when none are set). Fits for PCs people work on.",
         "maintenance_window": "the first of the node's maintenance windows after the deadline (Settings -> Maintenance windows: all nodes, its groups or the node). Fits for servers and shared machines. Without a window the restart happens at the deadline."
       },
+      "noWindow": {
+        "node": "No maintenance window applies to this node: it restarts at the deadline.",
+        "group": "No maintenance window applies to this group: its nodes restart at the deadline unless a node has its own window.",
+        "all": "No maintenance window applies to all nodes: nodes without a group or node window restart at the deadline."
+      },
+      "windowsTitle": "Maintenance windows that apply",
       "noWindowFallback": "Nodes without a maintenance window restart at the deadline.",
       "noWindowNode": "No maintenance window applies to this node: it restarts at the deadline.",
       "linuxNote": "Linux nodes have no active hours - at the deadline",
