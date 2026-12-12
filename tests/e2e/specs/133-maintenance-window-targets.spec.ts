@@ -60,7 +60,7 @@ test(`maintenance windows: node target from the node page, edit, applies (${sche
     await expect(target).toHaveAttribute('href', `/nodes/${node.id}`);
     await expect(row.getByTestId('mw-timezone')).toHaveText('UTC');
     await expect(row).toContainText('22:00 - 06:00');
-    await expect(page.getByRole('main')).toContainText('Only in maintenance windows');
+    await expect(page.getByRole('main')).toContainText('Run only in maintenance windows');
     await expect(page.getByRole('main')).toContainText('In a maintenance window');
     const listed = (await (await request.get(windowsUrl, { headers })).json()).windows.find((w: { name: string }) => w.name === name);
     created.push(listed.id);
