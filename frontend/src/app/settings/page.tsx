@@ -21,6 +21,12 @@ export default function SettingsPage() {
   const { t, locale } = useI18n();
   const { hasPermission } = useAuth();
 
+  useEffect(() => {
+    if (searchParams.get("tab") === "onboarding") {
+      setShowOnboardingDialog(true);
+    }
+  }, [searchParams]);
+
   // Settings pages by topic (ConfigMgr's Administration workspace and Intune's Tenant administration
   // group them the same way); inside a group sorted by the title in the user's language.
   const groups: { title: string; links: { href: string; icon: LucideIcon; title: string; text: string }[] }[] = [
