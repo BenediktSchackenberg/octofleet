@@ -288,6 +288,8 @@ Windows agent shows the signed-on user before a restart and how long it may wait
 | Grace period after an absence (`grace_hours`) | 24 h: a PC away at the deadline for longer than the away threshold gets it after it comes back | 0-168 h (0: none) |
 | Away threshold (`away_hours`) | 24 h: online within it before the deadline - no grace, restart as soon as back | 1-336 h |
 
+None of these settings restarts a **failover cluster node**: Octofleet never restarts one, and there is no setting for it (not switchable on purpose). See *Cluster nodes are never restarted by Octofleet* in [PATCH-MANAGEMENT.md](PATCH-MANAGEMENT.md).
+
 Windows itself has no fixed restart limit without a deadline policy (Windows Update for Business / Intune:
 deadline days + grace period); the deadline here is the limit Octofleet keeps. Nothing a user does moves the restart
 past it. See [Patch management: Restart notifications on Windows](PATCH-MANAGEMENT.md#restart-notifications-on-windows-restart-toast-postpone-deadline).
