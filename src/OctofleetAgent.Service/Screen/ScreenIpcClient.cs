@@ -24,6 +24,8 @@ public class ScreenIpcClient : IDisposable
     public event Func<ScreenFrame, Task>? OnFrame;
     public event Action<string>? OnError;
     public event Action? OnDisconnected;
+    /// <summary>The signed-on user chose Stop sharing on the sharing card (DOMAIN\user)</summary>
+    public event Action<string?>? OnStopRequested;
     
     public bool IsConnected => _pipeClient?.IsConnected == true;
     
@@ -77,15 +79,18 @@ public class ScreenIpcClient : IDisposable
         int monitorIndex = 0,
         CancellationToken cancellationToken = default,
         bool notice = true,
-        string? noticeText = null)
+        string? noticeText = null,
+        string? viewer = null)
     {
         await SendCommandAsync(new
         {
             cmd = "start",
             sessionId,
-            // device notifications: the "Your screen is being shared" notice, hidden when the policy says so
+            // device notifications: the sharing card ("Your screen is being shared", who views it, Stop sharing),
+            // hidden when the policy says so
             notice,
             noticeText,
+            viewer,
             quality,
             fps,
             monitor = monitorIndex,
@@ -185,6 +190,12 @@ public class ScreenIpcClient : IDisposable
                         
                     case "stopped":
                         _logger.LogInformation("Screen helper stopped streaming");
+                        break;
+
+                    case "stop_requested":
+                        var user = root.TryGetProperty("user", out var u) && u.ValueKind == JsonValueKind.String ? u.GetString() : null;
+                        _logger.LogInformation("Screen sharing stopped by the signed-on user {User}", user ?? "?");
+                        OnStopRequested?.Invoke(user);
                         break;
                 }
             }

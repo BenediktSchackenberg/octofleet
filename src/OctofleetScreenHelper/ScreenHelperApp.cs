@@ -1,6 +1,7 @@
 using System;
 using System.Drawing;
 using System.Drawing.Imaging;
+using System.Globalization;
 using System.IO;
 using System.IO.Pipes;
 using System.Security.AccessControl;
@@ -10,6 +11,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using OctofleetAgent.Service.Notifications;
 
 namespace OctofleetScreenHelper;
 
@@ -42,9 +44,20 @@ public class ScreenHelperApp : ApplicationContext
     private bool _notice = true;
     private string? _noticeText;
     private string? _currentSessionId;
+    // the sharing card (the restart card's style): who views the screen, since when, Stop sharing - in place of
+    // the old English tray balloon (ConfigMgr remote control: session notification indicator)
+    private readonly Control _ui = new();
+    private readonly ToastText _text = new(CultureInfo.CurrentUICulture);
+    private readonly string _user = $"{Environment.UserDomainName}\\{Environment.UserName}";
+    private ToastForm? _card;
+    private string? _viewer;
+    private DateTimeOffset _since;
     
     public ScreenHelperApp()
     {
+        // a window handle on the UI thread: the card is shown from the streaming task
+        _ui.CreateControl();
+        _ = _ui.Handle;
         // Create context menu
         _contextMenu = new ContextMenuStrip();
         _contextMenu.Items.Add("Status: Idle", null, null);
@@ -74,7 +87,11 @@ public class ScreenHelperApp : ApplicationContext
             ContextMenuStrip = _contextMenu
         };
         
-        _trayIcon.DoubleClick += (s, e) => ShowStatus();
+        // while the screen is shared with the notice on: the sharing card again, else the status
+        _trayIcon.DoubleClick += (s, e) =>
+        {
+            if (_isStreaming && _notice) ShowSharingCard(); else ShowStatus();
+        };
         
         // Start pipe server
         _pipeTask = Task.Run(() => RunPipeServerAsync(_cts.Token));
@@ -209,6 +226,8 @@ public class ScreenHelperApp : ApplicationContext
                     _notice = !root.TryGetProperty("notice", out var nb) || nb.ValueKind != JsonValueKind.False;
                     _noticeText = root.TryGetProperty("noticeText", out var nt) && nt.ValueKind == JsonValueKind.String
                         && !string.IsNullOrWhiteSpace(nt.GetString()) ? nt.GetString() : null;
+                    // the console user who views the screen (a newer agent and server)
+                    _viewer = root.TryGetProperty("viewer", out var vw) && vw.ValueKind == JsonValueKind.String ? vw.GetString() : null;
                     
                     if (_streamTask is { IsCompleted: false })
                     {
@@ -260,8 +279,9 @@ public class ScreenHelperApp : ApplicationContext
         _isStreaming = true;
         _framesSent = 0;
         UpdateStatus($"🖥️ STREAMING (Session: {_currentSessionId?.Substring(0, 8)}...)");
+        _since = DateTimeOffset.Now;
         if (_notice)
-            ShowBalloon("Screen Sharing Active", _noticeText ?? "Your screen is being shared.", ToolTipIcon.Info);
+            OnUi(ShowSharingCard);
         
         var frameDelayMs = 1000 / _targetFps;
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
@@ -312,8 +332,11 @@ public class ScreenHelperApp : ApplicationContext
         
         _isStreaming = false;
         UpdateStatus($"Stopped after {_framesSent} frames");
-        if (_notice)
-            ShowBalloon("Screen Sharing Ended", $"Sent {_framesSent} frames.", ToolTipIcon.Info);
+        OnUi(() =>
+        {
+            _card?.CloseByAgent();
+            _card = null;
+        });
         _currentSessionId = null;
     }
     
@@ -474,9 +497,40 @@ public class ScreenHelperApp : ApplicationContext
         }
     }
     
-    private void ShowBalloon(string title, string text, ToolTipIcon icon)
+    private void OnUi(Action action)
     {
-        _trayIcon.ShowBalloonTip(3000, title, text, icon);
+        try
+        {
+            if (_ui.IsHandleCreated && !_ui.IsDisposed)
+                _ui.BeginInvoke(action);
+        }
+        catch (InvalidOperationException) { }   // the helper is ending
+    }
+
+    /// <summary>The sharing card: who views the screen, since when, Stop sharing (the X only hides it; a double
+    /// click on the tray icon shows it again)</summary>
+    private void ShowSharingCard()
+    {
+        if (!_isStreaming)
+            return;
+        if (_card == null || _card.IsDisposed)
+        {
+            _card = new ToastForm(_text);
+            _card.Answered += answer =>
+            {
+                if (answer.Type == "stop_sharing")
+                    _ = StopSharingByUserAsync();
+            };
+        }
+        _card.ShowSharing(new ToastCommand { Cmd = "sharing", Viewer = _viewer, Since = _since, Text = _noticeText });
+    }
+
+    /// <summary>Stop sharing on the card: frames stop at once; the agent ends the session and reports it (audited
+    /// like a decline)</summary>
+    private async Task StopSharingByUserAsync()
+    {
+        await SendResponseAsync(new { type = "stop_requested", user = _user });
+        StopStreaming();
     }
     
     private void ShowStatus()
@@ -504,6 +558,8 @@ public class ScreenHelperApp : ApplicationContext
             _pipeServer?.Dispose();
             _trayIcon.Dispose();
             _contextMenu.Dispose();
+            _card?.Dispose();
+            _ui.Dispose();
             _cts.Dispose();
         }
         base.Dispose(disposing);

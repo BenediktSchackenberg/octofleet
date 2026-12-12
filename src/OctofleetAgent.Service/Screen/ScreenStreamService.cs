@@ -121,9 +121,12 @@ public class ScreenStreamService : BackgroundService
             if (policy?.ScreenShareConsent == true && !await AskConsentAsync(sessionId, policy, cancellationToken))
                 return;
 
+            // who views the screen: the sharing card names them (a newer server)
+            var viewer = root.TryGetProperty("viewer", out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
             // Start streaming
             await StartStreaming(sessionId, quality, maxFps, monitorIndex, cancellationToken,
-                notice: policy?.ScreenShare.Show ?? true, noticeText: policy?.ScreenShare.Text);
+                notice: policy?.ScreenShare.Show ?? true, noticeText: policy?.ScreenShare.Text, viewer: viewer);
         }
         catch (Exception ex)
         {
@@ -177,7 +180,8 @@ public class ScreenStreamService : BackgroundService
         int monitorIndex,
         CancellationToken cancellationToken,
         bool notice = true,
-        string? noticeText = null)
+        string? noticeText = null,
+        string? viewer = null)
     {
         if (_isStreaming)
         {
@@ -255,7 +259,7 @@ public class ScreenStreamService : BackgroundService
             await SendWebSocketJsonAsync(new { type = "ready" }, sessionToken);
             
             // Step 4: Tell helper to start capturing
-            await _ipcClient.StartCaptureAsync(sessionId, quality, maxFps, monitorIndex, sessionToken, notice, noticeText);
+            await _ipcClient.StartCaptureAsync(sessionId, quality, maxFps, monitorIndex, sessionToken, notice, noticeText, viewer);
             
             _logger.LogInformation("Screen sharing active - session {SessionId}", sessionId);
 
@@ -315,6 +319,14 @@ public class ScreenStreamService : BackgroundService
                 _logger.LogWarning("Screen helper disconnected");
                 CancelSession();
             };
+
+            // Stop sharing on the device's sharing card: the server closes the session ("stopped_by_user", audited
+            // like a decline), then the agent ends it here
+            _ipcClient.OnStopRequested += user => _ = Task.Run(async () =>
+            {
+                await ReportConsentAsync(sessionId, "stopped", user, CancellationToken.None);
+                CancelSession();
+            });
             
             // Run receive loop until cancelled or disconnected
             await _ipcClient.RunReceiveLoopAsync(sessionToken);
