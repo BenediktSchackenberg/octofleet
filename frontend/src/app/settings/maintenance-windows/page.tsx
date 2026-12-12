@@ -42,22 +42,30 @@ export default function MaintenanceWindowsPage() {
     return () => { alive = false; };
   }, [reload]);
 
-  // the links into this page open a dialog while their parameters are in the URL: a new window for a target
-  // (?new=1&target=node&id=<uuid>), or one window to edit (?edit=<id>)
+  // the links into this page open a dialog once, while their parameters are in the URL: a new window for a target
+  // (?new=1&target=node&id=<uuid>) or one window to edit (?edit=<id>). Taken into state when seen (during render,
+  // not in an effect), so the form stays open with what was typed while the permissions load again.
   const wantTarget = params.get("target") as TargetType | null;
   const linked = params.get("new") === "1";
-  const linkedNew = canEdit && linked
-    ? { target: wantTarget && TARGETS.includes(wantTarget) ? wantTarget : "all" as TargetType, id: params.get("id") } : null;
   const wantEdit = params.get("edit");
-  const linkedEdit = canEdit && wantEdit ? windows?.find((x) => x.id === wantEdit) ?? null : null;
-  const newDialog = creating ?? (linkedNew && { target: linkedNew.target, id: linkedNew.target === "all" ? null : linkedNew.id });
-  const editDialog = editing ?? linkedEdit;
+  const link = linked || wantEdit ? params.toString() : null;
+  const [seenLink, setSeenLink] = useState<string | null>(null);
+  if (!link && seenLink) setSeenLink(null);  // the parameters are gone: the same link opens the dialog again
+  if (canEdit && link && link !== seenLink && (linked || windows)) {
+    setSeenLink(link);
+    if (linked) {
+      const target = wantTarget && TARGETS.includes(wantTarget) ? wantTarget : "all";
+      setCreating({ target, id: target === "all" ? null : params.get("id") });
+    } else {
+      setEditing(windows?.find((x) => x.id === wantEdit) ?? null);
+    }
+  }
 
   // closing a dialog that a link opened drops the link's parameters, so a reload does not open it again
   const closeDialog = () => {
     setCreating(null);
     setEditing(null);
-    if (linked || wantEdit) router.replace(pathname, { scroll: false });
+    if (link) router.replace(pathname, { scroll: false });
   };
 
   const toggleActive = async (w: MaintenanceWindow) => {
@@ -131,8 +139,8 @@ export default function MaintenanceWindowsPage() {
         </Table>
       )}
 
-      {newDialog && <WindowDialog preset={newDialog} onClose={closeDialog} onSaved={fetchWindows} />}
-      {editDialog && <WindowDialog key={editDialog.id} window={editDialog} onClose={closeDialog} onSaved={fetchWindows} />}
+      {creating && <WindowDialog preset={creating} onClose={closeDialog} onSaved={fetchWindows} />}
+      {editing && <WindowDialog key={editing.id} window={editing} onClose={closeDialog} onSaved={fetchWindows} />}
     </div>
   );
 }

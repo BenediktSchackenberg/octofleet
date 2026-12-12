@@ -308,7 +308,7 @@ export function DeviceNotificationSettings({ scope, url, canEdit, onSaved }: {
             {/* the windows that apply here (own, the groups', all nodes) with links, and "Add a maintenance window"
                 with this node, group or the fleet preset */}
             <div className="space-y-1" data-testid="dn-windows">
-              <p className="text-xs font-medium text-muted-foreground">{t("deviceNotifications.deadlineMode.windowsTitle")}</p>
+              {!noWindow && <p className="text-xs font-medium text-muted-foreground">{t("deviceNotifications.deadlineMode.windowsTitle")}</p>}
               <ApplyingWindows scope={windowScope} id={windowTarget} onLoaded={setApplying} compact hideEmpty={noWindow} />
             </div>
           </div>

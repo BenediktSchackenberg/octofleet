@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import Link from "next/link";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -104,6 +104,7 @@ export function WindowDialog({ window, preset, onClose, onSaved }: {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const zones = useMemo(() => timeZones(timezone), [timezone]);
+  const formId = useId();
 
   const toggleDay = (day: number) => setDaysOfWeek((prev) => prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day].sort());
 
@@ -196,11 +197,13 @@ export function WindowDialog({ window, preset, onClose, onSaved }: {
               ))}
             </div>
           </fieldset>
-          <label className="block">{m("timezone")}
-            <select value={timezone} onChange={(e) => setTimezone(e.target.value)} className={`${SELECT_FIELD} mt-1 w-full`}>
+          {/* a label of its own (not around the select): the options' text would become part of its name */}
+          <div>
+            <label htmlFor={`${formId}-tz`} className="block">{m("timezone")}</label>
+            <select id={`${formId}-tz`} value={timezone} onChange={(e) => setTimezone(e.target.value)} className={`${SELECT_FIELD} mt-1 w-full`}>
               {zones.map((z) => <option key={z} value={z}>{z}</option>)}
             </select>
-          </label>
+          </div>
           <label className="flex items-center gap-2">
             <input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} />{m("active")}
           </label>
