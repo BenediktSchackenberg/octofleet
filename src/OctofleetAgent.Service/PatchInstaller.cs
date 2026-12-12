@@ -313,7 +313,7 @@ public static class PatchInstaller
         }, ct);
 
         // --- Reboot policy --- (a pass of a two-source job leaves it to the job: one decision for both passes)
-        if (!deferReboot) ApplyRebootPolicy(result.RebootRequired, rebootPolicy, rebootScheduleTime, logger);
+        if (!deferReboot) result.RestartNote = ApplyRebootPolicy(result.RebootRequired, rebootPolicy, rebootScheduleTime, logger);
 
         return result;
     }
@@ -321,11 +321,19 @@ public static class PatchInstaller
     /// <summary>The job's reboot policy after the installation: force (in 60 s), schedule (at the given time, at
     /// least 60 s ahead) or no_reboot - only when a restart is required. With the server's notification policy
     /// (`notifications` in the job) the restart goes to the RestartCoordinator (restart toast, postpones, deadline);
-    /// without one (an older server) Windows schedules it as before (SystemRestart, with Windows' own notice).</summary>
-    public static void ApplyRebootPolicy(bool rebootRequired, string? rebootPolicy, string? rebootScheduleTime, ILogger logger,
+    /// without one (an older server) Windows schedules it as before (SystemRestart, with Windows' own notice).
+    /// On a failover cluster node nothing restarts: the updates stay installed and the result's note says
+    /// "restart needed - not done: cluster node" (the returned text; null otherwise).</summary>
+    public static string? ApplyRebootPolicy(bool rebootRequired, string? rebootPolicy, string? rebootScheduleTime, ILogger logger,
         string? jobId = null, Notifications.NotificationPolicy? notifications = null)
     {
         var coordinator = Notifications.RestartCoordinator.Current;
+        if (rebootRequired && rebootPolicy?.ToLowerInvariant() is "force" or "schedule"
+            && SystemRestart.RefusedOnCluster(RestartCaller.AfterInstallation, logger) is { } refusal)
+        {
+            coordinator?.ReportBlocked(jobId, refusal);
+            return Cluster.ClusterRestartGuard.InstallNote;
+        }
         void Restart(int delaySec)
         {
             if (notifications != null && coordinator != null)
@@ -357,6 +365,7 @@ public static class PatchInstaller
                     break;
             }
         }
+        return null;
     }
 
     private static string JoinErrors(string? first, string second) => string.IsNullOrEmpty(first) ? second : $"{first}; {second}";

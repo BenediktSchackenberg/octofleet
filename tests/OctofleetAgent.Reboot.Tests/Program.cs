@@ -1,6 +1,7 @@
 using System.Text.Json;
 using OctofleetAgent.Service;
 using OctofleetAgent.Service.Notifications;
+using OctofleetAgent.Service.Cluster;
 
 // Self-contained checks for the reboot job's payload, the restart comment (event 1074) and the reason codes.
 var failures = 0;
@@ -80,6 +81,65 @@ Assert(RestartComment.CancelOutput(true, null, null, null, true) == "Planned res
 
 Assert(Parse("""{"action":"format"}""", out e) == null && e!.Contains("format"), "unknown action rejected");
 Assert(Parse("""{"action":"reboot","at":"soon"}""", out e) == null && e!.Contains("invalid time"), "invalid time rejected");
+
+// --- the cluster guard: a failover cluster node is never restarted by Octofleet ---
+IReadOnlyDictionary<string, object?> Props(params (string Key, object? Value)[] values) =>
+    values.ToDictionary(v => v.Key, v => v.Value, StringComparer.OrdinalIgnoreCase);
+// fixtures: what root/MSCluster answers on a 3-node S2D cluster, a file server cluster on Windows Server 2012 R2 (no S2DEnabled)
+var s2dAnswer = new ClusterDetection.WmiAnswer(
+    new[] { Props(("Name", "CLU-S2D"), ("S2DEnabled", (uint)1)) },
+    new[] { Props(("Name", "NODE-C")), Props(("Name", "NODE-A")), Props(("Name", "node-a")), Props(("Name", "NODE-B")) });
+var fileAnswer = new ClusterDetection.WmiAnswer(
+    new[] { Props(("Name", "CLU-FS")) }, new[] { Props(("Name", "FS-1")), Props(("Name", "FS-2")) });
+
+var none = ClusterDetection.Evaluate(null, null, null, null);
+Assert(none.State == ClusterState.None && !none.Blocks, "no cluster service: not a cluster node");
+var disabled = ClusterDetection.Evaluate(ClusterDetection.StartDisabled, null, null, "not queried");
+Assert(disabled.State == ClusterState.None && !disabled.Blocks, "cluster service disabled (no cluster, or evicted): not a cluster node");
+var s2d = ClusterDetection.Evaluate(2, null, s2dAnswer, null);
+Assert(s2d is { State: ClusterState.Member, Name: "CLU-S2D", S2D: true, Blocks: true }, "cluster answered: member, its name, S2D enabled");
+Assert(string.Join(",", s2d.Nodes) == "NODE-A,NODE-B,NODE-C", $"node names sorted, once each ({string.Join(",", s2d.Nodes)})");
+var fileCluster = ClusterDetection.Evaluate(3, null, fileAnswer, null);
+Assert(fileCluster is { State: ClusterState.Member, Name: "CLU-FS", S2D: null }, "no S2DEnabled property (2012 R2): S2D unknown, still a member");
+Assert(ClusterDetection.S2DEnabled(Props(("S2DEnabled", 0))) == false && ClusterDetection.S2DEnabled(Props(("S2DEnabled", "1"))) == true
+       && ClusterDetection.S2DEnabled(Props(("S2DEnabled", true))) == true && ClusterDetection.S2DEnabled(Props(("S2DEnabled", "x"))) == null,
+    "S2DEnabled: 0, \"1\", true, garbage");
+var failedQuery = ClusterDetection.Evaluate(2, null, null, "Access denied");
+Assert(failedQuery is { State: ClusterState.Unknown, Blocks: true } && failedQuery.Error!.Contains("Access denied"),
+    "cluster service enabled, query failed: unknown, counts as a cluster node");
+var empty = ClusterDetection.Evaluate(2, null, new ClusterDetection.WmiAnswer(Array.Empty<IReadOnlyDictionary<string, object?>>(),
+    Array.Empty<IReadOnlyDictionary<string, object?>>()), null);
+Assert(empty is { State: ClusterState.Unknown, Blocks: true }, "cluster service enabled, no cluster answered: unknown");
+var noName = ClusterDetection.Evaluate(2, null, new ClusterDetection.WmiAnswer(new[] { Props(("Name", " ")) },
+    Array.Empty<IReadOnlyDictionary<string, object?>>()), null);
+Assert(noName.State == ClusterState.Unknown, "a cluster without a name: unknown");
+Assert(ClusterDetection.Evaluate(null, "Access denied", null, null) is { State: ClusterState.Unknown, Blocks: true },
+    "registry not readable: unknown, counts as a cluster node");
+Assert(ClusterDetection.Evaluate(2, null, null, new string('e', 1000)).Error!.Length == ClusterDetection.MaxError, "error cut to 300");
+
+foreach (var caller in Enum.GetValues<RestartCaller>())
+{
+    Assert(ClusterRestartGuard.Decide(none, caller) == null, $"{caller}: not a cluster node - the restart may happen");
+    Assert(ClusterRestartGuard.Decide(s2d, caller) is { } m && m.StartsWith("Restart refused"), $"{caller}: member - refused");
+    Assert(ClusterRestartGuard.Decide(failedQuery, caller) is { } u && u.StartsWith("Restart refused"), $"{caller}: unknown - refused");
+}
+Assert(ClusterRestartGuard.Refusal(s2d) ==
+       "Restart refused: this machine is a node of failover cluster CLU-S2D (S2D: yes); Octofleet does not restart cluster nodes",
+    "the refusal names the cluster and S2D");
+Assert(ClusterRestartGuard.Refusal(fileCluster).Contains("(S2D: unknown)"), "S2D unknown in the refusal");
+Assert(ClusterRestartGuard.Refusal(failedQuery).Contains("cluster state unknown: cluster service enabled, cluster not readable: Access denied"),
+    "unknown: the refusal says why");
+Assert(ClusterRestartGuard.InstallNote == "restart needed - not done: cluster node", "the installation result's note");
+Assert(ClusterRestartGuard.ReportState == "blocked_cluster", "the restart report's state");
+
+var report = s2d.Report();
+Assert(report is { Member: true, State: "member", Name: "CLU-S2D", S2d: true } && report.Nodes.Count == 3, "inventory report: member");
+var unknownReport = failedQuery.Report();
+Assert(unknownReport is { Member: true, State: "unknown" } && unknownReport.Error != null, "inventory report: unknown counts as member (fail safe)");
+Assert(none.Report() is { Member: false, State: "none" }, "inventory report: none");
+var reportJson = JsonSerializer.Serialize(report, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+Assert(reportJson == """{"member":true,"state":"member","name":"CLU-S2D","nodes":["NODE-A","NODE-B","NODE-C"],"s2d":true,"error":null}""",
+    $"inventory JSON ({reportJson})");
 
 Console.WriteLine(failures == 0 ? "All reboot tests passed" : $"{failures} test(s) failed");
 return failures == 0 ? 0 : 1;

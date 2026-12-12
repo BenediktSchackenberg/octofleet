@@ -326,6 +326,7 @@ public class JobPoller : BackgroundService
     {
         var comment = Notifications.RestartComment.Build(Notifications.RestartComment.AfterJob(jobId));
         var result = SystemRestart.Restart(delaySeconds, comment, RestartCause.Admin, RestartCaller.AfterJob, _logger, out _);
+        // a failover cluster node: SystemRestart refused and logged it
         _logger.LogInformation("Reboot after the job: {Result}", result);
     }
 
@@ -646,6 +647,13 @@ public class JobPoller : BackgroundService
         // and names the kept plan the agent dropped on start, if any
         var cancelled = request.Cancel ? coordinator?.Cancel() : null;
         var withdrawn = cancelled?.Withdrawn == true;
+
+        // a failover cluster node: never restarted by Octofleet (a cancel still runs: it only withdraws)
+        if (!request.Cancel && SystemRestart.RefusedOnCluster(RestartCaller.RebootJob, _logger) is { } refusal)
+        {
+            coordinator?.ReportBlocked(jobId, refusal);
+            return new CommandResult { ExitCode = 1, Stdout = refusal, Stderr = refusal };
+        }
 
         var output = new List<string>();
         if (!request.Cancel)
@@ -1054,6 +1062,8 @@ if ($svc) {{
                     }
                 }
                 PatchInstallResult r;
+                // "restart needed - not done: cluster node" when the job's restart was refused (ApplyRebootPolicy)
+                string? restartNote = null;
                 if (muPart != null)
                 {
                     // first the WSUS updates, then the Microsoft Update ones, each without restarting; then the
@@ -1064,7 +1074,7 @@ if ($svc) {{
                             CancellationToken.None, pass.UpdateIds, pass.IncludeDrivers,
                             pass.Source == CombinedPatchInstall.MicrosoftUpdate ? MicrosoftUpdateInstall.Source : null,
                             pass.Source == CombinedPatchInstall.MicrosoftUpdate && pass.IgnoreAccessPolicy, deferReboot: true),
-                        needed => PatchInstaller.ApplyRebootPolicy(needed, rebootPolicy, rebootScheduleTime, _patchInstallLogger, jobId, notifications),
+                        needed => restartNote = PatchInstaller.ApplyRebootPolicy(needed, rebootPolicy, rebootScheduleTime, _patchInstallLogger, jobId, notifications),
                         m => _patchInstallLogger.LogInformation("PatchInstaller: {Message}", m));
                 }
                 else
@@ -1072,8 +1082,9 @@ if ($svc) {{
                     // the reboot decision here (not in the installer): with the job's notification policy
                     r = await PatchInstaller.InstallPatchesAsync(kbIds, rebootPolicy, rebootScheduleTime, _patchInstallLogger,
                         CancellationToken.None, updateIds, includeDrivers, source, ignorePolicy, deferReboot: true);
-                    PatchInstaller.ApplyRebootPolicy(r.RebootRequired, rebootPolicy, rebootScheduleTime, _patchInstallLogger, jobId, notifications);
+                    restartNote = PatchInstaller.ApplyRebootPolicy(r.RebootRequired, rebootPolicy, rebootScheduleTime, _patchInstallLogger, jobId, notifications);
                 }
+                r.RestartNote = restartNote;
                 // "Updates installed" for the signed-on user when no restart follows (the restart toast says it otherwise)
                 if (notifications?.UpdateInstalled.Show == true && r.InstalledKBs.Count > 0 && !r.RebootRequired
                     && Notifications.RestartCoordinator.Current is { } coordinator)

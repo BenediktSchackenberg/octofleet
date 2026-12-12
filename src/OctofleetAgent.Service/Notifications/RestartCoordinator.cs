@@ -72,9 +72,16 @@ public sealed class RestartCoordinator : BackgroundService
         Current = this;
     }
 
-    /// <summary>Plans the restart (replaces one planned before) and shows the toast when the policy says so</summary>
-    public void Plan(string? jobId, DateTimeOffset at, NotificationPolicy policy, string reason)
+    /// <summary>Plans the restart (replaces one planned before) and shows the toast when the policy says so. Returns null,
+    /// or the refusal on a failover cluster node: then nothing is planned, no card appears (no countdown for a restart that
+    /// will not happen) and the server gets the report blocked_cluster.</summary>
+    public string? Plan(string? jobId, DateTimeOffset at, NotificationPolicy policy, string reason)
     {
+        if (SystemRestart.RefusedOnCluster(RestartCaller.Coordinator, _logger) is { } refusal)
+        {
+            ReportBlocked(jobId, refusal);
+            return refusal;
+        }
         // mode "outside the PC's active hours": Windows Update's own, read now (DeadlinePlanner)
         var activeHours = policy.DeadlineMode == DeadlineMode.OutsideActiveHours ? ActiveHoursReader.Read() : null;
         var plan = RestartPlan.Create(jobId, at, policy, DateTimeOffset.UtcNow, reason == "reboot job" ? "job" : "updates", activeHours);
@@ -93,7 +100,18 @@ public sealed class RestartCoordinator : BackgroundService
             plan.RestartAt, reason, plan.Deadline, plan.DeadlineReason, plan.MaxPostpones, plan.ShowToast ? "shown" : "hidden");
         _ = ReportAsync(plan, "planned");
         _wake.Release();
+        return null;
     }
+
+    /// <summary>A restart refused on a failover cluster node, to the server (state blocked_cluster, with the refusal as
+    /// the reason; an older server answers 400 and only logs it)</summary>
+    public void ReportBlocked(string? jobId, string refusal) =>
+        _ = SendReportAsync(new
+        {
+            state = Cluster.ClusterRestartGuard.ReportState,
+            reason = refusal.Length > 200 ? refusal[..200] : refusal,
+            job_id = Guid.TryParse(jobId, out _) ? jobId : null,
+        }, Cluster.ClusterRestartGuard.ReportState);
 
     /// <summary>What a cancel job withdrew: the planned restart (its job), or nothing - then the kept plan this agent
     /// dropped on start, if any (its job and why)</summary>
@@ -270,6 +288,8 @@ public sealed class RestartCoordinator : BackgroundService
     {
         if (!OperatingSystem.IsWindows())
             return;
+        // read when the agent starts (and with each system inventory, and before every restart decision)
+        Cluster.ClusterProbe.Refresh();
         await ResumeAsync(stoppingToken);
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -331,6 +351,12 @@ public sealed class RestartCoordinator : BackgroundService
                 if (result.Ok)
                 {
                     lock (_gate) { _restartStarted = true; }
+                    continue;
+                }
+                if (result.BlockedByCluster)
+                {
+                    // the machine joined a cluster after the plan was made: the plan ends, the card goes away
+                    Drop(plan, result.Message);
                     continue;
                 }
                 Fail(plan, result);
@@ -396,6 +422,14 @@ public sealed class RestartCoordinator : BackgroundService
                 await Task.Delay(TimeSpan.FromSeconds(30), ct);
             return;
         }
+        // a failover cluster node never restarts by Octofleet: the kept plan ends here, no card
+        if (SystemRestart.RefusedOnCluster(RestartCaller.Coordinator, _logger) is { } refusal)
+        {
+            _logger.LogWarning("Kept restart plan dropped (planned for {At:u}, job {Job}): cluster node", plan.RestartAt, plan.JobId ?? "-");
+            Delete();
+            ReportBlocked(plan.JobId, refusal);
+            return;
+        }
         // before anything happens: is it still the node's restart? (cancelled or superseded meanwhile, e.g. while an
         // agent version without the coordinator ran; unknown; a stale file nobody can confirm)
         var status = await CheckWithServerAsync(plan, ct);
@@ -445,6 +479,24 @@ public sealed class RestartCoordinator : BackgroundService
             RestartCaller.Coordinator, _logger, out _);
         _logger.LogInformation("Restarting now (planned for {At:u}, in {Seconds} s): {Result}", plan.RestartAt, grace, result);
         return result;
+    }
+
+    /// <summary>The plan ends without a restart (a failover cluster node): deleted, the helper and its card end, the server
+    /// gets blocked_cluster</summary>
+    private void Drop(RestartPlan plan, string refusal)
+    {
+        lock (_gate)
+        {
+            if (!ReferenceEquals(_plan, plan))
+                return;
+            _plan = null;
+            _shown = NotShown;
+            _restartNow = false;
+            _countdownSeen = false;
+            Delete();
+        }
+        _helper.Disconnect();
+        ReportBlocked(plan.JobId, refusal);
     }
 
     /// <summary>Windows refused the restart (and shutdown.exe after it): the plan stays, marked failed; the server shows
@@ -525,7 +577,10 @@ public sealed class RestartCoordinator : BackgroundService
         }
     }
 
-    private async Task<bool> ReportAsync(RestartPlan plan, string state, string? reason = null)
+    private Task<bool> ReportAsync(RestartPlan plan, string state, string? reason = null) =>
+        SendReportAsync(plan.Report(state, reason), state);
+
+    private async Task<bool> SendReportAsync(object report, string state)
     {
         try
         {
@@ -536,7 +591,7 @@ public sealed class RestartCoordinator : BackgroundService
             var nodeId = $"win-{Environment.MachineName.ToLowerInvariant()}";
             using var request = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/api/v1/agent/restart/{Uri.EscapeDataString(nodeId)}")
             {
-                Content = JsonContent.Create(plan.Report(state, reason)),
+                Content = JsonContent.Create(report),
             };
             request.Headers.Add("X-API-Key", config.InventoryApiKey);
             using var response = await _http.SendAsync(request);

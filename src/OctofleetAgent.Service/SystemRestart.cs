@@ -31,7 +31,26 @@ public static class SystemRestart
     public sealed record Result(int Error, string Message)
     {
         public bool Ok => Error == ERROR_SUCCESS;
-        public override string ToString() => Ok ? "ok" : $"error {Error}: {Message}";
+        /// <summary>Not restarted because this machine is a failover cluster node (Message: the refusal, Cluster.ClusterRestartGuard)</summary>
+        public bool BlockedByCluster { get; init; }
+        public override string ToString() => Ok ? "ok" : BlockedByCluster ? Message : $"error {Error}: {Message}";
+    }
+
+    /// <summary>The Result's code for a restart refused on a cluster node (ERROR_ACCESS_DENIED: the caller may not do it)</summary>
+    public const int ERROR_REFUSED_CLUSTER_NODE = 5;
+
+    /// <summary>
+    /// The one check every restart path makes: is this machine a failover cluster node (read now, Cluster.ClusterProbe)?
+    /// Null when the restart may happen, else the refusal ("Restart refused: this machine is a node of failover cluster
+    /// ...; Octofleet does not restart cluster nodes"), already logged. Callers that plan a restart ask before planning
+    /// (no card for a restart that will not happen); <see cref="Restart"/> asks again right before the call.
+    /// </summary>
+    public static string? RefusedOnCluster(RestartCaller caller, ILogger logger)
+    {
+        var refusal = Cluster.ClusterRestartGuard.Decide(Cluster.ClusterProbe.Refresh(), caller);
+        if (refusal != null)
+            logger.LogWarning("{Refusal} (asked by {Caller})", refusal, caller);
+        return refusal;
     }
 
     /// <summary>
@@ -39,13 +58,17 @@ public static class SystemRestart
     /// and the message Windows shows signed-on users during the grace period). Always forced (RestartCall.Flags): a
     /// signed-on user or an application that blocks the end of the session does not stop it. A restart scheduled before
     /// is replaced (<paramref name="replaced"/> true then). When InitiateShutdownW fails, shutdown.exe is tried once
-    /// (RestartCall.FallBack); the result names both errors when that fails too.
+    /// (RestartCall.FallBack); the result names both errors when that fails too. Never on a failover cluster node
+    /// (<see cref="RefusedOnCluster"/>): the result is then <see cref="Result.BlockedByCluster"/>, nothing is called.
     /// </summary>
     public static Result Restart(int graceSeconds, string comment, RestartCause cause, RestartCaller caller, ILogger logger, out bool replaced)
     {
         replaced = false;
         if (!OperatingSystem.IsWindows())
             return new Result(RestartCall.ERROR_NOT_SUPPORTED, "not supported off Windows");
+        // a failover cluster node: never (draining it and its storage is the cluster's own procedure)
+        if (RefusedOnCluster(caller, logger) is { } refusal)
+            return new Result(ERROR_REFUSED_CLUSTER_NODE, refusal) { BlockedByCluster = true };
         // one call per restart: a later trigger (the card closing during the shutdown, a timer) does nothing
         if (!Once.MayStart())
         {
