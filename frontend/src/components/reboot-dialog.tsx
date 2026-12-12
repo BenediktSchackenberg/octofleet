@@ -31,6 +31,29 @@ export interface RebootJobState {
   source?: "reboot" | "installation";
   /** the signed-on user postponed the restart (the agent's report): who, when, how many of how many, the deadline */
   postpone?: RestartPostpone;
+  /** the agent's report: the forced time and why (deadline, active_hours, maintenance_window, no_window, grace, back_online) */
+  deadline?: string | null;
+  deadline_reason?: string | null;
+}
+
+const DEADLINE_REASONS = ["active_hours", "maintenance_window", "no_window", "grace", "back_online"];
+
+/** " (after the PC's active hours)" for the node line; "" at the plain deadline */
+function useDeadlineWhy() {
+  const { t } = useI18n();
+  return (reason?: string | null) => reason && DEADLINE_REASONS.includes(reason) ? ` ${t(`reboot.deadlineWhy.${reason}`)}` : "";
+}
+
+/** A planned restart the user has not postponed: the forced time and why - "At the latest 15.12. 17:00 (after the PC's active hours)" */
+export function RestartDeadlineLine({ deadline, reason }: { deadline: string; reason?: string | null }) {
+  const { t } = useI18n();
+  const why = useDeadlineWhy();
+  const short = formatDateTime(deadline, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  return (
+    <span className="text-xs text-muted-foreground" data-testid="restart-deadline">
+      {t("reboot.deadlineLine", { deadline: short + why(reason) })}
+    </span>
+  );
 }
 
 export interface RestartPostpone {
@@ -49,8 +72,9 @@ export interface RestartPostpone {
  * 09.12. 06:00)", or "Restart left to the user by CONTOSO\anna - at the latest 09.12. 06:00"; when it was planned
  * first and when it was postponed as hover text.
  */
-export function RestartPostponeLine({ postpone, restartAt }: { postpone: RestartPostpone; restartAt?: string | null }) {
+export function RestartPostponeLine({ postpone, restartAt, reason }: { postpone: RestartPostpone; restartAt?: string | null; reason?: string | null }) {
   const { t } = useI18n();
+  const why = useDeadlineWhy();
   const short = (v: string | null | undefined) => formatDateTime(v, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
   const details = [
     postpone.planned_at ? t("reboot.postpone.plannedAt", { time: formatDateTime(postpone.planned_at) }) : null,
@@ -60,11 +84,11 @@ export function RestartPostponeLine({ postpone, restartAt }: { postpone: Restart
     <span className="text-xs text-muted-foreground" title={details || undefined} data-testid="restart-postponed">
       {postpone.left_to_user
         ? t(postpone.by ? "reboot.postpone.leftToUser" : "reboot.postpone.leftToUserNoUser", {
-          user: postpone.by ?? "", deadline: short(postpone.deadline ?? restartAt),
+          user: postpone.by ?? "", deadline: short(postpone.deadline ?? restartAt) + why(reason),
         })
         : t(postpone.by ? "reboot.postpone.line" : "reboot.postpone.lineNoUser", {
           user: postpone.by ?? "", time: formatTime(restartAt ?? null, { hour: "2-digit", minute: "2-digit" }), used: postpone.used,
-          max: postpone.max ?? "-", deadline: short(postpone.deadline),
+          max: postpone.max ?? "-", deadline: short(postpone.deadline) + why(reason),
         })}
     </span>
   );
@@ -429,7 +453,9 @@ export function RebootButton({ nodeId, hostname, size = "default", label }: {
           </Badge>
         </Link>
         <CancelRebootButton nodeId={nodeId} hostname={hostname} />
-        {state.postpone && <RestartPostponeLine postpone={state.postpone} restartAt={state.restart_at} />}
+        {state.postpone
+          ? <RestartPostponeLine postpone={state.postpone} restartAt={state.restart_at} reason={state.deadline_reason} />
+          : state.deadline && <RestartDeadlineLine deadline={state.deadline} reason={state.deadline_reason} />}
       </span>
     );
   }

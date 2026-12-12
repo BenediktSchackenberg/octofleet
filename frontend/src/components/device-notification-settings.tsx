@@ -28,7 +28,14 @@ export interface NotificationValues {
   user_cancel: boolean;
   deadline_hours: number;
   final_countdown_minutes: number;
+  /** when the deadline restart happens: at the deadline, outside the PC's active hours, in a maintenance window */
+  deadline_mode: DeadlineMode;
+  /** the grace period after a PC that was away at the deadline for longer than away_hours comes back (0: none) */
+  grace_hours: number;
+  away_hours: number;
 }
+export type DeadlineMode = "deadline" | "active_hours" | "maintenance_window";
+const DEADLINE_MODES: DeadlineMode[] = ["deadline", "active_hours", "maintenance_window"];
 type Field = keyof NotificationValues;
 export type NotificationSettings = Partial<NotificationValues>;
 
@@ -40,7 +47,10 @@ export interface NotificationAnswer {
   settings: NotificationSettings;
   defaults: NotificationValues;
   postpone_steps: number[];
-  limits: Record<"max_postpones" | "deadline_hours" | "final_countdown_minutes", { min: number; max: number }>;
+  limits: Record<"max_postpones" | "deadline_hours" | "final_countdown_minutes" | "grace_hours" | "away_hours", { min: number; max: number }>;
+  deadline_modes?: DeadlineMode[];
+  /** node: the policy as the agent gets it - in mode maintenance_window with the node's windows (empty: none) */
+  agent?: { maintenance_windows?: unknown[] };
   text_max: number;
   /** group: what it inherits from the fleet */
   inherited?: Resolved;
@@ -54,6 +64,7 @@ type Row =
   | { field: Field; kind: "switch" | "consent" }
   | { field: Field; kind: "number"; unit: "count" | "hours" | "minutes" }
   | { field: Field; kind: "steps" }
+  | { field: Field; kind: "mode" }
   | { field: Field; kind: "text" };
 
 // What the admin sets, in the order the page lists it: everything at once, each kind with its text, then the
@@ -66,6 +77,9 @@ const ROWS: Row[] = [
   { field: "max_postpones", kind: "number", unit: "count" },
   { field: "user_cancel", kind: "switch" },
   { field: "deadline_hours", kind: "number", unit: "hours" },
+  { field: "deadline_mode", kind: "mode" },
+  { field: "grace_hours", kind: "number", unit: "hours" },
+  { field: "away_hours", kind: "number", unit: "hours" },
   { field: "final_countdown_minutes", kind: "number", unit: "minutes" },
   { field: "update_installed_show", kind: "switch" },
   { field: "update_installed_text", kind: "text" },
@@ -170,7 +184,9 @@ export function DeviceNotificationSettings({ scope, url, canEdit, onSaved }: {
       return steps.length ? steps.map((m) => stepLabel(m)).join(", ") : t("deviceNotifications.noSteps");
     }
     if (field === "max_postpones") return String(value);
-    if (field === "deadline_hours") return t("deviceNotifications.hours", { count: value as number });
+    if (field === "deadline_hours" || field === "away_hours") return t("deviceNotifications.hours", { count: value as number });
+    if (field === "grace_hours") return value ? t("deviceNotifications.hours", { count: value as number }) : t("deviceNotifications.graceNone");
+    if (field === "deadline_mode") return t(`deviceNotifications.deadlineMode.options.${value as string}`);
     if (field === "final_countdown_minutes") return t("deviceNotifications.minutes", { count: value as number });
     return (value as string | null) || t("deviceNotifications.builtInText");
   }
@@ -236,6 +252,32 @@ export function DeviceNotificationSettings({ scope, url, canEdit, onSaved }: {
               </label>
             ))}
           </span>
+        );
+      }
+      case "mode": {
+        const modes = answer!.deadline_modes ?? DEADLINE_MODES;
+        const inEffectMode = effective.values.deadline_mode;
+        const noWindow = scope === "node" && inEffectMode === "maintenance_window" && (answer!.agent?.maintenance_windows ?? []).length === 0;
+        return (
+          <div className="space-y-2">
+            <select aria-label={label} disabled={disabled} className={SELECT_FIELD} value={(own as string | undefined) ?? ""}
+              onChange={(e) => set(row.field, e.target.value === "" ? undefined : e.target.value)}>
+              <option value="">{inheritLabel}</option>
+              {modes.map((m) => <option key={m} value={m}>{t(`deviceNotifications.deadlineMode.options.${m}`)}</option>)}
+            </select>
+            {/* each choice with what happens and when it fits; the one in effect first in weight */}
+            <ul className="space-y-1 text-xs text-muted-foreground" data-testid="dn-deadline-mode-help">
+              {modes.map((m) => (
+                <li key={m} className={m === inEffectMode ? "text-foreground" : undefined}>
+                  <span className="font-medium">{t(`deviceNotifications.deadlineMode.options.${m}`)}</span>
+                  {" - "}{t(`deviceNotifications.deadlineMode.help.${m}`)}
+                </li>
+              ))}
+            </ul>
+            {inEffectMode === "maintenance_window" && (noWindow
+              ? <p data-testid="dn-no-window"><StateText tone="warn">{t("deviceNotifications.deadlineMode.noWindowNode")}</StateText></p>
+              : scope !== "node" && <p className="text-xs text-muted-foreground">{t("deviceNotifications.deadlineMode.noWindowFallback")}</p>)}
+          </div>
         );
       }
       case "text":

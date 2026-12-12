@@ -85,6 +85,34 @@ test(`device notifications: fleet, group, node and a postponed restart (${scheme
     expect(policy.agent.user_cancel).toBe(false);
     expect(policy.agent.deadline_hours).toBe(12);
 
+    // "When the deadline restart happens": each choice with its help; in a maintenance window without one for the
+    // node, the node page says it falls back to the deadline
+    const modeRow = nodeTable.getByTestId('dn-row-deadline_mode');
+    await expect(modeRow.getByTestId('dn-deadline-mode-help')).toContainText("Outside the PC's active hours");
+    await expect(modeRow.getByTestId('dn-deadline-mode-help')).toContainText('In a maintenance window');
+    await nodeTable.getByRole('combobox', { name: 'When the deadline restart happens' }).selectOption('maintenance_window');
+    await nodeTable.getByRole('button', { name: 'Save' }).click();
+    await expect(nodeTable.getByTestId('dn-effective-deadline_mode')).toHaveText('In a maintenance window');
+    await expect(nodeTable.getByTestId('dn-no-window')).toHaveText('No maintenance window applies to this node: it restarts at the deadline.');
+    await expect(nodeTable.getByTestId('dn-effective-grace_hours')).toHaveText('24 h');
+    await modeRow.screenshot({ path: `screenshots/node-deadline-mode-${scheme}.png` });
+    const withMode = await (await request.get(`${base}/nodes/${node.id}`, { headers })).json();
+    expect(withMode.agent.deadline_mode).toBe('maintenance_window');
+    expect(withMode.agent.maintenance_windows).toEqual([]);
+
+    // a planned restart (not postponed) names the forced time and why on the node line
+    {
+      const t0 = Date.now();
+      expect((await request.post(`${API_URL}/api/v1/agent/restart/${hostname}`, { headers, data: {
+        state: 'planned', planned_at: new Date(t0 + 3_600_000).toISOString(), restart_at: new Date(t0 + 3_600_000).toISOString(),
+        deadline: new Date(t0 + 30 * 3_600_000).toISOString(), postpones_used: 0, postpones_max: 2, deadline_reason: 'active_hours' } })).ok()).toBeTruthy();
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      const deadlineLine = page.getByTestId('restart-deadline').first();
+      await expect(deadlineLine).toContainText('At the latest');
+      await expect(deadlineLine).toContainText("(after the PC's active hours)");
+      await page.screenshot({ path: `screenshots/node-restart-deadline-why-${scheme}.png` });
+    }
+
     // the agent reports a postpone: one line next to the reboot badge, details as hover text
     const now = Date.now();
     const iso = (ms: number) => new Date(ms).toISOString();

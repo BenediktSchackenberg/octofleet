@@ -284,6 +284,9 @@ Windows agent shows the signed-on user before a restart and how long it may wait
 | Users may cancel the restart (`user_cancel`) | on: the card offers *Restart later myself*, the restart happens at the deadline at the latest | on / off |
 | Deadline (`deadline_hours`) | 72 h after the first planned time | 1-336 h |
 | Final countdown (`final_countdown_minutes`) | 15 min | 5-60 min |
+| When the deadline restart happens (`deadline_mode`) | `deadline`: at the deadline | `deadline`, `active_hours` (the first time after it outside the PC's Windows Update active hours), `maintenance_window` (the first of the node's maintenance windows after it; none: at the deadline) |
+| Grace period after an absence (`grace_hours`) | 24 h: a PC away at the deadline for longer than the away threshold gets it after it comes back | 0-168 h (0: none) |
+| Away threshold (`away_hours`) | 24 h: online within it before the deadline - no grace, restart as soon as back | 1-336 h |
 
 Windows itself has no fixed restart limit without a deadline policy (Windows Update for Business / Intune:
 deadline days + grace period); the deadline here is the limit Octofleet keeps. Nothing a user does moves the restart

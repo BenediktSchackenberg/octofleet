@@ -3466,6 +3466,14 @@
       "leftToUserNoUser": "Restart left to the user - at the latest {deadline}",
       "plannedAt": "First planned for {time}",
       "postponedAt": "postponed at {time}"
+    },
+    "deadlineLine": "At the latest {deadline}",
+    "deadlineWhy": {
+      "active_hours": "(after the PC's active hours)",
+      "maintenance_window": "(in the maintenance window)",
+      "no_window": "(no maintenance window: at the deadline)",
+      "grace": "(grace period after an absence)",
+      "back_online": "(back after an absence)"
     }
   },
   "fleetTree": {
@@ -7109,7 +7117,10 @@
       "update_installed_text": "Updates installed text",
       "screen_share_consent": "Screen sharing consent",
       "screen_share_show": "Screen sharing notice",
-      "screen_share_text": "Screen sharing text"
+      "screen_share_text": "Screen sharing text",
+      "deadline_mode": "When the deadline restart happens",
+      "grace_hours": "Grace period after an absence",
+      "away_hours": "Away threshold"
     },
     "help": {
       "enabled": "Off hides every notice except the screen sharing consent. Restarts still happen on time.",
@@ -7124,7 +7135,10 @@
       "update_installed_text": "Replaces the notice's text.",
       "screen_share_consent": "Consent required: the user is asked before the screen is shared; this popup is always shown. No consent: shared without asking.",
       "screen_share_show": "Without consent: whether the user sees that the screen is shared.",
-      "screen_share_text": "Replaces the screen sharing text."
+      "screen_share_text": "Replaces the screen sharing text.",
+      "deadline_mode": "When the restart happens once the deadline is reached: exactly then, outside the PC's active hours, or in a maintenance window (ConfigMgr: maintenance windows; Intune / Windows Update for Business: active hours). The card and the node page name the time and why.",
+      "grace_hours": "A PC that was away at the deadline for longer than the away threshold (vacation) gets this long after it comes back; the restart again by the choice above within it, at its end at the latest (Intune: grace period). 0: none.",
+      "away_hours": "How long a PC must have been away at the deadline to get the grace period. A PC that was online within this time before the deadline restarts as soon as it is back, after the final countdown - in active hours and outside windows too."
     },
     "groups": {
       "title": "Group overrides",
@@ -7136,6 +7150,21 @@
       "pick": "Group",
       "pickNone": "Choose a group...",
       "editing": "Group {name}"
+    },
+    "graceNone": "none",
+    "deadlineMode": {
+      "options": {
+        "deadline": "At the deadline",
+        "active_hours": "Outside the PC's active hours",
+        "maintenance_window": "In a maintenance window"
+      },
+      "help": {
+        "deadline": "exactly the deadline after the first planned restart. Fits when a fixed limit matters more than the time of day.",
+        "active_hours": "the first time after the deadline outside the active hours Windows Update uses on the PC (set by the user, by Windows itself or by policy; 8 to 17 when none are set). Fits for PCs people work on.",
+        "maintenance_window": "the first of the node's maintenance windows after the deadline (Settings -> Maintenance windows: all nodes, its groups or the node). Fits for servers and shared machines. Without a window the restart happens at the deadline."
+      },
+      "noWindowFallback": "Nodes without a maintenance window restart at the deadline.",
+      "noWindowNode": "No maintenance window applies to this node: it restarts at the deadline."
     }
   }
 }
