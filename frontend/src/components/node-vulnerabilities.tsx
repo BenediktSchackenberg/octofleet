@@ -1231,12 +1231,15 @@ function NotCountedFindings({ notCounted }: { notCounted: NotCounted }) {
       known: f.known_version ?? "", lines: f.newer_lines ?? 0 };
     return f.reason_code === "every_version" ? v(f.known_version ? "everyVersion" : "everyVersionNoKnown", params) : f.reason;
   };
+  // One CVE can hit several programs (CVE-2012-4929: Chrome and Firefox): the count is per CVE, the list per finding
+  const findings = notCounted.findings.length;
   return (
-    <Section title={v("title", { count: notCounted.count })} icon={Archive} testId="not-counted-section">
+    <Section title={findings === notCounted.count ? v("title", { count: notCounted.count }) : v("titleFindings", { count: notCounted.count, findings })}
+      icon={Archive} testId="not-counted-section">
       <p className="mb-3 text-sm text-muted-foreground">{v("hint")}</p>
       <details>
         <summary className="cursor-pointer text-sm text-muted-foreground hover:text-foreground">
-          {v("show", { count: notCounted.count })}
+          {v("show", { findings })}
         </summary>
         <Table className="mt-2">
           <TableHeader>

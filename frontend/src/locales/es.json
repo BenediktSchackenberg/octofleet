@@ -577,8 +577,9 @@
       "oldKernelsShow": "Mostrar los {count} kernels",
       "notCounted": {
         "title": "No contados: NVD indica todas las versiones ({count})",
+        "titleFindings": "No contados: NVD indica todas las versiones ({count} CVE, {findings} hallazgos)",
         "hint": "Para estas CVE antiguas, NVD indica todas las versiones del producto, sin rango de versiones. La versión instalada salió mucho después de la CVE, y NVD da rangos de versiones a las CVE posteriores del producto: la entrada es un resto que ninguna actualización cierra. No cuentan en las cifras de arriba y no se corrigen automáticamente; revísalas si tienes dudas.",
-        "show": "Mostrar las {count} CVE",
+        "show": "Mostrar los {findings} hallazgos",
         "reason": "Por qué no se cuenta",
         "everyVersion": "NVD indica todas las versiones de {software} para esta CVE de {year}, sin rango de versiones. La versión más reciente que NVD indicaba entonces era {known}; {version} llega {lines} líneas de versión después.",
         "everyVersionNoKnown": "NVD indica todas las versiones de {software} para esta CVE de {year}, sin rango de versiones. NVD no indicaba ninguna versión entonces; {version} llega {lines} líneas de versión después."
