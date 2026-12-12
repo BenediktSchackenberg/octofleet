@@ -6047,7 +6047,7 @@
   "maintenancePage": {
     "title": "Wartungsfenster",
     "description": "Wann Verteilungen installieren und Neustarts nach Ablauf der Frist stattfinden - für alle Nodes, eine Gruppe oder einen Node.",
-    "hint": "Verteilungen mit \"Nur im Wartungsfenster\" installieren nur in diesen Zeiten - für Server und kritische Systeme.",
+    "hint": "Verteilungen mit \"Nur in Wartungsfenstern ausführen\" (Deployments -> Neues Deployment) installieren auf einem Node nur, während eines seiner Fenster offen ist - für Server und kritische Systeme.",
     "newWindow": "Neues Fenster",
     "empty": "Noch keine Wartungsfenster.",
     "name": "Name",

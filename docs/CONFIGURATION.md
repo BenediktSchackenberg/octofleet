@@ -310,8 +310,8 @@ the browser's) and *Active*. It applies to:
 | Node | that node |
 
 The target is kept by UUID; every field can be edited later. A deleted group or node leaves its windows deactivated
-and applying to nothing ("Deleted group" / "Deleted node"). The windows decide deployments with *Only in
-maintenance windows* and, with `deadline_mode` `maintenance_window`, restarts after the deadline. The node page, the
+and applying to nothing ("Deleted group" / "Deleted node"). The windows decide deployments with *Run only in
+maintenance windows* (handed to a node only while one of its windows is open) and, with `deadline_mode` `maintenance_window`, restarts after the deadline. The node page, the
 group page and the device-notification settings list the windows that apply. Links:
 `/settings/maintenance-windows?new=1&target=node&id=<uuid>` (or `target=group`, `target=all`) opens the form with
 the target preset, `?edit=<window id>` a window. See [Patch management: Maintenance windows](PATCH-MANAGEMENT.md#maintenance-windows).

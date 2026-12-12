@@ -6047,7 +6047,7 @@
   "maintenancePage": {
     "title": "Maintenance windows",
     "description": "When deployments install and deadline restarts happen - for all nodes, a group or a node.",
-    "hint": "Deployments with \"Only in maintenance windows\" install only during these times - for servers and critical systems.",
+    "hint": "Deployments with \"Run only in maintenance windows\" (Deployments -> New deployment) install on a node only while one of its windows is open - for servers and critical systems.",
     "newWindow": "New window",
     "empty": "No maintenance windows yet.",
     "name": "Name",

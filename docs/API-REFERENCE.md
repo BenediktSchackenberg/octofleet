@@ -228,7 +228,7 @@ Checked when the job is created (400 with the reason in `detail`): a repository 
 | GET | `/api/v1/package-sources` | User: `packages:read` | List package sources (`name`, `sourceType`, `baseUrl`, `hasAuth` - never the credentials -, `isActive`, `priority`), by priority, then name |
 | POST | `/api/v1/package-sources` | User: `packages:write` | Create a package source: `name`, `baseUrl`, `sourceType` (`http`, `smb` or `local`; default `http`), `priority` (whole number, default 10), `authConfig` (object, optional). 400 for a missing or wrong field, 409 when the name is taken |
 | DELETE | `/api/v1/package-sources/{source_id}` | User: `packages:write` | Delete a package source; 404 for an unknown one or an ID that is not a UUID |
-| POST | `/api/v1/deployments` | User: `deployments:write` | Create deployment; 400 unless `targetType` is `node`/`group` (with `targetId`) or `all` and `mode` is `required`/`available`/`uninstall`, 404 for an unknown package version |
+| POST | `/api/v1/deployments` | User: `deployments:write` | Create deployment; 400 unless `targetType` is `node`/`group` (with `targetId`) or `all` and `mode` is `required`/`available`/`uninstall`, 404 for an unknown package version. `maintenanceWindowOnly: true`: `GET /api/v1/nodes/{node_id}/deployments` (the agent's poll) hands it to a node only while one of the node's maintenance windows is open |
 | GET | `/api/v1/deployments` | User: `deployments:read` | List deployments |
 | GET | `/api/v1/deployments/{deployment_id}` | User: `deployments:read` | Get deployment |
 | PATCH | `/api/v1/deployments/{deployment_id}` | User: `deployments:write` | Update deployment |

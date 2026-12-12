@@ -323,9 +323,10 @@ The server builds each node's job from what it stores – the KB IDs of the node
 
 ### Maintenance windows
 
-*Settings -> Maintenance windows* says when two things may happen: deployments with **Only in maintenance windows**
-install (and Auto-Fix runs), and - in device-notification mode **In a maintenance window** - a restart whose deadline
-has passed. Borrowed from ConfigMgr's maintenance windows per collection (which also hold back restarts after a
+*Settings -> Maintenance windows* says when two things may happen: deployments with **Run only in maintenance windows**
+are handed to a node (and Auto-Fix runs), and - in device-notification mode **In a maintenance window** - a restart
+whose deadline has passed. Where to set them for all nodes, a group or one node, and where they are shown:
+[When the deadline restart happens - where to set it](#when-the-deadline-restart-happens---where-to-set-it). Borrowed from ConfigMgr's maintenance windows per collection (which also hold back restarts after a
 deadline) and from Ansible/Puppet schedules per host group.
 
 - **Target.** A window applies to *All nodes*, to a *Group* (its nodes and the nodes of its sub-groups, also those
@@ -441,7 +442,7 @@ window:
 |---|---|---|
 | **At the deadline** (default) | exactly at the deadline | when a fixed limit matters more than the time of day |
 | **Outside the PC's active hours** (Windows) | at the deadline if it is outside the PC's active hours, else at the end of the active hours that day (the card says so, in German "(nach Ihrer Arbeitszeit)"). **Linux nodes have no active hours: they restart at the deadline** | PCs people work on |
-| **In a maintenance window** | at the start of the first of the node's maintenance windows after the deadline (the card says so, in German "(im Wartungsfenster)"); without a window: at the deadline, and the settings page warns | servers, shared machines |
+| **In a maintenance window** | at the start of the first of the node's maintenance windows after the deadline (the card says so, in German "(im Wartungsfenster)"); without a window: at the deadline, and the node, group and fleet settings warn with a link to add one | servers, shared machines |
 
 Example: a restart planned on Saturday 19:39 with a deadline of 1 hour. *At the deadline*: Saturday 20:39. *Outside
 the PC's active hours* with active hours 08:00-23:00: Saturday 23:00. *In a maintenance window* with a window Monday to
@@ -485,11 +486,46 @@ set it on the node: the node page shows each value in effect and where it comes 
 
 Octofleet does not set active hours; set them by policy for the PCs where they matter.
 
-**Maintenance windows** are set in *Settings -> Maintenance windows* (days, start and end time, time zone). The same
-windows also decide when deployments with *Only in maintenance windows* install. A window applies to all nodes; a
-window for one group or one node is created through the API today (`POST /api/v1/maintenance-windows` with
-`targetType` `group` or `node` and `targetId`, see the [API reference](API-REFERENCE.md)). The agent gets the node's
-windows with its restart policy; the deadline moves to the start of the first window after it.
+**Maintenance windows** are set in *Settings -> Maintenance windows*: *New window* (or *Edit* on a row) with name,
+description, start and end time (an end before the start runs past midnight), days, time zone, *Applies to* and
+*Active*. *Applies to* is the level, chosen in the form:
+
+| Applies to | Pick | The window applies to |
+|---|---|---|
+| All nodes | - | every node, also nodes added later |
+| Group | the group, by a search over the group paths | the group's nodes and the nodes of its child groups, also those added later |
+| Node | the node, by a search over the hostnames | this node only |
+
+The window keeps the group or node by its ID, so renaming it changes nothing. A node gets the windows of every level
+at once - its own, those of each of its groups (with their parent groups) and those for all nodes; the first one
+open counts (no "nearest wins" as for the settings above). The list's *Applies to* column shows "All nodes" or the
+group or node as a link to its page, the *Time* column each window's time zone. *Edit* opens every field in the same
+dialog; *Cancel* changes nothing.
+
+Where the windows that apply are shown, each with a link to it:
+- the node page, *Updates -> Device notifications*, row *When the deadline restart happens* (*Maintenance windows that
+  apply*: "this node", "group <name>", "all nodes");
+- the group page, section *Maintenance windows* (its own, its parent groups', all nodes), with a link to the group's
+  device notifications;
+- *Settings -> Device notifications*: the fleet table (the windows for all nodes) and a group's table.
+
+When *In a maintenance window* is in effect and none applies, that row warns - "No maintenance window applies to this
+node: it restarts at the deadline." (for a group: "its nodes restart at the deadline unless a node has its own
+window"; for the fleet: "nodes without a group or node window restart at the deadline") - with *Add a maintenance
+window*, which opens *Settings -> Maintenance windows* with the form open and this node, group or *All nodes* preset
+(`/settings/maintenance-windows?new=1&target=node&id=<node id>`).
+
+The same windows decide **deployments**: a deployment with *Run only in maintenance windows* (*Deployments -> New
+deployment*) is handed to a node only while one of that node's windows is open; outside them it waits (before this
+change the option was stored but not checked). Auto-Fix with *Only during maintenance windows* uses the same rule.
+
+**Deleting a group or a node** deactivates its windows; they stay in the list as *Deleted group* / *Deleted node*
+with *Applies to nothing* and apply to no node until *Edit* gives them another target (or they are deleted). The
+group delete's confirmation lists them with the group's other uses ("Maintenance windows: 1 - deactivated; they apply to no node any more and show "Deleted group"").
+
+The agent gets the node's windows with its restart policy; the deadline moves to the start of the first window after
+it. ConfigMgr does the same with maintenance windows per collection (a computer in several collections gets all of
+their windows); Ansible and Puppet schedule per host group.
 
 #### What happens after a service restart or an agent update
 

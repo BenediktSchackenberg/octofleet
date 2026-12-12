@@ -6047,7 +6047,7 @@
   "maintenancePage": {
     "title": "Ventanas de mantenimiento",
     "description": "Cuándo se instalan las implementaciones y cuándo se reinicia tras el plazo - para todos los nodos, un grupo o un nodo.",
-    "hint": "Las implementaciones con \"Solo en ventanas de mantenimiento\" instalan solo en estos horarios - para servidores y sistemas críticos.",
+    "hint": "Las implementaciones con \"Ejecutar solo en ventanas de mantenimiento\" (Despliegues -> Nuevo despliegue) se instalan en un nodo solo mientras una de sus ventanas está abierta - para servidores y sistemas críticos.",
     "newWindow": "Nueva ventana",
     "empty": "Todavía no hay ventanas de mantenimiento.",
     "name": "Nombre",
