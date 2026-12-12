@@ -150,11 +150,28 @@ public static class SystemCollector
     {
         try
         {
-            return OctofleetAgent.Service.Cluster.ClusterProbe.Refresh().Report();
+            var membership = OctofleetAgent.Service.Cluster.ClusterProbe.Refresh();
+            var report = membership.Report();
+            report.Inventory = ReadClusterInventory(membership);
+            return report;
         }
         catch (Exception ex)
         {
             Log.Debug("Failover cluster membership not read: {Error}", ex.Message);
+            return null;
+        }
+    }
+
+    /// <summary>The cluster's inventory (read-only, members only); never fails the membership report it goes with</summary>
+    private static Cluster.ClusterInventoryReport? ReadClusterInventory(Cluster.ClusterMembership membership)
+    {
+        try
+        {
+            return OctofleetAgent.Service.Cluster.ClusterInventoryProbe.Read(membership);
+        }
+        catch (Exception ex)
+        {
+            Log.Warning("Failover cluster inventory not read: {Error}", ex.Message);
             return null;
         }
     }

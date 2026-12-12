@@ -87,6 +87,8 @@ jobs:
         run: dotnet run --project tests/OctofleetAgent.Sensors.Tests -c Release
       - name: Test the reboot job (payload, shutdown.exe arguments)
         run: dotnet run --project tests/OctofleetAgent.Reboot.Tests -c Release
+      - name: Test the failover cluster inventory (WMI answers to nodes, roles, preferred owners, CSVs, S2D health)
+        run: dotnet run --project tests/OctofleetAgent.Cluster.Tests -c Release
       - name: Test the device notifications (policy from the job, postpone steps, deadline, final countdown, toast messages)
         run: dotnet run --project tests/OctofleetAgent.Notifications.Tests -c Release
       - name: Test the remote shell (pseudo console messages, resize bounds, UTF-8 output, fallback shell cleanup)

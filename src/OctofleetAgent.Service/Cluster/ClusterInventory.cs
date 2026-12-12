@@ -1,0 +1,530 @@
+using System.Globalization;
+
+namespace OctofleetAgent.Service.Cluster;
+
+/// <summary>
+/// The failover cluster's inventory as one node sees it (step 1 of cluster-aware updates: detect and show, read-only).
+/// Sent with the system inventory as `cluster.inventory`. Every part (nodes, roles, CSVs and the S2D storage parts) is read
+/// on its own with a time limit: a part that failed or timed out is sent with ok = false and the reason - never as healthy.
+///
+/// Pure: built from the WMI answers (<see cref="ClusterInventoryInput"/>) and tested off Windows
+/// (OctofleetAgent.Cluster.Tests); ClusterInventoryProbe does the reading.
+/// </summary>
+public sealed class ClusterInventoryReport
+{
+    /// <summary>The cluster's unique Id (MSCluster_Cluster.Id, else HKLM\Cluster ClusterInstanceID); null: not readable -
+    /// the server then keys the cluster by its name</summary>
+    public string? Id { get; set; }
+    /// <summary>wmi, registry or null</summary>
+    public string? IdSource { get; set; }
+    public string? Name { get; set; }
+    public string? Fqdn { get; set; }
+    public bool? S2d { get; set; }
+    /// <summary>When this node read it (UTC, ISO 8601)</summary>
+    public string ReadAt { get; set; } = "";
+    /// <summary>nodes, roles, csvs; with S2D also pools, virtualDisks, disks, jobs</summary>
+    public Dictionary<string, ClusterInventoryPart> Parts { get; set; } = new();
+}
+
+/// <summary>One part: what was read (items), or why not (ok false, error); ms the query time</summary>
+public sealed class ClusterInventoryPart
+{
+    public bool Ok { get; set; }
+    public string? Error { get; set; }
+    public long Ms { get; set; }
+    /// <summary>A side query of the part that failed (e.g. preferred owners): the part is read, that field is unknown</summary>
+    public List<string>? Notes { get; set; }
+    public object? Items { get; set; }
+}
+
+public sealed record ClusterNodeItem(string Name, string? Id, int? State, string StateName, int? Drain, string? DrainName, string? DrainTarget);
+
+public sealed record ClusterResourceItem(string Name, string? Type, int? State, string StateName);
+
+public sealed record ClusterRoleItem(
+    string Name, string? Id, int? Type, string TypeName, bool IsCore, int? State, string StateName, string? OwnerNode,
+    /// <summary>In the order the cluster returned them; null: not readable</summary>
+    List<string>? PreferredOwners,
+    /// <summary>true allow failback, false prevent; null unknown</summary>
+    bool? AutoFailback, int? FailbackWindowStart, int? FailbackWindowEnd, int? Priority, List<string> AntiAffinityClassNames,
+    /// <summary>null: not readable</summary>
+    List<ClusterResourceItem>? Resources);
+
+public sealed record ClusterCsvItem(string Name, string? VolumeName, int? FaultState, string FaultStateName, int? BackupState,
+    string? OwnerNode, int? State, string StateName);
+
+public sealed record StoragePoolItem(string Name, int? Health, string HealthName, List<string> OperationalStatus, bool? ReadOnly,
+    long? Size, long? Allocated);
+
+public sealed record VirtualDiskItem(string Name, int? Health, string HealthName, List<string> OperationalStatus, string? Resiliency,
+    long? Size, long? Footprint);
+
+public sealed record PhysicalDiskItem(string Name, string? Serial, int? Health, string HealthName, List<string> OperationalStatus,
+    string? Usage, string? MediaType, bool Maintenance);
+
+/// <summary>The pool's disks of one storage node (Name null: disks no node could be told for): the counts, and as items only
+/// the disks that are not Healthy and OK (a large pool stays small in the report)</summary>
+public sealed record StorageNodeDisks(string? Name, int Total, int Healthy, int Warning, int Unhealthy, int UnknownHealth,
+    int Maintenance, List<PhysicalDiskItem> Disks);
+
+public sealed record StorageJobItem(string Name, int? State, string StateName, bool Running, int? Percent, long? BytesProcessed, long? BytesTotal);
+
+/// <summary>One WMI query's answer: the objects (property name -> value), or the error (failed or timed out)</summary>
+public sealed record WmiRows(IReadOnlyList<IReadOnlyDictionary<string, object?>>? Rows, string? Error, long Ms)
+{
+    public static WmiRows Of(params IReadOnlyDictionary<string, object?>[] rows) => new(rows, null, 0);
+    public static WmiRows Failed(string error, long ms = 0) => new(null, error, ms);
+    public bool Ok => Rows != null && Error == null;
+}
+
+/// <summary>What ClusterInventoryProbe read; a null query was not made (storage without S2D)</summary>
+public sealed record ClusterInventoryInput
+{
+    public WmiRows Cluster { get; init; } = WmiRows.Failed("not read");
+    public string? RegistryClusterId { get; init; }
+    public WmiRows Nodes { get; init; } = WmiRows.Failed("not read");
+    public WmiRows Groups { get; init; } = WmiRows.Failed("not read");
+    public WmiRows PreferredOwners { get; init; } = WmiRows.Failed("not read");
+    public WmiRows Resources { get; init; } = WmiRows.Failed("not read");
+    public WmiRows GroupResources { get; init; } = WmiRows.Failed("not read");
+    public WmiRows Csvs { get; init; } = WmiRows.Failed("not read");
+    public WmiRows? Pools { get; init; }
+    public WmiRows? VirtualDisks { get; init; }
+    public WmiRows? PhysicalDisks { get; init; }
+    public WmiRows? StorageNodes { get; init; }
+    public WmiRows? NodeDisks { get; init; }
+    public WmiRows? Jobs { get; init; }
+    /// <summary>Code -> name of the storage classes' status values as the machine's own class definition names them
+    /// (key "MSFT_PhysicalDisk.OperationalStatus"); missing: the documented names</summary>
+    public IReadOnlyDictionary<string, IReadOnlyDictionary<int, string>>? StatusNames { get; init; }
+    public DateTimeOffset ReadAt { get; init; }
+}
+
+public static class ClusterInventory
+{
+    public const int MaxRoles = 500;
+    public const int MaxResourcesPerRole = 64;
+    public const int MaxCsvs = 256;
+    public const int MaxDisks = 2000;
+    public const int MaxJobs = 100;
+    public const int MaxText = 256;
+
+    public static readonly string[] ClusterParts = { "nodes", "roles", "csvs" };
+    public static readonly string[] StorageParts = { "pools", "virtualDisks", "disks", "jobs" };
+
+    public static ClusterInventoryReport Build(ClusterInventoryInput input)
+    {
+        var cluster = input.Cluster.Rows?.FirstOrDefault();
+        var wmiId = ParseGuid(Text(cluster, "Id"));
+        var registryId = ParseGuid(input.RegistryClusterId);
+        var report = new ClusterInventoryReport
+        {
+            Id = wmiId ?? registryId,
+            IdSource = wmiId != null ? "wmi" : registryId != null ? "registry" : null,
+            Name = Text(cluster, "Name"),
+            Fqdn = Text(cluster, "Fqdn"),
+            S2d = ClusterDetection.S2DEnabled(cluster),
+            ReadAt = input.ReadAt.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture),
+        };
+        report.Parts["nodes"] = Part(input.Nodes, () => Nodes(input.Nodes));
+        report.Parts["roles"] = Part(input.Groups, () => Roles(input), RolesNotes(input));
+        report.Parts["csvs"] = Part(input.Csvs, () => Csvs(input));
+        var names = input.StatusNames ?? new Dictionary<string, IReadOnlyDictionary<int, string>>();
+        if (input.Pools is { } pools)
+            report.Parts["pools"] = Part(pools, () => Pools(pools, names));
+        if (input.VirtualDisks is { } vdisks)
+            report.Parts["virtualDisks"] = Part(vdisks, () => VirtualDisks(vdisks, names));
+        if (input.PhysicalDisks is { } pdisks)
+        {
+            var nodeDisks = input.NodeDisks ?? WmiRows.Failed("not read");
+            var storageNodes = input.StorageNodes ?? WmiRows.Failed("not read");
+            var part = Part(pdisks, () => Disks(pdisks, storageNodes, nodeDisks, names, out _));
+            if (part.Ok && !(nodeDisks.Ok && storageNodes.Ok))
+                part.Notes = new() { $"disks per node unknown: {nodeDisks.Error ?? storageNodes.Error}" };
+            report.Parts["disks"] = part;
+        }
+        if (input.Jobs is { } jobs)
+            report.Parts["jobs"] = Part(jobs, () => Jobs(jobs, names));
+        return report;
+    }
+
+    private static List<string>? RolesNotes(ClusterInventoryInput input)
+    {
+        var notes = new List<string>();
+        if (!input.PreferredOwners.Ok)
+            notes.Add($"preferred owners unknown: {input.PreferredOwners.Error}");
+        if (!input.Resources.Ok || !input.GroupResources.Ok)
+            notes.Add($"resources unknown: {input.Resources.Error ?? input.GroupResources.Error}");
+        return notes.Count > 0 ? notes : null;
+    }
+
+    private static ClusterInventoryPart Part(WmiRows rows, Func<object> items, List<string>? notes = null)
+    {
+        if (!rows.Ok)
+            return new ClusterInventoryPart { Ok = false, Error = Cut(rows.Error ?? "not read", ClusterDetection.MaxError), Ms = rows.Ms };
+        return new ClusterInventoryPart { Ok = true, Ms = rows.Ms, Items = items(), Notes = notes };
+    }
+
+    // --- cluster ---
+
+    public static List<ClusterNodeItem> Nodes(WmiRows rows) =>
+        rows.Rows!.Select(r => (r, name: Text(r, "Name"))).Where(x => x.name != null)
+            .Select(x =>
+            {
+                var state = Int(x.r, "State");
+                var drain = Int(x.r, "NodeDrainStatus");
+                return new ClusterNodeItem(x.name!, Text(x.r, "Id"), state, Name(NodeStates, state), drain,
+                    drain is null ? null : Name(DrainStates, drain), Text(x.r, "NodeDrainTarget"));
+            })
+            .OrderBy(n => n.Name, StringComparer.OrdinalIgnoreCase).Take(ClusterDetection.MaxNodes).ToList();
+
+    private static List<ClusterRoleItem> Roles(ClusterInventoryInput input)
+    {
+        // preferred owners: the association's rows in the order the cluster returned them (group -> node)
+        Dictionary<string, List<string>>? preferred = null;
+        if (input.PreferredOwners.Ok)
+        {
+            preferred = new(StringComparer.OrdinalIgnoreCase);
+            foreach (var row in input.PreferredOwners.Rows!)
+            {
+                var group = KeyValue(Text(row, "GroupComponent", int.MaxValue));
+                var node = KeyValue(Text(row, "PartComponent", int.MaxValue));
+                if (group == null || node == null)
+                    continue;
+                var list = preferred.TryGetValue(group, out var l) ? l : preferred[group] = new();
+                if (!list.Contains(node, StringComparer.OrdinalIgnoreCase) && list.Count < ClusterDetection.MaxNodes)
+                    list.Add(Cut(node, MaxText));
+            }
+        }
+        Dictionary<string, List<ClusterResourceItem>>? resources = null;
+        if (input.Resources.Ok && input.GroupResources.Ok)
+        {
+            var byName = new Dictionary<string, IReadOnlyDictionary<string, object?>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var r in input.Resources.Rows!)
+                if (Text(r, "Name") is { } n) byName.TryAdd(n, r);
+            resources = new(StringComparer.OrdinalIgnoreCase);
+            foreach (var row in input.GroupResources.Rows!)
+            {
+                var group = KeyValue(Text(row, "GroupComponent", int.MaxValue));
+                var name = KeyValue(Text(row, "PartComponent", int.MaxValue));
+                if (group == null || name == null)
+                    continue;
+                byName.TryGetValue(name, out var r);
+                var list = resources.TryGetValue(group, out var l) ? l : resources[group] = new();
+                var state = Int(r, "State");
+                if (list.Count < MaxResourcesPerRole)
+                    list.Add(new ClusterResourceItem(Cut(name, MaxText), Text(r, "Type"), state, Name(ResourceStates, state)));
+            }
+        }
+        var roles = new List<ClusterRoleItem>();
+        foreach (var g in input.Groups.Rows!)
+        {
+            var name = Text(g, "Name");
+            if (name == null)
+                continue;
+            var id = Text(g, "Id");
+            var type = Int(g, "GroupType");
+            var state = Int(g, "State");
+            var failback = Int(g, "AutoFailbackType");
+            List<string>? owners = preferred == null ? null
+                : preferred.TryGetValue(name, out var p) || (id != null && preferred.TryGetValue(id, out p)) ? p : new();
+            List<ClusterResourceItem>? res = resources == null ? null
+                : (resources.TryGetValue(name, out var rs) || (id != null && resources.TryGetValue(id, out rs)) ? rs : new())
+                    .OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToList();
+            roles.Add(new ClusterRoleItem(name, id, type, Name(GroupTypes, type), Bool(g, "IsCore") == true || type is >= 1 and <= 5,
+                state, Name(GroupStates, state), Text(g, "OwnerNode"), owners,
+                failback is null ? null : failback != 0, Int(g, "FailbackWindowStart"), Int(g, "FailbackWindowEnd"),
+                Int(g, "Priority"), Strings(g, "AntiAffinityClassNames"), res));
+            if (roles.Count >= MaxRoles)
+                break;
+        }
+        return roles.OrderBy(r => r.IsCore).ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    private static List<ClusterCsvItem> Csvs(ClusterInventoryInput input)
+    {
+        // the CSV's owner node and state: its cluster resource (IsClusterSharedVolume), when the resources were read
+        var resources = new Dictionary<string, IReadOnlyDictionary<string, object?>>(StringComparer.OrdinalIgnoreCase);
+        if (input.Resources.Ok)
+            foreach (var r in input.Resources.Rows!)
+                if (Text(r, "Name") is { } n) resources.TryAdd(n, r);
+        return input.Csvs.Rows!.Select(c => (c, name: Text(c, "Name"))).Where(x => x.name != null).Take(MaxCsvs)
+            .Select(x =>
+            {
+                resources.TryGetValue(x.name!, out var r);
+                var fault = Int(x.c, "FaultState");
+                var state = Int(r, "State");
+                return new ClusterCsvItem(x.name!, Text(x.c, "VolumeName"), fault, Name(CsvFaultStates, fault), Int(x.c, "BackupState"),
+                    Text(r, "OwnerNode"), state, Name(ResourceStates, state));
+            })
+            .OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    // --- storage (S2D) ---
+
+    private static List<StoragePoolItem> Pools(WmiRows rows, IReadOnlyDictionary<string, IReadOnlyDictionary<int, string>> names) =>
+        rows.Rows!.Where(p => Bool(p, "IsPrimordial") != true)
+            .Select(p =>
+            {
+                var health = Int(p, "HealthStatus");
+                return new StoragePoolItem(Text(p, "FriendlyName") ?? Text(p, "ObjectId") ?? "?", health, Name(Health, health),
+                    Statuses(p, names, "MSFT_StoragePool"), Bool(p, "IsReadOnly"), Long(p, "Size"), Long(p, "AllocatedSize"));
+            }).ToList();
+
+    private static List<VirtualDiskItem> VirtualDisks(WmiRows rows, IReadOnlyDictionary<string, IReadOnlyDictionary<int, string>> names) =>
+        rows.Rows!.Select(v =>
+            {
+                var health = Int(v, "HealthStatus");
+                return new VirtualDiskItem(Text(v, "FriendlyName") ?? Text(v, "ObjectId") ?? "?", health, Name(Health, health),
+                    Statuses(v, names, "MSFT_VirtualDisk"), Text(v, "ResiliencySettingName"), Long(v, "Size"), Long(v, "FootprintOnPool"));
+            })
+            .OrderBy(v => v.Name, StringComparer.OrdinalIgnoreCase).Take(MaxRoles).ToList();
+
+    /// <summary>The pool's disks (CannotPoolReason "In a Pool"), grouped by the storage node they are physically connected to
+    /// (MSFT_StorageNodeToPhysicalDisk: IsPhysicallyConnected when the class has it, else the only node a disk is linked to)</summary>
+    public static List<StorageNodeDisks> Disks(WmiRows disks, WmiRows storageNodes, WmiRows nodeDisks,
+        IReadOnlyDictionary<string, IReadOnlyDictionary<int, string>> names, out int pooled)
+    {
+        var items = new Dictionary<string, PhysicalDiskItem>(StringComparer.Ordinal);
+        foreach (var d in disks.Rows!)
+        {
+            if (!Ints(d, "CannotPoolReason").Contains(2))  // 2 = In a Pool: the boot disk and spare drives are not
+                continue;
+            var key = Text(d, "ObjectId", int.MaxValue) ?? Text(d, "UniqueId", int.MaxValue) ?? System.Guid.NewGuid().ToString();
+            var health = Int(d, "HealthStatus");
+            var statuses = Statuses(d, names, "MSFT_PhysicalDisk");
+            var details = Strings(d, "OperationalDetails");
+            var maintenance = statuses.Concat(details).Any(s => s.Contains("Maintenance", StringComparison.OrdinalIgnoreCase));
+            var usage = Int(d, "Usage");
+            var media = Int(d, "MediaType");
+            items[key] = new PhysicalDiskItem(Text(d, "FriendlyName") ?? "?", Text(d, "SerialNumber"), health, Name(Health, health),
+                statuses, usage is null ? null : Name(DiskUsage, usage), media is null ? null : Name(MediaTypes, media), maintenance);
+            if (items.Count >= MaxDisks)
+                break;
+        }
+        pooled = items.Count;
+        var node = new Dictionary<string, string?>(StringComparer.Ordinal);  // disk -> storage node
+        if (nodeDisks.Ok && storageNodes.Ok)
+        {
+            var nodeNames = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var n in storageNodes.Rows!)
+                if (Text(n, "ObjectId", int.MaxValue) is { } id && Text(n, "Name") is { } name)
+                    nodeNames[id] = ShortName(name);
+            var links = new Dictionary<string, List<(string node, bool? connected)>>(StringComparer.Ordinal);
+            foreach (var row in nodeDisks.Rows!)
+            {
+                var disk = KeyValue(Text(row, "PhysicalDisk", int.MaxValue));
+                var sn = KeyValue(Text(row, "StorageNode", int.MaxValue));
+                if (disk == null || sn == null || !items.ContainsKey(disk))
+                    continue;
+                var name = nodeNames.TryGetValue(sn, out var n) ? n : null;
+                if (name == null)
+                    continue;
+                (links.TryGetValue(disk, out var l) ? l : links[disk] = new()).Add((name, Bool(row, "IsPhysicallyConnected")));
+            }
+            foreach (var (disk, list) in links)
+            {
+                var connected = list.Where(x => x.connected == true).Select(x => x.node).Distinct().ToList();
+                var hasFlag = list.Any(x => x.connected != null);
+                var candidates = hasFlag ? connected : list.Select(x => x.node).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                node[disk] = candidates.Count == 1 ? candidates[0] : null;
+            }
+        }
+        return items.GroupBy(kv => node.TryGetValue(kv.Key, out var n) ? n : null)
+            .Select(g =>
+            {
+                var list = g.Select(kv => kv.Value).OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase).ThenBy(d => d.Serial).ToList();
+                var notOk = list.Where(d => !(d.Health == 0 && d.OperationalStatus.SequenceEqual(new[] { "OK" }))).ToList();
+                return new StorageNodeDisks(g.Key, list.Count, list.Count(d => d.Health == 0), list.Count(d => d.Health == 1),
+                    list.Count(d => d.Health == 2), list.Count(d => d.Health is null or 5), list.Count(d => d.Maintenance), notOk);
+            })
+            .OrderBy(g => g.Name == null).ThenBy(g => g.Name, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    private static List<StorageJobItem> Jobs(WmiRows rows, IReadOnlyDictionary<string, IReadOnlyDictionary<int, string>> names) =>
+        rows.Rows!.Select(j =>
+            {
+                var state = Int(j, "JobState");
+                var stateName = names.TryGetValue("MSFT_StorageJob.JobState", out var map) && state is { } s && map.TryGetValue(s, out var n)
+                    ? n : Name(JobStates, state);
+                return new StorageJobItem(Text(j, "Name") ?? "?", state, stateName, state is 3 or 4, Int(j, "PercentComplete"),
+                    Long(j, "BytesProcessed"), Long(j, "BytesTotal"));
+            })
+            // finished jobs (Completed, Terminated, Killed) are left out: what runs or waits
+            .Where(j => j.State is not (7 or 8 or 9))
+            .Take(MaxJobs).ToList();
+
+    // --- status names ---
+
+    public static readonly IReadOnlyDictionary<int, string> NodeStates = new Dictionary<int, string>
+    { [-1] = "Unknown", [0] = "Up", [1] = "Down", [2] = "Paused", [3] = "Joining" };
+    public static readonly IReadOnlyDictionary<int, string> DrainStates = new Dictionary<int, string>
+    { [0] = "Not initiated", [1] = "In progress", [2] = "Completed", [3] = "Failed" };
+    public static readonly IReadOnlyDictionary<int, string> GroupStates = new Dictionary<int, string>
+    { [-1] = "Unknown", [0] = "Online", [1] = "Offline", [2] = "Failed", [3] = "Partial online", [4] = "Pending" };
+    public static readonly IReadOnlyDictionary<int, string> ResourceStates = new Dictionary<int, string>
+    { [-1] = "Unknown", [0] = "Inherited", [1] = "Initializing", [2] = "Online", [3] = "Offline", [4] = "Failed",
+      [128] = "Pending", [129] = "Online pending", [130] = "Offline pending" };
+    public static readonly IReadOnlyDictionary<int, string> CsvFaultStates = new Dictionary<int, string>
+    { [0] = "No faults", [1] = "Redirected access", [2] = "No access", [4] = "In maintenance" };
+    /// <summary>CLUSGROUP_TYPE (clusapi.h)</summary>
+    public static readonly IReadOnlyDictionary<int, string> GroupTypes = new Dictionary<int, string>
+    {
+        [1] = "Core cluster", [2] = "Available storage", [3] = "Temporary", [4] = "Cluster shared volume", [5] = "Storage pool",
+        [100] = "File server", [101] = "Print server", [102] = "DHCP server", [103] = "DTC", [104] = "Message queuing",
+        [105] = "WINS server", [106] = "DFS namespace", [107] = "Generic application", [108] = "Generic service",
+        [109] = "Generic script", [110] = "iSNS", [111] = "Virtual machine", [112] = "Session broker", [113] = "iSCSI target",
+        [114] = "Scale-out file server", [115] = "Hyper-V replica broker", [116] = "Task scheduler",
+        [117] = "Cluster-aware updating", [118] = "Scale-out cluster", [119] = "Storage replica",
+        [120] = "VM replica coordinator", [121] = "Cross-cluster orchestrator", [122] = "Infrastructure file server",
+        [9999] = "Unknown",
+    };
+    public static readonly IReadOnlyDictionary<int, string> Health = new Dictionary<int, string>
+    { [0] = "Healthy", [1] = "Warning", [2] = "Unhealthy", [5] = "Unknown" };
+    public static readonly IReadOnlyDictionary<int, string> DiskUsage = new Dictionary<int, string>
+    { [0] = "Unknown", [1] = "Auto-Select", [2] = "Manual-Select", [3] = "Hot Spare", [4] = "Retired", [5] = "Journal" };
+    public static readonly IReadOnlyDictionary<int, string> MediaTypes = new Dictionary<int, string>
+    { [0] = "Unspecified", [3] = "HDD", [4] = "SSD", [5] = "SCM" };
+    public static readonly IReadOnlyDictionary<int, string> JobStates = new Dictionary<int, string>
+    { [2] = "New", [3] = "Starting", [4] = "Running", [5] = "Suspended", [6] = "Shutting Down", [7] = "Completed",
+      [8] = "Terminated", [9] = "Killed", [10] = "Exception", [11] = "Service", [12] = "Query Pending" };
+    /// <summary>The documented OperationalStatus values of the storage objects (pool, virtual disk, physical disk); the
+    /// machine's own class definition (StatusNames) wins - it also names the values Microsoft does not document, such as
+    /// "In Maintenance Mode"</summary>
+    public static readonly IReadOnlyDictionary<int, string> OperationalStatuses = new Dictionary<int, string>
+    {
+        [0] = "Unknown", [1] = "Other", [2] = "OK", [3] = "Degraded", [4] = "Stressed", [5] = "Predictive Failure", [6] = "Error",
+        [7] = "Non-Recoverable Error", [8] = "Starting", [9] = "Stopping", [10] = "Stopped", [11] = "In Service",
+        [12] = "No Contact", [13] = "Lost Communication", [14] = "Aborted", [15] = "Dormant", [16] = "Supporting Entity in Error",
+        [17] = "Completed", [18] = "Power Mode", [19] = "Relocating", [0xD002] = "Detached", [0xD003] = "Incomplete",
+        [0xD004] = "Failed Media", [0xD005] = "Split", [0xD006] = "Stale Metadata", [0xD007] = "IO Error",
+        [0xD008] = "Unrecognized Metadata", [0x8000] = "Majority Disks Unhealthy", [0x8001] = "Minority Disks Unhealthy",
+    };
+
+    private static List<string> Statuses(IReadOnlyDictionary<string, object?> row, IReadOnlyDictionary<string, IReadOnlyDictionary<int, string>> names, string cls)
+    {
+        names.TryGetValue(cls + ".OperationalStatus", out var own);
+        return Ints(row, "OperationalStatus").Select(code =>
+            own != null && own.TryGetValue(code, out var n) ? n
+            : OperationalStatuses.TryGetValue(code, out var d) ? d
+            : $"0x{code:X4}").Distinct().ToList();
+    }
+
+    /// <summary>A class definition's ValueMap/Values qualifiers as code -> name ("0xD00D" or "53261"; ranges ".." skipped)</summary>
+    public static IReadOnlyDictionary<int, string> ValueNames(string[]? valueMap, string[]? values)
+    {
+        var map = new Dictionary<int, string>();
+        if (valueMap == null || values == null)
+            return map;
+        for (var i = 0; i < Math.Min(valueMap.Length, values.Length); i++)
+        {
+            var v = valueMap[i].Trim();
+            int code;
+            if (v.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
+                    ? int.TryParse(v[2..], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out code)
+                    : int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out code))
+                if (!string.IsNullOrWhiteSpace(values[i]))
+                    map.TryAdd(code, Cut(values[i].Trim(), 64));
+        }
+        return map;
+    }
+
+    private static string Name(IReadOnlyDictionary<int, string> names, int? code) =>
+        code is null ? "Unknown" : names.TryGetValue(code.Value, out var n) ? n : $"Unknown ({code})";
+
+    // --- WMI values ---
+
+    /// <summary>The key value of a WMI object path: `MSCluster_Node.Name="N1"` -> N1, a storage path
+    /// `...MSFT_PhysicalDisk.ObjectId="{1}\\\\H\\root/...:PD:{x}\""` -> its unescaped ObjectId; null when there is none</summary>
+    public static string? KeyValue(string? path)
+    {
+        if (string.IsNullOrEmpty(path))
+            return null;
+        var colon = path.IndexOf(':');  // \\HOST\root\ns:Class.Key="..." - the class starts after the namespace
+        var dot = path.IndexOf('.', colon < 0 ? 0 : colon);
+        var eq = dot < 0 ? -1 : path.IndexOf("=\"", dot, StringComparison.Ordinal);
+        if (eq < 0)
+            return null;
+        var sb = new System.Text.StringBuilder();
+        for (var i = eq + 2; i < path.Length; i++)
+        {
+            var ch = path[i];
+            if (ch == '\\' && i + 1 < path.Length)
+            {
+                sb.Append(path[++i]);
+                continue;
+            }
+            if (ch == '"')
+                return sb.ToString();
+            sb.Append(ch);
+        }
+        return null;
+    }
+
+    private static string ShortName(string name)
+    {
+        var dot = name.IndexOf('.');
+        return Cut(dot > 0 ? name[..dot] : name, MaxText);
+    }
+
+    private static string? ParseGuid(string? text) =>
+        System.Guid.TryParse(text?.Trim('{', '}', ' '), out var g) && g != System.Guid.Empty ? g.ToString("D") : null;
+
+    private static object? Value(IReadOnlyDictionary<string, object?>? row, string name) =>
+        row != null && row.TryGetValue(name, out var v) ? v : null;
+
+    private static string? Text(IReadOnlyDictionary<string, object?>? row, string name, int max = MaxText)
+    {
+        var value = Value(row, name);
+        if (value == null || value is Array)
+            return null;
+        var text = Convert.ToString(value, CultureInfo.InvariantCulture)?.Trim();
+        return string.IsNullOrEmpty(text) ? null : Cut(text, max);
+    }
+
+    private static long? Long(IReadOnlyDictionary<string, object?>? row, string name) => Value(row, name) switch
+    {
+        null => null,
+        string s => long.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n : null,
+        bool => null,
+        IConvertible c => SafeLong(c),
+        _ => null,
+    };
+
+    private static int? Int(IReadOnlyDictionary<string, object?>? row, string name) =>
+        Long(row, name) is { } n && n >= int.MinValue && n <= int.MaxValue ? (int)n
+        : Value(row, name) is uint u ? unchecked((int)u) : null;
+
+    private static bool? Bool(IReadOnlyDictionary<string, object?>? row, string name) => Value(row, name) switch
+    {
+        bool b => b,
+        string s when bool.TryParse(s, out var b) => b,
+        _ => Long(row, name) is { } n ? n != 0 : null,
+    };
+
+    private static List<int> Ints(IReadOnlyDictionary<string, object?>? row, string name)
+    {
+        var value = Value(row, name);
+        if (value is not Array array)
+            return Int(row, name) is { } single ? new() { single } : new();
+        var list = new List<int>();
+        foreach (var item in array)
+            if (item is IConvertible c && item is not string && SafeLong(c) is { } n)
+                list.Add((int)n);
+        return list;
+    }
+
+    private static List<string> Strings(IReadOnlyDictionary<string, object?>? row, string name) =>
+        Value(row, name) is Array array
+            ? array.OfType<object>().Select(o => Convert.ToString(o, CultureInfo.InvariantCulture)?.Trim())
+                .Where(s => !string.IsNullOrEmpty(s)).Select(s => Cut(s!, MaxText)).Take(32).ToList()
+            : new();
+
+    private static long? SafeLong(IConvertible c)
+    {
+        try { return c.ToInt64(CultureInfo.InvariantCulture); }
+        catch (Exception ex) when (ex is FormatException or InvalidCastException or OverflowException) { return null; }
+    }
+
+    private static string Cut(string text, int max) => text.Length > max ? text[..max] : text;
+}
