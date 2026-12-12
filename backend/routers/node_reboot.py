@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException
 
+import cluster_window
 import node_reboot
 from auth import require_user_permission
 from dependencies import get_db, not_found
@@ -49,7 +50,8 @@ async def node_reboot_state(node_id: str, db: asyncpg.Pool = Depends(get_db)):
     failed with `restart_at`, `job_id`, `error`; `null` when nothing is pending. Also `reported_at`
     (the node's last update report: Windows update search or Linux update list) and
     `last_boot_time` (as the agent reported it, see GET /inventory/system), and `cluster` (null, or the failover
-    cluster the node belongs to - Octofleet does not restart it, cluster_guard): the node page polls this
+    cluster the node belongs to - Octofleet does not restart it, cluster_guard), `install_window` (for a cluster node: the
+    maintenance windows that apply to it, whether one is open, how many installs wait - cluster_window): the node page polls this
     route anyway and reloads its update data when either changes, e.g. after a reboot."""
     async with db.acquire() as conn:
         uid = await conn.fetchval("SELECT id FROM nodes WHERE node_id = $1 OR id::text = $1", node_id)
@@ -61,5 +63,9 @@ async def node_reboot_state(node_id: str, db: asyncpg.Pool = Depends(get_db)):
         return {"reboot": row["reboot"] if row else None,
                 # a failover cluster node (or unknown): Octofleet does not restart it - {state, name, nodes, s2d, error}
                 "cluster": row["cluster"] if row else None,
+                # a cluster node: installs only in a maintenance window (cluster_window) - its windows
+                # [{id, name, open}], `open`, and `waiting` (its installs that wait); null for other nodes
+                "install_window": (await cluster_window.node_state(conn, uid, {"state": row["cluster"]["state"]}))
+                if row and row["cluster"] else None,
                 "reported_at": reported.isoformat() if reported else None,
                 "last_boot_time": last_boot.isoformat() if last_boot else None}

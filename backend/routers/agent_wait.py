@@ -11,6 +11,7 @@ import asyncpg
 from fastapi import APIRouter, Depends, Query, Request
 
 import agent_wait
+import cluster_window
 from auth import require_permission
 from dependencies import get_db
 from routers import terminal
@@ -28,26 +29,29 @@ async def _waiting_work(conn, node_id: str, resolved_id: str, kinds: set) -> lis
     """The kinds of work the agent's polls would hand out right now.
 
     The conditions are those of the poll routes (jobs/pending, remediation/jobs/pending,
-    terminal/pending): a wake-up the poll then cannot serve would bring the agent straight back.
+    terminal/pending): a wake-up the poll then cannot serve would bring the agent straight back. An install that
+    waits for a cluster node's maintenance window (cluster_window) wakes it at most once a minute.
     Screen and shell sessions only wake through a notify, since only an agent that opens the stream
     ends their pending state.
     """
     found = []
     if kinds & {"jobs", "remediation"}:
-        row = await conn.fetchrow("""
+        row = await conn.fetchrow(f"""
             SELECT
               EXISTS (SELECT 1 FROM job_instances ji JOIN jobs j ON j.id = ji.job_id
                       WHERE (ji.node_id::text = $2 OR UPPER(ji.node_id::text) = UPPER($2))
                         AND ji.status = 'pending'
                         AND (j.scheduled_at IS NULL OR j.scheduled_at <= NOW())
-                        AND (j.expires_at IS NULL OR j.expires_at > NOW())) AS jobs,
+                        AND (j.expires_at IS NULL OR j.expires_at > NOW())
+                        AND {cluster_window.due_sql("ji")}) AS jobs,
               EXISTS (SELECT 1 FROM remediation_jobs rj
                       LEFT JOIN remediation_rules rr ON rr.id = rj.rule_id
                       WHERE rj.node_id = (SELECT id FROM nodes
                                           WHERE UPPER(hostname) = UPPER($1) OR UPPER(node_id) = UPPER($1)
                                           LIMIT 1)
                         AND rj.status = 'approved'
-                        AND NOT COALESCE(rr.maintenance_window_only, FALSE)) AS remediation
+                        AND NOT COALESCE(rr.maintenance_window_only, FALSE)
+                        AND {cluster_window.due_sql("rj")}) AS remediation
         """, _lookup_id(node_id), resolved_id)
         found += [k for k in ("jobs", "remediation") if k in kinds and row[k]]
     if "terminal" in kinds and any(

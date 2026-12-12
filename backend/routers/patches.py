@@ -12,6 +12,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 
 import agent_wait
 import cluster_guard
+import cluster_window
 import linux_rules
 import msrc
 import node_reboot
@@ -1621,7 +1622,10 @@ async def _fleet_rows(conn, node_ids: list | None = None) -> list:
                (SELECT json_build_object('id', j.id, 'status', ji.status, 'completed_at', ji.completed_at,
                                          'reboot_policy', j.command_data->>'reboot_policy',
                                          'reboot_schedule_time', j.command_data->>'reboot_schedule_time',
-                                         'output', left(ji.stdout, 4000))
+                                         'output', left(ji.stdout, 4000),
+                                         -- waits for the cluster node's maintenance window (cluster_window)
+                                         'waiting_detail', CASE WHEN ji.status = 'pending' AND ji.waiting_reason IS NOT NULL
+                                                                THEN ji.waiting_detail END)
                   FROM {_newest_run("patch_install")} ji JOIN jobs j ON j.id = ji.job_id) AS last_install
         FROM nodes n
         LEFT JOIN node_patch_scans s ON s.node_id = n.id
@@ -1709,6 +1713,11 @@ async def _fleet_rows(conn, node_ids: list | None = None) -> list:
         # cluster's own restart (`restart_blocked`), no planned restart is shown (cluster_guard)
         cluster = cluster_guard.view(r["cluster"])
         installation = cluster_guard.hold_installation(installation, r["cluster"])
+        # a cluster node's installation that waits for its maintenance window (or for another node of its cluster):
+        # still `installing` (nothing else starts), with `waiting_reason` and `waiting_detail` (cluster_window)
+        waiting = cluster_window.detail_of((last_install or {}).get("waiting_detail"))
+        if installation and installation["state"] == "installing" and waiting:
+            installation = {**installation, "waiting_reason": cluster_window.REASON, "waiting_detail": waiting}
         # the installation's restart as the agent reported it (postponed by the user: the new time)
         if installation and installation["state"] == "restarting" and reboot_job \
                 and reboot_job.get("job_id") == installation["job_id"]:
@@ -2154,5 +2163,7 @@ async def fleet_install(data: dict, request: Request):
                 payload["search_first"] = True
             jobs.append({"node": node_uuid, "job_id": await _create_node_job(
                 conn, node_uuid, "Install updates", "patch_install", payload, username),
-                **({"restart": cluster_guard.SKIP_REASON} if no_restart else {})})
+                **({"restart": cluster_guard.SKIP_REASON} if no_restart else {}),
+                # a cluster node: handed out only in its maintenance window, one node of the cluster at a time
+                **({"install_window": cluster_window.REASON} if row.get("cluster") is not None else {})})
     return {"jobs": jobs, "skipped": skipped}

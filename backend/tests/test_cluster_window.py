@@ -1,0 +1,227 @@
+"""Installs on a failover cluster node only in a maintenance window, one node of a cluster at a time (cluster_window):
+the window's schedule, the decision and its reason, the lock per cluster, what the console gets."""
+import asyncio
+import json
+import unittest
+from datetime import datetime, time
+
+import cluster_window as cw
+
+S2D = {"member": True, "state": "member", "name": "CLU-S2D", "nodes": ["NODE-A", "NODE-B"], "s2d": True}
+UNKNOWN = {"member": True, "state": "unknown", "name": None, "nodes": [], "error": "the cluster service (ClusSvc) runs"}
+NODE = "6b1f2a52-9a55-4c53-9d1b-0d8d6c1e0a11"
+# Saturday 12 December 2026, 23:30 local
+SAT_2330 = datetime(2026, 12, 12, 23, 30)
+
+
+def window(name="Night", days=(1, 2, 3, 4, 5, 6, 7), start=time(22, 0), end=time(6, 0), now=SAT_2330, wid="w1"):
+    return {"id": wid, "name": name, "days_of_week": list(days), "start_time": start, "end_time": end,
+            "timezone": "UTC", "local_now": now}
+
+
+class FakeConn:
+    def __init__(self, windows=(), busy=None):
+        self.windows = list(windows)
+        self.busy = busy
+        self.locks = []
+        self.busy_args = None
+
+    async def fetch(self, sql, *args):
+        assert sql == cw.NODE_WINDOWS_SQL and args == (NODE,)
+        return self.windows
+
+    async def execute(self, sql, *args):
+        assert "pg_advisory_xact_lock" in sql
+        self.locks.append(args[0])
+
+    async def fetchrow(self, sql, *args):
+        assert sql == cw.BUSY_PEER_SQL
+        self.busy_args = args
+        return self.busy
+
+
+def gate(conn, cluster):
+    return asyncio.run(cw.gate(conn, NODE, cluster))
+
+
+class ScheduleTests(unittest.TestCase):
+    def test_inside_and_outside_a_day_window(self):
+        self.assertTrue(cw.is_open([6], time(9), time(17), datetime(2026, 12, 12, 12, 0)))
+        self.assertFalse(cw.is_open([6], time(9), time(17), datetime(2026, 12, 12, 18, 0)))
+        # Friday is not a day of it
+        self.assertFalse(cw.is_open([6], time(9), time(17), datetime(2026, 12, 11, 12, 0)))
+
+    def test_past_midnight_belongs_to_the_day_it_starts(self):
+        # Saturday 22:00 - Sunday 06:00: Sunday 02:00 is open, Monday 02:00 is not (it started Sunday, not listed)
+        self.assertTrue(cw.is_open([6], time(22), time(6), datetime(2026, 12, 13, 2, 0)))
+        self.assertFalse(cw.is_open([6], time(22), time(6), datetime(2026, 12, 14, 2, 0)))
+        # Monday 02:00 belongs to Sunday (7)
+        self.assertTrue(cw.is_open([7], time(22), time(6), datetime(2026, 12, 14, 2, 0)))
+        self.assertFalse(cw.is_open([6], time(22), time(6), datetime(2026, 12, 12, 12, 0)))
+
+    def test_every_day_when_none(self):
+        self.assertTrue(cw.is_open(None, time(0), time(23, 59, 59), SAT_2330))
+
+
+class GateTests(unittest.TestCase):
+    def test_not_a_cluster_node_never_waits(self):
+        conn = FakeConn()
+        self.assertIsNone(gate(conn, None))
+        self.assertIsNone(gate(conn, {"member": False, "state": "none"}))
+        self.assertEqual(conn.locks, [])
+
+    def test_no_window_applies(self):
+        detail = gate(FakeConn([]), S2D)
+        self.assertEqual(detail["reason"], "cluster_maintenance_window")
+        self.assertEqual(detail["wait"], cw.NO_WINDOW)
+        self.assertEqual(detail["cluster"], "CLU-S2D")
+        self.assertEqual(detail["windows"], [])
+
+    def test_unknown_state_counts_as_a_cluster_node(self):
+        detail = gate(FakeConn([]), UNKNOWN)
+        self.assertEqual((detail["wait"], detail["cluster_state"], detail["cluster"]), (cw.NO_WINDOW, "unknown", None))
+
+    def test_windows_apply_but_none_is_open(self):
+        closed = window(start=time(1), end=time(4))
+        detail = gate(FakeConn([closed]), S2D)
+        self.assertEqual(detail["wait"], cw.WINDOW_CLOSED)
+        self.assertEqual(detail["windows"], [{"id": "w1", "name": "Night"}])
+
+    def test_open_window_and_no_other_node_installs(self):
+        conn = FakeConn([window()])
+        self.assertIsNone(gate(conn, S2D))
+        # the cluster's lock, by its name in lower case; the busy check without this node
+        self.assertEqual(conn.locks, ["octofleet-cluster-install:clu-s2d"])
+        self.assertEqual(conn.busy_args[:2], (NODE, "clu-s2d"))
+        self.assertEqual(set(conn.busy_args[2]), set(cw.INSTALL_TYPES))
+
+    def test_another_node_of_the_cluster_installs(self):
+        detail = gate(FakeConn([window()], busy={"id": "x", "hostname": "NODE-B"}), S2D)
+        self.assertEqual(detail["wait"], cw.NODE_BUSY)
+        self.assertEqual(detail["busy_node"], "NODE-B")
+
+    def test_unknown_cluster_without_a_name_has_no_peers(self):
+        conn = FakeConn([window()], busy={"id": "x", "hostname": "NODE-B"})
+        self.assertIsNone(gate(conn, UNKNOWN))
+        self.assertEqual(conn.locks, [])
+
+
+class ConsoleTests(unittest.TestCase):
+    def test_public_while_waiting(self):
+        detail = {"reason": cw.REASON, "wait": cw.NO_WINDOW}
+        row = cw.public({"id": 1, "status": "pending", "waiting_reason": cw.REASON, "waiting_detail": json.dumps(detail),
+                         "waiting_checked_at": "x"}, ("pending",))
+        self.assertEqual(row["waiting_detail"], detail)
+        self.assertNotIn("waiting_checked_at", row)
+
+    def test_public_after_it_started(self):
+        row = cw.public({"status": "queued", "waiting_reason": cw.REASON, "waiting_detail": "{}"}, ("pending",))
+        self.assertIsNone(row["waiting_reason"])
+        self.assertIsNone(row["waiting_detail"])
+
+    def test_install_types(self):
+        for t in ("install_package", "uninstall_package", "update_package", "patch_install"):
+            self.assertTrue(cw.is_install(t))
+        for t in ("run", "script", "reboot", "patch_scan", "inventory"):
+            self.assertFalse(cw.is_install(t))
+
+    def test_due_condition(self):
+        self.assertIn("ji.waiting_reason IS NULL", cw.due_sql("ji"))
+        self.assertIn(f"{cw.RECHECK_SECONDS} seconds", cw.due_sql("ji"))
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+# --- Auto-Fix: the remediation poll on a cluster node (whatever the rule's "maintenance window only" says) ---
+
+class _PollConn:
+    def __init__(self, jobs, cluster):
+        self.jobs, self.cluster = jobs, cluster
+        self.claimed = []
+        self.transactions = 0
+
+    async def fetchrow(self, query, *args):
+        return {"id": NODE}
+
+    async def fetch(self, query, *args):
+        return self.jobs
+
+    async def fetchval(self, query, *args):
+        if "SELECT cluster FROM system_current" in query:
+            return json.dumps(self.cluster) if self.cluster else None
+        self.claimed.append(args[0])
+        return args[0]
+
+    def transaction(self):
+        conn = self
+
+        class _T:
+            async def __aenter__(self):
+                conn.transactions += 1
+
+            async def __aexit__(self, *exc):
+                return False
+        return _T()
+
+
+class _Pool:
+    def __init__(self, conn):
+        self.conn = conn
+
+    def acquire(self):
+        conn = self.conn
+
+        class _A:
+            async def __aenter__(self):
+                return conn
+
+            async def __aexit__(self, *exc):
+                return False
+        return _A()
+
+
+def remediation_job(job_id, window_only=False):
+    return {"id": job_id, "maintenance_window_only": window_only, "software_name": "7-Zip", "software_version": "15.14",
+            "cve_id": "CVE-2026-1", "cve_ids": ["CVE-2026-1"], "fix_method": "winget", "fix_command": None,
+            "winget_id": "7zip.7zip", "architecture": None, "package_name": "7-Zip"}
+
+
+class RemediationPollTests(unittest.TestCase):
+    def poll(self, conn, gate_answer):
+        from unittest import mock
+
+        from routers import remediation as router
+        marked = []
+
+        async def gate(c, node, cluster):
+            return gate_answer
+
+        async def mark(c, table, item, detail, node, hostname=None, resource_id=None, extra=None):
+            marked.append((table, item, detail["wait"]))
+
+        async def no_window(*a, **k):
+            raise AssertionError("the rule's own window check is not used for a cluster node")
+        with mock.patch.object(router, "get_pool", return_value=_Pool(conn)), \
+                mock.patch.object(router.cluster_window, "gate", gate), \
+                mock.patch.object(router.cluster_window, "mark_waiting", mark), \
+                mock.patch.object(router, "is_in_maintenance_window", no_window):
+            answer = asyncio.run(router.get_pending_remediation_jobs("win-node-a"))
+        return answer, marked
+
+    def test_cluster_node_outside_a_window_gets_nothing(self):
+        conn = _PollConn([remediation_job(1), remediation_job(2, window_only=True)], S2D)
+        answer, marked = self.poll(conn, {"reason": cw.REASON, "wait": cw.NO_WINDOW})
+        self.assertEqual(answer, {"jobs": [], "count": 0})
+        self.assertEqual(marked, [("remediation_jobs", 1, "no_window"), ("remediation_jobs", 2, "no_window")])
+        self.assertEqual(conn.claimed, [])
+
+    def test_cluster_node_in_its_window_gets_every_fix(self):
+        conn = _PollConn([remediation_job(1), remediation_job(2, window_only=True)], S2D)
+        answer, marked = self.poll(conn, None)
+        self.assertEqual([j["jobId"] for j in answer["jobs"]], [1, 2])
+        self.assertEqual(marked, [])
+        self.assertEqual(conn.claimed, [1, 2])
+        # the decision and the claims in one transaction (the cluster's lock is held until the claims)
+        self.assertEqual(conn.transactions, 1)

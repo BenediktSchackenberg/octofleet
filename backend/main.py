@@ -58,6 +58,7 @@ import alert_notify
 import audit_query
 import client_ip
 import cluster_guard
+import cluster_window
 import device_notifications
 import discovered_systems
 import event_counts
@@ -228,6 +229,7 @@ async def lifespan(app: FastAPI):
     await vulnerability.ensure_schema(db_pool)
     await remediation.ensure_schema(db_pool)
     await ensure_inventory_schema(db_pool)
+    await cluster_window.ensure_schema(db_pool)  # installs on cluster nodes wait for a window (after inventory: system_current.cluster)
     await retention.ensure_schema(db_pool)
     await retention.apply_on_startup(db_pool)
     await monitoring_defaults.ensure_schema(db_pool)
@@ -741,6 +743,9 @@ async def get_pending_jobs(node_id: str, db: asyncpg.Pool = Depends(get_db)):
         # the node's failover cluster state (cluster_guard), read once per poll for the jobs that may restart it
         cluster_unread = object()
         cluster_state = cluster_unread
+        # installs on a cluster node: only in one of its maintenance windows, one node of the cluster at a time
+        # (cluster_window) - decided once per poll, the first time an install job comes up
+        install_wait = cluster_unread
         for row in rows:
             command_data = row["command_data"]
             if isinstance(command_data, str):
@@ -767,7 +772,8 @@ async def get_pending_jobs(node_id: str, db: asyncpg.Pool = Depends(get_db)):
                            and command_data.get("action", "reboot") == "reboot") \
                 or (command_type == "patch_install" and isinstance(command_data, dict)
                     and str(command_data.get("reboot_policy") or "no_reboot").lower() != "no_reboot")
-            if may_restart and _is_uuid(resolved_id) and cluster_state is cluster_unread:
+            install = cluster_window.is_install(command_type)
+            if (may_restart or install) and _is_uuid(resolved_id) and cluster_state is cluster_unread:
                 cluster_state = await conn.fetchval("SELECT cluster FROM system_current WHERE node_id = $1::uuid", resolved_id)
             cluster_node = may_restart and cluster_state is not cluster_unread and cluster_guard.blocks(cluster_state)
             if cluster_node and command_type == "reboot":
@@ -778,11 +784,30 @@ async def get_pending_jobs(node_id: str, db: asyncpg.Pool = Depends(get_db)):
                                  row["job_id"], node_id)
                 continue
 
-            # Mark as queued
-            await conn.execute("""
-                UPDATE job_instances SET status = 'queued', updated_at = NOW()
-                WHERE id = $1
-            """, row["id"])
+            # Mark as queued. An install on a cluster node only in a maintenance window and while no other node of its
+            # cluster installs: otherwise it stays pending with the reason (cluster_window), checked again later.
+            if install and cluster_state is not cluster_unread and cluster_guard.blocks(cluster_state):
+                async with conn.transaction():
+                    if install_wait is cluster_unread:
+                        install_wait = await cluster_window.gate(conn, resolved_id, cluster_state)
+                    if install_wait:
+                        await cluster_window.mark_waiting(
+                            conn, "job_instances", row["id"], install_wait, resolved_id, lookup_id,
+                            extra={"job_id": str(row["job_id"]), "command_type": command_type,
+                                   "created_by": row["created_by"]})
+                    else:
+                        await conn.execute("""
+                            UPDATE job_instances SET status = 'queued', updated_at = NOW(), waiting_reason = NULL,
+                                   waiting_detail = NULL, waiting_checked_at = NULL
+                            WHERE id = $1
+                        """, row["id"])
+                if install_wait:
+                    continue
+            else:
+                await conn.execute("""
+                    UPDATE job_instances SET status = 'queued', updated_at = NOW()
+                    WHERE id = $1
+                """, row["id"])
             
             # A software library install on Windows: a run command with a PowerShell script
             # (repository package jobs go to the Linux agent unchanged)
@@ -1576,7 +1601,7 @@ async def get_node_deployments(node_id: str):
                    pv.install_args,
                    pv.uninstall_args, 
                    pv.sha256_hash as expected_hash,
-                   ds.status as node_status, ds.attempts
+                   ds.status as node_status, ds.attempts, ds.id AS status_id
             FROM deployment_status ds
             JOIN deployments d ON ds.deployment_id = d.id
             JOIN package_versions pv ON d.package_version_id = pv.id
@@ -1590,13 +1615,39 @@ async def get_node_deployments(node_id: str):
             ORDER BY d.created_at
         """, node["id"])
 
+        # A failover cluster node (cluster_window): every deployment - installs and uninstalls, whatever "Run only in
+        # maintenance windows" says - only while one of its windows is open and no other node of its cluster installs.
+        # Waiting ones keep the reason (the agent's long-poll wakes it for them at most once a minute).
+        if deployments:
+            cluster = await cluster_window.read_cluster(conn, node["id"])
+            if cluster_guard.blocks(cluster):
+                async with conn.transaction():
+                    waiting = await cluster_window.gate(conn, node["id"], cluster)
+                    for d in deployments:
+                        if waiting:
+                            await cluster_window.mark_waiting(
+                                conn, "deployment_status", d["status_id"], waiting, node["id"],
+                                resource_id=str(d["deployment_id"]),
+                                extra={"deployment": d["name"], "mode": d["mode"]})
+                        else:
+                            await conn.execute("""
+                                UPDATE deployment_status SET dispatched_at = NOW(), waiting_reason = NULL,
+                                       waiting_detail = NULL, waiting_checked_at = NULL
+                                 WHERE id = $1""", d["status_id"])
+                return [] if waiting else [_deployment_out(d) for d in deployments]
+
     # "Run only in maintenance windows": handed out only while one of the node's windows (all nodes, its groups
     # with their parents, the node) is open - the agent never checked the flag, so such a deployment installed at
     # any time. Checked once per poll, and only when the node has such a deployment.
     if any(d["maintenance_window_only"] for d in deployments):
         if await remediation.open_maintenance_window(db_pool, node["id"]) is None:
             deployments = [d for d in deployments if not d["maintenance_window_only"]]
-    return [dict(d) for d in deployments]
+    return [_deployment_out(d) for d in deployments]
+
+
+def _deployment_out(row) -> dict:
+    """A deployment as the agent gets it (without the server's own columns)"""
+    return {k: v for k, v in dict(row).items() if k != "status_id"}
 
 
 @app.post("/api/v1/nodes/{node_id}/deployments/{deployment_id}/status", dependencies=[Depends(require_permission("inventory:write"))])
