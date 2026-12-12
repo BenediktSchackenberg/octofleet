@@ -17,6 +17,7 @@ import { FactGroup, FactGroups, Section } from "@/components/ui/facts";
 import { formatDateTime } from "@/lib/format";
 import { JsonDetails, parseJsonValue } from "@/components/JsonDetails";
 import { DecodedPowerShell } from "@/components/decoded-powershell";
+import { CLUSTER_WAIT_REASON, ClusterInstallWaitLine, type ClusterInstallWait } from "@/components/cluster-install-wait";
 import { JobStateText, JobTarget, formatDuration, useJobTypeLabel } from "@/components/job-ui";
 
 /** A job's page (docs/UI-STYLE.md; the node page is the reference): the job's name, state and facts in
@@ -39,6 +40,8 @@ interface Run {
   errorMessage: string | null;
   durationMs: number | null;
   attempt: number | null;
+  /** waits for the cluster node's maintenance window (or for another node of its cluster) */
+  waiting: ClusterInstallWait | null;
 }
 
 type RunCounts = Record<"total" | "failed" | "running" | "pending" | "success" | "cancelled", number>;
@@ -117,6 +120,7 @@ function toJob(data: Record<string, any>): JobDetail {
     durationMs: i.duration_ms ?? (i.exit_code != null && i.started_at && i.completed_at
       ? Math.max(0, new Date(i.completed_at).getTime() - new Date(i.started_at).getTime()) : null),
     attempt: i.attempt ?? null,
+    waiting: i.status === "pending" && i.waiting_reason === CLUSTER_WAIT_REASON ? i.waiting_detail ?? null : null,
   }));
   return {
     id: String(data.id),
@@ -462,6 +466,11 @@ export default function JobDetailPage() {
                                   {run.hostname || run.nodeId}
                                 </Link>
                               </span>
+                              {run.waiting && (
+                                <div className="mt-0.5 pl-5" onClick={(e) => e.stopPropagation()}>
+                                  <ClusterInstallWaitLine detail={run.waiting} />
+                                </div>
+                              )}
                             </TableCell>
                             <TableCell><JobStateText state={run.status} /></TableCell>
                             <TableCell className={run.exitCode === null ? "text-muted-foreground" : run.exitCode === 0 ? "" : "text-red-500"}>

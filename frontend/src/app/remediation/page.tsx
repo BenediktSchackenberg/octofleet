@@ -19,6 +19,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDateTime } from "@/lib/format";
 import { CveLink, type CveSource } from "@/components/cve-link";
+import { CLUSTER_WAIT_REASON, ClusterInstallWaitLine, type ClusterInstallWait } from "@/components/cluster-install-wait";
 
 interface RemediationJob {
   id: number;
@@ -38,6 +39,9 @@ interface RemediationJob {
   created_at: string;
   package_name?: string;
   fix_method?: string;
+  /** cluster_maintenance_window: an approved fix that waits for the cluster node's maintenance window */
+  waiting_reason?: string | null;
+  waiting_detail?: ClusterInstallWait | null;
 }
 
 interface RemediationPackage {
@@ -427,7 +431,12 @@ export default function RemediationPage() {
                           <CveLink cveId={job.cve_id} source={cveSources[job.cve_id]} className="inline-flex items-center gap-1 font-mono text-primary hover:underline" />
                         )}
                       </TableCell>
-                      <TableCell><span className={STATUS_TEXT[job.status] ?? ''}>{statusLabel(job.status)}</span></TableCell>
+                      <TableCell>
+                        <span className={STATUS_TEXT[job.status] ?? ''}>{statusLabel(job.status)}</span>
+                        {job.waiting_reason === CLUSTER_WAIT_REASON && job.waiting_detail && (
+                          <div className="mt-0.5 max-w-xs"><ClusterInstallWaitLine detail={job.waiting_detail} /></div>
+                        )}
+                      </TableCell>
                       <TableCell>{formatDateTime(job.created_at)}</TableCell>
                       <TableCell>{method(job.fix_method)}</TableCell>
                       <TableCell className="font-mono text-xs text-muted-foreground" title={job.node_id}>{job.node_id?.slice(0, 8)}…</TableCell>

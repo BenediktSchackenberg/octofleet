@@ -10,6 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { FactGroup, FactGroups, Section } from "@/components/ui/facts";
 import { FavoriteButton } from "@/components/FavoriteButton";
 import { DEPLOYMENT_STATE_TEXT } from "@/components/deployment-state";
+import { CLUSTER_WAIT_REASON, ClusterInstallWaitLine, type ClusterInstallWait } from "@/components/cluster-install-wait";
 import { CheckCircle, XCircle, Clock, RefreshCw, Pause, Play, Trash2, ArrowLeft, Download, Package, Rocket, Server } from "lucide-react";
 import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
@@ -28,6 +29,9 @@ interface NodeStatus {
   exit_code: number | null;
   error_message: string | null;
   attempts: number;
+  /** cluster_maintenance_window: the node is a cluster node whose install waits for its maintenance window */
+  waiting_reason?: string | null;
+  waiting_detail?: ClusterInstallWait | null;
 }
 
 interface Deployment {
@@ -243,6 +247,9 @@ export default function DeploymentDetailPage({ params }: { params: Promise<{ id:
                           <Icon className="size-3.5" aria-hidden="true" />
                           {statusLabel(n.status)}
                         </span>
+                        {n.waiting_reason === CLUSTER_WAIT_REASON && n.waiting_detail && (
+                          <div className="mt-0.5"><ClusterInstallWaitLine detail={n.waiting_detail} /></div>
+                        )}
                       </TableCell>
                       <TableCell className="text-right tabular-nums">{n.attempts}</TableCell>
                       <TableCell className="text-muted-foreground">

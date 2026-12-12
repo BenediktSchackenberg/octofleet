@@ -5,6 +5,7 @@ import { Cog, LoaderCircle, RotateCcw, Server, User, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
+import { NodeInstallWindowLine, type NodeInstallWindow } from "@/components/cluster-install-wait";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -175,6 +176,8 @@ export interface NodeRebootStatus {
   reboot: RebootJobState | null;
   /** null, or the failover cluster the node belongs to: no Reboot (the server skips it with cluster_node) */
   cluster?: ClusterNode | null;
+  /** a cluster node: installs only in its maintenance windows (which, whether one is open, how many wait) */
+  install_window?: NodeInstallWindow | null;
   reported_at?: string | null;
   last_boot_time?: string | null;
 }
@@ -621,6 +624,7 @@ export function NodeRebootLines({ nodeId, hostname }: { nodeId: string; hostname
   return (
     <>
       {status.cluster && <div><ClusterNodeLine cluster={status.cluster} /></div>}
+      {status.cluster && status.install_window && <div><NodeInstallWindowLine state={status.install_window} /></div>}
       {planned(state) && (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1" data-testid="reboot-planned">
           <Link href={`/jobs/${state.job_id}`}>

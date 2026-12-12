@@ -3502,6 +3502,23 @@
       "unknownHint": "Der Clusterdienst ist aktiviert, der Cluster konnte aber nicht gelesen werden: {error}"
     }
   },
+    "clusterWindow": {
+      "addWindow": "Wartungsfenster hinzufügen",
+      "wait": {
+        "none": "Wartet: Clusterknoten - Installationen nur in einem Wartungsfenster, für diesen Knoten gilt keins",
+        "closed": "Wartet: Clusterknoten - Installationen nur in einem Wartungsfenster, gerade ist keins offen ({windows})",
+        "busy": "Wartet: ein anderer Knoten von Cluster {cluster} installiert gerade ({node}) - immer nur ein Knoten eines Clusters"
+      },
+      "node": {
+        "none": "Clusterknoten - Installationen nur in einem Wartungsfenster, für diesen Knoten gilt keins",
+        "windows": "Clusterknoten - Installationen nur in seinen Wartungsfenstern: {windows}",
+        "openNow": "gerade offen",
+        "waiting": "{count} wartend"
+      },
+      "jobWaiting": "{count} warten auf ein Wartungsfenster",
+      "countHint": "Clusterknoten bekommen Installationen nur in einem Wartungsfenster, das für sie gilt, immer nur ein Knoten eines Clusters",
+      "bulkNote": "Clusterknoten ({count}): Installation in ihrem Wartungsfenster, immer nur ein Knoten eines Clusters."
+    },
   "fleetTree": {
     "title": "Flotte",
     "allNodes": "Alle Nodes",

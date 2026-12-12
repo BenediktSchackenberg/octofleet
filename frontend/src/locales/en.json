@@ -3502,6 +3502,23 @@
       "unknownHint": "The cluster service is enabled but the cluster could not be read: {error}"
     }
   },
+    "clusterWindow": {
+      "addWindow": "Add a maintenance window",
+      "wait": {
+        "none": "Waiting: cluster node - installs only in a maintenance window, none applies to this node",
+        "closed": "Waiting: cluster node - installs only in a maintenance window, none is open now ({windows})",
+        "busy": "Waiting: another node of cluster {cluster} is installing ({node}) - one node of a cluster at a time"
+      },
+      "node": {
+        "none": "Cluster node - installs only in a maintenance window, none applies to this node",
+        "windows": "Cluster node - installs only in its maintenance windows: {windows}",
+        "openNow": "open now",
+        "waiting": "{count} waiting"
+      },
+      "jobWaiting": "{count} waiting for a maintenance window",
+      "countHint": "Cluster nodes get installs only in a maintenance window that applies to them, one node of a cluster at a time",
+      "bulkNote": "Cluster nodes ({count}): installed in their maintenance window, one node of a cluster at a time."
+    },
   "fleetTree": {
     "title": "Fleet",
     "allNodes": "All nodes",

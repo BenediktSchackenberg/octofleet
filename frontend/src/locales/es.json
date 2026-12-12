@@ -3502,6 +3502,23 @@
       "unknownHint": "El servicio de clúster está habilitado, pero no se pudo leer el clúster: {error}"
     }
   },
+    "clusterWindow": {
+      "addWindow": "Añadir una ventana de mantenimiento",
+      "wait": {
+        "none": "En espera: nodo de clúster - instalaciones solo en una ventana de mantenimiento, ninguna se aplica a este nodo",
+        "closed": "En espera: nodo de clúster - instalaciones solo en una ventana de mantenimiento, ninguna está abierta ahora ({windows})",
+        "busy": "En espera: otro nodo del clúster {cluster} está instalando ({node}) - un solo nodo del clúster a la vez"
+      },
+      "node": {
+        "none": "Nodo de clúster - instalaciones solo en una ventana de mantenimiento, ninguna se aplica a este nodo",
+        "windows": "Nodo de clúster - instalaciones solo en sus ventanas de mantenimiento: {windows}",
+        "openNow": "abierta ahora",
+        "waiting": "{count} en espera"
+      },
+      "jobWaiting": "{count} en espera de una ventana de mantenimiento",
+      "countHint": "Los nodos de clúster reciben instalaciones solo en una ventana de mantenimiento que se les aplique, un solo nodo del clúster a la vez",
+      "bulkNote": "Nodos de clúster ({count}): instalación en su ventana de mantenimiento, un solo nodo del clúster a la vez."
+    },
   "fleetTree": {
     "title": "Flota",
     "allNodes": "Todos los nodos",

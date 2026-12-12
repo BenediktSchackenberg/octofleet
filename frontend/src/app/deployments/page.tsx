@@ -33,6 +33,8 @@ interface Deployment {
   failed_count: number;
   pending_count: number;
   in_progress_count: number;
+  /** cluster nodes whose install waits for their maintenance window */
+  waiting_count?: number;
 }
 
 const MODES = ["required", "available", "uninstall"];
@@ -196,6 +198,10 @@ export default function DeploymentsPage() {
                         <CheckCircle className="size-3.5 text-green-600 dark:text-green-500" aria-label={t("deploymentsPage.status.success")} /> {d.success_count}
                         <XCircle className="ml-2 size-3.5 text-red-600 dark:text-red-500" aria-label={t("deploymentsPage.status.failed")} /> {d.failed_count}
                         <Clock className="ml-2 size-3.5 text-muted-foreground" aria-label={t("deploymentsPage.status.pending")} /> {d.pending_count}
+                        {(d.waiting_count ?? 0) > 0 && (
+                          <span className="ml-2 text-xs text-amber-700 dark:text-amber-400" title={t("clusterWindow.countHint")}
+                            data-testid="deployment-waiting-count">{t("clusterWindow.jobWaiting", { count: d.waiting_count ?? 0 })}</span>
+                        )}
                       </div>
                     </TableCell>
                     <TableCell className="text-muted-foreground">
