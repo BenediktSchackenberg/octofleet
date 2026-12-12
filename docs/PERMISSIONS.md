@@ -549,6 +549,7 @@ Every API route with its check: "user `p`" = `require_user_permission`, "agent `
 | `/api/v1/patches/available/{node_id}` | GET: user `packages:read` |
 | `/api/v1/patches/catalog` | GET: user `packages:read`<br>POST: user `packages:write` |
 | `/api/v1/patches/catalog/import` | POST: user `packages:write` |
+| `/api/v1/patches/catalog/bulk` | POST: user `packages:write` |
 | `/api/v1/patches/catalog/{patch_id}` | GET: user `packages:read` |
 | `/api/v1/patches/catalog/{patch_id}/approve` | PATCH: user `packages:write` |
 | `/api/v1/patches/catalog/{patch_id}/exclude` | PATCH: user `packages:write` |

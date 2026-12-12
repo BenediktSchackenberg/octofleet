@@ -2433,6 +2433,71 @@
       "no_reboot": "No reboot",
       "schedule": "Scheduled reboot",
       "force": "Forced reboot"
+    },
+    "bulk": {
+      "bar": "Bulk actions for the selected updates",
+      "selected": "{count} selected",
+      "selectedAll": "All {count} matching updates selected",
+      "clear": "Clear selection",
+      "pageSelected": "All {count} loaded updates are selected.",
+      "selectAllMatching": "Select all {count} updates that match the filter",
+      "selectPage": "Select the {count} loaded updates",
+      "selectRow": "Select {update}",
+      "shown": "{count} of {total} updates shown",
+      "loadMore": "Load more",
+      "failed": "The bulk change failed",
+      "counting": "Asking the server what this changes...",
+      "countFailed": "The change could not be counted:",
+      "selectionChanged": "The selection changed since it was counted (for example a new update search) - check the numbers again.",
+      "nothingToChange": "Nothing to change in this selection.",
+      "stopsNone": "No installation of these updates waits in the queue.",
+      "waitingAgain": "Node entries that wait again: {count}",
+      "action": {
+        "approve": "Approve",
+        "withdraw_approval": "Withdraw approval",
+        "exclude": "Exclude",
+        "withdraw_exclusion": "Withdraw exclusion"
+      },
+      "title": {
+        "approve": "Approve {count} selected updates?",
+        "withdraw_approval": "Withdraw the approval of {count} selected updates?",
+        "exclude": "Exclude {count} selected updates?",
+        "withdraw_exclusion": "Withdraw the exclusion of {count} selected updates?"
+      },
+      "text": {
+        "approve": "Approved updates can be installed by deployments, Fleet updates, the Patch Explorer and the node page.",
+        "withdraw_approval": "The updates are no longer approved. Their installations that wait in the queue are cancelled now; installations that already started finish.",
+        "exclude": "Octofleet will not install the updates. Approved ones lose their approval: queued installations are cancelled, running ones finish.",
+        "withdraw_exclusion": "The updates are no longer excluded (and not approved); their node entries wait again."
+      },
+      "changes": {
+        "approve": "Updates it approves: {count}",
+        "withdraw_approval": "Approvals it withdraws: {count}",
+        "exclude": "Updates it excludes: {count}",
+        "withdraw_exclusion": "Exclusions it withdraws: {count}"
+      },
+      "unchanged": {
+        "approve": "Already approved, unchanged: {count}",
+        "withdraw_approval": "Not approved, unchanged: {count}",
+        "exclude": "Already excluded, unchanged: {count}",
+        "withdraw_exclusion": "Not excluded, unchanged: {count}"
+      },
+      "skippedExcluded": {
+        "approve": "Excluded, left out: {count} - withdraw the exclusion first to approve them",
+        "withdraw_approval": "Excluded, left out: {count} - use Withdraw exclusion for them"
+      },
+      "run": {
+        "approve": "Approve {count}",
+        "withdraw_approval": "Withdraw {count} approvals",
+        "exclude": "Exclude {count}",
+        "withdraw_exclusion": "Withdraw {count} exclusions"
+      },
+      "done": {
+        "approve": "Updates approved: {count}",
+        "withdraw_approval": "Approvals withdrawn: {count}",
+        "exclude": "Updates excluded: {count}",
+        "withdraw_exclusion": "Exclusions withdrawn: {count}"
+      }
     }
   },
   "decodedPowerShell": {
