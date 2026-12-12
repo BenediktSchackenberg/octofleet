@@ -15,7 +15,8 @@ namespace OctofleetScreenHelper;
 /// - restart: Restart now (purple, filled) and Later (outline) with the postpone steps the agent allows, drawn as a
 ///   dark menu in the card's style; "Restart later myself" when the policy allows it (the planned time is dropped,
 ///   the restart happens at the deadline at the latest); always the line "Your PC restarts on ... at the latest";
-///   in the final countdown a ticking "Restarting in mm:ss", no X and no Later (it cannot be dismissed);
+///   before it "Restart planned for 14:45 (in 1 h 14 min)" (each minute), in the final countdown a ticking
+///   "Restart in 14 min 54 s (at 13:44)", no X and no Later (it cannot be dismissed);
 /// - info: a notice with the X only (closes itself after 30 s);
 /// - consent: Allow / Deny (closing it denies);
 /// - sharing: the screen is shared - who views it, since when, Stop sharing (ConfigMgr remote control: session
@@ -256,7 +257,7 @@ internal sealed class ToastForm : Form
             _when.Text = "";
         else
             UpdateWhen();
-        Present(command.Countdown);
+        Present();
     }
 
     public void ShowInfo(ToastCommand command)
@@ -273,7 +274,7 @@ internal sealed class ToastForm : Form
         _close.Visible = true;
         _showSecondary = _showThird = false;
         _infoUntil = DateTime.UtcNow.AddSeconds(30);
-        Present(true);
+        Present();
     }
 
     public void ShowConsent(ToastCommand command)
@@ -293,7 +294,7 @@ internal sealed class ToastForm : Form
         _primary.Enabled = _secondary.Enabled = true;
         _showSecondary = true;
         _showThird = false;
-        Present(false);
+        Present();
     }
 
     /// <summary>The screen is shared (no consent asked, notice on): who views it, since when, Stop sharing</summary>
@@ -312,14 +313,14 @@ internal sealed class ToastForm : Form
         _primary.Text = _text.StopSharing;
         _primary.Enabled = true;
         _showSecondary = _showThird = false;
-        Present(false);
+        Present();
     }
 
     /// <summary>Pixels at the monitor's DPI for a length at 96 DPI</summary>
     private int S(int value) => (int)Math.Round(value * DeviceDpi / 96f);
 
-    /// <summary>Lays out the card (the texts' height follows the text), places it and shows it</summary>
-    private void Present(bool ticking)
+    /// <summary>Lays out the card (the texts' height follows the text), places it, shows it and sets its timer</summary>
+    private void Present()
     {
         var width = S(CardWidth);
         var pad = S(Pad);
@@ -390,7 +391,29 @@ internal sealed class ToastForm : Form
         Invalidate(true);
         if (!Visible)
             Show();
-        if (ticking) _tick.Start(); else _tick.Stop();
+        ScheduleTick();
+    }
+
+    /// <summary>
+    /// The timer runs only while something on the card changes: each second in the final countdown and for a notice
+    /// (it closes itself), and once a minute - when the minutes left change - for the planned time's "(in 1 h 14 min)".
+    /// </summary>
+    private void ScheduleTick()
+    {
+        _tick.Stop();
+        if (_kind == Kind.Info || (_kind == Kind.Restart && _command.Countdown))
+        {
+            _tick.Interval = 1000;
+            _tick.Start();
+        }
+        else if (_kind == Kind.Restart && !string.IsNullOrEmpty(_when.Text) && _command.RestartAt is { } at)
+        {
+            // the span is rounded up to the minute: it changes when the time left passes a whole minute
+            var left = (at - DateTimeOffset.UtcNow).TotalMilliseconds;
+            var next = left > 0 ? left % 60_000 : 60_000;
+            _tick.Interval = (int)Math.Clamp(next + 250, 1000, 60_250);
+            _tick.Start();
+        }
     }
 
     /// <summary>A button's width: its text and some room, at least <paramref name="min"/> (at 96 DPI)</summary>
@@ -405,7 +428,7 @@ internal sealed class ToastForm : Form
             return;
         }
         _when.Text = _command.Countdown
-            ? _text.RestartingIn(at - DateTimeOffset.UtcNow)
+            ? _text.RestartingIn(at, DateTimeOffset.UtcNow)
             : _text.PlannedFor(at, DateTimeOffset.UtcNow);
     }
 
@@ -416,8 +439,16 @@ internal sealed class ToastForm : Form
             if (DateTime.UtcNow >= _infoUntil) Dismiss();
             return;
         }
-        if (_kind == Kind.Restart && _command.Countdown)
-            UpdateWhen();
+        if (_kind != Kind.Restart || string.IsNullOrEmpty(_when.Text))
+            return;
+        var height = _when.Height;
+        UpdateWhen();
+        // the line may wrap differently ("in 1 Tag 3 Std."): lay the card out again then
+        var size = TextRenderer.MeasureText(_when.Text, _when.Font, new Size(_when.Width, 0), TextFormatFlags.WordBreak);
+        if (size.Height + S(2) != height)
+            Present();
+        else if (!_command.Countdown)
+            ScheduleTick();
     }
 
     private void Primary()

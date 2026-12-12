@@ -101,11 +101,32 @@ Assert(!Encoding.UTF8.GetString(ToastMessages.Serialize(new ToastCommand { Cmd =
 var en = new ToastText(CultureInfo.GetCultureInfo("en-US"));
 var de = new ToastText(CultureInfo.GetCultureInfo("de-DE"));
 var fr = new ToastText(CultureInfo.GetCultureInfo("fr-FR"));
+var es = new ToastText(CultureInfo.GetCultureInfo("es-ES"));
 Assert(en.Step(15) == "15 minutes" && en.Step(60) == "1 hour" && en.Step(480) == "8 hours", "step labels");
 Assert(de.Step(240) == "4 Stunden" && de.RestartNow == "Jetzt neu starten", "German");
 Assert(fr.Later == "Later", "other languages: English");
-Assert(en.RestartingIn(TimeSpan.FromSeconds(899)) == "Restarting in 14:59" && en.RestartingIn(TimeSpan.FromSeconds(-3)) == "Restarting in 0:00",
-    "countdown text");
+// the countdown and the planned time: one duration format (t4, t5)
+Assert(en.Duration(TimeSpan.FromSeconds(894), true) == "14 min 54 s" && de.Duration(TimeSpan.FromSeconds(894), true) == "14 Min. 54 Sek.",
+    "countdown span: minutes and seconds, not 14:54");
+Assert(en.Duration(TimeSpan.FromSeconds(54), true) == "54 s" && de.Duration(TimeSpan.FromSeconds(54), true) == "54 Sek.",
+    "the last minute: seconds only");
+Assert(en.Duration(TimeSpan.FromSeconds(-3), true) == "0 s" && en.Duration(TimeSpan.FromMinutes(15), true) == "15 min 0 s", "zero and whole minutes");
+Assert(de.Duration(TimeSpan.FromMinutes(74), false) == "1 Std. 14 Min." && en.Duration(TimeSpan.FromMinutes(74), false) == "1 h 14 min",
+    "planned span: hours and minutes");
+Assert(en.Duration(TimeSpan.FromSeconds(30), false) == "1 min" && en.Duration(TimeSpan.FromSeconds(73 * 60 + 1), false) == "1 h 14 min",
+    "planned span rounds up to the minute (never 'in 0 min')");
+Assert(en.Duration(TimeSpan.FromHours(2), false) == "2 h" && de.Duration(TimeSpan.FromHours(51), false) == "2 Tage 3 Std."
+       && es.Duration(TimeSpan.FromHours(24), false) == "1 día", "hours, days");
+var at1344 = new DateTimeOffset(2026, 12, 12, 13, 44, 0, TimeZoneInfo.Local.GetUtcOffset(new DateTime(2026, 12, 12, 13, 44, 0)));
+Assert(de.RestartingIn(at1344, at1344.AddSeconds(-894)) == "Neustart in 14 Min. 54 Sek. (um 13:44)", $"countdown, German ({de.RestartingIn(at1344, at1344.AddSeconds(-894))})");
+Assert(es.RestartingIn(at1344, at1344.AddSeconds(-54)) == "Reinicio en 54 s (a las 13:44)", "countdown, Spanish, last minute");
+Assert(en.RestartingIn(at1344, at1344.AddSeconds(5)).StartsWith("Restart in 0 s (at "), "countdown past the time: 0 s");
+Assert(de.PlannedFor(at1344, at1344.AddMinutes(-74)) == "Neustart geplant für 13:44 (in 1 Std. 14 Min.)",
+    $"planned time with the span, German ({de.PlannedFor(at1344, at1344.AddMinutes(-74))})");
+Assert(en.PlannedFor(at1344, at1344.AddMinutes(-74)).EndsWith(" (in 1 h 14 min)") && es.PlannedFor(at1344, at1344.AddMinutes(-5)) == "Reinicio previsto para las 13:44 (en 5 min)",
+    "planned time with the span, en/es");
+Assert(de.ScreenShareNotice == "Ihr Bildschirm wird geteilt." && en.ScreenShareNotice == "Your screen is being shared.",
+    "sharing card text without the viewer (the line below names who)");
 Assert(en.PostponeInfo(2, 3, now).StartsWith("2 of 3 postpones used, deadline "), "postpone info");
 
 // --- user cancel bounded by the deadline ---
@@ -158,7 +179,6 @@ Assert(en.TrayText(local, local, false, local.AddDays(-2)).Length <= 127, "tray 
 Assert(de.AtTheLatest(local) == "Ihr PC startet spätestens am 13. Dezember um 11:18 neu.", $"deadline line, German ({de.AtTheLatest(local)})");
 Assert(en.AtTheLatest(local).StartsWith("Your PC restarts on December 13 at 11:18") && en.AtTheLatest(local).EndsWith(" at the latest."),
     "deadline line, English");
-var es = new ToastText(CultureInfo.GetCultureInfo("es-ES"));
 Assert(es.RestartLaterMyself == "Reiniciar más tarde yo mismo" && de.RestartLaterMyself == "Selbst später neu starten", "third choice, de/es");
 Assert(de.SharedBy("admin", local) == "Angesehen von admin seit 11:18" && en.SharedBy(null, local).StartsWith("Shared since 11:18"),
     "sharing card: who views, since when");

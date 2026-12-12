@@ -45,8 +45,9 @@ public sealed class ToastText
     public string ScreenShareHeading => T("Screen sharing", "Bildschirmfreigabe", "Compartir pantalla");
     public string ScreenShareConsent => T("An administrator wants to view your screen.",
         "Ein Administrator möchte Ihren Bildschirm sehen.", "Un administrador quiere ver su pantalla.");
-    public string ScreenShareNotice => T("Your screen is being shared with an administrator.",
-        "Ihr Bildschirm wird mit einem Administrator geteilt.", "Su pantalla se está compartiendo con un administrador.");
+    /// <summary>The sharing card's text; the line below it says who views the screen (SharedBy)</summary>
+    public string ScreenShareNotice => T("Your screen is being shared.", "Ihr Bildschirm wird geteilt.",
+        "Su pantalla se está compartiendo.");
     public string StopSharing => T("Stop sharing", "Freigabe beenden", "Dejar de compartir");
     public string RestartLaterMyself => T("Restart later myself", "Selbst später neu starten", "Reiniciar más tarde yo mismo");
     public string LeftToUserHeading => T("Restart when it suits you", "Neustart, wann es passt", "Reinicie cuando le convenga");
@@ -103,7 +104,8 @@ public sealed class ToastText
             : T($"Viewed by {viewer} since {time}", $"Angesehen von {viewer} seit {time}", $"Vista por {viewer} desde las {time}");
     }
 
-    /// <summary>"Restart planned for 22:00" (today), "... for Tue 22:00" (within a week), else the date</summary>
+    /// <summary>"Restart planned for 22:00 (in 1 h 14 min)" (today), "... for Tue 22:00 (in 1 day 3 h)" (within a week),
+    /// else the date; the card updates it each minute</summary>
     public string PlannedFor(DateTimeOffset at, DateTimeOffset now)
     {
         var local = at.ToLocalTime();
@@ -111,15 +113,48 @@ public sealed class ToastText
         var when = local.Date == today ? local.ToString("t", _culture)
             : local.Date < today.AddDays(7) ? local.ToString("ddd ", _culture) + local.ToString("t", _culture)
             : local.ToString("g", _culture);
-        return T($"Restart planned for {when}", $"Neustart geplant für {when}", $"Reinicio previsto para las {when}");
+        var span = Duration(at - now, seconds: false);
+        return T($"Restart planned for {when} (in {span})", $"Neustart geplant für {when} (in {span})",
+            $"Reinicio previsto para las {when} (en {span})");
     }
 
-    /// <summary>"Restarting in 14:59"</summary>
-    public string RestartingIn(TimeSpan left)
+    /// <summary>The final countdown: "Restart in 14 min 54 s (at 13:44)", in the last minute "Restart in 54 s (at 13:44)"
+    /// - not "14:54", which reads like a clock time</summary>
+    public string RestartingIn(DateTimeOffset at, DateTimeOffset now)
     {
-        if (left < TimeSpan.Zero) left = TimeSpan.Zero;
-        var clock = $"{(int)left.TotalMinutes}:{left.Seconds:00}";
-        return T($"Restarting in {clock}", $"Neustart in {clock}", $"Reinicio en {clock}");
+        var span = Duration(at - now, seconds: true);
+        var time = at.ToLocalTime().ToString("t", _culture);
+        return T($"Restart in {span} (at {time})", $"Neustart in {span} (um {time})", $"Reinicio en {span} (a las {time})");
+    }
+
+    /// <summary>
+    /// A time span as the card says it, the one format of the countdown and the planned time: "1 h 14 min",
+    /// "14 min 54 s", "54 s", "2 days 3 h" (German "1 Std. 14 Min.", "14 Min. 54 Sek.", "2 Tage 3 Std."; Spanish
+    /// "1 h 14 min", "2 días 3 h"). With <paramref name="seconds"/> (the countdown) the seconds below an hour; without,
+    /// rounded up to the minute, so a restart 30 s ahead never reads "in 0 min". Negative counts as zero.
+    /// </summary>
+    public string Duration(TimeSpan span, bool seconds)
+    {
+        if (span < TimeSpan.Zero) span = TimeSpan.Zero;
+        if (!seconds)
+            span = TimeSpan.FromMinutes(Math.Ceiling(span.TotalMinutes));
+        var d = (int)span.TotalDays;
+        var h = span.Hours;
+        var m = span.Minutes;
+        var s = span.Seconds;
+        string Days(int n) => T(n == 1 ? "1 day" : $"{n} days", n == 1 ? "1 Tag" : $"{n} Tage", n == 1 ? "1 día" : $"{n} días");
+        string Hours(int n) => T($"{n} h", $"{n} Std.", $"{n} h");
+        string Minutes(int n) => T($"{n} min", $"{n} Min.", $"{n} min");
+        string Seconds(int n) => T($"{n} s", $"{n} Sek.", $"{n} s");
+        if (d > 0)
+            return h > 0 ? $"{Days(d)} {Hours(h)}" : Days(d);
+        if (h > 0)
+            return m > 0 ? $"{Hours(h)} {Minutes(m)}" : Hours(h);
+        if (!seconds)
+            return Minutes(m);
+        if (m == 0)
+            return Seconds(s);
+        return $"{Minutes(m)} {Seconds(s)}";
     }
 
     /// <summary>"2 of 3 postpones used, deadline Wed 06:00"</summary>
