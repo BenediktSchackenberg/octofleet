@@ -151,16 +151,30 @@ def test_reboot_job_is_not_handed_out():
     assert [j for j in pending(hostname) if str(j["jobId"]) == cancel_id]
 
 
+def open_window(node_uuid):
+    """Installs on a cluster node go out only in one of its maintenance windows (cluster_window): every day, all day"""
+    r = requests.post(f"{API_URL}/api/v1/maintenance-windows", headers=HEADERS, timeout=10, json={
+        "name": f"guard-{uuid.uuid4().hex[:6]}", "startTime": "00:00", "endTime": "23:59:59",
+        "daysOfWeek": [1, 2, 3, 4, 5, 6, 7], "timezone": "UTC", "targetType": "node", "targetId": node_uuid})
+    assert r.status_code == 200, r.text
+    return r.json()["id"]
+
+
 def test_installation_on_a_cluster_node_does_not_restart():
-    hostname, node_uuid = node({"os": WINDOWS, "cluster": S2D})
-    job_id = create_job(node_uuid, "patch_install", {"kb_ids": [approved_kb(hostname)], "reboot_policy": "force"})
-    job = next(j for j in pending(hostname) if str(j["jobId"]) == job_id)
+    # a cluster of its own: one node of a cluster installs at a time
+    hostname, node_uuid = node({"os": WINDOWS, "cluster": {**S2D, "name": "CLU-S2D-GUARD"}})
+    window = open_window(node_uuid)
+    try:
+        job_id = create_job(node_uuid, "patch_install", {"kb_ids": [approved_kb(hostname)], "reboot_policy": "force"})
+        job = next(j for j in pending(hostname) if str(j["jobId"]) == job_id)
+    finally:
+        requests.delete(f"{API_URL}/api/v1/maintenance-windows/{window}", headers=HEADERS, timeout=10)
     payload = json.loads(job["commandPayload"])
     assert payload["reboot_policy"] == "no_reboot" and payload["reboot_blocked"] == "cluster_node"
     # no restart policy for the toast: nothing will restart
     assert "notifications" not in payload
     notes = [entry["message"] for entry in run_logs(job_id, job["instanceId"])]
-    assert any("Octofleet does not restart cluster nodes" in n and "(CLU-S2D)" in n for n in notes), notes
+    assert any("Octofleet does not restart cluster nodes" in n and "(CLU-S2D-GUARD)" in n for n in notes), notes
     # an ordinary node keeps its reboot choice
     plain_host, plain = node({"os": WINDOWS})
     plain_job = create_job(plain, "patch_install", {"kb_ids": [approved_kb(plain_host)], "reboot_policy": "force"})
