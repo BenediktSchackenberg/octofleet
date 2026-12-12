@@ -3111,7 +3111,7 @@ rn_next_window() {
             [[ -n "$cand" ]] && { [[ -z "$best" ]] || (( cand < best )); } && best=$cand
             (( s >= from )) && break  # later days of this window start later still
         done
-    done < <(jq -r '.[]? | [(.days | map(tostring) | join(",")), .start, .end, (.timezone // "UTC")] | @tsv' <<< "${2:-[]}" 2>/dev/null)
+    done < <(jq -r '.[]? | [(.days | map(tostring) | join(",")), .start, .["end"], (.timezone // "UTC")] | @tsv' <<< "${2:-[]}" 2>/dev/null)
     [[ -n "$best" ]] && echo "$best"
 }
 
@@ -3167,8 +3167,8 @@ rn_policy() {
           "P_AWAY_HOURS=\(clamp($n.away_hours; 24; 1; 336))",
           "P_WINDOWS=\(($n.maintenance_windows | if type == "array" then [.[] | select(type == "object")
                      | {days: ([.days[]? | select(type == "number") | floor | select(. >= 1 and . <= 7)] | unique),
-                        start, end, timezone: (if (.timezone | type) == "string" then .timezone else "UTC" end)}
-                     | select((.days | length) > 0 and (.start | hhmm) and (.end | hhmm))] else [] end | tojson) | @sh)",
+                        start, "end": .["end"], timezone: (if (.timezone | type) == "string" then .timezone else "UTC" end)}
+                     | select((.days | length) > 0 and (.start | hhmm) and (.["end"] | hhmm))] else [] end | tojson) | @sh)",
           "P_REQUESTED_BY=\((.requested_by | clean | .[0:100]) | @sh)"
         end' <<< "$1" 2>/dev/null || echo "RN_POLICY=0"
 }
@@ -3457,11 +3457,13 @@ rn_helper_start() {
     unit="octofleet-notify-$id-$(date +%s)"
     # the helper's stdin is this pipe, its stdout the events file: systemd-run --pipe hands both to the unit.
     # The other helpers' pipes are closed in it, so each helper gets its end of input when the agent closes it.
-    # The helper runs as the session's user and the files are written as root: both capped (4 MiB, 1 MiB).
+    # The helper runs as the session's user and its output is written as root: a file size limit (4 MiB) for
+    # systemd-run, which writes it, so a helper cannot fill the disk (its stderr goes to Notify.log when it ends).
     local others="${RN_WFD[*]} ${RN_RFD[*]}"
-    exec {wfd}> >(for fd in $others; do eval "exec $fd>&-"; done; systemd-run --uid="$uid" --pipe --quiet --collect --unit "$unit" \
+    : > "$RESTART_DIR/notify-$id.err"
+    exec {wfd}> >(for fd in $others; do eval "exec $fd>&-"; done; ulimit -f 4096; exec systemd-run --uid="$uid" --pipe --quiet --collect --unit "$unit" \
         -E "DBUS_SESSION_BUS_ADDRESS=unix:path=$bus" -E "LANG=${RN_LANG[$id]}" -E "OCTOFLEET_ICON=$icon" \
-        python3 -I -c "$NOTIFY_HELPER_PY" 2> >(head -c 1048576 >> "${LOG_DIR:-/tmp}/Notify.log") | head -c 4194304 >> "$events")
+        python3 -I -c "$NOTIFY_HELPER_PY" >> "$events" 2>> "$RESTART_DIR/notify-$id.err")
     RN_PID[$id]=$! RN_WFD[$id]=$wfd RN_UNIT[$id]=$unit RN_MODE[$id]=helper
     exec {rfd}< "$events"
     RN_RFD[$id]=$rfd
@@ -3498,7 +3500,11 @@ rn_helper_stop() {
     [[ -n "${RN_RFD[$id]:-}" ]] && eval "exec ${RN_RFD[$id]}<&-" 2>/dev/null
     [[ -n "${RN_UNIT[$id]:-}" ]] && ( sleep 2; systemctl stop "${RN_UNIT[$id]}.service" ) &>/dev/null &
     [[ "${RN_MODE[$id]:-}" == oneshot && "${RN_NID[$id]:-0}" != 0 ]] && rn_oneshot "$id" close
-    rm -f "$RESTART_DIR/notify-$id.events"
+    if [[ -s "$RESTART_DIR/notify-$id.err" ]]; then
+        { printf '%s session %s (%s):\n' "$(date '+%F %T')" "$id" "${RN_USER[$id]:-?}"; head -c 65536 "$RESTART_DIR/notify-$id.err"; echo; } \
+            >> "${LOG_DIR:-/tmp}/Notify.log" 2>/dev/null
+    fi
+    rm -f "$RESTART_DIR/notify-$id.events" "$RESTART_DIR/notify-$id.err"
     unset "RN_WFD[$id]" "RN_RFD[$id]" "RN_PID[$id]" "RN_UNIT[$id]" "RN_CAPS[$id]" "RN_SERVER[$id]" "RN_LANG[$id]" \
           "RN_NID[$id]" "RN_USER[$id]" "RN_PARTIAL[$id]" "RN_MODE[$id]"
 }
@@ -3812,7 +3818,7 @@ restart_resume() {
     now=$(date +%s)
     # helpers of an agent that ended
     systemctl stop 'octofleet-notify-*.service' &>/dev/null
-    rm -f "$RESTART_DIR"/notify-*.events "$RESTART_DIR/changed" 2>/dev/null
+    rm -f "$RESTART_DIR"/notify-*.events "$RESTART_DIR"/notify-*.err "$RESTART_DIR/changed" 2>/dev/null
     rn_plan_load || { rm -f "$RESTART_PLAN_FILE"; return 0; }
     boot=$(awk '/^btime / { print $2 }' "${PROC_DIR:-/proc}/stat" 2>/dev/null)
     if [[ "$boot" =~ ^[0-9]+$ ]] && (( boot > P_CREATED_AT )); then
