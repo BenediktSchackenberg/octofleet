@@ -8,9 +8,10 @@ public sealed record NotificationKind(bool Show, string? Text);
 /// <summary>
 /// The device notification policy the server sends with a job that may restart the machine
 /// (`notifications` in the payload, see backend/device_notifications.py): which kinds the signed-on user
-/// sees, the postpone steps (minutes), how many postpones, the deadline (hours after the first planned
-/// restart) and the final countdown that cannot be dismissed. Hidden notifications never move the
-/// deadline: the restart happens on time either way. Plain parsing, tested off Windows.
+/// sees, the postpone steps (minutes), how many postpones, whether the user may drop the planned time and
+/// restart by themselves ("Restart later myself", <see cref="UserCancel"/>), the deadline (hours after the first
+/// planned restart) and the final countdown that cannot be dismissed. Hidden notifications and a user's choice
+/// never move the deadline: the restart happens then at the latest. Plain parsing, tested off Windows.
 /// </summary>
 public sealed record NotificationPolicy(
     NotificationKind Restart,
@@ -20,15 +21,17 @@ public sealed record NotificationPolicy(
     IReadOnlyList<int> PostponeSteps,
     int MaxPostpones,
     int DeadlineHours,
-    int FinalCountdownMinutes)
+    int FinalCountdownMinutes,
+    bool UserCancel = true)
 {
     /// <summary>The steps a user may choose from: 15 min, 30 min, 1 h, 4 h, 8 h</summary>
     public static readonly IReadOnlyList<int> KnownSteps = new[] { 15, 30, 60, 240, 480 };
 
-    /// <summary>The server's built-in defaults (used for a field the payload lacks)</summary>
+    /// <summary>The server's built-in defaults (used for a field the payload lacks); 72 h of deadline: Windows itself
+    /// has no fixed restart limit without a deadline policy</summary>
     public static readonly NotificationPolicy Default = new(
         new NotificationKind(true, null), new NotificationKind(true, null), false, new NotificationKind(true, null),
-        KnownSteps, 3, 24, 15);
+        KnownSteps, 3, 72, 15, true);
 
     public TimeSpan FinalCountdown => TimeSpan.FromMinutes(FinalCountdownMinutes);
 
@@ -63,7 +66,10 @@ public sealed record NotificationPolicy(
             steps,
             Int(n, "max_postpones", d.MaxPostpones, 0, 20),
             Int(n, "deadline_hours", d.DeadlineHours, 1, 336),
-            Int(n, "final_countdown_minutes", d.FinalCountdownMinutes, 5, 60));
+            Int(n, "final_countdown_minutes", d.FinalCountdownMinutes, 5, 60),
+            // an older server sends none: the user may, as the server's default says
+            n.TryGetProperty("user_cancel", out var uc) && uc.ValueKind is JsonValueKind.True or JsonValueKind.False
+                ? uc.GetBoolean() : d.UserCancel);
     }
 
     private static NotificationKind Kind(JsonElement n, string name, NotificationKind fallback)

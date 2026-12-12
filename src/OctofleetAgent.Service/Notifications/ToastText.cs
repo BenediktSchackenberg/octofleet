@@ -47,6 +47,61 @@ public sealed class ToastText
         "Ein Administrator möchte Ihren Bildschirm sehen.", "Un administrador quiere ver su pantalla.");
     public string ScreenShareNotice => T("Your screen is being shared with an administrator.",
         "Ihr Bildschirm wird mit einem Administrator geteilt.", "Su pantalla se está compartiendo con un administrador.");
+    public string StopSharing => T("Stop sharing", "Freigabe beenden", "Dejar de compartir");
+    public string RestartLaterMyself => T("Restart later myself", "Selbst später neu starten", "Reiniciar más tarde yo mismo");
+    public string LeftToUserHeading => T("Restart when it suits you", "Neustart, wann es passt", "Reinicie cuando le convenga");
+    public string LeftToUserBody => T("No restart is planned any more. Restart the computer yourself when it suits you.",
+        "Es ist kein Neustart mehr geplant. Starten Sie den Computer selbst neu, wann es Ihnen passt.",
+        "Ya no hay ningún reinicio previsto. Reinicie el equipo usted mismo cuando le convenga.");
+
+    /// <summary>"December 13, 11:18" (the culture's month and day, then the time)</summary>
+    private string DayAndTime(DateTimeOffset at)
+    {
+        var local = at.ToLocalTime();
+        return local.ToString("M", _culture) + ", " + local.ToString("t", _culture);
+    }
+
+    /// <summary>"Your PC restarts on December 13 at 11:18 at the latest." - always on the card: nothing the user does
+    /// moves the restart past it</summary>
+    public string AtTheLatest(DateTimeOffset deadline)
+    {
+        var d = deadline.ToLocalTime();
+        var day = d.ToString("M", _culture);
+        var time = d.ToString("t", _culture);
+        return T($"Your PC restarts on {day} at {time} at the latest.",
+            $"Ihr PC startet spätestens am {day} um {time} neu.",
+            $"Su PC se reiniciará como muy tarde el {day} a las {time}.");
+    }
+
+    /// <summary>"1 of 3 postpones used"</summary>
+    public string PostponesUsed(int used, int max) =>
+        T($"{used} of {max} postpones used", $"{used} von {max} Verschiebungen genutzt", $"{used} de {max} aplazamientos usados");
+
+    /// <summary>The tray icon's tooltip while a restart is planned: "Restart at 11:52 - deadline December 13, 11:18";
+    /// left to the user: "Restart yourself - at the latest December 13, 11:18". At most 127 characters (Windows' limit).</summary>
+    public string TrayText(DateTimeOffset restartAt, DateTimeOffset deadline, bool leftToUser, DateTimeOffset now)
+    {
+        var local = restartAt.ToLocalTime();
+        var at = local.Date == now.ToLocalTime().Date ? local.ToString("t", _culture) : DayAndTime(restartAt);
+        var text = leftToUser
+            ? T($"Restart yourself - at the latest {DayAndTime(deadline)}", $"Selbst neu starten - spätestens {DayAndTime(deadline)}",
+                $"Reinicie usted mismo - como muy tarde {DayAndTime(deadline)}")
+            : T($"Restart at {at} - deadline {DayAndTime(deadline)}", $"Neustart um {at} - spätestens {DayAndTime(deadline)}",
+                $"Reinicio a las {at} - plazo {DayAndTime(deadline)}");
+        text = "Octofleet: " + text;
+        return text.Length > 127 ? text[..127] : text;
+    }
+
+    /// <summary>"Viewed by admin since 11:05" (without a name: "Shared since 11:05")</summary>
+    public string SharedBy(string? viewer, DateTimeOffset since)
+    {
+        var time = since.ToLocalTime().ToString("t", _culture);
+        viewer = NotificationPolicy.Clean(viewer);
+        if (viewer is { Length: > 64 }) viewer = viewer[..64];
+        return viewer == null
+            ? T($"Shared since {time}", $"Freigegeben seit {time}", $"Compartida desde las {time}")
+            : T($"Viewed by {viewer} since {time}", $"Angesehen von {viewer} seit {time}", $"Vista por {viewer} desde las {time}");
+    }
 
     /// <summary>"Restart planned for 22:00" (today), "... for Tue 22:00" (within a week), else the date</summary>
     public string PlannedFor(DateTimeOffset at, DateTimeOffset now)

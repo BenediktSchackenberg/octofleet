@@ -40,10 +40,10 @@ Assert(!p.ScreenShareConsent && !p.ScreenShare.Show && p.ScreenShare.Text == "Su
 var now = new DateTimeOffset(2026, 12, 8, 22, 0, 0, TimeSpan.Zero);
 var policy = NotificationPolicy.Default;
 var plan = RestartPlan.Create("11111111-2222-4333-8444-555555555555", now.AddHours(2), policy, now);
-Assert(plan.RestartAt == now.AddHours(2) && plan.Deadline == now.AddHours(26), "deadline: 24 h after the first planned time");
+Assert(plan.RestartAt == now.AddHours(2) && plan.Deadline == now.AddHours(74), "deadline: 72 h (default) after the first planned time");
 Assert(!plan.InFinalCountdown(now), "two hours ahead: not in the final countdown");
 Assert(plan.AvailableSteps(now).SequenceEqual(new[] { 15, 30, 60, 240, 480 }), "every step: each moves the planned restart later");
-Assert(plan.NextWake(now) == now.AddHours(2).AddMinutes(-15), "next wake: start of the final countdown");
+Assert(plan.NextWake(now) == now.AddHours(1), "next wake: the reminder 60 min before the restart");
 Assert(plan.Postpone(15, "CONTOSO\\anna", now)!.RestartAt == now.AddHours(2).AddMinutes(15), "15 min: 15 min after the planned time, not from now");
 Assert(plan.Postpone(45, "CONTOSO\\anna", now) == null, "a step that is not in the policy is refused");
 
@@ -107,6 +107,65 @@ Assert(fr.Later == "Later", "other languages: English");
 Assert(en.RestartingIn(TimeSpan.FromSeconds(899)) == "Restarting in 14:59" && en.RestartingIn(TimeSpan.FromSeconds(-3)) == "Restarting in 0:00",
     "countdown text");
 Assert(en.PostponeInfo(2, 3, now).StartsWith("2 of 3 postpones used, deadline "), "postpone info");
+
+// --- user cancel bounded by the deadline ---
+Assert(Policy("""{"notifications":{}}""")!.UserCancel, "user_cancel missing (older server): allowed, the server's default");
+Assert(!Policy("""{"notifications":{"user_cancel":false}}""")!.UserCancel, "user_cancel off");
+Assert(plan.UserCancel && plan.CanLeaveToUser(now), "the plan takes user_cancel from the policy");
+var left = plan.LeaveToUser("CONTOSO\\anna", now.AddMinutes(10))!;
+Assert(left.LeftToUser && left.RestartAt == plan.Deadline && left.Deadline == plan.Deadline && left.PlannedAt == plan.PlannedAt,
+    "Restart later myself: the planned time is dropped, the restart moves to the deadline (never later)");
+Assert(left.PostponedBy == "CONTOSO\\anna" && left.PostponesUsed == 0, "who chose it is kept; no postpone counted");
+Assert(left.AvailableSteps(now.AddMinutes(10)).Count == 0, "after it no postpone step fits: all would pass the deadline");
+Assert(!left.CanLeaveToUser(now.AddMinutes(11)) && left.LeaveToUser(null, now.AddMinutes(11)) == null, "chosen once");
+Assert(left.Postpone(15, null, now.AddMinutes(11)) == null, "a postpone cannot move it past the deadline");
+Assert(left.InFinalCountdown(plan.Deadline.AddMinutes(-15)) && left.Due(plan.Deadline), "the final countdown before the deadline as usual");
+Assert(plan with { UserCancel = false } is var noCancel && !noCancel.CanLeaveToUser(now) && noCancel.LeaveToUser("x", now) == null,
+    "user_cancel off: not offered, refused");
+Assert(!soon.CanLeaveToUser(now), "in the final countdown: not offered");
+var leftReport = JsonDocument.Parse(JsonSerializer.Serialize(left.Report("postponed"))).RootElement;
+Assert(leftReport.GetProperty("left_to_user").GetBoolean() && leftReport.GetProperty("state").GetString() == "postponed"
+       && DateTimeOffset.Parse(leftReport.GetProperty("restart_at").GetString()!) == plan.Deadline,
+    "report: postponed, left_to_user, restart_at = deadline");
+Assert(JsonSerializer.Serialize(left.Report("restarted")).Contains("\"left_to_user\":false"), "the flag belongs to postponed only");
+Assert(RestartPlan.FromJson(left.ToJson())!.LeftToUser, "left to the user survives an agent restart");
+var leftCmd = ToastMessages.ParseCommand(ToastMessages.Serialize(ToastMessages.Restart(left, now.AddMinutes(10))))!;
+Assert(leftCmd.LeftToUser && !leftCmd.UserCancel && leftCmd.Deadline == plan.Deadline && leftCmd.Steps!.Length == 0,
+    "the card after the choice: left to the user, no third choice, no steps, the deadline");
+Assert(ToastMessages.Restart(plan, now).UserCancel, "the card before: Restart later myself offered");
+Assert(ToastMessages.Restart(plan, now, card: false).Cmd == "plan", "a plan change without the card: the tray icon only");
+
+// --- reminders: 60 min before and the final countdown ---
+Assert(plan.Stage(now) == RestartPlan.Stages.Notice, "two hours ahead: the notice");
+Assert(plan.Stage(now.AddMinutes(60)) == RestartPlan.Stages.Reminder && plan.NextWake(now.AddMinutes(60)) == plan.RestartAt.AddMinutes(-15),
+    "60 min before: the reminder; next the final countdown");
+Assert(plan.Stage(now.AddMinutes(105)) == RestartPlan.Stages.Countdown && plan.NextWake(now.AddMinutes(105)) == plan.RestartAt,
+    "15 min before: the final countdown; next the restart");
+var longCountdown = plan with { FinalCountdownMinutes = 60 };
+Assert(longCountdown.Stage(now.AddMinutes(50)) == RestartPlan.Stages.Notice && longCountdown.Stage(now.AddMinutes(61)) == RestartPlan.Stages.Countdown && longCountdown.NextWake(now) == plan.RestartAt.AddMinutes(-60),
+    "a final countdown of 60 min: no separate reminder");
+var soonPlan = RestartPlan.Create(null, now.AddMinutes(30), policy, now);
+Assert(soonPlan.Stage(now) == RestartPlan.Stages.Reminder, "planned 30 min ahead: the first card is the reminder stage (shown once)");
+
+// --- tray and sharing texts ---
+var local = new DateTimeOffset(2026, 12, 13, 11, 18, 0, TimeZoneInfo.Local.GetUtcOffset(new DateTime(2026, 12, 13, 11, 18, 0)));
+var deText = de.TrayText(local.AddHours(-23).AddMinutes(34), local, false, local.AddHours(-23).AddMinutes(30));
+Assert(deText == "Octofleet: Neustart um 12:52 - spätestens 13. Dezember, 11:18", $"tray text, same day: time only ({deText})");
+var enText = en.TrayText(local, local, true, local.AddDays(-1));
+// (English times end in AM/PM, with a narrow space in newer ICU: compared up to the time)
+Assert(enText.StartsWith("Octofleet: Restart yourself - at the latest December 13, 11:18"), $"tray text left to the user ({enText})");
+Assert(en.TrayText(local, local, false, local.AddDays(-2)).Length <= 127, "tray text within Windows' 127 characters");
+Assert(de.AtTheLatest(local) == "Ihr PC startet spätestens am 13. Dezember um 11:18 neu.", $"deadline line, German ({de.AtTheLatest(local)})");
+Assert(en.AtTheLatest(local).StartsWith("Your PC restarts on December 13 at 11:18") && en.AtTheLatest(local).EndsWith(" at the latest."),
+    "deadline line, English");
+var es = new ToastText(CultureInfo.GetCultureInfo("es-ES"));
+Assert(es.RestartLaterMyself == "Reiniciar más tarde yo mismo" && de.RestartLaterMyself == "Selbst später neu starten", "third choice, de/es");
+Assert(de.SharedBy("admin", local) == "Angesehen von admin seit 11:18" && en.SharedBy(null, local).StartsWith("Shared since 11:18"),
+    "sharing card: who views, since when");
+Assert(es.StopSharing == "Dejar de compartir" && de.StopSharing == "Freigabe beenden", "Stop sharing, de/es");
+Assert(en.PostponesUsed(1, 3) == "1 of 3 postpones used", "postpones used");
+var sharing = ToastMessages.ParseCommand(ToastMessages.Serialize(new ToastCommand { Cmd = "sharing", Viewer = "admin", Since = local }))!;
+Assert(sharing is { Cmd: "sharing", Viewer: "admin" } && sharing.Since == local, "sharing command round trip");
 
 Console.WriteLine(failures == 0 ? "All notification tests passed" : $"{failures} test(s) failed");
 return failures == 0 ? 0 : 1;

@@ -11,21 +11,30 @@ namespace OctofleetAgent.Service.Notifications;
 /// allowed postpone steps), the final countdown that cannot be dismissed, and the restart at the planned time
 /// - at the latest at the deadline, whether a toast was shown or not.
 ///
+/// The card comes back by itself as a reminder 60 min before the restart and at the start of the final countdown
+/// (ConfigMgr *Computer restart*: reminders). While a restart is planned the helper shows an Octofleet tray icon; a
+/// click reopens the card with the current plan (ConfigMgr *Software Center*: the user reopens what is planned). The
+/// user may postpone, restart now or - when the policy allows - choose "Restart later myself": the planned time is
+/// dropped, the restart happens at the deadline at the latest. Nothing the user does moves it past the deadline.
+/// The agent sends the plan to the helper on each change; the helper waits on its pipe (no polling) and ends with
+/// its tray icon when the plan is cancelled (the agent closes the connection) or the machine restarts.
+///
 /// The agent keeps the timer (not shutdown.exe /t): Windows' own "You're about to be signed out" warning does
 /// not appear, and a postpone moves the time. The plan is kept in %ProgramData%\Octofleet\restart-plan.json, so
 /// an agent restart re-arms it; a boot after the plan reports "restarted". A cancel job withdraws it (and runs
 /// shutdown /a as before for a restart shutdown.exe scheduled). The agent reports planned, postponed, cancelled
 /// and restarted to the server (POST /api/v1/agent/restart/{node}).
 ///
-/// Idle cost: one wait on a semaphore with the time of the next step (start of the final countdown, the restart);
-/// no polling. Without a plan it only waits for one.
+/// Idle cost: one wait on a semaphore with the time of the next step (the reminder, the start of the final
+/// countdown, the restart); no polling. Without a plan it only waits for one.
 /// </summary>
 public sealed class RestartCoordinator : BackgroundService
 {
     /// <summary>The running coordinator (null off Windows and before the service starts): the job code hands its restarts to it</summary>
     public static RestartCoordinator? Current { get; private set; }
 
-    private enum Phase { None, Notice, Countdown }
+    // the card shown for the plan: none yet, or the stage (RestartPlan.Stages) it was shown for
+    private const int NotShown = -1;
 
     private readonly ILogger<RestartCoordinator> _logger;
     private readonly NotifyHelperClient _helper;
@@ -34,7 +43,7 @@ public sealed class RestartCoordinator : BackgroundService
     private readonly string _planPath;
     private readonly HttpClient _http = AgentHttp.Create(TimeSpan.FromSeconds(30));
     private RestartPlan? _plan;
-    private Phase _shown = Phase.None;
+    private int _shown = NotShown;
     private bool _restartNow;
     // the screen sharing consent question waiting for its answer (one at a time)
     private string? _consentId;
@@ -56,7 +65,7 @@ public sealed class RestartCoordinator : BackgroundService
         lock (_gate)
         {
             _plan = plan;
-            _shown = Phase.None;
+            _shown = NotShown;
             _restartNow = false;
             Save(plan);
         }
@@ -74,7 +83,7 @@ public sealed class RestartCoordinator : BackgroundService
         {
             plan = _plan;
             _plan = null;
-            _shown = Phase.None;
+            _shown = NotShown;
             Delete();
         }
         if (plan == null)
@@ -131,7 +140,7 @@ public sealed class RestartCoordinator : BackgroundService
                     _consentAnswer = null;
                 }
                 idle = _plan == null;
-                _shown = Phase.None;   // a planned restart shows its toast again
+                _shown = NotShown;   // a planned restart shows its card again
             }
             if (idle)
                 _helper.Disconnect();
@@ -151,6 +160,7 @@ public sealed class RestartCoordinator : BackgroundService
             return;
         }
         RestartPlan? changed = null;
+        ToastCommand? send = null;
         lock (_gate)
         {
             if (_plan == null)
@@ -170,10 +180,35 @@ public sealed class RestartCoordinator : BackgroundService
                         break;
                     }
                     _plan = changed = next;
-                    _shown = Phase.Notice;   // the toast closed; the final countdown shows again
+                    var now = DateTimeOffset.UtcNow;
+                    // the card closed; it comes back at the next stage (reminder, final countdown)
+                    _shown = (int)next.Stage(now);
                     Save(next);
+                    // the new plan for the tray icon (the card stays closed)
+                    send = ToastMessages.Restart(next, now, card: false);
                     _logger.LogInformation("Restart postponed by {User} to {At:u} ({Used} of {Max} postpones used, deadline {Deadline:u})",
                         next.PostponedBy ?? "?", next.RestartAt, next.PostponesUsed, next.MaxPostpones, next.Deadline);
+                    break;
+                case "leave_to_user":
+                    var leaveAt = DateTimeOffset.UtcNow;
+                    var left = _plan.LeaveToUser(answer.User, leaveAt);
+                    if (left == null)
+                    {
+                        _logger.LogWarning("Restart later myself refused (not allowed now)");
+                        break;
+                    }
+                    _plan = changed = left;
+                    _shown = (int)left.Stage(leaveAt);
+                    Save(left);
+                    // the card says what this means: no planned time, the restart at the deadline at the latest
+                    send = ToastMessages.Restart(left, leaveAt);
+                    _logger.LogInformation("Restart left to {User}: at the latest at the deadline {Deadline:u}",
+                        left.PostponedBy ?? "?", left.Deadline);
+                    break;
+                case "reopen":
+                    // the tray icon was clicked: the card with the plan as it stands now
+                    if (_plan.ShowToast)
+                        send = ToastMessages.Restart(_plan, DateTimeOffset.UtcNow);
                     break;
                 case "restart_now":
                     _logger.LogInformation("Restart now chosen by {User}", answer.User ?? "?");
@@ -184,6 +219,8 @@ public sealed class RestartCoordinator : BackgroundService
                     break;
             }
         }
+        if (send != null)
+            _ = _helper.SendAsync(send, CancellationToken.None);
         if (changed != null)
             _ = ReportAsync(changed, "postponed");
         _wake.Release();
@@ -198,7 +235,7 @@ public sealed class RestartCoordinator : BackgroundService
         {
             RestartPlan? plan;
             bool restartNow;
-            Phase shown;
+            int shown;
             lock (_gate)
             {
                 plan = _plan;
@@ -213,12 +250,13 @@ public sealed class RestartCoordinator : BackgroundService
             var now = DateTimeOffset.UtcNow;
             if (restartNow || plan.Due(now))
             {
-                Restart(plan, shown == Phase.Countdown || restartNow);
+                Restart(plan, shown == (int)RestartPlan.Stages.Countdown || restartNow);
                 // Windows shuts down; should it not, try again in a minute
                 await WaitAsync(TimeSpan.FromMinutes(1), stoppingToken);
                 continue;
             }
-            var needed = plan.InFinalCountdown(now) ? Phase.Countdown : Phase.Notice;
+            // the first card, the reminder 60 min before, the final countdown: each once
+            var needed = (int)plan.Stage(now);
             if (shown < needed)
             {
                 var sent = plan.ShowToast && await _helper.SendAsync(ToastMessages.Restart(plan, now), stoppingToken);

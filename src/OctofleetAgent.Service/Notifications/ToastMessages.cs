@@ -8,10 +8,15 @@ namespace OctofleetAgent.Service.Notifications;
 /// session (OctofleetScreenHelper --notify, pipe <see cref="PipeName"/>). One JSON object per pipe message.
 /// Compiled into the agent and the helper, so both read and write the same shape.
 ///
-/// Agent to helper: `restart` (show or update the restart toast), `info` (a notice with a close button),
-/// `consent` (ask the user, e.g. before screen sharing), `close` (take the toast away).
-/// Helper to agent: `postpone` (minutes), `restart_now`, `dismissed` (closed with X), `consent` (allow or not),
-/// each with the user the helper runs as.
+/// Agent to helper: `restart` (show or update the restart card and the tray icon), `plan` (the plan changed: the
+/// tray icon's text only, the card stays closed), `info` (a notice with a close button), `consent` (ask the user,
+/// e.g. before screen sharing), `close` (take the card away). The agent sends the plan on each change; the helper
+/// waits on the pipe (no polling) and ends - its tray icon with it - when the agent closes the connection (the
+/// restart was cancelled or happened).
+/// Helper to agent: `postpone` (minutes), `leave_to_user` ("Restart later myself"), `restart_now`, `dismissed`
+/// (closed with X), `reopen` (the tray icon was clicked: the agent sends the card with the current plan),
+/// `consent` (allow or not), each with the user the helper runs as. The screen helper's sharing card
+/// (`sharing`, see ScreenHelperApp) answers `stop_sharing` on its own pipe.
 /// </summary>
 public static class ToastMessages
 {
@@ -47,10 +52,12 @@ public static class ToastMessages
         catch (JsonException) { return null; }
     }
 
-    /// <summary>The restart toast for the plan as it stands now</summary>
-    public static ToastCommand Restart(RestartPlan plan, DateTimeOffset now) => new()
+    /// <summary>The restart card for the plan as it stands now (<paramref name="card"/> false: the tray icon only)</summary>
+    public static ToastCommand Restart(RestartPlan plan, DateTimeOffset now, bool card = true) => new()
     {
-        Cmd = "restart",
+        Cmd = card ? "restart" : "plan",
+        UserCancel = plan.CanLeaveToUser(now),
+        LeftToUser = plan.LeftToUser,
         RestartAt = plan.RestartAt,
         Deadline = plan.Deadline,
         Steps = plan.AvailableSteps(now).ToArray(),
@@ -65,8 +72,16 @@ public static class ToastMessages
 /// <summary>Agent to helper</summary>
 public sealed record ToastCommand
 {
-    /// <summary>restart, info, consent or close</summary>
+    /// <summary>restart, plan, info, consent or close (the screen helper: sharing)</summary>
     public string Cmd { get; init; } = "";
+    /// <summary>restart: "Restart later myself" is offered</summary>
+    public bool UserCancel { get; init; }
+    /// <summary>restart: the user chose "Restart later myself" (RestartAt is the deadline)</summary>
+    public bool LeftToUser { get; init; }
+    /// <summary>sharing: the console user who views the screen</summary>
+    public string? Viewer { get; init; }
+    /// <summary>sharing: since when</summary>
+    public DateTimeOffset? Since { get; init; }
     public DateTimeOffset? RestartAt { get; init; }
     public DateTimeOffset? Deadline { get; init; }
     /// <summary>The postpone steps (minutes) the user may choose now</summary>
@@ -88,7 +103,7 @@ public sealed record ToastCommand
 /// <summary>Helper to agent</summary>
 public sealed record ToastAnswer
 {
-    /// <summary>postpone, restart_now, dismissed or consent</summary>
+    /// <summary>postpone, leave_to_user, restart_now, dismissed, reopen, consent or stop_sharing</summary>
     public string Type { get; init; } = "";
     public int Minutes { get; init; }
     public bool Allow { get; init; }
