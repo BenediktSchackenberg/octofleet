@@ -31,6 +31,7 @@ from typing import Iterable, Optional
 
 import httpx
 
+import mitigations
 import msrc_products
 
 log = logging.getLogger(__name__)
@@ -400,6 +401,8 @@ async def ensure_schema(conn) -> None:
     for statement in SCHEMA:
         await conn.execute(statement)
     await msrc_products.ensure_schema(conn)
+    # the product findings view leaves out the CVEs a node has mitigated
+    await mitigations.ensure_schema(conn)
     await conn.execute(WINDOWS_FINDINGS_VIEW_SQL)
     await conn.execute(PRODUCT_FINDINGS_VIEW_SQL)
     await conn.execute(FINDINGS_VIEW_SQL)

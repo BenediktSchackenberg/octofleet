@@ -27,6 +27,7 @@ const ROUTE_KEYS: Record<string, string> = {
   "/settings/maintenance-windows": "routes.maintenanceWindows",
   "/settings/security": "routes.securitySettings",
   "/settings/vulnerability-mappings": "routes.vulnerabilityMappings",
+  "/settings/mitigations": "routes.mitigations",
   "/tasks": "nav.tasks",
   "/nodes": "nav.nodes",
   "/groups": "nav.groups",

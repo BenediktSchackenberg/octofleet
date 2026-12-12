@@ -23,6 +23,8 @@ public class SoftwareResult
     public List<SoftwareItem> Software { get; set; } = new();
     // Patch levels the program list does not show (.NET Framework, SharePoint): ComponentVersions
     public List<ComponentVersion> Components { get; set; } = new();
+    // Exchange servers only: what decides whether Microsoft's emergency mitigations are in place
+    public ExchangeFacts? Exchange { get; set; }
 }
 
 /// <summary>
@@ -58,7 +60,8 @@ public static class SoftwareCollector
             {
                 Count = software.Count,
                 Software = software.OrderBy(s => s.Name).ToList(),
-                Components = ComponentVersions.Collect()
+                Components = ComponentVersions.Collect(),
+                Exchange = ExchangeMitigations.Collect()
             };
         });
     }

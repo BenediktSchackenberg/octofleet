@@ -31,6 +31,7 @@
     <Compile Include="../../src/OctofleetAgent.Service/Inventory/UpdateClientCollector.cs" Link="UpdateClientCollector.cs" />
     <!-- The patch levels sent with the software inventory: only the version comparison is called -->
     <Compile Include="../../src/OctofleetAgent.Service/Inventory/ComponentVersions.cs" Link="ComponentVersions.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/Inventory/ExchangeMitigations.cs" Link="ExchangeMitigations.cs" />
     <!-- Per-component logs (#330); the collectors log through Serilog -->
     <Compile Include="../../src/OctofleetAgent.Service/ComponentLogs.cs" Link="ComponentLogs.cs" />
     <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />

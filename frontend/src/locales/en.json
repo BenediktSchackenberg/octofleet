@@ -609,7 +609,16 @@
       "notCheckedPackage": "Package",
       "notCheckedVersion": "Version",
       "notCheckedPublisher": "Publisher",
-      "notCheckedReason": "Why not checked"
+      "notCheckedReason": "Why not checked",
+      "mitigated": "Mitigated ({count})",
+      "mitigatedHint": "Not counted: a mitigation is in place. Each is open again as soon as its check fails; the fix closes it for good.",
+      "mitigatedManage": "Mitigations",
+      "product": "Product",
+      "mitigatedBy": "Mitigated by",
+      "mitigatedSince": "Since",
+      "mitigatedApplied": "Exchange reports {id} as applied",
+      "mitigatedRule": "Rule \"{rule}\" on {path}",
+      "mitigatedService": "Service {service}: {state}"
     },
     "removal": {
       "button": "Remove node…",
@@ -1812,7 +1821,8 @@
     "maintenanceWindows": "Maintenance windows",
     "securitySettings": "Security settings",
     "vulnerabilityMappings": "Vulnerability mappings",
-    "patchDeployments": "Patch deployments"
+    "patchDeployments": "Patch deployments",
+    "mitigations": "Mitigations"
   },
   "palette": {
     "categories": {
@@ -5152,7 +5162,9 @@
       "retention": "Retention",
       "retentionText": "how long data is kept",
       "logging": "Logging",
-      "loggingText": "the backend's log level and access log"
+      "loggingText": "the backend's log level and access log",
+      "mitigations": "Mitigations",
+      "mitigationsText": "Exchange emergency mitigations from Microsoft and your own checks that mark CVEs as mitigated"
     },
     "appearance": "Appearance",
     "integrations": "Integrations",
@@ -6958,5 +6970,68 @@
     "nextCheck": "next check {time}",
     "saved": "Release mirror setting saved",
     "saveFailed": "The release mirror setting was not saved"
+  },
+  "mitigationsPage": {
+    "title": "Mitigations",
+    "description": "CVEs a node has mitigated: Microsoft's Exchange emergency mitigations and checks you define.",
+    "hint": "A node whose reported facts pass a check has its CVEs mitigated: they leave its open findings and are listed apart on its Vulnerabilities tab, with the evidence. They are open again as soon as the check fails. Installing the fix closes them as before.",
+    "noPermission": "You need the vulnerabilities:read permission to see mitigations.",
+    "loadError": "Mitigations could not be loaded",
+    "saveError": "The mitigation could not be saved",
+    "syncNow": "Sync Microsoft now",
+    "synced": "Microsoft's table: {count} mitigations",
+    "syncError": "Microsoft's page could not be read",
+    "syncOff": "The sync with Microsoft is off (MSRC_SYNC=off): import a saved copy of Microsoft's page.",
+    "syncOffShort": "The automatic sync is off (MSRC_SYNC=off).",
+    "syncNever": "Microsoft's table has not been read yet.",
+    "syncOk": "Microsoft's table read at {time}: mitigations with CVEs: {count}.",
+    "syncFailed": "Microsoft's table could not be read at {time}: {error}",
+    "new": "New mitigation",
+    "edit": "Edit mitigation",
+    "empty": "No mitigations yet.",
+    "mitigation": "Mitigation",
+    "cves": "CVEs",
+    "checkColumn": "Check",
+    "nodes": "Nodes",
+    "state": "State",
+    "active": "Active",
+    "inactive": "Off",
+    "activate": "Switch on",
+    "deactivate": "Switch off",
+    "editNamed": "Edit {name}",
+    "deleteNamed": "Delete {name}",
+    "confirmDelete": "Delete the mitigation \"{name}\"? Its CVEs are open again on the nodes it covered.",
+    "fromMicrosoft": "Microsoft (Exchange Emergency Mitigation)",
+    "fromAdmin": "Defined by {name}",
+    "source": "Source",
+    "check": {
+      "exchangeEm": "Exchange reports EM mitigation {id} as applied",
+      "service": "Service {name}: {state}",
+      "rewrite": "URL Rewrite rule ({direction}) on {path}: {fields}"
+    },
+    "titleLabel": "Title",
+    "cvesLabel": "CVEs (comma separated)",
+    "kind": "Check",
+    "kinds": {
+      "iis_rewrite_rule": "IIS URL Rewrite rule (Exchange site)",
+      "service": "Windows service",
+      "exchange_em": "Exchange EM mitigation applied"
+    },
+    "emId": "EM mitigation ID",
+    "serviceName": "Service name",
+    "startMode": "Start mode",
+    "serviceState": "State",
+    "any": "Any",
+    "rewriteHint": "An enabled rule on this application of the Exchange site that does this counts, whatever its name and whoever applied it. Fields are compared exactly, conditions without case.",
+    "appPath": "Application path",
+    "direction": "Direction",
+    "outbound": "Outbound",
+    "inbound": "Inbound",
+    "serverVariable": "Server variable",
+    "actionType": "Action type",
+    "actionValue": "Action value",
+    "conditions": "Conditions",
+    "conditionsHint": "One per line: input and pattern, \"!\" before the input for a negated condition. The rule's precondition counts too.",
+    "note": "Note"
   }
 }
