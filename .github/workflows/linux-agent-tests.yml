@@ -62,7 +62,7 @@ jobs:
         run: bash tests/linux-agent/restart-plan.test.sh
       - name: Test the restart notice (texts, sessions, buttons through the session helper on a private D-Bus)
         run: |
-          sudo apt-get install -y -q dbus-daemon python3-gi >/dev/null || true
+          (sudo apt-get update -q && sudo apt-get install -y -q dbus-daemon python3-gi libglib2.0-bin) >/dev/null || true
           bash tests/linux-agent/restart-notice.test.sh
       - name: Test the boot time and uptime in the inventory
         run: bash tests/linux-agent/system.test.sh

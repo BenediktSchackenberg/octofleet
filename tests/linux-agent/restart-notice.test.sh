@@ -170,9 +170,14 @@ check "the icon is installed with the first notice" test -s "$NOTIFY_ICON"
 eq "the icon is the octopus PNG" "$(head -c 4 "$NOTIFY_ICON" | tail -c 3)" "PNG"
 # the service sees /usr read-only (ProtectSystem=strict): the folder exists, install fails - a transient unit installs it
 saved_icon=$NOTIFY_ICON; NOTIFY_ICON="$WORK/ro-icons/octofleet.png"
-mkdir -p "$WORK/ro-icons"; PATH=$ORIG_PATH chmod 555 "$WORK/ro-icons"
-sd_run_wait() { printf '%s\n' "$*" > "$WORK/sd_run_wait.calls"; PATH=$ORIG_PATH chmod 755 "$WORK/ro-icons"; "${@:2}"; }
+mkdir -p "$WORK/ro-icons"
+# install fails there like on a read-only /usr (chmod would not stop root, as in CI)
+mv "$TOOLS/install" "$TOOLS/install.real"
+printf '#!/bin/bash\nfor a; do [[ "$a" == */ro-icons/* ]] && { echo "install: Read-only file system" >&2; exit 1; }; done\nexec "%s" "$@"\n' "$TOOLS/install.real" > "$TOOLS/install"
+PATH=$ORIG_PATH chmod +x "$TOOLS/install"
+sd_run_wait() { printf '%s\n' "$*" > "$WORK/sd_run_wait.calls"; "$TOOLS/install.real" "${@:3}"; }
 rn_ensure_icon
+mv -f "$TOOLS/install.real" "$TOOLS/install"
 eq "read-only icon folder: installed through a transient unit" \
     "$(cut -d' ' -f2- "$WORK/sd_run_wait.calls" 2>/dev/null | sed "s|$RESTART_DIR/icon\.[A-Za-z0-9]*|STAGED|") $(head -c 4 "$NOTIFY_ICON" 2>/dev/null | tail -c 3)" \
     "/usr/bin/install -D -m 644 STAGED $WORK/ro-icons/octofleet.png PNG"
