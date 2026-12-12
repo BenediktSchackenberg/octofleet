@@ -34,7 +34,7 @@ export interface RebootJobState {
   /** the agent's report: the forced time and why (deadline, active_hours, maintenance_window, no_window, grace, back_online) */
   deadline?: string | null;
   deadline_reason?: string | null;
-  /** the agent's report: Windows refused the restart - when, the error, its Win32 code (the restart stays shown) */
+  /** the agent's report: the system refused the restart - when, the error, its code (Win32 / exit code) (the restart stays shown) */
   failed?: RestartFailure;
 }
 

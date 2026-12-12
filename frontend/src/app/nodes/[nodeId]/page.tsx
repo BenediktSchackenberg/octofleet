@@ -1225,20 +1225,24 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
 
           {/* Updates Tab */}
           <TabsContent value="updates">
-            {/* Windows: three views - the updates, the Windows Update history (hundreds of entries,
-                searchable) and how the Windows Update client is configured; in the URL as ?updates=… */}
-            <Tabs value={!linuxUpdates && !isLinuxNode ? updatesView : "updates"} onValueChange={setUpdatesView}>
-            {!linuxUpdates && !isLinuxNode && (
+            {/* Windows: four views - the updates, the Windows Update history (hundreds of entries,
+                searchable), how the Windows Update client is configured and the device notifications; Linux:
+                the updates and the device notifications (the restart notice); in the URL as ?updates=… */}
+            <Tabs value={!linuxUpdates && !isLinuxNode ? updatesView : updatesView === "notifications" ? "notifications" : "updates"}
+              onValueChange={setUpdatesView}>
               <TabsList variant="line" aria-label={t("nodeDetail.updatesViews.label")}
                 className="mb-8 flex w-full flex-wrap justify-start gap-x-1 gap-y-0 border-b p-0 group-data-[orientation=horizontal]/tabs:h-auto [&>[data-slot=tabs-trigger]]:flex-none">
                 <TabsTrigger value="updates">{t("nodeDetail.updatesViews.updates")}</TabsTrigger>
-                <TabsTrigger value="history">
-                  {t("nodeDetail.updatesViews.history")} <span className="text-muted-foreground">{hotfixes.updateHistory.length}</span>
-                </TabsTrigger>
-                <TabsTrigger value="client">{t("nodeDetail.updatesViews.client")}</TabsTrigger>
+                {!linuxUpdates && !isLinuxNode && (
+                  <>
+                    <TabsTrigger value="history">
+                      {t("nodeDetail.updatesViews.history")} <span className="text-muted-foreground">{hotfixes.updateHistory.length}</span>
+                    </TabsTrigger>
+                    <TabsTrigger value="client">{t("nodeDetail.updatesViews.client")}</TabsTrigger>
+                  </>
+                )}
                 <TabsTrigger value="notifications">{t("nodeDetail.updatesViews.notifications")}</TabsTrigger>
               </TabsList>
-            )}
             <TabsContent value="updates" className="space-y-14">
             {/* The agent's last update search: WSUS / Windows Update, or the package lists on Linux */}
             <PatchScanStatus scan={patchScan} pending={pendingUpdates}
@@ -1508,10 +1512,10 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
             <TabsContent value="client">
               {!linuxUpdates && !isLinuxNode && <NodeUpdateClient nodeId={nodeId} />}
             </TabsContent>
-            {/* Windows: the restart toast and other notices for the signed-on user - the node's own values and
-                what is in effect, with where it comes from (fleet default, a group, the node) */}
+            {/* Windows and Linux: the restart notice and other notices for the signed-on user - the node's own
+                values and what is in effect, with where it comes from (fleet default, a group, the node) */}
             <TabsContent value="notifications">
-              {!linuxUpdates && !isLinuxNode && node && (
+              {node && (
                 <Section title={t("nodeDetail.updatesViews.notifications")} icon={BellRing} testId="node-device-notifications">
                   <DeviceNotificationSettings scope="node" url={`/settings/device-notifications/nodes/${node.id}`}
                     canEdit={hasPermission("settings:write")} />

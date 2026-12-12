@@ -290,7 +290,7 @@ def _report_is_newer(restart: dict, last_job: Optional[dict]) -> bool:
 
 def restart_from_report(restart: Optional[dict], last_job: Optional[dict], reported, now: datetime) -> Optional[dict]:
     """A restart the agent planned or postponed, as `restarting` (None when there is none to show): until the
-    node has reported after the restart time, at most RESTART_GRACE after it. A restart Windows refused (`failed`)
+    node has reported after the restart time, at most RESTART_GRACE after it. A restart the system refused (`failed`)
     stays shown with `failed` (when, the error, its code) until the agent reports a new plan, a cancel or the restart,
     or a newer reboot job replaces it - the node keeps reporting, since it did not restart."""
     if not restart or restart.get("state") not in ("planned", "postponed", "failed"):

@@ -39,7 +39,7 @@ one statement for any number of nodes (`effective_many`) - no per-node query in 
 
 Restart reports (`node_restart_state`, one row per node): the agent reports a planned restart, each
 postpone (who, to when, how many used of how many, the deadline), a cancel, the restart itself, and a restart
-Windows refused (`failed`, with the error and its code: the restart stays shown, with the failure, until the agent
+the system refused (`failed`, with the error and its code: the restart stays shown, with the failure, until the agent
 reports a new plan, a cancel or the restart).
 `node_reboot.reboot_state` shows the reported time and the postpone line on the node page and in Fleet
 updates.
@@ -124,7 +124,7 @@ CREATE TABLE IF NOT EXISTS node_restart_state (
 ALTER TABLE node_restart_state ADD COLUMN IF NOT EXISTS left_to_user boolean NOT NULL DEFAULT false;
 -- why the deadline is when it is (DEADLINE_REASONS); added after the table
 ALTER TABLE node_restart_state ADD COLUMN IF NOT EXISTS deadline_reason text;
--- a restart Windows refused (state failed): the error, its Win32 code and when; added after the table
+-- a restart the system refused (state failed): the error, its code (Win32 / exit code) and when; added after the table
 ALTER TABLE node_restart_state ADD COLUMN IF NOT EXISTS error text;
 ALTER TABLE node_restart_state ADD COLUMN IF NOT EXISTS error_code integer;
 ALTER TABLE node_restart_state ADD COLUMN IF NOT EXISTS failed_at timestamptz;
@@ -466,7 +466,7 @@ def parse_report(data) -> dict:
         # why the agent dropped a plan (state cancelled): e.g. "cancelled on the server", "stale plan file"; the refusal
         # of blocked_cluster ("Restart refused: this machine is a node of failover cluster ...")
         "reason": reason_text,
-        # a restart Windows refused: its text (one line, at most 300), the Win32 code, when (the agent's time; else now)
+        # a restart the system refused: its text (one line, at most 300), the Win32 code or exit code, when (the agent's time; else now)
         "error": (re.sub(r"[\x00-\x1f\x7f]+", " ", error or "").strip()[:300] or "restart failed") if state == "failed" \
             else (reason_text or "restart refused: failover cluster node") if state == "blocked_cluster" else None,
         "error_code": code,

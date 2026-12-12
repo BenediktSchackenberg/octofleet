@@ -158,8 +158,8 @@ async def agent_restart_check(node_id: str, job_id: Optional[str] = None):
 async def agent_restart_report(node_id: str, data: dict = Body(...)):
     """Agent endpoint (`jobs:poll`): a planned restart, a postpone by the signed-on user (`postponed_by`,
     `postponed_at`, `postpones_used` of `postpones_max`, `deadline`), a cancel or the restart itself
-    (`state` planned / postponed / cancelled / restarted), or a restart Windows refused (`failed` with `error`,
-    `error_code` - the Win32 code - and `failed_at`;
+    (`state` planned / postponed / cancelled / restarted), or a restart the system refused (`failed` with `error`,
+    `error_code` - the Win32 code on Windows, the exit code on Linux - and `failed_at`;
     `blocked_cluster` with `reason`: the agent refused the restart because the machine is a failover cluster node - stored
     with the reason as `error`, and the node counts as a cluster node from then on, also before its next inventory; the node page shows "Restart failed on <PC> at <time>: <error>" and
     keeps the restart until the agent reports a new plan, a cancel or the restart; an older server answers 400 and the

@@ -3449,7 +3449,7 @@
     "atInvalid": "Wähle eine Zeit frühestens in einer Minute und höchstens 7 Tage im Voraus.",
     "message": "Nachricht an angemeldete Benutzer (optional)",
     "messagePlaceholder": "z. B. Updates werden installiert – bitte Arbeit speichern",
-    "messageHint": "Windows zeigt sie in der Octofleet-Neustartmeldung (bei einem älteren Agenten im Windows-eigenen Hinweis), Linux schickt sie an die Terminals der Benutzer. Höchstens 200 Zeichen.",
+    "messageHint": "Windows zeigt sie in der Octofleet-Neustartmeldung (bei einem älteren Agenten im Windows-eigenen Hinweis), Linux in der Desktop-Benachrichtigung und auf den Terminals der Benutzer. Höchstens 200 Zeichen.",
     "confirmWarnings": "Trotzdem neu starten – mir ist klar, dass Benutzer, Jobs oder Sitzungen betroffen sind",
     "typeCount": "Zur Bestätigung die Anzahl der Nodes eingeben ({count})",
     "submitOne": "Neu starten",
@@ -7077,7 +7077,7 @@
   },
   "deviceNotifications": {
     "title": "Gerätebenachrichtigungen",
-    "subtitle": "Was der Agent dem angemeldeten Benutzer zeigt - die Neustartmeldung, \"Updates installiert\", Bildschirmfreigabe - und wie lange ein Neustart verschoben werden darf. Der Wert einer Gruppe überschreibt die Flottenvorgabe, der Wert eines Nodes seine Gruppen.",
+    "subtitle": "Was der Agent dem angemeldeten Benutzer zeigt - die Neustartmeldung (unter Windows ein Toast, unter Linux eine Desktop-Benachrichtigung), \"Updates installiert\", Bildschirmfreigabe - und wie lange ein Neustart verschoben werden darf. Der Wert einer Gruppe überschreibt die Flottenvorgabe, der Wert eines Nodes seine Gruppen.",
     "fleetTitle": "Flottenvorgabe",
     "deadlineHint": "Ausgeblendete Benachrichtigungen blenden nie die Frist aus: das Gerät startet pünktlich neu, mit oder ohne Meldung.",
     "noRestartToast": "Benutzer sehen keine Neustartmeldung: Geräte starten zur geplanten Zeit ohne Nachfrage neu.",
@@ -7142,14 +7142,14 @@
     },
     "help": {
       "enabled": "Aus blendet jeden Hinweis aus, außer der Zustimmung zur Bildschirmfreigabe. Neustarts erfolgen trotzdem pünktlich.",
-      "restart_show": "Die Meldung vor einem Neustart nach Updates oder einem Neustart-Job: Jetzt neu starten, Später (ConfigMgr: Computerneustart; Intune: Neustartbenachrichtigungen).",
+      "restart_show": "Die Meldung vor einem Neustart nach Updates oder einem Neustart-Job: Jetzt neu starten, Später - unter Windows ein Toast, unter Linux eine Desktop-Benachrichtigung (Terminals bekommen wall-Nachrichten) (ConfigMgr: Computerneustart; Intune: Neustartbenachrichtigungen).",
       "restart_text": "Ersetzt den Text der Meldung (eine Zeile, höchstens 300 Zeichen). Die eigene Nachricht eines Neustart-Jobs ersetzt ihn für diesen Job.",
       "postpone_steps": "Was Später anbietet. Jeder Schritt verschiebt den geplanten Neustart um so viel; ein Schritt, der die Frist überschreiten würde, wird nicht angeboten.",
       "max_postpones": "Wie oft ein Benutzer einen Neustart verschieben darf.",
       "user_cancel": "Ein: die Meldung bietet \"Selbst später neu starten\". Die geplante Zeit entfällt, der Benutzer startet neu, wenn es passt - spätestens zur Frist, mit dem letzten Countdown davor (ConfigMgr: Benutzer darf verschieben; Intune: Toleranzzeitraum).",
       "deadline_hours": "Stunden nach der ersten geplanten Zeit: spätestens dann erfolgt der Neustart, egal was der Benutzer wählt (Intune: Frist). Windows selbst hat ohne Fristrichtlinie keine feste Neustartgrenze (Windows Update for Business / Intune: Frist in Tagen + Toleranzzeitraum).",
       "final_countdown_minutes": "Die letzten Minuten vor dem Neustart: ein Countdown, der sich weder schließen noch verschieben lässt (ConfigMgr: 15 Minuten; Intune: Toleranzzeitraum).",
-      "update_installed_show": "Ein Hinweis nach einer Installation, die keinen Neustart braucht (ConfigMgr Computer-Agent: Benachrichtigungen für neue Bereitstellungen anzeigen).",
+      "update_installed_show": "Ein Hinweis nach einer Installation, die keinen Neustart braucht (ConfigMgr Computer-Agent: Benachrichtigungen für neue Bereitstellungen anzeigen). Nur Windows.",
       "update_installed_text": "Ersetzt den Text des Hinweises.",
       "screen_share_consent": "Zustimmung nötig: der Benutzer wird gefragt, bevor der Bildschirm geteilt wird; diese Abfrage wird immer gezeigt. Keine Zustimmung: geteilt ohne Nachfrage.",
       "screen_share_show": "Ohne Zustimmung: ob der Benutzer sieht, dass der Bildschirm geteilt wird.",
@@ -7178,7 +7178,7 @@
       },
       "help": {
         "deadline": "genau zur Frist nach dem ersten geplanten Neustart. Passt, wenn eine feste Grenze wichtiger ist als die Tageszeit.",
-        "active_hours": "die erste Zeit nach der Frist außerhalb der Nutzungszeit, die Windows Update auf dem PC verwendet (vom Benutzer, von Windows selbst oder per Richtlinie; 8 bis 17 Uhr, wenn keine gesetzt ist). Passt für Arbeitsplatz-PCs.",
+        "active_hours": "die erste Zeit nach der Frist außerhalb der Nutzungszeit, die Windows Update auf dem PC verwendet (vom Benutzer, von Windows selbst oder per Richtlinie; 8 bis 17 Uhr, wenn keine gesetzt ist). Linux hat keine Nutzungszeit: 8 bis 17 Uhr in der Ortszeit des Nodes (RESTART_ACTIVE_HOURS in der Konfiguration des Agenten). Passt für Arbeitsplatz-PCs.",
         "maintenance_window": "das erste Wartungsfenster des Geräts nach der Frist (Einstellungen -> Wartungsfenster: alle Geräte, seine Gruppen oder das Gerät). Passt für Server und gemeinsam genutzte Geräte. Ohne Fenster erfolgt der Neustart zur Frist."
       },
       "noWindowFallback": "Geräte ohne Wartungsfenster starten zur Frist neu.",
