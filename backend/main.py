@@ -1587,8 +1587,14 @@ async def get_node_deployments(node_id: str):
               AND (d.scheduled_end IS NULL OR d.scheduled_end >= NOW())
             ORDER BY d.created_at
         """, node["id"])
-        
-        return [dict(d) for d in deployments]
+
+    # "Run only in maintenance windows": handed out only while one of the node's windows (all nodes, its groups
+    # with their parents, the node) is open - the agent never checked the flag, so such a deployment installed at
+    # any time. Checked once per poll, and only when the node has such a deployment.
+    if any(d["maintenance_window_only"] for d in deployments):
+        if await remediation.open_maintenance_window(db_pool, node["id"]) is None:
+            deployments = [d for d in deployments if not d["maintenance_window_only"]]
+    return [dict(d) for d in deployments]
 
 
 @app.post("/api/v1/nodes/{node_id}/deployments/{deployment_id}/status", dependencies=[Depends(require_permission("inventory:write"))])

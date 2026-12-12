@@ -287,3 +287,35 @@ def test_a_deleted_node_target_is_deactivated():
         assert (w["target_missing"], w["target_name"], w["is_active"]) == (True, None, False)
     finally:
         requests.delete(f"{API}/maintenance-windows/{window}", headers=ADMIN, timeout=10)
+
+
+def test_a_deployment_only_in_maintenance_windows_waits_for_the_nodes_window(node_uuid):
+    """The flag was stored and sent but never checked: such a deployment installed at any time. Now the node gets it
+    only while one of its windows is open."""
+    r = requests.post(f"{API}/packages", headers=ADMIN, timeout=10,
+                      json={"name": f"mw-pkg-{uuid.uuid4().hex[:8]}", "vendor": "Test", "category": "utility"})
+    assert r.status_code == 200, r.text
+    package = r.json().get("id") or r.json()["package"]["id"]
+    r = requests.post(f"{API}/packages/{package}/versions", headers=ADMIN, timeout=10,
+                      json={"version": "1.0", "filename": "x.msi", "installCommand": "msi",
+                            "downloadUrl": "https://example.invalid/x.msi"})
+    assert r.status_code == 200, r.text
+    version = r.json().get("id") or r.json()["version"]["id"]
+    r = requests.post(f"{API}/deployments", headers=ADMIN, timeout=10, json={
+        "name": f"mw-dep-{uuid.uuid4().hex[:6]}", "packageVersionId": version, "targetType": "node",
+        "targetId": node_uuid, "maintenanceWindowOnly": True})
+    assert r.status_code == 200, r.text
+    deployment = r.json().get("id") or r.json()["deployment"]["id"]
+
+    def handed_out():
+        r = requests.get(f"{API}/nodes/{node_uuid}/deployments", headers={"X-API-Key": API_KEY, **ADMIN}, timeout=10)
+        assert r.status_code == 200, r.text
+        return [str(d["deployment_id"]) for d in r.json()]
+
+    assert str(deployment) not in handed_out()  # no window open for the node
+    window = create_window(targetType="node", targetId=node_uuid, **ALWAYS)
+    try:
+        assert str(deployment) in handed_out()
+    finally:
+        requests.delete(f"{API}/maintenance-windows/{window}", headers=ADMIN, timeout=10)
+    assert str(deployment) not in handed_out()
