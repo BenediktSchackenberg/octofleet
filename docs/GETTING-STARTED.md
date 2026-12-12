@@ -13,13 +13,16 @@ Welcome to Octofleet! This guide will have you up and running in under 10 minute
 ```bash
 git clone https://github.com/BenediktSchackenberg/octofleet.git
 cd octofleet
+git checkout v0.11.0
 
 # Creates .env with random DB_PASSWORD, JWT_SECRET and API_KEY (mode 600, never overwrites a value)
 ./setup.sh
 # Optional: your own initial admin password in .env (12–72 characters, not "admin"): ADMIN_PASSWORD=
 
-docker compose up -d
+docker compose up -d --build
 ```
+
+Use the [latest release tag](https://github.com/BenediktSchackenberg/octofleet/releases/latest) when installing a release; `main` can contain unreleased changes.
 
 `setup.sh` writes the three values only where they are missing or empty, so running it again changes nothing; it prints which ones it generated, never the values. If a database already exists (container `octofleet-inventory-db` or its volume), it refuses to invent a new `DB_PASSWORD` - put the one the database was created with into `.env`. Without `./setup.sh` you can write the three values yourself (`openssl rand -hex 32`); `docker compose` refuses to start while one is missing.
 

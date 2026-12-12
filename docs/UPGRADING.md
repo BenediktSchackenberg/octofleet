@@ -3,7 +3,7 @@
 How to bring an existing Octofleet server to a newer version and keep its data. There are two ways, depending on how the server was installed:
 
 - **From a git checkout** (installed with `git clone` and `./setup.sh`, see [Getting Started](GETTING-STARTED.md)): the images are built on the server.
-- **From the release bundle** (offline Linux/amd64 images): follow `SERVER-RELEASE.md` in the bundle of the [latest release](https://github.com/BenediktSchackenberg/octofleet/releases/latest).
+- **From prebuilt release images** (Linux/amd64): download `images.tar` from the [latest release](https://github.com/BenediktSchackenberg/octofleet/releases/latest) and use it with the matching tagged checkout as described below.
 
 Both keep the same database volume, Compose project, `.env`, secrets and mounts. Keep `JWT_SECRET` unchanged: stored SQL Server assignment credentials are encrypted with it.
 
@@ -34,7 +34,7 @@ In the checkout the server runs from:
 
 ```bash
 printf 'Release version (without v): '
-read -r version                # for example, 0.9.9
+read -r version                # for example, 0.11.0
 git status                     # local changes would be lost or block the update
 git fetch --tags origin
 git checkout "v$version"        # `git pull` on main gives unreleased changes
@@ -45,7 +45,27 @@ Enter the number of the [latest release](https://github.com/BenediktSchackenberg
 
 The backend updates the database schema itself when it starts. On a large installation this can take some minutes; the release notes say when.
 
-### Agent packages
+## From prebuilt release images
+
+Check out the matching release tag as above, preserving `.env`, the Compose project and its mounts. Copy the release's `images.tar` onto the server, then load it and select the imported images with a Compose override:
+
+```bash
+export OCTOFLEET_VERSION=0.11.0       # use the version of the tag you checked out
+docker load -i images.tar
+cat > docker-compose.release.yml <<'EOF'
+services:
+  backend:
+    image: octofleet-backend:${OCTOFLEET_VERSION:?}
+  frontend:
+    image: octofleet-frontend:${OCTOFLEET_VERSION:?}
+EOF
+docker compose -f docker-compose.yml -f docker-compose.release.yml \
+  up -d --no-build backend frontend
+```
+
+The archive also contains the separate PXE image. It does **not** contain the TimescaleDB image; an offline host needs the pinned database image from `docker-compose.yml` available separately. Keep the override when upgrading again and set `OCTOFLEET_VERSION` to the new tag before running Compose.
+
+## Agent packages
 
 The Windows agent packages are not part of the repository (`agent-releases/` holds only its README). Download the signed packages of the same release into it, so the server offers them to installers and agents:
 

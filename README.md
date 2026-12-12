@@ -27,67 +27,30 @@ Octofleet brings the work of running a fleet into one place: see what is install
 
 > **Project status:** Octofleet is under active development and is still pre-1.0. Test upgrades in your environment, keep database backups, and put the web interface behind TLS before exposing it beyond a trusted network.
 
-## What changed recently
+## Latest releases
 
-The [v0.9.9 release](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.9.9) makes larger fleets more responsive:
+**[v0.11.0](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.11.0)** brings together the recent patching and vulnerability work:
 
-- **Faster server:** held agent requests do less work, software inventory uploads batch their database inserts, and the most frequent node lookups use indexes.
-- **Quieter Linux agents:** `0.5.6-linux` sends detailed live data when someone opens a node and follows the server's slower performance interval otherwise.
-- **Repeatable load tests:** a simulator can exercise 500 to 10,000 agents on a disposable stack.
+- **Windows updates:** see how far a node is behind Microsoft's monthly update, compare a WSUS node with Microsoft Update, and install selected updates from either source. Planned installation reboots appear in the console and can be cancelled.
+- **Patching at fleet scale:** select several catalog updates to approve, exclude or withdraw; search and install approved updates across selected Windows and Linux nodes.
+- **Vulnerability coverage:** scan more Windows software, Exchange, SharePoint, SQL Server and .NET Framework; show what has *not* been checked, source health, CISA KEV exploitation and evidence for mitigated CVEs.
+- **Reliability:** fixes for remediation retries, security event caching and the local Certum smartcard signing workflow.
 
-It includes Linux/amd64 server images, Linux agent `0.5.6-linux`, signed Windows v0.9.9 ZIP and MSI packages, checksums and an offline upgrade guide. [Read the release notes](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.9.9) before upgrading. Thanks to [@sabieler](https://github.com/sabieler) for the performance work and tests.
+**[v0.10.0](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.10.0)** moved the self-contained Windows agent and screen helper to .NET 10. The server can mirror the newest GitHub agent ZIP and MSI, verify them and offer them to agents; administrators can turn the mirror off for offline installations. Server images moved to supported Python 3.12, Node.js 24 and Alpine 3.25 bases.
 
-The [v0.9.8 release](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.9.8) brings the agents and console up to date:
-
-- **Agent reliability:** Windows service reconciliation, Linux package jobs, and update handling have new checks and clearer results. Windows update policy can include drivers when you choose to enable them.
-- **Deployments:** the group target selector works again. SQL Server profiles show their disk paths, and assignments can be created without storing their passwords in plain text or returning them through the API. Existing plaintext assignment credentials are encrypted when the upgraded server starts.
-- **Console and onboarding:** the Deploy pages follow the shared style, the MSI has a guided first-install flow, and more screens have English, German and Spanish text.
-
-The release includes Linux/amd64 server images, Linux agent `0.5.5-linux`, signed Windows v0.9.8 ZIP and MSI packages, checksums and an offline upgrade guide. [Read the release notes](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.9.8) before upgrading. Keep `JWT_SECRET` stable so the server can read encrypted SQL Server assignment credentials. Thanks to [@sabieler](https://github.com/sabieler) for the fixes, tests and careful follow-up.
-
-The [v0.9.7 release](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.9.7) makes jobs easier to follow and safer to cancel:
-
-- **Job progress:** the job page shows each run's recorded history, and the node Updates tab keeps showing an installation or search after a reload.
-- **Cancellation and time limits:** cancelling a job marks queued and running runs; a result from an agent already working still takes precedence. Lost runs fail after their deadline. Linux scripts and package installs respect the job time limit, and both agents skip a run cancelled before it starts.
-- **API fixes:** maintenance-window checks and package-source listing and creation work again.
-
-The release includes Linux/amd64 server images, Linux agent `0.5.4-linux`, the signed Windows v0.9.7 ZIP and MSI, checksums and an offline upgrade guide. [Read the release notes](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.9.7) before upgrading an existing server. Thanks to [@sabieler](https://github.com/sabieler) for these fixes and their test coverage.
-
-The [v0.9.6 release](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.9.6) brought the server and signed Windows agent back onto the same version:
-
-- **MSI updates:** an agent installed from the MSI can install a newer MSI from the Octofleet server. Group Policy and Intune deployments still control their own upgrades. The agent checks the MSI signature and publisher before it runs the package; a failed upgrade restores the previous agent.
-- **Windows setup:** a first MSI install asks for its server and key, upgrades keep the configuration, and a real uninstall removes it. The service starts more reliably while Microsoft Defender scans it, and its executable is smaller.
-- **Server and console:** the server can offer ZIP and MSI releases separately. Node actions match the user's permissions, job results name their node, and several role and update errors now have useful responses.
-
-The release includes Linux/amd64 server images, the signed Windows ZIP and MSI, checksums and an offline upgrade guide. [Read the release notes](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.9.6) before upgrading an existing server.
-
-The [v0.9.5 server release](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.9.5) brings nine more contributions from [@sabieler](https://github.com/sabieler):
-
-- **Linux agent:** live data waits for the first inventory push, the installer stays readable in non-UTF-8 terminals, and package installs do not stop for prompts. Screen viewing is now clearly unavailable on Linux instead of opening a session that cannot deliver frames. The server ships Linux agent `0.5.3-linux`.
-- **Patches:** an approval or exclusion can be withdrawn. Withdrawing approval stops installations still waiting for the agent, while installations already running finish. The UI shows the impact before confirming.
-- **Language:** patch, package, repository, report, performance and administration pages now follow the selected language more consistently. The remaining translation backlog is still tracked in [#188](https://github.com/BenediktSchackenberg/octofleet/issues/188).
-
-That v0.9.5 release updated the server and Linux agent; its signed Windows agent ZIP and MSI remained at [v0.9.4](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.9.4).
-
-The [v0.9.4 release](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.9.4) brings together 19 contributions from [@sabieler](https://github.com/sabieler), plus integration fixes:
-
-- **Remote screen and shell:** sessions are cleaned up when they end, timeout and disconnects reach the browser, and the Windows helper starts in the right desktop session.
-- **Windows operations:** LAPS now shows when its managed account is disabled or missing. The agent, screen helper and MSI are signed and available in the release.
-- **Security UI:** the overview, monitoring profiles, compliance, posture, policies, rules, evidence and audit pages use the shared layout, with English, German and Spanish text.
-- **Everyday fixes:** node health alerts and scheduled reports start correctly; the agent monitor no longer counts job results as new agents.
-
-The preceding [v0.9.3 release](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.9.3) improved Windows Update handling, MSI installation and node views. Read the [release notes](https://github.com/BenediktSchackenberg/octofleet/releases) or [changelog](CHANGELOG.md) for the details.
+The [release history](https://github.com/BenediktSchackenberg/octofleet/releases) and [changelog](CHANGELOG.md) cover earlier versions. Thanks to [@sabieler](https://github.com/sabieler) and all other contributors for the recent agent, patching and security work.
 
 ## What Octofleet does
 
 | Workflow | In Octofleet |
 | --- | --- |
-| **Know your fleet** | Windows and Linux inventory, hardware and software details, live metrics, node search and groups. |
-| **Keep it current** | Windows update scans, patch deployments and outcomes, software packages, maintenance windows and deployment history. |
-| **Find risk** | Vulnerability matching, security events, file audit, posture snapshots, baselines, findings and evidence export. |
-| **Act on a node** | Remote jobs, browser-based shell and screen sessions, services, remediation and agent activity. |
-| **Provision systems** | PXE and OS image workflows, discovery and site-specific provisioning settings. |
+| **Know your fleet** | Windows and Linux inventory, hardware and software details, live metrics, node search, groups and fleet status. |
+| **Keep it current** | Windows Update and WSUS scans, optional Microsoft Update comparison and installation, Linux package approvals, patch rings, maintenance windows, planned reboots and fleet-wide actions. |
+| **Find risk** | MSRC, NVD and OSV vulnerability checks, CISA KEV badges, scan coverage and feed health, verified mitigations, security events, posture, baselines and evidence. |
+| **Act on a node** | Remote jobs, browser-based shell, Windows screen sessions, services, remediation, software deployments and agent activity. |
+| **Provision systems** | PXE and OS image workflows, discovery, configurable addresses and storage paths under **Settings → Provisioning**. |
 | **Answer fleet questions** | Query engine, dashboards, reports, exports, software metering and license tracking. |
+| **Manage agents** | Signed Windows ZIP and MSI releases, local server packages, a verified GitHub release mirror and self-updates where the deployment method allows them. |
 
 Octofleet has a light, dark and system theme. The web UI is available in English, German and Spanish; individual pages are still being brought into the shared layout.
 
@@ -98,8 +61,9 @@ You need Docker and Docker Compose. For a first installation:
 ```bash
 git clone https://github.com/BenediktSchackenberg/octofleet.git
 cd octofleet
+git checkout v0.11.0
 ./setup.sh
-docker compose up -d
+docker compose up -d --build
 ```
 
 Open [http://localhost:3000](http://localhost:3000) and sign in as `admin`. Set `ADMIN_PASSWORD` in `.env` before the first start, or get the one-time password from:
@@ -108,7 +72,7 @@ Open [http://localhost:3000](http://localhost:3000) and sign in as `admin`. Set 
 docker compose logs backend | grep "One-time admin password"
 ```
 
-`setup.sh` creates separate random values for `DB_PASSWORD`, `JWT_SECRET` and `API_KEY` when they are missing. Keep `.env` private and preserve it with the database volume during upgrades. See [Getting Started](docs/GETTING-STARTED.md) for prerequisites, first login and the first job.
+`setup.sh` creates separate random values for `DB_PASSWORD`, `JWT_SECRET` and `API_KEY` when they are missing. Keep `.env` private and preserve it with the database volume during upgrades. Checking out the release tag keeps the server and agent packages on the same version; `main` can contain unreleased changes. See [Getting Started](docs/GETTING-STARTED.md) for prerequisites, first login and the first job.
 
 ### Add your first device
 
@@ -136,10 +100,10 @@ The web UI, API and database run in Docker Compose. Windows and Linux agents rep
 | --- | --- |
 | [Windows agent ZIP](https://github.com/BenediktSchackenberg/octofleet/releases/latest) | Installer-script deployments and server-first agent updates. |
 | [Windows agent MSI](https://github.com/BenediktSchackenberg/octofleet/releases/latest) | Manual installs, GPO, Intune and ConfigMgr deployments. |
-| [Server bundle](https://github.com/BenediktSchackenberg/octofleet/releases/latest) | Offline Linux/amd64 Docker images and Compose overrides. |
+| [Server images (`images.tar`)](https://github.com/BenediktSchackenberg/octofleet/releases/latest) | Offline Linux/amd64 backend, frontend and PXE images; use with the matching tagged source and Compose configuration. |
 | [Linux agent](linux-agent/README.md) | systemd-based agent, installed from the repository or the Octofleet server. |
 
-Each release includes SHA-256 checksums. The current Windows executables and MSI are Certum signed. For an existing installation, keep the same database volume, Compose project, secrets and mounts; read the release's upgrade notes before replacing images. [Upgrading a server](docs/UPGRADING.md) covers both ways: a git checkout and the release bundle.
+The latest release includes SHA-256 checksums and `BUILD-INFO.json` with the source commit and image IDs. The Windows executables and MSI are Certum signed and timestamped. `images.tar` does not include the TimescaleDB image; an offline host needs that pinned image separately. The server can [mirror official agent packages](agent-releases/README.md#mirror-of-the-github-releases); an offline server can use packages placed in `agent-releases/`. For an existing installation, keep the same database volume, Compose project, secrets and mounts, and read [Upgrading a server](docs/UPGRADING.md) before replacing images.
 
 ## Documentation
 
@@ -148,6 +112,7 @@ Each release includes SHA-256 checksums. The current Windows executables and MSI
 | [Getting Started](docs/GETTING-STARTED.md) | [Architecture](docs/ARCHITECTURE.md) |
 | [Agent setup](docs/AGENT-SETUP.md) | [API reference](docs/API-REFERENCE.md) |
 | [Patch management](docs/PATCH-MANAGEMENT.md) | [Security Center](docs/SECURITY-CENTER.md) |
+| [Vulnerability scanning](docs/VULNERABILITY-SCANNING.md) | [Remediation](docs/REMEDIATION.md) |
 | [Provisioning](docs/PROVISIONING-CONFIGURATION.md) | [Troubleshooting](docs/TROUBLESHOOTING.md) |
 | [Manual release process](docs/MANUAL-RELEASE.md) | [Full documentation index](docs/README.md) |
 | [Roles and permissions](docs/PERMISSIONS.md) | [Upgrading a server](docs/UPGRADING.md) |
