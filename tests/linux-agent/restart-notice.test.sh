@@ -168,6 +168,15 @@ check "no python3: said in the log" grep -q "no python3 - session 2 ($(id -un)) 
 check "no python3: through systemd-run as the session's user" grep -q -- "--uid=$(id -u) --pipe --wait" "$WORK/systemd-run.calls"
 check "the icon is installed with the first notice" test -s "$NOTIFY_ICON"
 eq "the icon is the octopus PNG" "$(head -c 4 "$NOTIFY_ICON" | tail -c 3)" "PNG"
+# the service sees /usr read-only (ProtectSystem=strict): the folder exists, install fails - a transient unit installs it
+saved_icon=$NOTIFY_ICON; NOTIFY_ICON="$WORK/ro-icons/octofleet.png"
+mkdir -p "$WORK/ro-icons"; PATH=$ORIG_PATH chmod 555 "$WORK/ro-icons"
+sd_run_wait() { printf '%s\n' "$*" > "$WORK/sd_run_wait.calls"; PATH=$ORIG_PATH chmod 755 "$WORK/ro-icons"; "${@:2}"; }
+rn_ensure_icon
+eq "read-only icon folder: installed through a transient unit" \
+    "$(cut -d' ' -f2- "$WORK/sd_run_wait.calls" 2>/dev/null | sed "s|$RESTART_DIR/icon\.[A-Za-z0-9]*|STAGED|") $(head -c 4 "$NOTIFY_ICON" 2>/dev/null | tail -c 3)" \
+    "/usr/bin/install -D -m 644 STAGED $WORK/ro-icons/octofleet.png PNG"
+unset -f sd_run_wait; NOTIFY_ICON=$saved_icon
 rn_tick_countdown() { restart_tick $(( P_RESTART_AT - 900 )); }
 rn_tick_countdown
 check "no python3: the countdown replaces the notice (ID 41), critical, never expires" grep -q " Octofleet 41 .* urgency y 2 category s system 0 *$" <(tr '\n' ' ' < "$WORK/busctl.calls")

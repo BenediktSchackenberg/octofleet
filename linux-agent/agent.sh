@@ -3418,9 +3418,9 @@ rn_ensure_icon() {
     mkdir -p -m 700 "$RESTART_DIR" 2>/dev/null
     staged=$(mktemp "$RESTART_DIR/icon.XXXXXX" 2>/dev/null) || return 1
     printf '%s' "$NOTIFY_ICON_PNG" | base64 -d > "$staged" 2>/dev/null || { rm -f "$staged"; return 1; }
-    if [[ -w "$(dirname "$NOTIFY_ICON")" ]] || mkdir -p "$(dirname "$NOTIFY_ICON")" 2>/dev/null; then
-        install -m 644 "$staged" "$NOTIFY_ICON" 2>/dev/null
-    elif [[ "$(systemd_mode)" != none ]]; then
+    # the service sees /usr read-only (ProtectSystem=strict): then through a transient unit, outside the sandbox
+    if ! { mkdir -p "$(dirname "$NOTIFY_ICON")" && install -m 644 "$staged" "$NOTIFY_ICON"; } 2>/dev/null \
+        && [[ "$(systemd_mode)" != none ]]; then
         sd_run_wait "octofleet-icon-$(date +%s)-$$" /usr/bin/install -D -m 644 "$staged" "$NOTIFY_ICON" >/dev/null 2>&1
     fi
     rm -f "$staged"
