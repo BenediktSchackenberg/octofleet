@@ -53,12 +53,14 @@ class ScreenSession:
     frames_sent: int = 0
     bytes_sent: int = 0
     # Why the session ended: user_request, timeout, agent_disconnected, viewer_disconnected, shutdown,
-    # declined (the user did not allow it)
+    # declined (the user did not allow it), stopped_by_user (the user chose Stop sharing on the device)
     close_reason: Optional[str] = None
     # The agent asks the user for consent: the session waits until then instead of PENDING_TIMEOUT_SECONDS
     consent_until: Optional[datetime] = None
     # the node's UUID (the agent's poll resolves its device notification policy by it)
     node_uuid: Optional[str] = None
+    # the console user who views the screen: the device's screen sharing notice names them
+    viewer_name: Optional[str] = None
     
     # WebSocket connections
     agent_ws: Any = None
@@ -100,6 +102,7 @@ class ScreenSessionManager:
         resolution: str = "auto",
         monitor_index: int = 0,
         node_uuid: Optional[str] = None,
+        viewer_name: Optional[str] = None,
     ) -> ScreenSession:
         """Create a new screen viewing session."""
         
@@ -119,6 +122,7 @@ class ScreenSessionManager:
             resolution=resolution,
             monitor_index=monitor_index,
             node_uuid=node_uuid,
+            viewer_name=viewer_name,
         )
         
         self.sessions[session.id] = session
@@ -162,10 +166,16 @@ class ScreenSessionManager:
     
     async def consent(self, session_id: str, node_id: str, state: str, user: Optional[str] = None) -> bool:
         """The agent's consent report for a pending session of its node: asking (the user is asked; the session
-        waits CONSENT_WAIT_SECONDS), allowed, declined (closed as "declined"). The viewer gets
-        {"type": "consent", "state": ..., "user": ...}. False for another node's or a session not pending."""
+        waits CONSENT_WAIT_SECONDS), allowed, declined (closed as "declined"). `stopped`: the user chose Stop
+        sharing on the screen sharing notice of a pending or active session (closed as "stopped_by_user"). The
+        viewer gets {"type": "consent", "state": ..., "user": ...}. False for another node's session or one in
+        the wrong state."""
         session = self.sessions.get(session_id)
-        if not session or session.node_id != node_id or session.state != ScreenSessionState.PENDING:
+        if not session or session.node_id != node_id:
+            return False
+        allowed = (ScreenSessionState.PENDING, ScreenSessionState.ACTIVE) if state == "stopped" \
+            else (ScreenSessionState.PENDING,)
+        if session.state not in allowed:
             return False
         if state == "asking":
             session.consent_until = datetime.utcnow() + timedelta(seconds=CONSENT_WAIT_SECONDS)
@@ -177,6 +187,8 @@ class ScreenSessionManager:
         logger.info(f"Screen session {session_id}: consent {state}")
         if state == "declined":
             await self.close_session(session_id, "declined")
+        elif state == "stopped":
+            await self.close_session(session_id, "stopped_by_user")
         return True
 
     async def close_session(self, session_id: str, reason: str = "user_request") -> bool:

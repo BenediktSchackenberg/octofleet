@@ -203,6 +203,7 @@ async def start_screen_session(
             resolution=resolution,
             monitor_index=monitor,
             node_uuid=str(row["id"]),
+            viewer_name=getattr(user, "username", None),
         )
         agent_wait.notify(session.node_id, "screen")
         
@@ -311,6 +312,8 @@ async def get_pending_screen_session(node_id: str, _=Depends(verify_api_key)):
         "max_fps": session.max_fps,
         "resolution": session.resolution,
         "monitor_index": session.monitor_index,
+        # who views the screen (the console user): the device's screen sharing notice names them
+        "viewer": session.viewer_name,
         "websocket_url": f"/api/v1/screen/ws/agent/{session.id}"
     }
 
@@ -319,16 +322,18 @@ async def get_pending_screen_session(node_id: str, _=Depends(verify_api_key)):
 async def report_screen_consent(session_id: str, request: Request, _=Depends(verify_api_key)):
     """Agent endpoint: the signed-on user's answer to the screen sharing consent question.
 
-    Body: {"node_id": the agent's node ID, "state": "asking" | "allowed" | "declined", "user": "DOMAIN\\user"}.
-    asking: the session waits up to 90 s for the answer; declined: the session closes with reason "declined"
-    (audited as screen_session_declined). 400 for an invalid body, 404 when the node has no such pending session.
+    Body: {"node_id": the agent's node ID, "state": "asking" | "allowed" | "declined" | "stopped",
+    "user": "DOMAIN\\user"}. asking: the session waits up to 90 s for the answer; declined: the session closes with
+    reason "declined" (audited as screen_session_declined); stopped: the user chose Stop sharing on the screen
+    sharing notice of a pending or active session - it closes with reason "stopped_by_user" (audited as
+    screen_session_stopped_by_user). 400 for an invalid body, 404 when the node has no such session.
     """
     try:
         data = await request.json()
     except Exception:
         raise HTTPException(status_code=400, detail="Invalid JSON")
-    if not isinstance(data, dict) or data.get("state") not in ("asking", "allowed", "declined"):
-        raise HTTPException(status_code=400, detail="state must be asking, allowed or declined")
+    if not isinstance(data, dict) or data.get("state") not in ("asking", "allowed", "declined", "stopped"):
+        raise HTTPException(status_code=400, detail="state must be asking, allowed, declined or stopped")
     node_id = data.get("node_id")
     user = data.get("user")
     if not isinstance(node_id, str) or not node_id.strip():
@@ -337,8 +342,9 @@ async def report_screen_consent(session_id: str, request: Request, _=Depends(ver
         raise HTTPException(status_code=400, detail="user must be a short text")
     if not await screen_session_manager.consent(session_id, node_id.strip().upper(), data["state"], user):
         raise HTTPException(status_code=404, detail="No pending screen session for this node")
-    if data["state"] == "declined":
-        await log_audit(get_pool(), action="screen_session_declined", user_id=None,
+    if data["state"] in ("declined", "stopped"):
+        action = "screen_session_declined" if data["state"] == "declined" else "screen_session_stopped_by_user"
+        await log_audit(get_pool(), action=action, user_id=None,
                         resource_type="screen_session", resource_id=session_id, details={"user": user})
     return {"status": "ok"}
 

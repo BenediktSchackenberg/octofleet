@@ -155,6 +155,7 @@ export default function ScreenViewerPage() {
       case 'user_request': return t("nodeTools.screenPage.closedStopped");
       case 'shutdown': return t("nodeTools.screenPage.closedShutdown");
       case 'declined': return t("nodeTools.screenPage.closedDeclined", { user: consentUserRef.current ? ` (${consentUserRef.current})` : '' });
+      case 'stopped_by_user': return t("nodeTools.screenPage.closedStoppedByUser", { user: consentUserRef.current ? ` (${consentUserRef.current})` : '' });
       default: return reason || t("nodeTools.sessionClosed");
     }
   };

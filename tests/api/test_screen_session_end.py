@@ -180,3 +180,31 @@ def test_screen_sharing_consent_policy_and_a_declined_session():
         assert state["state"] == "closed" and state["close_reason"] == "declined"
     finally:
         requests.put(base, headers=admin(), timeout=10, json={"settings": before})
+
+
+def test_stop_sharing_on_the_device_ends_the_session():
+    """The screen sharing notice on the device names the console user who views the screen (`viewer` in the
+    agent's poll); the user's Stop sharing ends the session as "stopped_by_user", like a decline."""
+    node = new_node()
+    sid = start(node)
+    pending = requests.get(f"{API}/screen/pending/{node.upper()}", headers=AGENT, timeout=10).json()
+    assert pending["session_id"] == sid and pending["viewer"]
+    ws = viewer(sid)
+    try:
+        assert ws.recv()[1]["type"] == "info"
+        other = requests.post(f"{API}/screen/consent/{sid}", headers=AGENT, timeout=10,
+                              json={"node_id": "SOME-OTHER-NODE", "state": "stopped"})
+        assert other.status_code == 404
+        r = requests.post(f"{API}/screen/consent/{sid}", headers=AGENT, timeout=10,
+                          json={"node_id": node.upper(), "state": "stopped", "user": "CONTOSO\\anna"})
+        assert r.status_code == 200, r.text
+        assert ws.recv()[1] == {"type": "consent", "state": "stopped", "user": "CONTOSO\\anna"}
+        assert ws.recv()[1] == {"type": "closed", "reason": "stopped_by_user"}
+    finally:
+        ws.close()
+    state = requests.get(f"{API}/screen/session/{sid}", headers=admin(), timeout=10).json()
+    assert state["state"] == "closed" and state["close_reason"] == "stopped_by_user"
+    # a closed session takes no more stops
+    again = requests.post(f"{API}/screen/consent/{sid}", headers=AGENT, timeout=10,
+                          json={"node_id": node.upper(), "state": "stopped"})
+    assert again.status_code == 404

@@ -69,3 +69,24 @@ def test_only_the_sessions_node_answers():
         assert await m.consent(s.id, "WS-12", "allowed", "CONTOSO\\anna")
         assert s.state == ScreenSessionState.PENDING
     run(scenario())
+
+
+def test_stop_sharing_closes_an_active_session():
+    async def scenario():
+        m = ScreenSessionManager()
+        s = await m.create_session(node_id="WS-13", user_id="u1", viewer_name="admin")
+        assert s.viewer_name == "admin"
+        viewer = FakeSocket()
+        s.viewer_ws = viewer
+        # only "stopped" is taken from an active session: the consent answers belong to a pending one
+        s.state = ScreenSessionState.ACTIVE
+        assert not await m.consent(s.id, "WS-13", "declined", None)
+        assert not await m.consent(s.id, "OTHER-NODE", "stopped", None)
+        assert await m.consent(s.id, "WS-13", "stopped", "CONTOSO\\anna")
+        assert s.state == ScreenSessionState.CLOSED and s.close_reason == "stopped_by_user"
+        assert viewer.sent[-2:] == [
+            {"type": "consent", "state": "stopped", "user": "CONTOSO\\anna"},
+            {"type": "closed", "reason": "stopped_by_user"},
+        ]
+        assert not await m.consent(s.id, "WS-13", "stopped", None)
+    run(scenario())
