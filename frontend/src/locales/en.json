@@ -2273,6 +2273,7 @@
       "closedShutdown": "The server was restarted; start the session again.",
       "connectionLost": "The connection to the server was lost.",
       "closedDeclined": "The user did not allow screen sharing{user}.",
+      "closedStoppedByUser": "The user stopped screen sharing{user}.",
       "askingConsent": "Waiting for the user to allow screen sharing{user}..."
     },
     "shellPage": {
@@ -3461,6 +3462,8 @@
     "postpone": {
       "line": "Restart postponed by {user} to {time} ({used} of {max} postpones used, deadline {deadline})",
       "lineNoUser": "Restart postponed to {time} ({used} of {max} postpones used, deadline {deadline})",
+      "leftToUser": "Restart left to the user by {user} - at the latest {deadline}",
+      "leftToUserNoUser": "Restart left to the user - at the latest {deadline}",
       "plannedAt": "First planned for {time}",
       "postponedAt": "postponed at {time}"
     }
@@ -7099,6 +7102,7 @@
       "restart_text": "Restart text",
       "postpone_steps": "Postpone steps",
       "max_postpones": "Postpones allowed",
+      "user_cancel": "Users may cancel the restart",
       "deadline_hours": "Deadline",
       "final_countdown_minutes": "Final countdown",
       "update_installed_show": "Updates installed",
@@ -7113,7 +7117,8 @@
       "restart_text": "Replaces the toast's text (one line, at most 300 characters). A reboot job's own message replaces it for that job.",
       "postpone_steps": "What Later offers. Each step moves the planned restart that much later; a step that would pass the deadline is not offered.",
       "max_postpones": "How often a user may postpone one restart.",
-      "deadline_hours": "Hours after the first planned time: the restart happens then at the latest (Intune: deadline).",
+      "user_cancel": "On: the toast offers \"Restart later myself\". The planned time is dropped and the user restarts when it suits them - at the latest at the deadline, with the final countdown before it (ConfigMgr: user can snooze; Intune: grace period).",
+      "deadline_hours": "Hours after the first planned time: the restart happens then at the latest, whatever the user chooses (Intune: deadline). Windows itself has no fixed restart limit without a deadline policy (Windows Update for Business / Intune: deadline days + grace period).",
       "final_countdown_minutes": "The last minutes before the restart: a countdown that cannot be dismissed or postponed (ConfigMgr: 15 minutes; Intune: grace period).",
       "update_installed_show": "A notice after an installation that needs no restart (ConfigMgr Computer agent: show notifications for new deployments).",
       "update_installed_text": "Replaces the notice's text.",

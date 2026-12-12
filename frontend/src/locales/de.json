@@ -2273,6 +2273,7 @@
       "closedShutdown": "Der Server wurde neu gestartet; bitte die Sitzung erneut starten.",
       "connectionLost": "Die Verbindung zum Server wurde unterbrochen.",
       "closedDeclined": "Der Benutzer hat die Bildschirmfreigabe nicht erlaubt{user}.",
+      "closedStoppedByUser": "Der Benutzer hat die Bildschirmfreigabe beendet{user}.",
       "askingConsent": "Warten, bis der Benutzer die Bildschirmfreigabe erlaubt{user}..."
     },
     "shellPage": {
@@ -3461,6 +3462,8 @@
     "postpone": {
       "line": "Neustart von {user} auf {time} verschoben ({used} von {max} Verschiebungen genutzt, Frist {deadline})",
       "lineNoUser": "Neustart auf {time} verschoben ({used} von {max} Verschiebungen genutzt, Frist {deadline})",
+      "leftToUser": "Neustart dem Benutzer überlassen von {user} - spätestens {deadline}",
+      "leftToUserNoUser": "Neustart dem Benutzer überlassen - spätestens {deadline}",
       "plannedAt": "Zuerst geplant für {time}",
       "postponedAt": "verschoben um {time}"
     }
@@ -7099,6 +7102,7 @@
       "restart_text": "Neustarttext",
       "postpone_steps": "Verschiebeschritte",
       "max_postpones": "Erlaubte Verschiebungen",
+      "user_cancel": "Benutzer dürfen den Neustart abbrechen",
       "deadline_hours": "Frist",
       "final_countdown_minutes": "Letzter Countdown",
       "update_installed_show": "Updates installiert",
@@ -7113,7 +7117,8 @@
       "restart_text": "Ersetzt den Text der Meldung (eine Zeile, höchstens 300 Zeichen). Die eigene Nachricht eines Neustart-Jobs ersetzt ihn für diesen Job.",
       "postpone_steps": "Was Später anbietet. Jeder Schritt verschiebt den geplanten Neustart um so viel; ein Schritt, der die Frist überschreiten würde, wird nicht angeboten.",
       "max_postpones": "Wie oft ein Benutzer einen Neustart verschieben darf.",
-      "deadline_hours": "Stunden nach der ersten geplanten Zeit: spätestens dann erfolgt der Neustart (Intune: Frist).",
+      "user_cancel": "Ein: die Meldung bietet \"Selbst später neu starten\". Die geplante Zeit entfällt, der Benutzer startet neu, wenn es passt - spätestens zur Frist, mit dem letzten Countdown davor (ConfigMgr: Benutzer darf verschieben; Intune: Toleranzzeitraum).",
+      "deadline_hours": "Stunden nach der ersten geplanten Zeit: spätestens dann erfolgt der Neustart, egal was der Benutzer wählt (Intune: Frist). Windows selbst hat ohne Fristrichtlinie keine feste Neustartgrenze (Windows Update for Business / Intune: Frist in Tagen + Toleranzzeitraum).",
       "final_countdown_minutes": "Die letzten Minuten vor dem Neustart: ein Countdown, der sich weder schließen noch verschieben lässt (ConfigMgr: 15 Minuten; Intune: Toleranzzeitraum).",
       "update_installed_show": "Ein Hinweis nach einer Installation, die keinen Neustart braucht (ConfigMgr Computer-Agent: Benachrichtigungen für neue Bereitstellungen anzeigen).",
       "update_installed_text": "Ersetzt den Text des Hinweises.",

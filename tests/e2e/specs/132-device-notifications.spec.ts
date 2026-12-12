@@ -3,7 +3,8 @@ import { API_URL, getAuthHeaders } from './helpers';
 
 // Settings -> Device notifications: the fleet default as one settings table (this level, in effect, set by),
 // a group that overrides it, the node's view (Updates -> Device notifications) with each value's origin, and
-// a restart the user postponed in one line next to the node's reboot badge. Light and dark.
+// a restart the user postponed in one line next to the node's reboot badge, and one the user left to themselves
+// ("Restart later myself", bounded by the deadline). Light and dark.
 for (const scheme of ['light', 'dark'] as const) {
 test(`device notifications: fleet, group, node and a postponed restart (${scheme})`, async ({ page, request }) => {
   const stamp = `${scheme}-${Date.now()}`;
@@ -31,6 +32,13 @@ test(`device notifications: fleet, group, node and a postponed restart (${scheme
     await expect(fleet).toContainText('Hidden notifications never hide the deadline');
     await expect(fleet.getByTestId('dn-effective-postpone_steps')).toHaveText('15 min, 30 min, 1 h, 4 h, 8 h');
     await expect(fleet.getByTestId('dn-effective-final_countdown_minutes')).toHaveText('15 min');
+    // users may cancel the restart (bounded by the deadline): on by default, three days of deadline
+    if (before.user_cancel === undefined) await expect(fleet.getByTestId('dn-effective-user_cancel')).toHaveText('On');
+    if (before.deadline_hours === undefined) await expect(fleet.getByTestId('dn-effective-deadline_hours')).toHaveText('72 h');
+    await expect(fleet.getByTestId('dn-row-user_cancel').getByText('Users may cancel the restart'))
+      .toHaveAttribute('title', /at the latest at the deadline/);
+    await expect(fleet.getByTestId('dn-row-deadline_hours').getByText('Deadline', { exact: true }))
+      .toHaveAttribute('title', /Windows itself has no fixed restart limit without a deadline policy/);
 
     // the fleet default: 2 postpones, saved and shown after a reload with its origin
     const save = fleet.getByRole('button', { name: 'Save' });
@@ -68,6 +76,14 @@ test(`device notifications: fleet, group, node and a postponed restart (${scheme
     await expect(nodeTable.getByTestId('dn-row-deadline_hours').getByRole('link', { name: `Group ${groupName}` })).toBeVisible();
     await expect(nodeTable.getByTestId('dn-row-max_postpones').getByRole('link', { name: 'Fleet default' })).toBeVisible();
     await expect(nodeTable.getByTestId('dn-row-final_countdown_minutes').getByRole('cell').last()).toHaveText('Built-in default');
+    // the node turns "Users may cancel the restart" off for itself
+    await nodeTable.getByRole('combobox', { name: 'Users may cancel the restart' }).selectOption('off');
+    await nodeTable.getByRole('button', { name: 'Save' }).click();
+    await expect(nodeTable.getByTestId('dn-effective-user_cancel')).toHaveText('Off');
+    await expect(nodeTable.getByTestId('dn-row-user_cancel').getByRole('cell').last()).toHaveText('This node');
+    const policy = await (await request.get(`${base}/nodes/${node.id}`, { headers })).json();
+    expect(policy.agent.user_cancel).toBe(false);
+    expect(policy.agent.deadline_hours).toBe(12);
 
     // the agent reports a postpone: one line next to the reboot badge, details as hover text
     const now = Date.now();
@@ -82,6 +98,16 @@ test(`device notifications: fleet, group, node and a postponed restart (${scheme
     await expect(line).toContainText('(1 of 2 postpones used, deadline');
     await expect(line).toHaveAttribute('title', /First planned for .* · postponed at /);
     await page.screenshot({ path: `screenshots/node-restart-postponed-${scheme}.png` });
+
+    // "Restart later myself": the line names the deadline, the reboot stays shown (at the deadline)
+    expect((await request.post(`${API_URL}/api/v1/agent/restart/${hostname}`, { headers, data: {
+      state: 'postponed', planned_at: iso(now + 3_600_000), restart_at: iso(now + 12 * 3_600_000), deadline: iso(now + 12 * 3_600_000),
+      postpones_used: 1, postpones_max: 2, postponed_by: 'CONTOSO\\anna', postponed_at: iso(now), left_to_user: true } })).ok()).toBeTruthy();
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    const left = page.getByTestId('restart-postponed').first();
+    await expect(left).toContainText('Restart left to the user by CONTOSO\\anna - at the latest');
+    await expect(left).not.toContainText('postpones used');
+    await page.screenshot({ path: `screenshots/node-restart-left-to-user-${scheme}.png` });
     await page.getByTestId('node-device-notifications').screenshot({ path: `screenshots/node-device-notifications-${scheme}.png` });
   } finally {
     await request.put(base, { headers, data: { settings: before } });

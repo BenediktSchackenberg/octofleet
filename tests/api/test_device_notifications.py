@@ -153,8 +153,13 @@ def test_reboot_job_carries_the_policy_and_postpone_shows_on_the_node(node):
     assert r.status_code == 200 and len(r.json()["jobs"]) == 1, r.text
     _, cancel_payload = pending_payload(host, r.json()["jobs"][0]["job_id"])
     assert cancel_payload == {"action": "cancel"}   # no policy with a cancel
+    # the cancel has not reached the agent: the restart it holds stays visible
+    state = requests.get(f"{API_URL}/api/v1/nodes/{node_uuid}/reboot", headers=HEADERS, timeout=10).json()["reboot"]
+    assert state and state["state"] == "restarting" and state["postpone"]["by"] == "CONTOSO\\anna", state
     r = requests.post(f"{API_URL}/api/v1/agent/restart/{host}", headers=AGENT, json={"state": "cancelled", "job_id": job_id}, timeout=10)
     assert r.status_code == 200, r.text
+    # the agent confirmed the cancel: gone
+    assert requests.get(f"{API_URL}/api/v1/nodes/{node_uuid}/reboot", headers=HEADERS, timeout=10).json()["reboot"] is None
 
 
 def test_installation_restart_without_reboot_job_shows_and_can_be_cancelled(node):
@@ -223,3 +228,39 @@ def test_restart_report_validation(node):
     r = requests.post(f"{API_URL}/api/v1/agent/restart/no-such-node-{uuid.uuid4().hex[:6]}", headers=AGENT,
                       json={"state": "restarted"}, timeout=10)
     assert r.status_code == 404
+
+
+def test_user_cancel_setting_and_restart_left_to_the_user(fleet_restored, node):
+    """Users may cancel the restart (default on, 72 h deadline by default): the policy carries it; the agent's
+    report "left to the user" shows the restart at the deadline, never later."""
+    host, node_uuid = node
+    defaults = get("")["defaults"]
+    assert defaults["user_cancel"] is True and defaults["deadline_hours"] == 72
+    for bad in ({"user_cancel": "yes"}, {"user_cancel": 1}):
+        assert put("", bad).status_code == 400, bad
+    assert put("", {"user_cancel": False}).status_code == 200
+    r = put(f"/nodes/{node_uuid}", {"user_cancel": True})
+    assert r.status_code == 200, r.text
+    eff = r.json()["effective"]
+    assert eff["values"]["user_cancel"] is True and eff["origins"]["user_cancel"]["source"] == "node"
+    assert r.json()["agent"]["user_cancel"] is True
+    assert put(f"/nodes/{node_uuid}", {}).status_code == 200
+    assert get(f"/nodes/{host}")["agent"]["user_cancel"] is False
+
+    now = datetime.now(timezone.utc)
+    planned, deadline = now + timedelta(hours=1), now + timedelta(hours=73)
+    report = {"state": "postponed", "job_id": None, "planned_at": planned.isoformat(),
+              # past the deadline: shown at the deadline
+              "restart_at": (deadline + timedelta(hours=5)).isoformat(), "deadline": deadline.isoformat(),
+              "postpones_used": 0, "postpones_max": 3, "postponed_by": "CONTOSO\\anna", "postponed_at": now.isoformat(),
+              "left_to_user": True}
+    r = requests.post(f"{API_URL}/api/v1/agent/restart/{host}", headers=AGENT, json=report, timeout=10)
+    assert r.status_code == 200, r.text
+    state = requests.get(f"{API_URL}/api/v1/nodes/{node_uuid}/reboot", headers=HEADERS, timeout=10).json()["reboot"]
+    assert state["state"] == "restarting", state
+    assert datetime.fromisoformat(state["restart_at"]) == deadline
+    assert state["postpone"]["left_to_user"] is True and state["postpone"]["by"] == "CONTOSO\\anna"
+    # the flag belongs to a postpone only
+    bad = {**report, "state": "planned"}
+    r = requests.post(f"{API_URL}/api/v1/agent/restart/{host}", headers=AGENT, json=bad, timeout=10)
+    assert r.status_code == 400, r.text

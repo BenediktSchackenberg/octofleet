@@ -40,11 +40,14 @@ export interface RestartPostpone {
   max: number | null;
   deadline: string | null;
   planned_at: string | null;
+  /** "Restart later myself": the planned time is dropped, the restart happens at the deadline at the latest */
+  left_to_user?: boolean;
 }
 
 /**
  * One line for a postponed restart: "Restart postponed by CONTOSO\anna to 01:30 (2 of 3 postpones used, deadline
- * 09.12. 06:00)"; when it was planned first and when it was postponed as hover text.
+ * 09.12. 06:00)", or "Restart left to the user by CONTOSO\anna - at the latest 09.12. 06:00"; when it was planned
+ * first and when it was postponed as hover text.
  */
 export function RestartPostponeLine({ postpone, restartAt }: { postpone: RestartPostpone; restartAt?: string | null }) {
   const { t } = useI18n();
@@ -55,10 +58,14 @@ export function RestartPostponeLine({ postpone, restartAt }: { postpone: Restart
   ].filter(Boolean).join(" · ");
   return (
     <span className="text-xs text-muted-foreground" title={details || undefined} data-testid="restart-postponed">
-      {t(postpone.by ? "reboot.postpone.line" : "reboot.postpone.lineNoUser", {
-        user: postpone.by ?? "", time: formatTime(restartAt ?? null, { hour: "2-digit", minute: "2-digit" }), used: postpone.used,
-        max: postpone.max ?? "-", deadline: short(postpone.deadline),
-      })}
+      {postpone.left_to_user
+        ? t(postpone.by ? "reboot.postpone.leftToUser" : "reboot.postpone.leftToUserNoUser", {
+          user: postpone.by ?? "", deadline: short(postpone.deadline ?? restartAt),
+        })
+        : t(postpone.by ? "reboot.postpone.line" : "reboot.postpone.lineNoUser", {
+          user: postpone.by ?? "", time: formatTime(restartAt ?? null, { hour: "2-digit", minute: "2-digit" }), used: postpone.used,
+          max: postpone.max ?? "-", deadline: short(postpone.deadline),
+        })}
     </span>
   );
 }

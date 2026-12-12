@@ -24,6 +24,8 @@ export interface NotificationValues {
   screen_share_text: string | null;
   postpone_steps: number[];
   max_postpones: number;
+  /** the toast offers "Restart later myself": the planned time is dropped, the deadline stays */
+  user_cancel: boolean;
   deadline_hours: number;
   final_countdown_minutes: number;
 }
@@ -62,6 +64,7 @@ const ROWS: Row[] = [
   { field: "restart_text", kind: "text" },
   { field: "postpone_steps", kind: "steps" },
   { field: "max_postpones", kind: "number", unit: "count" },
+  { field: "user_cancel", kind: "switch" },
   { field: "deadline_hours", kind: "number", unit: "hours" },
   { field: "final_countdown_minutes", kind: "number", unit: "minutes" },
   { field: "update_installed_show", kind: "switch" },

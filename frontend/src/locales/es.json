@@ -2273,6 +2273,7 @@
       "closedShutdown": "El servidor se reinició; vuelva a iniciar la sesión.",
       "connectionLost": "Se perdió la conexión con el servidor.",
       "closedDeclined": "El usuario no permitió compartir la pantalla{user}.",
+      "closedStoppedByUser": "El usuario detuvo la pantalla compartida{user}.",
       "askingConsent": "Esperando a que el usuario permita compartir la pantalla{user}..."
     },
     "shellPage": {
@@ -3461,6 +3462,8 @@
     "postpone": {
       "line": "Reinicio pospuesto por {user} a las {time} ({used} de {max} aplazamientos usados, plazo {deadline})",
       "lineNoUser": "Reinicio pospuesto a las {time} ({used} de {max} aplazamientos usados, plazo {deadline})",
+      "leftToUser": "Reinicio dejado al usuario por {user} - como muy tarde {deadline}",
+      "leftToUserNoUser": "Reinicio dejado al usuario - como muy tarde {deadline}",
       "plannedAt": "Previsto primero para {time}",
       "postponedAt": "pospuesto a las {time}"
     }
@@ -7099,6 +7102,7 @@
       "restart_text": "Texto de reinicio",
       "postpone_steps": "Pasos de aplazamiento",
       "max_postpones": "Aplazamientos permitidos",
+      "user_cancel": "Los usuarios pueden cancelar el reinicio",
       "deadline_hours": "Plazo",
       "final_countdown_minutes": "Cuenta atrás final",
       "update_installed_show": "Actualizaciones instaladas",
@@ -7113,7 +7117,8 @@
       "restart_text": "Sustituye el texto del aviso (una línea, como máximo 300 caracteres). El mensaje propio de una tarea de reinicio lo sustituye para esa tarea.",
       "postpone_steps": "Lo que ofrece Más tarde. Cada paso retrasa el reinicio previsto ese tiempo; no se ofrece un paso que pasaría el plazo.",
       "max_postpones": "Cuántas veces puede un usuario posponer un reinicio.",
-      "deadline_hours": "Horas tras la primera hora prevista: el reinicio se produce entonces como muy tarde (Intune: plazo).",
+      "user_cancel": "Activado: el aviso ofrece \"Reiniciar más tarde yo mismo\". Se descarta la hora prevista y el usuario reinicia cuando le convenga - como muy tarde en el plazo, con la cuenta atrás final antes (ConfigMgr: el usuario puede posponer; Intune: período de gracia).",
+      "deadline_hours": "Horas tras la primera hora prevista: el reinicio se produce entonces como muy tarde, elija lo que elija el usuario (Intune: plazo). Windows por sí mismo no tiene un límite fijo de reinicio sin una directiva de plazos (Windows Update for Business / Intune: días de plazo + período de gracia).",
       "final_countdown_minutes": "Los últimos minutos antes del reinicio: una cuenta atrás que no se puede cerrar ni posponer (ConfigMgr: 15 minutos; Intune: período de gracia).",
       "update_installed_show": "Un aviso tras una instalación que no necesita reinicio (agente de ConfigMgr: mostrar notificaciones de nuevas implementaciones).",
       "update_installed_text": "Sustituye el texto del aviso.",
