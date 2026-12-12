@@ -11,10 +11,10 @@ The windows decide when deployments with "Only in maintenance windows" install (
 remediation.open_maintenance_window) and, in device-notification mode `maintenance_window`, when a deadline
 restart happens (device_notifications.WINDOWS_SQL).
 """
+import zoneinfo
 from datetime import time as dt_time
 from typing import Optional
 from uuid import UUID
-import zoneinfo
 
 from fastapi import HTTPException
 
