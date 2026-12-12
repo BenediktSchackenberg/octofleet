@@ -16,6 +16,7 @@ SERVICE_FILE="/etc/systemd/system/${SERVICE_NAME}.service"
 LOG_DIR="/var/log/octofleet-agent"
 LOG_FILE="/var/log/octofleet-agent.log"  # the single log of agents before #330 (now a link)
 LOGROTATE_FILE="/etc/logrotate.d/octofleet-agent"
+NOTIFY_ICON="/usr/share/icons/hicolor/128x128/apps/octofleet.png"  # the restart notice's icon
 
 if [[ $EUID -ne 0 ]]; then
     echo "ERROR: Please run as root (sudo)" >&2
@@ -30,6 +31,7 @@ fi
 rm -rf "$INSTALL_DIR"
 rm -rf "$LOG_DIR"
 rm -f "$LOG_FILE" "$LOG_FILE".*
+rm -f "$NOTIFY_ICON"
 # the agent's logrotate configuration, unless an administrator took it over (marker line removed)
 if grep -qF "# octofleet-agent: managed" "$LOGROTATE_FILE" 2>/dev/null; then
     rm -f "$LOGROTATE_FILE"
