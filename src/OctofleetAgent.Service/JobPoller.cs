@@ -254,10 +254,11 @@ public class JobPoller : BackgroundService
             if (job.RequiresReboot || commandResult.ExitCode == 3010)
             {
                 _logger.LogInformation("Job requires reboot, scheduling in {Delay} seconds", job.RebootDelaySeconds);
-                result.Stdout += $"\n=== REBOOT SCHEDULED in {job.RebootDelaySeconds}s ===";
-                
-                // Schedule reboot (non-blocking)
-                ScheduleReboot(job.RebootDelaySeconds, job.JobId);
+                // Schedule reboot (non-blocking); a failover cluster node refuses it - the output says so
+                var refusal = ScheduleReboot(job.RebootDelaySeconds, job.JobId);
+                result.Stdout += refusal == null
+                    ? $"\n=== REBOOT SCHEDULED in {job.RebootDelaySeconds}s ==="
+                    : $"\n=== {refusal} ===";
             }
         }
         catch (Exception ex)
@@ -322,12 +323,18 @@ public class JobPoller : BackgroundService
     }
 
     // E3-09: a job that asked for a restart when it finished (or exit code 3010): Windows restarts after the delay
-    private void ScheduleReboot(int delaySeconds, string? jobId)
+    // (null; or the refusal on a failover cluster node - SystemRestart logged it)
+    private string? ScheduleReboot(int delaySeconds, string? jobId)
     {
         var comment = Notifications.RestartComment.Build(Notifications.RestartComment.AfterJob(jobId));
         var result = SystemRestart.Restart(delaySeconds, comment, RestartCause.Admin, RestartCaller.AfterJob, _logger, out _);
-        // a failover cluster node: SystemRestart refused and logged it
         _logger.LogInformation("Reboot after the job: {Result}", result);
+        if (result.BlockedByCluster)
+        {
+            Notifications.RestartCoordinator.Current?.ReportBlocked(jobId, result.Message);
+            return result.Message;
+        }
+        return null;
     }
 
     private async Task<CommandResult> ExecuteCommandAsync(string baseUrl, string commandType, string commandPayload, int timeoutSeconds, CancellationToken ct, string? jobId = null)
