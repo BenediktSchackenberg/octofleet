@@ -1703,7 +1703,6 @@
       "agentOutdated": "agente {version} - actualización disponible ({latest})"
     },
     "badges": {
-      "rebootPending": "Reinicio pendiente",
       "failedJobs": "Trabajos fallidos (7 días): {count}"
     },
     "actions": {
@@ -3376,8 +3375,10 @@
       "pending": "Reinicio solicitado",
       "scheduled": "Reinicio solicitado para {time}",
       "restarting": "Reinicio a las {time}",
-      "failed": "El reinicio falló"
-    }
+      "failed": "El reinicio falló",
+      "afterInstallation": "Reinicio a las {time} (de la instalación)"
+    },
+    "cancelRow": "Cancelar el reinicio de {name}"
   },
   "fleetTree": {
     "title": "Flota",

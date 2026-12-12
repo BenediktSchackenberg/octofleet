@@ -13,7 +13,7 @@ Borrowed, on purpose:
 2. **Sections, not boxes.** A page or tab is a sequence of sections. A section starts with a line above its title; there is no frame around it.
 3. **Facts in groups, read top to bottom.** Related facts form a group: *Processor*, *Memory*, one network adapter, *Microsoft Defender*. Each group is one column. Groups sit side by side only on wide screens, never with rows interleaved across columns.
 4. **Lists are tables, all alike.** Software, services, events, updates and the nodes list use the same table: header in small grey capitals, compact rows with hairlines, a line under the last row.
-5. **Quiet by default.** Colour carries state, not decoration: green good, red bad, amber needs attention. Badges are for the few things that need attention in the header (*Reboot pending*, *Failed jobs*), shown only when true.
+5. **Quiet by default.** Colour carries state, not decoration: green good, red bad, amber needs attention. Badges are for the few things that need attention in the header (*Reboot required*, *Failed jobs*), shown only when true.
 6. **Icons, not emojis.** lucide icons; OS marks with `OsIcon`.
 7. **Empty is one line.** No full-size "No data" boxes. A section that cannot have data on a node (Event log on Linux, Browsers) is left out; one that may have data later shows one line.
 8. **Link by ID, show the name.** A link or URL filter to anything that can be renamed - a node (hostname and agent ID), a tag, a group, a job - carries its UUID; the name is the link text. Old links by name keep working: the page resolves them and moves to the UUID URL (node pages do).

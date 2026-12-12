@@ -22,6 +22,7 @@ import update_settings
 from auth import CurrentUser, require_permission, require_user_permission
 from dependencies import get_pool, log_audit, sanitize_for_postgres
 from json_columns import decode_json
+from node_reboot import _reboot_required, install_state  # noqa: F401 (used below; tests import them from here)
 from node_ref import find_node
 
 logger = logging.getLogger(__name__)
@@ -1539,70 +1540,7 @@ def _windows_reboot(pending, behaviors) -> str:
     return "none"
 
 
-# How long a node may take to restart and report again before the installation no longer counts as
-# "restarting" (a node that stays away shows as offline instead)
-RESTART_GRACE = timedelta(hours=2)
-FINISHED = ("success", "failed", "cancelled", "timeout")
-
-
-def _reboot_required(output: str | None) -> bool:
-    """Whether an installation's output says a reboot is required: the Windows agent's JSON
-    (`reboot_required`), the Linux agent's line `Reboot required: yes`"""
-    if not output:
-        return False
-    if re.search(r"^Reboot required: yes", output, re.MULTILINE):
-        return True
-    start = output.find("{")
-    if start >= 0:
-        try:
-            return json.JSONDecoder().raw_decode(output[start:])[0].get("reboot_required") is True
-        except (ValueError, AttributeError):
-            # A large per-KB result may be truncated after the reboot flag.
-            return re.search(r'"reboot_required"\s*:\s*true', output[start:]) is not None
-    return False
-
-
-def install_state(last_install: dict | None, scanned_at: datetime | None, reboot_pending: bool | None,
-                  now: datetime, booted_at: datetime | None = None) -> dict | None:
-    """The state of the newest installation until the node has finished it:
-    - `installing`: the job has not finished;
-    - `restarting`: finished, a reboot is required and was ordered (now or at a time), and the node has
-      not searched for updates since (the Windows agent searches again after its restart) nor booted
-      since (`booted_at`, UTC: the Linux agent reports its boot time but does not search after a
-      restart) - `restart_at` is when;
-    - `awaiting_restart`: finished, a reboot is required, none was ordered, and the node still reports
-      a pending reboot.
-    None once the node has reported after the restart (or nothing is pending)."""
-    if not last_install:
-        return None
-    status = last_install.get("status")
-    if status not in FINISHED:
-        return {"state": "installing", "job_id": str(last_install.get("id"))}
-    completed = last_install.get("completed_at")
-    if isinstance(completed, str):
-        completed = datetime.fromisoformat(completed)
-    if completed is None or not _reboot_required(last_install.get("output")):
-        return None
-    if completed.tzinfo is None:
-        completed = completed.replace(tzinfo=timezone.utc)
-    policy = last_install.get("reboot_policy") or "no_reboot"
-    searched_since = scanned_at is not None and scanned_at > completed
-    if booted_at is not None and booted_at.tzinfo is None:
-        booted_at = booted_at.replace(tzinfo=timezone.utc)
-    booted_since = booted_at is not None and booted_at > completed
-    if policy in ("force", "schedule"):
-        restart_at = completed + timedelta(minutes=1)
-        if policy == "schedule":
-            try:
-                restart_at = max(restart_at, datetime.fromisoformat(str(last_install.get("reboot_schedule_time")).replace("Z", "+00:00")))
-            except ValueError:
-                pass
-        if not searched_since and not booted_since and now < restart_at + RESTART_GRACE:
-            return {"state": "restarting", "job_id": str(last_install.get("id")), "restart_at": restart_at.isoformat()}
-        return None
-    if reboot_pending:
-        return {"state": "awaiting_restart", "job_id": str(last_install.get("id"))}
-    return None
+# install_state and _reboot_required live in node_reboot (the node's reboot state uses them too)
 
 
 def _linux_counts(linux: dict) -> dict:
@@ -1670,7 +1608,7 @@ async def _fleet_rows(conn, node_ids: list | None = None) -> list:
                -- the push's summary of the list; the whole list for rows from before it (_linux_counts reads both)
                l.node_id AS linux_node_id, COALESCE(l.updates_for_list, l.updates) AS linux_updates,
                GREATEST(s.scanned_at, l.updated_at) AS reported_at,
-               (SELECT json_build_object('id', j.id, 'status', ji.status, 'completed_at', ji.completed_at,
+               (SELECT json_build_object('id', j.id, 'status', ji.status, 'completed_at', ji.completed_at, 'queued_at', ji.queued_at,
                                          'payload', j.command_data,
                                          'error', COALESCE(NULLIF(ji.error_message, ''), left(ji.stderr, 300), left(ji.stdout, 300)))
                   FROM {_newest_run("reboot")} ji JOIN jobs j ON j.id = ji.job_id) AS last_reboot,
@@ -1788,7 +1726,7 @@ async def _fleet_rows(conn, node_ids: list | None = None) -> list:
             # the boot time counts for Linux nodes only: the Linux agent reports it in UTC, the Windows
             # agent in the node's local time (and searches again after its restart anyway)
             "installation": install_state(last_install, r["scanned_at"], r["reboot_pending"], now,
-                                          r["last_boot_time"] if os_family == "linux" else None),
+                                          r["last_boot_time"] if os_family == "linux" else None, last_reboot),
             # a reboot from the console (Reboot button) until the node reports after it
             "reboot_job": node_reboot.reboot_state(last_reboot, r["reported_at"], now),
         })

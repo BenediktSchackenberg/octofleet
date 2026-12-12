@@ -6,7 +6,7 @@ import { Clock, Download, ListChecks, Loader2, Monitor, RotateCw, Search, Shield
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, formatDateTimeMinutes } from "@/lib/format";
 import { StandardPage } from "@/components/ui/StandardPage";
 import { DriverSetting } from "@/components/driver-setting";
 import { Badge } from "@/components/ui/badge";
@@ -18,7 +18,7 @@ import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import { RebootChoice, useRebootChoice } from "@/components/reboot-choice";
-import { RebootDialog, type RebootJobState } from "@/components/reboot-dialog";
+import { CancelRebootButton, RebootDialog, type RebootJobState } from "@/components/reboot-dialog";
 import { useAuth } from "@/lib/auth-context";
 import { SearchInput } from "@/components/ui/search-input";
 
@@ -452,16 +452,30 @@ export default function FleetUpdatesPage() {
                     </TableCell>
                     <TableCell className="whitespace-normal">
                       <div className="flex flex-wrap items-center gap-1">
-                        <RebootBadge reboot={node.reboot} updates={node.reboot_updates} />
-                        {node.reboot_job && node.reboot_job.state !== "failed" ? (
-                          <Link href={`/jobs/${node.reboot_job.job_id}`}>
-                            <Badge variant="outline" className="border-amber-500/50 text-amber-500">
-                              <RotateCw aria-hidden="true" />{node.reboot_job.restart_at
-                                ? t(`reboot.state.${node.reboot_job.state}`, { time: formatDateTime(node.reboot_job.restart_at) })
-                                : t("reboot.state.pending")}
-                            </Badge>
-                          </Link>
-                        ) : canReboot && (node.reboot === "pending" || node.reboot === "needed") && (
+                        {/* one reboot fact per row: the planned reboot (a reboot job, or the one the installation
+                            planned) replaces the node's "reboot pending" and the Reboot button */}
+                        {(() => {
+                          const planned = node.reboot_job && node.reboot_job.state !== "failed"
+                            ? { id: node.reboot_job.job_id, at: node.reboot_job.restart_at, key: `reboot.state.${node.reboot_job.state}`, title: undefined }
+                            : node.installation?.state === "restarting" && node.installation.restart_at
+                              ? { id: node.installation.job_id, at: node.installation.restart_at, key: "reboot.state.restarting",
+                                  title: t("fleetUpdates.installation.restartAt", { time: formatDateTimeMinutes(node.installation.restart_at) }) }
+                              : null;
+                          if (!planned) return <RebootBadge reboot={node.reboot} updates={node.reboot_updates} />;
+                          return (
+                            <>
+                              <Link href={`/jobs/${planned.id}`} title={planned.title}>
+                                <Badge variant="outline" className="border-amber-500/50 text-amber-500">
+                                  <RotateCw aria-hidden="true" />{planned.at ? t(planned.key, { time: formatDateTimeMinutes(planned.at) }) : t("reboot.state.pending")}
+                                </Badge>
+                              </Link>
+                              {canReboot && <CancelRebootButton compact nodeId={node.id} hostname={node.hostname} onDone={load} />}
+                            </>
+                          );
+                        })()}
+                        {node.reboot_job && node.reboot_job.state !== "failed" ? null
+                          : node.installation?.state === "restarting" && node.installation.restart_at ? null
+                          : canReboot && (node.reboot === "pending" || node.reboot === "needed") && (
                           <Button size="sm" variant="ghost" className="h-6 px-2 text-red-500"
                             aria-label={t("reboot.rowButton", { name: node.hostname })} title={t("reboot.rowButton", { name: node.hostname })}
                             onClick={() => setRebootNodes([node])}>
@@ -487,8 +501,8 @@ export default function FleetUpdatesPage() {
                           <Link href={`/jobs/${node.installation.job_id}`}>
                             <Badge variant="outline" className="border-amber-500/50 text-amber-500"
                               title={node.installation.restart_at ? t("fleetUpdates.installation.restartAt",
-                                { time: formatDateTime(node.installation.restart_at) }) : undefined}>
-                              <RotateCw aria-hidden="true" />{t(`fleetUpdates.installation.${node.installation.state}`)}
+                                { time: formatDateTimeMinutes(node.installation.restart_at) }) : undefined}>
+                              <RotateCw aria-hidden="true" />{t(`fleetUpdates.installation.${node.installation.restart_at ? "awaiting_restart" : node.installation.state}`)}
                             </Badge>
                           </Link>
                         )}

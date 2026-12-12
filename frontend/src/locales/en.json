@@ -1703,7 +1703,6 @@
       "agentOutdated": "agent {version} - update available ({latest})"
     },
     "badges": {
-      "rebootPending": "Reboot pending",
       "failedJobs": "Failed jobs (7 days): {count}"
     },
     "actions": {
@@ -3376,8 +3375,10 @@
       "pending": "Reboot requested",
       "scheduled": "Reboot requested for {time}",
       "restarting": "Reboot at {time}",
-      "failed": "Reboot failed"
-    }
+      "failed": "Reboot failed",
+      "afterInstallation": "Reboot at {time} (from the installation)"
+    },
+    "cancelRow": "Cancel the reboot of {name}"
   },
   "fleetTree": {
     "title": "Fleet",

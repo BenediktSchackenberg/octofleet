@@ -1703,7 +1703,6 @@
       "agentOutdated": "Agent {version} - Update verfügbar ({latest})"
     },
     "badges": {
-      "rebootPending": "Neustart ausstehend",
       "failedJobs": "Fehlgeschlagene Jobs (7 Tage): {count}"
     },
     "actions": {
@@ -3376,8 +3375,10 @@
       "pending": "Neustart angefordert",
       "scheduled": "Neustart angefordert für {time}",
       "restarting": "Neustart um {time}",
-      "failed": "Neustart fehlgeschlagen"
-    }
+      "failed": "Neustart fehlgeschlagen",
+      "afterInstallation": "Neustart um {time} (aus der Installation)"
+    },
+    "cancelRow": "Neustart von {name} abbrechen"
   },
   "fleetTree": {
     "title": "Flotte",
