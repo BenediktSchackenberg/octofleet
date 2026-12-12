@@ -18,15 +18,17 @@ import {
 import { REBOOT_TIMES, rebootDate } from "@/components/reboot-choice";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
-import { formatDate, formatDateTime, formatTime } from "@/lib/format";
+import { formatDate, formatDateTime, formatDateTimeMinutes, formatTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
 
-/** A console reboot until the node has reported after it (GET /nodes/{id}/reboot, fleet `reboot_job`) */
+/** A planned reboot until the node has reported after it (GET /nodes/{id}/reboot, fleet `reboot_job`) */
 export interface RebootJobState {
   state: "scheduled" | "restarting" | "failed";
   job_id: string;
   restart_at?: string | null;
   error?: string | null;
+  /** GET /nodes/{id}/reboot: who planned it - a reboot job, or an installation's reboot choice */
+  source?: "reboot" | "installation";
 }
 
 /** GET /nodes/{id}/reboot: the console reboot, and when the node last reported its updates and booted */
@@ -321,22 +323,17 @@ export function RebootDialog({ nodes, open, onOpenChange, onDone }: {
  * The Reboot button for one node (node header, Updates tab): opens the dialog; while a reboot is
  * scheduled it shows when, with Cancel reboot. Hidden without `nodes:reboot`.
  */
-export function RebootButton({ nodeId, hostname, size = "default", label }: {
+/** Cancel reboot: a cancel job for the node (shutdown /a on Windows; on Linux it stops the reboot timer or
+ * runs shutdown -c) - withdraws a reboot job's reboot and the one an installation planned alike. */
+export function CancelRebootButton({ nodeId, hostname, onDone, compact = false }: {
   nodeId: string;
   hostname: string;
-  size?: "default" | "sm";
-  label?: string;
+  onDone?: () => void | Promise<void>;
+  /** a table row: small ghost button, the node named in its label */
+  compact?: boolean;
 }) {
   const { t } = useI18n();
-  const { hasPermission } = useAuth();
-  const allowed = hasPermission("nodes:reboot");
-  const [open, setOpen] = useState(false);
   const [cancelling, setCancelling] = useState(false);
-  // while a reboot is pending, follow it until the node has reported after it (shared poll)
-  const { status, reload: load } = useNodeRebootStatus(nodeId, allowed);
-  const state = status?.reboot ?? null;
-
-  if (!allowed) return null;
 
   async function cancel() {
     setCancelling(true);
@@ -347,23 +344,52 @@ export function RebootButton({ nodeId, hostname, size = "default", label }: {
       });
       if (res.ok && res.data?.jobs.length) toast.success(t("reboot.cancelSent", { name: hostname }));
       else toast.error(t("reboot.cancelFailed"), { description: res.error ?? res.data?.skipped[0]?.reason });
-      await load();
+      await loadRebootStatus(nodeId);
+      await onDone?.();
     } finally {
       setCancelling(false);
     }
   }
+
+  const icon = cancelling ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <X aria-hidden="true" />;
+  if (compact) {
+    return (
+      <Button size="sm" variant="ghost" className="h-6 px-2" onClick={cancel} disabled={cancelling}
+        aria-label={t("reboot.cancelRow", { name: hostname })} title={t("reboot.cancelRow", { name: hostname })}>
+        {icon}{t("reboot.cancel")}
+      </Button>
+    );
+  }
+  return <Button size="sm" variant="outline" onClick={cancel} disabled={cancelling}>{icon}{t("reboot.cancel")}</Button>;
+}
+
+export function RebootButton({ nodeId, hostname, size = "default", label }: {
+  nodeId: string;
+  hostname: string;
+  size?: "default" | "sm";
+  label?: string;
+}) {
+  const { t } = useI18n();
+  const { hasPermission } = useAuth();
+  const allowed = hasPermission("nodes:reboot");
+  const [open, setOpen] = useState(false);
+  // while a reboot is pending, follow it until the node has reported after it (shared poll)
+  const { status, reload: load } = useNodeRebootStatus(nodeId, allowed);
+  const state = status?.reboot ?? null;
+
+  if (!allowed) return null;
 
   if (state && state.state !== "failed") {
     return (
       <span className="inline-flex flex-wrap items-center gap-2">
         <Link href={`/jobs/${state.job_id}`}>
           <Badge variant="outline" className="border-amber-500/50 text-amber-500">
-            <RotateCcw className="h-3 w-3" aria-hidden="true" />{state.restart_at ? t(`reboot.state.${state.state}`, { time: formatDateTime(state.restart_at) }) : t("reboot.state.pending")}
+            <RotateCcw className="h-3 w-3" aria-hidden="true" />{state.restart_at
+              ? t(state.source === "installation" ? "reboot.state.afterInstallation" : `reboot.state.${state.state}`, { time: formatDateTimeMinutes(state.restart_at) })
+              : t("reboot.state.pending")}
           </Badge>
         </Link>
-        <Button size="sm" variant="outline" onClick={cancel} disabled={cancelling}>
-          {cancelling ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <X aria-hidden="true" />}{t("reboot.cancel")}
-        </Button>
+        <CancelRebootButton nodeId={nodeId} hostname={hostname} />
       </span>
     );
   }
