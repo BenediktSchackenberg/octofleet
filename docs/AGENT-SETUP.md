@@ -6,7 +6,7 @@ This guide covers installing and configuring the Octofleet agent on Windows and 
 
 - A running Octofleet server (Docker Compose stack on your server)
 - Network access from agent to the Octofleet backend (default port `8080`)
-- An API key (from your `docker-compose.yml` `API_KEY` env var, or generated under **Admin → API Keys** in the web UI)
+- An API key (from your `docker-compose.yml` `API_KEY` env var, or generated under **Settings → API keys** in the web UI)
 - Windows agent: use a Windows version supported by [.NET 10](https://learn.microsoft.com/en-us/dotnet/core/install/windows). The agent is self-contained and brings its .NET 10 runtime, so there is nothing to install separately. Tested on Windows Server 2025. Some details need newer versions and stay *unknown* on older ones: firewall profiles (Windows 8 / Server 2012), App Control policy names (`CiTool`: Windows 11 22H2, Server 2025).
 - Linux agent: see [Linux Agent](#linux-agent)
 

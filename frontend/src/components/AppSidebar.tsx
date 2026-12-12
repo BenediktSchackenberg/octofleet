@@ -49,6 +49,8 @@ interface NavItem {
   icon: LucideIcon;
   permission?: string;
   adminOnly?: boolean;
+  /** Further pages that belong to this entry (marked active there). */
+  also?: string[];
   section?: string;
   roles?: string[];
 }
@@ -143,14 +145,12 @@ const navGroups: NavGroup[] = [
     icon: Settings,
     roles: ["admin", "auditor"],
     items: [
-      { href: "/users", labelKey: "nav.users", icon: Users, permission: "users:read", adminOnly: true, roles: ["admin"] },
-      { href: "/audit", labelKey: "nav.audit", icon: ScrollText, permission: "audit:read", adminOnly: true, roles: ["admin", "auditor"] },
-      { href: "/api-keys", labelKey: "nav.apiKeys", icon: KeyRound, permission: "api-keys:read", roles: ["admin"] },
+      // Each page in one place: Users, API keys, Audit, Provisioning, Retention, Logging, ... are on the
+      // grouped Settings page, and Settings stays marked while one of them is open. Auditors cannot open
+      // Settings, so they keep their direct Audit link.
       { href: "/admin/agents", labelKey: "nav.agentMonitor", icon: Monitor, permission: "admin:read", adminOnly: true, roles: ["admin"] },
-      { href: "/settings", labelKey: "nav.settings", icon: Settings, roles: ["admin"] },
-      { href: "/settings/provisioning", labelKey: "nav.provisioning", icon: Network, roles: ["admin"] },
-      { href: "/settings/retention", labelKey: "nav.retention", icon: Shield, roles: ["admin"] },
-      { href: "/settings/logging", labelKey: "nav.logging", icon: ScrollText, roles: ["admin"] },
+      { href: "/audit", labelKey: "nav.audit", icon: ScrollText, permission: "audit:read", roles: ["auditor"] },
+      { href: "/settings", labelKey: "nav.settings", icon: Settings, roles: ["admin"], also: ["/users", "/api-keys", "/audit"] },
     ],
   },
 ];
@@ -168,6 +168,11 @@ export function isUnder(pathname: string | null | undefined, href: string): bool
   if (!pathname) return false;
   if (href === "/") return pathname === "/";
   return pathname === href || pathname.startsWith(`${href}/`);
+}
+
+/** The entry is active on its own page and on the pages listed in its also. */
+function isItemActive(pathname: string | null | undefined, item: { href: string; also?: string[] }): boolean {
+  return isUnder(pathname, item.href) || (item.also ?? []).some((href) => isUnder(pathname, href));
 }
 
 export function AppSidebar({ mobileOpen, onMobileClose }: { mobileOpen?: boolean; onMobileClose?: () => void }) {
@@ -201,7 +206,7 @@ export function AppSidebar({ mobileOpen, onMobileClose }: { mobileOpen?: boolean
   // Find active group
   const activeGroup = navGroups.find((group) =>
     group.items.some((item) =>
-      isUnder(pathname, item.href)
+      isItemActive(pathname, item)
     )
   );
 
@@ -210,12 +215,12 @@ export function AppSidebar({ mobileOpen, onMobileClose }: { mobileOpen?: boolean
 
   const isGroupActive = (group: NavGroup) =>
     group.items.some((item) =>
-      isUnder(pathname, item.href)
+      isItemActive(pathname, item)
     );
 
   const activeSubItems = activeGroup ? filterItems(activeGroup.items) : [];
   const activeSubHref = activeSubItems
-    .filter((item) => isUnder(pathname, item.href))
+    .filter((item) => isItemActive(pathname, item))
     .reduce<string | null>((best, item) => (!best || item.href.length > best.length ? item.href : best), null);
 
   // Badge counts per group and per sub-item

@@ -950,7 +950,9 @@
     "expired": "Caducada",
     "never": "Nunca",
     "active": "Activa",
-    "revoked": "Revocada"
+    "revoked": "Revocada",
+    "usesTitle": "Claves que usa Octofleet",
+    "usesText": "Claves de servicios a los que Octofleet llama."
   },
   "audit": {
     "title": "Registro de auditoría",
@@ -5150,7 +5152,7 @@
       "users": "Usuarios",
       "usersText": "usuarios y roles",
       "apiKeys": "Claves de API",
-      "apiKeysText": "claves para scripts e integraciones",
+      "apiKeysText": "claves para scripts e integraciones, y claves que usa Octofleet (NVD)",
       "audit": "Auditoría",
       "auditText": "quién cambió qué",
       "alerts": "Alertas",
@@ -5167,7 +5169,6 @@
       "mitigationsText": "Mitigaciones de emergencia de Exchange de Microsoft y comprobaciones propias que marcan CVE como mitigadas"
     },
     "appearance": "Apariencia",
-    "integrations": "Integraciones",
     "nvd": {
       "label": "Clave de API de NVD",
       "why": "análisis de vulnerabilidades más rápidos",
@@ -5179,7 +5180,14 @@
     "saving": "Guardando…",
     "saved": "Guardado",
     "systemTitle": "Sistema",
-    "apiUrl": "URL de la API"
+    "apiUrl": "URL de la API",
+    "groups": {
+      "access": "Acceso",
+      "deployment": "Implementación",
+      "vulnerabilities": "Vulnerabilidades",
+      "notifications": "Notificaciones",
+      "data": "Datos y registros"
+    }
   },
   "metering": {
     "title": "Uso de software y licencias",

@@ -950,7 +950,9 @@
     "expired": "Expired",
     "never": "Never",
     "active": "Active",
-    "revoked": "Revoked"
+    "revoked": "Revoked",
+    "usesTitle": "Keys Octofleet uses",
+    "usesText": "Keys for services Octofleet calls itself."
   },
   "audit": {
     "title": "Audit Log",
@@ -5150,7 +5152,7 @@
       "users": "Users",
       "usersText": "users and roles",
       "apiKeys": "API keys",
-      "apiKeysText": "keys for scripts and integrations",
+      "apiKeysText": "keys for scripts and integrations, and keys Octofleet uses (NVD)",
       "audit": "Audit",
       "auditText": "who changed what",
       "alerts": "Alerts",
@@ -5167,7 +5169,6 @@
       "mitigationsText": "Exchange emergency mitigations from Microsoft and your own checks that mark CVEs as mitigated"
     },
     "appearance": "Appearance",
-    "integrations": "Integrations",
     "nvd": {
       "label": "NVD API key",
       "why": "faster vulnerability scans",
@@ -5179,7 +5180,14 @@
     "saving": "Saving…",
     "saved": "Saved",
     "systemTitle": "System",
-    "apiUrl": "API URL"
+    "apiUrl": "API URL",
+    "groups": {
+      "access": "Access",
+      "deployment": "Deployment",
+      "vulnerabilities": "Vulnerabilities",
+      "notifications": "Notifications",
+      "data": "Data and logs"
+    }
   },
   "metering": {
     "title": "Software metering and licences",

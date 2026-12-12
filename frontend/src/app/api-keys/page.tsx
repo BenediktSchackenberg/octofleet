@@ -12,6 +12,7 @@ import { Plus, Trash2, Key, Copy, Check, AlertTriangle } from "lucide-react";
 import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
 import { copyText } from "@/lib/clipboard";
+import { NvdApiKeySetting } from "@/components/settings/NvdApiKeySetting";
 
 
 
@@ -283,6 +284,18 @@ export default function ApiKeysPage() {
           )}
         </CardContent>
       </Card>
+      {/* Keys Octofleet itself uses to call other services (moved here from the Settings page). */}
+      {hasPermission("settings:write") && (
+        <Card className="mt-6">
+          <CardHeader>
+            <CardTitle>{t("apiKeys.usesTitle")}</CardTitle>
+            <CardDescription>{t("apiKeys.usesText")}</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <NvdApiKeySetting />
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }

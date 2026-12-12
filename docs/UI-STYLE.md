@@ -85,7 +85,7 @@ A fleet page is an overview; each object has its own page with everything about 
 - **A count says what it counts.** A column that counts nodes is named for them - *Nodes with update*, not *Offered on*, which reads like a date - and its header's hover text says what is counted and why the rest is not (*the others have stale package lists or no newer version in their repositories*). A value that can surprise next to another one gets its reason as the header's hover text: *By severity* is the distribution's own rating where it has one, so it can say *Medium* next to a CVSS score of 9.1. The fleet summary uses the same words (*Update available: 3 nodes · 2 vulnerable updates*). Headers with hover text are underlined with dots.
 - **Counts, not lists, at fleet size:** a list that can name every node (an update on 10,000 nodes) shows a count and pages the names on request.
 
-## Settings tables (e.g. Admin -> Retention)
+## Settings tables (e.g. Settings -> Retention)
 
 - **One table, one row per item**, instead of a card per item: the settings and what is in effect side by side, so items can be compared.
 - **Edited in the row:** small inputs in their columns, with the unit after them; a *Save* per row, enabled only when the row changed. A first-time action (*Activate*) is the row's primary button.

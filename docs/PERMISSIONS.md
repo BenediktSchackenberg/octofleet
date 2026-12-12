@@ -49,7 +49,7 @@ Not in operator or viewer: remote shell and screen (`terminal:read`, `terminal:w
 
 - **Nobody hands out more than they have.** Creating, changing, assigning or deleting a role needs every permission the role grants (before and after a change); the names of the built-in roles cannot be used for a custom role. Only an administrator changes an administrator's account (password, roles, deactivation, deletion).
 - **Revocation.** A change to a role's permissions or name, deleting a role, and adding or removing a role of a user end the affected users' sessions: their next request answers 401 and they sign in again with the new permissions. A deactivated or deleted user is refused at the next request. A password reset ends the user's sessions too. Personal API keys with the `read`, `write` or `admin` scope are resolved on every request, so they follow the owner's roles at once.
-- **Audit.** In the audit log (*Admin -> Audit*): role changes (`role.updated`), group-scope changes and password resets. Creating and deleting roles, assigning and removing roles, and creating, changing and deleting users are not recorded yet.
+- **Audit.** In the audit log (*Settings -> Audit*): role changes (`role.updated`), group-scope changes and password resets. Creating and deleting roles, assigning and removing roles, and creating, changing and deleting users are not recorded yet.
 
 ### Group-scoped roles
 

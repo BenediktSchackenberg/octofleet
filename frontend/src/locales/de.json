@@ -950,7 +950,9 @@
     "expired": "Abgelaufen",
     "never": "Nie",
     "active": "Aktiv",
-    "revoked": "Widerrufen"
+    "revoked": "Widerrufen",
+    "usesTitle": "Schlüssel, die Octofleet nutzt",
+    "usesText": "Schlüssel für Dienste, die Octofleet selbst aufruft."
   },
   "audit": {
     "title": "Audit-Log",
@@ -5150,7 +5152,7 @@
       "users": "Benutzer",
       "usersText": "Benutzer und Rollen",
       "apiKeys": "API-Schlüssel",
-      "apiKeysText": "Schlüssel für Skripte und Integrationen",
+      "apiKeysText": "Schlüssel für Skripte und Integrationen und Schlüssel, die Octofleet nutzt (NVD)",
       "audit": "Audit",
       "auditText": "wer was geändert hat",
       "alerts": "Warnungen",
@@ -5167,7 +5169,6 @@
       "mitigationsText": "Exchange-Notfallmitigationen von Microsoft und eigene Prüfungen, die CVEs als mitigiert markieren"
     },
     "appearance": "Darstellung",
-    "integrations": "Integrationen",
     "nvd": {
       "label": "NVD-API-Schlüssel",
       "why": "schnellere Schwachstellen-Scans",
@@ -5179,7 +5180,14 @@
     "saving": "Wird gespeichert…",
     "saved": "Gespeichert",
     "systemTitle": "System",
-    "apiUrl": "API-URL"
+    "apiUrl": "API-URL",
+    "groups": {
+      "access": "Zugriff",
+      "deployment": "Verteilung",
+      "vulnerabilities": "Schwachstellen",
+      "notifications": "Benachrichtigungen",
+      "data": "Daten und Protokolle"
+    }
   },
   "metering": {
     "title": "Software-Nutzung und Lizenzen",
