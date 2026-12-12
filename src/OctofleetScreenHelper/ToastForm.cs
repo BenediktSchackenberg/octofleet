@@ -39,6 +39,7 @@ internal sealed class ToastForm : Form
     private readonly Label _title = new() { AutoSize = true, BackColor = Color.Transparent };
     private readonly Button _close = new();
     private readonly Panel _icon = new() { BackColor = Color.Transparent };
+    private bool _showIcon;
     private readonly Label _heading = new() { AutoSize = false, BackColor = Color.Transparent };
     private readonly Label _body = new() { AutoSize = false, BackColor = Color.Transparent };
     private readonly Label _when = new() { AutoSize = false, BackColor = Color.Transparent };
@@ -173,7 +174,7 @@ internal sealed class ToastForm : Form
         _command = command;
         _answered = false;
         var job = command.Reason == "job";
-        _icon.Visible = true;
+        _icon.Visible = _showIcon = true;
         _heading.Text = job ? _text.RestartPlannedHeading : _text.UpdatesInstalled;
         if (command.Countdown)
         {
@@ -196,7 +197,9 @@ internal sealed class ToastForm : Form
         _steps.Items.Clear();
         foreach (var minutes in steps)
         {
-            var until = DateTimeOffset.Now.AddMinutes(minutes).ToLocalTime().ToString("t");
+            // a step moves the planned restart that much later (RestartPlan.PostponeBase)
+            var from = command.RestartAt is { } at && at > DateTimeOffset.Now ? at : DateTimeOffset.Now;
+            var until = from.AddMinutes(minutes).ToLocalTime().ToString("t");
             var item = new ToolStripMenuItem($"{_text.Step(minutes)}  ({until})") { ForeColor = Color.White, Tag = minutes };
             item.Click += (_, _) => Answer(new ToastAnswer { Type = "postpone", Minutes = (int)item.Tag! });
             _steps.Items.Add(item);
@@ -210,7 +213,7 @@ internal sealed class ToastForm : Form
         _kind = Kind.Info;
         _command = command;
         _answered = false;
-        _icon.Visible = false;
+        _icon.Visible = _showIcon = false;
         _heading.Text = command.Heading ?? _text.UpdatesInstalled;
         _body.Text = command.Text ?? _text.UpdatesInstalledBody;
         _when.Text = "";
@@ -226,7 +229,7 @@ internal sealed class ToastForm : Form
         _kind = Kind.Consent;
         _command = command;
         _answered = false;
-        _icon.Visible = false;
+        _icon.Visible = _showIcon = false;
         _heading.Text = command.Heading ?? _text.ScreenShareHeading;
         _body.Text = command.Text ?? _text.ScreenShareConsent;
         _when.Text = "";
@@ -251,7 +254,9 @@ internal sealed class ToastForm : Form
         _title.Location = new Point(left, S(12));
         _close.Bounds = new Rectangle(width - S(8) - S(28), S(6), S(28), S(28));
         _icon.Bounds = new Rectangle(left, S(37), S(20), S(20));
-        var headingLeft = _icon.Visible ? left + S(26) : left;
+        // not _icon.Visible: it reads false while the form itself is hidden (before the first Show), which put
+        // the heading under the icon
+        var headingLeft = _showIcon ? left + S(26) : left;
         _heading.Bounds = new Rectangle(headingLeft, S(34), width - headingLeft - pad, S(26));
         var textWidth = width - left - pad;
         var y = S(64);
