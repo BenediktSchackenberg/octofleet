@@ -142,6 +142,9 @@ async def agent_restart_report(node_id: str, data: dict = Body(...)):
         raise HTTPException(status_code=400, detail=str(exc)) from None
     async with get_pool().acquire() as conn:
         node = await find_node(conn, node_id)
+        if node is None and node_id.startswith("win-"):
+            # like the job poll: the Windows agent sends "win-<hostname in lower case>"
+            node = await find_node(conn, node_id[4:].upper())
         if node is None:
             raise HTTPException(status_code=404, detail="Node not found")
         await dn.store_report(conn, node["id"], report)

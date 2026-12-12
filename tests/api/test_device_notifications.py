@@ -172,6 +172,22 @@ def test_installation_restart_without_reboot_job_shows_and_can_be_cancelled(node
     assert r.status_code == 200 and len(r.json()["jobs"]) == 1, r.text
 
 
+def test_restart_report_from_the_windows_agent_id():
+    """The Windows agent reports as "win-<hostname in lower case>", the node is stored in upper case"""
+    host = f"DN-UP-{uuid.uuid4().hex[:8].upper()}"
+    r = requests.post(f"{API_URL}/api/v1/inventory/full", headers=HEADERS, timeout=30,
+                      json={"hostname": host, "nodeId": host, "system": {"os": {"name": "Microsoft Windows 11 Pro"}}})
+    assert r.status_code == 200, r.text
+    node_uuid = requests.get(f"{API_URL}/api/v1/nodes/{host}", headers=HEADERS, timeout=10).json()["id"]
+    at = datetime.now(timezone.utc) + timedelta(hours=1)
+    r = requests.post(f"{API_URL}/api/v1/agent/restart/win-{host.lower()}", headers=AGENT, timeout=10,
+                      json={"state": "planned", "job_id": None, "planned_at": at.isoformat(), "restart_at": at.isoformat(),
+                            "deadline": (at + timedelta(hours=24)).isoformat(), "postpones_used": 0, "postpones_max": 3})
+    assert r.status_code == 200, r.text
+    state = requests.get(f"{API_URL}/api/v1/nodes/{node_uuid}/reboot", headers=HEADERS, timeout=10).json()["reboot"]
+    assert state["state"] == "restarting", state
+
+
 def test_patch_install_carries_the_policy_only_when_it_may_restart(node):
     host, node_uuid = node
     # an update the node's search found, approved: installations name only approved updates
