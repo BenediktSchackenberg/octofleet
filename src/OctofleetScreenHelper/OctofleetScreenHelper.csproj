@@ -7,6 +7,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>OctofleetScreenHelper</AssemblyName>
+    <!-- Task Manager's Description (FileDescription) and Product; the file name stays OctofleetScreenHelper.exe -->
+    <AssemblyTitle>Octofleet Screen Helper</AssemblyTitle>
     <Product>Octofleet Screen Helper</Product>
     <Company>Octofleet</Company>
     <Description>Screen capture helper for Octofleet Agent (runs in user session)</Description>
