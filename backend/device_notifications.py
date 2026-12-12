@@ -110,7 +110,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_notification_settings_target
 CREATE TABLE IF NOT EXISTS node_restart_state (
     node_id uuid PRIMARY KEY REFERENCES nodes(id) ON DELETE CASCADE,
     job_id uuid,
-    state text NOT NULL CHECK (state IN ('planned', 'postponed', 'cancelled', 'restarted', 'failed')),
+    state text NOT NULL CHECK (state IN ('planned', 'postponed', 'cancelled', 'restarted', 'failed', 'blocked_cluster')),
     planned_at timestamptz,
     restart_at timestamptz,
     deadline timestamptz,
@@ -128,15 +128,16 @@ ALTER TABLE node_restart_state ADD COLUMN IF NOT EXISTS deadline_reason text;
 ALTER TABLE node_restart_state ADD COLUMN IF NOT EXISTS error text;
 ALTER TABLE node_restart_state ADD COLUMN IF NOT EXISTS error_code integer;
 ALTER TABLE node_restart_state ADD COLUMN IF NOT EXISTS failed_at timestamptz;
--- the state 'failed' in a table made before it (only when the check does not allow it yet: no rewrite on each start)
+-- the states 'failed' and 'blocked_cluster' (a failover cluster node refused the restart, cluster_guard) in a table made
+-- before them (only when the check does not allow them yet: no rewrite on each start)
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_constraint
                     WHERE conrelid = 'node_restart_state'::regclass AND contype = 'c'
-                      AND pg_get_constraintdef(oid) LIKE '%failed%') THEN
+                      AND pg_get_constraintdef(oid) LIKE '%blocked_cluster%') THEN
         ALTER TABLE node_restart_state DROP CONSTRAINT IF EXISTS node_restart_state_state_check;
         ALTER TABLE node_restart_state ADD CONSTRAINT node_restart_state_state_check
-            CHECK (state IN ('planned', 'postponed', 'cancelled', 'restarted', 'failed'));
+            CHECK (state IN ('planned', 'postponed', 'cancelled', 'restarted', 'failed', 'blocked_cluster'));
     END IF;
 END $$;
 """
@@ -389,7 +390,8 @@ def is_uuid(value) -> bool:
 
 # --- Restart reports from the agent ----------------------------------------------------------------
 
-REPORT_STATES = ("planned", "postponed", "cancelled", "restarted", "failed")
+# blocked_cluster: the agent refused a restart because the machine is a failover cluster node (cluster_guard)
+REPORT_STATES = ("planned", "postponed", "cancelled", "restarted", "failed", "blocked_cluster")
 
 
 def _time(value, field: str, required: bool = False) -> Optional[datetime]:
@@ -444,6 +446,8 @@ def parse_report(data) -> dict:
     if state != "failed" and (error is not None or code is not None):
         raise ValueError("error, error_code: only with state failed")
     deadline = _time(data.get("deadline"), "deadline")
+    reason_text = re.sub(r"[\x00-\x1f\x7f]+", " ", data["reason"]).strip()[:200] or None \
+        if isinstance(data.get("reason"), str) else None
     # nothing a user does moves the restart past the deadline: a later time is shown as the deadline
     if restart_at and deadline and restart_at > deadline:
         restart_at = deadline
@@ -459,11 +463,12 @@ def parse_report(data) -> dict:
         "postponed_at": _time(data.get("postponed_at"), "postponed_at"),
         "left_to_user": left,
         "deadline_reason": reason,
-        # why the agent dropped a plan (state cancelled): e.g. "cancelled on the server", "stale plan file"
-        "reason": re.sub(r"[\x00-\x1f\x7f]+", " ", data["reason"]).strip()[:200] or None
-        if isinstance(data.get("reason"), str) else None,
+        # why the agent dropped a plan (state cancelled): e.g. "cancelled on the server", "stale plan file"; the refusal
+        # of blocked_cluster ("Restart refused: this machine is a node of failover cluster ...")
+        "reason": reason_text,
         # a restart Windows refused: its text (one line, at most 300), the Win32 code, when (the agent's time; else now)
-        "error": (re.sub(r"[\x00-\x1f\x7f]+", " ", error or "").strip()[:300] or "restart failed") if state == "failed" else None,
+        "error": (re.sub(r"[\x00-\x1f\x7f]+", " ", error or "").strip()[:300] or "restart failed") if state == "failed" \
+            else (reason_text or "restart refused: failover cluster node") if state == "blocked_cluster" else None,
         "error_code": code,
         "failed_at": (_time(data.get("failed_at"), "failed_at") or datetime.now(timezone.utc)) if state == "failed" else None,
     }

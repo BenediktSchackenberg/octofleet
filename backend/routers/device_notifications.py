@@ -8,6 +8,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException
 
+import cluster_guard
 import device_notifications as dn
 import node_reboot
 from auth import CurrentUser, require_permission, require_user_permission
@@ -158,7 +159,9 @@ async def agent_restart_report(node_id: str, data: dict = Body(...)):
     """Agent endpoint (`jobs:poll`): a planned restart, a postpone by the signed-on user (`postponed_by`,
     `postponed_at`, `postpones_used` of `postpones_max`, `deadline`), a cancel or the restart itself
     (`state` planned / postponed / cancelled / restarted), or a restart Windows refused (`failed` with `error`,
-    `error_code` - the Win32 code - and `failed_at`; the node page shows "Restart failed on <PC> at <time>: <error>" and
+    `error_code` - the Win32 code - and `failed_at`;
+    `blocked_cluster` with `reason`: the agent refused the restart because the machine is a failover cluster node - stored
+    with the reason as `error`, and the node counts as a cluster node from then on, also before its next inventory; the node page shows "Restart failed on <PC> at <time>: <error>" and
     keeps the restart until the agent reports a new plan, a cancel or the restart; an older server answers 400 and the
     agent only logs it). "Restart later myself" is `postponed` with
     `left_to_user: true` and `restart_at` = the deadline (an older server ignores the flag and still shows the
@@ -176,7 +179,12 @@ async def agent_restart_report(node_id: str, data: dict = Body(...)):
         if node is None:
             raise HTTPException(status_code=404, detail="Node not found")
         await dn.store_report(conn, node["id"], report)
-    if report["left_to_user"]:
+        if report["state"] == cluster_guard.REPORT_STATE:
+            # the agent knows it is a cluster node: the console says so at once, also before its next inventory
+            await conn.execute(cluster_guard.MARK_FROM_REPORT_SQL, node["id"], report["error"])
+    if report["state"] == cluster_guard.REPORT_STATE:
+        log.warning("Restart of %s refused by the agent (failover cluster node): %s", node["hostname"], report["error"])
+    elif report["left_to_user"]:
         log.info("Restart of %s left to the user %s (at the latest %s)", node["hostname"], report["postponed_by"],
                  report["restart_at"])
     elif report["state"] == "failed":

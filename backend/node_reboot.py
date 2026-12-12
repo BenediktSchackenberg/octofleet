@@ -19,6 +19,7 @@ from typing import Optional
 
 import agent_wait
 import client_ip
+import cluster_guard
 
 # At most this far ahead (a forgotten reboot weeks later surprises everybody)
 MAX_AHEAD = timedelta(days=7)
@@ -149,7 +150,8 @@ def reboot_state(last_job: Optional[dict], reported_at, now: datetime, restart: 
     reported_restart = restart_from_report(restart, last_job, reported, now)
     if reported_restart is not None:
         return reported_restart
-    if restart and restart.get("state") == "cancelled" and _report_is_newer(restart, last_job):
+    # cancelled, or refused on a failover cluster node (cluster_guard): no restart is coming
+    if restart and restart.get("state") in ("cancelled", "blocked_cluster") and _report_is_newer(restart, last_job):
         return None
     if not last_job or (last_job.get("payload") or {}).get("action") == "cancel":
         return None
@@ -342,7 +344,7 @@ STATE_SQL = """
              WHERE ji.node_id IN (n.id::text, n.node_id) AND j.command_type = 'reboot'
              ORDER BY ji.queued_at DESC LIMIT 1) AS last_reboot,
            -- the newest installation and what decides whether its reboot is still ahead (install_state)
-           s.scanned_at, s.reboot_pending, sc.last_boot_time,
+           s.scanned_at, s.reboot_pending, sc.last_boot_time, sc.cluster,
            (SELECT json_build_object('id', j.id, 'status', ji.status, 'completed_at', ji.completed_at,
                                      'reboot_policy', j.command_data->>'reboot_policy',
                                      'reboot_schedule_time', j.command_data->>'reboot_schedule_time',
@@ -406,10 +408,13 @@ async def node_states(conn, uuids: list) -> dict:
         family = os_family(r["os_name"], r["has_linux_data"])
         install = _json(r["last_install"])
         # the boot time counts for Linux only (the Windows agent reports it in local time, see install_state)
-        out[str(r["id"])] = {**dict(r), "last_reboot": last, "os_family": family,
-                             "reboot": planned_reboot(last, install, r["reported_at"], r["scanned_at"], r["reboot_pending"],
-                                                   r["last_boot_time"] if family == "linux" else None, now,
-                                                   _json(r["restart_report"]))}
+        planned = planned_reboot(last, install, r["reported_at"], r["scanned_at"], r["reboot_pending"],
+                                 r["last_boot_time"] if family == "linux" else None, now, _json(r["restart_report"]))
+        cluster = cluster_guard.view(r["cluster"])
+        # a failover cluster node: an installation's restart choice is not carried out (cluster_guard) - nothing planned
+        if cluster and planned and planned.get("source") == "installation" and planned.get("state") == "restarting":
+            planned = None
+        out[str(r["id"])] = {**dict(r), "last_reboot": last, "os_family": family, "reboot": planned, "cluster": cluster}
     return out
 
 
@@ -466,17 +471,23 @@ async def preview(conn, uuids: list) -> list:
             "running_job_count": sum(1 for j in node_jobs if j["type"] != "reboot"),
             "sessions": open_sessions(row),
             "reboot": row["reboot"],
+            # a failover cluster node (or unknown): {state, name, nodes, s2d, error}; then `blocker` is cluster_node
+            "cluster": row["cluster"],
             "blocker": blocker(row),
         })
     return out
 
 
-def blocker(row: dict) -> Optional[str]:
-    """Why no reboot job is created for the node (shown in the dialog, `skipped` in the answer)."""
+def blocker(row: dict, cancel: bool = False) -> Optional[str]:
+    """Why no reboot job is created for the node (shown in the dialog, `skipped` in the answer). `cluster_node`: a
+    failover cluster node (or one whose cluster state is unknown) - Octofleet never restarts it (cluster_guard); a
+    cancel still goes out, it only withdraws."""
     if row["removal_state"] in ("uninstall_pending", "uninstalled", "removed", "uninstalling"):
         return "removal"
     if row["os_family"] is None:
         return "unsupported_os"
+    if not cancel and row.get("cluster"):
+        return cluster_guard.SKIP_REASON
     return None
 
 
@@ -491,7 +502,7 @@ async def create_jobs(conn, uuids: list, payload: dict, user) -> dict:
         if row is None:
             skipped.append({"node": uid, "reason": "unknown node"})
             continue
-        reason = blocker(row)
+        reason = blocker(row, cancel)
         if reason:
             skipped.append({"node": uid, "reason": reason})
             continue
