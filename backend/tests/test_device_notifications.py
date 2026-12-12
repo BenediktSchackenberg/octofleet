@@ -197,6 +197,27 @@ class ParseReportTests(unittest.TestCase):
         r = dn.parse_report({"state": "postponed", "restart_at": "2026-12-12T03:00:00Z", "deadline": "2026-12-11T22:00:00Z"})
         self.assertEqual(r["restart_at"], datetime(2026, 12, 11, 22, 0, tzinfo=timezone.utc))
 
+    def test_failed_report(self):
+        r = dn.parse_report({"state": "failed", "restart_at": "2026-12-12T16:31:19Z", "error": "error 1191:\r\nusers signed on",
+                             "error_code": 1191, "failed_at": "2026-12-12T16:20:07Z"})
+        self.assertEqual((r["state"], r["error"], r["error_code"]), ("failed", "error 1191: users signed on", 1191))
+        self.assertEqual(r["failed_at"], datetime(2026, 12, 12, 16, 20, 7, tzinfo=timezone.utc))
+        # no text, no time: a plain text and now
+        r = dn.parse_report({"state": "failed", "restart_at": "2026-12-12T16:31:19Z"})
+        self.assertEqual((r["error"], r["error_code"]), ("restart failed", None))
+        self.assertIsNotNone(r["failed_at"])
+        self.assertEqual(len(dn.parse_report({"state": "failed", "restart_at": "2026-12-12T16:31:19Z", "error": "x" * 400})["error"]), 300)
+        # other states carry no error; nulls (the agent sends them) are fine
+        self.assertIsNone(dn.parse_report({"state": "planned", "restart_at": "2026-12-12T16:31:19Z", "error": None,
+                                           "error_code": None})["error"])
+        for bad in ({"state": "failed"}, {"state": "failed", "restart_at": "2026-12-12T16:31:19Z", "error_code": "1191"},
+                    {"state": "failed", "restart_at": "2026-12-12T16:31:19Z", "error_code": True},
+                    {"state": "failed", "restart_at": "2026-12-12T16:31:19Z", "error": 5},
+                    {"state": "planned", "restart_at": "2026-12-12T16:31:19Z", "error": "x"},
+                    {"state": "restarted", "error_code": 5}):
+            with self.assertRaises(ValueError, msg=bad):
+                dn.parse_report(bad)
+
     def test_cancel_and_restarted_need_no_time(self):
         self.assertEqual(dn.parse_report({"state": "cancelled"})["restart_at"], None)
         self.assertEqual(dn.parse_report({"state": "restarted"})["state"], "restarted")
@@ -268,6 +289,25 @@ class RebootStateWithReportTests(unittest.TestCase):
 
     def test_report_expires_after_the_grace_time(self):
         self.assertIsNone(node_reboot.restart_from_report(report(), self.job, None, NOW + timedelta(hours=4)))
+
+    def test_failed_restart_stays_shown_with_the_failure(self):
+        failed = report(state="failed", postpones_used=0, restart_at="2026-12-09T01:30:00+00:00", error="error 1191: users signed on",
+                        error_code=1191, failed_at="2026-12-09T01:30:02+00:00")
+        # after the restart time, the node keeps reporting (it did not restart), past the grace time: still shown
+        later = NOW + timedelta(hours=6)
+        s = node_reboot.reboot_state(self.job, "2026-12-09T02:00:00+00:00", later, failed)
+        self.assertEqual(s["state"], "restarting")
+        self.assertEqual(s["restart_at"], "2026-12-09T01:30:00+00:00")
+        self.assertEqual(s["failed"], {"at": "2026-12-09T01:30:02+00:00", "error": "error 1191: users signed on", "code": 1191})
+        # until a cancel the agent confirmed, or a newer reboot job
+        cancel = {"id": "33333333-2222-4333-8444-555555555555", "status": "success", "completed_at": "2026-12-09T03:00:00+00:00",
+                  "queued_at": "2026-12-09T02:59:00+00:00", "payload": {"action": "cancel"}}
+        self.assertIsNone(node_reboot.reboot_state(cancel, None, later, failed))
+        self.assertEqual(node_reboot.reboot_state({**cancel, "status": "pending"}, None, later, failed)["failed"]["code"], 1191)
+        newer = {**self.job, "id": "22222222-2222-4333-8444-555555555555", "status": "pending", "queued_at": "2026-12-09T03:00:00+00:00"}
+        self.assertNotIn("failed", node_reboot.reboot_state(newer, None, later, failed))
+        # a planned report has no failure
+        self.assertNotIn("failed", node_reboot.reboot_state(self.job, None, NOW, report()))
 
     def test_cancelled_and_restarted_reports_end_the_state(self):
         self.assertIsNone(node_reboot.reboot_state(self.job, None, NOW, report(state="cancelled")))

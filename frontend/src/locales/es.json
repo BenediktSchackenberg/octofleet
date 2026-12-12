@@ -3467,6 +3467,7 @@
       "plannedAt": "Previsto primero para {time}",
       "postponedAt": "pospuesto a las {time}"
     },
+    "restartFailed": "Error al reiniciar {name} a las {time}: {error}",
     "deadlineLine": "Como muy tarde {deadline}",
     "deadlineWhy": {
       "active_hours": "(tras el horario activo del equipo)",

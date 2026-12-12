@@ -197,6 +197,51 @@ def test_restart_report_from_the_windows_agent_id():
     assert state["state"] == "restarting", state
 
 
+def test_failed_restart_shows_on_the_node_until_a_cancel(node):
+    """Windows refused the restart (error 1191 and shutdown.exe after it): the agent reports `failed` with the error and
+    its code; the node page keeps the planned restart and adds the failure - also after the restart time, while the
+    node keeps reporting - until the agent reports a new plan or a cancel."""
+    host, node_uuid = node
+    r = requests.post(f"{API_URL}/api/v1/nodes/reboot", headers=HEADERS, timeout=30,
+                      json={"node_ids": [node_uuid], "when": "in", "minutes": 2})
+    assert r.status_code == 200, r.text
+    job_id = r.json()["jobs"][0]["job_id"]
+    now = datetime.now(timezone.utc)
+    at = now - timedelta(hours=2)   # long past: a planned restart would no longer show, a failed one does
+    failed = {"state": "failed", "job_id": job_id, "planned_at": at.isoformat(), "restart_at": at.isoformat(),
+              "deadline": (at + timedelta(hours=72)).isoformat(), "postpones_used": 0, "postpones_max": 3,
+              "error": "The system shutdown cannot be initiated because there are other users logged on.; shutdown.exe: error 1191",
+              "error_code": 1191, "failed_at": (at + timedelta(seconds=2)).isoformat()}
+    r = requests.post(f"{API_URL}/api/v1/agent/restart/{host}", headers=AGENT, json=failed, timeout=10)
+    assert r.status_code == 200, r.text
+    state = requests.get(f"{API_URL}/api/v1/nodes/{node_uuid}/reboot", headers=HEADERS, timeout=10).json()["reboot"]
+    assert state["state"] == "restarting" and state["job_id"] == job_id, state
+    assert state["failed"]["code"] == 1191 and "other users" in state["failed"]["error"], state
+    assert datetime.fromisoformat(state["failed"]["at"]) == at + timedelta(seconds=2)
+
+    # an older agent's states and bad values: refused
+    for bad in ({**failed, "error_code": "1191"}, {**failed, "restart_at": None},
+                {"state": "planned", "restart_at": now.isoformat(), "error": "x"}):
+        r = requests.post(f"{API_URL}/api/v1/agent/restart/{host}", headers=AGENT, json=bad, timeout=10)
+        assert r.status_code == 400, (bad, r.text)
+
+    # a new plan replaces the failure
+    later = now + timedelta(hours=1)
+    r = requests.post(f"{API_URL}/api/v1/agent/restart/{host}", headers=AGENT, timeout=10,
+                      json={"state": "planned", "job_id": job_id, "planned_at": later.isoformat(), "restart_at": later.isoformat(),
+                            "deadline": (later + timedelta(hours=72)).isoformat(), "postpones_used": 0, "postpones_max": 3,
+                            "error": None, "error_code": None})
+    assert r.status_code == 200, r.text
+    state = requests.get(f"{API_URL}/api/v1/nodes/{node_uuid}/reboot", headers=HEADERS, timeout=10).json()["reboot"]
+    assert state["state"] == "restarting" and "failed" not in state, state
+
+    # failed again, then cancelled by the agent: gone
+    assert requests.post(f"{API_URL}/api/v1/agent/restart/{host}", headers=AGENT, json=failed, timeout=10).status_code == 200
+    r = requests.post(f"{API_URL}/api/v1/agent/restart/{host}", headers=AGENT, json={"state": "cancelled", "job_id": job_id}, timeout=10)
+    assert r.status_code == 200, r.text
+    assert requests.get(f"{API_URL}/api/v1/nodes/{node_uuid}/reboot", headers=HEADERS, timeout=10).json()["reboot"] is None
+
+
 def test_patch_install_carries_the_policy_only_when_it_may_restart(node):
     host, node_uuid = node
     # an update the node's search found, approved: installations name only approved updates

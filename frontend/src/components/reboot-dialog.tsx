@@ -34,6 +34,25 @@ export interface RebootJobState {
   /** the agent's report: the forced time and why (deadline, active_hours, maintenance_window, no_window, grace, back_online) */
   deadline?: string | null;
   deadline_reason?: string | null;
+  /** the agent's report: Windows refused the restart - when, the error, its Win32 code (the restart stays shown) */
+  failed?: RestartFailure;
+}
+
+export interface RestartFailure {
+  at: string | null;
+  error: string;
+  code: number | null;
+}
+
+/** "Restart failed on PC-01 at 12.12. 17:20: error 1191: ..." - danger tone; the planned restart stays next to it */
+export function RestartFailedLine({ failed, hostname }: { failed: RestartFailure; hostname: string }) {
+  const { t } = useI18n();
+  const time = formatDateTime(failed.at, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  return (
+    <span className="text-xs font-medium text-red-600 dark:text-red-400" role="status" data-testid="restart-failed">
+      {t("reboot.restartFailed", { name: hostname, time, error: failed.error })}
+    </span>
+  );
 }
 
 const DEADLINE_REASONS = ["active_hours", "maintenance_window", "no_window", "grace", "back_online"];
@@ -453,6 +472,7 @@ export function RebootButton({ nodeId, hostname, size = "default", label }: {
           </Badge>
         </Link>
         <CancelRebootButton nodeId={nodeId} hostname={hostname} />
+        {state.failed && <RestartFailedLine failed={state.failed} hostname={hostname} />}
         {state.postpone
           ? <RestartPostponeLine postpone={state.postpone} restartAt={state.restart_at} reason={state.deadline_reason} />
           : state.deadline && <RestartDeadlineLine deadline={state.deadline} reason={state.deadline_reason} />}

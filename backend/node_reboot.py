@@ -277,7 +277,7 @@ def _report_is_newer(restart: dict, last_job: Optional[dict]) -> bool:
     if restart.get("job_id") and str(restart.get("job_id")) == str(last_job.get("id")):
         return True
     updated = _dt(restart.get("updated_at"))
-    if (last_job.get("payload") or {}).get("action") == "cancel" and restart.get("state") in ("planned", "postponed"):
+    if (last_job.get("payload") or {}).get("action") == "cancel" and restart.get("state") in ("planned", "postponed", "failed"):
         completed = _dt(last_job.get("completed_at"))
         confirmed = last_job.get("status") in ("success", "completed") and completed is not None \
             and (updated is None or completed >= updated)
@@ -288,13 +288,16 @@ def _report_is_newer(restart: dict, last_job: Optional[dict]) -> bool:
 
 def restart_from_report(restart: Optional[dict], last_job: Optional[dict], reported, now: datetime) -> Optional[dict]:
     """A restart the agent planned or postponed, as `restarting` (None when there is none to show): until the
-    node has reported after the restart time, at most RESTART_GRACE after it."""
-    if not restart or restart.get("state") not in ("planned", "postponed"):
+    node has reported after the restart time, at most RESTART_GRACE after it. A restart Windows refused (`failed`)
+    stays shown with `failed` (when, the error, its code) until the agent reports a new plan, a cancel or the restart,
+    or a newer reboot job replaces it - the node keeps reporting, since it did not restart."""
+    if not restart or restart.get("state") not in ("planned", "postponed", "failed"):
         return None
     if not _report_is_newer(restart, last_job):
         return None
     at = _dt(restart.get("restart_at"))
-    if at is None or now >= at + RESTART_GRACE or (reported is not None and reported >= at):
+    failed = restart.get("state") == "failed"
+    if at is None or (not failed and (now >= at + RESTART_GRACE or (reported is not None and reported >= at))):
         return None
     deadline = _dt(restart.get("deadline"))
     out = {"state": "restarting",
@@ -303,6 +306,10 @@ def restart_from_report(restart: Optional[dict], last_job: Optional[dict], repor
            # the forced time and why (the agent's DeadlinePlanner): the node line names both
            "deadline": deadline.isoformat() if deadline else None,
            "deadline_reason": restart.get("deadline_reason")}
+    if failed:
+        failed_at = _dt(restart.get("failed_at")) or _dt(restart.get("updated_at"))
+        out["failed"] = {"at": failed_at.isoformat() if failed_at else None,
+                         "error": restart.get("error") or "restart failed", "code": restart.get("error_code")}
     if restart.get("state") == "postponed" or (restart.get("postpones_used") or 0) > 0:
         planned, postponed_at = (_dt(restart.get(k)) for k in ("planned_at", "postponed_at"))
         out["postpone"] = {

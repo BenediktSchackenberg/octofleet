@@ -3467,6 +3467,7 @@
       "plannedAt": "First planned for {time}",
       "postponedAt": "postponed at {time}"
     },
+    "restartFailed": "Restart failed on {name} at {time}: {error}",
     "deadlineLine": "At the latest {deadline}",
     "deadlineWhy": {
       "active_hours": "(after the PC's active hours)",

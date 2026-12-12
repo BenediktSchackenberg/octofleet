@@ -4,7 +4,7 @@ import { API_URL, getAuthHeaders } from './helpers';
 // Settings -> Device notifications: the fleet default as one settings table (this level, in effect, set by),
 // a group that overrides it, the node's view (Updates -> Device notifications) with each value's origin, and
 // a restart the user postponed in one line next to the node's reboot badge, and one the user left to themselves
-// ("Restart later myself", bounded by the deadline). Light and dark.
+// ("Restart later myself", bounded by the deadline), and a restart Windows refused. Light and dark.
 for (const scheme of ['light', 'dark'] as const) {
 test(`device notifications: fleet, group, node and a postponed restart (${scheme})`, async ({ page, request }) => {
   const stamp = `${scheme}-${Date.now()}`;
@@ -137,6 +137,23 @@ test(`device notifications: fleet, group, node and a postponed restart (${scheme
     await expect(left).not.toContainText('postpones used');
     await page.screenshot({ path: `screenshots/node-restart-left-to-user-${scheme}.png` });
     await page.getByTestId('node-device-notifications').screenshot({ path: `screenshots/node-device-notifications-${scheme}.png` });
+
+    // Windows refused the restart (error 1191, shutdown.exe too): the failure in the danger tone next to the planned
+    // restart, which stays shown - also long after its time - until a new plan or a cancel
+    expect((await request.post(`${API_URL}/api/v1/agent/restart/${hostname}`, { headers, data: {
+      state: 'failed', planned_at: iso(now - 7_200_000), restart_at: iso(now - 7_200_000), deadline: iso(now + 60 * 3_600_000),
+      postpones_used: 0, postpones_max: 2, failed_at: iso(now - 7_198_000), error_code: 1191,
+      error: 'The system shutdown cannot be initiated because there are other users logged on.' } })).ok()).toBeTruthy();
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    const failed = page.getByTestId('restart-failed').first();
+    await expect(failed).toContainText(`Restart failed on ${hostname} at`);
+    await expect(failed).toContainText(': The system shutdown cannot be initiated because there are other users logged on.');
+    await expect(failed).toHaveClass(/text-red-600/);   // the danger tone (dark: red-400)
+    await page.screenshot({ path: `screenshots/node-restart-failed-${scheme}.png` });
+    expect((await request.post(`${API_URL}/api/v1/agent/restart/${hostname}`, { headers, data: { state: 'cancelled' } })).ok()).toBeTruthy();
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('device-notifications-node')).toBeVisible();
+    await expect(page.getByTestId('restart-failed')).toHaveCount(0);
   } finally {
     await request.put(base, { headers, data: { settings: before } });
     await request.delete(`${API_URL}/api/v1/groups/${group.id}?confirm=true`, { headers });

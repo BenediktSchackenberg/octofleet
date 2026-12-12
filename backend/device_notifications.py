@@ -38,7 +38,9 @@ jobs and of `patch_install` jobs that may restart): one statement per job poll t
 one statement for any number of nodes (`effective_many`) - no per-node query in a loop.
 
 Restart reports (`node_restart_state`, one row per node): the agent reports a planned restart, each
-postpone (who, to when, how many used of how many, the deadline), a cancel and the restart itself.
+postpone (who, to when, how many used of how many, the deadline), a cancel, the restart itself, and a restart
+Windows refused (`failed`, with the error and its code: the restart stays shown, with the failure, until the agent
+reports a new plan, a cancel or the restart).
 `node_reboot.reboot_state` shows the reported time and the postpone line on the node page and in Fleet
 updates.
 """
@@ -108,7 +110,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_notification_settings_target
 CREATE TABLE IF NOT EXISTS node_restart_state (
     node_id uuid PRIMARY KEY REFERENCES nodes(id) ON DELETE CASCADE,
     job_id uuid,
-    state text NOT NULL CHECK (state IN ('planned', 'postponed', 'cancelled', 'restarted')),
+    state text NOT NULL CHECK (state IN ('planned', 'postponed', 'cancelled', 'restarted', 'failed')),
     planned_at timestamptz,
     restart_at timestamptz,
     deadline timestamptz,
@@ -122,6 +124,21 @@ CREATE TABLE IF NOT EXISTS node_restart_state (
 ALTER TABLE node_restart_state ADD COLUMN IF NOT EXISTS left_to_user boolean NOT NULL DEFAULT false;
 -- why the deadline is when it is (DEADLINE_REASONS); added after the table
 ALTER TABLE node_restart_state ADD COLUMN IF NOT EXISTS deadline_reason text;
+-- a restart Windows refused (state failed): the error, its Win32 code and when; added after the table
+ALTER TABLE node_restart_state ADD COLUMN IF NOT EXISTS error text;
+ALTER TABLE node_restart_state ADD COLUMN IF NOT EXISTS error_code integer;
+ALTER TABLE node_restart_state ADD COLUMN IF NOT EXISTS failed_at timestamptz;
+-- the state 'failed' in a table made before it (only when the check does not allow it yet: no rewrite on each start)
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                    WHERE conrelid = 'node_restart_state'::regclass AND contype = 'c'
+                      AND pg_get_constraintdef(oid) LIKE '%failed%') THEN
+        ALTER TABLE node_restart_state DROP CONSTRAINT IF EXISTS node_restart_state_state_check;
+        ALTER TABLE node_restart_state ADD CONSTRAINT node_restart_state_state_check
+            CHECK (state IN ('planned', 'postponed', 'cancelled', 'restarted', 'failed'));
+    END IF;
+END $$;
 """
 
 # Per node: its own row, the rows of its groups (with their parent groups, nearest first) and the fleet row.
@@ -372,7 +389,7 @@ def is_uuid(value) -> bool:
 
 # --- Restart reports from the agent ----------------------------------------------------------------
 
-REPORT_STATES = ("planned", "postponed", "cancelled", "restarted")
+REPORT_STATES = ("planned", "postponed", "cancelled", "restarted", "failed")
 
 
 def _time(value, field: str, required: bool = False) -> Optional[datetime]:
@@ -417,7 +434,15 @@ def parse_report(data) -> dict:
     reason = data.get("deadline_reason")
     if reason is not None and reason not in DEADLINE_REASONS:
         raise ValueError("deadline_reason: " + ", ".join(DEADLINE_REASONS))
-    restart_at = _time(data.get("restart_at"), "restart_at", required=state in ("planned", "postponed"))
+    restart_at = _time(data.get("restart_at"), "restart_at", required=state in ("planned", "postponed", "failed"))
+    error = data.get("error")
+    if error is not None and not isinstance(error, str):
+        raise ValueError("error: text")
+    code = data.get("error_code")
+    if code is not None and (not isinstance(code, int) or isinstance(code, bool) or not -(2**31) <= code < 2**31):
+        raise ValueError("error_code: a Win32 error code")
+    if state != "failed" and (error is not None or code is not None):
+        raise ValueError("error, error_code: only with state failed")
     deadline = _time(data.get("deadline"), "deadline")
     # nothing a user does moves the restart past the deadline: a later time is shown as the deadline
     if restart_at and deadline and restart_at > deadline:
@@ -437,6 +462,10 @@ def parse_report(data) -> dict:
         # why the agent dropped a plan (state cancelled): e.g. "cancelled on the server", "stale plan file"
         "reason": re.sub(r"[\x00-\x1f\x7f]+", " ", data["reason"]).strip()[:200] or None
         if isinstance(data.get("reason"), str) else None,
+        # a restart Windows refused: its text (one line, at most 300), the Win32 code, when (the agent's time; else now)
+        "error": (re.sub(r"[\x00-\x1f\x7f]+", " ", error or "").strip()[:300] or "restart failed") if state == "failed" else None,
+        "error_code": code,
+        "failed_at": (_time(data.get("failed_at"), "failed_at") or datetime.now(timezone.utc)) if state == "failed" else None,
     }
 
 
@@ -444,13 +473,16 @@ async def store_report(conn, node_uuid, report: dict) -> None:
     """One row per node: the newest report replaces the one before"""
     await conn.execute("""
         INSERT INTO node_restart_state (node_id, job_id, state, planned_at, restart_at, deadline, postpones_used,
-                                        postpones_max, postponed_by, postponed_at, left_to_user, deadline_reason, updated_at)
-        VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, now())
+                                        postpones_max, postponed_by, postponed_at, left_to_user, deadline_reason,
+                                        error, error_code, failed_at, updated_at)
+        VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, now())
         ON CONFLICT (node_id) DO UPDATE SET job_id = EXCLUDED.job_id, state = EXCLUDED.state,
             planned_at = EXCLUDED.planned_at, restart_at = EXCLUDED.restart_at, deadline = EXCLUDED.deadline,
             postpones_used = EXCLUDED.postpones_used, postpones_max = EXCLUDED.postpones_max,
             postponed_by = EXCLUDED.postponed_by, postponed_at = EXCLUDED.postponed_at,
-            left_to_user = EXCLUDED.left_to_user, deadline_reason = EXCLUDED.deadline_reason, updated_at = now()
+            left_to_user = EXCLUDED.left_to_user, deadline_reason = EXCLUDED.deadline_reason,
+            error = EXCLUDED.error, error_code = EXCLUDED.error_code, failed_at = EXCLUDED.failed_at, updated_at = now()
     """, str(node_uuid), report["job_id"], report["state"], report["planned_at"], report["restart_at"],
         report["deadline"], report["postpones_used"], report["postpones_max"], report["postponed_by"],
-        report["postponed_at"], report.get("left_to_user", False), report.get("deadline_reason"))
+        report["postponed_at"], report.get("left_to_user", False), report.get("deadline_reason"),
+        report.get("error"), report.get("error_code"), report.get("failed_at"))

@@ -157,7 +157,10 @@ async def agent_restart_check(node_id: str, job_id: Optional[str] = None):
 async def agent_restart_report(node_id: str, data: dict = Body(...)):
     """Agent endpoint (`jobs:poll`): a planned restart, a postpone by the signed-on user (`postponed_by`,
     `postponed_at`, `postpones_used` of `postpones_max`, `deadline`), a cancel or the restart itself
-    (`state` planned / postponed / cancelled / restarted). "Restart later myself" is `postponed` with
+    (`state` planned / postponed / cancelled / restarted), or a restart Windows refused (`failed` with `error`,
+    `error_code` - the Win32 code - and `failed_at`; the node page shows "Restart failed on <PC> at <time>: <error>" and
+    keeps the restart until the agent reports a new plan, a cancel or the restart; an older server answers 400 and the
+    agent only logs it). "Restart later myself" is `postponed` with
     `left_to_user: true` and `restart_at` = the deadline (an older server ignores the flag and still shows the
     restart at that time). A `restart_at` past the deadline is stored as the deadline. The newest report per node
     is kept; the node page shows it (GET /nodes/{node_id}/reboot)."""
@@ -176,6 +179,9 @@ async def agent_restart_report(node_id: str, data: dict = Body(...)):
     if report["left_to_user"]:
         log.info("Restart of %s left to the user %s (at the latest %s)", node["hostname"], report["postponed_by"],
                  report["restart_at"])
+    elif report["state"] == "failed":
+        log.warning("Restart of %s failed (planned for %s): %s (code %s)", node["hostname"], report["restart_at"],
+                    report["error"], report["error_code"])
     elif report["state"] == "postponed":
         log.info("Restart of %s postponed by %s to %s (%s of %s postpones used, deadline %s)", node["hostname"],
                  report["postponed_by"], report["restart_at"], report["postpones_used"], report["postpones_max"],
