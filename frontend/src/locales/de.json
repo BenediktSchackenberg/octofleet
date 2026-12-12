@@ -2433,6 +2433,71 @@
       "no_reboot": "Kein Neustart",
       "schedule": "Geplanter Neustart",
       "force": "Erzwungener Neustart"
+    },
+    "bulk": {
+      "bar": "Massenaktionen für die ausgewählten Updates",
+      "selected": "{count} ausgewählt",
+      "selectedAll": "Alle {count} passenden Updates ausgewählt",
+      "clear": "Auswahl aufheben",
+      "pageSelected": "Alle {count} geladenen Updates sind ausgewählt.",
+      "selectAllMatching": "Alle {count} Updates auswählen, die zum Filter passen",
+      "selectPage": "Die {count} geladenen Updates auswählen",
+      "selectRow": "{update} auswählen",
+      "shown": "{count} von {total} Updates angezeigt",
+      "loadMore": "Mehr laden",
+      "failed": "Die Massenänderung ist fehlgeschlagen",
+      "counting": "Der Server prüft, was sich ändert...",
+      "countFailed": "Die Änderung konnte nicht gezählt werden:",
+      "selectionChanged": "Die Auswahl hat sich seit dem Zählen geändert (zum Beispiel durch eine neue Updatesuche) - bitte die Zahlen erneut prüfen.",
+      "nothingToChange": "In dieser Auswahl gibt es nichts zu ändern.",
+      "stopsNone": "Keine Installation dieser Updates wartet in der Warteschlange.",
+      "waitingAgain": "Knoteneinträge, die wieder warten: {count}",
+      "action": {
+        "approve": "Freigeben",
+        "withdraw_approval": "Freigabe zurücknehmen",
+        "exclude": "Ausschließen",
+        "withdraw_exclusion": "Ausschluss zurücknehmen"
+      },
+      "title": {
+        "approve": "{count} ausgewählte Updates freigeben?",
+        "withdraw_approval": "Freigabe von {count} ausgewählten Updates zurücknehmen?",
+        "exclude": "{count} ausgewählte Updates ausschließen?",
+        "withdraw_exclusion": "Ausschluss von {count} ausgewählten Updates zurücknehmen?"
+      },
+      "text": {
+        "approve": "Freigegebene Updates können über Verteilungen, Flotten-Updates, den Patch Explorer und die Knotenseite installiert werden.",
+        "withdraw_approval": "Die Updates sind nicht mehr freigegeben. Ihre Installationen in der Warteschlange werden jetzt abgebrochen; bereits gestartete laufen zu Ende.",
+        "exclude": "Octofleet installiert die Updates nicht. Freigegebene verlieren ihre Freigabe: Installationen in der Warteschlange werden abgebrochen, laufende enden normal.",
+        "withdraw_exclusion": "Die Updates sind nicht mehr ausgeschlossen (und nicht freigegeben); ihre Knoteneinträge warten wieder."
+      },
+      "changes": {
+        "approve": "Updates, die freigegeben werden: {count}",
+        "withdraw_approval": "Freigaben, die zurückgenommen werden: {count}",
+        "exclude": "Updates, die ausgeschlossen werden: {count}",
+        "withdraw_exclusion": "Ausschlüsse, die zurückgenommen werden: {count}"
+      },
+      "unchanged": {
+        "approve": "Bereits freigegeben, unverändert: {count}",
+        "withdraw_approval": "Nicht freigegeben, unverändert: {count}",
+        "exclude": "Bereits ausgeschlossen, unverändert: {count}",
+        "withdraw_exclusion": "Nicht ausgeschlossen, unverändert: {count}"
+      },
+      "skippedExcluded": {
+        "approve": "Ausgeschlossen, übersprungen: {count} - zum Freigeben zuerst den Ausschluss zurücknehmen",
+        "withdraw_approval": "Ausgeschlossen, übersprungen: {count} - dafür Ausschluss zurücknehmen verwenden"
+      },
+      "run": {
+        "approve": "{count} freigeben",
+        "withdraw_approval": "{count} Freigaben zurücknehmen",
+        "exclude": "{count} ausschließen",
+        "withdraw_exclusion": "{count} Ausschlüsse zurücknehmen"
+      },
+      "done": {
+        "approve": "Freigegebene Updates: {count}",
+        "withdraw_approval": "Zurückgenommene Freigaben: {count}",
+        "exclude": "Ausgeschlossene Updates: {count}",
+        "withdraw_exclusion": "Zurückgenommene Ausschlüsse: {count}"
+      }
     }
   },
   "decodedPowerShell": {
