@@ -65,7 +65,7 @@ try
             [Path.Combine("C:\\owa", "web.config")] = System.Xml.Linq.XDocument.Parse(
                 $"<configuration><system.webServer><rewrite><outboundRules>{pre}{csp}</outboundRules></rewrite></system.webServer></configuration>"),
             [Path.Combine("C:\\ecp", "web.config")] = System.Xml.Linq.XDocument.Parse(
-                "<configuration><system.webServer><rewrite><rules><clear /></rules></rewrite></system.webServer></configuration>"),
+                "<configuration><system.webServer><rewrite><rules><clear /></rules><outboundRules><clear /></outboundRules></rewrite></system.webServer></configuration>"),
         };
         var paths = ExchangeMitigations.SiteRules(appHost, path => files.GetValueOrDefault(path));
         Assert(paths != null, "Exchange site: rules read");
@@ -85,7 +85,7 @@ try
             && owa.PreConditions[0].Conditions[0].Input == "{RESPONSE_CONTENT_TYPE}", "OWA: the precondition with its conditions");
         Assert(owa.Inbound.Count == 1, "OWA: inherits the site's inbound rule");
         Assert(byPath["/owa/Calendar"].Outbound.Count == 2, "A nested application inherits OWA's rules");
-        Assert(!byPath.ContainsKey("/ecp"), "ECP: <clear /> takes the inherited inbound rule away (no rules: not listed)");
+        Assert(!byPath.ContainsKey("/ecp"), "ECP: <clear /> removes inherited inbound and outbound rules (no rules: not listed)");
         var noSite = System.Xml.Linq.XDocument.Parse("<configuration><system.applicationHost><sites /></system.applicationHost></configuration>");
         Assert(ExchangeMitigations.SiteRules(noSite, _ => null) == null, "No Default Web Site: nothing read");
         // the EM state from Get-ExchangeServer (ConvertTo-Json): a single value comes as a string

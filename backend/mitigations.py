@@ -14,8 +14,8 @@ Definitions come from:
 
 Check kinds (`check.kind`), evaluated here against facts the agents already report:
 - exchange_em {id}: the Exchange server reports the EM mitigation as applied (Get-ExchangeServer
-  MitigationsApplied, e.g. "M2.1.0" for "M2") and not blocked; without that state, an enabled rewrite rule the EM
-  service wrote for it ("EEMS M2.1 ...") counts;
+  MitigationsApplied, e.g. "M2.1.0" for "M2") and not blocked. An IIS URL Rewrite mitigation also needs its
+  effective EEMS rule; without the EM state, that rule counts by itself;
 - iis_rewrite_rule {path, direction, fields, conditions}: an enabled URL Rewrite rule IIS applies to the Exchange
   site's application `path` does what the mitigation does - `fields` compared exactly (as Microsoft's EOMT does),
   each of `conditions` ({input, pattern, negate}) among the rule's or its precondition's conditions (without case);
@@ -85,18 +85,36 @@ def check_exchange_em(check: dict, facts: dict) -> Optional[dict]:
     blocked = [b for b in em.get("blocked") or [] if isinstance(b, str) and _id_matches(b, mid)]
     if blocked:
         return None
+    rule_evidence = _em_rewrite_rule(facts, mid)
     applied = em.get("applied")
     if isinstance(applied, list):
         hit = next((a for a in applied if isinstance(a, str) and _id_matches(a, mid)), None)
-        return {"applied": hit, "read_at": em.get("read_at")} if hit else None
-    # the EM state was not read: the enabled rule the EM service wrote for it
+        if not hit or (check.get("implementation") == "iis_rewrite" and not rule_evidence):
+            return None
+        return {"applied": hit, "read_at": em.get("read_at"), **(rule_evidence or {})}
+    # The EM state was not read: use the effective rule the EM service wrote for it.
+    return rule_evidence
+
+
+def _em_rewrite_rule(facts: dict, mid: str) -> Optional[dict]:
     for path in facts.get("rewrite") or []:
+        if not isinstance(path, dict):
+            continue
+        preconditions = {p.get("name") for p in path.get("preConditions") or [] if isinstance(p, dict)}
         for direction in ("inbound", "outbound"):
             for rule in (path or {}).get(direction) or []:
+                if not isinstance(rule, dict):
+                    continue
                 name = str((rule or {}).get("name") or "")
                 parts = name.split(" ")
-                if len(parts) > 1 and parts[0] == "EEMS" and _id_matches(parts[1], mid) and rule.get("enabled") is not False:
-                    return {"rule": name, "path": path.get("path")}
+                if len(parts) < 2 or parts[0] != "EEMS" or not _id_matches(parts[1], mid) or rule.get("enabled") is False:
+                    continue
+                action = rule.get("actionType") or RULE_DEFAULTS[direction]["actionType"]
+                if action == "None" or (action == "Rewrite" and not (rule.get("actionValue") or rule.get("actionUrl"))):
+                    continue
+                if rule.get("preCondition") and rule["preCondition"] not in preconditions:
+                    continue
+                return {"rule": name, "path": path.get("path")}
     return None
 
 
@@ -122,7 +140,9 @@ def check_iis_rewrite_rule(check: dict, facts: dict) -> Optional[dict]:
                 continue
             have = rule.get("conditions") or []
             if rule.get("preCondition"):
-                have = have + ((pre.get(rule["preCondition"]) or {}).get("conditions") or [])
+                if rule["preCondition"] not in pre:
+                    continue
+                have = have + (pre[rule["preCondition"]].get("conditions") or [])
             have = {(str(c.get("input") or "").lower(), str(c.get("pattern") or "").lower(), bool(c.get("negate")))
                     for c in have if isinstance(c, dict)}
             if all(w in have for w in wanted):
@@ -144,19 +164,34 @@ def validate(definition: dict) -> Optional[str]:
     if not isinstance(check, dict) or check.get("kind") not in KINDS:
         return f"check.kind: one of {', '.join(KINDS)}"
     kind = check["kind"]
-    if kind == "exchange_em" and not str(check.get("id") or "").strip():
+    if kind == "exchange_em" and (not isinstance(check.get("id"), str) or not check["id"].strip()):
         return "check.id: the EM mitigation ID (e.g. M2)"
     if kind == "service":
-        if not str(check.get("name") or "").strip():
+        if not isinstance(check.get("name"), str) or not check["name"].strip():
             return "check.name: the service name"
+        if any(value is not None and (not isinstance(value, str) or not value.strip())
+               for value in (check.get("startMode"), check.get("state"))):
+            return "check.startMode and check.state: text values"
         if not (check.get("startMode") or check.get("state")):
             return "check.startMode or check.state"
     if kind == "iis_rewrite_rule":
-        if not str(check.get("path") or "").startswith("/"):
+        if not isinstance(check.get("path"), str) or not check["path"].startswith("/"):
             return "check.path: the application path (/owa)"
         if check.get("direction") not in ("inbound", "outbound"):
             return "check.direction: inbound or outbound"
-        if not isinstance(check.get("fields") or {}, dict) or not (check.get("fields") or check.get("conditions")):
+        fields, conditions = check.get("fields", {}), check.get("conditions", [])
+        allowed_fields = {"name", "matchUrl", "serverVariable", "actionType", "actionValue", "actionUrl",
+                          "statusCode", "preCondition"}
+        if not isinstance(fields, dict) or any(k not in allowed_fields or not isinstance(v, str) or not v
+                                                   for k, v in fields.items()):
+            return "check.fields: rule fields with nonempty text values"
+        if not isinstance(conditions, list) or any(
+            not isinstance(c, dict) or not isinstance(c.get("input"), str) or not c["input"] or
+            not isinstance(c.get("pattern"), str) or not c["pattern"] or
+            ("negate" in c and not isinstance(c["negate"], bool)) for c in conditions
+        ):
+            return "check.conditions: conditions with input and pattern"
+        if not fields and not conditions:
             return "check.fields or check.conditions"
     return None
 
@@ -227,13 +262,15 @@ async def recompute(conn, node_ids: Optional[Iterable] = None) -> list:
         if new == old:
             continue
         changed.append(node)
-        gone = [c for c in old if c not in new or old[c] != new[c]]
+        gone = [c for c in old if c not in new]
         if gone:
             await conn.execute("DELETE FROM node_cve_mitigations WHERE node_id = $1 AND cve_id = ANY($2::text[])", node, gone)
         added = [(node, c, k, json.dumps(e)) for c, (k, e) in new.items() if c not in old or old[c] != new[c]]
         if added:
             await conn.executemany("""INSERT INTO node_cve_mitigations (node_id, cve_id, definition_key, evidence)
-                VALUES ($1, $2, $3, $4::jsonb)""", added)
+                VALUES ($1, $2, $3, $4::jsonb)
+                ON CONFLICT (node_id, cve_id) DO UPDATE SET definition_key = EXCLUDED.definition_key,
+                    evidence = EXCLUDED.evidence""", added)
     return changed
 
 
@@ -292,6 +329,11 @@ async def store_exchange(conn, node_id, facts) -> bool:
 
 # --- Microsoft's EM table --------------------------------------------------------------------------
 
+def _table_cell(row: list[str], columns: dict, name: str) -> str:
+    index = columns[name]
+    return row[index] if index is not None and index < len(row) else ""
+
+
 def parse_em_table(page: str) -> list[dict]:
     """Microsoft's EM page -> the mitigations with CVEs: [{id, cves, description, lowest, highest}] (PING1 and
     other rows without a CVE are left out). The table is the one whose header names "Mitigation ID"."""
@@ -306,14 +348,13 @@ def parse_em_table(page: str) -> list[dict]:
         col = {name: next((i for i, h in enumerate(head) if name in h), None)
                for name in ("mitigation id", "description", "lowest", "highest")}
         for row in rows[1:]:
-            def cell(name):
-                i = col[name]
-                return row[i] if i is not None and i < len(row) else ""
-            mid, description = cell("mitigation id").strip(), cell("description")
+            mid = _table_cell(row, col, "mitigation id").strip()
+            description = _table_cell(row, col, "description")
             cves = sorted(set(CVE_RE.findall(description)))
             if mid and cves:
                 found.append({"id": mid, "cves": cves, "description": description,
-                              "lowest": cell("lowest"), "highest": cell("highest")})
+                              "lowest": _table_cell(row, col, "lowest"),
+                              "highest": _table_cell(row, col, "highest")})
     return found
 
 
@@ -333,7 +374,8 @@ async def store_em(conn, mitigations: list[dict]) -> int:
             WHERE (mitigation_definitions.title, mitigation_definitions.cves, mitigation_definitions."check",
                    mitigation_definitions.versions) IS DISTINCT FROM (EXCLUDED.title, EXCLUDED.cves, EXCLUDED."check", EXCLUDED.versions)""",
             key, f"Exchange EM {m['id']}: {m['description']}"[:500], m["cves"],
-            json.dumps({"kind": "exchange_em", "id": m["id"]}), EM_PAGE,
+            json.dumps({"kind": "exchange_em", "id": m["id"],
+                        **({"implementation": "iis_rewrite"} if "url rewrite" in m["description"].lower() else {})}), EM_PAGE,
             f"from {m['lowest']} to {m['highest']}"[:500])
     await conn.execute("DELETE FROM mitigation_definitions WHERE source = 'microsoft_em' AND NOT (key = ANY($1::text[]))", keys)
     return len(keys)
