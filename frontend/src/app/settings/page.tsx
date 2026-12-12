@@ -5,7 +5,7 @@ import { ThemeChoice } from "@/components/ThemeToggle";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { Key, Users, Shield, Lock, Clock, Rocket, Bug, ChevronRight, Database, Palette, Plus, ScrollText, Server, Settings, ShieldCheck, type LucideIcon } from "lucide-react";
+import { Key, Users, Shield, Lock, Bell, Clock, Rocket, Bug, ChevronRight, Database, Palette, Plus, ScrollText, Server, Settings, ShieldCheck, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Facts, Section } from "@/components/ui/facts";
 import { useI18n } from "@/lib/i18n-context";
@@ -42,6 +42,9 @@ export default function SettingsPage() {
     { title: t("settingsPage.groups.vulnerabilities"), links: [
       { href: "/settings/mitigations", icon: ShieldCheck, title: t("settingsPage.links.mitigations"), text: t("settingsPage.links.mitigationsText") },
       { href: "/settings/vulnerability-mappings", icon: Bug, title: t("settingsPage.links.vulnMatching"), text: t("settingsPage.links.vulnMatchingText") },
+    ] },
+    { title: t("settingsPage.groups.notifications"), links: [
+      { href: "/alerts", icon: Bell, title: t("settingsPage.links.alerts"), text: t("settingsPage.links.alertsText") },
     ] },
     { title: t("settingsPage.groups.data"), links: [
       { href: "/audit", icon: Shield, title: t("settingsPage.links.audit"), text: t("settingsPage.links.auditText") },

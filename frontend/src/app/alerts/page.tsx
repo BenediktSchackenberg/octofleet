@@ -1,4 +1,5 @@
 "use client";
+import { BackToSettings } from "@/components/ui/BackToSettings";
 import { apiClient } from "@/lib/api-client";
 
 import { useEffect, useState } from "react";
@@ -187,6 +188,7 @@ export default function AlertsPage() {
   return (
     <StandardPage
       title={t("alertsPage.title")}
+      back={<BackToSettings />}
       icon={<Bell className="h-6 w-6" />}
       loading={loading}
     >

@@ -122,7 +122,6 @@ const navGroups: NavGroup[] = [
       { href: "/patches/linux-rules", labelKey: "nav.linuxRules", icon: Scale, permission: "packages:read", roles: ["admin", "operator"] },
       { href: "/patches/explorer", labelKey: "nav.patchExplorer", icon: TreePine, permission: "nodes:read", roles: ["admin", "operator"] },
       { href: "/performance", labelKey: "nav.performance", icon: Activity, permission: "nodes:read", roles: ["admin", "operator"] },
-      { href: "/alerts", labelKey: "nav.alerts", icon: Bell, permission: "alerts:read", roles: ["admin", "operator"] },
       { href: "/reports", labelKey: "nav.reports", icon: FileText, permission: "nodes:read", roles: ["admin", "operator", "auditor"] },
       { href: "/query", labelKey: "nav.queryEngine", icon: Terminal, permission: "query:execute", roles: ["admin", "operator"] },
     ],
@@ -150,7 +149,7 @@ const navGroups: NavGroup[] = [
       // Settings, so they keep their direct Audit link.
       { href: "/admin/agents", labelKey: "nav.agentMonitor", icon: Monitor, permission: "admin:read", adminOnly: true, roles: ["admin"] },
       { href: "/audit", labelKey: "nav.audit", icon: ScrollText, permission: "audit:read", roles: ["auditor"] },
-      { href: "/settings", labelKey: "nav.settings", icon: Settings, roles: ["admin"], also: ["/users", "/api-keys", "/audit"] },
+      { href: "/settings", labelKey: "nav.settings", icon: Settings, roles: ["admin"], also: ["/users", "/api-keys", "/audit", "/alerts"] },
     ],
   },
 ];
@@ -231,7 +230,7 @@ export function AppSidebar({ mobileOpen, onMobileClose }: { mobileOpen?: boolean
   if (badges.findings > 0) groupBadges["Secure"] = { count: badges.findings, variant: "critical", title: findingsTitle };
   const itemBadges: Record<string, NavBadge> = {};
   if (badges.failedJobs > 0) itemBadges["/jobs"] = { count: badges.failedJobs, variant: "warning", title: t("nav.badges.failedJobs", { count: badges.failedJobs }) };
-  if (badges.alerts > 0) itemBadges["/alerts"] = { count: badges.alerts, variant: "warning", title: t("nav.badges.alertsNotSent", { count: badges.alerts }) };
+  if (badges.alerts > 0) itemBadges["/settings"] = { count: badges.alerts, variant: "warning", title: t("nav.badges.alertsNotSent", { count: badges.alerts }) };
   if (badges.findings > 0) itemBadges["/security/findings"] = { count: badges.findings, variant: "critical", title: findingsTitle };
 
   const BadgePill = ({ count, variant, title }: NavBadge) => (

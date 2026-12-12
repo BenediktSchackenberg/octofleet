@@ -6,6 +6,8 @@ import { AlertCircle, Loader2, RefreshCw } from "lucide-react"
 interface StandardPageProps {
   title: string
   description?: string
+  /** a back link above the title, e.g. <BackToSettings /> */
+  back?: React.ReactNode
   icon?: React.ReactNode
   actions?: React.ReactNode
   filters?: React.ReactNode
@@ -19,6 +21,7 @@ interface StandardPageProps {
 export function StandardPage({
   title,
   description,
+  back,
   icon,
   actions,
   filters,
@@ -65,6 +68,7 @@ export function StandardPage({
 
   return (
     <div className="flex flex-col gap-4 p-6 min-h-0 flex-1">
+      {back && <div className="-mb-4">{back}</div>}
       {/* Header */}
       <div className="flex items-center justify-between flex-wrap gap-4">
         <div className="flex items-center gap-3">
