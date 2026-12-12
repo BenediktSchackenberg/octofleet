@@ -7111,7 +7111,7 @@
       "enabled": "Off hides every notice except the screen sharing consent. Restarts still happen on time.",
       "restart_show": "The toast before a restart after updates or a reboot job: Restart now, Later (ConfigMgr: Computer restart; Intune: restart notifications).",
       "restart_text": "Replaces the toast's text (one line, at most 300 characters). A reboot job's own message replaces it for that job.",
-      "postpone_steps": "What Later offers. A step is offered only when it ends after the planned time and before the deadline.",
+      "postpone_steps": "What Later offers. Each step moves the planned restart that much later; a step that would pass the deadline is not offered.",
       "max_postpones": "How often a user may postpone one restart.",
       "deadline_hours": "Hours after the first planned time: the restart happens then at the latest (Intune: deadline).",
       "final_countdown_minutes": "The last minutes before the restart: a countdown that cannot be dismissed or postponed (ConfigMgr: 15 minutes; Intune: grace period).",

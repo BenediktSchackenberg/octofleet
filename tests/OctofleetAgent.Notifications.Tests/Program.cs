@@ -42,9 +42,10 @@ var policy = NotificationPolicy.Default;
 var plan = RestartPlan.Create("11111111-2222-4333-8444-555555555555", now.AddHours(2), policy, now);
 Assert(plan.RestartAt == now.AddHours(2) && plan.Deadline == now.AddHours(26), "deadline: 24 h after the first planned time");
 Assert(!plan.InFinalCountdown(now), "two hours ahead: not in the final countdown");
-Assert(plan.AvailableSteps(now).SequenceEqual(new[] { 240, 480 }), "only steps that end after the planned time");
+Assert(plan.AvailableSteps(now).SequenceEqual(new[] { 15, 30, 60, 240, 480 }), "every step: each moves the planned restart later");
 Assert(plan.NextWake(now) == now.AddHours(2).AddMinutes(-15), "next wake: start of the final countdown");
-Assert(plan.Postpone(15, "CONTOSO\\anna", now) == null, "a step before the planned time is refused");
+Assert(plan.Postpone(15, "CONTOSO\\anna", now)!.RestartAt == now.AddHours(2).AddMinutes(15), "15 min: 15 min after the planned time, not from now");
+Assert(plan.Postpone(45, "CONTOSO\\anna", now) == null, "a step that is not in the policy is refused");
 
 var soon = RestartPlan.Create(null, now.AddSeconds(5), policy, now);
 Assert(soon.RestartAt == now.AddSeconds(60), "at the earliest a minute ahead");
@@ -53,8 +54,8 @@ Assert(soon.NextWake(now) == soon.RestartAt, "in the final countdown the next wa
 
 var t = now.AddMinutes(100);   // 20 min before the restart, toast shown
 var p1 = plan.Postpone(30, "CONTOSO\\anna", t)!;
-Assert(p1.RestartAt == t.AddMinutes(30) && p1.PostponesUsed == 1 && p1.PostponedBy == "CONTOSO\\anna" && p1.PostponedAt == t,
-    "postpone by 30 min from now, counted, user and time kept");
+Assert(p1.RestartAt == plan.RestartAt.AddMinutes(30) && p1.PostponesUsed == 1 && p1.PostponedBy == "CONTOSO\\anna" && p1.PostponedAt == t,
+    "postpone by 30 min after the planned time, counted, user and time kept");
 Assert(p1.PlannedAt == plan.PlannedAt && p1.Deadline == plan.Deadline, "postpone keeps the first planned time and the deadline");
 var p2 = p1.Postpone(480, "CONTOSO\\anna", t.AddMinutes(14))!;
 var p3 = p2.Postpone(480, "CONTOSO\\anna", p2.RestartAt.AddMinutes(-16))!;
@@ -62,9 +63,11 @@ Assert(p3.PostponesUsed == 3 && p3.PostponesLeft == 0, "three postpones used");
 Assert(p3.AvailableSteps(p3.RestartAt.AddMinutes(-60)).Count == 0, "no postpones left: no steps");
 var nearDeadline = plan with { RestartAt = plan.Deadline.AddMinutes(-10) };
 Assert(nearDeadline.AvailableSteps(nearDeadline.RestartAt.AddMinutes(-16)).SequenceEqual(Array.Empty<int>()),
-    "close to the deadline: no step fits (15 min is before the planned time, 30 min passes the deadline)");
+    "close to the deadline: no step fits (10 min left, the smallest step is 15 min)");
+var overdue = plan with { RestartAt = now };
+Assert(overdue.PostponeBase(now.AddMinutes(5)) == now.AddMinutes(5), "a restart time that has passed: steps count from now");
 var beforeDeadline = plan with { RestartAt = plan.Deadline.AddHours(-2) };
-Assert(beforeDeadline.AvailableSteps(beforeDeadline.RestartAt.AddMinutes(-30)).SequenceEqual(new[] { 60 }),
+Assert(beforeDeadline.AvailableSteps(beforeDeadline.RestartAt.AddMinutes(-30)).SequenceEqual(new[] { 15, 30, 60 }),
     "steps past the deadline are left out");
 var none = plan with { MaxPostpones = 0 };
 Assert(none.AvailableSteps(now).Count == 0, "no postpones allowed: Later is not offered");
@@ -86,7 +89,7 @@ Assert(JsonSerializer.Serialize(soon.Report("planned")).Contains("\"job_id\":nul
 // --- messages ---
 var cmd = ToastMessages.Restart(plan, now);
 var parsed = ToastMessages.ParseCommand(ToastMessages.Serialize(cmd))!;
-Assert(parsed.Cmd == "restart" && parsed.RestartAt == plan.RestartAt && parsed.Steps!.SequenceEqual(new[] { 240, 480 }) && !parsed.Countdown,
+Assert(parsed.Cmd == "restart" && parsed.RestartAt == plan.RestartAt && parsed.Steps!.SequenceEqual(new[] { 15, 30, 60, 240, 480 }) && !parsed.Countdown,
     "restart command round trip");
 Assert(ToastMessages.Restart(soon, now).Countdown, "final countdown flag");
 var answer = ToastMessages.ParseAnswer(Encoding.UTF8.GetBytes("""{"type":"postpone","minutes":60,"user":"CONTOSO\\anna"}"""))!;

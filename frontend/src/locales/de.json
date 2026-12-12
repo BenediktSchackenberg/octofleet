@@ -7111,7 +7111,7 @@
       "enabled": "Aus blendet jeden Hinweis aus, außer der Zustimmung zur Bildschirmfreigabe. Neustarts erfolgen trotzdem pünktlich.",
       "restart_show": "Die Meldung vor einem Neustart nach Updates oder einem Neustart-Job: Jetzt neu starten, Später (ConfigMgr: Computerneustart; Intune: Neustartbenachrichtigungen).",
       "restart_text": "Ersetzt den Text der Meldung (eine Zeile, höchstens 300 Zeichen). Die eigene Nachricht eines Neustart-Jobs ersetzt ihn für diesen Job.",
-      "postpone_steps": "Was Später anbietet. Ein Schritt wird nur angeboten, wenn er nach der geplanten Zeit und vor der Frist endet.",
+      "postpone_steps": "Was Später anbietet. Jeder Schritt verschiebt den geplanten Neustart um so viel; ein Schritt, der die Frist überschreiten würde, wird nicht angeboten.",
       "max_postpones": "Wie oft ein Benutzer einen Neustart verschieben darf.",
       "deadline_hours": "Stunden nach der ersten geplanten Zeit: spätestens dann erfolgt der Neustart (Intune: Frist).",
       "final_countdown_minutes": "Die letzten Minuten vor dem Neustart: ein Countdown, der sich weder schließen noch verschieben lässt (ConfigMgr: 15 Minuten; Intune: Toleranzzeitraum).",

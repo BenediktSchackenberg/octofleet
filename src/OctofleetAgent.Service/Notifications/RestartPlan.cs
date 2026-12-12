@@ -72,13 +72,17 @@ public sealed record RestartPlan
 
     public int PostponesLeft => Math.Max(0, MaxPostpones - PostponesUsed);
 
-    /// <summary>The postpone steps (minutes) the user may choose now; empty in the final countdown, without
-    /// postpones left, or when no step ends after the planned time and before the deadline</summary>
+    /// <summary>The time a postpone step counts from: the planned restart (or now, once it has passed)</summary>
+    public DateTimeOffset PostponeBase(DateTimeOffset now) => RestartAt > now ? RestartAt : now;
+
+    /// <summary>The postpone steps (minutes) the user may choose now: each moves the planned restart that much
+    /// later; empty in the final countdown, without postpones left, or for steps that would pass the deadline</summary>
     public IReadOnlyList<int> AvailableSteps(DateTimeOffset now)
     {
         if (PostponesLeft == 0 || InFinalCountdown(now))
             return Array.Empty<int>();
-        return Steps.Where(m => now.AddMinutes(m) > RestartAt && now.AddMinutes(m) <= Deadline).ToArray();
+        var from = PostponeBase(now);
+        return Steps.Where(m => from.AddMinutes(m) <= Deadline).ToArray();
     }
 
     /// <summary>The plan after the user postponed by <paramref name="minutes"/>; null when that step is not allowed now</summary>
@@ -88,7 +92,7 @@ public sealed record RestartPlan
             return null;
         return this with
         {
-            RestartAt = now.AddMinutes(minutes),
+            RestartAt = PostponeBase(now).AddMinutes(minutes),
             PostponesUsed = PostponesUsed + 1,
             PostponedBy = string.IsNullOrWhiteSpace(user) ? null : user.Trim(),
             PostponedAt = now,

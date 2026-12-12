@@ -7111,7 +7111,7 @@
       "enabled": "Desactivado oculta todos los avisos excepto el consentimiento para compartir pantalla. Los reinicios siguen produciéndose a tiempo.",
       "restart_show": "El aviso antes de un reinicio tras actualizaciones o una tarea de reinicio: Reiniciar ahora, Más tarde (ConfigMgr: reinicio del equipo; Intune: notificaciones de reinicio).",
       "restart_text": "Sustituye el texto del aviso (una línea, como máximo 300 caracteres). El mensaje propio de una tarea de reinicio lo sustituye para esa tarea.",
-      "postpone_steps": "Lo que ofrece Más tarde. Un paso solo se ofrece si termina después de la hora prevista y antes del plazo.",
+      "postpone_steps": "Lo que ofrece Más tarde. Cada paso retrasa el reinicio previsto ese tiempo; no se ofrece un paso que pasaría el plazo.",
       "max_postpones": "Cuántas veces puede un usuario posponer un reinicio.",
       "deadline_hours": "Horas tras la primera hora prevista: el reinicio se produce entonces como muy tarde (Intune: plazo).",
       "final_countdown_minutes": "Los últimos minutos antes del reinicio: una cuenta atrás que no se puede cerrar ni posponer (ConfigMgr: 15 minutos; Intune: período de gracia).",
