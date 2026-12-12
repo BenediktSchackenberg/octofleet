@@ -5,6 +5,7 @@ import os
 import unittest
 import uuid
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -142,6 +143,35 @@ class ScanTests(unittest.IsolatedAsyncioTestCase):
         result, conn, _ = await self.scan(rows, existing, dry_run=True)
         self.assertEqual((result["cves_added"], conn.updates), (1, []))
 
+    async def test_a_skipped_job_blocks_for_a_day(self):
+        now = datetime.now(timezone.utc)
+        skipped = {"id": 5, "node_id": "n1", "software_name": "7-Zip 15.14", "software_version": "15.14",
+                   "status": "skipped", "cve_ids": ["CVE-2026-1"], "created_at": now - timedelta(hours=3),
+                   "completed_at": now - timedelta(hours=2), "package_updated_at": now - timedelta(days=9)}
+        result, conn, _ = await self.scan([finding("CVE-2026-1")], [skipped])
+        self.assertEqual((result["jobs_created"], result["jobs_skipped_existing"]), (0, 1))
+        # a day later, the next run tries again (winget may have the version by now)
+        old = dict(skipped, created_at=now - timedelta(days=2), completed_at=now - timedelta(days=2))
+        result, conn, _ = await self.scan([finding("CVE-2026-1")], [old])
+        self.assertEqual((result["jobs_created"], result["jobs_skipped_existing"]), (1, 0))
+
+    async def test_a_changed_package_retries_a_skipped_job_at_once(self):
+        now = datetime.now(timezone.utc)
+        skipped = {"id": 5, "node_id": "n1", "software_name": "7-Zip 15.14", "software_version": "15.14",
+                   "status": "skipped", "cve_ids": ["CVE-2026-1"], "created_at": now - timedelta(hours=3),
+                   "completed_at": now - timedelta(hours=2), "package_updated_at": now - timedelta(hours=1)}
+        result, conn, _ = await self.scan([finding("CVE-2026-1")], [skipped])
+        self.assertEqual(result["jobs_created"], 1)
+
+    def test_only_skipped_jobs_expire(self):
+        now = datetime.now(timezone.utc)
+        long_ago = now - timedelta(days=30)
+        for status in ("pending", "approved", "running", "success"):
+            self.assertTrue(remediation.blocks_new_job({"status": status, "created_at": long_ago, "completed_at": long_ago,
+                                                        "package_updated_at": now}, now))
+        # a skipped job without a completion time (older rows) still blocks
+        self.assertTrue(remediation.blocks_new_job({"status": "skipped"}, now))
+
     async def test_older_jobs_one_per_cve_block_a_new_job(self):
         existing = [{"id": i, "node_id": "n1", "software_name": "7-Zip 15.14", "software_version": "15.14",
                      "status": "pending", "cve_ids": [f"CVE-2026-{i}"]} for i in range(3)]
@@ -229,6 +259,31 @@ class ArchitectureTests(unittest.TestCase):
         key = "LocalMachine\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\7-Zip"
         self.assertIsNone(software_architecture({"registryKey": key, "installPath": "C:\\Program Files\\7-Zip\\"}))
         self.assertIsNone(software_architecture({"name": "openssl"}))  # Linux packages
+
+    def test_64_bit_program_from_a_32_bit_installer(self):
+        # Wireshark's NSIS installer writes its uninstall entry under WOW6432Node, without an install path
+        wow = "LocalMachine\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Wireshark"
+        self.assertIsNone(software_architecture({"name": "Wireshark 4.4.0 x64", "registryKey": wow}))
+        self.assertIsNone(software_architecture({"name": "Wireshark", "registryKey": wow,
+                                                 "uninstallString": '"C:\\Program Files\\Wireshark\\uninstall-wireshark.exe"'}))
+        self.assertIsNone(software_architecture({"name": "Java 8 Update 511 (64-bit)", "registryKey": wow}))
+
+    def test_the_name_decides_first(self):
+        key = "LocalMachine\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\x"
+        self.assertEqual(software_architecture({"name": "Notepad++ (32-bit x86)", "registryKey": key}), "x86")
+        self.assertEqual(software_architecture({"name": "Microsoft Visual C++ 2010  x86 Redistributable - 10.0.40219"}), "x86")
+        self.assertIsNone(software_architecture({"name": "Microsoft Visual C++ 2015 Redistributable (x64) - 14.0.24212",
+                                                 "installPath": "C:\\Program Files (x86)\\x"}))
+        # words that only contain the letters are no architecture
+        self.assertIsNone(software_architecture({"name": "Box64 Tools", "installPath": "C:\\Program Files\\Box"}))
+
+    def test_install_place_before_registry_key(self):
+        wow = "LocalMachine\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\x"
+        self.assertIsNone(software_architecture({"name": "App", "registryKey": wow, "installLocation": "C:\\Program Files\\App"}))
+        self.assertEqual(software_architecture({"name": "App", "installLocation": "C:\\Program Files (x86)"}), "x86")
+        self.assertEqual(software_architecture({"name": "App", "uninstallString": '"C:\\Program Files (x86)\\App\\unins000.exe" /S'}), "x86")
+        # an MSI uninstall command says nothing: the key decides
+        self.assertEqual(software_architecture({"name": "App", "registryKey": wow, "uninstallString": "MsiExec.exe /X{1234}"}), "x86")
 
 
 class _PollConn:

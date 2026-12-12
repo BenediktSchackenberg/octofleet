@@ -191,13 +191,34 @@ def install_date_from(value: Any) -> date | None:
         return None
 
 
+# What the name says decides first: "Notepad++ (32-bit x86)", "Wireshark 4.4.0 x64",
+# "Microsoft Visual C++ 2015 Redistributable (x64)".
+_NAME_64 = re.compile(r"(?<![a-z0-9])(x64|x86[-_]64|amd64|win64|64[- ]?bit)(?![a-z0-9])", re.I)
+_NAME_32 = re.compile(r"(?<![a-z0-9])(x86|win32|32[- ]?bit)(?![a-z0-9])", re.I)
+
+
 def software_architecture(prog: Dict[str, Any]) -> str | None:
-    """'x86' for a 32-bit installation on 64-bit Windows: the Windows agent reports the uninstall
-    entry's registry key, which lies under WOW6432Node for 32-bit programs (fallback: an install
-    path under "Program Files (x86)"). Remediation updates those with winget --architecture x86."""
-    key = str(prog.get("registryKey") or "").lower()
-    path = str(prog.get("installLocation") or prog.get("installPath") or "").lower()
-    if "\\wow6432node\\" in key or "\\program files (x86)\\" in path + "\\":
+    """'x86' for a 32-bit installation on 64-bit Windows; remediation updates those with
+    winget --architecture x86. In this order:
+    1. the name: "x64" / "64-bit" is 64-bit, "x86" / "32-bit" is 32-bit;
+    2. where it is installed: the install path or the uninstall command under "Program Files (x86)"
+       is 32-bit, under "Program Files" 64-bit - a 64-bit program from a 32-bit installer (NSIS,
+       e.g. Wireshark x64) has its uninstall entry under WOW6432Node all the same;
+    3. the uninstall entry's registry key under WOW6432Node: 32-bit.
+    None: 64-bit or unknown (and every Linux package)."""
+    name = str(prog.get("name") or "")
+    if _NAME_64.search(name):
+        return None
+    if _NAME_32.search(name):
+        return "x86"
+    # each with a backslash after it, so a bare "C:\\Program Files (x86)" counts as well
+    places = "|".join(str(prog.get(k) or "").strip().strip('"').replace("/", "\\") + "\\"
+                      for k in ("installLocation", "installPath", "uninstallString")).lower()
+    if "\\program files (x86)\\" in places:
+        return "x86"
+    if "\\program files\\" in places:
+        return None
+    if "\\wow6432node\\" in str(prog.get("registryKey") or "").lower():
         return "x86"
     return None
 
