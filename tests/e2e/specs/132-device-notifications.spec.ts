@@ -52,11 +52,11 @@ test(`device notifications: fleet, group, node and a postponed restart (${scheme
     await expect(row.getByRole('spinbutton')).toHaveValue('2');
     await expect(row.getByRole('cell').last()).toHaveText('Fleet default');
 
-    // hiding the restart toast says what still happens
-    await page.getByTestId('device-notifications-fleet').getByRole('combobox', { name: 'Restart toast' }).selectOption('off');
+    // hiding the restart notice says what still happens
+    await page.getByTestId('device-notifications-fleet').getByRole('combobox', { name: 'Restart notice' }).selectOption('off');
     await expect(page.getByTestId('device-notifications-fleet'))
-      .toContainText('Users get no restart toast: devices restart at the planned time without asking.');
-    await page.getByTestId('device-notifications-fleet').getByRole('combobox', { name: 'Restart toast' }).selectOption('');
+      .toContainText('Users get no restart notice: devices restart at the planned time without asking.');
+    await page.getByTestId('device-notifications-fleet').getByRole('combobox', { name: 'Restart notice' }).selectOption('');
 
     // the group that overrides the deadline
     const groups = page.getByTestId('dn-groups');
@@ -158,5 +158,75 @@ test(`device notifications: fleet, group, node and a postponed restart (${scheme
     await request.put(base, { headers, data: { settings: before } });
     await request.delete(`${API_URL}/api/v1/groups/${group.id}?confirm=true`, { headers });
   }
+});
+}
+
+// A Linux node (agent 0.6.0): the restart notice is a desktop notification, the plan the same as on Windows. The node
+// page offers Updates -> Device notifications next to the package updates (no Windows Update history or client), and
+// the node line shows the agent's plan - planned with the forced time and why, postponed by the session's user, left to
+// the user, refused by the system (systemctl's message) - like a Windows node's. Light and dark.
+for (const scheme of ['light', 'dark'] as const) {
+test(`device notifications: a Linux node with a restart plan (${scheme})`, async ({ page, request }) => {
+  const hostname = `e2e-dn-lnx-${scheme}-${Date.now()}`;
+  const headers = { ...(await getAuthHeaders()), 'Content-Type': 'application/json' };
+  expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers, data: {
+    hostname, nodeId: hostname, system: { os: { name: 'Ubuntu 24.04.1 LTS' } },
+    updates: { packageManager: 'apt', totalUpdates: 1, securityUpdates: 0, rebootRequired: true, updates: [
+      { name: 'linux-image-generic', newVersion: '6.8.0-51.52', arch: 'amd64', installedVersion: '6.8.0-50.51',
+        repository: 'noble-updates', security: false }] } } })).ok()).toBeTruthy();
+  const node = await (await request.get(`${API_URL}/api/v1/nodes/${hostname}`, { headers })).json();
+  const report = (data: Record<string, unknown>) =>
+    request.post(`${API_URL}/api/v1/agent/restart/${hostname}`, { headers, data });
+  const now = Date.now();
+  const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');   // the Linux agent's UTC times
+
+  await page.emulateMedia({ colorScheme: scheme });
+  await page.setViewportSize({ width: 1400, height: 1600 });
+  await page.addInitScript(() => localStorage.setItem('locale', 'en'));
+
+  // the device notifications view: on a Linux node too, without the Windows-only views
+  await page.goto(`/nodes/${node.id}?tab=updates&updates=notifications`, { waitUntil: 'domcontentloaded' });
+  const views = page.getByRole('tablist', { name: 'Updates views' });
+  await expect(views.getByRole('tab')).toHaveText(['Available and installed', 'Device notifications']);
+  const nodeTable = page.getByTestId('device-notifications-node');
+  await expect(nodeTable.getByTestId('dn-effective-final_countdown_minutes')).toHaveText('15 min');
+  await expect(nodeTable.getByTestId('dn-row-restart_show').getByText('Restart notice', { exact: true }))
+    .toHaveAttribute('title', /a desktop notification on Linux/);
+  await expect(nodeTable.getByTestId('dn-row-deadline_mode').getByTestId('dn-deadline-mode-help'))
+    .toContainText("Linux has no active hours: 8 to 17 in the node's local time");
+
+  // planned by the agent: the forced time and why
+  expect((await report({ state: 'planned', job_id: null, planned_at: iso(now + 3_600_000), restart_at: iso(now + 3_600_000),
+    deadline: iso(now + 26 * 3_600_000), deadline_reason: 'active_hours', postpones_used: 0, postpones_max: 3,
+    left_to_user: false, postponed_by: null, postponed_at: null, error: null, error_code: null, failed_at: null })).ok()).toBeTruthy();
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('restart-deadline').first()).toContainText("(after the PC's active hours)");
+
+  // postponed in the desktop notice by the session's user
+  expect((await report({ state: 'postponed', job_id: null, planned_at: iso(now + 3_600_000), restart_at: iso(now + 7_200_000),
+    deadline: iso(now + 26 * 3_600_000), deadline_reason: 'active_hours', postpones_used: 1, postpones_max: 3,
+    postponed_by: 'anna', postponed_at: iso(now), left_to_user: false })).ok()).toBeTruthy();
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  const line = page.getByTestId('restart-postponed').first();
+  await expect(line).toContainText('Restart postponed by anna to');
+  await expect(line).toContainText('(1 of 3 postpones used, deadline');
+  await page.screenshot({ path: `screenshots/node-linux-restart-postponed-${scheme}.png` });
+
+  // the system refused the restart: systemctl's message and exit code
+  expect((await report({ state: 'failed', job_id: null, planned_at: iso(now - 7_200_000), restart_at: iso(now - 7_200_000),
+    deadline: iso(now + 26 * 3_600_000), postpones_used: 1, postpones_max: 3, failed_at: iso(now - 7_198_000), error_code: 1,
+    error: 'Failed to reboot system via logind: Access denied' })).ok()).toBeTruthy();
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  const failed = page.getByTestId('restart-failed').first();
+  await expect(failed).toContainText(`Restart failed on ${hostname} at`);
+  await expect(failed).toContainText(': Failed to reboot system via logind: Access denied');
+  await page.screenshot({ path: `screenshots/node-linux-restart-failed-${scheme}.png` });
+
+  // withdrawn by a cancel job: gone
+  expect((await report({ state: 'cancelled', job_id: null, reason: 'cancelled on the server' })).ok()).toBeTruthy();
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('device-notifications-node')).toBeVisible();
+  await expect(page.getByTestId('restart-failed')).toHaveCount(0);
+  await expect(page.getByTestId('restart-postponed')).toHaveCount(0);
 });
 }

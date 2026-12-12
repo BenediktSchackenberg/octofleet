@@ -388,3 +388,107 @@ def test_deadline_mode_sends_the_nodes_maintenance_windows(node, group):
     finally:
         for window_id in created:
             requests.delete(f"{API_URL}/api/v1/maintenance-windows/{window_id}", headers=HEADERS, timeout=10)
+
+
+@pytest.fixture
+def linux_node():
+    """A Linux node as the Linux agent registers it: its node id is the hostname"""
+    assert API_KEY, "INVENTORY_API_KEY must be set"
+    host = f"dn-lnx-{uuid.uuid4().hex[:8]}"
+    r = requests.post(f"{API_URL}/api/v1/inventory/full", headers=HEADERS, timeout=30,
+                      json={"hostname": host, "nodeId": host, "system": {"os": {"name": "Ubuntu 24.04.1 LTS"}},
+                            "updates": {"packageManager": "apt", "totalUpdates": 1, "securityUpdates": 0,
+                                        "release": {"id": f"dn{uuid.uuid4().hex[:8]}", "versionId": "1"}, "updates": [
+                                {"name": "openssl", "newVersion": "3.0.13-0ubuntu3.5", "arch": "amd64",
+                                 "installedVersion": "3.0.13-0ubuntu3.4", "repository": "dn-updates", "security": False}]}})
+    assert r.status_code == 200, r.text
+    r = requests.get(f"{API_URL}/api/v1/nodes/{host}", headers=HEADERS, timeout=10)
+    assert r.status_code == 200, r.text
+    return host, r.json()["id"]
+
+
+def linux_report(state, job_id, planned, restart_at, deadline, **extra):
+    """The body the Linux agent sends (rn_report in agent.sh): every field, null where unset, ISO times in UTC with Z"""
+    z = lambda t: t.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if t else None  # noqa: E731
+    body = {"state": state, "reason": None, "left_to_user": False, "job_id": job_id, "planned_at": z(planned),
+            "restart_at": z(restart_at), "deadline": z(deadline), "deadline_reason": "deadline", "postpones_used": 0,
+            "postpones_max": 3, "postponed_by": None, "postponed_at": None, "error": None, "error_code": None, "failed_at": None}
+    body.update({k: z(v) if isinstance(v, datetime) else v for k, v in extra.items()})
+    return body
+
+
+def test_linux_agent_restart_plan_shows_on_the_node(linux_node):
+    """The Linux agent (0.6.0) plans the restart itself like the Windows agent: the reboot job carries the policy,
+    its reports under the hostname show on the node page - planned, postponed, left to the user, refused by the
+    system (exit code), cancelled - and it asks about a plan it kept over a service restart."""
+    host, node_uuid = linux_node
+    r = requests.post(f"{API_URL}/api/v1/nodes/reboot", headers=HEADERS, timeout=30,
+                      json={"node_ids": [node_uuid], "when": "in", "minutes": 60, "message": "Kernel update"})
+    assert r.status_code == 200, r.text
+    job_id = r.json()["jobs"][0]["job_id"]
+    job, payload = pending_payload(host, job_id)
+    assert payload["action"] == "reboot" and payload["notifications"]["restart"]["show"] is True, payload
+    assert payload.get("requested_by"), payload
+    r = requests.post(f"{API_URL}/api/v1/jobs/instances/{job['instanceId']}/result", headers=AGENT, timeout=10,
+                      json={"success": True, "status": "success", "exitCode": 0, "stdout": "Reboot planned for ..."})
+    assert r.status_code == 200, r.text
+
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    planned, deadline = now + timedelta(hours=1), now + timedelta(hours=25)
+
+    def post(body):
+        r = requests.post(f"{API_URL}/api/v1/agent/restart/{host}", headers=AGENT, json=body, timeout=10)
+        assert r.status_code == 200, (body, r.text)
+
+    def state():
+        return requests.get(f"{API_URL}/api/v1/nodes/{node_uuid}/reboot", headers=HEADERS, timeout=10).json()["reboot"]
+
+    post(linux_report("planned", job_id, planned, planned, deadline, deadline_reason="active_hours"))
+    s = state()
+    assert s["state"] == "restarting" and s["job_id"] == job_id, s
+    assert datetime.fromisoformat(s["restart_at"]) == planned and datetime.fromisoformat(s["deadline"]) == deadline
+    assert s["deadline_reason"] == "active_hours"
+
+    # postponed by the session's user (the Linux user name, no domain)
+    later = planned + timedelta(hours=1)
+    post(linux_report("postponed", job_id, planned, later, deadline, postpones_used=1, postponed_by="anna", postponed_at=now))
+    s = state()
+    assert datetime.fromisoformat(s["restart_at"]) == later
+    assert (s["postpone"]["by"], s["postpone"]["used"], s["postpone"]["max"]) == ("anna", 1, 3), s
+
+    # "Restart later myself": the restart at the deadline at the latest
+    post(linux_report("postponed", job_id, planned, deadline, deadline, postpones_used=1, postponed_by="anna",
+                      postponed_at=now, left_to_user=True))
+    s = state()
+    assert s["postpone"]["left_to_user"] is True and datetime.fromisoformat(s["restart_at"]) == deadline, s
+
+    # a restart the system refused: systemctl's exit code and message
+    post(linux_report("failed", job_id, planned, deadline, deadline, error="Failed to reboot system: Access denied",
+                      error_code=1, failed_at=now))
+    s = state()
+    assert s["failed"]["code"] == 1 and "Access denied" in s["failed"]["error"], s
+
+    # the agent restarted (service restart, update): it asks before it resumes the kept plan
+    r = requests.get(f"{API_URL}/api/v1/agent/restart/{host}", headers=AGENT, params={"job_id": job_id}, timeout=10)
+    assert r.status_code == 200 and r.json()["status"] == "current", r.text
+
+    # a cancel job: the agent withdraws the plan and reports it
+    r = requests.post(f"{API_URL}/api/v1/nodes/reboot", headers=HEADERS, timeout=30,
+                      json={"node_ids": [node_uuid], "action": "cancel"})
+    assert r.status_code == 200 and len(r.json()["jobs"]) == 1, r.text
+    r = requests.get(f"{API_URL}/api/v1/agent/restart/{host}", headers=AGENT, params={"job_id": job_id}, timeout=10)
+    assert r.json()["status"] == "cancelled", r.text
+    post(linux_report("cancelled", job_id, planned, deadline, deadline, reason="cancelled on the server"))
+    assert state() is None
+
+
+def test_linux_patch_install_with_reboot_carries_the_policy(linux_node):
+    """A Linux installation that may restart (reboot_policy force / schedule) carries the policy; no_reboot does not"""
+    host, node_uuid = linux_node
+    for policy, carried in (("force", True), ("no_reboot", False)):
+        r = requests.post(f"{API_URL}/api/v1/jobs", headers=HEADERS, timeout=10, json={
+            "name": f"install {policy}", "targetType": "device", "targetId": node_uuid, "commandType": "patch_install",
+            "commandData": {"packages": ["openssl"], "approveForNode": True, "reboot_policy": policy}})
+        assert r.status_code == 200, r.text
+        _, payload = pending_payload(host, r.json()["id"])
+        assert ("notifications" in payload) is carried, (policy, payload)
