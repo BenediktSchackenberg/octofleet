@@ -74,3 +74,21 @@ test('Remote screen: the view is blank after the own Stop', async ({ page, reque
   await expect(page.getByRole('button', { name: 'Start viewing' })).toBeVisible();
   await expect(page.locator('canvas')).toHaveCount(0);
 });
+
+// The user chose Stop sharing on the device's card: that is no error - a neutral info line, not red (light and dark)
+for (const scheme of ['light', 'dark'] as const) {
+  test(`Remote screen: "The user stopped screen sharing" is an info line, not an error (${scheme})`, async ({ page, request }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    const { server } = await streamingPage(page, request);
+    server.send(JSON.stringify({ type: 'consent', state: 'stopped', user: 'CONTOSO\\anna' }));
+    server.send(JSON.stringify({ type: 'closed', reason: 'stopped_by_user' }));
+    const info = page.getByTestId('screen-closed-info');
+    await expect(info).toHaveText(/The user stopped screen sharing \(CONTOSO\\anna\)\./);
+    await expect(info).not.toHaveClass(/red/);
+    await expect(page.locator('.text-red-400')).toHaveCount(0);
+    await page.screenshot({ path: `screenshots/screen-stopped-by-user-${scheme}.png` });
+    // a new session clears the line
+    await page.getByRole('button', { name: 'Start viewing' }).click();
+    await expect(info).toHaveCount(0);
+  });
+}

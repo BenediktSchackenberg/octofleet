@@ -1,6 +1,6 @@
 'use client';
 import { useI18n } from "@/lib/i18n-context";
-import { AlertTriangle, Gauge, Image as ImageIcon, Lightbulb, Loader2, Lock, Monitor, Play, Square, XCircle } from "lucide-react";
+import { AlertTriangle, Gauge, Image as ImageIcon, Info, Lightbulb, Loader2, Lock, Monitor, Play, Square, XCircle } from "lucide-react";
 import { INLINE_ICON, ColorDot } from "@/components/ui/inline-icon";
 import { apiClient } from "@/lib/api-client";
 import { apiWebSocketUrl } from "@/lib/api-config";
@@ -12,6 +12,9 @@ import Link from 'next/link';
 import { Section } from '@/components/ui/facts';
 
 
+
+// close reasons that are a person's choice, not a failure: shown as an info line, not in red
+const USER_ENDED = new Set(['stopped_by_user', 'declined', 'user_request']);
 
 interface ScreenMessage {
   type: 'info' | 'frame' | 'error' | 'closed' | 'ping' | 'pong' | 'consent';
@@ -37,6 +40,8 @@ export default function ScreenViewerPage() {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [status, setStatus] = useState<'idle' | 'connecting' | 'pending' | 'streaming' | 'error' | 'closed'>('idle');
   const [error, setError] = useState<string | null>(null);
+  // how the session ended when that is no error (the user stopped or declined sharing, our own stop): a neutral line
+  const [notice, setNotice] = useState<string | null>(null);
   const [stats, setStats] = useState({ frames: 0, fps: 0, latency: 0 });
   const [quality, setQuality] = useState('medium');
   const [maxFps, setMaxFps] = useState(15);
@@ -53,6 +58,7 @@ export default function ScreenViewerPage() {
   const startSession = async () => {
     setStatus('connecting');
     setError(null);
+    setNotice(null);
     stoppingRef.current = false;
     closedToldRef.current = false;
     frameTotalRef.current = 0;
@@ -137,7 +143,8 @@ export default function ScreenViewerPage() {
         setConsent({ asking: false, user: null });
         if (stoppingRef.current) break;   // our own Stop
         setStatus('closed');
-        setError(closeReasonText(msg.reason));
+        if (msg.reason && USER_ENDED.has(msg.reason)) setNotice(closeReasonText(msg.reason));
+        else setError(closeReasonText(msg.reason));
         break;
         
       case 'ping':
@@ -359,6 +366,9 @@ export default function ScreenViewerPage() {
         
         {error && (
           <span className="text-red-400"><AlertTriangle className={INLINE_ICON} aria-hidden="true" />{error}</span>
+        )}
+        {notice && !error && (
+          <span className="text-muted-foreground" data-testid="screen-closed-info"><Info className={INLINE_ICON} aria-hidden="true" />{notice}</span>
         )}
       </div>
       
