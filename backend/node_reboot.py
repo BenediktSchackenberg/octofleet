@@ -211,9 +211,15 @@ def install_state(last_install: Optional[dict], scanned_at: Optional[datetime], 
     booted_since = booted_at is not None and booted_at > completed
     later = _dt((reboot_job or {}).get("queued_at"))
     if later is not None and later > completed:
-        if ((reboot_job or {}).get("payload") or {}).get("action") == "cancel" and not searched_since and not booted_since:
-            return {"state": "awaiting_restart", "job_id": str(last_install.get("id"))}
-        return None
+        action = ((reboot_job or {}).get("payload") or {}).get("action")
+        status = (reboot_job or {}).get("status")
+        if action == "cancel":
+            # The original shutdown remains scheduled until the agent confirms cancellation.
+            if status in ("success", "completed") and not searched_since and not booted_since:
+                return {"state": "awaiting_restart", "job_id": str(last_install.get("id"))}
+        elif status not in ("failed", "cancelled", "timeout"):
+            # A failed replacement reboot cannot supersede the installation's existing one.
+            return None
     if policy in ("force", "schedule"):
         restart_at = completed + timedelta(minutes=1)
         if policy == "schedule":

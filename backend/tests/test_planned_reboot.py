@@ -47,6 +47,18 @@ class PlannedReboot(unittest.TestCase):
         self.assertEqual(install_state(install(), T - timedelta(seconds=10), True, T + timedelta(minutes=5), None, cancel),
                          {"state": "awaiting_restart", "job_id": "i1"})
 
+    def test_unfinished_or_failed_cancel_keeps_the_installation_reboot(self):
+        for status in ("pending", "running", "failed", "cancelled", "timeout"):
+            with self.subTest(status=status):
+                cancel = reboot_job(T + timedelta(minutes=2), action="cancel", status=status)
+                self.assertEqual(planned(cancel, install())["source"], "installation")
+
+    def test_failed_replacement_reboot_keeps_the_installation_reboot(self):
+        for status in ("failed", "cancelled", "timeout"):
+            with self.subTest(status=status):
+                job = reboot_job(T + timedelta(minutes=2), status=status)
+                self.assertEqual(planned(job, install())["source"], "installation")
+
     def test_a_reboot_job_after_the_installation_replaces_its_reboot(self):
         job = reboot_job(T + timedelta(minutes=2))
         state = planned(job, install())
