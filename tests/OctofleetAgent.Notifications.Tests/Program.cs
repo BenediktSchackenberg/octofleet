@@ -192,12 +192,22 @@ Assert(kept.ResumeDecision("superseded", now).Keep == false && kept.ResumeDecisi
 Assert(kept.ResumeDecision(null, now).Keep, "server not reachable, before the deadline: kept (the countdown rule applies)");
 Assert(kept.ResumeDecision(null, kept.Deadline.AddMinutes(1)) is (false, var staleWhy) && staleWhy!.Contains("stale"),
     "server not reachable, past the deadline: a stale file - dropped");
-var overdueKept = kept.WithFullCountdown(now, null)!;
-Assert(overdueKept.RestartAt == now.AddMinutes(15), "overdue: never at once - the full 15 min countdown from now");
-Assert(kept.WithFullCountdown(now, now.AddMinutes(-5))!.RestartAt == now.AddMinutes(10), "a countdown that ran 5 min: 10 more");
-Assert(kept.WithFullCountdown(now, now.AddMinutes(-15)) == null, "the countdown ran its full length: restart now");
+// f1: the countdown is decided when the plan is made or resumed - a resumed overdue plan gets the full countdown from now
+var overdueKept = kept.ResumedOverdue(now)!;
+Assert(overdueKept.RestartAt == now.AddMinutes(15), "resumed overdue: never at once - the full 15 min countdown from now");
+Assert(overdueKept.Stage(now) == RestartPlan.Stages.Countdown && !overdueKept.RestartsNow(now, false), "resumed overdue: the card in countdown mode, no restart yet");
+Assert(overdueKept.RestartsNow(now.AddMinutes(15), false) && overdueKept.ResumedOverdue(now.AddMinutes(10)) == null,
+    "resumed overdue: restarts after the 15 min, not moved again");
+Assert(plan.ResumedOverdue(now) == null, "resumed before its time: kept as it is");
 var lateDeadline = kept with { Deadline = now.AddMinutes(-1) };
-Assert(lateDeadline.WithFullCountdown(now, null)!.Deadline == now.AddMinutes(15), "the deadline moves with it, never before the countdown ends");
+Assert(lateDeadline.ResumedOverdue(now)!.Deadline == now.AddMinutes(15), "the deadline moves with it, never before the countdown ends");
+// a short admin plan ("reboot in 2 minutes") counts down from its own length and restarts at its time
+var made = now.AddMinutes(-2);
+var shortPlan = RestartPlan.Create("j-short", made.AddMinutes(2), policy, made, "job");
+Assert(shortPlan.RestartAt == now && shortPlan.Stage(made) == RestartPlan.Stages.Countdown,
+    "a 2-minute plan: the card starts in countdown mode with its own 2 min");
+Assert(shortPlan.RestartsNow(now, false) && shortPlan.RestartAt == now, "a 2-minute plan: restarts at its time, not moved by 15 min at 0 s");
+Assert(!shortPlan.RestartsNow(now.AddSeconds(-1), false) && shortPlan.RestartsNow(made, true), "before its time only by Restart now");
 var restartOnce = new RestartOnce();
 Assert(restartOnce.MayStart(), "the first restart call is made");
 restartOnce.Began();
@@ -312,6 +322,40 @@ Assert(es.StopSharing == "Dejar de compartir" && de.StopSharing == "Freigabe bee
 Assert(en.PostponesUsed(1, 3) == "1 of 3 postpones used", "postpones used");
 var sharing = ToastMessages.ParseCommand(ToastMessages.Serialize(new ToastCommand { Cmd = "sharing", Viewer = "admin", Since = local }))!;
 Assert(sharing is { Cmd: "sharing", Viewer: "admin" } && sharing.Since == local, "sharing command round trip");
+
+// --- f6: a restart Windows refused stays planned and failed; f2: every change reaches the card ---
+var due = RestartPlan.Create("11111111-2222-4333-8444-555555555555", now.AddMinutes(10), policy, now, "job");
+var failedPlan = due.WithFailure(now.AddMinutes(10), 1191, "The system shutdown cannot be initiated because there are other users logged on\r\n");
+Assert(failedPlan.Failed && failedPlan.FailedCode == 1191 && failedPlan.FailedError == "The system shutdown cannot be initiated because there are other users logged on",
+    "failure: when, the code, the text in one line");
+Assert(failedPlan.RestartAt == due.RestartAt && !failedPlan.RestartsNow(now.AddMinutes(11), false) && !failedPlan.RestartsNow(now, true),
+    "failure: the plan stays, not tried again by itself (nor by Restart now)");
+Assert(failedPlan.AvailableSteps(now).Count == 0 && !failedPlan.CanLeaveToUser(now) && failedPlan.ResumedOverdue(now.AddHours(1)) == null,
+    "failure: no postpone, no Restart later myself, not re-armed on resume");
+Assert(due.WithFailure(now, 5, new string('x', 400)).FailedError!.Length == 300, "failure text cut to 300 characters");
+var failedReport = JsonDocument.Parse(JsonSerializer.Serialize(failedPlan.Report("failed"))).RootElement;
+Assert(failedReport.GetProperty("state").GetString() == "failed" && failedReport.GetProperty("error_code").GetInt32() == 1191
+       && failedReport.GetProperty("error").GetString()!.Contains("other users") && failedReport.GetProperty("failed_at").GetString() != null
+       && failedReport.GetProperty("restart_at").GetString() != null,
+    "report failed: error, error_code, failed_at and the planned restart");
+var plannedReport = JsonDocument.Parse(JsonSerializer.Serialize(due.Report("planned"))).RootElement;
+Assert(plannedReport.GetProperty("error").ValueKind == JsonValueKind.Null && plannedReport.GetProperty("error_code").ValueKind == JsonValueKind.Null,
+    "other reports carry no error");
+var failedCard = ToastMessages.Restart(failedPlan, now.AddMinutes(10));
+Assert(failedCard is { Cmd: "restart", Failed: true, Countdown: false, UserCancel: false } && failedCard.Steps!.Length == 0,
+    "failure card: no countdown, no choices - the close button only");
+var failedTray = ToastMessages.ParseCommand(ToastMessages.Serialize(ToastMessages.Restart(failedPlan, now, card: false)))!;
+Assert(failedTray is { Cmd: "plan", Failed: true }, "failure as plan: the tray (and an open card) redraw from it");
+Assert(de.RestartFailedHeading == "Neustart fehlgeschlagen" && de.RestartFailedBody.EndsWith("Wenden Sie sich an Ihren Administrator."),
+    "failure card, German");
+Assert(de.TrayFailed == "Octofleet: Neustart fehlgeschlagen - wenden Sie sich an Ihren Administrator", $"failure tray text, German ({de.TrayFailed})");
+Assert(en.RestartFailedHeading == "Restart failed" && es.RestartFailedHeading == "Error al reiniciar" && en.TrayFailed.Length <= 127
+       && es.TrayFailed.Length <= 127, "failure texts en/es within the tray's 127 characters");
+// a moved plan (the PC was not running) goes to the helper as it stands: the open card's countdown follows the new time
+var moved = due.AfterAbsence(now.AddMinutes(30), null, null)!;
+var movedMessage = ToastMessages.Restart(moved, now.AddMinutes(30), card: false);
+Assert(movedMessage.Cmd == "plan" && movedMessage.RestartAt == moved.RestartAt && movedMessage.Countdown,
+    "a moved plan: the card redraws in countdown mode with the new time, not the first notice's");
 
 Console.WriteLine(failures == 0 ? "All notification tests passed" : $"{failures} test(s) failed");
 return failures == 0 ? 0 : 1;

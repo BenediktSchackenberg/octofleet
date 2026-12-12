@@ -366,7 +366,7 @@ public static class PatchInstaller
     private static void StartReboot(int delaySec, string? jobId, ILogger logger)
     {
         var comment = Notifications.RestartComment.Build(Notifications.RestartComment.AfterUpdates(jobId));
-        var result = SystemRestart.Restart(delaySec, comment, RestartCause.Updates, logger, out _);
+        var result = SystemRestart.Restart(delaySec, comment, RestartCause.Updates, RestartCaller.AfterInstallation, logger, out _);
         if (result.Ok)
             logger.LogInformation("PatchInstaller: reboot starts in {Seconds} s", delaySec);
         else

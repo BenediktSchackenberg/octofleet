@@ -39,6 +39,21 @@ public static class RestartComment
         return text.Length > MaxLength ? text[..MaxLength] : text;
     }
 
+    /// <summary>
+    /// The cancel job's output - what happened, not what the agent found in memory: "Planned restart (job 1f0c...)
+    /// cancelled" (withdrawn now), "Planned restart (job 1f0c...) dropped: cancelled on the server" (the agent dropped the
+    /// plan it kept when it started, before the cancel job reached it), "Scheduled restart cancelled" (only a restart
+    /// Windows had scheduled, e.g. by an older agent), "No restart was planned".
+    /// </summary>
+    public static string CancelOutput(bool withdrawn, string? jobId, string? droppedJobId, string? droppedReason, bool windowsWithdrawn)
+    {
+        if (withdrawn)
+            return $"Planned restart{Job(jobId)} cancelled";
+        if (droppedReason != null)
+            return $"Planned restart{Job(droppedJobId)} dropped: {droppedReason}";
+        return windowsWithdrawn ? "Scheduled restart cancelled" : "No restart was planned";
+    }
+
     private static string Job(string? jobId) => string.IsNullOrWhiteSpace(jobId) ? "" : $" (job {jobId.Trim()})";
 
     private static string? Name(string? name)

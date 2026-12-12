@@ -20,11 +20,17 @@ namespace OctofleetAgent.Service.Notifications;
 /// its tray icon when the plan is cancelled (the agent closes the connection) or the machine restarts.
 ///
 /// The agent keeps the timer (not a Windows shutdown timer): Windows' own "You're about to be signed out" warning does
-/// not appear, and a postpone moves the time. At the time it calls InitiateShutdownW (SystemRestart), so event 1074
-/// names OctofleetAgent.Service.exe with a reason code and a comment that says who and why. The plan is kept in %ProgramData%\Octofleet\restart-plan.json, so
+/// not appear, and a postpone moves the time. At the time it calls InitiateShutdownW (SystemRestart), forced - a
+/// signed-on user or an application does not stop it (RestartCall) - so event 1074 names OctofleetAgent.Service.exe with
+/// a reason code and a comment that says who and why. The plan is kept in %ProgramData%\Octofleet\restart-plan.json, so
 /// an agent restart re-arms it; a boot after the plan reports "restarted". A cancel job withdraws it (and aborts a
-/// restart Windows has scheduled, e.g. by shutdown.exe of an older agent). The agent reports planned, postponed, cancelled
-/// and restarted to the server (POST /api/v1/agent/restart/{node}).
+/// restart Windows has scheduled, e.g. by shutdown.exe of an older agent). The agent reports planned, postponed, cancelled,
+/// restarted and failed to the server (POST /api/v1/agent/restart/{node}).
+///
+/// The countdown is decided when a plan is made or resumed, never at its restart time (RestartPlan.ResumedOverdue). Every
+/// change of the plan - a move, a postpone, left to the user, a failure - goes to the helper at once, so the card and the
+/// tray icon always show the plan as it stands; a cancel or the restart ends the helper. A card at "0 s" either restarts
+/// or shows the failure.
 ///
 /// Idle cost: one wait on a semaphore with the time of the next step (the reminder, the start of the final
 /// countdown, the restart); no polling. Without a plan it only waits for one.
@@ -47,8 +53,10 @@ public sealed class RestartCoordinator : BackgroundService
     private int _shown = NotShown;
     private bool _restartNow;
     private string? _restartNowBy;
-    // when this plan's final countdown began (the card in countdown mode, shown or not): the restart waits its full length
-    private DateTimeOffset? _countdownSince;
+    // the card's final countdown reached the user (or the user chose Restart now): no Windows notice before the restart
+    private bool _countdownSeen;
+    // the kept plan this agent dropped on start (cancelled or superseded on the server): a cancel job names it
+    private (string? JobId, string Reason)? _dropped;
     // the restart was initiated: later triggers (the card closing during the shutdown, the timer) do nothing
     private bool _restartStarted;
     // the screen sharing consent question waiting for its answer (one at a time)
@@ -76,8 +84,9 @@ public sealed class RestartCoordinator : BackgroundService
             _shown = NotShown;
             _restartNow = false;
             _restartNowBy = null;
-            _countdownSince = null;
+            _countdownSeen = false;
             _restartStarted = false;
+            _dropped = null;
             Save(plan);
         }
         _logger.LogInformation("Restart planned for {At:u} ({Reason}): deadline {Deadline:u} ({Why}), {Max} postpone(s), toast {Toast}",
@@ -86,26 +95,33 @@ public sealed class RestartCoordinator : BackgroundService
         _wake.Release();
     }
 
-    /// <summary>Withdraws the planned restart (a cancel job); true when there was one</summary>
-    public bool Cancel()
+    /// <summary>What a cancel job withdrew: the planned restart (its job), or nothing - then the kept plan this agent
+    /// dropped on start, if any (its job and why)</summary>
+    public sealed record CancelOutcome(bool Withdrawn, string? JobId, string? DroppedJobId, string? DroppedReason);
+
+    /// <summary>Withdraws the planned restart (a cancel job)</summary>
+    public CancelOutcome Cancel()
     {
         RestartPlan? plan;
+        (string? JobId, string Reason)? dropped;
         lock (_gate)
         {
             plan = _plan;
             _plan = null;
             _shown = NotShown;
-            _countdownSince = null;
+            _countdownSeen = false;
+            dropped = _dropped;
+            _dropped = null;
             // also a plan file this process did not load (a stale one of an earlier agent)
             Delete();
         }
         if (plan == null)
-            return false;
-        _logger.LogInformation("Planned restart withdrawn (it was due {At:u})", plan.RestartAt);
+            return new CancelOutcome(false, null, dropped?.JobId, dropped?.Reason);
+        _logger.LogInformation("Planned restart withdrawn (job {Job}, it was due {At:u})", plan.JobId ?? "-", plan.RestartAt);
         _helper.Disconnect();
         _ = ReportAsync(plan, "cancelled");
         _wake.Release();
-        return true;
+        return new CancelOutcome(true, plan.JobId, null, null);
     }
 
     /// <summary>A notice with a close button when a user is signed on (heading null: "Updates installed"); best effort</summary>
@@ -186,6 +202,12 @@ public sealed class RestartCoordinator : BackgroundService
                     _helper.Disconnect();
                 return;
             }
+            // Windows refused the restart: the card says so; nothing the user chooses changes it (a new plan or a cancel does)
+            if (_plan.Failed && answer.Type is not ("reopen" or "dismissed"))
+            {
+                _logger.LogInformation("Restart toast answer {Answer} ignored: the restart failed", answer.Type);
+                return;
+            }
             switch (answer.Type)
             {
                 case "postpone":
@@ -229,6 +251,7 @@ public sealed class RestartCoordinator : BackgroundService
                 case "restart_now":
                     _logger.LogInformation("Restart now chosen by {User}", answer.User ?? "?");
                     _restartNow = true;
+                    _countdownSeen = true;   // the user chose it: no Windows notice on top
                     _restartNowBy = answer.User;
                     break;
                 case "dismissed":
@@ -255,7 +278,7 @@ public sealed class RestartCoordinator : BackgroundService
             string? restartNowBy;
             int shown;
             bool started;
-            DateTimeOffset? countdownSince;
+            bool countdownSeen;
             lock (_gate)
             {
                 plan = _plan;
@@ -263,11 +286,12 @@ public sealed class RestartCoordinator : BackgroundService
                 restartNowBy = _restartNowBy;
                 shown = _shown;
                 started = _restartStarted;
-                countdownSince = _countdownSince;
+                countdownSeen = _countdownSeen;
             }
-            if (plan == null || started)
+            if (plan == null || started || plan.Failed)
             {
-                // nothing planned, or the restart is under way: one shutdown call per restart, nothing more
+                // nothing planned, the restart is under way (one shutdown call per restart), or Windows refused it (no
+                // retry by itself: a new plan, a cancel or the user's own restart ends it)
                 await _wake.WaitAsync(stoppingToken);
                 continue;
             }
@@ -279,53 +303,37 @@ public sealed class RestartCoordinator : BackgroundService
                 && plan.AfterAbsence(now, AgentHeartbeat.OfflineSince(plan.RestartAt),
                        plan.DeadlineMode == DeadlineMode.OutsideActiveHours ? ActiveHoursReader.Read() : null) is { } back)
             {
+                var moved = false;
                 lock (_gate)
                 {
                     if (ReferenceEquals(_plan, plan))
                     {
                         _plan = back;
                         _shown = NotShown;
-                        _countdownSince = null;
+                        _countdownSeen = false;
                         Save(back);
+                        moved = true;
                     }
                 }
+                if (!moved)
+                    continue;
                 _logger.LogInformation("The restart planned for {At:u} was missed (the PC was not running); now {New:u} ({Why})",
                     plan.RestartAt, back.RestartAt, back.DeadlineReason);
+                // the card shows the new time at once (the stage below shows it again in its mode)
+                SendPlan(back, now);
                 _ = ReportAsync(back, "planned");
                 continue;
             }
-            if (plan.InFinalCountdown(now) && countdownSince == null)
+            // the restart at its time - never moved here: the countdown was decided when the plan was made or resumed
+            if (plan.RestartsNow(now, restartNow))
             {
-                lock (_gate)
-                {
-                    if (ReferenceEquals(_plan, plan))
-                        _countdownSince = countdownSince = now;
-                }
-            }
-            // never a restart without the card's full final countdown (an overdue plan, a missed reminder)
-            if (!restartNow && plan.Due(now) && plan.WithFullCountdown(now, countdownSince) is { } full)
-            {
-                lock (_gate)
-                {
-                    if (ReferenceEquals(_plan, plan))
-                    {
-                        _plan = full;
-                        Save(full);
-                    }
-                }
-                _logger.LogInformation("Restart moved to {At:u}: the final countdown runs its full {Minutes} min first",
-                    full.RestartAt, full.FinalCountdownMinutes);
-                continue;
-            }
-            if (restartNow || plan.Due(now))
-            {
-                if (Restart(plan, restartNow ? restartNowBy ?? "the user" : null))
+                var result = Restart(plan, restartNow ? restartNowBy ?? "the user" : null, countdownSeen);
+                if (result.Ok)
                 {
                     lock (_gate) { _restartStarted = true; }
                     continue;
                 }
-                // not initiated (an error): try again in a minute
-                await WaitAsync(TimeSpan.FromMinutes(1), stoppingToken);
+                Fail(plan, result);
                 continue;
             }
             // the first card, the reminder 60 min before, the final countdown: each once
@@ -339,7 +347,12 @@ public sealed class RestartCoordinator : BackgroundService
                 lock (_gate)
                 {
                     if (ReferenceEquals(_plan, plan))
+                    {
                         _shown = needed;
+                        // the countdown reached the user: no Windows notice on top of it
+                        if (sent && needed == (int)RestartPlan.Stages.Countdown)
+                            _countdownSeen = true;
+                    }
                 }
                 continue;
             }
@@ -390,27 +403,78 @@ public sealed class RestartCoordinator : BackgroundService
         if (!keep)
         {
             _logger.LogWarning("Kept restart plan dropped (planned for {At:u}, job {Job}): {Reason}", plan.RestartAt, plan.JobId ?? "-", why);
+            lock (_gate)
+            {
+                _dropped = (plan.JobId, why ?? "dropped");
+            }
             Delete();
             await ReportAsync(plan, "cancelled", why);
             return;
+        }
+        var now = DateTimeOffset.UtcNow;
+        _logger.LogInformation("Planned restart resumed: {At:u} (server: {Status}){Failed}", plan.RestartAt, status ?? "not reachable",
+            plan.Failed ? $"; it failed at {plan.FailedAt:u} ({plan.FailedError}) - not tried again" : "");
+        // overdue (the agent was not running at its time): the card's full final countdown from now, never at once - the
+        // only time a plan moves for its countdown
+        var overdue = plan.Failed || !plan.Due(now) ? null
+            : plan.AfterAbsence(now, null, plan.DeadlineMode == DeadlineMode.OutsideActiveHours ? ActiveHoursReader.Read() : null)
+              ?? plan.ResumedOverdue(now);
+        if (overdue != null)
+        {
+            _logger.LogInformation("The kept plan was overdue (planned for {At:u}): restart at {New:u}, after the full {Minutes} min countdown",
+                plan.RestartAt, overdue.RestartAt, overdue.FinalCountdownMinutes);
+            plan = overdue;
+            Save(plan);
+            _ = ReportAsync(plan, "planned");
         }
         lock (_gate)
         {
             _plan ??= plan;
         }
-        _logger.LogInformation("Planned restart resumed: {At:u} (server: {Status})", plan.RestartAt, status ?? "not reachable");
     }
 
-    /// <summary>The restart, once: at once - the card's final countdown ran its full length before (WithFullCountdown),
-    /// or the user chose Restart now; nobody signed on: after the countdown too. True when Windows took it.</summary>
-    private bool Restart(RestartPlan plan, string? restartNowBy)
+    /// <summary>The restart, once, forced (RestartCall.Flags): at once when the card's countdown reached the user or the
+    /// user chose Restart now; else after Windows' own 60 s notice (nobody saw a countdown). The result says whether
+    /// Windows took it (InitiateShutdownW, or shutdown.exe after it failed).</summary>
+    private SystemRestart.Result Restart(RestartPlan plan, string? restartNowBy, bool countdownSeen)
     {
         // event 1074 names the agent, the reason and who/why: "Octofleet: restart planned by admin (job ...), postponed 1 time"
         var comment = plan.Comment(DateTimeOffset.UtcNow, restartNowBy);
-        var result = SystemRestart.Restart(0, comment, plan.Reason == "job" ? RestartCause.Admin : RestartCause.Updates,
-            _logger, out _);
-        _logger.LogInformation("Restarting now (planned for {At:u}): {Result}", plan.RestartAt, result);
-        return result.Ok;
+        var grace = RestartCall.CoordinatorGrace(countdownSeen);
+        var result = SystemRestart.Restart(grace, comment, plan.Reason == "job" ? RestartCause.Admin : RestartCause.Updates,
+            RestartCaller.Coordinator, _logger, out _);
+        _logger.LogInformation("Restarting now (planned for {At:u}, in {Seconds} s): {Result}", plan.RestartAt, grace, result);
+        return result;
+    }
+
+    /// <summary>Windows refused the restart (and shutdown.exe after it): the plan stays, marked failed; the server shows
+    /// "Restart failed on ... at ...: error" (report failed), the card "Restart failed - contact your administrator".
+    /// No retry by itself: a new plan, a cancel or the user's own restart ends it.</summary>
+    private void Fail(RestartPlan plan, SystemRestart.Result result)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var failed = plan.WithFailure(now, result.Error, result.Message);
+        lock (_gate)
+        {
+            if (!ReferenceEquals(_plan, plan))
+                return;
+            _plan = failed;
+            _restartNow = false;
+            Save(failed);
+        }
+        _logger.LogError("Restart failed (planned for {At:u}, job {Job}): {Error}; reported to the server, not tried again by itself",
+            plan.RestartAt, plan.JobId ?? "-", result);
+        _ = ReportAsync(failed, "failed");
+        SendPlan(failed, now, card: true);
+    }
+
+    /// <summary>The plan as it stands now to the helper: the tray icon's text, and an open card redraws from it
+    /// (<paramref name="card"/>: show the card too). Best effort; nobody signed on - nothing to show.</summary>
+    private void SendPlan(RestartPlan plan, DateTimeOffset now, bool card = false)
+    {
+        if (!plan.ShowToast)
+            return;
+        _ = _helper.SendAsync(ToastMessages.Restart(plan, now, card), CancellationToken.None);
     }
 
     private void Save(RestartPlan plan)

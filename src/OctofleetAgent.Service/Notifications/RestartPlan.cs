@@ -21,7 +21,12 @@ namespace OctofleetAgent.Service.Notifications;
 ///   the final countdown before it as usual. Nothing the user does moves it past the deadline.
 /// - Reminders (ConfigMgr *Computer restart*): the card comes back <see cref="ReminderMinutes"/> before the restart
 ///   and at the start of the final countdown (<see cref="Stage"/>).
+/// - The final countdown is decided when the plan is made or resumed, never at the restart time: a new plan shorter
+///   than the final countdown counts down from its own length (the card starts in countdown mode); only a plan that
+///   became overdue while the agent was not running gets the full countdown from now (<see cref="ResumedOverdue"/>).
 /// - Hidden notifications change nothing of this: the restart happens on time.
+/// - A restart Windows refused (<see cref="WithFailure"/>) stays planned and failed until a new plan, a cancel or a
+///   restart by the user; the agent does not try again by itself.
 /// </summary>
 public sealed record RestartPlan
 {
@@ -60,6 +65,14 @@ public sealed record RestartPlan
     public bool Returned { get; init; }
     /// <summary>When the agent made the plan: a boot after it means the restart happened</summary>
     public DateTimeOffset CreatedAt { get; init; }
+    /// <summary>The restart was tried and Windows refused it (InitiateShutdownW and shutdown.exe): when, the Win32 code
+    /// and its text</summary>
+    public DateTimeOffset? FailedAt { get; init; }
+    public int? FailedCode { get; init; }
+    public string? FailedError { get; init; }
+
+    [JsonIgnore]
+    public bool Failed => FailedAt != null;
 
     /// <summary>At the earliest this far ahead, so the job result reaches the server first</summary>
     public static readonly TimeSpan MinDelay = TimeSpan.FromSeconds(60);
@@ -111,6 +124,10 @@ public sealed record RestartPlan
 
     public bool Due(DateTimeOffset now) => now >= RestartAt;
 
+    /// <summary>The coordinator restarts now: the user chose Restart now, or the time has come - at its time, never moved
+    /// then (the countdown was decided when the plan was made or resumed); never again after Windows refused it</summary>
+    public bool RestartsNow(DateTimeOffset now, bool restartNow) => !Failed && (restartNow || Due(now));
+
     public int PostponesLeft => Math.Max(0, MaxPostpones - PostponesUsed);
 
     /// <summary>The time a postpone step counts from: the planned restart (or now, once it has passed)</summary>
@@ -120,7 +137,7 @@ public sealed record RestartPlan
     /// later; empty in the final countdown, without postpones left, or for steps that would pass the deadline</summary>
     public IReadOnlyList<int> AvailableSteps(DateTimeOffset now)
     {
-        if (PostponesLeft == 0 || InFinalCountdown(now))
+        if (Failed || PostponesLeft == 0 || InFinalCountdown(now))
             return Array.Empty<int>();
         var from = PostponeBase(now);
         return Steps.Where(m => from.AddMinutes(m) <= Deadline).ToArray();
@@ -143,7 +160,7 @@ public sealed record RestartPlan
     /// <summary>The user may choose "Restart later myself" now: allowed by the policy, not chosen yet, before the
     /// final countdown and while the planned time is before the deadline</summary>
     public bool CanLeaveToUser(DateTimeOffset now) =>
-        UserCancel && !LeftToUser && !InFinalCountdown(now) && RestartAt < Deadline;
+        UserCancel && !Failed && !LeftToUser && !InFinalCountdown(now) && RestartAt < Deadline;
 
     /// <summary>The plan after "Restart later myself": the planned time is dropped, the restart happens at the deadline
     /// at the latest; null when that is not allowed now</summary>
@@ -224,18 +241,26 @@ public sealed record RestartPlan
     }
 
     /// <summary>
-    /// Never a restart without the card's full final countdown: the plan moved so that the countdown runs its full
-    /// length from <paramref name="countdownSince"/> (when the coordinator entered it; null: not yet - from now on).
-    /// Null when it ran long enough. An overdue plan therefore restarts <see cref="FinalCountdownMinutes"/> after the
-    /// agent saw it, never at once; with nobody signed on too.
+    /// A kept plan whose restart time passed while the agent was not running (service stopped, agent update): never a
+    /// restart at once - the card's full final countdown from now (with nobody signed on too). Null when it is not due
+    /// or failed. Only on resume: a running plan is never moved at its restart time, so a plan shorter than the final
+    /// countdown restarts at its own time.
     /// </summary>
-    public RestartPlan? WithFullCountdown(DateTimeOffset now, DateTimeOffset? countdownSince)
+    public RestartPlan? ResumedOverdue(DateTimeOffset now)
     {
-        var start = countdownSince ?? now;
-        if (now >= start + FinalCountdown - TimeSpan.FromSeconds(5))
+        if (!Due(now) || Failed)
             return null;
-        var at = start + FinalCountdown;
+        var at = now + FinalCountdown;
         return this with { RestartAt = at, Deadline = at > Deadline ? at : Deadline };
+    }
+
+    /// <summary>The plan after Windows refused the restart: when, the Win32 code and its text (one line, at most 300
+    /// characters). It stays planned - and visible on the node page - until a new plan, a cancel or a restart by the user.</summary>
+    public RestartPlan WithFailure(DateTimeOffset now, int code, string? error)
+    {
+        var text = System.Text.RegularExpressions.Regex.Replace(error ?? "", @"[\x00-\x1f\x7f]+", " ").Trim();
+        if (text.Length > 300) text = text[..300];
+        return this with { FailedAt = now, FailedCode = code, FailedError = text.Length == 0 ? null : text };
     }
 
     /// <summary>
@@ -269,9 +294,9 @@ public sealed record RestartPlan
         catch (JsonException) { return null; }
     }
 
-    /// <summary>The report for the server (POST /api/v1/agent/restart/{node}): planned, postponed, cancelled or restarted.
-    /// "Restart later myself" is postponed with left_to_user and restart_at = the deadline (an older server ignores the
-    /// flag and shows the restart at the deadline).</summary>
+    /// <summary>The report for the server (POST /api/v1/agent/restart/{node}): planned, postponed, cancelled, restarted
+    /// or failed (with error and error_code; the restart stays planned). "Restart later myself" is postponed with
+    /// left_to_user and restart_at = the deadline (an older server ignores the flag and shows the restart at the deadline).</summary>
     public object Report(string state, string? reason = null) => new
     {
         state,
@@ -286,5 +311,8 @@ public sealed record RestartPlan
         postpones_max = MaxPostpones,
         postponed_by = PostponedBy,
         postponed_at = PostponedAt?.ToString("o"),
+        error = state == "failed" ? FailedError ?? "restart failed" : null,
+        error_code = state == "failed" ? FailedCode : null,
+        failed_at = state == "failed" ? FailedAt?.ToString("o") : null,
     };
 }

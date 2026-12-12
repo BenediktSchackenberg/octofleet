@@ -325,7 +325,7 @@ public class JobPoller : BackgroundService
     private void ScheduleReboot(int delaySeconds, string? jobId)
     {
         var comment = Notifications.RestartComment.Build(Notifications.RestartComment.AfterJob(jobId));
-        var result = SystemRestart.Restart(delaySeconds, comment, RestartCause.Admin, _logger, out _);
+        var result = SystemRestart.Restart(delaySeconds, comment, RestartCause.Admin, RestartCaller.AfterJob, _logger, out _);
         _logger.LogInformation("Reboot after the job: {Result}", result);
     }
 
@@ -643,7 +643,9 @@ public class JobPoller : BackgroundService
         var notifications = Notifications.NotificationPolicy.FromPayload(payload);
         var coordinator = Notifications.RestartCoordinator.Current;
         // a cancel withdraws the plan; without one in memory it still deletes a stale plan file (RestartCoordinator.Cancel)
-        var withdrawn = request.Cancel && coordinator?.Cancel() == true;
+        // and names the kept plan the agent dropped on start, if any
+        var cancelled = request.Cancel ? coordinator?.Cancel() : null;
+        var withdrawn = cancelled?.Withdrawn == true;
 
         var output = new List<string>();
         if (!request.Cancel)
@@ -681,14 +683,15 @@ public class JobPoller : BackgroundService
                 return new CommandResult
                 {
                     ExitCode = ok ? 0 : 1,
-                    Stdout = withdrawn || abort.Ok ? "Reboot cancelled" : ok ? "No reboot was scheduled" : "",
+                    Stdout = ok ? Notifications.RestartComment.CancelOutput(withdrawn, cancelled?.JobId, cancelled?.DroppedJobId,
+                        cancelled?.DroppedReason, abort.Ok) : "",
                     Stderr = ok ? "" : $"Cancelling the reboot failed ({abort})",
                 };
             }
             var by = Notifications.NotificationPolicy.Clean(
                 payload.TryGetProperty("requested_by", out var r) && r.ValueKind == JsonValueKind.String ? r.GetString() : null);
             var comment = Notifications.RestartComment.Build(Notifications.RestartComment.Planned(by, jobId), request.Message);
-            var result = SystemRestart.Restart(request.DelaySeconds, comment, RestartCause.Admin, _logger, out var replaced);
+            var result = SystemRestart.Restart(request.DelaySeconds, comment, RestartCause.Admin, RestartCaller.RebootJob, _logger, out var replaced);
             if (replaced)
                 output.Add("Replaced the reboot that was already scheduled");
             if (!result.Ok)

@@ -9,7 +9,7 @@ namespace OctofleetAgent.Service.Notifications;
 /// Compiled into the agent and the helper, so both read and write the same shape.
 ///
 /// Agent to helper: `restart` (show or update the restart card and the tray icon), `plan` (the plan changed: the
-/// tray icon's text only, the card stays closed), `info` (a notice with a close button), `consent` (ask the user,
+/// tray icon's text, and a card that is open redraws from it - never left at a time that no longer holds), `info` (a notice with a close button), `consent` (ask the user,
 /// e.g. before screen sharing), `close` (take the card away). The agent sends the plan on each change; the helper
 /// waits on the pipe (no polling) and ends - its tray icon with it - when the agent closes the connection (the
 /// restart was cancelled or happened).
@@ -62,7 +62,9 @@ public static class ToastMessages
         Deadline = plan.Deadline,
         DeadlineReason = plan.DeadlineReason,
         Steps = plan.AvailableSteps(now).ToArray(),
-        Countdown = plan.InFinalCountdown(now),
+        // a failed restart: no countdown, no choices - the card says so and has a close button
+        Countdown = !plan.Failed && plan.InFinalCountdown(now),
+        Failed = plan.Failed,
         Reason = plan.Reason,
         Text = plan.Text,
         PostponesUsed = plan.PostponesUsed,
@@ -91,6 +93,8 @@ public sealed record ToastCommand
     public int[]? Steps { get; init; }
     /// <summary>The final countdown: no close button, no postpone</summary>
     public bool Countdown { get; init; }
+    /// <summary>restart / plan: Windows refused the restart - "Restart failed - contact your administrator", a close button only</summary>
+    public bool Failed { get; init; }
     /// <summary>restart: "updates" or "job"</summary>
     public string? Reason { get; init; }
     public int PostponesUsed { get; init; }

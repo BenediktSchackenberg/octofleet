@@ -7,12 +7,13 @@ namespace OctofleetAgent.Service;
 
 /// <summary>
 /// The agent's one way to restart Windows and to withdraw a restart: InitiateShutdownW / AbortSystemShutdownW
-/// (advapi32), no longer shutdown.exe. Windows then records event 1074 (System log, source User32) with
+/// (advapi32); shutdown.exe only as the fallback when that call fails (RestartCall). Windows then records event 1074 (System log, source User32) with
 /// OctofleetAgent.Service.exe as the process, a real reason code (<see cref="RestartReason.Code"/>) and the comment
 /// (Notifications/RestartComment: "Octofleet: restart planned by admin (job ...)"); right before the call the agent
 /// writes the same text to its own event (Application log, source Octofleet, event <see cref="EventId"/>).
 /// The service runs as SYSTEM, which holds SeShutdownPrivilege; it is enabled for the call. A restart scheduled
-/// before (ERROR_SHUTDOWN_IS_SCHEDULED, e.g. shutdown.exe of an older agent) is withdrawn and replaced. Errors are
+/// before (ERROR_SHUTDOWN_IS_SCHEDULED, e.g. shutdown.exe of an older agent) is withdrawn and replaced. Every restart
+/// is forced (RestartCall.Flags): a signed-on user or an application does not stop a planned restart. Errors are
 /// returned with their Win32 code and text, for the log and the job output.
 /// </summary>
 public static class SystemRestart
@@ -20,11 +21,6 @@ public static class SystemRestart
     public const string EventSource = "Octofleet";
     /// <summary>The agent's own event before a restart (Application log, source Octofleet)</summary>
     public const int EventId = 1074;
-
-    // winuser.h
-    private const uint SHUTDOWN_FORCE_OTHERS = 0x00000001;
-    private const uint SHUTDOWN_FORCE_SELF = 0x00000002;
-    private const uint SHUTDOWN_RESTART = 0x00000004;
 
     public const int ERROR_SUCCESS = 0;
     public const int ERROR_SHUTDOWN_IN_PROGRESS = 1115;
@@ -40,15 +36,16 @@ public static class SystemRestart
 
     /// <summary>
     /// Restarts the machine after <paramref name="graceSeconds"/> (0: now) with <paramref name="comment"/> (event 1074,
-    /// and the message Windows shows signed-on users during the grace period). With a grace period other users' and
-    /// the agent's own applications are closed without asking, as shutdown.exe /t did. A restart scheduled before is
-    /// replaced (<paramref name="replaced"/> true then).
+    /// and the message Windows shows signed-on users during the grace period). Always forced (RestartCall.Flags): a
+    /// signed-on user or an application that blocks the end of the session does not stop it. A restart scheduled before
+    /// is replaced (<paramref name="replaced"/> true then). When InitiateShutdownW fails, shutdown.exe is tried once
+    /// (RestartCall.FallBack); the result names both errors when that fails too.
     /// </summary>
-    public static Result Restart(int graceSeconds, string comment, RestartCause cause, ILogger logger, out bool replaced)
+    public static Result Restart(int graceSeconds, string comment, RestartCause cause, RestartCaller caller, ILogger logger, out bool replaced)
     {
         replaced = false;
         if (!OperatingSystem.IsWindows())
-            return new Result(50, "not supported off Windows");   // ERROR_NOT_SUPPORTED
+            return new Result(RestartCall.ERROR_NOT_SUPPORTED, "not supported off Windows");
         // one call per restart: a later trigger (the card closing during the shutdown, a timer) does nothing
         if (!Once.MayStart())
         {
@@ -59,7 +56,7 @@ public static class SystemRestart
         if (comment.Length > Notifications.RestartComment.MaxLength)
             comment = comment[..Notifications.RestartComment.MaxLength];
         graceSeconds = Math.Max(0, graceSeconds);
-        var flags = SHUTDOWN_RESTART | (graceSeconds > 0 ? SHUTDOWN_FORCE_OTHERS | SHUTDOWN_FORCE_SELF : 0);
+        var flags = RestartCall.FlagsFor(caller);
         var reason = RestartReason.Code(cause);
         WriteAgentEvent(comment, graceSeconds, logger);
         var privilege = EnableShutdownPrivilege();
@@ -79,12 +76,60 @@ public static class SystemRestart
             error = ERROR_SUCCESS;
         var result = ToResult(error);
         if (result.Ok)
-            Once.Began();
-        if (result.Ok)
-            logger.LogInformation("Restart initiated (in {Seconds} s, reason 0x{Reason:X8}): {Comment}", graceSeconds, reason, comment);
+        {
+            logger.LogInformation("Restart initiated by {Caller} (in {Seconds} s, flags 0x{Flags:X}, reason 0x{Reason:X8}): {Comment}",
+                caller, graceSeconds, flags, reason, comment);
+        }
         else
-            logger.LogWarning("Restart not initiated: {Error} (in {Seconds} s, reason 0x{Reason:X8})", result, graceSeconds, reason);
+        {
+            logger.LogWarning("Restart not initiated by {Caller}: {Error} (in {Seconds} s, flags 0x{Flags:X}, reason 0x{Reason:X8})",
+                caller, result, graceSeconds, flags, reason);
+            if (RestartCall.FallBack(error))
+            {
+                var fallback = ShutdownExe(graceSeconds, cause, comment, logger);
+                if (fallback.Ok)
+                {
+                    logger.LogInformation("Restart initiated by shutdown.exe after InitiateShutdownW failed ({Error})", result);
+                    result = new Result(ERROR_SUCCESS, "");
+                }
+                else
+                {
+                    logger.LogWarning("Restart by shutdown.exe failed too: {Fallback}", fallback);
+                    result = new Result(error, $"{result.Message}; shutdown.exe: {fallback}");
+                }
+            }
+        }
+        if (result.Ok)
+            Once.Began();
         return result;
+    }
+
+    /// <summary>The fallback, once: shutdown.exe /r /f /t /d /c (RestartCall.ShutdownExeArguments); its exit code is the
+    /// Win32 error (1115: already shutting down - that restart is the one)</summary>
+    private static Result ShutdownExe(int graceSeconds, RestartCause cause, string comment, ILogger logger)
+    {
+        try
+        {
+            var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "shutdown.exe"))
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+            foreach (var argument in RestartCall.ShutdownExeArguments(graceSeconds, cause, comment))
+                start.ArgumentList.Add(argument);
+            using var process = Process.Start(start);
+            if (process == null)
+                return new Result(-1, "shutdown.exe not started");
+            if (!process.WaitForExit(30_000))
+                return new Result(-1, "shutdown.exe did not finish within 30 s");
+            var code = process.ExitCode;
+            return code is ERROR_SUCCESS or ERROR_SHUTDOWN_IN_PROGRESS ? new Result(ERROR_SUCCESS, "") : ToResult(code);
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException)
+        {
+            logger.LogWarning("shutdown.exe not run: {Error}", ex.Message);
+            return new Result(-1, ex.Message);
+        }
     }
 
     /// <summary>Withdraws a restart that is still in its grace period (shutdown /a). ERROR_NO_SHUTDOWN_IN_PROGRESS

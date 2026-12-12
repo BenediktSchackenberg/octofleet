@@ -50,6 +50,34 @@ Assert(RestartComment.Build("a\nb") == "Octofleet: a b", "one line");
 Assert(RestartReason.Code(RestartCause.Updates) == 0x80020012, "updates: Operating System: Security fix (Planned)");
 Assert(RestartReason.Code(RestartCause.Admin) == 0x80040001, "admin: Application: Maintenance (Planned)");
 
+// --- f6: every caller forces the restart; the shutdown.exe fallback ---
+foreach (var caller in Enum.GetValues<RestartCaller>())
+{
+    var flags = RestartCall.FlagsFor(caller);
+    Assert((flags & RestartCall.SHUTDOWN_RESTART) != 0 && (flags & RestartCall.SHUTDOWN_FORCE_OTHERS) != 0
+           && (flags & RestartCall.SHUTDOWN_FORCE_SELF) != 0, $"{caller}: restart, forced for other users and the session's applications");
+}
+Assert(RestartCall.Flags == 0x7, "flags: SHUTDOWN_RESTART | SHUTDOWN_FORCE_OTHERS | SHUTDOWN_FORCE_SELF");
+Assert(RestartCall.CoordinatorGrace(countdownSeen: true) == 0, "the card's countdown ran in front of the user: at once");
+Assert(RestartCall.CoordinatorGrace(countdownSeen: false) == 60, "nobody saw a countdown: Windows' own 60 s notice");
+Assert(RestartCall.FallBack(RestartCall.ERROR_SHUTDOWN_USERS_LOGGED_ON), "1191 (users signed on): shutdown.exe once");
+Assert(RestartCall.FallBack(5) && RestartCall.FallBack(1190), "access denied, still scheduled: shutdown.exe once");
+Assert(!RestartCall.FallBack(0) && !RestartCall.FallBack(RestartCall.ERROR_SHUTDOWN_IN_PROGRESS) && !RestartCall.FallBack(50),
+    "no fallback when it worked, a shutdown is under way, or off Windows");
+var exeArgs = RestartCall.ShutdownExeArguments(0, RestartCause.Admin, "Octofleet: restart planned by admin (job j1)");
+Assert(string.Join(" ", exeArgs) == "/r /f /t 0 /d p:4:1 /c Octofleet: restart planned by admin (job j1)", $"shutdown.exe arguments ({string.Join(" ", exeArgs)})");
+Assert(RestartReason.ShutdownExeReason(RestartCause.Updates) == "p:2:18", "updates: p:2:18 (Operating System: Security fix)");
+Assert(RestartCall.ShutdownExeArguments(-5, RestartCause.Updates, new string('c', 600)) is var a2 && a2[3] == "0" && a2[^1].Length == 512,
+    "negative grace as 0, the comment cut to 512");
+
+// --- f3: the cancel job says what happened ---
+Assert(RestartComment.CancelOutput(true, "j1", null, null, false) == "Planned restart (job j1) cancelled", "cancel: the plan withdrawn");
+Assert(RestartComment.CancelOutput(false, null, "j1", "cancelled on the server", false) == "Planned restart (job j1) dropped: cancelled on the server",
+    "cancel after the agent dropped its kept plan on start");
+Assert(RestartComment.CancelOutput(false, null, null, null, true) == "Scheduled restart cancelled", "cancel: a restart Windows had scheduled");
+Assert(RestartComment.CancelOutput(false, null, null, null, false) == "No restart was planned", "cancel: nothing planned");
+Assert(RestartComment.CancelOutput(true, null, null, null, true) == "Planned restart cancelled", "cancel: a plan without a job");
+
 Assert(Parse("""{"action":"format"}""", out e) == null && e!.Contains("format"), "unknown action rejected");
 Assert(Parse("""{"action":"reboot","at":"soon"}""", out e) == null && e!.Contains("invalid time"), "invalid time rejected");
 

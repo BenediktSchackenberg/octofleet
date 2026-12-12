@@ -55,6 +55,15 @@ public sealed class ToastText
         "Es ist kein Neustart mehr geplant. Starten Sie den Computer selbst neu, wann es Ihnen passt.",
         "Ya no hay ningún reinicio previsto. Reinicie el equipo usted mismo cuando le convenga.");
 
+    public string RestartFailedHeading => T("Restart failed", "Neustart fehlgeschlagen", "Error al reiniciar");
+    public string RestartFailedBody => T("The planned restart could not be started. Contact your administrator.",
+        "Der geplante Neustart konnte nicht gestartet werden. Wenden Sie sich an Ihren Administrator.",
+        "No se pudo iniciar el reinicio previsto. Póngase en contacto con su administrador.");
+    /// <summary>The tray icon's tooltip after a failed restart</summary>
+    public string TrayFailed => "Octofleet: " + T("Restart failed - contact your administrator",
+        "Neustart fehlgeschlagen - wenden Sie sich an Ihren Administrator",
+        "Error al reiniciar - póngase en contacto con su administrador");
+
     /// <summary>"December 13, 11:18" (the culture's month and day, then the time)</summary>
     private string DayAndTime(DateTimeOffset at)
     {
