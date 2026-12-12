@@ -272,6 +272,23 @@ curl -X PUT -H "X-API-Key: your-key" -H "Content-Type: application/json" \
   http://localhost:8080/api/v1/settings/nvd_api_key
 ```
 
+### Device notifications (Windows restart toast)
+
+*Settings -> Device notifications* (`/api/v1/settings/device-notifications`, fleet -> group -> node) decides what the
+Windows agent shows the signed-on user before a restart and how long it may wait. The built-in defaults:
+
+| Setting | Default | Limits |
+|---------|---------|--------|
+| Postpone steps | 15 min, 30 min, 1 h, 4 h, 8 h | these five |
+| Postpones allowed (`max_postpones`) | 3 | 0-20 |
+| Users may cancel the restart (`user_cancel`) | on: the card offers *Restart later myself*, the restart happens at the deadline at the latest | on / off |
+| Deadline (`deadline_hours`) | 72 h after the first planned time | 1-336 h |
+| Final countdown (`final_countdown_minutes`) | 15 min | 5-60 min |
+
+Windows itself has no fixed restart limit without a deadline policy (Windows Update for Business / Intune:
+deadline days + grace period); the deadline here is the limit Octofleet keeps. Nothing a user does moves the restart
+past it. See [Patch management: Restart notifications on Windows](PATCH-MANAGEMENT.md#restart-notifications-on-windows-restart-toast-postpone-deadline).
+
 ---
 
 ## Docker Compose Customization
