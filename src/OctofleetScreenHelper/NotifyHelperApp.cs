@@ -127,23 +127,11 @@ public sealed class NotifyHelperApp : ApplicationContext
     {
         if (_tray == null)
         {
-            _tray = new NotifyIcon { Icon = LoadIcon(), Visible = true };
+            _tray = new NotifyIcon { Icon = AppIcon.ForTray(), Visible = true };
             // a click (left or right; no menu) asks the agent for the card with the current plan
             _tray.MouseClick += (_, _) => _ = SendAsync(new ToastAnswer { Type = "reopen", User = _user });
         }
         _tray.Text = text.Length > 127 ? text[..127] : text;
-    }
-
-    private static System.Drawing.Icon LoadIcon()
-    {
-        try
-        {
-            using var stream = typeof(NotifyHelperApp).Assembly.GetManifestResourceStream("OctofleetScreenHelper.Assets.octofleet.ico");
-            if (stream != null)
-                return new System.Drawing.Icon(stream);
-        }
-        catch (Exception ex) when (ex is ArgumentException or IOException) { }
-        return System.Drawing.SystemIcons.Application;
     }
 
     private async Task SendAsync(ToastAnswer answer)
