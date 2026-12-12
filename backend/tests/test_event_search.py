@@ -4,6 +4,7 @@ and the statement timeout ("search stopped")."""
 
 import unittest
 from datetime import datetime, timedelta, timezone
+from unittest import mock
 
 import asyncpg
 
@@ -202,6 +203,15 @@ class SourceQueryTests(unittest.TestCase):
 
 
 class TypeResolveTests(unittest.IsolatedAsyncioTestCase):
+    async def test_empty_cache_loads_before_first_ttl(self):
+        es._known_types.update(at=0.0, types=[])
+        self.addCleanup(es._known_types.update, at=0.0, types=[])
+        pool = FakePool(lambda sql: [{"e": "logon.failed"}] if "WITH RECURSIVE" in sql else [])
+        # A freshly booted server can have monotonic uptime below the cache TTL.
+        with mock.patch.object(es, "KNOWN_TYPES_SECONDS", float("inf")):
+            self.assertEqual(await es.known_security_types(pool), ["logon.failed"])
+        self.assertEqual(len(pool.conns), 1)
+
     async def test_prefix_becomes_the_stored_types(self):
         es._known_types.update(at=0.0, types=[])
         pool = FakePool(lambda sql: [{"e": "logon.failed"}, {"e": "logon.success"}, {"e": "process.create"}]
