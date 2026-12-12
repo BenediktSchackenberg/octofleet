@@ -65,6 +65,13 @@ class ParseRequest(unittest.TestCase):
         self.assertTrue(patch_bulk.parse_request({"action": "approve", "filter": {}, "dry_run": True})["dry_run"])
         self.assertFalse(patch_bulk.parse_request({"action": "approve", "filter": {}, "dry_run": "yes"})["dry_run"])
 
+    def test_expected_token_is_a_fingerprint(self):
+        for bad in ("", "abc", "A" * 64, 42):
+            self.refused({"action": "approve", "filter": {}, "expected_token": bad})
+        token = "a" * 64
+        self.assertEqual(patch_bulk.parse_request({"action": "approve", "filter": {},
+                                                   "expected_token": token})["expected_token"], token)
+
 
 class CatalogConditions(unittest.TestCase):
     def test_same_conditions_as_the_list(self):
@@ -140,6 +147,36 @@ class StatementCount(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(e.exception.detail["matched"], 2)
         self.assertEqual(len(conn.calls), 1)  # only the selection was read
 
+    async def test_same_count_different_selection_is_rejected(self):
+        first, second, replacement = entry(), entry(), entry()
+        preview = await patch_bulk.run(
+            FakeConn([first, second]),
+            patch_bulk.parse_request({"action": "approve", "filter": {}, "dry_run": True}),
+            ADMIN, node_entries, ())
+        conn = FakeConn([first, replacement])
+        req = patch_bulk.parse_request({"action": "approve", "filter": {},
+                                        "expected": preview["matched"],
+                                        "expected_token": preview["selection_token"]})
+        with self.assertRaises(HTTPException) as e:
+            await patch_bulk.run(conn, req, ADMIN, node_entries, ())
+        self.assertEqual(e.exception.status_code, 409)
+        self.assertEqual(e.exception.detail["error"], "selection_changed")
+        self.assertEqual(len(conn.calls), 1)  # no update or audit
+
+    async def test_same_entries_changed_decision_is_rejected(self):
+        first = entry()
+        preview = await patch_bulk.run(
+            FakeConn([first]), patch_bulk.parse_request({"action": "approve", "filter": {}, "dry_run": True}),
+            ADMIN, node_entries, ())
+        conn = FakeConn([{**first, "is_excluded": True}])
+        req = patch_bulk.parse_request({"action": "approve", "filter": {},
+                                        "expected": preview["matched"],
+                                        "expected_token": preview["selection_token"]})
+        with self.assertRaises(HTTPException) as e:
+            await patch_bulk.run(conn, req, ADMIN, node_entries, ())
+        self.assertEqual(e.exception.status_code, 409)
+        self.assertEqual(len(conn.calls), 1)
+
 
 @unittest.skipUnless(os.getenv("TEST_DATABASE_URL"), "requires isolated TimescaleDB")
 class PatchBulkDb(unittest.IsolatedAsyncioTestCase):
@@ -208,6 +245,7 @@ class PatchBulkDb(unittest.IsolatedAsyncioTestCase):
         ex = await self.add("KB5100004", "Cumulative excluded", excluded=True)
         other = await self.add("KB5100005", "Defender")
         dry = await self.bulk({"action": "approve", "filter": {"search": "cumulative"}, "dry_run": True})
+        self.assertEqual(len(dry.pop("selection_token")), 64)
         self.assertEqual(dry, {"action": "approve", "dry_run": True, "matched": 4, "changed": 2, "unchanged": 1, "skipped_excluded": 1})
         self.assertFalse((await self.entry(a))["is_approved"])
         r = await self.bulk({"action": "approve", "filter": {"search": "cumulative"}, "expected": 4})
@@ -245,6 +283,21 @@ class PatchBulkDb(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(e.exception.detail["error"], "selection_changed")
         self.assertFalse((await self.entry(a))["is_approved"])
 
+    async def test_filter_swap_with_same_count_is_409_and_changes_nothing(self):
+        a = await self.add("KB5300003", severity="critical")
+        b = await self.add("KB5300004", severity="low")
+        body = {"action": "approve", "filter": {"severity": "critical"}}
+        preview = await self.bulk({**body, "dry_run": True})
+        self.assertEqual(preview["matched"], 1)
+        async with self.pool.acquire() as conn:
+            await conn.execute("UPDATE patch_catalog SET severity = 'low' WHERE id = $1", uuid.UUID(a))
+            await conn.execute("UPDATE patch_catalog SET severity = 'critical' WHERE id = $1", uuid.UUID(b))
+        with self.assertRaises(HTTPException) as e:
+            await self.bulk({**body, "expected": preview["matched"],
+                             "expected_token": preview["selection_token"]})
+        self.assertEqual(e.exception.status_code, 409)
+        self.assertFalse((await self.entry(b))["is_approved"])
+
     async def test_unknown_ids_are_ignored(self):
         a = await self.add("KB5300011")
         r = await self.bulk({"action": "approve", "ids": [a, str(uuid.uuid4())]})
@@ -269,9 +322,11 @@ class PatchBulkDb(unittest.IsolatedAsyncioTestCase):
         j_c = await self.job({"kb_ids": ["KB5400003"]}, ["pending"])                      # not selected
         body = {"action": "withdraw_approval", "ids": [a, b, ex]}
         dry = await self.bulk({**body, "dry_run": True})
-        self.assertEqual(dry, {"action": "withdraw_approval", "dry_run": True, "matched": 3, "changed": 2, "unchanged": 0,
-                               "skipped_excluded": 1, "queued_installs": 4, "with_other_updates": 1, "deployments": 1,
-                               "running_installs": 2})
+        self.assertEqual(len(dry["selection_token"]), 64)
+        self.assertEqual({k: v for k, v in dry.items() if k != "selection_token"},
+                         {"action": "withdraw_approval", "dry_run": True, "matched": 3, "changed": 2, "unchanged": 0,
+                          "skipped_excluded": 1, "queued_installs": 4, "with_other_updates": 1, "deployments": 1,
+                          "running_installs": 2})
         self.assertEqual(await self.statuses(j_dep), ["pending", "pending"])
         r = await self.bulk(body)
         self.assertEqual({k: r[k] for k in dry if k != "dry_run"}, {k: dry[k] for k in dry if k != "dry_run"})

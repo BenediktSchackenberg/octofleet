@@ -21,7 +21,7 @@ export type BulkSelection =
 
 /** The server's answer (dry run or done): what matched, what changes, what it stops */
 interface BulkResult {
-  matched: number; changed: number; unchanged: number; skipped_excluded: number;
+  matched: number; selection_token: string; changed: number; unchanged: number; skipped_excluded: number;
   queued_installs?: number; with_other_updates?: number; running_installs?: number; deployments?: number;
   entries_waiting?: number;
 }
@@ -37,7 +37,7 @@ const ACTIONS: Array<[BulkAction, typeof Check, string]> = [
 /**
  * Bulk actions of the patch catalog: the selected count and one button per action. Each action first
  * asks the server what it would do (dry run on the same selection), shows it, and sends the confirmed
- * count along (`expected`), so a selection that changed in between (a new scan) is not changed unseen.
+ * count and fingerprint along, so a selection that changed in between is not changed unseen.
  */
 export function PatchCatalogBulkBar({ count, allMatching, selection, onDone, onClear }: {
   count: number; allMatching: boolean; selection: () => BulkSelection; onDone: () => void; onClear: () => void;
@@ -65,7 +65,7 @@ export function PatchCatalogBulkBar({ count, allMatching, selection, onDone, onC
   const run = async () => {
     if (!action || !dry) return;
     setBusy(true);
-    const res = await post(action, { expected: dry.matched });
+    const res = await post(action, { expected: dry.matched, expected_token: dry.selection_token });
     setBusy(false);
     if (res.status === 409) { setChangedSince(true); dryRun(action); return; }
     if (!res.ok || !res.data) { toast.error(b("failed"), { description: res.error ?? undefined }); return; }

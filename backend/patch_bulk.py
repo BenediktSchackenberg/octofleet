@@ -18,8 +18,9 @@ in one transaction and with a fixed number of statements, however many updates a
   details as the single routes plus `bulk` (the size of the change).
 
 `dry_run` counts the same without changing anything: the page shows it before the admin confirms.
-`expected` (optional) is the count the admin confirmed; when the selection now matches a different
-number (a new scan added updates to the filter), nothing is changed and the answer is 409.
+`expected` and `expected_token` are optional guards for the confirmed count and fingerprint of
+the selected catalog IDs and decision state. A changed selection is rejected with 409 before
+anything is written.
 
 Updates that do not fit an action are left alone and counted, never changed by surprise: an excluded
 update is not approved by a bulk approve (the single Approve does end an exclusion; in a selection of
@@ -30,7 +31,9 @@ selection), WSUS (approve or decline a selection of updates in one step; *Not ap
 and the list pattern of the Octofleet node list (select all = every match, a count of what is
 selected).
 """
+import hashlib
 import json
+import re
 import uuid
 
 from fastapi import HTTPException
@@ -204,9 +207,13 @@ def parse_request(data) -> dict:
     expected = data.get("expected")
     if expected is not None and (not isinstance(expected, int) or isinstance(expected, bool) or expected < 0):
         raise HTTPException(422, "expected: a count")
+    expected_token = data.get("expected_token")
+    if expected_token is not None and (not isinstance(expected_token, str) or
+                                       re.fullmatch(r"[0-9a-f]{64}", expected_token) is None):
+        raise HTTPException(422, "expected_token: a selection fingerprint")
     return {"action": action, "ids": _uuids(data.get("ids"), "ids") if has_ids else None,
             "filter": {k: (v or None) for k, v in (flt or {}).items()}, "except_ids": _uuids(data.get("except_ids"), "except_ids"),
-            "dry_run": data.get("dry_run") is True, "expected": expected}
+            "dry_run": data.get("dry_run") is True, "expected": expected, "expected_token": expected_token}
 
 
 async def load_selection(conn, req: dict, node_entries, open_states, lock: bool):
@@ -280,6 +287,13 @@ def _who(user) -> str:
     return getattr(user, "username", None) or "unknown"
 
 
+def selection_token(entries) -> str:
+    """Fingerprint the exact selected entries and decision state shown in the dry run."""
+    snapshot = [(str(e["id"]), e["kb_id"], bool(e["is_approved"]), bool(e["is_excluded"]))
+                for e in entries]
+    return hashlib.sha256(json.dumps(snapshot, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
+
+
 async def run(conn, req: dict, user, node_entries, open_states) -> dict:
     """Applies (or with dry_run counts) one bulk action; the caller holds the transaction."""
     action, dry = req["action"], req["dry_run"]
@@ -288,9 +302,13 @@ async def run(conn, req: dict, user, node_entries, open_states) -> dict:
     if req["expected"] is not None and req["expected"] != matched:
         raise HTTPException(409, {"error": "selection_changed", "matched": matched, "expected": req["expected"],
                                   "message": f"The selection now matches {matched} updates, not {req['expected']} - check it again"})
+    token = selection_token(entries)
+    if req["expected_token"] is not None and req["expected_token"] != token:
+        raise HTTPException(409, {"error": "selection_changed", "matched": matched,
+                                  "message": "The selected updates or their decisions changed - check them again"})
     excluded = [e for e in entries if e["is_excluded"]]
     approved = [e for e in entries if e["is_approved"] and not e["is_excluded"]]
-    result = {"action": action, "dry_run": dry, "matched": matched}
+    result = {"action": action, "dry_run": dry, "matched": matched, "selection_token": token}
 
     if action == "approve":
         todo = [e for e in entries if not e["is_approved"] and not e["is_excluded"]]
