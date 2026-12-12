@@ -381,7 +381,46 @@ The server creates one `reboot` job per node and writes `node.reboot` to the aud
 - **Installations:** the updates install; the restart does not. The server changes the job's reboot choice to *no reboot* for a cluster node (whichever way the job was created: Fleet updates, deployments, the patch explorer, a group or ring job) and writes a note into the job's log: *Restart not done: this node is a failover cluster node (<cluster>) - Octofleet does not restart cluster nodes; the reboot choice was changed to no reboot.* Changing the choice instead of refusing the job keeps updates flowing to every other node of a mixed selection, and to the cluster node itself. `POST /api/v1/patches/fleet/install` says `restart: cluster_node` for such a job.
 - **On the node itself**, should a restart still reach it (an older server, a node that joined a cluster after the job was made): the agent refuses it, logs *Restart refused: this machine is a node of failover cluster <name> (S2D: yes); Octofleet does not restart cluster nodes*, puts the same line into the job's output, shows no restart card (no countdown for a restart that will not happen), and reports `blocked_cluster` to the server, which from then on treats the node as a cluster node. An installation's result says *restart needed - not done: cluster node* (`restart_note`).
 
-**What to do instead:** restart cluster nodes with your cluster procedure - one node at a time: *Pause - Drain Roles* (`Suspend-ClusterNode -Drain`), with S2D put the node's storage into maintenance mode (`Get-StorageScaleUnit ... | Enable-StorageMaintenanceMode`), restart, bring it back (`Disable-StorageMaintenanceMode`, `Resume-ClusterNode -Failback`) and wait until `Get-StorageJob` shows no repair before the next node - or let **Cluster-Aware Updating** do it. Octofleet shows the pending restart (*Reboot required*) until the node reports after it.
+**What to do instead:** restart cluster nodes with your cluster procedure - one node at a time: *Pause - Drain Roles* (`Suspend-ClusterNode -Drain`), with S2D put the node's storage into maintenance mode (`Get-StorageScaleUnit ... | Enable-StorageMaintenanceMode`), restart, bring it back (`Disable-StorageMaintenanceMode`, `Resume-ClusterNode -Failback`) and wait until `Get-StorageJob` shows no repair before the next node - or let **Cluster-Aware Updating** do it. Octofleet shows the pending restart (*Reboot required*) until the node reports after it. What Octofleet already knows of the cluster is on its page (*Fleet -> Clusters*, see *Failover clusters (read-only)* below).
+
+### Failover clusters (read-only)
+
+**Fleet -> Clusters** lists the Windows failover clusters the nodes report; each cluster has its own page (`/clusters/<id>`). It is the first of four steps towards **cluster-aware updates**, and it only reads: nothing on this page or in the agent changes a cluster, and the page has no action buttons (*Read-only. Cluster-aware updates come in steps: pretend runs first.*).
+
+**The steps:**
+1. **Detect and show** (this): what the cluster looks like - nodes, roles, preferred owners, failback, storage health.
+2. **Pretend runs:** Octofleet plans an update run - drain, S2D storage maintenance mode, restart, end of maintenance, waiting for the storage repair, failing roles back to their preferred owners, one node at a time - and logs in detail what it *would* do, without doing it. Compared with what the admins' own procedure does.
+3. **Confirmed steps:** each step runs only after someone confirms it.
+4. **Automatic.**
+
+Until then Octofleet never restarts a cluster node (see *Cluster nodes are never restarted by Octofleet* above).
+
+Borrowed, on purpose: **Windows Cluster-Aware Updating** (the run order: drain, maintenance, restart, failback), **Failover Cluster Manager's role view** (a role's owner node, preferred owners and failback), **Windows Admin Center's cluster health** (pool, volumes, drives, storage jobs) and **ConfigMgr's cluster-aware updates** (one node at a time, a run that can be checked first).
+
+**What is detected** (Windows agent on a cluster member, with each system inventory - no timer of its own, the default every 60 minutes; WMI queries only, no PowerShell process, no method call):
+
+| Part | WMI (namespace, class: properties) |
+|---|---|
+| Cluster | `root/MSCluster`, `MSCluster_Cluster`: `Name`, `Id` (unique Id; when the class has none, the registry value `HKLM\Cluster\ClusterInstanceID`), `Fqdn`, `S2DEnabled` |
+| Nodes | `MSCluster_Node`: `Name`, `Id`, `State` (Up, Down, Paused, Joining), `NodeDrainStatus`, `NodeDrainTarget` |
+| Roles | `MSCluster_ResourceGroup`: `Name`, `Id`, `GroupType` (file server, virtual machine, generic, ...), `IsCore`, `State`, `OwnerNode`, `AutoFailbackType`, `FailbackWindowStart`/`End`, `Priority`, `AntiAffinityClassNames`; preferred owners from `MSCluster_ResourceGroupToPreferredNode` in the order the cluster returns them; the resources' types from `MSCluster_ResourceGroupToResource` and `MSCluster_Resource` (`Name`, `Type`, `State`, `OwnerNode`, `IsClusterSharedVolume`) |
+| CSVs | `MSCluster_ClusterSharedVolume`: `Name`, `VolumeName`, `FaultState`, `BackupState`; owner node and state from its resource |
+| Storage pool (S2D only) | `root/Microsoft/Windows/Storage`, `MSFT_StoragePool` (not primordial): `FriendlyName`, `HealthStatus`, `OperationalStatus`, `IsReadOnly`, `Size`, `AllocatedSize` |
+| Virtual disks | `MSFT_VirtualDisk`: `FriendlyName`, `HealthStatus`, `OperationalStatus`, `ResiliencySettingName`, `Size`, `FootprintOnPool` |
+| Disks per node | `MSFT_PhysicalDisk` (the pool's disks: `CannotPoolReason` *In a Pool*): `FriendlyName`, `SerialNumber`, `HealthStatus`, `OperationalStatus`, `OperationalDetails`, `Usage`, `MediaType`; the node from `MSFT_StorageNodeToPhysicalDisk` (`IsPhysicallyConnected` where Windows has it, else the only node a disk is linked to) and `MSFT_StorageNode` (`Name`) |
+| Storage jobs | `MSFT_StorageJob`: `Name`, `JobState`, `PercentComplete`, `BytesProcessed`, `BytesTotal` - jobs that have not finished |
+
+Status names come from the storage classes' own definitions on the machine (in English), so values Microsoft does not document - such as a disk's *In Maintenance Mode* - are named the way Windows names them; when the definition cannot be read a value is shown as its code (`0xD012`) and a disk is not counted as in maintenance (unknown is never guessed).
+
+**Never shown as healthy when not read:** every query has a time limit (20 s; 90 s for all of them together, so the system inventory it goes with is not held up). A query that fails or times out makes its part *unknown* with the reason (*Unknown - not read: timed out after 20 s*); the other parts are still read. A part's side query that fails (e.g. the preferred owners) leaves the part read and that field unknown, with a note.
+
+**Cost:** the agent logs the time per part and its own CPU time (*Failover cluster inventory read in ... ms (agent CPU ... ms): nodes 12 ms, roles ...*). Turning the WMI answers into the report takes about 25 ms of CPU for a large cluster (16 nodes, 500 roles, 2000 disks; measured on fixtures in `OctofleetAgent.Cluster.Tests`) and the report is about 150 KB there (3 KB for a 3-node cluster: a disk is listed only when it is not *Healthy* and *OK*, the others are counted). The storage queries are the expensive part on S2D (the storage provider asks every node), so the inventory goes with the system inventory and not with the live data (every few seconds).
+
+**Stored per cluster**, keyed by the cluster's unique Id (the name is only text; a cluster whose nodes report no Id is keyed by its name and the page says so). Every node of a cluster reports the whole cluster; per part the **newest read wins** - each part shows *as of <time>, read by <node>*. The nodes are linked to their Octofleet node pages; a node that reports no cluster any more leaves it.
+
+**The cluster page:** nodes with state and drain; roles with type, state, owner node, preferred owners in order and failback (*Allow, 22-5 h*, *Prevent*) - a role that is **not on its first preferred owner** is marked (amber), core cluster groups folded away; CSVs with owner and fault state; the S2D health: pool, virtual disks, disks per node with those in maintenance, storage jobs with their progress. The node page's line *Cluster node of <cluster>* links to it.
+
+**What to compare** (on one cluster node, with the page open): `Get-ClusterNode` (state, drain status), `Get-ClusterGroup` and `Get-ClusterOwnerNode -Group <role>` (owner node and the order of the preferred owners), `(Get-ClusterGroup <role>) | Format-List AutoFailbackType, FailbackWindowStart, FailbackWindowEnd, Priority`, `Get-ClusterSharedVolume`, `Get-StoragePool -IsPrimordial $false`, `Get-VirtualDisk`, `Get-StorageNode | % { $_.Name; Get-PhysicalDisk -StorageNode $_ -PhysicallyConnected | ft FriendlyName, HealthStatus, OperationalStatus }` and `Get-StorageJob` - or Failover Cluster Manager's *Roles* and *Nodes* views and Windows Admin Center's dashboard.
 
 ### Restart notifications on Windows (restart toast, postpone, deadline)
 
