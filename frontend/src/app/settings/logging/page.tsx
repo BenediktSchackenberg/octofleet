@@ -1,4 +1,5 @@
 "use client";
+import { BackToSettings } from "@/components/ui/BackToSettings";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Section } from "@/components/ui/facts";
 import { Button } from "@/components/ui/button";
@@ -76,7 +77,10 @@ export default function LoggingSettingsPage() {
   const FIELD = "rounded-md border bg-background px-2 py-1";
   return (
     <div className="p-6 space-y-10">
-      <PageHeader title={t("loggingPage.title")} description={t("loggingPage.subtitle")} />
+      <div>
+        <BackToSettings />
+        <PageHeader title={t("loggingPage.title")} description={t("loggingPage.subtitle")} />
+      </div>
         {!draft ? (
           <p className="text-sm text-muted-foreground">{t("common.loading")}</p>
         ) : (

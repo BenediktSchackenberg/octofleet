@@ -1,4 +1,5 @@
 "use client";
+import { BackToSettings } from "@/components/ui/BackToSettings";
 
 import { Fragment, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -167,6 +168,7 @@ export default function AuditPage() {
     <div className="p-6 space-y-6">
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div>
+          <BackToSettings />
           <h1 className="text-2xl font-semibold">{t("audit.title")}</h1>
           <p className="text-muted-foreground text-sm">{t("audit.subtitle")}</p>
         </div>

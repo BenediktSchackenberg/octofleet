@@ -1,7 +1,7 @@
 "use client";
+import { BackToSettings } from "@/components/ui/BackToSettings";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
@@ -56,8 +56,8 @@ export default function SecuritySettingsPage() {
   if (!allowed) return <p className="p-6 text-sm text-muted-foreground">{p("noPermission")}</p>;
   return (
     <div className="p-6 space-y-8">
-      <div className="space-y-2">
-        <Link href="/settings" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="h-4 w-4" aria-hidden="true" />{t("settingsPage.title")}</Link>
+      <div>
+        <BackToSettings />
         <PageHeader title={p("title")} description={p("description")} />
       </div>
       {loading ? <p className="text-sm text-muted-foreground">{t("common.loading")}</p> : <Section title={p("policyTitle")}><div className="max-w-xl space-y-5">

@@ -1,4 +1,5 @@
 "use client";
+import { BackToSettings } from "@/components/ui/BackToSettings";
 
 import Link from "next/link";
 import { useTabParam } from "@/hooks/useTabParam";
@@ -163,6 +164,7 @@ export default function UsersPage() {
   if (loading) {
     return (
       <div className="min-h-screen bg-background p-6">
+        <BackToSettings />
         <h1 className="text-2xl font-bold mb-6">{t("users.pageTitle")}</h1>
         <div className="flex justify-center py-12"><LoadingSpinner size="lg" /></div>
       </div>
@@ -172,6 +174,7 @@ export default function UsersPage() {
   return (
     <div className="min-h-screen bg-background p-6">
       <div className="mb-6">
+        <BackToSettings />
         <h1 className="text-2xl font-bold">{t("users.pageTitle")}</h1>
         <p className="text-muted-foreground">{t("users.pageSubtitle")}</p>
       </div>

@@ -1,4 +1,5 @@
 "use client";
+import { BackToSettings } from "@/components/ui/BackToSettings";
 import { apiClient } from "@/lib/api-client";
 
 import { useEffect, useState } from "react";
@@ -107,6 +108,7 @@ export default function ApiKeysPage() {
   if (loading) {
     return (
       <div className="min-h-screen bg-background p-6">
+<BackToSettings />
 <h1 className="text-2xl font-bold mb-6">{t("apiKeys.title")}</h1>
         <div className="flex justify-center py-12">
           <LoadingSpinner size="lg" />
@@ -119,6 +121,7 @@ export default function ApiKeysPage() {
     <div className="min-h-screen bg-background p-6">
 <div className="flex items-center justify-between mb-6">
         <div>
+          <BackToSettings />
           <h1 className="text-2xl font-bold">{t("apiKeys.title")}</h1>
           <p className="text-muted-foreground">{t("apiKeys.subtitle")}</p>
         </div>
