@@ -8,6 +8,7 @@ import { API_URL, getAuthHeaders } from './helpers';
 // a signed-on user. Light and dark.
 for (const scheme of ['light', 'dark'] as const) {
 test(`device notifications: fleet, group, node and a postponed restart (${scheme})`, async ({ page, request }) => {
+  test.slow();   // the restart lines' refresh is waited for (15 s), not reloaded
   const stamp = `${scheme}-${Date.now()}`;
   const hostname = `e2e-dn-${stamp}`;
   const headers = { ...(await getAuthHeaders()), 'Content-Type': 'application/json' };
@@ -120,18 +121,29 @@ test(`device notifications: fleet, group, node and a postponed restart (${scheme
       // no notice report (an older agent): no notice line
       await expect(page.getByTestId('restart-notice')).toHaveCount(0);
 
-      // the notice did not reach anybody yet: a warning line; once a user signed on and saw it: muted, with the time
+      // the notice did not reach anybody yet: a warning line; once a user signed on and saw it: muted, with the time.
+      // The page follows the agent's reports without a reload: nothing while the tab is hidden, one refresh at once
+      // when it is shown again, then every 15 s while the restart is planned
+      await page.evaluate(() => {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
       expect((await request.post(`${API_URL}/api/v1/agent/restart/${hostname}`, { headers, data: {
         state: 'notice', notice: 'nobody_signed_on', notice_at: new Date(t0).toISOString() } })).ok()).toBeTruthy();
-      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.waitForTimeout(16_000);
+      await expect(page.getByTestId('restart-notice')).toHaveCount(0);   // hidden: not refreshed
+      await page.evaluate(() => {
+        delete (document as unknown as { visibilityState?: string }).visibilityState;
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
       const notice = page.getByTestId('restart-notice').first();
-      await expect(notice).toHaveText('Notice not delivered yet - nobody signed on');
+      await expect(notice).toHaveText('Notice not delivered yet - nobody signed on', { timeout: 5_000 });   // shown again: at once
       await expect(notice).toHaveClass(scheme === 'dark' ? /dark:text-amber-400/ : /text-amber-600/);   // the warning tone
       await page.screenshot({ path: `screenshots/node-restart-notice-pending-${scheme}.png` });
       expect((await request.post(`${API_URL}/api/v1/agent/restart/${hostname}`, { headers, data: {
         state: 'notice', notice: 'shown', notice_at: new Date(t0 + 120_000).toISOString() } })).ok()).toBeTruthy();
-      await page.reload({ waitUntil: 'domcontentloaded' });
-      await expect(page.getByTestId('restart-notice').first()).toContainText('Notice shown ');
+      // no reload: the 15 s refresh of a planned restart shows it
+      await expect(page.getByTestId('restart-notice').first()).toContainText('Notice shown ', { timeout: 20_000 });
       await expect(page.getByTestId('restart-notice').first()).toHaveClass(/text-muted-foreground/);
       await page.screenshot({ path: `screenshots/node-restart-notice-shown-${scheme}.png` });
     }
