@@ -38,7 +38,7 @@ import { SearchSelect, groupOptions } from "@/components/search-select";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
-import { hwNumber, hwText } from "@/lib/hardware";
+import { hwNumber, hwText, memorySlotNames } from "@/lib/hardware";
 import { RECOVERY_MIN_FREE_MB, partitionWarningKey, systemPartitionNotes, systemPartitionRows, volumeRows, winreState } from "@/lib/volumes";
 import { adapterRows } from "@/lib/network";
 import { useRecentlyOpened } from "@/hooks/useRecentlyOpened";
@@ -822,10 +822,12 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                         : (hwNumber(ramData.usableGB) && hwNumber(ramData.usableGB) !== ramData.totalGB
                           ? t("nodeDetail.memoryUsable", { value: (hwNumber(ramData.usableGB) as number).toFixed(1) }) : null)],
                       // a virtual machine's "modules" are how the hypervisor presents its memory: no slots, type or speed
-                      ...(hwData.virtualization?.isVirtual ? [] : (ramData.modules ?? []).map((mod: any): [string, React.ReactNode] => [
-                        // dmidecode's placeholders ("Not Specified") are no slot name: the bank, else just "Slot"
-                        `${t("nodeDetail.slot")} ${hwText(mod.deviceLocator) || hwText(mod.bankLabel) || ""}`.trim(),
-                        [`${mod.capacityGB} GB`, hwText(mod.memoryType), hwNumber(mod.speedMHz) ? `${mod.speedMHz} MHz` : null].filter(Boolean).join(" · "), // i18n-ignore
+                      // short, distinct slot names (dmidecode's "Not Specified" is none), the full locator on hover
+                      ...(hwData.virtualization?.isVirtual ? [] : memorySlotNames(ramData.modules ?? []).map((slot, i): [string, React.ReactNode, string?] => [
+                        `${t("nodeDetail.slot")} ${slot.name ?? ""}`.trim(),
+                        [`${ramData.modules![i].capacityGB} GB`, hwText(ramData.modules![i].memoryType),
+                          hwNumber(ramData.modules![i].speedMHz) ? `${ramData.modules![i].speedMHz} MHz` : null].filter(Boolean).join(" · "), // i18n-ignore
+                        slot.full ?? undefined,
                       ])),
                     ]} />
                   </div>
