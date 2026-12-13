@@ -492,6 +492,8 @@ Assert(CardDelivery.StageName(Notice) == "notice" && CardDelivery.StageName(Remi
     labels.NotDelivered(3, Notice);
     Assert(labels.CardLabel(3, Notice, tr, restartAt).StartsWith("first shown"), "a card that never reached the session does not count");
     Assert(labels.CardLabel(4, Notice, tr, tr.AddMinutes(150)) == "first shown, restart in 2 h 30 min", "hours when it is far");
+    Assert(labels.CardLabel(4, Notice, tr, tr.AddHours(2)) == "first shown, restart in 2 h", "full hours");
+    Assert(labels.CardLabel(4, Notice, tr, tr.AddDays(2).AddHours(3).AddMinutes(5)) == "first shown, restart in 2 days 3 h", "days");
     Assert(labels.CardLabel(4, Notice, tr, tr.AddSeconds(30)) == "first shown, restart in under 1 min", "under a minute");
 }
 

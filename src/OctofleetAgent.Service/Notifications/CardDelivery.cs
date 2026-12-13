@@ -95,10 +95,17 @@ public sealed class CardDelivery
             ? $"stage {StageName(stage)}"
             : $"first shown, restart in {MinutesLeft(restartAt - now)}";
 
+    /// <summary>"59 min", "1 h 14 min", "2 days 3 h" (like the Linux agent's line), "under 1 min" in the last one</summary>
     private static string MinutesLeft(TimeSpan left)
     {
         var minutes = (int)Math.Floor(left.TotalMinutes);
-        return minutes < 1 ? "under 1 min" : minutes < 120 ? $"{minutes} min" : $"{minutes / 60} h {minutes % 60} min";
+        if (minutes < 1)
+            return "under 1 min";
+        int d = minutes / 1440, h = minutes % 1440 / 60, m = minutes % 60;
+        var days = d == 1 ? "1 day" : $"{d} days";
+        return d > 0 ? (h > 0 ? $"{days} {h} h" : days)
+            : h > 0 ? (m > 0 ? $"{h} h {m} min" : $"{h} h")
+            : $"{m} min";
     }
 
     /// <summary>The signed-on sessions that still need the card of this stage, in the given order</summary>
