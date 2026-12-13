@@ -80,6 +80,8 @@ def test_admin_starts_a_waiting_install_without_a_restart():
 
     run = job(job_id)["instances"][0]
     assert run["forced_by"] == admin_name() and run["forced_reason"] == EMERGENCY and run["forced_at"]
+    # it no longer waits for a window
+    assert run["waiting_reason"] is None and run["waiting_detail"] is None
     # handed out at the next poll, no window needed, and without a restart
     [got] = handed_out(hostname, job_id)
     payload = json.loads(got["commandPayload"])

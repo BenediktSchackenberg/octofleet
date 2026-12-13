@@ -21,13 +21,14 @@ def window(name="Night", days=(1, 2, 3, 4, 5, 6, 7), start=time(22, 0), end=time
 
 class FakeConn:
     def __init__(self, windows=(), busy=None):
-        self.windows = list(windows)
+        self.windows = list(windows) if windows is not None else None
         self.busy = busy
         self.locks = []
         self.busy_args = None
 
     async def fetch(self, sql, *args):
         assert sql == cw.NODE_WINDOWS_SQL and args == (NODE,)
+        assert self.windows is not None, "the windows are not read"
         return self.windows
 
     async def execute(self, sql, *args):
@@ -99,6 +100,14 @@ class GateTests(unittest.TestCase):
         detail = gate(FakeConn([window()], busy={"id": "x", "hostname": "NODE-B"}), S2D)
         self.assertEqual(detail["wait"], cw.NODE_BUSY)
         self.assertEqual(detail["busy_node"], "NODE-B")
+
+    def test_forced_needs_no_window_but_waits_for_another_node(self):
+        # an admin started it outside a window: the windows are not read, the busy check still runs
+        conn = FakeConn(None)
+        self.assertIsNone(asyncio.run(cw.gate(conn, NODE, S2D, forced=True)))
+        self.assertEqual(conn.locks, ["octofleet-cluster-install:clu-s2d"])
+        detail = asyncio.run(cw.gate(FakeConn(None, busy={"id": "x", "hostname": "NODE-B"}), NODE, S2D, forced=True))
+        self.assertEqual((detail["wait"], detail["busy_node"], detail["forced"]), (cw.NODE_BUSY, "NODE-B", True))
 
     def test_unknown_cluster_without_a_name_has_no_peers(self):
         conn = FakeConn([window()], busy={"id": "x", "hostname": "NODE-B"})
@@ -195,8 +204,8 @@ class RemediationPollTests(unittest.TestCase):
         from routers import remediation as router
         marked = []
 
-        async def gate(c, node, cluster):
-            return gate_answer
+        async def gate(c, node, cluster, forced=False):
+            return gate_answer(forced) if callable(gate_answer) else gate_answer
 
         async def mark(c, table, item, detail, node, hostname=None, resource_id=None, extra=None):
             marked.append((table, item, detail["wait"]))
@@ -225,3 +234,11 @@ class RemediationPollTests(unittest.TestCase):
         self.assertEqual(conn.claimed, [1, 2])
         # the decision and the claims in one transaction (the cluster's lock is held until the claims)
         self.assertEqual(conn.transactions, 1)
+
+    def test_a_fix_an_admin_started_needs_no_window(self):
+        forced = {**remediation_job(2), "forced_at": "2026-12-13T12:00:00Z"}
+        conn = _PollConn([remediation_job(1), forced], S2D)
+        answer, marked = self.poll(conn, lambda is_forced: None if is_forced else {"reason": cw.REASON,
+                                                                                    "wait": cw.NO_WINDOW})
+        self.assertEqual([j["jobId"] for j in answer["jobs"]], [2])
+        self.assertEqual(marked, [("remediation_jobs", 1, "no_window")])

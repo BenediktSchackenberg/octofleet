@@ -321,8 +321,10 @@ FORCE_CANDIDATES_SQL = {
            AND (($2::text IS NULL AND ds.status IN ('pending', 'failed') AND ds.waiting_reason IS NOT NULL)
                 OR ds.deployment_id::text = $2)""",
 }
+# It no longer waits for a window: the reason goes (the next poll sets cluster_busy if another node installs then)
 FORCE_SQL = {table: f"""UPDATE {table} SET forced_by = $2, forced_at = NOW(), forced_reason = $3,
-                                         waiting_checked_at = NULL WHERE id::text = $1"""
+                                         waiting_reason = NULL, waiting_detail = NULL, waiting_checked_at = NULL
+                                   WHERE id::text = $1"""
              for table in TABLES}
 
 

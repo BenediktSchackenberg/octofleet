@@ -407,7 +407,7 @@ async def get_pending_remediation_jobs(node_id: str):
                 gates = cluster_window.Gates(conn, node_uuid, cluster)
                 for job in jobs:
                     # an admin started it outside a window (cluster_window.force)
-                    waiting = await gates.wait(job['forced_at'] is not None)
+                    waiting = await gates.wait(job.get('forced_at') is not None)
                     if waiting:
                         await cluster_window.mark_waiting(
                             conn, "remediation_jobs", job['id'], waiting, node_uuid, lookup_id,

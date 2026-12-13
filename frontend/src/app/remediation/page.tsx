@@ -441,7 +441,9 @@ export default function RemediationPage() {
                         {job.waiting_reason === CLUSTER_WAIT_REASON && job.waiting_detail && (
                           <div className="mt-0.5 flex max-w-xs flex-wrap items-center gap-2">
                             <ClusterInstallWaitLine detail={job.waiting_detail} />
-                            <InstallNowButton nodeId={job.node_id} kind="remediation_job" id={job.id} onDone={fetchData} compact />
+                            {!forcedOf(job) && (
+                              <InstallNowButton nodeId={job.node_id} kind="remediation_job" id={job.id} onDone={fetchData} compact />
+                            )}
                           </div>
                         )}
                         {forcedOf(job) && <div className="mt-0.5 max-w-xs"><ForcedInstallNote forced={forcedOf(job)!} /></div>}

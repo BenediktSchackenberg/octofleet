@@ -475,8 +475,10 @@ export default function JobDetailPage() {
                               {run.waiting && (
                                 <div className="mt-0.5 flex flex-wrap items-center gap-2 pl-5" onClick={(e) => e.stopPropagation()}>
                                   <ClusterInstallWaitLine detail={run.waiting} />
-                                  <InstallNowButton nodeId={run.nodeUuid ?? run.nodeId} hostname={run.hostname}
-                                    kind="job_instance" id={run.id} onDone={fetchJob} compact />
+                                  {!run.forced && (
+                                    <InstallNowButton nodeId={run.nodeUuid ?? run.nodeId} hostname={run.hostname}
+                                      kind="job_instance" id={run.id} onDone={fetchJob} compact />
+                                  )}
                                 </div>
                               )}
                               {run.forced && (

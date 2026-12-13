@@ -523,8 +523,10 @@ export default function FleetUpdatesPage() {
                         {node.installation?.waiting_reason === CLUSTER_WAIT_REASON && node.installation.waiting_detail && (
                           <>
                             <ClusterInstallWaitLine detail={node.installation.waiting_detail} />
-                            <InstallNowButton nodeId={node.id} hostname={node.hostname} kind="job_instance"
-                              id={node.installation.job_id} onDone={load} compact />
+                            {!node.installation.forced && (
+                              <InstallNowButton nodeId={node.id} hostname={node.hostname} kind="job_instance"
+                                id={node.installation.job_id} onDone={load} compact />
+                            )}
                           </>
                         )}
                         {node.installation?.state === "installing" && node.installation.forced && (

@@ -255,8 +255,10 @@ export default function DeploymentDetailPage({ params }: { params: Promise<{ id:
                         {n.waiting_reason === CLUSTER_WAIT_REASON && n.waiting_detail && (
                           <div className="mt-0.5 flex flex-wrap items-center gap-2">
                             <ClusterInstallWaitLine detail={n.waiting_detail} />
-                            <InstallNowButton nodeId={n.node_id} hostname={n.hostname} kind="deployment"
-                              id={deployment.id} onDone={fetchDeployment} compact />
+                            {!forcedOf(n) && (
+                              <InstallNowButton nodeId={n.node_id} hostname={n.hostname} kind="deployment"
+                                id={deployment.id} onDone={fetchDeployment} compact />
+                            )}
                           </div>
                         )}
                         {forcedOf(n) && <div className="mt-0.5"><ForcedInstallNote forced={forcedOf(n)!} /></div>}
