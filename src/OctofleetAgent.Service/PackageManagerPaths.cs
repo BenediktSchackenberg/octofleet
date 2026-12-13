@@ -136,4 +136,27 @@ public static class PackageManagerPaths
         var cut = trimmed.LastIndexOfAny(new[] { '\\', '/' });
         return cut < 0 ? trimmed : trimmed[(cut + 1)..];
     }
+
+    /// <summary>
+    /// After an Auto-Fix "winget upgrade --id X --exact ..." that had nothing to install (exit code 1): the command
+    /// that shows the version winget's catalog offers, "winget show --id X --exact --accept-source-agreements", so the
+    /// server can say "winget offers nothing newer than &lt;catalog version&gt;". Null for any other command (by name,
+    /// Chocolatey, a package's own command) - only an exact id names one catalog entry.
+    /// </summary>
+    public static string? WingetShowCommand(string fixCommand)
+    {
+        var parts = fixCommand.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length < 4 || !parts[0].Equals("winget", StringComparison.OrdinalIgnoreCase)
+            || !parts[1].Equals("upgrade", StringComparison.OrdinalIgnoreCase)
+            || !parts.Contains("--exact", StringComparer.OrdinalIgnoreCase))
+            return null;
+        var at = Array.FindIndex(parts, p => p.Equals("--id", StringComparison.OrdinalIgnoreCase));
+        if (at < 0 || at + 1 >= parts.Length)
+            return null;
+        var id = parts[at + 1];
+        // a winget id: letters, digits, dots, hyphens, underscores, plus - nothing PowerShell would read as code
+        if (id.Length > 128 || !id.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_' or '+'))
+            return null;
+        return $"winget show --id {id} --exact --accept-source-agreements";
+    }
 }
