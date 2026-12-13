@@ -35,7 +35,14 @@ MAX_LIST = 64
 MAX_DISK_ITEMS = 2000
 
 S, I, N, B = "s", "i", "n", "b"  # text, integer, number (large), bool
-RESOURCE = {"name": S, "type": S, "state": I, "stateName": S, "size": N}
+RESOURCE = {"name": S, "type": S, "state": I, "stateName": S, "size": N,
+            # IP Address / IPv6 Address, Network Name, Physical Disk (what the resource's type adds; null otherwise)
+            "address": S, "prefixLength": I, "subnetMask": S, "dhcp": B, "ipv6": B, "dnsName": S, "model": S,
+            "virtualDisk": B}
+ADDRESS_TYPES = ("IP Address", "IPv6 Address", "IPv6 Tunnel Address")
+NAME_TYPES = ("Network Name", "Distributed Network Name")
+VM_GROUP_TYPE = 111
+CORE_CLUSTER_TYPE = 1
 DISK = {"name": S, "serial": S, "health": I, "healthName": S, "operationalStatus": [S], "usage": S, "mediaType": S,
         "maintenance": B, "bus": S, "size": N, "enclosure": I, "slot": I}
 # CLUSGROUP_TYPE, https://learn.microsoft.com/en-us/windows/win32/api/clusapi/ne-clusapi-clusgroup_type: CoreSddc and
@@ -427,6 +434,20 @@ def readiness(view: dict, s2d: Optional[bool]) -> Optional[dict]:
     return {"ready": not reasons, "reasons": reasons}
 
 
+def access_point(role: dict) -> Optional[dict]:
+    """A role's client access point: its network names and IP addresses (static or DHCP, IPv4 or IPv6) from its resources;
+    None for a VM role and for a role without either. The core cluster group's is the cluster's own name and addresses."""
+    if role.get("type") == VM_GROUP_TYPE:
+        return None
+    resources = role.get("resources") or []
+    names = [r.get("dnsName") or r.get("name") for r in resources if r.get("type") in NAME_TYPES]
+    addresses = [{k: r.get(k) for k in ("address", "prefixLength", "subnetMask", "dhcp", "ipv6", "state", "stateName")}
+                 for r in resources if r.get("type") in ADDRESS_TYPES and r.get("address")]
+    # IPv4 first, then by address
+    addresses.sort(key=lambda a: (bool(a["ipv6"]), a["address"]))
+    return {"names": [n for n in names if n], "addresses": addresses} if names or addresses else None
+
+
 def _links(value) -> list:
     clusters = _json(value) or []
     return [{"clusterId": str(c["clusterId"]), "name": c.get("name"),
@@ -444,8 +465,12 @@ def detail(row) -> dict:
     for item in view["nodes"].get("items") or []:
         member = by_name.get(_short(item.get("name")))
         item["nodeId"] = str(member["nodeId"]) if member else None
+    access = None
     for item in view["roles"].get("items") or []:
         item["offPreferred"] = off_preferred(item)
+        item["accessPoint"] = access_point(item)
+        if item.get("isCore") and item.get("type") == CORE_CLUSTER_TYPE and access is None:
+            access = item["accessPoint"]
     for item in view["disks"].get("items") or []:
         member = by_name.get(_short(item.get("name")))
         item["nodeId"] = str(member["nodeId"]) if member else None
@@ -454,5 +479,7 @@ def detail(row) -> dict:
             "members": [{"nodeId": str(m["nodeId"]), "hostname": m.get("hostname"), "seenAt": m.get("seenAt")}
                         for m in members],
             "parts": view, "readiness": readiness(view, row["s2d"]),
+            # the cluster's own network name and IP addresses (the core cluster group's access point); None: not reported
+            "access": access,
             # guest clusters: this cluster's nodes are VMs on hostClusters; guestClusters' nodes are VMs on this one
             "hostClusters": _links(row.get("host_clusters")), "guestClusters": _links(row.get("guest_clusters"))}

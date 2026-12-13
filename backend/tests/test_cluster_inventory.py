@@ -142,6 +142,42 @@ class ViewTests(unittest.TestCase):
         self.assertEqual(d["parts"]["pools"]["state"], "not_s2d")
         self.assertEqual(d["parts"]["roles"]["at"], "2026-12-12T09:30:00+00:00")
 
+    def test_access_points(self):
+        roles = [
+            {"name": "Cluster Group", "type": 1, "isCore": True, "state": 0, "resources": [
+                {"name": "Cluster Name", "type": "Network Name", "state": 2, "dnsName": "gclu"},
+                {"name": "Cluster IP Address fd00::10", "type": "IPv6 Address", "state": 2, "stateName": "Online",
+                 "address": "fd00::10", "prefixLength": 64, "ipv6": True},
+                {"name": "Cluster IP Address", "type": "IP Address", "state": 2, "stateName": "Online", "address": "10.20.0.10",
+                 "prefixLength": 24, "subnetMask": "255.255.255.0", "dhcp": False, "ipv6": False}]},
+            {"name": "fs-2", "type": 100, "isCore": False, "state": 0, "resources": [
+                {"name": "fs-2", "type": "Network Name", "state": 2},
+                {"name": "IP Address 10.20.0.31", "type": "IP Address", "state": 2, "address": "10.20.0.31", "prefixLength": 22,
+                 "dhcp": True, "ipv6": False, "bogus": 1},
+                {"name": "Cluster Disk 1", "type": "Physical Disk", "state": 2, "size": 25_178_514_669_568,
+                 "model": "Msft Virtual Disk", "virtualDisk": True}]},
+            {"name": "vm-7", "type": 111, "isCore": False, "state": 0, "resources": [
+                {"name": "Virtual Machine vm-7", "type": "Virtual Machine", "state": 2}]},
+            {"name": "app-1", "type": 107, "isCore": False, "state": 0, "resources": []}]
+        parts = ci.normalize(fs_inventory(parts={"roles": {"ok": True, "items": roles}}), NODE, "FSN1", NOW)["parts"]
+        disk = parts["roles"]["items"][1]["resources"][2]
+        self.assertEqual((disk["model"], disk["virtualDisk"], disk["address"]), ("Msft Virtual Disk", True, None))
+        self.assertNotIn("bogus", parts["roles"]["items"][1]["resources"][1])
+        d = ci.detail(self.row(parts))
+        self.assertEqual(d["access"]["names"], ["gclu"])
+        self.assertEqual([(a["address"], a["prefixLength"], a["ipv6"], a["dhcp"]) for a in d["access"]["addresses"]],
+                         [("10.20.0.10", 24, False, False), ("fd00::10", 64, True, None)])
+        by = {r["name"]: r["accessPoint"] for r in d["parts"]["roles"]["items"]}
+        self.assertEqual(by["fs-2"]["names"], ["fs-2"])
+        self.assertEqual(by["fs-2"]["addresses"][0]["address"], "10.20.0.31")
+        self.assertIs(by["fs-2"]["addresses"][0]["dhcp"], True)
+        self.assertIsNone(by["vm-7"])
+        self.assertIsNone(by["app-1"])
+        # an older agent (no private properties): names from the resource names, no addresses, nothing invented
+        old = ci.detail(self.row(ci.normalize(fs_inventory(), NODE, "FSN1", NOW)["parts"]))
+        self.assertEqual(old["parts"]["roles"]["items"][0]["accessPoint"], {"names": ["FS-DATA"], "addresses": []})
+        self.assertIsNone(old["access"])
+
     def test_storage_missing_when_s2d_but_never_reported(self):
         d = ci.detail(self.row({}, s2d=True))
         self.assertEqual(d["parts"]["pools"]["state"], "missing")
