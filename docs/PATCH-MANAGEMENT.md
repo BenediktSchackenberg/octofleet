@@ -450,6 +450,18 @@ Other job types (scripts, inventory, update searches, service changes) are not h
 
 **Not Octofleet's:** Windows' own automatic updates (Windows Update / WSUS / Intune policy, Cluster-Aware Updating's self-updating mode, ConfigMgr) run on the cluster node by their own schedule; Octofleet does not hold or change them - the agent only reads the update policy (*Update client* on the node page). The agent's own update (a new Octofleet agent version, every 6 hours) restarts only the agent's service, not the node, and is not held either.
 
+#### Settings -> Failover clusters: Auto / On / Off
+
+**Auto** (default) shows Fleet -> Clusters once any agent has reported a cluster - a fleet without clusters does not see
+the menu entry. **On** always shows it. **Off** hides the link and the pages (the route says *Failover clusters are
+turned off in Settings*, with the link to the setting for admins) and stops the agents' **detailed** cluster inventory
+(roles, CSVs, S2D pool, disks, storage jobs) - the agent learns it from its live-data answer (`clusterDetail`). The
+membership check (member, cluster name, nodes, S2D, state) always runs.
+
+**Not switchable by it:** the restart guard (*Cluster nodes are never restarted by Octofleet*) and the rule that cluster
+nodes install updates only in a maintenance window stay in force in every mode; both use the membership check. Details:
+[Configuration: Failover clusters](CONFIGURATION.md#failover-clusters).
+
 ### Restart notifications on Windows (restart toast, postpone, deadline)
 
 Windows' own warning before a restart ("You will be signed out shortly", one *Close* button) is replaced by an **Octofleet restart toast** in the signed-on user's session, for a restart after an update installation (`reboot_policy` `force` / `schedule`) and for a reboot job - with a Windows agent that has it and a server that sends a notification policy with the job:

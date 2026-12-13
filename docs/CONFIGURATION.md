@@ -316,6 +316,26 @@ group page and the device-notification settings list the windows that apply. Lin
 `/settings/maintenance-windows?new=1&target=node&id=<uuid>` (or `target=group`, `target=all`) opens the form with
 the target preset, `?edit=<window id>` a window. See [Patch management: Maintenance windows](PATCH-MANAGEMENT.md#maintenance-windows).
 
+### Failover clusters
+
+*Settings -> Failover clusters* (`/settings/failover-clusters`; API `GET`/`PUT /api/v1/settings/failover-clusters`,
+`settings:write` to change, audited as `settings.failover_clusters`) decides whether **Fleet -> Clusters** is shown and
+whether the Windows agents read the clusters' details:
+
+| Mode | Fleet -> Clusters | Agents |
+|------|-------------------|--------|
+| **Auto** (default) | shown once any agent has reported a failover cluster | detailed cluster inventory |
+| **On** | always shown | detailed cluster inventory |
+| **Off** | the link and the pages are hidden (`/clusters` says *Failover clusters are turned off in Settings*, admins get the link to the setting) | only the membership check |
+
+Off stops the **detailed** cluster inventory (roles, CSVs, S2D pool, disks, storage jobs): the agent learns it from the
+answer to its live data (`clusterDetail`), which it already reads for its pacing, and keeps the last *off* over an agent
+restart. The short membership check (member, cluster name, nodes, S2D, state) always runs.
+
+**Never affected by this setting:** Octofleet never restarts a cluster node (the restart guard), and cluster nodes
+install updates only in a maintenance window. Both use the membership check, not this setting. See
+[Patch management: Failover clusters](PATCH-MANAGEMENT.md#failover-clusters-read-only).
+
 ---
 
 ## Docker Compose Customization
