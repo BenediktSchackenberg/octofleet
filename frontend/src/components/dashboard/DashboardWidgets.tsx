@@ -1,6 +1,7 @@
 "use client";
 
 import { ReactNode } from "react";
+import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -17,6 +18,18 @@ interface StatCardProps {
   trend?: TrendDirection;
   trendLabel?: string;
   className?: string;
+  /** The list the number comes from: the card links to it */
+  href?: string;
+}
+
+/** A card that opens `href` (the list behind its number), or a plain card */
+function LinkedCard({ href, label, children }: { href?: string; label: string; children: ReactNode }) {
+  if (!href) return <>{children}</>;
+  return (
+    <Link href={href} aria-label={label} className="block rounded-xl transition-colors hover:[&>div]:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      {children}
+    </Link>
+  );
 }
 
 const trendConfig: Record<TrendDirection, { Icon: LucideIcon; color: string }> = {
@@ -25,9 +38,10 @@ const trendConfig: Record<TrendDirection, { Icon: LucideIcon; color: string }> =
   neutral: { Icon: Minus, color: "text-muted-foreground" },
 };
 
-export function StatCard({ icon: Icon, label, value, trend, trendLabel, className = "" }: StatCardProps) {
+export function StatCard({ icon: Icon, label, value, trend, trendLabel, className = "", href }: StatCardProps) {
   return (
-    <Card className={`border-border/50 shadow-md ${className}`}>
+    <LinkedCard href={href} label={`${label}: ${value}`}>
+    <Card className={`border-border/50 shadow-md ${className}`} data-testid={href ? "stat-card-link" : undefined}>
       <CardContent className="p-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -48,6 +62,7 @@ export function StatCard({ icon: Icon, label, value, trend, trendLabel, classNam
         </div>
       </CardContent>
     </Card>
+    </LinkedCard>
   );
 }
 
@@ -138,16 +153,21 @@ interface ComplianceGaugeProps {
   percentage: number;
   label?: string;
   size?: "sm" | "md" | "lg";
+  /** What the percentage is of ("5 of 12 nodes"), under the bar */
+  detail?: string;
+  /** The list the percentage comes from: the card links to it */
+  href?: string;
 }
 
-export function ComplianceGauge({ percentage, label = "Compliance", size = "md" }: ComplianceGaugeProps) {
+export function ComplianceGauge({ percentage, label = "Compliance", size = "md", detail, href }: ComplianceGaugeProps) {
   const clamped = Math.max(0, Math.min(100, percentage));
   const color = clamped >= 80 ? "bg-green-500" : clamped >= 50 ? "bg-yellow-500" : "bg-red-500";
   const textColor = clamped >= 80 ? "text-green-400" : clamped >= 50 ? "text-yellow-400" : "text-red-400";
   const heightClass = size === "sm" ? "h-2" : size === "md" ? "h-3" : "h-4";
 
   return (
-    <Card className="border-border/50 shadow-md">
+    <LinkedCard href={href} label={`${label}: ${clamped}%`}>
+    <Card className="border-border/50 shadow-md" data-testid={href ? "gauge-link" : undefined}>
       <CardContent className="p-4">
         <div className="flex items-center justify-between mb-2">
           <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">{label}</p>
@@ -159,7 +179,9 @@ export function ComplianceGauge({ percentage, label = "Compliance", size = "md" 
             style={{ width: `${clamped}%` }}
           />
         </div>
+        {detail && <p className="mt-2 text-xs text-muted-foreground">{detail}</p>}
       </CardContent>
     </Card>
+    </LinkedCard>
   );
 }
