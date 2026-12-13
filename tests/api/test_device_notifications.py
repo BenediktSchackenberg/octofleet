@@ -152,7 +152,9 @@ def test_reboot_job_carries_the_policy_and_postpone_shows_on_the_node(node):
                       json={"node_ids": [node_uuid], "action": "cancel"})
     assert r.status_code == 200 and len(r.json()["jobs"]) == 1, r.text
     _, cancel_payload = pending_payload(host, r.json()["jobs"][0]["job_id"])
-    assert cancel_payload == {"action": "cancel"}   # no policy with a cancel
+    # no policy with a cancel; who created it, for the agent's "withdrawn by" log line
+    assert cancel_payload["action"] == "cancel" and "notifications" not in cancel_payload, cancel_payload
+    assert cancel_payload.get("requested_by"), cancel_payload
     # the cancel has not reached the agent: the restart it holds stays visible
     state = requests.get(f"{API_URL}/api/v1/nodes/{node_uuid}/reboot", headers=HEADERS, timeout=10).json()["reboot"]
     assert state and state["state"] == "restarting" and state["postpone"]["by"] == "CONTOSO\\anna", state
@@ -522,3 +524,52 @@ def test_linux_node_has_no_active_hours(fleet_restored, linux_node, node):
     assert (answer["os"], answer["effective"]["values"]["deadline_mode"], answer["agent"]["deadline_mode"]) == \
         ("windows", "active_hours", "active_hours")
     assert "note" not in answer["effective"]["origins"]["deadline_mode"]
+def test_restart_notice_delivery_shows_on_the_node(node):
+    """The agent reports whether the restart notice reached a signed-on user (`state: notice`, only on a change): stored
+    with the plan's row and shown with the restart on the node page; a new plan clears it; an older agent sends none -
+    no notice field at all."""
+    host, node_uuid = node
+    r = requests.post(f"{API_URL}/api/v1/nodes/reboot", headers=HEADERS, timeout=30,
+                      json={"node_ids": [node_uuid], "when": "in", "minutes": 60})
+    assert r.status_code == 200, r.text
+    job_id = r.json()["jobs"][0]["job_id"]
+    now = datetime.now(timezone.utc)
+    at = now + timedelta(hours=1)
+    planned = {"state": "planned", "job_id": job_id, "planned_at": at.isoformat(), "restart_at": at.isoformat(),
+               "deadline": (at + timedelta(hours=72)).isoformat(), "postpones_used": 0, "postpones_max": 3}
+    assert requests.post(f"{API_URL}/api/v1/agent/restart/{host}", headers=AGENT, json=planned, timeout=10).status_code == 200
+
+    def reboot():
+        return requests.get(f"{API_URL}/api/v1/nodes/{node_uuid}/reboot", headers=HEADERS, timeout=10).json()["reboot"]
+
+    # an older agent: the plan only - no notice line, not "unknown"
+    assert "notice" not in reboot(), reboot()
+
+    r = requests.post(f"{API_URL}/api/v1/agent/restart/{host}", headers=AGENT, timeout=10,
+                      json={"state": "notice", "job_id": job_id, "notice": "nobody_signed_on", "notice_at": now.isoformat()})
+    assert r.status_code == 200 and r.json()["stored"] is True, r.text
+    state = reboot()
+    assert state["notice"]["state"] == "nobody_signed_on" and state["state"] == "restarting", state
+
+    shown_at = now + timedelta(minutes=2)
+    r = requests.post(f"{API_URL}/api/v1/agent/restart/{host}", headers=AGENT, timeout=10,
+                      json={"state": "notice", "job_id": job_id, "notice": "shown", "notice_at": shown_at.isoformat()})
+    assert r.status_code == 200, r.text
+    state = reboot()
+    assert state["notice"]["state"] == "shown" and datetime.fromisoformat(state["notice"]["at"]) == shown_at, state
+
+    # a postpone keeps it; a new plan clears it (its notice has not gone out yet)
+    postponed = {**planned, "state": "postponed", "postpones_used": 1, "postponed_by": "CONTOSO\\anna", "postponed_at": now.isoformat()}
+    assert requests.post(f"{API_URL}/api/v1/agent/restart/{host}", headers=AGENT, json=postponed, timeout=10).status_code == 200
+    assert reboot()["notice"]["state"] == "shown"
+    assert requests.post(f"{API_URL}/api/v1/agent/restart/{host}", headers=AGENT, json=planned, timeout=10).status_code == 200
+    assert "notice" not in reboot()
+
+    # another plan's notice is not stored; bad values are refused
+    r = requests.post(f"{API_URL}/api/v1/agent/restart/{host}", headers=AGENT, timeout=10,
+                      json={"state": "notice", "job_id": str(uuid.uuid4()), "notice": "shown"})
+    assert r.status_code == 200 and r.json()["stored"] is False, r.text
+    for bad in ({"state": "notice", "job_id": job_id, "notice": "unknown"}, {"state": "notice", "job_id": "x", "notice": "shown"},
+                {"state": "notice", "job_id": job_id, "notice": "shown", "notice_at": "soon"}):
+        r = requests.post(f"{API_URL}/api/v1/agent/restart/{host}", headers=AGENT, json=bad, timeout=10)
+        assert r.status_code == 400, (bad, r.text)

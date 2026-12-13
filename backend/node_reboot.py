@@ -308,6 +308,10 @@ def restart_from_report(restart: Optional[dict], last_job: Optional[dict], repor
            # the forced time and why (the agent's DeadlinePlanner): the node line names both
            "deadline": deadline.isoformat() if deadline else None,
            "deadline_reason": restart.get("deadline_reason")}
+    # whether the restart notice reached a signed-on user (the agent's notice report; older agents send none)
+    if restart.get("notice"):
+        notice_at = _dt(restart.get("notice_at"))
+        out["notice"] = {"state": restart.get("notice"), "at": notice_at.isoformat() if notice_at else None}
     if failed:
         failed_at = _dt(restart.get("failed_at")) or _dt(restart.get("updated_at"))
         out["failed"] = {"at": failed_at.isoformat() if failed_at else None,

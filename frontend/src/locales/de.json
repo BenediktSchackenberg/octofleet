@@ -3477,6 +3477,12 @@
       "plannedAt": "Zuerst geplant für {time}",
       "postponedAt": "verschoben um {time}"
     },
+    "notice": {
+      "shown": "Hinweis angezeigt {time}",
+      "nobody_signed_on": "Hinweis noch nicht zugestellt - niemand angemeldet",
+      "disconnected_only": "Hinweis noch nicht zugestellt - die Sitzung des Benutzers ist getrennt",
+      "helper_failed": "Hinweis noch nicht zugestellt - das Benachrichtigungsprogramm startete nicht"
+    },
     "restartFailed": "Neustart auf {name} fehlgeschlagen um {time}: {error}",
     "deadlineLine": "Spätestens {deadline}",
     "deadlineWhy": {

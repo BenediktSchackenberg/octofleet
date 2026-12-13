@@ -3477,6 +3477,12 @@
       "plannedAt": "Previsto primero para {time}",
       "postponedAt": "pospuesto a las {time}"
     },
+    "notice": {
+      "shown": "Aviso mostrado {time}",
+      "nobody_signed_on": "Aviso aún no entregado - nadie ha iniciado sesión",
+      "disconnected_only": "Aviso aún no entregado - la sesión del usuario está desconectada",
+      "helper_failed": "Aviso aún no entregado - el asistente de notificaciones no se inició"
+    },
     "restartFailed": "Error al reiniciar {name} a las {time}: {error}",
     "deadlineLine": "Como muy tarde {deadline}",
     "deadlineWhy": {

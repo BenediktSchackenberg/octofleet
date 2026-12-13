@@ -4,7 +4,8 @@ import { API_URL, getAuthHeaders } from './helpers';
 // Settings -> Device notifications: the fleet default as one settings table (this level, in effect, set by),
 // a group that overrides it, the node's view (Updates -> Device notifications) with each value's origin, and
 // a restart the user postponed in one line next to the node's reboot badge, and one the user left to themselves
-// ("Restart later myself", bounded by the deadline), and a restart Windows refused. Light and dark.
+// ("Restart later myself", bounded by the deadline), a restart Windows refused and whether the restart notice reached
+// a signed-on user. Light and dark.
 for (const scheme of ['light', 'dark'] as const) {
 test(`device notifications: fleet, group, node and a postponed restart (${scheme})`, async ({ page, request }) => {
   const stamp = `${scheme}-${Date.now()}`;
@@ -116,6 +117,23 @@ test(`device notifications: fleet, group, node and a postponed restart (${scheme
       await expect(deadlineLine).toContainText('At the latest');
       await expect(deadlineLine).toContainText("(after the PC's active hours)");
       await page.screenshot({ path: `screenshots/node-restart-deadline-why-${scheme}.png` });
+      // no notice report (an older agent): no notice line
+      await expect(page.getByTestId('restart-notice')).toHaveCount(0);
+
+      // the notice did not reach anybody yet: a warning line; once a user signed on and saw it: muted, with the time
+      expect((await request.post(`${API_URL}/api/v1/agent/restart/${hostname}`, { headers, data: {
+        state: 'notice', notice: 'nobody_signed_on', notice_at: new Date(t0).toISOString() } })).ok()).toBeTruthy();
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      const notice = page.getByTestId('restart-notice').first();
+      await expect(notice).toHaveText('Notice not delivered yet - nobody signed on');
+      await expect(notice).toHaveClass(scheme === 'dark' ? /dark:text-amber-400/ : /text-amber-600/);   // the warning tone
+      await page.screenshot({ path: `screenshots/node-restart-notice-pending-${scheme}.png` });
+      expect((await request.post(`${API_URL}/api/v1/agent/restart/${hostname}`, { headers, data: {
+        state: 'notice', notice: 'shown', notice_at: new Date(t0 + 120_000).toISOString() } })).ok()).toBeTruthy();
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await expect(page.getByTestId('restart-notice').first()).toContainText('Notice shown ');
+      await expect(page.getByTestId('restart-notice').first()).toHaveClass(/text-muted-foreground/);
+      await page.screenshot({ path: `screenshots/node-restart-notice-shown-${scheme}.png` });
     }
 
     // the agent reports a postpone: one line next to the reboot badge, details as hover text

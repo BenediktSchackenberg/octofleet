@@ -43,7 +43,9 @@ postpone (who, to when, how many used of how many, the deadline), a cancel, the 
 the system refused (`failed`, with the error and its code: the restart stays shown, with the failure, until the agent
 reports a new plan, a cancel or the restart).
 `node_reboot.reboot_state` shows the reported time and the postpone line on the node page and in Fleet
-updates.
+updates. Whether the restart notice reached a signed-on user (`state: notice`: shown, or why not yet - nobody
+signed on, only disconnected sessions, the helper failed) is stored in the same row (`notice`, `notice_at`); the agent
+sends it only when it changes, and a new plan (`planned`) clears it. Older agents send nothing: nothing is shown.
 """
 from __future__ import annotations
 
@@ -132,6 +134,9 @@ ALTER TABLE node_restart_state ADD COLUMN IF NOT EXISTS deadline_reason text;
 ALTER TABLE node_restart_state ADD COLUMN IF NOT EXISTS error text;
 ALTER TABLE node_restart_state ADD COLUMN IF NOT EXISTS error_code integer;
 ALTER TABLE node_restart_state ADD COLUMN IF NOT EXISTS failed_at timestamptz;
+-- whether the restart notice reached a signed-on user (NOTICE_STATES) and when (state notice); added after the table
+ALTER TABLE node_restart_state ADD COLUMN IF NOT EXISTS notice text;
+ALTER TABLE node_restart_state ADD COLUMN IF NOT EXISTS notice_at timestamptz;
 -- the states 'failed' and 'blocked_cluster' (a failover cluster node refused the restart, cluster_guard) in a table made
 -- before them (only when the check does not allow them yet: no rewrite on each start)
 DO $$
@@ -324,6 +329,14 @@ def with_policy(payload: dict, policy: dict, requested_by: Optional[str] = None)
     return {**payload, "notifications": policy, **extra}
 
 
+def with_cancel_requester(command_type: str, payload, requested_by: Optional[str]):
+    """A reboot cancel names who created it in the console (`requested_by`, no policy): the agent logs "Planned restart
+    withdrawn by <user>". Other payloads unchanged; an older agent ignores the field."""
+    if command_type == "reboot" and isinstance(payload, dict) and payload.get("action") == "cancel" and requested_by:
+        return {**payload, "requested_by": requested_by}
+    return payload
+
+
 async def get_settings(conn, target_type: str, target_id: Optional[str]) -> dict:
     value = await conn.fetchval(
         "SELECT settings FROM notification_settings WHERE target_type = $1 AND target_id IS NOT DISTINCT FROM $2::uuid",
@@ -420,6 +433,34 @@ def _time(value, field: str, required: bool = False) -> Optional[datetime]:
     return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
 
 
+# The restart notice's delivery (state notice): shown to a signed-on user, or why not yet
+NOTICE_STATES = ("shown", "nobody_signed_on", "disconnected_only", "helper_failed")
+
+
+def parse_notice(data) -> dict:
+    """The agent's notice report (`state: notice`, `job_id`, `notice`, `notice_at`); ValueError when it is not one."""
+    if not isinstance(data, dict) or data.get("state") != "notice":
+        raise ValueError("state: notice")
+    job_id = data.get("job_id")
+    if job_id is not None and not is_uuid(job_id):
+        raise ValueError("job_id: a job ID or null")
+    notice = data.get("notice")
+    if notice not in NOTICE_STATES:
+        raise ValueError("notice: " + ", ".join(NOTICE_STATES))
+    return {"job_id": str(job_id) if job_id else None, "notice": notice,
+            "notice_at": _time(data.get("notice_at"), "notice_at") or datetime.now(timezone.utc)}
+
+
+async def store_notice(conn, node_uuid, notice: dict) -> bool:
+    """The notice's delivery on the node's restart row, for the plan it is about (same job; a restart that is still
+    planned, postponed or failed). False when there is none (an older plan's notice): nothing is stored."""
+    done = await conn.execute("""
+        UPDATE node_restart_state SET notice = $2, notice_at = $3
+        WHERE node_id = $1::uuid AND job_id IS NOT DISTINCT FROM $4::uuid AND state IN ('planned', 'postponed', 'failed')
+    """, str(node_uuid), notice["notice"], notice["notice_at"], notice["job_id"])
+    return done.endswith(" 1")
+
+
 def parse_report(data) -> dict:
     """The agent's restart report; ValueError with the reason when it is not one."""
     if not isinstance(data, dict):
@@ -500,7 +541,10 @@ async def store_report(conn, node_uuid, report: dict) -> None:
             postpones_used = EXCLUDED.postpones_used, postpones_max = EXCLUDED.postpones_max,
             postponed_by = EXCLUDED.postponed_by, postponed_at = EXCLUDED.postponed_at,
             left_to_user = EXCLUDED.left_to_user, deadline_reason = EXCLUDED.deadline_reason,
-            error = EXCLUDED.error, error_code = EXCLUDED.error_code, failed_at = EXCLUDED.failed_at, updated_at = now()
+            error = EXCLUDED.error, error_code = EXCLUDED.error_code, failed_at = EXCLUDED.failed_at, updated_at = now(),
+            -- a new plan: its notice has not been delivered yet (the agent reports it after this)
+            notice = CASE WHEN EXCLUDED.state = 'planned' THEN NULL ELSE node_restart_state.notice END,
+            notice_at = CASE WHEN EXCLUDED.state = 'planned' THEN NULL ELSE node_restart_state.notice_at END
     """, str(node_uuid), report["job_id"], report["state"], report["planned_at"], report["restart_at"],
         report["deadline"], report["postpones_used"], report["postpones_max"], report["postponed_by"],
         report["postponed_at"], report.get("left_to_user", False), report.get("deadline_reason"),

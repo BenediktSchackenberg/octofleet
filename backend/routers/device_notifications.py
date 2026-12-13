@@ -172,7 +172,11 @@ async def agent_restart_report(node_id: str, data: dict = Body(...)):
     agent only logs it). "Restart later myself" is `postponed` with
     `left_to_user: true` and `restart_at` = the deadline (an older server ignores the flag and still shows the
     restart at that time). A `restart_at` past the deadline is stored as the deadline. The newest report per node
-    is kept; the node page shows it (GET /nodes/{node_id}/reboot)."""
+    is kept; the node page shows it (GET /nodes/{node_id}/reboot). `state: notice` (`notice`: shown, nobody_signed_on,
+    disconnected_only, helper_failed; `notice_at`) says whether the restart notice reached a signed-on user: stored with
+    the plan's row, sent only on a change; an older server answers 400 and the agent only logs it."""
+    if isinstance(data, dict) and data.get("state") == "notice":
+        return await _notice_report(node_id, data)
     try:
         report = dn.parse_report(data)
     except ValueError as exc:
@@ -204,3 +208,19 @@ async def agent_restart_report(node_id: str, data: dict = Body(...)):
         log.info("Restart of %s: %s (at %s)%s", node["hostname"], report["state"], report["restart_at"],
                  f" - {report['reason']}" if report.get("reason") else "")
     return {"status": "ok"}
+
+
+async def _notice_report(node_id: str, data: dict):
+    try:
+        notice = dn.parse_notice(data)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    async with get_pool().acquire() as conn:
+        node = await find_node(conn, node_id)
+        if node is None and node_id.startswith("win-"):
+            node = await find_node(conn, node_id[4:].upper())
+        if node is None:
+            raise HTTPException(status_code=404, detail="Node not found")
+        stored = await dn.store_notice(conn, node["id"], notice)
+    log.info("Restart notice on %s: %s%s", node["hostname"], notice["notice"], "" if stored else " (no matching plan, not stored)")
+    return {"status": "ok", "stored": stored}

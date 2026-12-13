@@ -36,6 +36,33 @@ export interface RebootJobState {
   deadline_reason?: string | null;
   /** the agent's report: the system refused the restart - when, the error, its code (Win32 / exit code) (the restart stays shown) */
   failed?: RestartFailure;
+  /** the agent's report: whether the restart notice reached a signed-on user (none from older agents) */
+  notice?: RestartNotice;
+}
+
+export interface RestartNotice {
+  state: "shown" | "nobody_signed_on" | "disconnected_only" | "helper_failed";
+  at: string | null;
+}
+
+/**
+ * Whether the restart notice reached a user: "Notice not delivered yet - nobody signed on" (warning tone) while it
+ * waits for a user, "Notice shown 14:23" (muted) once one saw it. Older agents report nothing: no line.
+ */
+export function RestartNoticeLine({ notice }: { notice: RestartNotice }) {
+  const { t } = useI18n();
+  if (notice.state === "shown") {
+    return (
+      <span className="text-xs text-muted-foreground" data-testid="restart-notice">
+        {t("reboot.notice.shown", { time: formatTime(notice.at, { hour: "2-digit", minute: "2-digit" }) })}
+      </span>
+    );
+  }
+  return (
+    <span className="text-xs font-medium text-amber-600 dark:text-amber-400" role="status" data-testid="restart-notice">
+      {t(`reboot.notice.${notice.state}`)}
+    </span>
+  );
 }
 
 export interface RestartFailure {
@@ -561,6 +588,7 @@ export function NodeRebootLines({ nodeId, hostname }: { nodeId: string; hostname
             </Badge>
           </Link>
           {state.failed && <RestartFailedLine failed={state.failed} hostname={hostname} />}
+          {state.notice && !state.failed && <RestartNoticeLine notice={state.notice} />}
           {state.postpone
             ? <RestartPostponeLine postpone={state.postpone} restartAt={state.restart_at} reason={state.deadline_reason} />
             : state.deadline && <RestartDeadlineLine deadline={state.deadline} reason={state.deadline_reason} />}

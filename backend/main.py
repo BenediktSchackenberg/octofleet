@@ -891,6 +891,8 @@ try {{
                 if notification_policy is None:
                     notification_policy = await device_notifications.agent_policy_for(conn, resolved_id)
                 command_payload = device_notifications.with_policy(command_payload, notification_policy, row["created_by"])
+            # a reboot cancel names who created it (the agent's "withdrawn by" log line)
+            command_payload = device_notifications.with_cancel_requester(command_type, command_payload, row["created_by"])
 
             jobs.append({
                 # camelCase (new agents)

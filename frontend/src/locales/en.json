@@ -3477,6 +3477,12 @@
       "plannedAt": "First planned for {time}",
       "postponedAt": "postponed at {time}"
     },
+    "notice": {
+      "shown": "Notice shown {time}",
+      "nobody_signed_on": "Notice not delivered yet - nobody signed on",
+      "disconnected_only": "Notice not delivered yet - the user's session is disconnected",
+      "helper_failed": "Notice not delivered yet - the notification helper did not start"
+    },
     "restartFailed": "Restart failed on {name} at {time}: {error}",
     "deadlineLine": "At the latest {deadline}",
     "deadlineWhy": {

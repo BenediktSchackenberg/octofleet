@@ -331,5 +331,37 @@ class RebootStateWithReportTests(unittest.TestCase):
         self.assertNotIn("postpone", s)
 
 
+    def test_notice_delivery_is_shown_with_the_restart(self):
+        s = node_reboot.reboot_state(self.job, None, NOW, report(notice="nobody_signed_on", notice_at="2026-12-08T22:00:05+00:00"))
+        self.assertEqual(s["notice"], {"state": "nobody_signed_on", "at": "2026-12-08T22:00:05+00:00"})
+        # an older agent reports no notice: none on the node page (not "unknown")
+        self.assertNotIn("notice", node_reboot.reboot_state(self.job, None, NOW, report()))
+        self.assertNotIn("notice", node_reboot.reboot_state(self.job, None, NOW, report(notice=None, notice_at=None)))
+
+
+class CancelRequesterTests(unittest.TestCase):
+    def test_only_a_reboot_cancel_names_its_creator(self):
+        self.assertEqual(dn.with_cancel_requester("reboot", {"action": "cancel"}, "admin"), {"action": "cancel", "requested_by": "admin"})
+        self.assertEqual(dn.with_cancel_requester("reboot", {"action": "cancel"}, None), {"action": "cancel"})
+        self.assertEqual(dn.with_cancel_requester("reboot", {"action": "reboot"}, "admin"), {"action": "reboot"})
+        self.assertEqual(dn.with_cancel_requester("run", {"action": "cancel"}, "admin"), {"action": "cancel"})
+
+class ParseNoticeTests(unittest.TestCase):
+    def test_valid(self):
+        n = dn.parse_notice({"state": "notice", "job_id": JOB, "notice": "shown", "notice_at": "2026-12-13T13:25:00Z"})
+        self.assertEqual((n["job_id"], n["notice"]), (JOB, "shown"))
+        self.assertEqual(n["notice_at"].isoformat(), "2026-12-13T13:25:00+00:00")
+        self.assertIsNone(dn.parse_notice({"state": "notice", "notice": "disconnected_only"})["job_id"])
+        self.assertIsNotNone(dn.parse_notice({"state": "notice", "notice": "helper_failed"})["notice_at"])
+
+    def test_invalid(self):
+        for bad in ({"state": "notice"}, {"state": "notice", "notice": "unknown"}, {"state": "planned", "notice": "shown"},
+                    {"state": "notice", "notice": "shown", "job_id": "x"}, {"state": "notice", "notice": "shown", "notice_at": "soon"}):
+            with self.assertRaises(ValueError, msg=bad):
+                dn.parse_notice(bad)
+        with self.assertRaises(ValueError):
+            dn.parse_report({"state": "notice", "notice": "shown"})
+
+
 if __name__ == "__main__":
     unittest.main()
