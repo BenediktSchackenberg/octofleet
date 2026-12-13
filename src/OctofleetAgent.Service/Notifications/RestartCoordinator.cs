@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net.Http.Json;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using OctofleetAgent.Service.Screen;
 
 namespace OctofleetAgent.Service.Notifications;
 
@@ -56,6 +57,7 @@ public sealed class RestartCoordinator : BackgroundService
     private readonly object _gate = new();
     private readonly string _planPath;
     private readonly HttpClient _http = AgentHttp.Create(TimeSpan.FromSeconds(30));
+    private readonly SemaphoreSlim _reportOrder = new(1, 1);
     private RestartPlan? _plan;
     // which session got the card of which stage (RestartPlan.Stages)
     private readonly CardDelivery _cards = new();
@@ -106,8 +108,8 @@ public sealed class RestartCoordinator : BackgroundService
             _dropped = null;
             Save(plan);
         }
-        _logger.LogInformation("Restart planned for {At:u} ({Reason}): deadline {Deadline:u} ({Why}), {Max} postpone(s), toast {Toast}",
-            plan.RestartAt, reason, plan.Deadline, plan.DeadlineReason, plan.MaxPostpones, plan.ShowToast ? "shown" : "hidden");
+        _logger.LogInformation("Restart planned for {At} ({Reason}): deadline {Deadline} ({Why}), {Max} postpone(s), toast {Toast}",
+            LogTime.Local(plan.RestartAt), reason, LogTime.Local(plan.Deadline), plan.DeadlineReason, plan.MaxPostpones, plan.ShowToast ? "shown" : "hidden");
         _ = ReportAsync(plan, "planned");
         _wake.Release();
         return null;
@@ -127,8 +129,9 @@ public sealed class RestartCoordinator : BackgroundService
     /// dropped on start, if any (its job and why)</summary>
     public sealed record CancelOutcome(bool Withdrawn, string? JobId, string? DroppedJobId, string? DroppedReason);
 
-    /// <summary>Withdraws the planned restart (a cancel job)</summary>
-    public CancelOutcome Cancel()
+    /// <summary>Withdraws the planned restart (a cancel job; <paramref name="by"/>: who created it in the console,
+    /// null from an older server)</summary>
+    public CancelOutcome Cancel(string? by = null)
     {
         RestartPlan? plan;
         (string? JobId, string Reason)? dropped;
@@ -145,7 +148,8 @@ public sealed class RestartCoordinator : BackgroundService
         }
         if (plan == null)
             return new CancelOutcome(false, null, dropped?.JobId, dropped?.Reason);
-        _logger.LogInformation("Planned restart withdrawn (job {Job}, it was due {At:u})", plan.JobId ?? "-", plan.RestartAt);
+        _logger.LogInformation("Planned restart withdrawn{By} (job {Job}, it was due {At})", by == null ? "" : $" by {by}",
+            plan.JobId ?? "-", LogTime.Local(plan.RestartAt));
         _helper.Disconnect();
         _ = ReportAsync(plan, "cancelled");
         _wake.Release();
@@ -267,8 +271,8 @@ public sealed class RestartCoordinator : BackgroundService
                     Save(next);
                     // the new plan for the tray icons (the card stays closed; an open one in another session redraws)
                     others = ToastMessages.Restart(next, now, card: false);
-                    _logger.LogInformation("Restart postponed by {User} to {At:u} ({Used} of {Max} postpones used, deadline {Deadline:u})",
-                        next.PostponedBy ?? "?", next.RestartAt, next.PostponesUsed, next.MaxPostpones, next.Deadline);
+                    _logger.LogInformation("Restart postponed by {User} to {At} ({Used} of {Max} postpones used, deadline {Deadline})",
+                        next.PostponedBy ?? "?", LogTime.Local(next.RestartAt), next.PostponesUsed, next.MaxPostpones, LogTime.Local(next.Deadline));
                     break;
                 case "leave_to_user":
                     var leaveAt = DateTimeOffset.UtcNow;
@@ -284,8 +288,8 @@ public sealed class RestartCoordinator : BackgroundService
                     // the card says what this means: no planned time, the restart at the deadline at the latest
                     send = ToastMessages.Restart(left, leaveAt);
                     others = ToastMessages.Restart(left, leaveAt, card: false);
-                    _logger.LogInformation("Restart left to {User}: at the latest at the deadline {Deadline:u}",
-                        left.PostponedBy ?? "?", left.Deadline);
+                    _logger.LogInformation("Restart left to {User}: at the latest at the deadline {Deadline}",
+                        left.PostponedBy ?? "?", LogTime.Local(left.Deadline));
                     break;
                 case "reopen":
                     // the tray icon was clicked: the card with the plan as it stands now
@@ -299,7 +303,7 @@ public sealed class RestartCoordinator : BackgroundService
                     _restartNowBy = answer.User;
                     break;
                 case "dismissed":
-                    _logger.LogInformation("Restart toast closed by {User}; the restart stays at {At:u}", answer.User ?? "?", _plan.RestartAt);
+                    _logger.LogInformation("Restart toast closed by {User}; the restart stays at {At}", answer.User ?? "?", LogTime.Local(_plan.RestartAt));
                     break;
             }
         }
@@ -388,8 +392,8 @@ public sealed class RestartCoordinator : BackgroundService
                 }
                 if (!moved)
                     continue;
-                _logger.LogInformation("The restart planned for {At:u} was missed (the PC was not running); now {New:u} ({Why})",
-                    plan.RestartAt, back.RestartAt, back.DeadlineReason);
+                _logger.LogInformation("The restart planned for {At} was missed (the PC was not running); now {New} ({Why})",
+                    LogTime.Local(plan.RestartAt), LogTime.Local(back.RestartAt), back.DeadlineReason);
                 // the card shows the new time at once (the stage below shows it again in its mode)
                 SendPlan(back, now);
                 _ = ReportAsync(back, "planned");
@@ -424,8 +428,25 @@ public sealed class RestartCoordinator : BackgroundService
                 {
                     due = ReferenceEquals(_plan, plan) ? _cards.Due(needed, signedOn) : [];
                     if (signedOn.Count == 0 && _cards.FirstNobody(needed))
-                        _logger.LogInformation("No restart toast (nobody signed on); it is shown when a user signs on, the restart stays at {At:u}",
-                            plan.RestartAt);
+                        _logger.LogInformation("No restart card: nobody signed on; it is shown when a user signs on, the restart stays at {At}",
+                            LogTime.Local(plan.RestartAt));
+                }
+                if (due.Count == 0)
+                {
+                    // whether this stage's card reached a user, to the node page - only when it changed
+                    var disconnected = signedOn.Count == 0 && ScreenHelperManager.HasDisconnectedUser();
+                    string? notice = null;
+                    lock (_gate)
+                    {
+                        if (ReferenceEquals(_plan, plan))
+                        {
+                            var state = _cards.NoticeState(needed, signedOn.Count, disconnected);
+                            if (_cards.NoticeChanged(state, needed))
+                                notice = state;
+                        }
+                    }
+                    if (notice != null)
+                        _ = SendReportAsync(plan.NoticeReport(notice, DateTimeOffset.UtcNow), "notice");
                 }
                 if (due.Count > 0)
                 {
@@ -433,8 +454,8 @@ public sealed class RestartCoordinator : BackgroundService
                     {
                         var sent = await _helper.SendAsync(session, ToastMessages.Restart(plan, now), stoppingToken);
                         if (!sent)
-                            _logger.LogInformation("No restart toast in session {Session} (no helper); tried again when its user signs on or unlocks, or at the next stage; the restart stays at {At:u}",
-                                session, plan.RestartAt);
+                            _logger.LogInformation("No restart toast in session {Session} (no helper); tried again when its user signs on or unlocks, or at the next stage; the restart stays at {At}",
+                                session, LogTime.Local(plan.RestartAt));
                         lock (_gate)
                         {
                             if (!ReferenceEquals(_plan, plan))
@@ -487,7 +508,7 @@ public sealed class RestartCoordinator : BackgroundService
         var bootTime = DateTimeOffset.UtcNow - TimeSpan.FromMilliseconds(Environment.TickCount64);
         if (plan.RestartedBy(bootTime))
         {
-            _logger.LogInformation("Restart done (planned for {At:u}, booted at {Boot:u})", plan.RestartAt, bootTime);
+            _logger.LogInformation("Restart done (planned for {At}, booted at {Boot})", LogTime.Local(plan.RestartAt), LogTime.Local(bootTime));
             Delete();
             // after a boot the network may need a moment
             for (var attempt = 0; attempt < 5 && !await ReportAsync(plan, "restarted"); attempt++)
@@ -508,7 +529,7 @@ public sealed class RestartCoordinator : BackgroundService
         var (keep, why) = plan.ResumeDecision(status, DateTimeOffset.UtcNow);
         if (!keep)
         {
-            _logger.LogWarning("Kept restart plan dropped (planned for {At:u}, job {Job}): {Reason}", plan.RestartAt, plan.JobId ?? "-", why);
+            _logger.LogWarning("Kept restart plan dropped (planned for {At}, job {Job}): {Reason}", LogTime.Local(plan.RestartAt), plan.JobId ?? "-", why);
             lock (_gate)
             {
                 _dropped = (plan.JobId, why ?? "dropped");
@@ -518,8 +539,8 @@ public sealed class RestartCoordinator : BackgroundService
             return;
         }
         var now = DateTimeOffset.UtcNow;
-        _logger.LogInformation("Planned restart resumed: {At:u} (server: {Status}){Failed}", plan.RestartAt, status ?? "not reachable",
-            plan.Failed ? $"; it failed at {plan.FailedAt:u} ({plan.FailedError}) - not tried again" : "");
+        _logger.LogInformation("Planned restart resumed: {At} (server: {Status}){Failed}", LogTime.Local(plan.RestartAt), status ?? "not reachable",
+            plan.Failed ? $"; it failed at {LogTime.Local(plan.FailedAt)} ({plan.FailedError}) - not tried again" : "");
         // overdue (the agent was not running at its time): the card's full final countdown from now, never at once - the
         // only time a plan moves for its countdown
         var overdue = plan.Failed || !plan.Due(now) ? null
@@ -527,8 +548,8 @@ public sealed class RestartCoordinator : BackgroundService
               ?? plan.ResumedOverdue(now);
         if (overdue != null)
         {
-            _logger.LogInformation("The kept plan was overdue (planned for {At:u}): restart at {New:u}, after the full {Minutes} min countdown",
-                plan.RestartAt, overdue.RestartAt, overdue.FinalCountdownMinutes);
+            _logger.LogInformation("The kept plan was overdue (planned for {At}): restart at {New}, after the full {Minutes} min countdown",
+                LogTime.Local(plan.RestartAt), LogTime.Local(overdue.RestartAt), overdue.FinalCountdownMinutes);
             plan = overdue;
             Save(plan);
             _ = ReportAsync(plan, "planned");
@@ -549,7 +570,7 @@ public sealed class RestartCoordinator : BackgroundService
         var grace = RestartCall.CoordinatorGrace(countdownSeen);
         var result = SystemRestart.Restart(grace, comment, plan.Reason == "job" ? RestartCause.Admin : RestartCause.Updates,
             RestartCaller.Coordinator, _logger, out _);
-        _logger.LogInformation("Restarting now (planned for {At:u}, in {Seconds} s): {Result}", plan.RestartAt, grace, result);
+        _logger.LogInformation("Restarting now (planned for {At}, in {Seconds} s): {Result}", LogTime.Local(plan.RestartAt), grace, result);
         return result;
     }
 
@@ -586,8 +607,8 @@ public sealed class RestartCoordinator : BackgroundService
             _restartNow = false;
             Save(failed);
         }
-        _logger.LogError("Restart failed (planned for {At:u}, job {Job}): {Error}; reported to the server, not tried again by itself",
-            plan.RestartAt, plan.JobId ?? "-", result);
+        _logger.LogError("Restart failed (planned for {At}, job {Job}): {Error}; reported to the server, not tried again by itself",
+            LogTime.Local(plan.RestartAt), plan.JobId ?? "-", result);
         _ = ReportAsync(failed, "failed");
         SendPlan(failed, now, card: true);
     }
@@ -655,8 +676,11 @@ public sealed class RestartCoordinator : BackgroundService
     private Task<bool> ReportAsync(RestartPlan plan, string state, string? reason = null) =>
         SendReportAsync(plan.Report(state, reason), state);
 
-    private async Task<bool> SendReportAsync(object report, string state)
+    /// <summary>POST /api/v1/agent/restart/{node}: one report at a time, in the order they were made (a notice report
+    /// never overtakes the plan it is about)</summary>
+    private async Task<bool> SendReportAsync(object body, string state)
     {
+        await _reportOrder.WaitAsync();
         try
         {
             var config = ServiceConfig.Load();
@@ -666,11 +690,14 @@ public sealed class RestartCoordinator : BackgroundService
             var nodeId = $"win-{Environment.MachineName.ToLowerInvariant()}";
             using var request = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/api/v1/agent/restart/{Uri.EscapeDataString(nodeId)}")
             {
-                Content = JsonContent.Create(report),
+                Content = JsonContent.Create(body),
             };
             request.Headers.Add("X-API-Key", config.InventoryApiKey);
             using var response = await _http.SendAsync(request);
-            if (!response.IsSuccessStatusCode)
+            // an older server does not know the notice report (400): nothing to show there, not a problem
+            if (!response.IsSuccessStatusCode && state == "notice")
+                _logger.LogDebug("Restart notice report refused: {Status} (an older server)", (int)response.StatusCode);
+            else if (!response.IsSuccessStatusCode)
                 _logger.LogWarning("Restart report ({State}) refused: {Status}", state, (int)response.StatusCode);
             // 404: an older server without the route - nothing to retry
             return response.IsSuccessStatusCode || response.StatusCode == System.Net.HttpStatusCode.NotFound;
@@ -679,6 +706,10 @@ public sealed class RestartCoordinator : BackgroundService
         {
             _logger.LogWarning("Restart report ({State}) not sent: {Error}", state, ex.Message);
             return false;
+        }
+        finally
+        {
+            _reportOrder.Release();
         }
     }
 

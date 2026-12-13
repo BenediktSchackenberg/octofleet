@@ -652,7 +652,9 @@ public class JobPoller : BackgroundService
         var coordinator = Notifications.RestartCoordinator.Current;
         // a cancel withdraws the plan; without one in memory it still deletes a stale plan file (RestartCoordinator.Cancel)
         // and names the kept plan the agent dropped on start, if any
-        var cancelled = request.Cancel ? coordinator?.Cancel() : null;
+        var requestedBy = Notifications.NotificationPolicy.Clean(
+            payload.TryGetProperty("requested_by", out var rb) && rb.ValueKind == JsonValueKind.String ? rb.GetString() : null);
+        var cancelled = request.Cancel ? coordinator?.Cancel(requestedBy) : null;
         var withdrawn = cancelled?.Withdrawn == true;
 
         // a failover cluster node: never restarted by Octofleet (a cancel still runs: it only withdraws)
@@ -703,9 +705,7 @@ public class JobPoller : BackgroundService
                     Stderr = ok ? "" : $"Cancelling the reboot failed ({abort})",
                 };
             }
-            var by = Notifications.NotificationPolicy.Clean(
-                payload.TryGetProperty("requested_by", out var r) && r.ValueKind == JsonValueKind.String ? r.GetString() : null);
-            var comment = Notifications.RestartComment.Build(Notifications.RestartComment.Planned(by, jobId), request.Message);
+            var comment = Notifications.RestartComment.Build(Notifications.RestartComment.Planned(requestedBy, jobId), request.Message);
             var result = SystemRestart.Restart(request.DelaySeconds, comment, RestartCause.Admin, RestartCaller.RebootJob, _logger, out var replaced);
             if (replaced)
                 output.Add("Replaced the reboot that was already scheduled");
@@ -719,7 +719,7 @@ public class JobPoller : BackgroundService
                 };
             }
             var at = DateTimeOffset.UtcNow.AddSeconds(request.DelaySeconds);
-            _logger.LogInformation("Reboot scheduled by a job for {At:u} (in {Seconds} s)", at, request.DelaySeconds);
+            _logger.LogInformation("Reboot scheduled by a job for {At} (in {Seconds} s)", LogTime.Local(at), request.DelaySeconds);
             output.Add($"Reboot scheduled for {at:yyyy-MM-dd HH:mm} UTC (in {Math.Max(1, (request.DelaySeconds + 59) / 60)} min): {comment}");
             return new CommandResult { ExitCode = 0, Stdout = string.Join("\n", output) };
         }

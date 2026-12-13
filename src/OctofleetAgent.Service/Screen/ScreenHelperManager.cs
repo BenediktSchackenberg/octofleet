@@ -92,6 +92,7 @@ public class ScreenHelperManager
         }
 
         // The console session first; when nobody is signed in there (logon screen), an active remote session
+        var nobody = true;
         foreach (var sessionId in sessions)
         {
             _logger.LogInformation("Starting the {Role} in session {SessionId}", Role, sessionId);
@@ -99,6 +100,7 @@ public class ScreenHelperManager
             {
                 if (await TryStartWithCreateProcessAsUserAsync(sessionId, cancellationToken))
                     return true;
+                nobody &= _noUser;
             }
             catch (OperationCanceledException)
             {
@@ -106,12 +108,16 @@ public class ScreenHelperManager
             }
             catch (Exception ex)
             {
+                nobody = false;
                 _logger.LogError(ex, "Error starting screen helper");
             }
         }
         // No fallback that starts it as SYSTEM (an older agent used a scheduled task): that helper ran in
         // session 0, saw no desktop, and blocked the helper for the user's session
-        _logger.LogError("Failed to start the {Role} in the user's session", Role);
+        if (nobody)
+            _logger.LogInformation("No {Role}: nobody is signed on (sessions {Sessions} have no user)", Role, string.Join(", ", sessions));
+        else
+            _logger.LogError("Failed to start the {Role} in the user's session", Role);
         return false;
     }
 
@@ -199,6 +205,29 @@ public class ScreenHelperManager
             }
         }
         return HelperEnvironment.SignedOnSessions(WTSGetActiveConsoleSessionId(), sessions);
+    }
+
+    /// <summary>A user's session is disconnected (Remote Desktop closed without signing out): the restart card waits
+    /// for them to reconnect</summary>
+    public static bool HasDisconnectedUser()
+    {
+        if (!WTSEnumerateSessions(IntPtr.Zero, 0, 1, out var sessionInfo, out var count))
+            return false;
+        try
+        {
+            var dataSize = Marshal.SizeOf<WTS_SESSION_INFO>();
+            for (int i = 0; i < count; i++)
+            {
+                var info = Marshal.PtrToStructure<WTS_SESSION_INFO>(sessionInfo + (i * dataSize));
+                if (info.State == WTS_CONNECTSTATE_CLASS.WTSDisconnected && info.SessionId != 0 && HasUser(info.SessionId))
+                    return true;
+            }
+            return false;
+        }
+        finally
+        {
+            WTSFreeMemory(sessionInfo);
+        }
     }
 
     private static bool HasUser(int sessionId)
@@ -304,15 +333,27 @@ public class ScreenHelperManager
         return Marshal.StringToHGlobalUni(HelperEnvironment.ToBlock(HelperEnvironment.ForUserSession(variables)));
     }
     
+    private const int ErrorNoToken = 1008;
+    // the last start found nobody signed on in its session (not a failure)
+    private bool _noUser;
+
     private async Task<bool> TryStartWithCreateProcessAsUserAsync(int sessionId, CancellationToken cancellationToken)
     {
+        _noUser = false;
         try
         {
             // Get token of the logged-in user
             if (!WTSQueryUserToken((uint)sessionId, out var userToken))
             {
                 var error = Marshal.GetLastWin32Error();
-                _logger.LogWarning("WTSQueryUserToken failed with error {Error} (1008: nobody is signed in on session {Session})", error, sessionId);
+                // 1008 (ERROR_NO_TOKEN): nobody is signed on there - normal (a sign-in screen, a session that just ended)
+                if (error == ErrorNoToken)
+                {
+                    _noUser = true;
+                    _logger.LogInformation("No {Role} in session {Session}: nobody is signed on there", Role, sessionId);
+                }
+                else
+                    _logger.LogWarning("WTSQueryUserToken failed with error {Error} in session {Session}", error, sessionId);
                 return false;
             }
             

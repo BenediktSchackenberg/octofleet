@@ -18,6 +18,10 @@ public sealed class CardDelivery
     private readonly HashSet<int> _failed = new();
     // the stage "nobody signed on" was logged for
     private int _nobodyLogged = -1;
+    // the highest stage whose card reached a user (-1: none yet); a user signing off later does not undo it
+    private int _deliveredStage = -1;
+    // the notice state last reported to the server (NoticeChanged)
+    private string? _reported;
 
     /// <summary>A new plan (or none): no session has seen a card of it</summary>
     public void Reset()
@@ -25,6 +29,8 @@ public sealed class CardDelivery
         _shown.Clear();
         _failed.Clear();
         _nobodyLogged = -1;
+        _deliveredStage = -1;
+        _reported = null;
     }
 
     /// <summary>The signed-on sessions that still need the card of this stage, in the given order</summary>
@@ -35,6 +41,7 @@ public sealed class CardDelivery
     {
         _shown[session] = stage;
         _failed.Remove(session);
+        _deliveredStage = Math.Max(_deliveredStage, stage);
     }
 
     public void NotDelivered(int session, int stage)
@@ -62,8 +69,31 @@ public sealed class CardDelivery
     /// each session that had one gets the next card at the next stage</summary>
     public void AllAt(int stage)
     {
+        var anyDelivered = _shown.Keys.Any(s => !_failed.Contains(s));
         foreach (var session in _shown.Keys.ToList())
             _shown[session] = stage;
+        // the answer came from a user who saw the card: the new plan counts as shown
+        _deliveredStage = anyDelivered ? stage : -1;
+    }
+
+    /// <summary>
+    /// Whether this stage's card reached a user, for the server's node page: shown, or why not yet - nobody signed on,
+    /// only disconnected sessions (their user gets it on reconnecting), or the helper failed in the signed-on sessions.
+    /// </summary>
+    public string NoticeState(int stage, int signedOn, bool disconnectedUser) =>
+        _deliveredStage >= stage ? "shown"
+        : signedOn == 0 ? (disconnectedUser ? "disconnected_only" : "nobody_signed_on")
+        : "helper_failed";
+
+    /// <summary>True when the state differs from the one last reported (a new stage shown counts as a change; a stage
+    /// that still reaches nobody does not): the agent reports only changes, never per wake</summary>
+    public bool NoticeChanged(string state, int stage)
+    {
+        var key = state == "shown" ? $"shown:{stage}" : state;
+        if (key == _reported)
+            return false;
+        _reported = key;
+        return true;
     }
 
     /// <summary>True once per stage: "nobody signed on" is logged once, not at each wake</summary>

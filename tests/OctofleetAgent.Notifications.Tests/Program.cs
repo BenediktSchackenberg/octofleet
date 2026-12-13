@@ -386,6 +386,35 @@ Assert(cards.Due(Countdown, new[] { 2, 3 }).SequenceEqual(new[] { 2, 3 }), "afte
 cards.Reset();
 Assert(cards.Due(Notice, new[] { 2 }).SequenceEqual(new[] { 2 }) && cards.FirstNobody(Notice), "a new plan: every session again");
 
+// The notice's delivery for the node page (CardDelivery.NoticeState): reported only on a change
+var notice = new CardDelivery();
+Assert(notice.NoticeState(Notice, 0, false) == "nobody_signed_on" && notice.NoticeChanged("nobody_signed_on", Notice),
+    "in 60 min, the user's session disconnected or nobody there: not delivered yet - nobody signed on (reported)");
+Assert(notice.NoticeState(Notice, 0, true) == "disconnected_only", "only a disconnected session: its user gets it on reconnecting");
+Assert(!notice.NoticeChanged("nobody_signed_on", Notice) && !notice.NoticeChanged("nobody_signed_on", Reminder),
+    "still nobody - also at the next stage: not reported again (never per wake)");
+notice.NotDelivered(4, Notice);
+Assert(notice.NoticeState(Notice, 1, false) == "helper_failed", "a user signed on, the helper did not start: helper failed");
+notice.Delivered(2, Notice);
+Assert(notice.NoticeState(Notice, 1, false) == "shown" && notice.NoticeChanged("shown", Notice), "the user reconnected and got it: shown (reported)");
+notice.Forget(2);
+Assert(notice.NoticeState(Notice, 0, false) == "shown", "the user signed off after seeing it: still shown");
+Assert(!notice.NoticeChanged("shown", Notice) && notice.NoticeChanged("shown", Reminder), "the reminder shown: reported again (a new time)");
+notice.AllAt(Notice);
+Assert(notice.NoticeState(Notice, 0, false) == "nobody_signed_on", "a postpone by nobody who saw a card (none delivered): not shown");
+notice.Reset();
+Assert(notice.NoticeChanged("nobody_signed_on", Notice), "a new plan: its state is reported again");
+var shownPlan = new CardDelivery();
+shownPlan.Delivered(2, Reminder);
+shownPlan.AllAt(Notice);
+Assert(shownPlan.NoticeState(Notice, 1, false) == "shown", "a postpone by the user who saw it: the new plan counts as shown");
+
+// Log times: local with the offset, like the log line's own time stamp - never "Z"
+var logged = OctofleetAgent.Service.LogTime.Local(new DateTimeOffset(2026, 12, 13, 13, 23, 42, TimeSpan.Zero));
+Assert(System.Text.RegularExpressions.Regex.IsMatch(logged, @"^2026-12-1[34] \d\d:\d\d:42 [+-]\d\d:\d\d$") && !logged.Contains('Z'),
+    $"a log time is local with its offset ({logged})");
+Assert(OctofleetAgent.Service.LogTime.Local((DateTimeOffset?)null) == "-", "no time: -");
+
 // The service's session change notifications (WTS_* reasons)
 Assert(SessionEvents.FromReason(5) == SessionEvents.Kind.SignedOn, "WTS_SESSION_LOGON: signed on");
 Assert(SessionEvents.FromReason(3) == SessionEvents.Kind.Back && SessionEvents.FromReason(1) == SessionEvents.Kind.Back

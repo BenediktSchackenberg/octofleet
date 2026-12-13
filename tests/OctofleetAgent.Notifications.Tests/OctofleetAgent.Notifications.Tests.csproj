@@ -17,5 +17,6 @@
     <Compile Include="../../src/OctofleetAgent.Service/Notifications/ToastText.cs" Link="ToastText.cs" />
     <Compile Include="../../src/OctofleetAgent.Service/Notifications/CardDelivery.cs" Link="CardDelivery.cs" />
     <Compile Include="../../src/OctofleetAgent.Service/Notifications/SessionEvents.cs" Link="SessionEvents.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/LogTime.cs" Link="LogTime.cs" />
   </ItemGroup>
 </Project>
