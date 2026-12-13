@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
+import { RuleWindowCheck } from "@/components/autofix-window";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -270,6 +271,7 @@ export function RuleDialog({ open, initial, onClose, onSaved }: {
           <label className="flex items-center gap-2 text-sm">
             <Checkbox checked={form.maintenance_window_only} onCheckedChange={(v) => set("maintenance_window_only", v)} /> {t("remediation.rule.maintenanceWindowOnly")}
           </label>
+          {form.maintenance_window_only && <RuleWindowCheck minSeverity={form.min_severity} pattern={form.software_pattern} />}
           <label className="flex items-center gap-2 text-sm">
             <Checkbox checked={form.enabled} onCheckedChange={(v) => set("enabled", v)} /> {t("remediation.form.enabled")}
           </label>

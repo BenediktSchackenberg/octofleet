@@ -7033,5 +7033,12 @@
     "conditions": "Conditions",
     "conditionsHint": "One per line: input and pattern, \"!\" before the input for a negated condition. The rule's precondition counts too.",
     "note": "Note"
+  },
+  "autoFixWindow": {
+    "none": "Waits for a maintenance window - none applies to this node",
+    "add": "Add a maintenance window",
+    "next": "Waits for the node's next maintenance window",
+    "ruleNone": "No maintenance window applies to any of the {count} nodes this rule matches now: their jobs would wait until one is added",
+    "ruleSome": "{count} of the {total} nodes this rule matches now have no maintenance window: their jobs would wait until one is added"
   }
 }

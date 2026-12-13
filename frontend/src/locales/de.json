@@ -7033,5 +7033,12 @@
     "conditions": "Bedingungen",
     "conditionsHint": "Eine pro Zeile: Eingabe und Muster, \"!\" vor der Eingabe für eine negierte Bedingung. Die Vorbedingung der Regel zählt mit.",
     "note": "Notiz"
+  },
+  "autoFixWindow": {
+    "none": "Wartet auf ein Wartungsfenster - für diesen Node gilt keins",
+    "add": "Wartungsfenster hinzufügen",
+    "next": "Wartet auf das nächste Wartungsfenster des Nodes",
+    "ruleNone": "Für keinen der {count} Nodes, die diese Regel jetzt trifft, gilt ein Wartungsfenster: ihre Jobs würden warten, bis eins hinzukommt",
+    "ruleSome": "{count} der {total} Nodes, die diese Regel jetzt trifft, haben kein Wartungsfenster: ihre Jobs würden warten, bis eins hinzukommt"
   }
 }

@@ -18,6 +18,7 @@ import { FactGroup, FactGroups, Section, StateText } from "@/components/ui/facts
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDateTime } from "@/lib/format";
+import { AutoFixWindowLine } from "@/components/autofix-window";
 import { CveLink, type CveSource } from "@/components/cve-link";
 
 interface RemediationJob {
@@ -38,6 +39,8 @@ interface RemediationJob {
   created_at: string;
   package_name?: string;
   fix_method?: string;
+  /** waits for a maintenance window: no_window (none applies to its node) or next_window */
+  window_wait?: string | null;
 }
 
 interface RemediationPackage {
@@ -427,7 +430,7 @@ export default function RemediationPage() {
                           <CveLink cveId={job.cve_id} source={cveSources[job.cve_id]} className="inline-flex items-center gap-1 font-mono text-primary hover:underline" />
                         )}
                       </TableCell>
-                      <TableCell><span className={STATUS_TEXT[job.status] ?? ''}>{statusLabel(job.status)}</span></TableCell>
+                      <TableCell className="whitespace-normal"><span className={STATUS_TEXT[job.status] ?? ''}>{statusLabel(job.status)}</span><AutoFixWindowLine wait={job.window_wait} nodeId={job.node_id} /></TableCell>
                       <TableCell>{formatDateTime(job.created_at)}</TableCell>
                       <TableCell>{method(job.fix_method)}</TableCell>
                       <TableCell className="font-mono text-xs text-muted-foreground" title={job.node_id}>{job.node_id?.slice(0, 8)}…</TableCell>
