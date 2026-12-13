@@ -28,6 +28,7 @@ const ROUTE_KEYS: Record<string, string> = {
   "/settings/security": "routes.securitySettings",
   "/settings/vulnerability-mappings": "routes.vulnerabilityMappings",
   "/settings/mitigations": "routes.mitigations",
+  "/settings/failover-clusters": "settingsPage.links.failoverClusters",
   "/tasks": "nav.tasks",
   "/nodes": "nav.nodes",
   "/groups": "nav.groups",

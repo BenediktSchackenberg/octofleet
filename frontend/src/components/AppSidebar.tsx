@@ -6,6 +6,7 @@ import { useState, useEffect } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
 import { useNavBadges } from "@/hooks/useNavBadges";
+import { useClusterSetting } from "@/lib/cluster-setting";
 import {
   ChevronLeft,
   ListChecks,
@@ -176,6 +177,8 @@ export function AppSidebar({ mobileOpen, onMobileClose }: { mobileOpen?: boolean
   const { hasPermission, isAdmin, getRole } = useAuth();
   const { t } = useI18n();
   const badges = useNavBadges();
+  // Settings -> Failover clusters: Auto shows Fleet -> Clusters once a node has reported a cluster, On always, Off never
+  const { setting: clusterSetting } = useClusterSetting();
   const [collapsed, setCollapsed] = useState(false);
 
   useEffect(() => {
@@ -196,6 +199,7 @@ export function AppSidebar({ mobileOpen, onMobileClose }: { mobileOpen?: boolean
       if (item.adminOnly && !isAdmin()) return false;
       if (item.permission && !hasPermission(item.permission)) return false;
       if (item.roles && !item.roles.includes(userRole)) return false;
+      if (item.href === "/clusters" && !clusterSetting?.shown) return false;
       return true;
     });
 

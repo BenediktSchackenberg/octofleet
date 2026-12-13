@@ -3502,23 +3502,23 @@
       "unknownHint": "Der Clusterdienst ist aktiviert, der Cluster konnte aber nicht gelesen werden: {error}"
     }
   },
-    "clusterWindow": {
-      "addWindow": "Wartungsfenster hinzufügen",
-      "wait": {
-        "none": "Wartet: Clusterknoten - Installationen nur in einem Wartungsfenster, für diesen Knoten gilt keins",
-        "closed": "Wartet: Clusterknoten - Installationen nur in einem Wartungsfenster, gerade ist keins offen ({windows})",
-        "busy": "Wartet: ein anderer Knoten von Cluster {cluster} installiert gerade ({node}) - immer nur ein Knoten eines Clusters"
-      },
-      "node": {
-        "none": "Clusterknoten - Installationen nur in einem Wartungsfenster, für diesen Knoten gilt keins",
-        "windows": "Clusterknoten - Installationen nur in seinen Wartungsfenstern: {windows}",
-        "openNow": "gerade offen",
-        "waiting": "{count} wartend"
-      },
-      "jobWaiting": "{count} warten auf ein Wartungsfenster",
-      "countHint": "Clusterknoten bekommen Installationen nur in einem Wartungsfenster, das für sie gilt, immer nur ein Knoten eines Clusters",
-      "bulkNote": "Clusterknoten ({count}): Installation in ihrem Wartungsfenster, immer nur ein Knoten eines Clusters."
+  "clusterWindow": {
+    "addWindow": "Wartungsfenster hinzufügen",
+    "wait": {
+      "none": "Wartet: Clusterknoten - Installationen nur in einem Wartungsfenster, für diesen Knoten gilt keins",
+      "closed": "Wartet: Clusterknoten - Installationen nur in einem Wartungsfenster, gerade ist keins offen ({windows})",
+      "busy": "Wartet: ein anderer Knoten von Cluster {cluster} installiert gerade ({node}) - immer nur ein Knoten eines Clusters"
     },
+    "node": {
+      "none": "Clusterknoten - Installationen nur in einem Wartungsfenster, für diesen Knoten gilt keins",
+      "windows": "Clusterknoten - Installationen nur in seinen Wartungsfenstern: {windows}",
+      "openNow": "gerade offen",
+      "waiting": "{count} wartend"
+    },
+    "jobWaiting": "{count} warten auf ein Wartungsfenster",
+    "countHint": "Clusterknoten bekommen Installationen nur in einem Wartungsfenster, das für sie gilt, immer nur ein Knoten eines Clusters",
+    "bulkNote": "Clusterknoten ({count}): Installation in ihrem Wartungsfenster, immer nur ein Knoten eines Clusters."
+  },
   "fleetTree": {
     "title": "Flotte",
     "allNodes": "Alle Nodes",
@@ -5232,7 +5232,9 @@
       "mitigations": "Mitigationen",
       "mitigationsText": "Exchange-Notfallmitigationen von Microsoft und eigene Prüfungen, die CVEs als mitigiert markieren",
       "deviceNotifications": "Gerätebenachrichtigungen",
-      "deviceNotificationsText": "was Benutzer vor einem Neustart sehen, Verschieben und Frist"
+      "deviceNotificationsText": "was Benutzer vor einem Neustart sehen, Verschieben und Frist",
+      "failoverClusters": "Failover-Cluster",
+      "failoverClustersText": "Flotte -> Cluster automatisch, immer oder nie zeigen; detailliertes Cluster-Inventar"
     },
     "appearance": "Darstellung",
     "integrations": "Integrationen",
@@ -7367,6 +7369,34 @@
     "bus": "Bus",
     "usage": "Verwendung",
     "showDisks": "Datenträger von {node} anzeigen",
-    "disksNotListed": "{count} fehlerfreie Datenträger nicht aufgeführt (der Agent des lesenden Knotens sendet nur die anderen)"
+    "disksNotListed": "{count} fehlerfreie Datenträger nicht aufgeführt (der Agent des lesenden Knotens sendet nur die anderen)",
+    "disksNotOk": "Datenträger nicht fehlerfrei oder nicht OK"
+  },
+  "clusterSetting": {
+    "title": "Failover-Cluster",
+    "description": "Ob Flotte -> Cluster angezeigt wird und ob die Agents die Details der Cluster lesen.",
+    "sectionTitle": "Flotte -> Cluster",
+    "modeLabel": "Failover-Cluster anzeigen",
+    "modes": {
+      "auto": "Automatisch (Standard)",
+      "on": "Ein",
+      "off": "Aus"
+    },
+    "modeHints": {
+      "auto": "Flotte -> Cluster erscheint, sobald ein Agent einen Failover-Cluster gemeldet hat.",
+      "on": "Flotte -> Cluster wird immer angezeigt, auch bevor ein Cluster bekannt ist.",
+      "off": "Die Cluster-Seiten und der Link sind ausgeblendet, und die Agents lesen kein detailliertes Cluster-Inventar mehr (Rollen, CSVs, S2D-Pool, Datenträger und Speicherjobs). Die kurze Mitgliedschaftsprüfung (Mitglied, Clustername, Knoten, S2D, Status) läuft immer."
+    },
+    "known": "Ein Knoten hat einen Failover-Cluster gemeldet.",
+    "noneKnown": "Noch kein Knoten hat einen Failover-Cluster gemeldet.",
+    "shownNow": "Flotte -> Cluster wird angezeigt.",
+    "hiddenNow": "Flotte -> Cluster ist ausgeblendet.",
+    "neverAffected": "Diese Einstellung ändert nicht: Octofleet startet nie einen Clusterknoten neu (die Neustart-Sperre), und Clusterknoten installieren Updates nur in einem Wartungsfenster. Beides nutzt die Mitgliedschaftsprüfung, die immer läuft.",
+    "saved": "Failover-Cluster-Einstellung gespeichert",
+    "saveFailed": "Failover-Cluster-Einstellung nicht gespeichert",
+    "saving": "Wird gespeichert...",
+    "loadError": "Die Failover-Cluster-Einstellung konnte nicht geladen werden.",
+    "offNotice": "Failover-Cluster sind in den Einstellungen ausgeschaltet.",
+    "openSetting": "Einstellung öffnen"
   }
 }

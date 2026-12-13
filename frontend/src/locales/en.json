@@ -3502,23 +3502,23 @@
       "unknownHint": "The cluster service is enabled but the cluster could not be read: {error}"
     }
   },
-    "clusterWindow": {
-      "addWindow": "Add a maintenance window",
-      "wait": {
-        "none": "Waiting: cluster node - installs only in a maintenance window, none applies to this node",
-        "closed": "Waiting: cluster node - installs only in a maintenance window, none is open now ({windows})",
-        "busy": "Waiting: another node of cluster {cluster} is installing ({node}) - one node of a cluster at a time"
-      },
-      "node": {
-        "none": "Cluster node - installs only in a maintenance window, none applies to this node",
-        "windows": "Cluster node - installs only in its maintenance windows: {windows}",
-        "openNow": "open now",
-        "waiting": "{count} waiting"
-      },
-      "jobWaiting": "{count} waiting for a maintenance window",
-      "countHint": "Cluster nodes get installs only in a maintenance window that applies to them, one node of a cluster at a time",
-      "bulkNote": "Cluster nodes ({count}): installed in their maintenance window, one node of a cluster at a time."
+  "clusterWindow": {
+    "addWindow": "Add a maintenance window",
+    "wait": {
+      "none": "Waiting: cluster node - installs only in a maintenance window, none applies to this node",
+      "closed": "Waiting: cluster node - installs only in a maintenance window, none is open now ({windows})",
+      "busy": "Waiting: another node of cluster {cluster} is installing ({node}) - one node of a cluster at a time"
     },
+    "node": {
+      "none": "Cluster node - installs only in a maintenance window, none applies to this node",
+      "windows": "Cluster node - installs only in its maintenance windows: {windows}",
+      "openNow": "open now",
+      "waiting": "{count} waiting"
+    },
+    "jobWaiting": "{count} waiting for a maintenance window",
+    "countHint": "Cluster nodes get installs only in a maintenance window that applies to them, one node of a cluster at a time",
+    "bulkNote": "Cluster nodes ({count}): installed in their maintenance window, one node of a cluster at a time."
+  },
   "fleetTree": {
     "title": "Fleet",
     "allNodes": "All nodes",
@@ -5232,7 +5232,9 @@
       "mitigations": "Mitigations",
       "mitigationsText": "Exchange emergency mitigations from Microsoft and your own checks that mark CVEs as mitigated",
       "deviceNotifications": "Device notifications",
-      "deviceNotificationsText": "what users see before a restart, postpones and deadline"
+      "deviceNotificationsText": "what users see before a restart, postpones and deadline",
+      "failoverClusters": "Failover clusters",
+      "failoverClustersText": "Show Fleet -> Clusters automatically, always or never; detailed cluster inventory"
     },
     "appearance": "Appearance",
     "integrations": "Integrations",
@@ -7367,6 +7369,34 @@
     "bus": "Bus",
     "usage": "Usage",
     "showDisks": "Show the disks of {node}",
-    "disksNotListed": "{count} healthy disks not listed (the agent of the reading node sends only the others)"
+    "disksNotListed": "{count} healthy disks not listed (the agent of the reading node sends only the others)",
+    "disksNotOk": "Disks not healthy or not OK"
+  },
+  "clusterSetting": {
+    "title": "Failover clusters",
+    "description": "Whether Fleet -> Clusters is shown and whether the agents read the clusters' details.",
+    "sectionTitle": "Fleet -> Clusters",
+    "modeLabel": "Show failover clusters",
+    "modes": {
+      "auto": "Auto (default)",
+      "on": "On",
+      "off": "Off"
+    },
+    "modeHints": {
+      "auto": "Fleet -> Clusters appears once any agent has reported a failover cluster.",
+      "on": "Fleet -> Clusters is always shown, also before any cluster is known.",
+      "off": "The cluster pages and the link are hidden, and the agents stop the detailed cluster inventory (roles, CSVs, S2D pool, disks and storage jobs). The short membership check (member, cluster name, nodes, S2D, state) always runs."
+    },
+    "known": "A node has reported a failover cluster.",
+    "noneKnown": "No node has reported a failover cluster yet.",
+    "shownNow": "Fleet -> Clusters is shown.",
+    "hiddenNow": "Fleet -> Clusters is hidden.",
+    "neverAffected": "Not changed by this setting: Octofleet never restarts a cluster node (the restart guard), and cluster nodes install updates only in a maintenance window. Both use the membership check, which always runs.",
+    "saved": "Failover cluster setting saved",
+    "saveFailed": "Failover cluster setting not saved",
+    "saving": "Saving...",
+    "loadError": "The failover cluster setting could not be loaded.",
+    "offNotice": "Failover clusters are turned off in Settings.",
+    "openSetting": "Open the setting"
   }
 }

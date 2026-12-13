@@ -3502,23 +3502,23 @@
       "unknownHint": "El servicio de clúster está habilitado, pero no se pudo leer el clúster: {error}"
     }
   },
-    "clusterWindow": {
-      "addWindow": "Añadir una ventana de mantenimiento",
-      "wait": {
-        "none": "En espera: nodo de clúster - instalaciones solo en una ventana de mantenimiento, ninguna se aplica a este nodo",
-        "closed": "En espera: nodo de clúster - instalaciones solo en una ventana de mantenimiento, ninguna está abierta ahora ({windows})",
-        "busy": "En espera: otro nodo del clúster {cluster} está instalando ({node}) - un solo nodo del clúster a la vez"
-      },
-      "node": {
-        "none": "Nodo de clúster - instalaciones solo en una ventana de mantenimiento, ninguna se aplica a este nodo",
-        "windows": "Nodo de clúster - instalaciones solo en sus ventanas de mantenimiento: {windows}",
-        "openNow": "abierta ahora",
-        "waiting": "{count} en espera"
-      },
-      "jobWaiting": "{count} en espera de una ventana de mantenimiento",
-      "countHint": "Los nodos de clúster reciben instalaciones solo en una ventana de mantenimiento que se les aplique, un solo nodo del clúster a la vez",
-      "bulkNote": "Nodos de clúster ({count}): instalación en su ventana de mantenimiento, un solo nodo del clúster a la vez."
+  "clusterWindow": {
+    "addWindow": "Añadir una ventana de mantenimiento",
+    "wait": {
+      "none": "En espera: nodo de clúster - instalaciones solo en una ventana de mantenimiento, ninguna se aplica a este nodo",
+      "closed": "En espera: nodo de clúster - instalaciones solo en una ventana de mantenimiento, ninguna está abierta ahora ({windows})",
+      "busy": "En espera: otro nodo del clúster {cluster} está instalando ({node}) - un solo nodo del clúster a la vez"
     },
+    "node": {
+      "none": "Nodo de clúster - instalaciones solo en una ventana de mantenimiento, ninguna se aplica a este nodo",
+      "windows": "Nodo de clúster - instalaciones solo en sus ventanas de mantenimiento: {windows}",
+      "openNow": "abierta ahora",
+      "waiting": "{count} en espera"
+    },
+    "jobWaiting": "{count} en espera de una ventana de mantenimiento",
+    "countHint": "Los nodos de clúster reciben instalaciones solo en una ventana de mantenimiento que se les aplique, un solo nodo del clúster a la vez",
+    "bulkNote": "Nodos de clúster ({count}): instalación en su ventana de mantenimiento, un solo nodo del clúster a la vez."
+  },
   "fleetTree": {
     "title": "Flota",
     "allNodes": "Todos los nodos",
@@ -5232,7 +5232,9 @@
       "mitigations": "Mitigaciones",
       "mitigationsText": "Mitigaciones de emergencia de Exchange de Microsoft y comprobaciones propias que marcan CVE como mitigadas",
       "deviceNotifications": "Notificaciones del dispositivo",
-      "deviceNotificationsText": "lo que ven los usuarios antes de un reinicio, aplazamientos y plazo"
+      "deviceNotificationsText": "lo que ven los usuarios antes de un reinicio, aplazamientos y plazo",
+      "failoverClusters": "Clústeres de conmutación por error",
+      "failoverClustersText": "Mostrar Flota -> Clústeres automáticamente, siempre o nunca; inventario detallado del clúster"
     },
     "appearance": "Apariencia",
     "integrations": "Integraciones",
@@ -7367,6 +7369,34 @@
     "bus": "Bus",
     "usage": "Uso",
     "showDisks": "Mostrar los discos de {node}",
-    "disksNotListed": "{count} discos correctos no listados (el agente del nodo que lee solo envía los demás)"
+    "disksNotListed": "{count} discos correctos no listados (el agente del nodo que lee solo envía los demás)",
+    "disksNotOk": "Discos no correctos o no OK"
+  },
+  "clusterSetting": {
+    "title": "Clústeres de conmutación por error",
+    "description": "Si se muestra Flota -> Clústeres y si los agentes leen los detalles de los clústeres.",
+    "sectionTitle": "Flota -> Clústeres",
+    "modeLabel": "Mostrar clústeres de conmutación por error",
+    "modes": {
+      "auto": "Automático (predeterminado)",
+      "on": "Activado",
+      "off": "Desactivado"
+    },
+    "modeHints": {
+      "auto": "Flota -> Clústeres aparece en cuanto un agente ha informado de un clúster de conmutación por error.",
+      "on": "Flota -> Clústeres se muestra siempre, también antes de conocer ningún clúster.",
+      "off": "Las páginas de clústeres y el enlace se ocultan, y los agentes dejan de leer el inventario detallado del clúster (roles, CSV, grupo de S2D, discos y trabajos de almacenamiento). La breve comprobación de pertenencia (miembro, nombre del clúster, nodos, S2D, estado) se ejecuta siempre."
+    },
+    "known": "Un nodo ha informado de un clúster de conmutación por error.",
+    "noneKnown": "Ningún nodo ha informado todavía de un clúster de conmutación por error.",
+    "shownNow": "Flota -> Clústeres se muestra.",
+    "hiddenNow": "Flota -> Clústeres está oculto.",
+    "neverAffected": "Esta opción no cambia: Octofleet nunca reinicia un nodo de clúster (el bloqueo de reinicio), y los nodos de clúster instalan actualizaciones solo en una ventana de mantenimiento. Ambos usan la comprobación de pertenencia, que se ejecuta siempre.",
+    "saved": "Opción de clústeres de conmutación por error guardada",
+    "saveFailed": "Opción de clústeres de conmutación por error no guardada",
+    "saving": "Guardando...",
+    "loadError": "No se pudo cargar la opción de clústeres de conmutación por error.",
+    "offNotice": "Los clústeres de conmutación por error están desactivados en Configuración.",
+    "openSetting": "Abrir la opción"
   }
 }
