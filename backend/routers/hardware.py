@@ -12,6 +12,7 @@ from dependencies import get_db, not_found, verify_api_key
 from disk_inventory import distinct_volumes, health_state, physical_disks, system_partition_issues
 from secure_boot import ISSUE_TEXTS as SECURE_BOOT_TEXTS
 from secure_boot import secure_boot_issues
+from virtualization import normalize_virtualization
 
 router = APIRouter(tags=["Hardware"])
 
@@ -42,10 +43,8 @@ async def get_hardware_fleet(db: asyncpg.Pool = Depends(get_db)):
             node_id = str(r["node_id"])
             
             # Disks of a virtual machine are virtual: SSD/HDD and health belong to the host's storage
-            virt = r["virtualization"] or {}
-            if isinstance(virt, str):
-                try: virt = json.loads(virt)
-                except: virt = {}
+            # (older Linux agents reported a physical machine as hypervisor "none none": not virtual)
+            virt = normalize_virtualization(r["virtualization"] or {})
             is_virtual = isinstance(virt, dict) and virt.get("isVirtual") is True
 
             # CPU stats

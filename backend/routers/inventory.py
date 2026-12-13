@@ -35,6 +35,7 @@ from routers.patches import (
     scan_info,
 )
 from secure_boot import secure_boot_issues
+from virtualization import normalize_virtualization
 
 logger = logging.getLogger(__name__)
 
@@ -173,7 +174,7 @@ async def get_hardware(node_id: str, db: asyncpg.Pool = Depends(get_db)):
             "bios": json.loads(row['bios']) if row['bios'] else {},
             "gpu": json.loads(row['gpu']) if row['gpu'] else [],
             "nics": json.loads(row['nics']) if row['nics'] else [],
-            "virtualization": json.loads(row['virtualization']) if row['virtualization'] else None,
+            "virtualization": normalize_virtualization(row['virtualization']) if row['virtualization'] else None,
             "updatedAt": row['updated_at'].isoformat() if row['updated_at'] else None
         }}
 
@@ -452,7 +453,7 @@ async def submit_hardware(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_d
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())
             ON CONFLICT (node_id) DO UPDATE SET
                 cpu = $2, ram = $3, disks = $4, mainboard = $5, bios = $6, gpu = $7, nics = $8, virtualization = $9, updated_at = NOW()
-        """, uuid, json.dumps(data.get("cpu", {})), json.dumps(data.get("ram") or data.get("memory", {})), json.dumps(data.get("disks", {})), json.dumps(data.get("mainboard", {})), json.dumps(data.get("bios", {})), json.dumps(data.get("gpu") or data.get("gpus", [])), json.dumps(data.get("nics") or data.get("networkAdapters", [])), json.dumps(data.get("virtualization")) if data.get("virtualization") else None)
+        """, uuid, json.dumps(data.get("cpu", {})), json.dumps(data.get("ram") or data.get("memory", {})), json.dumps(data.get("disks", {})), json.dumps(data.get("mainboard", {})), json.dumps(data.get("bios", {})), json.dumps(data.get("gpu") or data.get("gpus", [])), json.dumps(data.get("nics") or data.get("networkAdapters", [])), json.dumps(normalize_virtualization(data.get("virtualization"))) if data.get("virtualization") else None)
     return {"status": "ok", "node_id": str(uuid), "type": "hardware"}
 
 @router.post("/software", dependencies=[Depends(require_permission("inventory:write"))])
