@@ -88,24 +88,29 @@ export function NodeInstallWindowLine({ state, nodeId, hostname, onDone }: {
     ? <InstallNowButton nodeId={nodeId} hostname={hostname} onDone={onDone} compact /> : null;
   if (!state.windows.length) {
     return (
-      <span className={`inline-flex flex-wrap items-center gap-x-1 text-xs font-medium ${tone}`} role="status"
+      <span className={`inline-flex items-start gap-x-1 text-xs font-medium ${tone}`} role="status"
         data-testid="cluster-install-window" data-state="none">
-        <Clock className="size-3.5 shrink-0" aria-hidden="true" />
-        {state.waiting > 0 ? t("clusterWindow.wait.none") : t("clusterWindow.node.none")}
-        {state.waiting > 0 && <span>({t("clusterWindow.node.waiting", { count: state.waiting })})</span>}
-        <> - <AddWindowLink /></>
-        {installNow}
+        {/* the icon beside the text, which wraps as one paragraph (Install now at its end) */}
+        <Clock className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+        <span>
+          {state.waiting > 0 ? t("clusterWindow.wait.none") : t("clusterWindow.node.none")}
+          {state.waiting > 0 && <> ({t("clusterWindow.node.waiting", { count: state.waiting })})</>}
+          {" - "}<AddWindowLink />
+          {installNow && <> {installNow}</>}
+        </span>
       </span>
     );
   }
   const names = state.windows.map((w) => w.name + (w.open ? ` (${t("clusterWindow.node.openNow")})` : "")).join(", ");
   return (
-    <span className="inline-flex flex-wrap items-center gap-x-1 text-xs text-muted-foreground" role="status"
+    <span className="inline-flex items-start gap-x-1 text-xs text-muted-foreground" role="status"
       data-testid="cluster-install-window" data-state={state.open ? "open" : "closed"}>
-      <Clock className="size-3.5 shrink-0" aria-hidden="true" />
-      {t("clusterWindow.node.windows", { windows: names })}
-      {state.waiting > 0 && <span className={tone}>({t("clusterWindow.node.waiting", { count: state.waiting })})</span>}
-      {installNow}
+      <Clock className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+      <span>
+        {t("clusterWindow.node.windows", { windows: names })}
+        {state.waiting > 0 && <> <span className={tone}>({t("clusterWindow.node.waiting", { count: state.waiting })})</span></>}
+        {installNow && <> {installNow}</>}
+      </span>
     </span>
   );
 }
