@@ -127,9 +127,12 @@ reboot job's restart and an installation's restart itself instead of `shutdown -
   session's user through `systemd-run --uid=<uid> --pipe` to `/run/user/<uid>/bus` - the service's sandbox
   is not changed. A small `python3` helper (standard library only, embedded in `agent.sh`) keeps one
   connection per session for the notice and its buttons. Title *Octofleet*, the octopus icon, texts in
-  English, German or Spanish by the session's `LANG`; critical urgency and updates each minute (every 10 s
+  English, German or Spanish by the session's `LC_MESSAGES` / `LANG`, times and dates as its `LC_TIME` writes
+  them (a locale not installed here: 24 h, ISO dates); critical urgency and updates each minute (every 10 s
   in the last minute) in the final countdown. GNOME shows at most 3 buttons, KDE 4.
 - **Without python3**: `busctl` (or `gdbus`) sends a notice without buttons.
+- **The deadline**: at the deadline or in a maintenance window. Linux has no active hours: a policy with
+  *Outside the PC's active hours* (from a group or the fleet) restarts the node at the deadline.
 - **Terminals and SSH only**: `wall` when the restart is planned, at the reminder (60 min before) and in
   the final countdown (its start, 10, 5 and 1 min).
 - **The restart**: `systemctl reboot --check-inhibitors=no` (`-i` on systemd before 248), else

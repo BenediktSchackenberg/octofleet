@@ -152,7 +152,6 @@ LIVE_DATA_INTERVAL=5     # Live data interval in seconds when the server does no
 POLL_IDLE_INTERVAL=5     # Terminal/screen requests when idle, in seconds
 SESSION_ACTIVE_GRACE=60  # Poll every second this long after a session, in seconds
 LONG_POLL=true           # One held request instead of the idle polls (false: off)
-RESTART_ACTIVE_HOURS=8-17  # Restart notice: the "active hours" of the deadline mode outside active hours
 ```
 
 | Variable | Default | Description |
@@ -166,7 +165,6 @@ RESTART_ACTIVE_HOURS=8-17  # Restart notice: the "active hours" of the deadline 
 | `POLL_IDLE_INTERVAL` | `5` | How often to ask for terminal commands and screen sessions while none is open (seconds, ±1 s). While a terminal page for the node is open: every second. A new session waits up to this long |
 | `SESSION_ACTIVE_GRACE` | `60` | How long the agent keeps polling every second after a session (seconds) |
 | `LONG_POLL` | `true` | One request the server holds until there is work for the node; the job, terminal and screen polls then run only every `LONG_POLL_FALLBACK_INTERVAL` (`600`) seconds. Servers without it: the polls above. Details and further settings: [AGENT-SETUP.md](AGENT-SETUP.md#long-poll) |
-| `RESTART_ACTIVE_HOURS` | `8-17` | The restart notice's deadline mode *Outside the PC's active hours*: Linux has none of its own, so the deadline restart happens outside these hours in the node's local time (`START-END`, hours 0-23; past midnight when START is later, e.g. `22-6`; equal: always). See [Restart notifications on Linux](PATCH-MANAGEMENT.md#restart-notifications-on-linux-desktop-notice-postpone-deadline) |
 
 ---
 
@@ -287,7 +285,7 @@ before a restart and how long it may wait. The built-in defaults:
 | Users may cancel the restart (`user_cancel`) | on: the card offers *Restart later myself*, the restart happens at the deadline at the latest | on / off |
 | Deadline (`deadline_hours`) | 72 h after the first planned time | 1-336 h |
 | Final countdown (`final_countdown_minutes`) | 15 min | 5-60 min |
-| When the deadline restart happens (`deadline_mode`) | `deadline`: at the deadline | `deadline`, `active_hours` (the first time after it outside the PC's Windows Update active hours; Linux: `RESTART_ACTIVE_HOURS`, 8-17), `maintenance_window` (the first of the node's maintenance windows after it; none: at the deadline) |
+| When the deadline restart happens (`deadline_mode`) | `deadline`: at the deadline | `deadline`, `active_hours` (Windows: the first time after it outside the PC's Windows Update active hours; Linux has none - a Linux node restarts at the deadline), `maintenance_window` (the first of the node's maintenance windows after it; none: at the deadline) |
 | Grace period after an absence (`grace_hours`) | 24 h: a PC away at the deadline for longer than the away threshold gets it after it comes back | 0-168 h (0: none) |
 | Away threshold (`away_hours`) | 24 h: online within it before the deadline - no grace, restart as soon as back | 1-336 h |
 
