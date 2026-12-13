@@ -54,10 +54,7 @@ public static class LoggedOnUsers
                     continue;
                 var domain = Query(info.SessionId, WtsDomainName);
                 var station = Marshal.PtrToStringUni(info.pWinStationName);
-                var session = info.State == WtsDisconnected
-                    ? $"{(string.IsNullOrEmpty(station) ? "session " + info.SessionId : station)} (disconnected)"
-                    : (string.IsNullOrEmpty(station) ? "session " + info.SessionId : station);
-                result.Add(new Entry(string.IsNullOrEmpty(domain) ? user : $"{domain}\\{user}", session, null));
+                result.Add(new Entry(UserLabel(domain, user), SessionLabel(station, info.SessionId, info.State == WtsDisconnected), null));
             }
         }
         finally
@@ -65,6 +62,17 @@ public static class LoggedOnUsers
             WTSFreeMemory(sessions);
         }
         return result;
+    }
+
+    /// <summary>DOMAIN\\user, or the user alone without a domain.</summary>
+    public static string UserLabel(string? domain, string user) =>
+        string.IsNullOrEmpty(domain) ? user : $"{domain}\\{user}";
+
+    /// <summary>The window station ("Console", "RDP-Tcp#3"), or "session N" without one; "(disconnected)" appended.</summary>
+    public static string SessionLabel(string? station, int sessionId, bool disconnected)
+    {
+        var name = string.IsNullOrEmpty(station) ? "session " + sessionId : station;
+        return disconnected ? name + " (disconnected)" : name;
     }
 
     private static string? Query(int sessionId, int infoClass)
@@ -94,7 +102,9 @@ public static class LoggedOnUsers
         public int State;
     }
 
-    [DllImport("wtsapi32.dll", SetLastError = true)]
+    // The W entry point: pWinStationName is read as UTF-16 (PtrToStringUni). Without CharSet .NET binds
+    // WTSEnumerateSessionsA, whose ANSI bytes read as UTF-16 turn "Console" into CJK characters.
+    [DllImport("wtsapi32.dll", SetLastError = true, CharSet = CharSet.Unicode, EntryPoint = "WTSEnumerateSessionsW")]
     private static extern bool WTSEnumerateSessions(IntPtr server, int reserved, int version, out IntPtr sessions, out int count);
 
     [DllImport("wtsapi32.dll", SetLastError = true, CharSet = CharSet.Unicode, EntryPoint = "WTSQuerySessionInformationW")]
