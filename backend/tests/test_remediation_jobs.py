@@ -451,3 +451,54 @@ class RemediationDatabaseTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class _WindowConn:
+    """A connection answering the two queries of nodes_with_window"""
+
+    def __init__(self, windows, group_members):
+        self.windows, self.group_members, self.calls = windows, group_members, []
+
+    async def fetch(self, sql, *args):
+        self.calls.append(sql)
+        if "FROM maintenance_windows" in sql:
+            return self.windows
+        ids, groups = args
+        return [{"node": n} for n in ids if set(self.group_members.get(n, ())) & set(groups)]
+
+
+N1, N2, N3 = "11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222", "33333333-3333-3333-3333-333333333333"
+G1 = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+
+
+class WindowCoverageTests(unittest.IsolatedAsyncioTestCase):
+    """Auto-Fix with "only in maintenance windows": which nodes a window applies to at all"""
+
+    async def test_a_window_for_all_nodes_covers_every_node_in_one_query(self):
+        conn = _WindowConn([{"target_type": "all", "target_id": None}], {})
+        self.assertEqual(await remediation.nodes_with_window(conn, [N1, N2]), {N1, N2})
+        self.assertEqual(len(conn.calls), 1)
+
+    async def test_node_and_group_windows(self):
+        conn = _WindowConn([{"target_type": "node", "target_id": N1}, {"target_type": "group", "target_id": G1}],
+                           {N2: [G1]})
+        self.assertEqual(await remediation.nodes_with_window(conn, [N1, N2, N3]), {N1, N2})
+        self.assertEqual(len(conn.calls), 2, "the windows, then the nodes of the windows' groups - not one query per node")
+
+    async def test_no_window_and_no_nodes(self):
+        self.assertEqual(await remediation.nodes_with_window(_WindowConn([], {}), [N1]), set())
+        conn = _WindowConn([{"target_type": "all"}], {})
+        self.assertEqual(await remediation.nodes_with_window(conn, []), set())
+        self.assertEqual(conn.calls, [])
+
+    async def test_older_windows_with_applies_to_all(self):
+        conn = _WindowConn([{"applies_to_all": False, "group_ids": [G1]}], {N1: [G1]})
+        self.assertEqual(await remediation.nodes_with_window(conn, [N1, N2]), {N1})
+
+    def test_window_wait(self):
+        job = {"maintenance_window_only": True, "status": "approved", "node_id": N1}
+        self.assertEqual(remediation.window_wait(job, set()), "no_window")
+        self.assertEqual(remediation.window_wait(job, {N1}), "next_window")
+        self.assertEqual(remediation.window_wait({**job, "status": "pending"}, set()), "no_window")
+        self.assertIsNone(remediation.window_wait({**job, "status": "success"}, set()))
+        self.assertIsNone(remediation.window_wait({**job, "maintenance_window_only": False}, set()))
