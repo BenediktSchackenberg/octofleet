@@ -13,8 +13,8 @@ import { Section, StateText } from "@/components/ui/facts";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { AsOf, PartNotes, PartProblem, ReadOnlyLine } from "@/components/cluster-parts";
 import {
-  diskOk, formatBytes, healthTone, nodeTone, quietOffline, roleTone,
-  type ClusterDetail, type ClusterPart, type ClusterRole, type GuestLink, type ReadinessReason, type StorageNodeDisks,
+  diskOk, formatAddress, formatBytes, healthTone, nodeTone, quietOffline, roleTone,
+  type AccessPoint, type ClusterDetail, type ClusterPart, type ClusterRole, type GuestLink, type ReadinessReason, type StorageNodeDisks,
 } from "@/lib/clusters";
 
 type T = (k: string, p?: Record<string, string | number>) => string;
@@ -64,6 +64,11 @@ export default function ClusterPage() {
             t("clusters.reportingCount", { count: cluster.members.length }),
             t("clusters.lastReportAt", { time: formatDateTime(cluster.reportedAt) })].filter(Boolean).join(" · ")}
         </p>
+        {cluster.access && (
+          <p className="text-sm" data-testid="cluster-access">
+            <span className="text-muted-foreground">{t("clusters.clusterAccess")}: </span><Access point={cluster.access} inline />
+          </p>
+        )}
         <p className="text-xs text-muted-foreground" title={cluster.idSource === "name" ? t("clusters.idFromName") : undefined}>
           {t("clusters.clusterId", { id: cluster.id })}{cluster.idSource === "name" ? ` (${t("clusters.idFromNameShort")})` : ""}
         </p>
@@ -208,6 +213,26 @@ function Readiness({ cluster }: { cluster: ClusterDetail }) {
   );
 }
 
+/** A client access point: its network names, then its addresses ("10.0.0.10/24", IPv6 and DHCP marked; the IPv4
+ *  mask and the address resource's state in the tooltip) */
+function Access({ point, inline = false }: { point: AccessPoint; inline?: boolean }) {
+  const { t } = useI18n();
+  const items = [
+    ...point.names.map((n) => <span key={`n-${n}`} className="font-medium" data-testid="access-name">{n}</span>),
+    ...point.addresses.map((a) => (
+      <span key={`a-${a.address}`} data-testid="access-address" className="tabular-nums"
+        title={[a.subnetMask ? t("clusters.subnetMask", { mask: a.subnetMask }) : null, a.stateName].filter(Boolean).join("\n") || undefined}>
+        {a.state !== null && a.state !== 2 ? <StateText tone="warn">{formatAddress(a)}</StateText> : formatAddress(a)}
+        {a.ipv6 && <span className="ml-1 rounded border px-1 text-xs text-muted-foreground" data-testid="access-ipv6">{t("clusters.ipv6")}</span>}
+        {a.dhcp && <span className="ml-1 rounded border px-1 text-xs text-muted-foreground" data-testid="access-dhcp">{t("clusters.dhcp")}</span>}
+      </span>
+    )),
+  ];
+  return inline
+    ? <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">{items}</span>
+    : <ul className="space-y-0.5">{items.map((x) => <li key={x.key}>{x}</li>)}</ul>;
+}
+
 function failback(t: T, role: ClusterRole): string {
   if (role.autoFailback === null) return "-";
   if (!role.autoFailback) return t("clusters.failbackPrevent");
@@ -252,13 +277,16 @@ function Roles({ part }: { part: ClusterPart<ClusterRole> }) {
           : <ol className="flex flex-wrap gap-x-2">{r.preferredOwners.map((o, i) => <li key={o}><span className="text-muted-foreground">{i + 1}.</span> {o}</li>)}</ol>}
       </TableCell>
       <TableCell>{failback(t, r)}</TableCell>
+      <TableCell data-testid="cluster-role-access">
+        {r.accessPoint ? <Access point={r.accessPoint} /> : r.type === 111 ? null : <span className="text-muted-foreground">-</span>}
+      </TableCell>
       <TableCell data-testid="cluster-role-disks">
         {disksOf(r).length === 0 ? <span className="text-muted-foreground">-</span> : (
           <ul>
             {disksOf(r).map((x) => (
-              <li key={x.name}>
-                {x.name}
-                {x.size !== null && x.size !== undefined && <span className="ml-1.5 tabular-nums text-muted-foreground">{formatBytes(x.size)}</span>}
+              <li key={x.name} title={x.model ?? undefined} data-testid="cluster-role-disk">
+                {[x.name, x.size !== null && x.size !== undefined ? formatBytes(x.size) : null,
+                  x.virtualDisk ? t("clusters.sharedVhdx") : null].filter(Boolean).join(" - ")}
                 <span className="ml-1.5"><StateText tone={x.state === 2 ? "good" : x.state === 4 ? "bad" : "warn"}>{x.stateName ?? "-"}</StateText></span>
               </li>
             ))}
@@ -278,6 +306,7 @@ function Roles({ part }: { part: ClusterPart<ClusterRole> }) {
       <TableHead>{t("clusters.ownerNode")}</TableHead>
       <TableHead title={t("clusters.preferredOwnersHint")} className="underline decoration-dotted underline-offset-4">{t("clusters.preferredOwners")}</TableHead>
       <TableHead>{t("clusters.failback")}</TableHead>
+      <TableHead>{t("clusters.accessPoint")}</TableHead>
       <TableHead>{t("clusters.roleDisks")}</TableHead>
       <TableHead>{t("clusters.resources")}</TableHead>
     </TableRow></TableHeader>
@@ -314,6 +343,8 @@ function Sub({ title, part, children }: { title: string; part: ClusterPart; chil
 function Storage({ cluster }: { cluster: ClusterDetail }) {
   const { t } = useI18n();
   const { pools, virtualDisks, disks, jobs } = cluster.parts;
+  // Enclosure / slot only when a disk of the cluster has one (direct-attached NVMe reports none)
+  const location = (disks.items ?? []).some((g) => (g.disks ?? []).some((d) => (d.enclosure ?? null) !== null || (d.slot ?? null) !== null));
   return (
     <div>
       <Sub title={t("clusters.pool")} part={pools}>
@@ -371,7 +402,7 @@ function Storage({ cluster }: { cluster: ClusterDetail }) {
             <TableHead className="text-right">{t("clusters.notHealthy")}</TableHead>
             <TableHead className="text-right">{t("clusters.inMaintenance")}</TableHead>
           </TableRow></TableHeader>
-          <TableBody>{(disks.items ?? []).map((g) => <DiskRows key={g.name ?? "-"} group={g} />)}</TableBody>
+          <TableBody>{(disks.items ?? []).map((g) => <DiskRows key={g.name ?? "-"} group={g} location={location} />)}</TableBody>
         </Table>
       </Sub>
 
@@ -403,7 +434,7 @@ function Storage({ cluster }: { cluster: ClusterDetail }) {
 }
 
 /** A storage node's summary row; opened, its disks (problems first, as the server sorts them) */
-function DiskRows({ group }: { group: StorageNodeDisks }) {
+function DiskRows({ group, location }: { group: StorageNodeDisks; location: boolean }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const notHealthy = (group.warning ?? 0) + (group.unhealthy ?? 0) + (group.unknownHealth ?? 0);
@@ -433,7 +464,7 @@ function DiskRows({ group }: { group: StorageNodeDisks }) {
               <TableHeader><TableRow>
                 <TableHead>{t("clusters.name")}</TableHead>
                 <TableHead>{t("clusters.serial")}</TableHead>
-                <TableHead>{t("clusters.location")}</TableHead>
+                {location && <TableHead>{t("clusters.location")}</TableHead>}
                 <TableHead>{t("clusters.mediaType")}</TableHead>
                 <TableHead>{t("clusters.bus")}</TableHead>
                 <TableHead className="text-right">{t("clusters.size")}</TableHead>
@@ -446,9 +477,11 @@ function DiskRows({ group }: { group: StorageNodeDisks }) {
                   <TableRow key={`${d.serial ?? d.name}-${i}`} data-testid="cluster-disk" data-ok={diskOk(d) ? "yes" : "no"}>
                     <TableCell>{d.name}</TableCell>
                     <TableCell className="text-muted-foreground">{d.serial ?? "-"}</TableCell>
-                    <TableCell className="tabular-nums text-muted-foreground">
-                      {d.enclosure === null && d.slot === null || d.enclosure === undefined && d.slot === undefined ? "-" : `${d.enclosure ?? "-"} / ${d.slot ?? "-"}`}
-                    </TableCell>
+                    {location && (
+                      <TableCell className="tabular-nums text-muted-foreground" data-testid="cluster-disk-location">
+                        {(d.enclosure ?? null) === null && (d.slot ?? null) === null ? "-" : `${d.enclosure ?? "-"} / ${d.slot ?? "-"}`}
+                      </TableCell>
+                    )}
                     <TableCell>{d.mediaType ?? "-"}</TableCell>
                     <TableCell>{d.bus ?? "-"}</TableCell>
                     <TableCell className="text-right tabular-nums">{formatBytes(d.size)}</TableCell>

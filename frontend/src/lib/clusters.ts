@@ -24,8 +24,27 @@ export interface ClusterNodeItem {
   nodeId?: string | null;
 }
 
-/** size: a disk resource's partitions in bytes (null: not a disk, or not readable) */
-export interface ClusterResource { name: string; type: string | null; state: number | null; stateName: string | null; size?: number | null }
+/** size: a disk resource's partitions in bytes (null: not a disk, or not readable). What the type adds: an IP address
+ *  (address, prefixLength, subnetMask, dhcp, ipv6), a network name (dnsName), a disk's model and whether it is a Hyper-V
+ *  virtual disk (virtualDisk: inside a guest cluster, a shared VHDX) */
+export interface ClusterResource {
+  name: string; type: string | null; state: number | null; stateName: string | null; size?: number | null;
+  address?: string | null; prefixLength?: number | null; subnetMask?: string | null; dhcp?: boolean | null; ipv6?: boolean | null;
+  dnsName?: string | null; model?: string | null; virtualDisk?: boolean | null;
+}
+
+export interface AccessAddress {
+  address: string; prefixLength: number | null; subnetMask: string | null; dhcp: boolean | null; ipv6: boolean | null;
+  state: number | null; stateName: string | null;
+}
+
+/** A role's client access point (its network names and IP addresses); the core cluster group's is the cluster's own */
+export interface AccessPoint { names: string[]; addresses: AccessAddress[] }
+
+/** "10.0.0.10/24", "fd00::10/64"; without a prefix length the address alone */
+export function formatAddress(a: AccessAddress): string {
+  return a.prefixLength === null || a.prefixLength === undefined ? a.address : `${a.address}/${a.prefixLength}`;
+}
 
 export interface ClusterRole {
   name: string; id: string | null; type: number | null; typeName: string | null; isCore: boolean | null;
@@ -36,6 +55,8 @@ export interface ClusterRole {
   priority: number | null; antiAffinityClassNames: string[] | null; resources: ClusterResource[] | null;
   /** runs on another node than its first preferred owner */
   offPreferred?: boolean;
+  /** null for VM roles and roles without a network name or address */
+  accessPoint?: AccessPoint | null;
 }
 
 export interface ClusterCsv {
@@ -108,6 +129,8 @@ export interface ClusterDetail extends Omit<ClusterSummary, "members"> {
   hostClusters?: GuestLink[];
   /** these clusters' nodes run as VMs on this cluster */
   guestClusters?: GuestLink[];
+  /** the cluster's own network name and IP addresses (core cluster group); null: not reported */
+  access?: AccessPoint | null;
 }
 
 /** Healthy, only OK, not in maintenance */

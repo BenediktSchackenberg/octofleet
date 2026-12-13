@@ -7371,6 +7371,12 @@
       "5": "Unknown"
     },
     "roleDisks": "Disks",
+    "accessPoint": "Client access point",
+    "clusterAccess": "Cluster name and addresses",
+    "subnetMask": "Subnet mask {mask}",
+    "ipv6": "IPv6",
+    "dhcp": "DHCP",
+    "sharedVhdx": "virtual disk (shared VHDX)",
     "availableStorageOffline": "Offline is the normal state of Available Storage: Windows keeps it offline while it holds no unassigned disk.",
     "guestOf": "Guest cluster: its nodes run as VMs on",
     "guestsOn": "Guest clusters on this cluster:",

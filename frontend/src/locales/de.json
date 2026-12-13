@@ -7371,6 +7371,12 @@
       "5": "Unbekannt"
     },
     "roleDisks": "Datenträger",
+    "accessPoint": "Clientzugriffspunkt",
+    "clusterAccess": "Clustername und Adressen",
+    "subnetMask": "Subnetzmaske {mask}",
+    "ipv6": "IPv6",
+    "dhcp": "DHCP",
+    "sharedVhdx": "virtueller Datenträger (freigegebene VHDX)",
     "availableStorageOffline": "Offline ist der normale Zustand von Verfügbarer Speicher: Windows hält die Gruppe offline, solange sie keinen nicht zugewiesenen Datenträger enthält.",
     "guestOf": "Gastcluster: seine Knoten laufen als VMs auf",
     "guestsOn": "Gastcluster auf diesem Cluster:",
