@@ -22,6 +22,8 @@ public static class ClusterInventoryProbe
     /// the queries after this are not made and their parts are unknown ("not read: time budget used up")</summary>
     public static readonly TimeSpan Budget = TimeSpan.FromSeconds(90);
     private const int MaxRows = 5000;
+    /// <summary>For an association: every reference property, whatever its name</summary>
+    private const string Refs = "*refs";
 
     private static readonly object SchemaGate = new();
     private static IReadOnlyDictionary<string, IReadOnlyDictionary<int, string>>? _statusNames;
@@ -55,7 +57,13 @@ public static class ClusterInventoryProbe
             PreferredOwners = Query(cluster, "SELECT * FROM MSCluster_ResourceGroupToPreferredNode", "GroupComponent", "PartComponent"),
             Resources = Query(cluster, "SELECT * FROM MSCluster_Resource", "Name", "Type", "State", "OwnerNode", "IsClusterSharedVolume"),
             GroupResources = Query(cluster, "SELECT * FROM MSCluster_ResourceGroupToResource", "GroupComponent", "PartComponent"),
-            Csvs = Query(cluster, "SELECT * FROM MSCluster_ClusterSharedVolume", "Name", "VolumeName", "FaultState", "BackupState"),
+            Csvs = Query(cluster, "SELECT * FROM MSCluster_ClusterSharedVolume", "__RELPATH", "Name", "VolumeName", "FaultState", "BackupState"),
+            // the CSV's resource (its owner node and state): the CSV's Name is its path, not the resource's name
+            CsvResources = Query(cluster, "SELECT * FROM MSCluster_ClusterSharedVolumeToResource", Refs),
+            // a role's disk resources' size: three cluster-wide queries, never one per role
+            ResourceDisks = Query(cluster, "SELECT * FROM MSCluster_ResourceToDisk", Refs),
+            DiskPartitionLinks = Query(cluster, "SELECT * FROM MSCluster_DiskToDiskPartition", Refs),
+            DiskPartitions = Query(cluster, "SELECT * FROM MSCluster_DiskPartition", "__RELPATH", "Path", "TotalSize"),
         };
         if (membership.S2D == true)
         {
@@ -66,13 +74,40 @@ public static class ClusterInventoryProbe
                     "OperationalStatus", "IsReadOnly", "Size", "AllocatedSize"),
                 VirtualDisks = Query(storage, "SELECT * FROM MSFT_VirtualDisk", "ObjectId", "FriendlyName", "HealthStatus",
                     "OperationalStatus", "ResiliencySettingName", "Size", "FootprintOnPool"),
-                PhysicalDisks = Query(storage, "SELECT * FROM MSFT_PhysicalDisk", "ObjectId", "UniqueId", "FriendlyName", "SerialNumber",
-                    "HealthStatus", "OperationalStatus", "OperationalDetails", "Usage", "MediaType", "CannotPoolReason"),
-                StorageNodes = Query(storage, "SELECT * FROM MSFT_StorageNode", "ObjectId", "Name"),
-                NodeDisks = Query(storage, "SELECT * FROM MSFT_StorageNodeToPhysicalDisk", "StorageNode", "PhysicalDisk", "IsPhysicallyConnected"),
+                PhysicalDisks = Query(storage, "SELECT * FROM MSFT_PhysicalDisk", "__RELPATH", "ObjectId", "UniqueId", "FriendlyName",
+                    "SerialNumber", "HealthStatus", "OperationalStatus", "OperationalDetails", "Usage", "MediaType", "BusType", "Size",
+                    "EnclosureNumber", "SlotNumber", "CannotPoolReason"),
+                StorageNodes = Query(storage, "SELECT * FROM MSFT_StorageNode", "__RELPATH", "ObjectId", "Name"),
+                NodeDisks = Query(storage, "SELECT * FROM MSFT_StorageNodeToPhysicalDisk", Refs, "IsPhysicallyConnected"),
                 Jobs = Query(storage, "SELECT * FROM MSFT_StorageJob", "Name", "JobState", "PercentComplete", "BytesProcessed", "BytesTotal"),
                 StatusNames = StatusNames(),
             };
+            // The class enumeration may give no usable disk-node links (seen on a 3-node S2D cluster: every disk without a
+            // node). Then the links are read per storage node (REFERENCES OF the node: one query per node, at most 16)
+            if (ClusterInventory.MatchDiskNodes(input.PhysicalDisks!, input.StorageNodes!, input.NodeDisks!) is { } m && m.Matched < m.Disks)
+            {
+                var rows = new List<IReadOnlyDictionary<string, object?>>();
+                long ms = 0;
+                string? error = null;
+                foreach (var node in input.StorageNodes!.Rows!.Take(ClusterDetection.MaxNodes))
+                {
+                    if (node.GetValueOrDefault("__RELPATH") is not string path)
+                        continue;
+                    var q = Query(storage, $"REFERENCES OF {{{path}}} WHERE ResultClass = MSFT_StorageNodeToPhysicalDisk", Refs, "IsPhysicallyConnected");
+                    ms += q.Ms;
+                    if (!q.Ok) { error = q.Error; break; }
+                    rows.AddRange(q.Rows!);
+                }
+                var perNode = new WmiRows(rows, null, input.NodeDisks!.Ms + ms);
+                if (error == null && ClusterInventory.MatchDiskNodes(input.PhysicalDisks!, input.StorageNodes!, perNode).Matched > m.Matched)
+                    input = input with { NodeDisks = perNode, NodeDisksSource = "per storage node" };
+                else
+                    input = input with
+                    {
+                        NodeDisks = input.NodeDisks with { Ms = input.NodeDisks.Ms + ms },
+                        NodeDisksSource = error != null ? $"per storage node: {error}" : $"per storage node: {rows.Count} links, no better",
+                    };
+            }
         }
         var report = ClusterInventory.Build(input);
         var cpuMs = (Process.GetCurrentProcess().TotalProcessorTime - cpu).TotalMilliseconds;
@@ -136,6 +171,19 @@ public static class ClusterInventoryProbe
                 var values = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
                 foreach (var name in properties)
                 {
+                    if (name == Refs)
+                    {
+                        foreach (var p in item.Properties)
+                            if (p.Type == CimType.Reference)
+                                values[p.Name] = p.Value;
+                        continue;
+                    }
+                    if (name == "__RELPATH")
+                    {
+                        // the object's own path, to match the references of associations to it
+                        values[name] = item.Path?.RelativePath;
+                        continue;
+                    }
                     // a property the class does not have on this Windows version: left out
                     try { values[name] = item[name]; }
                     catch (ManagementException) { }
@@ -160,20 +208,30 @@ public static class ClusterInventoryProbe
             var scope = new ManagementScope(@"\\.\root\Microsoft\Windows\Storage", new ConnectionOptions { Timeout = QueryTimeout, Locale = "MS_409" });
             var complete = true;
             foreach (var (cls, property) in new[] { ("MSFT_StoragePool", "OperationalStatus"), ("MSFT_VirtualDisk", "OperationalStatus"),
-                                                    ("MSFT_PhysicalDisk", "OperationalStatus"), ("MSFT_StorageJob", "JobState") })
+                                                    ("MSFT_PhysicalDisk", "OperationalStatus"), ("MSFT_PhysicalDisk", "Usage"),
+                                                    ("MSFT_PhysicalDisk", "MediaType"), ("MSFT_PhysicalDisk", "BusType"),
+                                                    ("MSFT_StorageJob", "JobState") })
             {
                 try
                 {
                     var task = Task.Run(() =>
                     {
                         using var definition = new ManagementClass(scope, new ManagementPath(cls), new ObjectGetOptions { UseAmendedQualifiers = true });
-                        var qualifiers = definition.Properties[property].Qualifiers;
-                        return ClusterInventory.ValueNames(qualifiers["ValueMap"].Value as string[], qualifiers["Values"].Value as string[]);
+                        try
+                        {
+                            var qualifiers = definition.Properties[property].Qualifiers;
+                            return ClusterInventory.ValueNames(qualifiers["ValueMap"].Value as string[], qualifiers["Values"].Value as string[]);
+                        }
+                        catch (ManagementException ex) when (ex.ErrorCode == ManagementStatus.NotFound)
+                        {
+                            // a property or qualifier this Windows version does not have: the documented names, not read again
+                            return new Dictionary<int, string>();
+                        }
                     });
-                    if (task.Wait(QueryTimeout) && task.Result.Count > 0)
-                        names[$"{cls}.{property}"] = task.Result;
-                    else
+                    if (!task.Wait(QueryTimeout))
                         complete = false;
+                    else if (task.Result.Count > 0)
+                        names[$"{cls}.{property}"] = task.Result;
                 }
                 catch (AggregateException ex)
                 {

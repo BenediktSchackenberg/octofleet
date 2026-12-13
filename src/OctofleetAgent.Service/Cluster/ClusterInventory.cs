@@ -39,7 +39,9 @@ public sealed class ClusterInventoryPart
 
 public sealed record ClusterNodeItem(string Name, string? Id, int? State, string StateName, int? Drain, string? DrainName, string? DrainTarget);
 
-public sealed record ClusterResourceItem(string Name, string? Type, int? State, string StateName);
+/// <summary>A role's resource; Size: a disk resource's partitions in bytes (MSCluster_ResourceToDisk ->
+/// MSCluster_DiskToDiskPartition -> MSCluster_DiskPartition.TotalSize), null when not a disk or not readable</summary>
+public sealed record ClusterResourceItem(string Name, string? Type, int? State, string StateName, long? Size = null);
 
 public sealed record ClusterRoleItem(
     string Name, string? Id, int? Type, string TypeName, bool IsCore, int? State, string StateName, string? OwnerNode,
@@ -50,8 +52,10 @@ public sealed record ClusterRoleItem(
     /// <summary>null: not readable</summary>
     List<ClusterResourceItem>? Resources);
 
+/// <summary>A CSV; owner node and state are those of its cluster resource (Resource, e.g. "Cluster Virtual Disk (Volume1)"),
+/// found by MSCluster_ClusterSharedVolumeToResource - the CSV's Name is its path, not the resource's name</summary>
 public sealed record ClusterCsvItem(string Name, string? VolumeName, int? FaultState, string FaultStateName, int? BackupState,
-    string? OwnerNode, int? State, string StateName);
+    string? OwnerNode, int? State, string StateName, string? Resource = null);
 
 public sealed record StoragePoolItem(string Name, int? Health, string HealthName, List<string> OperationalStatus, bool? ReadOnly,
     long? Size, long? Allocated);
@@ -60,10 +64,14 @@ public sealed record VirtualDiskItem(string Name, int? Health, string HealthName
     long? Size, long? Footprint);
 
 public sealed record PhysicalDiskItem(string Name, string? Serial, int? Health, string HealthName, List<string> OperationalStatus,
-    string? Usage, string? MediaType, bool Maintenance);
+    string? Usage, string? MediaType, bool Maintenance, string? Bus = null, long? Size = null, int? Enclosure = null, int? Slot = null)
+{
+    /// <summary>Healthy and only OK: what a disk should be; every other disk is listed first</summary>
+    public bool Ok => Health == 0 && OperationalStatus.Count == 1 && OperationalStatus[0] == "OK" && !Maintenance;
+}
 
-/// <summary>The pool's disks of one storage node (Name null: disks no node could be told for): the counts, and as items only
-/// the disks that are not Healthy and OK (a large pool stays small in the report)</summary>
+/// <summary>The pool's disks of one storage node (Name null: disks no node could be told for): the counts and every disk,
+/// those not Healthy and OK (or in maintenance) first. S2D has at most 416 disks per pool, so the list stays small.</summary>
 public sealed record StorageNodeDisks(string? Name, int Total, int Healthy, int Warning, int Unhealthy, int UnknownHealth,
     int Maintenance, List<PhysicalDiskItem> Disks);
 
@@ -88,12 +96,21 @@ public sealed record ClusterInventoryInput
     public WmiRows Resources { get; init; } = WmiRows.Failed("not read");
     public WmiRows GroupResources { get; init; } = WmiRows.Failed("not read");
     public WmiRows Csvs { get; init; } = WmiRows.Failed("not read");
+    /// <summary>MSCluster_ClusterSharedVolumeToResource: the CSV's resource (references)</summary>
+    public WmiRows CsvResources { get; init; } = WmiRows.Failed("not read");
+    /// <summary>MSCluster_ResourceToDisk, MSCluster_DiskToDiskPartition (references), MSCluster_DiskPartition: the size of a
+    /// role's disk resources; optional - without them the sizes are null</summary>
+    public WmiRows ResourceDisks { get; init; } = WmiRows.Failed("not read");
+    public WmiRows DiskPartitionLinks { get; init; } = WmiRows.Failed("not read");
+    public WmiRows DiskPartitions { get; init; } = WmiRows.Failed("not read");
     public WmiRows? Pools { get; init; }
     public WmiRows? VirtualDisks { get; init; }
     public WmiRows? PhysicalDisks { get; init; }
     public WmiRows? StorageNodes { get; init; }
     public WmiRows? NodeDisks { get; init; }
     public WmiRows? Jobs { get; init; }
+    /// <summary>How NodeDisks was read: null the class enumerated, else e.g. "per storage node" (REFERENCES OF each node)</summary>
+    public string? NodeDisksSource { get; init; }
     /// <summary>Code -> name of the storage classes' status values as the machine's own class definition names them
     /// (key "MSFT_PhysicalDisk.OperationalStatus"); missing: the documented names</summary>
     public IReadOnlyDictionary<string, IReadOnlyDictionary<int, string>>? StatusNames { get; init; }
@@ -105,7 +122,7 @@ public static class ClusterInventory
     public const int MaxRoles = 500;
     public const int MaxResourcesPerRole = 64;
     public const int MaxCsvs = 256;
-    public const int MaxDisks = 2000;
+    public const int MaxDisks = 1000;
     public const int MaxJobs = 100;
     public const int MaxText = 256;
 
@@ -127,8 +144,9 @@ public static class ClusterInventory
             ReadAt = input.ReadAt.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture),
         };
         report.Parts["nodes"] = Part(input.Nodes, () => Nodes(input.Nodes));
-        report.Parts["roles"] = Part(input.Groups, () => Roles(input), RolesNotes(input));
-        report.Parts["csvs"] = Part(input.Csvs, () => Csvs(input));
+        report.Parts["roles"] = Part(input.Groups, () => Roles(input), RolesNotes(input),
+            input.PreferredOwners, input.Resources, input.GroupResources, input.ResourceDisks, input.DiskPartitionLinks, input.DiskPartitions);
+        report.Parts["csvs"] = Part(input.Csvs, () => Csvs(input), CsvNotes(input), input.Resources, input.CsvResources);
         var names = input.StatusNames ?? new Dictionary<string, IReadOnlyDictionary<int, string>>();
         if (input.Pools is { } pools)
             report.Parts["pools"] = Part(pools, () => Pools(pools, names));
@@ -138,9 +156,15 @@ public static class ClusterInventory
         {
             var nodeDisks = input.NodeDisks ?? WmiRows.Failed("not read");
             var storageNodes = input.StorageNodes ?? WmiRows.Failed("not read");
-            var part = Part(pdisks, () => Disks(pdisks, storageNodes, nodeDisks, names, out _));
+            DiskNodeMatch match = new(0, 0, 0, 0);
+            var part = Part(pdisks, () => Disks(pdisks, storageNodes, nodeDisks, names, out match), null, storageNodes, nodeDisks);
             if (part.Ok && !(nodeDisks.Ok && storageNodes.Ok))
                 part.Notes = new() { $"disks per node unknown: {nodeDisks.Error ?? storageNodes.Error}" };
+            else if (part.Ok && match.Matched < match.Disks)
+                // says what was read, so a real cluster's answer can be told from here
+                part.Notes = new() { $"disks per node unknown for {match.Disks - match.Matched} of {match.Disks} disks: " +
+                    $"{match.Links} disk-node links read{(input.NodeDisksSource is { } src ? $" ({src})" : "")}, " +
+                    $"{match.Flagged} with IsPhysicallyConnected" };
             report.Parts["disks"] = part;
         }
         if (input.Jobs is { } jobs)
@@ -158,11 +182,20 @@ public static class ClusterInventory
         return notes.Count > 0 ? notes : null;
     }
 
-    private static ClusterInventoryPart Part(WmiRows rows, Func<object> items, List<string>? notes = null)
+    private static List<string>? CsvNotes(ClusterInventoryInput input) =>
+        input.Csvs.Ok && input.Csvs.Rows!.Count > 0 && !(input.Resources.Ok && input.CsvResources.Ok)
+            ? new() { $"owner and state unknown: {input.CsvResources.Error ?? input.Resources.Error}" } : null;
+
+    /// <summary>A part from its main query; ms is the time of all its queries (side queries included)</summary>
+    private static ClusterInventoryPart Part(WmiRows rows, Func<object> items, List<string>? notes = null, params WmiRows?[] side)
     {
+        var ms = rows.Ms + side.Sum(s => s?.Ms ?? 0);
         if (!rows.Ok)
-            return new ClusterInventoryPart { Ok = false, Error = Cut(rows.Error ?? "not read", ClusterDetection.MaxError), Ms = rows.Ms };
-        return new ClusterInventoryPart { Ok = true, Ms = rows.Ms, Items = items(), Notes = notes };
+            return new ClusterInventoryPart { Ok = false, Error = Cut(rows.Error ?? "not read", ClusterDetection.MaxError), Ms = ms };
+        var part = new ClusterInventoryPart { Ok = true, Ms = ms };
+        part.Items = items();
+        part.Notes = notes;
+        return part;
     }
 
     // --- cluster ---
@@ -202,6 +235,7 @@ public static class ClusterInventory
             var byName = new Dictionary<string, IReadOnlyDictionary<string, object?>>(StringComparer.OrdinalIgnoreCase);
             foreach (var r in input.Resources.Rows!)
                 if (Text(r, "Name") is { } n) byName.TryAdd(n, r);
+            var sizes = DiskSizes(input);
             resources = new(StringComparer.OrdinalIgnoreCase);
             foreach (var row in input.GroupResources.Rows!)
             {
@@ -213,7 +247,8 @@ public static class ClusterInventory
                 var list = resources.TryGetValue(group, out var l) ? l : resources[group] = new();
                 var state = Int(r, "State");
                 if (list.Count < MaxResourcesPerRole)
-                    list.Add(new ClusterResourceItem(Cut(name, MaxText), Text(r, "Type"), state, Name(ResourceStates, state)));
+                    list.Add(new ClusterResourceItem(Cut(name, MaxText), Text(r, "Type"), state, Name(ResourceStates, state),
+                        sizes != null && sizes.TryGetValue(name, out var size) ? size : null));
             }
         }
         var roles = new List<ClusterRoleItem>();
@@ -241,21 +276,56 @@ public static class ClusterInventory
         return roles.OrderBy(r => r.IsCore).ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
+    /// <summary>A disk resource's size: resource -> disk (MSCluster_ResourceToDisk) -> its partitions
+    /// (MSCluster_DiskToDiskPartition) -> MSCluster_DiskPartition.TotalSize (MB), summed; null when not readable</summary>
+    private static Dictionary<string, long>? DiskSizes(ClusterInventoryInput input)
+    {
+        if (!(input.ResourceDisks.Ok && input.DiskPartitionLinks.Ok && input.DiskPartitions.Ok))
+            return null;
+        var partitions = Index(input.DiskPartitions.Rows!, "Path");
+        var perDisk = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        foreach (var link in input.DiskPartitionLinks.Rows!)
+        {
+            var disk = RelPath(Ref(link, "MSCluster_Disk"));
+            if (disk == null || Lookup(partitions, Ref(link, "MSCluster_DiskPartition")) is not { } p || Long(p, "TotalSize") is not { } mb)
+                continue;
+            perDisk[disk] = (perDisk.TryGetValue(disk, out var sum) ? sum : 0) + mb * 1024 * 1024;
+        }
+        var sizes = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        foreach (var link in input.ResourceDisks.Rows!)
+            if (KeyValue(Ref(link, "MSCluster_Resource")) is { } resource && RelPath(Ref(link, "MSCluster_Disk")) is { } disk
+                && perDisk.TryGetValue(disk, out var size))
+                sizes[resource] = (sizes.TryGetValue(resource, out var s) ? s : 0) + size;
+        return sizes;
+    }
+
     private static List<ClusterCsvItem> Csvs(ClusterInventoryInput input)
     {
-        // the CSV's owner node and state: its cluster resource (IsClusterSharedVolume), when the resources were read
+        // the CSV's owner node and state are its cluster resource's: MSCluster_ClusterSharedVolumeToResource links the CSV
+        // (its Name is the mount path, C:\ClusterStorage\Volume1) to the resource ("Cluster Virtual Disk (Volume1)")
         var resources = new Dictionary<string, IReadOnlyDictionary<string, object?>>(StringComparer.OrdinalIgnoreCase);
         if (input.Resources.Ok)
             foreach (var r in input.Resources.Rows!)
                 if (Text(r, "Name") is { } n) resources.TryAdd(n, r);
-        return input.Csvs.Rows!.Select(c => (c, name: Text(c, "Name"))).Where(x => x.name != null).Take(MaxCsvs)
+        var csvs = input.Csvs.Rows!;
+        var byCsv = new Dictionary<IReadOnlyDictionary<string, object?>, string>(ReferenceEqualityComparer.Instance);
+        if (input.CsvResources.Ok)
+        {
+            var index = Index(csvs, "Name");
+            foreach (var link in input.CsvResources.Rows!)
+                if (Lookup(index, Ref(link, "MSCluster_ClusterSharedVolume")) is { } c && KeyValue(Ref(link, "MSCluster_Resource")) is { } res)
+                    byCsv.TryAdd(c, res);
+        }
+        return csvs.Select(c => (c, name: Text(c, "Name"))).Where(x => x.name != null).Take(MaxCsvs)
             .Select(x =>
             {
-                resources.TryGetValue(x.name!, out var r);
+                // the resource by the association; a CSV named like its resource (older fixtures, other versions) by name
+                var resource = byCsv.TryGetValue(x.c, out var res) ? res : resources.ContainsKey(x.name!) ? x.name : null;
+                var r = resource != null && resources.TryGetValue(resource, out var row) ? row : null;
                 var fault = Int(x.c, "FaultState");
                 var state = Int(r, "State");
                 return new ClusterCsvItem(x.name!, Text(x.c, "VolumeName"), fault, Name(CsvFaultStates, fault), Int(x.c, "BackupState"),
-                    Text(r, "OwnerNode"), state, Name(ResourceStates, state));
+                    Text(r, "OwnerNode"), state, Name(ResourceStates, state), resource is null ? null : Cut(resource, MaxText));
             })
             .OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
@@ -281,64 +351,132 @@ public static class ClusterInventory
             .OrderBy(v => v.Name, StringComparer.OrdinalIgnoreCase).Take(MaxRoles).ToList();
 
     /// <summary>The pool's disks (CannotPoolReason "In a Pool"), grouped by the storage node they are physically connected to
-    /// (MSFT_StorageNodeToPhysicalDisk: IsPhysicallyConnected when the class has it, else the only node a disk is linked to)</summary>
+    /// (MSFT_StorageNodeToPhysicalDisk: IsPhysicallyConnected when the class has it, else the only node a disk is linked to).
+    /// A disk or node is matched by its object path (__RELPATH) or its ObjectId.</summary>
     public static List<StorageNodeDisks> Disks(WmiRows disks, WmiRows storageNodes, WmiRows nodeDisks,
-        IReadOnlyDictionary<string, IReadOnlyDictionary<int, string>> names, out int pooled)
+        IReadOnlyDictionary<string, IReadOnlyDictionary<int, string>> names, out DiskNodeMatch match)
     {
-        var items = new Dictionary<string, PhysicalDiskItem>(StringComparer.Ordinal);
-        foreach (var d in disks.Rows!)
+        var pooled = PooledDisks(disks);
+        var items = new Dictionary<IReadOnlyDictionary<string, object?>, PhysicalDiskItem>(ReferenceEqualityComparer.Instance);
+        foreach (var d in pooled)
         {
-            if (!Ints(d, "CannotPoolReason").Contains(2))  // 2 = In a Pool: the boot disk and spare drives are not
-                continue;
-            var key = Text(d, "ObjectId", int.MaxValue) ?? Text(d, "UniqueId", int.MaxValue) ?? System.Guid.NewGuid().ToString();
             var health = Int(d, "HealthStatus");
             var statuses = Statuses(d, names, "MSFT_PhysicalDisk");
             var details = Strings(d, "OperationalDetails");
             var maintenance = statuses.Concat(details).Any(s => s.Contains("Maintenance", StringComparison.OrdinalIgnoreCase));
             var usage = Int(d, "Usage");
             var media = Int(d, "MediaType");
-            items[key] = new PhysicalDiskItem(Text(d, "FriendlyName") ?? "?", Text(d, "SerialNumber"), health, Name(Health, health),
-                statuses, usage is null ? null : Name(DiskUsage, usage), media is null ? null : Name(MediaTypes, media), maintenance);
-            if (items.Count >= MaxDisks)
-                break;
+            var bus = Int(d, "BusType");
+            items[d] = new PhysicalDiskItem(Text(d, "FriendlyName") ?? "?", Text(d, "SerialNumber"), health, Name(Health, health),
+                statuses, usage is null ? null : OwnName(names, "MSFT_PhysicalDisk.Usage", DiskUsage, usage),
+                media is null ? null : OwnName(names, "MSFT_PhysicalDisk.MediaType", MediaTypes, media), maintenance,
+                bus is null ? null : OwnName(names, "MSFT_PhysicalDisk.BusType", BusTypes, bus), Long(d, "Size"),
+                Int(d, "EnclosureNumber"), Int(d, "SlotNumber"));
         }
-        pooled = items.Count;
-        var node = new Dictionary<string, string?>(StringComparer.Ordinal);  // disk -> storage node
-        if (nodeDisks.Ok && storageNodes.Ok)
-        {
-            var nodeNames = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var n in storageNodes.Rows!)
-                if (Text(n, "ObjectId", int.MaxValue) is { } id && Text(n, "Name") is { } name)
-                    nodeNames[id] = ShortName(name);
-            var links = new Dictionary<string, List<(string node, bool? connected)>>(StringComparer.Ordinal);
-            foreach (var row in nodeDisks.Rows!)
-            {
-                var disk = KeyValue(Text(row, "PhysicalDisk", int.MaxValue));
-                var sn = KeyValue(Text(row, "StorageNode", int.MaxValue));
-                if (disk == null || sn == null || !items.ContainsKey(disk))
-                    continue;
-                var name = nodeNames.TryGetValue(sn, out var n) ? n : null;
-                if (name == null)
-                    continue;
-                (links.TryGetValue(disk, out var l) ? l : links[disk] = new()).Add((name, Bool(row, "IsPhysicallyConnected")));
-            }
-            foreach (var (disk, list) in links)
-            {
-                var connected = list.Where(x => x.connected == true).Select(x => x.node).Distinct().ToList();
-                var hasFlag = list.Any(x => x.connected != null);
-                var candidates = hasFlag ? connected : list.Select(x => x.node).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-                node[disk] = candidates.Count == 1 ? candidates[0] : null;
-            }
-        }
+        var node = DiskNodes(pooled, storageNodes, nodeDisks, out match);
         return items.GroupBy(kv => node.TryGetValue(kv.Key, out var n) ? n : null)
             .Select(g =>
             {
-                var list = g.Select(kv => kv.Value).OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase).ThenBy(d => d.Serial).ToList();
-                var notOk = list.Where(d => !(d.Health == 0 && d.OperationalStatus.SequenceEqual(new[] { "OK" }))).ToList();
+                var list = g.Select(kv => kv.Value)
+                    .OrderBy(d => d.Ok).ThenBy(d => d.Name, StringComparer.OrdinalIgnoreCase).ThenBy(d => d.Serial).ToList();
                 return new StorageNodeDisks(g.Key, list.Count, list.Count(d => d.Health == 0), list.Count(d => d.Health == 1),
-                    list.Count(d => d.Health == 2), list.Count(d => d.Health is null or 5), list.Count(d => d.Maintenance), notOk);
+                    list.Count(d => d.Health == 2), list.Count(d => d.Health is null or 5), list.Count(d => d.Maintenance), list);
             })
             .OrderBy(g => g.Name == null).ThenBy(g => g.Name, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    private static List<IReadOnlyDictionary<string, object?>> PooledDisks(WmiRows disks) =>
+        // 2 = In a Pool: the boot disk and spare drives are not
+        // one row per disk: a disk the provider lists twice (same ObjectId, else UniqueId) is counted once
+        disks.Rows!.Where(d => Ints(d, "CannotPoolReason").Contains(2))
+            .DistinctBy(d => Text(d, "ObjectId", int.MaxValue) ?? Text(d, "UniqueId", int.MaxValue) ?? System.Guid.NewGuid().ToString())
+            .Take(MaxDisks).ToList();
+
+    /// <summary>How the disks were matched to their nodes: pooled disks, those with a node, links read, links with
+    /// IsPhysicallyConnected</summary>
+    public readonly record struct DiskNodeMatch(int Disks, int Matched, int Links, int Flagged);
+
+    /// <summary>Pooled disks whose node is not known from these answers (the probe then reads the links per node)</summary>
+    public static DiskNodeMatch MatchDiskNodes(WmiRows disks, WmiRows storageNodes, WmiRows nodeDisks)
+    {
+        if (!(disks.Ok && storageNodes.Ok && nodeDisks.Ok))
+            return new(0, 0, 0, 0);
+        DiskNodes(PooledDisks(disks), storageNodes, nodeDisks, out var match);
+        return match;
+    }
+
+    private static Dictionary<IReadOnlyDictionary<string, object?>, string?> DiskNodes(
+        List<IReadOnlyDictionary<string, object?>> pooled, WmiRows storageNodes, WmiRows nodeDisks, out DiskNodeMatch match)
+    {
+        var node = new Dictionary<IReadOnlyDictionary<string, object?>, string?>(ReferenceEqualityComparer.Instance);
+        int links = 0, flagged = 0;
+        if (nodeDisks.Ok && storageNodes.Ok)
+        {
+            var diskIndex = Index(pooled, "ObjectId");
+            var nodeIndex = Index(storageNodes.Rows!, "ObjectId");
+            var found = new Dictionary<IReadOnlyDictionary<string, object?>, List<(string node, bool? connected)>>(ReferenceEqualityComparer.Instance);
+            foreach (var row in nodeDisks.Rows!)
+            {
+                links++;
+                var connected = Bool(row, "IsPhysicallyConnected");
+                if (connected != null)
+                    flagged++;
+                var disk = Lookup(diskIndex, Ref(row, "MSFT_PhysicalDisk") ?? Text(row, "PhysicalDisk", int.MaxValue));
+                var sn = Lookup(nodeIndex, Ref(row, "MSFT_StorageNode") ?? Text(row, "StorageNode", int.MaxValue));
+                if (disk == null || sn == null || Text(sn, "Name") is not { } name)
+                    continue;
+                (found.TryGetValue(disk, out var l) ? l : found[disk] = new()).Add((ShortName(name), connected));
+            }
+            foreach (var (disk, list) in found)
+            {
+                var hasFlag = list.Any(x => x.connected != null);
+                var candidates = list.Where(x => !hasFlag || x.connected == true).Select(x => x.node)
+                    .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                if (candidates.Count == 1)
+                    node[disk] = candidates[0];
+            }
+        }
+        match = new(pooled.Count, node.Count, links, flagged);
+        return node;
+    }
+
+    /// <summary>Rows by their object path (__RELPATH, without server and namespace) and by their key property</summary>
+    private static Dictionary<string, IReadOnlyDictionary<string, object?>> Index(IEnumerable<IReadOnlyDictionary<string, object?>> rows, string key)
+    {
+        var index = new Dictionary<string, IReadOnlyDictionary<string, object?>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var row in rows)
+        {
+            if (RelPath(Text(row, "__RELPATH", int.MaxValue)) is { } path)
+                index.TryAdd(path, row);
+            if (Text(row, key, int.MaxValue) is { } value)
+                index.TryAdd(value, row);
+        }
+        return index;
+    }
+
+    /// <summary>The row a reference points to: by its path, else by its key value</summary>
+    private static IReadOnlyDictionary<string, object?>? Lookup(Dictionary<string, IReadOnlyDictionary<string, object?>> index, string? reference)
+    {
+        if (reference == null)
+            return null;
+        if (RelPath(reference) is { } path && index.TryGetValue(path, out var row))
+            return row;
+        return KeyValue(reference) is { } key && index.TryGetValue(key, out row) ? row : null;
+    }
+
+    /// <summary>An association row's reference to an object of this class (whatever the reference property is called)</summary>
+    public static string? Ref(IReadOnlyDictionary<string, object?>? row, string cls) =>
+        row?.Values.OfType<string>().FirstOrDefault(v => RelPath(v) is { } r && r.StartsWith(cls + ".", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>An object path without server and namespace: `\\H\root\ns:Class.Key="v"` -> `Class.Key="v"`</summary>
+    public static string? RelPath(string? path)
+    {
+        if (string.IsNullOrEmpty(path))
+            return null;
+        var quote = path.IndexOf('"');
+        var end = quote < 0 ? path.Length : quote;
+        var colon = end == 0 ? -1 : path.LastIndexOf(':', end - 1);
+        return colon >= 0 ? path[(colon + 1)..] : path;
     }
 
     private static List<StorageJobItem> Jobs(WmiRows rows, IReadOnlyDictionary<string, IReadOnlyDictionary<int, string>> names) =>
@@ -367,7 +505,11 @@ public static class ClusterInventory
       [128] = "Pending", [129] = "Online pending", [130] = "Offline pending" };
     public static readonly IReadOnlyDictionary<int, string> CsvFaultStates = new Dictionary<int, string>
     { [0] = "No faults", [1] = "Redirected access", [2] = "No access", [4] = "In maintenance" };
-    /// <summary>CLUSGROUP_TYPE (clusapi.h)</summary>
+    /// <summary>CLUSGROUP_TYPE (clusapi.h), https://learn.microsoft.com/en-us/windows/win32/api/clusapi/ne-clusapi-clusgroup_type:
+    /// the values as documented there; ClusGroupTypeCoreSddc and ClusGroupTypeUserManager follow
+    /// ClusGroupTypeInfrastructureFileServer = 122 in the documented declaration without a value of their own, so by C's
+    /// enum rule they are 123 and 124 (Windows names those groups "SDDC Group" and "User Manager Group"). Values after
+    /// them are not named here: "Unknown (n)".</summary>
     public static readonly IReadOnlyDictionary<int, string> GroupTypes = new Dictionary<int, string>
     {
         [1] = "Core cluster", [2] = "Available storage", [3] = "Temporary", [4] = "Cluster shared volume", [5] = "Storage pool",
@@ -377,6 +519,7 @@ public static class ClusterInventory
         [114] = "Scale-out file server", [115] = "Hyper-V replica broker", [116] = "Task scheduler",
         [117] = "Cluster-aware updating", [118] = "Scale-out cluster", [119] = "Storage replica",
         [120] = "VM replica coordinator", [121] = "Cross-cluster orchestrator", [122] = "Infrastructure file server",
+        [123] = "Core SDDC", [124] = "User manager",
         [9999] = "Unknown",
     };
     public static readonly IReadOnlyDictionary<int, string> Health = new Dictionary<int, string>
@@ -385,6 +528,13 @@ public static class ClusterInventory
     { [0] = "Unknown", [1] = "Auto-Select", [2] = "Manual-Select", [3] = "Hot Spare", [4] = "Retired", [5] = "Journal" };
     public static readonly IReadOnlyDictionary<int, string> MediaTypes = new Dictionary<int, string>
     { [0] = "Unspecified", [3] = "HDD", [4] = "SSD", [5] = "SCM" };
+    /// <summary>MSFT_PhysicalDisk.BusType as documented; the machine's own class definition wins</summary>
+    public static readonly IReadOnlyDictionary<int, string> BusTypes = new Dictionary<int, string>
+    {
+        [0] = "Unknown", [1] = "SCSI", [2] = "ATAPI", [3] = "ATA", [4] = "1394", [5] = "SSA", [6] = "Fibre Channel", [7] = "USB",
+        [8] = "RAID", [9] = "iSCSI", [10] = "SAS", [11] = "SATA", [12] = "SD", [13] = "MMC", [15] = "File Backed Virtual",
+        [16] = "Storage Spaces", [17] = "NVMe",
+    };
     public static readonly IReadOnlyDictionary<int, string> JobStates = new Dictionary<int, string>
     { [2] = "New", [3] = "Starting", [4] = "Running", [5] = "Suspended", [6] = "Shutting Down", [7] = "Completed",
       [8] = "Terminated", [9] = "Killed", [10] = "Exception", [11] = "Service", [12] = "Query Pending" };
@@ -428,6 +578,11 @@ public static class ClusterInventory
         }
         return map;
     }
+
+    /// <summary>The machine's own name for a code (its class definition, key "Class.Property"), else the documented one</summary>
+    private static string OwnName(IReadOnlyDictionary<string, IReadOnlyDictionary<int, string>> names, string key,
+        IReadOnlyDictionary<int, string> documented, int? code) =>
+        code is { } c && names.TryGetValue(key, out var own) && own.TryGetValue(c, out var n) ? n : Name(documented, code);
 
     private static string Name(IReadOnlyDictionary<int, string> names, int? code) =>
         code is null ? "Unknown" : names.TryGetValue(code.Value, out var n) ? n : $"Unknown ({code})";

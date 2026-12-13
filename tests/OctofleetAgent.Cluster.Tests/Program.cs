@@ -152,9 +152,10 @@ var perNode = (List<StorageNodeDisks>)sd.Parts["disks"].Items!;
 Assert(perNode.Select(g => g.Name).SequenceEqual(new string?[] { "S2N1", "S2N2", "S2N3" }), "disks per storage node (short names), the boot disk left out");
 Assert(perNode.All(g => g.Total == 4), "4 pool disks per node (physically connected, not every linked node)");
 Assert(perNode[2] is { Maintenance: 4, Warning: 4 } && perNode[0] is { Maintenance: 0, Healthy: 4 }, "S2N3's 4 disks in maintenance mode");
-Assert(perNode[0].Disks.Count == 0 && perNode[2].Disks.Count == 4, "disk items: only those not Healthy and OK");
+Assert(perNode.All(g => g.Disks.Count == 4) && perNode[0].Disks.All(d => d.Ok) && perNode[2].Disks.All(d => !d.Ok),
+    "every disk listed; Ok only when Healthy, OK and not in maintenance");
 Assert(perNode[2].Disks[0].OperationalStatus.SequenceEqual(new[] { "In Maintenance Mode" }), "the machine's own status name for 0xD012");
-Assert(sd.Parts["disks"].Ms == 812 && sd.Parts["disks"].Notes == null, "the query time per part");
+Assert(sd.Parts["disks"].Ms == 812 + 40 + 950 && sd.Parts["disks"].Notes == null, "the query time per part: its side queries included");
 var jobs = (List<StorageJobItem>)sd.Parts["jobs"].Items!;
 Assert(jobs.Count == 1 && jobs[0] is { Name: "Volume1-Repair", StateName: "Running", Running: true, Percent: 45, BytesTotal: 220 },
     "the running repair job at 45 %; the completed one left out");
@@ -201,11 +202,130 @@ var noCluster = ClusterInventory.Build(new ClusterInventoryInput { ReadAt = read
 Assert(noCluster.Id == null && noCluster.Name == null && noCluster.Parts.Values.All(p => !p.Ok), "nothing read: every part unknown, no Id");
 Assert(ClusterInventory.Build(fileServer with { Cluster = WmiRows.Of(Row(("Name", "X"), ("Id", "not-a-guid"))) }).Id == null, "an Id that is no GUID: none");
 
-// === cost: a large cluster (16 nodes, 500 roles, 2000 disks) ===
+// === 4: fixes after the first real test (fixtures: a 3-node S2D cluster "cluster-1", nodes node-a/b/c) ===
+string StoragePath(string cls, string objectId) =>
+    $"\\\\NODE-A\\ROOT\\Microsoft\\Windows\\Storage:{cls}.ObjectId=\"{Esc(objectId)}\"";
+string RelOf(string cls, string objectId) => $"{cls}.ObjectId=\"{Esc(objectId)}\"";
+var cNodes = new[] { "node-a", "node-b", "node-c" };
+
+// CSV: its Name is the mount path; owner and state come from its resource by MSCluster_ClusterSharedVolumeToResource
+var csvInput = s2d with
+{
+    Resources = WmiRows.Of(Row(("Name", "Cluster Virtual Disk (Volume1)"), ("Type", "Physical Disk"), ("State", 2u), ("OwnerNode", "node-b"),
+        ("IsClusterSharedVolume", true))),
+    Csvs = WmiRows.Of(Row(("__RELPATH", "MSCluster_ClusterSharedVolume.Name=\"C:\\\\ClusterStorage\\\\Volume1\""),
+        ("Name", "C:\\ClusterStorage\\Volume1"), ("VolumeName", "\\\\?\\Volume{1}\\"), ("FaultState", 0u), ("BackupState", 0u))),
+    CsvResources = WmiRows.Of(Row(
+        ("GroupComponent", "\\\\NODE-A\\root\\MSCluster:MSCluster_ClusterSharedVolume.Name=\"C:\\\\ClusterStorage\\\\Volume1\""),
+        ("PartComponent", "\\\\NODE-A\\root\\MSCluster:MSCluster_Resource.Name=\"Cluster Virtual Disk (Volume1)\""))),
+};
+var csv4 = ((List<ClusterCsvItem>)ClusterInventory.Build(csvInput).Parts["csvs"].Items!).Single();
+Assert(csv4 is { Name: "C:\\ClusterStorage\\Volume1", OwnerNode: "node-b", StateName: "Online", Resource: "Cluster Virtual Disk (Volume1)" },
+    "CSV by its path: owner node and Online from its resource (the association), not Unknown");
+var csvNoLink = ClusterInventory.Build(csvInput with { CsvResources = WmiRows.Failed("Invalid class") });
+var csv5 = ((List<ClusterCsvItem>)csvNoLink.Parts["csvs"].Items!).Single();
+Assert(csv5 is { OwnerNode: null, StateName: "Unknown" } && csvNoLink.Parts["csvs"].Notes!.Single().Contains("Invalid class"),
+    "association not readable: owner and state unknown, with a note saying why");
+Assert(ClusterInventory.RelPath("\\\\H\\root\\ns:C.K=\"a:b\"") == "C.K=\"a:b\"" && ClusterInventory.RelPath("C.K=\"x\"") == "C.K=\"x\"",
+    "RelPath: server and namespace removed, a colon inside the key kept");
+
+// disks per node: the association's references match the disks' own paths (__RELPATH), whatever the reference
+// properties are called and even when the ObjectId inside the reference names another host
+var d4 = new List<IReadOnlyDictionary<string, object?>>();
+var l4 = new List<IReadOnlyDictionary<string, object?>>();
+var sn4 = cNodes.Select((n, i) => (IReadOnlyDictionary<string, object?>)Row(("__RELPATH", RelOf("MSFT_StorageNode", $"{{sn}}:{i}")),
+    ("ObjectId", $"{{sn}}:{i}"), ("Name", $"{n}.example.test"))).ToList();
+for (var n = 0; n < 3; n++)
+    for (var d = 0; d < 4; d++)
+    {
+        var objectId = $"{{1}}\\\\node-a\\root/Microsoft/Windows/Storage/Providers_v2\\SPACES_PhysicalDisk.ObjectId=\"{{c1}}:PD:{{{n}{d}}}\"";
+        var bad = n == 1 && d == 3;
+        d4.Add(Row(("__RELPATH", RelOf("MSFT_PhysicalDisk", objectId)), ("ObjectId", objectId.Replace("node-a", "cluster-1")),
+            ("FriendlyName", $"Disk {n}{d}"), ("SerialNumber", $"SER-{n}{d}"), ("HealthStatus", (ushort)(bad ? 2 : 0)),
+            ("OperationalStatus", bad ? new ushort[] { 13 } : new ushort[] { 2 }), ("Usage", (ushort)(d == 0 ? 5 : 1)),
+            ("MediaType", (ushort)(d == 0 ? 4 : 3)), ("BusType", (ushort)(d == 0 ? 17 : 10)), ("Size", 4_000_000_000_000UL),
+            ("EnclosureNumber", (ushort)(n + 1)), ("SlotNumber", (ushort)d), ("CannotPoolReason", new ushort[] { 2 })));
+        for (var k = 0; k < 3; k++)
+            l4.Add(Row(("Antecedent", StoragePath("MSFT_StorageNode", $"{{sn}}:{k}")), ("Dependent", StoragePath("MSFT_PhysicalDisk", objectId)),
+                ("IsPhysicallyConnected", k == n)));
+    }
+var diskInput = s2d with { PhysicalDisks = new WmiRows(d4, null, 30), StorageNodes = new WmiRows(sn4, null, 5), NodeDisks = new WmiRows(l4, null, 20) };
+var g4 = (List<StorageNodeDisks>)ClusterInventory.Build(diskInput).Parts["disks"].Items!;
+Assert(g4.Select(g => g.Name).SequenceEqual(new string?[] { "node-a", "node-b", "node-c" }) && g4.All(g => g.Total == 4),
+    "3 nodes, 4 disks each (by path), no 'node unknown' row");
+Assert(g4[1].Disks[0] is { Name: "Disk 13", HealthName: "Unhealthy", Ok: false } && g4[1].Disks[0].OperationalStatus.SequenceEqual(new[] { "Lost Communication" })
+       && g4[1].Disks.Skip(1).All(d => d.Ok), "a node's disks: the unhealthy one (Lost Communication) first");
+Assert(g4[0].Disks.Single(d => d.Name == "Disk 00") is { Usage: "Journal", MediaType: "SSD", Bus: "NVMe", Size: 4_000_000_000_000, Enclosure: 1, Slot: 0, Serial: "SER-00" },
+    "a disk's usage (Journal), media, bus, size, enclosure and slot");
+Assert(g4[2].Disks.Single(d => d.Name == "Disk 21") is { Usage: "Auto-Select", Bus: "SAS", MediaType: "HDD" }, "Auto-Select, SAS, HDD");
+var m4 = ClusterInventory.MatchDiskNodes(diskInput.PhysicalDisks!, diskInput.StorageNodes!, diskInput.NodeDisks!);
+Assert(m4 == new ClusterInventory.DiskNodeMatch(12, 12, 36, 36), "match: 12 of 12 disks, 36 links all with IsPhysicallyConnected");
+var usageNames = ClusterInventory.Build(diskInput with { StatusNames = new Dictionary<string, IReadOnlyDictionary<int, string>>
+    { ["MSFT_PhysicalDisk.Usage"] = new Dictionary<int, string> { [4] = "Retired", [5] = "Journal (own)" } } });
+Assert(((List<StorageNodeDisks>)usageNames.Parts["disks"].Items!)[0].Disks.Single(d => d.Name == "Disk 00").Usage == "Journal (own)",
+    "usage named by the machine's own class definition first");
+
+// the enumeration gives no links (what the first real S2D cluster showed): one group without a node, a note with the counts
+var emptyLinks = ClusterInventory.Build(diskInput with { NodeDisks = new WmiRows(new List<IReadOnlyDictionary<string, object?>>(), null, 3) });
+Assert(((List<StorageNodeDisks>)emptyLinks.Parts["disks"].Items!).Single() is { Name: null, Total: 12 }
+       && emptyLinks.Parts["disks"].Notes!.Single() == "disks per node unknown for 12 of 12 disks: 0 disk-node links read, 0 with IsPhysicallyConnected",
+    "no links: node unknown, with what was read");
+Assert(ClusterInventory.MatchDiskNodes(diskInput.PhysicalDisks!, diskInput.StorageNodes!, WmiRows.Of()).Matched == 0,
+    "no links: 0 matched (the probe then reads per storage node)");
+// links per node (REFERENCES OF): every node's links, flagged
+var perNodeLinks = ClusterInventory.Build(diskInput with { NodeDisksSource = "per storage node" });
+Assert(perNodeLinks.Parts["disks"].Notes == null, "per storage node links: all matched, no note");
+// the class has no IsPhysicallyConnected: a disk linked to every node stays without a node (never guessed)
+var noFlag = l4.Select(r => (IReadOnlyDictionary<string, object?>)r.Where(kv => kv.Key != "IsPhysicallyConnected")
+    .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase)).ToList();
+var unflagged = ClusterInventory.Build(diskInput with { NodeDisks = new WmiRows(noFlag, null, 1) });
+Assert(((List<StorageNodeDisks>)unflagged.Parts["disks"].Items!).Single().Name == null
+       && unflagged.Parts["disks"].Notes!.Single().EndsWith("36 disk-node links read, 0 with IsPhysicallyConnected"),
+    "no IsPhysicallyConnected and every disk on every node: node unknown, not guessed");
+// a disk listed twice by the provider (same ObjectId) is counted once
+var twice = ClusterInventory.Build(diskInput with { PhysicalDisks = new WmiRows(d4.Concat(new[] { d4[0] }).ToList(), null, 1) });
+Assert(((List<StorageNodeDisks>)twice.Parts["disks"].Items!).Sum(g => g.Total) == 12, "a disk listed twice: counted once");
+
+// group types: 123/124 named from CLUSGROUP_TYPE; an undocumented value stays Unknown (n)
+var typed = ClusterInventory.Build(fileServer with
+{
+    Groups = WmiRows.Of(Row(("Name", "SDDC Group"), ("GroupType", 123u), ("IsCore", true), ("State", 0u)),
+        Row(("Name", "User Manager Group"), ("GroupType", 124u), ("State", 0u)),
+        Row(("Name", "role-x"), ("GroupType", 130u), ("State", 0u))),
+});
+var tr = (List<ClusterRoleItem>)typed.Parts["roles"].Items!;
+Assert(tr.Single(r => r.Name == "SDDC Group").TypeName == "Core SDDC" && tr.Single(r => r.Name == "User Manager Group").TypeName == "User manager"
+       && tr.Single(r => r.Name == "role-x").TypeName == "Unknown (130)", "types 123 Core SDDC, 124 User manager; 130 Unknown (130)");
+
+// a role's disk resources with their size: resource -> disk -> partitions (TotalSize in MB)
+string ClusterPath(string cls, string key, string value) => $"\\\\NODE-A\\root\\MSCluster:{cls}.{key}=\"{Esc(value)}\"";
+var roleDisks = ClusterInventory.Build(fileServer with
+{
+    Groups = WmiRows.Of(Row(("Name", "fs-1"), ("GroupType", 100u), ("State", 0u), ("OwnerNode", "node-a"))),
+    Resources = WmiRows.Of(Row(("Name", "Cluster Disk 2"), ("Type", "Physical Disk"), ("State", 2u)),
+        Row(("Name", "fs-1"), ("Type", "Network Name"), ("State", 2u))),
+    GroupResources = WmiRows.Of(Row(("GroupComponent", GroupPath("fs-1")), ("PartComponent", ResourcePath("Cluster Disk 2"))),
+        Row(("GroupComponent", GroupPath("fs-1")), ("PartComponent", ResourcePath("fs-1")))),
+    ResourceDisks = WmiRows.Of(Row(("GroupComponent", ClusterPath("MSCluster_Resource", "Name", "Cluster Disk 2")),
+        ("PartComponent", ClusterPath("MSCluster_Disk", "Id", "{d2}")))),
+    DiskPartitionLinks = WmiRows.Of(
+        Row(("GroupComponent", ClusterPath("MSCluster_Disk", "Id", "{d2}")), ("PartComponent", ClusterPath("MSCluster_DiskPartition", "Path", "\\\\?\\p1"))),
+        Row(("GroupComponent", ClusterPath("MSCluster_Disk", "Id", "{d2}")), ("PartComponent", ClusterPath("MSCluster_DiskPartition", "Path", "\\\\?\\p2")))),
+    DiskPartitions = WmiRows.Of(Row(("__RELPATH", "MSCluster_DiskPartition.Path=\"\\\\\\\\?\\\\p1\""), ("Path", "\\\\?\\p1"), ("TotalSize", 102400u)),
+        Row(("Path", "\\\\?\\p2"), ("TotalSize", 512u))),
+});
+var rr = ((List<ClusterRoleItem>)roleDisks.Parts["roles"].Items!).Single().Resources!;
+Assert(rr.Single(r => r.Name == "Cluster Disk 2").Size == (102400L + 512) * 1024 * 1024 && rr.Single(r => r.Name == "fs-1").Size == null,
+    "the role's disk resource with its size (two partitions); other resources without one");
+var noSizes = ClusterInventory.Build(fileServer with { ResourceDisks = WmiRows.Failed("Invalid class") });
+Assert(((List<ClusterRoleItem>)noSizes.Parts["roles"].Items!).All(r => r.Resources!.All(x => x.Size == null)) && noSizes.Parts["roles"].Notes == null,
+    "sizes not readable: null, the roles still read");
+
+// === cost: a large cluster (16 nodes, 500 roles, 416 disks - S2D's most per pool - every disk listed) ===
 var bigDisks = new List<IReadOnlyDictionary<string, object?>>();
 var bigLinks = new List<IReadOnlyDictionary<string, object?>>();
 var bigNodes = Enumerable.Range(0, 16).Select(i => (IReadOnlyDictionary<string, object?>)Row(("ObjectId", $"SN{i}"), ("Name", $"N{i}"))).ToList();
-for (var i = 0; i < 2000; i++)
+for (var i = 0; i < 416; i++)
 {
     bigDisks.Add(Row(("ObjectId", $"D{i}"), ("FriendlyName", $"Disk {i}"), ("SerialNumber", $"S{i}"), ("HealthStatus", (ushort)0),
         ("OperationalStatus", new ushort[] { 2 }), ("CannotPoolReason", new ushort[] { 2 })));
@@ -228,9 +348,9 @@ for (var i = 0; i < 20; i++) bigReport = ClusterInventory.Build(big);
 var perBuild = watch.Elapsed.TotalMilliseconds / 20;
 var cpuPerBuild = (Process.GetCurrentProcess().TotalProcessorTime - cpu0).TotalMilliseconds / 20;
 var bigJson = JsonSerializer.Serialize(new ClusterReport { Member = true, State = "member", Inventory = bigReport }, json);
-Console.WriteLine($"COST  large cluster (16 nodes, 500 roles, 2000 disks, 32000 links): build {perBuild:0.0} ms, CPU {cpuPerBuild:0.0} ms, JSON {bigJson.Length / 1024} KB; " +
+Console.WriteLine($"COST  large cluster (16 nodes, 500 roles, 416 disks, 6656 links): build {perBuild:0.0} ms, CPU {cpuPerBuild:0.0} ms, JSON {bigJson.Length / 1024} KB; " +
                   $"S2D 3-node fixture JSON {JsonSerializer.Serialize(sd, json).Length / 1024.0:0.0} KB");
-Assert(((List<StorageNodeDisks>)bigReport!.Parts["disks"].Items!).All(g => g.Total == 125), "large cluster: 125 disks per node");
+Assert(((List<StorageNodeDisks>)bigReport!.Parts["disks"].Items!).All(g => g.Total == 26 && g.Disks.Count == 26), "large cluster: 26 disks per node, all listed");
 Assert(perBuild < 500, $"large cluster built in under 0.5 s ({perBuild:0.0} ms)");
 
 Console.WriteLine(failures == 0 ? "All cluster inventory tests passed" : $"{failures} cluster inventory test(s) FAILED");
