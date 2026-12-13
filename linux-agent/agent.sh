@@ -2935,8 +2935,8 @@ RN_FIELDS="job_id planned_at restart_at deadline deadline_reason deadline_mode p
 RN_PLANNED=0 RN_SHOWN=-1 RN_DUE=0 RN_COUNT_NEXT=0 RN_RESTART_NOW=0 RN_RESTART_NOW_BY="" RN_STARTED=0
 RN_LAST_TICK=0 RN_GAP_FROM=0 RN_GAP_TO=0 RN_WALLED="" RN_REV=0
 # Per graphical session: its helper (write fd, read fd, pid, unit), what its server can, its language, the
-# notification shown, the user
-declare -A RN_WFD=() RN_RFD=() RN_PID=() RN_UNIT=() RN_CAPS=() RN_SERVER=() RN_LANG=() RN_NID=() RN_USER=() RN_PARTIAL=() RN_MODE=()
+# notification shown, the user; RN_LANG is the language (LC_MESSAGES), RN_TIME how times and dates are written (LC_TIME)
+declare -A RN_WFD=() RN_RFD=() RN_PID=() RN_UNIT=() RN_CAPS=() RN_SERVER=() RN_LANG=() RN_TIME=() RN_NID=() RN_USER=() RN_PARTIAL=() RN_MODE=()
 
 rn_iso() { (( ${1:-0} > 0 )) && date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ; }
 
@@ -2963,23 +2963,72 @@ RN_DAYS_EN=(Mon Tue Wed Thu Fri Sat Sun)
 RN_DAYS_DE=(Mo. Di. Mi. Do. Fr. Sa. So.)
 RN_DAYS_ES=(lun. mar. mié. jue. vie. sáb. dom.)
 
-# rn_when FORMAT EPOCH LANG [LOCALE]: the node's local time - t "11:18" (en_US "11:18 AM"), M "December 13" /
-# "13. Dezember" / "13 de diciembre", ddd "Tue" / "Di." / "mar.", g the date and time, date "2026-12-13"
+# rn_time_style LOCALE: how the session's LC_TIME locale writes times and dates - "CLOCK<TAB>AM<TAB>PM<TAB>DATE": 12 (with
+# its AM/PM words) or 24, and its short date format (d_fmt, "%d.%m.%Y"); "iso" when the locale is not installed here
+# (then 24 h and 2026-12-13). Read once per locale
+# (locale -k) and kept in RN_TIME_STYLE (filled in the service loop when a session's helper starts, so the notices'
+# subshells find it). No locale (or C/POSIX): 24 h.
+declare -A RN_TIME_STYLE=()
+rn_time_style() {
+    local loc="${1:-}" out t="" ampm="" dfmt="" style
+    [[ -n "$loc" && "$loc" != C && "$loc" != C.* && "$loc" != POSIX ]] || { printf '24\t\t\t%%Y-%%m-%%d\n'; return; }
+    [[ "$loc" =~ ^[A-Za-z0-9_.@-]{1,64}$ ]] || { echo iso; return; }
+    if [[ -z "${RN_TIME_STYLE[$loc]:-}" ]]; then
+        style=iso
+        if ! command -v locale &>/dev/null; then :
+        elif { out=$(LC_ALL="$loc" locale -k t_fmt am_pm d_fmt 2>&1) && [[ "$out" != *"annot set"* && "$out" == *t_fmt=* ]]; } \
+            || { [[ "$loc" != *.* ]] && out=$(LC_ALL="${loc%%@*}.UTF-8" locale -k t_fmt am_pm d_fmt 2>&1) \
+                 && [[ "$out" != *"annot set"* && "$out" == *t_fmt=* ]]; }; then
+            # (de_DE without a character set: de_DE.UTF-8 is what is usually installed)
+            local line
+            while IFS= read -r line; do
+                case "$line" in t_fmt=*) t=${line#t_fmt=} ;; am_pm=*) ampm=${line#am_pm=} ;; d_fmt=*) dfmt=${line#d_fmt=} ;; esac
+            done <<< "$out"
+            t=${t//\"/} ampm=${ampm//[\"$'\t']/} dfmt=${dfmt//[\"$'\t']/}
+            # only the plain fields of a short date; anything else (names, eras): ISO
+            [[ "$dfmt" =~ ^(%[dmYye]|[^%])+$ ]] || dfmt=%Y-%m-%d
+            if [[ "$t" =~ %[rIlp] && "$ampm" == ?*\;?* ]]; then style=$(printf '12\t%s\t%s\t%s' "${ampm%%;*}" "${ampm#*;}" "$dfmt")
+            else style=$(printf '24\t\t\t%s' "$dfmt"); fi
+        fi
+        RN_TIME_STYLE[$loc]=$style
+    fi
+    printf '%s\n' "${RN_TIME_STYLE[$loc]}"
+}
+
+# rn_when FORMAT EPOCH LANG [LOCALE]: the node's local time, the words in LANG (the session's language), the clock and
+# the date as the session's LC_TIME locale (LOCALE) writes them - t "11:18" (en_US "11:18 AM"), M "December 13" /
+# "13. Dezember" / "13 de diciembre" (LOCALE in another language: its short date, de_DE "13.12.2026"), ddd "Tue" /
+# "Di." / "mar.", g the date and time, date "2026-12-13". A locale that is not installed: 24 h and 2026-12-13.
 rn_when() {
-    local fmt="$1" at="$2" lang="$3" locale="${4:-}" y m d u H M
+    local fmt="$1" at="$2" lang="$3" locale="${4:-}" y m d u H M style llang
     read -r y m d u H M <<< "$(date -d "@$at" '+%Y %m %d %u %H %M')"
     m=$((10#$m)) d=$((10#$d))
+    style=$(rn_time_style "$locale")
     local t="$H:$M"
-    if [[ "$lang" == en && "$locale" == en_US* ]]; then
-        local h=$((10#$H % 12)); (( h == 0 )) && h=12
-        t="$h:$M $( (( 10#$H < 12 )) && echo AM || echo PM)"
+    if [[ "$style" == 12* ]]; then
+        local h=$((10#$H % 12)) am pm; (( h == 0 )) && h=12
+        IFS=$'\t' read -r _ am pm _ <<< "$style"
+        t="$h:$M $( (( 10#$H < 12 )) && echo "$am" || echo "$pm")"
+    fi
+    # the locale's own language for the date; none (C) or the same language: the sentence's words
+    llang=${locale%%[_.@]*}; [[ "$llang" == C || "$llang" == POSIX ]] && llang=""
+    if [[ "$style" == iso ]] && [[ "$fmt" == M || "$fmt" == g ]]; then
+        [[ "$fmt" == M ]] && printf '%s-%02d-%02d' "$y" "$m" "$d" || printf '%s-%02d-%02d %s' "$y" "$m" "$d" "$t"
+        return
+    fi
+    if [[ -n "$llang" && "$llang" != "$lang" ]] && [[ "$fmt" == M || "$fmt" == g ]]; then
+        local x="${style##*$'\t'}"
+        x=${x//%d/$(printf '%02d' "$d")} x=${x//%e/$d} x=${x//%m/$(printf '%02d' "$m")} x=${x//%Y/$y} x=${x//%y/${y: -2}}
+        [[ "$fmt" == M ]] && printf '%s' "$x" || printf '%s %s' "$x" "$t"
+        return
     fi
     case "$fmt" in
         t) printf '%s' "$t" ;;
         M) case "$lang" in
                de) printf '%s. %s' "$d" "${RN_MONTHS_DE[m-1]}" ;;
                es) printf '%s de %s' "$d" "${RN_MONTHS_ES[m-1]}" ;;
-               *) printf '%s %s' "${RN_MONTHS_EN[m-1]}" "$d" ;;
+               *) if [[ -z "$locale" || "$locale" == en_US* || -z "$llang" ]]; then printf '%s %s' "${RN_MONTHS_EN[m-1]}" "$d"
+                  else printf '%s %s' "$d" "${RN_MONTHS_EN[m-1]}"; fi ;;
            esac ;;
         ddd) case "$lang" in de) printf '%s' "${RN_DAYS_DE[u-1]}" ;; es) printf '%s' "${RN_DAYS_ES[u-1]}" ;; *) printf '%s' "${RN_DAYS_EN[u-1]}" ;; esac ;;
         g) case "$lang" in
@@ -3402,11 +3451,13 @@ rn_sessions() {
         END { flush() }'
 }
 
-# rn_session_lang LEADER: LANG of the session's leader process, else the agent's own
+# rn_session_lang LEADER [LC_TIME]: the language of the session's leader process (LC_ALL, LC_MESSAGES, LANG), else
+# the agent's own; with LC_TIME the locale for times and dates (LC_ALL, LC_TIME, LANG)
 rn_session_lang() {
-    local v=""
+    local v="" cat="${2:-LC_MESSAGES}"
     [[ "${1:-}" =~ ^[0-9]+$ && -r "/proc/$1/environ" ]] && \
-        v=$(tr '\0' '\n' < "/proc/$1/environ" 2>/dev/null | awk -F= '$1 == "LC_ALL" && $2 != "" { a = $2 } $1 == "LC_MESSAGES" && $2 != "" { m = $2 } $1 == "LANG" { l = $2 } END { print (a != "" ? a : (m != "" ? m : l)) }')
+        v=$(tr '\0' '\n' < "/proc/$1/environ" 2>/dev/null | awk -F= -v cat="$cat" '$1 == "LC_ALL" && $2 != "" { a = $2 } $1 == cat && $2 != "" { m = $2 } $1 == "LANG" { l = $2 } END { print (a != "" ? a : (m != "" ? m : l)) }')
+    if [[ -z "$v" && "$cat" == LC_TIME ]]; then v=${LC_ALL:-${LC_TIME:-${LANG:-}}}; fi
     echo "${v:-${LANG:-}}"
 }
 
@@ -3435,7 +3486,7 @@ rn_ensure_icon() {
 rn_helper_start() {
     local id="$1" uid="$2" user="$3" leader="$4" bus="$RN_BUS_DIR/$2/bus" events wfd rfd unit line i icon=""
     RN_USER[$id]=$user RN_NID[$id]=0 RN_PARTIAL[$id]="" RN_CAPS[$id]="" RN_SERVER[$id]=""
-    RN_LANG[$id]=$(rn_session_lang "$leader")
+    RN_LANG[$id]=$(rn_session_lang "$leader") RN_TIME[$id]=$(rn_session_lang "$leader" LC_TIME)
     if [[ "$(systemd_mode)" != bus ]] || ! command -v systemd-run &>/dev/null || [[ ! -S "$bus" ]]; then
         RN_MODE[$id]=none
         warn Updates "Restart notice: session $id ($user) cannot be reached (no session bus at $bus or no systemd-run)"
@@ -3463,7 +3514,7 @@ rn_helper_start() {
     local others="${RN_WFD[*]} ${RN_RFD[*]}"
     : > "$RESTART_DIR/notify-$id.err"
     exec {wfd}> >(for fd in $others; do eval "exec $fd>&-"; done; ulimit -f 4096; exec systemd-run --uid="$uid" --pipe --quiet --collect --unit "$unit" \
-        -E "DBUS_SESSION_BUS_ADDRESS=unix:path=$bus" -E "LANG=${RN_LANG[$id]}" -E "OCTOFLEET_ICON=$icon" \
+        -E "DBUS_SESSION_BUS_ADDRESS=unix:path=$bus" -E "LANG=${RN_LANG[$id]}" -E "LC_TIME=${RN_TIME[$id]}" -E "OCTOFLEET_ICON=$icon" \
         python3 -I -c "$NOTIFY_HELPER_PY" >> "$events" 2>> "$RESTART_DIR/notify-$id.err")
     RN_PID[$id]=$! RN_WFD[$id]=$wfd RN_UNIT[$id]=$unit RN_MODE[$id]=helper
     exec {rfd}< "$events"
@@ -3473,9 +3524,11 @@ rn_helper_start() {
             if [[ "$(jq -r '.event // empty' <<< "$line" 2>/dev/null)" == ready ]]; then
                 RN_CAPS[$id]=$(jq -r '.caps | join(" ")' <<< "$line" 2>/dev/null)
                 RN_SERVER[$id]=$(jq -r '.server // ""' <<< "$line" 2>/dev/null)
-                local lang; lang=$(jq -r '.lang // ""' <<< "$line" 2>/dev/null)
+                local lang time; lang=$(jq -r '.lang // ""' <<< "$line" 2>/dev/null); time=$(jq -r '.time // ""' <<< "$line" 2>/dev/null)
                 [[ -n "$lang" ]] && RN_LANG[$id]=$lang
-                info Updates "Restart notice: session $id ($user): ${RN_SERVER[$id]:-notification server}, $( [[ " ${RN_CAPS[$id]} " == *" actions "* ]] && echo "with buttons" || echo "without buttons (the server has no actions)"), language ${RN_LANG[$id]:-default}"
+                [[ -n "$time" ]] && RN_TIME[$id]=$time
+                rn_time_style "${RN_TIME[$id]}" >/dev/null  # read once, here (the notices are built in subshells)
+                info Updates "Restart notice: session $id ($user): ${RN_SERVER[$id]:-notification server}, $( [[ " ${RN_CAPS[$id]} " == *" actions "* ]] && echo "with buttons" || echo "without buttons (the server has no actions)"), language ${RN_LANG[$id]:-default}, times ${RN_TIME[$id]:-default}$( [[ "$(rn_time_style "${RN_TIME[$id]}")" == iso ]] && echo " (not installed here: 24 h, ISO dates)")"
                 return 0
             fi
             warn Updates "Restart notice: session $id ($user): $(jq -r '.message // .' <<< "$line" 2>/dev/null)"
@@ -3506,7 +3559,7 @@ rn_helper_stop() {
             >> "${LOG_DIR:-/tmp}/Notify.log" 2>/dev/null
     fi
     rm -f "$RESTART_DIR/notify-$id.events" "$RESTART_DIR/notify-$id.err"
-    unset "RN_WFD[$id]" "RN_RFD[$id]" "RN_PID[$id]" "RN_UNIT[$id]" "RN_CAPS[$id]" "RN_SERVER[$id]" "RN_LANG[$id]" \
+    unset "RN_WFD[$id]" "RN_RFD[$id]" "RN_PID[$id]" "RN_UNIT[$id]" "RN_CAPS[$id]" "RN_SERVER[$id]" "RN_LANG[$id]" "RN_TIME[$id]" \
           "RN_NID[$id]" "RN_USER[$id]" "RN_PARTIAL[$id]" "RN_MODE[$id]"
 }
 
@@ -3614,7 +3667,7 @@ rn_buttons() {
 # rn_notify ID NOW STAGE: the plan's notice to one graphical session
 rn_notify() {
     local id="$1" now="$2" stage="$3" lang locale content head body summary urgency timeout max cmd
-    locale=${RN_LANG[$id]:-} lang=$(rn_lang "$locale")
+    lang=$(rn_lang "${RN_LANG[$id]:-}") locale=${RN_TIME[$id]:-${RN_LANG[$id]:-}}
     content=$(rn_content "$stage" "$now" "$lang" "$locale")
     head=${content%%$'\n'*} body=${content#*$'\n'}
     IFS=$'\t' read -r summary urgency timeout <<< "$head"
@@ -3636,9 +3689,9 @@ rn_notify() {
 # rn_wall_text NOW: the wall message (the agent's language): "Octofleet: Restart planned - Restart planned for
 # 22:00 (in 1 h). Your PC restarts on December 13 at 11:18 at the latest."
 rn_wall_text() {
-    local now="$1" lang; lang=$(rn_lang "${LANG:-}")
+    local now="$1" lang; lang=$(rn_lang "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}")
     local content head line text=""
-    content=$(rn_content "$(rn_stage "$now")" "$now" "$lang" "${LANG:-}")
+    content=$(rn_content "$(rn_stage "$now")" "$now" "$lang" "${LC_ALL:-${LC_TIME:-${LANG:-}}}")
     head=${content%%$'\n'*}
     while IFS= read -r line; do
         [[ -n "$line" ]] || continue
@@ -3908,7 +3961,8 @@ restart_tick() {
             rn_show "$now" "$stage" || info Updates "No restart notice shown (nobody signed on at a desktop); the restart stays at $(rn_iso "$P_RESTART_AT")"
         elif (( stage == 2 )); then
             # notices hidden: one wall message before the restart, so terminals are not cut off without a word
-            rn_wall "Octofleet: $(rn_t "$(rn_lang "${LANG:-}")" "This computer restarts at" "Dieser Computer startet neu um" "Este equipo se reinicia a las") $(rn_when t "$P_RESTART_AT" "$(rn_lang "${LANG:-}")" "${LANG:-}")"
+            local wl; wl=$(rn_lang "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}")
+            rn_wall "Octofleet: $(rn_t "$wl" "This computer restarts at" "Dieser Computer startet neu um" "Este equipo se reinicia a las") $(rn_when t "$P_RESTART_AT" "$wl" "${LC_ALL:-${LC_TIME:-${LANG:-}}}")"
         fi
         RN_SHOWN=$stage RN_COUNT_NEXT=$(rn_count_next "$now")
     elif (( stage == 2 && now >= RN_COUNT_NEXT )); then
@@ -4146,8 +4200,8 @@ class Bus:
 
 
 def session_lang(bus):
-    """The language of the user's session: the user's systemd manager environment (desktops import their
-    LANG there), else this process's"""
+    """The language (LC_MESSAGES) and the locale for times and dates (LC_TIME) of the user's session: the
+    user's systemd manager environment (desktops import their locale there), else this process's"""
     env = {}
     try:
         m = bus.wait_reply(bus.call("/org/freedesktop/systemd1", "org.freedesktop.DBus.Properties", "Get",
@@ -4157,11 +4211,13 @@ def session_lang(bus):
             env = dict(x.split("=", 1) for x in m["args"][0] if "=" in x)
     except (OSError, ValueError):
         pass
-    for key in ("LC_ALL", "LC_MESSAGES", "LANG"):
-        value = env.get(key) or os.environ.get(key)
-        if value:
-            return value
-    return ""
+    def pick(keys):
+        for key in keys:
+            value = env.get(key) or os.environ.get(key)
+            if value:
+                return value
+        return ""
+    return pick(("LC_ALL", "LC_MESSAGES", "LANG")), pick(("LC_ALL", "LC_TIME", "LANG"))
 
 
 def escape(text):
@@ -4183,7 +4239,8 @@ def main():
     except (OSError, ValueError, struct.error) as exc:
         out(event="error", message=str(exc))
         return 1
-    out(event="ready", caps=caps, server=info[0], vendor=info[1], version=info[2], lang=session_lang(bus))
+    lang, time = session_lang(bus)
+    out(event="ready", caps=caps, server=info[0], vendor=info[1], version=info[2], lang=lang, time=time)
     icon = os.environ.get("OCTOFLEET_ICON", "")
     # each notice carries the agent's revision of the plan; one answer per notice and revision (a server may
     # deliver a click twice, the agent drops answers for replaced notices and older revisions)

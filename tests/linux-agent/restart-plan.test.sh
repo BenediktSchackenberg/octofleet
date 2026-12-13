@@ -71,6 +71,19 @@ printf '%s\n' "$url" >> "$WORK/checks"
 [[ -n "${FAKE_STATUS:-}" ]] || exit 7
 printf '{"status":"%s"}' "$FAKE_STATUS"
 EOF
+# locale -k: the LC_TIME fields of a few locales (as glibc's), any other one is not installed
+cat > "$TOOLS/locale" <<'EOF'
+#!/bin/bash
+case "${LC_ALL:-}" in
+    en_US*) t='%r' ampm='AM;PM' d='%m/%d/%Y' ;;
+    en_GB*) t='%T' ampm='am;pm' d='%d/%m/%y' ;;
+    de_DE*) t='%T' ampm=';' d='%d.%m.%Y' ;;
+    es_ES*) t='%T' ampm=';' d='%d/%m/%y' ;;
+    *) echo "locale: Cannot set LC_ALL to default locale: No such file or directory" >&2; t='%H:%M:%S' ampm='AM;PM' d='%m/%d/%y' ;;
+esac
+printf 't_fmt="%s"\nam_pm="%s"\nd_fmt="%s"\n' "$t" "$ampm" "$d"
+EOF
+chmod +x "$TOOLS/locale"
 cat > "$TOOLS/loginctl" <<'EOF'
 #!/bin/bash
 case "$1" in

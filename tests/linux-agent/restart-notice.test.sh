@@ -49,6 +49,19 @@ while [ $# -gt 0 ]; do case "$1" in -d) body="$2"; shift ;; -X) method="$2"; shi
 [[ "$method" == POST ]] && { printf '%s\n' "$body" >> "$WORK/reports"; printf 200; exit 0; }
 exit 7
 EOF
+# locale -k: the LC_TIME fields of a few locales (as glibc's), any other one is not installed
+cat > "$TOOLS/locale" <<'EOF'
+#!/bin/bash
+case "${LC_ALL:-}" in
+    en_US.UTF-8) t='%r' ampm='AM;PM' d='%m/%d/%Y' ;;
+    en_GB*) t='%T' ampm='am;pm' d='%d/%m/%y' ;;
+    de_DE*) t='%T' ampm=';' d='%d.%m.%Y' ;;
+    es_ES*) t='%T' ampm=';' d='%d/%m/%y' ;;
+    *) echo "locale: Cannot set LC_ALL to default locale: No such file or directory" >&2; t='%H:%M:%S' ampm='AM;PM' d='%m/%d/%y' ;;
+esac
+printf 't_fmt="%s"\nam_pm="%s"\nd_fmt="%s"\n' "$t" "$ampm" "$d"
+EOF
+chmod +x "$TOOLS/locale"
 cat > "$TOOLS/loginctl" <<'EOF'
 #!/bin/bash
 case "$1" in
@@ -121,6 +134,22 @@ eq "durations: days" "$(rn_duration 180000 en) | $(rn_duration 86400 de) | $(rn_
 eq "durations: never 0 min" "$(rn_duration 20 en)" "1 min"
 eq "postpone buttons" "$(rn_step_label 15 en) | $(rn_step_label 240 de) | $(rn_step_label 480 es)" "Later (15 min) | Später (4 Std.) | Más tarde (8 h)"
 eq "the language of a session" "$(rn_lang de_AT.UTF-8) $(rn_lang es_MX) $(rn_lang fr_FR.UTF-8) $(rn_lang C.UTF-8) $(rn_lang '')" "de es en en en"
+# times and dates as the session's LC_TIME writes them; the words in its language (LC_MESSAGES / LANG)
+AT=$(t "2026-12-16 10:40")
+eq "en_US / en_US: 12-hour clock, the month's name" "$(rn_planned_for "$(t "2026-12-14 10:40")" "$NOW" en en_US.UTF-8) | $(rn_at_the_latest "$AT" deadline en en_US.UTF-8)" \
+    "Restart planned for 10:40 AM (in 1 h 40 min) | Your PC restarts on December 16 at 10:40 AM at the latest."
+eq "en_US / de_DE: English words, 24 h and the German date" "$(rn_planned_for "$(t "2026-12-14 10:40")" "$NOW" en de_DE.UTF-8) | $(rn_at_the_latest "$AT" deadline en de_DE.UTF-8)" \
+    "Restart planned for 10:40 (in 1 h 40 min) | Your PC restarts on 16.12.2026 at 10:40 at the latest."
+eq "de_DE / de_DE" "$(rn_planned_for "$(t "2026-12-14 10:40")" "$NOW" de de_DE.UTF-8) | $(rn_at_the_latest "$AT" deadline de de_DE.UTF-8)" \
+    "Neustart geplant für 10:40 (in 1 Std. 40 Min.) | Ihr PC startet spätestens am 16. Dezember um 10:40 neu."
+eq "en_GB: 24 h, day before month" "$(rn_at_the_latest "$(t "2026-12-16 22:40")" deadline en en_GB.UTF-8) | $(rn_planned_for "$(t "2026-12-24 08:00")" "$NOW" en en_GB.UTF-8)" \
+    "Your PC restarts on 16 December at 22:40 at the latest. | Restart planned for 24/12/2026 08:00 (in 9 days 23 h)"
+eq "a locale without its character set: the UTF-8 one" "$(rn_when t "$(t "2026-12-16 22:40")" en en_US)" "10:40 PM"
+eq "a locale not installed here: 24 h and ISO dates" "$(rn_at_the_latest "$(t "2026-12-16 22:40")" deadline en fr_FR.UTF-8) | $(rn_planned_for "$(t "2026-12-24 08:00")" "$NOW" en fr_FR.UTF-8)" \
+    "Your PC restarts on 2026-12-16 at 22:40 at the latest. | Restart planned for 2026-12-24 08:00 (in 9 days 23 h)"
+env -i LANG=en_US.UTF-8 LC_MESSAGES=en_US LC_TIME=de_DE.UTF-8 "$(PATH=$ORIG_PATH command -v sleep)" 5 & LEADER=$!; sleep 0.3
+eq "a session's language and time locale from its leader's environment" "$(rn_session_lang "$LEADER") $(rn_session_lang "$LEADER" LC_TIME)" "en_US de_DE.UTF-8"
+kill "$LEADER" 2>/dev/null; wait "$LEADER" 2>/dev/null
 
 # --- the notice per stage ---
 content=$(rn_content 0 "$NOW" de de_DE.UTF-8)
