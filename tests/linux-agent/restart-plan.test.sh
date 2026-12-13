@@ -99,7 +99,7 @@ eval "$(awk '/^# --- restart notice \(tests load this block\) ---$/,/^# --- end 
 declare -F restart_tick >/dev/null || { echo "restart notice block not found in $AGENT"; exit 2; }
 # the jobs that plan a restart: the reboot job and the installation's reboot
 eval "$(grep -E '^LOGGED_ON_(INTERVAL|USERS|AT)=' "$AGENT")"
-for fn in refresh_logged_on_users logged_on_users_now run_reboot schedule_system_reboot; do
+for fn in refresh_logged_on_users logged_on_users_now logged_on_user_names run_reboot schedule_system_reboot; do
     eval "$(awk -v fn="$fn" '$0 ~ "^" fn "\\(\\) \\{" { f = 1 } f { print } f && /^}$/ { exit }' "$AGENT")"
     declare -F "$fn" >/dev/null || { echo "$fn not found in $AGENT"; exit 2; }
 done

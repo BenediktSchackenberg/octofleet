@@ -2783,12 +2783,19 @@ refresh_logged_on_users() {
 }
 
 logged_on_users_now() {
-    local out
+    local out users
     # systemd's manager sessions (user@.service) and background sessions are not people at a terminal
     if command -v loginctl &>/dev/null && out=$(LC_ALL=C timeout 5 loginctl list-sessions -o json 2>/dev/null) \
             && jq -e 'type == "array"' >/dev/null 2>&1 <<< "$out"; then
-        jq -c '[.[] | select((.class // "user") | test("^user")) | select((.user // "") != "")
-                | {user, session: (.tty // .seat // (.session | tostring)), since: null}]
+        users=$(jq -c '[.[] | select((.class // "user") | test("^user"))
+                | {user: ((.user // "") | tostring), uid: ((.uid // "") | tostring)}
+                | .user = (if .user == "" then .uid else .user end) | select(.user != "") | .user] | unique' <<< "$out" 2>/dev/null) || users="[]"
+        [[ "$users" =~ \"[0-9]+\" ]] || users="[]"
+        jq -c --argjson names "$(logged_on_user_names "$users")" \
+              '[.[] | select((.class // "user") | test("^user"))
+                | {user: ((.user // "") | tostring), uid: ((.uid // "") | tostring), session: (.tty // .seat // (.session | tostring))}
+                | .user = (if .user == "" then .uid else .user end) | select(.user != "")
+                | {user: ($names[.user] // .user), session, since: null}]
                | unique_by([.user, .session])' <<< "$out" 2>/dev/null && return
     fi
     if command -v who &>/dev/null; then
@@ -2796,6 +2803,21 @@ logged_on_users_now() {
             | {user: .[0], session: .[1], since: (((.[2] // "") + " " + (.[3] // "")) | ltrimstr(" ") | rtrimstr(" "))})' 2>/dev/null && return
     fi
     echo null
+}
+
+# logged_on_user_names USERS_JSON: {"1000": "anna"} for the entries of USERS_JSON (["1000", "bob"]) that are a UID
+# (loginctl prints the UID when it cannot tell the name): the passwd entry, else logind's name for that user; a UID
+# that resolves to nothing stays a UID
+logged_on_user_names() {
+    local uid name map="{}"
+    while IFS= read -r uid; do
+        [[ "$uid" =~ ^[0-9]{1,10}$ ]] || continue
+        name=$(getent passwd "$uid" 2>/dev/null | cut -d: -f1)
+        [[ -n "$name" ]] || name=$(LC_ALL=C timeout 5 loginctl show-user "$uid" -p Name --value 2>/dev/null)
+        [[ -n "$name" && ! "$name" =~ ^[0-9]+$ ]] || continue
+        map=$(jq -c --arg u "$uid" --arg n "$name" '.[$u] = $n' <<< "$map")
+    done < <(jq -r '.[]' <<< "${1:-[]}" 2>/dev/null)
+    printf '%s' "$map"
 }
 
 # run_reboot PAYLOAD: the console's `reboot` job. {"action": "reboot", "at": UTC ISO time, "message"}
