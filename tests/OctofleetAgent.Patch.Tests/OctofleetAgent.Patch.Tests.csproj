@@ -15,6 +15,7 @@
     <Compile Include="../../src/OctofleetAgent.Service/CombinedPatchInstall.cs" Link="CombinedPatchInstall.cs" />
     <!-- What the agent reports it can do (the server gates the installs above on it) -->
     <Compile Include="../../src/OctofleetAgent.Service/AgentCapabilities.cs" Link="AgentCapabilities.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/UpdateSearchWait.cs" Link="UpdateSearchWait.cs" />
     <!-- Reading Windows Update COM objects (passed as dynamic): tested with plain .NET fakes. -->
     <Compile Include="../../src/OctofleetAgent.Service/WindowsUpdateItems.cs" Link="WindowsUpdateItems.cs" />
     <Compile Include="../../src/OctofleetAgent.Service/Inventory/HotfixDates.cs" Link="HotfixDates.cs" />

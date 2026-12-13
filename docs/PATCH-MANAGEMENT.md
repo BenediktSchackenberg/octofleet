@@ -116,7 +116,7 @@ Deployments support:
 
 The Windows agent includes `PatchScanner.cs`, which:
 
-1. Queries the Windows Update Agent API for available updates (every 6 hours, or on a `patch_scan` job), with the client's configured source – on WSUS clients only the updates approved in WSUS. The search has a 20-minute limit.
+1. Queries the Windows Update Agent API for available updates (every 6 hours, or on a `patch_scan` job), with the client's configured source – on WSUS clients only the updates approved in WSUS. The search has a 20-minute limit; when the agent stops meanwhile (e.g. for an agent update) the search is not reported as failed - the log has *Windows Update search cancelled after 5.1 s: the agent is stopping* (Information), and the next start searches again.
 2. Reports missing patches to the backend via `POST /api/v1/patches/scan-results`, together with the search's status: `scan: {status, result_code, error, source, server, duration_seconds}` – `status` is `succeeded`, `partial` (result code 3, searched with errors) or `failed` (e.g. WSUS not reachable: `0x8024401C`), `source` is `wsus` (with the WSUS URL as `server`) or `windows_update`.
 3. Receives pending patches via `GET /api/v1/patches/pending/{node_id}`
 4. Reports installation results via `POST /api/v1/patches/results`

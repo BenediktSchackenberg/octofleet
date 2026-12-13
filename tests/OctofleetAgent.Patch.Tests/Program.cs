@@ -512,6 +512,21 @@ var withText = JsonDocument.Parse(r1.ToJson()).RootElement.GetProperty("details"
 Assert(withText.TryGetProperty("hresult_text", out var textProp) && (textProp.ValueKind == JsonValueKind.Null || OperatingSystem.IsWindows()), "the JSON has Windows' message (null off Windows)");
 Assert(JsonDocument.Parse(r1.ToJson()).RootElement.GetProperty("details").GetProperty("KB890830").GetProperty("hresult_text").ValueKind == JsonValueKind.Null, "no message for a success");
 
+// --- The Windows Update search's time limit (UpdateSearchWait): a stop is not a time-out ---
+Assert(await UpdateSearchWait.WaitAsync(Task.CompletedTask, TimeSpan.FromMinutes(20), CancellationToken.None) == UpdateSearchWait.Ending.Finished,
+    "a search that finished: finished");
+var hanging = new TaskCompletionSource().Task;
+Assert(await UpdateSearchWait.WaitAsync(hanging, TimeSpan.FromMilliseconds(50), CancellationToken.None) == UpdateSearchWait.Ending.TimedOut,
+    "the time limit ran out: timed out");
+Assert(UpdateSearchWait.TimedOutError(TimeSpan.FromMinutes(20)) == "Windows Update search did not finish within 20 min", "the time-out's error names the limit");
+using (var stopping = new CancellationTokenSource(TimeSpan.FromMilliseconds(50)))
+{
+    var waited = System.Diagnostics.Stopwatch.StartNew();
+    Assert(await UpdateSearchWait.WaitAsync(hanging, TimeSpan.FromMinutes(20), stopping.Token) == UpdateSearchWait.Ending.Stopping
+           && waited.Elapsed < TimeSpan.FromSeconds(10), "the agent stops 5 s into the search: stopping, at once - not \"did not finish within 20 min\"");
+}
+Assert(UpdateSearchWait.StoppingMessage(5.123) == "Windows Update search cancelled after 5.1 s: the agent is stopping", "the stop's log line");
+
 Console.WriteLine("Patch install result tests passed");
 
 static void Assert(bool condition, string message)
