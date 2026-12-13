@@ -28,11 +28,15 @@ test(`Auto-Fix: why winget skipped a job (${scheme})`, async ({ page, request })
 
   await page.goto('/remediation', { waitUntil: 'domcontentloaded' });
   const lines = page.getByTestId('autofix-skip');
+  // one line per job, in the page's order (by the page's sort, not the answer's)
   await expect(lines).toHaveCount(3);
-  await expect(lines.nth(0)).toContainText('winget offers nothing newer than 158.0.8127.108; the CVEs need 159.0.8154.58');
-  await expect(lines.nth(0).getByTestId('autofix-fix-source-behind')).toHaveText('Fix source behind - skipped 3 times');
-  await expect(lines.nth(1)).toHaveText('winget offers nothing newer than the installed 158.0.8127.109; the CVEs need 159.0.8154.58');
-  await expect(lines.nth(2)).toHaveText("winget's newer version does not apply to this system");
+  const behind = lines.filter({ hasText: 'winget offers nothing newer than 158.0.8127.108' });
+  await expect(behind).toContainText('winget offers nothing newer than 158.0.8127.108; the CVEs need 159.0.8154.58');
+  await expect(behind.getByTestId('autofix-fix-source-behind')).toHaveText('Fix source behind - skipped 3 times');
+  await expect(lines.filter({ hasText: 'the installed' }))
+    .toHaveText('winget offers nothing newer than the installed 158.0.8127.109; the CVEs need 159.0.8154.58');
+  await expect(lines.filter({ hasText: 'does not apply' })).toHaveText("winget's newer version does not apply to this system");
+  await expect(page.getByTestId('autofix-fix-source-behind')).toHaveCount(1);
   await page.screenshot({ path: `screenshots/autofix-skipped-why-${scheme}.png` });
 
   // the node page: the newest skipped job per application and version
