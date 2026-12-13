@@ -180,7 +180,7 @@ async def get_hardware(node_id: str, db: asyncpg.Pool = Depends(get_db)):
             "gpu": json.loads(row['gpu']) if row['gpu'] else [],
             "nics": json.loads(row['nics']) if row['nics'] else [],
             "virtualization": json.loads(row['virtualization']) if row['virtualization'] else None,
-            "poolDisks": cluster_inventory.pool_disks(row['pool_disks']),
+            "poolDisks": cluster_inventory.pool_disks(row.get('pool_disks')),
             "updatedAt": row['updated_at'].isoformat() if row['updated_at'] else None
         }}
 
