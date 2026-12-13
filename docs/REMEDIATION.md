@@ -95,6 +95,19 @@ curl -X POST "$API/api/v1/maintenance-windows" -H "Authorization: Bearer $TOKEN"
 
 Jobs of rules with *Maintenance window only* wait (status *approved*) until a window is open for their node. Jobs without a rule (one-click fix) do not wait.
 
+**No window, no silent wait.** A job whose rule says *Maintenance window only* while no active window applies to its
+node (none for all nodes, its groups with their parents, or the node) would wait until one is added. The *Remediation*
+page says so in the job's status: *Waits for a maintenance window - none applies to this node* (warning tone) with
+*Add a maintenance window*, which opens *Settings -> Maintenance windows* with the form open for that node; a job that
+only waits for its node's next window says *Waits for the node's next maintenance window*
+(`GET /api/v1/remediation/jobs`: `window_wait` `no_window` / `next_window` / null). The rule editor checks the same
+while *Only during maintenance windows* is ticked: *No maintenance window applies to any of the 3 nodes this rule
+matches now* (or *2 of the 5 nodes ...*, with up to five of their names) - the nodes with open findings of at least the
+rule's severity whose software matches its pattern (`GET /api/v1/remediation/rules/window-check?min_severity=&software_pattern=`,
+`settings:read`: `matching_nodes`, `without_window`, `examples`; 400 for an unknown severity or a pattern that is no
+valid regular expression). Both look at whether a window applies, not whether it is open now; the job list needs two
+queries for that, the rule check three.
+
 ## Creating jobs
 
 **From the page** (*Dashboard*), for Critical and High findings:
