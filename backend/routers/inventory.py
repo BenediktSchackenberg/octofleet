@@ -165,7 +165,11 @@ async def get_hardware(node_id: str, db: asyncpg.Pool = Depends(get_db)):
     async with db.acquire() as conn:
         node = await conn.fetchrow("SELECT id FROM nodes WHERE node_id = $1 OR id::text = $1", node_id)
         if not node: raise not_found("Node", node_id)
-        row = await conn.fetchrow("SELECT cpu, ram, disks, mainboard, bios, gpu, nics, virtualization, updated_at FROM hardware_current WHERE node_id = $1", node['id'])
+        # with the node's disks in its failover cluster's storage pool (S2D), which Win32_DiskDrive does not list
+        row = await conn.fetchrow(
+            "SELECT h.cpu, h.ram, h.disks, h.mainboard, h.bios, h.gpu, h.nics, h.virtualization, h.updated_at, "
+            f"{cluster_inventory.POOL_DISKS_SQL.format(node='h.node_id')} AS pool_disks "
+            "FROM hardware_current h WHERE h.node_id = $1", node['id'])
         if not row: return {"data": None}
         return {"data": {
             "cpu": json.loads(row['cpu']) if row['cpu'] else {},
@@ -176,6 +180,7 @@ async def get_hardware(node_id: str, db: asyncpg.Pool = Depends(get_db)):
             "gpu": json.loads(row['gpu']) if row['gpu'] else [],
             "nics": json.loads(row['nics']) if row['nics'] else [],
             "virtualization": json.loads(row['virtualization']) if row['virtualization'] else None,
+            "poolDisks": cluster_inventory.pool_disks(row['pool_disks']),
             "updatedAt": row['updated_at'].isoformat() if row['updated_at'] else None
         }}
 

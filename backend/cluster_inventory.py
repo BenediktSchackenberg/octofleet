@@ -483,3 +483,31 @@ def detail(row) -> dict:
             "access": access,
             # guest clusters: this cluster's nodes are VMs on hostClusters; guestClusters' nodes are VMs on this one
             "hostClusters": _links(row.get("host_clusters")), "guestClusters": _links(row.get("guest_clusters"))}
+
+
+# The node's own disks in its cluster's storage pool (S2D), for the node page's Hardware -> Disks: Win32_DiskDrive hides
+# the disks a storage pool claimed, so the agent's disk list shows only the boot disk. The cluster inventory has them per
+# storage node (MSFT_PhysicalDisk with its storage node links, the "disks" part); the node's group is the one named
+# like the node (short name, any case). A correlated subquery of the hardware query - one query for the page.
+POOL_DISKS_SQL = """(SELECT jsonb_build_object('clusterId', c.id, 'cluster', c.name, 'at', c.parts->'disks'->>'at', 'group', g)
+     FROM failover_cluster_nodes m
+     JOIN failover_clusters c ON c.id = m.cluster_id
+     CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(c.parts->'disks'->'items') = 'array'
+                                                  THEN c.parts->'disks'->'items' ELSE '[]'::jsonb END) g
+    WHERE m.node_id = {node} AND m.host IS NOT NULL AND LOWER(SPLIT_PART(g->>'name', '.', 1)) = m.host
+    LIMIT 1)"""
+POOL_DISK_FIELDS = ("name", "serial", "health", "healthName", "operationalStatus", "mediaType", "bus", "size", "usage",
+                    "maintenance", "enclosure", "slot")
+
+
+def pool_disks(value) -> Optional[dict]:
+    """POOL_DISKS_SQL's value for the node page: the cluster (by its UUID - the page links to it, never by name), when
+    the disks were read and the node's pool disks, those not Healthy and OK first (as the agent sends them). None for a
+    node that is no cluster member, a cluster without S2D or a storage node group not reported."""
+    found = _json(value)
+    if not isinstance(found, dict) or not isinstance(found.get("group"), dict) or not found.get("clusterId"):
+        return None
+    group = found["group"]
+    disks = [{k: d.get(k) for k in POOL_DISK_FIELDS} for d in group.get("disks") or [] if isinstance(d, dict)]
+    return {"clusterId": str(found["clusterId"]), "cluster": found.get("cluster"), "readAt": found.get("at"),
+            "total": group.get("total"), "disks": disks}
