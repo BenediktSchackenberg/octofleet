@@ -76,6 +76,9 @@ try
     {
         options.ServiceName = "OctofleetNodeAgent";
     });
+    // the same lifetime, also told when a user signs on, reconnects or unlocks (the restart card follows then)
+    if (Microsoft.Extensions.Hosting.WindowsServices.WindowsServiceHelpers.IsWindowsService())
+        builder.Services.AddSingleton<Microsoft.Extensions.Hosting.IHostLifetime, SessionAwareServiceLifetime>();
 
     // Add configuration
     builder.Services.AddSingleton(config);
