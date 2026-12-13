@@ -325,8 +325,13 @@ public sealed class RestartCoordinator : BackgroundService
         lock (_gate)
         {
             planned = _plan != null;
-            if (kind is SessionEvents.Kind.SignedOn or SessionEvents.Kind.Back)
+            if (kind == SessionEvents.Kind.SignedOn || SessionEvents.IsBack(kind))
+            {
                 _cards.SessionBack(session);
+                // the card this brings is logged with it (one line); nothing is logged when it brings none
+                if (planned)
+                    _cards.Woke(session, kind, DateTimeOffset.UtcNow);
+            }
             else if (kind == SessionEvents.Kind.SignedOff)
                 _cards.Forget(session);
         }
@@ -423,24 +428,27 @@ public sealed class RestartCoordinator : BackgroundService
             if (plan.ShowToast)
             {
                 var signedOn = NotifyHelperClient.SignedOnSessions();
+                // nobody at a desktop: a user whose Remote Desktop session is disconnected gets it on reconnecting
+                var disconnected = signedOn.Count == 0 ? ScreenHelperManager.DisconnectedUserSessions() : [];
                 IReadOnlyList<int> due;
                 lock (_gate)
                 {
                     due = ReferenceEquals(_plan, plan) ? _cards.Due(needed, signedOn) : [];
+                    // a session change that brings no card (that session had it) is not logged
+                    _cards.DropTriggers(signedOn.Except(due), now);
                     if (signedOn.Count == 0 && _cards.FirstNobody(needed))
-                        _logger.LogInformation("No restart card: nobody signed on; it is shown when a user signs on, the restart stays at {At}",
-                            LogTime.Local(plan.RestartAt));
+                        _logger.LogInformation("No restart card: {Why}, the restart stays at {At}",
+                            CardDelivery.NoCardReason(disconnected), LogTime.Local(plan.RestartAt));
                 }
                 if (due.Count == 0)
                 {
                     // whether this stage's card reached a user, to the node page - only when it changed
-                    var disconnected = signedOn.Count == 0 && ScreenHelperManager.HasDisconnectedUser();
                     string? notice = null;
                     lock (_gate)
                     {
                         if (ReferenceEquals(_plan, plan))
                         {
-                            var state = _cards.NoticeState(needed, signedOn.Count, disconnected);
+                            var state = _cards.NoticeState(needed, signedOn.Count, disconnected.Count > 0);
                             if (_cards.NoticeChanged(state, needed))
                                 notice = state;
                         }
@@ -456,10 +464,12 @@ public sealed class RestartCoordinator : BackgroundService
                         if (!sent)
                             _logger.LogInformation("No restart toast in session {Session} (no helper); tried again when its user signs on or unlocks, or at the next stage; the restart stays at {At}",
                                 session, LogTime.Local(plan.RestartAt));
+                        SessionEvents.Kind? trigger;
                         lock (_gate)
                         {
                             if (!ReferenceEquals(_plan, plan))
                                 break;
+                            trigger = _cards.TakeTrigger(session, now);
                             if (sent)
                                 _cards.Delivered(session, needed);
                             else
@@ -468,6 +478,11 @@ public sealed class RestartCoordinator : BackgroundService
                             if (sent && needed == (int)RestartPlan.Stages.Countdown)
                                 _countdownSeen = true;
                         }
+                        // the sign-on, reconnect or unlock that brought the card: one line
+                        if (sent && trigger is { } woke)
+                            _logger.LogInformation("{What} (session {Session}, {User}) - showing the restart card (stage {Stage})",
+                                SessionEvents.Describe(woke), session, ScreenHelperManager.SessionUser(session) ?? "user unknown",
+                                CardDelivery.StageName(needed));
                     }
                     continue;
                 }

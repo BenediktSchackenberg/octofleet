@@ -409,6 +409,37 @@ shownPlan.Delivered(2, Reminder);
 shownPlan.AllAt(Notice);
 Assert(shownPlan.NoticeState(Notice, 1, false) == "shown", "a postpone by the user who saw it: the new plan counts as shown");
 
+// Why no session got the card (the log line): "nobody signed on" only when no user has a session at all
+Assert(CardDelivery.NoCardReason(Array.Empty<int>()) == "nobody signed on; it is shown when a user signs on", "no user at all: nobody signed on");
+Assert(CardDelivery.NoCardReason(new[] { 1 }) == "the signed-on user's session is disconnected (session 1); it is shown when the user reconnects or signs on",
+    "a disconnected Remote Desktop session: says so, with the session");
+Assert(CardDelivery.NoCardReason(new[] { 1, 3 }).StartsWith("the signed-on users' sessions are disconnected (sessions 1, 3)"), "several disconnected sessions");
+Assert(!CardDelivery.NoCardReason(new[] { 1 }).Contains("nobody"), "a disconnected user is not 'nobody'");
+Assert(CardDelivery.StageName(Notice) == "notice" && CardDelivery.StageName(Reminder) == "reminder"
+    && CardDelivery.StageName((int)RestartPlan.Stages.Countdown) == "countdown", "stage names in the log");
+
+// The session change that brought a card is logged with it - only when it brought one
+{
+    var tw = new DateTimeOffset(2026, 12, 13, 13, 28, 4, TimeSpan.Zero);
+    var woke = new CardDelivery();
+    woke.Woke(1, SessionEvents.Kind.Reconnected, tw);
+    Assert(woke.TakeTrigger(1, tw.AddSeconds(1)) == SessionEvents.Kind.Reconnected, "the reconnect that brought the card is named");
+    Assert(woke.TakeTrigger(1, tw.AddSeconds(2)) == null, "once: the next card of that session has no trigger");
+    woke.Woke(2, SessionEvents.Kind.Unlocked, tw);
+    woke.DropTriggers(new[] { 2 }, tw.AddSeconds(1));
+    Assert(woke.TakeTrigger(2, tw.AddSeconds(2)) == null, "an unlock in a session that had the card brings nothing: no line, also not later");
+    woke.Woke(3, SessionEvents.Kind.SignedOn, tw);
+    woke.DropTriggers(Array.Empty<int>(), tw.AddSeconds(1));
+    Assert(woke.TakeTrigger(3, tw.AddSeconds(5)) == SessionEvents.Kind.SignedOn, "a logon not seen signed on yet keeps its trigger (the card comes 5 s later)");
+    woke.Woke(4, SessionEvents.Kind.SignedOn, tw);
+    Assert(woke.TakeTrigger(4, tw + CardDelivery.TriggerMaxAge + TimeSpan.FromSeconds(1)) == null, "too old: the card is not put down to it");
+    woke.Woke(5, SessionEvents.Kind.SignedOn, tw);
+    woke.DropTriggers(Array.Empty<int>(), tw + CardDelivery.TriggerMaxAge + TimeSpan.FromSeconds(1));
+    woke.Woke(6, SessionEvents.Kind.Reconnected, tw);
+    woke.Reset();
+    Assert(woke.TakeTrigger(5, tw) == null && woke.TakeTrigger(6, tw) == null, "old triggers are dropped; a new plan drops them all");
+}
+
 // Log times: local with the offset, like the log line's own time stamp - never "Z"
 var logged = OctofleetAgent.Service.LogTime.Local(new DateTimeOffset(2026, 12, 13, 13, 23, 42, TimeSpan.Zero));
 Assert(System.Text.RegularExpressions.Regex.IsMatch(logged, @"^2026-12-1[34] \d\d:\d\d:42 [+-]\d\d:\d\d$") && !logged.Contains('Z'),
@@ -417,8 +448,14 @@ Assert(OctofleetAgent.Service.LogTime.Local((DateTimeOffset?)null) == "-", "no t
 
 // The service's session change notifications (WTS_* reasons)
 Assert(SessionEvents.FromReason(5) == SessionEvents.Kind.SignedOn, "WTS_SESSION_LOGON: signed on");
-Assert(SessionEvents.FromReason(3) == SessionEvents.Kind.Back && SessionEvents.FromReason(1) == SessionEvents.Kind.Back
-    && SessionEvents.FromReason(8) == SessionEvents.Kind.Back, "remote/console connect and unlock: back");
+Assert(SessionEvents.FromReason(3) == SessionEvents.Kind.Reconnected && SessionEvents.FromReason(1) == SessionEvents.Kind.Reconnected,
+    "remote/console connect: reconnected");
+Assert(SessionEvents.FromReason(8) == SessionEvents.Kind.Unlocked, "unlock: unlocked");
+Assert(SessionEvents.IsBack(SessionEvents.Kind.Reconnected) && SessionEvents.IsBack(SessionEvents.Kind.Unlocked)
+    && !SessionEvents.IsBack(SessionEvents.Kind.SignedOn) && !SessionEvents.IsBack(SessionEvents.Kind.Left), "reconnected and unlocked: back");
+Assert(SessionEvents.Describe(SessionEvents.Kind.SignedOn) == "User signed on"
+    && SessionEvents.Describe(SessionEvents.Kind.Reconnected) == "User reconnected"
+    && SessionEvents.Describe(SessionEvents.Kind.Unlocked) == "User unlocked the session", "the log names logon, reconnect and unlock");
 Assert(SessionEvents.FromReason(4) == SessionEvents.Kind.Left && SessionEvents.FromReason(6) == SessionEvents.Kind.SignedOff,
     "disconnect: left; logoff: signed off");
 Assert(SessionEvents.FromReason(7) == null && SessionEvents.FromReason(9) == null, "lock and remote control change nothing");

@@ -8,7 +8,22 @@ namespace OctofleetAgent.Service.Notifications;
 /// </summary>
 public static class SessionEvents
 {
-    public enum Kind { SignedOn, Back, Left, SignedOff }
+    /// <summary>Signed on (logon), back (reconnected, unlocked), left (disconnected), signed off (logoff)</summary>
+    public enum Kind { SignedOn, Reconnected, Unlocked, Left, SignedOff }
+
+    /// <summary>The session's user is back: reconnected or unlocked</summary>
+    public static bool IsBack(Kind kind) => kind is Kind.Reconnected or Kind.Unlocked;
+
+    /// <summary>For the log line of a card a session change brought: "User signed on", "User reconnected", "User
+    /// unlocked the session"</summary>
+    public static string Describe(Kind kind) => kind switch
+    {
+        Kind.SignedOn => "User signed on",
+        Kind.Reconnected => "User reconnected",
+        Kind.Unlocked => "User unlocked the session",
+        Kind.Left => "User disconnected",
+        _ => "User signed off",
+    };
 
     /// <summary>The service gets the notifications (set when the service lifetime accepts them)</summary>
     public static bool Available { get; set; }
@@ -22,7 +37,8 @@ public static class SessionEvents
     public static Kind? FromReason(int reason) => reason switch
     {
         5 => Kind.SignedOn,                 // WTS_SESSION_LOGON
-        1 or 3 or 8 => Kind.Back,           // WTS_CONSOLE_CONNECT, WTS_REMOTE_CONNECT, WTS_SESSION_UNLOCK
+        1 or 3 => Kind.Reconnected,         // WTS_CONSOLE_CONNECT, WTS_REMOTE_CONNECT
+        8 => Kind.Unlocked,                 // WTS_SESSION_UNLOCK
         2 or 4 => Kind.Left,                // WTS_CONSOLE_DISCONNECT, WTS_REMOTE_DISCONNECT
         6 => Kind.SignedOff,                // WTS_SESSION_LOGOFF
         _ => null,

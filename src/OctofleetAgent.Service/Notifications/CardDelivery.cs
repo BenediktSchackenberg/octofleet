@@ -22,6 +22,13 @@ public sealed class CardDelivery
     private int _deliveredStage = -1;
     // the notice state last reported to the server (NoticeChanged)
     private string? _reported;
+    // session -> the change that woke the coordinator for it (signed on, reconnected, unlocked) and when: the card it
+    // brings is logged with it (TakeTrigger), a change that brings nothing is dropped unlogged (DropTriggers)
+    private readonly Dictionary<int, (SessionEvents.Kind Kind, DateTimeOffset At)> _triggers = new();
+
+    /// <summary>How long a session change waits for its session to be seen signed on (logon: Windows needs a few
+    /// seconds to give the session its desktop)</summary>
+    public static readonly TimeSpan TriggerMaxAge = TimeSpan.FromMinutes(2);
 
     /// <summary>A new plan (or none): no session has seen a card of it</summary>
     public void Reset()
@@ -31,7 +38,45 @@ public sealed class CardDelivery
         _nobodyLogged = -1;
         _deliveredStage = -1;
         _reported = null;
+        _triggers.Clear();
     }
+
+    /// <summary>A signed-on, reconnected or unlocked session woke the coordinator: if its card goes out now, the log
+    /// says why (TakeTrigger)</summary>
+    public void Woke(int session, SessionEvents.Kind kind, DateTimeOffset at) => _triggers[session] = (kind, at);
+
+    /// <summary>The change that brought this session's card (and forgets it), null when none did or it is too old</summary>
+    public SessionEvents.Kind? TakeTrigger(int session, DateTimeOffset now)
+    {
+        if (!_triggers.Remove(session, out var trigger))
+            return null;
+        return now - trigger.At <= TriggerMaxAge ? trigger.Kind : null;
+    }
+
+    /// <summary>After a pass that sent no card to these signed-on sessions (they had it): their change brought
+    /// nothing and is forgotten unlogged, like one too old; a session not seen signed on yet keeps it a while</summary>
+    public void DropTriggers(IEnumerable<int> signedOnWithoutCard, DateTimeOffset now)
+    {
+        foreach (var session in signedOnWithoutCard)
+            _triggers.Remove(session);
+        foreach (var (session, trigger) in _triggers.ToList())
+            if (now - trigger.At > TriggerMaxAge)
+                _triggers.Remove(session);
+    }
+
+    /// <summary>
+    /// Why no session got the card, for the log: "nobody signed on" only when no user has a session at all; a user
+    /// whose Remote Desktop session is disconnected gets it on reconnecting.
+    /// </summary>
+    public static string NoCardReason(IReadOnlyList<int> disconnectedUserSessions) => disconnectedUserSessions.Count switch
+    {
+        0 => "nobody signed on; it is shown when a user signs on",
+        1 => $"the signed-on user's session is disconnected (session {disconnectedUserSessions[0]}); it is shown when the user reconnects or signs on",
+        _ => $"the signed-on users' sessions are disconnected (sessions {string.Join(", ", disconnectedUserSessions)}); it is shown when a user reconnects or signs on",
+    };
+
+    /// <summary>The stage's name in the log: notice, reminder, countdown</summary>
+    public static string StageName(int stage) => ((RestartPlan.Stages)stage).ToString().ToLowerInvariant();
 
     /// <summary>The signed-on sessions that still need the card of this stage, in the given order</summary>
     public IReadOnlyList<int> Due(int stage, IEnumerable<int> signedOn) =>

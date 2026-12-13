@@ -207,12 +207,13 @@ public class ScreenHelperManager
         return HelperEnvironment.SignedOnSessions(WTSGetActiveConsoleSessionId(), sessions);
     }
 
-    /// <summary>A user's session is disconnected (Remote Desktop closed without signing out): the restart card waits
-    /// for them to reconnect</summary>
-    public static bool HasDisconnectedUser()
+    /// <summary>The sessions whose user is disconnected (Remote Desktop closed without signing out): the restart card
+    /// waits for them to reconnect</summary>
+    public static List<int> DisconnectedUserSessions()
     {
+        var result = new List<int>();
         if (!WTSEnumerateSessions(IntPtr.Zero, 0, 1, out var sessionInfo, out var count))
-            return false;
+            return result;
         try
         {
             var dataSize = Marshal.SizeOf<WTS_SESSION_INFO>();
@@ -220,13 +221,37 @@ public class ScreenHelperManager
             {
                 var info = Marshal.PtrToStructure<WTS_SESSION_INFO>(sessionInfo + (i * dataSize));
                 if (info.State == WTS_CONNECTSTATE_CLASS.WTSDisconnected && info.SessionId != 0 && HasUser(info.SessionId))
-                    return true;
+                    result.Add(info.SessionId);
             }
-            return false;
+            return result;
         }
         finally
         {
             WTSFreeMemory(sessionInfo);
+        }
+    }
+
+    /// <summary>The session's user as DOMAIN\user (or user), null when Windows does not say</summary>
+    public static string? SessionUser(int sessionId)
+    {
+        var user = QuerySession(sessionId, WtsUserName);
+        if (string.IsNullOrEmpty(user))
+            return null;
+        var domain = QuerySession(sessionId, WtsDomainName);
+        return string.IsNullOrEmpty(domain) ? user : $"{domain}\\{user}";
+    }
+
+    private static string? QuerySession(int sessionId, int infoClass)
+    {
+        if (!WTSQuerySessionInformation(IntPtr.Zero, sessionId, infoClass, out var buffer, out _))
+            return null;
+        try
+        {
+            return Marshal.PtrToStringUni(buffer);
+        }
+        finally
+        {
+            WTSFreeMemory(buffer);
         }
     }
 
@@ -509,6 +534,7 @@ public class ScreenHelperManager
     private static extern void WTSFreeMemory(IntPtr memory);
 
     private const int WtsUserName = 5;
+    private const int WtsDomainName = 7;
 
     [DllImport("wtsapi32.dll", SetLastError = true, CharSet = CharSet.Unicode, EntryPoint = "WTSQuerySessionInformationW")]
     private static extern bool WTSQuerySessionInformation(IntPtr server, int sessionId, int infoClass, out IntPtr buffer, out int bytes);
