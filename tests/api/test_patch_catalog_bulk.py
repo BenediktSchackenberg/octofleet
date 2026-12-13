@@ -37,6 +37,11 @@ def catalog(tag, **params):
             return {p["kb_id"]: p for p in items}
 
 
+# KB ranges of this run, never the same twice: an existing KB keeps its first title, so a repeated base
+# (1 in 800 per pair of setups) left the new tag's catalog search empty
+_BASES = iter(random.sample(range(100, 900), 100))
+
+
 @pytest.fixture()
 def setup():
     """One Windows node with 120 updates of this run (more than one page of 100): 60 critical, 60 low."""
@@ -46,7 +51,7 @@ def setup():
     api("POST", "/inventory/full", json={"hostname": host, "nodeId": host,
                                          "system": {"os": {"name": "Microsoft Windows 11 Pro"}}})
     node = api("GET", f"/nodes/{host}")["id"]
-    base = random.randint(100, 899) * 1000
+    base = next(_BASES) * 1000
     kbs = [f"KB6{base + i:06d}" for i in range(120)]
     api("POST", "/patches/scan-results", json={"node_id": host, "scan": {"status": "succeeded"}, "patches": [
         {"kb_id": kb, "title": f"{tag} update {kb}", "severity": "critical" if i < 60 else "low", "category": "security"}
