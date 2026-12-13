@@ -48,16 +48,18 @@ if [[ $EUID -ne 0 ]]; then
     check "C locale, not root: header and error in plain ASCII" ascii_only "$out"
     check "... with the header line" grep -q '^=\{20,\}$' <<<"$out"
     out=$(run_installer UTF-8 -- --api-url http://server.invalid --api-key k)
-    check "UTF-8, not root: the header keeps its box lines" grep -q '^═\{20,\}$' <<<"$out"
+    check "UTF-8, not root: the header keeps its box lines" grep -qF '══════════' <<<"$(head -1 <<<"$out")"
     check "... and the error has no emoji" grep -q '^ERROR: Please run as root' <<<"$out"
     out=$(env -i PATH="$BIN:/usr/bin:/bin" FAKE_CHARMAP=ANSI_X3.4-1968 bash "$LA/uninstall.sh" 2>&1)
     check "uninstaller, not root: plain ASCII" ascii_only "$out"
 fi
 # The installer's lines are plain text like the Windows installer's: no emoji in any terminal (box
 # lines only). Checked in the file, as the install itself runs only as root.
-emoji=$(grep -nP '[\x{2190}-\x{24FF}\x{2600}-\x{27BF}\x{2B00}-\x{2BFF}\x{FE0F}\x{1F000}-\x{1FAFF}]' "$LA/install.sh" "$LA/uninstall.sh" "$LA/agent.sh" || true)
-check "installer, uninstaller and agent: no emoji" [ -z "$emoji" ]
-[ -z "$emoji" ] || echo "$emoji"
+# (grep -P needs a UTF-8 locale for code points; exit 1 = no match, 2 = grep could not check)
+emoji=$(LC_ALL=C.UTF-8 grep -nP '[\x{2190}-\x{24FF}\x{2600}-\x{27BF}\x{2B00}-\x{2BFF}\x{FE0F}\x{1F000}-\x{1FAFF}]' \
+    "$LA/install.sh" "$LA/uninstall.sh" "$LA/agent.sh" 2>&1); emoji_rc=$?
+check "installer, uninstaller and agent: no emoji" [ "$emoji_rc" -eq 1 ]
+[ "$emoji_rc" -eq 1 ] || echo "$emoji"
 for line in 'Using agent v$(jq -r '"'"'.version'"'"' <<< "$release") from the Octofleet server' \
             'Installing agent to $INSTALL_DIR...' 'Installing systemd service...' '   Octofleet Linux Agent installed ('; do
     check "installer says: $line" grep -qF "echo \"$line" "$LA/install.sh"
