@@ -1426,6 +1426,7 @@
     "processor": "Processor",
     "cores": "Cores",
     "threads": "Threads",
+    "sockets": "Sockets",
     "maxClock": "Max. clock",
     "architecture": "Architecture",
     "totalGb": "{value} GB total",

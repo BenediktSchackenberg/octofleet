@@ -477,6 +477,8 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
   const { t } = useI18n();
   
   const { loading, node, history, hardware, software, hotfixes, system, events, refreshing, collecting, collectInventory, linuxData, linuxUpdates, hwData, sysData, secData, netData, ramData, gpuList, nicsList, totalUpdatesCount, refreshInventory, refreshUpdateState, fetchNodeDetails, refreshNode } = useNodeDetails(nodeId);
+  const memoryModules = ramData.modules ?? [];
+  const memorySlots = memorySlotNames(memoryModules);
   const nicRows = adapterRows(nicsList, (netData as { adapters?: any[] }).adapters);
   // Linux nodes get the Linux agent's cards even without data (with a notice): a missing card
   // would look like a node with nothing to report, not like a collection problem.
@@ -805,6 +807,8 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
               <FactGroups>
                 <FactGroup title={t("nodeDetail.processor")} items={[
                   [t("common.name"), hwData.cpu?.name || node?.cpuName || null],
+                  // several sockets (the server joins them): cores, threads and caches are the machine's totals
+                  [t("nodeDetail.sockets"), hwNumber(hwData.cpu?.sockets, 1) ? String(hwData.cpu.sockets) : null],
                   [t("nodeDetail.cores"), hwData.cpu?.cores?.toString() || null],
                   [t("nodeDetail.threads"), hwData.cpu?.logicalProcessors?.toString() || null],
                   [t("nodeDetail.maxClock"), hwData.cpu?.maxClockSpeedMHz ? `${hwData.cpu.maxClockSpeedMHz} MHz` : null],
@@ -823,11 +827,10 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                           ? t("nodeDetail.memoryUsable", { value: (hwNumber(ramData.usableGB) as number).toFixed(1) }) : null)],
                       // a virtual machine's "modules" are how the hypervisor presents its memory: no slots, type or speed
                       // short, distinct slot names (dmidecode's "Not Specified" is none), the full locator on hover
-                      ...(hwData.virtualization?.isVirtual ? [] : memorySlotNames(ramData.modules ?? []).map((slot, i): [string, React.ReactNode, string?] => [
-                        `${t("nodeDetail.slot")} ${slot.name ?? ""}`.trim(),
-                        [`${ramData.modules![i].capacityGB} GB`, hwText(ramData.modules![i].memoryType),
-                          hwNumber(ramData.modules![i].speedMHz) ? `${ramData.modules![i].speedMHz} MHz` : null].filter(Boolean).join(" · "), // i18n-ignore
-                        slot.full ?? undefined,
+                      ...(hwData.virtualization?.isVirtual ? [] : memoryModules.map((mod: any, i: number): [string, React.ReactNode, string?] => [
+                        `${t("nodeDetail.slot")} ${memorySlots[i].name ?? ""}`.trim(),
+                        [`${mod.capacityGB} GB`, hwText(mod.memoryType), hwNumber(mod.speedMHz) ? `${mod.speedMHz} MHz` : null].filter(Boolean).join(" · "), // i18n-ignore
+                        memorySlots[i].full ?? undefined,
                       ])),
                     ]} />
                   </div>

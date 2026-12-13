@@ -38,9 +38,10 @@ test(`Linux node: memory source without "none none" (${scheme})`, async ({ page,
   await expect(memory).toContainText('15.4 GB usable by the operating system');
   await expect(memory).not.toContainText(/none/i);
   await expect(memory).not.toContainText('Assigned by');
-  // the modules of a physical machine are listed; a placeholder locator is not a slot name
-  await expect(memory).toContainText('Slot Controller0-ChannelA');
-  await expect(memory).toContainText('Slot BANK 1');
+  // the modules of a physical machine are listed; a placeholder locator is not a slot name. A locator too
+  // long for the label column: the slots are numbered, the locator and bank are the hover text
+  await expect(memory.locator('dt', { hasText: /^Slot 1$/ })).toHaveAttribute('title', 'Controller0-ChannelA · BANK 0');
+  await expect(memory.locator('dt', { hasText: /^Slot 2$/ })).toHaveAttribute('title', 'BANK 1');
   await expect(memory).toContainText('8 GB · LPDDR5 · 6400 MHz');
   await expect(memory).not.toContainText('Not Specified');
   // Virtualization: a physical machine, no "none"
