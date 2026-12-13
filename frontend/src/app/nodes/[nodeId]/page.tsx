@@ -814,18 +814,21 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                   ["Socket", hwText(hwData.cpu?.socketDesignation) || null], // i18n-ignore
                 ]} />
                 <div className="space-y-4">
-                  <FactGroup title={t("nodes.memory")} items={[
-                    [t("nodeDetail.total"), (ramData.totalGB || node?.totalMemoryGb) ? `${(ramData.totalGB || node?.totalMemoryGb || 0).toFixed(1)} GB` : null],
-                    [t("nodeDetail.groups.source"), hwData.virtualization?.isVirtual
-                      ? t("nodeDetail.memoryAssigned", { hypervisor: hwData.virtualization.hypervisor || t("nodeDetail.virtualMachine") })
-                      : (hwNumber(ramData.usableGB) && hwNumber(ramData.usableGB) !== ramData.totalGB
-                        ? t("nodeDetail.memoryUsable", { value: (hwNumber(ramData.usableGB) as number).toFixed(1) }) : null)],
-                    // a virtual machine's "modules" are how the hypervisor presents its memory: no slots, type or speed
-                    ...(hwData.virtualization?.isVirtual ? [] : (ramData.modules ?? []).map((mod: any): [string, React.ReactNode] => [
-                      `${t("nodeDetail.slot")} ${mod.deviceLocator || mod.bankLabel || ""}`.trim(),
-                      [`${mod.capacityGB} GB`, hwText(mod.memoryType), hwNumber(mod.speedMHz) ? `${mod.speedMHz} MHz` : null].filter(Boolean).join(" · "), // i18n-ignore
-                    ])),
-                  ]} />
+                  <div data-testid="node-memory">
+                    <FactGroup title={t("nodes.memory")} items={[
+                      [t("nodeDetail.total"), (ramData.totalGB || node?.totalMemoryGb) ? `${(ramData.totalGB || node?.totalMemoryGb || 0).toFixed(1)} GB` : null],
+                      [t("nodeDetail.groups.source"), hwData.virtualization?.isVirtual
+                        ? t("nodeDetail.memoryAssigned", { hypervisor: hwData.virtualization.hypervisor || t("nodeDetail.virtualMachine") })
+                        : (hwNumber(ramData.usableGB) && hwNumber(ramData.usableGB) !== ramData.totalGB
+                          ? t("nodeDetail.memoryUsable", { value: (hwNumber(ramData.usableGB) as number).toFixed(1) }) : null)],
+                      // a virtual machine's "modules" are how the hypervisor presents its memory: no slots, type or speed
+                      ...(hwData.virtualization?.isVirtual ? [] : (ramData.modules ?? []).map((mod: any): [string, React.ReactNode] => [
+                        // dmidecode's placeholders ("Not Specified") are no slot name: the bank, else just "Slot"
+                        `${t("nodeDetail.slot")} ${hwText(mod.deviceLocator) || hwText(mod.bankLabel) || ""}`.trim(),
+                        [`${mod.capacityGB} GB`, hwText(mod.memoryType), hwNumber(mod.speedMHz) ? `${mod.speedMHz} MHz` : null].filter(Boolean).join(" · "), // i18n-ignore
+                      ])),
+                    ]} />
+                  </div>
                   {gpuList.map((gpu: any, i: number) => (
                     <FactGroup key={i} title={gpuList.length > 1 ? `${t("nodeDetail.gpu")} ${i + 1}` : t("nodeDetail.gpu")} items={[
                       [t("common.name"), gpu.name || null],
