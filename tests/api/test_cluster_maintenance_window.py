@@ -338,3 +338,88 @@ def test_long_poll_does_not_wake_for_a_waiting_install():
                          params={"kinds": "jobs", "timeout": 1}, timeout=15)
         assert r.status_code == 200, r.text
     assert r.json()["wake"] == []
+
+
+def smart_install(target):
+    r = requests.post(f"{API_URL}/api/v1/smart-install", headers=HEADERS, timeout=30,
+                      json={"package": "demo-pkg", "targets": [target]})
+    assert r.status_code == 200, r.text
+    [created] = r.json()["results"]
+    assert created["status"] == "created", created
+    return created["jobId"]
+
+
+def test_smart_install_waits_on_a_cluster_node(windows):
+    """Smart install is a script job (Chocolatey's bootstrap plus the install) the server marks as an install: held"""
+    hostname, node_uuid = node(cluster())
+    job_id = smart_install(node_uuid)
+    assert handed_out(hostname, job_id) == []
+    [run] = job(job_id)["instances"]
+    assert run["status"] == "pending" and run["waiting_reason"] == REASON
+    assert run["waiting_detail"]["wait"] == "no_window"
+    assert node_state(node_uuid)["install_window"]["waiting"] == 1
+    windows(node_uuid)
+    [sent] = handed_out(hostname, job_id)
+    assert "choco" in json.dumps(sent)
+
+
+def test_smart_install_on_an_ordinary_node_is_sent():
+    hostname, node_uuid = node(None, prefix="cmw-plain")
+    job_id = smart_install(hostname)
+    assert len(handed_out(hostname, job_id)) == 1
+    assert job(job_id)["instances"][0]["waiting_reason"] is None
+
+
+def test_a_smart_install_holds_the_cluster(windows):
+    """While one node runs a smart install, another node of its cluster waits for it"""
+    shared = cluster()
+    host_a, node_a = node(shared)
+    host_b, node_b = node(shared)
+    windows(node_a)
+    windows(node_b)
+    job_a = smart_install(node_a)
+    [a] = handed_out(host_a, job_a)
+    job_b = create_job(node_b, "install_package", {"packageId": str(uuid.uuid4()), "versionId": str(uuid.uuid4())})
+    assert handed_out(host_b, job_b) == []
+    assert job(job_b)["instances"][0]["waiting_detail"]["busy_node"] == host_a
+    finish(a["instanceId"])
+    assert len(handed_out(host_b, job_b)) == 1
+
+
+def test_a_user_script_is_not_held():
+    """A script a user writes is the author's responsibility, also one that runs choco"""
+    hostname, node_uuid = node(cluster())
+    job_id = create_job(node_uuid, "run", {"command": "choco install demo-pkg -y"})
+    assert len(handed_out(hostname, job_id)) == 1
+
+
+
+def reconcile_job(node_uuid, packages):
+    """A service of a class with these required packages, assigned to the node, reconciled: the job's id"""
+    tag = uuid.uuid4().hex[:8]
+    r = requests.post(f"{API_URL}/api/v1/service-classes", headers=HEADERS, timeout=10, json={
+        "name": f"cmw-{tag}", "serviceType": "single", "requiredPackages": packages, "healthCheck": {}})
+    assert r.status_code == 200, r.text
+    r = requests.post(f"{API_URL}/api/v1/services", headers=HEADERS, timeout=10,
+                      json={"name": f"cmw-svc-{tag}", "classId": r.json()["id"]})
+    assert r.status_code == 200, r.text
+    service_id = r.json()["id"]
+    r = requests.post(f"{API_URL}/api/v1/services/{service_id}/nodes", headers=HEADERS, timeout=10,
+                      json={"nodeId": node_uuid})
+    assert r.status_code == 200, r.text
+    r = requests.post(f"{API_URL}/api/v1/services/{service_id}/reconcile", headers=HEADERS, timeout=10)
+    assert r.status_code == 200, r.text
+    return r.json()["jobs"][0]["jobId"]
+
+
+def test_a_service_reconcile_that_installs_packages_waits(windows):
+    """A service reconcile installs its class's required packages (Chocolatey/winget): held on a cluster node; one
+    without packages only configures and is sent"""
+    hostname, node_uuid = node(cluster())
+    job_id = reconcile_job(node_uuid, ["demo-pkg"])
+    plain_job = reconcile_job(node_uuid, [])
+    sent = [str(j["jobId"]) for j in pending(hostname)]
+    assert job_id not in sent and plain_job in sent
+    assert job(job_id)["instances"][0]["waiting_reason"] == REASON
+    windows(node_uuid)
+    assert len(handed_out(hostname, job_id)) == 1
