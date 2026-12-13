@@ -237,3 +237,41 @@ def test_readiness_disk_order_and_group_types():
     other = str(uuid.uuid4())
     push(f"node-f-{tag}", inventory(other, f"cluster-f-{tag}", "2026-12-12T09:00:00Z", {"nodes": nodes_part([f"node-f-{tag}"])}))
     assert cluster(other)["readiness"] is None
+
+
+def test_access_points_and_shared_vhdx():
+    cid = str(uuid.uuid4())
+    tag = uuid.uuid4().hex[:6]
+    host = f"node-a-{tag}"
+
+    def res(name, type_, **extra):
+        return {"name": name, "type": type_, "state": 2, "stateName": "Online", **extra}
+
+    roles = {"ok": True, "ms": 20, "items": [
+        {"name": "Cluster Group", "type": 1, "typeName": "Core cluster", "isCore": True, "state": 0, "resources": [
+            res("Cluster Name", "Network Name", dnsName=f"cluster-3-{tag}"),
+            res("Cluster IPv6 Address", "IPv6 Address", address="fd00::10", prefixLength=64, ipv6=True),
+            res("Cluster IP Address", "IP Address", address="10.20.0.10", prefixLength=24, subnetMask="255.255.255.0",
+                dhcp=True, ipv6=False)]},
+        {"name": "fs-1", "type": 100, "typeName": "File server", "isCore": False, "state": 0, "ownerNode": host, "resources": [
+            res("fs-1", "Network Name", dnsName="fs-1"),
+            res("IP Address 10.20.0.31", "IP Address", address="10.20.0.31", prefixLength=24, dhcp=False, ipv6=False),
+            res("Cluster Disk 1", "Physical Disk", size=25_178_514_669_568, model="Msft Virtual Disk", virtualDisk=True)]},
+        {"name": "vm-1", "type": 111, "typeName": "Virtual machine", "isCore": False, "state": 0,
+         "resources": [res("Virtual Machine vm-1", "Virtual Machine")]}]}
+    push(host, inventory(cid, f"cluster-3-{tag}", "2026-12-12T09:00:00Z", {"nodes": nodes_part([host]), "roles": roles}))
+    c = cluster(cid)
+    assert c["access"]["names"] == [f"cluster-3-{tag}"]
+    assert [(a["address"], a["prefixLength"], a["ipv6"], a["dhcp"]) for a in c["access"]["addresses"]] == [
+        ("10.20.0.10", 24, False, True), ("fd00::10", 64, True, None)], "IPv4 first, IPv6 and DHCP marked"
+    by = {r["name"]: r for r in c["parts"]["roles"]["items"]}
+    assert by["fs-1"]["accessPoint"]["names"] == ["fs-1"]
+    assert by["fs-1"]["accessPoint"]["addresses"][0]["address"] == "10.20.0.31"
+    assert by["vm-1"]["accessPoint"] is None, "a VM role has no access point"
+    disk = [r for r in by["fs-1"]["resources"] if r["type"] == "Physical Disk"][0]
+    assert (disk["model"], disk["virtualDisk"], disk["size"]) == ("Msft Virtual Disk", True, 25_178_514_669_568)
+    # the list stays without items (one row per cluster)
+    r = requests.get(f"{API_URL}/api/v1/clusters", headers=HEADERS, params={"search": f"cluster-3-{tag}"}, timeout=10)
+    assert r.status_code == 200, r.text
+    row = [x for x in r.json()["clusters"] if x["id"] == cid][0]
+    assert "items" not in row["parts"]["roles"]
