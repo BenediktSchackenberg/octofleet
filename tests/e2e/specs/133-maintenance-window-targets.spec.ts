@@ -40,9 +40,6 @@ test(`maintenance windows: node target from the node page, edit, applies (${sche
 
     // 2. the form opens with the node preset
     await expect(page).toHaveURL(/\/settings\/maintenance-windows\?new=1&target=node/);
-    // the page transition (PageTransition: 0.2 s, keyed by path) renders the new page once more when the old one has
-    // faded out - type only after that
-    await page.waitForTimeout(600);
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByRole('heading', { name: 'New window' })).toBeVisible();
     await expect(dialog.getByRole('radio', { name: 'Node', exact: true })).toBeChecked();
