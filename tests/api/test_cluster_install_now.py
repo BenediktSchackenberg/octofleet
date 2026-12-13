@@ -76,7 +76,7 @@ def test_admin_starts_a_waiting_install_without_a_restart():
     assert r.status_code == 200, r.text
     body = r.json()
     assert [i["id"] for i in body["forced"]] == [str(instance["id"])] and body["unchanged"] == []
-    assert body["cluster"]["nodes"] == 2 and body["cluster"]["s2d"] is True
+    assert body["cluster"]["nodes"] == 2 and body["cluster"]["s2d"] is True and body["busy_node"] is None
 
     run = job(job_id)["instances"][0]
     assert run["forced_by"] == admin_name() and run["forced_reason"] == EMERGENCY and run["forced_at"]
@@ -123,7 +123,8 @@ def test_a_forced_install_still_waits_for_the_other_node(windows):
     [a] = handed_out(host_a, job_a)
     job_b = create_job(node_b, "install_package", {"packageId": str(uuid.uuid4()), "versionId": str(uuid.uuid4())})
     assert handed_out(host_b, job_b) == []
-    assert force(node_b).status_code == 200
+    r = force(node_b)
+    assert r.status_code == 200 and r.json()["busy_node"] == host_a, r.text
     # A installs: the forced install of B waits for it, and says so
     assert handed_out(host_b, job_b) == []
     run = job(job_b)["instances"][0]

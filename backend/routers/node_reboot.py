@@ -85,7 +85,8 @@ async def force_install(node_id: str, data: dict, user=Depends(require_admin()),
     without kind and id, every waiting install of this node. Each one is marked (`forced_by`, `forced_at`,
     `forced_reason`), audited (`install.cluster_window_force`) and handed out at the agent's next poll - still only
     while no other node of the cluster installs (it waits for that one), and the node is not restarted (cluster_guard).
-    An install that already runs or is done is left as it is (`unchanged`). 400: not a cluster node, or no reason."""
+    An install that already runs or is done is left as it is (`unchanged`). `busy_node`: the other node of the cluster
+    that installs now, which the forced install waits for. 400: not a cluster node, or no reason."""
     reason = str(data.get("reason") or "").strip()
     if not reason:
         raise HTTPException(status_code=400, detail="A reason is required")
@@ -112,6 +113,10 @@ async def force_install(node_id: str, data: dict, user=Depends(require_admin()),
                                                 str(item_id) if item_id is not None else None)
         except LookupError:
             raise not_found("Install") from None
+        # another node of the cluster installs now: the forced install starts after it (one node at a time)
+        busy = await conn.fetchrow(cluster_window.BUSY_PEER_SQL, str(node["id"]), cluster["name"].strip().lower(),
+                                   list(cluster_window.INSTALL_TYPES)) \
+            if result["forced"] and (cluster["name"] or "").strip() else None
         for item in result["forced"]:
             await log_audit(conn, audit_user(user), cluster_window.FORCE_AUDIT, item["kind"], item["ref"], {
                 "node_id": str(node["id"]), "hostname": node["hostname"], "cluster": cluster["name"],
@@ -122,4 +127,5 @@ async def force_install(node_id: str, data: dict, user=Depends(require_admin()),
         for k in {kinds[i["kind"]] for i in result["forced"]}:
             agent_wait.notify([str(node["id"]), node["node_id"]], k)
     return {"node_id": str(node["id"]), "cluster": {"name": cluster["name"], "nodes": len(cluster["nodes"]),
-                                                    "s2d": cluster["s2d"]}, **result}
+                                                    "s2d": cluster["s2d"]},
+            "busy_node": busy["hostname"] if busy else None, **result}
