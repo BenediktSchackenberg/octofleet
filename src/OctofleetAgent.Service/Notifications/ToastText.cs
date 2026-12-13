@@ -35,9 +35,11 @@ public sealed class ToastText
     public string RestartRequired => T("A restart is required to finish applying updates.",
         "Ein Neustart ist erforderlich, um die Updates abzuschließen.",
         "Es necesario reiniciar para terminar de aplicar las actualizaciones.");
-    public string CountdownBody => T("Save your work. The restart cannot be postponed any further.",
-        "Speichern Sie Ihre Arbeit. Der Neustart kann nicht weiter verschoben werden.",
-        "Guarde su trabajo. El reinicio no se puede posponer más.");
+    /// <summary>The final countdown's text: neutral, as no postpone is offered then even when postpones are
+    /// left (ConfigMgr's final countdown)</summary>
+    public string CountdownBody => T("Save your work. Your computer will restart shortly.",
+        "Speichern Sie Ihre Arbeit. Ihr Computer wird in Kürze neu gestartet.",
+        "Guarde su trabajo. Su equipo se reiniciará en breve.");
     public string NoPostponeLeft => T("No more postpones are possible.", "Weiteres Verschieben ist nicht möglich.",
         "No es posible posponer más.");
     public string Allow => T("Allow", "Zulassen", "Permitir");
@@ -71,8 +73,8 @@ public sealed class ToastText
         return local.ToString("M", _culture) + ", " + local.ToString("t", _culture);
     }
 
-    /// <summary>"Your PC restarts on December 13 at 11:18 at the latest." - always on the card: nothing the user does
-    /// moves the restart past it</summary>
+    /// <summary>"Your PC restarts on December 13 at 11:18 at the latest." - on the card until the final countdown
+    /// (left out then, as the restart comes first): nothing the user does moves the restart past it</summary>
     public string AtTheLatest(DateTimeOffset deadline, string? reason = null)
     {
         var d = deadline.ToLocalTime();

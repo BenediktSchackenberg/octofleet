@@ -287,7 +287,7 @@ internal sealed class ToastForm : Form
         _info.Text = command.Countdown || left ? ""
             : command.PostponesUsed > 0 ? _text.PostponesUsed(command.PostponesUsed, command.PostponesMax)
             : steps.Length == 0 && command.PostponesMax > 0 && command.PostponesUsed >= command.PostponesMax ? _text.NoPostponeLeft : "";
-        // the deadline, always (before any postpone too): nothing the user does moves the restart past it
+        // the deadline, before any postpone too, until the final countdown: nothing the user does moves the restart past it
         _deadline.Text = !command.Countdown && command.Deadline is { } deadline ? _text.AtTheLatest(deadline, command.DeadlineReason) : "";
         _close.Visible = !command.Countdown;
         _primary.Enabled = _secondary.Enabled = _third.Enabled = true;
