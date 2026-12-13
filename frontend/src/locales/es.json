@@ -3997,7 +3997,8 @@
       "vulnerability_scan_failed": "Falló el análisis de vulnerabilidades programado",
       "vulnerability_feed_stale": "Datos de vulnerabilidades desactualizados",
       "vulnerability_coverage_drop": "Bajó la cobertura de comprobación",
-      "vulnerability_unknown_program": "Programa nuevo sin comprobación de vulnerabilidades"
+      "vulnerability_unknown_program": "Programa nuevo sin comprobación de vulnerabilidades",
+      "remediation_fix_source_behind": "Auto-Fix: fuente de corrección atrasada"
     },
     "status": {
       "sent": "Enviada",
@@ -7033,5 +7034,15 @@
     "conditions": "Condiciones",
     "conditionsHint": "Una por línea: entrada y patrón, \"!\" delante de la entrada para negarla. También cuenta la condición previa de la regla.",
     "note": "Nota"
+  },
+  "autoFixSkip": {
+    "noNewer": "winget no ofrece nada más nuevo que {version}",
+    "noNewerInstalled": "winget no ofrece nada más nuevo que la {version} instalada",
+    "notApplicable": "la versión más nueva de winget no se aplica a este sistema",
+    "needs": "los CVE necesitan {version}",
+    "behind": "Fuente de corrección atrasada - omitido {count} veces",
+    "behindHint": "El catálogo de winget va por detrás de la versión que necesitan los CVE. Auto-Fix lo vuelve a intentar una vez al día; hasta que el catálogo la tenga, actualice la aplicación de otra forma.",
+    "nodeTitle": "Auto-Fix omitido",
+    "toRemediation": "Abrir Remediation"
   }
 }

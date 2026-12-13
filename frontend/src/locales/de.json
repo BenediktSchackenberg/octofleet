@@ -3997,7 +3997,8 @@
       "vulnerability_scan_failed": "Geplanter Schwachstellenscan fehlgeschlagen",
       "vulnerability_feed_stale": "Schwachstellendaten veraltet",
       "vulnerability_coverage_drop": "Prüfabdeckung gesunken",
-      "vulnerability_unknown_program": "Neues Programm ohne Schwachstellenprüfung"
+      "vulnerability_unknown_program": "Neues Programm ohne Schwachstellenprüfung",
+      "remediation_fix_source_behind": "Auto-Fix: Fix-Quelle im Rückstand"
     },
     "status": {
       "sent": "Gesendet",
@@ -7033,5 +7034,15 @@
     "conditions": "Bedingungen",
     "conditionsHint": "Eine pro Zeile: Eingabe und Muster, \"!\" vor der Eingabe für eine negierte Bedingung. Die Vorbedingung der Regel zählt mit.",
     "note": "Notiz"
+  },
+  "autoFixSkip": {
+    "noNewer": "winget bietet nichts Neueres als {version}",
+    "noNewerInstalled": "winget bietet nichts Neueres als die installierte {version}",
+    "notApplicable": "Die neuere Version von winget passt nicht zu diesem System",
+    "needs": "die CVEs brauchen {version}",
+    "behind": "Fix-Quelle im Rückstand - {count}-mal übersprungen",
+    "behindHint": "Der Katalog von winget liegt hinter der Version, die die CVEs brauchen. Auto-Fix versucht es einmal am Tag wieder; bis der Katalog sie hat, die Anwendung auf anderem Weg aktualisieren.",
+    "nodeTitle": "Auto-Fix übersprungen",
+    "toRemediation": "Remediation öffnen"
   }
 }

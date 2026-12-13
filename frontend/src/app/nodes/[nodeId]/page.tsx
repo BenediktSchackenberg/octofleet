@@ -44,6 +44,7 @@ import { adapterRows } from "@/lib/network";
 import { useRecentlyOpened } from "@/hooks/useRecentlyOpened";
 import { NodeRemovalBanner, RemoveNodeButton, deploymentText, installMethodText, type AgentInstallation } from "@/components/node-removal";
 import { NodeVulnerabilities, useNodeVulnerabilitySummary } from "@/components/node-vulnerabilities";
+import { NodeAutoFixSkips } from "@/components/autofix-skip";
 import { useLiveReload } from "@/hooks/useLiveReload";
 import { formatDate, formatDateTime as formatDateTimeIntl, formatLocalDate, formatMonth, formatNumber } from "@/lib/format";
 import { copyText } from "@/lib/clipboard";
@@ -1633,6 +1634,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
           </TabsContent>
 
           <TabsContent value="vulnerabilities" className="space-y-14">
+            <NodeAutoFixSkips nodeId={nodeId} />
             <NodeVulnerabilities nodeId={nodeId} />
           </TabsContent>
 
