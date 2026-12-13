@@ -8,6 +8,7 @@ import asyncpg
 from fastapi import APIRouter, Depends, HTTPException
 
 from auth import require_user_permission
+from cpu_inventory import normalize_cpu
 from dependencies import get_db, not_found, verify_api_key
 from disk_inventory import distinct_volumes, health_state, physical_disks, system_partition_issues
 from secure_boot import ISSUE_TEXTS as SECURE_BOOT_TEXTS
@@ -48,10 +49,7 @@ async def get_hardware_fleet(db: asyncpg.Pool = Depends(get_db)):
             is_virtual = isinstance(virt, dict) and virt.get("isVirtual") is True
 
             # CPU stats
-            cpu = r["cpu"] or {}
-            if isinstance(cpu, str):
-                try: cpu = json.loads(cpu)
-                except: cpu = {}
+            cpu = normalize_cpu(r["cpu"] or {})
             cpu_name = cpu.get("name", "Unknown CPU") if isinstance(cpu, dict) else "Unknown CPU"
             cpu_map[cpu_name] = cpu_map.get(cpu_name, 0) + 1
             
@@ -258,7 +256,7 @@ async def export_node_hardware(
             "nodeId": node_id,
             "hostname": node['hostname'],
             "exportedAt": datetime.utcnow().isoformat(),
-            "cpu": json.loads(hw['cpu']) if hw['cpu'] else {},
+            "cpu": normalize_cpu(hw['cpu']) if hw['cpu'] else {},
             "ram": json.loads(hw['ram']) if hw['ram'] else {},
             "disks": json.loads(hw['disks']) if hw['disks'] else {},
             "mainboard": json.loads(hw['mainboard']) if hw['mainboard'] else {},

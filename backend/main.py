@@ -59,6 +59,7 @@ import agent_wait
 import alert_notify
 import audit_query
 import client_ip
+import cpu_inventory
 import discovered_systems
 import event_counts
 import event_recurring
@@ -263,6 +264,8 @@ async def lifespan(app: FastAPI):
     agent_wait.release_on_shutdown()
     # Repairs double-encoded JSON rows (reads decode them anyway); a full scan, so not during startup
     json_columns_task = asyncio.create_task(json_columns.ensure_schema(db_pool))
+    # Processor lists stored before the server made them one object (multi-socket Windows machines)
+    cpu_inventory_task = asyncio.create_task(cpu_inventory.normalize_stored(db_pool))
     # Older job instances get their run kind (the Tasks page's failed jobs) in the background
     run_kind_task = asyncio.create_task(job_failures.backfill_run_kind(db_pool))
     # Event log indexes for the Events page, then the record index and removing the copies older
@@ -364,6 +367,7 @@ async def lifespan(app: FastAPI):
     agent_monitor_task.cancel()
     retention_purge_task.cancel()
     json_columns_task.cancel()
+    cpu_inventory_task.cancel()
     run_kind_task.cancel()
     event_index_task.cancel()
     history_kb_index_task.cancel()
