@@ -1555,6 +1555,12 @@
     "availableUpdatesWithDefinitionsOne": "Actualizaciones disponibles ({count} + 1 firma de Defender)",
     "morePackages": "+{count} paquetes más",
     "diskHealth": "Estado de los discos (SMART)",
+    "poolDisk": {
+      "inPool": "en el grupo de almacenamiento",
+      "inPoolOf": "en el grupo de almacenamiento ({cluster})",
+      "unknownHealth": "estado desconocido",
+      "hint": "Un disco del grupo de almacenamiento del clúster de conmutación por error (Espacios de almacenamiento directo), del inventario del clúster: la lista de discos de Windows no muestra los discos que ocupa un grupo. Abre la página del clúster."
+    },
     "device": "Dispositivo",
     "powerOnHours": "Horas de funcionamiento",
     "changeHistory": "Historial de cambios",

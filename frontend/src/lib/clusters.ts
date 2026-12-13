@@ -82,6 +82,12 @@ export interface PhysicalDisk {
   bus?: string | null; size?: number | null; enclosure?: number | null; slot?: number | null;
 }
 
+/** GET /inventory/hardware/{node}'s `poolDisks`: the node's own disks in its failover cluster's storage pool (S2D), from
+ *  the stored cluster inventory - Win32_DiskDrive does not list disks a pool claimed. The cluster by its UUID. */
+export interface NodePoolDisks {
+  clusterId: string; cluster: string | null; readAt: string | null; total: number | null; disks: PhysicalDisk[];
+}
+
 /** The pool's disks of one storage node (name null: disks no node could be told for); `disks` every disk, those not
  *  Healthy and OK or in maintenance first (an older agent listed only those) */
 export interface StorageNodeDisks {

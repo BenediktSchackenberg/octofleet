@@ -1555,6 +1555,12 @@
     "availableUpdatesWithDefinitionsOne": "Available updates ({count} + 1 Defender signature)",
     "morePackages": "+{count} more packages",
     "diskHealth": "Disk health (SMART)",
+    "poolDisk": {
+      "inPool": "in storage pool",
+      "inPoolOf": "in storage pool ({cluster})",
+      "unknownHealth": "health unknown",
+      "hint": "A disk of the failover cluster's storage pool (Storage Spaces Direct), from the cluster inventory - Windows' disk list does not show disks a pool claimed. Opens the cluster's page."
+    },
     "device": "Device",
     "powerOnHours": "Power-on hours",
     "changeHistory": "Change history",

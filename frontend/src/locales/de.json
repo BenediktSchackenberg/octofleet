@@ -1555,6 +1555,12 @@
     "availableUpdatesWithDefinitionsOne": "Verfügbare Updates ({count} + 1 Defender-Signatur)",
     "morePackages": "+{count} weitere Pakete",
     "diskHealth": "Datenträgerzustand (SMART)",
+    "poolDisk": {
+      "inPool": "im Speicherpool",
+      "inPoolOf": "im Speicherpool ({cluster})",
+      "unknownHealth": "Zustand unbekannt",
+      "hint": "Ein Datenträger im Speicherpool des Failoverclusters (Direkte Speicherplätze), aus dem Clusterinventar - Windows' Datenträgerliste zeigt Datenträger nicht, die ein Pool belegt. Öffnet die Seite des Clusters."
+    },
     "device": "Gerät",
     "powerOnHours": "Betriebsstunden",
     "changeHistory": "Änderungsverlauf",
