@@ -98,7 +98,8 @@ Jobs of rules with *Maintenance window only* wait (status *approved*) until a wi
 **No window, no silent wait.** A job whose rule says *Maintenance window only* while no active window applies to its
 node (none for all nodes, its groups with their parents, or the node) would wait until one is added. The *Remediation*
 page says so in the job's status: *Waits for a maintenance window - none applies to this node* (warning tone) with
-*Add a maintenance window*, which opens *Settings -> Maintenance windows* with the form open for that node; a job that
+*Add a maintenance window*, which opens *Settings -> Maintenance windows* (with the maintenance windows round's form
+presets, `?new=1&target=node&id=<node>`, the form opens for that node); a job that
 only waits for its node's next window says *Waits for the node's next maintenance window*
 (`GET /api/v1/remediation/jobs`: `window_wait` `no_window` / `next_window` / null). The rule editor checks the same
 while *Only during maintenance windows* is ticked: *No maintenance window applies to any of the 3 nodes this rule
