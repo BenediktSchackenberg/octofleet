@@ -18,7 +18,7 @@ export LC_NUMERIC=C
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONFIG_FILE="${SCRIPT_DIR}/config.env"
-VERSION="0.5.6-linux"
+VERSION="0.5.7-linux"
 
 # Load config
 if [[ -f "$CONFIG_FILE" ]]; then
@@ -256,9 +256,15 @@ _mounted_filesystems() {
 # for root count as neither, so a full disk shows 100 % for normal users.
 _USED_PERCENT_JQ='(if (.used + .avail) > 0 then (.used / (.used + .avail) * 1000 | round / 10) else 0 end)'
 
+# _virt_hypervisor: the hypervisor's name, empty on a physical machine. systemd-detect-virt prints
+# "none" and exits 1 there; "|| echo none" added a second "none", and the node page showed
+# "Assigned by none none" with the memory modules hidden and the disks called virtual. Only its first
+# line counts, and a failure without output is "none".
 _virt_hypervisor() {
     local virt
-    virt=$(systemd-detect-virt 2>/dev/null || echo none)
+    virt=$(systemd-detect-virt 2>/dev/null)
+    virt="${virt%%$'\n'*}"
+    virt="${virt//[[:space:]]/}"
     case "$virt" in
         microsoft) echo "Hyper-V" ;;
         kvm)       echo "KVM" ;;
