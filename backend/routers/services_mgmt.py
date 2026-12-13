@@ -9,6 +9,7 @@ import asyncpg
 from fastapi import APIRouter, Depends, HTTPException
 
 import agent_wait
+import cluster_window
 from auth import require_any_permission, require_permission, require_user_permission
 from dependencies import bad_request, get_db, not_found, sanitize_for_postgres
 from node_ref import node_uuid as resolve_node_uuid
@@ -409,7 +410,7 @@ async def _create_reconcile_jobs(conn, service_id: str, service, assignments):
         # Create reconciliation jobs for each node
         jobs_created = []
         for assignment in assignments:
-            # Create job with service definition
+            # Create job with service definition; one that installs packages is held on cluster nodes (cluster_window)
             job_data = {
                 "type": "service_reconcile",
                 "serviceDefinition": service_def,
@@ -421,7 +422,9 @@ async def _create_reconcile_jobs(conn, service_id: str, service, assignments):
                 INSERT INTO jobs (name, command_type, command_data, target_type, target_id, created_by)
                 VALUES ($1, 'service_reconcile', $2, 'device', $3, 'system')
                 RETURNING id, name
-            """, f"Reconcile: {service['name']} on {assignment['hostname']}", json.dumps(job_data), assignment['node_uuid'])
+            """, f"Reconcile: {service['name']} on {assignment['hostname']}",
+                json.dumps(cluster_window.mark_install(job_data, bool(service_def["requiredPackages"]))),
+                assignment['node_uuid'])
             
             # Create job instance for this node
             # The node's UUID, as every other job: the pending-jobs poll, the job page and the node's job list

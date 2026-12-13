@@ -134,6 +134,26 @@ class ConsoleTests(unittest.TestCase):
         for t in ("run", "script", "reboot", "patch_scan", "inventory"):
             self.assertFalse(cw.is_install(t))
 
+    def test_a_server_built_install_script_is_an_install(self):
+        # smart install and the software baselines write their Chocolatey install as a script with the mark
+        marked = cw.mark_install({"command": "choco install demo-pkg -y"})
+        self.assertEqual(marked["command"], "choco install demo-pkg -y")
+        for t in ("run", "script"):
+            self.assertTrue(cw.is_install(t, marked))
+        # a user's script is not held: no mark, a mark that is not true, or another job type
+        self.assertFalse(cw.is_install("run", {"command": "choco install demo-pkg -y"}))
+        self.assertFalse(cw.is_install("run", {"command": "x", "install": "true"}))
+        self.assertFalse(cw.is_install("run", None))
+        self.assertFalse(cw.is_install("inventory", marked))
+        # a service reconcile installs its required packages: marked only when it has some
+        definition = {"serviceDefinition": {"requiredPackages": ["demo-pkg"]}}
+        self.assertTrue(cw.is_install("service_reconcile", cw.mark_install(definition, True)))
+        self.assertFalse(cw.is_install("service_reconcile", cw.mark_install(definition, False)))
+
+    def test_the_busy_check_counts_marked_scripts(self):
+        self.assertIn("j.command_data -> 'install' = 'true'::jsonb", cw.BUSY_PEER_SQL)
+        self.assertIn("('run', 'script', 'service_reconcile')", cw.BUSY_PEER_SQL)
+
     def test_due_condition(self):
         self.assertIn("ji.waiting_reason IS NULL", cw.due_sql("ji"))
         self.assertIn(f"{cw.RECHECK_SECONDS} seconds", cw.due_sql("ji"))

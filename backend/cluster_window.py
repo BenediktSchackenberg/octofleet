@@ -18,7 +18,10 @@ safety rule only: nothing is drained and Octofleet never restarts a cluster node
 
 One rule for every install path, checked where work is handed to the agent:
 - jobs (GET /jobs/pending): install_package, uninstall_package, update_package, patch_install - Fleet updates, the node
-  page, Patch Explorer, approvals and rings, smart install, software library and repository packages, baselines;
+  page, Patch Explorer, approvals and rings, software library and repository packages, baseline drift fixes - and the
+  installs the server writes as a script (`run` with INSTALL_MARK in command_data: smart install, the software
+  baselines' Chocolatey installs) and service reconciles with required packages (service_reconcile with the mark). A
+  script a user writes is not held: it carries no mark;
 - Auto-Fix (GET /remediation/jobs/pending), whatever the rule's "maintenance window only" says;
 - deployments (GET /nodes/{id}/deployments), whatever "Run only in maintenance windows" says.
 
@@ -40,6 +43,11 @@ log = logging.getLogger(__name__)
 REASON = "cluster_maintenance_window"
 # the job types that install, remove or update software or updates (job_types.JOB_COMMAND_TYPES)
 INSTALL_TYPES = ("install_package", "uninstall_package", "update_package", "patch_install")
+# an install the server builds as a script job (command_type run/script, e.g. Chocolatey's bootstrap plus install) or a
+# service reconcile that installs its required packages carries {"install": true} in its command_data; only then is
+# the job held like an install
+INSTALL_MARK = "install"
+SCRIPT_TYPES = ("run", "script", "service_reconcile")
 # how often a waiting item is looked at again (window start, the other node finished)
 RECHECK_SECONDS = 60
 # an installation on another node of the cluster that never reports back stops holding the cluster after this long
@@ -71,8 +79,16 @@ async def ensure_schema(pool) -> None:
                 log.warning("cluster maintenance window schema: %s: %s", statement, e)
 
 
-def is_install(command_type: Optional[str]) -> bool:
-    return command_type in INSTALL_TYPES
+def is_install(command_type: Optional[str], command_data=None) -> bool:
+    """An install job: one of INSTALL_TYPES, or a script the server marked as an install (INSTALL_MARK true)"""
+    if command_type in INSTALL_TYPES:
+        return True
+    return command_type in SCRIPT_TYPES and isinstance(command_data, dict) and command_data.get(INSTALL_MARK) is True
+
+
+def mark_install(command_data: dict, installs: bool = True) -> dict:
+    """command_data of a script job the server builds to install software: held on cluster nodes like any install"""
+    return {**command_data, INSTALL_MARK: True} if installs else command_data
 
 
 # The active maintenance windows that apply to one node - all nodes, one of its groups with their parents, the node -
@@ -121,7 +137,8 @@ SELECT n.id, n.hostname
  WHERE lower(sc.cluster->>'name') = $2 AND sc.node_id <> $1::uuid
    AND (EXISTS (SELECT 1 FROM job_instances ji JOIN jobs j ON j.id = ji.job_id
                  WHERE ji.node_id = sc.node_id::text AND ji.status IN ('queued', 'running')
-                   AND j.command_type = ANY($3::text[])
+                   AND (j.command_type = ANY($3::text[])
+                        OR (j.command_type IN {SCRIPT_TYPES!r} AND j.command_data -> '{INSTALL_MARK}' = 'true'::jsonb))
                    AND COALESCE(ji.started_at, ji.updated_at, ji.queued_at) > NOW() - interval '{STALE_HOURS} hours')
         OR EXISTS (SELECT 1 FROM remediation_jobs rj
                     WHERE rj.node_id = sc.node_id AND rj.status = 'running'

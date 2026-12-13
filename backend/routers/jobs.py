@@ -881,7 +881,7 @@ async def smart_install(request: SmartInstallRequest, db: asyncpg.Pool = Depends
                 VALUES ($1, $2, $3, 'device', $4, 'run', $5::jsonb, $6, $7)
             """, job_id, f"Smart-Install {request.package}",
                 f"Auto-install {choco_package} via Chocolatey (with bootstrap)", node["id"],
-                json.dumps({"command": command}), request.timeout_seconds, user.username)
+                json.dumps(cluster_window.mark_install({"command": command})), request.timeout_seconds, user.username)
             # job_instances.node_id: the node's UUID, as POST /jobs
             await conn.execute("INSERT INTO job_instances (job_id, node_id, status) VALUES ($1, $2, 'pending')",
                                job_id, str(node["id"]))

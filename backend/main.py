@@ -778,7 +778,7 @@ async def get_pending_jobs(node_id: str, db: asyncpg.Pool = Depends(get_db)):
                            and command_data.get("action", "reboot") == "reboot") \
                 or (command_type == "patch_install" and isinstance(command_data, dict)
                     and str(command_data.get("reboot_policy") or "no_reboot").lower() != "no_reboot")
-            install = cluster_window.is_install(command_type)
+            install = cluster_window.is_install(command_type, command_data)
             if (may_restart or install) and _is_uuid(resolved_id) and cluster_state is cluster_unread:
                 cluster_state = await conn.fetchval("SELECT cluster FROM system_current WHERE node_id = $1::uuid", resolved_id)
             cluster_node = may_restart and cluster_state is not cluster_unread and cluster_guard.blocks(cluster_state)
