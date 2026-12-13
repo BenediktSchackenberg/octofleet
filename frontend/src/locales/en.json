@@ -7335,7 +7335,6 @@
     "disks": "Disks",
     "notHealthy": "Not healthy",
     "inMaintenance": "In maintenance",
-    "disksNotOk": "Disks not healthy or not OK",
     "nodeUnknown": "Node unknown",
     "storageJobs": "Storage jobs",
     "noJobs": "No storage job running.",
@@ -7346,6 +7345,28 @@
       "1": "Warning",
       "2": "Unhealthy",
       "5": "Unknown"
-    }
+    },
+    "roleDisks": "Disks",
+    "availableStorageOffline": "Offline is the normal state of Available Storage: Windows keeps it offline while it holds no unassigned disk.",
+    "guestOf": "Guest cluster: its nodes run as VMs on",
+    "guestsOn": "Guest clusters on this cluster:",
+    "vmOn": "on",
+    "guestHint": "A cluster-aware run on the host cluster must never take the hosts of two nodes of one guest cluster at once.",
+    "readyYes": "Ready for the next node: yes",
+    "readyNo": "Ready for the next node: no",
+    "readyHint": "From the reported data: all nodes up, every virtual disk healthy and OK, no storage job running, no disk in maintenance or not healthy. The idea comes from Windows Cluster-Aware Updating and Microsoft's S2D update procedure: wait for the storage repair jobs before the next node. Shown only, nothing acts on it.",
+    "reasonNotRead": "{part} not read",
+    "reasonNodeNotUp": "node {name} {state}",
+    "reasonVirtualDisk": "virtual disk {name}: {state}",
+    "reasonStorageJob": "storage job {name}: {state}",
+    "reasonStorageJobPercent": "storage job {name}: {state} {percent} %",
+    "reasonDisksNotHealthy": "{count} disks not healthy",
+    "serial": "Serial number",
+    "location": "Enclosure / slot",
+    "mediaType": "Media",
+    "bus": "Bus",
+    "usage": "Usage",
+    "showDisks": "Show the disks of {node}",
+    "disksNotListed": "{count} healthy disks not listed (the agent of the reading node sends only the others)"
   }
 }

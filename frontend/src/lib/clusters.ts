@@ -24,7 +24,8 @@ export interface ClusterNodeItem {
   nodeId?: string | null;
 }
 
-export interface ClusterResource { name: string; type: string | null; state: number | null; stateName: string | null }
+/** size: a disk resource's partitions in bytes (null: not a disk, or not readable) */
+export interface ClusterResource { name: string; type: string | null; state: number | null; stateName: string | null; size?: number | null }
 
 export interface ClusterRole {
   name: string; id: string | null; type: number | null; typeName: string | null; isCore: boolean | null;
@@ -40,6 +41,8 @@ export interface ClusterRole {
 export interface ClusterCsv {
   name: string; volumeName: string | null; faultState: number | null; faultStateName: string | null;
   backupState: number | null; ownerNode: string | null; state: number | null; stateName: string | null;
+  /** the CSV's cluster resource ("Cluster Virtual Disk (Volume1)") */
+  resource?: string | null;
 }
 
 export interface StoragePool {
@@ -55,10 +58,11 @@ export interface VirtualDisk {
 export interface PhysicalDisk {
   name: string; serial: string | null; health: number | null; healthName: string | null;
   operationalStatus: string[] | null; usage: string | null; mediaType: string | null; maintenance: boolean | null;
+  bus?: string | null; size?: number | null; enclosure?: number | null; slot?: number | null;
 }
 
-/** The pool's disks of one storage node (name null: disks no node could be told for); `disks` only those not
- *  Healthy and OK */
+/** The pool's disks of one storage node (name null: disks no node could be told for); `disks` every disk, those not
+ *  Healthy and OK or in maintenance first (an older agent listed only those) */
 export interface StorageNodeDisks {
   name: string | null; total: number | null; healthy: number | null; warning: number | null; unhealthy: number | null;
   unknownHealth: number | null; maintenance: number | null; disks: PhysicalDisk[] | null; nodeId?: string | null;
@@ -85,8 +89,36 @@ export interface ClusterSummary {
   parts: ClusterParts;
 }
 
+/** A guest cluster link: per guest node (an Octofleet node) the host cluster's node its VM runs on */
+export interface GuestLink {
+  clusterId: string; name: string | null;
+  nodes: { nodeId: string; hostname: string | null; host: string | null; hostNodeId: string | null }[];
+}
+
+export type ReadinessReason =
+  | { code: "notRead"; part: string }
+  | { code: "nodeNotUp" | "virtualDiskNotHealthy" | "storageJob"; name: string | null; state: string | null; percent?: number | null }
+  | { code: "disksInMaintenance" | "disksNotHealthy"; count: number };
+
 export interface ClusterDetail extends Omit<ClusterSummary, "members"> {
   members: { nodeId: string; hostname: string | null; seenAt: string | null }[];
+  /** S2D only: ready for the next node of a cluster-aware run (shown, nothing acts on it) */
+  readiness?: { ready: boolean; reasons: ReadinessReason[] } | null;
+  /** this cluster's nodes run as VMs on these clusters */
+  hostClusters?: GuestLink[];
+  /** these clusters' nodes run as VMs on this cluster */
+  guestClusters?: GuestLink[];
+}
+
+/** Healthy, only OK, not in maintenance */
+export function diskOk(d: PhysicalDisk): boolean {
+  return d.health === 0 && (d.operationalStatus ?? []).length === 1 && d.operationalStatus?.[0] === "OK" && !d.maintenance;
+}
+
+/** Windows keeps the core group "Available Storage" (type 2) offline while it holds no unassigned disk: its normal
+ *  state, not a warning */
+export function quietOffline(role: { isCore: boolean | null; type: number | null; state: number | null }): boolean {
+  return !!role.isCore && role.type === 2 && role.state === 1;
 }
 
 /** Storage HealthStatus 0 Healthy, 1 Warning, 2 Unhealthy, 5 Unknown -> state tone */

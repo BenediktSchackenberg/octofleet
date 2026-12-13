@@ -7335,7 +7335,6 @@
     "disks": "Datenträger",
     "notHealthy": "Nicht fehlerfrei",
     "inMaintenance": "In Wartung",
-    "disksNotOk": "Datenträger nicht fehlerfrei oder nicht OK",
     "nodeUnknown": "Knoten unbekannt",
     "storageJobs": "Speicheraufträge",
     "noJobs": "Kein Speicherauftrag läuft.",
@@ -7346,6 +7345,28 @@
       "1": "Warnung",
       "2": "Fehlerhaft",
       "5": "Unbekannt"
-    }
+    },
+    "roleDisks": "Datenträger",
+    "availableStorageOffline": "Offline ist der normale Zustand von Verfügbarer Speicher: Windows hält die Gruppe offline, solange sie keinen nicht zugewiesenen Datenträger enthält.",
+    "guestOf": "Gastcluster: seine Knoten laufen als VMs auf",
+    "guestsOn": "Gastcluster auf diesem Cluster:",
+    "vmOn": "auf",
+    "guestHint": "Ein clusterfähiger Lauf auf dem Hostcluster darf nie die Hosts zweier Knoten desselben Gastclusters gleichzeitig nehmen.",
+    "readyYes": "Bereit für den nächsten Knoten: ja",
+    "readyNo": "Bereit für den nächsten Knoten: nein",
+    "readyHint": "Aus den gemeldeten Daten: alle Knoten aktiv, jeder virtuelle Datenträger fehlerfrei und OK, kein Speicherauftrag läuft, kein Datenträger in Wartung oder nicht fehlerfrei. Die Idee stammt aus dem clusterfähigen Aktualisieren von Windows und Microsofts S2D-Updateverfahren: vor dem nächsten Knoten auf die Reparaturaufträge warten. Nur angezeigt, nichts handelt danach.",
+    "reasonNotRead": "{part} nicht gelesen",
+    "reasonNodeNotUp": "Knoten {name} {state}",
+    "reasonVirtualDisk": "virtueller Datenträger {name}: {state}",
+    "reasonStorageJob": "Speicherauftrag {name}: {state}",
+    "reasonStorageJobPercent": "Speicherauftrag {name}: {state} {percent} %",
+    "reasonDisksNotHealthy": "{count} Datenträger nicht fehlerfrei",
+    "serial": "Seriennummer",
+    "location": "Gehäuse / Steckplatz",
+    "mediaType": "Medium",
+    "bus": "Bus",
+    "usage": "Verwendung",
+    "showDisks": "Datenträger von {node} anzeigen",
+    "disksNotListed": "{count} fehlerfreie Datenträger nicht aufgeführt (der Agent des lesenden Knotens sendet nur die anderen)"
   }
 }

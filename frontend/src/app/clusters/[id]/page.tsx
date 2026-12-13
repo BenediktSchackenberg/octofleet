@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { Boxes, Database, HardDrive, Network, Server } from "lucide-react";
+import { Boxes, ChevronDown, ChevronRight, Database, HardDrive, Network, Server } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
 import { formatDateTime } from "@/lib/format";
@@ -13,9 +13,11 @@ import { Section, StateText } from "@/components/ui/facts";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { AsOf, PartNotes, PartProblem, ReadOnlyLine } from "@/components/cluster-parts";
 import {
-  formatBytes, healthTone, nodeTone, roleTone,
-  type ClusterDetail, type ClusterPart, type ClusterRole, type StorageNodeDisks,
+  diskOk, formatBytes, healthTone, nodeTone, quietOffline, roleTone,
+  type ClusterDetail, type ClusterPart, type ClusterRole, type GuestLink, type ReadinessReason, type StorageNodeDisks,
 } from "@/lib/clusters";
+
+type T = (k: string, p?: Record<string, string | number>) => string;
 
 /** One failover cluster, read-only: its nodes, roles with their owner and preferred owners (Failover Cluster
  *  Manager's role view), CSVs and the S2D health (Windows Admin Center's cluster health), each with when and by which
@@ -65,6 +67,7 @@ export default function ClusterPage() {
         <p className="text-xs text-muted-foreground" title={cluster.idSource === "name" ? t("clusters.idFromName") : undefined}>
           {t("clusters.clusterId", { id: cluster.id })}{cluster.idSource === "name" ? ` (${t("clusters.idFromNameShort")})` : ""}
         </p>
+        <GuestLines cluster={cluster} />
       </div>
       <ReadOnlyLine />
 
@@ -114,7 +117,7 @@ export default function ClusterPage() {
                 <TableBody>
                   {(parts.csvs.items ?? []).map((c) => (
                     <TableRow key={c.name}>
-                      <TableCell title={c.volumeName ?? undefined}>{c.name}</TableCell>
+                      <TableCell title={[c.resource, c.volumeName].filter(Boolean).join("\n") || undefined}>{c.name}</TableCell>
                       <TableCell>{c.ownerNode ?? "-"}</TableCell>
                       <TableCell><StateText tone={c.state === 2 ? "good" : c.state === 4 ? "bad" : "warn"}>{c.stateName ?? "-"}</StateText></TableCell>
                       <TableCell><StateText tone={c.faultState === 0 ? "good" : "warn"}>{c.faultStateName ?? "-"}</StateText></TableCell>
@@ -126,20 +129,97 @@ export default function ClusterPage() {
         </Section>
 
         <Section title={t("clusters.storageHealth")} icon={HardDrive} testId="cluster-storage">
-          {cluster.s2d === false ? <p className="text-sm text-muted-foreground">{t("clusters.notS2d")}</p> : <Storage cluster={cluster} />}
+          {cluster.s2d === false ? <p className="text-sm text-muted-foreground">{t("clusters.notS2d")}</p> : (
+            <>
+              <Readiness cluster={cluster} />
+              <Storage cluster={cluster} />
+            </>
+          )}
         </Section>
       </div>
     </div>
   );
 }
 
-function failback(t: (k: string, p?: Record<string, string | number>) => string, role: ClusterRole): string {
+/** "Guest cluster: its nodes run as VMs on cluster-1 (vm-a on node-a, ...)" and the other way round; linked by UUID */
+function GuestLines({ cluster }: { cluster: ClusterDetail }) {
+  const { t } = useI18n();
+  const nodeLink = (id: string | null, name: string | null) =>
+    id ? <Link href={`/nodes/${id}`} className="hover:underline">{name ?? "-"}</Link> : <>{name ?? "-"}</>;
+  const line = (label: string, links: GuestLink[], testId: string) => links.length === 0 ? null : (
+    <p className="text-sm" data-testid={testId} title={t("clusters.guestHint")}>
+      <span className="text-muted-foreground">{label} </span>
+      {links.map((c, i) => (
+        <Fragment key={c.clusterId}>
+          {i > 0 && "; "}
+          <Link href={`/clusters/${c.clusterId}`} className="font-medium hover:underline" data-testid="cluster-guest-link">{c.name ?? c.clusterId}</Link>
+          {c.nodes.length > 0 && (
+            <span className="text-muted-foreground">
+              {" ("}
+              {c.nodes.map((n, j) => (
+                <Fragment key={n.nodeId}>
+                  {j > 0 && ", "}
+                  {nodeLink(n.nodeId, n.hostname)} {t("clusters.vmOn")} {nodeLink(n.hostNodeId, n.host)}
+                </Fragment>
+              ))}
+              {")"}
+            </span>
+          )}
+        </Fragment>
+      ))}
+    </p>
+  );
+  return (
+    <>
+      {line(t("clusters.guestOf"), cluster.hostClusters ?? [], "cluster-guest-of")}
+      {line(t("clusters.guestsOn"), cluster.guestClusters ?? [], "cluster-guests")}
+    </>
+  );
+}
+
+function reasonText(t: T, r: ReadinessReason): string {
+  const parts: Record<string, string> = {
+    nodes: "clusters.nodes", virtualDisks: "clusters.virtualDisks", jobs: "clusters.storageJobs", disks: "clusters.disksPerNode",
+  };
+  switch (r.code) {
+    case "notRead": return t("clusters.reasonNotRead", { part: t(parts[r.part] ?? "clusters.storage") });
+    case "nodeNotUp": return t("clusters.reasonNodeNotUp", { name: r.name ?? "-", state: r.state ?? "-" });
+    case "virtualDiskNotHealthy": return t("clusters.reasonVirtualDisk", { name: r.name ?? "-", state: r.state ?? "-" });
+    case "storageJob": return r.percent !== null && r.percent !== undefined
+      ? t("clusters.reasonStorageJobPercent", { name: r.name ?? "-", state: r.state ?? "-", percent: r.percent })
+      : t("clusters.reasonStorageJob", { name: r.name ?? "-", state: r.state ?? "-" });
+    case "disksInMaintenance": return t("clusters.disksInMaintenance", { count: r.count });
+    case "disksNotHealthy": return t("clusters.reasonDisksNotHealthy", { count: r.count });
+  }
+}
+
+/** One line: ready for the next node of a cluster-aware run, from the reported data (shown only, nothing acts on it) */
+function Readiness({ cluster }: { cluster: ClusterDetail }) {
+  const { t } = useI18n();
+  const r = cluster.readiness;
+  if (!r) return null;
+  return (
+    <p className="mb-8 text-sm" data-testid="cluster-readiness" data-ready={r.ready ? "yes" : "no"}>
+      <span title={t("clusters.readyHint")} className="underline decoration-dotted underline-offset-4">
+        <StateText tone={r.ready ? "good" : "warn"}>{t(r.ready ? "clusters.readyYes" : "clusters.readyNo")}</StateText>
+      </span>
+      {!r.ready && <span className="text-muted-foreground"> - {r.reasons.map((x) => reasonText(t, x)).join("; ")}</span>}
+    </p>
+  );
+}
+
+function failback(t: T, role: ClusterRole): string {
   if (role.autoFailback === null) return "-";
   if (!role.autoFailback) return t("clusters.failbackPrevent");
   const start = role.failbackWindowStart, end = role.failbackWindowEnd;
   return start !== null && end !== null && start >= 0 && end >= 0
     ? t("clusters.failbackWindow", { start, end })
     : t("clusters.failbackAllow");
+}
+
+/** A role's disk resources ("Physical Disk": a cluster disk or a shared VHDX) */
+function disksOf(role: ClusterRole) {
+  return (role.resources ?? []).filter((x) => x.type === "Physical Disk");
 }
 
 function Roles({ part }: { part: ClusterPart<ClusterRole> }) {
@@ -153,7 +233,12 @@ function Roles({ part }: { part: ClusterPart<ClusterRole> }) {
       <TableCell className="text-muted-foreground" title={(r.resources ?? []).map((x) => `${x.name}: ${x.type ?? "-"}`).join("\n") || undefined}>
         {r.typeName ?? "-"}
       </TableCell>
-      <TableCell><StateText tone={roleTone(r.state)}>{r.stateName ?? "-"}</StateText></TableCell>
+      <TableCell>
+        {quietOffline(r)
+          ? <span className="text-muted-foreground underline decoration-dotted underline-offset-4" title={t("clusters.availableStorageOffline")}
+              data-testid="cluster-quiet-offline">{r.stateName ?? "-"}</span>
+          : <StateText tone={roleTone(r.state)}>{r.stateName ?? "-"}</StateText>}
+      </TableCell>
       <TableCell>
         {r.offPreferred
           ? <span data-testid="cluster-off-preferred"><StateText tone="warn">{r.ownerNode}</StateText>
@@ -167,6 +252,19 @@ function Roles({ part }: { part: ClusterPart<ClusterRole> }) {
           : <ol className="flex flex-wrap gap-x-2">{r.preferredOwners.map((o, i) => <li key={o}><span className="text-muted-foreground">{i + 1}.</span> {o}</li>)}</ol>}
       </TableCell>
       <TableCell>{failback(t, r)}</TableCell>
+      <TableCell data-testid="cluster-role-disks">
+        {disksOf(r).length === 0 ? <span className="text-muted-foreground">-</span> : (
+          <ul>
+            {disksOf(r).map((x) => (
+              <li key={x.name}>
+                {x.name}
+                {x.size !== null && x.size !== undefined && <span className="ml-1.5 tabular-nums text-muted-foreground">{formatBytes(x.size)}</span>}
+                <span className="ml-1.5"><StateText tone={x.state === 2 ? "good" : x.state === 4 ? "bad" : "warn"}>{x.stateName ?? "-"}</StateText></span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </TableCell>
       <TableCell className="text-muted-foreground">
         {[...new Set((r.resources ?? []).map((x) => x.type).filter(Boolean))].join(", ") || "-"}
       </TableCell>
@@ -180,6 +278,7 @@ function Roles({ part }: { part: ClusterPart<ClusterRole> }) {
       <TableHead>{t("clusters.ownerNode")}</TableHead>
       <TableHead title={t("clusters.preferredOwnersHint")} className="underline decoration-dotted underline-offset-4">{t("clusters.preferredOwners")}</TableHead>
       <TableHead>{t("clusters.failback")}</TableHead>
+      <TableHead>{t("clusters.roleDisks")}</TableHead>
       <TableHead>{t("clusters.resources")}</TableHead>
     </TableRow></TableHeader>
   );
@@ -271,9 +370,8 @@ function Storage({ cluster }: { cluster: ClusterDetail }) {
             <TableHead className="text-right">{t("clusters.health.0")}</TableHead>
             <TableHead className="text-right">{t("clusters.notHealthy")}</TableHead>
             <TableHead className="text-right">{t("clusters.inMaintenance")}</TableHead>
-            <TableHead>{t("clusters.disksNotOk")}</TableHead>
           </TableRow></TableHeader>
-          <TableBody>{(disks.items ?? []).map((g) => <DiskRow key={g.name ?? "-"} group={g} />)}</TableBody>
+          <TableBody>{(disks.items ?? []).map((g) => <DiskRows key={g.name ?? "-"} group={g} />)}</TableBody>
         </Table>
       </Sub>
 
@@ -304,28 +402,70 @@ function Storage({ cluster }: { cluster: ClusterDetail }) {
   );
 }
 
-function DiskRow({ group }: { group: StorageNodeDisks }) {
+/** A storage node's summary row; opened, its disks (problems first, as the server sorts them) */
+function DiskRows({ group }: { group: StorageNodeDisks }) {
   const { t } = useI18n();
+  const [open, setOpen] = useState(false);
   const notHealthy = (group.warning ?? 0) + (group.unhealthy ?? 0) + (group.unknownHealth ?? 0);
   const name = group.name ?? t("clusters.nodeUnknown");
+  const list = group.disks ?? [];
+  const notListed = (group.total ?? 0) - list.length;
+  const Chevron = open ? ChevronDown : ChevronRight;
   return (
-    <TableRow data-testid="cluster-disk-node">
-      <TableCell>{group.nodeId ? <Link href={`/nodes/${group.nodeId}`} className="hover:underline">{name}</Link> : name}</TableCell>
-      <TableCell className="text-right tabular-nums">{group.total ?? "-"}</TableCell>
-      <TableCell className="text-right tabular-nums">{group.healthy ?? "-"}</TableCell>
-      <TableCell className="text-right tabular-nums">{notHealthy ? <StateText tone={group.unhealthy ? "bad" : "warn"}>{notHealthy}</StateText> : 0}</TableCell>
-      <TableCell className="text-right tabular-nums">{group.maintenance ? <StateText tone="warn">{group.maintenance}</StateText> : 0}</TableCell>
-      <TableCell className="text-muted-foreground">
-        {(group.disks ?? []).length === 0 ? "-" : (
-          <ul>
-            {(group.disks ?? []).map((d, i) => (
-              <li key={`${d.serial ?? d.name}-${i}`} title={[d.serial, d.mediaType, d.usage].filter(Boolean).join(" · ") || undefined}>
-                {d.name}: <StateText tone={healthTone(d.health)}>{(d.operationalStatus ?? []).join(", ") || d.healthName || "-"}</StateText>
-              </li>
-            ))}
-          </ul>
-        )}
-      </TableCell>
-    </TableRow>
+    <>
+      <TableRow data-testid="cluster-disk-node">
+        <TableCell>
+          <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} aria-label={t("clusters.showDisks", { node: name })}
+            className="mr-1 inline-flex align-middle text-muted-foreground hover:text-foreground" data-testid="cluster-disk-toggle">
+            <Chevron className="size-4" aria-hidden="true" />
+          </button>
+          {group.nodeId ? <Link href={`/nodes/${group.nodeId}`} className="hover:underline">{name}</Link> : name}
+        </TableCell>
+        <TableCell className="text-right tabular-nums">{group.total ?? "-"}</TableCell>
+        <TableCell className="text-right tabular-nums">{group.healthy ?? "-"}</TableCell>
+        <TableCell className="text-right tabular-nums">{notHealthy ? <StateText tone={group.unhealthy ? "bad" : "warn"}>{notHealthy}</StateText> : 0}</TableCell>
+        <TableCell className="text-right tabular-nums">{group.maintenance ? <StateText tone="warn">{group.maintenance}</StateText> : 0}</TableCell>
+      </TableRow>
+      {open && (
+        <TableRow className="hover:bg-transparent">
+          <TableCell colSpan={5} className="pb-4 pl-7">
+            <Table data-testid="cluster-disk-list">
+              <TableHeader><TableRow>
+                <TableHead>{t("clusters.name")}</TableHead>
+                <TableHead>{t("clusters.serial")}</TableHead>
+                <TableHead>{t("clusters.location")}</TableHead>
+                <TableHead>{t("clusters.mediaType")}</TableHead>
+                <TableHead>{t("clusters.bus")}</TableHead>
+                <TableHead className="text-right">{t("clusters.size")}</TableHead>
+                <TableHead>{t("clusters.usage")}</TableHead>
+                <TableHead>{t("clusters.health.title")}</TableHead>
+                <TableHead>{t("clusters.operationalStatus")}</TableHead>
+              </TableRow></TableHeader>
+              <TableBody>
+                {list.map((d, i) => (
+                  <TableRow key={`${d.serial ?? d.name}-${i}`} data-testid="cluster-disk" data-ok={diskOk(d) ? "yes" : "no"}>
+                    <TableCell>{d.name}</TableCell>
+                    <TableCell className="text-muted-foreground">{d.serial ?? "-"}</TableCell>
+                    <TableCell className="tabular-nums text-muted-foreground">
+                      {d.enclosure === null && d.slot === null || d.enclosure === undefined && d.slot === undefined ? "-" : `${d.enclosure ?? "-"} / ${d.slot ?? "-"}`}
+                    </TableCell>
+                    <TableCell>{d.mediaType ?? "-"}</TableCell>
+                    <TableCell>{d.bus ?? "-"}</TableCell>
+                    <TableCell className="text-right tabular-nums">{formatBytes(d.size)}</TableCell>
+                    <TableCell>{d.usage === "Retired" ? <StateText tone="warn">{d.usage}</StateText> : d.usage ?? "-"}</TableCell>
+                    <TableCell><StateText tone={healthTone(d.health)}>{d.healthName ?? "-"}</StateText></TableCell>
+                    <TableCell>
+                      {(d.operationalStatus ?? []).length === 0 ? "-" : diskOk(d) ? (d.operationalStatus ?? []).join(", ")
+                        : <StateText tone={d.health === 2 ? "bad" : "warn"}>{(d.operationalStatus ?? []).join(", ")}</StateText>}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+            {notListed > 0 && <p className="mt-1.5 text-sm text-muted-foreground">{t("clusters.disksNotListed", { count: notListed })}</p>}
+          </TableCell>
+        </TableRow>
+      )}
+    </>
   );
 }

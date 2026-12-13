@@ -7335,7 +7335,6 @@
     "disks": "Discos",
     "notHealthy": "No correctos",
     "inMaintenance": "En mantenimiento",
-    "disksNotOk": "Discos no correctos o no OK",
     "nodeUnknown": "Nodo desconocido",
     "storageJobs": "Trabajos de almacenamiento",
     "noJobs": "Ningún trabajo de almacenamiento en curso.",
@@ -7346,6 +7345,28 @@
       "1": "Advertencia",
       "2": "Incorrecto",
       "5": "Desconocido"
-    }
+    },
+    "roleDisks": "Discos",
+    "availableStorageOffline": "Sin conexión es el estado normal de Almacenamiento disponible: Windows lo mantiene sin conexión mientras no contiene ningún disco sin asignar.",
+    "guestOf": "Clúster invitado: sus nodos se ejecutan como máquinas virtuales en",
+    "guestsOn": "Clústeres invitados en este clúster:",
+    "vmOn": "en",
+    "guestHint": "Una ejecución compatible con clústeres en el clúster host nunca debe tomar a la vez los hosts de dos nodos del mismo clúster invitado.",
+    "readyYes": "Listo para el siguiente nodo: sí",
+    "readyNo": "Listo para el siguiente nodo: no",
+    "readyHint": "Según los datos notificados: todos los nodos activos, cada disco virtual correcto y OK, ningún trabajo de almacenamiento en curso, ningún disco en mantenimiento o no correcto. La idea procede de la Actualización compatible con clústeres de Windows y del procedimiento de actualización de S2D de Microsoft: esperar a los trabajos de reparación antes del siguiente nodo. Solo se muestra, nada actúa en función de ello.",
+    "reasonNotRead": "{part} no leído",
+    "reasonNodeNotUp": "nodo {name} {state}",
+    "reasonVirtualDisk": "disco virtual {name}: {state}",
+    "reasonStorageJob": "trabajo de almacenamiento {name}: {state}",
+    "reasonStorageJobPercent": "trabajo de almacenamiento {name}: {state} {percent} %",
+    "reasonDisksNotHealthy": "{count} discos no correctos",
+    "serial": "Número de serie",
+    "location": "Gabinete / ranura",
+    "mediaType": "Medio",
+    "bus": "Bus",
+    "usage": "Uso",
+    "showDisks": "Mostrar los discos de {node}",
+    "disksNotListed": "{count} discos correctos no listados (el agente del nodo que lee solo envía los demás)"
   }
 }
