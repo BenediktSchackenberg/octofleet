@@ -33,7 +33,7 @@ test(`An automatic search blocked by policy keeps the last search (${scheme})`, 
   await page.goto(`/nodes/${name}?tab=updates`, { waitUntil: 'domcontentloaded' });
   const status = page.getByTestId('patch-scan-status');
   await expect(status).toContainText('Succeeded');
-  await expect(status).toContainText('1 update');
+  await expect(status).toContainText('Pending updates: 1');
   const blocked = page.getByTestId('patch-scan-blocked');
   await expect(blocked).toContainText('was blocked by policy - not counted as failed; the list is from the last search that ran.');
   await expect(page.getByTestId('patch-scan-error')).toHaveCount(0);
