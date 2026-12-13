@@ -440,10 +440,65 @@ Assert(CardDelivery.StageName(Notice) == "notice" && CardDelivery.StageName(Remi
     Assert(woke.TakeTrigger(5, tw) == null && woke.TakeTrigger(6, tw) == null, "old triggers are dropped; a new plan drops them all");
 }
 
-// Log times: local with the offset, like the log line's own time stamp - never "Z"
+// A Remote Desktop reconnect raises connect and then unlock: one line, "reconnected", before the helper starts
+{
+    var tr = new DateTimeOffset(2026, 12, 13, 17, 14, 24, TimeSpan.Zero);
+    var restartAt = tr.AddMinutes(59).AddSeconds(34);
+    var rdp = new CardDelivery();
+    var lines = new List<string>();
+    // the coordinator's pass for one signed-on session (RestartCoordinator: trigger and label, line, send, Delivered)
+    void Pass(int session, int stage, DateTimeOffset now, Action? duringSend = null)
+    {
+        var due = rdp.Due(stage, new[] { session });
+        rdp.DropTriggers(new[] { session }.Except(due), now);
+        foreach (var s in due)
+        {
+            var trigger = rdp.TakeTrigger(s, now);
+            var label = rdp.CardLabel(s, stage, now, restartAt);
+            if (trigger is { } woke)
+                lines.Add($"{SessionEvents.Describe(woke)} (session {s}, CONTOSO\\user) - showing the restart card ({label})");
+            lines.Add($"Starting the notification helper in session {s}");
+            duringSend?.Invoke();
+            rdp.Delivered(s, stage);
+        }
+    }
+    rdp.Woke(1, SessionEvents.Kind.Reconnected, tr);
+    Pass(1, Reminder, tr, () => rdp.Woke(1, SessionEvents.Kind.Unlocked, tr.AddSeconds(1)));
+    Pass(1, Reminder, tr.AddSeconds(2));
+    Assert(lines.Count(l => l.Contains("showing the restart card")) == 1, $"reconnect, then unlock during the send: one line ({string.Join(" | ", lines)})");
+    Assert(lines[0] == "User reconnected (session 1, CONTOSO\\user) - showing the restart card (first shown, restart in 59 min)",
+        $"the line names the reconnect and says it is the first card ({lines[0]})");
+    Assert(lines[1].StartsWith("Starting the notification helper"), "the line comes before the helper starts");
+
+    lines.Clear();
+    rdp.Reset();
+    rdp.Woke(1, SessionEvents.Kind.Reconnected, tr);
+    rdp.Woke(1, SessionEvents.Kind.Unlocked, tr.AddSeconds(1));
+    Pass(1, Reminder, tr.AddSeconds(2));
+    Assert(lines.Count == 2 && lines[0].StartsWith("User reconnected (session 1"), "connect and unlock both before the pass: the first one, the connect, is named");
+    rdp.Woke(1, SessionEvents.Kind.Unlocked, tr.AddMinutes(5));
+    Pass(1, Reminder, tr.AddMinutes(5));
+    Assert(lines.Count == 2, "a later unlock that brings no card: no line");
+    // an unlock whose first change is long gone counts as new
+    rdp.Woke(2, SessionEvents.Kind.SignedOn, tr);
+    rdp.Woke(2, SessionEvents.Kind.Unlocked, tr + CardDelivery.TriggerMaxAge + TimeSpan.FromSeconds(1));
+    Assert(rdp.TakeTrigger(2, tr + CardDelivery.TriggerMaxAge + TimeSpan.FromSeconds(2)) == SessionEvents.Kind.Unlocked, "a stale first change does not hide a new one");
+
+    // the label: the stage only when the session saw an earlier card of this restart
+    var labels = new CardDelivery();
+    Assert(labels.CardLabel(1, Reminder, tr, restartAt) == "first shown, restart in 59 min", "no card seen yet: first shown, with the time left");
+    labels.Delivered(1, Notice);
+    Assert(labels.CardLabel(1, Reminder, tr, restartAt) == "stage reminder", "an earlier card seen in this session: the stage");
+    labels.NotDelivered(3, Notice);
+    Assert(labels.CardLabel(3, Notice, tr, restartAt).StartsWith("first shown"), "a card that never reached the session does not count");
+    Assert(labels.CardLabel(4, Notice, tr, tr.AddMinutes(150)) == "first shown, restart in 2 h 30 min", "hours when it is far");
+    Assert(labels.CardLabel(4, Notice, tr, tr.AddSeconds(30)) == "first shown, restart in under 1 min", "under a minute");
+}
+
+// Log times: local with the offset, like the lines line's own time stamp - never "Z"
 var logged = OctofleetAgent.Service.LogTime.Local(new DateTimeOffset(2026, 12, 13, 13, 23, 42, TimeSpan.Zero));
 Assert(System.Text.RegularExpressions.Regex.IsMatch(logged, @"^2026-12-1[34] \d\d:\d\d:42 [+-]\d\d:\d\d$") && !logged.Contains('Z'),
-    $"a log time is local with its offset ({logged})");
+    $"a lines time is local with its offset ({logged})");
 Assert(OctofleetAgent.Service.LogTime.Local((DateTimeOffset?)null) == "-", "no time: -");
 
 // The service's session change notifications (WTS_* reasons)

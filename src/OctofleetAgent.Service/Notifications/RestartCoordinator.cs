@@ -109,7 +109,7 @@ public sealed class RestartCoordinator : BackgroundService
             Save(plan);
         }
         _logger.LogInformation("Restart planned for {At} ({Reason}): deadline {Deadline} ({Why}), {Max} postpone(s), toast {Toast}",
-            LogTime.Local(plan.RestartAt), reason, LogTime.Local(plan.Deadline), plan.DeadlineReason, plan.MaxPostpones, plan.ShowToast ? "shown" : "hidden");
+            LogTime.Local(plan.RestartAt), reason, LogTime.Local(plan.Deadline), plan.DeadlineReason, plan.MaxPostpones, plan.ShowToast ? "on" : "off");
         _ = ReportAsync(plan, "planned");
         _wake.Release();
         return null;
@@ -460,16 +460,27 @@ public sealed class RestartCoordinator : BackgroundService
                 {
                     foreach (var session in due)
                     {
-                        var sent = await _helper.SendAsync(session, ToastMessages.Restart(plan, now), stoppingToken);
-                        if (!sent)
-                            _logger.LogInformation("No restart toast in session {Session} (no helper); tried again when its user signs on or unlocks, or at the next stage; the restart stays at {At}",
-                                session, LogTime.Local(plan.RestartAt));
+                        // the sign-on, reconnect or unlock that brings the card: one line, before the helper starts
                         SessionEvents.Kind? trigger;
+                        string label;
                         lock (_gate)
                         {
                             if (!ReferenceEquals(_plan, plan))
                                 break;
                             trigger = _cards.TakeTrigger(session, now);
+                            label = _cards.CardLabel(session, needed, now, plan.RestartAt);
+                        }
+                        if (trigger is { } woke)
+                            _logger.LogInformation("{What} (session {Session}, {User}) - showing the restart card ({Card})",
+                                SessionEvents.Describe(woke), session, ScreenHelperManager.SessionUser(session) ?? "user unknown", label);
+                        var sent = await _helper.SendAsync(session, ToastMessages.Restart(plan, now), stoppingToken);
+                        if (!sent)
+                            _logger.LogInformation("No restart toast in session {Session} (no helper); tried again when its user signs on or unlocks, or at the next stage; the restart stays at {At}",
+                                session, LogTime.Local(plan.RestartAt));
+                        lock (_gate)
+                        {
+                            if (!ReferenceEquals(_plan, plan))
+                                break;
                             if (sent)
                                 _cards.Delivered(session, needed);
                             else
@@ -478,11 +489,6 @@ public sealed class RestartCoordinator : BackgroundService
                             if (sent && needed == (int)RestartPlan.Stages.Countdown)
                                 _countdownSeen = true;
                         }
-                        // the sign-on, reconnect or unlock that brought the card: one line
-                        if (sent && trigger is { } woke)
-                            _logger.LogInformation("{What} (session {Session}, {User}) - showing the restart card (stage {Stage})",
-                                SessionEvents.Describe(woke), session, ScreenHelperManager.SessionUser(session) ?? "user unknown",
-                                CardDelivery.StageName(needed));
                     }
                     continue;
                 }

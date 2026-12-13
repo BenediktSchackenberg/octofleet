@@ -42,10 +42,17 @@ public sealed class CardDelivery
     }
 
     /// <summary>A signed-on, reconnected or unlocked session woke the coordinator: if its card goes out now, the log
-    /// says why (TakeTrigger)</summary>
-    public void Woke(int session, SessionEvents.Kind kind, DateTimeOffset at) => _triggers[session] = (kind, at);
+    /// says why (TakeTrigger). The first change counts: a Remote Desktop reconnect raises connect and then unlock, and
+    /// the connect is what brings the card</summary>
+    public void Woke(int session, SessionEvents.Kind kind, DateTimeOffset at)
+    {
+        if (!_triggers.TryGetValue(session, out var first) || at - first.At > TriggerMaxAge)
+            _triggers[session] = (kind, at);
+    }
 
-    /// <summary>The change that brought this session's card (and forgets it), null when none did or it is too old</summary>
+    /// <summary>The change that brought this session's card (and forgets it), null when none did or it is too old.
+    /// Taken before the card is sent: the line comes before the helper starts, and a change during the send (the
+    /// unlock after a reconnect) finds the card delivered and is dropped unlogged</summary>
     public SessionEvents.Kind? TakeTrigger(int session, DateTimeOffset now)
     {
         if (!_triggers.Remove(session, out var trigger))
@@ -77,6 +84,22 @@ public sealed class CardDelivery
 
     /// <summary>The stage's name in the log: notice, reminder, countdown</summary>
     public static string StageName(int stage) => ((RestartPlan.Stages)stage).ToString().ToLowerInvariant();
+
+    /// <summary>
+    /// Which card a session change brings, for its log line: "first shown, restart in 59 min" when this session has
+    /// not seen a card of this restart yet (the stage's name would mislead: the user never saw the earlier one),
+    /// "stage reminder" when it got an earlier card. Call before Delivered.
+    /// </summary>
+    public string CardLabel(int session, int stage, DateTimeOffset now, DateTimeOffset restartAt) =>
+        _shown.ContainsKey(session) && !_failed.Contains(session)
+            ? $"stage {StageName(stage)}"
+            : $"first shown, restart in {MinutesLeft(restartAt - now)}";
+
+    private static string MinutesLeft(TimeSpan left)
+    {
+        var minutes = (int)Math.Floor(left.TotalMinutes);
+        return minutes < 1 ? "under 1 min" : minutes < 120 ? $"{minutes} min" : $"{minutes / 60} h {minutes % 60} min";
+    }
 
     /// <summary>The signed-on sessions that still need the card of this stage, in the given order</summary>
     public IReadOnlyList<int> Due(int stage, IEnumerable<int> signedOn) =>
