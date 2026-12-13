@@ -3517,7 +3517,29 @@
     },
     "jobWaiting": "{count} en espera de una ventana de mantenimiento",
     "countHint": "Los nodos de clúster reciben instalaciones solo en una ventana de mantenimiento que se les aplique, un solo nodo del clúster a la vez",
-    "bulkNote": "Nodos de clúster ({count}): instalación en su ventana de mantenimiento, un solo nodo del clúster a la vez."
+    "bulkNote": "Nodos de clúster ({count}): instalación en su ventana de mantenimiento, un solo nodo del clúster a la vez.",
+    "force": {
+      "button": "Instalar ahora",
+      "buttonAll": "Instalar ahora",
+      "hint": "Administradores: iniciar fuera de la ventana de mantenimiento (emergencia), auditado",
+      "title": "¿Instalar ahora en {node}?",
+      "titleAll": "¿Iniciar ahora todas las instalaciones en espera de {node}?",
+      "intro": "{node} es un nodo del clúster de conmutación por error {cluster} ({count} nodos, S2D {s2d}).",
+      "introUnknown": "{node} cuenta como nodo de clúster de conmutación por error (su estado de clúster es desconocido).",
+      "body": "La instalación empieza ahora, fuera de una ventana de mantenimiento. El nodo no se reinicia - los reinicios de nodos de clúster se rechazan. ¿Continuar?",
+      "oneAtATime": "Sigue valiendo un nodo del clúster a la vez: si otro nodo del clúster está instalando, esta instalación lo espera.",
+      "reason": "Motivo (obligatorio, auditado)",
+      "reasonPlaceholder": "p. ej. actualización de seguridad crítica, no puede esperar a la próxima ventana",
+      "confirm": "Instalar ahora",
+      "yes": "sí",
+      "no": "no",
+      "unknown": "desconocido",
+      "done": "Iniciado fuera de la ventana de mantenimiento en {node} ({count})",
+      "waitsFor": "Espera a {node}, que está instalando ahora - un nodo del clúster a la vez.",
+      "nothing": "Nada que iniciar en {node}: la instalación ya está en curso o terminada",
+      "failed": "No se pudo iniciar la instalación",
+      "started": "Iniciado fuera de una ventana de mantenimiento por {user}: {reason}"
+    }
   },
   "fleetTree": {
     "title": "Flota",

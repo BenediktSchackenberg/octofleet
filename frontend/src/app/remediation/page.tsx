@@ -19,7 +19,9 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDateTime } from "@/lib/format";
 import { CveLink, type CveSource } from "@/components/cve-link";
-import { CLUSTER_WAIT_REASON, ClusterInstallWaitLine, type ClusterInstallWait } from "@/components/cluster-install-wait";
+import {
+  CLUSTER_WAIT_REASON, ClusterInstallWaitLine, ForcedInstallNote, InstallNowButton, forcedOf, type ClusterInstallWait,
+} from "@/components/cluster-install-wait";
 
 interface RemediationJob {
   id: number;
@@ -42,6 +44,9 @@ interface RemediationJob {
   /** cluster_maintenance_window: an approved fix that waits for the cluster node's maintenance window */
   waiting_reason?: string | null;
   waiting_detail?: ClusterInstallWait | null;
+  /** an admin started it outside a maintenance window */
+  forced_by?: string | null;
+  forced_reason?: string | null;
 }
 
 interface RemediationPackage {
@@ -434,8 +439,12 @@ export default function RemediationPage() {
                       <TableCell>
                         <span className={STATUS_TEXT[job.status] ?? ''}>{statusLabel(job.status)}</span>
                         {job.waiting_reason === CLUSTER_WAIT_REASON && job.waiting_detail && (
-                          <div className="mt-0.5 max-w-xs"><ClusterInstallWaitLine detail={job.waiting_detail} /></div>
+                          <div className="mt-0.5 flex max-w-xs flex-wrap items-center gap-2">
+                            <ClusterInstallWaitLine detail={job.waiting_detail} />
+                            <InstallNowButton nodeId={job.node_id} kind="remediation_job" id={job.id} onDone={fetchData} compact />
+                          </div>
                         )}
+                        {forcedOf(job) && <div className="mt-0.5 max-w-xs"><ForcedInstallNote forced={forcedOf(job)!} /></div>}
                       </TableCell>
                       <TableCell>{formatDateTime(job.created_at)}</TableCell>
                       <TableCell>{method(job.fix_method)}</TableCell>

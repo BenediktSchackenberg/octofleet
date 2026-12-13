@@ -618,13 +618,15 @@ export function CancelRebootSlot({ nodeId, hostname }: { nodeId: string; hostnam
 export function NodeRebootLines({ nodeId, hostname }: { nodeId: string; hostname: string }) {
   const { t } = useI18n();
   const { hasPermission } = useAuth();
-  const { status } = useNodeRebootStatus(nodeId, hasPermission("nodes:read"));
+  const { status, reload } = useNodeRebootStatus(nodeId, hasPermission("nodes:read"));
   const state = status?.reboot ?? null;
   if (!status || (!status.cluster && !state)) return null;
   return (
     <>
       {status.cluster && <div><ClusterNodeLine cluster={status.cluster} /></div>}
-      {status.cluster && status.install_window && <div><NodeInstallWindowLine state={status.install_window} /></div>}
+      {status.cluster && status.install_window && (
+        <div><NodeInstallWindowLine state={status.install_window} nodeId={nodeId} hostname={hostname} onDone={reload} /></div>
+      )}
       {planned(state) && (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1" data-testid="reboot-planned">
           <Link href={`/jobs/${state.job_id}`}>

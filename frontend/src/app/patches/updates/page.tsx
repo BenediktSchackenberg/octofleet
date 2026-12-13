@@ -18,7 +18,10 @@ import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import { RebootChoice, useRebootChoice } from "@/components/reboot-choice";
-import { CLUSTER_WAIT_REASON, ClusterInstallWaitLine, type ClusterInstallWait } from "@/components/cluster-install-wait";
+import {
+  CLUSTER_WAIT_REASON, ClusterInstallWaitLine, ForcedInstallNote, InstallNowButton, type ClusterInstallWait,
+  type InstallForced,
+} from "@/components/cluster-install-wait";
 import { CancelRebootButton, RebootDialog, type ClusterNode, type RebootJobState } from "@/components/reboot-dialog";
 import { useAuth } from "@/lib/auth-context";
 import { SearchInput } from "@/components/ui/search-input";
@@ -57,7 +60,9 @@ export interface FleetNode {
     /** cluster_node: the restart the installation needs is not done by Octofleet */
     restart_blocked?: "cluster_node";
     /** cluster_maintenance_window: a cluster node's installation waits for its maintenance window */
-    waiting_reason?: string; waiting_detail?: ClusterInstallWait } | null;
+    waiting_reason?: string; waiting_detail?: ClusterInstallWait;
+    /** an admin started it outside a maintenance window */
+    forced?: InstallForced } | null;
 }
 
 export interface LinuxApproval {
@@ -516,7 +521,14 @@ export default function FleetUpdatesPage() {
                           </Badge>
                         )}
                         {node.installation?.waiting_reason === CLUSTER_WAIT_REASON && node.installation.waiting_detail && (
-                          <ClusterInstallWaitLine detail={node.installation.waiting_detail} />
+                          <>
+                            <ClusterInstallWaitLine detail={node.installation.waiting_detail} />
+                            <InstallNowButton nodeId={node.id} hostname={node.hostname} kind="job_instance"
+                              id={node.installation.job_id} onDone={load} compact />
+                          </>
+                        )}
+                        {node.installation?.state === "installing" && node.installation.forced && (
+                          <ForcedInstallNote forced={node.installation.forced} />
                         )}
                         {node.installation && node.installation.state !== "installing" && (
                           <Link href={`/jobs/${node.installation.job_id}`}>

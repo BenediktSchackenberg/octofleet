@@ -3517,7 +3517,29 @@
     },
     "jobWaiting": "{count} waiting for a maintenance window",
     "countHint": "Cluster nodes get installs only in a maintenance window that applies to them, one node of a cluster at a time",
-    "bulkNote": "Cluster nodes ({count}): installed in their maintenance window, one node of a cluster at a time."
+    "bulkNote": "Cluster nodes ({count}): installed in their maintenance window, one node of a cluster at a time.",
+    "force": {
+      "button": "Install now",
+      "buttonAll": "Install now",
+      "hint": "Admins: start outside the maintenance window (emergency), audited",
+      "title": "Install now on {node}?",
+      "titleAll": "Install all waiting installs on {node} now?",
+      "intro": "{node} is a node of failover cluster {cluster} ({count} nodes, S2D {s2d}).",
+      "introUnknown": "{node} counts as a failover cluster node (its cluster state is unknown).",
+      "body": "The install starts now, outside a maintenance window. The node is not restarted - restarts of cluster nodes are refused. Continue?",
+      "oneAtATime": "One node of a cluster at a time still applies: if another node of the cluster is installing, this install waits for it.",
+      "reason": "Reason (required, audited)",
+      "reasonPlaceholder": "e.g. critical security update, cannot wait for the next window",
+      "confirm": "Install now",
+      "yes": "yes",
+      "no": "no",
+      "unknown": "unknown",
+      "done": "Started outside the maintenance window on {node} ({count})",
+      "waitsFor": "It waits for {node}, which is installing now - one node of a cluster at a time.",
+      "nothing": "Nothing to start on {node}: the install already runs or is done",
+      "failed": "Could not start the install",
+      "started": "Started outside a maintenance window by {user}: {reason}"
+    }
   },
   "fleetTree": {
     "title": "Fleet",

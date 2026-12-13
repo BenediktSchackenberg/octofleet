@@ -3517,7 +3517,29 @@
     },
     "jobWaiting": "{count} warten auf ein Wartungsfenster",
     "countHint": "Clusterknoten bekommen Installationen nur in einem Wartungsfenster, das für sie gilt, immer nur ein Knoten eines Clusters",
-    "bulkNote": "Clusterknoten ({count}): Installation in ihrem Wartungsfenster, immer nur ein Knoten eines Clusters."
+    "bulkNote": "Clusterknoten ({count}): Installation in ihrem Wartungsfenster, immer nur ein Knoten eines Clusters.",
+    "force": {
+      "button": "Jetzt installieren",
+      "buttonAll": "Jetzt installieren",
+      "hint": "Admins: außerhalb des Wartungsfensters starten (Notfall), protokolliert",
+      "title": "Jetzt auf {node} installieren?",
+      "titleAll": "Alle wartenden Installationen auf {node} jetzt starten?",
+      "intro": "{node} ist ein Knoten des Failover-Clusters {cluster} ({count} Knoten, S2D {s2d}).",
+      "introUnknown": "{node} gilt als Failover-Cluster-Knoten (sein Clusterstatus ist unbekannt).",
+      "body": "Die Installation startet jetzt, außerhalb eines Wartungsfensters. Der Knoten wird nicht neu gestartet - Neustarts von Cluster-Knoten werden abgelehnt. Fortfahren?",
+      "oneAtATime": "Weiterhin gilt: ein Knoten eines Clusters nach dem anderen. Installiert gerade ein anderer Knoten des Clusters, wartet diese Installation darauf.",
+      "reason": "Grund (Pflicht, wird protokolliert)",
+      "reasonPlaceholder": "z. B. kritisches Sicherheitsupdate, kann nicht bis zum nächsten Fenster warten",
+      "confirm": "Jetzt installieren",
+      "yes": "ja",
+      "no": "nein",
+      "unknown": "unbekannt",
+      "done": "Außerhalb des Wartungsfensters gestartet auf {node} ({count})",
+      "waitsFor": "Sie wartet auf {node}, der gerade installiert - ein Knoten eines Clusters nach dem anderen.",
+      "nothing": "Nichts zu starten auf {node}: die Installation läuft bereits oder ist fertig",
+      "failed": "Die Installation konnte nicht gestartet werden",
+      "started": "Außerhalb eines Wartungsfensters gestartet von {user}: {reason}"
+    }
   },
   "fleetTree": {
     "title": "Flotte",
