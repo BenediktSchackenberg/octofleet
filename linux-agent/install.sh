@@ -45,7 +45,7 @@ Usage: install.sh --api-url URL --api-key KEY [--node-id NAME] [--ref GIT_REF] [
 USAGE
 }
 
-# utf8_terminal: whether the output may use UTF-8 symbols (emoji, box lines). Only when the locale's
+# utf8_terminal: whether the output may use UTF-8 box lines. Only when the locale's
 # character set is UTF-8 (locale charmap, else LC_ALL, LC_CTYPE, LANG in that order) and plain ASCII
 # was not asked for: in a terminal set to another character set (PuTTY with Latin-1, a C/POSIX
 # locale, a serial console) the symbols came out as garbage.
@@ -61,15 +61,15 @@ utf8_terminal() {
     [[ "${charmap^^}" == UTF-8 || "${charmap^^}" == UTF8 ]]
 }
 
-# set_symbols: the marks of the output lines, UTF-8 or plain ASCII (see utf8_terminal)
+# set_symbols: the header lines, UTF-8 box lines or plain ASCII (see utf8_terminal). The output lines
+# themselves are plain text in every terminal, like the Windows installer's (no emoji).
 set_symbols() {
     if utf8_terminal; then
         RULE="═══════════════════════════════════════════════════════════"
-        S_ERR="❌" S_OK="✅" S_PKG="📦" S_DIR="📁" S_DOWN="⬇️ " S_NOTE="📝" S_GEAR="⚙️ "
     else
         RULE="==========================================================="
-        S_ERR="ERROR:" S_OK="OK:" S_PKG="-" S_DIR="-" S_DOWN="-" S_NOTE="-" S_GEAR="-"
     fi
+    S_ERR="ERROR:"
 }
 
 main() {
@@ -113,7 +113,7 @@ for cmd in curl jq bc; do
     command -v "$cmd" >/dev/null 2>&1 || missing+=("$cmd")
 done
 if [[ ${#missing[@]} -gt 0 ]]; then
-    echo "$S_PKG Installing dependencies: ${missing[*]}"
+    echo "Installing dependencies: ${missing[*]}"
     if command -v apt-get >/dev/null 2>&1; then
         # Without questions and without debconf's notes ("delaying package configuration", "unable to
         # initialize frontend"): no debconf dialog, keep changed config files, needrestart only lists.
@@ -154,7 +154,7 @@ TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
 if [[ -n "$SCRIPT_DIR" && -f "$SCRIPT_DIR/agent.sh" && -f "$SCRIPT_DIR/octofleet-agent.service" ]]; then
-    echo "$S_DIR Using agent files from $SCRIPT_DIR"
+    echo "Using agent files from $SCRIPT_DIR"
     cp "$SCRIPT_DIR/agent.sh" "$SCRIPT_DIR/octofleet-agent.service" "$TMP_DIR/"
 elif release=$(curl -fsS --max-time 15 "$API_URL/api/v1/agent/releases/linux/latest" 2>/dev/null); then
     # The server offers an agent: from here on, any failure stops the install
@@ -175,15 +175,15 @@ elif release=$(curl -fsS --max-time 15 "$API_URL/api/v1/agent/releases/linux/lat
             exit 1
         fi
     done
-    echo "$S_DOWN Using agent v$(jq -r '.version' <<< "$release") from the Octofleet server"
+    echo "Using agent v$(jq -r '.version' <<< "$release") from the Octofleet server"
 else
-    echo "$S_DOWN Downloading agent files from GitHub ($REF)..."
+    echo "Downloading agent files from GitHub ($REF)..."
     curl -fsSL "$REPO_RAW/$REF/linux-agent/agent.sh" -o "$TMP_DIR/agent.sh"
     curl -fsSL "$REPO_RAW/$REF/linux-agent/octofleet-agent.service" -o "$TMP_DIR/octofleet-agent.service"
 fi
 bash -n "$TMP_DIR/agent.sh"
 
-echo "$S_NOTE Installing agent to $INSTALL_DIR..."
+echo "Installing agent to $INSTALL_DIR..."
 install -d -m 700 "$INSTALL_DIR"
 # Remove the embedded Python agent installed by earlier versions of this script
 rm -rf "$INSTALL_DIR/venv" "$INSTALL_DIR/agent.py"
@@ -215,7 +215,7 @@ chmod 600 "$INSTALL_DIR/config.env"
 # checks it again at every start
 "$INSTALL_DIR/agent.sh" logrotate || true
 
-echo "$S_GEAR Installing systemd service..."
+echo "Installing systemd service..."
 install -m 644 "$TMP_DIR/octofleet-agent.service" "$SERVICE_FILE"
 systemctl daemon-reload
 systemctl enable "$SERVICE_NAME" >/dev/null
@@ -224,7 +224,7 @@ systemctl restart "$SERVICE_NAME"
 sleep 2
 echo ""
 echo "$RULE"
-echo "   $S_OK Octofleet Linux Agent installed ($("$INSTALL_DIR/agent.sh" version 2>/dev/null | tail -1))"
+echo "   Octofleet Linux Agent installed ($("$INSTALL_DIR/agent.sh" version 2>/dev/null | tail -1))"
 echo "$RULE"
 echo ""
 systemctl --no-pager status "$SERVICE_NAME" | head -5 || true
