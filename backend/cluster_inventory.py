@@ -11,6 +11,12 @@ ClusterInstanceID; without either a UUID derived from the cluster's name, `id_so
 Each node of a cluster reports the whole cluster: per part the newest read wins (its `at`, the agent's read time, never
 later than the server's clock), with the node that read it. The members are linked by node UUID in
 `failover_cluster_nodes`. The list is one query per page, the detail one query.
+
+Guest clusters: a cluster whose nodes run as VMs on another reported cluster (a node's Octofleet hostname equals a VM
+role's name there, case-insensitive, short names). Each cluster keeps its VM role names (`vm_names`, GIN index) and their
+owner nodes (`vm_hosts`), each member its short hostname (`host`, index), both written with the report - so the detail
+finds both directions without reading other clusters' parts. Why it matters: a cluster-aware run on the host cluster
+must never take the hosts of two nodes of one guest cluster at once.
 """
 import json
 import re
@@ -29,16 +35,20 @@ MAX_LIST = 64
 MAX_DISK_ITEMS = 2000
 
 S, I, N, B = "s", "i", "n", "b"  # text, integer, number (large), bool
-RESOURCE = {"name": S, "type": S, "state": I, "stateName": S}
+RESOURCE = {"name": S, "type": S, "state": I, "stateName": S, "size": N}
 DISK = {"name": S, "serial": S, "health": I, "healthName": S, "operationalStatus": [S], "usage": S, "mediaType": S,
-        "maintenance": B}
+        "maintenance": B, "bus": S, "size": N, "enclosure": I, "slot": I}
+# CLUSGROUP_TYPE, https://learn.microsoft.com/en-us/windows/win32/api/clusapi/ne-clusapi-clusgroup_type: CoreSddc and
+# UserManager follow InfrastructureFileServer = 122 in the documented declaration without values of their own, so by
+# C's enum rule they are 123 and 124. Agents before this sent "Unknown (123)"; later values stay "Unknown (n)".
+GROUP_TYPE_NAMES = {123: "Core SDDC", 124: "User manager"}
 FIELDS = {
     "nodes": {"name": S, "id": S, "state": I, "stateName": S, "drain": I, "drainName": S, "drainTarget": S},
     "roles": {"name": S, "id": S, "type": I, "typeName": S, "isCore": B, "state": I, "stateName": S, "ownerNode": S,
               "preferredOwners": [S], "autoFailback": B, "failbackWindowStart": I, "failbackWindowEnd": I,
               "priority": I, "antiAffinityClassNames": [S], "resources": [RESOURCE]},
     "csvs": {"name": S, "volumeName": S, "faultState": I, "faultStateName": S, "backupState": I, "ownerNode": S,
-             "state": I, "stateName": S},
+             "state": I, "stateName": S, "resource": S},
     "pools": {"name": S, "health": I, "healthName": S, "operationalStatus": [S], "readOnly": B, "size": N,
               "allocated": N},
     "virtualDisks": {"name": S, "health": I, "healthName": S, "operationalStatus": [S], "resiliency": S, "size": N,
@@ -106,6 +116,22 @@ def _summary(name: str, items: list) -> dict:
     return {}
 
 
+def disk_ok(disk: dict) -> bool:
+    """Healthy, only OK and not in maintenance: what a disk should be (the others are listed first)"""
+    return disk.get("health") == 0 and disk.get("operationalStatus") == ["OK"] and not disk.get("maintenance")
+
+
+def _fix_items(name: str, items: list) -> None:
+    """Names an older agent did not know (group types 123/124); a node's disks with the problems first"""
+    if name == "roles":
+        for role in items:
+            if role["type"] in GROUP_TYPE_NAMES and (role["typeName"] or "").startswith("Unknown"):
+                role["typeName"] = GROUP_TYPE_NAMES[role["type"]]
+    if name == "disks":
+        for group in items:
+            group["disks"] = sorted(group["disks"] or [], key=lambda d: (disk_ok(d), (d["name"] or "").lower(), d["serial"] or ""))
+
+
 def worst_health(healths: list) -> Optional[int]:
     """Storage HealthStatus: 0 Healthy, 1 Warning, 2 Unhealthy, 5 Unknown - the worst (unknown counts as worse than
     warning: it is not known to be healthy); None without any"""
@@ -134,6 +160,7 @@ def _part(name: str, value, at: str, node_id: str, node: Optional[str]) -> Optio
         cleaned = [_clean(item, FIELDS[name]) for item in items[:LIMITS[name]]]
         # every item has a name; only the disks of no known storage node are grouped without one
         part["items"] = [c for c in cleaned if c is not None and (c.get("name") is not None or name == "disks")]
+        _fix_items(name, part["items"])
         part["summary"] = _summary(name, part["items"])
     return part
 
@@ -205,11 +232,32 @@ CREATE TABLE IF NOT EXISTS failover_cluster_nodes (
     seen_at timestamptz NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_failover_cluster_nodes_cluster ON failover_cluster_nodes (cluster_id);
+-- guest clusters (see the module's text): the VM roles of a cluster and the short hostname of each member
+ALTER TABLE failover_clusters ADD COLUMN IF NOT EXISTS vm_names text[] NOT NULL DEFAULT '{}';
+ALTER TABLE failover_clusters ADD COLUMN IF NOT EXISTS vm_hosts jsonb NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE failover_cluster_nodes ADD COLUMN IF NOT EXISTS host text;
+CREATE INDEX IF NOT EXISTS idx_failover_clusters_vm_names ON failover_clusters USING gin (vm_names);
+CREATE INDEX IF NOT EXISTS idx_failover_cluster_nodes_host ON failover_cluster_nodes (host);
+UPDATE failover_cluster_nodes m SET host = LOWER(SPLIT_PART(n.hostname, '.', 1))
+  FROM nodes n WHERE n.id = m.node_id AND m.host IS NULL;
+"""
+
+# A cluster's VM roles (GroupType 111): their short names, lower case, and each one's owner node; kept when the roles
+# part was not read (its items missing)
+VMS_SQL = """
+UPDATE failover_clusters c SET
+    vm_names = COALESCE((SELECT array_agg(DISTINCT LOWER(SPLIT_PART(r->>'name', '.', 1)) ORDER BY LOWER(SPLIT_PART(r->>'name', '.', 1)))
+                           FROM jsonb_array_elements(c.parts->'roles'->'items') r WHERE r->>'type' = '111'), '{}'),
+    vm_hosts = COALESCE((SELECT jsonb_object_agg(LOWER(SPLIT_PART(r->>'name', '.', 1)), r->>'ownerNode')
+                           FROM jsonb_array_elements(c.parts->'roles'->'items') r WHERE r->>'type' = '111'), '{}'::jsonb)
+ WHERE jsonb_typeof(c.parts->'roles'->'items') = 'array' AND {where}
 """
 
 
 async def ensure_schema(conn) -> None:
     await conn.execute(SCHEMA)
+    # clusters stored before vm_names existed (one row per cluster)
+    await conn.execute(VMS_SQL.replace("{where}", "c.vm_names = '{}' AND c.vm_hosts = '{}'::jsonb"))
 
 
 # Per part the newer read wins (its `at`); name, FQDN and S2D come with the newest report
@@ -233,8 +281,8 @@ ON CONFLICT (id) DO UPDATE SET
 """
 
 MEMBER_SQL = """
-INSERT INTO failover_cluster_nodes (node_id, cluster_id, seen_at) VALUES ($1::uuid, $2, NOW())
-ON CONFLICT (node_id) DO UPDATE SET cluster_id = EXCLUDED.cluster_id, seen_at = NOW()
+INSERT INTO failover_cluster_nodes (node_id, cluster_id, seen_at, host) VALUES ($1::uuid, $2, NOW(), LOWER(SPLIT_PART($3, '.', 1)))
+ON CONFLICT (node_id) DO UPDATE SET cluster_id = EXCLUDED.cluster_id, seen_at = NOW(), host = EXCLUDED.host
 """
 
 
@@ -254,7 +302,8 @@ async def store(conn, node_id: str, hostname: Optional[str], report) -> Optional
         return str(cluster) if cluster else None
     await conn.execute(UPSERT_SQL, inventory["id"], inventory["name"], inventory["fqdn"], inventory["id_source"],
                        inventory["s2d"], json.dumps(inventory["parts"]), inventory["at"])
-    await conn.execute(MEMBER_SQL, node_id, inventory["id"])
+    await conn.execute(VMS_SQL.replace("{where}", "c.id = $1"), inventory["id"])
+    await conn.execute(MEMBER_SQL, node_id, inventory["id"], hostname or "")
     return str(inventory["id"])
 
 
@@ -276,7 +325,35 @@ SELECT c.id, c.name, c.fqdn, c.s2d, c.id_source, c.reported_at, c.first_seen, c.
        COALESCE((SELECT jsonb_agg(jsonb_build_object('nodeId', n.id, 'hostname', n.hostname, 'seenAt', m.seen_at)
                                   ORDER BY LOWER(n.hostname))
                    FROM failover_cluster_nodes m JOIN nodes n ON n.id = m.node_id
-                  WHERE m.cluster_id = c.id), '[]'::jsonb) AS members
+                  WHERE m.cluster_id = c.id), '[]'::jsonb) AS members,
+       -- clusters this cluster's nodes run on as VMs (indexed: vm_names GIN, members by cluster)
+       COALESCE((SELECT jsonb_agg(jsonb_build_object('clusterId', h.id, 'name', h.name, 'nodes',
+                   (SELECT COALESCE(jsonb_agg(jsonb_build_object(
+                              'nodeId', gm.node_id, 'hostname', gn.hostname, 'host', h.vm_hosts ->> gm.host,
+                              'hostNodeId', (SELECT hm.node_id FROM failover_cluster_nodes hm
+                                              WHERE hm.cluster_id = h.id AND hm.host = LOWER(SPLIT_PART(h.vm_hosts ->> gm.host, '.', 1))
+                                              LIMIT 1)) ORDER BY gm.host), '[]'::jsonb)
+                      FROM failover_cluster_nodes gm JOIN nodes gn ON gn.id = gm.node_id
+                     WHERE gm.cluster_id = c.id AND gm.host = ANY(h.vm_names)))
+                   ORDER BY LOWER(COALESCE(h.name, '')), h.id)
+                   FROM failover_clusters h
+                  WHERE h.id <> c.id
+                    AND h.vm_names && ARRAY(SELECT m.host FROM failover_cluster_nodes m WHERE m.cluster_id = c.id AND m.host <> '')),
+                '[]'::jsonb) AS host_clusters,
+       -- clusters whose nodes run as VMs on this cluster (indexed: members by host)
+       COALESCE((SELECT jsonb_agg(jsonb_build_object('clusterId', g.id, 'name', g.name, 'nodes',
+                   (SELECT COALESCE(jsonb_agg(jsonb_build_object(
+                              'nodeId', gm.node_id, 'hostname', gn.hostname, 'host', c.vm_hosts ->> gm.host,
+                              'hostNodeId', (SELECT hm.node_id FROM failover_cluster_nodes hm
+                                              WHERE hm.cluster_id = c.id AND hm.host = LOWER(SPLIT_PART(c.vm_hosts ->> gm.host, '.', 1))
+                                              LIMIT 1)) ORDER BY gm.host), '[]'::jsonb)
+                      FROM failover_cluster_nodes gm JOIN nodes gn ON gn.id = gm.node_id
+                     WHERE gm.cluster_id = g.id AND gm.host = ANY(c.vm_names)))
+                   ORDER BY LOWER(COALESCE(g.name, '')), g.id)
+                   FROM failover_clusters g
+                  WHERE g.id <> c.id
+                    AND g.id IN (SELECT m.cluster_id FROM failover_cluster_nodes m WHERE m.host = ANY(c.vm_names))),
+                '[]'::jsonb) AS guest_clusters
   FROM failover_clusters c
  WHERE c.id = $1
 """
@@ -318,6 +395,46 @@ def _short(name: Optional[str]) -> str:
     return (name or "").split(".")[0].lower()
 
 
+def readiness(view: dict, s2d: Optional[bool]) -> Optional[dict]:
+    """Ready for the next node of a cluster-aware run (shown only, nothing acts on it): all nodes Up, every virtual disk
+    Healthy and OK, no storage job unfinished, no pool disk in maintenance or not healthy - as Windows' Cluster-Aware
+    Updating and Microsoft's S2D update procedure wait for the storage repair jobs before the next node. A part that was
+    not read is a reason too (unknown is never ready). None for a cluster without S2D."""
+    if s2d is not True:
+        return None
+    reasons = []
+    for name in ("nodes", "virtualDisks", "jobs", "disks"):
+        if view[name].get("state") != "read":
+            reasons.append({"code": "notRead", "part": name})
+    if view["nodes"].get("state") == "read":
+        for n in view["nodes"].get("items") or []:
+            if n.get("state") != 0:
+                reasons.append({"code": "nodeNotUp", "name": n.get("name"), "state": n.get("stateName")})
+    if view["virtualDisks"].get("state") == "read":
+        for v in view["virtualDisks"].get("items") or []:
+            if v.get("health") != 0 or v.get("operationalStatus") != ["OK"]:
+                state = ", ".join([v.get("healthName") or "-"] + [s for s in v.get("operationalStatus") or [] if s != "OK"])
+                reasons.append({"code": "virtualDiskNotHealthy", "name": v.get("name"), "state": state})
+    if view["jobs"].get("state") == "read":
+        for j in view["jobs"].get("items") or []:  # finished jobs are not reported
+            reasons.append({"code": "storageJob", "name": j.get("name"), "state": j.get("stateName"), "percent": j.get("percent")})
+    if view["disks"].get("state") == "read":
+        summary = view["disks"].get("summary") or {}
+        if summary.get("maintenance"):
+            reasons.append({"code": "disksInMaintenance", "count": summary["maintenance"]})
+        if summary.get("notHealthy"):
+            reasons.append({"code": "disksNotHealthy", "count": summary["notHealthy"]})
+    return {"ready": not reasons, "reasons": reasons}
+
+
+def _links(value) -> list:
+    clusters = _json(value) or []
+    return [{"clusterId": str(c["clusterId"]), "name": c.get("name"),
+             "nodes": [{"nodeId": str(n["nodeId"]), "hostname": n.get("hostname"), "host": n.get("host"),
+                        "hostNodeId": str(n["hostNodeId"]) if n.get("hostNodeId") else None} for n in c.get("nodes") or []]}
+            for c in clusters]
+
+
 def detail(row) -> dict:
     parts = _json(row["parts"]) or {}
     members = _json(row["members"]) or []
@@ -336,4 +453,6 @@ def detail(row) -> dict:
             "reportedAt": _when(row["reported_at"]), "firstSeen": _when(row["first_seen"]),
             "members": [{"nodeId": str(m["nodeId"]), "hostname": m.get("hostname"), "seenAt": m.get("seenAt")}
                         for m in members],
-            "parts": view}
+            "parts": view, "readiness": readiness(view, row["s2d"]),
+            # guest clusters: this cluster's nodes are VMs on hostClusters; guestClusters' nodes are VMs on this one
+            "hostClusters": _links(row.get("host_clusters")), "guestClusters": _links(row.get("guest_clusters"))}

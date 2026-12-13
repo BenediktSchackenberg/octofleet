@@ -10,6 +10,8 @@ import cluster_inventory as ci
 NOW = datetime(2026, 12, 12, 10, 0, tzinfo=timezone.utc)
 CID = "6f1c2a10-1111-4b2b-9c3d-0a1b2c3d4e5f"
 NODE = "11111111-2222-3333-4444-555555555555"
+CID2 = "0b7d4b1e-2222-4c3c-8d4e-1f2e3d4c5b6a"
+NODE2 = "22222222-3333-4444-5555-666666666666"
 
 
 def fs_inventory(**over):
@@ -159,6 +161,76 @@ class ViewTests(unittest.TestCase):
         self.assertEqual(cluster_guard.view(stored)["clusterId"], CID)
         self.assertIsNone(cluster_guard.view(cluster_guard.from_inventory(
             {"member": True, "state": "member", "name": "FSCLU"}, None))["clusterId"])
+
+
+class FixTests(unittest.TestCase):
+    """After the first real test: group types 123/124, a node's disks problems first, readiness, guest cluster links
+    (fixtures: "cluster-1" with nodes node-a/b/c)"""
+
+    def s2d_view(self, nodes=(0, 0, 0), vdisk=(0, ["OK"]), jobs=(), maintenance=0, not_healthy=0, skip=()):
+        disks = [{"name": "Disk 1", "health": 0, "operationalStatus": ["OK"], "maintenance": False},
+                 {"name": "Disk 2", "health": 2, "operationalStatus": ["Lost Communication"], "maintenance": False},
+                 {"name": "Disk 0", "health": 1, "operationalStatus": ["In Maintenance Mode"], "maintenance": True}]
+        inv = {"id": CID, "readAt": "2026-12-12T09:30:00Z", "s2d": True, "parts": {
+            "nodes": {"ok": True, "items": [{"name": f"node-{c}", "state": st, "stateName": {0: "Up", 2: "Paused"}.get(st, "Down")}
+                                            for c, st in zip("abc", nodes)]},
+            "virtualDisks": {"ok": True, "items": [{"name": "Volume1", "health": vdisk[0], "healthName": {0: "Healthy", 1: "Warning"}[vdisk[0]],
+                                                    "operationalStatus": vdisk[1]}]},
+            "jobs": {"ok": True, "items": [{"name": j, "state": 4, "stateName": "Running", "running": True, "percent": 45} for j in jobs]},
+            "disks": {"ok": True, "items": [{"name": "node-a", "total": 3, "healthy": 1, "warning": not_healthy, "unhealthy": 0,
+                                             "unknownHealth": 0, "maintenance": maintenance, "disks": disks}]},
+        }}
+        for name in skip:
+            inv["parts"][name] = {"ok": False, "error": "timed out after 20 s"}
+        parts = ci.normalize(inv, NODE, "node-a", NOW)["parts"]
+        return ci.detail({"id": uuid.UUID(CID), "name": "cluster-1", "fqdn": None, "s2d": True, "id_source": "wmi",
+                          "reported_at": NOW, "first_seen": NOW, "parts": json.dumps(parts), "members": "[]"})
+
+    def test_group_types_of_an_older_agent(self):
+        inv = {"id": CID, "readAt": "2026-12-12T09:30:00Z", "parts": {"roles": {"ok": True, "items": [
+            {"name": "SDDC Group", "type": 123, "typeName": "Unknown (123)", "isCore": True},
+            {"name": "User Manager Group", "type": 124, "typeName": "Unknown (124)", "isCore": False},
+            {"name": "role-x", "type": 130, "typeName": "Unknown (130)", "isCore": False}]}}}
+        names = {r["name"]: r["typeName"] for r in ci.normalize(inv, NODE, None, NOW)["parts"]["roles"]["items"]}
+        self.assertEqual(names, {"SDDC Group": "Core SDDC", "User Manager Group": "User manager", "role-x": "Unknown (130)"})
+
+    def test_disks_problems_first_with_new_fields(self):
+        d = self.s2d_view(maintenance=1, not_healthy=2)
+        disks = d["parts"]["disks"]["items"][0]["disks"]
+        self.assertEqual([x["name"] for x in disks], ["Disk 0", "Disk 2", "Disk 1"])
+        self.assertIn("bus", disks[0])
+        self.assertIn("slot", disks[0])
+
+    def test_ready(self):
+        r = self.s2d_view()["readiness"]
+        self.assertEqual(r, {"ready": True, "reasons": []})
+
+    def test_not_ready_reasons(self):
+        r = self.s2d_view(nodes=(0, 2, 0), vdisk=(1, ["Degraded"]), jobs=["Volume1-Repair"], maintenance=1, not_healthy=2)["readiness"]
+        self.assertFalse(r["ready"])
+        self.assertEqual([x["code"] for x in r["reasons"]],
+                         ["nodeNotUp", "virtualDiskNotHealthy", "storageJob", "disksInMaintenance", "disksNotHealthy"])
+        self.assertEqual(r["reasons"][0], {"code": "nodeNotUp", "name": "node-b", "state": "Paused"})
+        self.assertEqual(r["reasons"][1]["state"], "Warning, Degraded")
+        self.assertEqual(r["reasons"][3]["count"], 1)
+
+    def test_not_read_is_never_ready(self):
+        r = self.s2d_view(skip=("jobs",))["readiness"]
+        self.assertEqual(r, {"ready": False, "reasons": [{"code": "notRead", "part": "jobs"}]})
+
+    def test_no_readiness_without_s2d(self):
+        self.assertIsNone(ci.readiness({}, False))
+
+    def test_guest_links(self):
+        row = {"id": uuid.UUID(CID), "name": "cluster-2", "fqdn": None, "s2d": False, "id_source": "wmi", "reported_at": NOW,
+               "first_seen": NOW, "parts": "{}", "members": "[]", "guest_clusters": "[]",
+               "host_clusters": json.dumps([{"clusterId": CID2, "name": "cluster-1", "nodes": [
+                   {"nodeId": NODE, "hostname": "vm-a", "host": "node-b", "hostNodeId": NODE2}]}])}
+        d = ci.detail(row)
+        self.assertEqual(d["hostClusters"], [{"clusterId": CID2, "name": "cluster-1", "nodes": [
+            {"nodeId": NODE, "hostname": "vm-a", "host": "node-b", "hostNodeId": NODE2}]}])
+        self.assertEqual(d["guestClusters"], [])
+        self.assertEqual(ci.detail({**row, "host_clusters": None})["hostClusters"], [])
 
 
 if __name__ == "__main__":
