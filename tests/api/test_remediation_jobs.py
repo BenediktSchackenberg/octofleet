@@ -84,3 +84,15 @@ def test_every_job_lists_its_cves():
         # jobs from before #197 were given their one CVE
         assert isinstance(job["cve_ids"], list) and job["cve_id"] in job["cve_ids"], job
         assert "architecture" in job
+        # why winget skipped it (null for other jobs) and whether the fix source is behind
+        for key in ("skip_reason", "catalog_version", "needed_version", "skip_count"):
+            assert key in job, (key, job)
+        assert job["fix_source_behind"] is (job["status"] == "skipped" and (job["skip_count"] or 0) >= 3)
+        if job["status"] != "skipped":
+            assert job["skip_count"] is None
+
+
+def test_a_skip_result_for_an_unknown_job_is_404():
+    r = requests.post(f"{API}/remediation/jobs/999999999/result", headers=AGENT, timeout=10,
+                      json={"exitCode": 1, "output": "No available upgrade found.\n=== winget show ===\nVersion: 1.0\n"})
+    assert r.status_code == 404, r.text
