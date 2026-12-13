@@ -2788,7 +2788,8 @@
     "status": {
       "succeeded": "Succeeded",
       "partial": "With errors",
-      "failed": "Failed"
+      "failed": "Failed",
+      "blocked": "Automatic search blocked"
     },
     "sourcePackageManager": "via {manager}",
     "definitions": "+ {count} Defender signatures",
@@ -2807,7 +2808,10 @@
       "notLoadedHint": "Microsoft's {current} updates are not in the server's data yet (after Patch Tuesday it checks every hour). Against the {month} data this node is up to date."
     },
     "policyOverridden": "searched despite the Windows Update policy",
-    "policyOverriddenHint": "This search ignored the Windows Update policy \"Turn off access to all Windows Update features\" (this search only); the policy stays set"
+    "policyOverriddenHint": "This search ignored the Windows Update policy \"Turn off access to all Windows Update features\" (this search only); the policy stays set",
+    "blockedKeep": "The agent's automatic search ({at}) was blocked by policy - not counted as failed; the list is from the last search that ran.",
+    "blockedNone": "The agent's automatic search ({at}) is blocked by policy and no search has run yet - search with \"Ignore the Windows Update policy (this search only)\".",
+    "blockedShort": "Automatic search blocked by policy ({at})"
   },
   "tasksPage": {
     "title": "Tasks",
