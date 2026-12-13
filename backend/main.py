@@ -58,6 +58,7 @@ import alert_notify
 import audit_query
 import client_ip
 import cluster_guard
+import cluster_setting
 import cluster_window
 import device_notifications
 import discovered_systems
@@ -120,6 +121,7 @@ from routers.alerting import router as alerting_router
 from routers.auth import assert_manageable_user, users_router
 from routers.auth import router as auth_router
 from routers.baselines import router as baselines_router
+from routers.cluster_setting import router as cluster_setting_router
 from routers.clusters import router as clusters_router
 from routers.content_lifecycle import router as content_lifecycle_router
 from routers.dashboard import router as dashboard_router
@@ -245,6 +247,8 @@ async def lifespan(app: FastAPI):
     await ensure_provisioning_schema(db_pool)
     # the stored log level and access log (defaults: info, every request)
     await logging_config.load(db_pool)
+    # Settings -> Failover clusters (auto / on / off): the live-data answer tells the agents
+    await cluster_setting.load(db_pool)
     # Rebuilds nodes waiting for the vulnerability cache (on the first start: all of them)
     vulnerability_cache_task = asyncio.create_task(vulnerability_cache.worker(db_pool))
     # Windows fixes from Microsoft's Security Update Guide (#192): first sync a minute after startup
@@ -554,6 +558,7 @@ app.include_router(hardware_router)
 app.include_router(patch_explorer_router)
 app.include_router(agent_monitor_router)
 app.include_router(clusters_router)
+app.include_router(cluster_setting_router)
 
 
 # === API Endpoints ===
@@ -2694,7 +2699,7 @@ async def get_settings():
 @app.get("/api/v1/settings/{key}", dependencies=[Depends(require_user_permission("settings:write"))])
 async def get_setting(key: str):
     """Get a specific setting."""
-    if key in (SETTINGS_KEY, password_policy.POLICY_KEY, logging_config.KEY):
+    if key in (SETTINGS_KEY, password_policy.POLICY_KEY, logging_config.KEY, cluster_setting.KEY):
         raise HTTPException(400, "Use the dedicated settings endpoint")
     async with db_pool.acquire() as conn:
         row = await conn.fetchrow("SELECT value, updated_at FROM system_settings WHERE key = $1", key)
@@ -2705,7 +2710,7 @@ async def get_setting(key: str):
 @app.put("/api/v1/settings/{key}", dependencies=[Depends(require_user_permission("settings:write"))])
 async def update_setting(key: str, value: str = Body(..., embed=True)):
     """Update or create a setting."""
-    if key in (SETTINGS_KEY, password_policy.POLICY_KEY, logging_config.KEY):
+    if key in (SETTINGS_KEY, password_policy.POLICY_KEY, logging_config.KEY, cluster_setting.KEY):
         raise HTTPException(400, "Use the dedicated settings endpoint")
     async with db_pool.acquire() as conn:
         await conn.execute("""
@@ -2726,7 +2731,7 @@ async def update_setting(key: str, value: str = Body(..., embed=True)):
 @app.delete("/api/v1/settings/{key}", dependencies=[Depends(require_user_permission("settings:write"))])
 async def delete_setting(key: str):
     """Delete a setting."""
-    if key in (SETTINGS_KEY, password_policy.POLICY_KEY, logging_config.KEY):
+    if key in (SETTINGS_KEY, password_policy.POLICY_KEY, logging_config.KEY, cluster_setting.KEY):
         raise HTTPException(400, "Use the dedicated settings endpoint")
     async with db_pool.acquire() as conn:
         result = await conn.execute("DELETE FROM system_settings WHERE key = $1", key)
@@ -3237,6 +3242,8 @@ async def receive_live_data(request: Request, data: Dict[str, Any], db: asyncpg.
             "agentLogsCached": len(agent_logs),
             "watched": watched,
             "intervalSeconds": interval,
+            # Settings -> Failover clusters off: the agent skips the detailed cluster inventory (membership stays)
+            "clusterDetail": cluster_setting.detail(),
         }
 
 
