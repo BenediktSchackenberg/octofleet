@@ -1,4 +1,4 @@
-import { Page } from '@playwright/test';
+import { Page, type APIResponse, type Route } from '@playwright/test';
 
 export const API_URL = process.env.API_URL || 'http://localhost:8080';
 const API_KEY = process.env.TEST_API_KEY || 'a9544b6300030bda29268e0f207b88ba446f6a31669a7c63';
@@ -38,4 +38,19 @@ export async function getAuthHeaders(): Promise<Record<string, string>> {
     'X-API-Key': API_KEY,
     Authorization: `Bearer ${await getAdminToken()}`,
   };
+}
+
+/**
+ * The real answer of a routed request and its JSON, for a route that changes it; null when the page
+ * dropped the request meanwhile (a reload or a newer request of the same view cancelled it): Playwright
+ * then disposes the answer ("Response has been disposed") and there is nothing left to fulfil.
+ */
+export async function fetchRouted(route: Route): Promise<{ response: APIResponse; json: any } | null> {
+  try {
+    const response = await route.fetch();
+    return { response, json: await response.json() };
+  } catch (error) {
+    if (/has been disposed|has been closed/.test(String(error))) return null;
+    throw error;
+  }
 }
