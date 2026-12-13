@@ -3299,8 +3299,14 @@ rn_stage() {
     fi
 }
 
-# rn_stage_name STAGE: the stage in the log - notice, reminder, countdown
-rn_stage_name() { case "$1" in 0) echo notice ;; 1) echo reminder ;; *) echo countdown ;; esac; }
+# rn_first_shown NOW: the notice a new session gets, in the log - it never saw one of this restart, so the stage's name
+# would mislead: "first shown, restart in 59 min" (whole minutes left, like the Windows agent's line)
+rn_first_shown() {
+    local left=$(( P_RESTART_AT - $1 ))
+    if (( left < 60 )); then echo "first shown, restart in under 1 min"
+    else echo "first shown, restart in $(rn_duration $(( left / 60 * 60 )) en)"
+    fi
+}
 
 # rn_next_wake NOW: when the plan's next stage begins (the reminder, the final countdown), then the restart
 rn_next_wake() {
@@ -3745,7 +3751,7 @@ rn_show() {
         rn_notify "$id" "$now" "$stage" || continue
         shown=0
         # the sign-on that brought the notice: one line, only when it reached the session
-        (( new )) && info Updates "User signed on (session $id, $user) - showing the restart notice (stage $(rn_stage_name "$stage"))"
+        (( new )) && info Updates "User signed on (session $id, $user) - showing the restart notice ($(rn_first_shown "$now"))"
     done < <(rn_sessions)
     # sessions that ended
     for id in "${!RN_MODE[@]}"; do [[ "$seen" == *" $id "* ]] || rn_helper_stop "$id"; done
@@ -3896,7 +3902,7 @@ restart_plan_from_job() {
     rn_plan_save >/dev/null || return 1
     rm -f "$RESTART_DIR/dropped"
     rn_mark_changed
-    info Updates "Restart planned for $(rn_logtime "$P_RESTART_AT") ($4): deadline $(rn_logtime "$P_DEADLINE") ($P_DEADLINE_REASON), $P_MAX_POSTPONES postpone(s), notice $( (( P_SHOW )) && echo shown || echo hidden)" >/dev/null
+    info Updates "Restart planned for $(rn_logtime "$P_RESTART_AT") ($4): deadline $(rn_logtime "$P_DEADLINE") ($P_DEADLINE_REASON), $P_MAX_POSTPONES postpone(s), notice $( (( P_SHOW )) && echo on || echo off)" >/dev/null
     rn_report planned >/dev/null
     local mins=$(( (P_RESTART_AT - now + 59) / 60 ))
     if (( P_SHOW )); then

@@ -325,6 +325,7 @@ eq "reboot job: the plan file, root only" "$(stat -c %a "$RESTART_PLAN_FILE" 2>&
 eq "reboot job: the output names the time, the postpones and the deadline" "$out" \
     "Reboot planned for $("$REAL_DATE" -u -d "@$(( FAKE_NOW + 300 ))" '+%Y-%m-%d %H:%M') UTC (in 5 min); signed-on users see the restart notice and may postpone it 3 time(s), at the latest $("$REAL_DATE" -u -d "@$(( FAKE_NOW + 300 + 72 * 3600 ))" '+%Y-%m-%d %H:%M') UTC"
 eq "reboot job: reported planned" "$(jq -r .state "$WORK/reports")" planned
+check "reboot job: the plan line names the policy (notice on), not a notice shown" grep -q "postpone(s), notice on$" "$WORK/log"
 check "reboot job: the service loop is told (changed marker)" test -e "$RESTART_DIR/changed"
 FAKE_SESSIONS="" restart_tick "$FAKE_NOW"
 eq "service loop: loads the plan" "$RN_PLANNED $P_RESTART_AT" "1 $(( FAKE_NOW + 300 ))"
