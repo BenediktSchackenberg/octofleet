@@ -613,9 +613,10 @@ export function CancelRebootSlot({ nodeId, hostname }: { nodeId: string; hostnam
 }
 
 /**
- * The node header's status lines from the reboot state (GET /nodes/{id}/reboot, `nodes:read`): the cluster line and
- * the install-window line (warning tone), a planned reboot with its postpone / deadline / failure, a failed reboot.
- * Under the groups line, never in the action bar. null when there is nothing to say.
+ * The node header's status lines from the reboot state (GET /nodes/{id}/reboot, `nodes:read`): the cluster line (with
+ * its link to the cluster page) and the install-window line with Install now (warning tone), a planned reboot with
+ * its postpone / deadline / failure, a failed reboot. Under the groups line, never in the action bar. null when there
+ * is nothing to say.
  */
 export function NodeRebootLines({ nodeId, hostname }: { nodeId: string; hostname: string }) {
   const { t } = useI18n();

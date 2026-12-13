@@ -2,8 +2,8 @@ import { test, expect, type APIRequestContext, type Page } from '@playwright/tes
 import { API_URL, getAuthHeaders } from './helpers';
 
 // The node page header: one action bar top right in a fixed order (Remote, Collect inventory, Reboot, Cancel reboot's
-// place, "..."), the same positions on every node - an ordinary node, a cluster node with its cluster
-// line, a node with a planned reboot (Cancel reboot) and a node with a long subtitle ("update available"). The
+// place, "..."), the same positions on every node - an ordinary node, a cluster node with its cluster and waiting
+// lines, a node with a planned reboot (Cancel reboot) and a node with a long subtitle ("update available"). The
 // lines are status lines under the groups, not in the bar. Light and dark; narrow screens stack the bar under the name.
 
 type Box = { x: number; y: number; width: number; height: number };
@@ -52,6 +52,11 @@ test(`node header: the action buttons stay in place on every node (${scheme})`, 
   const plain = await push(request, `e2e-hdr-plain-${stamp}`, WINDOWS);
   const clustered = await push(request, `e2e-hdr-clust-${stamp}`, { ...WINDOWS,
     cluster: { member: true, state: 'member', name: `CLU-HDR-${String(Date.now()).slice(-6)}`, nodes: ['NODE-A', 'NODE-B'], s2d: true, error: null } });
+  // an install that waits for a maintenance window: the waiting line
+  expect((await request.post(`${API_URL}/api/v1/jobs`, { headers: clustered.headers, data: {
+    name: `Install for ${clustered.node.hostname}`, targetType: 'device', targetId: clustered.node.id, commandType: 'install_package',
+    commandData: { packageId: crypto.randomUUID(), versionId: crypto.randomUUID() } } })).ok()).toBeTruthy();
+  await request.get(`${API_URL}/api/v1/jobs/pending/${clustered.node.hostname}`, { headers: clustered.headers });
   const planned = await push(request, `e2e-hdr-cancl-${stamp}`, WINDOWS);
   expect((await request.post(`${API_URL}/api/v1/nodes/reboot`, { headers: planned.headers,
     data: { node_ids: [planned.node.id], when: 'in', minutes: 120 } })).ok()).toBeTruthy();
@@ -82,6 +87,7 @@ test(`node header: the action buttons stay in place on every node (${scheme})`, 
   await expect(page.getByTestId('reboot-disabled-cluster')).toHaveAttribute('title', /does not restart failover cluster nodes/);
   const notes = page.getByTestId('node-header-notes');
   await expect(notes.getByTestId('cluster-node')).toHaveClass(/text-amber-700/);
+  await expect(notes.getByTestId('cluster-install-window')).toContainText('(1 waiting)');
   await expect(page.getByTestId('node-actions').getByTestId('cluster-node')).toHaveCount(0);
   // the lines are under the name block, below the action bar's top
   expect((await notes.boundingBox())!.y).toBeGreaterThan(reference.remote.y + reference.remote.height);
@@ -117,5 +123,11 @@ test('node header: narrow screens stack the action bar under the name block', as
   const remote = (await actions.getByRole('button', { name: 'Remote' }).boundingBox())!;
   const more = (await actions.getByRole('button', { name: 'More actions' }).boundingBox())!;
   expect(Math.abs(more.y - remote.y)).toBeLessThanOrEqual(1);
+  // the clock stays beside the waiting line's wrapping text, not on a row of its own
+  const waiting = page.getByTestId('cluster-install-window');
+  const icon = (await waiting.locator('svg').first().boundingBox())!;
+  const text = (await waiting.locator(':scope > span').first().boundingBox())!;
+  expect(text.x).toBeGreaterThanOrEqual(icon.x + icon.width - 1);
+  expect(Math.abs(text.y - icon.y)).toBeLessThanOrEqual(4);
   await page.getByTestId('node-header').screenshot({ path: 'screenshots/node-header-narrow.png' });
 });
