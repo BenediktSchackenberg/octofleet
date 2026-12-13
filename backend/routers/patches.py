@@ -292,6 +292,10 @@ async def ensure_schema(pool) -> None:
         await conn.execute("ALTER TABLE node_available_updates ADD COLUMN IF NOT EXISTS reboot_behavior TEXT")
         # the client policies the Windows search applied (drivers excluded and by which, online blocked)
         await conn.execute("ALTER TABLE node_patch_scans ADD COLUMN IF NOT EXISTS policy JSONB")
+        # the agent's automatic search blocked by "Turn off access to all Windows Update features" (record_blocked):
+        # when and why, apart from the last search that ran
+        await conn.execute("ALTER TABLE node_patch_scans ADD COLUMN IF NOT EXISTS blocked_at TIMESTAMPTZ")
+        await conn.execute("ALTER TABLE node_patch_scans ADD COLUMN IF NOT EXISTS blocked_error TEXT")
         # decided once per scan (supersedence): the update that replaces this one, and a driver's device facts
         for column, kind in NODE_UPDATE_COLUMNS:
             await conn.execute(f"ALTER TABLE node_available_updates ADD COLUMN IF NOT EXISTS {column} {kind}")
@@ -368,11 +372,48 @@ async def record_scan(conn, node_uuid: str, scan: dict, update_count, setting: d
             source = EXCLUDED.source, server = EXCLUDED.server, result_code = EXCLUDED.result_code,
             error = EXCLUDED.error, duration_seconds = EXCLUDED.duration_seconds,
             reboot_pending = EXCLUDED.reboot_pending, update_count = EXCLUDED.update_count,
-            policy = EXCLUDED.policy
+            policy = EXCLUDED.policy, blocked_at = NULL, blocked_error = NULL
     """, node_uuid, scan["status"], scan.get("source"), scan.get("server"), scan.get("result_code"),
         (scan.get("error") or None) and str(scan["error"])[:2000], scan.get("duration_seconds"),
         scan.get("reboot_pending") if isinstance(scan.get("reboot_pending"), bool) else None, update_count,
         json.dumps(policy) if policy is not None else None)
+
+
+# A search job of the node that has not finished: a blocked search then answers it (the user asked for it)
+_SEARCH_JOB_OPEN_SQL = """
+SELECT EXISTS (SELECT 1 FROM nodes n CROSS JOIN LATERAL (VALUES (n.id::text), (n.node_id::text)) AS key(node_id)
+                 JOIN job_instances ji ON ji.node_id = key.node_id AND ji.run_kind = 'patch_scan'
+                WHERE n.id = $1::uuid AND ji.queued_at > NOW() - INTERVAL '1 day'
+                  AND ji.status NOT IN ('success', 'failed', 'cancelled', 'timeout', 'skipped', 'expired'))
+"""
+
+
+async def is_automatic_blocked(conn, node_uuid: str, scan: dict) -> bool:
+    """A failed search that "Turn off access to all Windows Update features" without WSUS blocked, made by the agent
+    on its own (when it starts and every 6 hours) - not for a search job (Search, Search anyway), which is answered as
+    it was asked. The agent sends no trigger: a search job of the node that has not finished means it was asked for."""
+    if scan.get("status") != "failed" or (scan_policy(scan) or {}).get("blocked") is not True:
+        return False
+    return not await conn.fetchval(_SEARCH_JOB_OPEN_SQL, node_uuid)
+
+
+async def record_blocked(conn, node_uuid: str, scan: dict) -> None:
+    """An automatic search blocked by policy: it does not replace the last search that ran (succeeded or partial;
+    its list, time and status stay) and is not a failed search - `blocked_at` / `blocked_error` say it apart. Without
+    such a search (none yet, or the last one failed) the node's search state is `blocked`."""
+    error = (scan.get("error") or None) and str(scan["error"])[:2000]
+    await conn.execute("""
+        INSERT INTO node_patch_scans (node_id, scanned_at, status, source, server, error, policy, blocked_at, blocked_error)
+        VALUES ($1::uuid, NOW(), 'blocked', $2, $3, $4, $5::jsonb, NOW(), $4)
+        ON CONFLICT (node_id) DO UPDATE SET blocked_at = NOW(), blocked_error = EXCLUDED.blocked_error,
+            scanned_at = CASE WHEN node_patch_scans.status IN ('succeeded', 'partial') THEN node_patch_scans.scanned_at ELSE NOW() END,
+            source = CASE WHEN node_patch_scans.status IN ('succeeded', 'partial') THEN node_patch_scans.source ELSE EXCLUDED.source END,
+            server = CASE WHEN node_patch_scans.status IN ('succeeded', 'partial') THEN node_patch_scans.server ELSE EXCLUDED.server END,
+            error = CASE WHEN node_patch_scans.status IN ('succeeded', 'partial') THEN node_patch_scans.error ELSE EXCLUDED.error END,
+            policy = CASE WHEN node_patch_scans.status IN ('succeeded', 'partial') THEN node_patch_scans.policy ELSE EXCLUDED.policy END,
+            result_code = CASE WHEN node_patch_scans.status IN ('succeeded', 'partial') THEN node_patch_scans.result_code END,
+            status = CASE WHEN node_patch_scans.status IN ('succeeded', 'partial') THEN node_patch_scans.status ELSE 'blocked' END
+    """, node_uuid, scan.get("source"), scan.get("server"), error, json.dumps(scan_policy(scan)))
 
 
 @router.get("/api/v1/patches/catalog", dependencies=[Depends(require_user_permission("packages:read"))])
@@ -460,6 +501,9 @@ async def import_patches(data: dict):
             node_id = str(row["id"])
     if scan is not None and scan["status"] == "failed":
         async with get_pool().acquire() as conn:
+            if _is_uuid(str(node_id)) and await is_automatic_blocked(conn, node_id, scan):
+                await record_blocked(conn, node_id, scan)
+                return {"imported": 0, "total": 0, "resolved": 0, "scan": "blocked", "comparison": None}
             await record_scan(conn, node_id, scan, None)
         # without WSUS's list there is nothing to compare with: a comparison is not stored
         return {"imported": 0, "total": 0, "resolved": 0, "scan": "failed", "comparison": None}
@@ -727,16 +771,19 @@ async def get_available_updates(node_id: str):
             ORDER BY u.discovered_at DESC NULLS LAST, u.kb_id
         """, node["id"])
         setting = await update_settings.effective(conn, node["id"])
-        scan = await conn.fetchrow("SELECT policy, source, status FROM node_patch_scans WHERE node_id = $1", node["id"])
+        scan = await conn.fetchrow("SELECT policy, source, status, blocked_at FROM node_patch_scans WHERE node_id = $1", node["id"])
         policy = decode_json(scan["policy"]) if scan else None
         comparison = await update_comparison.read(conn, node["id"])
     titles = {r["kb_id"]: r["title"] for r in rows if r["kb_id"]}
     policy = policy if isinstance(policy, dict) else {}
+    # the agent's automatic search was blocked after the last search that ran (record_blocked): the policy is set now
+    if scan and scan["blocked_at"] is not None:
+        policy = {**policy, "blocked": True}
     by_policy = bool(policy.get("drivers_excluded_by")) or policy.get("drivers_excluded") is True
     excluded = not setting["include_drivers"] or by_policy
     # the last WSUS search included drivers and WSUS offered none: said in the setting's line, so that it does
     # not look as if the driver option were missing (WSUS offers only the drivers it synced and approved)
-    wsus_offers_none = bool(scan and scan["source"] == "wsus" and scan["status"] != "failed"
+    wsus_offers_none = bool(scan and scan["source"] == "wsus" and scan["status"] not in ("failed", "blocked")
                             and (not excluded or policy.get("drivers_this_time") is True)
                             and not any(r["category"] == "driver" for r in rows))
     return {"updates": [{
@@ -859,6 +906,7 @@ async def get_patch_scan_status(node_id: str):
     data["microsoft"] = behind
     data["node_id"] = str(data["node_id"])
     data["scanned_at"] = data["scanned_at"].isoformat()
+    data["blocked_at"] = data["blocked_at"].isoformat() if data.get("blocked_at") else None
     data["policy"] = decode_json(data.get("policy"))
     return {"data": data}
 
@@ -1600,7 +1648,7 @@ async def _fleet_rows(conn, node_ids: list | None = None) -> list:
     rows = await conn.fetch(f"""
         SELECT n.id, n.node_id, n.hostname, n.os_name, n.is_online, n.last_seen,
                s.scanned_at, s.status AS search_status, s.source AS search_source, s.server AS search_server,
-               s.error AS search_error, s.reboot_pending, sc.last_boot_time,
+               s.error AS search_error, s.blocked_at, s.blocked_error, s.reboot_pending, sc.last_boot_time,
                -- the push's summary of the list; the whole list for rows from before it (_linux_counts reads both)
                l.node_id AS linux_node_id, COALESCE(l.updates_for_list, l.updates) AS linux_updates,
                GREATEST(s.scanned_at, l.updated_at) AS reported_at,
@@ -1712,6 +1760,8 @@ async def _fleet_rows(conn, node_ids: list | None = None) -> list:
                 "at": r["scanned_at"].isoformat() if r["scanned_at"] else None,
                 "status": r["search_status"], "source": r["search_source"], "server": r["search_server"],
                 "error": r["search_error"],
+                # the agent's automatic search blocked by policy since (apart from the search above)
+                "blocked_at": r["blocked_at"].isoformat() if r["blocked_at"] else None, "blocked_error": r["blocked_error"],
             },
             # the newest update Microsoft published for the node's release and how far its build is behind
             "microsoft": behind.get(str(r["id"])),
@@ -1738,7 +1788,7 @@ DEFINITION_SQL = ("(COALESCE(u.kb_id, '') = 'KB2267602'"
                   " OR strpos(lower(COALESCE(u.title, '')), 'security intelligence update') > 0)")
 FLEET_STATE_SQL = f"""
     SELECT n.id, n.hostname, n.os_name, n.is_online,
-           s.scanned_at, s.status AS search_status, s.reboot_pending,
+           s.scanned_at, s.status AS search_status, s.blocked_at, s.reboot_pending,
            l.node_id AS linux_node_id, COALESCE(l.updates_for_list, l.updates) AS linux_updates,
            w.pending AS windows_pending, w.security AS windows_security,
            w.always AS windows_always, w.can AS windows_can, w.unknown AS windows_unknown
@@ -1790,7 +1840,8 @@ def _state_row(r) -> dict | None:
         "id": str(r["id"]), "hostname": r["hostname"], "os_family": os_family, "online": bool(r["is_online"]),
         "pending": pending, "security": security,
         "reboot": reboot if (pending or reboot == "pending") else "none",
-        "last_search": {"at": r["scanned_at"].isoformat() if r["scanned_at"] else None, "status": r["search_status"]},
+        "last_search": {"at": r["scanned_at"].isoformat() if r["scanned_at"] else None, "status": r["search_status"],
+                        "blocked": r["blocked_at"] is not None},
     }
 
 
@@ -1893,7 +1944,8 @@ def _stale(row: dict, days: int, now: datetime) -> bool:
 
 def _fleet_counts(rows: list, now: datetime) -> dict:
     """Nodes per state, as the Fleet updates cards count them. `current`: up to date - nothing
-    pending, the last search did not fail and is at most STALE_DAYS old."""
+    pending, the last search did not fail and is at most STALE_DAYS old. `blocked`: the agent's automatic
+    search is blocked by policy (the last search that ran stays; without one the state is `blocked`)."""
     def counts(rs):
         return {
             "nodes": len(rs),
@@ -1901,9 +1953,11 @@ def _fleet_counts(rows: list, now: datetime) -> dict:
             "security": sum(1 for r in rs if r["security"]),
             "reboot": sum(1 for r in rs if r["reboot"] in ("pending", "needed")),
             "failed": sum(1 for r in rs if r["last_search"]["status"] == "failed"),
+            # the agent's automatic search blocked by policy - not a failed search (record_blocked)
+            "blocked": sum(1 for r in rs if r["last_search"].get("blocked")),
             "stale": sum(1 for r in rs if _stale(r, STALE_DAYS, now)),
             "offline": sum(1 for r in rs if not r["online"]),
-            "current": sum(1 for r in rs if not r["pending"] and r["last_search"]["status"] != "failed"
+            "current": sum(1 for r in rs if not r["pending"] and r["last_search"]["status"] not in ("failed", "blocked")
                            and not _stale(r, STALE_DAYS, now)),
         }
     return {**counts(rows), "by_os": {os: counts([r for r in rows if r["os_family"] == os]) for os in ("windows", "linux")}}
