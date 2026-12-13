@@ -2930,9 +2930,10 @@ RN_FIELDS="job_id planned_at restart_at deadline deadline_reason deadline_mode p
 
 # The service loop's state of the plan (the plan itself is P_*): loaded, the stage shown (-1: none; 0 notice,
 # 1 reminder, 2 final countdown), when to act next, the user chose Restart now (and who), the restart was
-# started (one call per restart), the last tick and the last absence, the wall messages sent
+# started (one call per restart), the last tick and the last absence, the wall messages sent, the plan's revision
+# (each notice carries it: an answer counts once, and only for the notice that shows the plan as it stands)
 RN_PLANNED=0 RN_SHOWN=-1 RN_DUE=0 RN_COUNT_NEXT=0 RN_RESTART_NOW=0 RN_RESTART_NOW_BY="" RN_STARTED=0
-RN_LAST_TICK=0 RN_GAP_FROM=0 RN_GAP_TO=0 RN_WALLED=""
+RN_LAST_TICK=0 RN_GAP_FROM=0 RN_GAP_TO=0 RN_WALLED="" RN_REV=0
 # Per graphical session: its helper (write fd, read fd, pid, unit), what its server can, its language, the
 # notification shown, the user
 declare -A RN_WFD=() RN_RFD=() RN_PID=() RN_UNIT=() RN_CAPS=() RN_SERVER=() RN_LANG=() RN_NID=() RN_USER=() RN_PARTIAL=() RN_MODE=()
@@ -3621,8 +3622,8 @@ rn_notify() {
         helper)
             max=$RN_MAX_BUTTONS; [[ "${RN_SERVER[$id]}" == gnome-shell ]] && max=$RN_MAX_BUTTONS_GNOME
             cmd=$(rn_buttons "$now" "$lang" "$max" | jq -Rcs --arg s "$summary" --arg b "$body" --argjson u "$urgency" --argjson t "$timeout" \
-                --argjson r "$( (( stage == 2 )) && echo true || echo false)" \
-                '{cmd: "notify", summary: $s, body: $b, urgency: $u, timeout: $t, resident: $r,
+                --argjson r "$( (( stage == 2 )) && echo true || echo false)" --argjson rev "$RN_REV" \
+                '{cmd: "notify", rev: $rev, summary: $s, body: $b, urgency: $u, timeout: $t, resident: $r,
                   actions: (split("\n") | map(select(length > 0) | split("\t")))}')
             ( printf '%s\n' "$cmd" >&"${RN_WFD[$id]}" ) 2>/dev/null || {
                 warn Updates "Restart notice: session $id: the helper ended"; rn_helper_stop "$id"; return 1; }
@@ -3688,19 +3689,28 @@ rn_poll_events() {
     done
 }
 
-# rn_event ID LINE NOW: one answer of a session's helper (RestartCoordinator.OnAnswer)
+# rn_event ID LINE NOW: one answer of a session's helper (RestartCoordinator.OnAnswer). A button counts once, and
+# only on the session's current notice showing the plan as it stands (its revision): a repeated signal for the
+# same click, a click on a notice that was replaced or on another session's older notice is dropped.
 rn_event() {
-    local id="$1" line="$2" now="$3" event key msg user
-    event=$(jq -r '[.event // "", (.key // .id // "" | tostring), (.message // "")] | @tsv' <<< "$line" 2>/dev/null) || return 0
-    IFS=$'\t' read -r event key msg <<< "$event"
+    local id="$1" line="$2" now="$3" event key nid rev msg user
+    event=$(jq -r '[.event // "", (.key // "" | tostring), (.id // "" | tostring), (.rev // "" | tostring), (.message // "" | gsub("[[:cntrl:]]"; " "))] | join("\u001f")' <<< "$line" 2>/dev/null) || return 0
+    # a separator that is not white space: empty fields stay fields
+    IFS=$'\x1f' read -r event key nid rev msg <<< "$event"
     user=${RN_USER[$id]:-}
     case "$event" in
-        shown) [[ "$key" =~ ^[0-9]{1,10}$ ]] && RN_NID[$id]=$key; return 0 ;;
+        shown) [[ "$nid" =~ ^[0-9]{1,10}$ ]] && RN_NID[$id]=$nid; return 0 ;;
         closed) info Updates "Restart notice closed by $user; the restart stays at $(rn_iso "$P_RESTART_AT")"; return 0 ;;
         error) warn Updates "Restart notice: session $id: $msg"; return 0 ;;
         action) ;;
         *) return 0 ;;
     esac
+    if [[ "$nid" != "${RN_NID[$id]:-}" ]]; then
+        debug Updates "Restart notice answer $key dropped: notice $nid of session $id was replaced (now ${RN_NID[$id]:-none})"; return 0
+    fi
+    if [[ "$rev" != "$RN_REV" ]]; then
+        debug Updates "Restart notice answer $key dropped: notice $nid of session $id showed an older state of the plan (answered already)"; return 0
+    fi
     (( RN_STARTED )) && return 0
     if (( P_FAILED_AT > 0 )); then info Updates "Restart notice answer $key ignored: the restart failed"; return 0; fi
     case "$key" in
@@ -3708,7 +3718,7 @@ rn_event() {
             if ! rn_postpone "${key#postpone-}" "$user" "$now"; then
                 warn Updates "Postpone by ${key#postpone-} min refused (not allowed now)"; return 0
             fi
-            RN_SHOWN=$(rn_stage "$now"); RN_DUE=0
+            RN_SHOWN=$(rn_stage "$now"); RN_DUE=0 RN_REV=$(( RN_REV + 1 ))
             rn_plan_save
             info Updates "Restart postponed by ${P_POSTPONED_BY:-?} to $(rn_iso "$P_RESTART_AT") ($P_POSTPONES_USED of $P_MAX_POSTPONES postpones used, deadline $(rn_iso "$P_DEADLINE"))"
             rn_report postponed
@@ -3717,7 +3727,7 @@ rn_event() {
             ;;
         later-myself)
             if ! rn_leave_to_user "$user" "$now"; then warn Updates "Restart later myself refused (not allowed now)"; return 0; fi
-            RN_SHOWN=$(rn_stage "$now"); RN_DUE=0
+            RN_SHOWN=$(rn_stage "$now"); RN_DUE=0 RN_REV=$(( RN_REV + 1 ))
             rn_plan_save
             info Updates "Restart left to ${P_POSTPONED_BY:-?}: at the latest at the deadline $(rn_iso "$P_DEADLINE")"
             rn_report postponed
@@ -3725,7 +3735,7 @@ rn_event() {
             ;;
         restart-now)
             info Updates "Restart now chosen by ${user:-?}"
-            RN_RESTART_NOW=1 RN_RESTART_NOW_BY=${user:-the user}
+            RN_RESTART_NOW=1 RN_RESTART_NOW_BY=${user:-the user} RN_REV=$(( RN_REV + 1 ))
             ;;
     esac
 }
@@ -3803,7 +3813,7 @@ restart_cancel_plan() {
 # rn_reload: the job changed the plan file: the new plan (its notice from the start) or none (notices closed)
 rn_reload() {
     rm -f "$RESTART_DIR/changed"
-    RN_SHOWN=-1 RN_DUE=0 RN_COUNT_NEXT=0 RN_RESTART_NOW=0 RN_RESTART_NOW_BY="" RN_STARTED=0 RN_WALLED=""
+    RN_SHOWN=-1 RN_DUE=0 RN_COUNT_NEXT=0 RN_RESTART_NOW=0 RN_RESTART_NOW_BY="" RN_STARTED=0 RN_WALLED="" RN_REV=$(( RN_REV + 1 ))
     if rn_plan_load; then
         RN_PLANNED=1
     else
@@ -4175,23 +4185,31 @@ def main():
         return 1
     out(event="ready", caps=caps, server=info[0], vendor=info[1], version=info[2], lang=session_lang(bus))
     icon = os.environ.get("OCTOFLEET_ICON", "")
-    current, ours, calls = 0, set(), {}
+    # each notice carries the agent's revision of the plan; one answer per notice and revision (a server may
+    # deliver a click twice, the agent drops answers for replaced notices and older revisions)
+    current, ours, calls, revs, answered = 0, set(), {}, {}, set()
     stdin = sys.stdin.buffer
     inbuf = b""
 
     def handle(m):
         nonlocal current
         if m["type"] in (2, 3) and m["reply"] in calls:
-            what = calls.pop(m["reply"])
+            what, rev = calls.pop(m["reply"])
             if m["type"] == 3:
                 out(event="error", message="%s: %s" % (what, m["error"]))
             elif what == "notify" and m["args"]:
                 current = m["args"][0]
                 ours.add(current)
-                out(event="shown", id=current)
+                revs[current] = rev
+                out(event="shown", id=current, rev=rev)
         elif m["type"] == 4 and m["iface"] == NOTIF and m["args"] and m["args"][0] in ours:
             if m["member"] == "ActionInvoked":
-                out(event="action", id=m["args"][0], key=m["args"][1])
+                nid, key = m["args"][0], m["args"][1] if len(m["args"]) > 1 else ""
+                if (nid, revs.get(nid)) in answered:
+                    sys.stderr.write("action %s for notice %d repeated: dropped\n" % (key, nid))
+                    return
+                answered.add((nid, revs.get(nid)))
+                out(event="action", id=nid, key=key, rev=revs.get(nid))
             elif m["member"] == "NotificationClosed":
                 if m["args"][0] == current:
                     current = 0
@@ -4199,7 +4217,7 @@ def main():
 
     def close():
         if current:
-            calls[bus.call(NPATH, NOTIF, "CloseNotification", NOTIF, "u", (current,))] = "close"
+            calls[bus.call(NPATH, NOTIF, "CloseNotification", NOTIF, "u", (current,))] = ("close", None)
 
     for m in bus.pending:
         handle(m)
@@ -4241,7 +4259,7 @@ def main():
                         hints["image-path"] = ("s", icon)
                     calls[bus.call(NPATH, NOTIF, "Notify", NOTIF, "susssasa{sv}i",
                                    ("Octofleet", current, icon, str(cmd.get("summary", "")), body, actions, hints,
-                                    int(cmd.get("timeout", -1))))] = "notify"
+                                    int(cmd.get("timeout", -1))))] = ("notify", cmd.get("rev"))
                 elif what == "close":
                     close()
                 elif what == "quit":

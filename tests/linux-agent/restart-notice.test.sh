@@ -84,6 +84,7 @@ eval "$(awk '/^# --- restart notice \(tests load this block\) ---$/,/^# --- end 
 declare -F restart_tick >/dev/null || { echo "restart notice block not found in $AGENT"; exit 2; }
 info() { printf 'INFO %s\n' "$*" >> "$WORK/log"; }
 warn() { printf 'WARN %s\n' "$*" >> "$WORK/log"; }
+debug() { [[ "${LOG_LEVEL_UPDATES:-info}" == debug ]] && printf 'DEBUG %s\n' "$*" >> "$WORK/log"; return 0; }
 error() { printf 'ERROR %s\n' "$*" >> "$WORK/log"; }
 systemd_mode() { echo bus; }
 API_URL="http://server.invalid"; API_KEY="test"; NODE_ID="ubuntu-laptop"
@@ -198,7 +199,8 @@ import json, sys
 from gi.repository import Gio, GLib
 
 # A notification server like GNOME Shell 46+: ActionInvoked / NotificationClosed go only to the sender of the
-# notification. Test.Click(id, key) and Test.Dismiss(id) stand in for the user.
+# notification. Test.Click(id, key) and Test.Dismiss(id) stand in for the user; Test.Repeat(id, key, n) sends one
+# click n times, also for a notice that is gone (to its last sender).
 XML = """<node>
 <interface name="org.freedesktop.Notifications">
  <method name="GetCapabilities"><arg type="as" direction="out"/></method>
@@ -211,12 +213,13 @@ XML = """<node>
 <interface name="org.octofleet.Test">
  <method name="Click"><arg type="u"/><arg type="s"/></method>
  <method name="Dismiss"><arg type="u"/></method>
+ <method name="Repeat"><arg type="u"/><arg type="s"/><arg type="u"/></method>
 </interface>
 </node>"""
 log = open(sys.argv[1], "a", buffering=1)
 caps = [c for c in sys.argv[2].split(",") if c]
 server = sys.argv[3]
-state = {"next": 1, "sender": {}}
+state = {"next": 1, "sender": {}, "was": {}}
 conn = Gio.bus_get_sync(Gio.BusType.SESSION)
 
 
@@ -235,6 +238,7 @@ def call(c, sender, path, iface, method, params, inv):
         if nid == state["next"]:
             state["next"] += 1
         state["sender"][nid] = sender
+        state["was"][nid] = sender
         log.write(json.dumps({"id": nid, "replaces": p[1], "icon": p[2], "summary": p[3], "body": p[4], "actions": p[5],
                               "hints": dict(p[6]), "timeout": p[7]}) + "\n")
         inv.return_value(GLib.Variant("(u)", (nid,)))
@@ -245,6 +249,10 @@ def call(c, sender, path, iface, method, params, inv):
         inv.return_value(None)
     elif method == "Click":
         emit(state["sender"][p[0]], "ActionInvoked", "(us)", (p[0], p[1]))
+        inv.return_value(None)
+    elif method == "Repeat":
+        for _ in range(p[2]):
+            emit(state["was"][p[0]], "ActionInvoked", "(us)", (p[0], p[1]))
         inv.return_value(None)
     elif method == "Dismiss":
         emit(state["sender"].pop(p[0]), "NotificationClosed", "(uu)", (p[0], 2))
@@ -289,11 +297,13 @@ else
         '["Restart planned",["restart-now","Restart now","postpone-60","Later (1 h)","later-myself","Restart later myself"],1,-1,true]'
     eq "helper: the body for a server with markup, escaped" "$(server '.body' | jq -r . | head -1)" "Your administrator has planned a restart of this computer."
     NID=$(server '.id')
-    user_does Click "$NID" postpone-60
+    # one click that reaches the helper twice (seen on GNOME 50): one postpone
+    user_does Repeat "$NID" postpone-60 2
     restart_tick $(( NOW + 5 ))
     eq "button Later (1 h): postponed by the session's user, saved, reported" \
         "$P_RESTART_AT $P_POSTPONES_USED $P_POSTPONED_BY $(jq -r .restart_at "$RESTART_PLAN_FILE") $(jq -r .state <<< "$(tail -1 "$WORK/reports")")" \
         "$(( NOW + 4 * 3600 )) 1 $(id -un) $(( NOW + 4 * 3600 )) postponed"
+    eq "one click delivered twice: one postpone, one report" "$(grep -c '"postponed"' "$WORK/reports")" 1
     sleep 0.3
     eq "button Later: the notice shows the new time and the postpones used" "$(server '.body' | jq -r . | sed -n '2p;4p' | tr '\n' '|')" \
         "Restart planned for 13:00 (in 4 h)|1 of 3 postpones used|"
@@ -313,7 +323,15 @@ else
     eq "final countdown: critical, resident, never expires, Restart now only" "$(server '[.hints.urgency, .hints.resident, .timeout, .actions]')" '[2,true,0,["restart-now","Restart now"]]'
     restart_tick $(( P_DEADLINE - 840 )); sleep 0.5
     eq "final countdown: updated each minute in the same notice" "$(server '[.replaces == .id, (.body | split("\n")[1])]')" "[true,\"Restart in 14 min (at $(date -d "@$P_DEADLINE" +%H:%M))\"]"
-    NID=$(server '.id')
+    OLD_NID=$NID NID=$(server '.id')
+    # a click on the notice that was dismissed before (an old id): nothing happens
+    LOG_LEVEL_UPDATES=debug
+    user_does Repeat "$OLD_NID" restart-now 1
+    rm -f "$WORK/systemctl.calls"
+    restart_tick $(( P_DEADLINE - 835 ))
+    LOG_LEVEL_UPDATES=info
+    eq "an answer for an old notice: dropped, no restart" "$NID!=$OLD_NID $RN_RESTART_NOW $(cat "$WORK/systemctl.calls" 2>/dev/null | grep -c reboot)" "$NID!=$OLD_NID 0 0"
+    check "an answer for an old notice: logged at debug" grep -q "Restart notice answer restart-now dropped: notice $OLD_NID of session 2 was replaced (now $NID)" "$WORK/log"
     user_does Click "$NID" restart-now
     rm -f "$WORK/systemctl.calls"
     restart_tick $(( P_DEADLINE - 830 ))

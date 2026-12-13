@@ -93,6 +93,7 @@ done
 info() { printf 'INFO %s\n' "$*" >> "$WORK/log"; }
 warn() { printf 'WARN %s\n' "$*" >> "$WORK/log"; }
 error() { printf 'ERROR %s\n' "$*" >> "$WORK/log"; }
+debug() { printf 'DEBUG %s\n' "$*" >> "$WORK/log"; }
 systemd_mode() { echo bus; }
 API_URL="http://server.invalid"; API_KEY="test"; NODE_ID="ubuntu-laptop"
 RESTART_DIR="$WORK/restart"; RESTART_PLAN_FILE="$RESTART_DIR/restart-plan.json"; NOTIFY_ICON=""
@@ -358,6 +359,25 @@ for key in '*' '[0-9]*' '1[5]' '15 ' 'a[$(touch '"$WORK"'/pwned)]' '-15' '9999';
     rn_postpone "$key" anna "$FAKE_NOW" && echo "postpone $key accepted"
 done > "$WORK/odd.out" 2>&1
 eq "postpone: odd step values refused, nothing run" "$(cat "$WORK/odd.out")|$P_POSTPONES_USED|$([[ -e "$WORK/pwned" ]] && echo pwned)" "|0|"
+
+# --- one answer per notice: two sessions of the same user, each with its notice; the click counts once ---
+reset
+out=$(
+    rn_plan_create "$JOB" "$(( FAKE_NOW + 3 * 3600 ))" "$(policy)" job "$FAKE_NOW"
+    RN_REV=4 RN_USER[a]=anna RN_USER[b]=anna RN_NID[a]=7 RN_NID[b]=8 RN_MODE[a]=test RN_MODE[b]=test
+    rn_report() { :; }
+    rn_notify() { :; }
+    rn_event a '{"event":"action","id":7,"key":"postpone-60","rev":4}' "$FAKE_NOW"
+    rn_event a '{"event":"action","id":7,"key":"postpone-60","rev":4}' "$FAKE_NOW"
+    rn_event b '{"event":"action","id":8,"key":"postpone-60","rev":4}' "$FAKE_NOW"
+    rn_event a '{"event":"action","id":6,"key":"postpone-60","rev":5}' "$FAKE_NOW"
+    echo "$P_POSTPONES_USED $RN_REV $(grep -c '^DEBUG Updates Restart notice answer postpone-60 dropped' "$WORK/log")"
+    rn_event b '{"event":"shown","id":9,"rev":5}' "$FAKE_NOW"
+    rn_event b '{"event":"action","id":9,"key":"postpone-60","rev":5}' "$FAKE_NOW"
+    echo "$P_POSTPONES_USED ${RN_NID[b]}"
+)
+eq "answers: a repeat, the other session's older notice and an old id count nothing (dropped at debug)" "$(head -1 <<< "$out")" "1 5 3"
+eq "answers: a click on the updated notice counts" "$(tail -1 <<< "$out")" "2 9"
 
 # --- the reboot job and the installation's reboot with the policy ---
 reset
