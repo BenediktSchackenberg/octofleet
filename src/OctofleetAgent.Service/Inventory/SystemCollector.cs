@@ -167,6 +167,9 @@ public static class SystemCollector
     {
         try
         {
+            // Settings -> Failover clusters: Off (the membership above is always read; the restart guard uses it)
+            if (!OctofleetAgent.Service.Cluster.ClusterDetailSwitch.Detail)
+                return null;
             return OctofleetAgent.Service.Cluster.ClusterInventoryProbe.Read(membership);
         }
         catch (Exception ex)

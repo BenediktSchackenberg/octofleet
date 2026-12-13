@@ -384,6 +384,11 @@ public class LiveDataPoller : BackgroundService
         {
             using var doc = JsonDocument.Parse(body);
             var root = doc.RootElement;
+            // Settings -> Failover clusters: Off stops the detailed cluster inventory (the membership check stays)
+            if (OctofleetAgent.Service.Cluster.ClusterDetailSwitch.Apply(root) is { } clusterDetail)
+                _logger.LogInformation(clusterDetail
+                    ? "Failover cluster details: on (the server's setting) - read with the next system inventory"
+                    : "Failover cluster details: off (the server's setting) - only the membership is read");
             if (root.TryGetProperty("intervalSeconds", out var seconds) && seconds.TryGetInt32(out var value)
                 && root.TryGetProperty("watched", out var watched)
                 && (watched.ValueKind == JsonValueKind.True || watched.ValueKind == JsonValueKind.False))

@@ -9,6 +9,8 @@ void Assert(bool condition, string description)
     Console.WriteLine($"{(condition ? "PASS" : "FAIL")}  {description}");
     if (!condition) failures++;
 }
+// Settings -> Failover clusters: the detail switch from the live-data answer (DetailSwitchChecks.cs)
+DetailSwitchChecks.Run(Assert);
 
 Dictionary<string, object?> Row(params (string Key, object? Value)[] values)
 {
