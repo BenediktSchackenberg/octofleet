@@ -4,10 +4,13 @@ from datetime import datetime, timezone
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException
 
+import agent_wait
+import cluster_guard
 import cluster_window
 import node_reboot
-from auth import require_user_permission
-from dependencies import get_db, not_found
+from auth import require_admin, require_user_permission
+from dependencies import get_db, log_audit, not_found
+from patch_withdraw import audit_user
 
 router = APIRouter(prefix="/api/v1/nodes", tags=["nodes"])
 
@@ -69,3 +72,54 @@ async def node_reboot_state(node_id: str, db: asyncpg.Pool = Depends(get_db)):
                 if row and row["cluster"] else None,
                 "reported_at": reported.isoformat() if reported else None,
                 "last_boot_time": last_boot.isoformat() if last_boot else None}
+
+
+FORCE_REASON_MAX = 500
+
+
+@router.post("/{node_id}/install-window/force")
+async def force_install(node_id: str, data: dict, user=Depends(require_admin()), db: asyncpg.Pool = Depends(get_db)):
+    """Admins only: start a cluster node's waiting install outside a maintenance window - an emergency, e.g. a critical
+    patch that cannot wait for the next window (cluster_window.force). Body: `{"reason": "...", "kind":
+    "job_instance" | "remediation_job" | "deployment", "id": "<instance id | Auto-Fix job id | deployment id>"}`;
+    without kind and id, every waiting install of this node. Each one is marked (`forced_by`, `forced_at`,
+    `forced_reason`), audited (`install.cluster_window_force`) and handed out at the agent's next poll - still only
+    while no other node of the cluster installs (it waits for that one), and the node is not restarted (cluster_guard).
+    An install that already runs or is done is left as it is (`unchanged`). 400: not a cluster node, or no reason."""
+    reason = str(data.get("reason") or "").strip()
+    if not reason:
+        raise HTTPException(status_code=400, detail="A reason is required")
+    if len(reason) > FORCE_REASON_MAX:
+        raise HTTPException(status_code=400, detail=f"The reason is longer than {FORCE_REASON_MAX} characters")
+    kind, item_id = data.get("kind"), data.get("id")
+    if kind is not None and kind not in cluster_window.FORCE_KINDS:
+        raise HTTPException(status_code=400, detail=f"kind must be one of {', '.join(cluster_window.FORCE_KINDS)}")
+    if (kind is None) != (item_id is None):
+        raise HTTPException(status_code=400, detail="kind and id go together")
+    async with db.acquire() as conn, conn.transaction():
+        node = await conn.fetchrow("""
+            SELECT n.id, n.node_id, n.hostname, sc.cluster FROM nodes n
+              LEFT JOIN system_current sc ON sc.node_id = n.id
+             WHERE n.node_id = $1 OR n.id::text = $1""", node_id)
+        if not node:
+            raise not_found("Node")
+        cluster = cluster_guard.view(node["cluster"])
+        if cluster is None:
+            raise HTTPException(status_code=400,
+                                detail="Not a cluster node: its installs do not wait for a maintenance window")
+        try:
+            result = await cluster_window.force(conn, node, user.username, reason, kind,
+                                                str(item_id) if item_id is not None else None)
+        except LookupError:
+            raise not_found("Install") from None
+        for item in result["forced"]:
+            await log_audit(conn, audit_user(user), cluster_window.FORCE_AUDIT, item["kind"], item["ref"], {
+                "node_id": str(node["id"]), "hostname": node["hostname"], "cluster": cluster["name"],
+                "cluster_nodes": len(cluster["nodes"]), "s2d": cluster["s2d"], "item_id": item["id"],
+                "name": item["name"], "reason": reason, "by": user.username})
+    if result["forced"]:
+        kinds = {"job_instance": "jobs", "remediation_job": "remediation", "deployment": "deployments"}
+        for k in {kinds[i["kind"]] for i in result["forced"]}:
+            agent_wait.notify([str(node["id"]), node["node_id"]], k)
+    return {"node_id": str(node["id"]), "cluster": {"name": cluster["name"], "nodes": len(cluster["nodes"]),
+                                                    "s2d": cluster["s2d"]}, **result}

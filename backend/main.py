@@ -731,7 +731,7 @@ async def get_pending_jobs(node_id: str, db: asyncpg.Pool = Depends(get_db)):
 
         rows = await conn.fetch("""
             SELECT ji.id, ji.job_id, j.name, j.command_type, j.command_data, j.priority,
-                   ji.attempt, ji.max_attempts, j.timeout_seconds, j.created_by
+                   ji.attempt, ji.max_attempts, j.timeout_seconds, j.created_by, ji.forced_at
             FROM job_instances ji
             JOIN jobs j ON j.id = ji.job_id
             WHERE (ji.node_id::text = $1 OR UPPER(ji.node_id::text) = UPPER($1))
@@ -749,8 +749,9 @@ async def get_pending_jobs(node_id: str, db: asyncpg.Pool = Depends(get_db)):
         cluster_unread = object()
         cluster_state = cluster_unread
         # installs on a cluster node: only in one of its maintenance windows, one node of the cluster at a time
-        # (cluster_window) - decided once per poll, the first time an install job comes up
-        install_wait = cluster_unread
+        # (cluster_window) - decided once per poll, the first time an install job comes up (and once more for an
+        # install an admin started outside a window)
+        install_gates = None
         for row in rows:
             command_data = row["command_data"]
             if isinstance(command_data, str):
@@ -793,8 +794,9 @@ async def get_pending_jobs(node_id: str, db: asyncpg.Pool = Depends(get_db)):
             # cluster installs: otherwise it stays pending with the reason (cluster_window), checked again later.
             if install and cluster_state is not cluster_unread and cluster_guard.blocks(cluster_state):
                 async with conn.transaction():
-                    if install_wait is cluster_unread:
-                        install_wait = await cluster_window.gate(conn, resolved_id, cluster_state)
+                    if install_gates is None:
+                        install_gates = cluster_window.Gates(conn, resolved_id, cluster_state)
+                    install_wait = await install_gates.wait(row["forced_at"] is not None)
                     if install_wait:
                         await cluster_window.mark_waiting(
                             conn, "job_instances", row["id"], install_wait, resolved_id, lookup_id,
@@ -1598,7 +1600,7 @@ async def get_node_deployments(node_id: str):
         if not node:
             raise HTTPException(404, "Node not found")
         
-        deployments = await conn.fetch("""
+        deployments = await conn.fetch(f"""
             SELECT d.id as deployment_id, d.name, d.mode, d.maintenance_window_only,
                    p.name as package_name, pv.version as package_version,
                    pv.install_command as installer_type, 
@@ -1606,7 +1608,8 @@ async def get_node_deployments(node_id: str):
                    pv.install_args,
                    pv.uninstall_args, 
                    pv.sha256_hash as expected_hash,
-                   ds.status as node_status, ds.attempts, ds.id AS status_id
+                   ds.status as node_status, ds.attempts, ds.id AS status_id,
+                   {cluster_window.DEPLOYMENT_FORCED} AS forced
             FROM deployment_status ds
             JOIN deployments d ON ds.deployment_id = d.id
             JOIN package_versions pv ON d.package_version_id = pv.id
@@ -1626,9 +1629,12 @@ async def get_node_deployments(node_id: str):
         if deployments:
             cluster = await cluster_window.read_cluster(conn, node["id"])
             if cluster_guard.blocks(cluster):
+                handed = []
                 async with conn.transaction():
-                    waiting = await cluster_window.gate(conn, node["id"], cluster)
+                    gates = cluster_window.Gates(conn, node["id"], cluster)
                     for d in deployments:
+                        # an admin started it outside a window (cluster_window.force): for this handout only
+                        waiting = await gates.wait(d["forced"])
                         if waiting:
                             await cluster_window.mark_waiting(
                                 conn, "deployment_status", d["status_id"], waiting, node["id"],
@@ -1639,7 +1645,8 @@ async def get_node_deployments(node_id: str):
                                 UPDATE deployment_status SET dispatched_at = NOW(), waiting_reason = NULL,
                                        waiting_detail = NULL, waiting_checked_at = NULL
                                  WHERE id = $1""", d["status_id"])
-                return [] if waiting else [_deployment_out(d) for d in deployments]
+                            handed.append(d)
+                return [_deployment_out(d) for d in handed]
 
     # "Run only in maintenance windows": handed out only while one of the node's windows (all nodes, its groups
     # with their parents, the node) is open - the agent never checked the flag, so such a deployment installed at
@@ -1652,7 +1659,7 @@ async def get_node_deployments(node_id: str):
 
 def _deployment_out(row) -> dict:
     """A deployment as the agent gets it (without the server's own columns)"""
-    return {k: v for k, v in dict(row).items() if k != "status_id"}
+    return {k: v for k, v in dict(row).items() if k not in ("status_id", "forced")}
 
 
 @app.post("/api/v1/nodes/{node_id}/deployments/{deployment_id}/status", dependencies=[Depends(require_permission("inventory:write"))])

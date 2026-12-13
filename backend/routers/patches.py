@@ -1625,7 +1625,10 @@ async def _fleet_rows(conn, node_ids: list | None = None) -> list:
                                          'output', left(ji.stdout, 4000),
                                          -- waits for the cluster node's maintenance window (cluster_window)
                                          'waiting_detail', CASE WHEN ji.status = 'pending' AND ji.waiting_reason IS NOT NULL
-                                                                THEN ji.waiting_detail END)
+                                                                THEN ji.waiting_detail END,
+                                         -- an admin started it outside a maintenance window (cluster_window.force)
+                                         'forced_by', ji.forced_by, 'forced_reason', ji.forced_reason,
+                                         'forced_at', ji.forced_at)
                   FROM {_newest_run("patch_install")} ji JOIN jobs j ON j.id = ji.job_id) AS last_install
         FROM nodes n
         LEFT JOIN node_patch_scans s ON s.node_id = n.id
@@ -1718,6 +1721,10 @@ async def _fleet_rows(conn, node_ids: list | None = None) -> list:
         waiting = cluster_window.detail_of((last_install or {}).get("waiting_detail"))
         if installation and installation["state"] == "installing" and waiting:
             installation = {**installation, "waiting_reason": cluster_window.REASON, "waiting_detail": waiting}
+        if installation and installation["state"] == "installing" and (last_install or {}).get("forced_by"):
+            installation = {**installation, "forced": {"by": last_install["forced_by"],
+                                                       "reason": last_install.get("forced_reason"),
+                                                       "at": last_install.get("forced_at")}}
         # the installation's restart as the agent reported it (postponed by the user: the new time)
         if installation and installation["state"] == "restarting" and reboot_job \
                 and reboot_job.get("job_id") == installation["job_id"]:

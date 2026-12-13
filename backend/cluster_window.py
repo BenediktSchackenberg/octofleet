@@ -5,7 +5,11 @@ an update only while a maintenance window applies to it and is open (Settings ->
 its groups with their parents, or the node). Outside a window the work waits - visible, with the reason
 `cluster_maintenance_window` - and is handed out at the window's next start. Within a window, never two nodes of the
 same cluster at once: the next node gets its installation when the previous node's has finished (success or failure).
-Not switchable per job or rule: who wants an install now creates a window for the node.
+Not switchable per job or rule: who wants an install now creates a window for the node. For an emergency (a critical
+patch that cannot wait for the next window) an admin can start one waiting install - or all of one node's - outside a
+window (force(), POST /nodes/{id}/install-window/force, with a reason, audited): it still waits while another node of
+its cluster installs, and the node is still not restarted (cluster_guard). Borrowed from ConfigMgr's deployment options
+to install software and restart outside maintenance windows - here per install, for installs only, and audited.
 
 The ideas are borrowed: ConfigMgr maintenance windows (software updates and installs only inside the windows of the
 device's collections) and its cluster-aware updates (a share of the cluster's nodes at a time); Windows Cluster-Aware
@@ -53,7 +57,9 @@ SCHEMA = [f"ALTER TABLE {t} ADD COLUMN IF NOT EXISTS {c}" for t in TABLES
           for c in ("waiting_reason text", "waiting_detail jsonb", "waiting_checked_at timestamptz")] + [
     # when a deployment was handed to a cluster node (it holds the cluster until the agent reports)
     "ALTER TABLE deployment_status ADD COLUMN IF NOT EXISTS dispatched_at timestamptz",
-]
+] + [f"ALTER TABLE {t} ADD COLUMN IF NOT EXISTS {c}" for t in TABLES
+     # an admin started the install outside a maintenance window (force): who, when, why
+     for c in ("forced_by text", "forced_at timestamptz", "forced_reason text")]
 
 
 async def ensure_schema(pool) -> None:
@@ -151,26 +157,45 @@ def _detail(cluster: dict, wait: str, windows: list, busy_node: Optional[str] = 
             **({"busy_node": busy_node} if busy_node else {})}
 
 
-async def gate(conn, node_uuid, cluster) -> Optional[dict]:
+async def gate(conn, node_uuid, cluster, forced: bool = False) -> Optional[dict]:
     """None: the node may get an installation now. Else why it waits: {reason, wait, cluster, cluster_state, windows,
     busy_node}. Not a cluster node -> None. Call it inside a transaction: for a named cluster it takes the cluster's
-    lock until the caller has marked the work handed out, so two nodes of a cluster polling at once never both get one."""
+    lock until the caller has marked the work handed out, so two nodes of a cluster polling at once never both get one.
+    forced: an admin started the install outside a window (force) - no window needed, but still one node at a time."""
     cluster = cluster_guard.as_dict(cluster)
     if not cluster_guard.blocks(cluster):
         return None
-    windows = await windows_of(conn, node_uuid)
-    if not windows:
-        return _detail(cluster, NO_WINDOW, windows)
-    open_windows = [w for w in windows if w["open"]]
-    if not open_windows:
-        return _detail(cluster, WINDOW_CLOSED, windows)
+    if forced:
+        open_windows = []
+    else:
+        windows = await windows_of(conn, node_uuid)
+        if not windows:
+            return _detail(cluster, NO_WINDOW, windows)
+        open_windows = [w for w in windows if w["open"]]
+        if not open_windows:
+            return _detail(cluster, WINDOW_CLOSED, windows)
     name = (cluster.get("name") or "").strip().lower()
     if name:
         await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", "octofleet-cluster-install:" + name)
         busy = await conn.fetchrow(BUSY_PEER_SQL, str(node_uuid), name, list(INSTALL_TYPES))
         if busy:
-            return _detail(cluster, NODE_BUSY, open_windows, busy["hostname"])
+            return {**_detail(cluster, NODE_BUSY, open_windows, busy["hostname"]),
+                    **({"forced": True} if forced else {})}
     return None
+
+
+class Gates:
+    """One poll's decisions for one node: the gate is asked at most once for ordinary installs and once for the ones an
+    admin started outside a window (forced). Use it inside one transaction."""
+
+    def __init__(self, conn, node_uuid, cluster):
+        self.conn, self.node_uuid, self.cluster = conn, node_uuid, cluster
+        self.done = {}
+
+    async def wait(self, forced: bool) -> Optional[dict]:
+        if forced not in self.done:
+            self.done[forced] = await gate(self.conn, self.node_uuid, self.cluster, forced)
+        return self.done[forced]
 
 
 # Mark one item as waiting (the reason, the detail, when it was checked), and say whether it was not waiting before
@@ -258,3 +283,66 @@ def public(row, waiting_statuses: tuple) -> dict:
         item["waiting_reason"] = None
         item["waiting_detail"] = None
     return item
+
+
+# ---- An admin starts a waiting install outside a maintenance window (POST /nodes/{id}/install-window/force) ----
+
+FORCE_KINDS = {"job_instance": "job_instances", "remediation_job": "remediation_jobs", "deployment": "deployment_status"}
+FORCE_AUDIT = "install.cluster_window_force"
+
+# A deployment's force applies to its next handout only (a deployment status is handed out again after a failure)
+DEPLOYMENT_FORCED = "(ds.forced_at IS NOT NULL AND (ds.dispatched_at IS NULL OR ds.dispatched_at < ds.forced_at))"
+
+# The node's installs that may be forced: one statement per kind. A pending install job, an approved Auto-Fix job, a
+# pending or failed deployment status. `waiting`: it waits for the window now. $1 the node's UUID, then for jobs the
+# install job types, last the item's id (NULL: every waiting one; for a job its run's or the job's id, for a
+# deployment the deployment's).
+FORCE_CANDIDATES_SQL = {
+    "job_instance": """
+        SELECT ji.id::text AS id, ji.job_id::text AS ref, j.name, ji.status, ji.waiting_reason IS NOT NULL AS waiting,
+               ji.forced_at IS NOT NULL AS forced, ji.status = 'pending' AS open
+          FROM job_instances ji JOIN jobs j ON j.id = ji.job_id
+         WHERE ji.node_id = $1::text AND j.command_type = ANY($2::text[])
+           AND (($3::text IS NULL AND ji.status = 'pending' AND ji.waiting_reason IS NOT NULL)
+                OR $3 IN (ji.id::text, ji.job_id::text))""",
+    "remediation_job": """
+        SELECT rj.id::text AS id, rj.id::text AS ref, rj.software_name AS name, rj.status,
+               rj.waiting_reason IS NOT NULL AS waiting, rj.forced_at IS NOT NULL AS forced,
+               rj.status = 'approved' AS open
+          FROM remediation_jobs rj
+         WHERE rj.node_id = $1::uuid
+           AND (($2::text IS NULL AND rj.status = 'approved' AND rj.waiting_reason IS NOT NULL) OR rj.id::text = $2)""",
+    "deployment": f"""
+        SELECT ds.id::text AS id, ds.deployment_id::text AS ref, d.name, ds.status,
+               ds.waiting_reason IS NOT NULL AS waiting, {DEPLOYMENT_FORCED} AS forced,
+               ds.status IN ('pending', 'failed') AS open
+          FROM deployment_status ds JOIN deployments d ON d.id = ds.deployment_id
+         WHERE ds.node_id = $1::uuid
+           AND (($2::text IS NULL AND ds.status IN ('pending', 'failed') AND ds.waiting_reason IS NOT NULL)
+                OR ds.deployment_id::text = $2)""",
+}
+FORCE_SQL = {table: f"""UPDATE {table} SET forced_by = $2, forced_at = NOW(), forced_reason = $3,
+                                         waiting_checked_at = NULL WHERE id::text = $1"""
+             for table in TABLES}
+
+
+async def force(conn, node, username: str, reason: str, kind: Optional[str] = None,
+                item_id: Optional[str] = None) -> dict:
+    """Start the node's waiting installs - or one of them (kind, item_id) - outside a maintenance window: each is marked
+    forced (who, when, why) and handed out at the agent's next poll, unless another node of the cluster installs then.
+    An item that already runs, is done, or is already forced is left as it is (idempotent). Returns {forced: [...],
+    unchanged: [...]}, each {kind, id, ref, name, status}; raises LookupError for an item that is not there."""
+    forced, unchanged = [], []
+    for k in ([kind] if kind else list(FORCE_KINDS)):
+        args = (list(INSTALL_TYPES),) if k == "job_instance" else ()
+        rows = await conn.fetch(FORCE_CANDIDATES_SQL[k], str(node["id"]), *args, item_id)
+        if item_id and not rows:
+            raise LookupError(item_id)
+        for r in rows:
+            item = {"kind": k, "id": r["id"], "ref": r["ref"], "name": r["name"], "status": r["status"]}
+            if not r["open"] or r["forced"]:
+                unchanged.append(item)
+                continue
+            await conn.execute(FORCE_SQL[FORCE_KINDS[k]], r["id"], username, reason)
+            forced.append(item)
+    return {"forced": forced, "unchanged": unchanged}
