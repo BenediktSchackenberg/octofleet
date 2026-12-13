@@ -3299,6 +3299,9 @@ rn_stage() {
     fi
 }
 
+# rn_stage_name STAGE: the stage in the log - notice, reminder, countdown
+rn_stage_name() { case "$1" in 0) echo notice ;; 1) echo reminder ;; *) echo countdown ;; esac; }
+
 # rn_next_wake NOW: when the plan's next stage begins (the reminder, the final countdown), then the restart
 rn_next_wake() {
     local now="$1" fc=$(( P_FINAL_COUNTDOWN_MINUTES * 60 )) rem=$(( (RN_REMINDER_MINUTES > P_FINAL_COUNTDOWN_MINUTES ? RN_REMINDER_MINUTES : P_FINAL_COUNTDOWN_MINUTES) * 60 ))
@@ -3736,11 +3739,13 @@ rn_show() {
         seen+="$id "; RN_GRAPHICAL=$(( RN_GRAPHICAL + 1 ))
         if [[ -z "${RN_MODE[$id]:-}" ]]; then
             rn_helper_start "$id" "$uid" "$user" "$leader"
-            (( new )) && info Updates "Restart notice: $user signed on (session $id) after it went out - shown now"
         elif (( new )); then
             continue
         fi
-        rn_notify "$id" "$now" "$stage" && shown=0
+        rn_notify "$id" "$now" "$stage" || continue
+        shown=0
+        # the sign-on that brought the notice: one line, only when it reached the session
+        (( new )) && info Updates "User signed on (session $id, $user) - showing the restart notice (stage $(rn_stage_name "$stage"))"
     done < <(rn_sessions)
     # sessions that ended
     for id in "${!RN_MODE[@]}"; do [[ "$seen" == *" $id "* ]] || rn_helper_stop "$id"; done

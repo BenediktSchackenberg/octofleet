@@ -236,7 +236,8 @@ export FAKE_SHOW=$'Id=2\nUser='"$ME"$'\nName='"$MY_NAME"$'\nType=wayland\nRemote
 restart_tick $(( NOW + 120 ))
 eq "a second user signs on 2 min later: the notice in that session at once, not at the reminder; the first gets none again" \
     "$(grep -c Notify "$WORK/busctl.calls")" 2
-check "said in the log" grep -q "signed on (session 7) after it went out - shown now" "$WORK/log"
+check "said in the log, with the user and the stage" grep -q "User signed on (session 7, $MY_NAME) - showing the restart notice (stage reminder)" "$WORK/log"
+eq "one line: the session that already had it is not named" "$(grep -c "User signed on" "$WORK/log")" 1
 eq "already shown at this stage: no second notice report" "$(grep -c '"notice"' "$WORK/reports")" 1
 rm -f "$WORK/loginctl.calls"; restart_tick $(( NOW + 121 ))
 check "then quiet again" test ! -e "$WORK/loginctl.calls"
