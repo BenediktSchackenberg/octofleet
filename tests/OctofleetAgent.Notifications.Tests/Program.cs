@@ -357,5 +357,43 @@ var movedMessage = ToastMessages.Restart(moved, now.AddMinutes(30), card: false)
 Assert(movedMessage.Cmd == "plan" && movedMessage.RestartAt == moved.RestartAt && movedMessage.Countdown,
     "a moved plan: the card redraws in countdown mode with the new time, not the first notice's");
 
+// The card for users who sign on later (CardDelivery): each signed-on session gets each stage's card once
+const int Notice = (int)RestartPlan.Stages.Notice, Reminder = (int)RestartPlan.Stages.Reminder, Countdown = (int)RestartPlan.Stages.Countdown;
+var cards = new CardDelivery();
+Assert(cards.Due(Notice, Array.Empty<int>()).Count == 0 && cards.FirstNobody(Notice) && !cards.FirstNobody(Notice),
+    "nobody signed on (the user's session is disconnected): no card, logged once");
+Assert(cards.Due(Notice, new[] { 2 }).SequenceEqual(new[] { 2 }), "the user reconnects 2 min later: the first card is due in that session now, not at the reminder");
+cards.Delivered(2, Notice);
+Assert(cards.Due(Notice, new[] { 2 }).Count == 0, "delivered: not again at the same stage");
+Assert(cards.Due(Notice, new[] { 2, 3 }).SequenceEqual(new[] { 3 }), "a second (RDP) user signs on: only that session gets the card");
+cards.Delivered(3, Notice);
+Assert(cards.Due(Reminder, new[] { 2, 3 }).SequenceEqual(new[] { 2, 3 }), "the reminder: both sessions");
+cards.Delivered(2, Reminder);
+cards.NotDelivered(3, Reminder);
+Assert(cards.Due(Reminder, new[] { 2, 3 }).Count == 0, "not delivered (no helper): not tried again in a loop");
+cards.SessionBack(2);
+Assert(cards.Due(Reminder, new[] { 2, 3 }).Count == 0, "unlock of a session that has the card: nothing again");
+cards.SessionBack(3);
+Assert(cards.Due(Reminder, new[] { 2, 3 }).SequenceEqual(new[] { 3 }), "the session that missed it signs on / reconnects / unlocks: tried again");
+cards.Delivered(3, Reminder);
+cards.Forget(3);
+Assert(cards.Due(Reminder, new[] { 2, 3 }).SequenceEqual(new[] { 3 }), "signed off, a new user in that session: the card again");
+cards.Delivered(3, Reminder);
+cards.AllAt(Notice);
+Assert(cards.Due(Notice, new[] { 2, 3 }).Count == 0 && cards.Due(Notice, new[] { 2, 3, 5 }).SequenceEqual(new[] { 5 }),
+    "a postpone in one session: the cards closed everywhere; a user who signs on later gets the new plan's card");
+Assert(cards.Due(Countdown, new[] { 2, 3 }).SequenceEqual(new[] { 2, 3 }), "after a postpone: the next stage's card in each session");
+cards.Reset();
+Assert(cards.Due(Notice, new[] { 2 }).SequenceEqual(new[] { 2 }) && cards.FirstNobody(Notice), "a new plan: every session again");
+
+// The service's session change notifications (WTS_* reasons)
+Assert(SessionEvents.FromReason(5) == SessionEvents.Kind.SignedOn, "WTS_SESSION_LOGON: signed on");
+Assert(SessionEvents.FromReason(3) == SessionEvents.Kind.Back && SessionEvents.FromReason(1) == SessionEvents.Kind.Back
+    && SessionEvents.FromReason(8) == SessionEvents.Kind.Back, "remote/console connect and unlock: back");
+Assert(SessionEvents.FromReason(4) == SessionEvents.Kind.Left && SessionEvents.FromReason(6) == SessionEvents.Kind.SignedOff,
+    "disconnect: left; logoff: signed off");
+Assert(SessionEvents.FromReason(7) == null && SessionEvents.FromReason(9) == null, "lock and remote control change nothing");
+Assert(ToastMessages.PipeName(2) != ToastMessages.PipeName(3), "one helper pipe per session");
+
 Console.WriteLine(failures == 0 ? "All notification tests passed" : $"{failures} test(s) failed");
 return failures == 0 ? 0 : 1;

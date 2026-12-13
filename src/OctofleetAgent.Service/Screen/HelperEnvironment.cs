@@ -76,6 +76,18 @@ public static class HelperEnvironment
     }
 
     /// <summary>
+    /// The sessions a user is signed on to and sees (active, with a user name), the console first: each gets the
+    /// restart card (one notify helper per session). Disconnected sessions do not - their user gets it on reconnecting.
+    /// </summary>
+    public static List<int> SignedOnSessions(uint consoleSession, IEnumerable<(int Session, bool Active, bool HasUser)> sessions)
+    {
+        var list = sessions.ToList();
+        var signedOn = list.Where(s => s.Active && s.HasUser && s.Session != 0).Select(s => s.Session).ToList();
+        var console = signedOn.Contains((int)consoleSession) ? consoleSession : 0xFFFFFFFF;
+        return CandidateSessions(console, signedOn.Select(s => (s, true)));
+    }
+
+    /// <summary>
     /// The sessions to try for the helper, best first: the console session, then the active remote sessions.
     /// Session 0 (services) is never one: no one sees a desktop there. 0xFFFFFFFF means "no console session".
     /// </summary>

@@ -131,6 +131,104 @@ public class ScreenHelperManager
         }
     }
 
+    /// <summary>
+    /// The notify helper in this session (one per signed-on session: each user gets the restart card): reuses the
+    /// one running there, else starts it there. Helpers in other sessions stay (they show the card to their user).
+    /// </summary>
+    public async Task<bool> EnsureHelperInSessionAsync(int sessionId, CancellationToken cancellationToken = default)
+    {
+        if (_helperProcess is { HasExited: false } && SessionOf(_helperProcess) == sessionId)
+            return true;
+        var all = Process.GetProcessesByName("OctofleetScreenHelper");
+        try
+        {
+            var reuse = all.FirstOrDefault(p => SessionOf(p) == sessionId && IsNotifyHelper(p.Id) == _notify);
+            _helperProcess = reuse;
+            if (reuse != null)
+            {
+                _logger.LogDebug("The {Role} runs already in session {Session} (PID: {Pid})", Role, sessionId, reuse.Id);
+                return true;
+            }
+        }
+        finally
+        {
+            foreach (var p in all)
+                if (!ReferenceEquals(p, _helperProcess))
+                    p.Dispose();
+        }
+        if (!File.Exists(_helperPath))
+        {
+            _logger.LogWarning("Screen helper not found at: {Path}", _helperPath);
+            return false;
+        }
+        _logger.LogInformation("Starting the {Role} in session {SessionId}", Role, sessionId);
+        try
+        {
+            return await TryStartWithCreateProcessAsUserAsync(sessionId, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error starting the {Role} in session {SessionId}", Role, sessionId);
+            return false;
+        }
+    }
+
+    /// <summary>The sessions a user is signed on to and sees (active, with a user name), the console first</summary>
+    public static List<int> SignedOnSessions()
+    {
+        var sessions = new List<(int, bool, bool)>();
+        if (WTSEnumerateSessions(IntPtr.Zero, 0, 1, out var sessionInfo, out var count))
+        {
+            try
+            {
+                var dataSize = Marshal.SizeOf<WTS_SESSION_INFO>();
+                for (int i = 0; i < count; i++)
+                {
+                    var info = Marshal.PtrToStructure<WTS_SESSION_INFO>(sessionInfo + (i * dataSize));
+                    var active = info.State == WTS_CONNECTSTATE_CLASS.WTSActive && info.SessionId != 0;
+                    sessions.Add((info.SessionId, active, active && HasUser(info.SessionId)));
+                }
+            }
+            finally
+            {
+                WTSFreeMemory(sessionInfo);
+            }
+        }
+        return HelperEnvironment.SignedOnSessions(WTSGetActiveConsoleSessionId(), sessions);
+    }
+
+    private static bool HasUser(int sessionId)
+    {
+        if (!WTSQuerySessionInformation(IntPtr.Zero, sessionId, WtsUserName, out var buffer, out _))
+            return false;
+        try
+        {
+            return !string.IsNullOrEmpty(Marshal.PtrToStringUni(buffer));
+        }
+        finally
+        {
+            WTSFreeMemory(buffer);
+        }
+    }
+
+    /// <summary>The PID runs this agent's helper EXE in this session (the pipe's server of that session's helper)</summary>
+    public bool IsHelperProcess(int pid, int sessionId)
+    {
+        try
+        {
+            using var p = Process.GetProcessById(pid);
+            return p.SessionId == sessionId && IsHelperProcess(pid);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     /// <summary>The PID runs this agent's helper EXE (the pipe's server is checked with it: no other program
     /// may answer the agent on the helper's pipe)</summary>
     public bool IsHelperProcess(int pid)
@@ -368,6 +466,11 @@ public class ScreenHelperManager
     
     [DllImport("wtsapi32.dll")]
     private static extern void WTSFreeMemory(IntPtr memory);
+
+    private const int WtsUserName = 5;
+
+    [DllImport("wtsapi32.dll", SetLastError = true, CharSet = CharSet.Unicode, EntryPoint = "WTSQuerySessionInformationW")]
+    private static extern bool WTSQuerySessionInformation(IntPtr server, int sessionId, int infoClass, out IntPtr buffer, out int bytes);
     
     [DllImport("advapi32.dll", SetLastError = true)]
     private static extern bool DuplicateTokenEx(

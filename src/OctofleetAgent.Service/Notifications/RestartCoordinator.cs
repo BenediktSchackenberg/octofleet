@@ -12,8 +12,11 @@ namespace OctofleetAgent.Service.Notifications;
 /// - at the latest at the deadline, whether a toast was shown or not.
 ///
 /// The card comes back by itself as a reminder 60 min before the restart and at the start of the final countdown
-/// (ConfigMgr *Computer restart*: reminders). While a restart is planned the helper shows an Octofleet tray icon; a
-/// click reopens the card with the current plan (ConfigMgr *Software Center*: the user reopens what is planned). The
+/// (ConfigMgr *Computer restart*: reminders). Every signed-on user gets it (one helper per session, a second Remote
+/// Desktop user too); a user who signs on, reconnects to a disconnected session or unlocks later gets the card of the
+/// current stage then, not only at the next one (ConfigMgr: the restart notification is shown at logon) - woken by the
+/// service's session change notifications (SessionEvents), no polling (CardDelivery). While a restart is planned the
+/// helper shows an Octofleet tray icon; a click reopens the card with the current plan (ConfigMgr *Software Center*: the user reopens what is planned). The
 /// user may postpone, restart now or - when the policy allows - choose "Restart later myself": the planned time is
 /// dropped, the restart happens at the deadline at the latest. Nothing the user does moves it past the deadline.
 /// The agent sends the plan to the helper on each change; the helper waits on its pipe (no polling) and ends with
@@ -33,15 +36,19 @@ namespace OctofleetAgent.Service.Notifications;
 /// or shows the failure.
 ///
 /// Idle cost: one wait on a semaphore with the time of the next step (the reminder, the start of the final
-/// countdown, the restart); no polling. Without a plan it only waits for one.
+/// countdown, the restart) or a session change; no polling. Without a plan it only waits for one. Only when the agent
+/// gets no session change notifications (not running as a service) it checks the sessions every 60 s while a restart
+/// with a card is planned.
 /// </summary>
 public sealed class RestartCoordinator : BackgroundService
 {
     /// <summary>The running coordinator (null off Windows and before the service starts): the job code hands its restarts to it</summary>
     public static RestartCoordinator? Current { get; private set; }
 
-    // the card shown for the plan: none yet, or the stage (RestartPlan.Stages) it was shown for
-    private const int NotShown = -1;
+    // without session change notifications: how often the sessions are checked while a card may be due
+    private static readonly TimeSpan SessionCheck = TimeSpan.FromSeconds(60);
+    // a session that just signed on: a moment for its desktop before the card
+    private static readonly TimeSpan AfterSignOn = TimeSpan.FromSeconds(5);
 
     private readonly ILogger<RestartCoordinator> _logger;
     private readonly NotifyHelperClient _helper;
@@ -50,7 +57,8 @@ public sealed class RestartCoordinator : BackgroundService
     private readonly string _planPath;
     private readonly HttpClient _http = AgentHttp.Create(TimeSpan.FromSeconds(30));
     private RestartPlan? _plan;
-    private int _shown = NotShown;
+    // which session got the card of which stage (RestartPlan.Stages)
+    private readonly CardDelivery _cards = new();
     private bool _restartNow;
     private string? _restartNowBy;
     // the card's final countdown reached the user (or the user chose Restart now): no Windows notice before the restart
@@ -61,6 +69,7 @@ public sealed class RestartCoordinator : BackgroundService
     private bool _restartStarted;
     // the screen sharing consent question waiting for its answer (one at a time)
     private string? _consentId;
+    private int? _consentSession;
     private TaskCompletionSource<ToastAnswer?>? _consentAnswer;
 
     public RestartCoordinator(ILogger<RestartCoordinator> logger)
@@ -68,6 +77,7 @@ public sealed class RestartCoordinator : BackgroundService
         _logger = logger;
         _helper = new NotifyHelperClient(logger);
         _helper.Answer += OnAnswer;
+        SessionEvents.Changed += OnSessionChange;
         _planPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Octofleet", "restart-plan.json");
         Current = this;
     }
@@ -88,7 +98,7 @@ public sealed class RestartCoordinator : BackgroundService
         lock (_gate)
         {
             _plan = plan;
-            _shown = NotShown;
+            _cards.Reset();
             _restartNow = false;
             _restartNowBy = null;
             _countdownSeen = false;
@@ -126,7 +136,7 @@ public sealed class RestartCoordinator : BackgroundService
         {
             plan = _plan;
             _plan = null;
-            _shown = NotShown;
+            _cards.Reset();
             _countdownSeen = false;
             dropped = _dropped;
             _dropped = null;
@@ -143,8 +153,8 @@ public sealed class RestartCoordinator : BackgroundService
     }
 
     /// <summary>A notice with a close button when a user is signed on (heading null: "Updates installed"); best effort</summary>
-    public Task<bool> ShowInfoAsync(string? heading, string? text, CancellationToken ct) =>
-        _helper.SendAsync(new ToastCommand { Cmd = "info", Heading = heading, Text = text }, ct);
+    public async Task<bool> ShowInfoAsync(string? heading, string? text, CancellationToken ct) =>
+        await _helper.SendToFirstAsync(new ToastCommand { Cmd = "info", Heading = heading, Text = text }, ct) != null;
 
     /// <summary>
     /// Asks the signed-on user whether an administrator may view the screen (device notifications: screen sharing
@@ -164,13 +174,20 @@ public sealed class RestartCoordinator : BackgroundService
         }
         try
         {
-            if (!await _helper.SendAsync(new ToastCommand { Cmd = "consent", Text = text, RequestId = id }, ct))
+            // one user answers: the first signed-on session (the console first)
+            var session = await _helper.SendToFirstAsync(new ToastCommand { Cmd = "consent", Text = text, RequestId = id }, ct);
+            if (session == null)
                 return (false, null);
+            lock (_gate)
+            {
+                if (_consentId == id)
+                    _consentSession = session;
+            }
             var finished = await Task.WhenAny(answer.Task, Task.Delay(timeout, ct));
             if (finished != answer.Task)
             {
                 _logger.LogInformation("Screen sharing consent: no answer within {Seconds} s", (int)timeout.TotalSeconds);
-                await _helper.SendAsync(new ToastCommand { Cmd = "close" }, CancellationToken.None);
+                await _helper.SendAsync(session.Value, new ToastCommand { Cmd = "close" }, CancellationToken.None);
                 return (false, null);
             }
             var result = await answer.Task;
@@ -179,23 +196,28 @@ public sealed class RestartCoordinator : BackgroundService
         finally
         {
             bool idle;
+            int? session;
             lock (_gate)
             {
+                session = _consentId == id ? _consentSession : null;
                 if (_consentId == id)
                 {
                     _consentId = null;
                     _consentAnswer = null;
+                    _consentSession = null;
                 }
                 idle = _plan == null;
-                _shown = NotShown;   // a planned restart shows its card again
+                // a planned restart shows its card again in the session that was asked
+                if (session is { } asked)
+                    _cards.Forget(asked);
             }
-            if (idle)
-                _helper.Disconnect();
+            if (idle && session is { } done)
+                _helper.Disconnect(done);
             _wake.Release();
         }
     }
 
-    private void OnAnswer(ToastAnswer answer)
+    private void OnAnswer(int session, ToastAnswer answer)
     {
         if (answer.Type == "consent")
         {
@@ -208,6 +230,8 @@ public sealed class RestartCoordinator : BackgroundService
         }
         RestartPlan? changed = null;
         ToastCommand? send = null;
+        // the new plan for the other sessions' tray icons (an open card there redraws from it)
+        ToastCommand? others = null;
         lock (_gate)
         {
             // the machine is shutting down: the card closing (or anything else) changes nothing any more
@@ -217,7 +241,7 @@ public sealed class RestartCoordinator : BackgroundService
             {
                 // a notice without a restart was closed: the helper's work is done, it ends with the connection
                 if (answer.Type == "dismissed")
-                    _helper.Disconnect();
+                    _helper.Disconnect(session);
                 return;
             }
             // Windows refused the restart: the card says so; nothing the user chooses changes it (a new plan or a cancel does)
@@ -237,11 +261,12 @@ public sealed class RestartCoordinator : BackgroundService
                     }
                     _plan = changed = next;
                     var now = DateTimeOffset.UtcNow;
-                    // the card closed; it comes back at the next stage (reminder, final countdown)
-                    _shown = (int)next.Stage(now);
+                    // the card closed; it comes back at the next stage (reminder, final countdown) - in every session
+                    // that had it (the postpone counts for the plan); a user who signs on later gets the new plan's card
+                    _cards.AllAt((int)next.Stage(now));
                     Save(next);
-                    // the new plan for the tray icon (the card stays closed)
-                    send = ToastMessages.Restart(next, now, card: false);
+                    // the new plan for the tray icons (the card stays closed; an open one in another session redraws)
+                    others = ToastMessages.Restart(next, now, card: false);
                     _logger.LogInformation("Restart postponed by {User} to {At:u} ({Used} of {Max} postpones used, deadline {Deadline:u})",
                         next.PostponedBy ?? "?", next.RestartAt, next.PostponesUsed, next.MaxPostpones, next.Deadline);
                     break;
@@ -254,10 +279,11 @@ public sealed class RestartCoordinator : BackgroundService
                         break;
                     }
                     _plan = changed = left;
-                    _shown = (int)left.Stage(leaveAt);
+                    _cards.AllAt((int)left.Stage(leaveAt));
                     Save(left);
                     // the card says what this means: no planned time, the restart at the deadline at the latest
                     send = ToastMessages.Restart(left, leaveAt);
+                    others = ToastMessages.Restart(left, leaveAt, card: false);
                     _logger.LogInformation("Restart left to {User}: at the latest at the deadline {Deadline:u}",
                         left.PostponedBy ?? "?", left.Deadline);
                     break;
@@ -278,10 +304,37 @@ public sealed class RestartCoordinator : BackgroundService
             }
         }
         if (send != null)
-            _ = _helper.SendAsync(send, CancellationToken.None);
+            _ = _helper.SendAsync(session, send, CancellationToken.None);
+        if (others != null)
+            foreach (var other in _helper.ConnectedSessions().Where(s => s != session || send == null))
+                _ = _helper.SendAsync(other, others, CancellationToken.None);
         if (changed != null)
             _ = ReportAsync(changed, "postponed");
         _wake.Release();
+    }
+
+    /// <summary>A user signed on, reconnected or unlocked: the card that session did not get comes now (the main loop
+    /// sends it); signed off: the next user of the session gets it again</summary>
+    private void OnSessionChange(SessionEvents.Kind kind, int session)
+    {
+        bool planned;
+        lock (_gate)
+        {
+            planned = _plan != null;
+            if (kind is SessionEvents.Kind.SignedOn or SessionEvents.Kind.Back)
+                _cards.SessionBack(session);
+            else if (kind == SessionEvents.Kind.SignedOff)
+                _cards.Forget(session);
+        }
+        if (kind == SessionEvents.Kind.SignedOff)
+            _helper.Disconnect(session);
+        if (!planned || kind is SessionEvents.Kind.Left or SessionEvents.Kind.SignedOff)
+            return;
+        _logger.LogDebug("Session {Session}: {Kind}; the restart card follows if it has not seen it", session, kind);
+        if (kind == SessionEvents.Kind.SignedOn)
+            _ = Task.Delay(AfterSignOn).ContinueWith(_ => _wake.Release(), TaskScheduler.Default);
+        else
+            _wake.Release();
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -296,7 +349,6 @@ public sealed class RestartCoordinator : BackgroundService
             RestartPlan? plan;
             bool restartNow;
             string? restartNowBy;
-            int shown;
             bool started;
             bool countdownSeen;
             lock (_gate)
@@ -304,7 +356,6 @@ public sealed class RestartCoordinator : BackgroundService
                 plan = _plan;
                 restartNow = _restartNow;
                 restartNowBy = _restartNowBy;
-                shown = _shown;
                 started = _restartStarted;
                 countdownSeen = _countdownSeen;
             }
@@ -329,7 +380,7 @@ public sealed class RestartCoordinator : BackgroundService
                     if (ReferenceEquals(_plan, plan))
                     {
                         _plan = back;
-                        _shown = NotShown;
+                        _cards.Reset();
                         _countdownSeen = false;
                         Save(back);
                         moved = true;
@@ -362,27 +413,48 @@ public sealed class RestartCoordinator : BackgroundService
                 Fail(plan, result);
                 continue;
             }
-            // the first card, the reminder 60 min before, the final countdown: each once
+            // the first card, the reminder 60 min before, the final countdown: each once in each signed-on session; a
+            // session that signs on, reconnects or unlocks later gets the current one then (OnSessionChange wakes this)
             var needed = (int)plan.Stage(now);
-            if (shown < needed)
+            if (plan.ShowToast)
             {
-                var sent = plan.ShowToast && await _helper.SendAsync(ToastMessages.Restart(plan, now), stoppingToken);
-                if (plan.ShowToast && !sent)
-                    _logger.LogInformation("No restart toast (nobody signed on or no helper); the restart stays at {At:u}", plan.RestartAt);
-                // not sent (nobody signed on): tried again at the next phase, the restart stays on time
+                var signedOn = NotifyHelperClient.SignedOnSessions();
+                IReadOnlyList<int> due;
                 lock (_gate)
                 {
-                    if (ReferenceEquals(_plan, plan))
-                    {
-                        _shown = needed;
-                        // the countdown reached the user: no Windows notice on top of it
-                        if (sent && needed == (int)RestartPlan.Stages.Countdown)
-                            _countdownSeen = true;
-                    }
+                    due = ReferenceEquals(_plan, plan) ? _cards.Due(needed, signedOn) : [];
+                    if (signedOn.Count == 0 && _cards.FirstNobody(needed))
+                        _logger.LogInformation("No restart toast (nobody signed on); it is shown when a user signs on, the restart stays at {At:u}",
+                            plan.RestartAt);
                 }
-                continue;
+                if (due.Count > 0)
+                {
+                    foreach (var session in due)
+                    {
+                        var sent = await _helper.SendAsync(session, ToastMessages.Restart(plan, now), stoppingToken);
+                        if (!sent)
+                            _logger.LogInformation("No restart toast in session {Session} (no helper); tried again when its user signs on or unlocks, or at the next stage; the restart stays at {At:u}",
+                                session, plan.RestartAt);
+                        lock (_gate)
+                        {
+                            if (!ReferenceEquals(_plan, plan))
+                                break;
+                            if (sent)
+                                _cards.Delivered(session, needed);
+                            else
+                                _cards.NotDelivered(session, needed);
+                            // the countdown reached a user: no Windows notice on top of it
+                            if (sent && needed == (int)RestartPlan.Stages.Countdown)
+                                _countdownSeen = true;
+                        }
+                    }
+                    continue;
+                }
             }
             var until = plan.NextWake(now) - now;
+            // no session change notifications (not running as a service): a user who signs on is seen within a minute
+            if (plan.ShowToast && !SessionEvents.Available && until > SessionCheck)
+                until = SessionCheck;
             await WaitAsync(until < TimeSpan.Zero ? TimeSpan.Zero : until, stoppingToken);
         }
     }
@@ -526,7 +598,10 @@ public sealed class RestartCoordinator : BackgroundService
     {
         if (!plan.ShowToast)
             return;
-        _ = _helper.SendAsync(ToastMessages.Restart(plan, now, card), CancellationToken.None);
+        // the card to every signed-on user; the plan alone to the helpers that run (their tray icon and open card)
+        var command = ToastMessages.Restart(plan, now, card);
+        foreach (var session in card ? NotifyHelperClient.SignedOnSessions() : _helper.ConnectedSessions())
+            _ = _helper.SendAsync(session, command, CancellationToken.None);
     }
 
     private void Save(RestartPlan plan)
@@ -609,6 +684,7 @@ public sealed class RestartCoordinator : BackgroundService
 
     public override void Dispose()
     {
+        SessionEvents.Changed -= OnSessionChange;
         _helper.Dispose();
         _http.Dispose();
         base.Dispose();
