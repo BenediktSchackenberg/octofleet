@@ -87,7 +87,6 @@ SESSION_ACTIVE_GRACE=60  # keep polling every second this long after a session
 LONG_POLL=true  # one request the server holds until there is work; the polls above become a 10-min fallback
 AUTO_UPDATE=true  # update agent.sh from the Octofleet server
 UPDATE_CHECK_INTERVAL=21600  # 6 hours
-RESTART_ACTIVE_HOURS=8-17  # restart notice: "outside active hours" means outside these hours (node's local time)
 ```
 
 ## Live data

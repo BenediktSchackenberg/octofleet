@@ -124,7 +124,7 @@ eq "en_US: 12-hour clock" "$(rn_planned_for "$(t "2026-12-14 22:00")" "$NOW" en 
 eq "within a week: the weekday" "$(rn_planned_for "$(t "2026-12-15 22:00")" "$NOW" de)" "Neustart geplant für Di. 22:00 (in 1 Tag 13 Std.)"
 eq "later: the date" "$(rn_planned_for "$(t "2026-12-24 08:00")" "$NOW" es)" "Reinicio previsto para las 24/12/2026 08:00 (en 9 días 23 h)"
 eq "en: at the latest" "$(rn_at_the_latest "$(t "2026-12-17 10:14")" deadline en)" "Your PC restarts on December 17 at 10:14 at the latest."
-eq "de: at the latest, after the active hours" "$(rn_at_the_latest "$(t "2026-12-17 17:00")" active_hours de)" "Ihr PC startet spätestens am 17. Dezember um 17:00 (nach Ihrer Arbeitszeit) neu."
+eq "de: at the latest, at the deadline" "$(rn_at_the_latest "$(t "2026-12-17 17:00")" deadline de)" "Ihr PC startet spätestens am 17. Dezember um 17:00 neu."
 eq "es: at the latest, in the maintenance window" "$(rn_at_the_latest "$(t "2026-12-17 21:00")" maintenance_window es)" \
     "Su PC se reiniciará como muy tarde el 17 de diciembre a las 21:00 (en la ventana de mantenimiento)."
 eq "en: grace period" "$(rn_at_the_latest "$(t "2026-12-17 21:00")" grace en)" "Your PC restarts on December 17 at 21:00 (grace period after your return) at the latest."

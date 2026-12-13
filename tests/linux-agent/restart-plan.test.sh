@@ -155,15 +155,8 @@ reset
 SAT=$(t "2026-12-12 19:39")   # a Saturday
 rn_plan_create "$JOB" "$SAT" "$(policy ',"deadline_hours":1')" job "$(( SAT - 3600 ))"
 eq "at the deadline: Saturday 20:39" "$(iso "$P_DEADLINE") $P_DEADLINE_REASON" "$(iso "$(t "2026-12-12 20:39")") deadline"
-RESTART_ACTIVE_HOURS=8-23 rn_plan_create "$JOB" "$SAT" "$(policy ',"deadline_hours":1,"deadline_mode":"active_hours"')" job "$(( SAT - 3600 ))"
-eq "outside active hours 08-23: Saturday 23:00" "$(iso "$P_DEADLINE") $P_DEADLINE_REASON" "$(iso "$(t "2026-12-12 23:00")") active_hours"
 rn_plan_create "$JOB" "$SAT" "$(policy ',"deadline_hours":1,"deadline_mode":"active_hours"')" job "$(( SAT - 3600 ))"
-eq "outside the default active hours (8-17): 20:39 is outside, it stays" "$(iso "$P_DEADLINE")" "$(iso "$(t "2026-12-12 20:39")")"
-eq "outside active hours: 10:15 -> 17:00 the same day" "$(rn_outside_active_hours "$(t "2026-12-14 10:15")")" "$(t "2026-12-14 17:00")"
-eq "outside active hours past midnight (22-6): 23:30 -> 06:00 the next day" \
-    "$(RESTART_ACTIVE_HOURS=22-6 rn_outside_active_hours "$(t "2026-12-14 23:30")")" "$(t "2026-12-15 06:00")"
-eq "outside active hours past midnight (22-6): 03:00 -> 06:00 the same day" \
-    "$(RESTART_ACTIVE_HOURS=22-6 rn_outside_active_hours "$(t "2026-12-15 03:00")")" "$(t "2026-12-15 06:00")"
+eq "outside active hours (a group's Windows setting): Linux has none - at the deadline" "$(iso "$P_DEADLINE") $P_DEADLINE_REASON $P_DEADLINE_MODE" "$(iso "$(t "2026-12-12 20:39")") deadline deadline"
 WIN='[{"days":[1,2,3,4,5],"start":"21:00","end":"22:00","timezone":"Europe/Berlin"}]'
 rn_plan_create "$JOB" "$SAT" "$(policy ',"deadline_hours":1,"deadline_mode":"maintenance_window","maintenance_windows":'"$WIN")" job "$(( SAT - 3600 ))"
 eq "in a maintenance window Mon-Fri 21:00-22:00: Monday 21:00" "$(iso "$P_DEADLINE") $P_DEADLINE_REASON" "$(iso "$(t "2026-12-14 21:00")") maintenance_window"

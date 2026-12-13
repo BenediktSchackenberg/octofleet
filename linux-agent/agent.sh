@@ -2900,10 +2900,9 @@ run_reboot() {
 # A reboot job or an update installation that needs a restart, sent with the server's notification policy
 # (`notifications` in the payload: device notifications), becomes a restart plan the agent keeps itself -
 # the same rules and reports as the Windows agent (RestartPlan, DeadlinePlanner, RestartCoordinator):
-# - the deadline (`deadline_hours` after the first planned time, by `deadline_mode`: at the deadline,
-#   outside active hours - Linux has none, so RESTART_ACTIVE_HOURS, Windows' default 8-17 in the node's local
-#   time - or in the first of the node's maintenance windows after it); nothing the user does moves the
-#   restart past it;
+# - the deadline (`deadline_hours` after the first planned time, by `deadline_mode`: at the deadline or in the
+#   first of the node's maintenance windows after it; Linux has no active hours, so "outside active hours" restarts
+#   at the deadline); nothing the user does moves the restart past it;
 # - postpone (the policy's steps, as buttons, only while postpones are left and the step ends before the
 #   deadline), "Restart now", "Restart later myself" (the planned time is dropped, the restart happens at the
 #   deadline); a reminder 60 min before and the final countdown (default 15 min) that cannot be dismissed;
@@ -2928,9 +2927,6 @@ run_reboot() {
 # write only there and to /var/log)
 RESTART_DIR="${RESTART_DIR:-${SCRIPT_DIR:-/opt/octofleet-agent}/restart}"
 RESTART_PLAN_FILE="${RESTART_PLAN_FILE:-$RESTART_DIR/restart-plan.json}"
-# Deadline mode "outside active hours": Linux has no active hours of its own - Windows' default, in the
-# node's local time (START-END, hours 0-23; past midnight when START is later than END)
-RESTART_ACTIVE_HOURS="${RESTART_ACTIVE_HOURS:-8-17}"
 # Where the users' session buses are (systemd: /run/user/<uid>/bus)
 RN_BUS_DIR="${RN_BUS_DIR:-/run/user}"
 # The notification's icon, installed by the agent when it first shows one (removed on uninstall)
@@ -3080,11 +3076,10 @@ rn_duration() {
     fi
 }
 
-# rn_deadline_why REASON LANG: "(after your active hours)", "(in the maintenance window)", "(grace period after
+# rn_deadline_why REASON LANG: "(in the maintenance window)", "(grace period after
 # your return)"; nothing at the plain deadline
 rn_deadline_why() {
     case "$1" in
-        active_hours) rn_t "$2" "(after your active hours)" "(nach Ihrer Arbeitszeit)" "(fuera de su horario activo)" ;;
         maintenance_window) rn_t "$2" "(in the maintenance window)" "(im Wartungsfenster)" "(en la ventana de mantenimiento)" ;;
         grace) rn_t "$2" "(grace period after your return)" "(Frist nach Ihrer Rückkehr)" "(plazo tras su regreso)" ;;
     esac
@@ -3129,26 +3124,6 @@ rn_step_label() {
 
 # --- the deadline (DeadlinePlanner) ---
 
-# rn_outside_active_hours FROM: the first time from FROM on outside RESTART_ACTIVE_HOURS (FROM itself when it is
-# outside), in the node's local time
-rn_outside_active_hours() {
-    local from="$1" start=8 end=17 h day noon at
-    if [[ "$RESTART_ACTIVE_HOURS" =~ ^([0-9]{1,2})-([0-9]{1,2})$ ]] && (( 10#${BASH_REMATCH[1]} < 24 && 10#${BASH_REMATCH[2]} < 24 )); then
-        start=$((10#${BASH_REMATCH[1]})) end=$((10#${BASH_REMATCH[2]}))
-    fi
-    h=$((10#$(date -d "@$from" +%H)))
-    if (( start == end || ! (start < end ? (h >= start && h < end) : (h >= start || h < end)) )); then
-        echo "$from"; return
-    fi
-    day=$(date -d "@$from" +%F)
-    at=$(rn_local_time "$day" "$(printf '%02d:00' "$end")")
-    if (( at <= from )); then
-        noon=$(date -d "$day 12:00" +%s)
-        at=$(rn_local_time "$(date -d "@$(( noon + 86400 ))" +%F)" "$(printf '%02d:00' "$end")")
-    fi
-    echo "$at"
-}
-
 # rn_local_time DAY HH:MM [ZONE]: that wall time as epoch seconds; a time the clock change skips counts an hour later
 rn_local_time() {
     local out
@@ -3187,11 +3162,11 @@ rn_next_window() {
     [[ -n "$best" ]] && echo "$best"
 }
 
-# rn_effective_deadline NOMINAL MODE WINDOWS_JSON: "EPOCH REASON" - the deadline by the mode
+# rn_effective_deadline NOMINAL MODE WINDOWS_JSON: "EPOCH REASON" - the deadline by the mode (Linux has no active
+# hours: that mode is the deadline itself)
 rn_effective_deadline() {
     local at
     case "$2" in
-        active_hours) echo "$(rn_outside_active_hours "$1") active_hours" ;;
         maintenance_window)
             if at=$(rn_next_window "$1" "$3") && [[ -n "$at" ]]; then echo "$at maintenance_window"; else echo "$1 no_window"; fi ;;
         *) echo "$1 deadline" ;;
@@ -3206,7 +3181,6 @@ rn_after_return() {
     if (( deadline - last <= P_AWAY_HOURS * 3600 || P_GRACE_HOURS <= 0 )); then echo "$back back_online"; return; fi
     end=$(( back + P_GRACE_HOURS * 3600 ))
     case "$P_DEADLINE_MODE" in
-        active_hours) at=$(rn_outside_active_hours "$back") ;;
         maintenance_window) at=$(rn_next_window "$back" "$P_WINDOWS") ;;
     esac
     if [[ -n "$at" ]] && (( at <= end )); then echo "$at grace"; else echo "$end grace"; fi
@@ -3234,7 +3208,7 @@ rn_policy() {
           "P_USER_CANCEL=\(flag($n.user_cancel; 1))",
           "P_SHOW=\(if ($n.restart | type) == "object" then flag($n.restart.show; 1) else 1 end)",
           "P_TEXT=\((if ($n.restart | type) == "object" then $n.restart.text else null end) | clean | @sh)",
-          "P_DEADLINE_MODE=\(if $n.deadline_mode == "active_hours" or $n.deadline_mode == "maintenance_window" then $n.deadline_mode else "deadline" end)",
+          "P_DEADLINE_MODE=\(if $n.deadline_mode == "maintenance_window" then $n.deadline_mode else "deadline" end)",
           "P_GRACE_HOURS=\(clamp($n.grace_hours; 24; 0; 168))",
           "P_AWAY_HOURS=\(clamp($n.away_hours; 24; 1; 336))",
           "P_WINDOWS=\(($n.maintenance_windows | if type == "array" then [.[] | select(type == "object")
