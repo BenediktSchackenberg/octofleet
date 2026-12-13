@@ -11,6 +11,8 @@ import asyncpg
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from starlette.responses import StreamingResponse
 
+import remediation as remediation_engine
+from alerting import get_alert_manager
 from auth import CurrentUser, require_permission, require_user_permission
 from dependencies import (
     get_pool,
@@ -433,17 +435,52 @@ async def get_pending_remediation_jobs(node_id: str):
         return {"jobs": result, "count": len(result)}
 
 
-_NO_UPGRADE_MARKERS = (
-    "no applicable upgrade",
-    "no available upgrade",
-    "keine neueren paketversionen",
+_SKIP_SQL = """
+WITH needed AS (
+    SELECT array_agg(v.fixed_version) AS fixed
+      FROM remediation_jobs j
+      JOIN verified_vulnerabilities v ON v.id = ANY(COALESCE(j.vulnerability_ids, ARRAY[j.vulnerability_id]))
+     WHERE j.id = $1 AND v.fixed_version IS NOT NULL
 )
+SELECT (SELECT fixed FROM needed) AS fixed,
+       (SELECT count(*) FROM remediation_jobs s
+         WHERE s.node_id = j.node_id AND s.software_name = j.software_name
+           AND s.software_version = j.software_version AND s.status = 'skipped') AS skip_count,
+       (SELECT count(*) FROM node_vulnerabilities nv
+         WHERE nv.node_id = j.node_id::text AND nv.status != 'fixed'
+           AND nv.vulnerability_id = ANY(COALESCE(j.vulnerability_ids, ARRAY[j.vulnerability_id]))) AS open_findings,
+       j.node_id, j.software_name, j.software_version, n.hostname
+  FROM remediation_jobs j LEFT JOIN nodes n ON n.id = j.node_id
+ WHERE j.id = $1
+"""
 
 
-def _is_no_upgrade_output(output: str) -> bool:
-    """True if winget reported that there is nothing to upgrade (en/de output)."""
-    text = (output or "").lower()
-    return any(marker in text for marker in _NO_UPGRADE_MARKERS)
+async def _record_skip(job_id: int, reason: str, output: str) -> None:
+    """Why winget skipped the job: the reason, winget's catalog version (when the agent appended `winget show`) and
+    the version the CVEs need; at the FIX_SOURCE_BEHIND_AFTER-th skip of the same node and installed version with the
+    findings still open, the alert remediation_fix_source_behind (once: at the threshold, not every day after)."""
+    try:
+        async with get_pool().acquire() as conn:
+            row = await conn.fetchrow(_SKIP_SQL, job_id)
+            if row is None:
+                return
+            needed = remediation_engine.needed_version(row["fixed"])
+            catalog = remediation_engine.catalog_version(output)
+            await conn.execute(
+                "UPDATE remediation_jobs SET skip_reason = $2, catalog_version = $3, needed_version = $4 WHERE id = $1",
+                job_id, reason, catalog, needed)
+        if row["skip_count"] == remediation_engine.FIX_SOURCE_BEHIND_AFTER and row["open_findings"]:
+            offered = catalog or row["software_version"]
+            await get_alert_manager(get_pool()).fire_alert(
+                event_type="remediation_fix_source_behind",
+                title=f"Fix source behind: {row['software_name']} on {row['hostname'] or row['node_id']}",
+                message=(f"winget offers nothing newer than {offered}; the CVEs need {needed or 'a newer version'}. "
+                         f"Auto-Fix skipped {row['skip_count']} times; {row['open_findings']} finding(s) stay open."),
+                severity="warning", node_id=str(row["node_id"]), node_name=row["hostname"],
+                metadata={"job_id": job_id, "software": row["software_name"], "installed": row["software_version"],
+                          "catalog_version": catalog, "needed_version": needed, "skip_count": row["skip_count"]})
+    except Exception as e:  # the result itself is stored; the reason is extra
+        logger.warning("Could not record why remediation job %s was skipped: %s", job_id, e)
 
 
 @router.post("/api/v1/remediation/jobs/{job_id}/result", dependencies=[Depends(require_permission("jobs:poll"))])
@@ -462,7 +499,8 @@ async def submit_remediation_result(job_id: int, data: Dict[str, Any], request: 
     # winget exits with 1 when there is nothing to upgrade. That is neither a
     # fix nor a failure: store it as "skipped" and leave the findings alone –
     # the next inventory and scan show whether the software is still affected.
-    if exit_code == 1 and _is_no_upgrade_output(output):
+    reason = remediation_engine.skip_reason(exit_code, output)
+    if reason:
         status = "skipped"
     else:
         status = "success" if success else "failed"
@@ -479,6 +517,8 @@ async def submit_remediation_result(job_id: int, data: Dict[str, Any], request: 
     if not job:
         logger.warning("Result for unknown remediation job %s", job_id)
         raise HTTPException(status_code=404, detail="Remediation job not found")
+    if reason:
+        await _record_skip(job_id, reason, output)
     if request is not None and job.get("node_id"):  # for the agent monitor (the path has the job, not the node)
         request.state.agent_node = str(job["node_id"])
     (logger.warning if status == "failed" else logger.info)(
