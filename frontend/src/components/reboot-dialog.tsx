@@ -193,9 +193,10 @@ type RebootPoll = {
 };
 const rebootPolls = new Map<string, RebootPoll>();
 
-/** Something the node page's lines follow: a restart is planned (not failed) */
+/** Something the node page's lines follow: a restart is planned (not failed) or a cluster node's install waits for its window */
 function rebootPending(s: NodeRebootStatus | null | undefined): boolean {
-  return !!s?.reboot && s.reboot.state !== "failed";
+  return !!s && ((!!s.reboot && s.reboot.state !== "failed")
+    || (!!s.cluster && (s.install_window?.waiting ?? 0) > 0));
 }
 
 /** The next refresh: 15 s while something is pending, else 30 s; none while the tab is hidden */
@@ -228,7 +229,8 @@ async function loadRebootStatus(nodeId: string): Promise<void> {
 /**
  * The node's reboot state (GET /nodes/{id}/reboot) while the page is visible: one request per refresh for all the
  * node's Reboot buttons, status lines and the node page, which reloads its update data when the node reported again.
- * Every 15 s while a restart is planned (not failed) (so "Notice shown" or a postpone appears without a reload), else every 30 s.
+ * Every 15 s while a restart is planned or a cluster node's install waits (so "Notice shown" or a postpone appears
+ * without a reload), else every 30 s.
  * Nothing while the tab is hidden; its return refreshes at once. `reload` asks at once (after a reboot or cancel).
  */
 export function useNodeRebootStatus(nodeId: string | undefined, enabled = true) {
