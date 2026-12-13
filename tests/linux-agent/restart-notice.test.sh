@@ -156,22 +156,22 @@ content=$(rn_content 0 "$NOW" de de_DE.UTF-8)
 eq "notice (reboot job): heading, urgency normal, the server's default time-out" "${content%%$'\n'*}" $'Neustart geplant\t1\t-1'
 eq "notice: the text, the planned time, the deadline" "${content#*$'\n'}" \
     "Ihr Administrator hat einen Neustart dieses Computers geplant.
-Neustart geplant für 10:14 (in 1 Std. 14 Min.)
+Neustart geplant für 10:14 (in 1 Std. 14 Min.).
 Ihr PC startet spätestens am 17. Dezember um 10:14 neu."
 content=$(rn_content 2 $(( P_RESTART_AT - 840 )) en en_GB.UTF-8)
 eq "final countdown: critical, never expires" "${content%%$'\n'*}" $'Restart planned\t2\t0'
 eq "final countdown: the time left and save your work" "${content#*$'\n'}" \
     "Your administrator has planned a restart of this computer.
-Restart in 14 min (at 10:14)
+Restart in 14 min (at 10:14).
 Save your work. The restart cannot be postponed any further."
 P_REASON=updates P_TEXT="Patch day - please save" P_POSTPONES_USED=3
 content=$(rn_content 0 "$NOW" es)
 eq "after updates, the admin's text, postpones used up" "$content" \
     "Actualizaciones instaladas	1	-1
-Patch day - please save
-Reinicio previsto para las 10:14 (en 1 h 14 min)
+Patch day - please save.
+Reinicio previsto para las 10:14 (en 1 h 14 min).
 Su PC se reiniciará como muy tarde el 17 de diciembre a las 10:14.
-3 de 3 aplazamientos usados
+3 de 3 aplazamientos usados.
 No es posible posponer más."
 P_LEFT_TO_USER=1
 eq "left to the user" "$(rn_content 0 "$NOW" en | tail -n +2)" "No restart is planned any more. Restart the computer yourself when it suits you.
@@ -335,7 +335,7 @@ else
     eq "one click delivered twice: one postpone, one report" "$(grep -c '"postponed"' "$WORK/reports")" 1
     sleep 0.3
     eq "button Later: the notice shows the new time and the postpones used" "$(server '.body' | jq -r . | sed -n '2p;4p' | tr '\n' '|')" \
-        "Restart planned for 13:00 (in 4 h)|1 of 3 postpones used|"
+        "Restart planned for 13:00 (in 4 h).|1 of 3 postpones used.|"
     NID=$(server '.id')
     user_does Click "$NID" later-myself
     restart_tick $(( NOW + 10 ))
@@ -351,7 +351,7 @@ else
     restart_tick $(( P_DEADLINE - 900 )); sleep 0.5
     eq "final countdown: critical, resident, never expires, Restart now only" "$(server '[.hints.urgency, .hints.resident, .timeout, .actions]')" '[2,true,0,["restart-now","Restart now"]]'
     restart_tick $(( P_DEADLINE - 840 )); sleep 0.5
-    eq "final countdown: updated each minute in the same notice" "$(server '[.replaces == .id, (.body | split("\n")[1])]')" "[true,\"Restart in 14 min (at $(date -d "@$P_DEADLINE" +%H:%M))\"]"
+    eq "final countdown: updated each minute in the same notice" "$(server '[.replaces == .id, (.body | split("\n")[1])]')" "[true,\"Restart in 14 min (at $(date -d "@$P_DEADLINE" +%H:%M)).\"]"
     OLD_NID=$NID NID=$(server '.id')
     # a click on the notice that was dismissed before (an old id): nothing happens
     LOG_LEVEL_UPDATES=debug

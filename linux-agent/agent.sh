@@ -3642,6 +3642,10 @@ rn_content() {
         fi
     fi
     printf '%s\t%s\t%s\n' "$summary" "$urgency" "$timeout"
+    # each line a sentence with its full stop: a server that shows the body on one line (GNOME's banner) runs them
+    # together otherwise ("... (in 30 min)Your PC restarts ...")
+    local i
+    for i in "${!lines[@]}"; do [[ -z "${lines[i]}" || "${lines[i]}" == *[.!?] ]] || lines[i]+="."; done
     local IFS=$'\n'
     printf '%s' "${lines[*]}"
 }
