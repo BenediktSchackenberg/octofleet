@@ -443,11 +443,11 @@ def test_linux_agent_restart_plan_shows_on_the_node(linux_node):
     def state():
         return requests.get(f"{API_URL}/api/v1/nodes/{node_uuid}/reboot", headers=HEADERS, timeout=10).json()["reboot"]
 
-    post(linux_report("planned", job_id, planned, planned, deadline, deadline_reason="active_hours"))
+    post(linux_report("planned", job_id, planned, planned, deadline, deadline_reason="maintenance_window"))
     s = state()
     assert s["state"] == "restarting" and s["job_id"] == job_id, s
     assert datetime.fromisoformat(s["restart_at"]) == planned and datetime.fromisoformat(s["deadline"]) == deadline
-    assert s["deadline_reason"] == "active_hours"
+    assert s["deadline_reason"] == "maintenance_window"
 
     # postponed by the session's user (the Linux user name, no domain)
     later = planned + timedelta(hours=1)
@@ -492,3 +492,33 @@ def test_linux_patch_install_with_reboot_carries_the_policy(linux_node):
         assert r.status_code == 200, r.text
         _, payload = pending_payload(host, r.json()["id"])
         assert ("notifications" in payload) is carried, (policy, payload)
+
+
+def test_linux_node_has_no_active_hours(fleet_restored, linux_node, node):
+    """Linux has no active hours: a Linux node that inherits "outside active hours" restarts at the deadline - its
+    effective value says so (with where the setting came from), the agent and the reboot job get `deadline`. A node
+    value of that kind stays stored as it is. A Windows node keeps the mode."""
+    host, node_uuid = linux_node
+    assert put("", {**get("")["settings"], "deadline_mode": "active_hours"}).status_code == 200
+    answer = get(f"/nodes/{node_uuid}")
+    assert answer["os"] == "linux"
+    assert answer["effective"]["values"]["deadline_mode"] == "deadline"
+    assert answer["effective"]["origins"]["deadline_mode"] == {"source": "fleet", "group": None, "configured": "active_hours",
+                                                               "note": "linux_no_active_hours"}
+    assert answer["agent"]["deadline_mode"] == "deadline"
+    r = requests.post(f"{API_URL}/api/v1/nodes/reboot", headers=HEADERS, timeout=30,
+                      json={"node_ids": [node_uuid], "when": "in", "minutes": 60})
+    assert r.status_code == 200, r.text
+    _, payload = pending_payload(host, r.json()["jobs"][0]["job_id"])
+    assert payload["notifications"]["deadline_mode"] == "deadline"
+    # the node's own value: stored unchanged, in effect at the deadline
+    assert put(f"/nodes/{node_uuid}", {"deadline_mode": "active_hours"}).status_code == 200
+    answer = get(f"/nodes/{node_uuid}")
+    assert answer["settings"] == {"deadline_mode": "active_hours"}
+    assert (answer["effective"]["values"]["deadline_mode"], answer["effective"]["origins"]["deadline_mode"]["source"],
+            answer["effective"]["origins"]["deadline_mode"]["note"]) == ("deadline", "node", "linux_no_active_hours")
+    # a Windows node keeps the mode
+    answer = get(f"/nodes/{node[1]}")
+    assert (answer["os"], answer["effective"]["values"]["deadline_mode"], answer["agent"]["deadline_mode"]) == \
+        ("windows", "active_hours", "active_hours")
+    assert "note" not in answer["effective"]["origins"]["deadline_mode"]

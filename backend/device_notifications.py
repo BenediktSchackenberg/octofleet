@@ -20,7 +20,8 @@ What the fields borrow (named in docs/PATCH-MANAGEMENT.md too):
   restart still happens then at the latest (Intune: the user restarts within the grace period).
 - `deadline_mode` - when the deadline restart happens: `deadline` exactly `deadline_hours` after the first plan;
   `active_hours` at the first time after it outside the PC's active hours (Windows Update's own active hours,
-  read by the agent; Intune / Windows Update for Business: active hours); `maintenance_window` in the first of the
+  read by the agent; Intune / Windows Update for Business: active hours; Linux has none - a Linux node restarts at
+  the deadline, see resolve()); `maintenance_window` in the first of the
   node's maintenance windows after it (ConfigMgr: maintenance windows; the windows of Settings -> Maintenance
   windows that apply to the node - all nodes, the node, or one of its groups with their parents - resolved here and
   sent with the policy; none: at the deadline, as `deadline`).
@@ -55,6 +56,7 @@ from typing import Iterable, Optional
 import asyncpg
 
 from app.db.group_tree import DEPTH as GROUP_DEPTH
+from remote_capabilities import is_linux_agent
 
 # Notification kinds, each with its own switch and text
 KINDS = ("restart", "update_installed", "screen_share")
@@ -88,6 +90,8 @@ DEFAULTS = {
     "away_hours": 24,
 }
 DEADLINE_MODES = ("deadline", "active_hours", "maintenance_window")
+# Linux has no active hours: a Linux node restarts at the deadline in that mode (the note on its effective value)
+LINUX_NO_ACTIVE_HOURS = "linux_no_active_hours"
 # why the agent chose the restart's deadline (its report, the node line): the mode's choice, no window for the node,
 # the grace period after an absence, back after a short absence
 DEADLINE_REASONS = ("deadline", "active_hours", "maintenance_window", "no_window", "grace", "back_online")
@@ -160,8 +164,10 @@ gs AS (
       LEFT JOIN groups gr ON gr.id = s.target_id
      GROUP BY m.node_id)
 SELECT ids.id AS node_id, ns.settings AS node_settings, gs.groups,
-       (SELECT s.settings FROM notification_settings s WHERE s.target_type = 'all') AS fleet_settings
+       (SELECT s.settings FROM notification_settings s WHERE s.target_type = 'all') AS fleet_settings,
+       n.os_name, n.agent_version
   FROM ids
+  LEFT JOIN nodes n ON n.id = ids.id
   LEFT JOIN notification_settings ns ON ns.target_type = 'node' AND ns.target_id = ids.id
   LEFT JOIN gs ON gs.node_id = ids.id
 """
@@ -231,8 +237,11 @@ def _list(value) -> list:
     return value if isinstance(value, list) else []
 
 
-def resolve(node_settings, groups, fleet_settings) -> dict:
-    """{values: {field: value}, origins: {field: {source: node|group|fleet|default, group: {id, name}|None}}}"""
+def resolve(node_settings, groups, fleet_settings, linux: bool = False) -> dict:
+    """{values: {field: value}, origins: {field: {source: node|group|fleet|default, group: {id, name}|None}}}.
+    `linux`: the node runs the Linux agent - Linux has no active hours, so a `deadline_mode` of `active_hours` (from
+    any level) is `deadline` for it; its origin keeps where the setting came from, with `configured: active_hours`
+    and `note: linux_no_active_hours`. Stored settings are not changed."""
     node = as_object(node_settings)
     group_rows = [g for g in _list(groups) if isinstance(g, dict)]
     fleet = as_object(fleet_settings)
@@ -249,6 +258,10 @@ def resolve(node_settings, groups, fleet_settings) -> dict:
             values[field], origins[field] = fleet[field], {"source": "fleet", "group": None}
         else:
             values[field], origins[field] = DEFAULTS[field], {"source": "default", "group": None}
+    if linux and values.get("deadline_mode") == "active_hours":
+        values["deadline_mode"] = "deadline"
+        origins["deadline_mode"] = {**origins["deadline_mode"], "configured": "active_hours",
+                                    "note": LINUX_NO_ACTIVE_HOURS}
     return {"values": values, "origins": origins}
 
 
@@ -284,7 +297,8 @@ async def effective_many(conn, node_ids: Iterable) -> dict:
     if not ids:
         return {}
     rows = await conn.fetch(EFFECTIVE_SQL, ids)
-    return {str(r["node_id"]): resolve(r["node_settings"], r["groups"], r["fleet_settings"]) for r in rows}
+    return {str(r["node_id"]): resolve(r["node_settings"], r["groups"], r["fleet_settings"],
+                                       is_linux_agent(r["os_name"], r["agent_version"])) for r in rows}
 
 
 async def effective(conn, node_id) -> dict:

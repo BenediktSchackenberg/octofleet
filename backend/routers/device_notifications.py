@@ -15,6 +15,7 @@ from auth import CurrentUser, require_permission, require_user_permission
 from dependencies import get_pool, log_audit
 from node_ref import find_node
 from patch_withdraw import audit_user
+from remote_capabilities import is_linux_agent
 
 router = APIRouter(tags=["settings"])
 log = logging.getLogger("octofleet.device_notifications")
@@ -103,12 +104,17 @@ async def put_group(group_id: str, data: dict = Body(...),
     return {"settings": await _save("group", group_id, data, user, group_id)}
 
 
+def _os(node) -> str:
+    return "linux" if is_linux_agent(node["os_name"], node["agent_version"]) else "windows"
+
+
 @router.get(BASE + "/nodes/{node_id}", dependencies=[Depends(require_user_permission("nodes:read"))])
 async def get_node(node_id: str):
     """The node's own fields and the effective ones with their origin (`effective.values`,
     `effective.origins[field].source` node / group / fleet / default and the deciding `group`), plus the
     policy as the agent gets it with a job (`agent`; in mode maintenance_window with the node's
-    `maintenance_windows` - an empty list: none, the restart happens at the deadline)"""
+    `maintenance_windows` - an empty list: none, the restart happens at the deadline), and `os` (windows / linux:
+    Linux has no active hours - its effective `deadline_mode` is then `deadline` with a note, see dn.resolve)"""
     async with get_pool().acquire() as conn:
         node = await find_node(conn, node_id)
         if node is None:
@@ -116,7 +122,7 @@ async def get_node(node_id: str):
         settings = await dn.get_settings(conn, "node", str(node["id"]))
         effective = await dn.effective(conn, node["id"])
         agent = await dn.agent_policy_for(conn, node["id"])
-    return {"settings": settings, "effective": effective, "agent": agent, **_describe()}
+    return {"settings": settings, "effective": effective, "agent": agent, "os": _os(node), **_describe()}
 
 
 @router.put(BASE + "/nodes/{node_id}")
@@ -132,7 +138,7 @@ async def put_node(node_id: str, data: dict = Body(...),
     async with get_pool().acquire() as conn:
         effective = await dn.effective(conn, node_uuid)
         agent = await dn.agent_policy_for(conn, node_uuid)
-    return {"settings": settings, "effective": effective, "agent": agent, **_describe()}
+    return {"settings": settings, "effective": effective, "agent": agent, "os": _os(node), **_describe()}
 
 
 @router.get("/api/v1/agent/restart/{node_id}", dependencies=[Depends(require_permission("jobs:poll"))])

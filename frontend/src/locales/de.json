@@ -7154,7 +7154,7 @@
       "screen_share_consent": "Zustimmung nötig: der Benutzer wird gefragt, bevor der Bildschirm geteilt wird; diese Abfrage wird immer gezeigt. Keine Zustimmung: geteilt ohne Nachfrage.",
       "screen_share_show": "Ohne Zustimmung: ob der Benutzer sieht, dass der Bildschirm geteilt wird.",
       "screen_share_text": "Ersetzt den Text zur Bildschirmfreigabe.",
-      "deadline_mode": "Wann der Neustart erfolgt, sobald die Frist erreicht ist: genau dann, außerhalb der Nutzungszeit des PCs oder in einem Wartungsfenster (ConfigMgr: Wartungsfenster; Intune / Windows Update for Business: Nutzungszeit). Karte und Geräteseite nennen Zeit und Grund.",
+      "deadline_mode": "Wann der Neustart erfolgt, sobald die Frist erreicht ist: genau dann, außerhalb der Nutzungszeit des PCs (Windows) oder in einem Wartungsfenster (ConfigMgr: Wartungsfenster; Intune / Windows Update for Business: Nutzungszeit). Karte und Geräteseite nennen Zeit und Grund.",
       "grace_hours": "Ein PC, der zur Frist länger als die Abwesenheitsschwelle weg war (Urlaub), bekommt nach seiner Rückkehr so lange; der Neustart wieder nach der Wahl oben darin, spätestens an ihrem Ende (Intune: Toleranzzeitraum). 0: keine.",
       "away_hours": "Wie lange ein PC zur Frist weg gewesen sein muss, um die Kulanzzeit zu bekommen. Ein PC, der innerhalb dieser Zeit vor der Frist online war, startet nach der Rückkehr sofort neu, nach dem letzten Countdown - auch in der Nutzungszeit und außerhalb von Fenstern."
     },
@@ -7178,11 +7178,13 @@
       },
       "help": {
         "deadline": "genau zur Frist nach dem ersten geplanten Neustart. Passt, wenn eine feste Grenze wichtiger ist als die Tageszeit.",
-        "active_hours": "die erste Zeit nach der Frist außerhalb der Nutzungszeit, die Windows Update auf dem PC verwendet (vom Benutzer, von Windows selbst oder per Richtlinie; 8 bis 17 Uhr, wenn keine gesetzt ist). Linux hat keine Nutzungszeit: 8 bis 17 Uhr in der Ortszeit des Nodes (RESTART_ACTIVE_HOURS in der Konfiguration des Agenten). Passt für Arbeitsplatz-PCs.",
+        "active_hours": "die erste Zeit nach der Frist außerhalb der Nutzungszeit, die Windows Update auf dem PC verwendet (vom Benutzer, von Windows selbst oder per Richtlinie; 8 bis 17 Uhr, wenn keine gesetzt ist). Passt für Arbeitsplatz-PCs.",
         "maintenance_window": "das erste Wartungsfenster des Geräts nach der Frist (Einstellungen -> Wartungsfenster: alle Geräte, seine Gruppen oder das Gerät). Passt für Server und gemeinsam genutzte Geräte. Ohne Fenster erfolgt der Neustart zur Frist."
       },
       "noWindowFallback": "Geräte ohne Wartungsfenster starten zur Frist neu.",
-      "noWindowNode": "Für dieses Gerät gilt kein Wartungsfenster: es startet zur Frist neu."
+      "noWindowNode": "Für dieses Gerät gilt kein Wartungsfenster: es startet zur Frist neu.",
+      "linuxNote": "Linux-Geräte haben keine Nutzungszeit - zur Frist",
+      "linuxLine": "Linux-Geräte: zur Frist"
     }
   }
 }

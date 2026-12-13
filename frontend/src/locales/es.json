@@ -7154,7 +7154,7 @@
       "screen_share_consent": "Requiere consentimiento: se pregunta al usuario antes de compartir la pantalla; esta ventana siempre se muestra. Sin consentimiento: se comparte sin preguntar.",
       "screen_share_show": "Sin consentimiento: si el usuario ve que se comparte la pantalla.",
       "screen_share_text": "Sustituye el texto de compartir pantalla.",
-      "deadline_mode": "Cuándo se reinicia una vez alcanzado el plazo: justo entonces, fuera del horario activo del equipo o en una ventana de mantenimiento (ConfigMgr: ventanas de mantenimiento; Intune / Windows Update for Business: horario activo). La tarjeta y la página del equipo indican la hora y el motivo.",
+      "deadline_mode": "Cuándo se reinicia una vez alcanzado el plazo: justo entonces, fuera del horario activo del equipo (Windows) o en una ventana de mantenimiento (ConfigMgr: ventanas de mantenimiento; Intune / Windows Update for Business: horario activo). La tarjeta y la página del equipo indican la hora y el motivo.",
       "grace_hours": "Un equipo que estuvo ausente en el plazo durante más tiempo que el umbral (vacaciones) obtiene este tiempo tras volver; el reinicio de nuevo según la opción de arriba dentro de él, como muy tarde al final (Intune: periodo de gracia). 0: ninguno.",
       "away_hours": "Cuánto tiempo debe haber estado ausente un equipo en el plazo para obtener el periodo de gracia. Un equipo que estuvo en línea dentro de este tiempo antes del plazo se reinicia en cuanto vuelve, tras la cuenta atrás final - también en horario activo y fuera de ventanas."
     },
@@ -7178,11 +7178,13 @@
       },
       "help": {
         "deadline": "justo en el plazo tras el primer reinicio previsto. Conviene cuando un límite fijo importa más que la hora del día.",
-        "active_hours": "el primer momento tras el plazo fuera del horario activo que usa Windows Update en el equipo (del usuario, de Windows o por directiva; de 8 a 17 si no hay ninguno). Linux no tiene horario activo: de 8 a 17 en la hora local del nodo (RESTART_ACTIVE_HOURS en la configuración del agente). Conviene para equipos de trabajo.",
+        "active_hours": "el primer momento tras el plazo fuera del horario activo que usa Windows Update en el equipo (del usuario, de Windows o por directiva; de 8 a 17 si no hay ninguno). Conviene para equipos de trabajo.",
         "maintenance_window": "la primera ventana de mantenimiento del equipo tras el plazo (Configuración -> Ventanas de mantenimiento: todos los equipos, sus grupos o el equipo). Conviene para servidores y equipos compartidos. Sin ventana, el reinicio es en el plazo."
       },
       "noWindowFallback": "Los equipos sin ventana de mantenimiento se reinician en el plazo.",
-      "noWindowNode": "Ninguna ventana de mantenimiento se aplica a este equipo: se reinicia en el plazo."
+      "noWindowNode": "Ninguna ventana de mantenimiento se aplica a este equipo: se reinicia en el plazo.",
+      "linuxNote": "Los equipos Linux no tienen horario activo - en el plazo",
+      "linuxLine": "Equipos Linux: en el plazo"
     }
   }
 }

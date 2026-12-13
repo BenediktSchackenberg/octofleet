@@ -66,6 +66,9 @@ test(`device notifications: fleet, group, node and a postponed restart (${scheme
     await expect(groupTable.getByTestId('dn-effective-deadline_hours')).toHaveText('12 h');
     await expect(groupTable.getByTestId('dn-row-deadline_hours').getByRole('cell').last()).toHaveText(`Group ${groupName}`);
     await expect(groupTable.getByTestId('dn-row-max_postpones').getByRole('cell').last()).toHaveText('Fleet default');
+    // fleet and group pages: the Windows active hours and one line for Linux
+    await expect(groupTable.getByTestId('dn-linux-line')).toHaveText('Linux nodes: at the deadline');
+    await expect(page.getByTestId('device-notifications-fleet').getByTestId('dn-linux-line')).toHaveText('Linux nodes: at the deadline');
     await page.getByTestId('dn-fleet').screenshot({ path: `screenshots/device-notifications-fleet-${scheme}.png` });
     await groups.screenshot({ path: `screenshots/device-notifications-group-${scheme}.png` });
 
@@ -90,6 +93,8 @@ test(`device notifications: fleet, group, node and a postponed restart (${scheme
     const modeRow = nodeTable.getByTestId('dn-row-deadline_mode');
     await expect(modeRow.getByTestId('dn-deadline-mode-help')).toContainText("Outside the PC's active hours");
     await expect(modeRow.getByTestId('dn-deadline-mode-help')).toContainText('In a maintenance window');
+    // a Windows node's help names only what applies to Windows
+    await expect(modeRow.getByTestId('dn-deadline-mode-help')).not.toContainText('Linux');
     await nodeTable.getByRole('combobox', { name: 'When the deadline restart happens' }).selectOption('maintenance_window');
     await nodeTable.getByRole('button', { name: 'Save' }).click();
     await expect(nodeTable.getByTestId('dn-effective-deadline_mode')).toHaveText('In a maintenance window');
@@ -192,19 +197,36 @@ test(`device notifications: a Linux node with a restart plan (${scheme})`, async
   await expect(nodeTable.getByTestId('dn-effective-final_countdown_minutes')).toHaveText('15 min');
   await expect(nodeTable.getByTestId('dn-row-restart_show').getByText('Restart notice', { exact: true }))
     .toHaveAttribute('title', /a desktop notification on Linux/);
-  await expect(nodeTable.getByTestId('dn-row-deadline_mode').getByTestId('dn-deadline-mode-help'))
-    .toContainText("Linux has no active hours: 8 to 17 in the node's local time");
+  // Linux has no active hours: neither offered nor explained on a Linux node
+  const modeRow = nodeTable.getByTestId('dn-row-deadline_mode');
+  await expect(modeRow.getByTestId('dn-deadline-mode-help')).not.toContainText('active hours');
+  await expect(modeRow.getByTestId('dn-deadline-mode-help')).toContainText('In a maintenance window');
+  const modeSelect = nodeTable.getByRole('combobox', { name: 'When the deadline restart happens' });
+  await expect(modeSelect.locator('option')).toHaveText(['Inherit', 'At the deadline', 'In a maintenance window']);
+  // a node value "outside active hours" (set before, kept as it is): shown as at the deadline with the note
+  const base = `${API_URL}/api/v1/settings/device-notifications`;
+  expect((await request.put(`${base}/nodes/${node.id}`, { headers, data: { settings: { deadline_mode: 'active_hours' } } })).ok()).toBeTruthy();
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(nodeTable.getByTestId('dn-effective-deadline_mode')).toContainText('At the deadline');
+  await expect(nodeTable.getByTestId('dn-linux-no-active-hours')).toHaveText('Linux nodes have no active hours - at the deadline');
+  await expect(modeSelect).toHaveValue('active_hours');
+  await expect(modeSelect.locator('option:checked')).toHaveText('At the deadline');
+  await expect(nodeTable.getByTestId('dn-linux-stored-active-hours')).toBeVisible();
+  await expect(nodeTable.getByTestId('dn-row-deadline_mode').getByRole('cell').last()).toHaveText('This node');
+  await modeRow.screenshot({ path: `screenshots/node-linux-deadline-mode-${scheme}.png` });
+  const stored = await (await request.get(`${base}/nodes/${node.id}`, { headers })).json();
+  expect([stored.settings.deadline_mode, stored.agent.deadline_mode]).toEqual(['active_hours', 'deadline']);
 
   // planned by the agent: the forced time and why
   expect((await report({ state: 'planned', job_id: null, planned_at: iso(now + 3_600_000), restart_at: iso(now + 3_600_000),
-    deadline: iso(now + 26 * 3_600_000), deadline_reason: 'active_hours', postpones_used: 0, postpones_max: 3,
+    deadline: iso(now + 26 * 3_600_000), deadline_reason: 'maintenance_window', postpones_used: 0, postpones_max: 3,
     left_to_user: false, postponed_by: null, postponed_at: null, error: null, error_code: null, failed_at: null })).ok()).toBeTruthy();
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await expect(page.getByTestId('restart-deadline').first()).toContainText("(after the PC's active hours)");
+  await expect(page.getByTestId('restart-deadline').first()).toContainText('(in the maintenance window)');
 
   // postponed in the desktop notice by the session's user
   expect((await report({ state: 'postponed', job_id: null, planned_at: iso(now + 3_600_000), restart_at: iso(now + 7_200_000),
-    deadline: iso(now + 26 * 3_600_000), deadline_reason: 'active_hours', postpones_used: 1, postpones_max: 3,
+    deadline: iso(now + 26 * 3_600_000), deadline_reason: 'maintenance_window', postpones_used: 1, postpones_max: 3,
     postponed_by: 'anna', postponed_at: iso(now), left_to_user: false })).ok()).toBeTruthy();
   await page.reload({ waitUntil: 'domcontentloaded' });
   const line = page.getByTestId('restart-postponed').first();

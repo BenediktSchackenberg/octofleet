@@ -42,6 +42,19 @@ class ResolveTests(unittest.TestCase):
         self.assertEqual(r["values"]["max_postpones"], 9)
         self.assertEqual(r["origins"]["max_postpones"]["group"]["name"], "Berlin")
 
+    def test_linux_has_no_active_hours(self):
+        groups = [{**GROUP_A, "settings": {"deadline_mode": "active_hours"}}]
+        r = dn.resolve(None, groups, None, linux=True)
+        self.assertEqual(r["values"]["deadline_mode"], "deadline")
+        self.assertEqual(r["origins"]["deadline_mode"], {"source": "group", "group": {"id": GROUP_A["id"], "name": "Berlin"},
+                                                         "configured": "active_hours", "note": "linux_no_active_hours"})
+        self.assertEqual(dn.agent_policy(r["values"])["deadline_mode"], "deadline")
+        # the node's own value stays stored as it is; Windows keeps the mode; other modes stay on Linux
+        self.assertEqual(dn.resolve({"deadline_mode": "active_hours"}, None, None, linux=True)["origins"]["deadline_mode"]["source"], "node")
+        self.assertEqual(dn.resolve(None, groups, None)["values"]["deadline_mode"], "active_hours")
+        r = dn.resolve(None, None, {"deadline_mode": "maintenance_window"}, linux=True)
+        self.assertEqual((r["values"]["deadline_mode"], "note" in r["origins"]["deadline_mode"]), ("maintenance_window", False))
+
     def test_json_text_from_the_database(self):
         r = dn.resolve('{"enabled": false}', '[{"id": "x", "name": "g", "settings": {"max_postpones": 0}}]', "{}")
         self.assertIs(r["values"]["enabled"], False)
