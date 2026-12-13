@@ -2929,6 +2929,8 @@ RESTART_DIR="${RESTART_DIR:-${SCRIPT_DIR:-/opt/octofleet-agent}/restart}"
 RESTART_PLAN_FILE="${RESTART_PLAN_FILE:-$RESTART_DIR/restart-plan.json}"
 # Where the users' session buses are (systemd: /run/user/<uid>/bus)
 RN_BUS_DIR="${RN_BUS_DIR:-/run/user}"
+# logind's session files (one per session): a change there means a user signed on or off
+RN_SESSIONS_DIR="${RN_SESSIONS_DIR:-/run/systemd/sessions}"
 # The notification's icon, installed by the agent when it first shows one (removed on uninstall)
 NOTIFY_ICON="${NOTIFY_ICON:-/usr/share/icons/hicolor/128x128/apps/octofleet.png}"
 # The card comes back this long before the restart (ConfigMgr: reminders), when the final countdown is shorter
@@ -2952,6 +2954,8 @@ RN_FIELDS="job_id planned_at restart_at deadline deadline_reason deadline_mode p
 # (each notice carries it: an answer counts once, and only for the notice that shows the plan as it stands)
 RN_PLANNED=0 RN_SHOWN=-1 RN_DUE=0 RN_COUNT_NEXT=0 RN_RESTART_NOW=0 RN_RESTART_NOW_BY="" RN_STARTED=0
 RN_LAST_TICK=0 RN_GAP_FROM=0 RN_GAP_TO=0 RN_WALLED="" RN_REV=0
+# logind's session IDs when the notice last went out (RN_SESSIONS_DIR) and now
+RN_IDS_SEEN="" RN_IDS=""
 # Per graphical session: its helper (write fd, read fd, pid, unit), what its server can, its language, the
 # notification shown, the user; RN_LANG is the language (LC_MESSAGES), RN_TIME how times and dates are written (LC_TIME)
 declare -A RN_WFD=() RN_RFD=() RN_PID=() RN_UNIT=() RN_CAPS=() RN_SERVER=() RN_LANG=() RN_TIME=() RN_NID=() RN_USER=() RN_PARTIAL=() RN_MODE=()
@@ -3701,17 +3705,36 @@ rn_wall_text() {
     printf 'Octofleet: %s -%s' "${head%%$'\t'*}" "$text"
 }
 
-# rn_show NOW STAGE [WALL]: the notice to every local graphical session (a helper per session, started when
-# needed); with WALL (1) a wall message to text consoles and remote sessions. Returns 0 when a graphical session
-# got it.
+# rn_session_ids: RN_IDS, logind's session IDs from its session files - a glob, no process (the .ref files are
+# FIFOs). Read each tick while a notice is out: only a change runs loginctl (rn_show NEW).
+rn_session_ids() {
+    local f
+    RN_IDS=""
+    for f in "$RN_SESSIONS_DIR"/*; do
+        [[ -f "$f" && "${f##*/}" != *.* ]] && RN_IDS+="${f##*/} "
+    done
+    return 0
+}
+
+# rn_show NOW STAGE [WALL] [NEW]: the notice to every local graphical session (a helper per session, started when
+# needed); with WALL (1) a wall message to text consoles and remote sessions. With NEW (1) only to the graphical
+# sessions that have no notice yet: a user who signed on after it went out gets it now, not at the next stage
+# (ConfigMgr: the restart notification is shown at logon). Returns 0 when a graphical session got it.
 rn_show() {
-    local now="$1" stage="$2" wall="${3:-1}" id uid user kind leader shown=1 terminals=0 seen=" "
+    local now="$1" stage="$2" wall="${3:-1}" new="${4:-0}" id uid user kind leader shown=1 terminals=0 seen=" "
+    # the sessions as this notice sees them: a session that appears from now on is new (restart_tick)
+    rn_session_ids; RN_IDS_SEEN=$RN_IDS
     while read -r id uid user kind leader; do
         [[ -n "$id" ]] || continue
         if [[ "$kind" == terminal ]]; then terminals=1; continue; fi
         (( P_SHOW )) || continue
         seen+="$id "
-        [[ -n "${RN_MODE[$id]:-}" ]] || rn_helper_start "$id" "$uid" "$user" "$leader"
+        if [[ -z "${RN_MODE[$id]:-}" ]]; then
+            rn_helper_start "$id" "$uid" "$user" "$leader"
+            (( new )) && info Updates "Restart notice: $user signed on (session $id) after it went out - shown now"
+        elif (( new )); then
+            continue
+        fi
         rn_notify "$id" "$now" "$stage" && shown=0
     done < <(rn_sessions)
     # sessions that ended
@@ -3918,7 +3941,8 @@ rn_count_next() {
     fi
 }
 
-# restart_tick NOW: the service loop's step (every second). Cheap until the plan's next step or an answer.
+# restart_tick NOW: the service loop's step (every second). Cheap until the plan's next step, an answer or a user
+# signing on (a glob of logind's session files, no process).
 restart_tick() {
     local now="$1" stage
     [[ -e "$RESTART_DIR/changed" ]] && rn_reload
@@ -3929,6 +3953,12 @@ restart_tick() {
     (( RN_LAST_TICK > 0 && now - RN_LAST_TICK > RN_GAP_AFTER )) && RN_GAP_FROM=$RN_LAST_TICK RN_GAP_TO=$now
     RN_LAST_TICK=$now
     (( RN_STARTED || P_FAILED_AT > 0 )) && return 0
+    # a session signed on (or off) since the notice went out: the new one gets the current notice now - only a change
+    # of logind's session files runs loginctl
+    if (( P_SHOW && RN_SHOWN >= 0 )); then
+        rn_session_ids
+        [[ "$RN_IDS" != "$RN_IDS_SEEN" ]] && rn_show "$now" "$RN_SHOWN" 0 1
+    fi
     (( RN_RESTART_NOW || now >= RN_DUE )) || return 0
     # missed while the PC was not running: the grace period or as soon as it is back - the countdown first
     if (( ! RN_RESTART_NOW && now >= P_RESTART_AT )); then

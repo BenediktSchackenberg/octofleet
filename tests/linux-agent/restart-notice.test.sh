@@ -64,6 +64,7 @@ EOF
 chmod +x "$TOOLS/locale"
 cat > "$TOOLS/loginctl" <<'EOF'
 #!/bin/bash
+printf '%s\n' "$1" >> "$WORK/loginctl.calls"
 case "$1" in
     list-sessions) printf '%s' "${FAKE_SESSIONS:-}" ;;
     show-session) printf '%s' "${FAKE_SHOW:-}" ;;
@@ -215,6 +216,34 @@ unset -f sd_run_wait; NOTIFY_ICON=$saved_icon
 rn_tick_countdown() { restart_tick $(( P_RESTART_AT - 900 )); }
 rn_tick_countdown
 check "no python3: the countdown replaces the notice (ID 41), critical, never expires" grep -q " Octofleet 41 .* urgency y 2 category s system 0 *$" <(tr '\n' ' ' < "$WORK/busctl.calls")
+
+# --- a user who signs on after the notice went out gets it then, not only at the next stage ---
+rn_helpers_stop; rm -f "$WORK/busctl.calls" "$WORK/log"
+ME=$(id -u); MY_NAME=$(id -un)
+RN_SESSIONS_DIR="$WORK/sessions"; mkdir -p "$RN_SESSIONS_DIR"; : > "$RN_SESSIONS_DIR/2"
+PATH=$ORIG_PATH mkfifo "$RN_SESSIONS_DIR/2.ref"
+rn_plan_create "$JOB" "$(t "2026-12-14 10:00")" "$(policy "")" job "$NOW"; rn_plan_save; rn_mark_changed
+restart_tick "$NOW"
+eq "in 60 min, one user signed on: one notice" "$(grep -c Notify "$WORK/busctl.calls")" 1
+rm -f "$WORK/loginctl.calls"
+restart_tick $(( NOW + 1 )); restart_tick $(( NOW + 2 ))
+check "nobody signed on since: no loginctl, no notice" test ! -e "$WORK/loginctl.calls"
+eq "nobody signed on since: still one notice" "$(grep -c Notify "$WORK/busctl.calls")" 1
+export FAKE_SESSIONS="2 $ME anna seat0 tty2"$'\n'"7 $ME bob seat0 tty3"$'\n'
+export FAKE_SHOW=$'Id=2\nUser='"$ME"$'\nName='"$MY_NAME"$'\nType=wayland\nRemote=no\nClass=user\nState=active\nLeader=1\n\nId=7\nUser='"$ME"$'\nName='"$MY_NAME"$'\nType=x11\nRemote=no\nClass=user\nState=active\nLeader=1\n'
+: > "$RN_SESSIONS_DIR/7"
+restart_tick $(( NOW + 120 ))
+eq "a second user signs on 2 min later: the notice in that session at once, not at the reminder; the first gets none again" \
+    "$(grep -c Notify "$WORK/busctl.calls")" 2
+check "said in the log" grep -q "signed on (session 7) after it went out - shown now" "$WORK/log"
+rm -f "$WORK/loginctl.calls"; restart_tick $(( NOW + 121 ))
+check "then quiet again" test ! -e "$WORK/loginctl.calls"
+rm -f "$RN_SESSIONS_DIR/7"
+export FAKE_SESSIONS="2 $ME anna seat0 tty2"$'\n' FAKE_SHOW=$'Id=2\nUser='"$ME"$'\nName='"$MY_NAME"$'\nType=wayland\nRemote=no\nClass=user\nState=active\nLeader=1\n'
+restart_tick $(( NOW + 180 ))
+eq "a user signs off: no notice, its helper is gone" "$(grep -c Notify "$WORK/busctl.calls") ${RN_MODE[7]:-none}" "2 none"
+RN_SESSIONS_DIR="$WORK/no-sessions"
+
 rm -f "$TOOLS/busctl" "$TOOLS/gdbus"; hash -r; rn_helpers_stop; rm -f "$WORK/log"
 rn_plan_create "$JOB" "$(( NOW + 3 * 3600 ))" "$(policy)" job "$NOW"; rn_plan_save; rn_mark_changed
 restart_tick "$NOW"
