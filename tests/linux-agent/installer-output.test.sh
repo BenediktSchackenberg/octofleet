@@ -62,6 +62,11 @@ for line in 'Using agent v$(jq -r '"'"'.version'"'"' <<< "$release") from the Oc
             'Installing agent to $INSTALL_DIR...' 'Installing systemd service...' '   Octofleet Linux Agent installed ('; do
     check "installer says: $line" grep -qF "echo \"$line" "$LA/install.sh"
 done
+# The unit's Documentation= is this repository's Linux agent README (it named the Windows agent's repo)
+doc=$(sed -n 's/^Documentation=//p' "$LA/octofleet-agent.service")
+check "unit: Documentation= is the Linux agent README of the octofleet repo" \
+    [ "$doc" = "https://github.com/BenediktSchackenberg/octofleet/blob/main/linux-agent/README.md" ]
+check "... and that file exists" [ -f "$LA/README.md" ]
 check "--ascii is in the usage" grep -q -- '--ascii' <<<"$(bash "$LA/install.sh" --help)"
 
 # 2. How the character set is found: locale charmap, else LC_ALL, LC_CTYPE, LANG
