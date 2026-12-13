@@ -562,7 +562,7 @@ public sealed class RestartCoordinator : BackgroundService
             if (!ReferenceEquals(_plan, plan))
                 return;
             _plan = null;
-            _shown = NotShown;
+            _cards.Reset();
             _restartNow = false;
             _countdownSeen = false;
             Delete();
