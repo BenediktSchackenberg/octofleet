@@ -25,7 +25,7 @@ import { DeviceNotificationSettings } from "@/components/device-notification-set
 import { PatchScanStatus, isSearchStale, usePatchScan } from "@/components/patch-scan-status";
 import { InstallOutcomes } from "@/components/install-outcomes";
 import { AvailableUpdates, UpdateRebootBadge, installableAll, pickableComparison, relevantUpdateCount, useAvailableUpdates } from "@/components/available-updates";
-import { RebootButton, useNodeRebootStatus } from "@/components/reboot-dialog";
+import { CancelRebootSlot, NodeRebootLines, RebootButton, useNodeRebootStatus } from "@/components/reboot-dialog";
 import { UpdateActions, installingUpdates, useLinuxApprovedPackages, useOpenUpdateJobs } from "@/components/node-update-actions";
 import { UPDATE_COLS, installedUpdateType, historyUpdateType, hotfixUpdateType, kbCatalogUrl, type RebootBehavior, latestInstallEntry, groupHistory } from "@/lib/update-tables";
 import {
@@ -644,8 +644,12 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
       <div className="max-w-7xl">
         {/* Back to the Nodes list the user came from, with its branch, status and sort */}
         <BackToNodes nodeId={node?.id ?? null} />
-        {/* Header: name and state, the facts in one line; the actions in one bar (remote tools in a menu) */}
-        <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 mt-2 mb-4">
+        {/* Header: two columns - name and state, the facts, groups and the status lines on the left (they wrap);
+            one action bar top right in a fixed order (Remote, Collect inventory, Reboot, Cancel reboot's slot, "...")
+            that never wraps below them. Narrow: the bar under the name block. A container query, so the
+            sidebar's width counts. */}
+        <div className="@container mt-2 mb-4">
+        <div className="grid grid-cols-1 gap-3 @4xl:grid-cols-[minmax(0,1fr)_auto] @4xl:gap-x-6" data-testid="node-header">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <h1 className="text-2xl font-semibold min-w-0 wrap-break-word">{node?.hostname || nodeId}</h1>
@@ -656,7 +660,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                 : getStatusBadge(lastSeen ?? node.last_seen, t))}
               {/* what needs attention - only when true (the facts are not repeated elsewhere on the page) */}
               {/* the one place that says so (Windows: last update search, Linux: update list); a planned
-                  reboot shows next to it with the actions (Reboot button / Cancel reboot) */}
+                  reboot shows as a status line under the groups, Cancel reboot in the action bar */}
               {rebootRequired && (
                 <button type="button" onClick={() => setActiveTab("updates")}
                   title={linuxUpdates?.rebootPackages?.join(", ") || undefined}>
@@ -715,8 +719,16 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                 )}
               </div>
             )}
+            {/* Status lines (warning tone where they warn): the cluster line, the install-window line, a planned or
+                failed reboot - and any future note - each on its own line under the groups, never in the action
+                bar */}
+            {node && !node.removalState && (
+              <div className="mt-2 flex flex-col items-start gap-1 empty:hidden" data-testid="node-header-notes">
+                <NodeRebootLines nodeId={String(node.id)} hostname={node.hostname || nodeId} />
+              </div>
+            )}
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 self-start @4xl:flex-nowrap @4xl:justify-end" data-testid="node-actions">
             {/* shell and screen sessions need terminal:write - the server refuses them without it */}
             {hasPermission("terminal:write") && <RemoteMenu nodeId={nodeId} screenSupported={node?.remote?.screen !== false} />}
             <Button
@@ -739,9 +751,11 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
               {collecting ? t("nodeDetail.collect.waiting") : refreshing ? t("common.loading") : t("nodeDetail.collectInventory")}
             </Button>
             {node && !node.removalState && <RebootButton size="sm" nodeId={String(node.id)} hostname={node.hostname || nodeId} />}
+            {node && !node.removalState && <CancelRebootSlot nodeId={String(node.id)} hostname={node.hostname || nodeId} />}
             <ActionsMenu nodeId={nodeId} node={node} canRemove={!!node && !node.removalState && hasPermission("nodes:delete")}
               onChanged={fetchNodeDetails} onNodeChanged={refreshNode} installation={sysData.agentInstallation} />
           </div>
+        </div>
         </div>
 
         {node && (

@@ -131,9 +131,9 @@ export function ClusterNodeLine({ cluster }: { cluster: ClusterNode }) {
   const nodes = cluster.nodes.length ? ` (${cluster.nodes.join(", ")})` : "";
   const hint = cluster.state === "unknown" && cluster.error ? t("reboot.cluster.unknownHint", { error: cluster.error }) : `${cluster.name ?? ""}${nodes}`;
   return (
-    <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-400" role="status"
+    <span className="inline-flex items-start gap-1 text-xs font-medium text-amber-700 dark:text-amber-400" role="status"
       title={hint || undefined} data-testid="cluster-node">
-      <Server className="size-3.5 shrink-0" aria-hidden="true" />{text}
+      <Server className="mt-px size-3.5 shrink-0" aria-hidden="true" />{text}
     </span>
   );
 }
@@ -431,10 +431,6 @@ export function RebootDialog({ nodes, open, onOpenChange, onDone }: {
   );
 }
 
-/**
- * The Reboot button for one node (node header, Updates tab): opens the dialog; while a reboot is
- * scheduled it shows when, with Cancel reboot. Hidden without `nodes:reboot`.
- */
 /** Cancel reboot: a cancel job for the node (shutdown /a on Windows; on Linux it stops the reboot timer or
  * runs shutdown -c) - withdraws a reboot job's reboot and the one an installation planned alike. */
 export function CancelRebootButton({ nodeId, hostname, onDone, compact = false }: {
@@ -475,6 +471,17 @@ export function CancelRebootButton({ nodeId, hostname, onDone, compact = false }
   return <Button size="sm" variant="outline" onClick={cancel} disabled={cancelling}>{icon}{t("reboot.cancel")}</Button>;
 }
 
+/** A reboot is planned (not failed): Cancel reboot applies */
+function planned(state: RebootJobState | null | undefined): state is RebootJobState {
+  return !!state && state.state !== "failed";
+}
+
+/**
+ * The node header's Reboot button: opens the dialog; on a failover cluster node it stays in its place, disabled,
+ * with the reason as its tooltip. Hidden without `nodes:reboot`. The planned reboot, the cluster line and the
+ * install-window line are status lines of their own (NodeRebootLines), Cancel reboot has its own slot
+ * (CancelRebootSlot): nothing here changes width with the node's state.
+ */
 export function RebootButton({ nodeId, hostname, size = "default", label }: {
   nodeId: string;
   hostname: string;
@@ -487,56 +494,85 @@ export function RebootButton({ nodeId, hostname, size = "default", label }: {
   const [open, setOpen] = useState(false);
   // while a reboot is pending, follow it until the node has reported after it (shared poll)
   const { status, reload: load } = useNodeRebootStatus(nodeId, allowed);
-  const state = status?.reboot ?? null;
 
   if (!allowed) return null;
 
-  // a failover cluster node: never restarted by Octofleet - the reason, a disabled button with why (a cancel of an
-  // older plan still works)
+  // a failover cluster node: never restarted by Octofleet - a disabled button with why
   if (status?.cluster) {
     return (
-      <span className="inline-flex flex-wrap items-center gap-2">
-        {state && state.state !== "failed" && <CancelRebootButton nodeId={nodeId} hostname={hostname} />}
-        <span title={t("reboot.cluster.tooltip")} data-testid="reboot-disabled-cluster">
-          <Button size={size} variant="outline" disabled aria-disabled="true" className="pointer-events-none">
-            <RotateCcw aria-hidden="true" />{label ?? t("reboot.button")}
-          </Button>
-        </span>
-        <ClusterNodeLine cluster={status.cluster} />
-      </span>
-    );
-  }
-
-  if (state && state.state !== "failed") {
-    return (
-      <span className="inline-flex flex-wrap items-center gap-2">
-        <Link href={`/jobs/${state.job_id}`}>
-          <Badge variant="outline" className="border-amber-500/50 text-amber-500">
-            <RotateCcw className="h-3 w-3" aria-hidden="true" />{state.restart_at
-              ? t(state.source === "installation" ? "reboot.state.afterInstallation" : `reboot.state.${state.state}`, { time: formatDateTimeMinutes(state.restart_at) })
-              : t("reboot.state.pending")}
-          </Badge>
-        </Link>
-        <CancelRebootButton nodeId={nodeId} hostname={hostname} />
-        {state.failed && <RestartFailedLine failed={state.failed} hostname={hostname} />}
-        {state.postpone
-          ? <RestartPostponeLine postpone={state.postpone} restartAt={state.restart_at} reason={state.deadline_reason} />
-          : state.deadline && <RestartDeadlineLine deadline={state.deadline} reason={state.deadline_reason} />}
+      <span title={t("reboot.cluster.tooltip")} data-testid="reboot-disabled-cluster">
+        <Button size={size} variant="outline" disabled aria-disabled="true" className="pointer-events-none">
+          <RotateCcw aria-hidden="true" />{label ?? t("reboot.button")}
+        </Button>
       </span>
     );
   }
   return (
     <>
-      {state?.state === "failed" && (
-        <Link href={`/jobs/${state.job_id}`} title={state.error ?? undefined}>
-          <Badge variant="destructive">{t("reboot.state.failed")}</Badge>
-        </Link>
-      )}
       <Button size={size} variant="outline" onClick={() => setOpen(true)}
         className="border-red-500/60 text-red-500 hover:bg-red-500/10">
         <RotateCcw aria-hidden="true" />{label ?? t("reboot.button")}
       </Button>
       <RebootDialog nodes={[{ id: nodeId, hostname }]} open={open} onOpenChange={setOpen} onDone={load} />
+    </>
+  );
+}
+
+/**
+ * Cancel reboot in the node header: its place is kept (an invisible, inert copy) while no reboot is planned, so the
+ * buttons beside it never move when a plan appears or goes. Hidden without `nodes:reboot`.
+ */
+export function CancelRebootSlot({ nodeId, hostname }: { nodeId: string; hostname: string }) {
+  const { t } = useI18n();
+  const { hasPermission } = useAuth();
+  const allowed = hasPermission("nodes:reboot");
+  const { status } = useNodeRebootStatus(nodeId, allowed);
+  if (!allowed) return null;
+  if (planned(status?.reboot)) return <CancelRebootButton nodeId={nodeId} hostname={hostname} />;
+  return (
+    // narrow screens stack the bar under the name: no kept place there, so the bar stays one row
+    <span className="invisible hidden @4xl:inline-flex" aria-hidden="true" inert data-testid="cancel-reboot-slot">
+      <Button size="sm" variant="outline" tabIndex={-1}><X aria-hidden="true" />{t("reboot.cancel")}</Button>
+    </span>
+  );
+}
+
+/**
+ * The node header's status lines from the reboot state (GET /nodes/{id}/reboot, `nodes:read`): the cluster line and
+ * the install-window line (warning tone), a planned reboot with its postpone / deadline / failure, a failed reboot.
+ * Under the groups line, never in the action bar. null when there is nothing to say.
+ */
+export function NodeRebootLines({ nodeId, hostname }: { nodeId: string; hostname: string }) {
+  const { t } = useI18n();
+  const { hasPermission } = useAuth();
+  const { status } = useNodeRebootStatus(nodeId, hasPermission("nodes:read"));
+  const state = status?.reboot ?? null;
+  if (!status || (!status.cluster && !state)) return null;
+  return (
+    <>
+      {status.cluster && <div><ClusterNodeLine cluster={status.cluster} /></div>}
+      {planned(state) && (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1" data-testid="reboot-planned">
+          <Link href={`/jobs/${state.job_id}`}>
+            <Badge variant="outline" className="border-amber-500/50 text-amber-500">
+              <RotateCcw className="h-3 w-3" aria-hidden="true" />{state.restart_at
+                ? t(state.source === "installation" ? "reboot.state.afterInstallation" : `reboot.state.${state.state}`, { time: formatDateTimeMinutes(state.restart_at) })
+                : t("reboot.state.pending")}
+            </Badge>
+          </Link>
+          {state.failed && <RestartFailedLine failed={state.failed} hostname={hostname} />}
+          {state.postpone
+            ? <RestartPostponeLine postpone={state.postpone} restartAt={state.restart_at} reason={state.deadline_reason} />
+            : state.deadline && <RestartDeadlineLine deadline={state.deadline} reason={state.deadline_reason} />}
+        </div>
+      )}
+      {state?.state === "failed" && (
+        <div>
+          <Link href={`/jobs/${state.job_id}`} title={state.error ?? undefined}>
+            <Badge variant="destructive">{t("reboot.state.failed")}</Badge>
+          </Link>
+        </div>
+      )}
     </>
   );
 }
