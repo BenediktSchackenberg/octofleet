@@ -218,13 +218,14 @@ rn_tick_countdown
 check "no python3: the countdown replaces the notice (ID 41), critical, never expires" grep -q " Octofleet 41 .* urgency y 2 category s system 0 *$" <(tr '\n' ' ' < "$WORK/busctl.calls")
 
 # --- a user who signs on after the notice went out gets it then, not only at the next stage ---
-rn_helpers_stop; rm -f "$WORK/busctl.calls" "$WORK/log"
+rn_helpers_stop; rm -f "$WORK/busctl.calls" "$WORK/log" "$WORK/reports"
 ME=$(id -u); MY_NAME=$(id -un)
 RN_SESSIONS_DIR="$WORK/sessions"; mkdir -p "$RN_SESSIONS_DIR"; : > "$RN_SESSIONS_DIR/2"
 PATH=$ORIG_PATH mkfifo "$RN_SESSIONS_DIR/2.ref"
 rn_plan_create "$JOB" "$(t "2026-12-14 10:00")" "$(policy "")" job "$NOW"; rn_plan_save; rn_mark_changed
 restart_tick "$NOW"
 eq "in 60 min, one user signed on: one notice" "$(grep -c Notify "$WORK/busctl.calls")" 1
+eq "the node page is told it was shown" "$(jq -c 'select(.state == "notice") | .notice' "$WORK/reports")" '"shown"'
 rm -f "$WORK/loginctl.calls"
 restart_tick $(( NOW + 1 )); restart_tick $(( NOW + 2 ))
 check "nobody signed on since: no loginctl, no notice" test ! -e "$WORK/loginctl.calls"
@@ -236,6 +237,7 @@ restart_tick $(( NOW + 120 ))
 eq "a second user signs on 2 min later: the notice in that session at once, not at the reminder; the first gets none again" \
     "$(grep -c Notify "$WORK/busctl.calls")" 2
 check "said in the log" grep -q "signed on (session 7) after it went out - shown now" "$WORK/log"
+eq "already shown at this stage: no second notice report" "$(grep -c '"notice"' "$WORK/reports")" 1
 rm -f "$WORK/loginctl.calls"; restart_tick $(( NOW + 121 ))
 check "then quiet again" test ! -e "$WORK/loginctl.calls"
 rm -f "$RN_SESSIONS_DIR/7"

@@ -2841,7 +2841,7 @@ run_reboot() {
     if [[ "$action" == cancel ]]; then
         local rc=0 plan_line=""
         # the planned restart (the restart notice), or the kept plan this agent dropped when it started
-        plan_line=$(restart_cancel_plan) || plan_line=""
+        plan_line=$(restart_cancel_plan "$(jq -r '.requested_by // empty | strings' <<< "$payload" 2>/dev/null | tr -d '[:cntrl:]' | cut -c1-100)") || plan_line=""
         if (( no_bus )); then
             systemctl stop 'octofleet-reboot-*.timer' 2>/dev/null || rc=1
         elif [[ -n "${INVOCATION_ID:-}" ]] && command -v systemd-run &>/dev/null; then
@@ -2952,15 +2952,20 @@ RN_FIELDS="job_id planned_at restart_at deadline deadline_reason deadline_mode p
 # 1 reminder, 2 final countdown), when to act next, the user chose Restart now (and who), the restart was
 # started (one call per restart), the last tick and the last absence, the wall messages sent, the plan's revision
 # (each notice carries it: an answer counts once, and only for the notice that shows the plan as it stands)
-RN_PLANNED=0 RN_SHOWN=-1 RN_DUE=0 RN_COUNT_NEXT=0 RN_RESTART_NOW=0 RN_RESTART_NOW_BY="" RN_STARTED=0
+RN_PLANNED=0 RN_SHOWN=-1 RN_DELIVERED=-1 RN_NOTICE_SENT="" RN_DUE=0 RN_COUNT_NEXT=0 RN_RESTART_NOW=0 RN_RESTART_NOW_BY="" RN_STARTED=0
 RN_LAST_TICK=0 RN_GAP_FROM=0 RN_GAP_TO=0 RN_WALLED="" RN_REV=0
 # logind's session IDs when the notice last went out (RN_SESSIONS_DIR) and now
 RN_IDS_SEEN="" RN_IDS=""
+# the notice's delivery for the node page: the highest stage a desktop got (-1: none), the graphical sessions the last
+# notice saw, the state last reported (rn_notice_update)
+RN_DELIVERED=-1 RN_GRAPHICAL=0 RN_NOTICE_SENT=""
 # Per graphical session: its helper (write fd, read fd, pid, unit), what its server can, its language, the
 # notification shown, the user; RN_LANG is the language (LC_MESSAGES), RN_TIME how times and dates are written (LC_TIME)
 declare -A RN_WFD=() RN_RFD=() RN_PID=() RN_UNIT=() RN_CAPS=() RN_SERVER=() RN_LANG=() RN_TIME=() RN_NID=() RN_USER=() RN_PARTIAL=() RN_MODE=()
 
 rn_iso() { (( ${1:-0} > 0 )) && date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ; }
+# rn_logtime EPOCH: a time in a log line - local with its offset, like the line's own time stamp (reports stay UTC)
+rn_logtime() { (( ${1:-0} > 0 )) && date -d "@$1" '+%Y-%m-%d %H:%M:%S %:z'; }
 
 rn_clean() {  # one line without control characters, at most ${2:-300} characters
     local s="${1//[$'\001'-$'\037'$'\177']/ }"
@@ -3723,12 +3728,12 @@ rn_session_ids() {
 rn_show() {
     local now="$1" stage="$2" wall="${3:-1}" new="${4:-0}" id uid user kind leader shown=1 terminals=0 seen=" "
     # the sessions as this notice sees them: a session that appears from now on is new (restart_tick)
-    rn_session_ids; RN_IDS_SEEN=$RN_IDS
+    rn_session_ids; RN_IDS_SEEN=$RN_IDS; RN_GRAPHICAL=0
     while read -r id uid user kind leader; do
         [[ -n "$id" ]] || continue
         if [[ "$kind" == terminal ]]; then terminals=1; continue; fi
         (( P_SHOW )) || continue
-        seen+="$id "
+        seen+="$id "; RN_GRAPHICAL=$(( RN_GRAPHICAL + 1 ))
         if [[ -z "${RN_MODE[$id]:-}" ]]; then
             rn_helper_start "$id" "$uid" "$user" "$leader"
             (( new )) && info Updates "Restart notice: $user signed on (session $id) after it went out - shown now"
@@ -3741,6 +3746,36 @@ rn_show() {
     for id in "${!RN_MODE[@]}"; do [[ "$seen" == *" $id "* ]] || rn_helper_stop "$id"; done
     (( terminals && wall && P_SHOW )) && rn_wall "$(rn_wall_text "$now")"
     return "$shown"
+}
+
+# rn_notice_update STAGE SHOWN: whether this stage's notice reached a desktop (SHOWN 0: rn_show's result), reported
+# to the node page only when it changed (a new stage shown counts; a stage that still reaches nobody does not):
+# shown, nobody_signed_on (no desktop session) or helper_failed (desktops, none got it)
+rn_notice_update() {
+    local stage="$1" shown="$2" state key
+    (( P_SHOW )) || return 0
+    (( shown == 0 && stage > RN_DELIVERED )) && RN_DELIVERED=$stage
+    if (( RN_DELIVERED >= stage )); then state=shown key="shown:$stage"
+    elif (( RN_GRAPHICAL == 0 )); then state=nobody_signed_on key=$state
+    else state=helper_failed key=$state
+    fi
+    [[ "$key" == "$RN_NOTICE_SENT" ]] && return 0
+    RN_NOTICE_SENT=$key
+    rn_report_notice "$state"
+}
+
+# rn_report_notice STATE: the notice report (state notice); an older server refuses it (400) - not a problem
+rn_report_notice() {
+    local body code
+    body=$(jq -cn --arg job "$P_JOB_ID" --arg notice "$1" --arg at "$(rn_iso "$(date +%s)")" \
+        '{state: "notice", job_id: (if $job == "" then null else $job end), notice: $notice, notice_at: $at}') || return 1
+    code=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -X POST -H "Content-Type: application/json" \
+        -H "X-API-Key: $API_KEY" -d "$body" "${API_URL}/api/v1/agent/restart/${NODE_ID}" 2>/dev/null) || code=000
+    case "$code" in
+        2??|404) return 0 ;;
+        400) debug Updates "Restart notice report refused: HTTP 400 (an older server)"; return 0 ;;
+        *) warn Updates "Restart notice report not sent: HTTP $code"; return 1 ;;
+    esac
 }
 
 rn_wall() {
@@ -3776,7 +3811,7 @@ rn_event() {
     user=${RN_USER[$id]:-}
     case "$event" in
         shown) [[ "$nid" =~ ^[0-9]{1,10}$ ]] && RN_NID[$id]=$nid; return 0 ;;
-        closed) info Updates "Restart notice closed by $user; the restart stays at $(rn_iso "$P_RESTART_AT")"; return 0 ;;
+        closed) info Updates "Restart notice closed by $user; the restart stays at $(rn_logtime "$P_RESTART_AT")"; return 0 ;;
         error) warn Updates "Restart notice: session $id: $msg"; return 0 ;;
         action) ;;
         *) return 0 ;;
@@ -3796,7 +3831,7 @@ rn_event() {
             fi
             RN_SHOWN=$(rn_stage "$now"); RN_DUE=0 RN_REV=$(( RN_REV + 1 ))
             rn_plan_save
-            info Updates "Restart postponed by ${P_POSTPONED_BY:-?} to $(rn_iso "$P_RESTART_AT") ($P_POSTPONES_USED of $P_MAX_POSTPONES postpones used, deadline $(rn_iso "$P_DEADLINE"))"
+            info Updates "Restart postponed by ${P_POSTPONED_BY:-?} to $(rn_logtime "$P_RESTART_AT") ($P_POSTPONES_USED of $P_MAX_POSTPONES postpones used, deadline $(rn_logtime "$P_DEADLINE"))"
             rn_report postponed
             # the new time, as the card's tray text does on Windows (the notice list keeps it)
             rn_notify_all "$now" "$RN_SHOWN"
@@ -3805,7 +3840,7 @@ rn_event() {
             if ! rn_leave_to_user "$user" "$now"; then warn Updates "Restart later myself refused (not allowed now)"; return 0; fi
             RN_SHOWN=$(rn_stage "$now"); RN_DUE=0 RN_REV=$(( RN_REV + 1 ))
             rn_plan_save
-            info Updates "Restart left to ${P_POSTPONED_BY:-?}: at the latest at the deadline $(rn_iso "$P_DEADLINE")"
+            info Updates "Restart left to ${P_POSTPONED_BY:-?}: at the latest at the deadline $(rn_logtime "$P_DEADLINE")"
             rn_report postponed
             rn_notify_all "$now" "$RN_SHOWN"
             ;;
@@ -3829,7 +3864,7 @@ rn_notify_all() {
 rn_restart_exec() {
     local comment out rc=0 out2 rc2=0
     comment=$(rn_comment "$1" "$( (( RN_RESTART_NOW )) && echo "$RN_RESTART_NOW_BY")")
-    info Updates "Restarting now (planned for $(rn_iso "$P_RESTART_AT")): $comment"
+    info Updates "Restarting now (planned for $(rn_logtime "$P_RESTART_AT")): $comment"
     out=$(systemctl reboot --check-inhibitors=no "--message=$comment" 2>&1) || rc=$?
     if (( rc != 0 )) && [[ "$out" == *nrecognized* || "$out" == *"nknown option"* || "$out" == *"invalid option"* ]]; then
         # systemd before 248 has no --check-inhibitors (and before 240 no --message): -i
@@ -3856,7 +3891,7 @@ restart_plan_from_job() {
     rn_plan_save >/dev/null || return 1
     rm -f "$RESTART_DIR/dropped"
     rn_mark_changed
-    info Updates "Restart planned for $(rn_iso "$P_RESTART_AT") ($4): deadline $(rn_iso "$P_DEADLINE") ($P_DEADLINE_REASON), $P_MAX_POSTPONES postpone(s), notice $( (( P_SHOW )) && echo shown || echo hidden)" >/dev/null
+    info Updates "Restart planned for $(rn_logtime "$P_RESTART_AT") ($4): deadline $(rn_logtime "$P_DEADLINE") ($P_DEADLINE_REASON), $P_MAX_POSTPONES postpone(s), notice $( (( P_SHOW )) && echo shown || echo hidden)" >/dev/null
     rn_report planned >/dev/null
     local mins=$(( (P_RESTART_AT - now + 59) / 60 ))
     if (( P_SHOW )); then
@@ -3866,12 +3901,14 @@ restart_plan_from_job() {
     fi
 }
 
-# restart_cancel_plan: withdraws the planned restart (a cancel job); prints what happened, fails when there was none
+# restart_cancel_plan [BY]: withdraws the planned restart (a cancel job; BY: who created it in the console, from the
+# job's requested_by - an older server sends none); prints what happened, fails when there was none
 restart_cancel_plan() {
+    local by="${1:-}"
     if rn_plan_load; then
         rm -f "$RESTART_PLAN_FILE" "$RESTART_DIR/dropped"
         rn_mark_changed
-        info Updates "Planned restart withdrawn (job ${P_JOB_ID:--}, it was due $(rn_iso "$P_RESTART_AT"))" >/dev/null
+        info Updates "Planned restart withdrawn${by:+ by $by} (job ${P_JOB_ID:--}, it was due $(rn_logtime "$P_RESTART_AT"))" >/dev/null
         rn_report cancelled >/dev/null
         echo "Planned restart${P_JOB_ID:+ (job $P_JOB_ID)} cancelled"
         return 0
@@ -3889,7 +3926,7 @@ restart_cancel_plan() {
 # rn_reload: the job changed the plan file: the new plan (its notice from the start) or none (notices closed)
 rn_reload() {
     rm -f "$RESTART_DIR/changed"
-    RN_SHOWN=-1 RN_DUE=0 RN_COUNT_NEXT=0 RN_RESTART_NOW=0 RN_RESTART_NOW_BY="" RN_STARTED=0 RN_WALLED="" RN_REV=$(( RN_REV + 1 ))
+    RN_SHOWN=-1 RN_DELIVERED=-1 RN_NOTICE_SENT="" RN_DUE=0 RN_COUNT_NEXT=0 RN_RESTART_NOW=0 RN_RESTART_NOW_BY="" RN_STARTED=0 RN_WALLED="" RN_REV=$(( RN_REV + 1 ))
     if rn_plan_load; then
         RN_PLANNED=1
     else
@@ -3908,7 +3945,7 @@ restart_resume() {
     rn_plan_load || { rm -f "$RESTART_PLAN_FILE"; return 0; }
     boot=$(awk '/^btime / { print $2 }' "${PROC_DIR:-/proc}/stat" 2>/dev/null)
     if [[ "$boot" =~ ^[0-9]+$ ]] && (( boot > P_CREATED_AT )); then
-        info Updates "Restart done (planned for $(rn_iso "$P_RESTART_AT"), booted at $(rn_iso "$boot"))"
+        info Updates "Restart done (planned for $(rn_logtime "$P_RESTART_AT"), booted at $(rn_logtime "$boot"))"
         rm -f "$RESTART_PLAN_FILE"
         # after a boot the network may need a moment
         ( for _ in 1 2 3 4 5; do rn_report restarted && break; sleep 30; done ) &
@@ -3917,19 +3954,19 @@ restart_resume() {
     status=$(rn_server_status)
     decision=$(rn_resume_decision "$status" "$now")
     if [[ "$decision" != keep ]]; then
-        warn Updates "Kept restart plan dropped (planned for $(rn_iso "$P_RESTART_AT"), job ${P_JOB_ID:--}): $decision"
+        warn Updates "Kept restart plan dropped (planned for $(rn_logtime "$P_RESTART_AT"), job ${P_JOB_ID:--}): $decision"
         printf '%s\t%s\n' "$P_JOB_ID" "$decision" > "$RESTART_DIR/dropped" 2>/dev/null
         rm -f "$RESTART_PLAN_FILE"
         rn_report cancelled "$decision"
         return 0
     fi
-    info Updates "Planned restart resumed: $(rn_iso "$P_RESTART_AT") (server: ${status:-not reachable})$( (( P_FAILED_AT > 0 )) && echo "; it failed at $(rn_iso "$P_FAILED_AT") ($P_FAILED_ERROR) - not tried again")"
+    info Updates "Planned restart resumed: $(rn_logtime "$P_RESTART_AT") (server: ${status:-not reachable})$( (( P_FAILED_AT > 0 )) && echo "; it failed at $(rn_logtime "$P_FAILED_AT") ($P_FAILED_ERROR) - not tried again")"
     if (( P_FAILED_AT == 0 && now >= P_RESTART_AT )) && { rn_after_absence "$now" "" || rn_resumed_overdue "$now"; }; then
-        info Updates "The kept plan was overdue: restart at $(rn_iso "$P_RESTART_AT"), after the full $P_FINAL_COUNTDOWN_MINUTES min countdown"
+        info Updates "The kept plan was overdue: restart at $(rn_logtime "$P_RESTART_AT"), after the full $P_FINAL_COUNTDOWN_MINUTES min countdown"
         rn_plan_save
         rn_report planned
     fi
-    RN_PLANNED=1 RN_SHOWN=-1 RN_DUE=0
+    RN_PLANNED=1 RN_SHOWN=-1 RN_DELIVERED=-1 RN_NOTICE_SENT="" RN_DUE=0
 }
 
 # rn_count_next NOW: the next update of the countdown notice - each minute, in the last one every 10 s
@@ -3957,7 +3994,9 @@ restart_tick() {
     # of logind's session files runs loginctl
     if (( P_SHOW && RN_SHOWN >= 0 )); then
         rn_session_ids
-        [[ "$RN_IDS" != "$RN_IDS_SEEN" ]] && rn_show "$now" "$RN_SHOWN" 0 1
+        if [[ "$RN_IDS" != "$RN_IDS_SEEN" ]]; then
+            rn_show "$now" "$RN_SHOWN" 0 1; rn_notice_update "$RN_SHOWN" $?
+        fi
     fi
     (( RN_RESTART_NOW || now >= RN_DUE )) || return 0
     # missed while the PC was not running: the grace period or as soon as it is back - the countdown first
@@ -3967,9 +4006,9 @@ restart_tick() {
         local was=$P_RESTART_AT
         if rn_after_absence "$now" "$last"; then
             rn_plan_save
-            info Updates "The restart planned for $(rn_iso "$was") was missed (the PC was not running); now $(rn_iso "$P_RESTART_AT") ($P_DEADLINE_REASON)"
+            info Updates "The restart planned for $(rn_logtime "$was") was missed (the PC was not running); now $(rn_logtime "$P_RESTART_AT") ($P_DEADLINE_REASON)"
             rn_report planned
-            RN_SHOWN=-1 RN_DUE=0 RN_WALLED=""
+            RN_SHOWN=-1 RN_DELIVERED=-1 RN_NOTICE_SENT="" RN_DUE=0 RN_WALLED=""
             return 0
         fi
     fi
@@ -3980,7 +4019,7 @@ restart_tick() {
         fi
         P_FAILED_AT=$now P_FAILED_CODE=$RN_ERROR_CODE P_FAILED_ERROR=$RN_ERROR RN_RESTART_NOW=0
         rn_plan_save
-        error Updates "Restart failed (planned for $(rn_iso "$P_RESTART_AT"), job ${P_JOB_ID:--}): $RN_ERROR; reported to the server, not tried again by itself"
+        error Updates "Restart failed (planned for $(rn_logtime "$P_RESTART_AT"), job ${P_JOB_ID:--}): $RN_ERROR; reported to the server, not tried again by itself"
         rn_report failed
         rn_notify_all "$now" 0
         return 0
@@ -3988,7 +4027,9 @@ restart_tick() {
     stage=$(rn_stage "$now")
     if (( RN_SHOWN < stage )); then
         if (( P_SHOW )); then
-            rn_show "$now" "$stage" || info Updates "No restart notice shown (nobody signed on at a desktop); the restart stays at $(rn_iso "$P_RESTART_AT")"
+            local rc=0
+            rn_show "$now" "$stage" || { rc=1; (( RN_GRAPHICAL )) || info Updates "No restart notice: nobody signed on at a desktop; it is shown when a user signs on, the restart stays at $(rn_logtime "$P_RESTART_AT")"; }
+            rn_notice_update "$stage" "$rc"
         elif (( stage == 2 )); then
             # notices hidden: one wall message before the restart, so terminals are not cut off without a word
             local wl; wl=$(rn_lang "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}")
@@ -4004,7 +4045,7 @@ restart_tick() {
                 RN_WALLED+=" $mark" wall=1
             fi
         done
-        if (( left > 60 )) || (( wall )); then rn_show "$now" 2 "$wall"; else rn_notify_all "$now" 2; fi
+        if (( left > 60 )) || (( wall )); then rn_show "$now" 2 "$wall"; rn_notice_update 2 $?; else rn_notify_all "$now" 2; fi
         RN_COUNT_NEXT=$(rn_count_next "$now")
     fi
     RN_DUE=$(rn_next_wake "$now")

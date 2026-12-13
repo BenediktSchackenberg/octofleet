@@ -328,10 +328,16 @@ eq "reboot job: reported planned" "$(jq -r .state "$WORK/reports")" planned
 check "reboot job: the service loop is told (changed marker)" test -e "$RESTART_DIR/changed"
 FAKE_SESSIONS="" restart_tick "$FAKE_NOW"
 eq "service loop: loads the plan" "$RN_PLANNED $P_RESTART_AT" "1 $(( FAKE_NOW + 300 ))"
-check "service loop: no desktop session - logged, the restart stays" grep -q "No restart notice shown (nobody signed on at a desktop)" "$WORK/log"
+check "service loop: no desktop session - one Information line, the restart stays" grep -q "^INFO Updates No restart notice: nobody signed on at a desktop" "$WORK/log"
+check "service loop: the log line's time is local with its offset, not UTC Z" \
+    grep -qE "the restart stays at [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} [+-][0-9]{2}:[0-9]{2}$" "$WORK/log"
+eq "service loop: the node page is told the notice reached nobody (state notice)" \
+    "$(jq -c 'select(.state == "notice") | [.job_id, .notice]' "$WORK/reports")" "[\"$JOB\",\"nobody_signed_on\"]"
 eq "service loop: a plan shorter than the countdown shows the countdown at once" "$RN_SHOWN" 2
 RN_DUE_BEFORE=$RN_DUE; restart_tick $(( FAKE_NOW + 10 ))
 check "service loop: nothing to do between the plan's steps (no restart before its time)" test ! -e "$WORK/systemctl.calls"
+restart_tick $(( FAKE_NOW + 70 ))
+eq "service loop: still nobody - the notice state is not reported again (only on a change)" "$(grep -c '"notice"' "$WORK/reports")" 1
 restart_tick $(( FAKE_NOW + 300 ))
 check "service loop: the restart at its time" grep -q "^reboot --check-inhibitors=no" "$WORK/systemctl.calls"
 eq "service loop: one restart call per restart" "$(restart_tick $(( FAKE_NOW + 301 )); wc -l < "$WORK/systemctl.calls")" 1
@@ -350,8 +356,9 @@ reset
 restart_plan_from_job "$JOB" "$(( FAKE_NOW + 3600 ))" "$(policy)" job "" >/dev/null
 restart_tick "$FAKE_NOW"
 rm -f "$WORK/reports"
-out=$(restart_cancel_plan)
+out=$(restart_cancel_plan admin)
 eq "cancel job: the plan withdrawn, its job named" "$out" "Planned restart (job $JOB) cancelled"
+check "cancel job: the log names who cancelled (the job's requested_by)" grep -q "Planned restart withdrawn by admin (job $JOB, it was due " "$WORK/log"
 eq "cancel job: reported cancelled" "$(jq -r .state "$WORK/reports")" cancelled
 restart_tick $(( FAKE_NOW + 1 ))
 eq "cancel job: the service loop drops the plan" "$RN_PLANNED" 0
