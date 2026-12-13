@@ -153,3 +153,87 @@ def test_unknown_cluster():
     for key in (str(uuid.uuid4()), "not-a-uuid"):
         r = requests.get(f"{API_URL}/api/v1/clusters/{key}", headers=HEADERS, timeout=10)
         assert r.status_code == 404, r.text
+
+
+def vm_role(name, owner):
+    return {"name": name, "type": 111, "typeName": "Virtual machine", "isCore": False, "state": 0, "stateName": "Online",
+            "ownerNode": owner, "preferredOwners": [], "resources": []}
+
+
+def test_guest_cluster_links_both_ways():
+    """A 2-node cluster whose nodes are VMs on a 3-node cluster: linked by UUID on both pages (VM role name = the guest
+    node's Octofleet hostname, case-insensitive)"""
+    tag = uuid.uuid4().hex[:6]
+    host_cid, guest_cid, other_cid = str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4())
+    ha, hb = f"node-a-{tag}", f"node-b-{tag}"
+    ga, gb = f"guest-a-{tag}", f"guest-b-{tag}"
+    roles = {"ok": True, "items": [vm_role(ga.upper(), ha), vm_role(gb, f"{hb}.example.test"), vm_role(f"vm-x-{tag}", ha)]}
+    ha_id = push(ha, inventory(host_cid, f"cluster-1-{tag}", "2026-12-12T09:00:00Z", {"nodes": nodes_part([ha, hb]), "roles": roles}))
+    hb_id = push(hb, inventory(host_cid, f"cluster-1-{tag}", "2026-12-12T09:00:00Z", {}))
+    ga_id = push(ga, inventory(guest_cid, f"cluster-2-{tag}", "2026-12-12T09:00:00Z", {"nodes": nodes_part([ga, gb])}))
+    gb_id = push(gb, inventory(guest_cid, f"cluster-2-{tag}", "2026-12-12T09:00:00Z", {}))
+    # a cluster with no VM of these names is no host
+    push(f"node-z-{tag}", inventory(other_cid, f"cluster-3-{tag}", "2026-12-12T09:00:00Z",
+                                    {"roles": {"ok": True, "items": [vm_role(f"vm-y-{tag}", f"node-z-{tag}")]}}))
+
+    guest = cluster(guest_cid)
+    assert guest["guestClusters"] == []
+    assert [h["clusterId"] for h in guest["hostClusters"]] == [host_cid]
+    assert guest["hostClusters"][0]["name"] == f"cluster-1-{tag}"
+    assert guest["hostClusters"][0]["nodes"] == [
+        {"nodeId": ga_id, "hostname": ga, "host": ha, "hostNodeId": ha_id},
+        {"nodeId": gb_id, "hostname": gb, "host": f"{hb}.example.test", "hostNodeId": hb_id}]
+
+    host = cluster(host_cid)
+    assert host["hostClusters"] == []
+    assert [g["clusterId"] for g in host["guestClusters"]] == [guest_cid]
+    assert [n["nodeId"] for n in host["guestClusters"][0]["nodes"]] == [ga_id, gb_id]
+    assert cluster(other_cid)["guestClusters"] == [] and cluster(other_cid)["hostClusters"] == []
+
+    # the VM moves to the other host: the next roles read says so
+    roles["items"][0]["ownerNode"] = hb
+    push(ha, inventory(host_cid, f"cluster-1-{tag}", "2026-12-12T09:30:00Z", {"roles": roles}))
+    assert cluster(guest_cid)["hostClusters"][0]["nodes"][0]["hostNodeId"] == hb_id
+    # a roles part that was not read keeps the VMs known before
+    push(ha, inventory(host_cid, f"cluster-1-{tag}", "2026-12-12T09:40:00Z", {"roles": {"ok": False, "error": "timed out after 20 s"}}))
+    assert [g["clusterId"] for g in cluster(host_cid)["guestClusters"]] == [guest_cid]
+
+
+def s2d_parts(host, tag, problems):
+    disks = [{"name": "Disk 1", "serial": "SER-1", "health": 0, "healthName": "Healthy", "operationalStatus": ["OK"], "maintenance": False,
+              "usage": "Auto-Select", "mediaType": "HDD", "bus": "SAS", "size": 4_000_000_000_000, "enclosure": 1, "slot": 1}]
+    if problems:
+        disks.append({"name": "Disk 2", "serial": "SER-2", "health": 1, "healthName": "Warning",
+                      "operationalStatus": ["In Maintenance Mode"], "maintenance": True, "usage": "Auto-Select"})
+    return {
+        "nodes": nodes_part([host, f"node-b-{tag}"], paused=[f"node-b-{tag}"] if problems else []),
+        "roles": {"ok": True, "items": [{"name": "SDDC Group", "type": 123, "typeName": "Unknown (123)", "isCore": True, "state": 0}]},
+        "virtualDisks": {"ok": True, "items": [{"name": "Volume1", "health": 1 if problems else 0, "healthName": "Warning" if problems else "Healthy",
+                                                "operationalStatus": ["Degraded"] if problems else ["OK"]}]},
+        "disks": {"ok": True, "items": [{"name": host, "total": len(disks), "healthy": 1, "warning": 1 if problems else 0, "unhealthy": 0,
+                                         "unknownHealth": 0, "maintenance": 1 if problems else 0, "disks": disks}]},
+        "jobs": {"ok": True, "items": [{"name": "Volume1-Repair", "state": 4, "stateName": "Running", "running": True, "percent": 45}]
+                 if problems else []},
+    }
+
+
+def test_readiness_disk_order_and_group_types():
+    cid = str(uuid.uuid4())
+    tag = uuid.uuid4().hex[:6]
+    host = f"node-a-{tag}"
+    push(host, inventory(cid, f"cluster-1-{tag}", "2026-12-12T09:00:00Z", s2d_parts(host, tag, True), s2d=True))
+    c = cluster(cid)
+    assert c["readiness"]["ready"] is False
+    assert [r["code"] for r in c["readiness"]["reasons"]] == [
+        "nodeNotUp", "virtualDiskNotHealthy", "storageJob", "disksInMaintenance", "disksNotHealthy"]
+    disks = c["parts"]["disks"]["items"][0]["disks"]
+    assert [d["name"] for d in disks] == ["Disk 2", "Disk 1"], "problems first"
+    assert disks[1]["bus"] == "SAS" and disks[1]["slot"] == 1 and disks[1]["size"] == 4_000_000_000_000
+    assert c["parts"]["roles"]["items"][0]["typeName"] == "Core SDDC"
+
+    push(host, inventory(cid, f"cluster-1-{tag}", "2026-12-12T09:30:00Z", s2d_parts(host, tag, False), s2d=True))
+    assert cluster(cid)["readiness"] == {"ready": True, "reasons": []}
+    # a cluster without S2D has no readiness line
+    other = str(uuid.uuid4())
+    push(f"node-f-{tag}", inventory(other, f"cluster-f-{tag}", "2026-12-12T09:00:00Z", {"nodes": nodes_part([f"node-f-{tag}"])}))
+    assert cluster(other)["readiness"] is None

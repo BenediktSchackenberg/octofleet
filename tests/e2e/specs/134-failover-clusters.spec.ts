@@ -24,6 +24,8 @@ test(`failover clusters: list, cluster page, link from the node page (${scheme})
         preferredOwners: [n1], autoFailback: false, failbackWindowStart: -1, failbackWindowEnd: -1, priority: 2000,
         antiAffinityClassNames: [], resources: [{ name: 'Virtual Machine VM01', type: 'Virtual Machine', state: 2, stateName: 'Online' }] },
       { name: 'Cluster Group', type: 1, typeName: 'Core cluster', isCore: true, state: 0, stateName: 'Online', ownerNode: n1,
+        preferredOwners: [], autoFailback: false, antiAffinityClassNames: [], resources: [] },
+      { name: 'Available Storage', type: 2, typeName: 'Available storage', isCore: true, state: 1, stateName: 'Offline', ownerNode: n1,
         preferredOwners: [], autoFailback: false, antiAffinityClassNames: [], resources: [] }] },
     csvs: { ok: false, error: 'timed out after 20 s', ms: 20000 },
     pools: { ok: true, ms: 400, items: [{ name: 'S2D pool', health: 1, healthName: 'Warning', operationalStatus: ['Degraded'],
@@ -70,8 +72,9 @@ test(`failover clusters: list, cluster page, link from the node page (${scheme})
   await page.goto(`/clusters/${clusterId}`, { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
   await expect(page.getByTestId('cluster-read-only')).toBeVisible();
-  // no action buttons at all
-  await expect(page.getByTestId('cluster-page').getByRole('button')).toHaveCount(0);
+  // no action buttons: the only buttons open a node's disk list
+  await expect(page.getByTestId('cluster-disk-toggle')).toHaveCount(3);
+  await expect(page.getByTestId('cluster-page').getByRole('button')).toHaveCount(3);
 
   const nodes = page.getByTestId('cluster-nodes');
   await expect(nodes.getByRole('link', { name: n1 })).toBeVisible();      // linked to its node page
@@ -91,6 +94,13 @@ test(`failover clusters: list, cluster page, link from the node page (${scheme})
   const mark = fs.getByTestId('cluster-off-preferred');
   const color = await mark.evaluate((el) => getComputedStyle(el.firstElementChild!).color);
   expect(color).not.toBe(await page.locator('body').evaluate((el) => getComputedStyle(el).color));  // amber, not the text colour
+  // Available Storage offline: Windows' normal state - muted with the reason, not amber
+  await roles.getByText('Core cluster groups (2)').click();
+  const quiet = roles.getByTestId('cluster-quiet-offline');
+  await expect(quiet).toHaveText('Offline');
+  await expect(quiet).toHaveAttribute('title', /normal state of Available Storage/);
+  expect(await quiet.evaluate((el) => getComputedStyle(el).color))
+    .toBe(await nodes.getByTestId('cluster-as-of').evaluate((el) => getComputedStyle(el).color));
   await roles.screenshot({ path: `screenshots/cluster-roles-${scheme}.png` });
 
   // a part that was not read: unknown with the reason, never healthy
@@ -100,7 +110,13 @@ test(`failover clusters: list, cluster page, link from the node page (${scheme})
   await expect(storage.getByTestId('cluster-pool')).toContainText('Warning');
   await expect(storage.getByTestId('cluster-pool')).toContainText('Degraded');
   const maintenance = storage.getByTestId('cluster-disk-node').filter({ hasText: n3 });
-  await expect(maintenance).toContainText('Disk 20: In Maintenance Mode');
+  await expect(maintenance).toContainText('4');
+  await maintenance.getByTestId('cluster-disk-toggle').click();
+  await expect(storage.getByTestId('cluster-disk').first()).toContainText('Disk 20');
+  await expect(storage.getByTestId('cluster-disk').first()).toContainText('In Maintenance Mode');
+  await expect(page.getByTestId('cluster-readiness')).toHaveAttribute('data-ready', 'no');
+  await expect(page.getByTestId('cluster-readiness')).toContainText(`node ${n3} Paused`);
+  await expect(page.getByTestId('cluster-readiness')).toContainText('storage job Volume1-Repair: Running 45 %');
   await expect(storage.getByTestId('cluster-job')).toContainText('45 %');
   await storage.screenshot({ path: `screenshots/cluster-storage-${scheme}.png` });
 
