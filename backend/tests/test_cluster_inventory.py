@@ -305,3 +305,41 @@ class OneQueryTests(unittest.TestCase):
         pool = self.Pool([{**self.row(), "members": json.dumps([])}])
         asyncio.run(clusters.get_cluster(CID, db=pool))
         self.assertEqual(len(pool.calls), 1)
+
+
+class PoolDisksTests(unittest.TestCase):
+    """The node page's pool disks (Hardware -> Disks): the node's storage node group of the stored inventory"""
+
+    GROUP = {"name": "SRV-01", "total": 2, "healthy": 1, "warning": 1, "unhealthy": 0, "unknownHealth": 0,
+             "maintenance": 1, "disks": [
+                 {"name": "Disk 2", "serial": "SER-2", "health": 1, "healthName": "Warning",
+                  "operationalStatus": ["In Maintenance Mode"], "maintenance": True, "usage": "Auto-Select",
+                  "mediaType": "SSD", "bus": "NVMe", "size": 3_840_000_000_000, "enclosure": None, "slot": None,
+                  "extra": "not sent"},
+                 {"name": "Disk 1", "serial": "SER-1", "health": 0, "healthName": "Healthy", "operationalStatus": ["OK"],
+                  "maintenance": False, "usage": "Auto-Select", "mediaType": "HDD", "bus": "SAS",
+                  "size": 4_000_000_000_000, "enclosure": 1, "slot": 3}]}
+
+    def test_the_nodes_group_with_the_cluster_by_uuid(self):
+        found = {"clusterId": CID, "cluster": "S2DCLU", "at": "2026-12-12T09:30:00Z", "group": self.GROUP}
+        view = ci.pool_disks(json.dumps(found))  # asyncpg hands jsonb over as text without a codec
+        self.assertEqual(view["clusterId"], CID)
+        self.assertEqual(view["cluster"], "S2DCLU")
+        self.assertEqual(view["readAt"], "2026-12-12T09:30:00Z")
+        self.assertEqual(view["total"], 2)
+        self.assertEqual([d["name"] for d in view["disks"]], ["Disk 2", "Disk 1"], "the agent's order: problems first")
+        self.assertEqual(set(view["disks"][0]), set(ci.POOL_DISK_FIELDS))
+        self.assertEqual((view["disks"][1]["mediaType"], view["disks"][1]["size"], view["disks"][1]["healthName"]),
+                         ("HDD", 4_000_000_000_000, "Healthy"))
+
+    def test_nothing_without_a_group(self):
+        for value in (None, "null", {}, {"clusterId": CID, "group": None}, {"group": self.GROUP},
+                      {"clusterId": CID, "group": "x"}):
+            self.assertIsNone(ci.pool_disks(value), value)
+
+    def test_one_correlated_subquery_matching_the_short_name(self):
+        sql = ci.POOL_DISKS_SQL.format(node="h.node_id")
+        self.assertTrue(sql.startswith("(SELECT ") and sql.endswith(")"))
+        self.assertIn("m.node_id = h.node_id", sql)
+        self.assertIn("LOWER(SPLIT_PART(g->>'name', '.', 1)) = m.host", sql)
+        self.assertIn("LIMIT 1", sql)

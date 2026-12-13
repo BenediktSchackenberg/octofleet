@@ -275,3 +275,58 @@ def test_access_points_and_shared_vhdx():
     assert r.status_code == 200, r.text
     row = [x for x in r.json()["clusters"] if x["id"] == cid][0]
     assert "items" not in row["parts"]["roles"]
+
+
+def hardware(host):
+    r = requests.get(f"{API_URL}/api/v1/inventory/hardware/{host}", headers=HEADERS, timeout=10)
+    assert r.status_code == 200, r.text
+    return r.json()["data"]
+
+
+def test_pool_disks_on_the_node_page():
+    """Win32_DiskDrive hides the disks a storage pool claimed: the node's hardware lists its own pool disks from the
+    cluster inventory (the storage node group named like the node), with the cluster by UUID"""
+    cid = str(uuid.uuid4())
+    tag = uuid.uuid4().hex[:6]
+    host, other = f"node-a-{tag}", f"node-b-{tag}"
+    parts = s2d_parts(host, tag, True)
+    # the other node's group (in FQDN form, upper case) and the group no node could be told for
+    parts["disks"]["items"] += [
+        {"name": f"{other.upper()}.example.test", "total": 1, "healthy": 1, "warning": 0, "unhealthy": 0, "unknownHealth": 0,
+         "maintenance": 0, "disks": [{"name": "Disk 9", "serial": "SER-9", "health": 0, "healthName": "Healthy",
+                                      "operationalStatus": ["OK"], "maintenance": False, "mediaType": "SSD", "bus": "NVMe"}]},
+        {"name": None, "total": 1, "healthy": 1, "warning": 0, "unhealthy": 0, "unknownHealth": 0, "maintenance": 0, "disks": []}]
+    for name in (host, other):
+        r = requests.post(f"{API_URL}/api/v1/inventory/full", headers=AGENT, timeout=30, json={
+            "hostname": name, "nodeId": name,
+            "hardware": {"cpu": {"name": "Test CPU", "cores": 2}, "disks": {"physical": [{"deviceId": "\\\\.\\PHYSICALDRIVE0", "model": "BOOT SSD", "sizeGB": 480}]}},
+            "system": {"os": WINDOWS, "cluster": inventory(cid, f"s2d-{tag}", "2026-12-12T09:00:00Z", parts, s2d=True)}})
+        assert r.status_code == 200, r.text
+
+    pool = hardware(host)["poolDisks"]
+    assert pool["clusterId"] == cid and pool["cluster"] == f"s2d-{tag}"
+    assert pool["total"] == 2
+    assert [d["name"] for d in pool["disks"]] == ["Disk 2", "Disk 1"], "problems first"
+    assert (pool["disks"][1]["mediaType"], pool["disks"][1]["bus"], pool["disks"][1]["size"]) == ("HDD", "SAS", 4_000_000_000_000)
+    assert pool["disks"][0]["healthName"] == "Warning" and pool["disks"][0]["maintenance"] is True
+    # the other node: its group in FQDN form, any case
+    assert [d["name"] for d in hardware(other)["poolDisks"]["disks"]] == ["Disk 9"]
+    # the boot disk stays where it was
+    assert hardware(host)["disks"]["physical"][0]["model"] == "BOOT SSD"
+
+
+def test_no_pool_disks_without_a_cluster_or_a_group():
+    tag = uuid.uuid4().hex[:6]
+    plain = f"plain-{tag}"
+    r = requests.post(f"{API_URL}/api/v1/inventory/full", headers=AGENT, timeout=30, json={
+        "hostname": plain, "nodeId": plain, "hardware": {"cpu": {"name": "Test CPU", "cores": 2}}, "system": {"os": WINDOWS}})
+    assert r.status_code == 200, r.text
+    assert hardware(plain)["poolDisks"] is None
+    # a file server cluster (no S2D, no disks part)
+    host = f"fs-{tag}"
+    r = requests.post(f"{API_URL}/api/v1/inventory/full", headers=AGENT, timeout=30, json={
+        "hostname": host, "nodeId": host, "hardware": {"cpu": {"name": "Test CPU", "cores": 2}},
+        "system": {"os": WINDOWS, "cluster": inventory(str(uuid.uuid4()), f"fs-{tag}", "2026-12-12T09:00:00Z",
+                                                       {"nodes": nodes_part([host])})}})
+    assert r.status_code == 200, r.text
+    assert hardware(host)["poolDisks"] is None
