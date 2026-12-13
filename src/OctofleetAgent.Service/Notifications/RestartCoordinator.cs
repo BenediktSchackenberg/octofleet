@@ -518,7 +518,7 @@ public sealed class RestartCoordinator : BackgroundService
         // a failover cluster node never restarts by Octofleet: the kept plan ends here, no card
         if (SystemRestart.RefusedOnCluster(RestartCaller.Coordinator, _logger) is { } refusal)
         {
-            _logger.LogWarning("Kept restart plan dropped (planned for {At:u}, job {Job}): cluster node", plan.RestartAt, plan.JobId ?? "-");
+            _logger.LogWarning("Kept restart plan dropped (planned for {At}, job {Job}): cluster node", LogTime.Local(plan.RestartAt), plan.JobId ?? "-");
             Delete();
             ReportBlocked(plan.JobId, refusal);
             return;
