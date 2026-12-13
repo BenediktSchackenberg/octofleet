@@ -437,6 +437,45 @@ async def open_maintenance_window(db_pool, node_id: Optional[UUID] = None) -> Op
         return None
 
 
+async def _active_windows(conn) -> list[dict]:
+    """The active maintenance windows (Settings -> Maintenance windows; older installations: the enabled ones)"""
+    try:
+        return [dict(r) for r in await conn.fetch("SELECT * FROM maintenance_windows WHERE is_active = TRUE")]
+    except Exception:
+        return [dict(r) for r in await conn.fetch("SELECT * FROM maintenance_windows WHERE enabled = TRUE")]
+
+
+def _window_scope(row: dict) -> tuple:
+    """('all',) / ('node', id) / ('group', id, ...): what a window applies to, whatever its time"""
+    if 'applies_to_all' in row:
+        return ('all',) if row['applies_to_all'] else ('group', *[str(g) for g in (row.get('group_ids') or [])])
+    target = row.get('target_type') or 'all'
+    if target == 'all':
+        return ('all',)
+    return (target, str(row.get('target_id')))
+
+
+async def nodes_with_window(conn, node_ids: list) -> set:
+    """Of the given nodes (UUIDs), those that at least one active maintenance window applies to - all nodes, the node
+    itself, or one of its groups with their parents - whatever the time now. Two queries for any number of nodes:
+    the windows, and the nodes in the windows' groups (node_group_ids)."""
+    ids = [str(n) for n in node_ids]
+    if not ids:
+        return set()
+    scopes = [_window_scope(w) for w in await _active_windows(conn)]
+    if any(s[0] == 'all' for s in scopes):
+        return set(ids)
+    found = {s[1] for s in scopes if s[0] == 'node'} & set(ids)
+    groups = sorted({g for s in scopes if s[0] == 'group' for g in s[1:] if g and g != 'None'})
+    if groups:
+        rows = await conn.fetch("""
+            SELECT n::text AS node FROM unnest($1::uuid[]) AS n
+             WHERE EXISTS (SELECT 1 FROM node_group_ids(n) g WHERE g.group_id::text = ANY($2::text[]))
+        """, ids, groups)
+        found |= {r['node'] for r in rows}
+    return found
+
+
 # Remediation Jobs
 async def get_remediation_jobs(
     db_pool, 
@@ -446,25 +485,43 @@ async def get_remediation_jobs(
 ) -> list[dict]:
     """Get remediation jobs with filters"""
     async with db_pool.acquire() as conn:
-        query = "SELECT * FROM remediation_jobs WHERE 1=1"
+        # maintenance_window_only: the job's rule hands it out only in a maintenance window of the node
+        query = """SELECT j.*, COALESCE(rr.maintenance_window_only, FALSE) AS maintenance_window_only
+                     FROM remediation_jobs j LEFT JOIN remediation_rules rr ON rr.id = j.rule_id WHERE 1=1"""
         params = []
         idx = 1
         
         if status:
-            query += f" AND status = ${idx}"
+            query += f" AND j.status = ${idx}"
             params.append(status)
             idx += 1
         
         if node_id:
-            query += f" AND node_id = ${idx}"
+            query += f" AND j.node_id = ${idx}"
             params.append(node_id)
             idx += 1
         
-        query += f" ORDER BY created_at DESC LIMIT ${idx}"
+        query += f" ORDER BY j.created_at DESC LIMIT ${idx}"
         params.append(limit)
         
         rows = await conn.fetch(query, *params)
-        return [dict(row) for row in rows]
+        jobs = [dict(row) for row in rows]
+        # a job that waits for a window: `window_wait` no_window (none applies to its node: it would wait forever)
+        # or next_window; two queries for the page (nodes_with_window)
+        waiting = [j for j in jobs if j['maintenance_window_only'] and j['status'] in ('pending', 'approved')]
+        covered = await nodes_with_window(conn, list({j['node_id'] for j in waiting if j['node_id']})) if waiting else set()
+        for job in jobs:
+            job['window_wait'] = window_wait(job, covered)
+        return jobs
+
+
+def window_wait(job: dict, covered: set) -> Optional[str]:
+    """Why an Auto-Fix job is not handed out: `no_window` (its rule says "only in maintenance windows" and no window
+    applies to its node - it waits until one is added), `next_window` (it waits for the node's next window), None (it
+    does not wait for a window)."""
+    if not job.get('maintenance_window_only') or job.get('status') not in ('pending', 'approved'):
+        return None
+    return 'next_window' if str(job.get('node_id')) in covered else 'no_window'
 
 
 async def get_remediation_job(db_pool, job_id: int) -> Optional[dict]:

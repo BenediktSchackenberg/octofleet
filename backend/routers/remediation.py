@@ -11,6 +11,7 @@ import asyncpg
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from starlette.responses import StreamingResponse
 
+import remediation as remediation_engine
 from auth import CurrentUser, require_permission, require_user_permission
 from dependencies import (
     get_pool,
@@ -127,6 +128,42 @@ async def list_remediation_rules(
     """List all remediation rules."""
     rules = await get_remediation_rules(get_pool(), enabled_only)
     return {"rules": rules}
+
+
+_SEVERITIES_FROM = {"CRITICAL": ["CRITICAL"], "HIGH": ["CRITICAL", "HIGH"], "MEDIUM": ["CRITICAL", "HIGH", "MEDIUM"],
+                    "LOW": ["CRITICAL", "HIGH", "MEDIUM", "LOW"]}
+# The nodes a rule matches now: open findings of at least the severity whose software matches the pattern
+# (the matching vulnerabilities first, then per node one probe of the (node_id, vulnerability_id) index)
+_RULE_NODES_SQL = """
+WITH v AS (SELECT id FROM verified_vulnerabilities
+            WHERE severity = ANY($1::text[]) AND ($2::text IS NULL OR software_name ~* $2))
+SELECT n.id, n.hostname FROM nodes n
+ WHERE EXISTS (SELECT 1 FROM node_vulnerabilities nv JOIN v ON v.id = nv.vulnerability_id
+                WHERE nv.node_id = n.id::text AND nv.status <> 'fixed')
+"""
+
+
+@router.get("/api/v1/remediation/rules/window-check", dependencies=[Depends(require_permission("settings:read"))])
+async def check_rule_windows(
+    min_severity: str = "HIGH",
+    software_pattern: Optional[str] = None,
+    _: str = Depends(verify_api_key)
+):
+    """For the rule editor with "only in maintenance windows": how many nodes the rule matches now (open findings of
+    at least `min_severity` whose software matches `software_pattern`, as a regex, any case) and how many of them no
+    active maintenance window applies to - their jobs would wait until one is added. Three queries."""
+    severities = _SEVERITIES_FROM.get(min_severity.upper())
+    if severities is None:
+        raise HTTPException(status_code=400, detail="min_severity must be CRITICAL, HIGH, MEDIUM or LOW")
+    pattern = (software_pattern or "").strip() or None
+    async with get_pool().acquire() as conn:
+        try:
+            nodes = await conn.fetch(_RULE_NODES_SQL, severities, pattern)
+        except asyncpg.InvalidRegularExpressionError:
+            raise HTTPException(status_code=400, detail="software_pattern is no valid regular expression")
+        covered = await remediation_engine.nodes_with_window(conn, [r["id"] for r in nodes])
+    without = sorted((r["hostname"] or str(r["id"]) for r in nodes if str(r["id"]) not in covered), key=str.lower)
+    return {"matching_nodes": len(nodes), "without_window": len(without), "examples": without[:5]}
 
 
 @router.get("/api/v1/remediation/rules/{rule_id}", dependencies=[Depends(require_permission("settings:read"))])
