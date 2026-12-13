@@ -55,7 +55,10 @@ public static class ClusterInventoryProbe
             Groups = Query(cluster, "SELECT * FROM MSCluster_ResourceGroup", "Name", "Id", "GroupType", "IsCore", "State", "OwnerNode",
                 "AutoFailbackType", "FailbackWindowStart", "FailbackWindowEnd", "Priority", "AntiAffinityClassNames"),
             PreferredOwners = Query(cluster, "SELECT * FROM MSCluster_ResourceGroupToPreferredNode", "GroupComponent", "PartComponent"),
-            Resources = Query(cluster, "SELECT * FROM MSCluster_Resource", "Name", "Type", "State", "OwnerNode", "IsClusterSharedVolume"),
+            // PrivateProperties: an IP address resource's Address/SubnetMask/PrefixLength/EnableDhcp, a network name's DnsName -
+            // the cluster's and the roles' client access points from this one query, never one per role
+            Resources = Query(cluster, "SELECT * FROM MSCluster_Resource", "Name", "Type", "State", "OwnerNode", "IsClusterSharedVolume",
+                "PrivateProperties"),
             GroupResources = Query(cluster, "SELECT * FROM MSCluster_ResourceGroupToResource", "GroupComponent", "PartComponent"),
             Csvs = Query(cluster, "SELECT * FROM MSCluster_ClusterSharedVolume", "__RELPATH", "Name", "VolumeName", "FaultState", "BackupState"),
             // the CSV's resource (its owner node and state): the CSV's Name is its path, not the resource's name
@@ -65,9 +68,17 @@ public static class ClusterInventoryProbe
             DiskPartitionLinks = Query(cluster, "SELECT * FROM MSCluster_DiskToDiskPartition", Refs),
             DiskPartitions = Query(cluster, "SELECT * FROM MSCluster_DiskPartition", "__RELPATH", "Path", "TotalSize"),
         };
+        var storage = new ManagementScope(@"\\.\root\Microsoft\Windows\Storage", new ConnectionOptions { Timeout = QueryTimeout });
+        // the model of the disks behind the roles' disk resources (a shared VHDX is "Msft Virtual Disk"): two cluster-wide
+        // queries, only when a role has a disk
+        if (input.ResourceDisks.Ok && input.ResourceDisks.Rows!.Count > 0)
+            input = input with
+            {
+                ClusterDisks = Query(cluster, "SELECT * FROM MSCluster_Disk", "__RELPATH", "Id", "UniqueId", "GptGuid", "Signature"),
+                LocalDisks = Query(storage, "SELECT * FROM MSFT_Disk", "UniqueId", "Guid", "Signature", "FriendlyName", "Manufacturer", "Model"),
+            };
         if (membership.S2D == true)
         {
-            var storage = new ManagementScope(@"\\.\root\Microsoft\Windows\Storage", new ConnectionOptions { Timeout = QueryTimeout });
             input = input with
             {
                 Pools = Query(storage, "SELECT * FROM MSFT_StoragePool", "ObjectId", "FriendlyName", "IsPrimordial", "HealthStatus",
@@ -185,7 +196,7 @@ public static class ClusterInventoryProbe
                         continue;
                     }
                     // a property the class does not have on this Windows version: left out
-                    try { values[name] = item[name]; }
+                    try { var v = item[name]; values[name] = v is ManagementBaseObject embedded ? Embedded(embedded) : v; }
                     catch (ManagementException) { }
                 }
                 list.Add(values);
@@ -194,6 +205,22 @@ public static class ClusterInventoryProbe
                 break;
         }
         return list;
+    }
+
+    /// <summary>The private properties read from an embedded object (MSCluster_Resource.PrivateProperties): only these, a
+    /// resource type's other private properties (a VM's configuration, ...) are not kept</summary>
+    private static readonly string[] PrivateNames = { "Address", "SubnetMask", "PrefixLength", "EnableDhcp", "DnsName", "Name" };
+
+    private static IReadOnlyDictionary<string, object?> Embedded(ManagementBaseObject embedded)
+    {
+        using (embedded)
+        {
+            var values = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+            foreach (var p in embedded.Properties)
+                if (Array.IndexOf(PrivateNames, p.Name) >= 0)
+                    values[p.Name] = p.Value;
+            return values;
+        }
     }
 
     /// <summary>The storage classes' status names from their definitions (ValueMap/Values in English, MS_409), read once per

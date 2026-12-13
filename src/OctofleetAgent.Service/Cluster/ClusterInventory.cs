@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Serialization;
 
 namespace OctofleetAgent.Service.Cluster;
 
@@ -41,7 +42,23 @@ public sealed record ClusterNodeItem(string Name, string? Id, int? State, string
 
 /// <summary>A role's resource; Size: a disk resource's partitions in bytes (MSCluster_ResourceToDisk ->
 /// MSCluster_DiskToDiskPartition -> MSCluster_DiskPartition.TotalSize), null when not a disk or not readable</summary>
-public sealed record ClusterResourceItem(string Name, string? Type, int? State, string StateName, long? Size = null);
+public sealed record ClusterResourceItem(string Name, string? Type, int? State, string StateName, long? Size = null)
+{
+    // only for the types they belong to: left out of the JSON otherwise (a cluster has hundreds of resources)
+    /// <summary>IP Address / IPv6 Address resource (private properties): the address, its prefix length (IPv6 PrefixLength,
+    /// IPv4 from SubnetMask), the IPv4 SubnetMask, EnableDhcp, and whether it is IPv6</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Address { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public int? PrefixLength { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? SubnetMask { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? Dhcp { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? Ipv6 { get; init; }
+    /// <summary>Network Name resource: its DNS name (private property DnsName, else Name)</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? DnsName { get; init; }
+    /// <summary>Physical Disk resource: the model of the disk behind it (MSFT_Disk FriendlyName, else Manufacturer Model) and
+    /// whether that is a Hyper-V virtual disk ("Msft Virtual Disk": inside a guest cluster, a shared VHDX)</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Model { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? VirtualDisk { get; init; }
+}
 
 public sealed record ClusterRoleItem(
     string Name, string? Id, int? Type, string TypeName, bool IsCore, int? State, string StateName, string? OwnerNode,
@@ -103,6 +120,10 @@ public sealed record ClusterInventoryInput
     public WmiRows ResourceDisks { get; init; } = WmiRows.Failed("not read");
     public WmiRows DiskPartitionLinks { get; init; } = WmiRows.Failed("not read");
     public WmiRows DiskPartitions { get; init; } = WmiRows.Failed("not read");
+    /// <summary>MSCluster_Disk (Id, UniqueId, GptGuid, Signature) and this node's MSFT_Disk (UniqueId, Guid, Signature,
+    /// FriendlyName, Manufacturer, Model): the model of a role's disks; null: not read (no disk resource)</summary>
+    public WmiRows? ClusterDisks { get; init; }
+    public WmiRows? LocalDisks { get; init; }
     public WmiRows? Pools { get; init; }
     public WmiRows? VirtualDisks { get; init; }
     public WmiRows? PhysicalDisks { get; init; }
@@ -145,7 +166,8 @@ public static class ClusterInventory
         };
         report.Parts["nodes"] = Part(input.Nodes, () => Nodes(input.Nodes));
         report.Parts["roles"] = Part(input.Groups, () => Roles(input), RolesNotes(input),
-            input.PreferredOwners, input.Resources, input.GroupResources, input.ResourceDisks, input.DiskPartitionLinks, input.DiskPartitions);
+            input.PreferredOwners, input.Resources, input.GroupResources, input.ResourceDisks, input.DiskPartitionLinks, input.DiskPartitions,
+            input.ClusterDisks, input.LocalDisks);
         report.Parts["csvs"] = Part(input.Csvs, () => Csvs(input), CsvNotes(input), input.Resources, input.CsvResources);
         var names = input.StatusNames ?? new Dictionary<string, IReadOnlyDictionary<int, string>>();
         if (input.Pools is { } pools)
@@ -179,6 +201,8 @@ public static class ClusterInventory
             notes.Add($"preferred owners unknown: {input.PreferredOwners.Error}");
         if (!input.Resources.Ok || !input.GroupResources.Ok)
             notes.Add($"resources unknown: {input.Resources.Error ?? input.GroupResources.Error}");
+        if (input.ClusterDisks is { Ok: false } || input.LocalDisks is { Ok: false })
+            notes.Add($"disk models unknown: {input.ClusterDisks?.Error ?? input.LocalDisks?.Error}");
         return notes.Count > 0 ? notes : null;
     }
 
@@ -236,6 +260,7 @@ public static class ClusterInventory
             foreach (var r in input.Resources.Rows!)
                 if (Text(r, "Name") is { } n) byName.TryAdd(n, r);
             var sizes = DiskSizes(input);
+            var models = DiskModels(input);
             resources = new(StringComparer.OrdinalIgnoreCase);
             foreach (var row in input.GroupResources.Rows!)
             {
@@ -247,8 +272,9 @@ public static class ClusterInventory
                 var list = resources.TryGetValue(group, out var l) ? l : resources[group] = new();
                 var state = Int(r, "State");
                 if (list.Count < MaxResourcesPerRole)
-                    list.Add(new ClusterResourceItem(Cut(name, MaxText), Text(r, "Type"), state, Name(ResourceStates, state),
-                        sizes != null && sizes.TryGetValue(name, out var size) ? size : null));
+                    list.Add(Resource(new ClusterResourceItem(Cut(name, MaxText), Text(r, "Type"), state, Name(ResourceStates, state),
+                        sizes != null && sizes.TryGetValue(name, out var size) ? size : null), r,
+                        models != null && models.TryGetValue(name, out var model) ? model : null));
             }
         }
         var roles = new List<ClusterRoleItem>();
@@ -297,6 +323,90 @@ public static class ClusterInventory
                 && perDisk.TryGetValue(disk, out var size))
                 sizes[resource] = (sizes.TryGetValue(resource, out var s) ? s : 0) + size;
         return sizes;
+    }
+
+    /// <summary>The resource types whose private properties are read (MSCluster_Resource.PrivateProperties)</summary>
+    public static bool IsAddress(string? type) => type is "IP Address" or "IPv6 Address" or "IPv6 Tunnel Address";
+    public static bool IsNetworkName(string? type) => type is "Network Name" or "Distributed Network Name";
+    public const string DiskType = "Physical Disk";
+
+    /// <summary>A resource with what its type adds: an IP address (Address, SubnetMask / PrefixLength, EnableDhcp), a network
+    /// name (DnsName), a disk's model (from DiskModels)</summary>
+    private static ClusterResourceItem Resource(ClusterResourceItem item, IReadOnlyDictionary<string, object?>? row,
+        (string Model, bool Virtual)? model)
+    {
+        var props = Value(row, "PrivateProperties") as IReadOnlyDictionary<string, object?>;
+        if (IsAddress(item.Type) && props != null && Text(props, "Address") is { } address)
+        {
+            var parsed = System.Net.IPAddress.TryParse(address, out var ip) ? ip : null;
+            var ipv6 = item.Type!.StartsWith("IPv6", StringComparison.Ordinal) || parsed?.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6;
+            var mask = ipv6 ? null : Text(props, "SubnetMask");
+            return item with
+            {
+                Address = address, Ipv6 = ipv6, SubnetMask = mask,
+                PrefixLength = ipv6 ? Int(props, "PrefixLength") is { } p and >= 0 and <= 128 ? p : null : MaskBits(mask),
+                Dhcp = ipv6 ? null : Bool(props, "EnableDhcp"),
+            };
+        }
+        if (IsNetworkName(item.Type) && props != null && (Text(props, "DnsName") ?? Text(props, "Name")) is { } dns)
+            return item with { DnsName = dns };
+        if (item.Type == DiskType && model is { } m)
+            return item with { Model = m.Model, VirtualDisk = m.Virtual };
+        return item;
+    }
+
+    /// <summary>255.255.255.0 -> 24; null when not a contiguous IPv4 mask</summary>
+    public static int? MaskBits(string? mask)
+    {
+        if (mask == null || !System.Net.IPAddress.TryParse(mask, out var ip) || ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork)
+            return null;
+        var b = ip.GetAddressBytes();
+        var bits = (uint)(b[0] << 24 | b[1] << 16 | b[2] << 8 | b[3]);
+        var n = System.Numerics.BitOperations.PopCount(bits);
+        return n == 0 && bits == 0 || bits == uint.MaxValue << (32 - n) ? n : null;
+    }
+
+    /// <summary>A disk resource's model: resource -> MSCluster_Disk (MSCluster_ResourceToDisk) -> this node's MSFT_Disk by its
+    /// UniqueId (the disk's VPD page 0x83, the same on every node), else its GPT Guid or MBR Signature. null when not read.</summary>
+    private static Dictionary<string, (string Model, bool Virtual)>? DiskModels(ClusterInventoryInput input)
+    {
+        if (input.ClusterDisks is not { Ok: true } clusterDisks || input.LocalDisks is not { Ok: true } localDisks || !input.ResourceDisks.Ok)
+            return null;
+        var byId = new Dictionary<string, (string, bool)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var d in localDisks.Rows!)
+        {
+            var friendly = Text(d, "FriendlyName");
+            var maker = Text(d, "Manufacturer");
+            var model = Text(d, "Model");
+            var name = friendly ?? string.Join(" ", new[] { maker, model }.Where(x => x != null));
+            if (name.Length == 0)
+                continue;
+            // a Hyper-V virtual disk: FriendlyName "Msft Virtual Disk" (Manufacturer Msft, Model Virtual Disk)
+            var all = $"{maker} {model} {friendly}";
+            var value = (name, all.Contains("Msft", StringComparison.OrdinalIgnoreCase) && all.Contains("Virtual Disk", StringComparison.OrdinalIgnoreCase));
+            foreach (var key in DiskKeys(Text(d, "UniqueId", int.MaxValue), Text(d, "Guid"), Long(d, "Signature")))
+                byId.TryAdd(key, value);
+        }
+        var clusterIndex = Index(clusterDisks.Rows!, "Id");
+        var models = new Dictionary<string, (string, bool)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var link in input.ResourceDisks.Rows!)
+        {
+            if (KeyValue(Ref(link, "MSCluster_Resource")) is not { } resource || Lookup(clusterIndex, Ref(link, "MSCluster_Disk")) is not { } disk)
+                continue;
+            foreach (var key in DiskKeys(Text(disk, "UniqueId", int.MaxValue), Text(disk, "GptGuid"), Long(disk, "Signature")))
+                if (byId.TryGetValue(key, out var m)) { models.TryAdd(resource, m); break; }
+        }
+        return models;
+    }
+
+    private static IEnumerable<string> DiskKeys(string? uniqueId, string? guid, long? signature)
+    {
+        if (uniqueId != null)
+            yield return "u:" + uniqueId;
+        if (ParseGuid(guid) is { } g)
+            yield return "g:" + g;
+        if (signature is { } s and not 0)
+            yield return "s:" + s.ToString(CultureInfo.InvariantCulture);
     }
 
     private static List<ClusterCsvItem> Csvs(ClusterInventoryInput input)

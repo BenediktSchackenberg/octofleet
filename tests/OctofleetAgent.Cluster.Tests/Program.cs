@@ -323,6 +323,85 @@ var noSizes = ClusterInventory.Build(fileServer with { ResourceDisks = WmiRows.F
 Assert(((List<ClusterRoleItem>)noSizes.Parts["roles"].Items!).All(r => r.Resources!.All(x => x.Size == null)) && noSizes.Parts["roles"].Notes == null,
     "sizes not readable: null, the roles still read");
 
+// === client access points: the cluster's and a role's network name and IP addresses (private properties) ===
+Dictionary<string, object?> Priv(params (string Key, object? Value)[] values) => Row(values);
+var access = ClusterInventory.Build(fileServer with
+{
+    Groups = WmiRows.Of(Row(("Name", "Cluster Group"), ("GroupType", 1u), ("IsCore", true), ("State", 0u)),
+        Row(("Name", "fs-2"), ("GroupType", 100u), ("State", 0u)),
+        Row(("Name", "vm-7"), ("GroupType", 111u), ("State", 0u))),
+    Resources = WmiRows.Of(
+        Row(("Name", "Cluster Name"), ("Type", "Network Name"), ("State", 2u), ("PrivateProperties", Priv(("Name", "GCLU"), ("DnsName", "gclu")))),
+        Row(("Name", "Cluster IP Address"), ("Type", "IP Address"), ("State", 2u),
+            ("PrivateProperties", Priv(("Address", "10.20.0.10"), ("SubnetMask", "255.255.255.0"), ("EnableDhcp", 0u)))),
+        Row(("Name", "Cluster IP Address fd00::10"), ("Type", "IPv6 Address"), ("State", 2u),
+            ("PrivateProperties", Priv(("Address", "fd00::10"), ("PrefixLength", 64u)))),
+        Row(("Name", "fs-2"), ("Type", "Network Name"), ("State", 2u), ("PrivateProperties", Priv(("Name", "FS-2")))),
+        Row(("Name", "IP Address 10.20.0.31"), ("Type", "IP Address"), ("State", 2u),
+            ("PrivateProperties", Priv(("Address", "10.20.0.31"), ("SubnetMask", "255.255.252.0"), ("EnableDhcp", 1u)))),
+        Row(("Name", "Virtual Machine vm-7"), ("Type", "Virtual Machine"), ("State", 2u), ("PrivateProperties", Priv()))),
+    GroupResources = WmiRows.Of(
+        Row(("GroupComponent", GroupPath("Cluster Group")), ("PartComponent", ResourcePath("Cluster Name"))),
+        Row(("GroupComponent", GroupPath("Cluster Group")), ("PartComponent", ResourcePath("Cluster IP Address"))),
+        Row(("GroupComponent", GroupPath("Cluster Group")), ("PartComponent", ResourcePath("Cluster IP Address fd00::10"))),
+        Row(("GroupComponent", GroupPath("fs-2")), ("PartComponent", ResourcePath("fs-2"))),
+        Row(("GroupComponent", GroupPath("fs-2")), ("PartComponent", ResourcePath("IP Address 10.20.0.31"))),
+        Row(("GroupComponent", GroupPath("vm-7")), ("PartComponent", ResourcePath("Virtual Machine vm-7")))),
+});
+var ar = (List<ClusterRoleItem>)access.Parts["roles"].Items!;
+var core = ar.Single(r => r.Name == "Cluster Group").Resources!;
+Assert(core.Single(x => x.Name == "Cluster Name").DnsName == "gclu", "the cluster's network name: DnsName");
+Assert(core.Single(x => x.Name == "Cluster IP Address") is { Address: "10.20.0.10", PrefixLength: 24, SubnetMask: "255.255.255.0", Dhcp: false, Ipv6: false },
+    "the cluster's IPv4 address with its mask as prefix length, static");
+Assert(core.Single(x => x.Name == "Cluster IP Address fd00::10") is { Address: "fd00::10", PrefixLength: 64, Ipv6: true, Dhcp: null, SubnetMask: null },
+    "the cluster's IPv6 address with its PrefixLength");
+var fs2 = ar.Single(r => r.Name == "fs-2").Resources!;
+Assert(fs2.Single(x => x.Name == "fs-2").DnsName == "FS-2" && fs2.Single(x => x.Type == "IP Address") is { Address: "10.20.0.31", PrefixLength: 22, Dhcp: true },
+    "a role's client access point: network name (Name without DnsName), DHCP address /22");
+Assert(ar.Single(r => r.Name == "vm-7").Resources!.All(x => x.Address == null && x.DnsName == null), "a VM role: no access point");
+Assert(ClusterInventory.MaskBits("255.255.255.255") == 32 && ClusterInventory.MaskBits("0.0.0.0") == 0
+       && ClusterInventory.MaskBits("255.0.255.0") == null && ClusterInventory.MaskBits("fd00::") == null && ClusterInventory.MaskBits(null) == null,
+    "mask bits: /32, /0; not contiguous or not IPv4: null");
+var noPriv = ClusterInventory.Build(fileServer);
+Assert(((List<ClusterRoleItem>)noPriv.Parts["roles"].Items!).SelectMany(r => r.Resources!).All(x => x.Address == null && x.DnsName == null),
+    "no private properties (an older reading): no addresses, nothing guessed");
+var accessJson = JsonSerializer.Serialize(core.Single(x => x.Name == "Cluster IP Address"), json);
+Assert(accessJson.Contains("\"address\":\"10.20.0.10\"") && accessJson.Contains("\"prefixLength\":24") && accessJson.Contains("\"dhcp\":false"),
+    "JSON: address, prefixLength, dhcp (camelCase)");
+
+// === the disk behind a role's disk resource: a shared VHDX is "Msft Virtual Disk" ===
+var shared = ClusterInventory.Build(fileServer with
+{
+    Groups = WmiRows.Of(Row(("Name", "fs-3"), ("GroupType", 100u), ("State", 0u))),
+    Resources = WmiRows.Of(Row(("Name", "Cluster Disk 1"), ("Type", "Physical Disk"), ("State", 2u)),
+        Row(("Name", "Cluster Disk 2"), ("Type", "Physical Disk"), ("State", 2u)),
+        Row(("Name", "Cluster Disk 3"), ("Type", "Physical Disk"), ("State", 2u))),
+    GroupResources = WmiRows.Of(Row(("GroupComponent", GroupPath("fs-3")), ("PartComponent", ResourcePath("Cluster Disk 1"))),
+        Row(("GroupComponent", GroupPath("fs-3")), ("PartComponent", ResourcePath("Cluster Disk 2"))),
+        Row(("GroupComponent", GroupPath("fs-3")), ("PartComponent", ResourcePath("Cluster Disk 3")))),
+    ResourceDisks = WmiRows.Of(
+        Row(("GroupComponent", ClusterPath("MSCluster_Resource", "Name", "Cluster Disk 1")), ("PartComponent", ClusterPath("MSCluster_Disk", "Id", "{c1}"))),
+        Row(("GroupComponent", ClusterPath("MSCluster_Resource", "Name", "Cluster Disk 2")), ("PartComponent", ClusterPath("MSCluster_Disk", "Id", "{c2}"))),
+        Row(("GroupComponent", ClusterPath("MSCluster_Resource", "Name", "Cluster Disk 3")), ("PartComponent", ClusterPath("MSCluster_Disk", "Id", "{c3}")))),
+    DiskPartitionLinks = WmiRows.Of(),
+    DiskPartitions = WmiRows.Of(),
+    ClusterDisks = WmiRows.Of(Row(("Id", "{c1}"), ("UniqueId", "60022480AAAA"), ("GptGuid", "{11111111-0000-4000-8000-000000000001}")),
+        Row(("Id", "{c2}"), ("GptGuid", "{22222222-0000-4000-8000-000000000002}")),
+        Row(("Id", "{c3}"), ("Signature", 12345u))),
+    LocalDisks = WmiRows.Of(
+        Row(("UniqueId", "60022480AAAA"), ("FriendlyName", "Msft Virtual Disk"), ("Manufacturer", "Msft"), ("Model", "Virtual Disk")),
+        Row(("Guid", "22222222-0000-4000-8000-000000000002"), ("Manufacturer", "ACME"), ("Model", "SAN LUN")),
+        Row(("UniqueId", "OTHER"), ("Signature", 999u), ("FriendlyName", "Msft Virtual Disk"))),
+});
+var sr = ((List<ClusterRoleItem>)shared.Parts["roles"].Items!).Single().Resources!;
+Assert(sr.Single(x => x.Name == "Cluster Disk 1") is { Model: "Msft Virtual Disk", VirtualDisk: true }, "a disk by its UniqueId: Msft Virtual Disk, a virtual disk");
+Assert(sr.Single(x => x.Name == "Cluster Disk 2") is { Model: "ACME SAN LUN", VirtualDisk: false }, "a disk by its GPT Guid: a SAN LUN, not virtual");
+Assert(sr.Single(x => x.Name == "Cluster Disk 3") is { Model: null, VirtualDisk: null }, "a disk not found on this node: model unknown, nothing guessed");
+Assert(shared.Parts["roles"].Notes == null, "models read: no note");
+var noModels = ClusterInventory.Build(fileServer with { LocalDisks = WmiRows.Failed("Invalid namespace"), ClusterDisks = WmiRows.Of() });
+Assert(noModels.Parts["roles"].Ok && noModels.Parts["roles"].Notes!.Single() == "disk models unknown: Invalid namespace",
+    "MSFT_Disk not readable: the roles still read, a note says why");
+
 // === cost: a large cluster (16 nodes, 500 roles, 416 disks - S2D's most per pool - every disk listed) ===
 var bigDisks = new List<IReadOnlyDictionary<string, object?>>();
 var bigLinks = new List<IReadOnlyDictionary<string, object?>>();
@@ -342,6 +421,41 @@ var big = s2d with
     PreferredOwners = WmiRows.Of(Enumerable.Range(0, 1000).Select(i => (IReadOnlyDictionary<string, object?>)Row(("GroupComponent", GroupPath($"VM{i / 2}")), ("PartComponent", NodePath($"N{i % 16}")))).ToArray()),
     PhysicalDisks = new WmiRows(bigDisks, null, 0), StorageNodes = new WmiRows(bigNodes, null, 0), NodeDisks = new WmiRows(bigLinks, null, 0),
 };
+// with every role's resources: a VM resource each (its private properties not kept), the cluster's name and two addresses,
+// 32 CSV disks with their models
+var bigRes = new List<IReadOnlyDictionary<string, object?>>
+{
+    Row(("Name", "Cluster Name"), ("Type", "Network Name"), ("State", 2u), ("PrivateProperties", Priv(("DnsName", "bigclu")))),
+    Row(("Name", "Cluster IP Address"), ("Type", "IP Address"), ("State", 2u), ("PrivateProperties", Priv(("Address", "10.9.0.10"), ("SubnetMask", "255.255.0.0"), ("EnableDhcp", 0u)))),
+    Row(("Name", "Cluster IPv6"), ("Type", "IPv6 Address"), ("State", 2u), ("PrivateProperties", Priv(("Address", "fd00::9"), ("PrefixLength", 64u)))),
+};
+var bigGr = new List<IReadOnlyDictionary<string, object?>>
+{
+    Row(("GroupComponent", GroupPath("VM0")), ("PartComponent", ResourcePath("Cluster Name"))),
+    Row(("GroupComponent", GroupPath("VM0")), ("PartComponent", ResourcePath("Cluster IP Address"))),
+    Row(("GroupComponent", GroupPath("VM0")), ("PartComponent", ResourcePath("Cluster IPv6"))),
+};
+for (var i = 0; i < 500; i++)
+{
+    bigRes.Add(Row(("Name", $"Virtual Machine VM{i}"), ("Type", "Virtual Machine"), ("State", 2u), ("PrivateProperties", Priv())));
+    bigGr.Add(Row(("GroupComponent", GroupPath($"VM{i}")), ("PartComponent", ResourcePath($"Virtual Machine VM{i}"))));
+}
+var bigRd = new List<IReadOnlyDictionary<string, object?>>();
+var bigCd = new List<IReadOnlyDictionary<string, object?>>();
+var bigLd = new List<IReadOnlyDictionary<string, object?>>();
+for (var i = 0; i < 32; i++)
+{
+    bigRes.Add(Row(("Name", $"Cluster Virtual Disk (V{i})"), ("Type", "Physical Disk"), ("State", 2u), ("PrivateProperties", Priv())));
+    bigGr.Add(Row(("GroupComponent", GroupPath($"VM{i}")), ("PartComponent", ResourcePath($"Cluster Virtual Disk (V{i})"))));
+    bigRd.Add(Row(("GroupComponent", ClusterPath("MSCluster_Resource", "Name", $"Cluster Virtual Disk (V{i})")), ("PartComponent", ClusterPath("MSCluster_Disk", "Id", $"{{v{i}}}"))));
+    bigCd.Add(Row(("Id", $"{{v{i}}}"), ("UniqueId", $"U{i}")));
+    bigLd.Add(Row(("UniqueId", $"U{i}"), ("FriendlyName", $"V{i}"), ("Manufacturer", "Msft"), ("Model", "Storage Space")));
+}
+big = big with
+{
+    Resources = new WmiRows(bigRes, null, 0), GroupResources = new WmiRows(bigGr, null, 0), ResourceDisks = new WmiRows(bigRd, null, 0),
+    DiskPartitionLinks = WmiRows.Of(), DiskPartitions = WmiRows.Of(), ClusterDisks = new WmiRows(bigCd, null, 0), LocalDisks = new WmiRows(bigLd, null, 0),
+};
 ClusterInventory.Build(big);  // warm up
 var cpu0 = Process.GetCurrentProcess().TotalProcessorTime;
 var watch = Stopwatch.StartNew();
@@ -350,9 +464,12 @@ for (var i = 0; i < 20; i++) bigReport = ClusterInventory.Build(big);
 var perBuild = watch.Elapsed.TotalMilliseconds / 20;
 var cpuPerBuild = (Process.GetCurrentProcess().TotalProcessorTime - cpu0).TotalMilliseconds / 20;
 var bigJson = JsonSerializer.Serialize(new ClusterReport { Member = true, State = "member", Inventory = bigReport }, json);
-Console.WriteLine($"COST  large cluster (16 nodes, 500 roles, 416 disks, 6656 links): build {perBuild:0.0} ms, CPU {cpuPerBuild:0.0} ms, JSON {bigJson.Length / 1024} KB; " +
+Console.WriteLine($"COST  large cluster (16 nodes, 500 roles, 535 resources, 32 disk models, 416 disks, 6656 links): build {perBuild:0.0} ms, CPU {cpuPerBuild:0.0} ms, JSON {bigJson.Length / 1024} KB; " +
                   $"S2D 3-node fixture JSON {JsonSerializer.Serialize(sd, json).Length / 1024.0:0.0} KB");
 Assert(((List<StorageNodeDisks>)bigReport!.Parts["disks"].Items!).All(g => g.Total == 26 && g.Disks.Count == 26), "large cluster: 26 disks per node, all listed");
+var bigVm0 = ((List<ClusterRoleItem>)bigReport.Parts["roles"].Items!).Single(r => r.Name == "VM0").Resources!;
+Assert(bigVm0.Single(x => x.Name == "Cluster IP Address").PrefixLength == 16 && bigVm0.Single(x => x.Name == "Cluster Virtual Disk (V0)") is { Model: "V0", VirtualDisk: false },
+    "large cluster: addresses and disk models read (a storage space is not a virtual disk)");
 Assert(perBuild < 500, $"large cluster built in under 0.5 s ({perBuild:0.0} ms)");
 
 Console.WriteLine(failures == 0 ? "All cluster inventory tests passed" : $"{failures} cluster inventory test(s) FAILED");
