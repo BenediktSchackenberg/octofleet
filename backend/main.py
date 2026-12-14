@@ -59,6 +59,7 @@ import agent_wait
 import alert_notify
 import audit_query
 import client_ip
+import deployment_report
 import discovered_systems
 import event_counts
 import event_recurring
@@ -1553,7 +1554,7 @@ async def update_node_deployment_status(node_id: str, deployment_id: str, data: 
     """Agent reports deployment status for this node"""
     data = sanitize_for_postgres(data)  # no NUL or lone surrogates for PostgreSQL text/jsonb
     status = data.get("status")
-    if status not in ("pending", "downloading", "installing", "success", "failed", "skipped"):
+    if status not in deployment_report.STATUSES:
         raise HTTPException(400, "Invalid status")
     
     async with db_pool.acquire() as conn:
@@ -1561,9 +1562,8 @@ async def update_node_deployment_status(node_id: str, deployment_id: str, data: 
         if not node:
             raise HTTPException(404, "Node not found")
         
-        exit_code = data.get("exitCode")
-        output = data.get("output")
-        error_message = data.get("errorMessage")
+        # the Windows agent writes exit_code / error_message (snake_case): read both spellings
+        exit_code, output, error_message = deployment_report.report_fields(data)
         
         # Update status - use separate statements to avoid type ambiguity
         await conn.execute("""
