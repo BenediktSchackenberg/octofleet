@@ -136,7 +136,9 @@ export function ManageTagsDialog({ nodeId, nodeTags, onTagsChanged, open: openPr
           </Button>
         </DialogTrigger>
       )}
-      <DialogContent className="sm:max-w-[450px]">
+      {/* many tags (thousands are allowed): the dialog stays within the window and the list of available tags
+          scrolls - taller than the window, its top (the current tags) and bottom were out of reach */}
+      <DialogContent className="sm:max-w-[450px] max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Tag className="h-5 w-5" />
@@ -186,7 +188,7 @@ export function ManageTagsDialog({ nodeId, nodeTags, onTagsChanged, open: openPr
               <p className="text-sm text-muted-foreground mb-2">{t("tags.limitReached", { limit: MAX_TAGS_PER_NODE })}</p>
             )}
             {allTags.filter((t) => !currentTagIds.has(t.id)).length > 0 ? (
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-2 max-h-60 overflow-y-auto p-0.5">
                 {allTags
                   .filter((t) => !currentTagIds.has(t.id))
                   .map((tag) => (
