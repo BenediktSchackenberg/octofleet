@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <!-- Plain net10.0: reading the job start answer has no Windows dependencies, so this runs anywhere. -->
+    <!-- Plain net10.0: the job start answer and the package download have no Windows dependencies, so this runs anywhere. -->
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -9,5 +9,7 @@
   <ItemGroup>
     <!-- Compile only the start answer of JobPoller: never start the service. -->
     <Compile Include="../../src/OctofleetAgent.Service/JobStartAnswer.cs" Link="JobStartAnswer.cs" />
+    <!-- and where a deployment's installer is kept (PackageDownload, used by DeploymentPoller). -->
+    <Compile Include="../../src/OctofleetAgent.Service/PackageDownload.cs" Link="PackageDownload.cs" />
   </ItemGroup>
 </Project>

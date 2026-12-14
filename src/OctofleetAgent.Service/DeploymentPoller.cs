@@ -165,13 +165,14 @@ public class DeploymentPoller : BackgroundService
                     throw new Exception("No installer URL or path specified");
                 }
 
-                // Verify hash if provided
-                if (!string.IsNullOrEmpty(deployment.ExpectedHash))
+                // A download is checked by PackageDownload; an installer on a share is checked here
+                if (string.IsNullOrEmpty(deployment.InstallerUrl) && !string.IsNullOrEmpty(deployment.ExpectedHash))
                 {
-                    var actualHash = await ComputeFileHashAsync(localPath, ct);
-                    if (!actualHash.Equals(deployment.ExpectedHash, StringComparison.OrdinalIgnoreCase))
+                    var expected = PackageDownload.CacheKey(deployment.ExpectedHash);
+                    var actualHash = await PackageDownload.Sha256Async(localPath, ct);
+                    if (actualHash != expected)
                     {
-                        throw new Exception($"Hash mismatch: expected {deployment.ExpectedHash}, got {actualHash}");
+                        throw new InvalidDataException($"Hash mismatch: expected {expected}, got {actualHash}");
                     }
                 }
 
@@ -205,51 +206,28 @@ public class DeploymentPoller : BackgroundService
 
     private async Task<string> DownloadFileAsync(string url, string? expectedHash, CancellationToken ct)
     {
-        var fileName = Path.GetFileName(new Uri(url).LocalPath);
-        if (string.IsNullOrEmpty(fileName)) fileName = "package.exe";
-        
-        // Check cache first
+        var fileName = PackageDownload.FileName(url);
+
         if (!string.IsNullOrEmpty(expectedHash))
         {
-            var cachedPath = Path.Combine(_cacheDir, expectedHash, fileName);
-            if (File.Exists(cachedPath))
+            var cachedPath = await PackageDownload.CachedAsync(_cacheDir, expectedHash, fileName, ct);
+            if (cachedPath != null)
             {
                 _logger.LogInformation("Using cached file: {Path}", cachedPath);
                 return cachedPath;
             }
         }
 
-        var tempPath = Path.Combine(Path.GetTempPath(), $"octofleet_{Guid.NewGuid()}_{fileName}");
-        
-        _logger.LogInformation("Downloading {Url} to {Path}", url, tempPath);
-        
+        _logger.LogInformation("Downloading {Url}", url);
+
         using var response = await _httpClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
         response.EnsureSuccessStatusCode();
-        
+
         await using var contentStream = await response.Content.ReadAsStreamAsync(ct);
-        await using var fileStream = File.Create(tempPath);
-        await contentStream.CopyToAsync(fileStream, ct);
-        
-        // Move to cache if we have a hash
-        if (!string.IsNullOrEmpty(expectedHash))
-        {
-            var cacheSubDir = Path.Combine(_cacheDir, expectedHash);
-            Directory.CreateDirectory(cacheSubDir);
-            var finalPath = Path.Combine(cacheSubDir, fileName);
-            if (File.Exists(finalPath)) File.Delete(finalPath);
-            File.Move(tempPath, finalPath);
-            return finalPath;
-        }
-
-        return tempPath;
-    }
-
-    private async Task<string> ComputeFileHashAsync(string filePath, CancellationToken ct)
-    {
-        using var sha256 = System.Security.Cryptography.SHA256.Create();
-        await using var stream = File.OpenRead(filePath);
-        var hash = await sha256.ComputeHashAsync(stream, ct);
-        return BitConverter.ToString(hash).Replace("-", "").ToLowerInvariant();
+        var path = await PackageDownload.SaveAsync(contentStream, fileName, expectedHash, _cacheDir, Path.GetTempPath(), ct);
+        _logger.LogInformation("Downloaded to {Path}{Checked}", path,
+            string.IsNullOrEmpty(expectedHash) ? " (no SHA-256 to check)" : " (SHA-256 checked)");
+        return path;
     }
 
     private async Task<(int ExitCode, string? Error)> RunInstallAsync(
