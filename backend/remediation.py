@@ -455,6 +455,31 @@ def _window_scope(row: dict) -> tuple:
     return (target, str(row.get('target_id')))
 
 
+# The nodes a rule matches now - from the findings Auto-Fix itself makes jobs of (scan_and_remediate:
+# verified_vulnerabilities with match_source 'nvd_cpe', not fixed only in another line, on installed software).
+# node_vulnerabilities is an older table the scanner does not fill, so the check never matched (2026-12-14).
+# First the distinct installed (name, version) pairs the pattern matches, each probed once through the findings
+# index, then the nodes with a matching pair: 6-180 ms on a 28-node test server with 3.6 M findings; it grows with the
+# distinct installed versions, not with the node count.
+RULE_NODES_SQL = """
+WITH sv AS (SELECT DISTINCT name, version FROM software_current WHERE $2::text IS NULL OR name ~* $2),
+hit AS (SELECT sv.name, sv.version FROM sv
+         WHERE EXISTS (SELECT 1 FROM verified_vulnerabilities v
+                         JOIN vulnerabilities o ON o.id = v.id AND o.fixed_other_line IS NULL
+                        WHERE v.software_name = sv.name AND v.software_version = sv.version
+                          AND v.match_source = 'nvd_cpe' AND v.severity = ANY($1::text[])))
+SELECT DISTINCT n.id, n.hostname FROM hit
+  JOIN software_current sc ON sc.name = hit.name AND sc.version = hit.version
+  JOIN nodes n ON n.id = sc.node_id
+"""
+
+
+async def rule_nodes(conn, severities: list, pattern: Optional[str]) -> list:
+    """The nodes (id, hostname) with an open Auto-Fix finding of one of `severities` whose software name matches
+    `pattern` (a regex, any case; None = all software). Raises asyncpg.InvalidRegularExpressionError."""
+    return await conn.fetch(RULE_NODES_SQL, severities, pattern)
+
+
 async def nodes_with_window(conn, node_ids: list) -> set:
     """Of the given nodes (UUIDs), those that at least one active maintenance window applies to - all nodes, the node
     itself, or one of its groups with their parents - whatever the time now. Two queries for any number of nodes:

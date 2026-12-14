@@ -132,15 +132,6 @@ async def list_remediation_rules(
 
 _SEVERITIES_FROM = {"CRITICAL": ["CRITICAL"], "HIGH": ["CRITICAL", "HIGH"], "MEDIUM": ["CRITICAL", "HIGH", "MEDIUM"],
                     "LOW": ["CRITICAL", "HIGH", "MEDIUM", "LOW"]}
-# The nodes a rule matches now: open findings of at least the severity whose software matches the pattern
-# (the matching vulnerabilities first, then per node one probe of the (node_id, vulnerability_id) index)
-_RULE_NODES_SQL = """
-WITH v AS (SELECT id FROM verified_vulnerabilities
-            WHERE severity = ANY($1::text[]) AND ($2::text IS NULL OR software_name ~* $2))
-SELECT n.id, n.hostname FROM nodes n
- WHERE EXISTS (SELECT 1 FROM node_vulnerabilities nv JOIN v ON v.id = nv.vulnerability_id
-                WHERE nv.node_id = n.id::text AND nv.status <> 'fixed')
-"""
 
 
 @router.get("/api/v1/remediation/rules/window-check", dependencies=[Depends(require_permission("settings:read"))])
@@ -158,7 +149,7 @@ async def check_rule_windows(
     pattern = (software_pattern or "").strip() or None
     async with get_pool().acquire() as conn:
         try:
-            nodes = await conn.fetch(_RULE_NODES_SQL, severities, pattern)
+            nodes = await remediation_engine.rule_nodes(conn, severities, pattern)
         except asyncpg.InvalidRegularExpressionError:
             raise HTTPException(status_code=400, detail="software_pattern is no valid regular expression")
         covered = await remediation_engine.nodes_with_window(conn, [r["id"] for r in nodes])
