@@ -7093,6 +7093,7 @@
       "download": "la descarga estaba dañada: busque e instale de nuevo, Windows descargará la actualización otra vez",
       "diskFull": "el disco está lleno: libere espacio en la unidad del sistema y vuelva a instalar",
       "repair": "el almacén de componentes está dañado: ejecute DISM /Online /Cleanup-Image /RestoreHealth en el nodo y vuelva a instalar",
+      "sourceMissing": "Windows no encontró archivos para reparar el almacén de componentes (a menudo en clientes WSUS): permita Windows Update como origen de reparación (directiva \"Especificar la configuración para la instalación de componentes opcionales y la reparación de componentes\") o ejecute DISM /Online /Cleanup-Image /RestoreHealth /Source:wim:<ruta>\\install.wim:<índice> /LimitAccess con un medio de la misma compilación de Windows del nodo, y vuelva a instalar",
       "installersFailed": "falló un paso de instalación: revise el espacio libre de la partición reservada del sistema (EFI) y la conexión con el servicio de actualizaciones, y vuelva a instalar",
       "serviceDisabled": "un servicio necesario está deshabilitado: vuelva a poner Windows Update y BITS en Manual",
       "timeout": "tardó demasiado: vuelva a instalar; si vuelve a agotar el tiempo, reinicie antes el nodo",

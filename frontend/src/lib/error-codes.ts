@@ -91,7 +91,7 @@ const ADVICE: Record<string, string> = {
   WU_E_DM_BITSTRANSFERERROR: "errorCodes.advice.download",
   ERROR_DISK_FULL: "errorCodes.advice.diskFull",
   CBS_E_STORE_CORRUPTION: "errorCodes.advice.repair",
-  CBS_E_SOURCE_MISSING: "errorCodes.advice.repair",
+  CBS_E_SOURCE_MISSING: "errorCodes.advice.sourceMissing",
   ERROR_SXS_COMPONENT_STORE_CORRUPT: "errorCodes.advice.repair",
   ERROR_SXS_TRANSACTION_CLOSURE_INCOMPLETE: "errorCodes.advice.repair",
   ERROR_FILE_CORRUPT: "errorCodes.advice.repair",

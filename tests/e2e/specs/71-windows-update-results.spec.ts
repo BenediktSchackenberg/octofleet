@@ -211,19 +211,21 @@ test('error codes explained: symbol and what to do, Windows\' own text for unkno
   const { headers, uuid } = await windowsNode(request, hostname);
   const created = await request.post(`${API_URL}/api/v1/jobs`, { headers, data: {
     name: 'Install updates', targetType: 'device', targetId: uuid, commandType: 'patch_install',
-    commandData: { kb_ids: ['KB9940001', 'KB9940002'], approveForNode: true },
+    commandData: { kb_ids: ['KB9940001', 'KB9940002', 'KB9940004'], approveForNode: true },
   } });
   expect(created.ok()).toBeTruthy();
   const jobId = (await created.json()).id;
   const pending = await (await request.get(`${API_URL}/api/v1/jobs/pending/${hostname}`, { headers })).json();
   const job = (pending.jobs ?? pending).find((j: any) => String(j.jobId) === jobId);
-  // KB9940001: a code the server's table knows (disk full); KB9940002: one it does not know, with Windows' message
+  // KB9940001: a code the server's table knows (disk full); KB9940002: one it does not know, with Windows' message;
+  // KB9940004: no repair source (WSUS clients), its own advice instead of the plain DISM repair
   const stdout = '=== MAIN COMMAND ===\n' + JSON.stringify({
-    installed: [], failed: ['KB9940001', 'KB9940002'], reboot_required: false, error: null,
-    outcomes: { KB9940001: { outcome: 'failed' }, KB9940002: { outcome: 'failed' } },
+    installed: [], failed: ['KB9940001', 'KB9940002', 'KB9940004'], reboot_required: false, error: null,
+    outcomes: { KB9940001: { outcome: 'failed' }, KB9940002: { outcome: 'failed' }, KB9940004: { outcome: 'failed' } },
     details: {
       KB9940001: { result_code: 4, hresult: '0x80070070', source: 'installer', hint: null, hresult_text: 'Nicht genügend Speicher.' },
       KB9940002: { result_code: 4, hresult: '0x8BADF00D', source: 'installer', hint: null, hresult_text: 'Der Vorgang ist fehlgeschlagen.' },
+      KB9940004: { result_code: 4, hresult: '0x800F081F', source: 'installer', hint: null, hresult_text: null },
     },
   }) + '\n';
   expect((await request.post(`${API_URL}/api/v1/jobs/instances/${job.instanceId}/result`, { headers, data: {
@@ -246,6 +248,9 @@ test('error codes explained: symbol and what to do, Windows\' own text for unkno
   await expect(result).not.toContainText('Nicht genügend Speicher');
   // a code the table does not know: Windows' own message, marked as such
   await expect(result).toContainText('KB9940002 failed (0x8BADF00D): Windows: Der Vorgang ist fehlgeschlagen.');
+  // no repair source: allow Windows Update as source or give DISM one, not the plain repair (fails the same way)
+  await expect(result).toContainText('KB9940004 failed (0x800F081F): Windows found no files to repair the component store (often on WSUS clients): allow Windows Update as repair source');
+  await expect(result).toContainText('/RestoreHealth /Source:wim:<path>\\install.wim:<index> /LimitAccess');
 
   await page.goto(`/nodes/${hostname}?tab=updates`, { waitUntil: 'domcontentloaded' });
   const outcomes = page.getByTestId('install-outcomes');

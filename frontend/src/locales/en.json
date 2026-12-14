@@ -7093,6 +7093,7 @@
       "download": "the download was broken: search and install again, Windows then downloads the update afresh",
       "diskFull": "the disk is full: free space on the system drive, then install again",
       "repair": "the component store is damaged: run DISM /Online /Cleanup-Image /RestoreHealth on the node, then install again",
+      "sourceMissing": "Windows found no files to repair the component store (often on WSUS clients): allow Windows Update as repair source (policy \"Specify settings for optional component installation and component repair\") or run DISM /Online /Cleanup-Image /RestoreHealth /Source:wim:<path>\\install.wim:<index> /LimitAccess with media of the node's Windows build, then install again",
       "installersFailed": "a setup step failed: check free space on the System Reserved (EFI) partition and the connection to the update service, then install again",
       "serviceDisabled": "a required service is disabled: set Windows Update and BITS back to Manual",
       "timeout": "it took too long: install again; if it times out again, restart the node first",

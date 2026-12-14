@@ -7093,6 +7093,7 @@
       "download": "der Download war defekt: erneut suchen und installieren, Windows lädt das Update dann neu",
       "diskFull": "der Datenträger ist voll: auf dem Systemlaufwerk Platz schaffen, dann erneut installieren",
       "repair": "der Komponentenspeicher ist beschädigt: DISM /Online /Cleanup-Image /RestoreHealth auf dem Node ausführen, dann erneut installieren",
+      "sourceMissing": "Windows fand keine Dateien, um den Komponentenspeicher zu reparieren (oft auf WSUS-Clients): Windows Update als Reparaturquelle erlauben (Richtlinie \"Einstellungen für die Installation optionaler Komponenten und die Reparatur von Komponenten angeben\") oder DISM /Online /Cleanup-Image /RestoreHealth /Source:wim:<Pfad>\\install.wim:<Index> /LimitAccess mit einem Medium des Windows-Builds des Nodes ausführen, dann erneut installieren",
       "installersFailed": "ein Setup-Schritt schlug fehl: freien Platz auf der System-reservierten (EFI-)Partition und die Verbindung zum Update-Dienst prüfen, dann erneut installieren",
       "serviceDisabled": "ein benötigter Dienst ist deaktiviert: Windows Update und BITS wieder auf Manuell stellen",
       "timeout": "es dauerte zu lange: erneut installieren; läuft es wieder in die Zeitgrenze, den Node vorher neu starten",
