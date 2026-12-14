@@ -2770,7 +2770,8 @@
       "patch_install": "Instalar actualizaciones",
       "reboot": "Reinicio",
       "restart-agent": "Reiniciar el agente",
-      "uninstall-agent": "Desinstalar el agente"
+      "uninstall-agent": "Desinstalar el agente",
+      "powershell": "PowerShell"
     }
   },
   "patchScan": {
@@ -2866,7 +2867,8 @@
       "patch_scan": "Buscar actualizaciones",
       "uninstall-agent": "Desinstalar agente",
       "service_reconcile": "Corregir servicios",
-      "reboot": "Reiniciar"
+      "reboot": "Reiniciar",
+      "powershell": "PowerShell"
     },
     "empty": "Nada que hacer.",
     "fleet": {

@@ -53,3 +53,34 @@ jq -e '.status == "failed" and .exitCode == 1' "$RESULT" >/dev/null || {
     echo "FAIL empty run command"; exit 1;
 }
 echo "PASS empty run command fails"
+
+# powershell: run with pwsh when it is installed (a fake pwsh first in PATH that prints its arguments), as the
+# Windows agent does
+FAKEBIN=$(mktemp -d)
+trap 'rm -f "$RESULT" "$RESTART"; rm -rf "$FAKEBIN"' EXIT
+printf '#!/bin/sh\nprintf "pwsh"; for a in "$@"; do printf " [%%s]" "$a"; done; echo " NO_COLOR=$NO_COLOR"\n' > "$FAKEBIN/pwsh"
+chmod +x "$FAKEBIN/pwsh"
+SAVED_PATH=$PATH
+PATH="$FAKEBIN:$PATH"
+check powershell '{"command":"Get-Date"}' 'pwsh [-NoProfile] [-NonInteractive] [-Command] [Get-Date]'
+check powershell '{"script":"Get-Process | Select-Object -First 1"}' '[-Command] [Get-Process | Select-Object -First 1]'
+check powershell '{"command":["powershell.exe","-NoProfile","-Command","$PSVersionTable"]}' 'pwsh [-NoProfile] [-Command] [$PSVersionTable]'
+check powershell '{"command":["Get-ChildItem","/tmp"]}' '[-Command] [Get-ChildItem /tmp]'
+# without NO_COLOR pwsh writes its errors with terminal color codes into the captured output
+check powershell '{"command":"Get-Date"}' '[Get-Date] NO_COLOR=1'
+check powershell '{"command":["pwsh","-Command","Get-Date"]}' '[Get-Date] NO_COLOR=1'
+execute_job "$(job powershell '{}')"
+jq -e '.status == "failed" and .exitCode == 1 and (.stdout | contains("Missing command"))' "$RESULT" >/dev/null || {
+    echo "FAIL powershell without a command: $(cat "$RESULT")"; exit 1;
+}
+echo "PASS powershell without a command fails"
+PATH=$SAVED_PATH
+
+# without pwsh (GitHub's runners have one: `command -v pwsh` answers "not found"): fails with 127, says why, runs nothing
+command() { if [[ "${1:-}" == "-v" && "${2:-}" == "pwsh" ]]; then return 1; fi; builtin command "$@"; }
+execute_job "$(job powershell '{"command":"Get-Date"}')"
+unset -f command
+jq -e '.status == "failed" and .exitCode == 127 and (.stdout | contains("PowerShell (pwsh) is not installed on this node"))' "$RESULT" >/dev/null || {
+    echo "FAIL powershell without pwsh: $(cat "$RESULT")"; exit 1;
+}
+echo "PASS powershell without pwsh fails with 127 and says so"

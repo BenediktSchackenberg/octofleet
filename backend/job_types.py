@@ -15,7 +15,17 @@ JOB_COMMAND_TYPES = (
     "service_reconcile",
     # Reboot from the node page and Fleet updates (node_reboot.py); both agents handle it
     "reboot",
+    # A PowerShell command (`commandData.command`, a string or an argument list) or `commandData.script`; the
+    # Windows agent runs it with powershell.exe, the Linux agent with pwsh when it is installed (else exit code 127)
+    "powershell",
 )
+
+
+def check_command_type(command_type) -> str:
+    """COMMAND_TYPE when POST /jobs may create it; ValueError naming the allowed types otherwise."""
+    if not isinstance(command_type, str) or command_type not in JOB_COMMAND_TYPES:
+        raise ValueError(f"commandType: one of {', '.join(JOB_COMMAND_TYPES)}")
+    return command_type
 
 
 async def ensure_command_types(conn, types=JOB_COMMAND_TYPES) -> None:

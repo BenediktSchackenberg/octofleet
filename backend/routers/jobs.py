@@ -14,6 +14,7 @@ import agent_wait
 import alert_notify
 import job_failures
 import job_results
+import job_types
 import job_upkeep
 import package_jobs
 import patch_approval
@@ -490,6 +491,7 @@ async def create_job(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db),
                      _user: CurrentUser = Depends(require_user_permission("jobs:create"))):
     """Create a job and its instances.
 
+    `commandType`: one of job_types.JOB_COMMAND_TYPES (`powershell`: Windows, and Linux nodes with pwsh); 400 for another or none.
     `targetType`: device (`targetId`: the node's UUID, agent ID or hostname - stored as its UUID; 404
     for an unknown node), group (`targetId`: group UUID), tag (`targetTag`: tag name) or all. Optional: `priority` (lower runs first, default 5), `scheduledAt` (not before),
     `expiresAt` (not after; ISO 8601) and `timeoutSeconds` (default 300).
@@ -515,6 +517,10 @@ async def create_job(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db),
         raise HTTPException(status_code=400, detail=f"targetType: one of {', '.join(JOB_TARGET_TYPES)}")
     if target_type == "tag" and not target_tag:
         raise HTTPException(status_code=400, detail="targetTag required for targetType=tag")
+    try:  # a type the database check does not allow (or none) is a bad request, not a 500 from the insert
+        job_types.check_command_type(data.get("commandType"))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from None
     priority = job_int(data, "priority", 5, 0)
     timeout_seconds = job_int(data, "timeoutSeconds", 300, 1)
     scheduled_at, expires_at = job_time(data, "scheduledAt"), job_time(data, "expiresAt")
