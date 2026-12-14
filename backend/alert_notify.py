@@ -19,6 +19,17 @@ async def send_discord_webhook(webhook_url: str, embed: dict) -> bool:
         print(f"Discord webhook error: {e}")
         return False
 
+def channel_config(config) -> dict:
+    """A channel's settings (alert_channels.config, jsonb): the pool has no JSON codec, so it comes as text. Taken as
+    it came, every Discord alert stopped with "'str' object has no attribute 'get'" before it was sent."""
+    if isinstance(config, str):
+        try:
+            config = json.loads(config)
+        except ValueError:
+            return {}
+    return config if isinstance(config, dict) else {}
+
+
 def condition_matches(condition, event_data: dict) -> bool:
     """A rule's optional filter: "min_<field>": the event's field is at least this number (e.g. min_nodes,
     min_points); "kev_only": true only events with "kev": true; any other key must equal the event's value. An
@@ -84,7 +95,7 @@ async def trigger_alert(pool, event_type: str, event_data: dict):
             error_msg = None
             
             if rule['channel_type'] == 'discord':
-                webhook_url = rule['config'].get('webhook_url')
+                webhook_url = channel_config(rule['config']).get('webhook_url')
                 if webhook_url:
                     # Build Discord embed
                     color = {
