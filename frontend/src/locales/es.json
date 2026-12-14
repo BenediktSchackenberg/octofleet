@@ -7082,6 +7082,8 @@
     "note": "Nota"
   },
   "deviceNotifications": {
+    "windowsOnly": "Solo Windows",
+    "notOnLinux": "No se usa en nodos Linux",
     "title": "Notificaciones del dispositivo",
     "subtitle": "Lo que el agente muestra al usuario conectado - el aviso de reinicio (en Windows un toast, en Linux una notificación del escritorio), \"Actualizaciones instaladas\", compartir pantalla - y cuánto puede posponerse un reinicio. El valor de un grupo sustituye al de la flota; el de un nodo, al de sus grupos.",
     "fleetTitle": "Valor de la flota",

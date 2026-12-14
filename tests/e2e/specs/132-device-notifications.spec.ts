@@ -71,6 +71,10 @@ test(`device notifications: fleet, group, node and a postponed restart (${scheme
     // fleet and group pages: the Windows active hours and one line for Linux
     await expect(groupTable.getByTestId('dn-linux-line')).toHaveText('Linux nodes: at the deadline');
     await expect(page.getByTestId('device-notifications-fleet').getByTestId('dn-linux-line')).toHaveText('Linux nodes: at the deadline');
+    // the settings only the Windows agent acts on are marked at every level
+    await expect(groupTable.getByTestId('dn-row-screen_share_consent').getByTestId('dn-windows-only')).toHaveText('Windows only');
+    await expect(page.getByTestId('device-notifications-fleet').getByTestId('dn-windows-only')).toHaveCount(5);
+    await expect(page.getByTestId('device-notifications-fleet').getByTestId('dn-row-restart_show').getByTestId('dn-windows-only')).toHaveCount(0);
     await page.getByTestId('dn-fleet').screenshot({ path: `screenshots/device-notifications-fleet-${scheme}.png` });
     await groups.screenshot({ path: `screenshots/device-notifications-group-${scheme}.png` });
 
@@ -227,6 +231,16 @@ test(`device notifications: a Linux node with a restart plan (${scheme})`, async
   await expect(nodeTable.getByTestId('dn-effective-final_countdown_minutes')).toHaveText('15 min');
   await expect(nodeTable.getByTestId('dn-row-restart_show').getByText('Restart notice', { exact: true }))
     .toHaveAttribute('title', /a desktop notification on Linux/);
+  // the Linux agent shows no "update installed" notice and has no screen sharing: not used, no value that seems to act
+  for (const field of ['update_installed_show', 'update_installed_text', 'screen_share_consent', 'screen_share_show', 'screen_share_text']) {
+    const row = nodeTable.getByTestId(`dn-row-${field}`);
+    await expect(row.getByTestId('dn-windows-only')).toHaveText('Windows only');
+    await expect(nodeTable.getByTestId(`dn-effective-${field}`)).toHaveText('Not used on Linux nodes');
+    await expect(row.getByRole('cell').last()).toHaveText('');
+    await expect(row.getByRole('cell').nth(1).locator('select, input')).toBeDisabled();
+  }
+  await expect(nodeTable.getByTestId('dn-effective-restart_show')).not.toHaveText('Not used on Linux nodes');
+  await nodeTable.getByTestId('dn-row-update_installed_show').screenshot({ path: `screenshots/node-linux-windows-only-${scheme}.png` });
   // Linux has no active hours: neither offered nor explained on a Linux node
   const modeRow = nodeTable.getByTestId('dn-row-deadline_mode');
   await expect(modeRow.getByTestId('dn-deadline-mode-help')).not.toContainText('active hours');

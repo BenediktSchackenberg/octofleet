@@ -7082,6 +7082,8 @@
     "note": "Notiz"
   },
   "deviceNotifications": {
+    "windowsOnly": "Nur Windows",
+    "notOnLinux": "Auf Linux-Nodes nicht verwendet",
     "title": "Gerätebenachrichtigungen",
     "subtitle": "Was der Agent dem angemeldeten Benutzer zeigt - die Neustartmeldung (unter Windows ein Toast, unter Linux eine Desktop-Benachrichtigung), \"Updates installiert\", Bildschirmfreigabe - und wie lange ein Neustart verschoben werden darf. Der Wert einer Gruppe überschreibt die Flottenvorgabe, der Wert eines Nodes seine Gruppen.",
     "fleetTitle": "Flottenvorgabe",

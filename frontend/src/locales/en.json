@@ -7082,6 +7082,8 @@
     "note": "Note"
   },
   "deviceNotifications": {
+    "windowsOnly": "Windows only",
+    "notOnLinux": "Not used on Linux nodes",
     "title": "Device notifications",
     "subtitle": "What the agent shows the signed-on user - the restart notice (a toast on Windows, a desktop notification on Linux), \"Updates installed\", screen sharing - and how long a restart may be postponed. A group's value overrides the fleet default, a node's value overrides its groups.",
     "fleetTitle": "Fleet default",
