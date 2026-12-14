@@ -241,7 +241,12 @@ test('error codes explained: symbol and what to do, Windows\' own text for unkno
 
   await page.addInitScript(() => localStorage.setItem('locale', 'en'));
   await page.goto(`/jobs/${jobId}`, { waitUntil: 'domcontentloaded' });
+  // the closed run shows why it failed as the same sentence, not the agent's result object
+  const reason = page.getByTestId('run-reason');
+  await expect(reason).toContainText('KB9940004 failed (0x800F081F): Windows found no files to repair the component store');
+  await expect(reason).not.toContainText('{');
   await page.locator('tbody tr', { has: page.getByRole('link', { name: hostname }) }).click();
+  await expect(reason).toHaveCount(0);
   const result = page.getByTestId('patch-output');
   // what to do for a frequent code; the table's meaning wins over Windows' text
   await expect(result).toContainText('KB9940001 failed (0x80070070): the disk is full: free space on the system drive, then install again');

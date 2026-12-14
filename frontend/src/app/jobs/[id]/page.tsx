@@ -452,7 +452,13 @@ export default function JobDetailPage() {
                     {job.runs.map((run) => {
                       const open = expanded === run.id;
                       const noteKey = serverNoteKey(run);
-                      const reason = run.status === "failed" ? (noteKey ? t(noteKey) : failureReason(run)) : null;
+                      // a Windows update installation's reason is its result object's sentence (as in the opened run), not the
+                      // object itself; an error message or stderr stays first, as in failureReason
+                      const patchResult = run.status === "failed" && !noteKey && job.commandType === "patch_install"
+                        && !run.errorMessage?.trim() && !run.stderr?.trim() ? parsePatchResult(run.stdout) : null;
+                      const reason = run.status === "failed"
+                        ? (noteKey ? t(noteKey) : patchResult ? patchResultSentence(patchResult, t, undefined, undefined, codes) : failureReason(run))
+                        : null;
                       // a cancelled run's note (the agent may still send a result; or why it was cancelled)
                       const note = run.status === "cancelled" ? (noteKey ? t(noteKey) : run.errorMessage?.trim() || null) : null;
                       return (
@@ -487,7 +493,9 @@ export default function JobDetailPage() {
                           {reason && !open && (
                             <TableRow className="hover:bg-transparent">
                               <TableCell colSpan={7} className="pt-0">
-                                <pre className="max-h-40 overflow-auto whitespace-pre-wrap pl-5 font-mono text-xs text-red-500">{reason}</pre>
+                                {patchResult
+                                  ? <p className="whitespace-normal pl-5 text-xs text-red-500" data-testid="run-reason">{reason}</p>
+                                  : <pre className="max-h-40 overflow-auto whitespace-pre-wrap pl-5 font-mono text-xs text-red-500" data-testid="run-reason">{reason}</pre>}
                               </TableCell>
                             </TableRow>
                           )}
