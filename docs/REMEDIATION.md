@@ -152,8 +152,9 @@ the installed 158.0.8127.109*).
 
 **Fix source behind.** The third skipped job of the same node and installed version (`skip_count`, one a day) marks
 the job *Fix source behind - skipped 3 times* (`fix_source_behind: true`), and - while the job's findings are still
-open - fires the alert event `remediation_fix_source_behind` once (*Alerts*: add a rule for *Auto-Fix: fix source
-behind* to be notified; without a rule it is only listed under *Alerts*). Auto-Fix keeps trying once a day; until
+open - sends the alert event `remediation_fix_source_behind` (*Settings -> Alerts*: a rule for *Auto-Fix: fix
+source behind* and a channel), once per node and installed version; a later skip sends it if the third could not
+(no rule yet, a failed webhook). Auto-Fix keeps trying once a day; until
 winget's catalog has the version, update the application another way (the vendor's updater, a software deployment).
 Other fix sources and vendor updaters are not used yet.
 

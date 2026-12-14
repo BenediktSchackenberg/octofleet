@@ -11,8 +11,8 @@ import asyncpg
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from starlette.responses import StreamingResponse
 
+import alert_notify
 import remediation as remediation_engine
-from alerting import get_alert_manager
 from auth import CurrentUser, require_permission, require_user_permission
 from dependencies import (
     get_pool,
@@ -446,19 +446,44 @@ SELECT (SELECT fixed FROM needed) AS fixed,
        (SELECT count(*) FROM remediation_jobs s
          WHERE s.node_id = j.node_id AND s.software_name = j.software_name
            AND s.software_version = j.software_version AND s.status = 'skipped') AS skip_count,
-       (SELECT count(*) FROM node_vulnerabilities nv
-         WHERE nv.node_id = j.node_id::text AND nv.status != 'fixed'
-           AND nv.vulnerability_id = ANY(COALESCE(j.vulnerability_ids, ARRAY[j.vulnerability_id]))) AS open_findings,
+       -- the job's findings that still apply: its CVEs on a version the node still has installed (node_vulnerabilities,
+       -- an older table the scanner does not fill, always gave 0 - the alert never fired, 2026-12-14)
+       (SELECT count(*) FROM verified_vulnerabilities v
+         WHERE v.id = ANY(COALESCE(j.vulnerability_ids, ARRAY[j.vulnerability_id]))
+           AND EXISTS (SELECT 1 FROM software_current sc
+                        WHERE sc.node_id = j.node_id AND sc.name = v.software_name
+                          AND sc.version = v.software_version)) AS open_findings,
+       -- the alert is sent once per node and installed version, at the threshold or any later skip (one that was not
+       -- sent - no rule yet, a failed webhook, a wrong count before - is made up by the next skip)
+       EXISTS (SELECT 1 FROM alert_history h
+                WHERE h.event_type = 'remediation_fix_source_behind' AND h.status = 'sent'
+                  AND h.event_data->>'node_id' = j.node_id::text
+                  AND h.event_data->>'software' = j.software_name
+                  AND h.event_data->>'installed' = j.software_version) AS alerted,
        j.node_id, j.software_name, j.software_version, n.hostname
   FROM remediation_jobs j LEFT JOIN nodes n ON n.id = j.node_id
  WHERE j.id = $1
 """
 
 
+_alert_tasks: set = set()
+
+
+def _send_alert(event_type: str, event_data: dict) -> None:
+    async def send():
+        try:
+            await alert_notify.trigger_alert(get_pool(), event_type, event_data)
+        except Exception:
+            logger.exception("%s alert", event_type)
+    task = asyncio.create_task(send())
+    _alert_tasks.add(task)
+    task.add_done_callback(_alert_tasks.discard)
+
+
 async def _record_skip(job_id: int, reason: str, output: str) -> None:
     """Why winget skipped the job: the reason, winget's catalog version (when the agent appended `winget show`) and
-    the version the CVEs need; at the FIX_SOURCE_BEHIND_AFTER-th skip of the same node and installed version with the
-    findings still open, the alert remediation_fix_source_behind (once: at the threshold, not every day after)."""
+    the version the CVEs need; from the FIX_SOURCE_BEHIND_AFTER-th skip of the same node and installed version on, with
+    the findings still open, the alert remediation_fix_source_behind - sent once per node and installed version."""
     try:
         async with get_pool().acquire() as conn:
             row = await conn.fetchrow(_SKIP_SQL, job_id)
@@ -469,16 +494,19 @@ async def _record_skip(job_id: int, reason: str, output: str) -> None:
             await conn.execute(
                 "UPDATE remediation_jobs SET skip_reason = $2, catalog_version = $3, needed_version = $4 WHERE id = $1",
                 job_id, reason, catalog, needed)
-        if row["skip_count"] == remediation_engine.FIX_SOURCE_BEHIND_AFTER and row["open_findings"]:
+        if (row["skip_count"] >= remediation_engine.FIX_SOURCE_BEHIND_AFTER and row["open_findings"]
+                and not row["alerted"]):
             offered = catalog or row["software_version"]
-            await get_alert_manager(get_pool()).fire_alert(
-                event_type="remediation_fix_source_behind",
-                title=f"Fix source behind: {row['software_name']} on {row['hostname'] or row['node_id']}",
-                message=(f"winget offers nothing newer than {offered}; the CVEs need {needed or 'a newer version'}. "
-                         f"Auto-Fix skipped {row['skip_count']} times; {row['open_findings']} finding(s) stay open."),
-                severity="warning", node_id=str(row["node_id"]), node_name=row["hostname"],
-                metadata={"job_id": job_id, "software": row["software_name"], "installed": row["software_version"],
-                          "catalog_version": catalog, "needed_version": needed, "skip_count": row["skip_count"]})
+            # the Alerts page's rules and channels (alert_notify); sent in the background - a webhook must not hold up
+            # the agent's result
+            _send_alert("remediation_fix_source_behind", {
+                "message": (f"Fix source behind: {row['software_name']} on {row['hostname'] or row['node_id']} - "
+                            f"winget offers nothing newer than {offered}; the CVEs need {needed or 'a newer version'}. "
+                            f"Auto-Fix skipped {row['skip_count']} times; {row['open_findings']} finding(s) stay open."),
+                "hostname": row["hostname"], "node_id": str(row["node_id"]), "software": row["software_name"],
+                "installed": row["software_version"], "catalog_version": catalog, "needed_version": needed,
+                "skip_count": row["skip_count"], "open_findings": row["open_findings"], "job_id": job_id,
+            })
     except Exception as e:  # the result itself is stored; the reason is extra
         logger.warning("Could not record why remediation job %s was skipped: %s", job_id, e)
 
