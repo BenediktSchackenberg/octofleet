@@ -4,8 +4,6 @@ import asyncio
 import base64
 import hashlib
 import ipaddress
-import json
-import os
 import re
 import shlex
 import ssl
@@ -24,7 +22,6 @@ from auth import CurrentUser, require_user_permission
 from dependencies import get_db, log_audit, verify_api_key
 from provisioning_config import server_url
 from routers import agent_releases
-
 
 router = APIRouter(prefix="/api/v1", tags=["Client push"], dependencies=[Depends(verify_api_key)])
 RETRY = timedelta(hours=1)
