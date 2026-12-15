@@ -121,7 +121,8 @@
     },
     "fleetUpdates": "Fleet updates",
     "linuxRules": "Linux approval rules",
-    "events": "Events"
+    "events": "Events",
+    "deviceNotifications": "Device notifications"
   },
   "auth": {
     "login": "Login",
@@ -1308,7 +1309,8 @@
       "label": "Updates views",
       "updates": "Available and installed",
       "history": "History",
-      "client": "Update client"
+      "client": "Update client",
+      "notifications": "Device notifications"
     },
     "kbCatalog": "Update Catalog",
     "historyShowAll": "Show all ({count})",
@@ -1431,6 +1433,12 @@
     "biosDate": "BIOS date",
     "bootMode": "Boot mode",
     "lastBoot": "Last boot",
+    "uptime": {
+      "days": "{days}d {hours}h {minutes}m",
+      "hours": "{hours}h {minutes}m",
+      "minutes": "{minutes}m",
+      "untilLastReport": "{uptime} until the last report"
+    },
     "virtualizationDomain": "Virtualization & domain",
     "type": "Type",
     "virtual": "Virtual",
@@ -2309,7 +2317,10 @@
       "closedAgent": "The agent ended the screen session.",
       "closedStopped": "The screen session was stopped.",
       "closedShutdown": "The server was restarted; start the session again.",
-      "connectionLost": "The connection to the server was lost."
+      "connectionLost": "The connection to the server was lost.",
+      "closedDeclined": "The user did not allow screen sharing{user}.",
+      "closedStoppedByUser": "The user stopped screen sharing{user}.",
+      "askingConsent": "Waiting for the user to allow screen sharing{user}..."
     },
     "shellPage": {
       "title": "Remote shell: {node}",
@@ -3092,7 +3103,9 @@
       "installing": "Installing…",
       "restarting": "Restarting to finish the installation",
       "awaiting_restart": "Installed – restart pending",
-      "restartAt": "Restart at {time}; finished once the node reports again"
+      "restartAt": "Restart at {time}; finished once the node reports again",
+      "restart_blocked": "Installed - restart needed (cluster node)",
+      "restartBlockedHint": "Octofleet does not restart cluster nodes: restart it with your cluster procedure"
     },
     "approved": "{count} approved",
     "waiting": "{count} waiting",
@@ -3114,7 +3127,8 @@
         "not_wsus": "the node does not use WSUS",
         "policy": "blocked by the Windows Update policy - tick \"Ignore the Windows Update policy\""
       }
-    }
+    },
+    "cluster": "Cluster node - no restart"
   },
   "retentionPage": {
     "activate": "Activate retention",
@@ -3479,7 +3493,8 @@
     "notFound": "node not found",
     "blocker": {
       "removal": "agent being removed – no reboot",
-      "unsupported_os": "operating system not supported"
+      "unsupported_os": "operating system not supported",
+      "cluster_node": "failover cluster node - Octofleet does not restart it"
     },
     "usersUnknown": "Logged-on users: unknown (the agent does not report them yet)",
     "usersNone": "Nobody logged on",
@@ -3497,7 +3512,7 @@
     "atInvalid": "Choose a time at least a minute from now and at most 7 days ahead.",
     "message": "Message to logged-on users (optional)",
     "messagePlaceholder": "e.g. Updates are being installed – please save your work",
-    "messageHint": "Windows shows it in a notification, Linux sends it to the users' terminals. At most 200 characters.",
+    "messageHint": "Windows shows it in the Octofleet restart toast (or in Windows' own notice for an older agent), Linux sends it to the users' terminals. At most 200 characters.",
     "confirmWarnings": "Reboot anyway – I know users, jobs or sessions are affected",
     "typeCount": "Type the number of nodes to reboot ({count}) to confirm",
     "submitOne": "Reboot",
@@ -3516,7 +3531,31 @@
       "failed": "Reboot failed",
       "afterInstallation": "Reboot at {time} (from the installation)"
     },
-    "cancelRow": "Cancel the reboot of {name}"
+    "cancelRow": "Cancel the reboot of {name}",
+    "postpone": {
+      "line": "Restart postponed by {user} to {time} ({used} of {max} postpones used, deadline {deadline})",
+      "lineNoUser": "Restart postponed to {time} ({used} of {max} postpones used, deadline {deadline})",
+      "leftToUser": "Restart left to the user by {user} - at the latest {deadline}",
+      "leftToUserNoUser": "Restart left to the user - at the latest {deadline}",
+      "plannedAt": "First planned for {time}",
+      "postponedAt": "postponed at {time}"
+    },
+    "restartFailed": "Restart failed on {name} at {time}: {error}",
+    "deadlineLine": "At the latest {deadline}",
+    "deadlineWhy": {
+      "active_hours": "(after the PC's active hours)",
+      "maintenance_window": "(in the maintenance window)",
+      "no_window": "(no maintenance window: at the deadline)",
+      "grace": "(grace period after an absence)",
+      "back_online": "(back after an absence)"
+    },
+    "cluster": {
+      "line": "Cluster node of {cluster}{s2d} - Octofleet does not restart it; restart it with your cluster procedure",
+      "lineUnknown": "Possibly a cluster node (cluster state unknown) - Octofleet does not restart it; restart it with your cluster procedure",
+      "s2d": " (S2D)",
+      "tooltip": "Octofleet does not restart failover cluster nodes: drain the node and restart it with your cluster procedure (for example Cluster-Aware Updating). Updates still install.",
+      "unknownHint": "The cluster service is enabled but the cluster could not be read: {error}"
+    }
   },
   "fleetTree": {
     "title": "Fleet",
@@ -5229,7 +5268,9 @@
       "logging": "Logging",
       "loggingText": "the backend's log level and access log",
       "mitigations": "Mitigations",
-      "mitigationsText": "Exchange emergency mitigations from Microsoft and your own checks that mark CVEs as mitigated"
+      "mitigationsText": "Exchange emergency mitigations from Microsoft and your own checks that mark CVEs as mitigated",
+      "deviceNotifications": "Device notifications",
+      "deviceNotificationsText": "what users see before a restart, postpones and deadline"
     },
     "appearance": "Appearance",
     "integrations": "Integrations",
@@ -7139,6 +7180,116 @@
       "accessDenied": "access denied: check that security software or a policy does not block the installation",
       "notApplicable": "the update does not apply to this node (replaced by a newer one, or another edition)",
       "msiLog": "the product's installer failed: its log on the node names the step"
+    }
+  },
+  "deviceNotifications": {
+    "title": "Device notifications",
+    "subtitle": "What the agent shows the signed-on user - the restart toast, \"Updates installed\", screen sharing - and how long a restart may be postponed. A group's value overrides the fleet default, a node's value overrides its groups.",
+    "fleetTitle": "Fleet default",
+    "deadlineHint": "Hidden notifications never hide the deadline: the device restarts on time, with or without a toast.",
+    "noRestartToast": "Users get no restart toast: devices restart at the planned time without asking.",
+    "consentStays": "Screen sharing still asks for consent: the consent popup cannot be hidden while consent is required.",
+    "loadFailed": "The device notification settings could not be loaded.",
+    "saved": "Device notification settings saved",
+    "saveFailed": "The device notification settings could not be saved",
+    "saving": "Saving...",
+    "unsaved": "Unsaved changes",
+    "inherit": "Inherit",
+    "builtIn": "Default",
+    "choose": "Choose",
+    "inheritText": "Inherit the text",
+    "builtInText": "Built-in text",
+    "on": "On",
+    "off": "Off",
+    "noSteps": "None (no postpone)",
+    "minutes": "{count} min",
+    "hours": "{count} h",
+    "range": "{min}-{max}",
+    "unit": {
+      "count": "times",
+      "hours": "hours",
+      "minutes": "minutes"
+    },
+    "consent": {
+      "required": "Consent required",
+      "none": "No consent"
+    },
+    "columns": {
+      "setting": "Setting",
+      "fleet": "Fleet default",
+      "group": "This group",
+      "node": "This node",
+      "effective": "In effect",
+      "origin": "Set by"
+    },
+    "origin": {
+      "node": "This node",
+      "group": "Group {name}",
+      "groupUnnamed": "A group",
+      "fleet": "Fleet default",
+      "default": "Built-in default"
+    },
+    "fields": {
+      "enabled": "All notifications",
+      "restart_show": "Restart toast",
+      "restart_text": "Restart text",
+      "postpone_steps": "Postpone steps",
+      "max_postpones": "Postpones allowed",
+      "user_cancel": "Users may cancel the restart",
+      "deadline_hours": "Deadline",
+      "final_countdown_minutes": "Final countdown",
+      "update_installed_show": "Updates installed",
+      "update_installed_text": "Updates installed text",
+      "screen_share_consent": "Screen sharing consent",
+      "screen_share_show": "Screen sharing notice",
+      "screen_share_text": "Screen sharing text",
+      "deadline_mode": "When the deadline restart happens",
+      "grace_hours": "Grace period after an absence",
+      "away_hours": "Away threshold"
+    },
+    "help": {
+      "enabled": "Off hides every notice except the screen sharing consent. Restarts still happen on time.",
+      "restart_show": "The toast before a restart after updates or a reboot job: Restart now, Later (ConfigMgr: Computer restart; Intune: restart notifications).",
+      "restart_text": "Replaces the toast's text (one line, at most 300 characters). A reboot job's own message replaces it for that job.",
+      "postpone_steps": "What Later offers. Each step moves the planned restart that much later; a step that would pass the deadline is not offered.",
+      "max_postpones": "How often a user may postpone one restart.",
+      "user_cancel": "On: the toast offers \"Restart later myself\". The planned time is dropped and the user restarts when it suits them - at the latest at the deadline, with the final countdown before it (ConfigMgr: user can snooze; Intune: grace period).",
+      "deadline_hours": "Hours after the first planned time: the restart happens then at the latest, whatever the user chooses (Intune: deadline). Windows itself has no fixed restart limit without a deadline policy (Windows Update for Business / Intune: deadline days + grace period).",
+      "final_countdown_minutes": "The last minutes before the restart: a countdown that cannot be dismissed or postponed (ConfigMgr: 15 minutes; Intune: grace period).",
+      "update_installed_show": "A notice after an installation that needs no restart (ConfigMgr Computer agent: show notifications for new deployments).",
+      "update_installed_text": "Replaces the notice's text.",
+      "screen_share_consent": "Consent required: the user is asked before the screen is shared; this popup is always shown. No consent: shared without asking.",
+      "screen_share_show": "Without consent: whether the user sees that the screen is shared.",
+      "screen_share_text": "Replaces the screen sharing text.",
+      "deadline_mode": "When the restart happens once the deadline is reached: exactly then, outside the PC's active hours, or in a maintenance window (ConfigMgr: maintenance windows; Intune / Windows Update for Business: active hours). The card and the node page name the time and why.",
+      "grace_hours": "A PC that was away at the deadline for longer than the away threshold (vacation) gets this long after it comes back; the restart again by the choice above within it, at its end at the latest (Intune: grace period). 0: none.",
+      "away_hours": "How long a PC must have been away at the deadline to get the grace period. A PC that was online within this time before the deadline restarts as soon as it is back, after the final countdown - in active hours and outside windows too."
+    },
+    "groups": {
+      "title": "Group overrides",
+      "hint": "A group's value applies to its nodes and the nodes of its sub-groups. When a node is in several groups, the nearest group decides each setting, then the group name.",
+      "none": "No group overrides the fleet default.",
+      "group": "Group",
+      "fields": "Own settings",
+      "changed": "Changed",
+      "pick": "Group",
+      "pickNone": "Choose a group...",
+      "editing": "Group {name}"
+    },
+    "graceNone": "none",
+    "deadlineMode": {
+      "options": {
+        "deadline": "At the deadline",
+        "active_hours": "Outside the PC's active hours",
+        "maintenance_window": "In a maintenance window"
+      },
+      "help": {
+        "deadline": "exactly the deadline after the first planned restart. Fits when a fixed limit matters more than the time of day.",
+        "active_hours": "the first time after the deadline outside the active hours Windows Update uses on the PC (set by the user, by Windows itself or by policy; 8 to 17 when none are set). Fits for PCs people work on.",
+        "maintenance_window": "the first of the node's maintenance windows after the deadline (Settings -> Maintenance windows: all nodes, its groups or the node). Fits for servers and shared machines. Without a window the restart happens at the deadline."
+      },
+      "noWindowFallback": "Nodes without a maintenance window restart at the deadline.",
+      "noWindowNode": "No maintenance window applies to this node: it restarts at the deadline."
     }
   }
 }

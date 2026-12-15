@@ -12,21 +12,27 @@ namespace OctofleetAgent.Service.Screen;
 
 /// <summary>
 /// Manages the OctofleetScreenHelper process - starts it in user session from Service Session 0.
+/// The same EXE runs in two roles: screen capture (no arguments) and notifications (`--notify`: the restart
+/// toast and consent popups, see Notifications/ToastMessages). A notify helper marks itself with a named event
+/// (<see cref="Notifications.ToastMessages"/>.MarkerName), so each role's manager uses and stops only its own.
 /// </summary>
 public class ScreenHelperManager
 {
     private readonly ILogger _logger;
     private Process? _helperProcess;
     private readonly string _helperPath;
+    private readonly bool _notify;
+    private string Role => _notify ? "notification helper" : "screen helper";
     
     public bool IsHelperRunning => _helperProcess != null && !_helperProcess.HasExited;
 
     /// <summary>The helper this agent started or reuses has ended (false while it runs or when it is not known).</summary>
     public bool HelperExited => _helperProcess is { HasExited: true };
     
-    public ScreenHelperManager(ILogger logger)
+    public ScreenHelperManager(ILogger logger, bool notify = false)
     {
         _logger = logger;
+        _notify = notify;
         
         // Helper is in the same folder as the service exe (not AppContext.BaseDirectory: that is the
         // folder the single-file bundle is unpacked to, see BundleExtract)
@@ -48,7 +54,11 @@ public class ScreenHelperManager
 
         // A helper that runs already is used only when it is in the active session (it sees that desktop);
         // one anywhere else holds the pipe and the helper's global mutex and is stopped
-        var running = Process.GetProcessesByName("OctofleetScreenHelper");
+        var all = Process.GetProcessesByName("OctofleetScreenHelper");
+        // only helpers of this role: a notify helper must not stop the screen helper, and the other way round
+        var running = all.Where(p => IsNotifyHelper(p.Id) == _notify).ToArray();
+        foreach (var p in all.Except(running))
+            p.Dispose();
         try
         {
             var (reuse, stop) = HelperEnvironment.ChooseHelper(sessions[0],
@@ -84,7 +94,7 @@ public class ScreenHelperManager
         // The console session first; when nobody is signed in there (logon screen), an active remote session
         foreach (var sessionId in sessions)
         {
-            _logger.LogInformation("Starting screen helper in session {SessionId}", sessionId);
+            _logger.LogInformation("Starting the {Role} in session {SessionId}", Role, sessionId);
             try
             {
                 if (await TryStartWithCreateProcessAsUserAsync(sessionId, cancellationToken))
@@ -101,8 +111,39 @@ public class ScreenHelperManager
         }
         // No fallback that starts it as SYSTEM (an older agent used a scheduled task): that helper ran in
         // session 0, saw no desktop, and blocked the helper for the user's session
-        _logger.LogError("Failed to start the screen helper in the user's session");
+        _logger.LogError("Failed to start the {Role} in the user's session", Role);
         return false;
+    }
+
+    /// <summary>The helper with this PID runs in the notification role (it holds its marker event)</summary>
+    private static bool IsNotifyHelper(int pid)
+    {
+        try
+        {
+            if (!EventWaitHandle.TryOpenExisting(Notifications.ToastMessages.MarkerName(pid), out var marker))
+                return false;
+            marker.Dispose();
+            return true;
+        }
+        catch
+        {
+            return false;   // no access: not one this agent's helper made
+        }
+    }
+
+    /// <summary>The PID runs this agent's helper EXE (the pipe's server is checked with it: no other program
+    /// may answer the agent on the helper's pipe)</summary>
+    public bool IsHelperProcess(int pid)
+    {
+        try
+        {
+            using var p = Process.GetProcessById(pid);
+            return string.Equals(p.MainModule?.FileName, _helperPath, StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private static int? SessionOf(Process process)
@@ -208,10 +249,14 @@ public class ScreenHelperManager
                         var flags = 0x00000010 | // CREATE_NEW_CONSOLE  
                                    0x00000400;  // CREATE_UNICODE_ENVIRONMENT
                         
+                        // the full command line (argv[0] included); a buffer CreateProcessAsUserW may write to
+                        var commandLine = _notify
+                            ? new System.Text.StringBuilder($"\"{_helperPath}\" {Notifications.ToastMessages.NotifySwitch}")
+                            : null;
                         if (!CreateProcessAsUser(
                             duplicatedToken,
                             _helperPath,
-                            null,
+                            commandLine,
                             IntPtr.Zero,
                             IntPtr.Zero,
                             false,
@@ -226,7 +271,7 @@ public class ScreenHelperManager
                             return false;
                         }
                         
-                        _logger.LogInformation("Screen helper started with CreateProcessAsUser (PID: {Pid})", pi.dwProcessId);
+                        _logger.LogInformation("The {Role} started with CreateProcessAsUser (PID: {Pid})", Role, pi.dwProcessId);
                         
                         // Track the process
                         try
@@ -337,7 +382,7 @@ public class ScreenHelperManager
     private static extern bool CreateProcessAsUser(
         IntPtr hToken,
         string lpApplicationName,
-        string? lpCommandLine,
+        System.Text.StringBuilder? lpCommandLine,
         IntPtr lpProcessAttributes,
         IntPtr lpThreadAttributes,
         bool bInheritHandles,

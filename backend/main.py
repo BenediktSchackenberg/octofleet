@@ -59,8 +59,10 @@ import agent_wait
 import alert_notify
 import audit_query
 import client_ip
+import cluster_guard
 import cpu_inventory
 import deployment_report
+import device_notifications
 import discovered_systems
 import event_counts
 import event_recurring
@@ -123,6 +125,7 @@ from routers.baselines import router as baselines_router
 from routers.content_lifecycle import router as content_lifecycle_router
 from routers.dashboard import router as dashboard_router
 from routers.deployments import router as deployments_router
+from routers.device_notifications import router as device_notifications_router
 from routers.events_recurring import router as events_recurring_router
 from routers.groups import router as groups_router
 from routers.hardware import router as hardware_router
@@ -214,6 +217,7 @@ async def lifespan(app: FastAPI):
     await group_usage.ensure_schema(db_pool)
     await group_tree.ensure_schema(db_pool)  # before the Linux rules: their triggers call it
     await update_settings.ensure_schema(db_pool)  # "Include driver updates" (uses node_group_ids)
+    await device_notifications.ensure_schema(db_pool)  # restart toast policy, restart reports
     async with db_pool.acquire() as conn:
         # the live view's process details (command line, hosted services): nullable, no rewrite
         await conn.execute("ALTER TABLE node_processes ADD COLUMN IF NOT EXISTS command_line text")
@@ -512,6 +516,7 @@ INSTALL_SCRIPT_PATH = os.getenv("INSTALL_SCRIPT_PATH", "/app/static/Install-Octo
 app.include_router(node_reboot_router)
 app.include_router(mitigations_router)
 app.include_router(logging_settings_router)
+app.include_router(device_notifications_router)
 app.include_router(nodes_router)
 app.include_router(pending_router)
 app.include_router(inventory_router)
@@ -725,7 +730,7 @@ async def get_pending_jobs(node_id: str, db: asyncpg.Pool = Depends(get_db)):
 
         rows = await conn.fetch("""
             SELECT ji.id, ji.job_id, j.name, j.command_type, j.command_data, j.priority,
-                   ji.attempt, ji.max_attempts, j.timeout_seconds
+                   ji.attempt, ji.max_attempts, j.timeout_seconds, j.created_by
             FROM job_instances ji
             JOIN jobs j ON j.id = ji.job_id
             WHERE (ji.node_id::text = $1 OR UPPER(ji.node_id::text) = UPPER($1))
@@ -737,6 +742,11 @@ async def get_pending_jobs(node_id: str, db: asyncpg.Pool = Depends(get_db)):
         """, resolved_id)
         
         jobs = []
+        # the node's device notification policy, resolved once per poll for the jobs that may restart it
+        notification_policy = None
+        # the node's failover cluster state (cluster_guard), read once per poll for the jobs that may restart it
+        cluster_unread = object()
+        cluster_state = cluster_unread
         for row in rows:
             command_data = row["command_data"]
             if isinstance(command_data, str):
@@ -755,6 +765,23 @@ async def get_pending_jobs(node_id: str, db: asyncpg.Pool = Depends(get_db)):
                 await conn.execute(PACKAGE_JOB_REFUSED_SQL, row["id"], refusal)
                 jobs_log.info("Job instance %s (job %s, %s) not sent to %s: %s", row["id"], row["job_id"],
                               command_type, node_id, refusal)
+                continue
+
+            # A failover cluster node is never restarted by Octofleet (cluster_guard): a reboot job is not sent, the run
+            # fails with the reason; an installation's restart choice becomes "no reboot" below, with a note in the job
+            may_restart = (command_type == "reboot" and isinstance(command_data, dict)
+                           and command_data.get("action", "reboot") == "reboot") \
+                or (command_type == "patch_install" and isinstance(command_data, dict)
+                    and str(command_data.get("reboot_policy") or "no_reboot").lower() != "no_reboot")
+            if may_restart and _is_uuid(resolved_id) and cluster_state is cluster_unread:
+                cluster_state = await conn.fetchval("SELECT cluster FROM system_current WHERE node_id = $1::uuid", resolved_id)
+            cluster_node = may_restart and cluster_state is not cluster_unread and cluster_guard.blocks(cluster_state)
+            if cluster_node and command_type == "reboot":
+                reason = ("Not sent: this node is a failover cluster node - Octofleet does not restart cluster nodes. "
+                          "Restart it with your cluster procedure.")
+                await conn.execute(PACKAGE_JOB_REFUSED_SQL, row["id"], reason)
+                jobs_log.warning("Reboot job instance %s (job %s) not sent to %s: failover cluster node", row["id"],
+                                 row["job_id"], node_id)
                 continue
 
             # Mark as queued
@@ -856,6 +883,21 @@ try {{
                 # per node: no drivers where its "Include driver updates" is off, nothing superseded
                 if isinstance(command_payload, dict) and _is_uuid(resolved_id):
                     command_payload = await update_settings.node_install_payload(conn, resolved_id, command_payload)
+                # a failover cluster node: the updates install, the restart does not (the note says so in the job)
+                if cluster_node and isinstance(command_payload, dict):
+                    command_payload = {**command_payload, "reboot_policy": "no_reboot", "reboot_blocked": cluster_guard.SKIP_REASON}
+                    command_payload.pop("reboot_schedule_time", None)
+                    await conn.execute("INSERT INTO job_logs (instance_id, level, message) VALUES ($1, 'warn', $2)",
+                                       row["id"], cluster_guard.install_note(cluster_state))
+                    jobs_log.info("Installation job instance %s (job %s) to %s: reboot choice changed to no reboot "
+                                  "(failover cluster node)", row["id"], row["job_id"], node_id)
+
+            # a job that may restart the machine carries the node's notification policy (restart toast,
+            # postpone steps, deadline: device_notifications); one statement per poll, not per job
+            if _is_uuid(resolved_id) and device_notifications.payload_needs_policy(command_type, command_payload):
+                if notification_policy is None:
+                    notification_policy = await device_notifications.agent_policy_for(conn, resolved_id)
+                command_payload = device_notifications.with_policy(command_payload, notification_policy, row["created_by"])
 
             jobs.append({
                 # camelCase (new agents)

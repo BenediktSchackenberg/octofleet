@@ -121,7 +121,8 @@
     },
     "fleetUpdates": "Updates der Flotte",
     "linuxRules": "Linux-Freigaberegeln",
-    "events": "Ereignisse"
+    "events": "Ereignisse",
+    "deviceNotifications": "Gerätebenachrichtigungen"
   },
   "auth": {
     "login": "Anmelden",
@@ -1308,7 +1309,8 @@
       "label": "Ansichten der Updates",
       "updates": "Verfügbar und installiert",
       "history": "Verlauf",
-      "client": "Update-Client"
+      "client": "Update-Client",
+      "notifications": "Gerätebenachrichtigungen"
     },
     "kbCatalog": "Update-Katalog",
     "historyShowAll": "Alle anzeigen ({count})",
@@ -1431,6 +1433,12 @@
     "biosDate": "BIOS-Datum",
     "bootMode": "Boot-Modus",
     "lastBoot": "Letzter Start",
+    "uptime": {
+      "days": "{days} T. {hours} Std. {minutes} Min.",
+      "hours": "{hours} Std. {minutes} Min.",
+      "minutes": "{minutes} Min.",
+      "untilLastReport": "{uptime} bis zur letzten Meldung"
+    },
     "virtualizationDomain": "Virtualisierung & Domäne",
     "type": "Typ",
     "virtual": "Virtuell",
@@ -2309,7 +2317,10 @@
       "closedAgent": "Der Agent hat die Bildschirmsitzung beendet.",
       "closedStopped": "Die Bildschirmsitzung wurde beendet.",
       "closedShutdown": "Der Server wurde neu gestartet; bitte die Sitzung erneut starten.",
-      "connectionLost": "Die Verbindung zum Server wurde unterbrochen."
+      "connectionLost": "Die Verbindung zum Server wurde unterbrochen.",
+      "closedDeclined": "Der Benutzer hat die Bildschirmfreigabe nicht erlaubt{user}.",
+      "closedStoppedByUser": "Der Benutzer hat die Bildschirmfreigabe beendet{user}.",
+      "askingConsent": "Warten, bis der Benutzer die Bildschirmfreigabe erlaubt{user}..."
     },
     "shellPage": {
       "title": "Remote-Shell: {node}",
@@ -3092,7 +3103,9 @@
       "installing": "Installiert…",
       "restarting": "Neustart zum Abschluss der Installation",
       "awaiting_restart": "Installiert – Neustart ausstehend",
-      "restartAt": "Neustart um {time}; abgeschlossen, sobald sich der Node wieder meldet"
+      "restartAt": "Neustart um {time}; abgeschlossen, sobald sich der Node wieder meldet",
+      "restart_blocked": "Installiert - Neustart nötig (Clusterknoten)",
+      "restartBlockedHint": "Octofleet startet Clusterknoten nicht neu: starten Sie ihn mit Ihrem Cluster-Verfahren neu"
     },
     "approved": "{count} freigegeben",
     "waiting": "{count} wartend",
@@ -3114,7 +3127,8 @@
         "not_wsus": "der Node nutzt kein WSUS",
         "policy": "durch die Windows Update-Richtlinie blockiert - \"Windows Update-Richtlinie ignorieren\" ankreuzen"
       }
-    }
+    },
+    "cluster": "Clusterknoten - kein Neustart"
   },
   "retentionPage": {
     "activate": "Aufbewahrung aktivieren",
@@ -3479,7 +3493,8 @@
     "notFound": "Node nicht gefunden",
     "blocker": {
       "removal": "Agent wird entfernt – kein Neustart",
-      "unsupported_os": "Betriebssystem nicht unterstützt"
+      "unsupported_os": "Betriebssystem nicht unterstützt",
+      "cluster_node": "Failovercluster-Knoten - Octofleet startet ihn nicht neu"
     },
     "usersUnknown": "Angemeldete Benutzer: unbekannt (der Agent meldet sie noch nicht)",
     "usersNone": "Niemand angemeldet",
@@ -3497,7 +3512,7 @@
     "atInvalid": "Wähle eine Zeit frühestens in einer Minute und höchstens 7 Tage im Voraus.",
     "message": "Nachricht an angemeldete Benutzer (optional)",
     "messagePlaceholder": "z. B. Updates werden installiert – bitte Arbeit speichern",
-    "messageHint": "Windows zeigt sie als Hinweis an, Linux schickt sie an die Terminals der Benutzer. Höchstens 200 Zeichen.",
+    "messageHint": "Windows zeigt sie in der Octofleet-Neustartmeldung (bei einem älteren Agenten im Windows-eigenen Hinweis), Linux schickt sie an die Terminals der Benutzer. Höchstens 200 Zeichen.",
     "confirmWarnings": "Trotzdem neu starten – mir ist klar, dass Benutzer, Jobs oder Sitzungen betroffen sind",
     "typeCount": "Zur Bestätigung die Anzahl der Nodes eingeben ({count})",
     "submitOne": "Neu starten",
@@ -3516,7 +3531,31 @@
       "failed": "Neustart fehlgeschlagen",
       "afterInstallation": "Neustart um {time} (aus der Installation)"
     },
-    "cancelRow": "Neustart von {name} abbrechen"
+    "cancelRow": "Neustart von {name} abbrechen",
+    "postpone": {
+      "line": "Neustart von {user} auf {time} verschoben ({used} von {max} Verschiebungen genutzt, Frist {deadline})",
+      "lineNoUser": "Neustart auf {time} verschoben ({used} von {max} Verschiebungen genutzt, Frist {deadline})",
+      "leftToUser": "Neustart dem Benutzer überlassen von {user} - spätestens {deadline}",
+      "leftToUserNoUser": "Neustart dem Benutzer überlassen - spätestens {deadline}",
+      "plannedAt": "Zuerst geplant für {time}",
+      "postponedAt": "verschoben um {time}"
+    },
+    "restartFailed": "Neustart auf {name} fehlgeschlagen um {time}: {error}",
+    "deadlineLine": "Spätestens {deadline}",
+    "deadlineWhy": {
+      "active_hours": "(nach der Nutzungszeit des PCs)",
+      "maintenance_window": "(im Wartungsfenster)",
+      "no_window": "(kein Wartungsfenster: zur Frist)",
+      "grace": "(Kulanzzeit nach Abwesenheit)",
+      "back_online": "(zurück nach Abwesenheit)"
+    },
+    "cluster": {
+      "line": "Clusterknoten von {cluster}{s2d} - Octofleet startet ihn nicht neu; starten Sie ihn mit Ihrem Cluster-Verfahren neu",
+      "lineUnknown": "Möglicherweise ein Clusterknoten (Clusterstatus unbekannt) - Octofleet startet ihn nicht neu; starten Sie ihn mit Ihrem Cluster-Verfahren neu",
+      "s2d": " (S2D)",
+      "tooltip": "Octofleet startet Failovercluster-Knoten nicht neu: Knoten anhalten (Rollen verschieben) und mit Ihrem Cluster-Verfahren neu starten (zum Beispiel clusterfähiges Aktualisieren). Updates werden weiterhin installiert.",
+      "unknownHint": "Der Clusterdienst ist aktiviert, der Cluster konnte aber nicht gelesen werden: {error}"
+    }
   },
   "fleetTree": {
     "title": "Flotte",
@@ -5229,7 +5268,9 @@
       "logging": "Protokollierung",
       "loggingText": "Protokollstufe und Zugriffsprotokoll des Backends",
       "mitigations": "Mitigationen",
-      "mitigationsText": "Exchange-Notfallmitigationen von Microsoft und eigene Prüfungen, die CVEs als mitigiert markieren"
+      "mitigationsText": "Exchange-Notfallmitigationen von Microsoft und eigene Prüfungen, die CVEs als mitigiert markieren",
+      "deviceNotifications": "Gerätebenachrichtigungen",
+      "deviceNotificationsText": "was Benutzer vor einem Neustart sehen, Verschieben und Frist"
     },
     "appearance": "Darstellung",
     "integrations": "Integrationen",
@@ -7139,6 +7180,116 @@
       "accessDenied": "Zugriff verweigert: prüfen, ob Sicherheitssoftware oder eine Richtlinie die Installation sperrt",
       "notApplicable": "das Update gilt nicht für diesen Node (durch ein neueres ersetzt oder andere Edition)",
       "msiLog": "der Installer des Produkts schlug fehl: sein Protokoll auf dem Node nennt den Schritt"
+    }
+  },
+  "deviceNotifications": {
+    "title": "Gerätebenachrichtigungen",
+    "subtitle": "Was der Agent dem angemeldeten Benutzer zeigt - die Neustartmeldung, \"Updates installiert\", Bildschirmfreigabe - und wie lange ein Neustart verschoben werden darf. Der Wert einer Gruppe überschreibt die Flottenvorgabe, der Wert eines Nodes seine Gruppen.",
+    "fleetTitle": "Flottenvorgabe",
+    "deadlineHint": "Ausgeblendete Benachrichtigungen blenden nie die Frist aus: das Gerät startet pünktlich neu, mit oder ohne Meldung.",
+    "noRestartToast": "Benutzer sehen keine Neustartmeldung: Geräte starten zur geplanten Zeit ohne Nachfrage neu.",
+    "consentStays": "Die Bildschirmfreigabe fragt weiterhin um Zustimmung: diese Abfrage lässt sich nicht ausblenden, solange Zustimmung nötig ist.",
+    "loadFailed": "Die Einstellungen für Gerätebenachrichtigungen konnten nicht geladen werden.",
+    "saved": "Einstellungen für Gerätebenachrichtigungen gespeichert",
+    "saveFailed": "Die Einstellungen für Gerätebenachrichtigungen konnten nicht gespeichert werden",
+    "saving": "Speichert...",
+    "unsaved": "Nicht gespeicherte Änderungen",
+    "inherit": "Erben",
+    "builtIn": "Standard",
+    "choose": "Auswählen",
+    "inheritText": "Text erben",
+    "builtInText": "Eingebauter Text",
+    "on": "An",
+    "off": "Aus",
+    "noSteps": "Keine (kein Verschieben)",
+    "minutes": "{count} Min.",
+    "hours": "{count} Std.",
+    "range": "{min}-{max}",
+    "unit": {
+      "count": "Mal",
+      "hours": "Stunden",
+      "minutes": "Minuten"
+    },
+    "consent": {
+      "required": "Zustimmung nötig",
+      "none": "Keine Zustimmung"
+    },
+    "columns": {
+      "setting": "Einstellung",
+      "fleet": "Flottenvorgabe",
+      "group": "Diese Gruppe",
+      "node": "Dieser Node",
+      "effective": "Wirksam",
+      "origin": "Gesetzt von"
+    },
+    "origin": {
+      "node": "Dieser Node",
+      "group": "Gruppe {name}",
+      "groupUnnamed": "Eine Gruppe",
+      "fleet": "Flottenvorgabe",
+      "default": "Eingebauter Standard"
+    },
+    "fields": {
+      "enabled": "Alle Benachrichtigungen",
+      "restart_show": "Neustartmeldung",
+      "restart_text": "Neustarttext",
+      "postpone_steps": "Verschiebeschritte",
+      "max_postpones": "Erlaubte Verschiebungen",
+      "user_cancel": "Benutzer dürfen den Neustart abbrechen",
+      "deadline_hours": "Frist",
+      "final_countdown_minutes": "Letzter Countdown",
+      "update_installed_show": "Updates installiert",
+      "update_installed_text": "Text \"Updates installiert\"",
+      "screen_share_consent": "Zustimmung zur Bildschirmfreigabe",
+      "screen_share_show": "Hinweis zur Bildschirmfreigabe",
+      "screen_share_text": "Text zur Bildschirmfreigabe",
+      "deadline_mode": "Wann der Neustart zur Frist erfolgt",
+      "grace_hours": "Kulanzzeit nach Abwesenheit",
+      "away_hours": "Abwesenheitsschwelle"
+    },
+    "help": {
+      "enabled": "Aus blendet jeden Hinweis aus, außer der Zustimmung zur Bildschirmfreigabe. Neustarts erfolgen trotzdem pünktlich.",
+      "restart_show": "Die Meldung vor einem Neustart nach Updates oder einem Neustart-Job: Jetzt neu starten, Später (ConfigMgr: Computerneustart; Intune: Neustartbenachrichtigungen).",
+      "restart_text": "Ersetzt den Text der Meldung (eine Zeile, höchstens 300 Zeichen). Die eigene Nachricht eines Neustart-Jobs ersetzt ihn für diesen Job.",
+      "postpone_steps": "Was Später anbietet. Jeder Schritt verschiebt den geplanten Neustart um so viel; ein Schritt, der die Frist überschreiten würde, wird nicht angeboten.",
+      "max_postpones": "Wie oft ein Benutzer einen Neustart verschieben darf.",
+      "user_cancel": "Ein: die Meldung bietet \"Selbst später neu starten\". Die geplante Zeit entfällt, der Benutzer startet neu, wenn es passt - spätestens zur Frist, mit dem letzten Countdown davor (ConfigMgr: Benutzer darf verschieben; Intune: Toleranzzeitraum).",
+      "deadline_hours": "Stunden nach der ersten geplanten Zeit: spätestens dann erfolgt der Neustart, egal was der Benutzer wählt (Intune: Frist). Windows selbst hat ohne Fristrichtlinie keine feste Neustartgrenze (Windows Update for Business / Intune: Frist in Tagen + Toleranzzeitraum).",
+      "final_countdown_minutes": "Die letzten Minuten vor dem Neustart: ein Countdown, der sich weder schließen noch verschieben lässt (ConfigMgr: 15 Minuten; Intune: Toleranzzeitraum).",
+      "update_installed_show": "Ein Hinweis nach einer Installation, die keinen Neustart braucht (ConfigMgr Computer-Agent: Benachrichtigungen für neue Bereitstellungen anzeigen).",
+      "update_installed_text": "Ersetzt den Text des Hinweises.",
+      "screen_share_consent": "Zustimmung nötig: der Benutzer wird gefragt, bevor der Bildschirm geteilt wird; diese Abfrage wird immer gezeigt. Keine Zustimmung: geteilt ohne Nachfrage.",
+      "screen_share_show": "Ohne Zustimmung: ob der Benutzer sieht, dass der Bildschirm geteilt wird.",
+      "screen_share_text": "Ersetzt den Text zur Bildschirmfreigabe.",
+      "deadline_mode": "Wann der Neustart erfolgt, sobald die Frist erreicht ist: genau dann, außerhalb der Nutzungszeit des PCs oder in einem Wartungsfenster (ConfigMgr: Wartungsfenster; Intune / Windows Update for Business: Nutzungszeit). Karte und Geräteseite nennen Zeit und Grund.",
+      "grace_hours": "Ein PC, der zur Frist länger als die Abwesenheitsschwelle weg war (Urlaub), bekommt nach seiner Rückkehr so lange; der Neustart wieder nach der Wahl oben darin, spätestens an ihrem Ende (Intune: Toleranzzeitraum). 0: keine.",
+      "away_hours": "Wie lange ein PC zur Frist weg gewesen sein muss, um die Kulanzzeit zu bekommen. Ein PC, der innerhalb dieser Zeit vor der Frist online war, startet nach der Rückkehr sofort neu, nach dem letzten Countdown - auch in der Nutzungszeit und außerhalb von Fenstern."
+    },
+    "groups": {
+      "title": "Gruppenvorgaben",
+      "hint": "Der Wert einer Gruppe gilt für ihre Nodes und die Nodes ihrer Untergruppen. Ist ein Node in mehreren Gruppen, entscheidet je Einstellung die nächste Gruppe, dann der Gruppenname.",
+      "none": "Keine Gruppe überschreibt die Flottenvorgabe.",
+      "group": "Gruppe",
+      "fields": "Eigene Einstellungen",
+      "changed": "Geändert",
+      "pick": "Gruppe",
+      "pickNone": "Gruppe wählen...",
+      "editing": "Gruppe {name}"
+    },
+    "graceNone": "keine",
+    "deadlineMode": {
+      "options": {
+        "deadline": "Zur Frist",
+        "active_hours": "Außerhalb der Nutzungszeit des PCs",
+        "maintenance_window": "In einem Wartungsfenster"
+      },
+      "help": {
+        "deadline": "genau zur Frist nach dem ersten geplanten Neustart. Passt, wenn eine feste Grenze wichtiger ist als die Tageszeit.",
+        "active_hours": "die erste Zeit nach der Frist außerhalb der Nutzungszeit, die Windows Update auf dem PC verwendet (vom Benutzer, von Windows selbst oder per Richtlinie; 8 bis 17 Uhr, wenn keine gesetzt ist). Passt für Arbeitsplatz-PCs.",
+        "maintenance_window": "das erste Wartungsfenster des Geräts nach der Frist (Einstellungen -> Wartungsfenster: alle Geräte, seine Gruppen oder das Gerät). Passt für Server und gemeinsam genutzte Geräte. Ohne Fenster erfolgt der Neustart zur Frist."
+      },
+      "noWindowFallback": "Geräte ohne Wartungsfenster starten zur Frist neu.",
+      "noWindowNode": "Für dieses Gerät gilt kein Wartungsfenster: es startet zur Frist neu."
     }
   }
 }

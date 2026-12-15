@@ -1,12 +1,17 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <!-- Plain net10.0: parsing the reboot job needs nothing from Windows, so this runs anywhere. -->
+    <!-- Plain net10.0: parsing the reboot job, the restart comment and reason need nothing from Windows, so this runs anywhere. -->
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../src/OctofleetAgent.Service/RebootRequest.cs" Link="RebootRequest.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/RestartReason.cs" Link="RestartReason.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/Notifications/RestartComment.cs" Link="RestartComment.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/Notifications/NotificationPolicy.cs" Link="NotificationPolicy.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/Notifications/DeadlinePlanner.cs" Link="DeadlinePlanner.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/Cluster/ClusterMembership.cs" Link="ClusterMembership.cs" />
   </ItemGroup>
 </Project>

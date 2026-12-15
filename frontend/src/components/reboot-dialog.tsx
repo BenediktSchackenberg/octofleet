@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Cog, LoaderCircle, RotateCcw, User, X } from "lucide-react";
+import { Cog, LoaderCircle, RotateCcw, Server, User, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -29,11 +29,120 @@ export interface RebootJobState {
   error?: string | null;
   /** GET /nodes/{id}/reboot: who planned it - a reboot job, or an installation's reboot choice */
   source?: "reboot" | "installation";
+  /** the signed-on user postponed the restart (the agent's report): who, when, how many of how many, the deadline */
+  postpone?: RestartPostpone;
+  /** the agent's report: the forced time and why (deadline, active_hours, maintenance_window, no_window, grace, back_online) */
+  deadline?: string | null;
+  deadline_reason?: string | null;
+  /** the agent's report: Windows refused the restart - when, the error, its Win32 code (the restart stays shown) */
+  failed?: RestartFailure;
+}
+
+export interface RestartFailure {
+  at: string | null;
+  error: string;
+  code: number | null;
+}
+
+/** "Restart failed on PC-01 at 12.12. 17:20: error 1191: ..." - danger tone; the planned restart stays next to it */
+export function RestartFailedLine({ failed, hostname }: { failed: RestartFailure; hostname: string }) {
+  const { t } = useI18n();
+  const time = formatDateTime(failed.at, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  return (
+    <span className="text-xs font-medium text-red-600 dark:text-red-400" role="status" data-testid="restart-failed">
+      {t("reboot.restartFailed", { name: hostname, time, error: failed.error })}
+    </span>
+  );
+}
+
+const DEADLINE_REASONS = ["active_hours", "maintenance_window", "no_window", "grace", "back_online"];
+
+/** " (after the PC's active hours)" for the node line; "" at the plain deadline */
+function useDeadlineWhy() {
+  const { t } = useI18n();
+  return (reason?: string | null) => reason && DEADLINE_REASONS.includes(reason) ? ` ${t(`reboot.deadlineWhy.${reason}`)}` : "";
+}
+
+/** A planned restart the user has not postponed: the forced time and why - "At the latest 15.12. 17:00 (after the PC's active hours)" */
+export function RestartDeadlineLine({ deadline, reason }: { deadline: string; reason?: string | null }) {
+  const { t } = useI18n();
+  const why = useDeadlineWhy();
+  const short = formatDateTime(deadline, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  return (
+    <span className="text-xs text-muted-foreground" data-testid="restart-deadline">
+      {t("reboot.deadlineLine", { deadline: short + why(reason) })}
+    </span>
+  );
+}
+
+export interface RestartPostpone {
+  by: string | null;
+  at: string | null;
+  used: number;
+  max: number | null;
+  deadline: string | null;
+  planned_at: string | null;
+  /** "Restart later myself": the planned time is dropped, the restart happens at the deadline at the latest */
+  left_to_user?: boolean;
+}
+
+/**
+ * One line for a postponed restart: "Restart postponed by CONTOSO\anna to 01:30 (2 of 3 postpones used, deadline
+ * 09.12. 06:00)", or "Restart left to the user by CONTOSO\anna - at the latest 09.12. 06:00"; when it was planned
+ * first and when it was postponed as hover text.
+ */
+export function RestartPostponeLine({ postpone, restartAt, reason }: { postpone: RestartPostpone; restartAt?: string | null; reason?: string | null }) {
+  const { t } = useI18n();
+  const why = useDeadlineWhy();
+  const short = (v: string | null | undefined) => formatDateTime(v, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  const details = [
+    postpone.planned_at ? t("reboot.postpone.plannedAt", { time: formatDateTime(postpone.planned_at) }) : null,
+    postpone.at ? t("reboot.postpone.postponedAt", { time: formatDateTime(postpone.at) }) : null,
+  ].filter(Boolean).join(" · ");
+  return (
+    <span className="text-xs text-muted-foreground" title={details || undefined} data-testid="restart-postponed">
+      {postpone.left_to_user
+        ? t(postpone.by ? "reboot.postpone.leftToUser" : "reboot.postpone.leftToUserNoUser", {
+          user: postpone.by ?? "", deadline: short(postpone.deadline ?? restartAt) + why(reason),
+        })
+        : t(postpone.by ? "reboot.postpone.line" : "reboot.postpone.lineNoUser", {
+          user: postpone.by ?? "", time: formatTime(restartAt ?? null, { hour: "2-digit", minute: "2-digit" }), used: postpone.used,
+          max: postpone.max ?? "-", deadline: short(postpone.deadline) + why(reason),
+        })}
+    </span>
+  );
+}
+
+/** A failover cluster node (or one whose cluster state is unknown): Octofleet never restarts it */
+export interface ClusterNode {
+  state: "member" | "unknown";
+  name: string | null;
+  nodes: string[];
+  s2d: boolean | null;
+  error?: string | null;
+}
+
+/** "Cluster node of FS-CLU (S2D) - Octofleet does not restart it; restart it with your cluster procedure" - warning tone */
+export function ClusterNodeLine({ cluster }: { cluster: ClusterNode }) {
+  const { t } = useI18n();
+  const text = cluster.state === "member" && cluster.name
+    ? t("reboot.cluster.line", { cluster: cluster.name, s2d: cluster.s2d ? t("reboot.cluster.s2d") : "" })
+    : t("reboot.cluster.lineUnknown");
+  const nodes = cluster.nodes.length ? ` (${cluster.nodes.join(", ")})` : "";
+  const hint = cluster.state === "unknown" && cluster.error ? t("reboot.cluster.unknownHint", { error: cluster.error }) : `${cluster.name ?? ""}${nodes}`;
+  return (
+    <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-400" role="status"
+      title={hint || undefined} data-testid="cluster-node">
+      <Server className="size-3.5 shrink-0" aria-hidden="true" />{text}
+    </span>
+  );
 }
 
 /** GET /nodes/{id}/reboot: the console reboot, and when the node last reported its updates and booted */
 export interface NodeRebootStatus {
   reboot: RebootJobState | null;
+  /** null, or the failover cluster the node belongs to: no Reboot (the server skips it with cluster_node) */
+  cluster?: ClusterNode | null;
   reported_at?: string | null;
   last_boot_time?: string | null;
 }
@@ -94,6 +203,8 @@ interface PreviewNode {
   running_job_count?: number;
   sessions?: { terminal: number; screen: number; shell: number };
   reboot?: RebootJobState | null;
+  /** a failover cluster node: `blocker` is cluster_node, no job */
+  cluster?: ClusterNode | null;
   blocker?: string | null;
 }
 
@@ -219,6 +330,7 @@ export function RebootDialog({ nodes, open, onOpenChange, onDone }: {
                     {n.blocker && <Badge variant="destructive">{t(`reboot.blocker.${n.blocker}`)}</Badge>}
                     {!n.found && <Badge variant="destructive">{t("reboot.notFound")}</Badge>}
                   </div>
+                  {n.cluster && <div className="mt-1"><ClusterNodeLine cluster={n.cluster} /></div>}
                   {n.found && !n.blocker && (
                     <ul className="mt-1 space-y-0.5 text-xs">
                       <li className={n.logged_on_users?.length ? "text-amber-500" : "text-muted-foreground"}>
@@ -379,6 +491,22 @@ export function RebootButton({ nodeId, hostname, size = "default", label }: {
 
   if (!allowed) return null;
 
+  // a failover cluster node: never restarted by Octofleet - the reason, a disabled button with why (a cancel of an
+  // older plan still works)
+  if (status?.cluster) {
+    return (
+      <span className="inline-flex flex-wrap items-center gap-2">
+        {state && state.state !== "failed" && <CancelRebootButton nodeId={nodeId} hostname={hostname} />}
+        <span title={t("reboot.cluster.tooltip")} data-testid="reboot-disabled-cluster">
+          <Button size={size} variant="outline" disabled aria-disabled="true" className="pointer-events-none">
+            <RotateCcw aria-hidden="true" />{label ?? t("reboot.button")}
+          </Button>
+        </span>
+        <ClusterNodeLine cluster={status.cluster} />
+      </span>
+    );
+  }
+
   if (state && state.state !== "failed") {
     return (
       <span className="inline-flex flex-wrap items-center gap-2">
@@ -390,6 +518,10 @@ export function RebootButton({ nodeId, hostname, size = "default", label }: {
           </Badge>
         </Link>
         <CancelRebootButton nodeId={nodeId} hostname={hostname} />
+        {state.failed && <RestartFailedLine failed={state.failed} hostname={hostname} />}
+        {state.postpone
+          ? <RestartPostponeLine postpone={state.postpone} restartAt={state.restart_at} reason={state.deadline_reason} />
+          : state.deadline && <RestartDeadlineLine deadline={state.deadline} reason={state.deadline_reason} />}
       </span>
     );
   }

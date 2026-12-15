@@ -1,0 +1,160 @@
+using System.Globalization;
+
+namespace OctofleetAgent.Service.Cluster;
+
+/// <summary>Is this machine a failover cluster node: none (no cluster service, or it is disabled), member (the cluster
+/// answered), unknown (the cluster service is enabled but the cluster could not be read - treated as a member)</summary>
+public enum ClusterState
+{
+    None,
+    Member,
+    Unknown,
+}
+
+/// <summary>
+/// The machine's failover cluster membership, as the agent read it (ClusterProbe): the cluster's name, its nodes and
+/// whether Storage Spaces Direct (S2D) is enabled. Reported with the system inventory (<see cref="Report"/>).
+///
+/// Fail safe: a machine whose cluster service is enabled but whose cluster cannot be read is <see cref="ClusterState.Unknown"/>
+/// and counts as a cluster node (<see cref="Blocks"/>): Octofleet never restarts it.
+/// </summary>
+public sealed record ClusterMembership(ClusterState State, string? Name, IReadOnlyList<string> Nodes, bool? S2D, string? Error)
+{
+    public static readonly ClusterMembership NotClustered = new(ClusterState.None, null, Array.Empty<string>(), null, null);
+
+    /// <summary>A member or unknown: Octofleet does not restart this machine</summary>
+    public bool Blocks => State != ClusterState.None;
+
+    /// <summary>For the system inventory (`cluster`): member (true for unknown too - fail safe), state, name, nodes, s2d, error</summary>
+    public ClusterReport Report() => new()
+    {
+        Member = Blocks,
+        State = State switch { ClusterState.Member => "member", ClusterState.Unknown => "unknown", _ => "none" },
+        Name = Name,
+        Nodes = Nodes.ToList(),
+        S2d = S2D,
+        Error = Error,
+    };
+}
+
+/// <summary>The `cluster` object of the system inventory (camelCase JSON: member, state, name, nodes, s2d, error)</summary>
+public sealed class ClusterReport
+{
+    public bool Member { get; set; }
+    public string State { get; set; } = "none";
+    public string? Name { get; set; }
+    public List<string> Nodes { get; set; } = new();
+    public bool? S2d { get; set; }
+    public string? Error { get; set; }
+}
+
+/// <summary>
+/// From what the agent read to the membership. Pure, tested off Windows (OctofleetAgent.Reboot.Tests) with fixtures of the
+/// WMI answers.
+///
+/// Inputs: the cluster service's start type (HKLM\SYSTEM\CurrentControlSet\Services\ClusSvc, value Start: null = not
+/// installed, 4 = disabled - Windows sets it to disabled while the machine is in no cluster, also after an eviction) and the
+/// answer of the cluster WMI namespace root/MSCluster (MSCluster_Cluster: Name, S2DEnabled; MSCluster_Node: Name), or the
+/// error of that query.
+/// </summary>
+public static class ClusterDetection
+{
+    /// <summary>The service's Start value for "disabled"</summary>
+    public const int StartDisabled = 4;
+    public const int MaxNodes = 64;
+    public const int MaxName = 128;
+    public const int MaxError = 300;
+
+    /// <summary>One WMI object's properties (name -> value), as read from a ManagementObject</summary>
+    public sealed record WmiAnswer(IReadOnlyList<IReadOnlyDictionary<string, object?>> Clusters,
+                                   IReadOnlyList<IReadOnlyDictionary<string, object?>> Nodes);
+
+    /// <summary>
+    /// The membership: not installed or disabled -> none; the registry not readable -> unknown; enabled and the cluster
+    /// answered -> member with name, nodes, S2D; enabled and the query failed or found no cluster -> unknown.
+    /// </summary>
+    public static ClusterMembership Evaluate(int? clusSvcStart, string? registryError, WmiAnswer? answer, string? queryError)
+    {
+        if (registryError != null)
+            return Unknown($"cluster service not readable: {registryError}");
+        if (clusSvcStart is null || clusSvcStart == StartDisabled)
+            return ClusterMembership.NotClustered;
+        if (answer == null)
+            return Unknown($"cluster service enabled, cluster not readable: {queryError ?? "no answer"}");
+        var cluster = answer.Clusters.FirstOrDefault();
+        var name = Text(cluster, "Name");
+        if (cluster == null || name == null)
+            return Unknown("cluster service enabled, but the cluster WMI namespace returned no cluster");
+        var nodes = answer.Nodes.Select(n => Text(n, "Name")).OfType<string>()
+            .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).Take(MaxNodes).ToList();
+        return new ClusterMembership(ClusterState.Member, name, nodes, S2DEnabled(cluster), null);
+    }
+
+    /// <summary>MSCluster_Cluster.S2DEnabled: 1 enabled, 0 not; null when the property is missing (Windows Server 2012 R2
+    /// and older have no S2D) or not a number</summary>
+    public static bool? S2DEnabled(IReadOnlyDictionary<string, object?>? cluster)
+    {
+        if (cluster == null || !cluster.TryGetValue("S2DEnabled", out var value) || value == null)
+            return null;
+        return value switch
+        {
+            bool b => b,
+            string s when long.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) => n != 0,
+            string s when bool.TryParse(s, out var b) => b,
+            IConvertible c when value is not string => SafeNumber(c) is { } n ? n != 0 : null,
+            _ => null,
+        };
+    }
+
+    private static long? SafeNumber(IConvertible c)
+    {
+        try { return c.ToInt64(CultureInfo.InvariantCulture); }
+        catch (Exception ex) when (ex is FormatException or InvalidCastException or OverflowException) { return null; }
+    }
+
+    private static ClusterMembership Unknown(string error) =>
+        new(ClusterState.Unknown, null, Array.Empty<string>(), null, Cut(error, MaxError));
+
+    private static string? Text(IReadOnlyDictionary<string, object?>? properties, string name)
+    {
+        if (properties == null || !properties.TryGetValue(name, out var value) || value == null)
+            return null;
+        var text = Convert.ToString(value, CultureInfo.InvariantCulture)?.Trim();
+        return string.IsNullOrEmpty(text) ? null : Cut(text, MaxName);
+    }
+
+    private static string Cut(string text, int max) => text.Length > max ? text[..max] : text;
+}
+
+/// <summary>
+/// Octofleet never restarts a failover cluster node: draining its roles and putting its storage (S2D) into maintenance
+/// mode first is the cluster's own procedure (Cluster-Aware Updating, or ConfigMgr's cluster-aware updates do it); a forced
+/// restart without it can damage the cluster. Every restart path asks <see cref="Decide"/> (SystemRestart, before the
+/// restart toast and before a reboot job or an installation plans one). Not switchable. Pure, tested off Windows.
+/// </summary>
+public static class ClusterRestartGuard
+{
+    /// <summary>The installation result's note when a restart was needed but not done</summary>
+    public const string InstallNote = "restart needed - not done: cluster node";
+
+    /// <summary>The restart report's state for a refused restart (POST /api/v1/agent/restart/{node})</summary>
+    public const string ReportState = "blocked_cluster";
+
+    /// <summary>Null: the restart may happen; else why not (the log line, the job output). The same for every caller.</summary>
+    public static string? Decide(ClusterMembership membership, RestartCaller caller) =>
+        membership.Blocks ? Refusal(membership) : null;
+
+    /// <summary>"Restart refused: this machine is a node of failover cluster FS-CLU (S2D: yes); Octofleet does not restart
+    /// cluster nodes" - or, unknown, why it could not be read</summary>
+    public static string Refusal(ClusterMembership membership)
+    {
+        if (membership.State == ClusterState.Member)
+        {
+            var s2d = membership.S2D switch { true => "yes", false => "no", null => "unknown" };
+            return $"Restart refused: this machine is a node of failover cluster {membership.Name} (S2D: {s2d}); " +
+                   "Octofleet does not restart cluster nodes";
+        }
+        return $"Restart refused: this machine may be a failover cluster node (cluster state unknown: {membership.Error}); " +
+               "Octofleet does not restart cluster nodes";
+    }
+}

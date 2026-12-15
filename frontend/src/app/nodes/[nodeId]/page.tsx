@@ -21,6 +21,7 @@ import { NodeServices } from "@/components/node-services";
 import { NodeAppControl } from "@/components/node-app-control";
 import { NodeLaps } from "@/components/node-laps";
 import { NodeUpdateClient } from "@/components/node-update-client";
+import { DeviceNotificationSettings } from "@/components/device-notification-settings";
 import { PatchScanStatus, isSearchStale, usePatchScan } from "@/components/patch-scan-status";
 import { InstallOutcomes } from "@/components/install-outcomes";
 import { explainCode, useErrorCodes } from "@/lib/error-codes";
@@ -29,7 +30,7 @@ import { RebootButton, useNodeRebootStatus } from "@/components/reboot-dialog";
 import { UpdateActions, installingUpdates, useLinuxApprovedPackages, useOpenUpdateJobs } from "@/components/node-update-actions";
 import { UPDATE_COLS, installedUpdateType, historyUpdateType, hotfixUpdateType, kbCatalogUrl, type RebootBehavior, latestInstallEntry, groupHistory } from "@/lib/update-tables";
 import {
-  Activity, ArrowLeft, Bug, CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Cog, Copy, Cpu, Crown, Download, Ellipsis, ExternalLink, FolderTree, HeartPulse, History, LayoutDashboard, LoaderCircle, MemoryStick, Monitor, Network, Package, Play, ScrollText, Shield, SquareChevronRight, SquareTerminal, Tag, Trash2,
+  Activity, ArrowLeft, BellRing, Bug, CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Cog, Copy, Cpu, Crown, Download, Ellipsis, ExternalLink, FolderTree, HeartPulse, History, LayoutDashboard, LoaderCircle, MemoryStick, Monitor, Network, Package, Play, ScrollText, Shield, SquareChevronRight, SquareTerminal, Tag, Trash2,
 } from "lucide-react";
 import { useFleetTree } from "@/components/fleet/FleetTree";
 import { lastNodesList, scopeFromSearch, scopeLabel, ALL_NODES, scopeHref, scopeNodeIds, scopeOfNode } from "@/lib/fleet-scope";
@@ -52,6 +53,7 @@ import { copyText } from "@/lib/clipboard";
 import { EventSearch } from "@/components/events/event-search";
 import { jobToast } from "@/lib/job-toast";
 import { agentUpdateHint } from "@/lib/agent-update";
+import { bootInstant, formatUptime, uptimeParts } from "@/lib/uptime";
 
 type Translate = ReturnType<typeof useI18n>["t"];
 
@@ -192,6 +194,21 @@ function useLiveLastSeen(nodeId: string, initial: string | undefined): string | 
   if (!live) return initial;
   if (!initial) return live;
   return new Date(live).getTime() > new Date(initial).getTime() ? live : initial;
+}
+
+/** The uptime counted on from the boot, re-rendered once a minute (no request). A node that is not
+ *  online (no report for 5 minutes, as the status badge) counts only up to its last report: a PC that
+ *  is off does not gain uptime. */
+function NodeUptime({ boot, lastSeen, t }: { boot: number; lastSeen?: string; t: Translate }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  const seen = lastSeen ? Date.parse(lastSeen) : Number.NaN;
+  const away = Number.isFinite(seen) && now - seen >= 5 * 60_000;
+  const text = formatUptime(uptimeParts(boot, away ? seen : now), t);
+  return <span data-testid="node-uptime">{away ? t("nodeDetail.uptime.untilLastReport", { uptime: text }) : text}</span>;
 }
 
 function getStatusBadge(lastSeen: string, t: Translate) {
@@ -404,7 +421,7 @@ function formatLinkSpeed(mbps: number | null | undefined): string | null {
 
 // in the order of the tab row: the machine, then software and risk
 // Views of a Windows node's Updates tab (?updates=…): the updates, the Windows Update history, the client
-const UPDATES_VIEWS = ["updates", "history", "client"] as const;
+const UPDATES_VIEWS = ["updates", "history", "client", "notifications"] as const;
 const NODE_TABS = ["overview", "performance", "services", "events", "software", "updates", "vulnerabilities", "security", "sensors"] as const;
 // tabs folded into others (old links and bookmarks open the tab that holds their content now)
 const RETIRED_NODE_TABS = {
@@ -487,6 +504,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
   // would look like a node with nothing to report, not like a collection problem.
   const nodeOsName = sysData.osName || node?.os_name || "";
   const isLinuxNode = !!linuxData || (nodeOsName !== "" && !/windows/i.test(nodeOsName));
+  const bootAt = bootInstant(sysData, isLinuxNode);
   const volumes = volumeRows(hwData.disks?.volumes, isLinuxNode);
   const systemPartitions = systemPartitionRows(hwData.disks);
   const winre = winreState(hwData.disks);
@@ -788,7 +806,10 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                       ? t("nodes.osBuild", { build: sysData.osBuild || node?.os_build || "" })
                       : t("nodes.kernel", { kernel: sysData.osBuild || node?.os_build || "" }))
                     : null],
-                  [t("nodes.uptime"), sysData.uptimeFormatted || null],
+                  // counted from the boot time; the agent's text of its last inventory when that is unknown
+                  [t("nodes.uptime"), bootAt !== null
+                    ? <NodeUptime boot={bootAt} lastSeen={lastSeen ?? node?.last_seen} t={t} />
+                    : sysData.uptimeFormatted || null],
                   // Linux agents report the boot time in UTC, Windows agents the node's local time (both without offset)
                   [t("nodeDetail.lastBoot"), sysData.lastBootTime
                     ? formatDateTime(isLinuxNode && !/(Z|[+-]\d\d:?\d\d)$/i.test(sysData.lastBootTime) ? `${sysData.lastBootTime}Z` : sysData.lastBootTime)
@@ -1213,6 +1234,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                   {t("nodeDetail.updatesViews.history")} <span className="text-muted-foreground">{hotfixes.updateHistory.length}</span>
                 </TabsTrigger>
                 <TabsTrigger value="client">{t("nodeDetail.updatesViews.client")}</TabsTrigger>
+                <TabsTrigger value="notifications">{t("nodeDetail.updatesViews.notifications")}</TabsTrigger>
               </TabsList>
             )}
             <TabsContent value="updates" className="space-y-14">
@@ -1550,6 +1572,16 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
             {/* Windows: how the Windows Update client is configured (policies with their origin, services, state) */}
             <TabsContent value="client">
               {!linuxUpdates && !isLinuxNode && <NodeUpdateClient nodeId={nodeId} />}
+            </TabsContent>
+            {/* Windows: the restart toast and other notices for the signed-on user - the node's own values and
+                what is in effect, with where it comes from (fleet default, a group, the node) */}
+            <TabsContent value="notifications">
+              {!linuxUpdates && !isLinuxNode && node && (
+                <Section title={t("nodeDetail.updatesViews.notifications")} icon={BellRing} testId="node-device-notifications">
+                  <DeviceNotificationSettings scope="node" url={`/settings/device-notifications/nodes/${node.id}`}
+                    canEdit={hasPermission("settings:write")} />
+                </Section>
+              )}
             </TabsContent>
             </Tabs>
           </TabsContent>

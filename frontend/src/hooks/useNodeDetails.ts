@@ -113,6 +113,8 @@ export interface SystemData {
   uptimeHours?: number | null;
   /** As the agent reported it, without offset: Windows the node's local time, Linux UTC */
   lastBootTime?: string | null;
+  /** When the server stored the report (with offset): the page counts the uptime on from the boot */
+  reportedAt?: string | null;
   computerName?: string;
   domain?: string;
   workgroup?: string;

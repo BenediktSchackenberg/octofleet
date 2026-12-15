@@ -121,7 +121,8 @@
     },
     "fleetUpdates": "Actualizaciones de la flota",
     "linuxRules": "Reglas de aprobación de Linux",
-    "events": "Eventos"
+    "events": "Eventos",
+    "deviceNotifications": "Notificaciones del dispositivo"
   },
   "auth": {
     "login": "Iniciar sesión",
@@ -1308,7 +1309,8 @@
       "label": "Vistas de actualizaciones",
       "updates": "Disponibles e instaladas",
       "history": "Historial",
-      "client": "Cliente de actualizaciones"
+      "client": "Cliente de actualizaciones",
+      "notifications": "Notificaciones del dispositivo"
     },
     "kbCatalog": "Catálogo de Update",
     "historyShowAll": "Mostrar todo ({count})",
@@ -1431,6 +1433,12 @@
     "biosDate": "Fecha de BIOS",
     "bootMode": "Modo de arranque",
     "lastBoot": "Último arranque",
+    "uptime": {
+      "days": "{days} d {hours} h {minutes} min",
+      "hours": "{hours} h {minutes} min",
+      "minutes": "{minutes} min",
+      "untilLastReport": "{uptime} hasta el último informe"
+    },
     "virtualizationDomain": "Virtualización y dominio",
     "type": "Tipo",
     "virtual": "Virtual",
@@ -2309,7 +2317,10 @@
       "closedAgent": "El agente finalizó la sesión de pantalla.",
       "closedStopped": "La sesión de pantalla se detuvo.",
       "closedShutdown": "El servidor se reinició; vuelva a iniciar la sesión.",
-      "connectionLost": "Se perdió la conexión con el servidor."
+      "connectionLost": "Se perdió la conexión con el servidor.",
+      "closedDeclined": "El usuario no permitió compartir la pantalla{user}.",
+      "closedStoppedByUser": "El usuario detuvo la pantalla compartida{user}.",
+      "askingConsent": "Esperando a que el usuario permita compartir la pantalla{user}..."
     },
     "shellPage": {
       "title": "Shell remota: {node}",
@@ -3092,7 +3103,9 @@
       "installing": "Instalando…",
       "restarting": "Reiniciando para terminar la instalación",
       "awaiting_restart": "Instalado – reinicio pendiente",
-      "restartAt": "Reinicio a las {time}; termina cuando el nodo vuelva a informar"
+      "restartAt": "Reinicio a las {time}; termina cuando el nodo vuelva a informar",
+      "restart_blocked": "Instalado - reinicio necesario (nodo de clúster)",
+      "restartBlockedHint": "Octofleet no reinicia nodos de clúster: reinícielo con su procedimiento de clúster"
     },
     "approved": "{count} aprobadas",
     "waiting": "{count} en espera",
@@ -3114,7 +3127,8 @@
         "not_wsus": "el nodo no usa WSUS",
         "policy": "bloqueado por la directiva de Windows Update - marque \"Ignorar la directiva de Windows Update\""
       }
-    }
+    },
+    "cluster": "Nodo de clúster - sin reinicio"
   },
   "retentionPage": {
     "activate": "Activar retención",
@@ -3479,7 +3493,8 @@
     "notFound": "nodo no encontrado",
     "blocker": {
       "removal": "el agente se está eliminando – sin reinicio",
-      "unsupported_os": "sistema operativo no compatible"
+      "unsupported_os": "sistema operativo no compatible",
+      "cluster_node": "nodo de clúster de conmutación por error - Octofleet no lo reinicia"
     },
     "usersUnknown": "Usuarios conectados: desconocido (el agente aún no los informa)",
     "usersNone": "Nadie conectado",
@@ -3497,7 +3512,7 @@
     "atInvalid": "Elige una hora dentro de al menos un minuto y como máximo 7 días.",
     "message": "Mensaje para los usuarios conectados (opcional)",
     "messagePlaceholder": "p. ej. Se están instalando actualizaciones – guarde su trabajo",
-    "messageHint": "Windows lo muestra como notificación, Linux lo envía a los terminales de los usuarios. Como máximo 200 caracteres.",
+    "messageHint": "Windows lo muestra en el aviso de reinicio de Octofleet (con un agente antiguo, en el aviso propio de Windows), Linux lo envía a los terminales de los usuarios. Como máximo 200 caracteres.",
     "confirmWarnings": "Reiniciar de todos modos – sé que afecta a usuarios, trabajos o sesiones",
     "typeCount": "Escribe el número de nodos a reiniciar ({count}) para confirmar",
     "submitOne": "Reiniciar",
@@ -3516,7 +3531,31 @@
       "failed": "El reinicio falló",
       "afterInstallation": "Reinicio a las {time} (de la instalación)"
     },
-    "cancelRow": "Cancelar el reinicio de {name}"
+    "cancelRow": "Cancelar el reinicio de {name}",
+    "postpone": {
+      "line": "Reinicio pospuesto por {user} a las {time} ({used} de {max} aplazamientos usados, plazo {deadline})",
+      "lineNoUser": "Reinicio pospuesto a las {time} ({used} de {max} aplazamientos usados, plazo {deadline})",
+      "leftToUser": "Reinicio dejado al usuario por {user} - como muy tarde {deadline}",
+      "leftToUserNoUser": "Reinicio dejado al usuario - como muy tarde {deadline}",
+      "plannedAt": "Previsto primero para {time}",
+      "postponedAt": "pospuesto a las {time}"
+    },
+    "restartFailed": "Error al reiniciar {name} a las {time}: {error}",
+    "deadlineLine": "Como muy tarde {deadline}",
+    "deadlineWhy": {
+      "active_hours": "(tras el horario activo del equipo)",
+      "maintenance_window": "(en la ventana de mantenimiento)",
+      "no_window": "(sin ventana de mantenimiento: en el plazo)",
+      "grace": "(periodo de gracia tras una ausencia)",
+      "back_online": "(de vuelta tras una ausencia)"
+    },
+    "cluster": {
+      "line": "Nodo del clúster {cluster}{s2d} - Octofleet no lo reinicia; reinícielo con su procedimiento de clúster",
+      "lineUnknown": "Posiblemente un nodo de clúster (estado del clúster desconocido) - Octofleet no lo reinicia; reinícielo con su procedimiento de clúster",
+      "s2d": " (S2D)",
+      "tooltip": "Octofleet no reinicia nodos de clúster de conmutación por error: drene el nodo y reinícielo con su procedimiento de clúster (por ejemplo, la actualización compatible con clústeres). Las actualizaciones se siguen instalando.",
+      "unknownHint": "El servicio de clúster está habilitado, pero no se pudo leer el clúster: {error}"
+    }
   },
   "fleetTree": {
     "title": "Flota",
@@ -5229,7 +5268,9 @@
       "logging": "Registro",
       "loggingText": "nivel de registro y registro de acceso del backend",
       "mitigations": "Mitigaciones",
-      "mitigationsText": "Mitigaciones de emergencia de Exchange de Microsoft y comprobaciones propias que marcan CVE como mitigadas"
+      "mitigationsText": "Mitigaciones de emergencia de Exchange de Microsoft y comprobaciones propias que marcan CVE como mitigadas",
+      "deviceNotifications": "Notificaciones del dispositivo",
+      "deviceNotificationsText": "lo que ven los usuarios antes de un reinicio, aplazamientos y plazo"
     },
     "appearance": "Apariencia",
     "integrations": "Integraciones",
@@ -7139,6 +7180,116 @@
       "accessDenied": "acceso denegado: compruebe que ningún software de seguridad ni directiva bloquee la instalación",
       "notApplicable": "la actualización no se aplica a este nodo (sustituida por una más reciente u otra edición)",
       "msiLog": "falló el instalador del producto: su registro en el nodo indica el paso"
+    }
+  },
+  "deviceNotifications": {
+    "title": "Notificaciones del dispositivo",
+    "subtitle": "Lo que el agente muestra al usuario conectado - el aviso de reinicio, \"Actualizaciones instaladas\", compartir pantalla - y cuánto puede posponerse un reinicio. El valor de un grupo sustituye al de la flota; el de un nodo, al de sus grupos.",
+    "fleetTitle": "Valor de la flota",
+    "deadlineHint": "Las notificaciones ocultas nunca ocultan el plazo: el dispositivo se reinicia a tiempo, con o sin aviso.",
+    "noRestartToast": "Los usuarios no ven ningún aviso de reinicio: los dispositivos se reinician a la hora prevista sin preguntar.",
+    "consentStays": "Compartir pantalla sigue pidiendo consentimiento: esa ventana no se puede ocultar mientras se requiera consentimiento.",
+    "loadFailed": "No se pudieron cargar los ajustes de notificaciones del dispositivo.",
+    "saved": "Ajustes de notificaciones del dispositivo guardados",
+    "saveFailed": "No se pudieron guardar los ajustes de notificaciones del dispositivo",
+    "saving": "Guardando...",
+    "unsaved": "Cambios sin guardar",
+    "inherit": "Heredar",
+    "builtIn": "Predeterminado",
+    "choose": "Elegir",
+    "inheritText": "Heredar el texto",
+    "builtInText": "Texto integrado",
+    "on": "Activado",
+    "off": "Desactivado",
+    "noSteps": "Ninguno (sin aplazamiento)",
+    "minutes": "{count} min",
+    "hours": "{count} h",
+    "range": "{min}-{max}",
+    "unit": {
+      "count": "veces",
+      "hours": "horas",
+      "minutes": "minutos"
+    },
+    "consent": {
+      "required": "Requiere consentimiento",
+      "none": "Sin consentimiento"
+    },
+    "columns": {
+      "setting": "Ajuste",
+      "fleet": "Valor de la flota",
+      "group": "Este grupo",
+      "node": "Este nodo",
+      "effective": "En vigor",
+      "origin": "Definido por"
+    },
+    "origin": {
+      "node": "Este nodo",
+      "group": "Grupo {name}",
+      "groupUnnamed": "Un grupo",
+      "fleet": "Valor de la flota",
+      "default": "Valor integrado"
+    },
+    "fields": {
+      "enabled": "Todas las notificaciones",
+      "restart_show": "Aviso de reinicio",
+      "restart_text": "Texto de reinicio",
+      "postpone_steps": "Pasos de aplazamiento",
+      "max_postpones": "Aplazamientos permitidos",
+      "user_cancel": "Los usuarios pueden cancelar el reinicio",
+      "deadline_hours": "Plazo",
+      "final_countdown_minutes": "Cuenta atrás final",
+      "update_installed_show": "Actualizaciones instaladas",
+      "update_installed_text": "Texto de actualizaciones instaladas",
+      "screen_share_consent": "Consentimiento para compartir pantalla",
+      "screen_share_show": "Aviso de compartir pantalla",
+      "screen_share_text": "Texto de compartir pantalla",
+      "deadline_mode": "Cuándo se reinicia al llegar el plazo",
+      "grace_hours": "Periodo de gracia tras una ausencia",
+      "away_hours": "Umbral de ausencia"
+    },
+    "help": {
+      "enabled": "Desactivado oculta todos los avisos excepto el consentimiento para compartir pantalla. Los reinicios siguen produciéndose a tiempo.",
+      "restart_show": "El aviso antes de un reinicio tras actualizaciones o una tarea de reinicio: Reiniciar ahora, Más tarde (ConfigMgr: reinicio del equipo; Intune: notificaciones de reinicio).",
+      "restart_text": "Sustituye el texto del aviso (una línea, como máximo 300 caracteres). El mensaje propio de una tarea de reinicio lo sustituye para esa tarea.",
+      "postpone_steps": "Lo que ofrece Más tarde. Cada paso retrasa el reinicio previsto ese tiempo; no se ofrece un paso que pasaría el plazo.",
+      "max_postpones": "Cuántas veces puede un usuario posponer un reinicio.",
+      "user_cancel": "Activado: el aviso ofrece \"Reiniciar más tarde yo mismo\". Se descarta la hora prevista y el usuario reinicia cuando le convenga - como muy tarde en el plazo, con la cuenta atrás final antes (ConfigMgr: el usuario puede posponer; Intune: período de gracia).",
+      "deadline_hours": "Horas tras la primera hora prevista: el reinicio se produce entonces como muy tarde, elija lo que elija el usuario (Intune: plazo). Windows por sí mismo no tiene un límite fijo de reinicio sin una directiva de plazos (Windows Update for Business / Intune: días de plazo + período de gracia).",
+      "final_countdown_minutes": "Los últimos minutos antes del reinicio: una cuenta atrás que no se puede cerrar ni posponer (ConfigMgr: 15 minutos; Intune: período de gracia).",
+      "update_installed_show": "Un aviso tras una instalación que no necesita reinicio (agente de ConfigMgr: mostrar notificaciones de nuevas implementaciones).",
+      "update_installed_text": "Sustituye el texto del aviso.",
+      "screen_share_consent": "Requiere consentimiento: se pregunta al usuario antes de compartir la pantalla; esta ventana siempre se muestra. Sin consentimiento: se comparte sin preguntar.",
+      "screen_share_show": "Sin consentimiento: si el usuario ve que se comparte la pantalla.",
+      "screen_share_text": "Sustituye el texto de compartir pantalla.",
+      "deadline_mode": "Cuándo se reinicia una vez alcanzado el plazo: justo entonces, fuera del horario activo del equipo o en una ventana de mantenimiento (ConfigMgr: ventanas de mantenimiento; Intune / Windows Update for Business: horario activo). La tarjeta y la página del equipo indican la hora y el motivo.",
+      "grace_hours": "Un equipo que estuvo ausente en el plazo durante más tiempo que el umbral (vacaciones) obtiene este tiempo tras volver; el reinicio de nuevo según la opción de arriba dentro de él, como muy tarde al final (Intune: periodo de gracia). 0: ninguno.",
+      "away_hours": "Cuánto tiempo debe haber estado ausente un equipo en el plazo para obtener el periodo de gracia. Un equipo que estuvo en línea dentro de este tiempo antes del plazo se reinicia en cuanto vuelve, tras la cuenta atrás final - también en horario activo y fuera de ventanas."
+    },
+    "groups": {
+      "title": "Valores de grupo",
+      "hint": "El valor de un grupo se aplica a sus nodos y a los de sus subgrupos. Si un nodo está en varios grupos, decide cada ajuste el grupo más cercano, luego el nombre del grupo.",
+      "none": "Ningún grupo sustituye el valor de la flota.",
+      "group": "Grupo",
+      "fields": "Ajustes propios",
+      "changed": "Modificado",
+      "pick": "Grupo",
+      "pickNone": "Elija un grupo...",
+      "editing": "Grupo {name}"
+    },
+    "graceNone": "ninguno",
+    "deadlineMode": {
+      "options": {
+        "deadline": "En el plazo",
+        "active_hours": "Fuera del horario activo del equipo",
+        "maintenance_window": "En una ventana de mantenimiento"
+      },
+      "help": {
+        "deadline": "justo en el plazo tras el primer reinicio previsto. Conviene cuando un límite fijo importa más que la hora del día.",
+        "active_hours": "el primer momento tras el plazo fuera del horario activo que usa Windows Update en el equipo (del usuario, de Windows o por directiva; de 8 a 17 si no hay ninguno). Conviene para equipos de trabajo.",
+        "maintenance_window": "la primera ventana de mantenimiento del equipo tras el plazo (Configuración -> Ventanas de mantenimiento: todos los equipos, sus grupos o el equipo). Conviene para servidores y equipos compartidos. Sin ventana, el reinicio es en el plazo."
+      },
+      "noWindowFallback": "Los equipos sin ventana de mantenimiento se reinician en el plazo.",
+      "noWindowNode": "Ninguna ventana de mantenimiento se aplica a este equipo: se reinicia en el plazo."
     }
   }
 }

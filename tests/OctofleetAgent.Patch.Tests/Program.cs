@@ -342,6 +342,13 @@ Assert(muJson.Contains("\"hint\":\"no longer offered by Microsoft Update\""), "t
 fromMu.FailBeforeInstall("KB5134635", "no longer offered by Microsoft Update");
 Assert(fromMu.FailedKBs.Count(kb => kb == "KB5134635") == 1, "failing twice lists the update once");
 Assert(new PatchInstallResult().ToJson().Contains("\"source\":null"), "a result without a source says none (older behaviour)");
+// a failover cluster node: the updates installed, the restart they need was not done - the result says why
+var clusterResult = new PatchInstallResult { RebootRequired = true, RestartNote = "restart needed - not done: cluster node" };
+var clusterJson = JsonDocument.Parse(clusterResult.ToJson()).RootElement;
+Assert(clusterJson.GetProperty("reboot_required").GetBoolean()
+       && clusterJson.GetProperty("restart_note").GetString() == "restart needed - not done: cluster node",
+    "cluster node: reboot_required with restart_note");
+Assert(new PatchInstallResult().ToJson().Contains("\"restart_note\":null"), "no note when the restart was not refused");
 
 // --- One installation for updates ticked in both lists (CombinedPatchInstall) ---
 var bothLists = JsonDocument.Parse("""

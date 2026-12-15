@@ -93,6 +93,14 @@ A fleet page is an overview; each object has its own page with everything about 
 - **What needs attention** is one coloured line in the first cell (amber: waits for an action; red: a value that cannot be saved, named the way the server checks it).
 - Read-only without the permission to change it: the inputs are disabled and the row has no *Save*.
 
+## Scoped settings (fleet default, group, node; e.g. Settings -> Device notifications)
+
+- **One settings table per level**, the same columns on every level: *Setting* (its explanation as the label's hover text, underlined with dots), *this level* (the control), *In effect* (the value in words) and *Set by* (*This node*, *Group <name>* linked to the group, *Fleet default* linked to the settings page, *Built-in default*). The node page shows the node's table like the *Update client* view: on the tab the setting belongs to, as a view of its own (*Updates -> Device notifications*).
+- **Inherit is the empty choice** of every control: *Inherit* on a group or node, *Default* on the fleet; a number left empty inherits (its placeholder is the value in effect), a text left empty inherits. Setting a value never copies the inherited ones into the level.
+- **One Save per level**, enabled only when the level changed; the page says *Unsaved changes* next to it. Read-only without the permission.
+- **What the setting does not do** is one line above the table (*Hidden notifications never hide the deadline*); a combination that needs attention is one amber line (*Users get no restart toast*), not a dialog.
+- **Groups that override** are a table of their own (group, its own settings, changed), and the chosen group's table opens below it, kept in the URL (`?group=<id>`).
+
 ## Colours and themes
 
 Octofleet has a light and a dark theme (*Light*, *Dark*, *System* in the header). Pages use the theme tokens, never fixed dark colours:
