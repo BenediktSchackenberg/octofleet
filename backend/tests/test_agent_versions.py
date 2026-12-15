@@ -17,6 +17,19 @@ from agent_outdated import Latest, agent_update, parse
 from remote_capabilities import is_linux_agent
 from routers.agent_releases import version_key, version_text
 
+
+def _sort_v_works() -> bool:
+    """True if `sort -V` is the version sort the Linux agent uses. shutil.which("sort") is not enough: Windows has its
+    own sort.exe, which has no -V and fails."""
+    if not shutil.which("sort"):
+        return False
+    try:
+        result = subprocess.run(["sort", "-V"], input="1.10\n1.9\n", capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return result.returncode == 0 and result.stdout.split() == ["1.9", "1.10"]
+
+
 WINDOWS = ["0.9.9", "0.9.76", "0.10.0", "0.10.0.1", "0.10.0.2", "0.10.0.12", "0.10.1", "0.11.0", "1.0.0"]
 LINUX = ["0.5.5-linux", "0.5.6-linux", "0.5.6-linux.local.1", "0.5.6-linux.local.2", "0.5.6-linux.local.12",
          "0.5.7-linux", "0.5.10-linux", "0.5.57-linux", "0.6.0-linux"]
@@ -74,7 +87,7 @@ class LinuxOrderTests(unittest.TestCase):
         self.assertTrue(is_linux_agent(None, "0.5.6-linux"))
         self.assertFalse(is_linux_agent(None, "0.10.0.3"))
 
-    @unittest.skipUnless(shutil.which("sort"), "no sort command")
+    @unittest.skipUnless(_sort_v_works(), "no sort with -V (GNU coreutils), e.g. the sort.exe of Windows")
     def test_same_order_as_sort_v(self):
         # the agent's own comparison, on the same list shuffled
         shuffled = LINUX[::-1][::2] + LINUX[::-1][1::2]
