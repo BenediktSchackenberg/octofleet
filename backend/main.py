@@ -157,6 +157,7 @@ from routers.provisioning_settings import router as provisioning_settings_router
 from routers.provisioning_vm import vm_router as provisioning_vm_router
 from routers.query_engine import router as query_router
 from routers.rbac import router as rbac_router
+from routers.reference import router as reference_router
 from routers.remediation import router as remediation_router
 from routers.reports import reports_shutdown, reports_startup
 from routers.reports import router as reports_router
@@ -537,6 +538,7 @@ app.include_router(pxe_router)
 app.include_router(software_metering_router, tags=["Software Metering"])
 app.include_router(remediation_router)
 app.include_router(patches_router)
+app.include_router(reference_router)
 app.include_router(linux_rules_router)
 app.include_router(baselines_router)
 app.include_router(services_mgmt_router)

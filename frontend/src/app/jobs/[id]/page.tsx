@@ -3,6 +3,7 @@ import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
 import { useAuth } from "@/lib/auth-context";
 import { parsePatchResult, patchResultSentence } from "@/lib/patch-result";
+import { explainExitCode, useErrorCodes } from "@/lib/error-codes";
 import { translateJobLogMessage } from "@/lib/job-log-messages";
 
 import { Fragment, useCallback, useEffect, useState } from "react";
@@ -174,12 +175,13 @@ function CommandView({ type, data }: { type: string; data: unknown }) {
 function PatchOutput({ output }: { output: string }) {
   const { t } = useI18n();
   const [raw, setRaw] = useState(false);
+  const codes = useErrorCodes();
   const result = parsePatchResult(output);
   const pre = <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded-md bg-muted/40 p-3 font-mono text-xs">{output}</pre>;
   if (!result) return pre;
   return (
     <div className="space-y-2" data-testid="patch-output">
-      <p className="text-sm">{patchResultSentence(result, t)}</p>
+      <p className="text-sm">{patchResultSentence(result, t, undefined, undefined, codes)}</p>
       {result.note && <p className="text-sm text-muted-foreground">{result.note}</p>}
       <Button variant="link" size="sm" className="px-0" aria-expanded={raw} onClick={() => setRaw((v) => !v)}>
         {raw ? t("jobDetail.hideRaw") : t("jobDetail.showRaw")}
@@ -252,6 +254,7 @@ function RunHistory({ jobId, runId, version }: { jobId: string; runId: string; v
 
 export default function JobDetailPage() {
   const { t } = useI18n();
+  const codes = useErrorCodes();
   const { hasPermission } = useAuth();
   const canExecute = hasPermission("jobs:execute");
   const canCancel = hasPermission("jobs:cancel");
@@ -449,7 +452,13 @@ export default function JobDetailPage() {
                     {job.runs.map((run) => {
                       const open = expanded === run.id;
                       const noteKey = serverNoteKey(run);
-                      const reason = run.status === "failed" ? (noteKey ? t(noteKey) : failureReason(run)) : null;
+                      // a Windows update installation's reason is its result object's sentence (as in the opened run), not the
+                      // object itself; an error message or stderr stays first, as in failureReason
+                      const patchResult = run.status === "failed" && !noteKey && job.commandType === "patch_install"
+                        && !run.errorMessage?.trim() && !run.stderr?.trim() ? parsePatchResult(run.stdout) : null;
+                      const reason = run.status === "failed"
+                        ? (noteKey ? t(noteKey) : patchResult ? patchResultSentence(patchResult, t, undefined, undefined, codes) : failureReason(run))
+                        : null;
                       // a cancelled run's note (the agent may still send a result; or why it was cancelled)
                       const note = run.status === "cancelled" ? (noteKey ? t(noteKey) : run.errorMessage?.trim() || null) : null;
                       return (
@@ -464,7 +473,8 @@ export default function JobDetailPage() {
                               </span>
                             </TableCell>
                             <TableCell><JobStateText state={run.status} /></TableCell>
-                            <TableCell className={run.exitCode === null ? "text-muted-foreground" : run.exitCode === 0 ? "" : "text-red-500"}>
+                            <TableCell className={run.exitCode === null ? "text-muted-foreground" : run.exitCode === 0 ? "" : "text-red-500"}
+                              title={(() => { const e = run.exitCode ? explainExitCode(codes, run.exitCode) : null; return e ? `${e.symbol}: ${e.meaning}` : undefined; })()}>
                               {run.exitCode ?? "-"}
                             </TableCell>
                             <TableCell className="whitespace-nowrap text-muted-foreground">{formatDateTime(run.startedAt)}</TableCell>
@@ -483,7 +493,9 @@ export default function JobDetailPage() {
                           {reason && !open && (
                             <TableRow className="hover:bg-transparent">
                               <TableCell colSpan={7} className="pt-0">
-                                <pre className="max-h-40 overflow-auto whitespace-pre-wrap pl-5 font-mono text-xs text-red-500">{reason}</pre>
+                                {patchResult
+                                  ? <p className="whitespace-normal pl-5 text-xs text-red-500" data-testid="run-reason">{reason}</p>
+                                  : <pre className="max-h-40 overflow-auto whitespace-pre-wrap pl-5 font-mono text-xs text-red-500" data-testid="run-reason">{reason}</pre>}
                               </TableCell>
                             </TableRow>
                           )}

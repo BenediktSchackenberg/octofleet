@@ -23,6 +23,7 @@ import { NodeLaps } from "@/components/node-laps";
 import { NodeUpdateClient } from "@/components/node-update-client";
 import { PatchScanStatus, isSearchStale, usePatchScan } from "@/components/patch-scan-status";
 import { InstallOutcomes } from "@/components/install-outcomes";
+import { explainCode, useErrorCodes } from "@/lib/error-codes";
 import { AvailableUpdates, UpdateRebootBadge, installableAll, pickableComparison, relevantUpdateCount, useAvailableUpdates } from "@/components/available-updates";
 import { RebootButton, useNodeRebootStatus } from "@/components/reboot-dialog";
 import { UpdateActions, installingUpdates, useLinuxApprovedPackages, useOpenUpdateJobs } from "@/components/node-update-actions";
@@ -476,6 +477,7 @@ function ResolveNodeRef({ nodeRef }: { nodeRef: string }) {
 function NodeDetail({ nodeId }: { nodeId: string }) {
   const { hasPermission } = useAuth();
   const { t } = useI18n();
+  const errorCodes = useErrorCodes();
   
   const { loading, node, history, hardware, software, hotfixes, system, events, refreshing, collecting, collectInventory, linuxData, linuxUpdates, hwData, sysData, secData, netData, ramData, gpuList, nicsList, totalUpdatesCount, refreshInventory, refreshUpdateState, fetchNodeDetails, refreshNode } = useNodeDetails(nodeId);
   const memoryModules = ramData.modules ?? [];
@@ -498,6 +500,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
   const [selectedMu, setSelectedMu] = useState<string[]>([]);
   // The Windows Update history: the newest rows, all on request (a node has hundreds); searchable
   const [showAllHistory, setShowAllHistory] = useState(false);
+  const [showAllProductUpdates, setShowAllProductUpdates] = useState(false);
   const [historyQuery, setHistoryQuery] = useState("");
   // The Updates tab in color: amber with pending updates (Linux: the package list; Windows: the
   // available updates without Defender signature updates - the tab's count there is the installed
@@ -587,10 +590,10 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
     return rows.filter(({ entry }) => {
       const result = UPDATE_RESULTS[String(entry.resultCode ?? "")];
       return [entry.title, entry.kbId, entry.kb, t(`nodeDetail.installedUpdateType.${historyUpdateType(entry)}`),
-        result ? t(`nodeDetail.updateResult.${result.key}`) : entry.resultCode]
+        result ? t(`nodeDetail.updateResult.${result.key === "inProgress" && rebootRequired ? "waitingRestart" : result.key}`) : entry.resultCode]
         .some((v) => String(v ?? "").toLowerCase().includes(needle));
     });
-  }, [hotfixes.updateHistory, historyQuery, t]);
+  }, [hotfixes.updateHistory, historyQuery, rebootRequired, t]);
   // Linux packages have no publisher or install date: only show columns some entry fills
   const showPublisher = software.some((sw: any) => sw.publisher);
   const showInstallDate = software.some((sw: any) => sw.installDate);
@@ -1214,7 +1217,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
             )}
             <TabsContent value="updates" className="space-y-14">
             {/* The agent's last update search: WSUS / Windows Update, or the package lists on Linux */}
-            <PatchScanStatus scan={patchScan} pending={pendingUpdates}
+            <PatchScanStatus scan={patchScan} pending={pendingUpdates} muOffers={pickableComparison(availableUpdates?.comparison).length}
               definitions={linuxUpdates ? 0 : (availableUpdates ?? []).filter((u) => u.definition).length} />
             {/* Windows: the pending updates of the last search */}
             {!linuxUpdates && !isLinuxNode && (
@@ -1232,6 +1235,8 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                     searchBlocked={availableUpdates?.drivers?.blocked === true}
                     accessPolicy={availableUpdates?.drivers?.access_policy === true}
                     wsusSource={patchScan?.source === "wsus"}
+                    muSearchSupported={availableUpdates?.agent?.mu_search === true}
+                    installIgnoreSupported={availableUpdates?.agent?.install_ignore_policy === true}
                     definitionCount={(availableUpdates ?? []).filter((u) => u.kb_id && u.definition).length}
                     updateIds={Object.fromEntries((availableUpdates ?? []).filter((u) => u.kb_id && u.update_id)
                       .map((u) => [u.kb_id as string, u.update_id as string]))}
@@ -1399,9 +1404,25 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                               <TableCell>{t(`nodeDetail.installedUpdateType.${hotfixUpdateType(hf.kind ?? (hf.msrc && !(hf.title || entry?.title) ? "cumulative" : null), hf.title || entry?.title, hf.description)}`)}</TableCell>
                               <TableCell>{formatLocalDate(hf.installedOn)}</TableCell>
                               <TableCell>
-                                <StateText tone={result?.ok === false ? "bad" : undefined}>
-                                  {result ? t(`nodeDetail.updateResult.${result.key}`) : t("nodeDetail.installedUpdateInstalled")}
-                                </StateText>
+                                {/* The KB's servicing package says what it is (as DISM shows it): installed, or waiting for
+                                    the restart. Windows lists the KB as installed: a failed attempt in the history (Windows'
+                                    own client, a cancelled download) does not make it "Failed" - shown as a note */}
+                                {hf.state === "installPending" || hf.state === "uninstallPending" || hf.state === "partiallyInstalled" ? (
+                                  <span data-testid="hotfix-package-state"><StateText>{t(`nodeDetail.packageState.${hf.state}`)}</StateText></span>
+                                ) : result && !result.ok && result.key !== "inProgress" ? (
+                                  <span data-testid="hotfix-later-failed">
+                                    <StateText>{t("nodeDetail.installedUpdateInstalled")}</StateText>
+                                    <span className="ml-2 text-xs text-muted-foreground" title={t("nodeDetail.packageState.laterFailedHint")}>
+                                      {t("nodeDetail.packageState.laterFailed", { result: t(`nodeDetail.updateResult.${result.key}`) })}
+                                    </span>
+                                  </span>
+                                ) : (
+                                  <StateText>
+                                    {result && !(hf.state && result.key === "inProgress")
+                                      ? t(`nodeDetail.updateResult.${result.key === "inProgress" && rebootRequired ? "waitingRestart" : result.key}`)
+                                      : t("nodeDetail.installedUpdateInstalled")}
+                                  </StateText>
+                                )}
                               </TableCell>
                             </TableRow>
                           );
@@ -1411,6 +1432,45 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                   </>
                 )}
                 
+                {/* Updates of products with their own setup (SQL Server, Exchange): Windows and DISM do not list them,
+                    their installed program does - installed while it is there */}
+                {(hotfixes.productUpdates?.length ?? 0) > 0 && (
+                  <div className="mt-6" data-testid="product-updates">
+                    <h3 className="mb-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground" title={t("nodeDetail.productUpdates.hint")}>
+                      {t("nodeDetail.productUpdates.title", { count: hotfixes.productUpdates!.length })}
+                    </h3>
+                    <Table className="table-fixed">
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead className={UPDATE_COLS.select} />
+                          <TableHead className={UPDATE_COLS.kb}>KB</TableHead>
+                          <TableHead>{t("nodeDetail.title")}</TableHead>
+                          <TableHead className={UPDATE_COLS.type}>{t("nodeDetail.productUpdates.version")}</TableHead>
+                          <TableHead className={UPDATE_COLS.date}>{t("nodeDetail.installedOn")}</TableHead>
+                          <TableHead className={UPDATE_COLS.status}>{t("common.status")}</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {hotfixes.productUpdates!.slice(0, showAllProductUpdates ? undefined : 10).map((u) => (
+                          <TableRow key={u.kbId}>
+                            <TableCell />
+                            <TableCell className="font-mono">{u.kbId}</TableCell>
+                            <TableCell className="truncate" title={u.title}>{u.title}</TableCell>
+                            <TableCell className="font-mono text-xs">{u.version || "-"}</TableCell>
+                            <TableCell>{u.installedOn ? formatLocalDate(u.installedOn) : "-"}</TableCell>
+                            <TableCell><StateText>{t("nodeDetail.installedUpdateInstalled")}</StateText></TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                    {hotfixes.productUpdates!.length > 10 && !showAllProductUpdates && (
+                      <Button variant="link" size="sm" className="mt-1 px-0" onClick={() => setShowAllProductUpdates(true)}>
+                        {t("nodeDetail.productUpdates.all", { count: hotfixes.productUpdates!.length })}
+                      </Button>
+                    )}
+                  </div>
+                )}
+
                 {/* What Octofleet's installations did per KB: also "already installed" / "replaced",
                     which the Windows Update history cannot show */}
                 <InstallOutcomes nodeId={nodeId} refreshKey={updateSearchKey} />
@@ -1453,10 +1513,20 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                             <TableCell>
                               {(() => {
                                 const result = UPDATE_RESULTS[String(upd.resultCode ?? "")];
+                                // a failed entry's code with what it means (agents that send the code)
+                                const code = result?.ok === false ? explainCode(errorCodes, upd.hresult, t, upd.hresultText) : null;
                                 return (
-                                  <StateText tone={result?.ok === false ? "bad" : undefined}>
-                                    {result ? t(`nodeDetail.updateResult.${result.key}`) : (upd.resultCode ?? "-")}
-                                  </StateText>
+                                  <>
+                                    <StateText tone={result?.key === "inProgress" ? undefined : result?.ok === false ? "bad" : undefined}>
+                                      {result ? t(`nodeDetail.updateResult.${result.key === "inProgress" && rebootRequired ? "waitingRestart" : result.key}`) : (upd.resultCode ?? "-")}
+                                    </StateText>
+                                    {code && (
+                                      <span className="block truncate text-xs text-muted-foreground" data-testid="history-code"
+                                        title={[code.symbol, code.text].filter(Boolean).join(": ")}>
+                                        <span className="font-mono">{code.code}</span>{code.text && ` ${code.text}`}
+                                      </span>
+                                    )}
+                                  </>
                                 );
                               })()}
                             </TableCell>

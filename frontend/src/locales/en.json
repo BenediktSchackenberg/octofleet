@@ -338,7 +338,15 @@
         "rebootRequired": "reboot required",
         "noReboot": "no reboot needed",
         "nothingNeeded": "No installation needed",
-        "postponed": "{list} postponed until after the restart"
+        "postponed": "{list} postponed until after the restart",
+        "notStarted": "{list} not started (Windows stopped the installation before them; install again)",
+        "notStartedAfter": "{list} not started (Windows stopped the installation after {kb} failed; install again)",
+        "failedReason": "{kb} failed: {hint}",
+        "code": {
+          "cancelled": "the installation was cancelled (an installer refused to run, e.g. SQL Server setup while a restart is pending)",
+          "cancelledBefore": "Windows cancelled it because an update before it in the same installation failed",
+          "servicingStack": "Windows installed a newer servicing stack first; restart the node and install this update again"
+        }
       },
       "searchFirstNote": "The update list is more than 6 hours old: the agent searches for updates first, then installs the ones Windows still offers. Updates installed or replaced meanwhile are reported, not failed.",
       "definitionsLeftOut": "{count} Defender signature updates are not included: Defender installs them itself several times a day. Select them to install them anyway.",
@@ -419,8 +427,8 @@
       },
       "windowsReboot": {
         "no_reboot": "reboot required",
-        "schedule": "reboot scheduled",
-        "force": "rebooting in one minute"
+        "schedule": "restart scheduled for {time}",
+        "force": "restarting at {time} (one minute after the installation)"
       },
       "windowsOwnRestart": "Windows may still restart by itself, depending on its update policy (e.g. automatic installation with a scheduled restart, active hours, deadlines). With \"notify to restart\" (AUOptions 7) it does not.",
       "rebootOutlook": {
@@ -473,11 +481,13 @@
           "install_running": "an installation from Microsoft Update is running on this node; try again later",
           "error": "Windows Update reported an error"
         },
-        "blockedHint": "Access to Windows Update is turned off by policy: tick \"Ignore the Windows Update policy\" to search Microsoft Update this time"
+        "blockedHint": "Access to Windows Update is turned off by policy: tick \"Ignore the Windows Update policy\" to search Microsoft Update this time",
+        "needsAgent": "Needs a newer agent: this node's agent cannot search Microsoft Update - it would search WSUS only."
       },
       "anyway": {
-        "label": "Ignore the Windows Update policy (this search only)",
-        "hint": "The policy \"Turn off access to all Windows Update features\" is set on this node. It blocks Windows' own update features here: Windows Update in Settings and searches of Windows Update or Microsoft Update (a WSUS client still gets its approved updates from WSUS). Windows still allows a search through the Windows Update API, so ticked, this one search ignores the policy. Nothing on the node is changed: the policy stays set and scheduled searches keep respecting it."
+        "label": "Ignore the Windows Update policy (this search or installation)",
+        "hint": "The policy \"Turn off access to all Windows Update features\" is set on this node. It blocks Windows' own update features here: Windows Update in Settings and searches of Windows Update or Microsoft Update (a WSUS client still gets its approved updates from WSUS). Windows still allows searches and installations through the Windows Update API, so ticked, the next search or installation started here ignores the policy. Without WSUS it is ticked by default, as the policy blocks everything there. Nothing on the node is changed: the policy stays set and scheduled searches and installations keep respecting it.",
+        "needsAgent": "Needs a newer agent: this node's agent cannot ignore the policy for one search."
       },
       "muInstall": {
         "buttonHint": "Installs the ticked updates directly from Microsoft Update on this node only. The node stays a WSUS client.",
@@ -498,7 +508,8 @@
         "confirmTextBoth": "The agent installs {count} updates in one installation: first from WSUS, then from Microsoft Update. Afterwards it searches for updates again.",
         "groupWsus": "From WSUS ({count})",
         "groupMu": "From Microsoft Update - not approved in WSUS ({count})"
-      }
+      },
+      "restartingAt": "Restarting at {time}"
     },
     "vulnerabilities": {
       "tab": "Vulnerabilities ({count})",
@@ -1571,7 +1582,8 @@
       "succeeded": "Succeeded",
       "succeededWithErrors": "Succeeded with errors",
       "failed": "Failed",
-      "aborted": "Aborted"
+      "aborted": "Aborted",
+      "waitingRestart": "Waiting for restart"
     },
     "virtualMachine": "Virtual machine",
     "memoryAssigned": "Assigned by {hypervisor}",
@@ -1763,6 +1775,19 @@
       "title": "{month} security update - {product}",
       "hint": "From Microsoft's Security Update Guide: released {date}, fixes {count} CVEs",
       "cves": "{count} CVEs"
+    },
+    "packageState": {
+      "installPending": "Waiting for restart",
+      "uninstallPending": "Removal waits for restart",
+      "partiallyInstalled": "Partially installed",
+      "laterFailed": "(history: {result})",
+      "laterFailedHint": "Windows lists this update as installed. The Windows Update history's newest entry for it is a failed attempt, e.g. a download of Windows' own update client that was cancelled because the update was already being installed."
+    },
+    "productUpdates": {
+      "title": "Product updates ({count})",
+      "version": "Version",
+      "all": "Show all {count}",
+      "hint": "Updates of products with their own setup (SQL Server, Exchange, Visual Studio). Windows and DISM do not list them; their entry in the installed programs does: installed while it is there."
     }
   },
   "navGroups": {
@@ -2821,7 +2846,9 @@
       "newerBuild": "Microsoft: {month} (newer build available)",
       "hint": "Latest from Microsoft for {product}: {kb} ({month}, build {build}) - this node: build {nodeBuild}. From Microsoft's Security Update Guide.",
       "notLoaded": "Microsoft: {month} data - {current} not loaded yet",
-      "notLoadedHint": "Microsoft's {current} updates are not in the server's data yet (after Patch Tuesday it checks every hour). Against the {month} data this node is up to date."
+      "notLoadedHint": "Microsoft's {current} updates are not in the server's data yet (after Patch Tuesday it checks every hour). Against the {month} data this node is up to date.",
+      "muOffers": "Microsoft Update offers {count} updates beyond WSUS",
+      "muOffersOne": "Microsoft Update offers 1 update beyond WSUS"
     },
     "policyOverridden": "searched despite the Windows Update policy",
     "policyOverriddenHint": "This search ignored the Windows Update policy \"Turn off access to all Windows Update features\" (this search only); the policy stays set",
@@ -3072,7 +3099,22 @@
     "evaluating": "updating…",
     "agentTooOld": "agent too old for approval rules",
     "agentTooOldHint": "The agent does not report its distribution release yet. Update the agent (restart-agent job); until then install from the node page.",
-    "statesLabel": "State"
+    "statesLabel": "State",
+    "searchOptions": {
+      "title": "Search for updates - nodes: {count}",
+      "text": "Options for this search only, as on the node page. Each applies to Windows nodes where it fits; a node where it does not is searched without it, and the result names it with the reason.",
+      "run": "Search ({count})",
+      "without": "Without \"{option}\" on {count}: {reasons}",
+      "hint": {
+        "ignore_access_policy": "Only on nodes where \"Turn off access to all Windows Update features\" is set: this one search ignores it. Nothing on the node is changed."
+      },
+      "reason": {
+        "not_windows": "not Windows",
+        "agent_too_old": "needs a newer agent",
+        "not_wsus": "the node does not use WSUS",
+        "policy": "blocked by the Windows Update policy - tick \"Ignore the Windows Update policy\""
+      }
+    }
   },
   "retentionPage": {
     "activate": "Activate retention",
@@ -4552,7 +4594,8 @@
       "already_installed": "Already installed",
       "replaced": "Replaced by a newer update",
       "not_offered": "No longer offered by Windows Update",
-      "postponed": "Postponed until after the restart"
+      "postponed": "Postponed until after the restart",
+      "not_started": "Not started"
     }
   },
   "updateClient": {
@@ -6656,7 +6699,11 @@
     "groupHint": "Excluded: scheduled update searches list no drivers, and no group, ring or fleet installation installs one on these nodes. A manual search with \"Include drivers this time\" on one node still can.",
     "policyExcludes": "a client policy on this node excludes them",
     "wsusOffersNone": "WSUS offers none; drivers come from Microsoft Update",
-    "wsusOffersNoneHint": "WSUS offers only the drivers it synced and approved - rarely any. Search Microsoft Update for them: \"Also search Microsoft Update\" with \"Include drivers this time\"; they are listed under \"Not offered by WSUS\" as type Driver."
+    "wsusOffersNoneHint": "WSUS offers only the drivers it synced and approved - rarely any. Search Microsoft Update for them: \"Also search Microsoft Update\" with \"Include drivers this time\"; they are listed under \"Not offered by WSUS\" as type Driver.",
+    "whereGroup": "Group setting:",
+    "groupsPage": "group page (Updates)",
+    "whereFleet": "fleet default:",
+    "fleetPage": "Fleet updates"
   },
   "rolePermissions": {
     "nodes": {
@@ -7072,5 +7119,26 @@
     "behindHint": "winget's catalog is behind the version the CVEs need. Auto-Fix tries again once a day; until the catalog has it, update the application another way.",
     "nodeTitle": "Auto-Fix skipped",
     "toRemediation": "Open Remediation"
+  },
+  "errorCodes": {
+    "windowsSays": "Windows: {text}",
+    "advice": {
+      "restartFirst": "Windows waits for a restart: restart the node, then install again",
+      "busy": "another installation was running: install again when it has finished",
+      "network": "no connection to the update server: check DNS, proxy and firewall on the node",
+      "proxy": "a proxy or firewall blocks the update server: allow the Windows Update addresses for this node",
+      "tls": "the secure connection failed: check the node's clock and TLS settings, or a proxy that inspects TLS",
+      "policy": "a Windows Update policy blocks access: tick \"Ignore the Windows Update policy\" or remove the policy",
+      "download": "the download was broken: search and install again, Windows then downloads the update afresh",
+      "diskFull": "the disk is full: free space on the system drive, then install again",
+      "repair": "the component store is damaged: run DISM /Online /Cleanup-Image /RestoreHealth on the node, then install again",
+      "sourceMissing": "Windows found no files to repair the component store (often on WSUS clients): allow Windows Update as repair source (policy \"Specify settings for optional component installation and component repair\") or run DISM /Online /Cleanup-Image /RestoreHealth /Source:wim:<path>\\install.wim:<index> /LimitAccess with media of the node's Windows build, then install again",
+      "installersFailed": "a setup step failed: check free space on the System Reserved (EFI) partition and the connection to the update service, then install again",
+      "serviceDisabled": "a required service is disabled: set Windows Update and BITS back to Manual",
+      "timeout": "it took too long: install again; if it times out again, restart the node first",
+      "accessDenied": "access denied: check that security software or a policy does not block the installation",
+      "notApplicable": "the update does not apply to this node (replaced by a newer one, or another edition)",
+      "msiLog": "the product's installer failed: its log on the node names the step"
+    }
   }
 }

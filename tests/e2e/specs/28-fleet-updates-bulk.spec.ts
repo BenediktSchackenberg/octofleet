@@ -86,3 +86,39 @@ test('Fleet updates: search and install on ticked nodes', async ({ page, request
   expect(data.kb_ids).toEqual([kb]);
   expect(data.reboot_policy).toBe('no_reboot');
 });
+
+// The bulk search with the node page's options: Windows nodes ticked open the options (all off); the server
+// applies each where it fits and the result names the nodes searched without one (here: an older agent, no
+// Microsoft Update search) - nothing is left out silently.
+test('Fleet updates: bulk search with options', async ({ page, request }) => {
+  const tag = `e2e-fleetopt-${Date.now()}`;
+  const headers = { ...(await getAuthHeaders()), 'Content-Type': 'application/json' };
+  const win = `${tag}-win`;
+  expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers, data: {
+    hostname: win, nodeId: win, system: { os: { name: 'Microsoft Windows Server 2025 Standard' } } } })).ok()).toBeTruthy();
+  expect((await request.post(`${API_URL}/api/v1/patches/scan-results`, { headers, data: {
+    node_id: win, scan: { status: 'succeeded', source: 'wsus', server: 'https://wsus.example:8531' }, patches: [] } })).ok()).toBeTruthy();
+
+  await page.addInitScript(() => localStorage.setItem('locale', 'en'));
+  await page.goto(`/patches/updates?q=${tag}`, { waitUntil: 'domcontentloaded' });
+  await expect(page.getByText('Shown: 1')).toBeVisible();
+  await page.getByRole('checkbox', { name: `Select ${win}` }).check();
+  await page.getByRole('button', { name: 'Search for updates (1)' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('heading')).toHaveText('Search for updates - nodes: 1');
+  const options = dialog.getByTestId('bulk-search-options');
+  await expect(options.getByRole('checkbox')).toHaveCount(3);
+  for (const box of await options.getByRole('checkbox').all()) await expect(box).not.toBeChecked();
+
+  const sent = page.waitForRequest((r) => r.url().includes('/api/v1/patches/fleet/search') && r.method() === 'POST');
+  await options.getByRole('checkbox', { name: 'Also search Microsoft Update (ignores WSUS)' }).check();
+  await options.getByRole('checkbox', { name: 'Include drivers this time' }).check();
+  await dialog.getByRole('button', { name: 'Search (1)' }).click();
+  expect((await sent).postDataJSON()).toMatchObject({ include_drivers: true, compare_microsoft_update: true });
+  expect((await sent).postDataJSON()).not.toHaveProperty('ignore_access_policy');
+  // the node's agent reported no capabilities (an older agent): searched, but without Microsoft Update - and said so
+  await expect(page.getByText('Update search started – nodes: 1')).toBeVisible();
+  await expect(page.getByText(`Without "Also search Microsoft Update (ignores WSUS)" on 1: needs a newer agent (${win})`)).toBeVisible();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('row').filter({ hasText: win })).toContainText('Searching…');
+});

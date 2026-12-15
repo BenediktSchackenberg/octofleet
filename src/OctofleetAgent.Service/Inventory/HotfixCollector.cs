@@ -13,6 +13,9 @@ public class HotfixInfo
     /// <summary>From the KB's servicing package (CbsPackages): its display name and kind, when it has one</summary>
     public string? Title { get; set; }
     public string? Kind { get; set; }
+    /// <summary>The servicing state of the KB's package, as DISM shows it (CbsPackages.StateName): installed,
+    /// installPending (waits for the restart), partiallyInstalled, uninstallPending, permanent; null without a package</summary>
+    public string? State { get; set; }
 }
 
 public class UpdateHistoryEntry
@@ -23,6 +26,10 @@ public class UpdateHistoryEntry
     public string? InstalledOn { get; set; }
     public string? Operation { get; set; }  // Installation, Uninstallation
     public string? ResultCode { get; set; }  // Succeeded, Failed, etc.
+    /// <summary>Windows' code of the entry ("0x8024000B"); null for 0</summary>
+    public string? Hresult { get; set; }
+    /// <summary>Windows' own message for that code, in the node's language</summary>
+    public string? HresultText { get; set; }
     public string? UpdateId { get; set; }
     public string? SupportUrl { get; set; }
     public List<string> Categories { get; set; } = new();
@@ -83,7 +90,7 @@ public static class HotfixCollector
                 result.Error = ex.Message;
             }
 
-            // 1b. Names of the KBs from their servicing packages (servicing stack, enablement package):
+            // 1b. Names and servicing states of the KBs from their servicing packages (servicing stack, enablement package):
             //     Win32_QuickFixEngineering says only "Update" / "Security Update" for them
             if (result.Hotfixes.Count > 0)
             {
@@ -96,6 +103,7 @@ public static class HotfixCollector
                         {
                             h.Title = info.Title;
                             h.Kind = info.Kind;
+                            h.State = info.State;
                         }
                     }
                 }
@@ -183,6 +191,9 @@ public static class HotfixCollector
                                 Log.Debug("Update history entry {Title}: categories not readable: {Error}", title, ex.Message);
                             }
                         
+                            int hresult = 0;
+                            try { hresult = (int)entry.HResult; }
+                            catch (Exception ex) { Log.Debug("Update history entry {Title}: code not readable: {Error}", title, ex.Message); }
                             updates.Add(new UpdateHistoryEntry
                             {
                                 Title = title,
@@ -191,6 +202,8 @@ public static class HotfixCollector
                                 InstalledOn = ParseComDate(entry.Date),
                                 Operation = ParseOperation(entry.Operation),
                                 ResultCode = ParseResultCode(entry.ResultCode),
+                                Hresult = hresult != 0 ? $"0x{hresult:X8}" : null,
+                                HresultText = WindowsErrorText.For(hresult),
                                 UpdateId = entry.UpdateIdentity?.UpdateID?.ToString(),
                                 SupportUrl = entry.SupportUrl?.ToString(),
                                 Categories = categories
@@ -241,7 +254,9 @@ public static class HotfixCollector
         return CbsPackages.Resolve(Candidates(), installName =>
         {
             var file = new FileInfo(Path.Combine(servicing, installName));
-            return file.Exists && file.Length <= CbsPackages.MaxManifestBytes ? File.ReadAllText(file.FullName) : null;
+            if (!file.Exists) return null;
+            using var reader = new StreamReader(file.FullName, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            return CbsPackages.ReadStart(reader);
         });
     }
 

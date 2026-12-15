@@ -47,6 +47,31 @@ class OutcomeTests(unittest.TestCase):
         o = patch_outcomes.outcomes(patch_outcomes.result_object(OLD))
         self.assertEqual({k: v["outcome"] for k, v in o.items()}, {"KB5007651": "installed", "KB890830": "installed"})
 
+    def test_not_started(self):
+        # seen 2026-12-11: SQL Server setup refused to run (0x8024000B), Windows cancelled the rest (result code 0)
+        today = {"installed": ["KB5143580"], "failed": ["KB5136062", "KB5007651"],
+                 "outcomes": {"KB5143580": {"outcome": "installed"}, "KB5136062": {"outcome": "failed"},
+                              "KB5007651": {"outcome": "failed"}},
+                 "details": {"KB5136062": {"result_code": 5, "hresult": "0x8024000B", "source": "installer", "hint": None},
+                             "KB5007651": {"result_code": 0, "hresult": "0x00000000", "source": "installer", "hint": None}}}
+        o = patch_outcomes.outcomes(today)
+        self.assertEqual((o["KB5136062"]["outcome"], o["KB5136062"]["hresult"]), ("failed", "0x8024000B"))
+        self.assertEqual((o["KB5007651"]["outcome"], o["KB5007651"]["hresult"]), ("not_started", None))
+        # the same from the lists only (no outcomes), and from a newer agent that says so with its reason
+        del today["outcomes"]
+        self.assertEqual(patch_outcomes.outcomes(today)["KB5007651"]["outcome"], "not_started")
+        newer = {"failed": ["KB5007651"], "outcomes": {"KB5007651": {"outcome": "not_started", "hint": "stopped after KB5136062 failed"}},
+                 "details": {"KB5007651": {"result_code": 0, "hresult": "0x00000000", "source": "installer",
+                                           "hint": "stopped after KB5136062 failed"}}}
+        self.assertEqual((patch_outcomes.outcomes(newer)["KB5007651"]["outcome"], patch_outcomes.outcomes(newer)["KB5007651"]["hint"]),
+                         ("not_started", "stopped after KB5136062 failed"))
+        # code 0 from the history (not the installer) stays failed
+        history = {"failed": ["KB1"], "details": {"KB1": {"result_code": 0, "hresult": "0x00000000", "source": "history"}}}
+        self.assertEqual(patch_outcomes.outcomes(history)["KB1"]["outcome"], "failed")
+        # a postponed SQL Server update keeps its reason
+        later = {"outcomes": {"KB5136062": {"outcome": "postponed", "hint": "restart the node, then install it again"}}}
+        self.assertEqual(patch_outcomes.outcomes(later)["KB5136062"]["hint"], "restart the node, then install it again")
+
     def test_bad_values_are_left_out(self):
         o = patch_outcomes.outcomes({"installed": ["KB1", 5, None, ""], "outcomes": {
             "KB2": {"outcome": "exploded"}, "KB3": "replaced", "": {"outcome": "installed"},
