@@ -62,6 +62,9 @@ services:
       VULNERABILITY_RETRY_PAUSES: "1,2,3"
       # no downloads from GitHub's agent releases (the tests check the mirror with their own files)
       AGENT_RELEASE_MIRROR: "off"
+      # update names from the fixture server's trimmed Update Catalog and support pages, never from Microsoft
+      KB_TITLE_CATALOG_URL: http://nvd-fixture:8000/catalog
+      KB_TITLE_SUPPORT_URL: http://nvd-fixture:8000/support
       CORS_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
     volumes:
       # As in docker-compose.yml: the Linux agent the server offers for installs and updates

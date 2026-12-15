@@ -70,6 +70,8 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-info}
       # GitHub's newest agent release, checked hourly and kept in agent_release_mirror (off: no internet access)
       AGENT_RELEASE_MIRROR: ${AGENT_RELEASE_MIRROR:-on}
+      # names of installed updates no device names, from Microsoft (only KB numbers are sent; off: nothing is sent)
+      KB_TITLE_LOOKUP: ${KB_TITLE_LOOKUP:-on}
       # the signer the mirror requires for a downloaded MSI (empty: the maintainer's certificate)
       AGENT_RELEASE_PUBLISHER: ${AGENT_RELEASE_PUBLISHER:-}
     volumes:

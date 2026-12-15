@@ -328,6 +328,28 @@ Below the last search, the Updates tab lists the node's **Installed updates** fr
 
 - Each KB shows the title and result (Succeeded, Failed, ...) of its history entry. A KB without a history entry, e.g. installed offline or as part of another update, shows "Installed".
 - The type comes from the title, or else from the description: cumulative update, servicing stack, .NET, security update or update.
+- **Naming order** of a KB (Windows reports only "Update" / "Security Update"): the node's own Windows Update history ->
+  the name of the KB's servicing package the agent read (0.9.52+) -> any node's history for the KB -> the patch catalog
+  -> for a KB Microsoft's Security Update Guide knows, its month, release and CVEs (MSRC) -> **the name looked up at
+  Microsoft**, shown muted with *Name from the Microsoft Update Catalog* / *Name from Microsoft Support* as hover text and
+  the *Update Catalog* link kept. Until it is looked up, the row shows "Update" and the link as before.
+- **Names looked up at Microsoft** (`backend/kb_titles.py`): some KBs have no name on the device at all - the Out of Box
+  Experience updates Windows Update applies during setup (KB5050575, KB5054273, KB5059093 on Windows 11 24H2) are in
+  `Win32_QuickFixEngineering` and the servicing store with `displayName="default"`, but in no update history, no
+  installed-updates search and no log. A background task looks up the KBs that some node reports without a name from
+  any of the sources above: the **Microsoft Update Catalog** search first (one row per release and architecture; the
+  node gets the row of its build and processor architecture, else a common form such as "2026-12 Cumulative Update for
+  Windows 11 (KB5143579)"), and the KB's **Microsoft Support article** when the catalog has none (the OOBE updates above
+  are only there). **Only the KB number is sent** - no node, user or company data. Names found are kept (table
+  `kb_titles`); a KB Microsoft does not know is asked again after 7 days, an error (network, HTTP status, a page whose
+  layout changed) after 1 h, doubling up to 7 days. The task runs a minute after start, every 6 hours and a minute after
+  an inventory brings a KB without a name it has not seen; at most 50 KBs per run, one request per second, one backend
+  process at a time (a database lock). Which KBs need a name is one statement over the distinct KBs (index
+  `idx_hotfixes_current_kb`), not a query per node. **Setting:** *Vulnerabilities -> Scans*, card *Scheduled scan and data
+  sources*, *Look up names of unnamed updates at Microsoft* (default on; `GET`/`PUT
+  /api/v1/vulnerabilities/kb-titles/setting`, `settings:write`, audited as `settings.kb_title_lookup`), next to the MSRC
+  setting; `KB_TITLE_LOOKUP=off` turns it off for the server ([Configuration](CONFIGURATION.md)). Off, nothing is
+  sent; names already looked up stay shown.
 - The agent reads the history newest first, up to 2000 entries. Of the Microsoft Defender signature updates, which come several times a day, it keeps only the newest, so the monthly cumulative updates stay in the history.
 - The full history is listed under **Update history**.
 

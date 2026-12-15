@@ -8,6 +8,9 @@
 - OSV (OSV_BUCKET_URL, OSV_API_URL): each distribution's all.zip, modified_id.csv and records from osv.json; the
   API answers nothing (the mirror is what CI checks).
 - CISA KEV (KEV_URL): kev.json.
+- Update names (KB_TITLE_CATALOG_URL, KB_TITLE_SUPPORT_URL; backend/kb_titles.py): the Update Catalog's search
+  /catalog/Search.aspx?q=KB... from kb_titles/catalog-<KB>.html (trimmed real answers), else its no-result page; a support
+  article /support/help/<number> from kb_titles/support-KB<number>.html, else 404.
 
 Test control (POST, JSON): /fixture/nvd-change {"cpe": ..., "items": [NVD CVE items]} publishes a change NVD made now
 (its change window and that CPE's answer); /fixture/fail {"source": "nvd"|"cve_org"|"osv"|"kev", "on": bool} makes a
@@ -17,6 +20,7 @@ import gzip
 import hashlib
 import io
 import json
+import re
 import zipfile
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -130,6 +134,16 @@ class Handler(BaseHTTPRequestHandler):
             return self._osv(path[len("/osv/"):])
         if path == "/kev/known_exploited_vulnerabilities.json":
             return self._json(KEV)
+        if path == "/catalog/Search.aspx":
+            kb = re.sub(r"[^A-Za-z0-9]", "", (query.get("q") or [""])[0]).upper()
+            page = HERE / "kb_titles" / f"catalog-{kb}.html"
+            return self._send(200, (page if page.is_file() else HERE / "kb_titles" / "catalog-none.html").read_bytes(), "text/html")
+        if path.startswith("/support/help/"):
+            number = re.sub(r"[^0-9]", "", path.rsplit("/", 1)[-1])
+            page = HERE / "kb_titles" / f"support-KB{number}.html"
+            if page.is_file():
+                return self._send(200, page.read_bytes(), "text/html")
+            return self._send(404, (HERE / "kb_titles" / "support-404.html").read_bytes(), "text/html")
         self._send(404)
 
     def do_POST(self):
