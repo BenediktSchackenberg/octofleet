@@ -139,6 +139,25 @@ If a winget command finds no installed package, the agent tries the same update 
 | `skipped` | winget had nothing to upgrade (exit code 1 with "No applicable upgrade found", English or German output): neither fixed nor failed. The findings stay; the next inventory and scan show whether the application is still affected. A skipped job keeps the next runs from creating a new one for a day only, and not at all once its fix package has been changed: a version winget did not offer yet, or a corrected package, is tried again. |
 | `rolled_back` | Set by hand only; there is no automatic rollback. |
 
+**Why a job was skipped.** winget's catalog can lag behind a vendor's own updater: a PC that updated itself to
+Chrome 158.0.8127.109 while winget offers only 158.0.8127.108 keeps CVEs that need 159.x, and every day's job ends
+*skipped*. The server stores why with the job (`skip_reason`: `no_newer` - winget offers nothing above the installed
+version - or `not_applicable` - its newer version does not apply to this system), the version the job's CVEs need
+(`needed_version`, the highest of their fixed versions) and winget's catalog version (`catalog_version`): after a
+skip, agents with this change run `winget show --id <id> --exact` (only for an upgrade by exact winget id) and append
+its output after `=== winget show ===`; the server reads its *Version* line. The *Remediation* page's status column and
+the node page's *Vulnerabilities* tab (*Auto-Fix skipped*, the newest skipped job per application) say *winget offers
+nothing newer than 158.0.8127.108; the CVEs need 159.0.8154.58* (without the catalog version: *... nothing newer than
+the installed 158.0.8127.109*).
+
+**Fix source behind.** The third skipped job of the same node and installed version (`skip_count`, one a day) marks
+the job *Fix source behind - skipped 3 times* (`fix_source_behind: true`), and - while the job's findings are still
+open - sends the alert event `remediation_fix_source_behind` (*Settings -> Alerts*: a rule for *Auto-Fix: fix
+source behind* and a channel), once per node and installed version; a later skip sends it if the third could not
+(no rule yet, a failed webhook). Auto-Fix keeps trying once a day; until
+winget's catalog has the version, update the application another way (the vendor's updater, a software deployment).
+Other fix sources and vendor updaters are not used yet.
+
 A status can be set by hand (`running`, `success`, `failed`, `skipped`, `rolled_back`) with `PATCH /api/v1/remediation/jobs/{id}/status?status=…` (`jobs:execute`); approving always goes through the approve endpoint.
 
 The *Dashboard* shows the counts (fixed, pending, failed), the running jobs and the job list with a status filter; it updates live.

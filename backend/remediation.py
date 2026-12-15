@@ -18,6 +18,7 @@ from typing import Optional
 from uuid import UUID
 
 import agent_wait
+from vulnerability_store import version_key
 
 logger = logging.getLogger(__name__)
 
@@ -130,6 +131,11 @@ async def ensure_schema(db_pool) -> None:
             WHERE cve_ids IS NULL""")
         await conn.execute("""CREATE INDEX IF NOT EXISTS idx_remediation_jobs_node_software
             ON remediation_jobs (node_id, software_name, software_version)""")
+        # why a job was skipped (skip_reason), winget's catalog version when the output named it, the version the
+        # job's CVEs need (the highest fixed version) - see skip_reason() and fix_source_behind()
+        await conn.execute("ALTER TABLE remediation_jobs ADD COLUMN IF NOT EXISTS skip_reason TEXT")
+        await conn.execute("ALTER TABLE remediation_jobs ADD COLUMN IF NOT EXISTS catalog_version TEXT")
+        await conn.execute("ALTER TABLE remediation_jobs ADD COLUMN IF NOT EXISTS needed_version TEXT")
 
 
 # Jobs that still run or wait: a scan adds new CVEs of the same update to them instead of a new job.
@@ -139,6 +145,54 @@ OPEN_OR_DONE_JOB_STATUSES = ('pending', 'approved', 'running', 'success', 'skipp
 # A skipped job (winget had no upgrade: not in its catalog yet, or not for this architecture) blocks a
 # new one only for a day, and not at all once its fix package was changed since: the next run tries again.
 SKIPPED_RETRY_AFTER = timedelta(days=1)
+
+
+# winget's answers when it has nothing to install (exit code 1), English and German: its catalog has no version
+# above the installed one, or it has one that does not apply here (architecture, installer type, OS)
+_NO_NEWER_MARKERS = ("no available upgrade", "keine neueren paketversionen")
+_NOT_APPLICABLE_MARKERS = ("no applicable upgrade",)
+# The agent appends `winget show --id <id> --exact` after this line when winget had nothing to install (agents with it)
+WINGET_SHOW_MARKER = "=== winget show ==="
+_SHOW_VERSION = re.compile(r"^\s*(?:Version|Versión)\s*:\s*(\S+)\s*$", re.MULTILINE | re.IGNORECASE)
+# After this many skipped jobs of the same node and installed version - one a day - the fix source counts as behind
+FIX_SOURCE_BEHIND_AFTER = 3
+
+
+def skip_reason(exit_code, output: Optional[str]) -> Optional[str]:
+    """`no_newer` (winget's catalog has nothing above the installed version), `not_applicable` (it has a newer version
+    that does not apply to this system) or None (not a skip: success or a real failure)."""
+    if exit_code != 1:
+        return None
+    text = (output or "").lower()
+    if any(marker in text for marker in _NOT_APPLICABLE_MARKERS):
+        return "not_applicable"
+    if any(marker in text for marker in _NO_NEWER_MARKERS):
+        return "no_newer"
+    return None
+
+
+def catalog_version(output: Optional[str]) -> Optional[str]:
+    """The version winget's catalog offers, from the `winget show` the agent appended (its "Version:" line); None
+    when the output has none (older agents, winget show failed)."""
+    text = output or ""
+    start = text.find(WINGET_SHOW_MARKER)
+    if start < 0:
+        return None
+    match = _SHOW_VERSION.search(text, start)
+    return match.group(1)[:64] if match else None
+
+
+def needed_version(fixed_versions) -> Optional[str]:
+    """The version that closes all of a job's CVEs: the highest of their fixed versions (NVD's order)."""
+    versions = [v.strip() for v in fixed_versions or [] if isinstance(v, str) and v.strip()]
+    return max(versions, key=version_key)[:64] if versions else None
+
+
+def fix_source_behind(job: dict) -> bool:
+    """A skipped job whose node and installed version were skipped FIX_SOURCE_BEHIND_AFTER times or more: the fix
+    source (winget's catalog) is behind the version the CVEs need. Shown on the job; the alert fires once at the
+    threshold."""
+    return job.get("status") == "skipped" and (job.get("skip_count") or 0) >= FIX_SOURCE_BEHIND_AFTER
 
 
 def blocks_new_job(job: dict, now: datetime) -> bool:
@@ -446,25 +500,34 @@ async def get_remediation_jobs(
 ) -> list[dict]:
     """Get remediation jobs with filters"""
     async with db_pool.acquire() as conn:
-        query = "SELECT * FROM remediation_jobs WHERE 1=1"
+        # skip_count: the skipped jobs of the same node and installed version (index node_id, software_name,
+        # software_version; only for the page's skipped rows)
+        query = """SELECT j.*, CASE WHEN j.status = 'skipped' THEN (
+                       SELECT count(*) FROM remediation_jobs s
+                        WHERE s.node_id = j.node_id AND s.software_name = j.software_name
+                          AND s.software_version = j.software_version AND s.status = 'skipped') END AS skip_count
+                     FROM remediation_jobs j WHERE 1=1"""
         params = []
         idx = 1
         
         if status:
-            query += f" AND status = ${idx}"
+            query += f" AND j.status = ${idx}"
             params.append(status)
             idx += 1
         
         if node_id:
-            query += f" AND node_id = ${idx}"
+            query += f" AND j.node_id = ${idx}"
             params.append(node_id)
             idx += 1
         
-        query += f" ORDER BY created_at DESC LIMIT ${idx}"
+        query += f" ORDER BY j.created_at DESC LIMIT ${idx}"
         params.append(limit)
         
         rows = await conn.fetch(query, *params)
-        return [dict(row) for row in rows]
+        jobs = [dict(row) for row in rows]
+        for job in jobs:
+            job["fix_source_behind"] = fix_source_behind(job)
+        return jobs
 
 
 async def get_remediation_job(db_pool, job_id: int) -> Optional[dict]:

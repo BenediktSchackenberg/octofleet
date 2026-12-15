@@ -184,6 +184,15 @@ public class RemediationPoller : BackgroundService
                 }
             }
 
+            // winget had nothing to install: what its catalog offers, for the server's "winget offers nothing newer
+            // than <version>" (one short query; the server reads the "Version:" line after the marker)
+            if (exitCode == 1 && !usedFallback && PackageManagerPaths.WingetShowCommand(job.FixCommand) is { } show)
+            {
+                var shown = await ExecuteFixCommandAsync(show, ct);
+                stdout.AppendLine("\n=== winget show ===");
+                stdout.Append(shown.Stdout);
+            }
+
             _logger.LogInformation(
                 "Remediation {JobId} completed with exit code: {ExitCode}{Fallback}", 
                 job.JobId, exitCode, usedFallback ? " (via Chocolatey fallback)" : "");

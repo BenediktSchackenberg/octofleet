@@ -18,8 +18,10 @@ async def _job(*_, **kwargs):
 class JobResultTests(unittest.IsolatedAsyncioTestCase):
     async def submit(self, exit_code, output):
         with mock.patch.object(router, "update_remediation_job_status", side_effect=_job) as update, \
+                mock.patch.object(router, "_record_skip", new_callable=mock.AsyncMock) as record, \
                 mock.patch.object(router, "get_pool") as pool:
             result = await router.submit_remediation_result(1, {"exitCode": exit_code, "output": output})
+        self.record = record
         return result, update.call_args.kwargs["status"], pool
 
     async def test_exit_code_0_is_success(self):
@@ -35,8 +37,11 @@ class JobResultTests(unittest.IsolatedAsyncioTestCase):
                 result, status, pool = await self.submit(1, output)
                 self.assertEqual(status, "skipped")
                 self.assertFalse(result["success"])
-                # findings are not marked as fixed
+                # findings are not marked as fixed; why it was skipped is stored
                 pool.return_value.acquire.assert_not_called()
+                self.record.assert_awaited_once()
+                self.assertEqual(self.record.await_args.args[1],
+                                 "not_applicable" if "applicable" in output else "no_newer")
 
     async def test_other_errors_fail(self):
         for exit_code, output in ((1, "Installer failed"), (1, "Keine Berechtigung zum Installieren"),
@@ -45,6 +50,51 @@ class JobResultTests(unittest.IsolatedAsyncioTestCase):
                 _, status, pool = await self.submit(exit_code, output)
                 self.assertEqual(status, "failed")
                 pool.return_value.acquire.assert_not_called()
+
+
+CHROME_SKIP = """No available upgrade found.
+No newer package versions are available from the configured sources.
+
+=== winget show ===
+Found Google Chrome [Google.Chrome]
+Version: 158.0.8127.108
+Publisher: Google LLC
+"""
+
+
+class SkipReasonTests(unittest.TestCase):
+    """Why winget skipped an Auto-Fix job and what the CVEs need"""
+
+    def test_reason(self):
+        self.assertEqual(remediation.skip_reason(1, CHROME_SKIP), "no_newer")
+        self.assertEqual(remediation.skip_reason(1, "Es wurden keine neueren Paketversionen gefunden."), "no_newer")
+        self.assertEqual(remediation.skip_reason(1, "No applicable upgrade found. A newer package version is available"),
+                         "not_applicable")
+        for code, output in ((0, "No available upgrade found."), (2, "No available upgrade found."), (1, "Installer failed")):
+            self.assertIsNone(remediation.skip_reason(code, output), (code, output))
+
+    def test_catalog_version_from_winget_show(self):
+        self.assertEqual(remediation.catalog_version(CHROME_SKIP), "158.0.8127.108")
+        self.assertEqual(remediation.catalog_version("=== winget show ===\nGefunden Google Chrome\nVersion: 158.0.1\n"), "158.0.1")
+        # older agents: no winget show; a "Version" line before the marker is not the catalog's
+        self.assertIsNone(remediation.catalog_version("Version: 1.0\nNo available upgrade found."))
+        self.assertIsNone(remediation.catalog_version("=== winget show ===\nNo package found matching input criteria."))
+        self.assertIsNone(remediation.catalog_version(None))
+
+    def test_needed_version_is_the_highest_fixed_version(self):
+        self.assertEqual(remediation.needed_version(["159.0.8154.58", "158.0.8127.110", None, " ", "159.0.8154.9"]),
+                         "159.0.8154.58")
+        self.assertEqual(remediation.needed_version(["4.4.10", "4.4.9"]), "4.4.10")
+        self.assertIsNone(remediation.needed_version([]))
+        self.assertIsNone(remediation.needed_version(None))
+
+    def test_fix_source_behind_after_three_skips(self):
+        n = remediation.FIX_SOURCE_BEHIND_AFTER
+        self.assertEqual(n, 3)
+        self.assertTrue(remediation.fix_source_behind({"status": "skipped", "skip_count": 3}))
+        self.assertFalse(remediation.fix_source_behind({"status": "skipped", "skip_count": 2}))
+        self.assertFalse(remediation.fix_source_behind({"status": "failed", "skip_count": 5}))
+        self.assertFalse(remediation.fix_source_behind({"status": "skipped", "skip_count": None}))
 
 
 class DeleteInUseTests(unittest.IsolatedAsyncioTestCase):

@@ -18,6 +18,7 @@ import { FactGroup, FactGroups, Section, StateText } from "@/components/ui/facts
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDateTime } from "@/lib/format";
+import { AutoFixSkipLine } from "@/components/autofix-skip";
 import { CveLink, type CveSource } from "@/components/cve-link";
 
 interface RemediationJob {
@@ -38,6 +39,12 @@ interface RemediationJob {
   created_at: string;
   package_name?: string;
   fix_method?: string;
+  /** a skipped job: why (see AutoFixSkip) */
+  skip_reason?: string | null;
+  catalog_version?: string | null;
+  needed_version?: string | null;
+  skip_count?: number | null;
+  fix_source_behind?: boolean;
 }
 
 interface RemediationPackage {
@@ -427,7 +434,7 @@ export default function RemediationPage() {
                           <CveLink cveId={job.cve_id} source={cveSources[job.cve_id]} className="inline-flex items-center gap-1 font-mono text-primary hover:underline" />
                         )}
                       </TableCell>
-                      <TableCell><span className={STATUS_TEXT[job.status] ?? ''}>{statusLabel(job.status)}</span></TableCell>
+                      <TableCell className="whitespace-normal"><span className={STATUS_TEXT[job.status] ?? ''}>{statusLabel(job.status)}</span><AutoFixSkipLine job={job} /></TableCell>
                       <TableCell>{formatDateTime(job.created_at)}</TableCell>
                       <TableCell>{method(job.fix_method)}</TableCell>
                       <TableCell className="font-mono text-xs text-muted-foreground" title={job.node_id}>{job.node_id?.slice(0, 8)}…</TableCell>

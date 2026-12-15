@@ -210,6 +210,17 @@ Check(ServiceReconcilePlan.StatusReport(true, "unhealthy", 3) == ("active", "unh
 Check(ServiceReconcilePlan.StatusReport(false, "unknown", 3) == ("provisioning", "unhealthy", null, "failed"),
     "failed: provisioning (a status the server stores), never 'failed'");
 
+// --- Auto-Fix: after "winget upgrade --id X --exact" had nothing to install, what winget's catalog offers ---
+Check(PackageManagerPaths.WingetShowCommand("winget upgrade --id Google.Chrome --exact --silent --accept-source-agreements")
+      == "winget show --id Google.Chrome --exact --accept-source-agreements", "winget show: the same id, exact");
+Check(PackageManagerPaths.WingetShowCommand("winget upgrade --id WiresharkFoundation.Wireshark --exact --silent --architecture x64 --accept-source-agreements --accept-package-agreements")
+      == "winget show --id WiresharkFoundation.Wireshark --exact --accept-source-agreements", "winget show: a package's own winget command");
+Check(PackageManagerPaths.WingetShowCommand("winget upgrade --name 'Mozilla Firefox' --silent --accept-source-agreements") == null,
+      "winget show: none for an upgrade by name (no exact catalog entry)");
+Check(PackageManagerPaths.WingetShowCommand("choco upgrade firefox -y") == null, "winget show: none for Chocolatey");
+Check(PackageManagerPaths.WingetShowCommand("winget upgrade --id Evil;Remove-Item --exact") == null,
+      "winget show: none for an id with characters PowerShell would run");
+
 Console.WriteLine();
 if (failures > 0)
 {
