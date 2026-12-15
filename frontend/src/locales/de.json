@@ -1429,6 +1429,7 @@
     "processor": "Prozessor",
     "cores": "Kerne",
     "threads": "Threads",
+    "sockets": "Sockel",
     "maxClock": "Max. Takt",
     "architecture": "Architektur",
     "totalGb": "{value} GB gesamt",

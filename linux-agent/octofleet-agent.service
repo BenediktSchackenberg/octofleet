@@ -1,6 +1,6 @@
 [Unit]
 Description=Octofleet Linux Agent
-Documentation=https://github.com/BenediktSchackenberg/octofleet-windows-agent
+Documentation=https://github.com/BenediktSchackenberg/octofleet/blob/main/linux-agent/README.md
 After=network-online.target
 Wants=network-online.target
 
