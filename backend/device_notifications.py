@@ -20,7 +20,8 @@ What the fields borrow (named in docs/PATCH-MANAGEMENT.md too):
   restart still happens then at the latest (Intune: the user restarts within the grace period).
 - `deadline_mode` - when the deadline restart happens: `deadline` exactly `deadline_hours` after the first plan;
   `active_hours` at the first time after it outside the PC's active hours (Windows Update's own active hours,
-  read by the agent; Intune / Windows Update for Business: active hours); `maintenance_window` in the first of the
+  read by the agent; Intune / Windows Update for Business: active hours; Linux has none - a Linux node restarts at
+  the deadline, see resolve()); `maintenance_window` in the first of the
   node's maintenance windows after it (ConfigMgr: maintenance windows; the windows of Settings -> Maintenance
   windows that apply to the node - all nodes, the node, or one of its groups with their parents - resolved here and
   sent with the policy; none: at the deadline, as `deadline`).
@@ -39,10 +40,12 @@ one statement for any number of nodes (`effective_many`) - no per-node query in 
 
 Restart reports (`node_restart_state`, one row per node): the agent reports a planned restart, each
 postpone (who, to when, how many used of how many, the deadline), a cancel, the restart itself, and a restart
-Windows refused (`failed`, with the error and its code: the restart stays shown, with the failure, until the agent
+the system refused (`failed`, with the error and its code: the restart stays shown, with the failure, until the agent
 reports a new plan, a cancel or the restart).
 `node_reboot.reboot_state` shows the reported time and the postpone line on the node page and in Fleet
-updates.
+updates. Whether the restart notice reached a signed-on user (`state: notice`: shown, or why not yet - nobody
+signed on, only disconnected sessions, the helper failed) is stored in the same row (`notice`, `notice_at`); the agent
+sends it only when it changes, and a new plan (`planned`) clears it. Older agents send nothing: nothing is shown.
 """
 from __future__ import annotations
 
@@ -55,6 +58,7 @@ from typing import Iterable, Optional
 import asyncpg
 
 from app.db.group_tree import DEPTH as GROUP_DEPTH
+from remote_capabilities import is_linux_agent
 
 # Notification kinds, each with its own switch and text
 KINDS = ("restart", "update_installed", "screen_share")
@@ -88,6 +92,8 @@ DEFAULTS = {
     "away_hours": 24,
 }
 DEADLINE_MODES = ("deadline", "active_hours", "maintenance_window")
+# Linux has no active hours: a Linux node restarts at the deadline in that mode (the note on its effective value)
+LINUX_NO_ACTIVE_HOURS = "linux_no_active_hours"
 # why the agent chose the restart's deadline (its report, the node line): the mode's choice, no window for the node,
 # the grace period after an absence, back after a short absence
 DEADLINE_REASONS = ("deadline", "active_hours", "maintenance_window", "no_window", "grace", "back_online")
@@ -124,10 +130,13 @@ CREATE TABLE IF NOT EXISTS node_restart_state (
 ALTER TABLE node_restart_state ADD COLUMN IF NOT EXISTS left_to_user boolean NOT NULL DEFAULT false;
 -- why the deadline is when it is (DEADLINE_REASONS); added after the table
 ALTER TABLE node_restart_state ADD COLUMN IF NOT EXISTS deadline_reason text;
--- a restart Windows refused (state failed): the error, its Win32 code and when; added after the table
+-- a restart the system refused (state failed): the error, its code (Win32 / exit code) and when; added after the table
 ALTER TABLE node_restart_state ADD COLUMN IF NOT EXISTS error text;
 ALTER TABLE node_restart_state ADD COLUMN IF NOT EXISTS error_code integer;
 ALTER TABLE node_restart_state ADD COLUMN IF NOT EXISTS failed_at timestamptz;
+-- whether the restart notice reached a signed-on user (NOTICE_STATES) and when (state notice); added after the table
+ALTER TABLE node_restart_state ADD COLUMN IF NOT EXISTS notice text;
+ALTER TABLE node_restart_state ADD COLUMN IF NOT EXISTS notice_at timestamptz;
 -- the states 'failed' and 'blocked_cluster' (a failover cluster node refused the restart, cluster_guard) in a table made
 -- before them (only when the check does not allow them yet: no rewrite on each start)
 DO $$
@@ -160,8 +169,10 @@ gs AS (
       LEFT JOIN groups gr ON gr.id = s.target_id
      GROUP BY m.node_id)
 SELECT ids.id AS node_id, ns.settings AS node_settings, gs.groups,
-       (SELECT s.settings FROM notification_settings s WHERE s.target_type = 'all') AS fleet_settings
+       (SELECT s.settings FROM notification_settings s WHERE s.target_type = 'all') AS fleet_settings,
+       n.os_name, n.agent_version
   FROM ids
+  LEFT JOIN nodes n ON n.id = ids.id
   LEFT JOIN notification_settings ns ON ns.target_type = 'node' AND ns.target_id = ids.id
   LEFT JOIN gs ON gs.node_id = ids.id
 """
@@ -231,8 +242,11 @@ def _list(value) -> list:
     return value if isinstance(value, list) else []
 
 
-def resolve(node_settings, groups, fleet_settings) -> dict:
-    """{values: {field: value}, origins: {field: {source: node|group|fleet|default, group: {id, name}|None}}}"""
+def resolve(node_settings, groups, fleet_settings, linux: bool = False) -> dict:
+    """{values: {field: value}, origins: {field: {source: node|group|fleet|default, group: {id, name}|None}}}.
+    `linux`: the node runs the Linux agent - Linux has no active hours, so a `deadline_mode` of `active_hours` (from
+    any level) is `deadline` for it; its origin keeps where the setting came from, with `configured: active_hours`
+    and `note: linux_no_active_hours`. Stored settings are not changed."""
     node = as_object(node_settings)
     group_rows = [g for g in _list(groups) if isinstance(g, dict)]
     fleet = as_object(fleet_settings)
@@ -249,6 +263,10 @@ def resolve(node_settings, groups, fleet_settings) -> dict:
             values[field], origins[field] = fleet[field], {"source": "fleet", "group": None}
         else:
             values[field], origins[field] = DEFAULTS[field], {"source": "default", "group": None}
+    if linux and values.get("deadline_mode") == "active_hours":
+        values["deadline_mode"] = "deadline"
+        origins["deadline_mode"] = {**origins["deadline_mode"], "configured": "active_hours",
+                                    "note": LINUX_NO_ACTIVE_HOURS}
     return {"values": values, "origins": origins}
 
 
@@ -284,7 +302,8 @@ async def effective_many(conn, node_ids: Iterable) -> dict:
     if not ids:
         return {}
     rows = await conn.fetch(EFFECTIVE_SQL, ids)
-    return {str(r["node_id"]): resolve(r["node_settings"], r["groups"], r["fleet_settings"]) for r in rows}
+    return {str(r["node_id"]): resolve(r["node_settings"], r["groups"], r["fleet_settings"],
+                                       is_linux_agent(r["os_name"], r["agent_version"])) for r in rows}
 
 
 async def effective(conn, node_id) -> dict:
@@ -308,6 +327,14 @@ def with_policy(payload: dict, policy: dict, requested_by: Optional[str] = None)
     agent names them in the restart's event log comment ("Octofleet: restart planned by admin (job ...)", event 1074)."""
     extra = {"requested_by": requested_by} if requested_by else {}
     return {**payload, "notifications": policy, **extra}
+
+
+def with_cancel_requester(command_type: str, payload, requested_by: Optional[str]):
+    """A reboot cancel names who created it in the console (`requested_by`, no policy): the agent logs "Planned restart
+    withdrawn by <user>". Other payloads unchanged; an older agent ignores the field."""
+    if command_type == "reboot" and isinstance(payload, dict) and payload.get("action") == "cancel" and requested_by:
+        return {**payload, "requested_by": requested_by}
+    return payload
 
 
 async def get_settings(conn, target_type: str, target_id: Optional[str]) -> dict:
@@ -406,6 +433,34 @@ def _time(value, field: str, required: bool = False) -> Optional[datetime]:
     return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
 
 
+# The restart notice's delivery (state notice): shown to a signed-on user, or why not yet
+NOTICE_STATES = ("shown", "nobody_signed_on", "disconnected_only", "helper_failed")
+
+
+def parse_notice(data) -> dict:
+    """The agent's notice report (`state: notice`, `job_id`, `notice`, `notice_at`); ValueError when it is not one."""
+    if not isinstance(data, dict) or data.get("state") != "notice":
+        raise ValueError("state: notice")
+    job_id = data.get("job_id")
+    if job_id is not None and not is_uuid(job_id):
+        raise ValueError("job_id: a job ID or null")
+    notice = data.get("notice")
+    if notice not in NOTICE_STATES:
+        raise ValueError("notice: " + ", ".join(NOTICE_STATES))
+    return {"job_id": str(job_id) if job_id else None, "notice": notice,
+            "notice_at": _time(data.get("notice_at"), "notice_at") or datetime.now(timezone.utc)}
+
+
+async def store_notice(conn, node_uuid, notice: dict) -> bool:
+    """The notice's delivery on the node's restart row, for the plan it is about (same job; a restart that is still
+    planned, postponed or failed). False when there is none (an older plan's notice): nothing is stored."""
+    done = await conn.execute("""
+        UPDATE node_restart_state SET notice = $2, notice_at = $3
+        WHERE node_id = $1::uuid AND job_id IS NOT DISTINCT FROM $4::uuid AND state IN ('planned', 'postponed', 'failed')
+    """, str(node_uuid), notice["notice"], notice["notice_at"], notice["job_id"])
+    return done.endswith(" 1")
+
+
 def parse_report(data) -> dict:
     """The agent's restart report; ValueError with the reason when it is not one."""
     if not isinstance(data, dict):
@@ -466,7 +521,7 @@ def parse_report(data) -> dict:
         # why the agent dropped a plan (state cancelled): e.g. "cancelled on the server", "stale plan file"; the refusal
         # of blocked_cluster ("Restart refused: this machine is a node of failover cluster ...")
         "reason": reason_text,
-        # a restart Windows refused: its text (one line, at most 300), the Win32 code, when (the agent's time; else now)
+        # a restart the system refused: its text (one line, at most 300), the Win32 code or exit code, when (the agent's time; else now)
         "error": (re.sub(r"[\x00-\x1f\x7f]+", " ", error or "").strip()[:300] or "restart failed") if state == "failed" \
             else (reason_text or "restart refused: failover cluster node") if state == "blocked_cluster" else None,
         "error_code": code,
@@ -486,7 +541,10 @@ async def store_report(conn, node_uuid, report: dict) -> None:
             postpones_used = EXCLUDED.postpones_used, postpones_max = EXCLUDED.postpones_max,
             postponed_by = EXCLUDED.postponed_by, postponed_at = EXCLUDED.postponed_at,
             left_to_user = EXCLUDED.left_to_user, deadline_reason = EXCLUDED.deadline_reason,
-            error = EXCLUDED.error, error_code = EXCLUDED.error_code, failed_at = EXCLUDED.failed_at, updated_at = now()
+            error = EXCLUDED.error, error_code = EXCLUDED.error_code, failed_at = EXCLUDED.failed_at, updated_at = now(),
+            -- a new plan: its notice has not been delivered yet (the agent reports it after this)
+            notice = CASE WHEN EXCLUDED.state = 'planned' THEN NULL ELSE node_restart_state.notice END,
+            notice_at = CASE WHEN EXCLUDED.state = 'planned' THEN NULL ELSE node_restart_state.notice_at END
     """, str(node_uuid), report["job_id"], report["state"], report["planned_at"], report["restart_at"],
         report["deadline"], report["postpones_used"], report["postpones_max"], report["postponed_by"],
         report["postponed_at"], report.get("left_to_user", False), report.get("deadline_reason"),

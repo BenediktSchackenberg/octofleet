@@ -25,6 +25,7 @@ Lightweight bash-based agent for Linux systems. Collects inventory and pushes to
       - apt's dry run warns that an *Essential* package would be removed, or the dry run fails - apt's *Protected* packages, dnf's `protected_packages` and broken dependencies fail it.
       A name that is not installed is reported (*Not installed*); the output says *Removed*, *Also removed* (dependents) or *Still installed* per name.
   - **Cancelled runs are skipped:** when the server answers the job start with `cancelled` (the run was cancelled after the agent fetched it), the agent does not run the job and sends no result, and logs one line in `Jobs.log`.
+- **Restart notice** (0.6.0): a reboot job or an installation that restarts, sent with the server's notification policy, shows a desktop notification in every local graphical session (GNOME, KDE Plasma, Xfce, ...) with *Restart now*, the postpone steps and *Restart later myself*, then a final countdown; terminals and SSH sessions get `wall` messages. Deadline, grace period, the plan kept over an agent restart and the reports to the node page work as on Windows. See [Restart notice](#restart-notice) below.
 - **Live Data**: Real-time CPU, memory, disk, network metrics and processes while the live view is open
 - **Auto-Update**: Self-update from the Octofleet server (every 6 hours)
 - **Systemd Integration**: Runs as a systemd service
@@ -118,6 +119,39 @@ the new version):
 sudo /opt/octofleet-agent/agent.sh update
 ```
 
+## Restart notice
+
+With a server that sends the notification policy (*Settings -> Device notifications*), the agent plans a
+reboot job's restart and an installation's restart itself instead of `shutdown -r +N`. The plan is
+`/opt/octofleet-agent/restart/restart-plan.json` (root only); it survives an agent restart or update.
+
+- **Desktop sessions** (`loginctl`, X11 or Wayland, not remote): a freedesktop notification, sent as the
+  session's user through `systemd-run --uid=<uid> --pipe` to `/run/user/<uid>/bus` - the service's sandbox
+  is not changed. A small `python3` helper (standard library only, embedded in `agent.sh`) keeps one
+  connection per session for the notice and its buttons. Title *Octofleet*, the octopus icon, texts in
+  English, German or Spanish by the session's `LC_MESSAGES` / `LANG`, times and dates as its `LC_TIME` writes
+  them (a locale not installed here: 24 h, ISO dates); critical urgency and updates each minute (every 10 s
+  in the last minute) in the final countdown. GNOME shows at most 3 buttons, KDE 4.
+- **Without python3**: `busctl` (or `gdbus`) sends a notice without buttons.
+- **The deadline**: at the deadline or in a maintenance window. Linux has no active hours: a policy with
+  *Outside the PC's active hours* (from a group or the fleet) restarts the node at the deadline.
+- **Terminals and SSH only**: `wall` when the restart is planned, at the reminder (60 min before) and in
+  the final countdown (its start, 10, 5 and 1 min).
+- **The restart**: `systemctl reboot --check-inhibitors=no` (`-i` on systemd before 248), else
+  `shutdown -r now`; a refused restart is reported *failed* and not tried again by itself.
+
+Logs: the plan, the answers and the restart in `/var/log/octofleet-agent/Updates.log`, the helper's own
+errors in `Notify.log`. What each desktop shows, the limits and how to test it:
+[Patch Management: Restart notifications on Linux](../docs/PATCH-MANAGEMENT.md#restart-notifications-on-linux-desktop-notice-postpone-deadline).
+
+```bash
+# the plan and the agent's lines about it
+sudo jq . /opt/octofleet-agent/restart/restart-plan.json
+sudo grep -E "Restart|restart" /var/log/octofleet-agent/Updates.log | tail -20
+# the session helpers (one per desktop session while a notice is shown)
+systemctl list-units 'octofleet-notify-*'
+```
+
 ## Collected Data
 
 | Category | Data |
@@ -176,7 +210,7 @@ curl -fsSL https://raw.githubusercontent.com/BenediktSchackenberg/octofleet/main
 
 ## Uninstall
 
-Use **Remove node…** in the Octofleet console, or run `sudo ./uninstall.sh` on the machine and then delete the node in the console. Both stop and disable the service and remove the unit, `/opt/octofleet-agent` and the logs (`/var/log/octofleet-agent`).
+Use **Remove node…** in the Octofleet console, or run `sudo ./uninstall.sh` on the machine and then delete the node in the console. Both stop and disable the service and remove the unit, `/opt/octofleet-agent` and the logs (`/var/log/octofleet-agent`), and the restart notice's icon (`/usr/share/icons/hicolor/128x128/apps/octofleet.png`).
 
 ## Requirements
 
@@ -185,3 +219,4 @@ Use **Remove node…** in the Octofleet console, or run `sudo ./uninstall.sh` on
 - jq
 - bc
 - systemd (optional, for service)
+- python3 (optional: the restart notice's buttons; without it a notice without buttons)

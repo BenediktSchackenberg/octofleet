@@ -140,6 +140,22 @@ Assert(none.Report() is { Member: false, State: "none" }, "inventory report: non
 var reportJson = JsonSerializer.Serialize(report, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
 Assert(reportJson == """{"member":true,"state":"member","name":"CLU-S2D","nodes":["NODE-A","NODE-B","NODE-C"],"s2d":true,"error":null}""",
     $"inventory JSON ({reportJson})");
+// The logged-on users the reboot job reports and the reboot dialog shows
+Assert(LoggedOnUsers.UserLabel("CONTOSO", "alice") == "CONTOSO\\alice", "user with domain: DOMAIN\\user");
+Assert(LoggedOnUsers.UserLabel(null, "alice") == "alice", "user without domain: the user alone");
+Assert(LoggedOnUsers.SessionLabel("Console", 1, false) == "Console", "active session: the window station");
+Assert(LoggedOnUsers.SessionLabel("RDP-Tcp#3", 2, true) == "RDP-Tcp#3 (disconnected)", "disconnected session: marked");
+Assert(LoggedOnUsers.SessionLabel(null, 4, true) == "session 4 (disconnected)", "no window station: the session id");
+
+// WTS_SESSION_INFO.pWinStationName is read as UTF-16: every wtsapi32 import that returns strings binds the W entry point
+foreach (var name in new[] { "WTSEnumerateSessions", "WTSQuerySessionInformation" })
+{
+    var import = typeof(LoggedOnUsers).GetMethod(name, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)
+        ?.GetCustomAttributes(typeof(System.Runtime.InteropServices.DllImportAttribute), false)
+        .OfType<System.Runtime.InteropServices.DllImportAttribute>().FirstOrDefault();
+    Assert(import is { CharSet: System.Runtime.InteropServices.CharSet.Unicode } && import.EntryPoint == name + "W",
+        $"{name}: CharSet.Unicode, entry point {name}W");
+}
 
 Console.WriteLine(failures == 0 ? "All reboot tests passed" : $"{failures} test(s) failed");
 return failures == 0 ? 0 : 1;

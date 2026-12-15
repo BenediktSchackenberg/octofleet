@@ -357,5 +357,166 @@ var movedMessage = ToastMessages.Restart(moved, now.AddMinutes(30), card: false)
 Assert(movedMessage.Cmd == "plan" && movedMessage.RestartAt == moved.RestartAt && movedMessage.Countdown,
     "a moved plan: the card redraws in countdown mode with the new time, not the first notice's");
 
+// The card for users who sign on later (CardDelivery): each signed-on session gets each stage's card once
+const int Notice = (int)RestartPlan.Stages.Notice, Reminder = (int)RestartPlan.Stages.Reminder, Countdown = (int)RestartPlan.Stages.Countdown;
+var cards = new CardDelivery();
+Assert(cards.Due(Notice, Array.Empty<int>()).Count == 0 && cards.FirstNobody(Notice) && !cards.FirstNobody(Notice),
+    "nobody signed on (the user's session is disconnected): no card, logged once");
+Assert(cards.Due(Notice, new[] { 2 }).SequenceEqual(new[] { 2 }), "the user reconnects 2 min later: the first card is due in that session now, not at the reminder");
+cards.Delivered(2, Notice);
+Assert(cards.Due(Notice, new[] { 2 }).Count == 0, "delivered: not again at the same stage");
+Assert(cards.Due(Notice, new[] { 2, 3 }).SequenceEqual(new[] { 3 }), "a second (RDP) user signs on: only that session gets the card");
+cards.Delivered(3, Notice);
+Assert(cards.Due(Reminder, new[] { 2, 3 }).SequenceEqual(new[] { 2, 3 }), "the reminder: both sessions");
+cards.Delivered(2, Reminder);
+cards.NotDelivered(3, Reminder);
+Assert(cards.Due(Reminder, new[] { 2, 3 }).Count == 0, "not delivered (no helper): not tried again in a loop");
+cards.SessionBack(2);
+Assert(cards.Due(Reminder, new[] { 2, 3 }).Count == 0, "unlock of a session that has the card: nothing again");
+cards.SessionBack(3);
+Assert(cards.Due(Reminder, new[] { 2, 3 }).SequenceEqual(new[] { 3 }), "the session that missed it signs on / reconnects / unlocks: tried again");
+cards.Delivered(3, Reminder);
+cards.Forget(3);
+Assert(cards.Due(Reminder, new[] { 2, 3 }).SequenceEqual(new[] { 3 }), "signed off, a new user in that session: the card again");
+cards.Delivered(3, Reminder);
+cards.AllAt(Notice);
+Assert(cards.Due(Notice, new[] { 2, 3 }).Count == 0 && cards.Due(Notice, new[] { 2, 3, 5 }).SequenceEqual(new[] { 5 }),
+    "a postpone in one session: the cards closed everywhere; a user who signs on later gets the new plan's card");
+Assert(cards.Due(Countdown, new[] { 2, 3 }).SequenceEqual(new[] { 2, 3 }), "after a postpone: the next stage's card in each session");
+cards.Reset();
+Assert(cards.Due(Notice, new[] { 2 }).SequenceEqual(new[] { 2 }) && cards.FirstNobody(Notice), "a new plan: every session again");
+
+// The notice's delivery for the node page (CardDelivery.NoticeState): reported only on a change
+var notice = new CardDelivery();
+Assert(notice.NoticeState(Notice, 0, false) == "nobody_signed_on" && notice.NoticeChanged("nobody_signed_on", Notice),
+    "in 60 min, the user's session disconnected or nobody there: not delivered yet - nobody signed on (reported)");
+Assert(notice.NoticeState(Notice, 0, true) == "disconnected_only", "only a disconnected session: its user gets it on reconnecting");
+Assert(!notice.NoticeChanged("nobody_signed_on", Notice) && !notice.NoticeChanged("nobody_signed_on", Reminder),
+    "still nobody - also at the next stage: not reported again (never per wake)");
+notice.NotDelivered(4, Notice);
+Assert(notice.NoticeState(Notice, 1, false) == "helper_failed", "a user signed on, the helper did not start: helper failed");
+notice.Delivered(2, Notice);
+Assert(notice.NoticeState(Notice, 1, false) == "shown" && notice.NoticeChanged("shown", Notice), "the user reconnected and got it: shown (reported)");
+notice.Forget(2);
+Assert(notice.NoticeState(Notice, 0, false) == "shown", "the user signed off after seeing it: still shown");
+Assert(!notice.NoticeChanged("shown", Notice) && notice.NoticeChanged("shown", Reminder), "the reminder shown: reported again (a new time)");
+notice.AllAt(Notice);
+Assert(notice.NoticeState(Notice, 0, false) == "nobody_signed_on", "a postpone by nobody who saw a card (none delivered): not shown");
+notice.Reset();
+Assert(notice.NoticeChanged("nobody_signed_on", Notice), "a new plan: its state is reported again");
+var shownPlan = new CardDelivery();
+shownPlan.Delivered(2, Reminder);
+shownPlan.AllAt(Notice);
+Assert(shownPlan.NoticeState(Notice, 1, false) == "shown", "a postpone by the user who saw it: the new plan counts as shown");
+
+// Why no session got the card (the log line): "nobody signed on" only when no user has a session at all
+Assert(CardDelivery.NoCardReason(Array.Empty<int>()) == "nobody signed on; it is shown when a user signs on", "no user at all: nobody signed on");
+Assert(CardDelivery.NoCardReason(new[] { 1 }) == "the signed-on user's session is disconnected (session 1); it is shown when the user reconnects or signs on",
+    "a disconnected Remote Desktop session: says so, with the session");
+Assert(CardDelivery.NoCardReason(new[] { 1, 3 }).StartsWith("the signed-on users' sessions are disconnected (sessions 1, 3)"), "several disconnected sessions");
+Assert(!CardDelivery.NoCardReason(new[] { 1 }).Contains("nobody"), "a disconnected user is not 'nobody'");
+Assert(CardDelivery.StageName(Notice) == "notice" && CardDelivery.StageName(Reminder) == "reminder"
+    && CardDelivery.StageName((int)RestartPlan.Stages.Countdown) == "countdown", "stage names in the log");
+
+// The session change that brought a card is logged with it - only when it brought one
+{
+    var tw = new DateTimeOffset(2026, 12, 13, 13, 28, 4, TimeSpan.Zero);
+    var woke = new CardDelivery();
+    woke.Woke(1, SessionEvents.Kind.Reconnected, tw);
+    Assert(woke.TakeTrigger(1, tw.AddSeconds(1)) == SessionEvents.Kind.Reconnected, "the reconnect that brought the card is named");
+    Assert(woke.TakeTrigger(1, tw.AddSeconds(2)) == null, "once: the next card of that session has no trigger");
+    woke.Woke(2, SessionEvents.Kind.Unlocked, tw);
+    woke.DropTriggers(new[] { 2 }, tw.AddSeconds(1));
+    Assert(woke.TakeTrigger(2, tw.AddSeconds(2)) == null, "an unlock in a session that had the card brings nothing: no line, also not later");
+    woke.Woke(3, SessionEvents.Kind.SignedOn, tw);
+    woke.DropTriggers(Array.Empty<int>(), tw.AddSeconds(1));
+    Assert(woke.TakeTrigger(3, tw.AddSeconds(5)) == SessionEvents.Kind.SignedOn, "a logon not seen signed on yet keeps its trigger (the card comes 5 s later)");
+    woke.Woke(4, SessionEvents.Kind.SignedOn, tw);
+    Assert(woke.TakeTrigger(4, tw + CardDelivery.TriggerMaxAge + TimeSpan.FromSeconds(1)) == null, "too old: the card is not put down to it");
+    woke.Woke(5, SessionEvents.Kind.SignedOn, tw);
+    woke.DropTriggers(Array.Empty<int>(), tw + CardDelivery.TriggerMaxAge + TimeSpan.FromSeconds(1));
+    woke.Woke(6, SessionEvents.Kind.Reconnected, tw);
+    woke.Reset();
+    Assert(woke.TakeTrigger(5, tw) == null && woke.TakeTrigger(6, tw) == null, "old triggers are dropped; a new plan drops them all");
+}
+
+// A Remote Desktop reconnect raises connect and then unlock: one line, "reconnected", before the helper starts
+{
+    var tr = new DateTimeOffset(2026, 12, 13, 17, 14, 24, TimeSpan.Zero);
+    var restartAt = tr.AddMinutes(59).AddSeconds(34);
+    var rdp = new CardDelivery();
+    var lines = new List<string>();
+    // the coordinator's pass for one signed-on session (RestartCoordinator: trigger and label, line, send, Delivered)
+    void Pass(int session, int stage, DateTimeOffset now, Action? duringSend = null)
+    {
+        var due = rdp.Due(stage, new[] { session });
+        rdp.DropTriggers(new[] { session }.Except(due), now);
+        foreach (var s in due)
+        {
+            var trigger = rdp.TakeTrigger(s, now);
+            var label = rdp.CardLabel(s, stage, now, restartAt);
+            if (trigger is { } woke)
+                lines.Add($"{SessionEvents.Describe(woke)} (session {s}, CONTOSO\\user) - showing the restart card ({label})");
+            lines.Add($"Starting the notification helper in session {s}");
+            duringSend?.Invoke();
+            rdp.Delivered(s, stage);
+        }
+    }
+    rdp.Woke(1, SessionEvents.Kind.Reconnected, tr);
+    Pass(1, Reminder, tr, () => rdp.Woke(1, SessionEvents.Kind.Unlocked, tr.AddSeconds(1)));
+    Pass(1, Reminder, tr.AddSeconds(2));
+    Assert(lines.Count(l => l.Contains("showing the restart card")) == 1, $"reconnect, then unlock during the send: one line ({string.Join(" | ", lines)})");
+    Assert(lines[0] == "User reconnected (session 1, CONTOSO\\user) - showing the restart card (first shown, restart in 59 min)",
+        $"the line names the reconnect and says it is the first card ({lines[0]})");
+    Assert(lines[1].StartsWith("Starting the notification helper"), "the line comes before the helper starts");
+
+    lines.Clear();
+    rdp.Reset();
+    rdp.Woke(1, SessionEvents.Kind.Reconnected, tr);
+    rdp.Woke(1, SessionEvents.Kind.Unlocked, tr.AddSeconds(1));
+    Pass(1, Reminder, tr.AddSeconds(2));
+    Assert(lines.Count == 2 && lines[0].StartsWith("User reconnected (session 1"), "connect and unlock both before the pass: the first one, the connect, is named");
+    rdp.Woke(1, SessionEvents.Kind.Unlocked, tr.AddMinutes(5));
+    Pass(1, Reminder, tr.AddMinutes(5));
+    Assert(lines.Count == 2, "a later unlock that brings no card: no line");
+    // an unlock whose first change is long gone counts as new
+    rdp.Woke(2, SessionEvents.Kind.SignedOn, tr);
+    rdp.Woke(2, SessionEvents.Kind.Unlocked, tr + CardDelivery.TriggerMaxAge + TimeSpan.FromSeconds(1));
+    Assert(rdp.TakeTrigger(2, tr + CardDelivery.TriggerMaxAge + TimeSpan.FromSeconds(2)) == SessionEvents.Kind.Unlocked, "a stale first change does not hide a new one");
+
+    // the label: the stage only when the session saw an earlier card of this restart
+    var labels = new CardDelivery();
+    Assert(labels.CardLabel(1, Reminder, tr, restartAt) == "first shown, restart in 59 min", "no card seen yet: first shown, with the time left");
+    labels.Delivered(1, Notice);
+    Assert(labels.CardLabel(1, Reminder, tr, restartAt) == "stage reminder", "an earlier card seen in this session: the stage");
+    labels.NotDelivered(3, Notice);
+    Assert(labels.CardLabel(3, Notice, tr, restartAt).StartsWith("first shown"), "a card that never reached the session does not count");
+    Assert(labels.CardLabel(4, Notice, tr, tr.AddMinutes(150)) == "first shown, restart in 2 h 30 min", "hours when it is far");
+    Assert(labels.CardLabel(4, Notice, tr, tr.AddHours(2)) == "first shown, restart in 2 h", "full hours");
+    Assert(labels.CardLabel(4, Notice, tr, tr.AddDays(2).AddHours(3).AddMinutes(5)) == "first shown, restart in 2 days 3 h", "days");
+    Assert(labels.CardLabel(4, Notice, tr, tr.AddSeconds(30)) == "first shown, restart in under 1 min", "under a minute");
+}
+
+// Log times: local with the offset, like the lines line's own time stamp - never "Z"
+var logged = OctofleetAgent.Service.LogTime.Local(new DateTimeOffset(2026, 12, 13, 13, 23, 42, TimeSpan.Zero));
+Assert(System.Text.RegularExpressions.Regex.IsMatch(logged, @"^2026-12-1[34] \d\d:\d\d:42 [+-]\d\d:\d\d$") && !logged.Contains('Z'),
+    $"a lines time is local with its offset ({logged})");
+Assert(OctofleetAgent.Service.LogTime.Local((DateTimeOffset?)null) == "-", "no time: -");
+
+// The service's session change notifications (WTS_* reasons)
+Assert(SessionEvents.FromReason(5) == SessionEvents.Kind.SignedOn, "WTS_SESSION_LOGON: signed on");
+Assert(SessionEvents.FromReason(3) == SessionEvents.Kind.Reconnected && SessionEvents.FromReason(1) == SessionEvents.Kind.Reconnected,
+    "remote/console connect: reconnected");
+Assert(SessionEvents.FromReason(8) == SessionEvents.Kind.Unlocked, "unlock: unlocked");
+Assert(SessionEvents.IsBack(SessionEvents.Kind.Reconnected) && SessionEvents.IsBack(SessionEvents.Kind.Unlocked)
+    && !SessionEvents.IsBack(SessionEvents.Kind.SignedOn) && !SessionEvents.IsBack(SessionEvents.Kind.Left), "reconnected and unlocked: back");
+Assert(SessionEvents.Describe(SessionEvents.Kind.SignedOn) == "User signed on"
+    && SessionEvents.Describe(SessionEvents.Kind.Reconnected) == "User reconnected"
+    && SessionEvents.Describe(SessionEvents.Kind.Unlocked) == "User unlocked the session", "the log names logon, reconnect and unlock");
+Assert(SessionEvents.FromReason(4) == SessionEvents.Kind.Left && SessionEvents.FromReason(6) == SessionEvents.Kind.SignedOff,
+    "disconnect: left; logoff: signed off");
+Assert(SessionEvents.FromReason(7) == null && SessionEvents.FromReason(9) == null, "lock and remote control change nothing");
+Assert(ToastMessages.PipeName(2) != ToastMessages.PipeName(3), "one helper pipe per session");
+
 Console.WriteLine(failures == 0 ? "All notification tests passed" : $"{failures} test(s) failed");
 return failures == 0 ? 0 : 1;

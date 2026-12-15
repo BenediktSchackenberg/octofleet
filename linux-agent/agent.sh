@@ -18,7 +18,7 @@ export LC_NUMERIC=C
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONFIG_FILE="${SCRIPT_DIR}/config.env"
-VERSION="0.5.7-linux"
+VERSION="0.6.1-linux"
 
 # Load config
 if [[ -f "$CONFIG_FILE" ]]; then
@@ -1980,6 +1980,7 @@ schedule_uninstall() {
         [[ "$LOG_DIR" == /?*/?* ]] && printf 'rm -rf -- %q\n' "$LOG_DIR"
         [[ -n "$LOGROTATE_FILE" ]] && printf 'grep -qF %q %q 2>/dev/null && rm -f -- %q || true\n' \
             "$LOGROTATE_MARKER" "$LOGROTATE_FILE" "$LOGROTATE_FILE"
+        [[ "$NOTIFY_ICON" == /?*.png ]] && printf 'rm -f -- %q\n' "$NOTIFY_ICON"
         printf 'test ! -e %q\n' "$SCRIPT_DIR"
         printf 'curl -fsS --max-time 15 -X POST -H %q -H %q --data-binary %q %q >/dev/null\n' \
             'Content-Type: application/json' "X-API-Key: $API_KEY" "$payload" "$url"
@@ -2389,7 +2390,7 @@ run_patch_install() {
     # The reboot comes last (at the earliest in a minute), after the result and the inventory
     if [[ "$reboot_needed" == true ]]; then
         schedule_system_reboot "$(jq -r '.reboot_policy // "no_reboot"' <<< "$payload" 2>/dev/null)" \
-            "$(jq -r '.reboot_schedule_time // empty' <<< "$payload" 2>/dev/null)" || echo "Scheduling the reboot failed"
+            "$(jq -r '.reboot_schedule_time // empty' <<< "$payload" 2>/dev/null)" "$payload" || echo "Scheduling the reboot failed"
     fi
     return "$rc"
 }
@@ -2737,8 +2738,11 @@ run_package_job() {
 # schedule: at TIME (ISO 8601 with offset; a past time means one minute); anything else: no reboot.
 # Under systemd a transient timer runs `systemctl reboot` (outside the service's sandbox, like
 # restart-agent); otherwise shutdown -r.
+# schedule_system_reboot POLICY AT [PAYLOAD]: the reboot after an installation (force: in a minute,
+# schedule: at AT). With the server's notification policy in PAYLOAD the agent plans the restart and
+# shows the restart notice (restart_plan_from_job); else a transient timer (or shutdown -r).
 schedule_system_reboot() {
-    local policy="$1" at="$2" when="" now unit="octofleet-reboot-$(date +%s)-$$"
+    local policy="$1" at="$2" payload="${3:-}" when="" now unit="octofleet-reboot-$(date +%s)-$$"
     case "$policy" in
         force) ;;
         schedule)
@@ -2748,6 +2752,12 @@ schedule_system_reboot() {
             ;;
         *) echo "Reboot: not requested (no_reboot)"; return 0 ;;
     esac
+    if [[ -n "$payload" ]] && jq -e '.notifications | type == "object"' <<< "$payload" &>/dev/null; then
+        local target; target=$(date +%s)
+        [[ -n "$when" ]] && target=$(date -u -d "$when UTC" +%s)
+        restart_plan_from_job "${RN_JOB_ID:-}" "$target" "$payload" updates && return 0
+        echo "The restart plan could not be saved: a timer restarts the machine instead"
+    fi
     if [[ -n "${INVOCATION_ID:-}" && "$(systemd_mode)" != none ]]; then
         if [[ -n "$when" ]]; then
             sd_run --quiet --collect --unit "$unit" --on-calendar="$when UTC" /bin/systemctl reboot || return 1
@@ -2779,12 +2789,19 @@ refresh_logged_on_users() {
 }
 
 logged_on_users_now() {
-    local out
+    local out users
     # systemd's manager sessions (user@.service) and background sessions are not people at a terminal
     if command -v loginctl &>/dev/null && out=$(LC_ALL=C timeout 5 loginctl list-sessions -o json 2>/dev/null) \
             && jq -e 'type == "array"' >/dev/null 2>&1 <<< "$out"; then
-        jq -c '[.[] | select((.class // "user") | test("^user")) | select((.user // "") != "")
-                | {user, session: (.tty // .seat // (.session | tostring)), since: null}]
+        users=$(jq -c '[.[] | select((.class // "user") | test("^user"))
+                | {user: ((.user // "") | tostring), uid: ((.uid // "") | tostring)}
+                | .user = (if .user == "" then .uid else .user end) | select(.user != "") | .user] | unique' <<< "$out" 2>/dev/null) || users="[]"
+        [[ "$users" =~ \"[0-9]+\" ]] || users="[]"
+        jq -c --argjson names "$(logged_on_user_names "$users")" \
+              '[.[] | select((.class // "user") | test("^user"))
+                | {user: ((.user // "") | tostring), uid: ((.uid // "") | tostring), session: (.tty // .seat // (.session | tostring))}
+                | .user = (if .user == "" then .uid else .user end) | select(.user != "")
+                | {user: ($names[.user] // .user), session, since: null}]
                | unique_by([.user, .session])' <<< "$out" 2>/dev/null && return
     fi
     if command -v who &>/dev/null; then
@@ -2794,11 +2811,29 @@ logged_on_users_now() {
     echo null
 }
 
+# logged_on_user_names USERS_JSON: {"1000": "anna"} for the entries of USERS_JSON (["1000", "bob"]) that are a UID
+# (loginctl prints the UID when it cannot tell the name): the passwd entry, else logind's name for that user; a UID
+# that resolves to nothing stays a UID
+logged_on_user_names() {
+    local uid name map="{}"
+    while IFS= read -r uid; do
+        [[ "$uid" =~ ^[0-9]{1,10}$ ]] || continue
+        name=$(getent passwd "$uid" 2>/dev/null | cut -d: -f1)
+        [[ -n "$name" ]] || name=$(LC_ALL=C timeout 5 loginctl show-user "$uid" -p Name --value 2>/dev/null)
+        [[ -n "$name" && ! "$name" =~ ^[0-9]+$ ]] || continue
+        map=$(jq -c --arg u "$uid" --arg n "$name" '.[$u] = $n' <<< "$map")
+    done < <(jq -r '.[]' <<< "${1:-[]}" 2>/dev/null)
+    printf '%s' "$map"
+}
+
 # run_reboot PAYLOAD: the console's `reboot` job. {"action": "reboot", "at": UTC ISO time, "message"}
 # restarts the machine at that time (at the earliest in a minute, so the result reaches the server
-# first) with shutdown -r +N, which warns logged-on users with the message and can be withdrawn;
-# {"action": "cancel"} withdraws it (and a reboot an update installation scheduled). Under systemd it
-# runs through a transient unit, outside the service's sandbox, like restart-agent.
+# first). With the server's notification policy in the payload (`notifications`) the agent plans the
+# restart itself and shows the restart notice (restart_plan_from_job: postpone, deadline, final
+# countdown); without one (an older server) shutdown -r +N, which warns logged-on users with the message
+# and can be withdrawn. {"action": "cancel"} withdraws either (and a reboot an update installation
+# scheduled). Under systemd shutdown runs through a transient unit, outside the service's sandbox, like
+# restart-agent.
 run_reboot() {
     local payload="$1" action at message minutes target now
     action=$(jq -r '.action // "reboot"' <<< "$payload" 2>/dev/null)
@@ -2810,7 +2845,9 @@ run_reboot() {
     [[ -n "${INVOCATION_ID:-}" && ! -S "${DBUS_SYSTEM_SOCKET:-/run/dbus/system_bus_socket}" \
         && -S "${SYSTEMD_PRIVATE_SOCKET:-/run/systemd/private}" ]] && command -v systemd-run &>/dev/null && no_bus=1
     if [[ "$action" == cancel ]]; then
-        local rc=0
+        local rc=0 plan_line=""
+        # the planned restart (the restart notice), or the kept plan this agent dropped when it started
+        plan_line=$(restart_cancel_plan "$(jq -r '.requested_by // empty | strings' <<< "$payload" 2>/dev/null | tr -d '[:cntrl:]' | cut -c1-100)") || plan_line=""
         if (( no_bus )); then
             systemctl stop 'octofleet-reboot-*.timer' 2>/dev/null || rc=1
         elif [[ -n "${INVOCATION_ID:-}" ]] && command -v systemd-run &>/dev/null; then
@@ -2818,6 +2855,10 @@ run_reboot() {
                 "systemctl stop 'octofleet-reboot-*.timer' 2>/dev/null; $shutdown_bin -c 'Octofleet: the reboot was cancelled' 2>/dev/null; exit 0" || rc=1
         else
             "$shutdown_bin" -c "Octofleet: the reboot was cancelled" 2>/dev/null || rc=1
+        fi
+        if [[ -n "$plan_line" ]]; then
+            echo "$plan_line"
+            return 0
         fi
         (( rc == 0 )) && echo "Reboot cancelled" || echo "Cancelling the reboot failed"
         return "$rc"
@@ -2837,6 +2878,14 @@ run_reboot() {
     if [[ "$LOGGED_ON_USERS" != null && "$LOGGED_ON_USERS" != "[]" ]]; then
         echo "Logged-on users: $(jq -r 'map(.user + (if .session then " (" + .session + ")" else "" end)) | join(", ")' <<< "$LOGGED_ON_USERS" 2>/dev/null)"
     fi
+    if jq -e '.notifications | type == "object"' <<< "$payload" &>/dev/null; then
+        # the agent keeps the time and shows the restart notice; a reboot timer an installation scheduled
+        # is replaced by this plan
+        systemctl stop 'octofleet-reboot-*.timer' &>/dev/null
+        restart_plan_from_job "${RN_JOB_ID:-}" "$(( now + minutes * 60 ))" "$payload" job \
+            "$(jq -j '.message // empty' <<< "$payload" 2>/dev/null)" && return 0
+        echo "The restart plan could not be saved: shutdown -r is used instead"
+    fi
     if (( no_bus )); then
         # a timer runs systemctl reboot (cancel stops it); logged-on users get no shutdown message
         systemd-run --quiet --collect --unit "octofleet-reboot-$(date +%s)-$$" --on-active="${minutes}min" \
@@ -2850,6 +2899,1586 @@ run_reboot() {
     fi
     echo "Reboot scheduled for $(date -u -d "@$(( now + minutes * 60 ))" '+%Y-%m-%d %H:%M UTC') (in $minutes min)"
 }
+
+# ----------------------------------------------------------------------------------------------------
+# Restart notice: the restart plan and the notification on the desktop (like the Windows restart toast)
+# ----------------------------------------------------------------------------------------------------
+# A reboot job or an update installation that needs a restart, sent with the server's notification policy
+# (`notifications` in the payload: device notifications), becomes a restart plan the agent keeps itself -
+# the same rules and reports as the Windows agent (RestartPlan, DeadlinePlanner, RestartCoordinator):
+# - the deadline (`deadline_hours` after the first planned time, by `deadline_mode`: at the deadline or in the
+#   first of the node's maintenance windows after it; Linux has no active hours, so "outside active hours" restarts
+#   at the deadline); nothing the user does moves the restart past it;
+# - postpone (the policy's steps, as buttons, only while postpones are left and the step ends before the
+#   deadline), "Restart now", "Restart later myself" (the planned time is dropped, the restart happens at the
+#   deadline); a reminder 60 min before and the final countdown (default 15 min) that cannot be dismissed;
+# - a PC that was not running at the restart time (suspended): the grace period after a long absence at the
+#   deadline, else as soon as it is back - never without the full final countdown first;
+# - the plan file (RESTART_PLAN_FILE, root only) survives an agent restart: a boot since then reports
+#   `restarted`, else the server is asked whether the plan is still current (GET /api/v1/agent/restart/{node});
+# - the restart is forced at its time (`systemctl reboot --check-inhibitors=no`: inhibitors of applications do
+#   not hold it off), else `shutdown -r now`; a refused restart is reported `failed` and not tried again;
+# - reports: planned, postponed, cancelled, restarted, failed (POST /api/v1/agent/restart/{node}).
+# The notice: freedesktop notifications (GNOME, KDE Plasma, Xfce, Cinnamon, MATE, Budgie, LXQt, mako,
+# dunst) in every local graphical session (loginctl), sent as the session's user over its session bus
+# through a transient unit (systemd-run --uid): the service's sandbox stays as it is. A small python3 helper
+# (standard library only, NOTIFY_HELPER_PY) keeps one connection per session that sends the notification and
+# receives its buttons - current GNOME sends the answer only to the connection that sent the notification.
+# Without python3: busctl or gdbus send a plain notice without buttons. Terminal and SSH sessions get `wall`
+# messages (plan, reminder, final countdown), like shutdown -r. No polling of its own: the service loop calls
+# restart_tick every second; it does work only at the plan's next step or when a session answered.
+# --- restart notice (tests load this block) ---
+
+# The plan, its change marker and the helpers' answers: root only, in the install folder (the service may
+# write only there and to /var/log)
+RESTART_DIR="${RESTART_DIR:-${SCRIPT_DIR:-/opt/octofleet-agent}/restart}"
+RESTART_PLAN_FILE="${RESTART_PLAN_FILE:-$RESTART_DIR/restart-plan.json}"
+# Where the users' session buses are (systemd: /run/user/<uid>/bus)
+RN_BUS_DIR="${RN_BUS_DIR:-/run/user}"
+# logind's session files (one per session): a change there means a user signed on or off
+RN_SESSIONS_DIR="${RN_SESSIONS_DIR:-/run/systemd/sessions}"
+# The notification's icon, installed by the agent when it first shows one (removed on uninstall)
+NOTIFY_ICON="${NOTIFY_ICON:-/usr/share/icons/hicolor/128x128/apps/octofleet.png}"
+# The card comes back this long before the restart (ConfigMgr: reminders), when the final countdown is shorter
+RN_REMINDER_MINUTES=60
+# At the earliest this far ahead, so the job result reaches the server first
+RN_MIN_DELAY=60
+# A restart is late by this much when the agent was not running at its time (suspended)
+RN_LATE_AFTER=120
+# A silence of the service loop longer than this is an absence (suspend, hibernate)
+RN_GAP_AFTER=1200
+# GNOME Shell shows at most 3 buttons per notification; other servers show 4 readably
+RN_MAX_BUTTONS_GNOME=3
+RN_MAX_BUTTONS=4
+RN_KNOWN_STEPS="15 30 60 240 480"
+# The plan's fields: P_<NAME> in the shell, <name> in the plan file
+RN_FIELDS="job_id planned_at restart_at deadline deadline_reason deadline_mode postpones_used max_postpones steps final_countdown_minutes show reason text postponed_by postponed_at user_cancel left_to_user requested_by grace_hours away_hours windows returned created_at failed_at failed_code failed_error"
+
+# The service loop's state of the plan (the plan itself is P_*): loaded, the stage shown (-1: none; 0 notice,
+# 1 reminder, 2 final countdown), when to act next, the user chose Restart now (and who), the restart was
+# started (one call per restart), the last tick and the last absence, the wall messages sent, the plan's revision
+# (each notice carries it: an answer counts once, and only for the notice that shows the plan as it stands)
+RN_PLANNED=0 RN_SHOWN=-1 RN_DELIVERED=-1 RN_NOTICE_SENT="" RN_DUE=0 RN_COUNT_NEXT=0 RN_RESTART_NOW=0 RN_RESTART_NOW_BY="" RN_STARTED=0
+RN_LAST_TICK=0 RN_GAP_FROM=0 RN_GAP_TO=0 RN_WALLED="" RN_REV=0
+# logind's session IDs when the notice last went out (RN_SESSIONS_DIR) and now
+RN_IDS_SEEN="" RN_IDS=""
+# the notice's delivery for the node page: the highest stage a desktop got (-1: none), the graphical sessions the last
+# notice saw, the state last reported (rn_notice_update)
+RN_DELIVERED=-1 RN_GRAPHICAL=0 RN_NOTICE_SENT=""
+# Per graphical session: its helper (write fd, read fd, pid, unit), what its server can, its language, the
+# notification shown, the user; RN_LANG is the language (LC_MESSAGES), RN_TIME how times and dates are written (LC_TIME)
+declare -A RN_WFD=() RN_RFD=() RN_PID=() RN_UNIT=() RN_CAPS=() RN_SERVER=() RN_LANG=() RN_TIME=() RN_NID=() RN_USER=() RN_PARTIAL=() RN_MODE=()
+
+rn_iso() { (( ${1:-0} > 0 )) && date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ; }
+# rn_logtime EPOCH: a time in a log line - local with its offset, like the line's own time stamp (reports stay UTC)
+rn_logtime() { (( ${1:-0} > 0 )) && date -d "@$1" '+%Y-%m-%d %H:%M:%S %:z'; }
+
+rn_clean() {  # one line without control characters, at most ${2:-300} characters
+    local s="${1//[$'\001'-$'\037'$'\177']/ }"
+    s="${s#"${s%%[! ]*}"}"; s="${s%"${s##*[! ]}"}"
+    printf '%s' "${s:0:${2:-300}}"
+}
+
+# --- texts (the Windows card's words: ToastText) ---
+
+# rn_lang VALUE: de, es or en from a LANG value (de_DE.UTF-8)
+rn_lang() {
+    case "${1:-}" in de*) echo de ;; es*) echo es ;; *) echo en ;; esac
+}
+
+# rn_t LANG EN DE ES
+rn_t() { case "$1" in de) printf '%s' "$3" ;; es) printf '%s' "$4" ;; *) printf '%s' "$2" ;; esac; }
+
+RN_MONTHS_EN=(January February March April May June July August September October November December)
+RN_MONTHS_DE=(Januar Februar März April Mai Juni Juli August September Oktober November Dezember)
+RN_MONTHS_ES=(enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre)
+RN_DAYS_EN=(Mon Tue Wed Thu Fri Sat Sun)
+RN_DAYS_DE=(Mo. Di. Mi. Do. Fr. Sa. So.)
+RN_DAYS_ES=(lun. mar. mié. jue. vie. sáb. dom.)
+
+# rn_time_style LOCALE: how the session's LC_TIME locale writes times and dates - "CLOCK<TAB>AM<TAB>PM<TAB>DATE": 12 (with
+# its AM/PM words) or 24, and its short date format (d_fmt, "%d.%m.%Y"); "iso" when the locale is not installed here
+# (then 24 h and 2026-12-13). Read once per locale
+# (locale -k) and kept in RN_TIME_STYLE (filled in the service loop when a session's helper starts, so the notices'
+# subshells find it). No locale (or C/POSIX): 24 h.
+declare -A RN_TIME_STYLE=()
+rn_time_style() {
+    local loc="${1:-}" out t="" ampm="" dfmt="" style
+    [[ -n "$loc" && "$loc" != C && "$loc" != C.* && "$loc" != POSIX ]] || { printf '24\t\t\t%%Y-%%m-%%d\n'; return; }
+    [[ "$loc" =~ ^[A-Za-z0-9_.@-]{1,64}$ ]] || { echo iso; return; }
+    if [[ -z "${RN_TIME_STYLE[$loc]:-}" ]]; then
+        style=iso
+        if ! command -v locale &>/dev/null; then :
+        elif { out=$(LC_ALL="$loc" locale -k t_fmt am_pm d_fmt 2>&1) && [[ "$out" != *"annot set"* && "$out" == *t_fmt=* ]]; } \
+            || { [[ "$loc" != *.* ]] && out=$(LC_ALL="${loc%%@*}.UTF-8" locale -k t_fmt am_pm d_fmt 2>&1) \
+                 && [[ "$out" != *"annot set"* && "$out" == *t_fmt=* ]]; }; then
+            # (de_DE without a character set: de_DE.UTF-8 is what is usually installed)
+            local line
+            while IFS= read -r line; do
+                case "$line" in t_fmt=*) t=${line#t_fmt=} ;; am_pm=*) ampm=${line#am_pm=} ;; d_fmt=*) dfmt=${line#d_fmt=} ;; esac
+            done <<< "$out"
+            t=${t//\"/} ampm=${ampm//[\"$'\t']/} dfmt=${dfmt//[\"$'\t']/}
+            # only the plain fields of a short date; anything else (names, eras): ISO
+            [[ "$dfmt" =~ ^(%[dmYye]|[^%])+$ ]] || dfmt=%Y-%m-%d
+            if [[ "$t" =~ %[rIlp] && "$ampm" == ?*\;?* ]]; then style=$(printf '12\t%s\t%s\t%s' "${ampm%%;*}" "${ampm#*;}" "$dfmt")
+            else style=$(printf '24\t\t\t%s' "$dfmt"); fi
+        fi
+        RN_TIME_STYLE[$loc]=$style
+    fi
+    printf '%s\n' "${RN_TIME_STYLE[$loc]}"
+}
+
+# rn_when FORMAT EPOCH LANG [LOCALE]: the node's local time, the words in LANG (the session's language), the clock and
+# the date as the session's LC_TIME locale (LOCALE) writes them - t "11:18" (en_US "11:18 AM"), M "December 13" /
+# "13. Dezember" / "13 de diciembre" (LOCALE in another language: its short date, de_DE "13.12.2026"), ddd "Tue" /
+# "Di." / "mar.", g the date and time, date "2026-12-13". A locale that is not installed: 24 h and 2026-12-13.
+rn_when() {
+    local fmt="$1" at="$2" lang="$3" locale="${4:-}" y m d u H M style llang
+    read -r y m d u H M <<< "$(date -d "@$at" '+%Y %m %d %u %H %M')"
+    m=$((10#$m)) d=$((10#$d))
+    style=$(rn_time_style "$locale")
+    local t="$H:$M"
+    if [[ "$style" == 12* ]]; then
+        local h=$((10#$H % 12)) am pm; (( h == 0 )) && h=12
+        IFS=$'\t' read -r _ am pm _ <<< "$style"
+        t="$h:$M $( (( 10#$H < 12 )) && echo "$am" || echo "$pm")"
+    fi
+    # the locale's own language for the date; none (C) or the same language: the sentence's words
+    llang=${locale%%[_.@]*}; [[ "$llang" == C || "$llang" == POSIX ]] && llang=""
+    if [[ "$style" == iso ]] && [[ "$fmt" == M || "$fmt" == g ]]; then
+        [[ "$fmt" == M ]] && printf '%s-%02d-%02d' "$y" "$m" "$d" || printf '%s-%02d-%02d %s' "$y" "$m" "$d" "$t"
+        return
+    fi
+    if [[ -n "$llang" && "$llang" != "$lang" ]] && [[ "$fmt" == M || "$fmt" == g ]]; then
+        local x="${style##*$'\t'}"
+        x=${x//%d/$(printf '%02d' "$d")} x=${x//%e/$d} x=${x//%m/$(printf '%02d' "$m")} x=${x//%Y/$y} x=${x//%y/${y: -2}}
+        [[ "$fmt" == M ]] && printf '%s' "$x" || printf '%s %s' "$x" "$t"
+        return
+    fi
+    case "$fmt" in
+        t) printf '%s' "$t" ;;
+        M) case "$lang" in
+               de) printf '%s. %s' "$d" "${RN_MONTHS_DE[m-1]}" ;;
+               es) printf '%s de %s' "$d" "${RN_MONTHS_ES[m-1]}" ;;
+               *) if [[ -z "$locale" || "$locale" == en_US* || -z "$llang" ]]; then printf '%s %s' "${RN_MONTHS_EN[m-1]}" "$d"
+                  else printf '%s %s' "$d" "${RN_MONTHS_EN[m-1]}"; fi ;;
+           esac ;;
+        ddd) case "$lang" in de) printf '%s' "${RN_DAYS_DE[u-1]}" ;; es) printf '%s' "${RN_DAYS_ES[u-1]}" ;; *) printf '%s' "${RN_DAYS_EN[u-1]}" ;; esac ;;
+        g) case "$lang" in
+               de) printf '%02d.%02d.%s %s' "$d" "$m" "$y" "$t" ;;
+               es) printf '%02d/%02d/%s %s' "$d" "$m" "$y" "$t" ;;
+               *) if [[ "$locale" == en_US* ]]; then printf '%s/%s/%s %s' "$m" "$d" "$y" "$t"; else printf '%02d/%02d/%s %s' "$d" "$m" "$y" "$t"; fi ;;
+           esac ;;
+        date) printf '%s-%02d-%02d' "$y" "$m" "$d" ;;
+    esac
+}
+
+# rn_duration SECONDS LANG [seconds]: "1 h 14 min", "14 min 54 s", "54 s", "2 days 3 h" (German "1 Std. 14 Min.",
+# "2 Tage 3 Std."; Spanish "2 días 3 h"). Without "seconds" rounded up to the minute (never "in 0 min").
+rn_duration() {
+    local span="$1" lang="$2" with_s="${3:-}"
+    (( span < 0 )) && span=0
+    [[ -n "$with_s" ]] || span=$(( (span + 59) / 60 * 60 ))
+    local d=$(( span / 86400 )) h=$(( span % 86400 / 3600 )) m=$(( span % 3600 / 60 )) s=$(( span % 60 ))
+    local D H M S
+    if (( d == 1 )); then D=$(rn_t "$lang" "1 day" "1 Tag" "1 día"); else D=$(rn_t "$lang" "$d days" "$d Tage" "$d días"); fi
+    H=$(rn_t "$lang" "$h h" "$h Std." "$h h"); M=$(rn_t "$lang" "$m min" "$m Min." "$m min"); S=$(rn_t "$lang" "$s s" "$s Sek." "$s s")
+    if (( d > 0 )); then (( h > 0 )) && printf '%s %s' "$D" "$H" || printf '%s' "$D"
+    elif (( h > 0 )); then (( m > 0 )) && printf '%s %s' "$H" "$M" || printf '%s' "$H"
+    elif [[ -z "$with_s" ]]; then printf '%s' "$M"
+    elif (( m == 0 )); then printf '%s' "$S"
+    else printf '%s %s' "$M" "$S"
+    fi
+}
+
+# rn_deadline_why REASON LANG: "(in the maintenance window)", "(grace period after
+# your return)"; nothing at the plain deadline
+rn_deadline_why() {
+    case "$1" in
+        maintenance_window) rn_t "$2" "(in the maintenance window)" "(im Wartungsfenster)" "(en la ventana de mantenimiento)" ;;
+        grace) rn_t "$2" "(grace period after your return)" "(Frist nach Ihrer Rückkehr)" "(plazo tras su regreso)" ;;
+    esac
+}
+
+# rn_at_the_latest DEADLINE REASON LANG [LOCALE]: "Your PC restarts on December 13 at 11:18 at the latest."
+rn_at_the_latest() {
+    local day time why
+    day=$(rn_when M "$1" "$3" "${4:-}"); time=$(rn_when t "$1" "$3" "${4:-}"); why=$(rn_deadline_why "$2" "$3")
+    [[ -n "$why" ]] && why=" $why"
+    rn_t "$3" "Your PC restarts on $day at $time$why at the latest." "Ihr PC startet spätestens am $day um $time$why neu." \
+        "Su PC se reiniciará como muy tarde el $day a las $time$why."
+}
+
+# rn_planned_for AT NOW LANG [LOCALE]: "Restart planned for 22:00 (in 1 h 14 min)", "... for Tue 22:00 (in 1 day
+# 3 h)" within a week, else the date
+rn_planned_for() {
+    local at="$1" now="$2" lang="$3" locale="${4:-}" when span
+    local today; today=$(rn_when date "$now" "$lang")
+    if [[ "$(rn_when date "$at" "$lang")" == "$today" ]]; then when=$(rn_when t "$at" "$lang" "$locale")
+    elif (( $(date -d "$(rn_when date "$at" "$lang") 12:00" +%s) - $(date -d "$today 12:00" +%s) < 7 * 86400 )); then when="$(rn_when ddd "$at" "$lang") $(rn_when t "$at" "$lang" "$locale")"
+    else when=$(rn_when g "$at" "$lang" "$locale")
+    fi
+    span=$(rn_duration $(( at - now )) "$lang")
+    rn_t "$lang" "Restart planned for $when (in $span)" "Neustart geplant für $when (in $span)" "Reinicio previsto para las $when (en $span)"
+}
+
+# rn_restarting_in AT NOW LANG [LOCALE]: the final countdown, "Restart in 14 min (at 13:44)"; in the last minute
+# the seconds, "Restart in 50 s (at 13:44)" (updated each minute, in the last one every 10 s)
+rn_restarting_in() {
+    local left=$(( $1 - $2 )) span time
+    if (( left < 60 )); then span=$(rn_duration "$left" "$3" s); else span=$(rn_duration "$left" "$3"); fi
+    time=$(rn_when t "$1" "$3" "${4:-}")
+    rn_t "$3" "Restart in $span (at $time)" "Neustart in $span (um $time)" "Reinicio en $span (a las $time)"
+}
+
+# rn_step_label MINUTES LANG: the postpone button, "Later (1 h)" / "Später (1 Std.)" / "Más tarde (1 h)"
+rn_step_label() {
+    local span; span=$(rn_duration $(( $1 * 60 )) "$2")
+    rn_t "$2" "Later ($span)" "Später ($span)" "Más tarde ($span)"
+}
+
+# --- the deadline (DeadlinePlanner) ---
+
+# rn_local_time DAY HH:MM [ZONE]: that wall time as epoch seconds; a time the clock change skips counts an hour later
+rn_local_time() {
+    local out
+    out=$(TZ="${3:-${TZ:-}}" date -d "$1 $2" +%s 2>/dev/null) && { echo "$out"; return; }
+    local hh=$((10#${2%%:*} + 1)) mm=${2#*:}
+    TZ="${3:-${TZ:-}}" date -d "$1 $(printf '%02d' $(( hh % 24 ))):$mm" +%s 2>/dev/null
+}
+
+# rn_next_window FROM WINDOWS_JSON: the first moment from FROM on in one of the windows (FROM inside an open
+# window, else the next window's start); nothing without a window in the next two weeks. A window past
+# midnight belongs to the day it starts. Days ISO (1 Monday ... 7 Sunday), times in the window's time zone.
+rn_next_window() {
+    local from="$1" best="" line days start end zone base noon d dayline day iso s e cand
+    while IFS=$'\t' read -r days start end zone; do
+        [[ -n "$days" ]] || continue
+        [[ "$zone" =~ ^[A-Za-z0-9/_+.-]{1,64}$ && "$zone" != *..* ]] || zone=UTC
+        base=$(TZ="$zone" date -d "@$from" +%F)
+        noon=$(TZ="$zone" date -d "$base 12:00" +%s)
+        # from the day before (a window past midnight that started yesterday) up to two weeks ahead
+        for (( d = -1; d <= 15; d++ )); do
+            dayline=$(TZ="$zone" date -d "@$(( noon + d * 86400 ))" '+%F %u')
+            day=${dayline% *} iso=${dayline#* }
+            [[ ",$days," == *",$iso,"* ]] || continue
+            s=$(rn_local_time "$day" "$start" "$zone") || continue
+            if [[ "$end" > "$start" ]]; then
+                e=$(rn_local_time "$day" "$end" "$zone")
+            else
+                e=$(rn_local_time "$(TZ="$zone" date -d "@$(( noon + (d + 1) * 86400 ))" +%F)" "$end" "$zone")
+            fi
+            cand=""
+            if (( from >= s && from < e )); then cand=$from; elif (( s >= from )); then cand=$s; fi
+            [[ -n "$cand" ]] && { [[ -z "$best" ]] || (( cand < best )); } && best=$cand
+            (( s >= from )) && break  # later days of this window start later still
+        done
+    done < <(jq -r '.[]? | [(.days | map(tostring) | join(",")), .start, .["end"], (.timezone // "UTC")] | @tsv' <<< "${2:-[]}" 2>/dev/null)
+    [[ -n "$best" ]] && echo "$best"
+}
+
+# rn_effective_deadline NOMINAL MODE WINDOWS_JSON: "EPOCH REASON" - the deadline by the mode (Linux has no active
+# hours: that mode is the deadline itself)
+rn_effective_deadline() {
+    local at
+    case "$2" in
+        maintenance_window)
+            if at=$(rn_next_window "$1" "$3") && [[ -n "$at" ]]; then echo "$at maintenance_window"; else echo "$1 no_window"; fi ;;
+        *) echo "$1 deadline" ;;
+    esac
+}
+
+# rn_after_return DEADLINE LAST_ONLINE BACK: "EPOCH REASON" - the PC is back (BACK) after it was not running from
+# LAST_ONLINE on, past the deadline. Away at the deadline for longer than P_AWAY_HOURS: the grace period from
+# now, the restart by the mode within it (at its end at the latest); else now (back_online).
+rn_after_return() {
+    local deadline="$1" last="$2" back="$3" end at=""
+    if (( deadline - last <= P_AWAY_HOURS * 3600 || P_GRACE_HOURS <= 0 )); then echo "$back back_online"; return; fi
+    end=$(( back + P_GRACE_HOURS * 3600 ))
+    case "$P_DEADLINE_MODE" in
+        maintenance_window) at=$(rn_next_window "$back" "$P_WINDOWS") ;;
+    esac
+    if [[ -n "$at" ]] && (( at <= end )); then echo "$at grace"; else echo "$end grace"; fi
+}
+
+# --- the plan (RestartPlan) ---
+
+# rn_policy PAYLOAD: shell assignments of the job's policy (`notifications`), RN_POLICY=0 when it has none (an
+# older server: the agent restarts as before). Values out of range are clamped like the Windows agent does.
+rn_policy() {
+    jq -r '
+        def clamp($v; $d; $lo; $hi): if ($v | type) == "number" then ([([($v | floor), $lo] | max), $hi] | min) else $d end;
+        def flag($v; $d): if ($v | type) == "boolean" then (if $v then 1 else 0 end) else $d end;
+        def clean: if type == "string" then gsub("[[:cntrl:]\\s]+"; " ") | sub("^ +"; "") | sub(" +$"; "") | .[0:300] else "" end;
+        def hhmm: type == "string" and test("^([01][0-9]|2[0-3]):[0-5][0-9]$");
+        if type != "object" or (.notifications | type) != "object" then "RN_POLICY=0" else
+        .notifications as $n
+        | "RN_POLICY=1",
+          "P_STEPS=\(($n.postpone_steps | if type == "array" then [.[] | select(type == "number") | floor
+                     | select(. == 15 or . == 30 or . == 60 or . == 240 or . == 480)] | unique else [15, 30, 60, 240, 480] end
+                     | map(tostring) | join(" ")) | @sh)",
+          "P_MAX_POSTPONES=\(clamp($n.max_postpones; 3; 0; 20))",
+          "RN_DEADLINE_HOURS=\(clamp($n.deadline_hours; 72; 1; 336))",
+          "P_FINAL_COUNTDOWN_MINUTES=\(clamp($n.final_countdown_minutes; 15; 5; 60))",
+          "P_USER_CANCEL=\(flag($n.user_cancel; 1))",
+          "P_SHOW=\(if ($n.restart | type) == "object" then flag($n.restart.show; 1) else 1 end)",
+          "P_TEXT=\((if ($n.restart | type) == "object" then $n.restart.text else null end) | clean | @sh)",
+          "P_DEADLINE_MODE=\(if $n.deadline_mode == "maintenance_window" then $n.deadline_mode else "deadline" end)",
+          "P_GRACE_HOURS=\(clamp($n.grace_hours; 24; 0; 168))",
+          "P_AWAY_HOURS=\(clamp($n.away_hours; 24; 1; 336))",
+          "P_WINDOWS=\(($n.maintenance_windows | if type == "array" then [.[] | select(type == "object")
+                     | {days: ([.days[]? | select(type == "number") | floor | select(. >= 1 and . <= 7)] | unique),
+                        start, "end": .["end"], timezone: (if (.timezone | type) == "string" then .timezone else "UTC" end)}
+                     | select((.days | length) > 0 and (.start | hhmm) and (.["end"] | hhmm))] else [] end | tojson) | @sh)",
+          "P_REQUESTED_BY=\((.requested_by | clean | .[0:100]) | @sh)"
+        end' <<< "$1" 2>/dev/null || echo "RN_POLICY=0"
+}
+
+# rn_plan_create JOB_ID AT PAYLOAD REASON NOW [TEXT]: P_* for a new plan (REASON updates or job; TEXT: the reboot
+# job's own message, it replaces the policy's text). Fails when the payload carries no policy.
+rn_plan_create() {
+    local job="$1" at="$2" payload="$3" reason="$4" now="$5" text="${6:-}"
+    RN_POLICY=0
+    eval "$(rn_policy "$payload")"
+    (( RN_POLICY )) || return 1
+    (( at < now + RN_MIN_DELAY )) && at=$(( now + RN_MIN_DELAY ))
+    [[ "$job" =~ ^[0-9a-fA-F-]{36}$ ]] || job=""
+    P_JOB_ID=$job P_PLANNED_AT=$at P_RESTART_AT=$at P_REASON=$reason
+    read -r P_DEADLINE P_DEADLINE_REASON <<< "$(rn_effective_deadline $(( at + RN_DEADLINE_HOURS * 3600 )) "$P_DEADLINE_MODE" "$P_WINDOWS")"
+    P_POSTPONES_USED=0 P_POSTPONED_BY="" P_POSTPONED_AT=0 P_LEFT_TO_USER=0 P_RETURNED=0 P_CREATED_AT=$now
+    P_FAILED_AT=0 P_FAILED_CODE="" P_FAILED_ERROR=""
+    text=$(rn_clean "$text")
+    [[ -n "$text" && "$text" != "Octofleet: this machine restarts" ]] && P_TEXT=$text
+    return 0
+}
+
+rn_plan_json() {
+    local f v filter="" args=()
+    for f in $RN_FIELDS; do
+        v="P_${f^^}"
+        args+=(--arg "$f" "${!v:-}")
+        filter+="$f: \$$f, "
+    done
+    jq -cn "${args[@]}" "{${filter%, }}"
+}
+
+# rn_plan_save: writes the plan file (root only)
+rn_plan_save() {
+    mkdir -p -m 700 "$RESTART_DIR" 2>/dev/null
+    local json; json=$(rn_plan_json) || return 1
+    ( umask 077; printf '%s\n' "$json" > "$RESTART_PLAN_FILE.tmp" && mv -f "$RESTART_PLAN_FILE.tmp" "$RESTART_PLAN_FILE" ) 2>/dev/null \
+        || { warn Updates "Restart plan not saved (an agent restart forgets it): $RESTART_PLAN_FILE"; return 1; }
+}
+
+# rn_plan_load: P_* from the plan file; fails when there is none or it is not a plan
+rn_plan_load() {
+    [[ -f "$RESTART_PLAN_FILE" ]] || return 1
+    local assign
+    assign=$(jq -r --arg fields "$RN_FIELDS" '
+        ($fields | split(" ")) as $known
+        | if type == "object" and (.restart_at | tostring | test("^[0-9]+$")) and (.deadline | tostring | test("^[0-9]+$"))
+          then to_entries[] | select(.key as $k | $known | index($k)) | "P_\(.key | ascii_upcase)=\(.value | tostring | @sh)"
+          else error("not a plan") end' "$RESTART_PLAN_FILE" 2>/dev/null) || return 1
+    local f
+    for f in $RN_FIELDS; do printf -v "P_${f^^}" '%s' ""; done
+    eval "$assign"
+    local n
+    for n in P_PLANNED_AT P_RESTART_AT P_DEADLINE P_POSTPONES_USED P_MAX_POSTPONES P_FINAL_COUNTDOWN_MINUTES P_SHOW P_POSTPONED_AT \
+             P_USER_CANCEL P_LEFT_TO_USER P_GRACE_HOURS P_AWAY_HOURS P_RETURNED P_CREATED_AT P_FAILED_AT; do
+        [[ "${!n}" =~ ^[0-9]+$ ]] || printf -v "$n" '%s' 0
+    done
+    (( P_FINAL_COUNTDOWN_MINUTES > 0 )) || P_FINAL_COUNTDOWN_MINUTES=15
+    [[ -n "$P_WINDOWS" ]] || P_WINDOWS="[]"
+    return 0
+}
+
+rn_countdown_s() { echo $(( P_FINAL_COUNTDOWN_MINUTES * 60 )); }
+rn_in_countdown() { (( P_RESTART_AT - $1 <= P_FINAL_COUNTDOWN_MINUTES * 60 )); }
+rn_postpones_left() { local l=$(( P_MAX_POSTPONES - P_POSTPONES_USED )); echo $(( l > 0 ? l : 0 )); }
+
+# rn_stage NOW: 0 the notice, 1 the reminder (60 min before), 2 the final countdown
+rn_stage() {
+    local now="$1" fc=$(( P_FINAL_COUNTDOWN_MINUTES * 60 )) rem=$(( (RN_REMINDER_MINUTES > P_FINAL_COUNTDOWN_MINUTES ? RN_REMINDER_MINUTES : P_FINAL_COUNTDOWN_MINUTES) * 60 ))
+    if (( P_RESTART_AT - now <= fc )); then echo 2
+    elif (( P_RESTART_AT - now <= rem && rem > fc )); then echo 1
+    else echo 0
+    fi
+}
+
+# rn_first_shown NOW: the notice a new session gets, in the log - it never saw one of this restart, so the stage's name
+# would mislead: "first shown, restart in 59 min" (whole minutes left, like the Windows agent's line)
+rn_first_shown() {
+    local left=$(( P_RESTART_AT - $1 ))
+    if (( left < 60 )); then echo "first shown, restart in under 1 min"
+    else echo "first shown, restart in $(rn_duration $(( left / 60 * 60 )) en)"
+    fi
+}
+
+# rn_next_wake NOW: when the plan's next stage begins (the reminder, the final countdown), then the restart
+rn_next_wake() {
+    local now="$1" fc=$(( P_FINAL_COUNTDOWN_MINUTES * 60 )) rem=$(( (RN_REMINDER_MINUTES > P_FINAL_COUNTDOWN_MINUTES ? RN_REMINDER_MINUTES : P_FINAL_COUNTDOWN_MINUTES) * 60 ))
+    case "$(rn_stage "$now")" in
+        2) echo "$P_RESTART_AT" ;;
+        1) echo $(( P_RESTART_AT - fc )) ;;
+        *) if (( rem > fc )); then echo $(( P_RESTART_AT - rem )); else echo $(( P_RESTART_AT - fc )); fi ;;
+    esac
+}
+
+# rn_available_steps NOW: the postpone steps (minutes) the user may choose now - none after a failure, without
+# postpones left or in the final countdown; each step only when it ends before the deadline
+rn_available_steps() {
+    local now="$1" from m out=()
+    (( P_FAILED_AT == 0 && $(rn_postpones_left) > 0 )) || return 0
+    rn_in_countdown "$now" && return 0
+    from=$(( P_RESTART_AT > now ? P_RESTART_AT : now ))
+    for m in $P_STEPS; do (( from + m * 60 <= P_DEADLINE )) && out+=("$m"); done
+    echo "${out[*]}"
+}
+
+# rn_postpone MINUTES USER NOW: moves the restart; fails when that step is not allowed now
+rn_postpone() {
+    local m="$1" user="$2" now="$3" from
+    # the answer comes from a process the session's user runs: a step the plan offers, digits only
+    [[ "$m" =~ ^[0-9]{1,4}$ && " $(rn_available_steps "$now") " == *" $m "* ]] || return 1
+    from=$(( P_RESTART_AT > now ? P_RESTART_AT : now ))
+    P_RESTART_AT=$(( from + m * 60 )) P_POSTPONES_USED=$(( P_POSTPONES_USED + 1 ))
+    P_POSTPONED_BY=$(rn_clean "$user" 100) P_POSTPONED_AT=$now
+}
+
+rn_can_leave_to_user() {
+    (( P_USER_CANCEL && P_FAILED_AT == 0 && ! P_LEFT_TO_USER && P_RESTART_AT < P_DEADLINE )) && ! rn_in_countdown "$1"
+}
+
+# rn_leave_to_user USER NOW: "Restart later myself" - the restart at the deadline, at the latest
+rn_leave_to_user() {
+    rn_can_leave_to_user "$2" || return 1
+    P_RESTART_AT=$P_DEADLINE P_LEFT_TO_USER=1 P_POSTPONED_BY=$(rn_clean "$1" 100) P_POSTPONED_AT=$2
+}
+
+# rn_after_absence NOW LAST_ONLINE: the plan when the agent wakes after a restart time it was not running at
+# (suspended); fails when it is not late or was moved already. Past the deadline: rn_after_return; before it:
+# as soon as it is back. Not before the final countdown; the deadline becomes that time when later.
+rn_after_absence() {
+    local now="$1" last="${2:-}" at reason fc
+    (( ! P_RETURNED && now - P_RESTART_AT >= RN_LATE_AFTER )) || return 1
+    if (( now >= P_DEADLINE )); then
+        read -r at reason <<< "$(rn_after_return "$P_DEADLINE" "${last:-$P_RESTART_AT}" "$now")"
+    else
+        at=$now reason=back_online
+    fi
+    fc=$(( P_FINAL_COUNTDOWN_MINUTES * 60 ))
+    (( at < now + fc )) && at=$(( now + fc ))
+    if (( at > P_DEADLINE )); then P_DEADLINE=$at P_DEADLINE_REASON=$reason; fi
+    P_RESTART_AT=$at P_RETURNED=1
+}
+
+# rn_resumed_overdue NOW: a kept plan whose time passed while the agent was not running: the full final
+# countdown from now, never a restart at once (only on resume)
+rn_resumed_overdue() {
+    (( $1 >= P_RESTART_AT && P_FAILED_AT == 0 )) || return 1
+    P_RESTART_AT=$(( $1 + P_FINAL_COUNTDOWN_MINUTES * 60 ))
+    (( P_RESTART_AT > P_DEADLINE )) && P_DEADLINE=$P_RESTART_AT
+    return 0
+}
+
+# rn_resume_decision STATUS NOW: "keep" or the reason to drop a kept plan (the server's answer; nothing: not
+# reachable - kept unless its deadline has passed)
+rn_resume_decision() {
+    case "$1" in
+        current) echo keep ;;
+        cancelled) echo "cancelled on the server" ;;
+        superseded) echo "superseded by a newer reboot job" ;;
+        unknown) echo "the job is unknown to the server" ;;
+        "") if (( $2 > P_DEADLINE )); then echo "stale plan file past its deadline (server not reachable)"; else echo keep; fi ;;
+        *) echo "server answered $1" ;;
+    esac
+}
+
+# rn_comment NOW [RESTART_NOW_BY]: who and why, for the log and the journal ("Octofleet: restart planned by admin
+# (job 1f0c...), postponed 1 time", "Octofleet: deadline reached - restart after update installation (job ...)")
+rn_comment() {
+    local now="$1" by="${2:-}" why job=""
+    [[ -n "$P_JOB_ID" ]] && job=" (job $P_JOB_ID)"
+    if [[ "$P_REASON" == job ]]; then why="restart planned by ${P_REQUESTED_BY:-an administrator}$job"
+    else why="restart after update installation$job"; fi
+    if (( P_LEFT_TO_USER )); then why+=", left to ${P_POSTPONED_BY:-the user}"
+    elif (( P_POSTPONES_USED == 1 )); then why+=", postponed 1 time"
+    elif (( P_POSTPONES_USED > 1 )); then why+=", postponed $P_POSTPONES_USED times"
+    fi
+    if [[ -n "$by" ]]; then why="Restart now chosen by $by - $why"
+    elif (( now >= P_DEADLINE - 60 && P_RESTART_AT >= P_DEADLINE )); then why="deadline reached - $why"
+    fi
+    local text="Octofleet: $why"
+    [[ -n "$P_TEXT" && "$P_TEXT" != "Octofleet: this machine restarts" ]] && text+=" - $P_TEXT"
+    rn_clean "$text" 512
+}
+
+# --- the server ---
+
+# rn_report STATE [REASON]: the plan to the server (POST /api/v1/agent/restart/{node}); 0 when it took it (or
+# is older and has no route: 404, nothing to retry)
+rn_report() {
+    local state="$1" reason="${2:-}" body code
+    body=$(jq -cn --arg state "$state" --arg reason "$reason" --arg job "$P_JOB_ID" --arg planned "$(rn_iso "$P_PLANNED_AT")" \
+        --arg restart "$(rn_iso "$P_RESTART_AT")" --arg deadline "$(rn_iso "$P_DEADLINE")" --arg dr "$P_DEADLINE_REASON" \
+        --arg used "$P_POSTPONES_USED" --arg max "$P_MAX_POSTPONES" --arg by "$P_POSTPONED_BY" --arg pat "$(rn_iso "$P_POSTPONED_AT")" \
+        --arg left "$P_LEFT_TO_USER" --arg err "$P_FAILED_ERROR" --arg code "$P_FAILED_CODE" --arg fat "$(rn_iso "$P_FAILED_AT")" '
+        def opt: if . == "" then null else . end;
+        {state: $state, reason: ($reason | opt), left_to_user: ($left == "1" and $state == "postponed"),
+         job_id: ($job | opt), planned_at: ($planned | opt), restart_at: ($restart | opt), deadline: ($deadline | opt),
+         deadline_reason: ($dr | opt), postpones_used: ($used | tonumber), postpones_max: ($max | tonumber),
+         postponed_by: ($by | opt), postponed_at: ($pat | opt),
+         error: (if $state == "failed" then ($err | opt) // "restart failed" else null end),
+         error_code: (if $state == "failed" and ($code | test("^-?[0-9]+$")) then ($code | tonumber) else null end),
+         failed_at: (if $state == "failed" then ($fat | opt) else null end)}') || return 1
+    code=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -X POST -H "Content-Type: application/json" \
+        -H "X-API-Key: $API_KEY" -d "$body" "${API_URL}/api/v1/agent/restart/${NODE_ID}" 2>/dev/null) || code=000
+    case "$code" in
+        2??|404) return 0 ;;
+        000) warn Updates "Restart report ($state) not sent: the server is not reachable"; return 1 ;;
+        *) warn Updates "Restart report ($state) refused: HTTP $code"; return 1 ;;
+    esac
+}
+
+# rn_server_status: is the kept plan still the node's restart? current, cancelled, superseded or unknown;
+# nothing when the server cannot be reached or does not know the route (older server)
+rn_server_status() {
+    local url="${API_URL}/api/v1/agent/restart/${NODE_ID}"
+    [[ -n "$P_JOB_ID" ]] && url+="?job_id=$P_JOB_ID"
+    curl -sf --max-time 15 -H "X-API-Key: $API_KEY" "$url" 2>/dev/null | jq -r '.status // empty | strings' 2>/dev/null
+}
+
+# --- sessions, helpers and the notice ---
+
+# rn_sessions: the logged-on sessions, one per line "ID UID USER KIND LEADER" - KIND graphical (a local X11 or
+# Wayland session) or terminal (a text console or a remote session: they get wall messages)
+rn_sessions() {
+    command -v loginctl &>/dev/null || return 0
+    local -a ids=()
+    mapfile -t ids < <(LC_ALL=C timeout 5 loginctl list-sessions --no-legend 2>/dev/null | awk '$1 ~ /^[A-Za-z0-9]+$/ { print $1 }')
+    (( ${#ids[@]} )) || return 0
+    LC_ALL=C timeout 5 loginctl show-session "${ids[@]}" -p Id -p User -p Name -p Type -p Remote -p Class -p State -p Leader 2>/dev/null | awk -F= '
+        function flush() {
+            if (id != "" && class ~ /^user/ && state != "closing") {
+                kind = ((type == "x11" || type == "wayland" || type == "mir") && remote != "yes") ? "graphical" : "terminal"
+                print id, uid, name, kind, leader
+            }
+            id = uid = name = type = remote = class = state = leader = ""
+        }
+        /^$/ { flush(); next }
+        $1 == "Id" { id = $2 } $1 == "User" { uid = $2 } $1 == "Name" { name = $2 } $1 == "Type" { type = $2 }
+        $1 == "Remote" { remote = $2 } $1 == "Class" { class = $2 } $1 == "State" { state = $2 } $1 == "Leader" { leader = $2 }
+        END { flush() }'
+}
+
+# rn_session_lang LEADER [LC_TIME]: the language of the session's leader process (LC_ALL, LC_MESSAGES, LANG), else
+# the agent's own; with LC_TIME the locale for times and dates (LC_ALL, LC_TIME, LANG)
+rn_session_lang() {
+    local v="" cat="${2:-LC_MESSAGES}"
+    [[ "${1:-}" =~ ^[0-9]+$ && -r "/proc/$1/environ" ]] && \
+        v=$(tr '\0' '\n' < "/proc/$1/environ" 2>/dev/null | awk -F= -v cat="$cat" '$1 == "LC_ALL" && $2 != "" { a = $2 } $1 == cat && $2 != "" { m = $2 } $1 == "LANG" { l = $2 } END { print (a != "" ? a : (m != "" ? m : l)) }')
+    if [[ -z "$v" && "$cat" == LC_TIME ]]; then v=${LC_ALL:-${LC_TIME:-${LANG:-}}}; fi
+    echo "${v:-${LANG:-}}"
+}
+
+# rn_ensure_icon: installs the octopus icon (NOTIFY_ICON) when it is missing - through a transient unit, outside
+# the service's sandbox (like the logrotate file). Fails quietly: the notice then has no icon.
+rn_ensure_icon() {
+    [[ -n "$NOTIFY_ICON" ]] || return 1
+    [[ -f "$NOTIFY_ICON" ]] && return 0
+    local staged
+    mkdir -p -m 700 "$RESTART_DIR" 2>/dev/null
+    staged=$(mktemp "$RESTART_DIR/icon.XXXXXX" 2>/dev/null) || return 1
+    printf '%s' "$NOTIFY_ICON_PNG" | base64 -d > "$staged" 2>/dev/null || { rm -f "$staged"; return 1; }
+    # the service sees /usr read-only (ProtectSystem=strict): then through a transient unit, outside the sandbox
+    if ! { mkdir -p "$(dirname "$NOTIFY_ICON")" && install -m 644 "$staged" "$NOTIFY_ICON"; } 2>/dev/null \
+        && [[ "$(systemd_mode)" != none ]]; then
+        sd_run_wait "octofleet-icon-$(date +%s)-$$" /usr/bin/install -D -m 644 "$staged" "$NOTIFY_ICON" >/dev/null 2>&1
+    fi
+    rm -f "$staged"
+    [[ -f "$NOTIFY_ICON" ]] && info Updates "Notification icon installed: $NOTIFY_ICON"
+    [[ -f "$NOTIFY_ICON" ]]
+}
+
+# rn_helper_start ID UID USER LEADER: starts the session's helper (python3) as the user and waits up to 3 s for it
+# to answer (what the notification server can, the session's language). Without python3 the session is sent
+# plain notices with busctl or gdbus (RN_MODE oneshot); with neither nothing is shown (RN_MODE none).
+rn_helper_start() {
+    local id="$1" uid="$2" user="$3" leader="$4" bus="$RN_BUS_DIR/$2/bus" events wfd rfd unit line i icon=""
+    RN_USER[$id]=$user RN_NID[$id]=0 RN_PARTIAL[$id]="" RN_CAPS[$id]="" RN_SERVER[$id]=""
+    RN_LANG[$id]=$(rn_session_lang "$leader") RN_TIME[$id]=$(rn_session_lang "$leader" LC_TIME)
+    if [[ "$(systemd_mode)" != bus ]] || ! command -v systemd-run &>/dev/null || [[ ! -S "$bus" ]]; then
+        RN_MODE[$id]=none
+        warn Updates "Restart notice: session $id ($user) cannot be reached (no session bus at $bus or no systemd-run)"
+        return 1
+    fi
+    rn_ensure_icon && icon=$NOTIFY_ICON
+    if ! command -v python3 &>/dev/null; then
+        if command -v busctl &>/dev/null || command -v gdbus &>/dev/null; then
+            RN_MODE[$id]=oneshot
+            info Updates "Restart notice: no python3 - session $id ($user) gets a notice without buttons ($(command -v busctl &>/dev/null && echo busctl || echo gdbus))"
+            return 0
+        fi
+        RN_MODE[$id]=none
+        warn Updates "Restart notice: neither python3 nor busctl nor gdbus - no notice for session $id ($user)"
+        return 1
+    fi
+    mkdir -p -m 700 "$RESTART_DIR" 2>/dev/null
+    events="$RESTART_DIR/notify-$id.events"
+    : > "$events" || { RN_MODE[$id]=none; return 1; }
+    unit="octofleet-notify-$id-$(date +%s)"
+    # the helper's stdin is this pipe, its stdout the events file: systemd-run --pipe hands both to the unit.
+    # The other helpers' pipes are closed in it, so each helper gets its end of input when the agent closes it.
+    # The helper runs as the session's user and its output is written as root: a file size limit (4 MiB) for
+    # systemd-run, which writes it, so a helper cannot fill the disk (its stderr goes to Notify.log when it ends).
+    local others="${RN_WFD[*]} ${RN_RFD[*]}"
+    : > "$RESTART_DIR/notify-$id.err"
+    exec {wfd}> >(for fd in $others; do eval "exec $fd>&-"; done; ulimit -f 4096; exec systemd-run --uid="$uid" --pipe --quiet --collect --unit "$unit" \
+        -E "DBUS_SESSION_BUS_ADDRESS=unix:path=$bus" -E "LANG=${RN_LANG[$id]}" -E "LC_TIME=${RN_TIME[$id]}" -E "OCTOFLEET_ICON=$icon" \
+        python3 -I -c "$NOTIFY_HELPER_PY" >> "$events" 2>> "$RESTART_DIR/notify-$id.err")
+    RN_PID[$id]=$! RN_WFD[$id]=$wfd RN_UNIT[$id]=$unit RN_MODE[$id]=helper
+    exec {rfd}< "$events"
+    RN_RFD[$id]=$rfd
+    for (( i = 0; i < 30; i++ )); do
+        if IFS= read -r -u "$rfd" line; then
+            if [[ "$(jq -r '.event // empty' <<< "$line" 2>/dev/null)" == ready ]]; then
+                RN_CAPS[$id]=$(jq -r '.caps | join(" ")' <<< "$line" 2>/dev/null)
+                RN_SERVER[$id]=$(jq -r '.server // ""' <<< "$line" 2>/dev/null)
+                local lang time; lang=$(jq -r '.lang // ""' <<< "$line" 2>/dev/null); time=$(jq -r '.time // ""' <<< "$line" 2>/dev/null)
+                [[ -n "$lang" ]] && RN_LANG[$id]=$lang
+                [[ -n "$time" ]] && RN_TIME[$id]=$time
+                rn_time_style "${RN_TIME[$id]}" >/dev/null  # read once, here (the notices are built in subshells)
+                info Updates "Restart notice: session $id ($user): ${RN_SERVER[$id]:-notification server}, $( [[ " ${RN_CAPS[$id]} " == *" actions "* ]] && echo "with buttons" || echo "without buttons (the server has no actions)"), language ${RN_LANG[$id]:-default}, times ${RN_TIME[$id]:-default}$( [[ "$(rn_time_style "${RN_TIME[$id]}")" == iso ]] && echo " (not installed here: 24 h, ISO dates)")"
+                return 0
+            fi
+            warn Updates "Restart notice: session $id ($user): $(jq -r '.message // .' <<< "$line" 2>/dev/null)"
+            rn_helper_stop "$id"
+            RN_MODE[$id]=none
+            return 1
+        fi
+        sleep 0.1
+    done
+    warn Updates "Restart notice: session $id ($user): the helper did not answer"
+    rn_helper_stop "$id"
+    RN_MODE[$id]=none
+    return 1
+}
+
+# rn_helper_stop ID: closes the session's notice and ends its helper
+rn_helper_stop() {
+    local id="$1"
+    if [[ -n "${RN_WFD[$id]:-}" ]]; then
+        ( printf '%s\n' '{"cmd":"quit"}' >&"${RN_WFD[$id]}" ) 2>/dev/null
+        eval "exec ${RN_WFD[$id]}>&-" 2>/dev/null
+    fi
+    [[ -n "${RN_RFD[$id]:-}" ]] && eval "exec ${RN_RFD[$id]}<&-" 2>/dev/null
+    [[ -n "${RN_UNIT[$id]:-}" ]] && ( sleep 2; systemctl stop "${RN_UNIT[$id]}.service" ) &>/dev/null &
+    [[ "${RN_MODE[$id]:-}" == oneshot && "${RN_NID[$id]:-0}" != 0 ]] && rn_oneshot "$id" close
+    if [[ -s "$RESTART_DIR/notify-$id.err" ]]; then
+        { printf '%s session %s (%s):\n' "$(date '+%F %T')" "$id" "${RN_USER[$id]:-?}"; head -c 65536 "$RESTART_DIR/notify-$id.err"; echo; } \
+            >> "${LOG_DIR:-/tmp}/Notify.log" 2>/dev/null
+    fi
+    rm -f "$RESTART_DIR/notify-$id.events" "$RESTART_DIR/notify-$id.err"
+    unset "RN_WFD[$id]" "RN_RFD[$id]" "RN_PID[$id]" "RN_UNIT[$id]" "RN_CAPS[$id]" "RN_SERVER[$id]" "RN_LANG[$id]" "RN_TIME[$id]" \
+          "RN_NID[$id]" "RN_USER[$id]" "RN_PARTIAL[$id]" "RN_MODE[$id]"
+}
+
+rn_helpers_stop() {
+    local id
+    for id in "${!RN_MODE[@]}"; do rn_helper_stop "$id"; done
+}
+
+# rn_oneshot ID notify SUMMARY BODY URGENCY TIMEOUT | rn_oneshot ID close: a notice without buttons through busctl
+# (else gdbus) as the session's user, each call its own connection (no answers come back)
+rn_oneshot() {
+    local id="$1" what="$2" uid
+    uid=$(id -u "${RN_USER[$id]}" 2>/dev/null) || return 1
+    local -a run=(systemd-run --uid="$uid" --pipe --wait --quiet --collect -E "DBUS_SESSION_BUS_ADDRESS=unix:path=$RN_BUS_DIR/$uid/bus")
+    local out icon=""
+    [[ -f "$NOTIFY_ICON" ]] && icon=$NOTIFY_ICON
+    if [[ "$what" == close ]]; then
+        if command -v busctl &>/dev/null; then
+            "${run[@]}" busctl --user call org.freedesktop.Notifications /org/freedesktop/Notifications org.freedesktop.Notifications CloseNotification u "${RN_NID[$id]}" &>/dev/null
+        else
+            "${run[@]}" gdbus call --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications --method org.freedesktop.Notifications.CloseNotification "${RN_NID[$id]}" &>/dev/null
+        fi
+        return
+    fi
+    local summary="$3" body="$4" urgency="$5" timeout="$6"
+    if command -v busctl &>/dev/null; then
+        out=$("${run[@]}" busctl --user call org.freedesktop.Notifications /org/freedesktop/Notifications org.freedesktop.Notifications \
+            Notify 'susssasa{sv}i' Octofleet "${RN_NID[$id]:-0}" "$icon" "$summary" "$body" 0 2 urgency y "$urgency" category s system "$timeout" 2>&1)
+    else
+        out=$("${run[@]}" gdbus call --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications \
+            --method org.freedesktop.Notifications.Notify Octofleet "${RN_NID[$id]:-0}" "$(rn_gvariant_str "$icon")" \
+            "$(rn_gvariant_str "$summary")" "$(rn_gvariant_str "$body")" '[]' "{'urgency': <byte $urgency>, 'category': <'system'>}" "$timeout" 2>&1)
+    fi
+    if [[ "$out" =~ ([0-9]+) ]]; then RN_NID[$id]=${BASH_REMATCH[1]}; else warn Updates "Restart notice: session $id: $(rn_clean "$out" 200)"; return 1; fi
+}
+
+# A GVariant text string for gdbus: "...", with \ and " escaped
+rn_gvariant_str() { local s="${1//\\/\\\\}"; printf '"%s"' "${s//\"/\\\"}"; }
+
+# rn_content STAGE NOW LANG LOCALE: the notice for the plan as it stands - "SUMMARY<TAB>URGENCY<TAB>TIMEOUT" on the
+# first line, the body after it. Stage 2 (final countdown): critical, never expires, no postpone. A failed plan:
+# "Restart failed". Left to the user: "Restart when it suits you".
+rn_content() {
+    local stage="$1" now="$2" lang="$3" locale="${4:-}" summary body urgency=1 timeout=-1 lines=()
+    if (( P_FAILED_AT > 0 )); then
+        summary=$(rn_t "$lang" "Restart failed" "Neustart fehlgeschlagen" "Error al reiniciar")
+        lines+=("$(rn_t "$lang" "The planned restart could not be started. Contact your administrator." \
+            "Der geplante Neustart konnte nicht gestartet werden. Wenden Sie sich an Ihren Administrator." \
+            "No se pudo iniciar el reinicio previsto. Póngase en contacto con su administrador.")")
+    elif (( P_LEFT_TO_USER )) && (( stage < 2 )); then
+        summary=$(rn_t "$lang" "Restart when it suits you" "Neustart, wann es passt" "Reinicie cuando le convenga")
+        lines+=("$(rn_t "$lang" "No restart is planned any more. Restart the computer yourself when it suits you." \
+            "Es ist kein Neustart mehr geplant. Starten Sie den Computer selbst neu, wann es Ihnen passt." \
+            "Ya no hay ningún reinicio previsto. Reinicie el equipo usted mismo cuando le convenga.")")
+        lines+=("$(rn_at_the_latest "$P_DEADLINE" "$P_DEADLINE_REASON" "$lang" "$locale")")
+    else
+        if [[ "$P_REASON" == job ]]; then
+            summary=$(rn_t "$lang" "Restart planned" "Neustart geplant" "Reinicio previsto")
+            lines+=("${P_TEXT:-$(rn_t "$lang" "Your administrator has planned a restart of this computer." \
+                "Ihr Administrator hat einen Neustart dieses Computers geplant." "Su administrador ha programado un reinicio de este equipo.")}")
+        else
+            summary=$(rn_t "$lang" "Updates installed" "Updates installiert" "Actualizaciones instaladas")
+            lines+=("${P_TEXT:-$(rn_t "$lang" "A restart is required to finish applying updates." \
+                "Ein Neustart ist erforderlich, um die Updates abzuschließen." "Es necesario reiniciar para terminar de aplicar las actualizaciones.")}")
+        fi
+        if (( stage == 2 )); then
+            urgency=2 timeout=0
+            lines+=("$(rn_restarting_in "$P_RESTART_AT" "$now" "$lang" "$locale")")
+            lines+=("$(rn_t "$lang" "Save your work. The restart cannot be postponed any further." \
+                "Speichern Sie Ihre Arbeit. Der Neustart kann nicht weiter verschoben werden." "Guarde su trabajo. El reinicio no se puede posponer más.")")
+        else
+            lines+=("$(rn_planned_for "$P_RESTART_AT" "$now" "$lang" "$locale")")
+            lines+=("$(rn_at_the_latest "$P_DEADLINE" "$P_DEADLINE_REASON" "$lang" "$locale")")
+            if (( P_POSTPONES_USED > 0 )); then
+                lines+=("$(rn_t "$lang" "$P_POSTPONES_USED of $P_MAX_POSTPONES postpones used" \
+                    "$P_POSTPONES_USED von $P_MAX_POSTPONES Verschiebungen genutzt" "$P_POSTPONES_USED de $P_MAX_POSTPONES aplazamientos usados")")
+            fi
+            (( P_MAX_POSTPONES > 0 && $(rn_postpones_left) == 0 )) && lines+=("$(rn_t "$lang" "No more postpones are possible." \
+                "Weiteres Verschieben ist nicht möglich." "No es posible posponer más.")")
+        fi
+    fi
+    printf '%s\t%s\t%s\n' "$summary" "$urgency" "$timeout"
+    # each line a sentence with its full stop: a server that shows the body on one line (GNOME's banner) runs them
+    # together otherwise ("... (in 30 min)Your PC restarts ...")
+    local i
+    for i in "${!lines[@]}"; do [[ -z "${lines[i]}" || "${lines[i]}" == *[.!?] ]] || lines[i]+="."; done
+    local IFS=$'\n'
+    printf '%s' "${lines[*]}"
+}
+
+# rn_buttons NOW LANG MAX: the buttons, one per line "KEY<TAB>LABEL", at most MAX: Restart now, the postpone steps
+# (from 1 h up first, then the shorter ones), Restart later myself (when allowed). None after a failure.
+rn_buttons() {
+    local now="$1" lang="$2" max="$3" steps m picked=() n
+    (( P_FAILED_AT == 0 )) || return 0
+    printf 'restart-now\t%s\n' "$(rn_t "$lang" "Restart now" "Jetzt neu starten" "Reiniciar ahora")"
+    n=$(( max - 1 ))
+    rn_can_leave_to_user "$now" && n=$(( n - 1 ))
+    steps=$(rn_available_steps "$now")
+    for m in $steps; do (( m >= 60 && ${#picked[@]} < n )) && picked+=("$m"); done
+    for m in $(tr ' ' '\n' <<< "$steps" | sort -rn); do (( m < 60 && ${#picked[@]} < n )) && picked+=("$m"); done
+    for m in $(printf '%s\n' "${picked[@]}" | sort -n); do
+        [[ -n "$m" ]] && printf 'postpone-%s\t%s\n' "$m" "$(rn_step_label "$m" "$lang")"
+    done
+    rn_can_leave_to_user "$now" && printf 'later-myself\t%s\n' "$(rn_t "$lang" "Restart later myself" "Selbst später neu starten" "Reiniciar más tarde yo mismo")"
+    return 0
+}
+
+# rn_notify ID NOW STAGE: the plan's notice to one graphical session
+rn_notify() {
+    local id="$1" now="$2" stage="$3" lang locale content head body summary urgency timeout max cmd
+    lang=$(rn_lang "${RN_LANG[$id]:-}") locale=${RN_TIME[$id]:-${RN_LANG[$id]:-}}
+    content=$(rn_content "$stage" "$now" "$lang" "$locale")
+    head=${content%%$'\n'*} body=${content#*$'\n'}
+    IFS=$'\t' read -r summary urgency timeout <<< "$head"
+    case "${RN_MODE[$id]:-}" in
+        helper)
+            max=$RN_MAX_BUTTONS; [[ "${RN_SERVER[$id]}" == gnome-shell ]] && max=$RN_MAX_BUTTONS_GNOME
+            cmd=$(rn_buttons "$now" "$lang" "$max" | jq -Rcs --arg s "$summary" --arg b "$body" --argjson u "$urgency" --argjson t "$timeout" \
+                --argjson r "$( (( stage == 2 )) && echo true || echo false)" --argjson rev "$RN_REV" \
+                '{cmd: "notify", rev: $rev, summary: $s, body: $b, urgency: $u, timeout: $t, resident: $r,
+                  actions: (split("\n") | map(select(length > 0) | split("\t")))}')
+            ( printf '%s\n' "$cmd" >&"${RN_WFD[$id]}" ) 2>/dev/null || {
+                warn Updates "Restart notice: session $id: the helper ended"; rn_helper_stop "$id"; return 1; }
+            ;;
+        oneshot) rn_oneshot "$id" notify "$summary" "$body" "$urgency" "$timeout" ;;
+        *) return 1 ;;
+    esac
+}
+
+# rn_wall_text NOW: the wall message (the agent's language): "Octofleet: Restart planned - Restart planned for
+# 22:00 (in 1 h). Your PC restarts on December 13 at 11:18 at the latest."
+rn_wall_text() {
+    local now="$1" lang; lang=$(rn_lang "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}")
+    local content head line text=""
+    content=$(rn_content "$(rn_stage "$now")" "$now" "$lang" "${LC_ALL:-${LC_TIME:-${LANG:-}}}")
+    head=${content%%$'\n'*}
+    while IFS= read -r line; do
+        [[ -n "$line" ]] || continue
+        [[ "$line" == *[.!?] ]] || line+="."
+        text+=" $line"
+    done <<< "${content#*$'\n'}"
+    printf 'Octofleet: %s -%s' "${head%%$'\t'*}" "$text"
+}
+
+# rn_session_ids: RN_IDS, logind's session IDs from its session files - a glob, no process (the .ref files are
+# FIFOs). Read each tick while a notice is out: only a change runs loginctl (rn_show NEW).
+rn_session_ids() {
+    local f
+    RN_IDS=""
+    for f in "$RN_SESSIONS_DIR"/*; do
+        [[ -f "$f" && "${f##*/}" != *.* ]] && RN_IDS+="${f##*/} "
+    done
+    return 0
+}
+
+# rn_show NOW STAGE [WALL] [NEW]: the notice to every local graphical session (a helper per session, started when
+# needed); with WALL (1) a wall message to text consoles and remote sessions. With NEW (1) only to the graphical
+# sessions that have no notice yet: a user who signed on after it went out gets it now, not at the next stage
+# (ConfigMgr: the restart notification is shown at logon). Returns 0 when a graphical session got it.
+rn_show() {
+    local now="$1" stage="$2" wall="${3:-1}" new="${4:-0}" id uid user kind leader shown=1 terminals=0 seen=" "
+    # the sessions as this notice sees them: a session that appears from now on is new (restart_tick)
+    rn_session_ids; RN_IDS_SEEN=$RN_IDS; RN_GRAPHICAL=0
+    while read -r id uid user kind leader; do
+        [[ -n "$id" ]] || continue
+        if [[ "$kind" == terminal ]]; then terminals=1; continue; fi
+        (( P_SHOW )) || continue
+        seen+="$id "; RN_GRAPHICAL=$(( RN_GRAPHICAL + 1 ))
+        if [[ -z "${RN_MODE[$id]:-}" ]]; then
+            rn_helper_start "$id" "$uid" "$user" "$leader"
+        elif (( new )); then
+            continue
+        fi
+        rn_notify "$id" "$now" "$stage" || continue
+        shown=0
+        # the sign-on that brought the notice: one line, only when it reached the session
+        (( new )) && info Updates "User signed on (session $id, $user) - showing the restart notice ($(rn_first_shown "$now"))"
+    done < <(rn_sessions)
+    # sessions that ended
+    for id in "${!RN_MODE[@]}"; do [[ "$seen" == *" $id "* ]] || rn_helper_stop "$id"; done
+    (( terminals && wall && P_SHOW )) && rn_wall "$(rn_wall_text "$now")"
+    return "$shown"
+}
+
+# rn_notice_update STAGE SHOWN: whether this stage's notice reached a desktop (SHOWN 0: rn_show's result), reported
+# to the node page only when it changed (a new stage shown counts; a stage that still reaches nobody does not):
+# shown, nobody_signed_on (no desktop session) or helper_failed (desktops, none got it)
+rn_notice_update() {
+    local stage="$1" shown="$2" state key
+    (( P_SHOW )) || return 0
+    (( shown == 0 && stage > RN_DELIVERED )) && RN_DELIVERED=$stage
+    if (( RN_DELIVERED >= stage )); then state=shown key="shown:$stage"
+    elif (( RN_GRAPHICAL == 0 )); then state=nobody_signed_on key=$state
+    else state=helper_failed key=$state
+    fi
+    [[ "$key" == "$RN_NOTICE_SENT" ]] && return 0
+    RN_NOTICE_SENT=$key
+    rn_report_notice "$state"
+}
+
+# rn_report_notice STATE: the notice report (state notice); an older server refuses it (400) - not a problem
+rn_report_notice() {
+    local body code
+    body=$(jq -cn --arg job "$P_JOB_ID" --arg notice "$1" --arg at "$(rn_iso "$(date +%s)")" \
+        '{state: "notice", job_id: (if $job == "" then null else $job end), notice: $notice, notice_at: $at}') || return 1
+    code=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -X POST -H "Content-Type: application/json" \
+        -H "X-API-Key: $API_KEY" -d "$body" "${API_URL}/api/v1/agent/restart/${NODE_ID}" 2>/dev/null) || code=000
+    case "$code" in
+        2??|404) return 0 ;;
+        400) debug Updates "Restart notice report refused: HTTP 400 (an older server)"; return 0 ;;
+        *) warn Updates "Restart notice report not sent: HTTP $code"; return 1 ;;
+    esac
+}
+
+rn_wall() {
+    command -v wall &>/dev/null || return 0
+    wall "$1" 2>/dev/null </dev/null || true
+}
+
+# rn_poll_events NOW: the sessions' answers (buttons, closed notices) - read from the helpers' files, no process
+rn_poll_events() {
+    local id line
+    for id in "${!RN_RFD[@]}"; do
+        while :; do
+            line=""
+            if IFS= read -r -u "${RN_RFD[$id]}" line; then
+                rn_event "$id" "${RN_PARTIAL[$id]:-}$line" "$1"; RN_PARTIAL[$id]=""
+            else
+                [[ -n "$line" ]] && RN_PARTIAL[$id]+=$line
+                break
+            fi
+            [[ -n "${RN_RFD[$id]:-}" ]] || break
+        done
+    done
+}
+
+# rn_event ID LINE NOW: one answer of a session's helper (RestartCoordinator.OnAnswer). A button counts once, and
+# only on the session's current notice showing the plan as it stands (its revision): a repeated signal for the
+# same click, a click on a notice that was replaced or on another session's older notice is dropped.
+rn_event() {
+    local id="$1" line="$2" now="$3" event key nid rev msg user
+    event=$(jq -r '[.event // "", (.key // "" | tostring), (.id // "" | tostring), (.rev // "" | tostring), (.message // "" | gsub("[[:cntrl:]]"; " "))] | join("\u001f")' <<< "$line" 2>/dev/null) || return 0
+    # a separator that is not white space: empty fields stay fields
+    IFS=$'\x1f' read -r event key nid rev msg <<< "$event"
+    user=${RN_USER[$id]:-}
+    case "$event" in
+        shown) [[ "$nid" =~ ^[0-9]{1,10}$ ]] && RN_NID[$id]=$nid; return 0 ;;
+        closed) info Updates "Restart notice closed by $user; the restart stays at $(rn_logtime "$P_RESTART_AT")"; return 0 ;;
+        error) warn Updates "Restart notice: session $id: $msg"; return 0 ;;
+        action) ;;
+        *) return 0 ;;
+    esac
+    if [[ "$nid" != "${RN_NID[$id]:-}" ]]; then
+        debug Updates "Restart notice answer $key dropped: notice $nid of session $id was replaced (now ${RN_NID[$id]:-none})"; return 0
+    fi
+    if [[ "$rev" != "$RN_REV" ]]; then
+        debug Updates "Restart notice answer $key dropped: notice $nid of session $id showed an older state of the plan (answered already)"; return 0
+    fi
+    (( RN_STARTED )) && return 0
+    if (( P_FAILED_AT > 0 )); then info Updates "Restart notice answer $key ignored: the restart failed"; return 0; fi
+    case "$key" in
+        postpone-*)
+            if ! rn_postpone "${key#postpone-}" "$user" "$now"; then
+                warn Updates "Postpone by ${key#postpone-} min refused (not allowed now)"; return 0
+            fi
+            RN_SHOWN=$(rn_stage "$now"); RN_DUE=0 RN_REV=$(( RN_REV + 1 ))
+            rn_plan_save
+            info Updates "Restart postponed by ${P_POSTPONED_BY:-?} to $(rn_logtime "$P_RESTART_AT") ($P_POSTPONES_USED of $P_MAX_POSTPONES postpones used, deadline $(rn_logtime "$P_DEADLINE"))"
+            rn_report postponed
+            # the new time, as the card's tray text does on Windows (the notice list keeps it)
+            rn_notify_all "$now" "$RN_SHOWN"
+            ;;
+        later-myself)
+            if ! rn_leave_to_user "$user" "$now"; then warn Updates "Restart later myself refused (not allowed now)"; return 0; fi
+            RN_SHOWN=$(rn_stage "$now"); RN_DUE=0 RN_REV=$(( RN_REV + 1 ))
+            rn_plan_save
+            info Updates "Restart left to ${P_POSTPONED_BY:-?}: at the latest at the deadline $(rn_logtime "$P_DEADLINE")"
+            rn_report postponed
+            rn_notify_all "$now" "$RN_SHOWN"
+            ;;
+        restart-now)
+            info Updates "Restart now chosen by ${user:-?}"
+            RN_RESTART_NOW=1 RN_RESTART_NOW_BY=${user:-the user} RN_REV=$(( RN_REV + 1 ))
+            ;;
+    esac
+}
+
+# rn_notify_all NOW STAGE: the plan as it stands to the sessions that have a helper (no new sessions, no wall)
+rn_notify_all() {
+    (( P_SHOW )) || return 0
+    local id
+    for id in "${!RN_MODE[@]}"; do rn_notify "$id" "$1" "$2"; done
+}
+
+# rn_restart_exec NOW: restarts the machine, forced: systemctl reboot ignoring inhibitors (applications that hold
+# the shutdown, other signed-on users), with the comment in the journal; else shutdown -r now. Fails with
+# RN_ERROR / RN_ERROR_CODE when both refuse.
+rn_restart_exec() {
+    local comment out rc=0 out2 rc2=0
+    comment=$(rn_comment "$1" "$( (( RN_RESTART_NOW )) && echo "$RN_RESTART_NOW_BY")")
+    info Updates "Restarting now (planned for $(rn_logtime "$P_RESTART_AT")): $comment"
+    out=$(systemctl reboot --check-inhibitors=no "--message=$comment" 2>&1) || rc=$?
+    if (( rc != 0 )) && [[ "$out" == *nrecognized* || "$out" == *"nknown option"* || "$out" == *"invalid option"* ]]; then
+        # systemd before 248 has no --check-inhibitors (and before 240 no --message): -i
+        rc=0; out=$(systemctl reboot -i 2>&1) || rc=$?
+    fi
+    (( rc == 0 )) && return 0
+    out2=$(shutdown -r now "$comment" 2>&1) || rc2=$?
+    (( rc2 == 0 )) && { info Updates "systemctl reboot refused ($(rn_clean "$out" 200)); shutdown -r now took it"; return 0; }
+    RN_ERROR=$(rn_clean "systemctl reboot: ${out:-exit code $rc}; shutdown -r now: ${out2:-exit code $rc2}" 300)
+    RN_ERROR_CODE=$rc
+    return 1
+}
+
+# --- entry points: the jobs (they run in a subshell: they change the plan file and mark it) and the service loop ---
+
+rn_mark_changed() { mkdir -p -m 700 "$RESTART_DIR" 2>/dev/null; : > "$RESTART_DIR/changed" 2>/dev/null; }
+
+# restart_plan_from_job JOB_ID AT PAYLOAD REASON [TEXT]: plans the restart (it replaces one planned before) when
+# the payload carries the server's notification policy; fails without one (the caller restarts as before).
+# Prints the job output's line; its log lines go to the log files only (the job's output is stdout).
+restart_plan_from_job() {
+    local now; now=$(date +%s)
+    rn_plan_create "$1" "$2" "$3" "$4" "$now" "${5:-}" || return 1
+    rn_plan_save >/dev/null || return 1
+    rm -f "$RESTART_DIR/dropped"
+    rn_mark_changed
+    info Updates "Restart planned for $(rn_logtime "$P_RESTART_AT") ($4): deadline $(rn_logtime "$P_DEADLINE") ($P_DEADLINE_REASON), $P_MAX_POSTPONES postpone(s), notice $( (( P_SHOW )) && echo on || echo off)" >/dev/null
+    rn_report planned >/dev/null
+    local mins=$(( (P_RESTART_AT - now + 59) / 60 ))
+    if (( P_SHOW )); then
+        echo "Reboot planned for $(date -u -d "@$P_RESTART_AT" '+%Y-%m-%d %H:%M') UTC (in $mins min); signed-on users see the restart notice and may postpone it $P_MAX_POSTPONES time(s), at the latest $(date -u -d "@$P_DEADLINE" '+%Y-%m-%d %H:%M') UTC"
+    else
+        echo "Reboot planned for $(date -u -d "@$P_RESTART_AT" '+%Y-%m-%d %H:%M') UTC (in $mins min); restart notifications are hidden: it restarts on time without a notice"
+    fi
+}
+
+# restart_cancel_plan [BY]: withdraws the planned restart (a cancel job; BY: who created it in the console, from the
+# job's requested_by - an older server sends none); prints what happened, fails when there was none
+restart_cancel_plan() {
+    local by="${1:-}"
+    if rn_plan_load; then
+        rm -f "$RESTART_PLAN_FILE" "$RESTART_DIR/dropped"
+        rn_mark_changed
+        info Updates "Planned restart withdrawn${by:+ by $by} (job ${P_JOB_ID:--}, it was due $(rn_logtime "$P_RESTART_AT"))" >/dev/null
+        rn_report cancelled >/dev/null
+        echo "Planned restart${P_JOB_ID:+ (job $P_JOB_ID)} cancelled"
+        return 0
+    fi
+    rm -f "$RESTART_PLAN_FILE"
+    local job reason
+    if [[ -f "$RESTART_DIR/dropped" ]] && IFS=$'\t' read -r job reason < "$RESTART_DIR/dropped"; then
+        rm -f "$RESTART_DIR/dropped"
+        echo "Planned restart${job:+ (job $job)} dropped: $reason"
+        return 0
+    fi
+    return 1
+}
+
+# rn_reload: the job changed the plan file: the new plan (its notice from the start) or none (notices closed)
+rn_reload() {
+    rm -f "$RESTART_DIR/changed"
+    RN_SHOWN=-1 RN_DELIVERED=-1 RN_NOTICE_SENT="" RN_DUE=0 RN_COUNT_NEXT=0 RN_RESTART_NOW=0 RN_RESTART_NOW_BY="" RN_STARTED=0 RN_WALLED="" RN_REV=$(( RN_REV + 1 ))
+    if rn_plan_load; then
+        RN_PLANNED=1
+    else
+        RN_PLANNED=0
+        rn_helpers_stop
+    fi
+}
+
+# restart_resume: at the service's start - the plan kept over an agent restart (RestartCoordinator.ResumeAsync)
+restart_resume() {
+    local now boot status decision
+    now=$(date +%s)
+    # helpers of an agent that ended
+    systemctl stop 'octofleet-notify-*.service' &>/dev/null
+    rm -f "$RESTART_DIR"/notify-*.events "$RESTART_DIR"/notify-*.err "$RESTART_DIR/changed" 2>/dev/null
+    rn_plan_load || { rm -f "$RESTART_PLAN_FILE"; return 0; }
+    boot=$(awk '/^btime / { print $2 }' "${PROC_DIR:-/proc}/stat" 2>/dev/null)
+    if [[ "$boot" =~ ^[0-9]+$ ]] && (( boot > P_CREATED_AT )); then
+        info Updates "Restart done (planned for $(rn_logtime "$P_RESTART_AT"), booted at $(rn_logtime "$boot"))"
+        rm -f "$RESTART_PLAN_FILE"
+        # after a boot the network may need a moment
+        ( for _ in 1 2 3 4 5; do rn_report restarted && break; sleep 30; done ) &
+        return 0
+    fi
+    status=$(rn_server_status)
+    decision=$(rn_resume_decision "$status" "$now")
+    if [[ "$decision" != keep ]]; then
+        warn Updates "Kept restart plan dropped (planned for $(rn_logtime "$P_RESTART_AT"), job ${P_JOB_ID:--}): $decision"
+        printf '%s\t%s\n' "$P_JOB_ID" "$decision" > "$RESTART_DIR/dropped" 2>/dev/null
+        rm -f "$RESTART_PLAN_FILE"
+        rn_report cancelled "$decision"
+        return 0
+    fi
+    info Updates "Planned restart resumed: $(rn_logtime "$P_RESTART_AT") (server: ${status:-not reachable})$( (( P_FAILED_AT > 0 )) && echo "; it failed at $(rn_logtime "$P_FAILED_AT") ($P_FAILED_ERROR) - not tried again")"
+    if (( P_FAILED_AT == 0 && now >= P_RESTART_AT )) && { rn_after_absence "$now" "" || rn_resumed_overdue "$now"; }; then
+        info Updates "The kept plan was overdue: restart at $(rn_logtime "$P_RESTART_AT"), after the full $P_FINAL_COUNTDOWN_MINUTES min countdown"
+        rn_plan_save
+        rn_report planned
+    fi
+    RN_PLANNED=1 RN_SHOWN=-1 RN_DELIVERED=-1 RN_NOTICE_SENT="" RN_DUE=0
+}
+
+# rn_count_next NOW: the next update of the countdown notice - each minute, in the last one every 10 s
+rn_count_next() {
+    local left=$(( P_RESTART_AT - $1 ))
+    if (( left > 60 )); then echo $(( P_RESTART_AT - 60 * ((left - 1) / 60) ))
+    elif (( left > 10 )); then echo $(( P_RESTART_AT - 10 * ((left - 1) / 10) ))
+    else echo "$P_RESTART_AT"
+    fi
+}
+
+# restart_tick NOW: the service loop's step (every second). Cheap until the plan's next step, an answer or a user
+# signing on (a glob of logind's session files, no process).
+restart_tick() {
+    local now="$1" stage
+    [[ -e "$RESTART_DIR/changed" ]] && rn_reload
+    (( RN_PLANNED )) || return 0
+    (( ${#RN_RFD[@]} )) && rn_poll_events "$now"
+    (( RN_PLANNED )) || return 0
+    # the loop's silences: suspend, hibernate (AgentHeartbeat)
+    (( RN_LAST_TICK > 0 && now - RN_LAST_TICK > RN_GAP_AFTER )) && RN_GAP_FROM=$RN_LAST_TICK RN_GAP_TO=$now
+    RN_LAST_TICK=$now
+    (( RN_STARTED || P_FAILED_AT > 0 )) && return 0
+    # a session signed on (or off) since the notice went out: the new one gets the current notice now - only a change
+    # of logind's session files runs loginctl
+    if (( P_SHOW && RN_SHOWN >= 0 )); then
+        rn_session_ids
+        if [[ "$RN_IDS" != "$RN_IDS_SEEN" ]]; then
+            rn_show "$now" "$RN_SHOWN" 0 1; rn_notice_update "$RN_SHOWN" $?
+        fi
+    fi
+    (( RN_RESTART_NOW || now >= RN_DUE )) || return 0
+    # missed while the PC was not running: the grace period or as soon as it is back - the countdown first
+    if (( ! RN_RESTART_NOW && now >= P_RESTART_AT )); then
+        local last=""
+        (( RN_GAP_FROM > 0 && RN_GAP_FROM <= P_RESTART_AT && RN_GAP_TO >= P_RESTART_AT )) && last=$RN_GAP_FROM
+        local was=$P_RESTART_AT
+        if rn_after_absence "$now" "$last"; then
+            rn_plan_save
+            info Updates "The restart planned for $(rn_logtime "$was") was missed (the PC was not running); now $(rn_logtime "$P_RESTART_AT") ($P_DEADLINE_REASON)"
+            rn_report planned
+            RN_SHOWN=-1 RN_DELIVERED=-1 RN_NOTICE_SENT="" RN_DUE=0 RN_WALLED=""
+            return 0
+        fi
+    fi
+    if (( RN_RESTART_NOW || now >= P_RESTART_AT )); then
+        if rn_restart_exec "$now"; then
+            RN_STARTED=1
+            return 0
+        fi
+        P_FAILED_AT=$now P_FAILED_CODE=$RN_ERROR_CODE P_FAILED_ERROR=$RN_ERROR RN_RESTART_NOW=0
+        rn_plan_save
+        error Updates "Restart failed (planned for $(rn_logtime "$P_RESTART_AT"), job ${P_JOB_ID:--}): $RN_ERROR; reported to the server, not tried again by itself"
+        rn_report failed
+        rn_notify_all "$now" 0
+        return 0
+    fi
+    stage=$(rn_stage "$now")
+    if (( RN_SHOWN < stage )); then
+        if (( P_SHOW )); then
+            local rc=0
+            rn_show "$now" "$stage" || { rc=1; (( RN_GRAPHICAL )) || info Updates "No restart notice: nobody signed on at a desktop; it is shown when a user signs on, the restart stays at $(rn_logtime "$P_RESTART_AT")"; }
+            rn_notice_update "$stage" "$rc"
+        elif (( stage == 2 )); then
+            # notices hidden: one wall message before the restart, so terminals are not cut off without a word
+            local wl; wl=$(rn_lang "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}")
+            rn_wall "Octofleet: $(rn_t "$wl" "This computer restarts at" "Dieser Computer startet neu um" "Este equipo se reinicia a las") $(rn_when t "$P_RESTART_AT" "$wl" "${LC_ALL:-${LC_TIME:-${LANG:-}}}")"
+        fi
+        RN_SHOWN=$stage RN_COUNT_NEXT=$(rn_count_next "$now")
+    elif (( stage == 2 && now >= RN_COUNT_NEXT )); then
+        # the countdown's time left - also to a session that signed on since; the wall to terminals at 10, 5 and
+        # 1 min (like shutdown -r)
+        local left=$(( P_RESTART_AT - now )) mark wall=0
+        for mark in 10 5 1; do
+            if (( left <= mark * 60 && left > mark * 60 - 60 )) && [[ " $RN_WALLED " != *" $mark "* ]]; then
+                RN_WALLED+=" $mark" wall=1
+            fi
+        done
+        if (( left > 60 )) || (( wall )); then rn_show "$now" 2 "$wall"; rn_notice_update 2 $?; else rn_notify_all "$now" 2; fi
+        RN_COUNT_NEXT=$(rn_count_next "$now")
+    fi
+    RN_DUE=$(rn_next_wake "$now")
+    (( stage == 2 && RN_COUNT_NEXT < RN_DUE )) && RN_DUE=$RN_COUNT_NEXT
+    return 0
+}
+
+# The session helper (python3, standard library only; see the block's description above): commands on stdin,
+# events on stdout, one JSON object per line
+IFS= read -r -d '' NOTIFY_HELPER_PY <<'PYEOF'
+import json, os, select, socket, struct, sys
+
+# Octofleet restart notice helper: one D-Bus connection to the user's session bus that sends the
+# notifications (org.freedesktop.Notifications) and receives their answers. Current GNOME sends
+# ActionInvoked and NotificationClosed only to the connection that sent the notification, so sending
+# and listening must share it. Standard library only. Commands on stdin, events on stdout, one JSON
+# object per line. Ends on EOF (its notification closed with it) or "quit".
+
+BUS, NOTIF, NPATH = "org.freedesktop.DBus", "org.freedesktop.Notifications", "/org/freedesktop/Notifications"
+
+
+def out(**event):
+    sys.stdout.write(json.dumps(event) + "\n")
+    sys.stdout.flush()
+
+
+def split_sig(sig):
+    """The single complete types of a signature"""
+    types, i = [], 0
+    while i < len(sig):
+        j = i
+        while sig[j] == "a":
+            j += 1
+        if sig[j] in "({":
+            depth, close = 0, {"(": ")", "{": "}"}[sig[j]]
+            k = j
+            while True:
+                if sig[k] in "({":
+                    depth += 1
+                elif sig[k] in ")}":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                k += 1
+            j = k
+        types.append(sig[i:j + 1])
+        i = j + 1
+    return types
+
+
+ALIGN = {"y": 1, "b": 4, "n": 2, "q": 2, "i": 4, "u": 4, "x": 8, "t": 8, "d": 8, "s": 4, "o": 4, "g": 1,
+         "a": 4, "(": 8, "{": 8, "v": 1, "h": 4}
+FMT = {"y": "B", "b": "I", "n": "h", "q": "H", "i": "i", "u": "I", "x": "q", "t": "Q", "d": "d", "h": "I"}
+
+
+class Writer:
+    def __init__(self):
+        self.buf = bytearray()
+
+    def pad(self, n):
+        self.buf += b"\0" * (-len(self.buf) % n)
+
+    def put(self, t, v):
+        self.pad(ALIGN[t[0]])
+        c = t[0]
+        if c in FMT:
+            self.buf += struct.pack("<" + FMT[c], int(v))
+        elif c in "so":
+            data = v.encode()
+            self.buf += struct.pack("<I", len(data)) + data + b"\0"
+        elif c == "g":
+            data = v.encode()
+            self.buf += struct.pack("<B", len(data)) + data + b"\0"
+        elif c == "v":
+            sig, value = v
+            self.put("g", sig)
+            self.put(sig, value)
+        elif c == "a":
+            self.buf += b"\0\0\0\0"
+            at = len(self.buf)
+            self.pad(ALIGN[t[1]])
+            start = len(self.buf)
+            items = v.items() if t[1] == "{" else v
+            for item in items:
+                self.put(t[1:], item)
+            struct.pack_into("<I", self.buf, at - 4, len(self.buf) - start)
+        elif c in "({":
+            for sub, value in zip(split_sig(t[1:-1]), v):
+                self.put(sub, value)
+
+
+class Reader:
+    def __init__(self, data, endian):
+        self.data, self.pos, self.e = data, 0, endian
+
+    def align(self, n):
+        self.pos += -self.pos % n
+
+    def get(self, t):
+        self.align(ALIGN[t[0]])
+        c = t[0]
+        if c in FMT:
+            f = struct.Struct(self.e + FMT[c])
+            v = f.unpack_from(self.data, self.pos)[0]
+            self.pos += f.size
+            return bool(v) if c == "b" else v
+        if c in "so":
+            n = struct.unpack_from(self.e + "I", self.data, self.pos)[0]
+            v = self.data[self.pos + 4:self.pos + 4 + n].decode("utf-8", "replace")
+            self.pos += 5 + n
+            return v
+        if c == "g":
+            n = self.data[self.pos]
+            v = self.data[self.pos + 1:self.pos + 1 + n].decode()
+            self.pos += 2 + n
+            return v
+        if c == "v":
+            sig = self.get("g")
+            return self.get(sig)
+        if c == "a":
+            n = struct.unpack_from(self.e + "I", self.data, self.pos)[0]
+            self.pos += 4
+            self.align(ALIGN[t[1]])
+            end, items = self.pos + n, []
+            while self.pos < end:
+                items.append(self.get(t[1:]))
+            return dict(items) if t[1] == "{" else items
+        if c in "({":
+            return tuple(self.get(sub) for sub in split_sig(t[1:-1]))
+        raise ValueError("type " + t)
+
+
+class Bus:
+    def __init__(self, address):
+        path = None
+        for part in address.split(";"):
+            if part.startswith("unix:"):
+                kv = dict(x.split("=", 1) for x in part[5:].split(",") if "=" in x)
+                if "path" in kv:
+                    path = kv["path"]
+                elif "abstract" in kv:
+                    path = "\0" + kv["abstract"]
+                if path:
+                    break
+        if not path:
+            raise OSError("no unix socket in the bus address " + address)
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.connect(path)
+        self.sock.sendall(b"\0AUTH EXTERNAL " + str(os.getuid()).encode().hex().encode() + b"\r\n")
+        line = b""
+        while not line.endswith(b"\r\n"):
+            chunk = self.sock.recv(1)
+            if not chunk:
+                raise OSError("the bus closed the connection")
+            line += chunk
+        if not line.startswith(b"OK"):
+            raise OSError("bus authentication refused: " + line.decode(errors="replace").strip())
+        self.sock.sendall(b"BEGIN\r\n")
+        self.serial, self.inbuf, self.pending = 0, b"", []
+
+    def send(self, mtype, path, iface, member, dest=None, sig="", args=(), flags=0):
+        self.serial += 1
+        body = Writer()
+        for t, v in zip(split_sig(sig), args):
+            body.put(t, v)
+        fields = [(1, ("o", path)), (3, ("s", member))]
+        if iface:
+            fields.append((2, ("s", iface)))
+        if dest:
+            fields.append((6, ("s", dest)))
+        if sig:
+            fields.append((8, ("g", sig)))
+        head = Writer()
+        head.buf += struct.pack("<cBBBII", b"l", mtype, flags, 1, len(body.buf), self.serial)
+        head.put("a(yv)", fields)
+        head.pad(8)
+        self.sock.sendall(bytes(head.buf) + bytes(body.buf))
+        return self.serial
+
+    def call(self, path, iface, member, dest, sig="", args=(), flags=0):
+        return self.send(1, path, iface, member, dest, sig, args, flags)
+
+    def messages(self):
+        """The messages received so far (reads what the socket has); None when the bus closed"""
+        data = self.sock.recv(65536)
+        if not data:
+            return None
+        self.inbuf += data
+        found = []
+        while len(self.inbuf) >= 16:
+            e = "<" if self.inbuf[0:1] == b"l" else ">"
+            mtype, _flags, _ver, blen, _serial, flen = struct.unpack_from(e + "BBBIII", self.inbuf, 1)
+            hlen = 16 + flen + (-(16 + flen) % 8)
+            if len(self.inbuf) < hlen + blen:
+                break
+            r = Reader(self.inbuf[:hlen], e)
+            r.pos = 12
+            fields = dict(r.get("a(yv)"))
+            sig = fields.get(8, "")
+            body = Reader(self.inbuf[hlen:hlen + blen], e)
+            try:
+                args = tuple(body.get(t) for t in split_sig(sig))
+            except (ValueError, struct.error, IndexError):
+                args = ()
+            found.append({"type": mtype, "reply": fields.get(5), "member": fields.get(3), "iface": fields.get(2),
+                          "error": fields.get(4), "args": args})
+            self.inbuf = self.inbuf[hlen + blen:]
+        return found
+
+    def wait_reply(self, serial, timeout=10.0):
+        """Blocks until the reply to `serial` (startup only); other messages are kept for later"""
+        while True:
+            for m in self.pending:
+                if m["reply"] == serial and m["type"] in (2, 3):
+                    self.pending.remove(m)
+                    return m
+            if not select.select([self.sock], [], [], timeout)[0]:
+                raise OSError("no answer from the bus")
+            got = self.messages()
+            if got is None:
+                raise OSError("the bus closed the connection")
+            self.pending.extend(got)
+
+
+def session_lang(bus):
+    """The language (LC_MESSAGES) and the locale for times and dates (LC_TIME) of the user's session: the
+    user's systemd manager environment (desktops import their locale there), else this process's"""
+    env = {}
+    try:
+        m = bus.wait_reply(bus.call("/org/freedesktop/systemd1", "org.freedesktop.DBus.Properties", "Get",
+                                    "org.freedesktop.systemd1", "ss", ("org.freedesktop.systemd1.Manager", "Environment"),
+                                    flags=2), 5)  # NO_AUTO_START
+        if m["type"] == 2 and m["args"]:
+            env = dict(x.split("=", 1) for x in m["args"][0] if "=" in x)
+    except (OSError, ValueError):
+        pass
+    def pick(keys):
+        for key in keys:
+            value = env.get(key) or os.environ.get(key)
+            if value:
+                return value
+        return ""
+    return pick(("LC_ALL", "LC_MESSAGES", "LANG")), pick(("LC_ALL", "LC_TIME", "LANG"))
+
+
+def escape(text):
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def main():
+    try:
+        bus = Bus(os.environ.get("DBUS_SESSION_BUS_ADDRESS") or "unix:path=/run/user/%d/bus" % os.getuid())
+        bus.wait_reply(bus.call("/org/freedesktop/DBus", BUS, "Hello", BUS))
+        bus.wait_reply(bus.call("/org/freedesktop/DBus", BUS, "AddMatch", BUS, "s",
+                                ("type='signal',interface='%s',path='%s'" % (NOTIF, NPATH),)))
+        m = bus.wait_reply(bus.call(NPATH, NOTIF, "GetCapabilities", NOTIF))
+        if m["type"] != 2:
+            raise OSError("no notification server: " + str(m["error"]))
+        caps = list(m["args"][0]) if m["args"] else []
+        m = bus.wait_reply(bus.call(NPATH, NOTIF, "GetServerInformation", NOTIF))
+        info = list(m["args"]) if m["type"] == 2 else ["", "", "", ""]
+    except (OSError, ValueError, struct.error) as exc:
+        out(event="error", message=str(exc))
+        return 1
+    lang, time = session_lang(bus)
+    out(event="ready", caps=caps, server=info[0], vendor=info[1], version=info[2], lang=lang, time=time)
+    icon = os.environ.get("OCTOFLEET_ICON", "")
+    # each notice carries the agent's revision of the plan; one answer per notice and revision (a server may
+    # deliver a click twice, the agent drops answers for replaced notices and older revisions)
+    current, ours, calls, revs, answered = 0, set(), {}, {}, set()
+    stdin = sys.stdin.buffer
+    inbuf = b""
+
+    def handle(m):
+        nonlocal current
+        if m["type"] in (2, 3) and m["reply"] in calls:
+            what, rev = calls.pop(m["reply"])
+            if m["type"] == 3:
+                out(event="error", message="%s: %s" % (what, m["error"]))
+            elif what == "notify" and m["args"]:
+                current = m["args"][0]
+                ours.add(current)
+                revs[current] = rev
+                out(event="shown", id=current, rev=rev)
+        elif m["type"] == 4 and m["iface"] == NOTIF and m["args"] and m["args"][0] in ours:
+            if m["member"] == "ActionInvoked":
+                nid, key = m["args"][0], m["args"][1] if len(m["args"]) > 1 else ""
+                if (nid, revs.get(nid)) in answered:
+                    sys.stderr.write("action %s for notice %d repeated: dropped\n" % (key, nid))
+                    return
+                answered.add((nid, revs.get(nid)))
+                out(event="action", id=nid, key=key, rev=revs.get(nid))
+            elif m["member"] == "NotificationClosed":
+                if m["args"][0] == current:
+                    current = 0
+                out(event="closed", id=m["args"][0], reason=m["args"][1] if len(m["args"]) > 1 else 0)
+
+    def close():
+        if current:
+            calls[bus.call(NPATH, NOTIF, "CloseNotification", NOTIF, "u", (current,))] = ("close", None)
+
+    for m in bus.pending:
+        handle(m)
+    bus.pending = []
+    while True:
+        ready = select.select([stdin, bus.sock], [], [])[0]
+        if bus.sock in ready:
+            got = bus.messages()
+            if got is None:
+                out(event="error", message="the session bus closed the connection")
+                return 1
+            for m in got:
+                handle(m)
+        if stdin in ready:
+            chunk = os.read(stdin.fileno(), 65536)
+            if not chunk:
+                close()
+                return 0
+            inbuf += chunk
+            while b"\n" in inbuf:
+                line, inbuf = inbuf.split(b"\n", 1)
+                try:
+                    cmd = json.loads(line.decode("utf-8", "replace"))
+                except ValueError:
+                    continue
+                what = cmd.get("cmd")
+                if what == "notify":
+                    actions = []
+                    if "actions" in caps:
+                        for key, label in cmd.get("actions") or []:
+                            actions += [str(key), str(label)]
+                    body = str(cmd.get("body", ""))
+                    if "body-markup" in caps:
+                        body = escape(body)
+                    hints = {"urgency": ("y", int(cmd.get("urgency", 1))), "category": ("s", "system")}
+                    if cmd.get("resident"):
+                        hints["resident"] = ("b", True)
+                    if icon:
+                        hints["image-path"] = ("s", icon)
+                    calls[bus.call(NPATH, NOTIF, "Notify", NOTIF, "susssasa{sv}i",
+                                   ("Octofleet", current, icon, str(cmd.get("summary", "")), body, actions, hints,
+                                    int(cmd.get("timeout", -1))))] = ("notify", cmd.get("rev"))
+                elif what == "close":
+                    close()
+                elif what == "quit":
+                    close()
+                    return 0
+
+
+sys.exit(main())
+PYEOF
+
+# The octopus (128 x 128 PNG) for the notification's icon (rn_ensure_icon)
+NOTIFY_ICON_PNG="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
+OyJjAAAAAElFTkSuQmCC"
+# --- end restart notice ---
 
 # next_push_time EXIT_CODE NOW FAILURES [FIRST]: when the next inventory push is due.
 # After a successful push: PUSH_INTERVAL +/- 10 %; after the first one since the start (FIRST=1)
@@ -2932,6 +4561,9 @@ execute_job() {
     local job_name=$(echo "$job" | jq -r '.jobName // .job_name')
     local command_type=$(echo "$job" | jq -r '.commandType // .command_type')
     local command_payload=$(echo "$job" | jq -r '.commandPayload // .command_payload')
+    # the job (not the run): a restart plan names it, the server checks a kept plan by it
+    local RN_JOB_ID
+    RN_JOB_ID=$(jq -r '.jobId // .job_id // empty' <<< "$job" 2>/dev/null)
     
     # Mark job as started. The server answers with the run's stored state: servers that keep a cancel
     # (a run cancelled after the agent fetched it) answer "cancelled" - then the job is not run and no
@@ -3065,7 +4697,7 @@ EOF
         local line
         while IFS= read -r line; do
             [[ -n "$line" ]] && info Updates "job=$instance_id $command_type: $line"
-        done < <(grep -E '^(Package lists refreshed|Update search afterwards|Installed updates|Not installed|Reboot|Scheduling the reboot|Cancelling the reboot|Sending the inventory failed|Logged-on users|No D-Bus|Invalid|Timed out|No supported)' <<< "$output")
+        done < <(grep -E '^(Package lists refreshed|Update search afterwards|Installed updates|Not installed|Reboot|Scheduling the reboot|Cancelling the reboot|Planned restart|The restart plan|Sending the inventory failed|Logged-on users|No D-Bus|Invalid|Timed out|No supported)' <<< "$output")
         (( exit_code == 0 )) || warn Updates "job=$instance_id $command_type failed: exit code $exit_code after ${duration} s"
     fi
 }
@@ -3310,6 +4942,8 @@ run_service() {
     info Agent "Logs: $LOG_DIR, level $LOG_LEVEL$levels"
     [[ "$(systemd_mode)" == private ]] && info Agent "No D-Bus system bus on this system: updates, reboots and logrotate run through systemd's private socket"
     ensure_logrotate || true
+    # a restart plan kept over the agent's restart: the restart happened, it is still current, or it is dropped
+    restart_resume || true
     
     local push_due=0
     local push_failures=0
@@ -3408,6 +5042,10 @@ run_service() {
             [[ -n "$wake_dir" ]] && rm -f "$wake_dir/terminal"
         fi
         
+        # The planned restart: its notice, the user's answers, the restart at its time (restart_tick does
+        # nothing between the plan's steps)
+        restart_tick "$now"
+
         # Self-update
         if (( now - last_self_update >= UPDATE_CHECK_INTERVAL )); then
             check_for_update || true

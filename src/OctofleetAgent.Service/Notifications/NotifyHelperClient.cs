@@ -6,79 +6,111 @@ using OctofleetAgent.Service.Screen;
 namespace OctofleetAgent.Service.Notifications;
 
 /// <summary>
-/// The agent's end of the notification helper (OctofleetScreenHelper --notify in the signed-on user's session):
-/// starts it like the screen helper (CreateProcessAsUser into the active session), connects to its pipe and
-/// reads its answers. The helper waits on the pipe without polling and ends when this connection closes, so
-/// it costs nothing while no toast is due. The pipe's server must be the helper EXE: no other program in the
-/// session may answer the agent.
+/// The agent's end of the notification helpers (OctofleetScreenHelper --notify), one in each signed-on user's
+/// session: starts it like the screen helper (CreateProcessAsUser into that session), connects to its pipe
+/// (ToastMessages.PipeName of the session) and reads its answers. A helper waits on its pipe without polling and
+/// ends when its connection closes, so it costs nothing while no toast is due. The pipe's server must be the helper
+/// EXE in that session: no other program may answer the agent.
 /// </summary>
 public sealed class NotifyHelperClient : IDisposable
 {
     private readonly ILogger _logger;
-    private readonly ScreenHelperManager _manager;
-    private readonly SemaphoreSlim _gate = new(1, 1);
-    private NamedPipeClientStream? _pipe;
+    private readonly object _lock = new();
+    private readonly Dictionary<int, Connection> _sessions = new();
 
-    /// <summary>An answer of the user (postpone, restart now, dismissed, consent)</summary>
-    public event Action<ToastAnswer>? Answer;
+    /// <summary>An answer of the user (postpone, restart now, dismissed, consent) and the session it came from</summary>
+    public event Action<int, ToastAnswer>? Answer;
+
+    private sealed class Connection
+    {
+        public required int Session { get; init; }
+        public required ScreenHelperManager Manager { get; init; }
+        public SemaphoreSlim Gate { get; } = new(1, 1);
+        public NamedPipeClientStream? Pipe;
+    }
 
     public NotifyHelperClient(ILogger logger)
     {
         _logger = logger;
-        _manager = new ScreenHelperManager(logger, notify: true);
     }
 
-    public bool Connected => _pipe?.IsConnected == true;
+    /// <summary>The sessions a user is signed on to and sees, the console first</summary>
+    public static IReadOnlyList<int> SignedOnSessions() => ScreenHelperManager.SignedOnSessions();
 
-    /// <summary>Sends the command to the helper, starting and connecting it first; false when nobody is signed in
-    /// or the helper could not be reached (the caller restarts on time anyway)</summary>
-    public async Task<bool> SendAsync(ToastCommand command, CancellationToken ct)
+    /// <summary>The sessions with a connected helper</summary>
+    public IReadOnlyList<int> ConnectedSessions()
     {
-        await _gate.WaitAsync(ct);
+        lock (_lock)
+            return _sessions.Values.Where(c => c.Pipe?.IsConnected == true).Select(c => c.Session).ToList();
+    }
+
+    /// <summary>Sends the command to the helper in this session, starting and connecting it first; false when nobody
+    /// is signed on there or the helper could not be reached (the caller restarts on time anyway)</summary>
+    public async Task<bool> SendAsync(int session, ToastCommand command, CancellationToken ct)
+    {
+        Connection? connection;
+        lock (_lock)
+        {
+            if (!_sessions.TryGetValue(session, out connection))
+                _sessions[session] = connection = new Connection { Session = session, Manager = new ScreenHelperManager(_logger, notify: true) };
+        }
+        await connection.Gate.WaitAsync(ct);
         try
         {
-            if (!Connected && !await ConnectAsync(ct))
+            if (connection.Pipe?.IsConnected != true && !await ConnectAsync(connection, ct))
                 return false;
             var bytes = ToastMessages.Serialize(command);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(TimeSpan.FromSeconds(5));
-            await _pipe!.WriteAsync(bytes, timeout.Token);
+            await connection.Pipe!.WriteAsync(bytes, timeout.Token);
             return true;
         }
         catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException or InvalidOperationException)
         {
             if (ct.IsCancellationRequested) throw;
-            _logger.LogWarning("Notification helper: sending failed ({Error}); the restart happens on time anyway", ex.Message);
-            Disconnect();
+            _logger.LogWarning("Notification helper (session {Session}): sending failed ({Error}); the restart happens on time anyway",
+                session, ex.Message);
+            Disconnect(session);
             return false;
         }
         finally
         {
-            _gate.Release();
+            connection.Gate.Release();
         }
     }
 
-    private async Task<bool> ConnectAsync(CancellationToken ct)
+    /// <summary>Sends the command to the first signed-on session that takes it (the console first): a notice or a
+    /// question for one user. The session it went to; null when nobody is signed on or it could not be shown.</summary>
+    public async Task<int?> SendToFirstAsync(ToastCommand command, CancellationToken ct)
     {
-        Disconnect();
-        if (!await _manager.EnsureHelperRunningAsync(ct))
+        foreach (var session in SignedOnSessions())
+            if (await SendAsync(session, command, ct))
+                return session;
+        return null;
+    }
+
+    private async Task<bool> ConnectAsync(Connection connection, CancellationToken ct)
+    {
+        Disconnect(connection.Session);
+        if (!await connection.Manager.EnsureHelperInSessionAsync(connection.Session, ct))
             return false;
+        var name = ToastMessages.PipeName(connection.Session);
         for (var attempt = 1; attempt <= 3; attempt++)
         {
-            var pipe = new NamedPipeClientStream(".", ToastMessages.PipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+            var pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
             try
             {
                 await pipe.ConnectAsync(3000, ct);
                 pipe.ReadMode = PipeTransmissionMode.Message;
-                if (!GetNamedPipeServerProcessId(pipe.SafePipeHandle.DangerousGetHandle(), out var pid) || !_manager.IsHelperProcess((int)pid))
+                if (!GetNamedPipeServerProcessId(pipe.SafePipeHandle.DangerousGetHandle(), out var pid)
+                    || !connection.Manager.IsHelperProcess((int)pid, connection.Session))
                 {
-                    _logger.LogWarning("Notification helper: the pipe {Pipe} is held by another program (PID {Pid}); no toast",
-                        ToastMessages.PipeName, pid);
+                    _logger.LogWarning("Notification helper: the pipe {Pipe} is held by another program (PID {Pid}); no toast", name, pid);
                     pipe.Dispose();
                     return false;
                 }
-                _pipe = pipe;
-                _ = Task.Run(() => ReadLoopAsync(pipe));
+                connection.Pipe = pipe;
+                _ = Task.Run(() => ReadLoopAsync(connection, pipe));
                 return true;
             }
             catch (TimeoutException)
@@ -89,15 +121,15 @@ public sealed class NotifyHelperClient : IDisposable
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 pipe.Dispose();
-                _logger.LogWarning("Notification helper: connecting failed: {Error}", ex.Message);
+                _logger.LogWarning("Notification helper: connecting to {Pipe} failed: {Error}", name, ex.Message);
                 await Task.Delay(1000, ct);
             }
         }
-        _logger.LogWarning("Notification helper: no connection to its pipe; no toast");
+        _logger.LogWarning("Notification helper: no connection to its pipe {Pipe}; no toast in session {Session}", name, connection.Session);
         return false;
     }
 
-    private async Task ReadLoopAsync(NamedPipeClientStream pipe)
+    private async Task ReadLoopAsync(Connection connection, NamedPipeClientStream pipe)
     {
         var buffer = new byte[ToastMessages.MaxMessageBytes];
         try
@@ -118,7 +150,7 @@ public sealed class NotifyHelperClient : IDisposable
                 }
                 var answer = ToastMessages.ParseAnswer(buffer.AsSpan(0, length));
                 if (answer != null)
-                    Answer?.Invoke(answer);
+                    Answer?.Invoke(connection.Session, answer);
             }
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException)
@@ -127,22 +159,42 @@ public sealed class NotifyHelperClient : IDisposable
         }
         finally
         {
-            if (ReferenceEquals(_pipe, pipe))
-                Disconnect();
+            if (ReferenceEquals(connection.Pipe, pipe))
+                Disconnect(connection.Session);
         }
     }
 
-    /// <summary>Closes the connection: the helper takes its toast away and ends</summary>
+    /// <summary>Closes the connection to this session's helper: it takes its toast away and ends</summary>
+    public void Disconnect(int session)
+    {
+        Connection? connection;
+        lock (_lock)
+            _sessions.TryGetValue(session, out connection);
+        if (connection == null)
+            return;
+        var pipe = Interlocked.Exchange(ref connection.Pipe, null);
+        try { pipe?.Dispose(); } catch { }
+    }
+
+    /// <summary>Closes the connections to all helpers (the restart was cancelled or happened)</summary>
     public void Disconnect()
     {
-        var pipe = Interlocked.Exchange(ref _pipe, null);
-        try { pipe?.Dispose(); } catch { }
+        List<int> sessions;
+        lock (_lock)
+            sessions = _sessions.Keys.ToList();
+        foreach (var session in sessions)
+            Disconnect(session);
     }
 
     public void Dispose()
     {
         Disconnect();
-        _gate.Dispose();
+        lock (_lock)
+        {
+            foreach (var connection in _sessions.Values)
+                connection.Gate.Dispose();
+            _sessions.Clear();
+        }
     }
 
     [DllImport("kernel32.dll", SetLastError = true)]

@@ -15,6 +15,7 @@ from auth import CurrentUser, require_permission, require_user_permission
 from dependencies import get_pool, log_audit
 from node_ref import find_node
 from patch_withdraw import audit_user
+from remote_capabilities import is_linux_agent
 
 router = APIRouter(tags=["settings"])
 log = logging.getLogger("octofleet.device_notifications")
@@ -103,12 +104,17 @@ async def put_group(group_id: str, data: dict = Body(...),
     return {"settings": await _save("group", group_id, data, user, group_id)}
 
 
+def _os(node) -> str:
+    return "linux" if is_linux_agent(node["os_name"], node["agent_version"]) else "windows"
+
+
 @router.get(BASE + "/nodes/{node_id}", dependencies=[Depends(require_user_permission("nodes:read"))])
 async def get_node(node_id: str):
     """The node's own fields and the effective ones with their origin (`effective.values`,
     `effective.origins[field].source` node / group / fleet / default and the deciding `group`), plus the
     policy as the agent gets it with a job (`agent`; in mode maintenance_window with the node's
-    `maintenance_windows` - an empty list: none, the restart happens at the deadline)"""
+    `maintenance_windows` - an empty list: none, the restart happens at the deadline), and `os` (windows / linux:
+    Linux has no active hours - its effective `deadline_mode` is then `deadline` with a note, see dn.resolve)"""
     async with get_pool().acquire() as conn:
         node = await find_node(conn, node_id)
         if node is None:
@@ -116,7 +122,7 @@ async def get_node(node_id: str):
         settings = await dn.get_settings(conn, "node", str(node["id"]))
         effective = await dn.effective(conn, node["id"])
         agent = await dn.agent_policy_for(conn, node["id"])
-    return {"settings": settings, "effective": effective, "agent": agent, **_describe()}
+    return {"settings": settings, "effective": effective, "agent": agent, "os": _os(node), **_describe()}
 
 
 @router.put(BASE + "/nodes/{node_id}")
@@ -132,7 +138,7 @@ async def put_node(node_id: str, data: dict = Body(...),
     async with get_pool().acquire() as conn:
         effective = await dn.effective(conn, node_uuid)
         agent = await dn.agent_policy_for(conn, node_uuid)
-    return {"settings": settings, "effective": effective, "agent": agent, **_describe()}
+    return {"settings": settings, "effective": effective, "agent": agent, "os": _os(node), **_describe()}
 
 
 @router.get("/api/v1/agent/restart/{node_id}", dependencies=[Depends(require_permission("jobs:poll"))])
@@ -158,15 +164,19 @@ async def agent_restart_check(node_id: str, job_id: Optional[str] = None):
 async def agent_restart_report(node_id: str, data: dict = Body(...)):
     """Agent endpoint (`jobs:poll`): a planned restart, a postpone by the signed-on user (`postponed_by`,
     `postponed_at`, `postpones_used` of `postpones_max`, `deadline`), a cancel or the restart itself
-    (`state` planned / postponed / cancelled / restarted), or a restart Windows refused (`failed` with `error`,
-    `error_code` - the Win32 code - and `failed_at`;
+    (`state` planned / postponed / cancelled / restarted), or a restart the system refused (`failed` with `error`,
+    `error_code` - the Win32 code on Windows, the exit code on Linux - and `failed_at`;
     `blocked_cluster` with `reason`: the agent refused the restart because the machine is a failover cluster node - stored
     with the reason as `error`, and the node counts as a cluster node from then on, also before its next inventory; the node page shows "Restart failed on <PC> at <time>: <error>" and
     keeps the restart until the agent reports a new plan, a cancel or the restart; an older server answers 400 and the
     agent only logs it). "Restart later myself" is `postponed` with
     `left_to_user: true` and `restart_at` = the deadline (an older server ignores the flag and still shows the
     restart at that time). A `restart_at` past the deadline is stored as the deadline. The newest report per node
-    is kept; the node page shows it (GET /nodes/{node_id}/reboot)."""
+    is kept; the node page shows it (GET /nodes/{node_id}/reboot). `state: notice` (`notice`: shown, nobody_signed_on,
+    disconnected_only, helper_failed; `notice_at`) says whether the restart notice reached a signed-on user: stored with
+    the plan's row, sent only on a change; an older server answers 400 and the agent only logs it."""
+    if isinstance(data, dict) and data.get("state") == "notice":
+        return await _notice_report(node_id, data)
     try:
         report = dn.parse_report(data)
     except ValueError as exc:
@@ -198,3 +208,19 @@ async def agent_restart_report(node_id: str, data: dict = Body(...)):
         log.info("Restart of %s: %s (at %s)%s", node["hostname"], report["state"], report["restart_at"],
                  f" - {report['reason']}" if report.get("reason") else "")
     return {"status": "ok"}
+
+
+async def _notice_report(node_id: str, data: dict):
+    try:
+        notice = dn.parse_notice(data)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    async with get_pool().acquire() as conn:
+        node = await find_node(conn, node_id)
+        if node is None and node_id.startswith("win-"):
+            node = await find_node(conn, node_id[4:].upper())
+        if node is None:
+            raise HTTPException(status_code=404, detail="Node not found")
+        stored = await dn.store_notice(conn, node["id"], notice)
+    log.info("Restart notice on %s: %s%s", node["hostname"], notice["notice"], "" if stored else " (no matching plan, not stored)")
+    return {"status": "ok", "stored": stored}

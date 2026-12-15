@@ -3512,7 +3512,7 @@
     "atInvalid": "Elige una hora dentro de al menos un minuto y como máximo 7 días.",
     "message": "Mensaje para los usuarios conectados (opcional)",
     "messagePlaceholder": "p. ej. Se están instalando actualizaciones – guarde su trabajo",
-    "messageHint": "Windows lo muestra en el aviso de reinicio de Octofleet (con un agente antiguo, en el aviso propio de Windows), Linux lo envía a los terminales de los usuarios. Como máximo 200 caracteres.",
+    "messageHint": "Windows lo muestra en el aviso de reinicio de Octofleet (con un agente antiguo, en el aviso propio de Windows), Linux en la notificación del escritorio y en los terminales de los usuarios. Como máximo 200 caracteres.",
     "confirmWarnings": "Reiniciar de todos modos – sé que afecta a usuarios, trabajos o sesiones",
     "typeCount": "Escribe el número de nodos a reiniciar ({count}) para confirmar",
     "submitOne": "Reiniciar",
@@ -3539,6 +3539,12 @@
       "leftToUserNoUser": "Reinicio dejado al usuario - como muy tarde {deadline}",
       "plannedAt": "Previsto primero para {time}",
       "postponedAt": "pospuesto a las {time}"
+    },
+    "notice": {
+      "shown": "Aviso mostrado {time}",
+      "nobody_signed_on": "Aviso aún no entregado - nadie ha iniciado sesión",
+      "disconnected_only": "Aviso aún no entregado - la sesión del usuario está desconectada",
+      "helper_failed": "Aviso aún no entregado - el asistente de notificaciones no se inició"
     },
     "restartFailed": "Error al reiniciar {name} a las {time}: {error}",
     "deadlineLine": "Como muy tarde {deadline}",
@@ -7183,8 +7189,10 @@
     }
   },
   "deviceNotifications": {
+    "windowsOnly": "Solo Windows",
+    "notOnLinux": "No se usa en nodos Linux",
     "title": "Notificaciones del dispositivo",
-    "subtitle": "Lo que el agente muestra al usuario conectado - el aviso de reinicio, \"Actualizaciones instaladas\", compartir pantalla - y cuánto puede posponerse un reinicio. El valor de un grupo sustituye al de la flota; el de un nodo, al de sus grupos.",
+    "subtitle": "Lo que el agente muestra al usuario conectado - el aviso de reinicio (en Windows un toast, en Linux una notificación del escritorio), \"Actualizaciones instaladas\", compartir pantalla - y cuánto puede posponerse un reinicio. El valor de un grupo sustituye al de la flota; el de un nodo, al de sus grupos.",
     "fleetTitle": "Valor de la flota",
     "deadlineHint": "Las notificaciones ocultas nunca ocultan el plazo: el dispositivo se reinicia a tiempo, con o sin aviso.",
     "noRestartToast": "Los usuarios no ven ningún aviso de reinicio: los dispositivos se reinician a la hora prevista sin preguntar.",
@@ -7249,19 +7257,19 @@
     },
     "help": {
       "enabled": "Desactivado oculta todos los avisos excepto el consentimiento para compartir pantalla. Los reinicios siguen produciéndose a tiempo.",
-      "restart_show": "El aviso antes de un reinicio tras actualizaciones o una tarea de reinicio: Reiniciar ahora, Más tarde (ConfigMgr: reinicio del equipo; Intune: notificaciones de reinicio).",
+      "restart_show": "El aviso antes de un reinicio tras actualizaciones o una tarea de reinicio: Reiniciar ahora, Más tarde - en Windows un toast, en Linux una notificación del escritorio (los terminales reciben mensajes de wall) (ConfigMgr: reinicio del equipo; Intune: notificaciones de reinicio).",
       "restart_text": "Sustituye el texto del aviso (una línea, como máximo 300 caracteres). El mensaje propio de una tarea de reinicio lo sustituye para esa tarea.",
       "postpone_steps": "Lo que ofrece Más tarde. Cada paso retrasa el reinicio previsto ese tiempo; no se ofrece un paso que pasaría el plazo.",
       "max_postpones": "Cuántas veces puede un usuario posponer un reinicio.",
       "user_cancel": "Activado: el aviso ofrece \"Reiniciar más tarde yo mismo\". Se descarta la hora prevista y el usuario reinicia cuando le convenga - como muy tarde en el plazo, con la cuenta atrás final antes (ConfigMgr: el usuario puede posponer; Intune: período de gracia).",
       "deadline_hours": "Horas tras la primera hora prevista: el reinicio se produce entonces como muy tarde, elija lo que elija el usuario (Intune: plazo). Windows por sí mismo no tiene un límite fijo de reinicio sin una directiva de plazos (Windows Update for Business / Intune: días de plazo + período de gracia).",
       "final_countdown_minutes": "Los últimos minutos antes del reinicio: una cuenta atrás que no se puede cerrar ni posponer (ConfigMgr: 15 minutos; Intune: período de gracia).",
-      "update_installed_show": "Un aviso tras una instalación que no necesita reinicio (agente de ConfigMgr: mostrar notificaciones de nuevas implementaciones).",
+      "update_installed_show": "Un aviso tras una instalación que no necesita reinicio (agente de ConfigMgr: mostrar notificaciones de nuevas implementaciones). Solo Windows.",
       "update_installed_text": "Sustituye el texto del aviso.",
       "screen_share_consent": "Requiere consentimiento: se pregunta al usuario antes de compartir la pantalla; esta ventana siempre se muestra. Sin consentimiento: se comparte sin preguntar.",
       "screen_share_show": "Sin consentimiento: si el usuario ve que se comparte la pantalla.",
       "screen_share_text": "Sustituye el texto de compartir pantalla.",
-      "deadline_mode": "Cuándo se reinicia una vez alcanzado el plazo: justo entonces, fuera del horario activo del equipo o en una ventana de mantenimiento (ConfigMgr: ventanas de mantenimiento; Intune / Windows Update for Business: horario activo). La tarjeta y la página del equipo indican la hora y el motivo.",
+      "deadline_mode": "Cuándo se reinicia una vez alcanzado el plazo: justo entonces, fuera del horario activo del equipo (Windows) o en una ventana de mantenimiento (ConfigMgr: ventanas de mantenimiento; Intune / Windows Update for Business: horario activo). La tarjeta y la página del equipo indican la hora y el motivo.",
       "grace_hours": "Un equipo que estuvo ausente en el plazo durante más tiempo que el umbral (vacaciones) obtiene este tiempo tras volver; el reinicio de nuevo según la opción de arriba dentro de él, como muy tarde al final (Intune: periodo de gracia). 0: ninguno.",
       "away_hours": "Cuánto tiempo debe haber estado ausente un equipo en el plazo para obtener el periodo de gracia. Un equipo que estuvo en línea dentro de este tiempo antes del plazo se reinicia en cuanto vuelve, tras la cuenta atrás final - también en horario activo y fuera de ventanas."
     },
@@ -7289,7 +7297,9 @@
         "maintenance_window": "la primera ventana de mantenimiento del equipo tras el plazo (Configuración -> Ventanas de mantenimiento: todos los equipos, sus grupos o el equipo). Conviene para servidores y equipos compartidos. Sin ventana, el reinicio es en el plazo."
       },
       "noWindowFallback": "Los equipos sin ventana de mantenimiento se reinician en el plazo.",
-      "noWindowNode": "Ninguna ventana de mantenimiento se aplica a este equipo: se reinicia en el plazo."
+      "noWindowNode": "Ninguna ventana de mantenimiento se aplica a este equipo: se reinicia en el plazo.",
+      "linuxNote": "Los equipos Linux no tienen horario activo - en el plazo",
+      "linuxLine": "Equipos Linux: en el plazo"
     }
   }
 }

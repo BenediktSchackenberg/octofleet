@@ -39,7 +39,13 @@ const DEADLINE_MODES: DeadlineMode[] = ["deadline", "active_hours", "maintenance
 type Field = keyof NotificationValues;
 export type NotificationSettings = Partial<NotificationValues>;
 
-export interface FieldOrigin { source: "node" | "group" | "fleet" | "default"; group: { id: string; name: string | null } | null }
+export interface FieldOrigin {
+  source: "node" | "group" | "fleet" | "default";
+  group: { id: string; name: string | null } | null;
+  /** a Linux node with "outside active hours" set: the value set there (it restarts at the deadline, `note`) */
+  configured?: string;
+  note?: "linux_no_active_hours";
+}
 export interface Resolved { values: NotificationValues; origins: Record<Field, FieldOrigin> }
 
 /** GET answers of /settings/device-notifications (fleet), …/groups/{id} and …/nodes/{id} */
@@ -57,6 +63,8 @@ export interface NotificationAnswer {
   /** node: the effective values with their origin */
   effective?: Resolved;
   group?: { id: string; name: string };
+  /** node: its agent - Linux has no active hours (its deadline mode is "at the deadline" or a maintenance window) */
+  os?: "windows" | "linux";
 }
 
 type Scope = "fleet" | "group" | "node";
@@ -87,6 +95,10 @@ const ROWS: Row[] = [
   { field: "screen_share_show", kind: "switch" },
   { field: "screen_share_text", kind: "text" },
 ];
+
+// Only the Windows agent acts on these: the Linux agent shows no "update installed" notice and has no screen sharing.
+// Every level marks them "Windows only"; a Linux node shows them as not used, not with a value that seems to act
+const WINDOWS_ONLY = new Set<Field>(["update_installed_show", "update_installed_text", "screen_share_consent", "screen_share_show", "screen_share_text"]);
 
 function sameSettings(a: NotificationSettings, b: NotificationSettings) {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<Field>;
@@ -150,6 +162,7 @@ export function DeviceNotificationSettings({ scope, url, canEdit, onSaved }: {
   if (!answer) return <p className="text-sm text-muted-foreground">{t("common.loading")}</p>;
 
   const dirty = !sameSettings(draft, answer.settings);
+  const linuxNode = scope === "node" && answer.os === "linux";
   const effective = inEffect(scope, answer, scope === "node" ? answer.settings : draft);
 
   function set(field: Field, value: unknown) {
@@ -209,7 +222,7 @@ export function DeviceNotificationSettings({ scope, url, canEdit, onSaved }: {
   function control(row: Row) {
     const own = draft[row.field];
     const label = t(`deviceNotifications.fields.${row.field}`);
-    const disabled = !canEdit;
+    const disabled = !canEdit || (linuxNode && WINDOWS_ONLY.has(row.field) && own === undefined);
     switch (row.kind) {
       case "switch":
       case "consent":
@@ -255,7 +268,11 @@ export function DeviceNotificationSettings({ scope, url, canEdit, onSaved }: {
         );
       }
       case "mode": {
-        const modes = answer!.deadline_modes ?? DEADLINE_MODES;
+        // Linux has no active hours: a Linux node is not offered that mode, a value of that kind it has (stored,
+        // not changed here) shows as "at the deadline"; the help names only what applies to the node's OS, the fleet
+        // and group pages add one line for Linux
+        const modes = (answer!.deadline_modes ?? DEADLINE_MODES).filter((m) => !(linuxNode && m === "active_hours"));
+        const storedActiveHours = linuxNode && own === "active_hours";
         const inEffectMode = effective.values.deadline_mode;
         const noWindow = scope === "node" && inEffectMode === "maintenance_window" && (answer!.agent?.maintenance_windows ?? []).length === 0;
         return (
@@ -264,7 +281,11 @@ export function DeviceNotificationSettings({ scope, url, canEdit, onSaved }: {
               onChange={(e) => set(row.field, e.target.value === "" ? undefined : e.target.value)}>
               <option value="">{inheritLabel}</option>
               {modes.map((m) => <option key={m} value={m}>{t(`deviceNotifications.deadlineMode.options.${m}`)}</option>)}
+              {storedActiveHours && <option value="active_hours">{t("deviceNotifications.deadlineMode.options.deadline")}</option>}
             </select>
+            {storedActiveHours && (
+              <p className="text-xs text-muted-foreground" data-testid="dn-linux-stored-active-hours">{t("deviceNotifications.deadlineMode.linuxNote")}</p>
+            )}
             {/* each choice with what happens and when it fits; the one in effect first in weight */}
             <ul className="space-y-1 text-xs text-muted-foreground" data-testid="dn-deadline-mode-help">
               {modes.map((m) => (
@@ -273,6 +294,7 @@ export function DeviceNotificationSettings({ scope, url, canEdit, onSaved }: {
                   {" - "}{t(`deviceNotifications.deadlineMode.help.${m}`)}
                 </li>
               ))}
+              {scope !== "node" && <li data-testid="dn-linux-line">{t("deviceNotifications.deadlineMode.linuxLine")}</li>}
             </ul>
             {inEffectMode === "maintenance_window" && (noWindow
               ? <p data-testid="dn-no-window"><StateText tone="warn">{t("deviceNotifications.deadlineMode.noWindowNode")}</StateText></p>
@@ -298,7 +320,7 @@ export function DeviceNotificationSettings({ scope, url, canEdit, onSaved }: {
       {noToast && (
         <p><StateText tone="warn">{t("deviceNotifications.noRestartToast")}</StateText></p>
       )}
-      {v.screen_share_consent && !v.enabled && (
+      {v.screen_share_consent && !v.enabled && !linuxNode && (
         <p className="text-muted-foreground">{t("deviceNotifications.consentStays")}</p>
       )}
       <Table>
@@ -318,12 +340,22 @@ export function DeviceNotificationSettings({ scope, url, canEdit, onSaved }: {
                 <span title={t(`deviceNotifications.help.${row.field}`)} className="underline decoration-dotted decoration-muted-foreground/60 underline-offset-4">
                   {t(`deviceNotifications.fields.${row.field}`)}
                 </span>
+                {WINDOWS_ONLY.has(row.field) && (
+                  <div className="text-xs text-muted-foreground" data-testid="dn-windows-only">{t("deviceNotifications.windowsOnly")}</div>
+                )}
               </TableCell>
               <TableCell className="align-top whitespace-normal">{control(row)}</TableCell>
               <TableCell className="align-top whitespace-normal" data-testid={`dn-effective-${row.field}`}>
-                {describe(row.field, v[row.field])}
+                {linuxNode && WINDOWS_ONLY.has(row.field)
+                  ? <span className="text-muted-foreground">{t("deviceNotifications.notOnLinux")}</span>
+                  : describe(row.field, v[row.field])}
+                {effective.origins[row.field]?.note === "linux_no_active_hours" && (
+                  <div className="text-xs text-muted-foreground" data-testid="dn-linux-no-active-hours">{t("deviceNotifications.deadlineMode.linuxNote")}</div>
+                )}
               </TableCell>
-              <TableCell className="align-top whitespace-normal text-muted-foreground">{origin(effective.origins[row.field])}</TableCell>
+              <TableCell className="align-top whitespace-normal text-muted-foreground">
+                {linuxNode && WINDOWS_ONLY.has(row.field) ? null : origin(effective.origins[row.field])}
+              </TableCell>
             </TableRow>
           ))}
         </TableBody>

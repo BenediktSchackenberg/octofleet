@@ -34,8 +34,35 @@ export interface RebootJobState {
   /** the agent's report: the forced time and why (deadline, active_hours, maintenance_window, no_window, grace, back_online) */
   deadline?: string | null;
   deadline_reason?: string | null;
-  /** the agent's report: Windows refused the restart - when, the error, its Win32 code (the restart stays shown) */
+  /** the agent's report: the system refused the restart - when, the error, its code (Win32 / exit code) (the restart stays shown) */
   failed?: RestartFailure;
+  /** the agent's report: whether the restart notice reached a signed-on user (none from older agents) */
+  notice?: RestartNotice;
+}
+
+export interface RestartNotice {
+  state: "shown" | "nobody_signed_on" | "disconnected_only" | "helper_failed";
+  at: string | null;
+}
+
+/**
+ * Whether the restart notice reached a user: "Notice not delivered yet - nobody signed on" (warning tone) while it
+ * waits for a user, "Notice shown 14:23" (muted) once one saw it. Older agents report nothing: no line.
+ */
+export function RestartNoticeLine({ notice }: { notice: RestartNotice }) {
+  const { t } = useI18n();
+  if (notice.state === "shown") {
+    return (
+      <span className="text-xs text-muted-foreground" data-testid="restart-notice">
+        {t("reboot.notice.shown", { time: formatTime(notice.at, { hour: "2-digit", minute: "2-digit" }) })}
+      </span>
+    );
+  }
+  return (
+    <span className="text-xs font-medium text-amber-600 dark:text-amber-400" role="status" data-testid="restart-notice">
+      {t(`reboot.notice.${notice.state}`)}
+    </span>
+  );
 }
 
 export interface RestartFailure {
@@ -148,21 +175,53 @@ export interface NodeRebootStatus {
 }
 
 const REBOOT_POLL_MS = 30_000;
-type RebootPoll = { subscribers: Set<(status: NodeRebootStatus) => void>; timer?: ReturnType<typeof setInterval>; last?: NodeRebootStatus };
+/** while something is pending the lines follow the agent's reports (planned, notice shown, postponed) sooner */
+const REBOOT_POLL_PENDING_MS = 15_000;
+type RebootPoll = {
+  subscribers: Set<(status: NodeRebootStatus) => void>;
+  timer?: ReturnType<typeof setTimeout>;
+  last?: NodeRebootStatus;
+  onVisibility: () => void;
+};
 const rebootPolls = new Map<string, RebootPoll>();
 
+/** Something the node page's lines follow: a restart is planned (not failed) */
+function rebootPending(s: NodeRebootStatus | null | undefined): boolean {
+  return !!s?.reboot && s.reboot.state !== "failed";
+}
+
+/** The next refresh: 15 s while something is pending, else 30 s; none while the tab is hidden */
+function scheduleRebootPoll(nodeId: string, poll: RebootPoll): void {
+  clearTimeout(poll.timer);
+  poll.timer = undefined;
+  if (document.visibilityState !== "visible") return;   // hidden: the tab's return loads at once
+  poll.timer = setTimeout(() => {
+    poll.timer = undefined;
+    if (document.visibilityState === "visible") void loadRebootStatus(nodeId);
+  }, rebootPending(poll.last) ? REBOOT_POLL_PENDING_MS : REBOOT_POLL_MS);
+}
+
 async function loadRebootStatus(nodeId: string): Promise<void> {
-  const res = await apiClient.get<NodeRebootStatus>(`/nodes/${nodeId}/reboot`, { showErrorToast: false });
   const poll = rebootPolls.get(nodeId);
-  if (!res || !poll) return;
-  poll.last = res;
-  poll.subscribers.forEach((notify) => notify(res));
+  if (!poll) return;
+  try {
+    const res = await apiClient.get<NodeRebootStatus>(`/nodes/${nodeId}/reboot`, { showErrorToast: false });
+    if (res && rebootPolls.get(nodeId) === poll) {
+      poll.last = res;
+      poll.subscribers.forEach((notify) => notify(res));
+    }
+  } catch {
+    // the next refresh tries again
+  } finally {
+    if (rebootPolls.get(nodeId) === poll) scheduleRebootPoll(nodeId, poll);
+  }
 }
 
 /**
- * The node's reboot state (GET /nodes/{id}/reboot), every 30 s while the page is visible: one
- * request per node for all its Reboot buttons and the node page, which reloads its update data
- * when the node reported again. `reload` asks at once (after a reboot or cancel).
+ * The node's reboot state (GET /nodes/{id}/reboot) while the page is visible: one request per refresh for all the
+ * node's Reboot buttons, status lines and the node page, which reloads its update data when the node reported again.
+ * Every 15 s while a restart is planned (not failed) (so "Notice shown" or a postpone appears without a reload), else every 30 s.
+ * Nothing while the tab is hidden; its return refreshes at once. `reload` asks at once (after a reboot or cancel).
  */
 export function useNodeRebootStatus(nodeId: string | undefined, enabled = true) {
   const [status, setStatus] = useState<NodeRebootStatus | null>(null);
@@ -170,20 +229,26 @@ export function useNodeRebootStatus(nodeId: string | undefined, enabled = true) 
     if (!nodeId || !enabled) return;
     let poll = rebootPolls.get(nodeId);
     if (!poll) {
-      poll = { subscribers: new Set() };
-      rebootPolls.set(nodeId, poll);
+      const created: RebootPoll = {
+        subscribers: new Set(),
+        onVisibility: () => {
+          if (document.visibilityState === "visible") void loadRebootStatus(nodeId);
+          else { clearTimeout(created.timer); created.timer = undefined; }
+        },
+      };
+      rebootPolls.set(nodeId, created);
+      document.addEventListener("visibilitychange", created.onVisibility);
+      void loadRebootStatus(nodeId);
+      poll = created;
     }
     const current = poll;
     current.subscribers.add(setStatus);
     if (current.last) setStatus(current.last);
-    if (!current.timer) {
-      loadRebootStatus(nodeId);
-      current.timer = setInterval(() => { if (document.visibilityState === "visible") loadRebootStatus(nodeId); }, REBOOT_POLL_MS);
-    }
     return () => {
       current.subscribers.delete(setStatus);
       if (current.subscribers.size === 0) {
-        clearInterval(current.timer);
+        clearTimeout(current.timer);
+        document.removeEventListener("visibilitychange", current.onVisibility);
         rebootPolls.delete(nodeId);
       }
     };
@@ -561,6 +626,7 @@ export function NodeRebootLines({ nodeId, hostname }: { nodeId: string; hostname
             </Badge>
           </Link>
           {state.failed && <RestartFailedLine failed={state.failed} hostname={hostname} />}
+          {state.notice && !state.failed && <RestartNoticeLine notice={state.notice} />}
           {state.postpone
             ? <RestartPostponeLine postpone={state.postpone} restartAt={state.restart_at} reason={state.deadline_reason} />
             : state.deadline && <RestartDeadlineLine deadline={state.deadline} reason={state.deadline_reason} />}
