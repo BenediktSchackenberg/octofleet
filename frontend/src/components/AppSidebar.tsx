@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { useState, useEffect } from "react";
 import { useAuth } from "@/lib/auth-context";
@@ -255,30 +256,9 @@ export function AppSidebar({ mobileOpen, onMobileClose }: { mobileOpen?: boolean
       {/* Header with logo and collapse toggle */}
       <div className="flex items-center h-10 px-3 border-b border-border shrink-0">
         {!collapsed && (
-          <Link href="/" className="flex items-center gap-2 hover:opacity-80 transition-opacity">
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="22" height="22" style={{ imageRendering: "pixelated" }}>
-              <rect x="12" y="4" width="8" height="2" fill="#9333ea" />
-              <rect x="10" y="6" width="12" height="2" fill="#9333ea" />
-              <rect x="9" y="8" width="14" height="4" fill="#9333ea" />
-              <rect x="10" y="12" width="12" height="2" fill="#9333ea" />
-              <rect x="11" y="9" width="2" height="2" fill="#ffffff" />
-              <rect x="19" y="9" width="2" height="2" fill="#ffffff" />
-              <rect x="12" y="10" width="1" height="1" fill="#000000" />
-              <rect x="20" y="10" width="1" height="1" fill="#000000" />
-              <rect x="8" y="14" width="2" height="4" fill="#a855f7" />
-              <rect x="6" y="18" width="2" height="4" fill="#a855f7" />
-              <rect x="11" y="14" width="2" height="4" fill="#a855f7" />
-              <rect x="10" y="18" width="2" height="4" fill="#a855f7" />
-              <rect x="14" y="14" width="4" height="4" fill="#a855f7" />
-              <rect x="14" y="18" width="4" height="4" fill="#a855f7" />
-              <rect x="19" y="14" width="2" height="4" fill="#a855f7" />
-              <rect x="20" y="18" width="2" height="4" fill="#a855f7" />
-              <rect x="22" y="14" width="2" height="4" fill="#a855f7" />
-              <rect x="24" y="18" width="2" height="4" fill="#a855f7" />
-            </svg>
-            <span className="bg-gradient-to-r from-purple-400 to-purple-600 bg-clip-text text-transparent font-bold text-sm">
-              Octofleet{/* i18n-ignore */}
-            </span>
+          <Link href="/" className="flex items-center hover:opacity-80 transition-opacity" aria-label="Octofleet">
+            <Image src="/octofleet-logo-light.svg" alt="Octofleet" width={110} height={30} unoptimized className="dark:hidden" />
+            <Image src="/octofleet-logo-dark.svg" alt="" width={110} height={30} unoptimized className="hidden dark:block" />
           </Link>
         )}
         <div className="flex-1" />
