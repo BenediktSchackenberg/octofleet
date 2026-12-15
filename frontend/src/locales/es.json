@@ -297,7 +297,10 @@
     "fleetTitle": "Flota",
     "nodesTotal": "Nodos",
     "running": "En ejecución",
-    "activityTitle": "Actividad"
+    "activityTitle": "Actividad",
+    "failedJobs24h": "Trabajos fallidos (24 h)",
+    "updatesUpToDate": "Actualizaciones: nodos al día",
+    "updatesUpToDateOf": "{current} de {nodes} nodos al día (Actualizaciones de la flota)"
   },
   "nodes": {
     "osBuild": "Compilación del SO {build}",

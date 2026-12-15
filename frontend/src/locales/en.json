@@ -297,7 +297,10 @@
     "fleetTitle": "Fleet",
     "nodesTotal": "Nodes",
     "running": "Running",
-    "activityTitle": "Activity"
+    "activityTitle": "Activity",
+    "failedJobs24h": "Failed jobs (24 h)",
+    "updatesUpToDate": "Updates: nodes up to date",
+    "updatesUpToDateOf": "{current} of {nodes} nodes up to date (Fleet updates)"
   },
   "nodes": {
     "osBuild": "OS build {build}",

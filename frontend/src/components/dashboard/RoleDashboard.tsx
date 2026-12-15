@@ -33,27 +33,27 @@ interface RoleDashboardProps {
 
 interface DashboardSummary {
   counts: { total: number; online: number; away: number; offline: number; unassigned: number };
-  vulnerabilities?: { critical: number; high: number; medium: number; low: number };
-  jobs?: { pending: number; running: number; completed: number; failed: number; success: number };
+  /** The Vulnerabilities page's counts (the vulnerability cache); `total` with unknown severity */
+  vulnerabilities?: { total: number; critical: number; high: number; medium: number; low: number };
 }
 
-interface TaskCounts {
-  approvals: number;
-  findings: number;
-  failedJobs: number;
-  offline: number;
-}
+/** The Jobs page's counts (GET /jobs counts): failed in the window, running (running or queued) at any age */
+interface JobCounts { total: number; running: number; pending: number; success: number; failed: number; cancelled: number }
+
+/** The Fleet updates page's cards (GET /patches/fleet/summary): `current` - nothing pending, the last search did not
+ *  fail and is at most 7 days old */
+interface FleetUpdatesSummary { nodes: number; current: number }
+
+/** An audit log entry (GET /audit) */
+interface AuditEntry { id: number; timestamp: string; username: string | null; action: string; resource_type: string | null; resource_name: string | null }
+
+const QUIET = { showErrorToast: false };
+/** The jobs of the last 24 hours, as the admin dashboard's Jobs card and the Jobs page count them */
+export const JOBS_24H_PATH = "/jobs?since_hours=24&limit=1";
 
 interface SystemHealth {
   status: string;
   database: string;
-}
-
-interface EventLogEntry {
-  id: string;
-  event_type: string;
-  subject: string;
-  timestamp: string;
 }
 
 /** An alert sent for an alert rule (GET /alert-history) */
@@ -142,32 +142,32 @@ function AdminDashboard() {
 function OperatorDashboard() {
   const { t } = useI18n();
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
-  const [taskCounts, setTaskCounts] = useState<TaskCounts | null>(null);
+  const [jobs, setJobs] = useState<JobCounts | null>(null);
+  const [updates, setUpdates] = useState<FleetUpdatesSummary | null>(null);
   const [alerts, setAlerts] = useState<AlertHistoryEntry[]>([]);
   const [loading, setLoading] = useState(true);
 
+  // each card from the source of the list it links to - one request each, the server's counts (no lists)
   useEffect(() => {
     Promise.all([
       apiClient.get<DashboardSummary>("/dashboard/summary"),
-      apiClient.get<TaskCounts>("/dashboard/tasks", { showErrorToast: false }),
-      apiClient.get<AlertHistoryEntry[]>("/alert-history?limit=10", { showErrorToast: false }),
-    ]).then(([s, t, a]) => {
+      apiClient.get<{ counts?: JobCounts }>(JOBS_24H_PATH, QUIET),
+      apiClient.get<FleetUpdatesSummary>("/patches/fleet/summary", QUIET),
+      apiClient.get<AlertHistoryEntry[]>("/alert-history?limit=10", QUIET),
+    ]).then(([s, j, u, a]) => {
       if (s) setSummary(s);
-      if (t) setTaskCounts(t);
+      if (j?.counts) setJobs(j.counts);
+      if (u) setUpdates(u);
       if (a) setAlerts(Array.isArray(a) ? a : []);
     }).finally(() => setLoading(false));
   }, []);
 
   if (loading) return <DashboardLoadingSkeleton />;
 
-  const jobs = summary?.jobs;
-  const criticalNodes = summary?.counts.offline ?? 0;
-  const totalVulns = summary?.vulnerabilities
-    ? summary.vulnerabilities.critical + summary.vulnerabilities.high + summary.vulnerabilities.medium + summary.vulnerabilities.low
-    : 0;
-  const patchCompliance = totalVulns > 0
-    ? Math.round(((summary?.vulnerabilities?.low ?? 0) / totalVulns) * 100)
-    : 100;
+  const offline = summary?.counts.offline ?? 0;
+  const findings = summary?.vulnerabilities?.total ?? 0;
+  // Fleet updates' "Up to date": nodes with nothing pending whose last search worked and is at most 7 days old
+  const upToDate = updates && updates.nodes > 0 ? Math.round((updates.current / updates.nodes) * 100) : null;
 
   const alertItems: ActivityItem[] = alerts.slice(0, 8).map((a, i) => ({
     id: a.id || String(i),
@@ -180,14 +180,20 @@ function OperatorDashboard() {
   return (
     <div className="space-y-6">
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-        <StatCard icon={XCircle} label={t("dashboard.failedJobs")} value={jobs?.failed ?? 0} trend={jobs?.failed ? "down" : "neutral"} />
-        <StatCard icon={Activity} label={t("dashboard.runningJobs")} value={jobs?.running ?? 0} trend="neutral" />
-        <StatCard icon={Monitor} label={t("dashboard.offlineNodesStat")} value={criticalNodes} trend={criticalNodes > 0 ? "down" : "up"} />
-        <StatCard icon={Bug} label={t("dashboard.openFindings")} value={taskCounts?.findings ?? 0} trend={taskCounts?.findings ? "down" : "neutral"} />
+        <StatCard icon={XCircle} label={t("dashboard.failedJobs24h")} value={jobs ? jobs.failed : "-"} trend={jobs?.failed ? "down" : "neutral"}
+          href={jobs ? "/jobs?status=failed&range=24h" : undefined} />
+        <StatCard icon={Activity} label={t("dashboard.runningJobs")} value={jobs ? jobs.running : "-"} trend="neutral"
+          href={jobs ? "/jobs?status=running" : undefined} />
+        <StatCard icon={Monitor} label={t("dashboard.offlineNodesStat")} value={offline} trend={offline > 0 ? "down" : "up"} href="/nodes?status=offline" />
+        <StatCard icon={Bug} label={t("dashboard.openFindings")} value={findings} trend={findings ? "down" : "neutral"} href="/vulnerabilities" />
       </div>
 
       <div className="grid gap-4 md:grid-cols-2">
-        <ComplianceGauge percentage={patchCompliance} label={t("dashboard.patchCompliance")} />
+        {/* without packages:read (403) the gauge is left out, as the admin dashboard's Updates card */}
+        {updates && (
+          <ComplianceGauge percentage={upToDate ?? 100} label={t("dashboard.updatesUpToDate")} href="/patches/updates"
+            detail={t("dashboard.updatesUpToDateOf", { current: updates.current, nodes: updates.nodes })} />
+        )}
         <ActivityFeed items={alertItems} title={t("dashboard.recentAlerts")} emptyMessage={t("dashboard.noRecentAlerts")} />
       </div>
 
@@ -205,51 +211,54 @@ function OperatorDashboard() {
 function AuditorDashboard() {
   const { t } = useI18n();
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
-  const [events, setEvents] = useState<EventLogEntry[]>([]);
+  const [audit, setAudit] = useState<{ entries: AuditEntry[]; total: number } | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     Promise.all([
       apiClient.get<DashboardSummary>("/dashboard/summary"),
-      apiClient.get<EventLogEntry[]>("/eventlog?limit=15", { showErrorToast: false }),
+      // the audit log (GET /audit, audit:read) - the list the card links to; /eventlog had no such route
+      apiClient.get<{ entries: AuditEntry[]; total: number }>("/audit?limit=15", QUIET),
     ]).then(([s, e]) => {
       if (s) setSummary(s);
-      if (e) setEvents(Array.isArray(e) ? e : []);
+      if (e) setAudit({ entries: Array.isArray(e.entries) ? e.entries : [], total: e.total ?? 0 });
     }).finally(() => setLoading(false));
   }, []);
 
   if (loading) return <DashboardLoadingSkeleton />;
 
   const vulns = summary?.vulnerabilities;
-  const totalFindings = vulns ? vulns.critical + vulns.high + vulns.medium + vulns.low : 0;
-  const complianceScore = totalFindings > 0
-    ? Math.round(100 - ((vulns?.critical ?? 0) * 4 + (vulns?.high ?? 0) * 2 + (vulns?.medium ?? 0)) / totalFindings * 10)
+  const totalFindings = vulns?.total ?? 0;
+  const scored = vulns ? vulns.critical + vulns.high + vulns.medium + vulns.low : 0;
+  const complianceScore = scored > 0
+    ? Math.round(100 - ((vulns?.critical ?? 0) * 4 + (vulns?.high ?? 0) * 2 + (vulns?.medium ?? 0)) / scored * 10)
     : 100;
 
-  const auditItems: ActivityItem[] = events.slice(0, 10).map((e, i) => ({
-    id: e.id || String(i),
+  const auditItems: ActivityItem[] = (audit?.entries ?? []).slice(0, 10).map((e, i) => ({
+    id: String(e.id ?? i),
     icon: ClipboardCheck,
-    description: `${e.event_type}: ${e.subject}`,
+    description: [e.username, e.action, e.resource_name || e.resource_type].filter(Boolean).join(" · "),
     timestamp: e.timestamp ? formatDateTime(e.timestamp) : "-",
   }));
 
   return (
     <div className="space-y-6">
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-        <StatCard icon={Shield} label={t("dashboard.criticalFindings")} value={vulns?.critical ?? 0} trend={vulns?.critical ? "down" : "up"} trendLabel={vulns?.critical ? t("dashboard.needsAttention") : t("dashboard.clean")} />
-        <StatCard icon={AlertCircle} label={t("dashboard.highFindings")} value={vulns?.high ?? 0} trend="neutral" />
-        <StatCard icon={Bug} label={t("dashboard.totalFindings")} value={totalFindings} trend="neutral" />
-        <StatCard icon={FileText} label={t("dashboard.auditEvents")} value={events.length} trend="neutral" />
+        <StatCard icon={Shield} label={t("dashboard.criticalFindings")} value={vulns?.critical ?? 0} trend={vulns?.critical ? "down" : "up"}
+          trendLabel={vulns?.critical ? t("dashboard.needsAttention") : t("dashboard.clean")} href="/vulnerabilities?tab=nodes&severity=critical" />
+        <StatCard icon={AlertCircle} label={t("dashboard.highFindings")} value={vulns?.high ?? 0} trend="neutral" href="/vulnerabilities?tab=nodes&severity=high" />
+        <StatCard icon={Bug} label={t("dashboard.totalFindings")} value={totalFindings} trend="neutral" href="/vulnerabilities" />
+        <StatCard icon={FileText} label={t("dashboard.auditEvents")} value={audit ? audit.total : "-"} trend="neutral" href={audit ? "/audit" : undefined} />
       </div>
 
       <div className="grid gap-4 md:grid-cols-2">
-        <ComplianceGauge percentage={Math.max(0, complianceScore)} label={t("dashboard.securityPosture")} size="lg" />
+        <ComplianceGauge percentage={Math.max(0, complianceScore)} label={t("dashboard.securityPosture")} size="lg" href="/vulnerabilities" />
         <ActivityFeed items={auditItems} title={t("dashboard.recentAuditLog")} emptyMessage={t("dashboard.noAuditEntries")} />
       </div>
 
       <div className="grid gap-4 md:grid-cols-3">
         <QuickActionCard icon={Download} title={t("dashboard.exportReport")} description={t("dashboard.exportReportDescription")} onClick={() => {}} />
-        <QuickActionCard icon={ClipboardCheck} title={t("dashboard.auditLog")} description={t("dashboard.auditLogDescription")} onClick={() => window.location.href = "/events?source=eventlog"} />
+        <QuickActionCard icon={ClipboardCheck} title={t("dashboard.auditLog")} description={t("dashboard.auditLogDescription")} onClick={() => window.location.href = "/audit"} />
         <QuickActionCard icon={Shield} title={t("dashboard.securityFindings")} description={t("dashboard.securityFindingsDescription")} onClick={() => window.location.href = "/security"} />
       </div>
     </div>
@@ -274,10 +283,10 @@ function ViewerDashboard() {
   return (
     <div className="space-y-6">
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-        <StatCard icon={Monitor} label={t("dashboard.totalNodes")} value={summary?.counts.total ?? 0} trend="neutral" />
-        <StatCard icon={CheckCircle} label={t("common.online")} value={summary?.counts.online ?? 0} trend="up" />
-        <StatCard icon={Clock} label={t("nodeDetail.away")} value={summary?.counts.away ?? 0} trend="neutral" />
-        <StatCard icon={XCircle} label={t("common.offline")} value={summary?.counts.offline ?? 0} trend={summary?.counts.offline ? "down" : "neutral"} />
+        <StatCard icon={Monitor} label={t("dashboard.totalNodes")} value={summary?.counts.total ?? 0} trend="neutral" href="/nodes" />
+        <StatCard icon={CheckCircle} label={t("common.online")} value={summary?.counts.online ?? 0} trend="up" href="/nodes?status=online" />
+        <StatCard icon={Clock} label={t("nodeDetail.away")} value={summary?.counts.away ?? 0} trend="neutral" href="/nodes?status=away" />
+        <StatCard icon={XCircle} label={t("common.offline")} value={summary?.counts.offline ?? 0} trend={summary?.counts.offline ? "down" : "neutral"} href="/nodes?status=offline" />
       </div>
       <Card className="border-border/50 shadow-md">
         <CardContent className="p-6 text-center text-muted-foreground">
