@@ -3,8 +3,9 @@ import { API_URL, getAuthHeaders } from './helpers';
 
 // Microsoft's data beyond Windows: an Exchange Server SE node's Vulnerabilities tab names the product, shows a
 // CVE without a fix as "No fix yet" with a link to Microsoft's mitigation, and lists exploited CVEs first with
-// an "Exploited" badge. A made-up MSRC document (1997-Dec) with two invented CVEs for Exchange Server SE RTM,
-// imported during the test and emptied afterwards (CI runs with MSRC_SYNC=off).
+// an "Exploited" badge. A made-up MSRC document (1993-Dec) with two invented CVEs for Exchange Server SE RTM,
+// imported during the test and emptied afterwards (CI runs with MSRC_SYNC=off). Its own document ID: spec 124 empties
+// 1997-Nov and 1997-Dec when it ends, and with two workers that ran while this test looked for its rows.
 const SE = '16792'; // MSRC: Microsoft Exchange Server Subscription Edition RTM
 const FIXED = 'CVE-1997-99261';
 const NO_FIX = 'CVE-1997-99262';
@@ -16,12 +17,12 @@ const vulnerability = (cve: string, title: string, exploited: boolean, fix: bool
             { Type: 3, Description: { Value: 'Important' }, ProductID: [SE] }],
   CVSSScoreSets: [{ BaseScore: exploited ? 8.1 : 7.5, ProductID: [SE] }],
   Remediations: fix ? [{ Description: { Value: '9972601' }, ProductID: [SE], Type: 2, SubType: 'Security Update', FixedBuild: '15.02.2562.099' }] : [],
-  RevisionHistory: [{ Number: '1.0', Date: '1997-12-09T08:00:00Z' }],
+  RevisionHistory: [{ Number: '1.0', Date: '1993-12-14T08:00:00Z' }],
 });
 
 const msrcDocument = (withCves: boolean) => ({
-  DocumentTitle: { Value: '1997-Dec Security Updates' },
-  DocumentTracking: { Identification: { ID: { Value: '1997-Dec' } }, InitialReleaseDate: '1997-12-09T08:00:00Z', CurrentReleaseDate: '1997-12-09T08:00:00Z' },
+  DocumentTitle: { Value: '1993-Dec Security Updates' },
+  DocumentTracking: { Identification: { ID: { Value: '1993-Dec' } }, InitialReleaseDate: '1993-12-14T08:00:00Z', CurrentReleaseDate: '1993-12-14T08:00:00Z' },
   ProductTree: { FullProductName: [{ ProductID: SE, Value: 'Microsoft Exchange Server Subscription Edition RTM' }] },
   Vulnerability: withCves ? [
     vulnerability(FIXED, 'Test Exchange Remote Code Execution Vulnerability', false, true),
