@@ -117,6 +117,8 @@ export interface MicrosoftData {
   current_month: string | null;
   checked_at: string | null;
   error: string | null;
+  /** Microsoft limits requests: not asked again before this time (the stored data is used meanwhile) */
+  retry_at?: string | null;
 }
 
 /** Whether the scan can check the node's OS release at all (Windows; Linux releases with an advisory source) */
@@ -135,6 +137,8 @@ interface NodeVulnerabilityGroupsResponse {
   programs?: NodePrograms;
   /** older kernels, installed but not running: not counted, so the API sends them without CVE counts */
   old_kernels?: OldKernel[];
+  /** NVD matches through an "every version" entry judged implausible: not counted, listed apart with why */
+  not_counted?: NotCounted;
   /** checked share of the node's software by source, and the feeds whose data is out of date */
   coverage?: Coverage | null;
   stale_feeds?: StaleFeed[];
@@ -153,6 +157,27 @@ export interface MitigatedCve {
     applied?: string; rule?: string; path?: string; service?: string; startMode?: string; state?: string };
   since: string | null;
 }
+
+/** A finding that is listed apart instead of counted, with the facts its reason names */
+export interface NotCountedFinding {
+  cve_id: string;
+  software_name: string;
+  software_version: string;
+  severity: string;
+  cvss_score: number | null;
+  published_date: string | null;
+  description?: string | null;
+  /** "every_version": NVD lists every version of the product, without a version range */
+  reason_code: string;
+  /** the reason in English (API clients); the UI builds its own from the fields below */
+  reason: string;
+  /** the newest version NVD named for the product when the CVE was published (null: none) */
+  known_version: string | null;
+  /** release lines between known_version and the installed version */
+  newer_lines?: number | null;
+}
+
+export interface NotCounted { count: number; findings: NotCountedFinding[] }
 
 /** An older kernel that is installed but not running (a cleanup hint) */
 interface OldKernel {
@@ -671,7 +696,11 @@ export function MicrosoftDataLine({ data }: { data?: MicrosoftData | null }) {
   const notLoaded = !data.newest_month ? "none" : !!data.current_month && data.newest_month < data.current_month ? "older" : null;
   let text: string;
   let state: string;
-  if (data.error) {
+  if (data.error && data.retry_at) {
+    // Microsoft limits requests: when it is asked again, not the raw error
+    state = "limited";
+    text = m("limited", { time: checkedTime(data.retry_at) });
+  } else if (data.error) {
     state = "failed";
     text = m("failed", { error: data.error });
   } else {
@@ -684,8 +713,8 @@ export function MicrosoftDataLine({ data }: { data?: MicrosoftData | null }) {
     data.checked_at && formatDateTime(data.checked_at)].filter(Boolean).join("\n");
   return (
     <p data-testid="microsoft-data" data-state={state} title={hint}
-      className={`flex items-start gap-2 text-sm ${state === "failed" ? "text-amber-600 dark:text-amber-500" : "text-muted-foreground"}`}>
-      {state === "failed" && <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />}
+      className={`flex items-start gap-2 text-sm ${state === "failed" || state === "limited" ? "text-amber-600 dark:text-amber-500" : "text-muted-foreground"}`}>
+      {(state === "failed" || state === "limited") && <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />}
       {text}
     </p>
   );
@@ -1199,6 +1228,52 @@ function OldKernels({ kernels }: { kernels: OldKernel[] }) {
   );
 }
 
+/** NVD matches through an "every version" entry judged implausible: not counted, listed with the reason per row. */
+function NotCountedFindings({ notCounted }: { notCounted: NotCounted }) {
+  const { t } = useI18n();
+  const v = (key: string, params?: Record<string, string | number>) => t(`nodes.vulnerabilities.notCounted.${key}`, params);
+  const reason = (f: NotCountedFinding) => {
+    const params = { software: f.software_name, version: f.software_version, year: (f.published_date ?? "").slice(0, 4),
+      known: f.known_version ?? "", lines: f.newer_lines ?? 0 };
+    return f.reason_code === "every_version" ? v(f.known_version ? "everyVersion" : "everyVersionNoKnown", params) : f.reason;
+  };
+  // One CVE can hit several programs (CVE-2012-4929: Chrome and Firefox): the count is per CVE, the list per finding
+  const findings = notCounted.findings.length;
+  return (
+    <Section title={findings === notCounted.count ? v("title", { count: notCounted.count }) : v("titleFindings", { count: notCounted.count, findings })}
+      icon={Archive} testId="not-counted-section">
+      <p className="mb-3 text-sm text-muted-foreground">{v("hint")}</p>
+      <details>
+        <summary className="cursor-pointer text-sm text-muted-foreground hover:text-foreground">
+          {v("show", { findings })}
+        </summary>
+        <Table className="mt-2">
+          <TableHeader>
+            <TableRow>
+              <TableHead>{t("nodes.vulnerabilities.cve")}</TableHead>
+              <TableHead>{t("nodes.vulnerabilities.software")}</TableHead>
+              <TableHead>{t("nodes.vulnerabilities.severityColumn")}</TableHead>
+              <TableHead>{t("nodes.vulnerabilities.published")}</TableHead>
+              <TableHead>{v("reason")}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {notCounted.findings.map((f) => (
+              <TableRow key={`${f.cve_id}|${f.software_name}|${f.software_version}`} data-testid="not-counted-row">
+                <TableCell className="font-mono"><CveLink cveId={f.cve_id} source="nvd" title={f.description ?? undefined} /></TableCell>
+                <TableCell>{f.software_name} <span className="font-mono text-muted-foreground">{f.software_version}</span></TableCell>
+                <TableCell><SeverityText severity={f.severity} /></TableCell>
+                <TableCell className="text-muted-foreground">{f.published_date ? formatLocalDate(f.published_date) : "-"}</TableCell>
+                <TableCell className="max-w-md whitespace-normal text-xs text-muted-foreground">{reason(f)}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </details>
+    </Section>
+  );
+}
+
 /** What the line tabs filter by: the updates, all CVEs or the CVEs of one severity */
 type VulnerabilityFilter = "groups" | "ALL" | (typeof SEVERITY_FILTERS)[number];
 
@@ -1378,6 +1453,7 @@ export function NodeVulnerabilities({ nodeId }: { nodeId: string }) {
       </Section>
       {(data?.mitigated?.length ?? 0) > 0 && <MitigatedCves items={data!.mitigated!} />}
       {(data?.old_kernels?.length ?? 0) > 0 && <OldKernels kernels={data!.old_kernels!} />}
+      {(data?.not_counted?.count ?? 0) > 0 && <NotCountedFindings notCounted={data!.not_counted!} />}
     </div>
   );
 }

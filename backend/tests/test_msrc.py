@@ -17,6 +17,8 @@ from decimal import Decimal
 from pathlib import Path
 from unittest import mock
 
+import httpx
+
 import msrc
 
 FIXTURE = Path(__file__).parent / "fixtures" / "msrc_2026_oct_trimmed.json"
@@ -201,13 +203,31 @@ class DocumentSelectionTests(unittest.TestCase):
     def test_revised_documents_are_throttled(self):
         wanted = msrc.wanted_documents(UPDATES, 24)
         old = "2026-11-01T00:00:00Z"
-        # recent month: at most daily
-        self.assertEqual(msrc.documents_due(wanted[:1], {"2026-Nov": stored(old, timedelta(hours=2))}, NOW), [])
-        self.assertEqual(len(msrc.documents_due(wanted[:1], {"2026-Nov": stored(old, timedelta(days=1))}, NOW)), 1)
+        # recent month: at most hourly - a revision can bring an out-of-band security update
+        self.assertEqual(msrc.documents_due(wanted[:1], {"2026-Nov": stored(old, timedelta(minutes=30))}, NOW), [])
+        self.assertEqual(len(msrc.documents_due(wanted[:1], {"2026-Nov": stored(old, timedelta(hours=1))}, NOW)), 1)
+        self.assertEqual(len(msrc.documents_due(wanted[:1], {"2026-Nov": stored(old, timedelta(hours=2))}, NOW)), 1)
         # older month: at most weekly
         jan = wanted[2:]
         self.assertEqual(msrc.documents_due(jan, {"2026-Jan": stored(old, timedelta(days=3))}, NOW), [])
         self.assertEqual(len(msrc.documents_due(jan, {"2026-Jan": stored(old, timedelta(days=7))}, NOW)), 1)
+
+    def test_the_admins_interval_sets_the_revision_wait(self):
+        wanted = msrc.wanted_documents(UPDATES, 24)[:1]
+        old = "2026-11-01T00:00:00Z"
+        six = timedelta(hours=6)
+        self.assertEqual(msrc.documents_due(wanted, {"2026-Nov": stored(old, timedelta(hours=5))}, NOW, six), [])
+        self.assertEqual(len(msrc.documents_due(wanted, {"2026-Nov": stored(old, timedelta(hours=6))}, NOW, six)), 1)
+
+    def test_interval_setting(self):
+        self.assertEqual(msrc.DEFAULT_INTERVAL_HOURS, 1)
+        for hours in msrc.INTERVAL_HOURS:
+            self.assertEqual(msrc.parse_interval({"interval_hours": hours}), hours)
+        self.assertEqual(msrc.parse_interval('{"interval_hours": 6}'), 6)
+        for bad in ({"interval_hours": 0}, {"interval_hours": 5}, {"interval_hours": 48}, {"interval_hours": True},
+                    {"interval_hours": "1"}, {}, {"interval_hours": 1, "x": 1}, [], "nope", None):
+            with self.assertRaises(ValueError, msg=bad):
+                msrc.parse_interval(bad)
 
     def test_another_release_mapping_downloads_again(self):
         wanted = msrc.wanted_documents(UPDATES, 24)[:1]
@@ -325,7 +345,7 @@ class SyncTests(unittest.TestCase):
             async def get(self, url, headers=None):
                 requested.append(url)
                 content = json.dumps({"value": UPDATES}).encode() if url.endswith("/updates") else body
-                return mock.Mock(content=content, raise_for_status=lambda: None)
+                return httpx.Response(200, content=content, request=httpx.Request("GET", url))
 
         conn = FakeConn()
         known = {"2026-Nov": stored("2026-11-24T01:41:42Z", timedelta(hours=1)),
@@ -356,7 +376,7 @@ class SyncTests(unittest.TestCase):
             async def get(self, url, headers=None):
                 requested.append(url)
                 content = json.dumps({"value": updates}).encode() if url.endswith("/updates") else b'{"Vulnerability": []}'
-                return mock.Mock(content=content, raise_for_status=lambda: None)
+                return httpx.Response(200, content=content, request=httpx.Request("GET", url))
 
         conn = FakeConn()
         with mock.patch.object(msrc, "rebuild_products", mock.AsyncMock()):

@@ -578,6 +578,15 @@
       "oldKernels": "Older kernels, not running ({count})",
       "oldKernelsHint": "Installed but not running, so their CVEs are not counted. Removing their packages clears them.",
       "oldKernelsShow": "Show the {count} kernels",
+      "notCounted": {
+        "title": "Not counted: NVD lists every version ({count})",
+        "titleFindings": "Not counted: NVD lists every version ({count} CVEs, {findings} findings)",
+        "hint": "NVD names every version of the product for these old CVEs, without a version range. The installed version was released long after the CVE, and NVD gives the product's later CVEs version ranges - so the entry is a leftover that no update closes. They do not count in the numbers above and are not fixed automatically; check them if in doubt.",
+        "show": "Show the {findings} findings",
+        "reason": "Why not counted",
+        "everyVersion": "NVD lists every version of {software} for this {year} CVE, without a version range. The newest version NVD named then was {known}; {version} is {lines} release lines later.",
+        "everyVersionNoKnown": "NVD lists every version of {software} for this {year} CVE, without a version range. NVD named no version of it then; {version} is {lines} release lines later."
+      },
       "filteredLine": "{shown} of {total} CVEs shown, filtered by {filters}.",
       "searchFilter": "search \"{q}\"",
       "clearSearch": "Clear the search",
@@ -599,8 +608,9 @@
         "unchecked": "{what}, not checked yet",
         "off": "{what} - not checked: downloading is turned off on this server (MSRC_SYNC=off)",
         "failed": "Microsoft data could not be checked: {error}",
+        "limited": "Microsoft's Security Update Guide is limiting requests - next try at {time}",
         "failedHint": "The CVEs shown use the {month} data stored before.",
-        "hint": "Windows' own CVEs come from Microsoft's Security Update Guide. The server checks it every few hours (every hour after Patch Tuesday until the month is loaded) and before each scan of a Windows node."
+        "hint": "Windows' own CVEs come from Microsoft's Security Update Guide. The server checks it at the interval set under Vulnerabilities -> Scans (default every hour; every hour after Patch Tuesday until the month is loaded) and before each scan of a Windows node."
       },
       "tabNotScanned": "Vulnerabilities (not scanned)",
       "tabCountNotScanned": "Vulnerabilities ({count} · not scanned)",
@@ -1080,6 +1090,7 @@
       "lastScan": "Last scan {time}.",
       "noScan": "No scan has completed yet.",
       "noneAffected": "No node affected – last scan {time}.",
+      "notCounted": "Not counted on {count} node(s): NVD lists every version of the product for this CVE, without a version range, and the installed version came long after it. The node's Vulnerabilities tab lists it apart with the reason.",
       "noneAffectedNoScan": "No node affected. No scan has completed yet.",
       "affectedOne": "{count} node affected.",
       "affectedOther": "{count} nodes affected.",
@@ -6895,7 +6906,14 @@
     "hours": "{hours} h (limit {limit} h)",
     "unreachableSince": "Unreachable since {time}: {error}",
     "canaryOk": "Self-check passed {time}",
-    "canaryFailed": "Self-check failed: {count} differences"
+    "canaryFailed": "Self-check failed: {count} differences",
+    "msrcTitle": "Microsoft's Security Update Guide",
+    "msrcEvery": "Check every",
+    "msrcHours": "{count} h",
+    "msrcHint": "How often the list of Microsoft's monthly documents is read, and how soon a revised document of the last two months is downloaded again. Microsoft adds out-of-band security updates to the month's document as a revision: with 1 h they show within about an hour.",
+    "msrcSaved": "Saved - applies at once",
+    "msrcError": "Could not save the setting",
+    "msrcSave": "Save the check interval"
   },
   "vulnReview": {
     "noPermission": "You need the settings permission to see the review list.",

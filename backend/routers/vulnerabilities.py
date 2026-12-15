@@ -13,6 +13,7 @@ from uuid import UUID
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
+import client_ip
 import kev
 import msrc
 import vulnerability_cache
@@ -604,6 +605,34 @@ async def set_scan_schedule(data: ScanSchedule, user: SettingsUser):
             return await vulnerability_sync.save_schedule(conn, data.model_dump(), user.username)
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
+
+
+class MsrcSetting(BaseModel):
+    interval_hours: int
+
+
+@router.get("/api/v1/vulnerabilities/msrc/setting", dependencies=[Depends(require_user_permission("vulnerabilities:read"))])
+async def get_msrc_setting():
+    """How often Microsoft's Security Update Guide is checked: the list read, a revised document of the last two
+    months downloaded again (`interval_hours`, default 1; `choices`)."""
+    async with get_pool().acquire() as conn:
+        return {"interval_hours": await msrc.load_interval_hours(conn), "choices": list(msrc.INTERVAL_HOURS)}
+
+
+@router.put("/api/v1/vulnerabilities/msrc/setting")
+async def set_msrc_setting(data: MsrcSetting, user: SettingsUser):
+    """Set the interval (one of `choices`, else 400). Applies at once - the sync wakes - no restart. Audited
+    (`settings.msrc_sync`)."""
+    try:
+        hours = msrc.parse_interval(data.model_dump())
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
+    try:
+        user_id = UUID(str(getattr(user, "id", "")))
+    except ValueError:
+        user_id = None
+    await msrc.save_interval_hours(get_pool(), hours, user.username, user_id, client_ip.current())
+    return {"interval_hours": hours, "choices": list(msrc.INTERVAL_HOURS)}
 
 
 @router.get("/api/v1/vulnerabilities/kev", dependencies=[Depends(require_user_permission("vulnerabilities:read"))])
