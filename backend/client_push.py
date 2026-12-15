@@ -1,4 +1,4 @@
-"""Optional, bounded SSH/WinRM installation of discovered hosts."""
+"""Optional, bounded SSH installation of discovered hosts (Windows push is off: it would need NTLM)."""
 
 import asyncio
 import base64
@@ -26,6 +26,10 @@ from routers import agent_releases
 router = APIRouter(prefix="/api/v1", tags=["Client push"], dependencies=[Depends(verify_api_key)])
 RETRY = timedelta(hours=1)
 LIFETIME = timedelta(days=7)
+# Windows client push used WinRM with NTLM, which Octofleet does not support (deprecated by Microsoft, weaker
+# than Kerberos). Until it uses Kerberos over WinRM HTTPS it is off: no new WinRM account, push job or test.
+WINDOWS_PUSH_OFF = ("Windows client push is not available: it would need NTLM, which Octofleet does not support. "
+                    "Install the agent with an enrollment token instead (MSI with ENROLL_TOKEN).")
 
 
 async def ensure_schema(pool):
@@ -108,6 +112,8 @@ class ManualPush(PushCreate):
 async def queue_manual_push(body: ManualPush, request: Request,
                             db: asyncpg.Pool = Depends(get_db),
                             user: CurrentUser = Depends(require_user_permission("nodes:push"))):
+    if body.transport == "winrm":
+        raise HTTPException(409, WINDOWS_PUSH_OFF)
     target = body.target.strip().lower()
     if not re.fullmatch(r"[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?", target) or ".." in target:
         raise HTTPException(400, "Target must be a hostname or IPv4 address")
@@ -163,8 +169,9 @@ async def queue_push(host_id: UUID, body: PushCreate, request: Request,
         """, host_id):
             raise HTTPException(409, "Host already has an agent")
         os_name = (host["os_name"] or "").lower()
-        if ("windows" in os_name and body.transport != "winrm") or (
-            "linux" in os_name and body.transport != "ssh"):
+        if body.transport == "winrm" or "windows" in os_name:
+            raise HTTPException(409, WINDOWS_PUSH_OFF)
+        if "linux" in os_name and body.transport != "ssh":
             raise HTTPException(400, "Transport does not match the discovered operating system")
         target = host["fqdn"] or host["ip"] or host["hostname"]
         if not target:
@@ -215,6 +222,8 @@ async def retry_now(job_id: UUID, db: asyncpg.Pool = Depends(get_db),
         """, job_id)
         if not row:
             raise HTTPException(409, "Job is not failed or waiting for retry")
+        if await conn.fetchval("SELECT transport FROM client_push_jobs WHERE id = $1", job_id) == "winrm":
+            raise HTTPException(409, WINDOWS_PUSH_OFF)
         if row["enrollment_token_id"]:
             await conn.execute("UPDATE enrollment_tokens SET is_active = false, revoked_at = now() WHERE id = $1",
                                row["enrollment_token_id"])
@@ -282,12 +291,7 @@ def test_connection(kind: str, target: str, username: str, password: str,
         finally:
             client.close()
     else:
-        import winrm
-        session = winrm.Session(f"https://{target}:5986/wsman", auth=(username, password),
-                                transport="ntlm", server_cert_validation="validate",
-                                read_timeout_sec=30, operation_timeout_sec=20)
-        if session.run_ps("exit 0").status_code != 0:
-            raise RuntimeError("WinRM command failed")
+        raise RuntimeError(WINDOWS_PUSH_OFF)
 
 
 @router.post("/discovery/credentials/{credential_id}/test")
@@ -316,7 +320,8 @@ async def test_credential(credential_id: UUID, body: CredentialTest,
                                 credential["username"], password, trusted)
         result = {"ok": True}
     except Exception as exc:
-        result = {"ok": False, "error": type(exc).__name__}
+        # the reason for a WinRM account; else only the type (the text can carry the account name)
+        result = {"ok": False, "error": WINDOWS_PUSH_OFF if credential["kind"] == "winrm" else type(exc).__name__}
     async with db.acquire() as conn:
         await log_audit(conn, user.id, "discovery_credential.test", "discovery_credential", str(credential_id),
                         {"target": target, "ok": result["ok"]})
@@ -384,40 +389,6 @@ def run_ssh(target: str, username: str, password: str, trusted_key: str,
         client.close()
 
 
-def run_winrm(target: str, username: str, password: str, api_url: str, token: str):
-    import winrm
-    release = agent_releases.latest_release("msi")
-    if release is None:
-        raise FileNotFoundError("No locally hosted MSI release is available")
-    # v0.11.0 and older MSIs ignore ENROLL_TOKEN and would install an unconfigured service.
-    if agent_releases.version_key(release.version) < agent_releases.version_key("0.11.1"):
-        raise FileNotFoundError("An MSI release with enrollment support (v0.11.1+) is required")
-    hasher = hashlib.sha256()
-    with release.zip_path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            hasher.update(chunk)
-    sha256 = hasher.hexdigest()
-    download = f"{api_url}/api/v1/agent/releases/download/{release.zip_path.name}"
-    session = winrm.Session(f"https://{target}:5986/wsman", auth=(username, password),
-                            transport="ntlm", server_cert_validation="validate",
-                            read_timeout_sec=60, operation_timeout_sec=30)
-    # The token is short-lived and is not included in the persisted job or the server logs.
-    script = f"""
-    $ErrorActionPreference = 'Stop'
-    $path = Join-Path $env:TEMP 'OctofleetAgent-push.msi'
-    try {{
-      Invoke-WebRequest -UseBasicParsing -Uri '{download.replace("'", "''")}' -OutFile $path
-      if ((Get-FileHash -Algorithm SHA256 $path).Hash -ne '{sha256}') {{ throw 'MSI SHA256 mismatch' }}
-      $arguments = '/i "' + $path + '" SERVER_URL="{api_url.replace("'", "''")}" ENROLL_TOKEN="{token}" /qn /norestart'
-      $process = Start-Process msiexec.exe -ArgumentList $arguments -Wait -PassThru
-      if ($process.ExitCode -notin @(0,3010,1641)) {{ throw "MSI failed: $($process.ExitCode)" }}
-    }} finally {{ Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue }}
-    """
-    result = session.run_ps(script)
-    if result.status_code != 0:
-        raise RuntimeError("WinRM installation failed; check target event logs and installer prerequisites")
-
-
 async def new_one_use_token(conn, job_id: UUID) -> tuple[str, UUID]:
     raw, token_hash = enrollment_tokens.issue()
     token_id = await conn.fetchval("""
@@ -468,6 +439,12 @@ async def process_job(pool, job_id: UUID):
             else:
                 await conn.execute("UPDATE client_push_jobs SET status = 'retry', step = 'retry_due', next_attempt_at = now() WHERE id = $1", job_id)
             return
+        if job["transport"] == "winrm":
+            await conn.execute("""
+                UPDATE client_push_jobs SET status = 'failed', step = 'windows_push_unavailable', error = $2,
+                    updated_at = now() WHERE id = $1
+            """, job_id, WINDOWS_PUSH_OFF)
+            return
         if not job["username"] or not job["secret"] or job["kind"] != job["transport"]:
             await conn.execute("UPDATE client_push_jobs SET status = 'failed', step = 'credential_missing', error = 'Installation credential is missing', updated_at = now() WHERE id = $1", job_id)
             return
@@ -498,12 +475,8 @@ async def process_job(pool, job_id: UUID):
         token, token_id = await new_one_use_token(conn, job_id)
         await conn.execute("UPDATE client_push_jobs SET step = 'installing', enrollment_token_id = $2, attempt = attempt + 1, updated_at = now() WHERE id = $1", job_id, token_id)
     try:
-        if job["transport"] == "ssh":
-            await asyncio.to_thread(run_ssh, job["target"], job["username"], password,
-                                    public_key, job["server_url"], token)
-        else:
-            await asyncio.to_thread(run_winrm, job["target"], job["username"], password,
-                                    job["server_url"], token)
+        await asyncio.to_thread(run_ssh, job["target"], job["username"], password,
+                                public_key, job["server_url"], token)
         async with pool.acquire() as conn:
             await conn.execute("""
                 UPDATE client_push_jobs SET status = 'waiting_for_agent', step = 'waiting_for_agent',

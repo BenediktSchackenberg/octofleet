@@ -58,7 +58,7 @@ does not identify the operating system or authorize installation.
 ## Client push
 
 Client push has its own switch and requires the `nodes:push` permission. Assign a separate
-SSH or WinRM account, optionally restricted to a DNS suffix, CIDR or AD OU (`ou:OU=Servers,DC=example,DC=com`). The job runs only for a
+SSH account, optionally restricted to a DNS suffix, CIDR or AD OU (`ou:OU=Servers,DC=example,DC=com`). The job runs only for a
 discovered host and never returns the password. One remote install runs at a time per backend
 process; failed jobs retry hourly for up to seven days. The job list shows its step and error.
 You can also enter a hostname or IPv4 address beside the installation account to queue a
@@ -72,12 +72,10 @@ Linux installer, agent and systemd unit over SFTP, verifies their SHA-256 hashes
 and runs the installer as root or through passwordless `sudo -n`. The target needs `curl`, `jq`,
 `bc` and a reachable Octofleet API; the installer can install those packages where supported.
 
-For Windows, configure a valid WinRM HTTPS listener on port 5986 with a certificate matching
-the discovered hostname and an installation account with local admin rights. The server uses
-NTLM over verified TLS, downloads the locally hosted MSI on the target, verifies SHA-256, and
-accepts MSI codes 0, 3010 and 1641. Publish an enrollment-capable MSI before enabling this
-path. Each attempt receives a separate 30-minute, one-use enrollment token. Successful remote
-execution moves to **waiting for agent** until inventory confirms the device.
+Windows client push is not available. It used WinRM with NTLM, and Octofleet does not support NTLM:
+Microsoft is deprecating it, and it is weaker than Kerberos. New WinRM accounts and Windows push jobs
+are refused, and queued Windows jobs fail with that reason. Install Windows agents with an enrollment
+token (the MSI's `ENROLL_TOKEN`, see above); Kerberos over WinRM HTTPS is planned.
 
-Deployment prerequisites differ between environments. Test the AD source, SSH account and
-WinRM certificate on a small lab group before enabling broad discovery or client push.
+Deployment prerequisites differ between environments. Test the AD source and SSH account
+on a small lab group before enabling broad discovery or client push.

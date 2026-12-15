@@ -123,6 +123,10 @@ async def list_credentials(db: asyncpg.Pool = Depends(get_db),
 @router.post("/discovery/credentials", status_code=201)
 async def create_credential(body: CredentialCreate, db: asyncpg.Pool = Depends(get_db),
                             user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    if body.kind == "winrm":
+        # Windows client push would need NTLM (not supported) until it uses Kerberos
+        raise HTTPException(400, "WinRM accounts cannot be added: Windows client push is not available "
+                                 "because it would need NTLM, which Octofleet does not support")
     if body.kind == "ad":
         try:
             check_ad_username(body.username)

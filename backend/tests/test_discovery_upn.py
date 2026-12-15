@@ -37,3 +37,23 @@ def test_the_bind_is_a_simple_bind(monkeypatch):
     assert seen["authentication"] == ldap3.SIMPLE
     with pytest.raises(ValueError):
         agentless_discovery.ldap_records(source, "EXAMPLE\\svc-octofleet", "x", True)
+
+
+def test_no_code_path_selects_ntlm():
+    """Neither discovery nor client push can use NTLM: no ldap3 NTLM bind, no WinRM NTLM transport, no NTLM
+    library in the dependencies."""
+    from pathlib import Path
+    backend = Path(__file__).resolve().parents[1]
+    for module in ("agentless_discovery.py", "client_push.py"):
+        code = (backend / module).read_text().lower()
+        for needle in ("ldap3.ntlm", 'transport="ntlm"', "import winrm", "requests_ntlm", "httpntlmauth"):
+            assert needle not in code, (module, needle)
+    requirements = (backend / "requirements.txt").read_text().lower()
+    assert "pywinrm" not in requirements and "ntlm" not in requirements and "pycryptodome" not in requirements
+
+
+def test_windows_push_is_off_without_a_connection():
+    import client_push
+    with pytest.raises(RuntimeError) as off:
+        client_push.test_connection("winrm", "srv-01.example.com", "svc-install@example.com", "x")
+    assert "NTLM" in str(off.value) and "enrollment token" in str(off.value)

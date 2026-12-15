@@ -98,7 +98,7 @@ export default function DiscoverySettingsPage() {
       <div className="grid gap-3 md:grid-cols-2">
         {field(t("discovery.name"), name, setName)}
         <label className="text-sm">{t("discovery.type")}<select className="mt-1 w-full rounded border bg-background p-2" value={kind} onChange={e => setKind(e.target.value)}>
-          <option value="ad">AD / LDAPS</option><option value="ssh">SSH</option><option value="winrm">WinRM HTTPS</option>{/* i18n-ignore: protocol names */}
+          <option value="ad">AD / LDAPS</option><option value="ssh">SSH</option>{/* i18n-ignore: protocol names */}
         </select></label>
         <div>{field(t("discovery.username"), username, setUsername)}
           {kind === "ad" && <p className="mt-1 text-xs text-muted-foreground">{t("discovery.usernameHelp")}</p>}</div>

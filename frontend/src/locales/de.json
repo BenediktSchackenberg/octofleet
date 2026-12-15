@@ -7628,7 +7628,8 @@
     "activeNote": "Standardmäßig aus. Nur private IPv4-Subnetze bis /24; höchstens zehn Ziele pro Sekunde.",
     "clientPush": "Client Push",
     "pushNote": "Standardmäßig aus. Benötigt nodes:push; SSH-Hostschlüssel müssen freigegeben werden. Stündliche Wiederholung für sieben Tage.",
-    "usernameHelp": "AD-Konten: svc-octofleet@example.com (Benutzer@Domäne), angemeldet innerhalb von LDAPS. NTLM (EXAMPLE\\svc-octofleet) wird nicht unterstützt."
+    "usernameHelp": "AD-Konten: svc-octofleet@example.com (Benutzer@Domäne), angemeldet innerhalb von LDAPS. NTLM (EXAMPLE\\svc-octofleet) wird nicht unterstützt.",
+    "windowsPushOff": "Client-Push installiert Linux-Agents über SSH. Windows-Push ist nicht verfügbar: Er bräuchte NTLM, das Octofleet nicht unterstützt - installieren Sie Windows-Agents mit einem Registrierungstoken."
   },
   "enrollment": {
     "title": "Enrollment-Tokens",

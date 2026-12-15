@@ -54,7 +54,7 @@ export default function WithoutAgentPage() {
   useEffect(() => {
     if (hasPermission("nodes:push")) {
       apiClient.get<{ credentials: Credential[] }>("/discovery/credentials", { showErrorToast: false })
-        .then(result => { if (result) setCredentials(result.credentials.filter(c => c.kind !== "ad")); });
+        .then(result => { if (result) setCredentials(result.credentials.filter(c => c.kind === "ssh")); });
     }
   }, [hasPermission]);
 
@@ -96,6 +96,7 @@ export default function WithoutAgentPage() {
         onChange={e => { setShowStale(e.target.checked); setOffset(0); }} />{t("discovery.stale")}</label>
       <Button variant="outline" onClick={() => void reload()}>{t("discovery.refresh")}</Button>
     </div>
+    {hasPermission("nodes:push") && <p className="text-sm text-muted-foreground">{t("discovery.windowsPushOff")}</p>}
     {hasPermission("nodes:push") && <div className="flex flex-wrap gap-2 items-center text-sm">
       <label htmlFor="push-credential">{t("discovery.installAccount")}</label>
       <select id="push-credential" className="rounded border bg-background p-2" value={credentialId} onChange={e => setCredentialId(e.target.value)}>
@@ -119,7 +120,7 @@ export default function WithoutAgentPage() {
         <td className="p-2 text-xs">{formatDate(host.last_logon)}</td>
         <td className="p-2 text-xs">{formatDate(host.pwd_last_set)}</td>
         <td className="p-2 space-x-2"><Button size="sm" variant="outline" onClick={() => void ignore(host.id, !host.ignored)}>{host.ignored ? t("discovery.restore") : t("discovery.ignore")}</Button>
-          {hasPermission("nodes:push") && credentialId && credentials.find(c => c.id === credentialId)?.kind === (host.os_name?.toLowerCase().includes("windows") || host.details?.service === "winrm" ? "winrm" : "ssh") &&
+          {hasPermission("nodes:push") && credentialId && !(host.os_name?.toLowerCase().includes("windows") || host.details?.service === "winrm") &&
             <Button size="sm" onClick={() => void push(host)}>{t("discovery.install")}</Button>}
         </td></tr>)}</tbody>
     </table></div>

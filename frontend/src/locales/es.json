@@ -7628,7 +7628,8 @@
     "activeNote": "Desactivado por defecto. Solo IPv4 privadas hasta /24; máximo diez destinos por segundo.",
     "clientPush": "Instalación remota",
     "pushNote": "Desactivada por defecto. Requiere nodes:push; las claves SSH necesitan aprobación. Reintento cada hora durante siete días.",
-    "usernameHelp": "Cuentas de AD: svc-octofleet@example.com (usuario@dominio), enlazadas dentro de LDAPS. NTLM (EXAMPLE\\svc-octofleet) no es compatible."
+    "usernameHelp": "Cuentas de AD: svc-octofleet@example.com (usuario@dominio), enlazadas dentro de LDAPS. NTLM (EXAMPLE\\svc-octofleet) no es compatible.",
+    "windowsPushOff": "El envío de cliente instala agentes Linux por SSH. El envío a Windows no está disponible: necesitaría NTLM, que Octofleet no admite; instale los agentes de Windows con un token de inscripción."
   },
   "enrollment": {
     "title": "Tokens de inscripción",
