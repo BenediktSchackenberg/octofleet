@@ -809,7 +809,8 @@
       "step3After": "herunterladen und den Installer ausführen.",
       "step4": "Agent-Dienst neu starten:",
       "preview": "Vorschau der Konfiguration:"
-    }
+    },
+    "oneTimeTokenName": "Gerät hinzufügen {date}"
   },
   "groups": {
     "title": "Gruppen",

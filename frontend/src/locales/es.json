@@ -809,7 +809,8 @@
       "step3After": "y ejecuta el instalador.",
       "step4": "Reinicia el servicio del agente:",
       "preview": "Vista previa de la configuración:"
-    }
+    },
+    "oneTimeTokenName": "Añadir dispositivo {date}"
   },
   "groups": {
     "title": "Grupos",

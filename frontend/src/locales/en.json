@@ -809,7 +809,8 @@
       "step3After": "and run the installer.",
       "step4": "Restart the agent service:",
       "preview": "Config preview:"
-    }
+    },
+    "oneTimeTokenName": "Add device {date}"
   },
   "groups": {
     "title": "Groups",
