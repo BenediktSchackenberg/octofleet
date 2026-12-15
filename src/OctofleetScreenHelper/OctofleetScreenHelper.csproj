@@ -20,8 +20,8 @@
   <ItemGroup>
     <Content Include="Assets\octofleet.ico" />
     <EmbeddedResource Include="Assets\octofleet.ico" />
-    <!-- The toast's mascot: one swappable resource (purple set of issue #519; toast-mascot.svg is its source).
-         octofleet.ico (EXE, tray; also the agent service's): 16/20/24 px from toast-mascot-small.svg, 32/48/256 px from toast-mascot.svg -->
+    <EmbeddedResource Include="Assets\tray.ico" LogicalName="OctofleetScreenHelper.Assets.tray.ico" />
+    <!-- The EXE uses the common application icon; the tray uses its compact mark. -->
     <EmbeddedResource Include="Assets\toast-mascot.png" LogicalName="OctofleetScreenHelper.Assets.toast-mascot.png" />
   </ItemGroup>
 

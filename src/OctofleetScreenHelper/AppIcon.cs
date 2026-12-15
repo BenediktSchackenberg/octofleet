@@ -5,13 +5,11 @@ using System.Windows.Forms;
 namespace OctofleetScreenHelper;
 
 /// <summary>
-/// The Octofleet octopus (Assets/octofleet.ico: 16, 20, 24, 32, 48 and 256 px - the small sizes drawn from
-/// toast-mascot-small.svg, the larger from toast-mascot.svg, the mascot the card shows). The tray takes the size
-/// Windows draws there (16 px at 100 %, 20 at 125 %, 24 at 150 %), so Windows does not shrink the 32 px one.
+/// The compact Octofleet mark in tray.ico. Windows selects its 16/20/24 px frame for the display scale.
 /// </summary>
 internal static class AppIcon
 {
-    private const string Resource = "OctofleetScreenHelper.Assets.octofleet.ico";
+    private const string Resource = "OctofleetScreenHelper.Assets.tray.ico";
 
     /// <summary>The icon for the notification area (falls back to Windows' application icon)</summary>
     public static Icon ForTray()

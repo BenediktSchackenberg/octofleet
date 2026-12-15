@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="docs/images/octofleet-logo-v3.png" alt="Octofleet octopus with fleet health panels" width="520">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/octofleet-logo-dark.svg">
+    <img src="docs/images/octofleet-logo-light.svg" alt="Octofleet octopus logo" width="360">
+  </picture>
 </p>
 
 <h1 align="center">Octofleet</h1>

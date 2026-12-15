@@ -18,6 +18,7 @@ COPY nginx.conf /etc/nginx/nginx.conf.template
 # iPXE boot script template
 COPY boot.ipxe /etc/octofleet/boot.ipxe.template
 COPY tftpboot/*.ipxe /etc/octofleet/tftp-templates/
+COPY tftpboot/octofleet-logo.png /etc/octofleet/octofleet-logo.png
 COPY tftpboot/grub/*.cfg /etc/octofleet/tftp-templates/grub/
 
 # Windows checkouts must produce the same boot scripts as Linux checkouts.

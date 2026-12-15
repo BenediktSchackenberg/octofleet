@@ -54,6 +54,7 @@ EOF
 fi
 
 envsubst '${PXE_SERVER_URL}' < /etc/octofleet/boot.ipxe.template > "$TFTP_ROOT/boot.ipxe"
+cp /etc/octofleet/octofleet-logo.png "$TFTP_ROOT/octofleet-logo.png"
 for template in /etc/octofleet/tftp-templates/*.ipxe /etc/octofleet/tftp-templates/grub/*.cfg; do
     [ -f "$template" ] || continue
     relative="${template#/etc/octofleet/tftp-templates/}"
