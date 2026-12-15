@@ -178,6 +178,34 @@ SELECT ids.id AS node_id, ns.settings AS node_settings, gs.groups,
 """
 
 
+# A group's own row and its parent groups' rows, nearest first (depth 0: the group itself) - by index, as a group's
+# nodes resolve them (EFFECTIVE_SQL): what the group inherits, and what is in effect for its nodes without own values
+GROUP_CHAIN_SQL = f"""
+WITH RECURSIVE u(id, depth) AS (
+    SELECT $1::uuid, 0
+    UNION ALL
+    SELECT g.parent_id, u.depth + 1 FROM groups g JOIN u ON g.id = u.id
+     WHERE g.parent_id IS NOT NULL AND u.depth < {GROUP_DEPTH})
+SELECT u.depth, s.target_id AS id, g.name, s.settings
+  FROM u
+  JOIN notification_settings s ON s.target_type = 'group' AND s.target_id = u.id
+  LEFT JOIN groups g ON g.id = u.id
+ ORDER BY u.depth
+"""
+
+
+async def group_levels(conn, group_id: str) -> dict:
+    """A group's levels: `inherited` (its parent groups, nearest first, then the fleet default, then the built-in
+    default - what it has without own values) and `effective` (its own values over that - what its nodes get unless
+    a node or another of their groups sets a field), each {values, origins}; `own`: whether it has its own row.
+    Two statements by index."""
+    rows = [dict(r) for r in await conn.fetch(GROUP_CHAIN_SQL, group_id)]
+    fleet = await get_settings(conn, "all", None)
+    parents = [r for r in rows if r["depth"] > 0]
+    return {"own": any(r["depth"] == 0 for r in rows),
+            "inherited": resolve(None, parents, fleet), "effective": resolve(None, rows, fleet)}
+
+
 # The active maintenance windows that apply to each node (Settings -> Maintenance windows: all nodes, the node, or one
 # of its groups with their parent groups) - one statement for any number of nodes, as the remediation check reads
 # them (days_of_week 1 = Monday ... 7 = Sunday, a window past midnight belongs to the day it starts).
