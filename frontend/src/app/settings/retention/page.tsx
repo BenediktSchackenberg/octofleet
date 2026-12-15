@@ -1,4 +1,5 @@
 "use client";
+import { BackToSettings } from "@/components/ui/BackToSettings";
 import { apiClient } from "@/lib/api-client";
 import { useState, useEffect } from "react";
 import { toast } from "sonner";
@@ -176,6 +177,7 @@ export default function RetentionPage() {
     <div className="p-6 space-y-6">
       {/* title, one line, the rules as one short line (each column header explains its own on hover) */}
       <div>
+        <BackToSettings />
         <h1 className="text-2xl font-semibold">{t("retentionPage.title")}</h1>
         <p className="text-sm text-muted-foreground">{t("retentionPage.subtitle")}</p>
         <p className="mt-1 text-sm text-muted-foreground">{t("retentionPage.help")}</p>

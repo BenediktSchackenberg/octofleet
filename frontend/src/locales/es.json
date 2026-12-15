@@ -976,7 +976,9 @@
     "expired": "Caducada",
     "never": "Nunca",
     "active": "Activa",
-    "revoked": "Revocada"
+    "revoked": "Revocada",
+    "usesTitle": "Claves que usa Octofleet",
+    "usesText": "Claves de servicios a los que Octofleet llama."
   },
   "audit": {
     "title": "Registro de auditoría",
@@ -5300,7 +5302,6 @@
     "title": "Configuración",
     "description": "Ajustes de todo el servidor y las páginas que contienen el resto.",
     "addDevice": "Añadir dispositivo",
-    "pagesTitle": "Páginas de configuración",
     "links": {
       "security": "Seguridad",
       "securityText": "directiva de contraseñas",
@@ -5309,7 +5310,7 @@
       "users": "Usuarios",
       "usersText": "usuarios y roles",
       "apiKeys": "Claves de API",
-      "apiKeysText": "claves para scripts e integraciones",
+      "apiKeysText": "claves para scripts e integraciones, y claves que usa Octofleet (NVD)",
       "audit": "Auditoría",
       "auditText": "quién cambió qué",
       "alerts": "Alertas",
@@ -5330,7 +5331,6 @@
       "failoverClustersText": "Mostrar Flota -> Clústeres automáticamente, siempre o nunca; inventario detallado del clúster"
     },
     "appearance": "Apariencia",
-    "integrations": "Integraciones",
     "nvd": {
       "label": "Clave de API de NVD",
       "why": "análisis de vulnerabilidades más rápidos",
@@ -5342,7 +5342,14 @@
     "saving": "Guardando…",
     "saved": "Guardado",
     "systemTitle": "Sistema",
-    "apiUrl": "URL de la API"
+    "apiUrl": "URL de la API",
+    "groups": {
+      "access": "Acceso",
+      "deployment": "Implementación",
+      "vulnerabilities": "Vulnerabilidades",
+      "notifications": "Notificaciones",
+      "data": "Registros y retención"
+    }
   },
   "metering": {
     "title": "Uso de software y licencias",

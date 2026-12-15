@@ -976,7 +976,9 @@
     "expired": "Abgelaufen",
     "never": "Nie",
     "active": "Aktiv",
-    "revoked": "Widerrufen"
+    "revoked": "Widerrufen",
+    "usesTitle": "Schlüssel, die Octofleet nutzt",
+    "usesText": "Schlüssel für Dienste, die Octofleet selbst aufruft."
   },
   "audit": {
     "title": "Audit-Log",
@@ -5300,7 +5302,6 @@
     "title": "Einstellungen",
     "description": "Serverweite Einstellungen und die Seiten mit dem Rest.",
     "addDevice": "Gerät hinzufügen",
-    "pagesTitle": "Einstellungsseiten",
     "links": {
       "security": "Sicherheit",
       "securityText": "Kennwortrichtlinie",
@@ -5309,7 +5310,7 @@
       "users": "Benutzer",
       "usersText": "Benutzer und Rollen",
       "apiKeys": "API-Schlüssel",
-      "apiKeysText": "Schlüssel für Skripte und Integrationen",
+      "apiKeysText": "Schlüssel für Skripte und Integrationen und Schlüssel, die Octofleet nutzt (NVD)",
       "audit": "Audit",
       "auditText": "wer was geändert hat",
       "alerts": "Warnungen",
@@ -5330,7 +5331,6 @@
       "failoverClustersText": "Flotte -> Cluster automatisch, immer oder nie zeigen; detailliertes Cluster-Inventar"
     },
     "appearance": "Darstellung",
-    "integrations": "Integrationen",
     "nvd": {
       "label": "NVD-API-Schlüssel",
       "why": "schnellere Schwachstellen-Scans",
@@ -5342,7 +5342,14 @@
     "saving": "Wird gespeichert…",
     "saved": "Gespeichert",
     "systemTitle": "System",
-    "apiUrl": "API-URL"
+    "apiUrl": "API-URL",
+    "groups": {
+      "access": "Zugriff",
+      "deployment": "Verteilung",
+      "vulnerabilities": "Schwachstellen",
+      "notifications": "Benachrichtigungen",
+      "data": "Protokolle und Aufbewahrung"
+    }
   },
   "metering": {
     "title": "Software-Nutzung und Lizenzen",

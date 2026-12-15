@@ -1,8 +1,8 @@
 "use client";
+import { BackToSettings } from "@/components/ui/BackToSettings";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
-import { ArrowLeft, Download, Loader2, Save } from "lucide-react";
+import { Download, Loader2, Save } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
@@ -126,8 +126,8 @@ export default function ProvisioningSettingsPage() {
   const FIELD = "w-full rounded-md border bg-background px-3 py-2 text-sm";
   return (
     <div className="p-6 space-y-10">
-      <div className="space-y-2">
-        <Link href="/settings" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="h-4 w-4" aria-hidden="true" />{p("back")}</Link>
+      <div>
+        <BackToSettings />
         <PageHeader title={p("title")} description={p("description")} />
       </div>
       {error && <p role="alert" className="text-sm text-red-500">{error}</p>}
