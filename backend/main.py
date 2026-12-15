@@ -217,7 +217,7 @@ async def lifespan(app: FastAPI):
     await group_usage.ensure_schema(db_pool)
     await group_tree.ensure_schema(db_pool)  # before the Linux rules: their triggers call it
     await update_settings.ensure_schema(db_pool)  # "Include driver updates" (uses node_group_ids)
-    await device_notifications.ensure_schema(db_pool)  # restart toast policy, restart reports
+    await device_notifications.ensure_schema(db_pool)  # restart notice policy, restart reports
     async with db_pool.acquire() as conn:
         # the live view's process details (command line, hosted services): nullable, no rewrite
         await conn.execute("ALTER TABLE node_processes ADD COLUMN IF NOT EXISTS command_line text")
@@ -892,12 +892,14 @@ try {{
                     jobs_log.info("Installation job instance %s (job %s) to %s: reboot choice changed to no reboot "
                                   "(failover cluster node)", row["id"], row["job_id"], node_id)
 
-            # a job that may restart the machine carries the node's notification policy (restart toast,
+            # a job that may restart the machine carries the node's notification policy (restart notice,
             # postpone steps, deadline: device_notifications); one statement per poll, not per job
             if _is_uuid(resolved_id) and device_notifications.payload_needs_policy(command_type, command_payload):
                 if notification_policy is None:
                     notification_policy = await device_notifications.agent_policy_for(conn, resolved_id)
                 command_payload = device_notifications.with_policy(command_payload, notification_policy, row["created_by"])
+            # a reboot cancel names who created it (the agent's "withdrawn by" log line)
+            command_payload = device_notifications.with_cancel_requester(command_type, command_payload, row["created_by"])
 
             jobs.append({
                 # camelCase (new agents)

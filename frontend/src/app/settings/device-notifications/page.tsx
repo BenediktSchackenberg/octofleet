@@ -13,7 +13,7 @@ import { useI18n } from "@/lib/i18n-context";
 interface GroupRow { id: string; name: string }
 
 /**
- * Admin -> Settings -> Device notifications: what the agent shows the signed-on user (the restart toast,
+ * Admin -> Settings -> Device notifications: what the agent shows the signed-on user (the restart notice,
  * "Updates installed", screen sharing) and how long a restart may be postponed - the fleet default, and the
  * groups that override it (?group=<id> opens one). A node's own value and what is in effect for it are on the
  * node page (Updates -> Device notifications).

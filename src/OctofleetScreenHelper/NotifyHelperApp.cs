@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.IO.Pipes;
@@ -12,9 +13,9 @@ using OctofleetAgent.Service.Notifications;
 namespace OctofleetScreenHelper;
 
 /// <summary>
-/// The helper's notification role (OctofleetScreenHelper --notify), started by the agent in the signed-on
-/// user's session: it waits on its pipe (ToastMessages.PipeName) for the agent and shows what the agent sends -
-/// the restart card, a notice, a consent question - and sends the user's answer back. Same pipe security as the
+/// The helper's notification role (OctofleetScreenHelper --notify), started by the agent in each signed-on
+/// user's session: it waits on its session's pipe (ToastMessages.PipeName) for the agent and shows what the agent
+/// sends - the restart card, a notice, a consent question - and sends the user's answer back. Same pipe security as the
 /// screen helper (SYSTEM, administrators, authenticated users), and the agent checks that the pipe's server is
 /// this EXE. While a restart is planned it shows an Octofleet tray icon ("Restart at 11:52 - deadline ..."); a
 /// click asks the agent for the card with the current plan (ConfigMgr Software Center: reopen what is planned).
@@ -55,7 +56,7 @@ public sealed class NotifyHelperApp : ApplicationContext
                 PipeAccessRights.FullControl, AccessControlType.Allow));
             security.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.AuthenticatedUserSid, null),
                 PipeAccessRights.FullControl, AccessControlType.Allow));
-            _pipe = NamedPipeServerStreamAcl.Create(ToastMessages.PipeName, PipeDirection.InOut, 1,
+            _pipe = NamedPipeServerStreamAcl.Create(ToastMessages.PipeName(Process.GetCurrentProcess().SessionId), PipeDirection.InOut, 1,
                 PipeTransmissionMode.Message, PipeOptions.Asynchronous, 0, 0, security);
 
             using (var wait = CancellationTokenSource.CreateLinkedTokenSource(ct))

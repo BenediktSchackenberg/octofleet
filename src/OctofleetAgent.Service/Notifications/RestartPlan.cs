@@ -297,6 +297,15 @@ public sealed record RestartPlan
     /// <summary>The report for the server (POST /api/v1/agent/restart/{node}): planned, postponed, cancelled, restarted
     /// or failed (with error and error_code; the restart stays planned). "Restart later myself" is postponed with
     /// left_to_user and restart_at = the deadline (an older server ignores the flag and shows the restart at the deadline).</summary>
+    /// <summary>Whether the restart notice reached a signed-on user (CardDelivery.NoticeState), for the node page</summary>
+    public object NoticeReport(string notice, DateTimeOffset at) => new
+    {
+        state = "notice",
+        job_id = Guid.TryParse(JobId, out _) ? JobId : null,
+        notice,
+        notice_at = at.ToString("o"),
+    };
+
     public object Report(string state, string? reason = null) => new
     {
         state,

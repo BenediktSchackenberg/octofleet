@@ -54,6 +54,15 @@ Assert(HelperEnvironment.CandidateSessions(0xFFFFFFFF, new[] { (0, false), (2, t
 Assert(HelperEnvironment.CandidateSessions(0xFFFFFFFF, new[] { (0, true) }).Count == 0, "session 0 is never a candidate (nobody signed in)");
 Assert(HelperEnvironment.CandidateSessions(0, Array.Empty<(int, bool)>()).Count == 0, "a console session 0 is not used");
 
+// the sessions that get the restart card: active with a user, the console first; a disconnected one waits for its user
+Assert(HelperEnvironment.SignedOnSessions(1, new[] { (0, false, false), (1, true, true), (3, true, true), (2, false, true) }).SequenceEqual(new[] { 1, 3 }),
+    "signed on: the console, then the second (RDP) user; not the disconnected session");
+Assert(HelperEnvironment.SignedOnSessions(1, new[] { (1, true, false), (2, false, true) }).Count == 0,
+    "the console at the sign-in screen and a disconnected session: nobody signed on");
+Assert(HelperEnvironment.SignedOnSessions(1, new[] { (1, true, false), (4, true, true) }).SequenceEqual(new[] { 4 }),
+    "nobody at the console: the RDP user");
+Assert(HelperEnvironment.SignedOnSessions(0xFFFFFFFF, new[] { (0, true, true) }).Count == 0, "session 0 never");
+
 Console.WriteLine(failures == 0 ? "All screen helper tests passed" : $"{failures} screen helper test(s) failed");
 return failures == 0 ? 0 : 1;
 

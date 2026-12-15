@@ -5,7 +5,8 @@ namespace OctofleetAgent.Service.Notifications;
 
 /// <summary>
 /// The messages between the agent (SYSTEM, session 0) and the notification helper in the signed-on user's
-/// session (OctofleetScreenHelper --notify, pipe <see cref="PipeName"/>). One JSON object per pipe message.
+/// session (OctofleetScreenHelper --notify, pipe <see cref="PipeName"/> of its session: one helper in each signed-on
+/// session, so a second user gets the restart card too). One JSON object per pipe message.
 /// Compiled into the agent and the helper, so both read and write the same shape.
 ///
 /// Agent to helper: `restart` (show or update the restart card and the tray icon), `plan` (the plan changed: the
@@ -20,7 +21,8 @@ namespace OctofleetAgent.Service.Notifications;
 /// </summary>
 public static class ToastMessages
 {
-    public const string PipeName = "octofleet-notify";
+    /// <summary>The pipe of the notify helper in this session (pipe names are machine-wide: one per session)</summary>
+    public static string PipeName(int session) => $"octofleet-notify.session{session}";
     /// <summary>The helper's command line switch for notifications (no tray icon, no screen capture)</summary>
     public const string NotifySwitch = "--notify";
     /// <summary>A message is at most this long (the admin's texts are limited to 300 characters)</summary>

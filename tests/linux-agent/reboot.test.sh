@@ -9,7 +9,7 @@ AGENT="${AGENT:-$REPO/linux-agent/agent.sh}"
 command -v jq >/dev/null 2>&1 || { echo "jq is required"; exit 2; }
 
 eval "$(grep -E '^LOGGED_ON_(INTERVAL|USERS|AT)=' "$AGENT")"
-for fn in refresh_logged_on_users logged_on_users_now run_reboot; do
+for fn in refresh_logged_on_users logged_on_users_now logged_on_user_names run_reboot; do
     eval "$(awk -v fn="$fn" '$0 ~ "^" fn "\\(\\) \\{" { f = 1 } f { print } f && /^}$/ { exit }' "$AGENT")"
     declare -F "$fn" >/dev/null || { echo "$fn not found in $AGENT"; exit 2; }
 done
@@ -23,7 +23,7 @@ check() {  # check DESCRIPTION CONDITION...
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 TOOLS="$WORK/tools"; mkdir -p "$TOOLS"
-for tool in bash sh jq timeout tr cut date cat printf rm grep head; do
+for tool in bash sh jq timeout tr cut date cat printf rm grep head sort; do
     ln -s "$(command -v "$tool")" "$TOOLS/$tool"
 done
 export WORK
@@ -38,9 +38,17 @@ EOF
 done
 cat > "$TOOLS/loginctl" <<'EOF'
 #!/bin/bash
+if [ "$1" = show-user ]; then v="FAKE_LOGIND_NAME_$2"; [ -n "${!v:-}" ] || exit 1; echo "${!v}"; exit 0; fi
 [ -n "${FAKE_LOGINCTL:-}" ] || exit 1
 printf '%s' "$FAKE_LOGINCTL"
 EOF
+# getent passwd UID: the passwd entries in FAKE_PASSWD
+cat > "$TOOLS/getent" <<'EOF'
+#!/bin/bash
+printf '%s\n' "${FAKE_PASSWD:-}" | while IFS=: read -r n x u rest; do [ "$u" = "$2" ] && echo "$n:$x:$u:$rest"; done
+exit 0
+EOF
+chmod +x "$TOOLS/getent"
 cat > "$TOOLS/who" <<'EOF'
 #!/bin/bash
 printf '%s' "${FAKE_WHO:-}"
@@ -64,6 +72,17 @@ FAKE_LOGINCTL='[{"session":"3","uid":1000,"user":"anna","seat":"seat0","tty":"tt
  {"session":"7","uid":1001,"user":"bob","seat":null,"tty":"pts/0"}]' refresh_logged_on_users
 check "logind: people at a terminal, not manager sessions" \
     test "$(jq -c 'map(.user + "@" + .session)' <<< "$LOGGED_ON_USERS")" = '["anna@tty2","bob@pts/0"]'
+
+fresh
+FAKE_PASSWD='anna:x:1000:1000::/home/anna:/bin/bash' FAKE_LOGIND_NAME_1002=dora FAKE_LOGINCTL='[{"session":"2","uid":1000,"user":"1000","seat":"seat0","tty":null,"class":"user"},
+ {"session":"3","uid":1000,"user":"1000","seat":null,"tty":"tty2","class":"user"},
+ {"session":"5","uid":1002,"user":"1002","seat":null,"tty":"pts/1","class":"user"},
+ {"session":"6","uid":1003,"user":"1003","seat":null,"tty":"pts/2","class":"user"}]' refresh_logged_on_users
+check "logind names a UID: the user name (passwd, else logind), the UID only when nothing resolves" \
+    test "$(jq -c 'map(.user + "@" + .session)' <<< "$LOGGED_ON_USERS")" = '["1003@pts/2","anna@seat0","anna@tty2","dora@pts/1"]'
+LOGGED_ON_AT=$(date +%s)
+out=$(run_reboot '{"action":"reboot"}')
+check "the job output names them" grep -q "^Logged-on users: 1003 (pts/2), anna (seat0), anna (tty2), dora (pts/1)$" <<< "$out"
 
 fresh
 FAKE_WHO=$'carl     pts/1        2026-11-23 09:01 (10.0.0.5)\n' refresh_logged_on_users

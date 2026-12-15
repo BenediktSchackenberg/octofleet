@@ -92,6 +92,7 @@ public class ScreenHelperManager
         }
 
         // The console session first; when nobody is signed in there (logon screen), an active remote session
+        var nobody = true;
         foreach (var sessionId in sessions)
         {
             _logger.LogInformation("Starting the {Role} in session {SessionId}", Role, sessionId);
@@ -99,6 +100,7 @@ public class ScreenHelperManager
             {
                 if (await TryStartWithCreateProcessAsUserAsync(sessionId, cancellationToken))
                     return true;
+                nobody &= _noUser;
             }
             catch (OperationCanceledException)
             {
@@ -106,12 +108,16 @@ public class ScreenHelperManager
             }
             catch (Exception ex)
             {
+                nobody = false;
                 _logger.LogError(ex, "Error starting screen helper");
             }
         }
         // No fallback that starts it as SYSTEM (an older agent used a scheduled task): that helper ran in
         // session 0, saw no desktop, and blocked the helper for the user's session
-        _logger.LogError("Failed to start the {Role} in the user's session", Role);
+        if (nobody)
+            _logger.LogInformation("No {Role}: nobody is signed on (sessions {Sessions} have no user)", Role, string.Join(", ", sessions));
+        else
+            _logger.LogError("Failed to start the {Role} in the user's session", Role);
         return false;
     }
 
@@ -128,6 +134,152 @@ public class ScreenHelperManager
         catch
         {
             return false;   // no access: not one this agent's helper made
+        }
+    }
+
+    /// <summary>
+    /// The notify helper in this session (one per signed-on session: each user gets the restart card): reuses the
+    /// one running there, else starts it there. Helpers in other sessions stay (they show the card to their user).
+    /// </summary>
+    public async Task<bool> EnsureHelperInSessionAsync(int sessionId, CancellationToken cancellationToken = default)
+    {
+        if (_helperProcess is { HasExited: false } && SessionOf(_helperProcess) == sessionId)
+            return true;
+        var all = Process.GetProcessesByName("OctofleetScreenHelper");
+        try
+        {
+            var reuse = all.FirstOrDefault(p => SessionOf(p) == sessionId && IsNotifyHelper(p.Id) == _notify);
+            _helperProcess = reuse;
+            if (reuse != null)
+            {
+                _logger.LogDebug("The {Role} runs already in session {Session} (PID: {Pid})", Role, sessionId, reuse.Id);
+                return true;
+            }
+        }
+        finally
+        {
+            foreach (var p in all)
+                if (!ReferenceEquals(p, _helperProcess))
+                    p.Dispose();
+        }
+        if (!File.Exists(_helperPath))
+        {
+            _logger.LogWarning("Screen helper not found at: {Path}", _helperPath);
+            return false;
+        }
+        _logger.LogInformation("Starting the {Role} in session {SessionId}", Role, sessionId);
+        try
+        {
+            return await TryStartWithCreateProcessAsUserAsync(sessionId, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error starting the {Role} in session {SessionId}", Role, sessionId);
+            return false;
+        }
+    }
+
+    /// <summary>The sessions a user is signed on to and sees (active, with a user name), the console first</summary>
+    public static List<int> SignedOnSessions()
+    {
+        var sessions = new List<(int, bool, bool)>();
+        if (WTSEnumerateSessions(IntPtr.Zero, 0, 1, out var sessionInfo, out var count))
+        {
+            try
+            {
+                var dataSize = Marshal.SizeOf<WTS_SESSION_INFO>();
+                for (int i = 0; i < count; i++)
+                {
+                    var info = Marshal.PtrToStructure<WTS_SESSION_INFO>(sessionInfo + (i * dataSize));
+                    var active = info.State == WTS_CONNECTSTATE_CLASS.WTSActive && info.SessionId != 0;
+                    sessions.Add((info.SessionId, active, active && HasUser(info.SessionId)));
+                }
+            }
+            finally
+            {
+                WTSFreeMemory(sessionInfo);
+            }
+        }
+        return HelperEnvironment.SignedOnSessions(WTSGetActiveConsoleSessionId(), sessions);
+    }
+
+    /// <summary>The sessions whose user is disconnected (Remote Desktop closed without signing out): the restart card
+    /// waits for them to reconnect</summary>
+    public static List<int> DisconnectedUserSessions()
+    {
+        var result = new List<int>();
+        if (!WTSEnumerateSessions(IntPtr.Zero, 0, 1, out var sessionInfo, out var count))
+            return result;
+        try
+        {
+            var dataSize = Marshal.SizeOf<WTS_SESSION_INFO>();
+            for (int i = 0; i < count; i++)
+            {
+                var info = Marshal.PtrToStructure<WTS_SESSION_INFO>(sessionInfo + (i * dataSize));
+                if (info.State == WTS_CONNECTSTATE_CLASS.WTSDisconnected && info.SessionId != 0 && HasUser(info.SessionId))
+                    result.Add(info.SessionId);
+            }
+            return result;
+        }
+        finally
+        {
+            WTSFreeMemory(sessionInfo);
+        }
+    }
+
+    /// <summary>The session's user as DOMAIN\user (or user), null when Windows does not say</summary>
+    public static string? SessionUser(int sessionId)
+    {
+        var user = QuerySession(sessionId, WtsUserName);
+        if (string.IsNullOrEmpty(user))
+            return null;
+        var domain = QuerySession(sessionId, WtsDomainName);
+        return string.IsNullOrEmpty(domain) ? user : $"{domain}\\{user}";
+    }
+
+    private static string? QuerySession(int sessionId, int infoClass)
+    {
+        if (!WTSQuerySessionInformation(IntPtr.Zero, sessionId, infoClass, out var buffer, out _))
+            return null;
+        try
+        {
+            return Marshal.PtrToStringUni(buffer);
+        }
+        finally
+        {
+            WTSFreeMemory(buffer);
+        }
+    }
+
+    private static bool HasUser(int sessionId)
+    {
+        if (!WTSQuerySessionInformation(IntPtr.Zero, sessionId, WtsUserName, out var buffer, out _))
+            return false;
+        try
+        {
+            return !string.IsNullOrEmpty(Marshal.PtrToStringUni(buffer));
+        }
+        finally
+        {
+            WTSFreeMemory(buffer);
+        }
+    }
+
+    /// <summary>The PID runs this agent's helper EXE in this session (the pipe's server of that session's helper)</summary>
+    public bool IsHelperProcess(int pid, int sessionId)
+    {
+        try
+        {
+            using var p = Process.GetProcessById(pid);
+            return p.SessionId == sessionId && IsHelperProcess(pid);
+        }
+        catch
+        {
+            return false;
         }
     }
 
@@ -206,15 +358,27 @@ public class ScreenHelperManager
         return Marshal.StringToHGlobalUni(HelperEnvironment.ToBlock(HelperEnvironment.ForUserSession(variables)));
     }
     
+    private const int ErrorNoToken = 1008;
+    // the last start found nobody signed on in its session (not a failure)
+    private bool _noUser;
+
     private async Task<bool> TryStartWithCreateProcessAsUserAsync(int sessionId, CancellationToken cancellationToken)
     {
+        _noUser = false;
         try
         {
             // Get token of the logged-in user
             if (!WTSQueryUserToken((uint)sessionId, out var userToken))
             {
                 var error = Marshal.GetLastWin32Error();
-                _logger.LogWarning("WTSQueryUserToken failed with error {Error} (1008: nobody is signed in on session {Session})", error, sessionId);
+                // 1008 (ERROR_NO_TOKEN): nobody is signed on there - normal (a sign-in screen, a session that just ended)
+                if (error == ErrorNoToken)
+                {
+                    _noUser = true;
+                    _logger.LogInformation("No {Role} in session {Session}: nobody is signed on there", Role, sessionId);
+                }
+                else
+                    _logger.LogWarning("WTSQueryUserToken failed with error {Error} in session {Session}", error, sessionId);
                 return false;
             }
             
@@ -368,6 +532,12 @@ public class ScreenHelperManager
     
     [DllImport("wtsapi32.dll")]
     private static extern void WTSFreeMemory(IntPtr memory);
+
+    private const int WtsUserName = 5;
+    private const int WtsDomainName = 7;
+
+    [DllImport("wtsapi32.dll", SetLastError = true, CharSet = CharSet.Unicode, EntryPoint = "WTSQuerySessionInformationW")]
+    private static extern bool WTSQuerySessionInformation(IntPtr server, int sessionId, int infoClass, out IntPtr buffer, out int bytes);
     
     [DllImport("advapi32.dll", SetLastError = true)]
     private static extern bool DuplicateTokenEx(
