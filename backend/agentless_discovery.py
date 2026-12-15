@@ -144,6 +144,45 @@ async def create_credential(body: CredentialCreate, db: asyncpg.Pool = Depends(g
     return {"id": str(row["id"]), "name": body.name, "kind": body.kind}
 
 
+class CredentialUpdate(BaseModel):
+    """Changes to an account; the kind stays. An empty or missing password keeps the stored one."""
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    username: str | None = Field(default=None, min_length=1, max_length=255)
+    password: str | None = None
+    scope: str | None = Field(default=None, max_length=255)
+
+
+@router.patch("/discovery/credentials/{credential_id}")
+async def update_credential(credential_id: UUID, body: CredentialUpdate, db: asyncpg.Pool = Depends(get_db),
+                            user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    fields = body.model_fields_set
+    new_password = body.password if body.password else None
+    async with db.acquire() as conn, conn.transaction():
+        current = await conn.fetchrow("SELECT kind, name, username, scope FROM discovery_credentials WHERE id = $1 FOR UPDATE",
+                                      credential_id)
+        if current is None:
+            raise HTTPException(404, "Credential not found")
+        username = body.username if "username" in fields and body.username else current["username"]
+        if current["kind"] == "ad":
+            try:
+                check_ad_username(username)
+            except ValueError as error:
+                raise HTTPException(400, str(error)) from None
+        secret = cipher().encrypt(new_password.encode("utf-8")) if new_password else None
+        name = body.name if "name" in fields and body.name else current["name"]
+        scope = (body.scope or None) if "scope" in fields else current["scope"]
+        await conn.execute("""
+            UPDATE discovery_credentials SET name = $2, username = $3, scope = $4, secret = COALESCE($5, secret)
+             WHERE id = $1
+        """, credential_id, name, username, scope, secret)
+        changes = {key: value for key, value in (("name", name), ("username", username), ("scope", scope))
+                   if value != current[key]}
+        # the password itself is never logged, only that it changed
+        await log_audit(conn, user.id, "discovery_credential.update", "discovery_credential", str(credential_id),
+                        {**changes, "passwordChanged": secret is not None})
+    return {"id": str(credential_id), "name": name, "kind": current["kind"], "username": username, "scope": scope}
+
+
 @router.delete("/discovery/credentials/{credential_id}")
 async def delete_credential(credential_id: UUID, db: asyncpg.Pool = Depends(get_db),
                             user: CurrentUser = Depends(require_user_permission("settings:write"))):

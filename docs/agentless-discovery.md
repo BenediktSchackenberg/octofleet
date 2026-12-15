@@ -24,7 +24,9 @@ not understand this property.
 
 Generate a dedicated Fernet key and set `OCTOFLEET_DISCOVERY_KEY` in `.env`, then restart the
 backend. Keep the key stable and backed up; after rotation, re-enter the stored accounts. The
-API returns account names, kinds and scopes but never returns passwords. Account creation,
+API returns account names, kinds and scopes but never returns passwords. An account's name, user name
+and scope can be changed (`PATCH /api/v1/discovery/credentials/{id}`); an empty password keeps the
+stored one, a new one replaces it. The kind cannot change. Account creation,
 deletion, source changes, token use and push actions are audited.
 
 Add an AD read account by its UPN (`svc-octofleet@example.com`; it binds with a simple bind inside
