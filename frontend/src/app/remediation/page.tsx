@@ -20,6 +20,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDateTime } from "@/lib/format";
 import { AutoFixSkipLine } from "@/components/autofix-skip";
+import { AutoFixWindowLine } from "@/components/autofix-window";
 import { CveLink, type CveSource } from "@/components/cve-link";
 import {
   CLUSTER_WAIT_REASON, ClusterInstallWaitLine, ForcedInstallNote, InstallNowButton, forcedOf, type ClusterInstallWait,
@@ -57,6 +58,8 @@ interface RemediationJob {
   /** an admin started it outside a maintenance window */
   forced_by?: string | null;
   forced_reason?: string | null;
+  /** waits for a maintenance window: no_window (none applies to its node) or next_window */
+  window_wait?: string | null;
 }
 
 interface RemediationPackage {
@@ -450,6 +453,7 @@ export default function RemediationPage() {
                       <TableCell className="whitespace-normal">
                         <span className={STATUS_TEXT[job.status] ?? ''}>{statusLabel(job.status)}</span>
                         <AutoFixSkipLine job={job} />
+                        <AutoFixWindowLine wait={job.window_wait} nodeId={job.node_id} />
                         {job.waiting_reason === CLUSTER_WAIT_REASON && job.waiting_detail && (
                           <div className="mt-0.5 flex max-w-xs flex-wrap items-center gap-2">
                             <ClusterInstallWaitLine detail={job.waiting_detail} />

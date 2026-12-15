@@ -7539,5 +7539,12 @@
     "loadError": "No se pudo cargar la opción de clústeres de conmutación por error.",
     "offNotice": "Los clústeres de conmutación por error están desactivados en Configuración.",
     "openSetting": "Abrir la opción"
+  },
+  "autoFixWindow": {
+    "none": "Espera una ventana de mantenimiento - ninguna se aplica a este nodo",
+    "add": "Añadir una ventana de mantenimiento",
+    "next": "Espera la próxima ventana de mantenimiento del nodo",
+    "ruleNone": "Ninguna ventana de mantenimiento se aplica a ninguno de los {count} nodos que esta regla abarca ahora: sus trabajos esperarían hasta que se añada una",
+    "ruleSome": "{count} de los {total} nodos que esta regla abarca ahora no tienen ventana de mantenimiento: sus trabajos esperarían hasta que se añada una"
   }
 }
