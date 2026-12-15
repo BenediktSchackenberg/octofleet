@@ -7539,5 +7539,12 @@
     "loadError": "The failover cluster setting could not be loaded.",
     "offNotice": "Failover clusters are turned off in Settings.",
     "openSetting": "Open the setting"
+  },
+  "autoFixWindow": {
+    "none": "Waits for a maintenance window - none applies to this node",
+    "add": "Add a maintenance window",
+    "next": "Waits for the node's next maintenance window",
+    "ruleNone": "No maintenance window applies to any of the {count} nodes this rule matches now: their jobs would wait until one is added",
+    "ruleSome": "{count} of the {total} nodes this rule matches now have no maintenance window: their jobs would wait until one is added"
   }
 }

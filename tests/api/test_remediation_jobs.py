@@ -112,3 +112,26 @@ def test_every_job_names_its_node():
             assert node.status_code == 200, node.text
             names[job["node_id"]] = node.json()["hostname"]
         assert job["hostname"] == names[job["node_id"]], job
+
+
+def test_rule_window_check():
+    """The rule editor's check for "only in maintenance windows": the nodes the rule matches and those without a
+    window (their jobs would wait forever)"""
+    r = requests.get(f"{API}/remediation/rules/window-check", headers=ADMIN, timeout=10,
+                     params={"min_severity": "HIGH", "software_pattern": f"No Such App {uuid.uuid4().hex}"})
+    assert r.status_code == 200, r.text
+    assert r.json() == {"matching_nodes": 0, "without_window": 0, "examples": []}
+    r = requests.get(f"{API}/remediation/rules/window-check", headers=ADMIN, timeout=10, params={"min_severity": "SOME"})
+    assert r.status_code == 400, r.text
+    r = requests.get(f"{API}/remediation/rules/window-check", headers=ADMIN, timeout=10,
+                     params={"min_severity": "LOW", "software_pattern": "(unclosed"})
+    assert r.status_code == 400, r.text
+
+
+def test_jobs_say_whether_they_wait_for_a_window():
+    r = requests.get(f"{API}/remediation/jobs?limit=500", headers=ADMIN, timeout=10)
+    assert r.status_code == 200, r.text
+    for job in r.json()["jobs"]:
+        assert job["window_wait"] in (None, "no_window", "next_window"), job
+        if job["status"] not in ("pending", "approved") or not job["maintenance_window_only"]:
+            assert job["window_wait"] is None, job

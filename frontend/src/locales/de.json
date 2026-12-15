@@ -7539,5 +7539,12 @@
     "loadError": "Die Failover-Cluster-Einstellung konnte nicht geladen werden.",
     "offNotice": "Failover-Cluster sind in den Einstellungen ausgeschaltet.",
     "openSetting": "Einstellung öffnen"
+  },
+  "autoFixWindow": {
+    "none": "Wartet auf ein Wartungsfenster - für diesen Node gilt keins",
+    "add": "Wartungsfenster hinzufügen",
+    "next": "Wartet auf das nächste Wartungsfenster des Nodes",
+    "ruleNone": "Für keinen der {count} Nodes, die diese Regel jetzt trifft, gilt ein Wartungsfenster: ihre Jobs würden warten, bis eins hinzukommt",
+    "ruleSome": "{count} der {total} Nodes, die diese Regel jetzt trifft, haben kein Wartungsfenster: ihre Jobs würden warten, bis eins hinzukommt"
   }
 }

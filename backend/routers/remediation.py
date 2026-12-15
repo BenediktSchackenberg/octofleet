@@ -133,6 +133,33 @@ async def list_remediation_rules(
     return {"rules": rules}
 
 
+_SEVERITIES_FROM = {"CRITICAL": ["CRITICAL"], "HIGH": ["CRITICAL", "HIGH"], "MEDIUM": ["CRITICAL", "HIGH", "MEDIUM"],
+                    "LOW": ["CRITICAL", "HIGH", "MEDIUM", "LOW"]}
+
+
+@router.get("/api/v1/remediation/rules/window-check", dependencies=[Depends(require_permission("settings:read"))])
+async def check_rule_windows(
+    min_severity: str = "HIGH",
+    software_pattern: Optional[str] = None,
+    _: str = Depends(verify_api_key)
+):
+    """For the rule editor with "only in maintenance windows": how many nodes the rule matches now (open findings of
+    at least `min_severity` whose software matches `software_pattern`, as a regex, any case) and how many of them no
+    active maintenance window applies to - their jobs would wait until one is added. Three queries."""
+    severities = _SEVERITIES_FROM.get(min_severity.upper())
+    if severities is None:
+        raise HTTPException(status_code=400, detail="min_severity must be CRITICAL, HIGH, MEDIUM or LOW")
+    pattern = (software_pattern or "").strip() or None
+    async with get_pool().acquire() as conn:
+        try:
+            nodes = await remediation_engine.rule_nodes(conn, severities, pattern)
+        except asyncpg.InvalidRegularExpressionError:
+            raise HTTPException(status_code=400, detail="software_pattern is no valid regular expression")
+        covered = await remediation_engine.nodes_with_window(conn, [r["id"] for r in nodes])
+    without = sorted((r["hostname"] or str(r["id"]) for r in nodes if str(r["id"]) not in covered), key=str.lower)
+    return {"matching_nodes": len(nodes), "without_window": len(without), "examples": without[:5]}
+
+
 @router.get("/api/v1/remediation/rules/{rule_id}", dependencies=[Depends(require_permission("settings:read"))])
 async def get_remediation_rule_by_id(
     rule_id: int,
