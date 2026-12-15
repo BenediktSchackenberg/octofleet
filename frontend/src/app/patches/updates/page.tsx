@@ -18,6 +18,10 @@ import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import { RebootChoice, useRebootChoice } from "@/components/reboot-choice";
+import {
+  CLUSTER_WAIT_REASON, ClusterInstallWaitLine, ForcedInstallNote, InstallNowButton, type ClusterInstallWait,
+  type InstallForced,
+} from "@/components/cluster-install-wait";
 import { CancelRebootButton, RebootDialog, type ClusterNode, type RebootJobState } from "@/components/reboot-dialog";
 import { useAuth } from "@/lib/auth-context";
 import { SearchInput } from "@/components/ui/search-input";
@@ -56,7 +60,11 @@ export interface FleetNode {
   /** The newest installation while it has not finished on the node */
   installation: { state: "installing" | "restarting" | "awaiting_restart"; job_id: string; restart_at?: string;
     /** cluster_node: the restart the installation needs is not done by Octofleet */
-    restart_blocked?: "cluster_node" } | null;
+    restart_blocked?: "cluster_node";
+    /** cluster_maintenance_window: a cluster node's installation waits for its maintenance window */
+    waiting_reason?: string; waiting_detail?: ClusterInstallWait;
+    /** an admin started it outside a maintenance window */
+    forced?: InstallForced } | null;
 }
 
 export interface LinuxApproval {
@@ -76,7 +84,7 @@ const LINUX_INSTALLERS = ["apt", "dnf", "yum"];
 
 /** Answer of the bulk search / install routes */
 interface BulkResult {
-  jobs: { node: string; job_id: string }[]; skipped: { node: string; reason: string }[];
+  jobs: { node: string; job_id: string; install_window?: string }[]; skipped: { node: string; reason: string }[];
   /** Bulk search: the nodes searched without a ticked option, and why */
   limited?: { node: string; hostname: string; option: SearchOption; reason: string }[];
 }
@@ -321,8 +329,11 @@ export default function FleetUpdatesPage() {
         return;
       }
       const skipped = (res?.skipped ?? []).length;
+      // cluster nodes: their installation is handed out in their maintenance window, one node of a cluster at a time
+      const clustered = res.jobs.filter((j) => j.install_window === CLUSTER_WAIT_REASON).length;
       const description = [skipped ? t("fleetUpdates.bulk.skipped", { count: skipped }) : "",
-        kind === "search" && res.limited?.length ? limitedText(res.limited) : ""].filter(Boolean).join("\n");
+        kind === "search" && res.limited?.length ? limitedText(res.limited) : "",
+        clustered ? t("clusterWindow.bulkNote", { count: clustered }) : ""].filter(Boolean).join("\n");
       (res.jobs.length && !res.limited?.length ? toast.success : toast.warning)(
         t(`fleetUpdates.bulk.${kind}Started`, { count: res.jobs.length }),
         { description: description || undefined, duration: res.limited?.length ? 15_000 : undefined });
@@ -548,10 +559,22 @@ export default function FleetUpdatesPage() {
                     <TableCell className="whitespace-normal"><LastSearch search={node.last_search} /></TableCell>
                     <TableCell className="whitespace-normal">
                       <div className="flex flex-wrap gap-1">
-                        {node.running && (
+                        {node.running && !(node.installation?.waiting_reason === CLUSTER_WAIT_REASON && node.installation.waiting_detail) && (
                           <Badge variant="outline" className="border-purple-500/50 text-purple-500">
                             <Loader2 className="animate-spin" aria-hidden="true" />{t(`fleetUpdates.running.${node.running}`)}
                           </Badge>
+                        )}
+                        {node.installation?.waiting_reason === CLUSTER_WAIT_REASON && node.installation.waiting_detail && (
+                          <>
+                            <ClusterInstallWaitLine detail={node.installation.waiting_detail} />
+                            {!node.installation.forced && (
+                              <InstallNowButton nodeId={node.id} hostname={node.hostname} kind="job_instance"
+                                id={node.installation.job_id} onDone={load} compact />
+                            )}
+                          </>
+                        )}
+                        {node.installation?.state === "installing" && node.installation.forced && (
+                          <ForcedInstallNote forced={node.installation.forced} />
                         )}
                         {node.installation && node.installation.state !== "installing" && (
                           <Link href={`/jobs/${node.installation.job_id}`}>

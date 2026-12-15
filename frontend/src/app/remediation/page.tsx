@@ -21,6 +21,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { formatDateTime } from "@/lib/format";
 import { AutoFixSkipLine } from "@/components/autofix-skip";
 import { CveLink, type CveSource } from "@/components/cve-link";
+import {
+  CLUSTER_WAIT_REASON, ClusterInstallWaitLine, ForcedInstallNote, InstallNowButton, forcedOf, type ClusterInstallWait,
+} from "@/components/cluster-install-wait";
 
 interface RemediationJob {
   id: number;
@@ -48,6 +51,12 @@ interface RemediationJob {
   needed_version?: string | null;
   skip_count?: number | null;
   fix_source_behind?: boolean;
+  /** cluster_maintenance_window: an approved fix that waits for the cluster node's maintenance window */
+  waiting_reason?: string | null;
+  waiting_detail?: ClusterInstallWait | null;
+  /** an admin started it outside a maintenance window */
+  forced_by?: string | null;
+  forced_reason?: string | null;
 }
 
 interface RemediationPackage {
@@ -438,7 +447,19 @@ export default function RemediationPage() {
                           <CveLink cveId={job.cve_id} source={cveSources[job.cve_id]} className="inline-flex items-center gap-1 font-mono text-primary hover:underline" />
                         )}
                       </TableCell>
-                      <TableCell className="whitespace-normal"><span className={STATUS_TEXT[job.status] ?? ''}>{statusLabel(job.status)}</span><AutoFixSkipLine job={job} /></TableCell>
+                      <TableCell className="whitespace-normal">
+                        <span className={STATUS_TEXT[job.status] ?? ''}>{statusLabel(job.status)}</span>
+                        <AutoFixSkipLine job={job} />
+                        {job.waiting_reason === CLUSTER_WAIT_REASON && job.waiting_detail && (
+                          <div className="mt-0.5 flex max-w-xs flex-wrap items-center gap-2">
+                            <ClusterInstallWaitLine detail={job.waiting_detail} />
+                            {!forcedOf(job) && (
+                              <InstallNowButton nodeId={job.node_id} kind="remediation_job" id={job.id} onDone={fetchData} compact />
+                            )}
+                          </div>
+                        )}
+                        {forcedOf(job) && <div className="mt-0.5 max-w-xs"><ForcedInstallNote forced={forcedOf(job)!} /></div>}
+                      </TableCell>
                       <TableCell>{formatDateTime(job.created_at)}</TableCell>
                       <TableCell>{method(job.fix_method)}</TableCell>
                       <TableCell>

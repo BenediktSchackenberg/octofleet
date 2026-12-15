@@ -46,6 +46,10 @@ public sealed class ClusterReport
     public List<string> Nodes { get; set; } = new();
     public bool? S2d { get; set; }
     public string? Error { get; set; }
+    /// <summary>The cluster's nodes, roles, CSVs and S2D health as this node reads them (ClusterInventory); members only,
+    /// null when not read</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ClusterInventoryReport? Inventory { get; set; }
 }
 
 /// <summary>

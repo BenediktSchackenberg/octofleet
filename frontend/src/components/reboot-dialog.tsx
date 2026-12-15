@@ -5,6 +5,7 @@ import { Cog, LoaderCircle, RotateCcw, Server, User, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
+import { NodeInstallWindowLine, type NodeInstallWindow } from "@/components/cluster-install-wait";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -147,6 +148,8 @@ export interface ClusterNode {
   nodes: string[];
   s2d: boolean | null;
   error?: string | null;
+  /** the cluster's page (/clusters/<id>), when the node's agent reported the cluster's inventory */
+  clusterId?: string | null;
 }
 
 /** "Cluster node of FS-CLU (S2D) - Octofleet does not restart it; restart it with your cluster procedure" - warning tone */
@@ -160,7 +163,10 @@ export function ClusterNodeLine({ cluster }: { cluster: ClusterNode }) {
   return (
     <span className="inline-flex items-start gap-1 text-xs font-medium text-amber-700 dark:text-amber-400" role="status"
       title={hint || undefined} data-testid="cluster-node">
-      <Server className="mt-px size-3.5 shrink-0" aria-hidden="true" />{text}
+      <Server className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+      {cluster.clusterId
+        ? <Link href={`/clusters/${cluster.clusterId}`} className="hover:underline" data-testid="cluster-node-link">{text}</Link>
+        : text}
     </span>
   );
 }
@@ -170,6 +176,8 @@ export interface NodeRebootStatus {
   reboot: RebootJobState | null;
   /** null, or the failover cluster the node belongs to: no Reboot (the server skips it with cluster_node) */
   cluster?: ClusterNode | null;
+  /** a cluster node: installs only in its maintenance windows (which, whether one is open, how many wait) */
+  install_window?: NodeInstallWindow | null;
   reported_at?: string | null;
   last_boot_time?: string | null;
 }
@@ -185,9 +193,10 @@ type RebootPoll = {
 };
 const rebootPolls = new Map<string, RebootPoll>();
 
-/** Something the node page's lines follow: a restart is planned (not failed) */
+/** Something the node page's lines follow: a restart is planned (not failed) or a cluster node's install waits for its window */
 function rebootPending(s: NodeRebootStatus | null | undefined): boolean {
-  return !!s?.reboot && s.reboot.state !== "failed";
+  return !!s && ((!!s.reboot && s.reboot.state !== "failed")
+    || (!!s.cluster && (s.install_window?.waiting ?? 0) > 0));
 }
 
 /** The next refresh: 15 s while something is pending, else 30 s; none while the tab is hidden */
@@ -220,7 +229,8 @@ async function loadRebootStatus(nodeId: string): Promise<void> {
 /**
  * The node's reboot state (GET /nodes/{id}/reboot) while the page is visible: one request per refresh for all the
  * node's Reboot buttons, status lines and the node page, which reloads its update data when the node reported again.
- * Every 15 s while a restart is planned (not failed) (so "Notice shown" or a postpone appears without a reload), else every 30 s.
+ * Every 15 s while a restart is planned or a cluster node's install waits (so "Notice shown" or a postpone appears
+ * without a reload), else every 30 s.
  * Nothing while the tab is hidden; its return refreshes at once. `reload` asks at once (after a reboot or cancel).
  */
 export function useNodeRebootStatus(nodeId: string | undefined, enabled = true) {
@@ -603,19 +613,23 @@ export function CancelRebootSlot({ nodeId, hostname }: { nodeId: string; hostnam
 }
 
 /**
- * The node header's status lines from the reboot state (GET /nodes/{id}/reboot, `nodes:read`): the cluster line and
- * the install-window line (warning tone), a planned reboot with its postpone / deadline / failure, a failed reboot.
- * Under the groups line, never in the action bar. null when there is nothing to say.
+ * The node header's status lines from the reboot state (GET /nodes/{id}/reboot, `nodes:read`): the cluster line (with
+ * its link to the cluster page) and the install-window line with Install now (warning tone), a planned reboot with
+ * its postpone / deadline / failure, a failed reboot. Under the groups line, never in the action bar. null when there
+ * is nothing to say.
  */
 export function NodeRebootLines({ nodeId, hostname }: { nodeId: string; hostname: string }) {
   const { t } = useI18n();
   const { hasPermission } = useAuth();
-  const { status } = useNodeRebootStatus(nodeId, hasPermission("nodes:read"));
+  const { status, reload } = useNodeRebootStatus(nodeId, hasPermission("nodes:read"));
   const state = status?.reboot ?? null;
   if (!status || (!status.cluster && !state)) return null;
   return (
     <>
       {status.cluster && <div><ClusterNodeLine cluster={status.cluster} /></div>}
+      {status.cluster && status.install_window && (
+        <div><NodeInstallWindowLine state={status.install_window} nodeId={nodeId} hostname={hostname} onDone={reload} /></div>
+      )}
       {planned(state) && (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1" data-testid="reboot-planned">
           <Link href={`/jobs/${state.job_id}`}>

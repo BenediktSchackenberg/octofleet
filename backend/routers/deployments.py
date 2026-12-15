@@ -3,6 +3,7 @@ import asyncpg
 from fastapi import APIRouter, Depends, HTTPException
 
 import agent_wait
+import cluster_window
 from auth import require_user_permission
 from dependencies import get_db, verify_api_key
 
@@ -60,7 +61,10 @@ async def list_deployments(status: str = None, limit: int = 50, db: asyncpg.Pool
                    COUNT(ds.id) FILTER (WHERE ds.status = 'success') as success_count,
                    COUNT(ds.id) FILTER (WHERE ds.status = 'failed') as failed_count,
                    COUNT(ds.id) FILTER (WHERE ds.status = 'pending') as pending_count,
-                   COUNT(ds.id) FILTER (WHERE ds.status IN ('downloading', 'installing')) as in_progress_count
+                   COUNT(ds.id) FILTER (WHERE ds.status IN ('downloading', 'installing')) as in_progress_count,
+                   -- nodes whose install waits for a cluster node's maintenance window (cluster_window)
+                   COUNT(ds.id) FILTER (WHERE ds.status IN ('pending', 'failed') AND ds.waiting_reason IS NOT NULL)
+                       as waiting_count
             FROM deployments d JOIN package_versions pv ON d.package_version_id = pv.id JOIN packages p ON pv.package_id = p.id LEFT JOIN deployment_status ds ON d.id = ds.deployment_id
         """
         params = []
@@ -85,5 +89,6 @@ async def get_deployment(deployment_id: str, db: asyncpg.Pool = Depends(get_db))
             SELECT ds.*, n.node_id as node_name, n.hostname FROM deployment_status ds JOIN nodes n ON ds.node_id = n.id WHERE ds.deployment_id = $1 ORDER BY ds.status, n.hostname
         """, deployment_id)
         result = dict(dep)
-        result["nodes"] = [dict(s) for s in statuses]
+        # a node whose install waits for its cluster maintenance window: waiting_reason, waiting_detail
+        result["nodes"] = [cluster_window.public(s, ("pending", "failed")) for s in statuses]
         return result

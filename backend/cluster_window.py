@@ -1,0 +1,367 @@
+"""Installs on a failover cluster node happen only in a maintenance window, one node of a cluster at a time.
+
+A cluster node (or one whose cluster state is unknown - cluster_guard.blocks) gets an installation, an uninstallation or
+an update only while a maintenance window applies to it and is open (Settings -> Maintenance windows: all nodes, one of
+its groups with their parents, or the node). Outside a window the work waits - visible, with the reason
+`cluster_maintenance_window` - and is handed out at the window's next start. Within a window, never two nodes of the
+same cluster at once: the next node gets its installation when the previous node's has finished (success or failure).
+Not switchable per job or rule: who wants an install now creates a window for the node. For an emergency (a critical
+patch that cannot wait for the next window) an admin can start one waiting install - or all of one node's - outside a
+window (force(), POST /nodes/{id}/install-window/force, with a reason, audited): it still waits while another node of
+its cluster installs, and the node is still not restarted (cluster_guard). Borrowed from ConfigMgr's deployment options
+to install software and restart outside maintenance windows - here per install, for installs only, and audited.
+
+The ideas are borrowed: ConfigMgr maintenance windows (software updates and installs only inside the windows of the
+device's collections) and its cluster-aware updates (a share of the cluster's nodes at a time); Windows Cluster-Aware
+Updating (one node at a time, drained first). Until Octofleet has its own cluster-aware run, "one node at a time" is a
+safety rule only: nothing is drained and Octofleet never restarts a cluster node (cluster_guard).
+
+One rule for every install path, checked where work is handed to the agent:
+- jobs (GET /jobs/pending): install_package, uninstall_package, update_package, patch_install - Fleet updates, the node
+  page, Patch Explorer, approvals and rings, software library and repository packages, baseline drift fixes - and the
+  installs the server writes as a script (`run` with INSTALL_MARK in command_data: smart install, the software
+  baselines' Chocolatey installs) and service reconciles with required packages (service_reconcile with the mark). A
+  script a user writes is not held: it carries no mark;
+- Auto-Fix (GET /remediation/jobs/pending), whatever the rule's "maintenance window only" says;
+- deployments (GET /nodes/{id}/deployments), whatever "Run only in maintenance windows" says.
+
+Cost: nothing for a node that is not a cluster node beyond the `cluster` column read once per poll when it has install
+work; for a cluster node with install work three statements per poll (its windows, the busy check, the waiting mark).
+A waiting item is checked again at most every RECHECK_SECONDS: the agent's long-poll (routers/agent_wait.py) does not
+wake for it in between, so a waiting install is no busy loop.
+"""
+import datetime
+import json
+import logging
+from typing import Optional
+
+import cluster_guard
+from app.db.group_tree import DEPTH as GROUP_DEPTH
+
+log = logging.getLogger(__name__)
+
+REASON = "cluster_maintenance_window"
+# the job types that install, remove or update software or updates (job_types.JOB_COMMAND_TYPES)
+INSTALL_TYPES = ("install_package", "uninstall_package", "update_package", "patch_install")
+# an install the server builds as a script job (command_type run/script, e.g. Chocolatey's bootstrap plus install) or a
+# service reconcile that installs its required packages carries {"install": true} in its command_data; only then is
+# the job held like an install
+INSTALL_MARK = "install"
+SCRIPT_TYPES = ("run", "script", "service_reconcile")
+# how often a waiting item is looked at again (window start, the other node finished)
+RECHECK_SECONDS = 60
+# an installation on another node of the cluster that never reports back stops holding the cluster after this long
+STALE_HOURS = 4
+# a deployment handed out to a cluster node but not yet reported as started holds the cluster this long
+DISPATCH_HOLD_MINUTES = 30
+# what the waiting detail says (`wait`)
+NO_WINDOW = "no_window"          # no maintenance window applies to the node
+WINDOW_CLOSED = "window_closed"  # windows apply, none is open now
+NODE_BUSY = "cluster_busy"       # a window is open, another node of the cluster is installing
+
+# the waiting columns, for each place work waits in
+TABLES = ("job_instances", "remediation_jobs", "deployment_status")
+SCHEMA = [f"ALTER TABLE {t} ADD COLUMN IF NOT EXISTS {c}" for t in TABLES
+          for c in ("waiting_reason text", "waiting_detail jsonb", "waiting_checked_at timestamptz")] + [
+    # when a deployment was handed to a cluster node (it holds the cluster until the agent reports)
+    "ALTER TABLE deployment_status ADD COLUMN IF NOT EXISTS dispatched_at timestamptz",
+] + [f"ALTER TABLE {t} ADD COLUMN IF NOT EXISTS {c}" for t in TABLES
+     # an admin started the install outside a maintenance window (force): who, when, why
+     for c in ("forced_by text", "forced_at timestamptz", "forced_reason text")]
+
+
+async def ensure_schema(pool) -> None:
+    async with pool.acquire() as conn:
+        for statement in SCHEMA:
+            try:
+                await conn.execute(statement)
+            except Exception as e:  # a database without one of the tables (older install): that path has no work
+                log.warning("cluster maintenance window schema: %s: %s", statement, e)
+
+
+def is_install(command_type: Optional[str], command_data=None) -> bool:
+    """An install job: one of INSTALL_TYPES, or a script the server marked as an install (INSTALL_MARK true)"""
+    if command_type in INSTALL_TYPES:
+        return True
+    return command_type in SCRIPT_TYPES and isinstance(command_data, dict) and command_data.get(INSTALL_MARK) is True
+
+
+def mark_install(command_data: dict, installs: bool = True) -> dict:
+    """command_data of a script job the server builds to install software: held on cluster nodes like any install"""
+    return {**command_data, INSTALL_MARK: True} if installs else command_data
+
+
+# The active maintenance windows that apply to one node - all nodes, one of its groups with their parents, the node -
+# with the local time in each window's time zone (as device_notifications.WINDOWS_SQL and remediation read them)
+NODE_WINDOWS_SQL = f"""
+WITH RECURSIVE m(group_id, depth) AS (
+    SELECT dg.group_id, 0 FROM device_groups dg WHERE dg.node_id = $1::uuid
+    UNION ALL
+    SELECT g.parent_id, m.depth + 1 FROM m JOIN groups g ON g.id = m.group_id
+     WHERE g.parent_id IS NOT NULL AND m.depth < {GROUP_DEPTH})
+SELECT w.id, w.name, w.days_of_week, w.start_time, w.end_time, COALESCE(w.timezone, 'UTC') AS timezone,
+       timezone(COALESCE(w.timezone, 'UTC'), NOW()) AS local_now
+  FROM maintenance_windows w
+ WHERE w.is_active
+   AND (w.target_type = 'all' OR w.target_type IS NULL
+        OR (w.target_type = 'node' AND w.target_id = $1::uuid)
+        OR (w.target_type = 'group' AND w.target_id IN (SELECT group_id FROM m)))
+ ORDER BY w.name
+"""
+
+
+def is_open(days, start: datetime.time, end: datetime.time, local_now: datetime.datetime) -> bool:
+    """The window is open at local_now (its own time zone): days are ISO weekdays (1 = Monday), a window past midnight
+    belongs to the day it starts (remediation.open_maintenance_window)"""
+    current = local_now.time()
+    today = local_now.isoweekday()
+    if start <= end:
+        if not start <= current <= end:
+            return False
+        day = today
+    elif current >= start:
+        day = today
+    elif current <= end:
+        day = (today - 2) % 7 + 1
+    else:
+        return False
+    return days is None or day in days
+
+
+# Another node of the same cluster with an installation under way: a job handed out (queued) or running, an Auto-Fix
+# job running, a deployment handed out and not yet reported, downloading or installing. $1 the node, $2 the cluster's
+# name (lower case), $3 the install job types.
+BUSY_PEER_SQL = f"""
+SELECT n.id, n.hostname
+  FROM system_current sc JOIN nodes n ON n.id = sc.node_id
+ WHERE lower(sc.cluster->>'name') = $2 AND sc.node_id <> $1::uuid
+   AND (EXISTS (SELECT 1 FROM job_instances ji JOIN jobs j ON j.id = ji.job_id
+                 WHERE ji.node_id = sc.node_id::text AND ji.status IN ('queued', 'running')
+                   AND (j.command_type = ANY($3::text[])
+                        OR (j.command_type IN {SCRIPT_TYPES!r} AND j.command_data -> '{INSTALL_MARK}' = 'true'::jsonb))
+                   AND COALESCE(ji.started_at, ji.updated_at, ji.queued_at) > NOW() - interval '{STALE_HOURS} hours')
+        OR EXISTS (SELECT 1 FROM remediation_jobs rj
+                    WHERE rj.node_id = sc.node_id AND rj.status = 'running'
+                      AND COALESCE(rj.started_at, rj.updated_at) > NOW() - interval '{STALE_HOURS} hours')
+        OR EXISTS (SELECT 1 FROM deployment_status ds
+                    WHERE ds.node_id = sc.node_id
+                      AND ((ds.status IN ('downloading', 'installing')
+                            AND COALESCE(ds.started_at, ds.dispatched_at) > NOW() - interval '{STALE_HOURS} hours')
+                        OR (ds.status IN ('pending', 'failed')
+                            AND ds.dispatched_at > COALESCE(ds.completed_at, '-infinity'::timestamptz)
+                            AND ds.dispatched_at > NOW() - interval '{DISPATCH_HOLD_MINUTES} minutes'))))
+ ORDER BY n.hostname
+ LIMIT 1
+"""
+
+
+async def read_cluster(conn, node_uuid) -> Optional[dict]:
+    return cluster_guard.as_dict(await conn.fetchval("SELECT cluster FROM system_current WHERE node_id = $1::uuid",
+                                                     str(node_uuid)))
+
+
+async def windows_of(conn, node_uuid) -> list:
+    """The node's active windows: [{id, name, open}]"""
+    return [{"id": str(w["id"]), "name": w["name"],
+             "open": is_open(w["days_of_week"], w["start_time"], w["end_time"], w["local_now"])}
+            for w in await conn.fetch(NODE_WINDOWS_SQL, str(node_uuid))]
+
+
+def _detail(cluster: dict, wait: str, windows: list, busy_node: Optional[str] = None) -> dict:
+    return {"reason": REASON, "wait": wait, "cluster": cluster.get("name"),
+            "cluster_state": "member" if cluster.get("state") == "member" else "unknown",
+            "windows": [{"id": w["id"], "name": w["name"]} for w in windows[:5]],
+            **({"busy_node": busy_node} if busy_node else {})}
+
+
+async def gate(conn, node_uuid, cluster, forced: bool = False) -> Optional[dict]:
+    """None: the node may get an installation now. Else why it waits: {reason, wait, cluster, cluster_state, windows,
+    busy_node}. Not a cluster node -> None. Call it inside a transaction: for a named cluster it takes the cluster's
+    lock until the caller has marked the work handed out, so two nodes of a cluster polling at once never both get one.
+    forced: an admin started the install outside a window (force) - no window needed, but still one node at a time."""
+    cluster = cluster_guard.as_dict(cluster)
+    if not cluster_guard.blocks(cluster):
+        return None
+    if forced:
+        open_windows = []
+    else:
+        windows = await windows_of(conn, node_uuid)
+        if not windows:
+            return _detail(cluster, NO_WINDOW, windows)
+        open_windows = [w for w in windows if w["open"]]
+        if not open_windows:
+            return _detail(cluster, WINDOW_CLOSED, windows)
+    name = (cluster.get("name") or "").strip().lower()
+    if name:
+        await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", "octofleet-cluster-install:" + name)
+        busy = await conn.fetchrow(BUSY_PEER_SQL, str(node_uuid), name, list(INSTALL_TYPES))
+        if busy:
+            return {**_detail(cluster, NODE_BUSY, open_windows, busy["hostname"]),
+                    **({"forced": True} if forced else {})}
+    return None
+
+
+class Gates:
+    """One poll's decisions for one node: the gate is asked at most once for ordinary installs and once for the ones an
+    admin started outside a window (forced). Use it inside one transaction."""
+
+    def __init__(self, conn, node_uuid, cluster):
+        self.conn, self.node_uuid, self.cluster = conn, node_uuid, cluster
+        self.done = {}
+
+    async def wait(self, forced: bool) -> Optional[dict]:
+        if forced not in self.done:
+            self.done[forced] = await gate(self.conn, self.node_uuid, self.cluster, forced)
+        return self.done[forced]
+
+
+# Mark one item as waiting (the reason, the detail, when it was checked), and say whether it was not waiting before
+# - only then is it audited. $1 the item's id, $2 the detail (json).
+def _mark_sql(table: str, key: str) -> str:
+    return f"""
+        WITH before AS (SELECT {key}, waiting_reason FROM {table} WHERE {key} = $1 FOR UPDATE)
+        UPDATE {table} t SET waiting_reason = '{REASON}', waiting_detail = $2::jsonb, waiting_checked_at = NOW()
+          FROM before WHERE t.{key} = before.{key}
+        RETURNING before.waiting_reason IS NULL AS new"""
+
+
+MARK_SQL = {
+    "job_instances": _mark_sql("job_instances", "id"),
+    "remediation_jobs": _mark_sql("remediation_jobs", "id"),
+    "deployment_status": _mark_sql("deployment_status", "id"),
+}
+CLEAR_SQL = {t: f"UPDATE {t} SET waiting_reason = NULL, waiting_detail = NULL, waiting_checked_at = NULL "
+                f"WHERE id = $1 AND waiting_reason IS NOT NULL" for t in TABLES}
+AUDIT_RESOURCE = {"job_instances": "job_instance", "remediation_jobs": "remediation_job",
+                  "deployment_status": "deployment"}
+
+
+async def mark_waiting(conn, table: str, item_id, detail: dict, node_uuid, hostname: Optional[str] = None,
+                       resource_id: Optional[str] = None, extra: Optional[dict] = None) -> None:
+    """The item waits; the first time, the audit log says so (action install.cluster_window_wait, by the system)"""
+    new = await conn.fetchval(MARK_SQL[table], item_id, json.dumps(detail))
+    if new:
+        await conn.execute(
+            """INSERT INTO audit_log (user_id, action, resource_type, resource_id, details)
+               VALUES (NULL, 'install.cluster_window_wait', $1, $2, $3::jsonb)""",
+            AUDIT_RESOURCE[table], str(resource_id or item_id),
+            json.dumps({"node_id": str(node_uuid), "hostname": hostname, **detail, **(extra or {})}))
+        log.info("%s %s for cluster node %s waits: %s", AUDIT_RESOURCE[table], resource_id or item_id,
+                 hostname or node_uuid, detail.get("wait"))
+
+
+async def clear_waiting(conn, table: str, item_id) -> None:
+    await conn.execute(CLEAR_SQL[table], item_id)
+
+
+def due_sql(alias: str) -> str:
+    """The condition for "this item may be handed out or looked at again now": it does not wait, or it was last checked
+    RECHECK_SECONDS ago (the long-poll's wake check)"""
+    return (f"({alias}.waiting_reason IS NULL OR {alias}.waiting_checked_at IS NULL "
+            f"OR {alias}.waiting_checked_at <= NOW() - interval '{RECHECK_SECONDS} seconds')")
+
+
+def detail_of(value) -> Optional[dict]:
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return None
+    return value if isinstance(value, dict) else None
+
+
+async def node_state(conn, node_uuid, cluster=None) -> Optional[dict]:
+    """For the node page: None for a node that is not a cluster node, else {windows: [{id, name, open}], open: bool,
+    waiting: n} - the installs that wait for it (jobs, Auto-Fix, deployments)"""
+    if cluster is None:
+        cluster = await read_cluster(conn, node_uuid)
+    if not cluster_guard.blocks(cluster):
+        return None
+    windows = await windows_of(conn, node_uuid)
+    waiting = await conn.fetchval("""
+        SELECT (SELECT COUNT(*) FROM job_instances WHERE node_id = $1::text AND status = 'pending'
+                                                     AND waiting_reason IS NOT NULL)
+             + (SELECT COUNT(*) FROM remediation_jobs WHERE node_id = $1::uuid AND status = 'approved'
+                                                        AND waiting_reason IS NOT NULL)
+             + (SELECT COUNT(*) FROM deployment_status WHERE node_id = $1::uuid AND status IN ('pending', 'failed')
+                                                         AND waiting_reason IS NOT NULL)""", str(node_uuid))
+    return {"windows": [{"id": w["id"], "name": w["name"], "open": w["open"]} for w in windows],
+            "open": any(w["open"] for w in windows), "waiting": waiting or 0}
+
+
+def public(row, waiting_statuses: tuple) -> dict:
+    """A row for the console: `waiting_reason` and `waiting_detail` (an object) only while the item still waits
+    (its status one of waiting_statuses), without the server's check time"""
+    item = dict(row)
+    item.pop("waiting_checked_at", None)
+    if item.get("status") in waiting_statuses and item.get("waiting_reason"):
+        item["waiting_detail"] = detail_of(item.get("waiting_detail"))
+    else:
+        item["waiting_reason"] = None
+        item["waiting_detail"] = None
+    return item
+
+
+# ---- An admin starts a waiting install outside a maintenance window (POST /nodes/{id}/install-window/force) ----
+
+FORCE_KINDS = {"job_instance": "job_instances", "remediation_job": "remediation_jobs", "deployment": "deployment_status"}
+FORCE_AUDIT = "install.cluster_window_force"
+
+# A deployment's force applies to its next handout only (a deployment status is handed out again after a failure)
+DEPLOYMENT_FORCED = "(ds.forced_at IS NOT NULL AND (ds.dispatched_at IS NULL OR ds.dispatched_at < ds.forced_at))"
+
+# The node's installs that may be forced: one statement per kind. A pending install job, an approved Auto-Fix job, a
+# pending or failed deployment status. `waiting`: it waits for the window now. $1 the node's UUID, then for jobs the
+# install job types, last the item's id (NULL: every waiting one; for a job its run's or the job's id, for a
+# deployment the deployment's).
+FORCE_CANDIDATES_SQL = {
+    "job_instance": """
+        SELECT ji.id::text AS id, ji.job_id::text AS ref, j.name, ji.status, ji.waiting_reason IS NOT NULL AS waiting,
+               ji.forced_at IS NOT NULL AS forced, ji.status = 'pending' AS open
+          FROM job_instances ji JOIN jobs j ON j.id = ji.job_id
+         WHERE ji.node_id = $1::text AND j.command_type = ANY($2::text[])
+           AND (($3::text IS NULL AND ji.status = 'pending' AND ji.waiting_reason IS NOT NULL)
+                OR $3 IN (ji.id::text, ji.job_id::text))""",
+    "remediation_job": """
+        SELECT rj.id::text AS id, rj.id::text AS ref, rj.software_name AS name, rj.status,
+               rj.waiting_reason IS NOT NULL AS waiting, rj.forced_at IS NOT NULL AS forced,
+               rj.status = 'approved' AS open
+          FROM remediation_jobs rj
+         WHERE rj.node_id = $1::uuid
+           AND (($2::text IS NULL AND rj.status = 'approved' AND rj.waiting_reason IS NOT NULL) OR rj.id::text = $2)""",
+    "deployment": f"""
+        SELECT ds.id::text AS id, ds.deployment_id::text AS ref, d.name, ds.status,
+               ds.waiting_reason IS NOT NULL AS waiting, {DEPLOYMENT_FORCED} AS forced,
+               ds.status IN ('pending', 'failed') AS open
+          FROM deployment_status ds JOIN deployments d ON d.id = ds.deployment_id
+         WHERE ds.node_id = $1::uuid
+           AND (($2::text IS NULL AND ds.status IN ('pending', 'failed') AND ds.waiting_reason IS NOT NULL)
+                OR ds.deployment_id::text = $2)""",
+}
+# It no longer waits for a window: the reason goes (the next poll sets cluster_busy if another node installs then)
+FORCE_SQL = {table: f"""UPDATE {table} SET forced_by = $2, forced_at = NOW(), forced_reason = $3,
+                                         waiting_reason = NULL, waiting_detail = NULL, waiting_checked_at = NULL
+                                   WHERE id::text = $1"""
+             for table in TABLES}
+
+
+async def force(conn, node, username: str, reason: str, kind: Optional[str] = None,
+                item_id: Optional[str] = None) -> dict:
+    """Start the node's waiting installs - or one of them (kind, item_id) - outside a maintenance window: each is marked
+    forced (who, when, why) and handed out at the agent's next poll, unless another node of the cluster installs then.
+    An item that already runs, is done, or is already forced is left as it is (idempotent). Returns {forced: [...],
+    unchanged: [...]}, each {kind, id, ref, name, status}; raises LookupError for an item that is not there."""
+    forced, unchanged = [], []
+    for k in ([kind] if kind else list(FORCE_KINDS)):
+        args = (list(INSTALL_TYPES),) if k == "job_instance" else ()
+        rows = await conn.fetch(FORCE_CANDIDATES_SQL[k], str(node["id"]), *args, item_id)
+        if item_id and not rows:
+            raise LookupError(item_id)
+        for r in rows:
+            item = {"kind": k, "id": r["id"], "ref": r["ref"], "name": r["name"], "status": r["status"]}
+            if not r["open"] or r["forced"]:
+                unchanged.append(item)
+                continue
+            await conn.execute(FORCE_SQL[FORCE_KINDS[k]], r["id"], username, reason)
+            forced.append(item)
+    return {"forced": forced, "unchanged": unchanged}

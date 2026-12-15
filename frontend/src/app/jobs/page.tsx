@@ -14,6 +14,7 @@ import { formatDateTime } from "@/lib/format";
 import { TASK_WINDOW_HOURS } from "@/lib/tasks";
 import { JobStateText, JobTarget, firstLine, useJobTypeLabel } from "@/components/job-ui";
 import { CreateJobDialog } from "@/components/create-job-dialog";
+import { CLUSTER_WAIT_REASON, ClusterInstallWaitLine, type ClusterInstallWait } from "@/components/cluster-install-wait";
 import { SearchInput } from "@/components/ui/search-input";
 
 /** The Jobs list (docs/UI-STYLE.md): the states as tabs with their counts, one filter row, the shared
@@ -27,6 +28,8 @@ interface JobSummary {
   success: number;
   failed: number;
   cancelled: number;
+  /** pending runs that wait for a cluster node's maintenance window */
+  waiting: number;
 }
 
 interface NodeResult {
@@ -34,6 +37,9 @@ interface NodeResult {
   exit_code: number | null;
   finished_at: string | null;
   error: string | null;
+  /** cluster_maintenance_window while the run waits for the cluster node's window */
+  waiting_reason?: string | null;
+  waiting_detail?: ClusterInstallWait | null;
 }
 
 interface Job {
@@ -103,6 +109,10 @@ function FleetResult({ summary }: { summary: JobSummary }) {
     <span className="whitespace-nowrap">
       {t("jobsPage.result.succeeded", { success: summary.success, total: summary.total })}
       {summary.failed > 0 && <span className="text-red-500"> · {t("jobsPage.result.failed", { count: summary.failed })}</span>}
+      {summary.waiting > 0 && (
+        <span className="text-amber-700 dark:text-amber-400" title={t("clusterWindow.countHint")}
+          data-testid="job-waiting-count"> · {t("clusterWindow.jobWaiting", { count: summary.waiting })}</span>
+      )}
     </span>
   );
 }
@@ -110,6 +120,9 @@ function FleetResult({ summary }: { summary: JobSummary }) {
 /** This node's result of a job: exit code and finish time, or why it failed */
 function NodeRunResult({ result }: { result: NodeResult }) {
   const { t } = useI18n();
+  if (result.status === "pending" && result.waiting_reason === CLUSTER_WAIT_REASON && result.waiting_detail) {
+    return <ClusterInstallWaitLine detail={result.waiting_detail} compact />;
+  }
   if (result.status === "failed" && result.error) {
     return <span className="block truncate text-red-500" title={result.error}>{firstLine(result.error)}</span>;
   }
@@ -196,6 +209,7 @@ export default function JobsPage() {
           success: j.success ?? 0,
           failed: j.failed ?? 0,
           cancelled: j.cancelled ?? 0,
+          waiting: j.waiting ?? 0,
         },
         nodeResult: j.node_result ?? undefined,
       })));

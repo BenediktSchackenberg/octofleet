@@ -13,6 +13,7 @@ from pydantic import BaseModel
 import agent_capabilities
 import agent_wait
 import alert_notify
+import cluster_window
 import job_failures
 import job_results
 import job_types
@@ -150,7 +151,7 @@ def _bind(sql: str, values: dict) -> tuple:
     return (_PARAM.sub(number, sql), *[values[n] for n in names])
 
 
-RUN_COUNT_KEYS = ("total_instances", "pending", "queued", "running", "success", "failed", "cancelled")
+RUN_COUNT_KEYS = ("total_instances", "pending", "queued", "running", "success", "failed", "cancelled", "waiting")
 
 
 async def _run_counts(conn, job_ids: list) -> dict:
@@ -164,7 +165,9 @@ async def _run_counts(conn, job_ids: list) -> dict:
                COUNT(*) FILTER (WHERE status = 'running') AS running,
                COUNT(*) FILTER (WHERE status = 'success') AS success,
                COUNT(*) FILTER (WHERE status = 'failed') AS failed,
-               COUNT(*) FILTER (WHERE status = 'cancelled') AS cancelled
+               COUNT(*) FILTER (WHERE status = 'cancelled') AS cancelled,
+               -- pending runs that wait for a cluster node's maintenance window (cluster_window)
+               COUNT(*) FILTER (WHERE status = 'pending' AND waiting_reason IS NOT NULL) AS waiting
         FROM job_instances WHERE job_id = ANY($1::uuid[]) GROUP BY job_id""", job_ids)}
 
 
@@ -174,7 +177,9 @@ def _job_row(r, runs: dict) -> dict:
     return {"job_id": r["job_id"], "name": r["name"], "command_type": r["command_type"],
             "target_type": r["target_type"], "target_id": r["target_id"], "created_at": r["created_at"],
             "target_name": r["target_name"] or (str(r["target_id"])[:8] if r["target_id"] else "-"),
-            **{k: (counts[k] if counts else 0) for k in RUN_COUNT_KEYS}}
+            **{k: (counts[k] if counts else 0) for k in RUN_COUNT_KEYS},
+            # runs that wait for a cluster node's maintenance window
+            "waiting_reason": cluster_window.REASON if counts and counts["waiting"] else None}
 
 
 def _filters(command_type: Optional[str], q: Optional[str], hours: Optional[int], alias: str):
@@ -285,6 +290,8 @@ async def _list_node_jobs(conn, node_row, limit: int, offset: int, status: Optio
     node_jobs = f"""
         WITH ni AS (
             SELECT DISTINCT ON (job_id) job_id, id, status, exit_code, started_at, completed_at,
+                   CASE WHEN status = 'pending' THEN waiting_reason END AS waiting_reason,
+                   CASE WHEN status = 'pending' AND waiting_reason IS NOT NULL THEN waiting_detail END AS waiting_detail,
                    COALESCE(completed_at, updated_at) AS finished,
                    CASE WHEN status = 'failed' THEN
                        LEFT(COALESCE(NULLIF(error_message, ''), NULLIF(stderr, ''), stdout), 300) END AS error
@@ -317,7 +324,9 @@ async def _list_node_jobs(conn, node_row, limit: int, offset: int, status: Optio
     for r in rows:
         job = {**_job_row(r, runs),
                "node_result": {"instance_id": r["id"], "status": r["status"], "exit_code": r["exit_code"],
-                               "started_at": r["started_at"], "finished_at": r["completed_at"], "error": r["error"]}}
+                               "started_at": r["started_at"], "finished_at": r["completed_at"], "error": r["error"],
+                               "waiting_reason": r["waiting_reason"],
+                               "waiting_detail": decode_json(r["waiting_detail"])}}
         if failed_only:
             job.update(last_failed_at=r["finished"], last_error=r["error"])
         jobs.append(job)
@@ -397,8 +406,19 @@ async def get_job(job_id: str, instance_status: Optional[str] = None,
                 SELECT ji.*, {hostname} FROM job_instances ji {node_join} WHERE {matching}
                 ORDER BY (ji.status = 'failed') DESC, ji.queued_at, ji.id
                 LIMIT ${len(args) + 1} OFFSET ${len(args) + 2}""", *args, limit, offset)
-        res["instances"] = [dict(i) for i in instances]
+        # an install that waits for a cluster node's maintenance window: waiting_reason, the detail as an object
+        res["instances"] = [_instance(i) for i in instances]
+        res["instance_counts"]["waiting"] = sum(1 for i in res["instances"] if i.get("waiting_reason")) \
+            if limit is None else await conn.fetchval(
+                "SELECT COUNT(*) FROM job_instances WHERE job_id = $1 AND status = 'pending' "
+                "AND waiting_reason IS NOT NULL", job_id)
         return res
+
+
+def _instance(row) -> dict:
+    """A run as the job page gets it: `waiting_reason` (cluster_maintenance_window) and `waiting_detail` (an object)
+    only while it waits"""
+    return cluster_window.public(row, ("pending",))
 
 
 RUN_LOG_LIMIT = 200
@@ -880,7 +900,7 @@ async def smart_install(request: SmartInstallRequest, db: asyncpg.Pool = Depends
                 VALUES ($1, $2, $3, 'device', $4, 'run', $5::jsonb, $6, $7)
             """, job_id, f"Smart-Install {request.package}",
                 f"Auto-install {choco_package} via Chocolatey (with bootstrap)", node["id"],
-                json.dumps({"command": command}), request.timeout_seconds, user.username)
+                json.dumps(cluster_window.mark_install({"command": command})), request.timeout_seconds, user.username)
             # job_instances.node_id: the node's UUID, as POST /jobs
             await conn.execute("INSERT INTO job_instances (job_id, node_id, status) VALUES ($1, $2, 'pending')",
                                job_id, str(node["id"]))

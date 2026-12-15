@@ -1,5 +1,6 @@
 "use client";
 
+import type { NodePoolDisks } from "@/lib/clusters";
 import type { AgentInstallation } from "@/components/node-removal";
 import type { AgentUpdate } from "@/lib/agent-update";
 import type { AppControlData, AppLockerData, AuditData, VbsData } from "@/components/node-app-control";
@@ -84,6 +85,8 @@ export interface HardwareData {
   ram?: unknown;
   gpu?: unknown[];
   nics?: unknown;
+  /** a cluster node's disks in its storage pool (S2D); null otherwise */
+  poolDisks?: NodePoolDisks | null;
 }
 
 export interface SoftwareItem {
