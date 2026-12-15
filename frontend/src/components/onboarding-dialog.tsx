@@ -6,6 +6,7 @@ import { apiClient } from "@/lib/api-client";
 import { API_BASE } from "@/lib/api-config";
 import { copyText } from "@/lib/clipboard";
 import { useI18n } from "@/lib/i18n-context";
+import Link from "next/link";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogTrigger } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Download, Copy, Check, Terminal, FileJson, Monitor, Eye, EyeOff, Package, AlertTriangle } from "lucide-react";
@@ -15,6 +16,8 @@ interface OnboardingData {
   apiUrl: string;
   apiKey: string;
 }
+
+interface IssuedToken { token: string; installCommand: string; linuxCommand: string }
 
 interface OnboardingDialogProps {
   trigger?: React.ReactNode;
@@ -48,8 +51,8 @@ function msiQuote(value: string): string {
 }
 
 /** Silent MSI install with the same server URL and key as the other ways; the key is Hidden in the /l*v log. */
-function msiCommand(file: string, apiUrl: string, apiKey: string): string {
-  return `msiexec /i ${msiQuote(file)} SERVER_URL=${msiQuote(apiUrl)} API_KEY=${msiQuote(apiKey)} /qn /l*v ${MSI_LOG}`;
+function msiCommand(file: string, apiUrl: string, secret: string, token = false): string {
+  return `msiexec /i ${msiQuote(file)} SERVER_URL=${msiQuote(apiUrl)} ${token ? "ENROLL_TOKEN" : "API_KEY"}=${msiQuote(secret)} /qn /l*v ${MSI_LOG}`;
 }
 
 /**
@@ -86,9 +89,9 @@ function shellQuote(value: string): string {
  * the same in all of them. The home folder instead of /tmp: no other user can swap the file.
  */
 const LINUX_INSTALLER_FILE = "~/octofleet-install.sh";
-function linuxCommand(apiUrl: string, apiKey: string): string {
+function linuxCommand(apiUrl: string, secret: string, token = false): string {
   const installer = `${apiUrl}/api/v1/agent/releases/linux/install.sh`;
-  return `curl -fsSL ${shellQuote(installer)} -o ${LINUX_INSTALLER_FILE} && sudo bash ${LINUX_INSTALLER_FILE} --api-url ${shellQuote(apiUrl)} --api-key ${shellQuote(apiKey)} && rm -f ${LINUX_INSTALLER_FILE}`;
+  return `curl -fsSL ${shellQuote(installer)} -o ${LINUX_INSTALLER_FILE} && sudo bash ${LINUX_INSTALLER_FILE} --api-url ${shellQuote(apiUrl)} ${token ? "--enroll-token" : "--api-key"} ${shellQuote(secret)} && rm -f ${LINUX_INSTALLER_FILE}`;
 }
 
 function Step({ n, title, children }: { n: number; title: string; children?: ReactNode }) {
@@ -163,6 +166,7 @@ export function OnboardingDialog({ trigger, open, onOpenChange }: OnboardingDial
   // undefined: not asked yet (or loading), null: this server has no MSI
   const [msi, setMsi] = useState<MsiRelease | null | undefined>(undefined);
   const [showKey, setShowKey] = useState(false);
+  const [issued, setIssued] = useState<IssuedToken | null>(null);
   const dialogOpen = open ?? internalOpen;
   const changeOpen = onOpenChange ?? setInternalOpen;
   // Closing forgets the MSI, so the next opening shows one published meanwhile.
@@ -196,10 +200,25 @@ export function OnboardingDialog({ trigger, open, onOpenChange }: OnboardingDial
     setTimeout(() => setCopied(null), 2000);
   };
 
-  // The API key is shown masked unless the user asks for it; copying always uses the real value.
-  const mask = (text: string) => (showKey || !data?.apiKey ? text : text.split(data.apiKey).join(KEY_MASK));
+  const createOneTimeToken = async () => {
+    const result = await apiClient.post<IssuedToken>("/enrollment-tokens", {
+      name: `Add device ${new Date().toLocaleString()}`,
+      maxUses: 1,
+      expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+    });
+    if (result) setIssued(result);
+  };
 
-  const config = {
+  // The API key is shown masked unless the user asks for it; copying always uses the real value.
+  const mask = (text: string) => showKey ? text : [data?.apiKey, issued?.token]
+    .filter((secret): secret is string => !!secret).reduce((value, secret) => value.split(secret).join(KEY_MASK), text);
+
+  const config = issued ? {
+    DiscoveryUrl: data?.apiUrl || "",
+    EnrollmentToken: issued.token,
+    AutoStart: true,
+    DisplayName: "",
+  } : {
     InventoryApiUrl: data?.apiUrl || "",
     InventoryApiKey: data?.apiKey || "",
     AutoPushInventory: true,
@@ -219,11 +238,11 @@ export function OnboardingDialog({ trigger, open, onOpenChange }: OnboardingDial
     URL.revokeObjectURL(url);
   };
 
-  const windowsCommand = data?.command || "";
-  const linuxInstall = data ? linuxCommand(data.apiUrl, data.apiKey) : "";
-  const msiInstall = data ? msiCommand(msi?.name || MSI_PLACEHOLDER, data.apiUrl, data.apiKey) : "";
+  const windowsCommand = issued?.installCommand || data?.command || "";
+  const linuxInstall = data ? linuxCommand(data.apiUrl, issued?.token || data.apiKey, !!issued) : "";
+  const msiInstall = data ? msiCommand(msi?.name || MSI_PLACEHOLDER, data.apiUrl, issued?.token || data.apiKey, !!issued) : "";
   // MSIs up to v0.9.2 split the values at ";" and fail; newer ones keep it, but older packages are still around
-  const msiSemicolon = !!data && (data.apiUrl.includes(";") || data.apiKey.includes(";"));
+  const msiSemicolon = !!data && (data.apiUrl.includes(";") || (issued?.token || data.apiKey).includes(";"));
   const loading = t("onboarding.loading");
 
   const keyToggle = data?.apiKey ? (
@@ -253,6 +272,12 @@ export function OnboardingDialog({ trigger, open, onOpenChange }: OnboardingDial
           </DialogTitle>
           <DialogDescription>{t("onboarding.description")}</DialogDescription>
         </DialogHeader>
+
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <Button size="sm" variant="outline" onClick={() => void createOneTimeToken()}>{t("enrollment.createOneTime")}</Button>
+          <Link href="/settings/enrollment" className="text-purple-400 hover:underline" onClick={() => setDialogOpen(false)}>{t("enrollment.manage")}</Link>
+          {issued && <span className="text-amber-500">{t("enrollment.oneTime")}</span>}
+        </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Segmented
@@ -334,11 +359,7 @@ export function OnboardingDialog({ trigger, open, onOpenChange }: OnboardingDial
                 {keyToggle}
               </div>
               <pre className="text-xs font-mono text-foreground whitespace-pre-wrap break-all">
-                {mask(JSON.stringify({
-                  ...config,
-                  InventoryApiUrl: config.InventoryApiUrl || "http://your-server:8080",
-                  InventoryApiKey: config.InventoryApiKey || "your-api-key",
-                }, null, 2))}
+                {mask(JSON.stringify(config, null, 2))}
               </pre>
             </div>
           </div>

@@ -11,6 +11,7 @@ public class FullInventoryResult
 {
     public string Timestamp { get; set; } = "";
     public string Hostname { get; set; } = "";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? EnrollmentPendingId { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public HardwareResult? Hardware { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SoftwareResult? Software { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public HotfixResult? Hotfixes { get; set; }
@@ -46,7 +47,8 @@ public static class InventoryCollector
         var result = new FullInventoryResult
         {
             Timestamp = timestamp.ToString("o"),
-            Hostname = Environment.MachineName
+            Hostname = Environment.MachineName,
+            EnrollmentPendingId = ServiceConfig.Load().EnrollmentPendingId
         };
 
         // Run all collectors in parallel, each with a time limit: one that hangs or fails must not

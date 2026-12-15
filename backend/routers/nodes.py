@@ -10,11 +10,12 @@ from pydantic import BaseModel, Field
 
 import agent_mirror
 import agent_outdated
+import enrollment_tokens
 import node_removal
 import node_users
 import pending_registration
 from auth import require_permission, require_user_permission
-from dependencies import API_KEY, get_db, not_found, verify_api_key
+from dependencies import API_KEY, get_db, log_audit, not_found, verify_api_key
 from node_ref import node_uuid as resolve_node_uuid
 from node_status import status_sql
 from provisioning_config import server_url
@@ -646,7 +647,8 @@ async def get_node_history(node_id: str, limit: int = 50, db: asyncpg.Pool = Dep
 # --- Pending Nodes Endpoints ---
 
 @pending_router.post("/nodes/register")
-async def register_pending_node(request: Request, db: asyncpg.Pool = Depends(get_db)):
+async def register_pending_node(request: Request, db: asyncpg.Pool = Depends(get_db),
+                                enrollment_token: Optional[str] = Header(None, alias=enrollment_tokens.HEADER)):
     """Register a new node as pending approval"""
     data = await json_body(request)  # strings cleaned of NUL and lone surrogates
     hostname = data.get("hostname", "Unknown")
@@ -656,7 +658,7 @@ async def register_pending_node(request: Request, db: asyncpg.Pool = Depends(get
     machine_id = data.get("machineId")
     ip_address = request.client.host if request.client else None
     
-    async with db.acquire() as conn:
+    async with db.acquire() as conn, conn.transaction():
         # A registration waiting for approval belongs to whoever registered first: a second one for
         # the same machine gets no secret. Registrations of older agents (no secret) do not count;
         # approved or rejected ones neither, a reinstalled machine registers again.
@@ -670,14 +672,25 @@ async def register_pending_node(request: Request, db: asyncpg.Pool = Depends(get
         if existing:
             return {"status": existing['status'], "pendingId": str(existing['id']), "message": "Node already registered"}
 
+        token_row = await enrollment_tokens.consume(conn, enrollment_token) if enrollment_token else None
         secret = pending_registration.new_secret()
         pending_id = await conn.fetchval("""
-            INSERT INTO pending_nodes (hostname, os_name, os_version, ip_address, agent_version, machine_id, secret_hash)
-            VALUES ($1, $2, $3, $4, $5, $6, $7)
+            INSERT INTO pending_nodes (hostname, os_name, os_version, ip_address, agent_version,
+                                       machine_id, secret_hash, status, approved_at, approved_by,
+                                       enrollment_token_id, target_group_id)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
+                    CASE WHEN $9::uuid IS NOT NULL THEN now() END,
+                    CASE WHEN $9::uuid IS NOT NULL THEN 'enrollment-token' END,
+                    $9, $10)
             RETURNING id
-        """, hostname, os_name, os_version, ip_address, agent_version, machine_id, pending_registration.hash_secret(secret))
-
-        return {"status": "pending", "pendingId": str(pending_id), "registrationSecret": secret,
+        """, hostname, os_name, os_version, ip_address, agent_version, machine_id,
+            pending_registration.hash_secret(secret), "approved" if token_row else "pending",
+            token_row["id"] if token_row else None,
+            token_row["target_group_id"] if token_row else None)
+        if token_row:
+            await log_audit(conn, None, "enrollment_token.consume", "pending_node", str(pending_id),
+                            {"tokenId": str(token_row["id"]), "hostname": hostname}, ip_address)
+        return {"status": "approved" if token_row else "pending", "pendingId": str(pending_id), "registrationSecret": secret,
                 "message": f"Node {hostname} registered"}
 
 @pending_router.get("/pending-nodes", dependencies=[Depends(require_user_permission("nodes:read"))])

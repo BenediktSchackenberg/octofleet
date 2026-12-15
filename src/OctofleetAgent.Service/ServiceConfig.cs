@@ -40,6 +40,10 @@ public class ServiceConfig
     /// like the agent key when running as SYSTEM. Cleared with PendingId.</summary>
     public string? PendingSecret { get; set; }
     public string? DiscoveryUrl { get; set; } = null;  // Discovery URL - must be configured
+    /// <summary>One-time enrollment token, encrypted at rest by the service and cleared after registration.</summary>
+    public string? EnrollmentToken { get; set; }
+    public string? EnrollmentTokenProtected { get; set; }
+    public string? EnrollmentPendingId { get; set; }
 
     // Software Repository settings (Epic #57 Issue #62)
     public string? RepoUrl { get; set; }  // e.g., "http://192.168.0.5:8080/api/v1/repo"
@@ -124,16 +128,17 @@ public class ServiceConfig
     /// </summary>
     private bool RevealKey()
     {
-        if (!string.IsNullOrEmpty(InventoryApiKey))
+        var plainKey = !string.IsNullOrEmpty(InventoryApiKey);
+        var plainEnrollmentToken = !string.IsNullOrEmpty(EnrollmentToken);
+        if (!plainKey)
+            InventoryApiKey = AgentKeyProtection.Unprotect(InventoryApiKeyProtected) ?? "";
+        if (!string.IsNullOrEmpty(EnrollmentTokenProtected) && string.IsNullOrEmpty(EnrollmentToken))
+            EnrollmentToken = AgentKeyProtection.Unprotect(EnrollmentTokenProtected);
+        if (AgentKeyProtection.CanProtect && (plainKey || plainEnrollmentToken))
         {
-            if (AgentKeyProtection.CanProtect)
-            {
-                lock (MigrationLock) { Save(); }
-                return true;
-            }
-            return false;
+            lock (MigrationLock) { Save(); }
+            return true;
         }
-        InventoryApiKey = AgentKeyProtection.Unprotect(InventoryApiKeyProtected) ?? "";
         return false;
     }
 
@@ -143,11 +148,20 @@ public class ServiceConfig
         {
             Directory.CreateDirectory(ConfigDir);
             var toWrite = this;
-            if (AgentKeyProtection.CanProtect && !string.IsNullOrEmpty(InventoryApiKey))
+            if (AgentKeyProtection.CanProtect &&
+                (!string.IsNullOrEmpty(InventoryApiKey) || !string.IsNullOrEmpty(EnrollmentToken)))
             {
                 toWrite = (ServiceConfig)MemberwiseClone();
-                toWrite.InventoryApiKeyProtected = AgentKeyProtection.Protect(InventoryApiKey);
-                toWrite.InventoryApiKey = "";
+                if (!string.IsNullOrEmpty(InventoryApiKey))
+                {
+                    toWrite.InventoryApiKeyProtected = AgentKeyProtection.Protect(InventoryApiKey);
+                    toWrite.InventoryApiKey = "";
+                }
+                if (!string.IsNullOrEmpty(EnrollmentToken))
+                {
+                    toWrite.EnrollmentTokenProtected = AgentKeyProtection.Protect(EnrollmentToken);
+                    toWrite.EnrollmentToken = null;
+                }
             }
             var json = ToJson(toWrite);
             File.WriteAllText(ConfigPath, json);

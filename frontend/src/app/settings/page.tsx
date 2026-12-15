@@ -32,10 +32,12 @@ export default function SettingsPage() {
   const groups: { title: string; links?: { href: string; icon: LucideIcon; title: string; text: string }[]; content?: React.ReactNode }[] = [
     { title: t("settingsPage.groups.access"), links: [
       { href: "/api-keys", icon: Key, title: t("settingsPage.links.apiKeys"), text: t("settingsPage.links.apiKeysText") },
+      { href: "/settings/enrollment", icon: Key, title: t("enrollment.title"), text: t("enrollment.description") },
       { href: "/settings/security", icon: Lock, title: t("settingsPage.links.security"), text: t("settingsPage.links.securityText") },
       { href: "/users", icon: Users, title: t("settingsPage.links.users"), text: t("settingsPage.links.usersText") },
     ] },
     { title: t("settingsPage.groups.deployment"), links: [
+      { href: "/settings/discovery", icon: Network, title: t("discovery.settingsTitle"), text: t("discovery.settingsDescription") },
       { href: "/settings/failover-clusters", icon: Network, title: t("settingsPage.links.failoverClusters"), text: t("settingsPage.links.failoverClustersText") },
       { href: "/settings/maintenance-windows", icon: Clock, title: t("settingsPage.links.maintenance"), text: t("settingsPage.links.maintenanceText") },
       { href: "/settings/provisioning", icon: Rocket, title: t("settingsPage.links.provisioning"), text: t("settingsPage.links.provisioningText") },
@@ -106,10 +108,6 @@ export default function SettingsPage() {
           </section>
         ))}
       </div>
-
-      {/* Agents register through "Add device" (above) and are approved on the Tasks page. The old
-          "Enrollment tokens" box handed out tokens that the server never stored or checked
-          (GET /enrollment-tokens is a stub that always answers an empty list), so it is gone. */}
     </div>
   );
 }

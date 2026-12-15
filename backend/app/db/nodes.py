@@ -106,7 +106,7 @@ def os_build_from(os_info: dict) -> str | None:
 async def upsert_node(db: asyncpg.Pool, node_id: str, hostname: str, 
                       os_name: str = None, os_version: str = None, os_build: str = None) -> UUID:
     """Insert or update node, return UUID. Auto-onboards new nodes."""
-    async with db.acquire() as conn:
+    async with db.acquire() as conn, conn.transaction():
         # Check if node exists
         existing = await conn.fetchval("SELECT id FROM nodes WHERE node_id = $1", node_id)
         is_new = existing is None
@@ -126,6 +126,12 @@ async def upsert_node(db: asyncpg.Pool, node_id: str, hostname: str,
         """, node_id, hostname, os_name, os_version, os_build)
         
         node_uuid = row['id']
+        await conn.execute("""
+            UPDATE nodes n SET ad_object_guid = h.object_guid
+              FROM discovery_hosts h
+             WHERE n.id = $1 AND n.ad_object_guid IS NULL AND h.source = 'ad'
+               AND lower(h.hostname) = lower($2)
+        """, node_uuid, hostname)
         if not is_new:
             await reactivate_if_reinstalled(conn, node_uuid, hostname)
         
@@ -136,5 +142,5 @@ async def upsert_node(db: asyncpg.Pool, node_id: str, hostname: str,
             except Exception:
                 # Don't fail registration if onboarding fails
                 pass
-        
+
         return node_uuid

@@ -29,15 +29,18 @@ REPO_RAW="https://raw.githubusercontent.com/BenediktSchackenberg/octofleet"
 
 API_URL="${API_URL:-}"
 API_KEY="${API_KEY:-}"
+ENROLL_TOKEN="${ENROLL_TOKEN:-${OCTOFLEET_ENROLL_TOKEN:-}}"
+ENROLLMENT_PENDING_ID="${ENROLLMENT_PENDING_ID:-}"
 NODE_ID="${NODE_ID:-}"
 REF="${OCTOFLEET_REF:-main}"
 
 usage() {
     cat <<USAGE
-Usage: install.sh --api-url URL --api-key KEY [--node-id NAME] [--ref GIT_REF] [--ascii]
+Usage: install.sh --api-url URL (--enroll-token TOKEN | --api-key KEY) [--node-id NAME] [--ref GIT_REF] [--ascii]
 
   --api-url   Octofleet API, e.g. http://your-server:8080 (without /api/v1)
   --api-key   Octofleet API key
+  --enroll-token  One-time enrollment token (recommended)
   --node-id   Node identifier (default: hostname)
   --ref       Git ref to download agent files from (default: main)
   --ascii     Plain ASCII output (also OCTOFLEET_ASCII=1), e.g. for a terminal
@@ -79,6 +82,7 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --api-url) API_URL="${2:-}"; shift 2 ;;
         --api-key) API_KEY="${2:-}"; shift 2 ;;
+        --enroll-token) ENROLL_TOKEN="${2:-}"; shift 2 ;;
         --node-id) NODE_ID="${2:-}"; shift 2 ;;
         --ref)     REF="${2:-}"; shift 2 ;;
         --ascii)   shift ;;
@@ -96,8 +100,8 @@ if [[ "$EUID" -ne 0 ]]; then
     exit 1
 fi
 
-if [[ -z "$API_URL" || -z "$API_KEY" ]]; then
-    echo "$S_ERR --api-url and --api-key are required." >&2
+if [[ -z "$API_URL" || ( -z "$API_KEY" && -z "$ENROLL_TOKEN" ) || ( -n "$API_KEY" && -n "$ENROLL_TOKEN" ) ]]; then
+    echo "$S_ERR --api-url and exactly one of --enroll-token or --api-key are required." >&2
     echo "" >&2
     usage >&2
     exit 1
@@ -142,6 +146,29 @@ if [[ ${#missing[@]} -gt 0 ]]; then
         echo "$S_ERR Please install: ${missing[*]}" >&2
         exit 1
     fi
+fi
+
+if [[ -n "$ENROLL_TOKEN" ]]; then
+    registration=$(jq -n --arg hostname "${NODE_ID:-$(hostname)}" \
+        --arg machineId "$(cat /etc/machine-id 2>/dev/null || hostname)" \
+        '{hostname: $hostname, osName: "Linux", machineId: $machineId}')
+    # curl's arguments and logs never include the token or the returned registration secret.
+    response=$(printf 'header = "X-Enrollment-Token: %s"\n' "$ENROLL_TOKEN" |
+        curl -fsS --max-time 30 --config - -H 'Content-Type: application/json' \
+            --data "$registration" "$API_URL/api/v1/nodes/register")
+    pending_id=$(jq -er '.pendingId' <<<"$response")
+    ENROLLMENT_PENDING_ID="$pending_id"
+    registration_secret=$(jq -er '.registrationSecret' <<<"$response")
+    config_response=$(printf 'header = "X-Registration-Secret: %s"\n' "$registration_secret" |
+        curl -fsS --max-time 30 --config - \
+            "$API_URL/api/v1/pending-nodes/$pending_id/config")
+    if [[ "$(jq -r '.status' <<<"$config_response")" != approved ]]; then
+        echo "$S_ERR Enrollment was not approved." >&2
+        exit 1
+    fi
+    API_KEY=$(jq -er '.config.InventoryApiKey' <<<"$config_response")
+    ENROLL_TOKEN=""
+    registration_secret=""
 fi
 
 # Source of agent files: local checkout or GitHub
@@ -204,6 +231,7 @@ fi
         printf 'API_URL=%q\n' "$API_URL"
         printf 'API_KEY=%q\n' "$API_KEY"
         printf 'NODE_ID=%q\n' "${NODE_ID:-$(hostname)}"
+        [[ -n "$ENROLLMENT_PENDING_ID" ]] && printf 'ENROLLMENT_PENDING_ID=%q\n' "$ENROLLMENT_PENDING_ID"
         [[ -n "$KEEP_PUSH_INTERVAL" ]] && printf 'PUSH_INTERVAL=%s\n' "$KEEP_PUSH_INTERVAL"
         printf 'JOB_POLL_INTERVAL=60\n'
         printf 'LIVE_DATA_INTERVAL=5\n'

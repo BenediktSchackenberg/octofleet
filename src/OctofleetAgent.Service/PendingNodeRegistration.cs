@@ -38,7 +38,12 @@ public class PendingNodeRegistration : BackgroundService
         _logger.LogInformation("Node not configured. Starting auto-registration flow...");
 
         // Determine backend URL
-        var backendUrl = config.DiscoveryUrl ?? "http://192.168.0.5:8080";
+        var backendUrl = config.DiscoveryUrl?.TrimEnd('/');
+        if (string.IsNullOrWhiteSpace(backendUrl))
+        {
+            _logger.LogError("DiscoveryUrl is required before automatic registration");
+            return;
+        }
 
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -50,7 +55,7 @@ public class PendingNodeRegistration : BackgroundService
             // hands out its configuration, so register again.
             if (!PendingRegistrationProtocol.CanPoll(pendingId, secret))
             {
-                var registration = await RegisterAsPendingAsync(backendUrl, stoppingToken);
+                var registration = await RegisterAsPendingAsync(backendUrl, config.EnrollmentToken, stoppingToken);
                 if (registration == null)
                 {
                     _logger.LogError("Failed to register as pending node. Manual configuration required.");
@@ -72,8 +77,10 @@ public class PendingNodeRegistration : BackgroundService
                 secret = registration.RegistrationSecret!;
                 config.PendingId = pendingId;
                 config.PendingSecret = ProtectSecret(secret);
+                config.EnrollmentToken = null;
+                config.EnrollmentTokenProtected = null;
                 config.Save();
-                _logger.LogInformation("Registered as pending node (ID: {PendingId}). Waiting for admin approval...", pendingId);
+                _logger.LogInformation("Registered node (ID: {PendingId}). Waiting for configuration...", pendingId);
             }
             else
             {
@@ -102,7 +109,7 @@ public class PendingNodeRegistration : BackgroundService
     private static string ProtectSecret(string secret) =>
         AgentKeyProtection.CanProtect ? AgentKeyProtection.Protect(secret) : secret;
 
-    private async Task<RegistrationResponse?> RegisterAsPendingAsync(string backendUrl, CancellationToken ct)
+    private async Task<RegistrationResponse?> RegisterAsPendingAsync(string backendUrl, string? enrollmentToken, CancellationToken ct)
     {
         try
         {
@@ -117,10 +124,13 @@ public class PendingNodeRegistration : BackgroundService
 
             _logger.LogDebug("Registering at {Url}/api/v1/nodes/register", backendUrl);
             
-            var response = await _httpClient.PostAsJsonAsync(
-                $"{backendUrl}/api/v1/nodes/register", 
-                payload, 
-                ct);
+            using var request = new HttpRequestMessage(HttpMethod.Post, $"{backendUrl}/api/v1/nodes/register")
+            {
+                Content = JsonContent.Create(payload)
+            };
+            if (!string.IsNullOrWhiteSpace(enrollmentToken))
+                request.Headers.Add("X-Enrollment-Token", enrollmentToken);
+            using var response = await _httpClient.SendAsync(request, ct);
 
             if (response.IsSuccessStatusCode)
             {
@@ -200,6 +210,7 @@ public class PendingNodeRegistration : BackgroundService
             serviceConfig.ScheduledPushIntervalMinutes = config.ScheduledPushIntervalMinutes;
             
             // Clear pending ID since we're now approved
+            serviceConfig.EnrollmentPendingId = serviceConfig.PendingId;
             serviceConfig.PendingId = null;
             serviceConfig.PendingSecret = null;
             

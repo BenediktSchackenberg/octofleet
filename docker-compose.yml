@@ -54,6 +54,8 @@ services:
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       API_KEY: ${API_KEY:?API_KEY must be set}
+      # Dedicated Fernet key for AD and client-push accounts (blank disables credential writes)
+      OCTOFLEET_DISCOVERY_KEY: ${OCTOFLEET_DISCOVERY_KEY:-}
       CORS_ORIGINS: ${CORS_ORIGINS:-*}
       # reverse proxies whose X-Forwarded-For names the client in the audit log (empty: none)
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}

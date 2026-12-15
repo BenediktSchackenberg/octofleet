@@ -1,0 +1,679 @@
+"""Opt-in AD and passive neighbor discovery for machines without an agent."""
+
+import asyncio
+import ipaddress
+import json
+import os
+import re
+import ssl
+from datetime import datetime, timedelta, timezone
+from uuid import UUID, uuid4
+
+import asyncpg
+from cryptography.fernet import Fernet, InvalidToken
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel, Field
+
+from auth import CurrentUser, require_permission, require_user_permission
+from dependencies import get_db, log_audit, verify_api_key
+
+
+router = APIRouter(prefix="/api/v1", tags=["Agentless discovery"], dependencies=[Depends(verify_api_key)])
+MAC = re.compile(r"^[0-9a-f]{12}$")
+PRIVATE_NETWORKS = tuple(ipaddress.ip_network(value) for value in
+                         ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
+
+
+def normal_mac(value: str | None) -> str | None:
+    compact = re.sub("[^0-9a-f]", "", (value or "").lower())
+    return compact if MAC.fullmatch(compact) and compact != "0" * 12 else None
+
+
+def cipher() -> Fernet:
+    key = os.environ.get("OCTOFLEET_DISCOVERY_KEY")
+    if not key:
+        raise HTTPException(503, "OCTOFLEET_DISCOVERY_KEY is required for discovery credentials")
+    try:
+        return Fernet(key.encode("ascii"))
+    except (ValueError, UnicodeEncodeError):
+        raise HTTPException(503, "OCTOFLEET_DISCOVERY_KEY must be a Fernet key") from None
+
+
+async def ensure_schema(pool):
+    async with pool.acquire() as conn:
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS discovery_credentials (
+                id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text NOT NULL,
+                kind text NOT NULL CHECK (kind IN ('ad', 'ssh', 'winrm')),
+                username text NOT NULL, secret bytea NOT NULL, scope text,
+                created_by text, created_at timestamptz NOT NULL DEFAULT now()
+            );
+            CREATE TABLE IF NOT EXISTS discovery_sources (
+                id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text NOT NULL,
+                host text NOT NULL, port integer NOT NULL DEFAULT 636,
+                credential_id uuid REFERENCES discovery_credentials(id) ON DELETE SET NULL,
+                base_dns text[] NOT NULL, search_scope text NOT NULL DEFAULT 'subtree',
+                ldap_filter text, schedule_minutes integer NOT NULL DEFAULT 60,
+                stale_days integer NOT NULL DEFAULT 90, enabled boolean NOT NULL DEFAULT false,
+                usn_cursor bigint, last_full_at timestamptz, last_run_at timestamptz,
+                last_error text, running boolean NOT NULL DEFAULT false,
+                running_started_at timestamptz,
+                scan_requested boolean NOT NULL DEFAULT false,
+                created_at timestamptz NOT NULL DEFAULT now()
+            );
+            CREATE TABLE IF NOT EXISTS discovery_hosts (
+                id uuid PRIMARY KEY DEFAULT gen_random_uuid(), identity_key text NOT NULL UNIQUE,
+                source text NOT NULL, source_id uuid REFERENCES discovery_sources(id) ON DELETE SET NULL,
+                object_guid text, hostname text, fqdn text, mac text, ip text, os_name text,
+                ou text, last_logon timestamptz, pwd_last_set timestamptz,
+                last_seen timestamptz NOT NULL DEFAULT now(), ignored boolean NOT NULL DEFAULT false,
+                details jsonb NOT NULL DEFAULT '{}'::jsonb
+            );
+            CREATE INDEX IF NOT EXISTS discovery_hosts_host_idx ON discovery_hosts (lower(hostname));
+            CREATE INDEX IF NOT EXISTS discovery_hosts_mac_idx ON discovery_hosts (mac);
+            CREATE INDEX IF NOT EXISTS discovery_hosts_ip_idx ON discovery_hosts (ip);
+            CREATE TABLE IF NOT EXISTS discovery_neighbor_groups (
+                group_id uuid PRIMARY KEY REFERENCES groups(id) ON DELETE CASCADE,
+                enabled boolean NOT NULL DEFAULT false
+            );
+            CREATE TABLE IF NOT EXISTS discovery_probe_settings (
+                id boolean PRIMARY KEY DEFAULT true CHECK (id), enabled boolean NOT NULL DEFAULT false
+            );
+            INSERT INTO discovery_probe_settings (id, enabled) VALUES (true, false) ON CONFLICT DO NOTHING;
+            CREATE TABLE IF NOT EXISTS discovery_probe_jobs (
+                id uuid PRIMARY KEY DEFAULT gen_random_uuid(), cidr text NOT NULL,
+                status text NOT NULL DEFAULT 'queued', found integer NOT NULL DEFAULT 0,
+                created_at timestamptz NOT NULL DEFAULT now(), completed_at timestamptz
+            )
+        """)
+        await conn.execute("ALTER TABLE discovery_sources ADD COLUMN IF NOT EXISTS scan_requested boolean NOT NULL DEFAULT false")
+        await conn.execute("ALTER TABLE discovery_sources ADD COLUMN IF NOT EXISTS running_started_at timestamptz")
+        await conn.execute("ALTER TABLE nodes ADD COLUMN IF NOT EXISTS ad_object_guid text")
+        await conn.execute("CREATE INDEX IF NOT EXISTS nodes_ad_object_guid_idx ON nodes (ad_object_guid) WHERE ad_object_guid IS NOT NULL")
+
+
+class CredentialCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+    kind: str = Field(pattern="^(ad|ssh|winrm)$")
+    username: str = Field(min_length=1, max_length=255)
+    password: str = Field(min_length=1)
+    scope: str | None = Field(default=None, max_length=255)
+
+
+@router.get("/discovery/credentials")
+async def list_credentials(db: asyncpg.Pool = Depends(get_db),
+                           _user: CurrentUser = Depends(require_user_permission("settings:read"))):
+    async with db.acquire() as conn:
+        rows = await conn.fetch("SELECT id, name, kind, username, scope, created_by, created_at FROM discovery_credentials ORDER BY name")
+    return {"credentials": [{**dict(row), "id": str(row["id"])} for row in rows]}
+
+
+@router.post("/discovery/credentials", status_code=201)
+async def create_credential(body: CredentialCreate, db: asyncpg.Pool = Depends(get_db),
+                            user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    secret = cipher().encrypt(body.password.encode("utf-8"))
+    async with db.acquire() as conn, conn.transaction():
+        row = await conn.fetchrow("""
+            INSERT INTO discovery_credentials (name, kind, username, secret, scope, created_by)
+            VALUES ($1, $2, $3, $4, $5, $6) RETURNING id
+        """, body.name, body.kind, body.username, secret, body.scope, user.username)
+        await log_audit(conn, user.id, "discovery_credential.create", "discovery_credential", str(row["id"]),
+                        {"kind": body.kind, "name": body.name})
+    return {"id": str(row["id"]), "name": body.name, "kind": body.kind}
+
+
+@router.delete("/discovery/credentials/{credential_id}")
+async def delete_credential(credential_id: UUID, db: asyncpg.Pool = Depends(get_db),
+                            user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    async with db.acquire() as conn, conn.transaction():
+        result = await conn.execute("DELETE FROM discovery_credentials WHERE id = $1", credential_id)
+        if result == "DELETE 0":
+            raise HTTPException(404, "Credential not found")
+        await log_audit(conn, user.id, "discovery_credential.delete", "discovery_credential", str(credential_id))
+    return {"status": "deleted"}
+
+
+class SourceCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+    host: str = Field(min_length=1, max_length=255)
+    port: int = Field(default=636, ge=1, le=65535)
+    credentialId: UUID
+    baseDns: list[str] = Field(min_length=1, max_length=20)
+    searchScope: str = Field(default="subtree", pattern="^(subtree|onelevel)$")
+    ldapFilter: str | None = Field(default=None, max_length=1024)
+    scheduleMinutes: int = Field(default=60, ge=15, le=10080)
+    staleDays: int = Field(default=90, ge=1, le=3650)
+    enabled: bool = False
+
+
+def validate_ldap_filter(value: str | None) -> None:
+    if not value:
+        return
+    from ldap3.core.exceptions import LDAPInvalidFilterError
+    from ldap3.operation.search import parse_filter
+    try:
+        parse_filter(value, None, False, False, None, False)
+    except (LDAPInvalidFilterError, ValueError, TypeError):
+        raise HTTPException(400, "Invalid LDAP filter") from None
+
+
+@router.get("/discovery/sources")
+async def list_sources(db: asyncpg.Pool = Depends(get_db),
+                       _user: CurrentUser = Depends(require_user_permission("nodes:read"))):
+    async with db.acquire() as conn:
+        rows = await conn.fetch("SELECT * FROM discovery_sources ORDER BY name")
+    return {"sources": [{**dict(r), "id": str(r["id"]),
+                         "credential_id": str(r["credential_id"]) if r["credential_id"] else None} for r in rows]}
+
+
+@router.post("/discovery/sources", status_code=201)
+async def create_source(body: SourceCreate, db: asyncpg.Pool = Depends(get_db),
+                        user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    validate_ldap_filter(body.ldapFilter)
+    if any(not dn or len(dn) > 1024 for dn in body.baseDns):
+        raise HTTPException(400, "baseDns contains an invalid DN")
+    async with db.acquire() as conn, conn.transaction():
+        if not await conn.fetchval("SELECT 1 FROM discovery_credentials WHERE id = $1 AND kind = 'ad'", body.credentialId):
+            raise HTTPException(400, "AD credential not found")
+        row = await conn.fetchrow("""
+            INSERT INTO discovery_sources
+                (name, host, port, credential_id, base_dns, search_scope, ldap_filter,
+                 schedule_minutes, stale_days, enabled)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id
+        """, body.name, body.host, body.port, body.credentialId, body.baseDns,
+            body.searchScope, body.ldapFilter, body.scheduleMinutes, body.staleDays, body.enabled)
+        await log_audit(conn, user.id, "discovery_source.create", "discovery_source", str(row["id"]),
+                        {"name": body.name, "host": body.host, "enabled": body.enabled})
+    return {"id": str(row["id"])}
+
+
+@router.post("/discovery/sources/preview")
+async def preview_source(body: SourceCreate, db: asyncpg.Pool = Depends(get_db),
+                         user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    validate_ldap_filter(body.ldapFilter)
+    async with db.acquire() as conn:
+        credential = await conn.fetchrow("SELECT username, secret FROM discovery_credentials WHERE id = $1 AND kind = 'ad'",
+                                         body.credentialId)
+        if credential is None:
+            raise HTTPException(400, "AD credential not found")
+    try:
+        password = cipher().decrypt(bytes(credential["secret"])).decode("utf-8")
+        source = {"host": body.host, "port": body.port, "base_dns": body.baseDns,
+                  "search_scope": body.searchScope, "ldap_filter": body.ldapFilter, "usn_cursor": None}
+        records, _ = await asyncio.to_thread(ldap_records, source, credential["username"], password, True)
+    except Exception as exc:
+        raise HTTPException(502, f"AD preview failed ({type(exc).__name__})") from None
+    async with db.acquire() as conn:
+        await log_audit(conn, user.id, "discovery_source.preview", "discovery_source",
+                        details={"host": body.host, "count": len(records)})
+    return {"count": len(records), "sample": [{"hostname": r["hostname"], "fqdn": r["fqdn"]}
+                                               for r in records[:10]]}
+
+
+@router.delete("/discovery/sources/{source_id}")
+async def delete_source(source_id: UUID, db: asyncpg.Pool = Depends(get_db),
+                        user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    async with db.acquire() as conn, conn.transaction():
+        result = await conn.execute("DELETE FROM discovery_sources WHERE id = $1", source_id)
+        if result == "DELETE 0":
+            raise HTTPException(404, "Source not found")
+        await log_audit(conn, user.id, "discovery_source.delete", "discovery_source", str(source_id))
+    return {"status": "deleted"}
+
+
+class SourceUpdate(BaseModel):
+    enabled: bool | None = None
+    scheduleMinutes: int | None = Field(default=None, ge=15, le=10080)
+    staleDays: int | None = Field(default=None, ge=1, le=3650)
+    ldapFilter: str | None = Field(default=None, max_length=1024)
+
+
+@router.patch("/discovery/sources/{source_id}")
+async def update_source(source_id: UUID, body: SourceUpdate,
+                        db: asyncpg.Pool = Depends(get_db),
+                        user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    validate_ldap_filter(body.ldapFilter)
+    async with db.acquire() as conn, conn.transaction():
+        row = await conn.fetchrow("""
+            UPDATE discovery_sources SET
+                enabled = COALESCE($2, enabled), schedule_minutes = COALESCE($3, schedule_minutes),
+                stale_days = COALESCE($4, stale_days),
+                ldap_filter = CASE WHEN $5 THEN $6 ELSE ldap_filter END,
+                last_full_at = CASE WHEN $5 THEN NULL ELSE last_full_at END,
+                scan_requested = CASE WHEN $5 THEN true ELSE scan_requested END
+             WHERE id = $1 RETURNING id
+        """, source_id, body.enabled, body.scheduleMinutes, body.staleDays,
+            "ldapFilter" in body.model_fields_set, body.ldapFilter)
+        if not row:
+            raise HTTPException(404, "Source not found")
+        await log_audit(conn, user.id, "discovery_source.update", "discovery_source", str(source_id),
+                        body.model_dump(exclude_unset=True))
+    return {"status": "updated"}
+
+
+def filetime(value) -> datetime | None:
+    if isinstance(value, datetime):
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    try:
+        number = int(value)
+        if number <= 0:
+            return None
+        return datetime(1601, 1, 1, tzinfo=timezone.utc) + timedelta(microseconds=number // 10)
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def ldap_records(source: dict, username: str, password: str, full: bool) -> tuple[list[dict], int]:
+    """Blocking LDAPS scan run in a thread. Object GUID is the stable deduplication key."""
+    import ldap3
+    from uuid import UUID as ParsedUUID
+
+    server = ldap3.Server(source["host"], port=source["port"], use_ssl=True,
+                          tls=ldap3.Tls(validate=ssl.CERT_REQUIRED), connect_timeout=10)
+    authentication = ldap3.NTLM if "\\" in username else ldap3.SIMPLE
+    connection = ldap3.Connection(server, user=username, password=password,
+                                  authentication=authentication, auto_bind=True,
+                                  receive_timeout=30, raise_exceptions=True)
+    base_filter = "(objectCategory=computer)"
+    if source["ldap_filter"]:
+        base_filter = f"(&{base_filter}{source['ldap_filter']})"
+    if not full and source["usn_cursor"] is not None:
+        base_filter = f"(&{base_filter}(uSNChanged>={int(source['usn_cursor']) + 1}))"
+    attributes = ["objectGUID", "dNSHostName", "cn", "operatingSystem", "operatingSystemVersion", "distinguishedName",
+                  "lastLogonTimestamp", "pwdLastSet", "uSNChanged"]
+    scope = ldap3.LEVEL if source["search_scope"] == "onelevel" else ldap3.SUBTREE
+    records: dict[str, dict] = {}
+    high_usn = int(source["usn_cursor"] or 0)
+    try:
+        for base_dn in source["base_dns"]:
+            for entry in connection.extend.standard.paged_search(base_dn, base_filter, scope,
+                    attributes=attributes, paged_size=500, generator=True):
+                if entry.get("type") != "searchResEntry":
+                    continue
+                raw_guid = (entry.get("raw_attributes") or {}).get("objectGUID", [None])[0]
+                if not raw_guid:
+                    continue
+                guid = str(ParsedUUID(bytes_le=raw_guid))
+                attr = entry["attributes"]
+                def first(key):
+                    value = attr.get(key)
+                    return value[0] if isinstance(value, list) and value else value
+                usn = int(first("uSNChanged") or 0)
+                high_usn = max(high_usn, usn)
+                fqdn = str(first("dNSHostName") or "")
+                records[guid] = {"guid": guid, "hostname": str(first("cn") or fqdn.split(".")[0]),
+                                 "fqdn": fqdn or None, "os": first("operatingSystem"),
+                                 "os_version": first("operatingSystemVersion"),
+                                 "ou": first("distinguishedName"),
+                                 "last_logon": filetime(first("lastLogonTimestamp")),
+                                 "pwd_last_set": filetime(first("pwdLastSet")), "usn": usn}
+    finally:
+        connection.unbind()
+    return list(records.values()), high_usn
+
+
+@router.post("/discovery/sources/{source_id}/scan", status_code=202)
+async def request_scan(source_id: UUID, db: asyncpg.Pool = Depends(get_db),
+                       user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    async with db.acquire() as conn, conn.transaction():
+        row = await conn.fetchrow("UPDATE discovery_sources SET scan_requested = true WHERE id = $1 RETURNING id", source_id)
+        if not row:
+            raise HTTPException(404, "Source not found")
+        await log_audit(conn, user.id, "discovery_source.scan", "discovery_source", str(source_id))
+    return {"status": "queued"}
+
+
+async def scan_source(pool, source_id: UUID):
+    async with pool.acquire() as conn:
+        source_row = await conn.fetchrow("""
+            UPDATE discovery_sources SET running = true, running_started_at = now(), scan_requested = false
+             WHERE id = $1 AND NOT running RETURNING *
+        """, source_id)
+        if not source_row:
+            return
+        source = dict(source_row)
+        credential = await conn.fetchrow("SELECT username, secret FROM discovery_credentials WHERE id = $1 AND kind = 'ad'",
+                                         source["credential_id"])
+    try:
+        if credential is None:
+            raise ValueError("AD credential is missing")
+        try:
+            password = cipher().decrypt(bytes(credential["secret"])).decode("utf-8")
+        except InvalidToken:
+            raise ValueError("Discovery credential cannot be decrypted with the configured key") from None
+        full = source["last_full_at"] is None or source["last_full_at"] < datetime.now(timezone.utc) - timedelta(days=1)
+        scan_started = datetime.now(timezone.utc)
+        records, high_usn = await asyncio.to_thread(ldap_records, source, credential["username"], password, full)
+        async with pool.acquire() as conn, conn.transaction():
+            for record in records:
+                await conn.execute("""
+                    INSERT INTO discovery_hosts
+                        (identity_key, source, source_id, object_guid, hostname, fqdn, os_name,
+                         ou, last_logon, pwd_last_set, details)
+                    VALUES ($1,'ad',$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb)
+                    ON CONFLICT (identity_key) DO UPDATE SET
+                        source_id = EXCLUDED.source_id, hostname = EXCLUDED.hostname,
+                        fqdn = EXCLUDED.fqdn, os_name = EXCLUDED.os_name, ou = EXCLUDED.ou,
+                        last_logon = EXCLUDED.last_logon, pwd_last_set = EXCLUDED.pwd_last_set,
+                        details = EXCLUDED.details, last_seen = now()
+                """, "ad:" + record["guid"], source_id, record["guid"], record["hostname"],
+                    record["fqdn"], record["os"], record["ou"], record["last_logon"],
+                    record["pwd_last_set"], json.dumps({"usnChanged": record["usn"],
+                                                        "osVersion": record.get("os_version")}))
+                await conn.execute("""
+                    UPDATE nodes SET ad_object_guid = $1 WHERE ad_object_guid IS NULL
+                        AND lower(hostname) = lower($2)
+                """, record["guid"], record["hostname"])
+            if full:
+                await conn.execute("""
+                    DELETE FROM discovery_hosts WHERE source = 'ad' AND source_id = $1
+                        AND last_seen < $2
+                """, source_id, scan_started)
+            await conn.execute("""
+                UPDATE discovery_sources SET running = false, running_started_at = NULL,
+                    last_run_at = now(), last_error = NULL,
+                    last_full_at = CASE WHEN $2 THEN now() ELSE last_full_at END,
+                    usn_cursor = GREATEST(COALESCE(usn_cursor, 0), $3)
+                 WHERE id = $1
+            """, source_id, full, high_usn)
+    except Exception as exc:
+        # Never return or store LDAP exception text: it can contain a bind identity or secret.
+        async with pool.acquire() as conn:
+            await conn.execute("""
+                UPDATE discovery_sources SET running = false, running_started_at = NULL, last_run_at = now(),
+                    last_error = $2 WHERE id = $1
+            """, source_id, type(exc).__name__)
+
+
+async def worker(pool):
+    while True:
+        try:
+            async with pool.acquire() as conn:
+                await conn.execute("""
+                    UPDATE discovery_sources SET running = false, running_started_at = NULL
+                     WHERE running AND (running_started_at IS NULL OR
+                                        running_started_at < now() - interval '4 hours')
+                """)
+                source_id = await conn.fetchval("""
+                    SELECT id FROM discovery_sources
+                     WHERE NOT running AND (scan_requested OR
+                           (enabled AND (last_run_at IS NULL OR
+                            last_run_at + schedule_minutes * interval '1 minute' < now())))
+                     ORDER BY scan_requested DESC, last_run_at NULLS FIRST LIMIT 1
+                """)
+            if source_id:
+                await scan_source(pool, source_id)
+            else:
+                async with pool.acquire() as conn:
+                    enabled = await conn.fetchval("SELECT enabled FROM discovery_probe_settings WHERE id")
+                    probe = await conn.fetchrow("""
+                        UPDATE discovery_probe_jobs SET status = 'running'
+                         WHERE id = (SELECT id FROM discovery_probe_jobs WHERE status = 'queued'
+                                      ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
+                        RETURNING id, cidr
+                    """) if enabled else None
+                if probe:
+                    await run_probe(pool, probe["id"], probe["cidr"])
+                else:
+                    await asyncio.sleep(10)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            await asyncio.sleep(30)
+
+
+@router.get("/without-agent")
+async def list_without_agent(source: str | None = None, os_name: str | None = None,
+                             ou: str | None = None, search: str | None = None,
+                             include_ignored: bool = False,
+                             include_stale: bool = False,
+                             limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
+                             db: asyncpg.Pool = Depends(get_db),
+                             _user: CurrentUser = Depends(require_user_permission("nodes:read"))):
+    if source and source not in {"ad", "neighbor", "probe", "manual"}:
+        raise HTTPException(400, "Invalid source")
+    sql = """
+        FROM discovery_hosts h
+        LEFT JOIN discovery_sources s ON s.id = h.source_id
+        WHERE ($1::text IS NULL OR h.source = $1)
+          AND ($2::text IS NULL OR h.os_name ILIKE '%' || $2 || '%')
+          AND ($3::text IS NULL OR h.ou ILIKE '%' || $3 || '%')
+          AND ($4::text IS NULL OR h.hostname ILIKE '%' || $4 || '%'
+               OR h.fqdn ILIKE '%' || $4 || '%' OR h.ip ILIKE '%' || $4 || '%')
+          AND ($5::boolean OR NOT h.ignored)
+           AND ($6::boolean OR h.source <> 'ad' OR
+                (h.last_logon >= now() - COALESCE(s.stale_days, 90) * interval '1 day' AND
+                 h.pwd_last_set >= now() - COALESCE(s.stale_days, 90) * interval '1 day'))
+          AND NOT EXISTS (
+              SELECT 1 FROM nodes n WHERE n.ad_object_guid = h.object_guid
+                 OR lower(n.hostname) = lower(h.hostname)
+                 OR lower(n.node_id) = lower(h.hostname)
+                 OR EXISTS (
+                     SELECT 1 FROM network_current nc,
+                       LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(nc.adapters) = 'array'
+                                                   THEN nc.adapters ELSE '[]'::jsonb END) a
+                      WHERE nc.node_id = n.id AND (
+                          regexp_replace(lower(a->>'macAddress'), '[^0-9a-f]', '', 'g') = h.mac
+                          OR EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(a->'ipv4Addresses', '[]'::jsonb)) addr
+                                      WHERE addr->>'address' = h.ip)
+                      )
+                 )
+          )
+          AND (h.source <> 'neighbor' OR NOT EXISTS (
+               SELECT 1 FROM discovery_hosts ad
+               LEFT JOIN discovery_sources ads ON ads.id = ad.source_id
+               WHERE ad.source = 'ad' AND ($5::boolean OR NOT ad.ignored)
+                 AND ($6::boolean OR (ad.last_logon >= now() - COALESCE(ads.stale_days, 90) * interval '1 day'
+                                   AND ad.pwd_last_set >= now() - COALESCE(ads.stale_days, 90) * interval '1 day'))
+                 AND
+                  ((h.mac IS NOT NULL AND ad.mac = h.mac) OR
+                   (h.ip IS NOT NULL AND ad.ip = h.ip) OR
+                   (h.hostname IS NOT NULL AND lower(ad.hostname) = lower(h.hostname)))
+          ))
+          AND (h.source <> 'probe' OR NOT EXISTS (
+              SELECT 1 FROM discovery_hosts other WHERE other.source IN ('ad', 'neighbor')
+                  AND other.ip = h.ip
+          ))
+    """
+    args = (source, os_name, ou, search, include_ignored, include_stale)
+    async with db.acquire() as conn:
+        count = await conn.fetchval("SELECT count(*) " + sql, *args)
+        rows = await conn.fetch("""
+            SELECT h.id, h.source, h.source_id, h.object_guid, h.hostname, h.fqdn,
+                   h.mac, h.ip, h.os_name, h.ou, h.last_logon, h.pwd_last_set,
+                   h.last_seen, h.ignored, h.details,
+                    (SELECT array_agg(DISTINCT linked.source ORDER BY linked.source)
+                       FROM discovery_hosts linked WHERE linked.id = h.id
+                         OR (h.mac IS NOT NULL AND linked.mac = h.mac)
+                         OR (h.ip IS NOT NULL AND linked.ip = h.ip)
+                         OR (h.hostname IS NOT NULL AND lower(linked.hostname) = lower(h.hostname))) AS sources,
+                    CASE WHEN h.source <> 'ad' THEN false ELSE
+                     COALESCE(h.last_logon < now() - COALESCE(s.stale_days, 90) * interval '1 day' OR
+                              h.pwd_last_set < now() - COALESCE(s.stale_days, 90) * interval '1 day', true)
+                    END AS stale
+        """ + sql + " ORDER BY h.last_seen DESC LIMIT $7 OFFSET $8", *args, limit, offset)
+    return {"total": count, "hosts": [{**dict(row), "id": str(row["id"]),
+                                        "source_id": str(row["source_id"]) if row["source_id"] else None}
+                                       for row in rows]}
+
+
+@router.patch("/without-agent/{host_id}/ignore")
+async def ignore_host(host_id: UUID, ignored: bool, db: asyncpg.Pool = Depends(get_db),
+                      user: CurrentUser = Depends(require_user_permission("nodes:write"))):
+    async with db.acquire() as conn, conn.transaction():
+        row = await conn.fetchrow("UPDATE discovery_hosts SET ignored = $2 WHERE id = $1 RETURNING id", host_id, ignored)
+        if row is None:
+            raise HTTPException(404, "Discovery host not found")
+        await log_audit(conn, user.id, "discovery_host.ignore" if ignored else "discovery_host.restore",
+                        "discovery_host", str(host_id))
+    return {"ignored": ignored}
+
+
+@router.get("/discovery/neighbor-groups")
+async def neighbor_groups(db: asyncpg.Pool = Depends(get_db),
+                          _user: CurrentUser = Depends(require_user_permission("settings:read"))):
+    async with db.acquire() as conn:
+        rows = await conn.fetch("SELECT group_id FROM discovery_neighbor_groups WHERE enabled")
+    return {"groupIds": [str(r["group_id"]) for r in rows]}
+
+
+@router.put("/discovery/neighbor-groups/{group_id}")
+async def set_neighbor_group(group_id: UUID, enabled: bool, db: asyncpg.Pool = Depends(get_db),
+                             user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    async with db.acquire() as conn, conn.transaction():
+        if not await conn.fetchval("SELECT 1 FROM groups WHERE id = $1", group_id):
+            raise HTTPException(404, "Group not found")
+        await conn.execute("""
+            INSERT INTO discovery_neighbor_groups (group_id, enabled) VALUES ($1, $2)
+            ON CONFLICT (group_id) DO UPDATE SET enabled = EXCLUDED.enabled
+        """, group_id, enabled)
+        await log_audit(conn, user.id, "discovery_neighbor_policy.update", "group", str(group_id),
+                        {"enabled": enabled})
+    return {"enabled": enabled}
+
+
+async def neighbor_enabled(conn, node_id: str) -> bool:
+    return bool(await conn.fetchval("""
+        SELECT 1 FROM nodes n JOIN device_groups dg ON dg.node_id = n.id
+          JOIN discovery_neighbor_groups policy ON policy.group_id = dg.group_id AND policy.enabled
+         WHERE n.node_id = $1 OR lower(n.hostname) = lower($1) LIMIT 1
+    """, node_id))
+
+
+@router.get("/agent/neighbors/policy/{node_id}")
+async def neighbor_policy(node_id: str, db: asyncpg.Pool = Depends(get_db),
+                          _user: CurrentUser = Depends(require_permission("inventory:write"))):
+    async with db.acquire() as conn:
+        return {"enabled": await neighbor_enabled(conn, node_id)}
+
+
+class Neighbor(BaseModel):
+    ip: str
+    mac: str
+    interface: str | None = Field(default=None, max_length=255)
+
+
+class NeighborReport(BaseModel):
+    nodeId: str = Field(min_length=1, max_length=255)
+    neighbors: list[Neighbor] = Field(max_length=256)
+
+
+@router.post("/agent/neighbors")
+async def report_neighbors(body: NeighborReport, db: asyncpg.Pool = Depends(get_db),
+                           _user: CurrentUser = Depends(require_permission("inventory:write"))):
+    async with db.acquire() as conn:
+        if not await neighbor_enabled(conn, body.nodeId):
+            raise HTTPException(403, "Passive discovery is disabled for this node")
+        saved = 0
+        for item in body.neighbors:
+            mac = normal_mac(item.mac)
+            try:
+                address = ipaddress.ip_address(item.ip)
+            except ValueError:
+                continue
+            if not mac or address.version != 4 or not any(address in net for net in PRIVATE_NETWORKS):
+                continue
+            await conn.execute("""
+                INSERT INTO discovery_hosts (identity_key, source, mac, ip, details)
+                VALUES ($1, 'neighbor', $2, $3, $4::jsonb)
+                ON CONFLICT (identity_key) DO UPDATE SET
+                    ip = EXCLUDED.ip, details = EXCLUDED.details, last_seen = now()
+            """, "neighbor:" + mac, mac, str(address), json.dumps({"interface": item.interface,
+                                                           "reportingNode": body.nodeId}))
+            saved += 1
+    return {"saved": saved}
+
+
+@router.get("/discovery/probes")
+async def list_probes(db: asyncpg.Pool = Depends(get_db),
+                      _user: CurrentUser = Depends(require_user_permission("settings:read"))):
+    async with db.acquire() as conn:
+        enabled = await conn.fetchval("SELECT enabled FROM discovery_probe_settings WHERE id")
+        rows = await conn.fetch("SELECT * FROM discovery_probe_jobs ORDER BY created_at DESC LIMIT 50")
+    return {"enabled": enabled, "jobs": [{**dict(row), "id": str(row["id"])} for row in rows]}
+
+
+class ProbeSettings(BaseModel):
+    enabled: bool
+
+
+@router.put("/discovery/probes/settings")
+async def set_probe_settings(body: ProbeSettings, db: asyncpg.Pool = Depends(get_db),
+                             user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    async with db.acquire() as conn, conn.transaction():
+        await conn.execute("UPDATE discovery_probe_settings SET enabled = $1 WHERE id", body.enabled)
+        await log_audit(conn, user.id, "discovery_probe.settings", "discovery_probe",
+                        details={"enabled": body.enabled})
+    return {"enabled": body.enabled}
+
+
+class ProbeCreate(BaseModel):
+    cidr: str
+
+
+@router.post("/discovery/probes", status_code=202)
+async def create_probe(body: ProbeCreate, db: asyncpg.Pool = Depends(get_db),
+                       user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    try:
+        subnet = ipaddress.ip_network(body.cidr, strict=True)
+    except ValueError:
+        raise HTTPException(400, "Invalid CIDR") from None
+    if subnet.version != 4 or subnet.num_addresses > 256 or not any(subnet.subnet_of(net) for net in PRIVATE_NETWORKS):
+        raise HTTPException(400, "Only private IPv4 subnets of at most 256 addresses are allowed")
+    async with db.acquire() as conn, conn.transaction():
+        if not await conn.fetchval("SELECT enabled FROM discovery_probe_settings WHERE id"):
+            raise HTTPException(409, "Active subnet probing is disabled")
+        row = await conn.fetchrow("INSERT INTO discovery_probe_jobs (cidr) VALUES ($1) RETURNING id", str(subnet))
+        await log_audit(conn, user.id, "discovery_probe.queue", "discovery_probe", str(row["id"]),
+                        {"cidr": str(subnet)})
+    return {"id": str(row["id"]), "status": "queued"}
+
+
+async def probe_address(address: str) -> str | None:
+    for port, kind in ((22, "ssh"), (5986, "winrm")):
+        try:
+            reader, writer = await asyncio.wait_for(asyncio.open_connection(address, port), timeout=1.5)
+            writer.close()
+            await writer.wait_closed()
+            return kind
+        except (OSError, asyncio.TimeoutError):
+            continue
+    return None
+
+
+async def run_probe(pool, job_id: UUID, cidr: str):
+    try:
+        found = 0
+        tasks = {}
+        for address in ipaddress.ip_network(cidr).hosts():
+            address_text = str(address)
+            tasks[asyncio.create_task(probe_address(address_text))] = address_text
+            # At most ten new targets per second and twenty outstanding probes.
+            if len(tasks) >= 20:
+                done, _ = await asyncio.wait(tasks.keys(), return_when=asyncio.FIRST_COMPLETED)
+                for task in done:
+                    kind = task.result()
+                    ip = tasks.pop(task)
+                    if kind and ip:
+                        await store_probe_host(pool, ip, kind)
+                        found += 1
+            await asyncio.sleep(0.1)
+        for task, ip in tasks.items():
+            kind = await task
+            if kind and ip:
+                await store_probe_host(pool, ip, kind)
+                found += 1
+        async with pool.acquire() as conn:
+            await conn.execute("UPDATE discovery_probe_jobs SET status = 'completed', found = $2, completed_at = now() WHERE id = $1", job_id, found)
+    except Exception:
+        async with pool.acquire() as conn:
+            await conn.execute("UPDATE discovery_probe_jobs SET status = 'failed', completed_at = now() WHERE id = $1", job_id)
+
+
+async def store_probe_host(pool, ip: str, kind: str):
+    async with pool.acquire() as conn:
+        await conn.execute("""
+            INSERT INTO discovery_hosts (identity_key, source, ip, details)
+            VALUES ($1, 'probe', $2, $3::jsonb)
+            ON CONFLICT (identity_key) DO UPDATE SET details = EXCLUDED.details, last_seen = now()
+        """, "probe:" + ip, ip, json.dumps({"service": kind}))
