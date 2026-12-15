@@ -15,6 +15,9 @@
 .PARAMETER EnrollToken
     Enrollment token for automatic registration with the inventory backend.
 
+.PARAMETER ServerUrl
+    HTTP(S) URL of the Octofleet backend, required with EnrollToken.
+
 .PARAMETER InstallPath
     Installation directory. Default: C:\Program Files\Octofleet
 
@@ -45,6 +48,9 @@ param(
     
     [Parameter()]
     [string]$EnrollToken = $env:OCTOFLEET_ENROLL_TOKEN,
+
+    [Parameter()]
+    [string]$ServerUrl = $env:OCTOFLEET_SERVER_URL,
     
     [Parameter()]
     [string]$InstallPath = "C:\Program Files\Octofleet",
@@ -84,8 +90,9 @@ function Test-Administrator {
 
 function Get-LatestRelease {
     # Prefer the release published on the Octofleet server (same format as GitHub's API)
-    if ($env:OCTOFLEET_API_URL) {
-        $serverUrl = "$($env:OCTOFLEET_API_URL.TrimEnd('/'))/api/v1/agent/releases/latest"
+    $releaseServer = if ($ServerUrl) { $ServerUrl } else { $env:OCTOFLEET_API_URL }
+    if ($releaseServer) {
+        $serverUrl = "$($releaseServer.TrimEnd('/'))/api/v1/agent/releases/latest"
         try {
             Write-Status "Checking Octofleet server for an agent release..."
             $release = Invoke-RestMethod -Uri $serverUrl -TimeoutSec 15 -Headers @{ "User-Agent" = "Octofleet-Installer" }
@@ -149,6 +156,13 @@ function Install-OctofleetAgent {
     if (-not (Test-Administrator)) {
         throw "This script requires Administrator privileges. Please run as Administrator."
     }
+    if ($EnrollToken -and (-not $ServerUrl -or $ServerUrl -notmatch '^https?://')) {
+        throw "-ServerUrl with an http:// or https:// backend URL is required with -EnrollToken."
+    }
+    $currentConfig = Join-Path $env:ProgramData "Octofleet\service-config.json"
+    if (-not (Test-Path $currentConfig) -and -not $ServerUrl -and -not $env:OCTOFLEET_API_URL) {
+        throw "-ServerUrl is required for a new installation."
+    }
     
     Write-Status "Octofleet Windows Agent Installer" "Info"
     Write-Host ""
@@ -167,7 +181,7 @@ function Install-OctofleetAgent {
     # Clean installed version too
     $installedVersionClean = if ($installedVersion) { ($installedVersion -split '\+')[0] } else { $null }
     
-    if ($installedVersionClean -and -not $Force) {
+    if ($installedVersionClean -and -not $Force -and -not $EnrollToken -and -not $ServerUrl) {
         if ([Version]$installedVersionClean -ge [Version]$versionClean) {
             Write-Status "Already up to date (v$installedVersionClean)" "Success"
             return
@@ -249,12 +263,15 @@ function Install-OctofleetAgent {
     }
     
     # Only create minimal config - agent will auto-register and get full config
-    if (-not (Test-Path $configPath) -or $GatewayUrl -or $GatewayToken -or $env:OCTOFLEET_API_URL) {
+    if (-not (Test-Path $configPath) -or $GatewayUrl -or $GatewayToken -or $env:OCTOFLEET_API_URL -or $ServerUrl -or $EnrollToken) {
         Write-Status "Creating configuration at $configPath..."
         
-        $config = @{
-            DisplayName = $env:COMPUTERNAME
+        $config = @{}
+        if (Test-Path $configPath) {
+            $previous = Get-Content -Raw -Path $configPath | ConvertFrom-Json
+            foreach ($property in $previous.PSObject.Properties) { $config[$property.Name] = $property.Value }
         }
+        if (-not $config.ContainsKey('DisplayName')) { $config.DisplayName = $env:COMPUTERNAME }
 
         # An interval set in an existing config stays (older installers wrote 30 minutes); new
         # installs use the agent's default (60 minutes, spread over the interval).
@@ -267,7 +284,15 @@ function Install-OctofleetAgent {
         }
         
         # New: env-based config from onboarding endpoint
-        if ($env:OCTOFLEET_API_URL) {
+        if ($EnrollToken) {
+            $config.DiscoveryUrl = $ServerUrl.TrimEnd('/')
+            $config.EnrollmentToken = $EnrollToken
+            $config.Remove('EnrollmentTokenProtected')
+            $config.Remove('InventoryApiKey')
+            $config.Remove('InventoryApiKeyProtected')
+            $config.Remove('InventoryApiUrl')
+        }
+        elseif ($env:OCTOFLEET_API_URL) {
             $config.InventoryApiUrl = $env:OCTOFLEET_API_URL
             $config.InventoryApiKey = if ($env:OCTOFLEET_API_KEY) { $env:OCTOFLEET_API_KEY } else { "" }
             $config.AutoPushInventory = $true
@@ -275,23 +300,15 @@ function Install-OctofleetAgent {
             if ($keepInterval) { $config.ScheduledPushIntervalMinutes = $keepInterval }
             $config.AutoStart = $true
         }
-        # Legacy: Gateway URL based config
-        elseif ($GatewayUrl -and $GatewayUrl -notlike "http://localhost*") {
-            $config.InventoryApiUrl = $GatewayUrl
-            $config.InventoryApiKey = ""
-            $config.AutoPushInventory = $true
-            $config.ScheduledPushEnabled = $true
-            if ($keepInterval) { $config.ScheduledPushIntervalMinutes = $keepInterval }
-        }
-        else {
-            $config.DiscoveryUrl = if ($GatewayUrl) { $GatewayUrl } else { "" }
+        elseif ($ServerUrl) {
+            $config.DiscoveryUrl = $ServerUrl.TrimEnd('/')
         }
         
         # Gateway config (optional)
         if ($GatewayUrl) { $config.GatewayUrl = $GatewayUrl }
         if ($GatewayToken) { $config.GatewayToken = $GatewayToken }
         
-        $config | ConvertTo-Json -Depth 10 | Out-File -FilePath $configPath -Encoding UTF8
+        [IO.File]::WriteAllText($configPath, ($config | ConvertTo-Json -Depth 20), (New-Object System.Text.UTF8Encoding($false)))
     }
 
     # The config holds the agent key: only SYSTEM and Administrators may use the folder
@@ -337,8 +354,9 @@ function Install-OctofleetAgent {
         Write-Host "Install Path:   $InstallPath"
         Write-Host "Config File:    $configPath"
         Write-Host ""
-        Write-Host "NEXT STEP: Approve this node in the Octofleet Web UI:" -ForegroundColor Yellow
-        Write-Host "           http://your-server:3000/nodes" -ForegroundColor Cyan
+        if (-not $EnrollToken -and -not $env:OCTOFLEET_API_KEY) {
+            Write-Host "NEXT STEP: Approve this node in the Octofleet Web UI." -ForegroundColor Yellow
+        }
     }
     else {
         Write-Status "Service may not have started correctly. Check logs at: $InstallPath\logs\" "Warning"

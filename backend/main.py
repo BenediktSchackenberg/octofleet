@@ -53,10 +53,12 @@ from reportlab.platypus import (
 )
 
 import agent_mirror
+import agentless_discovery
 import agent_wait
 import alert_notify
 import audit_query
 import client_ip
+import client_push
 import cluster_guard
 import cluster_setting
 import cluster_window
@@ -69,6 +71,7 @@ import event_recurring
 import event_search
 import eventlog_store
 import eventlog_summary
+import enrollment_tokens
 import findings_query
 import fleet_history
 import job_failures
@@ -245,6 +248,9 @@ async def lifespan(app: FastAPI):
     async with db_pool.acquire() as conn:
         await eventlog_store.ensure_schema(conn)
     await pending_registration.ensure_schema(db_pool)
+    await enrollment_tokens.ensure_schema(db_pool)
+    await agentless_discovery.ensure_schema(db_pool)
+    await client_push.ensure_schema(db_pool)
     await discovered_systems.ensure_schema(db_pool)
     await agent_mirror.ensure_schema(db_pool)
     await query_schema.ensure_schema(db_pool)
@@ -268,6 +274,8 @@ async def lifespan(app: FastAPI):
     kev_task = asyncio.create_task(kev.worker(db_pool))
     # GitHub's newest agent release into the mirror folder: first check shortly after startup, then hourly
     agent_mirror_task = asyncio.create_task(agent_mirror.worker(db_pool))
+    discovery_task = asyncio.create_task(agentless_discovery.worker(db_pool))
+    client_push_task = asyncio.create_task(client_push.worker(db_pool))
     removal_task = asyncio.create_task(node_removal.removal_loop(db_pool))
     # Linux approval rules (#271): keeps the per-node approval counts current
     linux_approval_task = asyncio.create_task(linux_rules.approval_loop(db_pool))
@@ -395,6 +403,8 @@ async def lifespan(app: FastAPI):
     vulnerability_sync_task.cancel()
     kev_task.cancel()
     agent_mirror_task.cancel()
+    discovery_task.cancel()
+    client_push_task.cancel()
     linux_approval_task.cancel()
     if db_pool:
         await db_pool.close()
@@ -526,6 +536,8 @@ app.include_router(mitigations_router)
 app.include_router(logging_settings_router)
 app.include_router(device_notifications_router)
 app.include_router(nodes_router)
+app.include_router(agentless_discovery.router)
+app.include_router(client_push.router)
 app.include_router(pending_router)
 app.include_router(inventory_router)
 app.include_router(dashboard_router)
@@ -5748,25 +5760,78 @@ CIS_TEMPLATES = {
 
 
 
-# ─── Stub endpoints for frontend compatibility ───────────────────────────────
+# ─── Enrollment and package categories ──────────────────────────────────────
 
 @app.get("/api/v1/package-categories", dependencies=[Depends(require_user_permission("packages:read"))])
 async def get_package_categories():
     return {"categories": []}
 
-@app.get("/api/v1/enrollment-tokens", dependencies=[Depends(require_user_permission("settings:read"))])
-async def get_enrollment_tokens():
-    return {"tokens": []}
+class EnrollmentTokenCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+    description: Optional[str] = Field(default=None, max_length=2000)
+    expiresAt: Optional[datetime] = None
+    maxUses: Optional[int] = Field(default=None, ge=1)
+    targetGroupId: Optional[UUID] = None
 
-@app.post("/api/v1/enrollment-tokens", dependencies=[Depends(require_user_permission("settings:write"))])
-async def create_enrollment_token(body: dict):
-    import secrets
-    token = secrets.token_hex(24)
-    return {"token": token, "installCommand": f"irm https://your-server/install.ps1 | iex -Token {token}"}
 
-@app.delete("/api/v1/enrollment-tokens/{token_id}", dependencies=[Depends(require_user_permission("settings:write"))])
-async def delete_enrollment_token(token_id: str):
-    return {"status": "deleted"}
+@app.get("/api/v1/enrollment-tokens")
+async def get_enrollment_tokens(_user: CurrentUser = Depends(require_user_permission("settings:read"))):
+    async with db_pool.acquire() as conn:
+        rows = await conn.fetch("""
+            SELECT id, name, description, expires_at, max_uses, current_uses,
+                   created_by, created_at, revoked_at, is_active, target_group_id
+              FROM enrollment_tokens ORDER BY created_at DESC
+        """)
+    return {"tokens": [{"id": str(r["id"]), "name": r["name"],
+                        "description": r["description"], "expiresAt": r["expires_at"],
+                        "maxUses": r["max_uses"], "currentUses": r["current_uses"],
+                        "createdBy": r["created_by"], "createdAt": r["created_at"],
+                        "revokedAt": r["revoked_at"], "isActive": r["is_active"],
+                        "targetGroupId": str(r["target_group_id"]) if r["target_group_id"] else None}
+                       for r in rows]}
+
+
+@app.post("/api/v1/enrollment-tokens", status_code=201)
+async def create_enrollment_token(body: EnrollmentTokenCreate, request: Request,
+                                  user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    if body.expiresAt:
+        if body.expiresAt.tzinfo is None or body.expiresAt <= datetime.now(timezone.utc):
+            raise HTTPException(status_code=400, detail="expiresAt must be a future timestamp with timezone")
+    token, token_hash = enrollment_tokens.issue()
+    async with db_pool.acquire() as conn, conn.transaction():
+        if body.targetGroupId and not await conn.fetchval("SELECT 1 FROM groups WHERE id = $1 AND NOT is_dynamic", body.targetGroupId):
+            raise HTTPException(status_code=400, detail="targetGroupId must be an existing static group")
+        row = await conn.fetchrow("""
+            INSERT INTO enrollment_tokens
+                (token, name, description, expires_at, max_uses, created_by, target_group_id)
+            VALUES ($1, $2, $3, $4, $5, $6, $7)
+            RETURNING id, created_at
+        """, token_hash, body.name.strip(), body.description, body.expiresAt,
+            body.maxUses, user.username, body.targetGroupId)
+        await log_audit(conn, user.id, "enrollment_token.create", "enrollment_token", str(row["id"]),
+                        {"name": body.name, "maxUses": body.maxUses, "targetGroupId": str(body.targetGroupId) if body.targetGroupId else None})
+        base_url = await server_url(conn, request)
+    return {"id": str(row["id"]), "name": body.name, "createdAt": row["created_at"],
+            "token": token, "serverUrl": base_url,
+            "installCommand": f"$env:OCTOFLEET_ENROLL_TOKEN='{token}'; $env:OCTOFLEET_SERVER_URL='{base_url}'; irm '{base_url}/api/v1/onboarding/install-script' | iex",
+            "linuxCommand": (f"curl -fsSL '{base_url}/api/v1/agent/releases/linux/install.sh' -o ~/octofleet-install.sh"
+                             f" && sudo bash ~/octofleet-install.sh --api-url '{base_url}' --enroll-token '{token}'"
+                             " && rm -f ~/octofleet-install.sh")}
+
+
+@app.delete("/api/v1/enrollment-tokens/{token_id}")
+async def delete_enrollment_token(token_id: UUID,
+                                  user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    async with db_pool.acquire() as conn, conn.transaction():
+        row = await conn.fetchrow("""
+            UPDATE enrollment_tokens SET is_active = false, revoked_at = COALESCE(revoked_at, now())
+             WHERE id = $1 RETURNING id, name
+        """, token_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="Enrollment token not found")
+        await log_audit(conn, user.id, "enrollment_token.revoke", "enrollment_token", str(token_id),
+                        {"name": row["name"]})
+    return {"status": "revoked"}
 
 
 # The access log line per request (logging_config.py). Added last, so it is the outermost middleware

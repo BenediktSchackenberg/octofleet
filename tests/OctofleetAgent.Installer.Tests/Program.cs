@@ -82,6 +82,19 @@ internal static class Program
                && (string)newKey["InventoryApiUrl"] == "http://old:8080",
             "API_KEY replaces the encrypted key (the service encrypts the new one)");
 
+        var enrolled = Read(ConfigFile.Merge(existing, "https://octofleet.example.com", "", "", "",
+            "one-time-token", out replaced));
+        Assert((string)enrolled["DiscoveryUrl"] == "https://octofleet.example.com"
+               && (string)enrolled["EnrollmentToken"] == "one-time-token"
+               && !enrolled.ContainsKey("InventoryApiKey")
+               && !enrolled.ContainsKey("InventoryApiKeyProtected")
+               && !enrolled.ContainsKey("InventoryApiUrl"),
+            "ENROLL_TOKEN starts registration and clears an older fleet key");
+        Assert(Throws(() => ConfigFile.Merge(null, "https://octofleet.example.com", "key", "", "",
+            "token", out replaced)), "API_KEY and ENROLL_TOKEN together are rejected");
+        Assert(Throws(() => ConfigFile.Merge(null, "", "", "", "",
+            "token", out replaced)), "ENROLL_TOKEN requires SERVER_URL");
+
         // --- The agent reads keys case-insensitively: no second spelling may survive ---
         var mixedCase = Read(ConfigFile.Merge(@"{""inventoryApiUrl"":""http://old"",""displayname"":""x""}",
             "https://new", "", "Y", "", out replaced));
@@ -110,7 +123,7 @@ internal static class Program
         // (the former SetProperty template cut DISPLAY_NAME="MSI test; room 2" to "MSI test" - seen on a VM)
         var props = new Dictionary<string, string> {
             ["SERVER_URL"] = "https://octofleet.example.com/a;b", ["API_KEY"] = "k=1;2", ["DISPLAY_NAME"] = "MSI test; room 2",
-            ["PUSH_INTERVAL"] = "", ["CONFIGDIR"] = @"C:\ProgramData\Octofleet\" };
+            ["PUSH_INTERVAL"] = "", ["ENROLL_TOKEN"] = "one;time=token", ["CONFIGDIR"] = @"C:\ProgramData\Octofleet\" };
         var passed = new WixToolset.Dtf.WindowsInstaller.CustomActionData(
             OctofleetAgent.Installer.CustomActions.CustomActions.BuildData(n => props.ContainsKey(n) ? props[n] : null).ToString());
         Assert(props.All(p => passed[p.Key] == p.Value), "every property reaches the deferred action unchanged, with ; and = in values");
@@ -152,8 +165,8 @@ internal static class Program
             var condition = (string)ask?.Attribute("Condition") ?? "";
             Assert(ask != null && condition.Contains("NOT Installed") && condition.Contains("NOT WIX_UPGRADE_DETECTED")
                 && condition.Contains("NOT AGENT_SERVICE") && condition.Contains("NOT OLDER_AGENT_SERVICE")
-                && condition.Contains("NOT (SERVER_URL AND API_KEY)") && !condition.Contains("EXISTING_CONFIG"),
-                "ServerDlg only on a first install: no MSI agent, no script-installed service, not both properties");
+                && condition.Contains("NOT (SERVER_URL AND (API_KEY OR ENROLL_TOKEN))") && !condition.Contains("EXISTING_CONFIG"),
+                "ServerDlg only on a first install without a key or enrollment token");
             // The setup pages run before the UAC prompt: C:\ProgramData\Octofleet is not readable there, the service key is
             Assert(new[] { "AGENT_SERVICE", "OLDER_AGENT_SERVICE" }.All(id => Find("Property", id)?.Elements()
                     .Any(e => e.Name.LocalName == "RegistrySearch" && ((string)e.Attribute("Key") ?? "").StartsWith(@"SYSTEM\CurrentControlSet\Services\")) == true),
@@ -193,6 +206,9 @@ internal static class Program
             var apiKey = Find("Property", "API_KEY");
             Assert(apiKey != null && (string)apiKey.Attribute("Hidden") == "yes" && (string)apiKey.Attribute("Secure") == "yes",
                 "API_KEY stays hidden (not logged) and secure");
+            var enrollToken = Find("Property", "ENROLL_TOKEN");
+            Assert(enrollToken != null && (string)enrollToken.Attribute("Hidden") == "yes" && (string)enrollToken.Attribute("Secure") == "yes",
+                "ENROLL_TOKEN stays hidden (not logged) and secure");
             foreach (var name in new[] { "SERVER_URL", "API_KEY" })
                 Assert(wxs.Descendants().Any(e => e.Name.LocalName == "Control" && (string)e.Attribute("Property") == name), $"the dialog sets {name}");
             // DISPLAY_NAME does not change the name in the console (the server shows the computer name): not offered in the dialog

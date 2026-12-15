@@ -228,7 +228,7 @@ CREATE TABLE public.device_tags (
 );
 CREATE TABLE public.enrollment_tokens (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
-    token character varying(64) NOT NULL,
+    token character varying(64) NOT NULL, -- SHA-256 digest; raw token is returned only once
     name character varying(255),
     description text,
     expires_at timestamp with time zone,
@@ -237,7 +237,8 @@ CREATE TABLE public.enrollment_tokens (
     created_by character varying(255),
     created_at timestamp with time zone DEFAULT now(),
     revoked_at timestamp with time zone,
-    is_active boolean DEFAULT true
+    is_active boolean DEFAULT true,
+    target_group_id uuid
 );
 CREATE TABLE public.eventlog_config (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
@@ -452,6 +453,7 @@ CREATE TABLE public.nodes (
     os_name character varying(255),
     os_version character varying(100),
     os_build character varying(50),
+    ad_object_guid text,
     first_seen timestamp with time zone DEFAULT now(),
     last_seen timestamp with time zone DEFAULT now(),
     is_online boolean DEFAULT false,
@@ -1467,6 +1469,10 @@ CREATE TABLE IF NOT EXISTS public.pending_nodes (
     agent_version text,
     machine_id text,
     status text DEFAULT 'pending',
+    secret_hash text,
+    enrollment_token_id uuid,
+    target_group_id uuid,
+    group_assigned_at timestamptz,
     config_fetched_at timestamptz,
     created_at timestamptz DEFAULT now()
 );

@@ -973,6 +973,13 @@ async def submit_full(request: Request, data: Dict[str, Any], db: asyncpg.Pool =
     if any(isinstance(data.get(k), dict) for k in linux_keys):
         await submit_linux_data(hostname, data.get("nodeId", hostname), data, db)
         results["submitted"].append("linux")
+    # The pending ID survives in the agent config. Apply the token's group to the node that
+    # reported inventory, never by hostname alone.
+    pending_id = data.get("enrollmentPendingId")
+    if isinstance(pending_id, str) and pending_id and len(pending_id) <= 64:
+        import enrollment_tokens
+        async with db.acquire() as conn, conn.transaction():
+            await enrollment_tokens.assign_target_group(conn, pending_id, hostname, data.get("nodeId", hostname))
     try: await update_node_health(db, data.get("nodeId", hostname))
     except: pass
     return {"status": "ok", **results}

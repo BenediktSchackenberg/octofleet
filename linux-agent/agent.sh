@@ -1486,8 +1486,9 @@ collect_full_inventory() {
     done
     (( left_out )) || rm -f "$DIAG_DIR"/invalid-section-*.txt 2>/dev/null
 
-    printf '{\n    "nodeId": %s,\n    "hostname": %s,\n    "agentVersion": %s,\n    "collectedAt": %s%s\n}\n' \
+    printf '{\n    "nodeId": %s,\n    "hostname": %s,\n    "enrollmentPendingId": %s,\n    "agentVersion": %s,\n    "collectedAt": %s%s\n}\n' \
         "$(jq -n --arg v "$NODE_ID" '$v')" "$(jq -n --arg v "$(hostname)" '$v')" \
+        "$(jq -n --arg v "${ENROLLMENT_PENDING_ID:-}" '$v')" \
         "$(jq -n --arg v "$VERSION" '$v')" "$(jq -n --arg v "$(date -Iseconds)" '$v')" "$body"
 }
 
@@ -1573,6 +1574,7 @@ push_inventory() {
         else
             info Inventory "Inventory pushed successfully"
         fi
+        push_neighbors || true
         return 0
     fi
     [[ "$http_code" =~ ^[0-9]{3}$ ]] || http_code=000
@@ -1583,6 +1585,21 @@ push_inventory() {
     debug Inventory "Inventory push: HTTP $http_code, server answer: $(head -c 2000 <<< "$body")"
     log_push_failure "$reason" "$saved"
     return 1
+}
+
+# Passive discovery is explicitly enabled per group on the server. No neighbor table is read when
+# the policy is off, and failures never break the inventory push.
+push_neighbors() {
+    local policy neighbors payload
+    policy=$(curl -fsS --max-time 10 -H "X-API-Key: $API_KEY" \
+        "${API_URL}/api/v1/agent/neighbors/policy/${NODE_ID}" 2>/dev/null) || return 0
+    jq -e '.enabled == true' >/dev/null 2>&1 <<<"$policy" || return 0
+    neighbors=$(ip -j neigh 2>/dev/null | jq -c '[.[] | select(.lladdr and .dst) |
+        {ip: .dst, mac: .lladdr, interface: .dev}][:256]') || return 0
+    payload=$(jq -cn --arg nodeId "$NODE_ID" --argjson neighbors "$neighbors" \
+        '{nodeId: $nodeId, neighbors: $neighbors}')
+    curl -fsS --max-time 10 -H "X-API-Key: $API_KEY" -H 'Content-Type: application/json' \
+        --data "$payload" "${API_URL}/api/v1/agent/neighbors" >/dev/null 2>&1 || true
 }
 
 poll_jobs() {

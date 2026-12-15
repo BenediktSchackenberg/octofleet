@@ -15,7 +15,7 @@ namespace OctofleetAgent.Installer.CustomActions
     public class CustomActions
     {
         /// <summary>The properties WriteConfigFile gets (CustomActionData of the deferred action)</summary>
-        public static readonly string[] PassedProperties = { "SERVER_URL", "API_KEY", "DISPLAY_NAME", "PUSH_INTERVAL", "CONFIGDIR" };
+        public static readonly string[] PassedProperties = { "SERVER_URL", "API_KEY", "ENROLL_TOKEN", "DISPLAY_NAME", "PUSH_INTERVAL", "CONFIGDIR" };
 
         /// <summary>
         /// Immediate, right before WriteConfigFile is scheduled: passes the public properties to the deferred
@@ -60,13 +60,13 @@ namespace OctofleetAgent.Installer.CustomActions
                 Directory.SetAccessControl(configDir, FolderSecurity());
 
                 var passed = new List<string>();
-                foreach (var name in new[] { "SERVER_URL", "API_KEY", "DISPLAY_NAME", "PUSH_INTERVAL" })
+                foreach (var name in new[] { "SERVER_URL", "API_KEY", "ENROLL_TOKEN", "DISPLAY_NAME", "PUSH_INTERVAL" })
                     if (!string.IsNullOrWhiteSpace(get(name))) passed.Add(name);
 
                 var configPath = Path.Combine(configDir, ConfigFile.FileName);
                 if (passed.Count == 0)
                 {
-                    session.Log("WriteConfigFile: no SERVER_URL, API_KEY, DISPLAY_NAME or PUSH_INTERVAL passed; " +
+                    session.Log("WriteConfigFile: no configuration properties passed; " +
                                 (File.Exists(configPath) ? "keeping " + configPath : "no config written"));
                     return ActionResult.Success;
                 }
@@ -74,7 +74,7 @@ namespace OctofleetAgent.Installer.CustomActions
                 var existing = File.Exists(configPath) ? File.ReadAllText(configPath) : null;
                 bool replacedInvalid;
                 var json = ConfigFile.Merge(existing, get("SERVER_URL"), get("API_KEY"), get("DISPLAY_NAME"),
-                    get("PUSH_INTERVAL"), out replacedInvalid);
+                    get("PUSH_INTERVAL"), get("ENROLL_TOKEN"), out replacedInvalid);
                 if (replacedInvalid)
                     session.Log("WriteConfigFile: " + configPath + " was not valid JSON and is replaced");
 

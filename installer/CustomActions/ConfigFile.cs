@@ -25,7 +25,18 @@ namespace OctofleetAgent.Installer.CustomActions
         public static string Merge(string existingJson, string serverUrl, string apiKey, string displayName,
             string pushInterval, out bool replacedInvalid)
         {
+            return Merge(existingJson, serverUrl, apiKey, displayName, pushInterval, null, out replacedInvalid);
+        }
+
+        public static string Merge(string existingJson, string serverUrl, string apiKey, string displayName,
+            string pushInterval, string enrollToken, out bool replacedInvalid)
+        {
             var config = Parse(existingJson, out replacedInvalid);
+
+            if (!string.IsNullOrWhiteSpace(enrollToken) && !string.IsNullOrWhiteSpace(apiKey))
+                throw new ArgumentException("Use either ENROLL_TOKEN or API_KEY, not both");
+            if (!string.IsNullOrWhiteSpace(enrollToken) && string.IsNullOrWhiteSpace(serverUrl))
+                throw new ArgumentException("SERVER_URL is required with ENROLL_TOKEN");
 
             if (!string.IsNullOrWhiteSpace(serverUrl))
             {
@@ -34,7 +45,19 @@ namespace OctofleetAgent.Installer.CustomActions
                 if (!Uri.TryCreate(url, UriKind.Absolute, out uri) ||
                     (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
                     throw new ArgumentException("SERVER_URL must be an http:// or https:// URL, e.g. https://octofleet.example.com");
-                Set(config, "InventoryApiUrl", url);
+                if (!string.IsNullOrWhiteSpace(enrollToken))
+                    Set(config, "DiscoveryUrl", url);
+                else
+                    Set(config, "InventoryApiUrl", url);
+            }
+
+            if (!string.IsNullOrWhiteSpace(enrollToken))
+            {
+                Set(config, "EnrollmentToken", enrollToken.Trim());
+                Remove(config, "EnrollmentTokenProtected");
+                Remove(config, "InventoryApiKey");
+                Remove(config, "InventoryApiKeyProtected");
+                Remove(config, "InventoryApiUrl");
             }
 
             if (!string.IsNullOrWhiteSpace(apiKey))

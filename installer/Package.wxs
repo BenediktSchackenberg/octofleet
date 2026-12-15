@@ -39,6 +39,7 @@
          API_KEY is hidden: msiexec /l*v does not log it. -->
     <Property Id="SERVER_URL" Secure="yes" />
     <Property Id="API_KEY" Secure="yes" Hidden="yes" />
+    <Property Id="ENROLL_TOKEN" Secure="yes" Hidden="yes" />
     <Property Id="DISPLAY_NAME" Secure="yes" />
     <Property Id="PUSH_INTERVAL" Secure="yes" />
     <Property Id="SCREEN_HELPER" Secure="yes" />
@@ -214,7 +215,7 @@
          (AGENT_SERVICE, OLDER_AGENT_SERVICE: taken over with its configuration), or when both values were passed.
          After Remove the configuration is gone (DeleteConfigFolder), so a new install asks again. -->
     <SetProperty Id="OCTO_ASK_SERVER" Value="1" After="AppSearch" Sequence="ui"
-                 Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED AND NOT AGENT_SERVICE AND NOT OLDER_AGENT_SERVICE AND NOT (SERVER_URL AND API_KEY)" />
+                  Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED AND NOT AGENT_SERVICE AND NOT OLDER_AGENT_SERVICE AND NOT (SERVER_URL AND (API_KEY OR ENROLL_TOKEN))" />
 
     <UI Id="OctofleetUI">
       <TextStyle Id="WixUI_Font_Normal" FaceName="Tahoma" Size="8" />
