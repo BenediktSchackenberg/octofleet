@@ -45,6 +45,7 @@ interface Node {
   /** behind what this server serves (absent from older servers) */
   agent_outdated?: boolean;
   agent_latest?: string | null;
+  current_users?: { user: string; session: string | null }[];
 }
 
 interface PendingNode {
@@ -191,6 +192,11 @@ export default function NodesPage() {
   const [pendingNodes, setPendingNodes] = useState<PendingNode[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
+  const [userKind, setUserKind] = useState<"" | "logged_on" | "profile">("");
+  const [userQuery, setUserQuery] = useState("");
+  const [userMatches, setUserMatches] = useState<Set<string> | null>(null);
+  const [userSearchError, setUserSearchError] = useState(false);
+  const [userSearchTick, setUserSearchTick] = useState(0);
   const [showOnlyIssues, setShowOnlyIssues] = useState(false);
   const [approving, setApproving] = useState<string | null>(null);
   // Nodes picked for a bulk action (list view), by UUID; only those still shown count
@@ -241,6 +247,42 @@ export default function NodesPage() {
       setLoading(false);
     }
   }
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      setUserSearchTick((tick) => tick + 1);
+      apiClient.get<{ users: Record<string, { user: string; session: string | null }[]> }>(
+        "/nodes/current-users", { showErrorToast: false })
+        .then((result) => {
+          if (result) setNodes((previous) => previous.map((node) => ({
+            ...node, current_users: result.users[node.id] ?? [],
+          })));
+        }).catch(() => undefined);
+    }, 60_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    const query = userQuery.trim();
+    if (!userKind || query.length < 2) {
+      setUserMatches(null);
+      setUserSearchError(false);
+      return;
+    }
+    let active = true;
+    setUserMatches(null);
+    const timer = setTimeout(() => {
+      apiClient.get<{ ids: string[] }>(`/nodes/user-search?kind=${userKind}&q=${encodeURIComponent(query)}`, { showErrorToast: false })
+        .then((result) => {
+          if (!active) return;
+          setUserMatches(new Set(result?.ids ?? []));
+          setUserSearchError(!result);
+        })
+        .catch(() => { if (active) { setUserMatches(new Set()); setUserSearchError(true); } });
+    }, 300);
+    return () => { active = false; clearTimeout(timer); };
+  }, [userKind, userQuery, userSearchTick]);
 
   async function fetchPendingNodes() {
     try {
@@ -336,8 +378,9 @@ export default function NodesPage() {
       
       const matchesStatus = !statusFilter || node.status === statusFilter;
       const matchesAgent = !outdatedFilter || !!node.agent_outdated;
+      const matchesUser = !userKind || userQuery.trim().length < 2 || !!userMatches?.has(node.id);
 
-      return matchesSearch && matchesIssueFilter && matchesStatus && matchesTag && matchesAgent;
+      return matchesSearch && matchesIssueFilter && matchesStatus && matchesTag && matchesAgent && matchesUser;
     }
   ), order.sort, order.dir);
   // the selection among the nodes shown (a filter change narrows it, it never acts on hidden nodes)
@@ -421,6 +464,19 @@ export default function NodesPage() {
             className="w-full md:w-80 px-4 py-2 bg-zinc-900 border border-zinc-700 rounded-lg text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-blue-500"
           />
           <label className="flex items-center gap-2 text-sm text-zinc-400">
+            {t("nodes.userSearch")}
+            <select value={userKind} onChange={(e) => setUserKind(e.target.value as typeof userKind)}
+              className="px-3 py-2 bg-zinc-900 border border-zinc-700 rounded-lg text-zinc-100">
+              <option value="">{t("nodes.userSearchOff")}</option>
+              <option value="logged_on">{t("nodes.userSearchLoggedOn")}</option>
+              <option value="profile">{t("nodes.userSearchProfile")}</option>
+            </select>
+            {userKind && <input type="search" value={userQuery} onChange={(e) => setUserQuery(e.target.value)}
+              placeholder={t("nodes.userSearchPlaceholder")} aria-label={t("nodes.userSearchPlaceholder")}
+              className="w-full md:w-52 px-3 py-2 bg-zinc-900 border border-zinc-700 rounded-lg text-zinc-100" />}
+          </label>
+          {userSearchError && <span role="alert" className="text-sm text-red-400">{t("nodes.userSearchError")}</span>}
+          <label className="flex items-center gap-2 text-sm text-zinc-400">
             {t("nodes.sortBy")}
             <select value={order.sort} onChange={(e) => sortBy(e.target.value as NodeSort, DEFAULT_DIR[e.target.value as NodeSort])}
               className="px-3 py-2 bg-zinc-900 border border-zinc-700 rounded-lg text-zinc-100">
@@ -491,6 +547,7 @@ export default function NodesPage() {
                   </div>
                   <div className="text-xs text-zinc-400 space-y-1">
                     <div>{node.os_name}</div>
+                    {!!node.current_users?.length && <div>{t("nodes.currentUsers")}: {node.current_users.map((u) => u.user).join(", ")}</div>}
                     <TagChips tags={node.tags} />
                     <div className="flex justify-between">
                       <span className={node.agent_outdated && node.agent_latest ? "text-amber-500" : undefined}
@@ -551,6 +608,7 @@ export default function NodesPage() {
                     >
                       {node.hostname}
                     </Link>
+                    {!!node.current_users?.length && <div className="text-xs text-muted-foreground">{t("nodes.currentUsers")}: {node.current_users.map((u) => u.user).join(", ")}</div>}
                     <HealthBadge status={node.health_status} count={node.alert_count} />
                     <NodeRemovalStatus nodeId={node.node_id} state={node.removal_state} onChanged={fetchNodes} />
                     <TagChips tags={node.tags} className="mt-1 flex" />

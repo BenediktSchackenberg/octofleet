@@ -324,6 +324,13 @@
     "security": "Sicherheit",
     "events": "Ereignisse",
     "noNodes": "Keine Nodes gefunden",
+    "userSearch": "Nach Benutzer suchen",
+    "userSearchOff": "Alle Benutzer",
+    "userSearchLoggedOn": "Aktuell angemeldet",
+    "userSearchProfile": "Lokaler Profilordner",
+    "userSearchPlaceholder": "Benutzername (mindestens 2 Zeichen)",
+    "userSearchError": "Benutzersuche konnte nicht geladen werden",
+    "currentUsers": "Angemeldet",
     "deleteConfirm": "Node wirklich löschen?",
     "updates": {
       "result": {

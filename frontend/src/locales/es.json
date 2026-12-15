@@ -324,6 +324,13 @@
     "security": "Seguridad",
     "events": "Eventos",
     "noNodes": "No se encontraron nodos",
+    "userSearch": "Buscar por usuario",
+    "userSearchOff": "Todos los usuarios",
+    "userSearchLoggedOn": "Sesión iniciada ahora",
+    "userSearchProfile": "Carpeta de perfil local",
+    "userSearchPlaceholder": "Nombre de usuario (mínimo 2 caracteres)",
+    "userSearchError": "No se pudo cargar la búsqueda de usuarios",
+    "currentUsers": "Sesión iniciada",
     "deleteConfirm": "¿Seguro que deseas eliminar este nodo?",
     "updates": {
       "result": {

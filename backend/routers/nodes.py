@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 import agent_mirror
 import agent_outdated
 import node_removal
+import node_users
 import pending_registration
 from auth import require_permission, require_user_permission
 from dependencies import API_KEY, get_db, not_found, verify_api_key
@@ -86,11 +87,14 @@ NODE_LIST_SQL = """
            (h.ram->>'totalGb')::numeric as total_memory_gb,
            COALESCE(a.critical, 0) AS critical_count, COALESCE(a.warning, 0) AS warning_count,
            COALESCE(tg.tags, '[]'::json) AS tags,
+           CASE WHEN u.logged_on_at > NOW() - INTERVAL '2 minutes'
+                THEN u.logged_on_users ELSE '[]'::jsonb END AS current_users,
            sc.agent_installation->>'method' AS install_method
     FROM nodes n
     LEFT JOIN hardware_current h ON n.id = h.node_id
     -- how the agent was installed: MSI agents update from the server's MSI, others from its ZIP
     LEFT JOIN system_current sc ON sc.node_id = n.id
+    LEFT JOIN node_user_inventory u ON u.node_id = n.id
     LEFT JOIN (
         SELECT node_id,
                COUNT(*) FILTER (WHERE severity = 'critical') AS critical,
@@ -132,6 +136,8 @@ async def list_nodes(
         for r in rows:
             node = dict(r)
             node["tags"] = json.loads(node["tags"]) if isinstance(node["tags"], str) else node["tags"]
+            current_users = node.get("current_users")
+            node["current_users"] = json.loads(current_users) if isinstance(current_users, str) else (current_users or [])
             update = agent_outdated.agent_update(latest, node.get("os_name"), node.get("agent_version"),
                                                  node.pop("install_method", None))
             node["agent_outdated"] = bool(update and update["outdated"])
@@ -148,6 +154,34 @@ async def list_nodes(
             nodes_list.append(node)
 
         return {"nodes": nodes_list}
+
+
+@router.get("/user-search", dependencies=[Depends(require_user_permission("nodes:read"))])
+async def search_nodes_by_user(
+    kind: Literal["logged_on", "profile"],
+    q: str = Query(min_length=2, max_length=128),
+    db: asyncpg.Pool = Depends(get_db),
+):
+    """Find Windows nodes by a recent signed-on user or a local profile folder name."""
+    query = q.strip()
+    if len(query) < 2:
+        raise HTTPException(422, "q must contain at least two characters")
+    async with db.acquire() as conn:
+        return {"ids": await node_users.search(conn, kind, query)}
+
+
+@router.get("/current-users", dependencies=[Depends(require_user_permission("nodes:read"))])
+async def current_node_users(db: asyncpg.Pool = Depends(get_db)):
+    """Small refresh for the Nodes list; stale sessions are excluded on the server."""
+    async with db.acquire() as conn:
+        rows = await conn.fetch("""
+            SELECT node_id::text AS id, logged_on_users
+              FROM node_user_inventory
+             WHERE logged_on_at > NOW() - INTERVAL '2 minutes'
+               AND logged_on_users <> '[]'::jsonb
+        """)
+    return {"users": {row["id"]: json.loads(row["logged_on_users"])
+                      if isinstance(row["logged_on_users"], str) else row["logged_on_users"] for row in rows}}
 
 # The Fleet workspace's tree: one row per node with what places it in the tree - the groups that reach
 # it, its own and their parents (the group tree walked once, joined to device_groups, hash-joined) and, for Windows, the feature version from the newest

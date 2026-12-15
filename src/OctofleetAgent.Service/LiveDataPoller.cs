@@ -328,7 +328,8 @@ public class LiveDataPoller : BackgroundService
             agentLogs = agentLogs,
             eventLogs = eventLogs,
             // for the console's reboot dialog; null when Windows does not answer
-            loggedOnUsers = LoggedOnUsers.Get()
+            loggedOnUsers = LoggedOnUsers.Get(),
+            userProfiles = WindowsUserProfiles.Get()
         };
 
         var json = JsonSerializer.Serialize(payload);
