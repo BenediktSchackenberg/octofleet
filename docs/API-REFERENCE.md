@@ -109,7 +109,7 @@ Agents push inventory data; the frontend reads it.
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| GET | `/api/v1/inventory/hardware/{node_id}` | - | Hardware inventory for node |
+| GET | `/api/v1/inventory/hardware/{node_id}` | - | Hardware inventory for node. `cpu` is one object; a machine with several processors (Windows reports one per socket) has `sockets`, the totals of `cores`, `logicalProcessors`, `l2CacheKB` and `l3CacheKB`, the socket designations joined (`"P0, P1"`) and the single processors as `processors` |
 | GET | `/api/v1/inventory/software/{node_id}` | - | Installed software |
 | GET | `/api/v1/inventory/hotfixes/{node_id}` | - | Installed Windows updates (`hotfixes`, from `Win32_QuickFixEngineering`, with `title` from the update history for the same KB - this node's, else the name of the KB's servicing package the agent sent (0.9.52+), else another node's history, else the patch catalog's; null when none has one; `kind` `servicingStack`/`enablement`/`cumulative`/`dotnet` from the package, else null; `installedOn` null when the agent sent no parseable date or one in the future) and the Windows Update history (`updateHistory`: up to 2000 entries, of the Defender signature updates only the newest; `category` `driver`/`feature` when the entry's KB or `UPDATE-` key is in the patch catalog with it, else null) |
 | GET | `/api/v1/inventory/system/{node_id}` | - | System info (OS, hostname, etc.); `lastBootTime` without offset – the node's local time from Windows agents, UTC from Linux agents – with `uptimeHours` and `uptimeFormatted` as of the last inventory; `agentInstallation` (Windows agents 0.9.54+): `method` (`msi`, `script`, `unknown`), `productCode`, `msiVersion`, `deployedBy` (`kind`: `gpoSoftwareInstallation`, `gppScheduledTask`, `gppFile`, `startupScript`, `intune`; `name`, `gpo`, `applyOnce`, `comesBack`), `evidence`, `errors` - null before the agent reports it |
@@ -122,7 +122,7 @@ Agents push inventory data; the frontend reads it.
 | GET | `/api/v1/inventory/browser/{node_id}/cookies` | - | Browser cookies |
 | GET | `/api/v1/inventory/browser/{node_id}/critical` | User: `inventory:read` | Critical browser findings |
 | GET | `/api/v1/hardware/fleet` | User: `hardware:read` | Fleet-wide hardware summary |
-| POST | `/api/v1/inventory/hardware` | API Key | Push hardware inventory (agent) |
+| POST | `/api/v1/inventory/hardware` | API Key | Push hardware inventory (agent). A `cpu` list (one entry per socket) is stored as one object, as `GET /api/v1/inventory/hardware/{node_id}` describes |
 | POST | `/api/v1/inventory/software` | API Key | Push software inventory |
 | POST | `/api/v1/inventory/hotfixes` | API Key | Push hotfixes |
 | POST | `/api/v1/inventory/system` | API Key | Push system info; `os.agentVersion` and `os.agentCapabilities` (what the Windows agent can do, e.g. `mu_install`, `combined_install`) are stored with the node - a report with a version but without the list clears the list |

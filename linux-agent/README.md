@@ -1,4 +1,4 @@
-# Octofleet Linux Agent 🐙
+# Octofleet Linux Agent
 
 Lightweight bash-based agent for Linux systems. Collects inventory and pushes to the Octofleet API.
 
@@ -51,7 +51,9 @@ curl -fsSL https://raw.githubusercontent.com/BenediktSchackenberg/octofleet/main
   --node-id $(hostname)
 ```
 
-The installer writes plain ASCII unless the terminal's character set is UTF-8
+The installer's lines are plain text like the Windows installer's ("Installing
+agent to ...", "Octofleet Linux Agent installed (...)"), without emoji. The
+header uses box lines only when the terminal's character set is UTF-8
 (`locale charmap`, else `LC_ALL` / `LC_CTYPE` / `LANG`); `--ascii` (or
 `OCTOFLEET_ASCII=1`) forces ASCII, e.g. in PuTTY set to another character set
 while the server's locale says UTF-8. Missing dependencies (`curl`, `jq`, `bc`)

@@ -50,6 +50,15 @@ class HardwareFleetTests(unittest.TestCase):
         self.assertEqual(disks["vm"]["health"], "virtual")
         self.assertEqual(disks["pc"]["health"], "healthy")
 
+    def test_linux_physical_machine_reported_as_hypervisor_none_none_is_not_virtual(self):
+        # Linux agents up to 0.5.6: systemd-detect-virt printed "none" and "|| echo none" added another
+        laptop = _row("laptop", True, {"physical": [{"model": "NVMe SSD", "deviceId": "/dev/nvme0n1", "isSsd": True,
+                                                     "healthStatus": "PASSED"}]})
+        laptop["virtualization"] = json.dumps({"isVirtual": True, "hypervisor": "none\nnone", "manufacturer": "LENOVO"})
+        data = self._fleet([laptop])
+        self.assertEqual(data["diskTypes"], {"ssd": 1, "hdd": 0, "virtual": 0, "unknown": 0})
+        self.assertFalse(data["physicalDisks"][0]["isVirtual"])
+
     def test_hyper_v_health_is_kept_and_physical_disk_without_status_is_unknown(self):
         hyperv = {"model": "Microsoft Virtual Disk", "deviceId": "\\\\.\\PHYSICALDRIVE0", "healthStatus": "Healthy"}
         hdd = {"model": "WDC", "deviceId": "/dev/sdb", "isSsd": False}

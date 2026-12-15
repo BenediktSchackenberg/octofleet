@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Plain ASCII output unless the terminal is UTF-8, and quiet package installs, in
+# Plain ASCII output unless the terminal is UTF-8 (and never emoji: plain text lines like the Windows
+# installer's), and quiet package installs, in
 # linux-agent/install.sh, uninstall.sh and agent.sh. The installer printed emoji and box lines in every
 # terminal - garbage in PuTTY set to Latin-1 or a C locale - and apt asked debconf/needrestart questions
 # or printed debconf notes during the install and in remediation jobs.
@@ -37,7 +38,7 @@ check "... and still says what is wrong" grep -q '^ERROR: Unknown option: --no-s
 out=$(run_installer ISO-8859-1 -- --no-such-option)
 check "Latin-1 terminal: plain ASCII" ascii_only "$out"
 out=$(run_installer UTF-8 -- --no-such-option)
-check "UTF-8 terminal: the symbols stay" has_utf8 "$out"
+check "UTF-8 terminal: an error line is plain text too (no emoji)" grep -q '^ERROR: Unknown option: --no-such-option' <<<"$out"
 out=$(run_installer UTF-8 -- --ascii --no-such-option)
 check "UTF-8 terminal with --ascii: plain ASCII" ascii_only "$out"
 out=$(run_installer UTF-8 OCTOFLEET_ASCII=1 -- --no-such-option)
@@ -46,9 +47,28 @@ if [[ $EUID -ne 0 ]]; then
     out=$(run_installer ANSI_X3.4-1968 -- --api-url http://server.invalid --api-key k)
     check "C locale, not root: header and error in plain ASCII" ascii_only "$out"
     check "... with the header line" grep -q '^=\{20,\}$' <<<"$out"
+    out=$(run_installer UTF-8 -- --api-url http://server.invalid --api-key k)
+    check "UTF-8, not root: the header keeps its box lines" grep -qF '══════════' <<<"$(head -1 <<<"$out")"
+    check "... and the error has no emoji" grep -q '^ERROR: Please run as root' <<<"$out"
     out=$(env -i PATH="$BIN:/usr/bin:/bin" FAKE_CHARMAP=ANSI_X3.4-1968 bash "$LA/uninstall.sh" 2>&1)
     check "uninstaller, not root: plain ASCII" ascii_only "$out"
 fi
+# The installer's lines are plain text like the Windows installer's: no emoji in any terminal (box
+# lines only). Checked in the file, as the install itself runs only as root.
+# (grep -P needs a UTF-8 locale for code points; exit 1 = no match, 2 = grep could not check)
+emoji=$(LC_ALL=C.UTF-8 grep -nP '[\x{2190}-\x{24FF}\x{2600}-\x{27BF}\x{2B00}-\x{2BFF}\x{FE0F}\x{1F000}-\x{1FAFF}]' \
+    "$LA/install.sh" "$LA/uninstall.sh" "$LA/agent.sh" 2>&1); emoji_rc=$?
+check "installer, uninstaller and agent: no emoji" [ "$emoji_rc" -eq 1 ]
+[ "$emoji_rc" -eq 1 ] || echo "$emoji"
+for line in 'Using agent v$(jq -r '"'"'.version'"'"' <<< "$release") from the Octofleet server' \
+            'Installing agent to $INSTALL_DIR...' 'Installing systemd service...' '   Octofleet Linux Agent installed ('; do
+    check "installer says: $line" grep -qF "echo \"$line" "$LA/install.sh"
+done
+# The unit's Documentation= is this repository's Linux agent README (it named the Windows agent's repo)
+doc=$(sed -n 's/^Documentation=//p' "$LA/octofleet-agent.service")
+check "unit: Documentation= is the Linux agent README of the octofleet repo" \
+    [ "$doc" = "https://github.com/BenediktSchackenberg/octofleet/blob/main/linux-agent/README.md" ]
+check "... and that file exists" [ -f "$LA/README.md" ]
 check "--ascii is in the usage" grep -q -- '--ascii' <<<"$(bash "$LA/install.sh" --help)"
 
 # 2. How the character set is found: locale charmap, else LC_ALL, LC_CTYPE, LANG
