@@ -2889,6 +2889,37 @@ limit_note() {
     return 0
 }
 
+# run_powershell_job PAYLOAD TIMEOUT: a `powershell` job, as the Windows agent runs it - `command` (a string) or
+# `script` with `pwsh -NoProfile -NonInteractive -Command`; an argument list that starts with pwsh/powershell as it
+# is (pwsh for powershell), any other list joined into one command. NO_COLOR=1: pwsh colors its errors with
+# terminal codes even when its output is captured, and they would end up in the job's output. Without PowerShell
+# (pwsh) on the node the job fails with 127 and says so - nothing else is run.
+run_powershell_job() {
+    local payload="$1" limit="$2" pwsh_bin kind script
+    pwsh_bin=$(command -v pwsh 2>/dev/null) || pwsh_bin=""
+    if [[ -z "$pwsh_bin" ]]; then
+        echo "PowerShell (pwsh) is not installed on this node"
+        return 127
+    fi
+    kind=$(jq -r 'if type == "object" then (.command | type) else "" end' <<< "$payload" 2>/dev/null)
+    if [[ "$kind" == "array" ]]; then
+        local -a argv=()
+        mapfile -d '' -t argv < <(jq -j '.command[] | tostring, "\u0000"' <<< "$payload")
+        (( ${#argv[@]} )) || { echo "Missing command"; return 1; }
+        case "${argv[0],,}" in
+            pwsh|*/pwsh|powershell|powershell.exe|*/powershell)
+                NO_COLOR=1 timeout -k 10 "$limit" "$pwsh_bin" "${argv[@]:1}" 2>&1; return ;;
+        esac
+        script="${argv[*]}"
+    elif [[ "$kind" == "string" ]]; then
+        script=$(jq -r '.command' <<< "$payload")
+    else
+        script=$(jq -r 'if type == "object" and (.script | type) == "string" then .script else "" end' <<< "$payload" 2>/dev/null)
+    fi
+    [[ -n "$script" ]] || { echo "Missing command"; return 1; }
+    NO_COLOR=1 timeout -k 10 "$limit" "$pwsh_bin" -NoProfile -NonInteractive -Command "$script" 2>&1
+}
+
 execute_job() {
     local job="$1"
     local instance_id=$(echo "$job" | jq -r '.instanceId // .instance_id')
@@ -2948,6 +2979,9 @@ execute_job() {
                 output="Missing script"; exit_code=1
             fi
             ;;
+        powershell)
+            output=$(run_powershell_job "$command_payload" "$timeout_seconds") || exit_code=$?
+            ;;
         inventory|inventory_push)
             output=$(push_inventory 2>&1) || exit_code=$?
             ;;
@@ -2991,9 +3025,9 @@ execute_job() {
     
     local end_time=$(date +%s)
     local duration=$((end_time - start_time))
-    # run, script, shell and the package jobs: say that the job's time limit stopped the command
+    # run, script, shell, powershell and the package jobs: say that the job's time limit stopped the command
     case "$command_type" in
-        run|shell|script|install_package|update_package|uninstall_package)
+        run|shell|script|powershell|install_package|update_package|uninstall_package)
             output+=$(limit_note "$exit_code" "$duration" "$timeout_seconds") ;;
     esac
     
