@@ -1,5 +1,7 @@
 """SQL Server credentials must be encrypted at rest and absent from API data."""
 
+import asyncio
+
 import pytest
 from cryptography.fernet import InvalidToken
 
@@ -32,8 +34,12 @@ def test_short_signing_secret_cannot_protect_credentials(monkeypatch):
         mssql_credentials.encrypt_secret("password")
 
 
-@pytest.mark.asyncio
-async def test_legacy_rows_are_encrypted_once():
+def test_legacy_rows_are_encrypted_once():
+    # CI has no pytest-asyncio: a plain test that runs the coroutine
+    asyncio.run(_test_legacy_rows_are_encrypted_once())
+
+
+async def _test_legacy_rows_are_encrypted_once():
     class Context:
         async def __aenter__(self):
             return conn
