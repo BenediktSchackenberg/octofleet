@@ -14,6 +14,7 @@ from cryptography.fernet import Fernet, InvalidToken
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
+import discovery_errors
 from auth import CurrentUser, require_permission, require_user_permission
 from dependencies import get_db, log_audit, verify_api_key
 
@@ -219,11 +220,16 @@ async def preview_source(body: SourceCreate, db: asyncpg.Pool = Depends(get_db),
             raise HTTPException(400, "AD credential not found")
     try:
         password = cipher().decrypt(bytes(credential["secret"])).decode("utf-8")
-        source = {"host": body.host, "port": body.port, "base_dns": body.baseDns,
-                  "search_scope": body.searchScope, "ldap_filter": body.ldapFilter, "usn_cursor": None}
+    except InvalidToken:
+        raise HTTPException(503, "Discovery credential cannot be decrypted with the configured key") from None
+    source = {"host": body.host, "port": body.port, "base_dns": body.baseDns,
+              "search_scope": body.searchScope, "ldap_filter": body.ldapFilter, "usn_cursor": None}
+    try:
         records, _ = await asyncio.to_thread(ldap_records, source, credential["username"], password, True)
     except Exception as exc:
-        raise HTTPException(502, f"AD preview failed ({type(exc).__name__})") from None
+        # what failed in words (DNS, port, certificate and its issuer, bind) - never the raw exception text
+        message = await asyncio.to_thread(discovery_errors.ldap_error_message, exc, body.host, body.port)
+        raise HTTPException(502, f"AD preview failed: {message}") from None
     async with db.acquire() as conn:
         await log_audit(conn, user.id, "discovery_source.preview", "discovery_source",
                         details={"host": body.host, "count": len(records)})
@@ -284,6 +290,16 @@ def filetime(value) -> datetime | None:
         return None
 
 
+def paged_entries(connection, base_dn: str, search_filter: str, scope, attributes: list[str]):
+    """The entries under one base DN, page by page; a base DN that does not exist is named in the error."""
+    from ldap3.core import exceptions as ldap_errors
+    try:
+        yield from connection.extend.standard.paged_search(base_dn, search_filter, scope, attributes=attributes,
+                                                           paged_size=500, generator=True)
+    except ldap_errors.LDAPNoSuchObjectResult:
+        raise discovery_errors.DiscoveryConnectionError(f"base DN not found: {base_dn}") from None
+
+
 def ldap_records(source: dict, username: str, password: str, full: bool) -> tuple[list[dict], int]:
     """Blocking LDAPS scan run in a thread. Object GUID is the stable deduplication key."""
     from uuid import UUID as ParsedUUID
@@ -308,8 +324,7 @@ def ldap_records(source: dict, username: str, password: str, full: bool) -> tupl
     high_usn = int(source["usn_cursor"] or 0)
     try:
         for base_dn in source["base_dns"]:
-            for entry in connection.extend.standard.paged_search(base_dn, base_filter, scope,
-                    attributes=attributes, paged_size=500, generator=True):
+            for entry in paged_entries(connection, base_dn, base_filter, scope, attributes):
                 if entry.get("type") != "searchResEntry":
                     continue
                 raw_guid = (entry.get("raw_attributes") or {}).get("objectGUID", [None])[0]
@@ -358,11 +373,12 @@ async def scan_source(pool, source_id: UUID):
                                          source["credential_id"])
     try:
         if credential is None:
-            raise ValueError("AD credential is missing")
+            raise discovery_errors.DiscoveryConnectionError("AD credential is missing")
         try:
             password = cipher().decrypt(bytes(credential["secret"])).decode("utf-8")
         except InvalidToken:
-            raise ValueError("Discovery credential cannot be decrypted with the configured key") from None
+            raise discovery_errors.DiscoveryConnectionError(
+                "Discovery credential cannot be decrypted with the configured key") from None
         full = source["last_full_at"] is None or source["last_full_at"] < datetime.now(timezone.utc) - timedelta(days=1)
         scan_started = datetime.now(timezone.utc)
         records, high_usn = await asyncio.to_thread(ldap_records, source, credential["username"], password, full)
@@ -399,12 +415,14 @@ async def scan_source(pool, source_id: UUID):
                  WHERE id = $1
             """, source_id, full, high_usn)
     except Exception as exc:
-        # Never return or store LDAP exception text: it can contain a bind identity or secret.
+        # Never return or store LDAP exception text: it can contain a bind identity or secret. What failed is
+        # stored in words (DNS, port, certificate and its issuer, bind).
+        message = await asyncio.to_thread(discovery_errors.ldap_error_message, exc, source["host"], source["port"])
         async with pool.acquire() as conn:
             await conn.execute("""
                 UPDATE discovery_sources SET running = false, running_started_at = NULL, last_run_at = now(),
                     last_error = $2 WHERE id = $1
-            """, source_id, type(exc).__name__)
+            """, source_id, message[:500])
 
 
 async def worker(pool):

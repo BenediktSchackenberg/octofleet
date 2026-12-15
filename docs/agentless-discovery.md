@@ -35,6 +35,11 @@ search scope, optional LDAP filter, stale threshold and schedule. Preview the so
 enabling it; the server validates the filter and reports the number of matching computers.
 The server requires LDAPS
 with a valid certificate; it combines the optional filter with `objectCategory=computer`.
+The DC's certificate must chain to a public CA in the backend's CA list; a certificate from an internal
+CA is not trusted yet. A failed Preview, account Test or scan says what failed: DNS, the port, a TLS
+handshake the DC closes (no LDAPS certificate), an untrusted certificate with its issuer, a host name
+the certificate does not name, the bind (invalid credentials, locked or disabled account) or a base DN
+that does not exist.
 It uses paged searches, deduplicates by `objectGUID`, runs a full search daily and otherwise
 uses `uSNChanged` for deltas. The list shows `lastLogonTimestamp`, `pwdLastSet`, OS and OU.
 AD computers with either timestamp missing or beyond the stale threshold are hidden by

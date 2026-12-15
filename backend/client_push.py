@@ -17,6 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 import agentless_discovery
+import discovery_errors
 import enrollment_tokens
 from auth import CurrentUser, require_user_permission
 from dependencies import get_db, log_audit, verify_api_key
@@ -294,6 +295,16 @@ def test_connection(kind: str, target: str, username: str, password: str,
         raise RuntimeError(WINDOWS_PUSH_OFF)
 
 
+def connection_error_message(kind: str, error: Exception, target: str) -> str:
+    if kind == "ad":
+        return discovery_errors.ldap_error_message(error, target, 636)
+    if kind == "winrm":
+        return WINDOWS_PUSH_OFF
+    if isinstance(error, ValueError) and "host key" in str(error):
+        return str(error)
+    return f"SSH failed ({type(error).__name__})"
+
+
 @router.post("/discovery/credentials/{credential_id}/test")
 async def test_credential(credential_id: UUID, body: CredentialTest,
                           db: asyncpg.Pool = Depends(get_db),
@@ -320,8 +331,9 @@ async def test_credential(credential_id: UUID, body: CredentialTest,
                                 credential["username"], password, trusted)
         result = {"ok": True}
     except Exception as exc:
-        # the reason for a WinRM account; else only the type (the text can carry the account name)
-        result = {"ok": False, "error": WINDOWS_PUSH_OFF if credential["kind"] == "winrm" else type(exc).__name__}
+        # what failed in words: the raw exception text can carry the account name
+        result = {"ok": False, "error": await asyncio.to_thread(connection_error_message, credential["kind"],
+                                                                exc, target)}
     async with db.acquire() as conn:
         await log_audit(conn, user.id, "discovery_credential.test", "discovery_credential", str(credential_id),
                         {"target": target, "ok": result["ok"]})
