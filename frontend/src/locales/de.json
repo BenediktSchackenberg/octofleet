@@ -578,6 +578,15 @@
       "oldKernels": "Ältere Kernel, nicht laufend ({count})",
       "oldKernelsHint": "Installiert, aber nicht laufend – ihre CVEs werden nicht gezählt. Das Entfernen ihrer Pakete beseitigt sie.",
       "oldKernelsShow": "Die {count} Kernel anzeigen",
+      "notCounted": {
+        "title": "Nicht gezählt: NVD nennt jede Version ({count})",
+        "titleFindings": "Nicht gezählt: NVD nennt jede Version ({count} CVEs, {findings} Funde)",
+        "hint": "NVD nennt für diese alten CVEs jede Version des Produkts, ohne Versionsbereich. Die installierte Version erschien lange nach der CVE, und NVD gibt den späteren CVEs des Produkts Versionsbereiche - der Eintrag ist ein Überbleibsel, das kein Update schließt. Sie zählen nicht in den Zahlen oben und werden nicht automatisch behoben; im Zweifel prüfen.",
+        "show": "Die {findings} Funde anzeigen",
+        "reason": "Warum nicht gezählt",
+        "everyVersion": "NVD nennt für diese CVE von {year} jede Version von {software}, ohne Versionsbereich. Die neueste Version, die NVD damals nannte, war {known}; {version} liegt {lines} Versionslinien später.",
+        "everyVersionNoKnown": "NVD nennt für diese CVE von {year} jede Version von {software}, ohne Versionsbereich. NVD nannte damals keine Version davon; {version} liegt {lines} Versionslinien später."
+      },
       "filteredLine": "{shown} von {total} CVEs angezeigt, gefiltert nach {filters}.",
       "searchFilter": "Suche „{q}“",
       "clearSearch": "Suche leeren",
@@ -599,8 +608,9 @@
         "unchecked": "{what}, noch nicht geprüft",
         "off": "{what} - nicht geprüft: der Download ist auf diesem Server ausgeschaltet (MSRC_SYNC=off)",
         "failed": "Microsoft-Daten konnten nicht geprüft werden: {error}",
+        "limited": "Microsofts Security Update Guide begrenzt die Anfragen - nächster Versuch um {time}",
         "failedHint": "Die angezeigten CVEs beruhen auf den zuvor gespeicherten Daten von {month}.",
-        "hint": "Die CVEs von Windows selbst stammen aus Microsofts Security Update Guide. Der Server prüft ihn alle paar Stunden (nach dem Patchday stündlich, bis der Monat geladen ist) und vor jedem Scan eines Windows-Nodes."
+        "hint": "Die CVEs von Windows selbst stammen aus Microsofts Security Update Guide. Der Server prüft ihn im Intervall unter Schwachstellen -> Scans (Standard stündlich; nach dem Patchday stündlich, bis der Monat geladen ist) und vor jedem Scan eines Windows-Nodes."
       },
       "tabNotScanned": "Schwachstellen (nicht gescannt)",
       "tabCountNotScanned": "Schwachstellen ({count} · nicht gescannt)",
@@ -1080,6 +1090,7 @@
       "lastScan": "Letzter Scan {time}.",
       "noScan": "Es wurde noch kein Scan abgeschlossen.",
       "noneAffected": "Kein Node betroffen – letzter Scan {time}.",
+      "notCounted": "Auf {count} Node(s) nicht gezählt: NVD nennt für diese CVE jede Version des Produkts, ohne Versionsbereich, und die installierte Version erschien lange danach. Der Tab Schwachstellen des Nodes führt sie gesondert mit dem Grund auf.",
       "noneAffectedNoScan": "Kein Node betroffen. Es wurde noch kein Scan abgeschlossen.",
       "affectedOne": "{count} Node betroffen.",
       "affectedOther": "{count} Nodes betroffen.",
@@ -6895,7 +6906,14 @@
     "hours": "{hours} h (Grenze {limit} h)",
     "unreachableSince": "Nicht erreichbar seit {time}: {error}",
     "canaryOk": "Selbsttest bestanden {time}",
-    "canaryFailed": "Selbsttest fehlgeschlagen: {count} Abweichungen"
+    "canaryFailed": "Selbsttest fehlgeschlagen: {count} Abweichungen",
+    "msrcTitle": "Microsofts Security Update Guide",
+    "msrcEvery": "Prüfen alle",
+    "msrcHours": "{count} h",
+    "msrcHint": "Wie oft die Liste der monatlichen Dokumente von Microsoft gelesen wird und wie bald ein überarbeitetes Dokument der letzten zwei Monate erneut geladen wird. Microsoft fügt Out-of-Band-Sicherheitsupdates dem Dokument des Monats als Überarbeitung hinzu: Mit 1 h erscheinen sie innerhalb von etwa einer Stunde.",
+    "msrcSaved": "Gespeichert - gilt sofort",
+    "msrcError": "Die Einstellung konnte nicht gespeichert werden",
+    "msrcSave": "Prüfintervall speichern"
   },
   "vulnReview": {
     "noPermission": "Für die Prüfliste ist die Berechtigung für Einstellungen nötig.",

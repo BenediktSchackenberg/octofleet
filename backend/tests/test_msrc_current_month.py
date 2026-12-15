@@ -38,14 +38,21 @@ class NextCheckTests(unittest.TestCase):
         self.assertEqual(msrc.next_check_seconds(utc(2026, 12, 11, 16, 59), self.NOV), 3600)
         self.assertEqual(msrc.next_check_seconds(utc(2026, 12, 9, 7, 16), None), 3600)  # nothing stored yet
 
-    def test_six_hours_once_stored_or_after_three_days(self):
-        self.assertEqual(msrc.next_check_seconds(utc(2026, 12, 9, 8), self.DEC), 6 * 3600)
-        self.assertEqual(msrc.next_check_seconds(utc(2026, 12, 11, 17), self.NOV), 6 * 3600)
-        self.assertEqual(msrc.next_check_seconds(utc(2026, 12, 20), self.NOV), 6 * 3600)
+    def test_hourly_once_stored_or_after_three_days(self):
+        self.assertEqual(msrc.next_check_seconds(utc(2026, 12, 9, 8), self.DEC), 3600)
+        self.assertEqual(msrc.next_check_seconds(utc(2026, 12, 11, 17), self.NOV), 3600)
+        self.assertEqual(msrc.next_check_seconds(utc(2026, 12, 20), self.NOV), 3600)
+
+    def test_the_admins_interval(self):
+        self.assertEqual(msrc.next_check_seconds(utc(2026, 12, 20), self.NOV, 6 * 3600), 6 * 3600)
+        # after a Patch Tuesday it still reads hourly until the month's document is stored
+        self.assertEqual(msrc.next_check_seconds(utc(2026, 12, 9, 7, 16), self.NOV, 24 * 3600), 3600)
+        # and never sleeps past the next Patch Tuesday
+        self.assertEqual(msrc.next_check_seconds(utc(2026, 12, 8, 15), self.NOV, 6 * 3600), 2 * 3600)
 
     def test_never_sleeps_past_patch_tuesday(self):
-        self.assertEqual(msrc.next_check_seconds(utc(2026, 12, 8, 15), self.NOV), 2 * 3600)
-        self.assertEqual(msrc.next_check_seconds(utc(2026, 12, 3), self.NOV), 6 * 3600)
+        self.assertEqual(msrc.next_check_seconds(utc(2026, 12, 8, 16, 30), self.NOV), 1800)
+        self.assertEqual(msrc.next_check_seconds(utc(2026, 12, 3), self.NOV), 3600)
         self.assertEqual(msrc.next_check_seconds(utc(2026, 12, 8, 16, 59, 50), self.NOV), msrc.START_DELAY_SECONDS)
 
 

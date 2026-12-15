@@ -41,11 +41,12 @@ class Microsoft:
     def __init__(self):
         self.requests: list[str] = []
         self.status = 200
+        self.headers: dict = {}
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request.url.path.rsplit("/", 1)[-1])
         if self.status != 200:
-            return httpx.Response(self.status, request=request)
+            return httpx.Response(self.status, headers=self.headers, request=request)
         if request.url.path.endswith("/updates"):
             return httpx.Response(200, json={"value": [OCTOBER]}, request=request)
         return httpx.Response(200, content=FIXTURE.read_bytes(), request=request)
@@ -152,6 +153,35 @@ class ScanChecksMicrosoftData(unittest.IsolatedAsyncioTestCase):
         async with self.pool.acquire() as conn:
             state = await msrc.data_state(conn)
         self.assertIn("503", state["error"])
+
+    async def test_a_rate_limit_is_kept_until_microsoft_allows_it(self):
+        # Microsoft answers 429 with an hour's Retry-After: the scan completes with the stored data, a readable
+        # error and the time of the next try; scans before that time do not ask again, the tab says until when
+        self.microsoft.status, self.microsoft.headers = 429, {"Retry-After": "3600"}
+        scan = await self.scan(self.windows)
+        self.assertEqual(scan["status"], "completed")
+        self.assertEqual(scan["msrc"]["error"], "Microsoft's Security Update Guide is limiting requests (HTTP 429)")
+        retry_at = datetime.fromisoformat(scan["msrc"]["retry_at"])
+        self.assertAlmostEqual((retry_at - datetime.now(timezone.utc)).total_seconds(), 3600, delta=60)
+        self.assertEqual(self.microsoft.requests, ["updates"])
+        # past the 10-minute reuse: still no request before retry_at
+        async with self.pool.acquire() as conn:
+            await conn.execute("UPDATE msrc_sync_status SET checked_at = checked_at - interval '11 minutes' WHERE id = 1")
+        second = await self.scan(self.windows)
+        self.assertEqual(self.microsoft.requests, ["updates"])
+        self.assertEqual((second["msrc"]["reused"], second["msrc"]["retry_at"]), (True, scan["msrc"]["retry_at"]))
+        async with self.pool.acquire() as conn:
+            state = await msrc.data_state(conn)
+        self.assertEqual(state["retry_at"], scan["msrc"]["retry_at"])
+        # retry_at has passed: the next scan asks again, and a success clears it
+        self.microsoft.status = 200
+        async with self.pool.acquire() as conn:
+            await conn.execute("UPDATE msrc_sync_status SET retry_at = NOW() - interval '1 second' WHERE id = 1")
+        third = await self.scan(self.windows)
+        self.assertEqual(self.microsoft.requests, ["updates", "updates", "2026-Oct"])
+        self.assertEqual((third["msrc"]["error"], third["msrc"]["retry_at"]), (None, None))
+        async with self.pool.acquire() as conn:
+            self.assertIsNone((await msrc.data_state(conn))["retry_at"])
 
     async def test_msrc_sync_off_skips_the_check(self):
         with mock.patch.object(msrc, "SYNC_ENABLED", False):

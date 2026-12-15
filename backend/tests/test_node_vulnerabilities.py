@@ -51,8 +51,12 @@ class FakeConn:
     async def fetch(self, query, *args):
         if any(table in query for table in EXTRAS):
             return []
+        if query == vulnerability.NODE_NOT_COUNTED_SQL:  # findings listed apart (nvd_unbounded)
+            return self.not_counted
         self.queries.append((query, args))
         return self.rows
+
+    not_counted: list = []
 
 
 class FakePool:
@@ -125,6 +129,23 @@ class ListTests(unittest.TestCase):
         result, _ = run(self.ROWS, limit=2, offset=1)
         self.assertEqual([v["cve_id"] for v in result["vulnerabilities"]], ["CVE-2026-0002", "CVE-2026-0003"])
         self.assertEqual((result["matching"], result["offset"]), (5, 1))
+
+    def test_every_version_matches_are_listed_apart_not_counted(self):
+        class Apart(FakeConn):
+            not_counted = [{"cve_id": "CVE-2007-2176", "software_name": "Mozilla Firefox (x64 de)", "software_version": "162.0",
+                            "severity": "CRITICAL", "cvss_score": 10.0, "published_date": None, "description": "",
+                            "unbounded_match": '{"rule": "every_version", "published": "2007-04-24", '
+                                               '"known_version": "2.0.0.3", "later_bounded": 3000, "newer_lines": 158}'}]
+        result = asyncio.run(get_node_vulnerabilities(FakePool(Apart(self.ROWS)), "app-server-01"))
+        self.assertEqual(result["count"], 5)  # not in the count or the severity counts
+        self.assertEqual(result["severity_counts"]["CRITICAL"], 1)
+        apart = result["not_counted"]
+        self.assertEqual(apart["count"], 1)
+        entry = apart["findings"][0]
+        self.assertEqual((entry["cve_id"], entry["reason_code"], entry["known_version"], entry["newer_lines"]),
+                         ("CVE-2007-2176", "every_version", "2.0.0.3", 158))
+        self.assertTrue(entry["reason"].startswith("NVD lists every version of Mozilla Firefox (x64 de) for this 2007 CVE"))
+        self.assertEqual(entry["nvd_url"], "https://nvd.nist.gov/vuln/detail/CVE-2007-2176")
 
     def test_unknown_node(self):
         class NoNode(FakeConn):

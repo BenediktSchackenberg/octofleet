@@ -500,13 +500,12 @@ async def get_remediation_jobs(
 ) -> list[dict]:
     """Get remediation jobs with filters"""
     async with db_pool.acquire() as conn:
-        # skip_count: the skipped jobs of the same node and installed version (index node_id, software_name,
-        # software_version; only for the page's skipped rows)
-        query = """SELECT j.*, CASE WHEN j.status = 'skipped' THEN (
+        # Include the node name and the number of skipped jobs for this installed version.
+        query = """SELECT j.*, n.hostname, CASE WHEN j.status = 'skipped' THEN (
                        SELECT count(*) FROM remediation_jobs s
                         WHERE s.node_id = j.node_id AND s.software_name = j.software_name
                           AND s.software_version = j.software_version AND s.status = 'skipped') END AS skip_count
-                     FROM remediation_jobs j WHERE 1=1"""
+                     FROM remediation_jobs j LEFT JOIN nodes n ON n.id = j.node_id WHERE 1=1"""
         params = []
         idx = 1
         
@@ -916,7 +915,7 @@ FIXABLE_SQL = """
       JOIN software_current s ON s.name ILIKE '%' || rp.target_software || '%'
       JOIN vulnerabilities v ON v.software_name = s.name AND v.software_version = s.version
      WHERE rp.enabled = true
-       AND v.match_source = 'nvd_cpe' AND v.severity IN ('CRITICAL', 'HIGH')
+       AND v.match_source = 'nvd_cpe' AND v.severity IN ('CRITICAL', 'HIGH') AND v.unbounded_match IS NULL
        AND NOT EXISTS (SELECT 1 FROM software_current s2
                         WHERE s2.name = v.software_name AND s2.version = v.software_version
                           AND s2.on_windows IS FALSE)

@@ -578,6 +578,15 @@
       "oldKernels": "Kernels anteriores, sin ejecutar ({count})",
       "oldKernelsHint": "Instalados pero sin ejecutar, por eso sus CVE no se cuentan. Al quitar sus paquetes desaparecen.",
       "oldKernelsShow": "Mostrar los {count} kernels",
+      "notCounted": {
+        "title": "No contados: NVD indica todas las versiones ({count})",
+        "titleFindings": "No contados: NVD indica todas las versiones ({count} CVE, {findings} hallazgos)",
+        "hint": "Para estas CVE antiguas, NVD indica todas las versiones del producto, sin rango de versiones. La versión instalada salió mucho después de la CVE, y NVD da rangos de versiones a las CVE posteriores del producto: la entrada es un resto que ninguna actualización cierra. No cuentan en las cifras de arriba y no se corrigen automáticamente; revísalas si tienes dudas.",
+        "show": "Mostrar los {findings} hallazgos",
+        "reason": "Por qué no se cuenta",
+        "everyVersion": "NVD indica todas las versiones de {software} para esta CVE de {year}, sin rango de versiones. La versión más reciente que NVD indicaba entonces era {known}; {version} llega {lines} líneas de versión después.",
+        "everyVersionNoKnown": "NVD indica todas las versiones de {software} para esta CVE de {year}, sin rango de versiones. NVD no indicaba ninguna versión entonces; {version} llega {lines} líneas de versión después."
+      },
       "filteredLine": "Se muestran {shown} de {total} CVEs, filtradas por {filters}.",
       "searchFilter": "búsqueda «{q}»",
       "clearSearch": "Borrar la búsqueda",
@@ -599,8 +608,9 @@
         "unchecked": "{what}, aún no comprobado",
         "off": "{what} - no comprobado: la descarga está desactivada en este servidor (MSRC_SYNC=off)",
         "failed": "No se pudieron comprobar los datos de Microsoft: {error}",
+        "limited": "La Security Update Guide de Microsoft limita las solicitudes - próximo intento a las {time}",
         "failedHint": "Los CVE mostrados usan los datos de {month} guardados antes.",
-        "hint": "Los CVE de Windows provienen de la Security Update Guide de Microsoft. El servidor la comprueba cada pocas horas (cada hora tras el Patch Tuesday hasta que el mes esté cargado) y antes de cada análisis de un nodo Windows."
+        "hint": "Los CVE de Windows provienen de la Security Update Guide de Microsoft. El servidor la comprueba con el intervalo de Vulnerabilidades -> Análisis (por defecto cada hora; cada hora tras el Patch Tuesday hasta que el mes esté cargado) y antes de cada análisis de un nodo Windows."
       },
       "tabNotScanned": "Vulnerabilidades (sin escanear)",
       "tabCountNotScanned": "Vulnerabilidades ({count} · sin escanear)",
@@ -1080,6 +1090,7 @@
       "lastScan": "Último análisis: {time}.",
       "noScan": "Aún no ha terminado ningún análisis.",
       "noneAffected": "Ningún nodo afectado – último análisis: {time}.",
+      "notCounted": "No contada en {count} nodo(s): NVD indica todas las versiones del producto para esta CVE, sin rango de versiones, y la versión instalada salió mucho después. La pestaña Vulnerabilidades del nodo la muestra aparte con el motivo.",
       "noneAffectedNoScan": "Ningún nodo afectado. Aún no ha terminado ningún análisis.",
       "affectedOne": "{count} nodo afectado.",
       "affectedOther": "{count} nodos afectados.",
@@ -6895,7 +6906,14 @@
     "hours": "{hours} h (límite {limit} h)",
     "unreachableSince": "Inaccesible desde {time}: {error}",
     "canaryOk": "Autocomprobación superada {time}",
-    "canaryFailed": "Autocomprobación fallida: {count} diferencias"
+    "canaryFailed": "Autocomprobación fallida: {count} diferencias",
+    "msrcTitle": "Guía de actualizaciones de seguridad de Microsoft",
+    "msrcEvery": "Comprobar cada",
+    "msrcHours": "{count} h",
+    "msrcHint": "Con qué frecuencia se lee la lista de documentos mensuales de Microsoft y cuándo se vuelve a descargar un documento revisado de los dos últimos meses. Microsoft añade las actualizaciones de seguridad fuera de banda al documento del mes como revisión: con 1 h aparecen en aproximadamente una hora.",
+    "msrcSaved": "Guardado - se aplica de inmediato",
+    "msrcError": "No se pudo guardar la configuración",
+    "msrcSave": "Guardar el intervalo de comprobación"
   },
   "vulnReview": {
     "noPermission": "Necesita el permiso de configuración para ver la lista de revisión.",
