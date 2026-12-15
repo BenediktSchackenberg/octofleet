@@ -260,10 +260,11 @@ def test_connection(kind: str, target: str, username: str, password: str,
                     trusted_key: str | None = None):
     if kind == "ad":
         import ldap3
+        agentless_discovery.check_ad_username(username)
         server = ldap3.Server(target, port=636, use_ssl=True,
                               tls=ldap3.Tls(validate=ssl.CERT_REQUIRED), connect_timeout=10)
         connection = ldap3.Connection(server, user=username, password=password,
-                                      authentication=ldap3.NTLM if "\\" in username else ldap3.SIMPLE,
+                                      authentication=ldap3.SIMPLE,
                                       auto_bind=True, receive_timeout=15, raise_exceptions=True)
         connection.unbind()
     elif kind == "ssh":

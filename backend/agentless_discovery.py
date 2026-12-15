@@ -91,6 +91,19 @@ async def ensure_schema(pool):
         await conn.execute("CREATE INDEX IF NOT EXISTS nodes_ad_object_guid_idx ON nodes (ad_object_guid) WHERE ad_object_guid IS NOT NULL")
 
 
+# An AD read account binds with a simple bind inside LDAPS, by its UPN (svc-octofleet@example.com). NTLM
+# (EXAMPLE\user) is not supported: Microsoft is deprecating it, it is weaker than a bind inside TLS, and its NT hash
+# needs MD4, which OpenSSL 3 no longer offers.
+UPN_NAME = re.compile(r"^[^\\/@\s]+@[^\\/@\s]+\.[^\\/@\s]+$")
+UPN_REQUIRED = "Use user@domain (svc-octofleet@example.com) for an AD account; NTLM (EXAMPLE\\user) is not supported"
+
+
+def check_ad_username(username: str) -> None:
+    """ValueError unless the name is a UPN (user@domain)."""
+    if not UPN_NAME.fullmatch(username):
+        raise ValueError(UPN_REQUIRED)
+
+
 class CredentialCreate(BaseModel):
     name: str = Field(min_length=1, max_length=255)
     kind: str = Field(pattern="^(ad|ssh|winrm)$")
@@ -110,6 +123,11 @@ async def list_credentials(db: asyncpg.Pool = Depends(get_db),
 @router.post("/discovery/credentials", status_code=201)
 async def create_credential(body: CredentialCreate, db: asyncpg.Pool = Depends(get_db),
                             user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    if body.kind == "ad":
+        try:
+            check_ad_username(body.username)
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from None
     secret = cipher().encrypt(body.password.encode("utf-8"))
     async with db.acquire() as conn, conn.transaction():
         row = await conn.fetchrow("""
@@ -270,9 +288,9 @@ def ldap_records(source: dict, username: str, password: str, full: bool) -> tupl
 
     server = ldap3.Server(source["host"], port=source["port"], use_ssl=True,
                           tls=ldap3.Tls(validate=ssl.CERT_REQUIRED), connect_timeout=10)
-    authentication = ldap3.NTLM if "\\" in username else ldap3.SIMPLE
+    check_ad_username(username)
     connection = ldap3.Connection(server, user=username, password=password,
-                                  authentication=authentication, auto_bind=True,
+                                  authentication=ldap3.SIMPLE, auto_bind=True,
                                   receive_timeout=30, raise_exceptions=True)
     base_filter = "(objectCategory=computer)"
     if source["ldap_filter"]:

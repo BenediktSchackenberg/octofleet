@@ -100,7 +100,8 @@ export default function DiscoverySettingsPage() {
         <label className="text-sm">{t("discovery.type")}<select className="mt-1 w-full rounded border bg-background p-2" value={kind} onChange={e => setKind(e.target.value)}>
           <option value="ad">AD / LDAPS</option><option value="ssh">SSH</option><option value="winrm">WinRM HTTPS</option>{/* i18n-ignore: protocol names */}
         </select></label>
-        {field(t("discovery.username"), username, setUsername)}
+        <div>{field(t("discovery.username"), username, setUsername)}
+          {kind === "ad" && <p className="mt-1 text-xs text-muted-foreground">{t("discovery.usernameHelp")}</p>}</div>
         {field(t("discovery.password"), password, setPassword, "password")}
         {field(t("discovery.scope"), scope, setScope)}
       </div>

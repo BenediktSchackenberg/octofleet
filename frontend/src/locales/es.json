@@ -7627,7 +7627,8 @@
     "active": "Sondeo activo de subred",
     "activeNote": "Desactivado por defecto. Solo IPv4 privadas hasta /24; máximo diez destinos por segundo.",
     "clientPush": "Instalación remota",
-    "pushNote": "Desactivada por defecto. Requiere nodes:push; las claves SSH necesitan aprobación. Reintento cada hora durante siete días."
+    "pushNote": "Desactivada por defecto. Requiere nodes:push; las claves SSH necesitan aprobación. Reintento cada hora durante siete días.",
+    "usernameHelp": "Cuentas de AD: svc-octofleet@example.com (usuario@dominio), enlazadas dentro de LDAPS. NTLM (EXAMPLE\\svc-octofleet) no es compatible."
   },
   "enrollment": {
     "title": "Tokens de inscripción",

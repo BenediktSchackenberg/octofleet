@@ -7627,7 +7627,8 @@
     "active": "Active subnet probe",
     "activeNote": "Off by default. Only private IPv4 subnets up to /24; at most ten targets per second.",
     "clientPush": "Client push",
-    "pushNote": "Off by default. Requires nodes:push; SSH host keys need explicit approval. Retries hourly for seven days."
+    "pushNote": "Off by default. Requires nodes:push; SSH host keys need explicit approval. Retries hourly for seven days.",
+    "usernameHelp": "AD accounts: svc-octofleet@example.com (user@domain), bound inside LDAPS. NTLM (EXAMPLE\\svc-octofleet) is not supported."
   },
   "enrollment": {
     "title": "Enrollment tokens",

@@ -27,7 +27,10 @@ backend. Keep the key stable and backed up; after rotation, re-enter the stored 
 API returns account names, kinds and scopes but never returns passwords. Account creation,
 deletion, source changes, token use and push actions are audited.
 
-Add an AD read account and a source with a domain controller hostname, one base DN per line,
+Add an AD read account by its UPN (`svc-octofleet@example.com`; it binds with a simple bind inside
+LDAPS). NTLM (`EXAMPLE\svc-octofleet`) is not supported and such a name is refused: Microsoft is
+deprecating NTLM, it is weaker than a bind inside TLS, and its password hash needs MD4, which current
+OpenSSL no longer offers. Then add a source with a domain controller hostname, one base DN per line,
 search scope, optional LDAP filter, stale threshold and schedule. Preview the source before
 enabling it; the server validates the filter and reports the number of matching computers.
 The server requires LDAPS

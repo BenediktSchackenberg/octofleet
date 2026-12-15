@@ -7627,7 +7627,8 @@
     "active": "Aktive Subnetz-Probe",
     "activeNote": "Standardmäßig aus. Nur private IPv4-Subnetze bis /24; höchstens zehn Ziele pro Sekunde.",
     "clientPush": "Client Push",
-    "pushNote": "Standardmäßig aus. Benötigt nodes:push; SSH-Hostschlüssel müssen freigegeben werden. Stündliche Wiederholung für sieben Tage."
+    "pushNote": "Standardmäßig aus. Benötigt nodes:push; SSH-Hostschlüssel müssen freigegeben werden. Stündliche Wiederholung für sieben Tage.",
+    "usernameHelp": "AD-Konten: svc-octofleet@example.com (Benutzer@Domäne), angemeldet innerhalb von LDAPS. NTLM (EXAMPLE\\svc-octofleet) wird nicht unterstützt."
   },
   "enrollment": {
     "title": "Enrollment-Tokens",
