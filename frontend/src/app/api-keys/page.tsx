@@ -1,4 +1,5 @@
 "use client";
+import { BackToSettings } from "@/components/ui/BackToSettings";
 import { apiClient } from "@/lib/api-client";
 
 import { useEffect, useState } from "react";
@@ -12,6 +13,7 @@ import { Plus, Trash2, Key, Copy, Check, AlertTriangle } from "lucide-react";
 import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
 import { copyText } from "@/lib/clipboard";
+import { NvdApiKeySetting } from "@/components/settings/NvdApiKeySetting";
 
 
 
@@ -106,6 +108,7 @@ export default function ApiKeysPage() {
   if (loading) {
     return (
       <div className="min-h-screen bg-background p-6">
+<BackToSettings />
 <h1 className="text-2xl font-bold mb-6">{t("apiKeys.title")}</h1>
         <div className="flex justify-center py-12">
           <LoadingSpinner size="lg" />
@@ -118,6 +121,7 @@ export default function ApiKeysPage() {
     <div className="min-h-screen bg-background p-6">
 <div className="flex items-center justify-between mb-6">
         <div>
+          <BackToSettings />
           <h1 className="text-2xl font-bold">{t("apiKeys.title")}</h1>
           <p className="text-muted-foreground">{t("apiKeys.subtitle")}</p>
         </div>
@@ -283,6 +287,18 @@ export default function ApiKeysPage() {
           )}
         </CardContent>
       </Card>
+      {/* Keys Octofleet itself uses to call other services (moved here from the Settings page). */}
+      {hasPermission("settings:write") && (
+        <Card className="mt-6">
+          <CardHeader>
+            <CardTitle>{t("apiKeys.usesTitle")}</CardTitle>
+            <CardDescription>{t("apiKeys.usesText")}</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <NvdApiKeySetting />
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }

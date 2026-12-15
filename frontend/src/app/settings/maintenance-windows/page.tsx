@@ -1,10 +1,11 @@
 "use client";
+import { BackToSettings } from "@/components/ui/BackToSettings";
 import { apiClient } from "@/lib/api-client";
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, Clock, Pencil, Plus, Trash2 } from "lucide-react";
+import { Clock, Pencil, Plus, Trash2 } from "lucide-react";
 import { useI18n } from "@/lib/i18n-context";
 import { useAuth } from "@/lib/auth-context";
 import { formatTimeOfDay } from "@/lib/format";
@@ -81,8 +82,8 @@ export default function MaintenanceWindowsPage() {
 
   return (
     <div className="p-6 space-y-6">
-      <div className="space-y-2">
-        <Link href="/settings" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="h-4 w-4" aria-hidden="true" />{t("settingsPage.title")}</Link>
+      <div>
+        <BackToSettings />
         <PageHeader title={m("title")} description={m("description")}
           actions={canEdit ? <Button size="sm" variant="outline" onClick={() => setCreating({ target: "all", id: null })}><Plus aria-hidden="true" />{m("newWindow")}</Button> : undefined} />
       </div>
