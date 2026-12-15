@@ -218,7 +218,7 @@ Checked when the job is created (400 with the reason in `detail`): a repository 
 | GET | `/api/v1/packages/{package_id}` | User: `packages:read` | Get package |
 | PUT | `/api/v1/packages/{package_id}` | User: `packages:write` | Update package |
 | DELETE | `/api/v1/packages/{package_id}` | User: `packages:write` | Delete package |
-| POST | `/api/v1/packages/{package_id}/versions` | User: `packages:write` | Add version, including `downloadUrl` |
+| POST | `/api/v1/packages/{package_id}/versions` | User: `packages:write` | Add version, including `downloadUrl` and `sha256Hash` (64 hexadecimal characters: the Windows agent checks the download against it before it installs, and keeps it in `C:\ProgramData\Octofleet\PackageCache\<hash>\` for the next deployment of that version; a cached file that no longer matches is downloaded again) |
 | GET | `/api/v1/packages/{package_id}/versions/{version_id}` | User: `packages:read` | Get version |
 | PUT | `/api/v1/packages/{package_id}/versions/{version_id}` | User: `packages:write` | Update version, including `downloadUrl` |
 | DELETE | `/api/v1/packages/{package_id}/versions/{version_id}` | User: `packages:write` | Delete version |
@@ -234,6 +234,7 @@ Checked when the job is created (400 with the reason in `detail`): a repository 
 | POST | `/api/v1/deployments/{deployment_id}/rollout` | User: `deployments:write` | Start rollout |
 | GET | `/api/v1/deployments/{deployment_id}/rollout` | User: `deployments:read` | Get rollout status |
 | POST | `/api/v1/deployments/{deployment_id}/rollout/advance` | User: `deployments:write` | Advance rollout stage |
+| POST | `/api/v1/nodes/{node_id}/deployments/{deployment_id}/status` | Agent: `inventory:write` | The node's report on a deployment: `status` (`pending`, `downloading`, `installing`, `success`, `failed`, `skipped`; anything else 400), `exitCode` or `exit_code` (a whole 32-bit number; an unsigned Windows code such as 0x80070643 is stored as its signed value), `errorMessage` or `error_message`, `output`. The Windows agent writes the snake_case names. Shown per node on the deployment's page |
 
 ### Vulnerabilities & Remediation
 
