@@ -12,9 +12,9 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from starlette.responses import StreamingResponse
 
 import alert_notify
-import remediation as remediation_engine
 import cluster_guard
 import cluster_window
+import remediation as remediation_engine
 from auth import CurrentUser, require_permission, require_user_permission
 from dependencies import (
     get_pool,

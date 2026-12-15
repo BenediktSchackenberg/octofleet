@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { BellRing, Users } from "lucide-react";
+import { BackToSettings } from "@/components/ui/BackToSettings";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Section } from "@/components/ui/facts";
 import { SELECT_FIELD } from "@/components/ui/form-field";
@@ -51,7 +52,10 @@ export default function DeviceNotificationsPage() {
   const selectedName = groups.find((g) => g.id === selected)?.name ?? overrides.find((g) => g.id === selected)?.name;
   return (
     <div className="p-6 space-y-14">
-      <PageHeader title={t("deviceNotifications.title")} description={t("deviceNotifications.subtitle")} />
+      <div>
+        <BackToSettings />
+        <PageHeader title={t("deviceNotifications.title")} description={t("deviceNotifications.subtitle")} />
+      </div>
 
       <Section title={t("deviceNotifications.fleetTitle")} icon={BellRing} testId="dn-fleet">
         <DeviceNotificationSettings scope="fleet" url="/settings/device-notifications" canEdit={canEdit} />

@@ -4,7 +4,9 @@ import { API_URL, getAuthHeaders } from './helpers';
 // Groups: a dynamic group made in the UI (rule builder with a live preview) gets its members at once;
 // a sub-group is added from the group page and shown in the tree and the breadcrumb; editing works.
 test('groups: dynamic group with a rule, sub-group, tree and edit', async ({ page, request }) => {
-  const prefix = `e2e-gtree-${Date.now()}`;
+  // a name that sorts first: the list shows 50 top-level groups per page by name, and other specs make
+  // groups at the same time with parallel workers (51 makes 55 'e2e-gpage-...'), which pushed these to page 2
+  const prefix = `0e2e-gtree-${Date.now()}`;
   const headers = { ...(await getAuthHeaders()), 'Content-Type': 'application/json' };
   for (const n of [1, 2]) {
     expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers, data: { hostname: `${prefix}-${n}`, nodeId: `${prefix}-${n}`, hardware: { cpu: { name: 'Test CPU', cores: 2 } } } })).ok()).toBeTruthy();

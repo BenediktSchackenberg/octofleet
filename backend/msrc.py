@@ -455,11 +455,18 @@ def _changed_no_fix(old_rows: Iterable, new_rows: Iterable[dict]) -> set[str]:
     return {row[1] for row in {key(r) for r in old_rows} ^ {key(r) for r in new_rows}}
 
 
+# Stores and rebuilds of MSRC data one at a time (first statement of their transactions): two imports at once (the
+# monthly sync, an admin's import) rebuilt the same products' lines in parallel, and one failed with a duplicate key
+# in msrc_products / msrc_product_lines (500).
+IMPORT_LOCK_SQL = "SELECT pg_advisory_xact_lock(hashtextextended('msrc_import', 0))"
+
+
 async def store_document(conn, update: dict, rows: list[dict], product_rows: list[dict] = (),
                          no_fix_rows: list[dict] = ()) -> set[str]:
     """Replace a document's fixes (Windows and, msrc_products, the other products) and its Windows CVEs without a
     fix; returns the products whose rows changed."""
     async with conn.transaction():
+        await conn.execute(IMPORT_LOCK_SQL)
         old = await conn.fetch(STORED_ROWS_SQL, update["ID"])
         old_no_fix = await conn.fetch(STORED_NO_FIX_SQL, update["ID"])
         await conn.execute("""INSERT INTO msrc_documents (id, title, initial_release, current_release, fetched_at, products, fixes)
@@ -485,6 +492,7 @@ async def remove_documents(conn, ids: list[str]) -> set[str]:
     if not ids:
         return set()
     async with conn.transaction():
+        await conn.execute(IMPORT_LOCK_SQL)
         rows = await conn.fetch("""SELECT product_id FROM msrc_windows_fixes WHERE document_id = ANY($1::text[])
             UNION SELECT product_id FROM msrc_windows_no_fix_rows WHERE document_id = ANY($1::text[])""", ids)
         others = await msrc_products.products_of_documents(conn, ids)
@@ -562,6 +570,7 @@ async def rebuild_products(conn, products: Iterable[str]) -> None:
     windows = [p for p in products if p in PRODUCTS]
     others = [p for p in products if p not in PRODUCTS]
     async with conn.transaction():
+        await conn.execute(IMPORT_LOCK_SQL)
         if windows:
             await conn.execute("DELETE FROM msrc_windows_cves WHERE product_id = ANY($1::text[])", windows)
             await conn.execute(REBUILD_CVES_SQL, windows)

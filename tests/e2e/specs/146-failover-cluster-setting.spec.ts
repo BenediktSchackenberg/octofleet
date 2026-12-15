@@ -1,5 +1,8 @@
 import { test, expect, type Page, type APIRequestContext } from '@playwright/test';
-import { API_URL, getAuthHeaders } from './helpers';
+import { API_URL, getAuthHeaders, runAlone } from './helpers';
+
+// Settings -> Failover clusters Off (spec 146) hides the cluster pages: never at the same time as the specs that open them
+runAlone('failover-clusters');
 
 // Settings -> Failover clusters (Auto / On / Off): Auto without a known cluster hides Fleet -> Clusters, Auto with one
 // shows it, Off hides the link and the pages (the route says so, with the link to the setting) and the agents' live-data

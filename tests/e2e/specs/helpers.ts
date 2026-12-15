@@ -1,4 +1,8 @@
-import { Page, type APIResponse, type Route } from '@playwright/test';
+import { Page, test, type APIResponse, type Route } from '@playwright/test';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { randomUUID } from 'crypto';
 
 export const API_URL = process.env.API_URL || 'http://localhost:8080';
 const API_KEY = process.env.TEST_API_KEY || 'a9544b6300030bda29268e0f207b88ba446f6a31669a7c63';
@@ -53,4 +57,59 @@ export async function fetchRouted(route: Route): Promise<{ response: APIResponse
     if (/has been disposed|has been closed/.test(String(error))) return null;
     throw error;
   }
+}
+
+/** With two or more workers: the tests of every spec that calls runAlone(name) with the same name never run at the same
+ *  time - for a spec that switches a fleet-wide setting (Settings -> Failover clusters Off) and the specs whose pages
+ *  it changes. Each test holds a lock file in the runner's temp folder (one runner per stack); the time spent waiting
+ *  for it is added to the test's timeout. A stale lock is taken over only after its worker has exited. */
+export function runAlone(name: string) {
+  const file = path.join(os.tmpdir(), `octofleet-e2e-${name}.lock`);
+  let owner: string | null = null;
+  let heartbeat: NodeJS.Timeout | null = null;
+  test.beforeEach(async ({}, testInfo) => {
+    const start = Date.now();
+    const originalTimeout = testInfo.timeout;
+    const identity = `${process.pid} ${randomUUID()}`;
+    for (;;) {
+      const waited = Date.now() - start;
+      if (waited > 300_000) throw new Error(`Timed out waiting for E2E lock ${name}`);
+      // beforeEach is part of the 30-second test timeout: extend it while waiting, not after acquisition.
+      testInfo.setTimeout(originalTimeout + waited + 1_000);
+      try {
+        fs.writeFileSync(file, identity, { flag: 'wx' });
+        owner = identity;
+        heartbeat = setInterval(() => {
+          try {
+            if (fs.readFileSync(file, 'utf8') === identity) fs.utimesSync(file, new Date(), new Date());
+          } catch { /* lock was released or taken over */ }
+        }, 10_000);
+        heartbeat.unref();
+        break;
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+        try {
+          if (Date.now() - fs.statSync(file).mtimeMs > 180_000) {
+            const pid = Number(fs.readFileSync(file, 'utf8').split(' ')[0]);
+            let alive = false;
+            if (Number.isInteger(pid) && pid > 0) {
+              try { process.kill(pid, 0); alive = true; }
+              catch (error) { alive = (error as NodeJS.ErrnoException).code !== 'ESRCH'; }
+            }
+            if (!alive) fs.unlinkSync(file);
+          }
+        } catch { /* released meanwhile */ }
+        await new Promise((r) => setTimeout(r, 250));
+      }
+    }
+    testInfo.setTimeout(originalTimeout + (Date.now() - start));
+  });
+  test.afterEach(async () => {
+    if (heartbeat) clearInterval(heartbeat);
+    heartbeat = null;
+    try {
+      if (owner && fs.readFileSync(file, 'utf8') === owner) fs.unlinkSync(file);
+    } catch { /* already released */ }
+    owner = null;
+  });
 }

@@ -257,8 +257,8 @@ export function AppSidebar({ mobileOpen, onMobileClose }: { mobileOpen?: boolean
       {/* Header with logo and collapse toggle */}
       <div className="flex items-center h-10 px-3 border-b border-border shrink-0">
         {!collapsed && (
-          <Link href="/" className="flex items-center hover:opacity-80 transition-opacity" aria-label="Octofleet">
-            <Image src="/octofleet-logo-light.svg" alt="Octofleet" width={110} height={30} unoptimized className="dark:hidden" />
+          <Link href="/" className="flex items-center hover:opacity-80 transition-opacity" aria-label="Octofleet">{/* i18n-ignore: product name */}
+            <Image src="/octofleet-logo-light.svg" alt="Octofleet" width={110} height={30} unoptimized className="dark:hidden" />{/* i18n-ignore: product name */}
             <Image src="/octofleet-logo-dark.svg" alt="" width={110} height={30} unoptimized className="hidden dark:block" />
           </Link>
         )}

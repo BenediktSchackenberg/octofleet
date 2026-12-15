@@ -15,6 +15,7 @@ import copy
 import json
 import os
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -238,3 +239,25 @@ def test_an_admin_defines_a_mitigation_check(fleet):
     finally:
         assert requests.delete(f"{API}/vulnerabilities/mitigations/{definition['id']}", headers=HEADERS, timeout=30).status_code == 200
     wait_for(lambda: SE_SPOOF in {v["cve_id"] for v in node_body(hostname)["vulnerabilities"]}, "open again after the delete")
+
+
+def test_documents_of_the_same_products_import_at_the_same_time():
+    """Imports of documents with the same products at the same time (the monthly sync, an admin's import, several
+    E2E specs with two workers) all work: two rebuilt the products' lines at once and one failed with 500
+    (duplicate key in msrc_products / msrc_product_lines)."""
+    ids = [f"1998-{month}" for month in ("Jan", "Feb", "Mar", "Apr", "May", "Jun")]
+
+    def post(doc_id, empty=False):
+        doc = document(empty)
+        doc["DocumentTracking"]["Identification"]["ID"]["Value"] = doc_id
+        doc["DocumentTracking"]["InitialReleaseDate"] = f"{doc_id[:4]}-01-13T08:00:00"
+        return requests.post(f"{API}/vulnerabilities/msrc/documents", headers=HEADERS, json=doc, timeout=120)
+
+    try:
+        for _ in range(3):
+            with ThreadPoolExecutor(len(ids)) as pool:
+                answers = list(pool.map(post, ids))
+            assert [r.status_code for r in answers] == [200] * len(ids), [r.text[:200] for r in answers if r.status_code != 200]
+    finally:
+        for doc_id in ids:  # emptied again, one at a time
+            assert post(doc_id, empty=True).status_code == 200

@@ -1,5 +1,8 @@
 import { test, expect } from '@playwright/test';
-import { API_URL, getAuthHeaders } from './helpers';
+import { API_URL, getAuthHeaders, runAlone } from './helpers';
+
+// not while spec 146 has Settings -> Failover clusters Off (the cluster pages say "turned off" then)
+runAlone('failover-clusters');
 
 // Failover clusters: the cluster's own name and addresses in the header (core cluster group; IPv6 and DHCP marked), a
 // role's client access point (empty for VM roles), a role disk backed by a shared VHDX, and the Enclosure / slot column
