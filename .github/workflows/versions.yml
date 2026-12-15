@@ -1,0 +1,40 @@
+name: Agent versions
+
+# Agent versions only move forward, and only git sets them (docs/AGENT-SETUP.md#agent-versions):
+# a pull request that changes linux-agent/agent.sh raises its VERSION above the base branch's,
+# the Windows agent's csproj keeps 0.0.0 (the build sets the version from git), and the rules
+# that compute and check versions are tested.
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  versions:
+    name: Versions move forward
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # the base branch and the release tags
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Test the release and pull request version checks (offline)
+        run: python -m unittest tests/scripts/test_check_release_version.py
+      - name: Test the version of local agent builds (X.Y.Z.N from git)
+        run: bash tests/scripts/publish-local-version.test.sh
+      - name: In a pull request, agent versions only move forward
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            echo "Not a pull request: nothing to compare with"
+            exit 0
+          fi
+          python scripts/check-release-version.py pr --base "origin/$GITHUB_BASE_REF"

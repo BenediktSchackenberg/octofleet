@@ -28,6 +28,9 @@
 
   <Target Name="CheckAgentMsiInputs" BeforeTargets="PrepareForBuild">
     <Error Condition="'$(Version)' == ''" Text="Pass the release version: -p:Version=X.Y.Z" />
+    <!-- Windows Installer compares only three fields of ProductVersion: X.Y.Z.N builds are ZIP-only -->
+    <Error Condition="'$(Version)' != '' and !$([System.Text.RegularExpressions.Regex]::IsMatch('$(Version)', '^\d+\.\d+\.\d+$'))"
+           Text="An MSI needs a release version X.Y.Z, not '$(Version)': Windows Installer ignores a fourth field, so a local build X.Y.Z.N is a ZIP only" />
     <Error Condition="'$(AgentFilesDir)' == '' or !Exists('$(AgentFilesDir)OctofleetAgent.Service.exe')"
            Text="OctofleetAgent.Service.exe not found in AgentPublishDir '$(AgentPublishDir)'; publish the agent first (scripts/Build-Release.ps1 -Msi)" />
   </Target>

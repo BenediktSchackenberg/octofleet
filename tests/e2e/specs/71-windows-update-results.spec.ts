@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { API_URL, getAuthHeaders } from './helpers';
+import { API_URL, getAuthHeaders, fetchRouted } from './helpers';
 
 // Windows updates: a list older than 6 h is marked and the installation searches first; "Install
 // updates" leaves the Defender signatures out and says so; the toast after the installation is one
@@ -60,9 +60,8 @@ test('Windows Updates tab: stale list, search first, Defender left out, readable
   // The last search 7 h ago (the stored one is from now; the page reads it from this route)
   const scannedAt = new Date(Date.now() - 7 * 3_600_000).toISOString();
   await page.route('**/api/v1/patches/scan-status/**', async (route) => {
-    const response = await route.fetch();
-    const body = await response.json();
-    await route.fulfill({ response, json: { data: { ...body.data, scanned_at: scannedAt } } });
+    const real = await fetchRouted(route);
+    if (real) await route.fulfill({ response: real.response, json: { data: { ...real.json.data, scanned_at: scannedAt } } });
   });
   // The job: capture what the page sends, answer with the agent's real output format
   let sent: Record<string, any> | null = null;

@@ -14,7 +14,11 @@ from pydantic import BaseModel, Field, validator
 
 from auth import require_permission, require_user_permission
 from provisioning_config import load_config
-from provisioning_tokens import require_provisioning_token, token_for_task, verify_provisioning_token
+from provisioning_tokens import (
+    require_provisioning_token,
+    token_for_task,
+    verify_provisioning_token,
+)
 
 router = APIRouter(prefix="/api/v1/provisioning", tags=["provisioning"])
 

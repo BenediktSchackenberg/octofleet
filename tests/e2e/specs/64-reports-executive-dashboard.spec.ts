@@ -15,11 +15,13 @@ test('reports: executive dashboard numbers, trend and menu', async ({ page, requ
   await expect(board).toBeVisible();
 
   const row = (label: string) => board.locator('dl > div', { has: page.getByText(label, { exact: true }) });
-  await expect(row('Total')).toContainText(String(summary.counts.total));
-  await expect(row('Offline')).toContainText(String(summary.counts.offline));
-  await expect(row('Critical CVEs')).toContainText(String(summary.vulnerabilities.critical));
+  // the page groups thousands (formatNumber, English: 1,000)
+  const num = (n: number) => n.toLocaleString('en-US');
+  await expect(row('Total')).toContainText(num(summary.counts.total));
+  await expect(row('Offline')).toContainText(num(summary.counts.offline));
+  await expect(row('Critical CVEs')).toContainText(num(summary.vulnerabilities.critical));
   await expect(row('Critical CVEs').getByRole('link')).toHaveAttribute('href', '/vulnerabilities?tab=nodes&severity=critical');
-  await expect(row('Active alerts')).toContainText(String(summary.alerts.active));
+  await expect(row('Active alerts')).toContainText(num(summary.alerts.active));
 
   // the trend: a chart of recorded days, or one line saying there is no history yet - never an empty chart
   const empty = page.getByTestId('trend-empty');

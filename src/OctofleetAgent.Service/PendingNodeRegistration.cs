@@ -270,9 +270,7 @@ public class PendingNodeRegistration : BackgroundService
     {
         try
         {
-            var assembly = typeof(PendingNodeRegistration).Assembly;
-            var version = assembly.GetName().Version;
-            return version?.ToString(3) ?? "0.0.0";
+            return AgentVersion.Running;
         }
         catch
         {

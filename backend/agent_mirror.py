@@ -209,11 +209,12 @@ def served_msi_signer(release: agent_releases.Release, run: Callable = subproces
 # --- versions and files ------------------------------------------------------------------------
 
 def parse_version(text: Optional[str]) -> Optional[tuple[int, ...]]:
+    """A GitHub release tag (vX.Y.Z: releases have three parts) as agent_releases.version_key, or None."""
     match = TAG.match((text or "").strip())
-    return tuple(int(part) for part in match.groups()) if match else None
+    return agent_releases.version_key(".".join(match.groups())) if match else None
 
 
-def mirror_files(folder: Path) -> dict[str, list[tuple[tuple[int, int, int], Path]]]:
+def mirror_files(folder: Path) -> dict[str, list[tuple[tuple[int, int, int, int], Path]]]:
     return {package: agent_releases.release_files(folder, agent_releases.PACKAGES[package][0]) for package in FILES}
 
 
@@ -226,7 +227,8 @@ def held(folder: Path) -> list[dict]:
                 size = path.stat().st_size
             except OSError:
                 continue
-            out.append({"package": package, "version": ".".join(map(str, version)), "file": path.name, "size": size})
+            out.append({"package": package, "version": agent_releases.version_text(version), "file": path.name,
+                        "size": size})
     return out
 
 
@@ -238,7 +240,7 @@ def cleanup(folder: Path, keep: int = KEEP_VERSIONS) -> list[str]:
     removed = []
     for package, files in mirror_files(folder).items():
         for version, path in files[keep:]:
-            text = ".".join(map(str, version))
+            text = agent_releases.version_text(version)
             for name in (path.name, FILES[package][1].format(text)):
                 try:
                     (folder / name).unlink()
@@ -335,7 +337,7 @@ async def _mirror_package(client, release: dict, version: str, package: str, fol
                           outcome: Outcome, run: Callable) -> None:
     name, sha_name = (pattern.format(version) for pattern in FILES[package])
     served = agent_releases.latest_release(package)
-    if served is not None and parse_version(served.version) >= parse_version(version):
+    if served is not None and agent_releases.version_key(served.version) >= parse_version(version):
         outcome.skipped[package] = f"served {served.version} ({served.source})"
         return
     assets = {a.get("name"): a for a in release.get("assets") or [] if isinstance(a, dict)}
@@ -367,7 +369,7 @@ async def _mirror_package(client, release: dict, version: str, package: str, fol
                 outcome.notes.append(f"{name}: signature valid; the CRL could not be read and was not checked")
         # newer than what is served now (an admin may have added a file meanwhile)
         served = agent_releases.latest_release(package)
-        if served is not None and parse_version(served.version) >= parse_version(version):
+        if served is not None and agent_releases.version_key(served.version) >= parse_version(version):
             outcome.skipped[package] = f"served {served.version} ({served.source})"
             return
         # the checksum file first: the package is served once its name appears
@@ -421,7 +423,7 @@ async def check(client: httpx.AsyncClient, folder: Path, etag: Optional[str] = N
     if version_parts is None:
         outcome.errors.append(f"release tag {str(release.get('tag_name'))[:40]} is not a version")
         return outcome
-    version = ".".join(map(str, version_parts))
+    version = agent_releases.version_text(version_parts)
     outcome.github_version = version
     outcome.github_published_at = release.get("published_at")
     folder.mkdir(parents=True, exist_ok=True)
@@ -767,7 +769,7 @@ async def status(pool) -> dict:
     github_parts = parse_version(github)
     # the packages GitHub has a newer version of than this server serves (the page names them)
     behind = [package for package in FILES if github_parts and
-              (served.get(package) is None or github_parts > parse_version(served[package]["version"]))]
+              (served.get(package) is None or github_parts > agent_releases.version_key(served[package]["version"]))]
     return {
         "enabled": resolved["active"],
         "env_off": resolved["env_off"],

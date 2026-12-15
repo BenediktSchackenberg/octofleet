@@ -4,6 +4,7 @@ The selection is a list of IDs or the list's filter (all that match, not only a 
 unticked rows. Each run uses KB IDs and a search tag of its own (catalog approval is global)."""
 import os
 import random
+import re
 import uuid
 
 import pytest
@@ -36,6 +37,11 @@ def catalog(tag, **params):
             return {p["kb_id"]: p for p in items}
 
 
+# KB ranges of this run, never the same twice: an existing KB keeps its first title, so a repeated base
+# (1 in 800 per pair of setups) left the new tag's catalog search empty
+_BASES = iter(random.sample(range(100, 900), 100))
+
+
 @pytest.fixture()
 def setup():
     """One Windows node with 120 updates of this run (more than one page of 100): 60 critical, 60 low."""
@@ -45,7 +51,7 @@ def setup():
     api("POST", "/inventory/full", json={"hostname": host, "nodeId": host,
                                          "system": {"os": {"name": "Microsoft Windows 11 Pro"}}})
     node = api("GET", f"/nodes/{host}")["id"]
-    base = random.randint(100, 899) * 1000
+    base = next(_BASES) * 1000
     kbs = [f"KB6{base + i:06d}" for i in range(120)]
     api("POST", "/patches/scan-results", json={"node_id": host, "scan": {"status": "succeeded"}, "patches": [
         {"kb_id": kb, "title": f"{tag} update {kb}", "severity": "critical" if i < 60 else "low", "category": "security"}
@@ -59,9 +65,11 @@ def test_select_all_by_filter_covers_more_than_one_page(setup):
     s = setup
     flt = {"search": s["tag"]}
     dry = bulk({"action": "approve", "filter": flt, "dry_run": True})
+    token = dry.pop("selection_token")  # the fingerprint of the selection the confirm call sends back
+    assert re.fullmatch(r"[0-9a-f]{64}", token), token
     assert dry == {"action": "approve", "dry_run": True, "matched": 120, "changed": 120, "unchanged": 0, "skipped_excluded": 0}
     assert not any(e["is_approved"] for e in catalog(s["tag"]).values())  # a dry run changes nothing
-    r = bulk({"action": "approve", "filter": flt, "expected": 120})
+    r = bulk({"action": "approve", "filter": flt, "expected": 120, "expected_token": token})
     assert r["changed"] == 120
     assert all(e["is_approved"] for e in catalog(s["tag"]).values())
     # one audit entry per update

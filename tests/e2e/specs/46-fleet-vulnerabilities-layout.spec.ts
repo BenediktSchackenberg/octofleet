@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { fetchRouted } from './helpers';
 
 // The fleet Vulnerabilities page in the style guide (docs/UI-STYLE.md): the numbers once in a summary,
 // line tabs, one table per list; rows open the object - a node its Vulnerabilities tab, an update its
@@ -10,8 +11,9 @@ const UPDATE = { software_name: 'e2e-fleet-update', software_version: '2.0-1' };
 
 test.beforeEach(async ({ page }) => {
   await page.route('**/api/v1/vulnerabilities/summary', async (route) => {
-    const real = await (await route.fetch()).json();
-    await route.fulfill({ json: { ...real, severity_counts: { CRITICAL: 2, HIGH: 5, MEDIUM: 7, LOW: 1 }, affected_nodes: 1,
+    const routed = await fetchRouted(route);
+    if (!routed) return;
+    await route.fulfill({ json: { ...routed.json, severity_counts: { CRITICAL: 2, HIGH: 5, MEDIUM: 7, LOW: 1 }, affected_nodes: 1,
       top_cves: [{ cve_id: 'CVE-2026-0001', software_name: UPDATE.software_name, cvss_score: 9.8,
         cvss_vector: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H', severity: 'CRITICAL', description: 'e2e', affected_nodes: 1 }] } });
   });

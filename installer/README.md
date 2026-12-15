@@ -110,7 +110,7 @@ or, with an existing publish folder:
 dotnet build installer\OctofleetAgent.Installer.wixproj -c Release -p:Version=<version> -p:AgentPublishDir=<publish folder> -o .\release\msi
 ```
 
-The version comes from the release tag; the files carry the same file version, so Windows Installer replaces them on upgrade. `UpgradeCode` `{E8F9D4A2-7B3C-4E5F-9A1D-2C6B8F0E3D7A}` must never change. Stay on WiX v5: v6 and later add the Open Source Maintenance Fee. The custom action that writes the config (`CustomActions/`) is tested by `dotnet run --project tests/OctofleetAgent.Installer.Tests`.
+The version comes from the release tag and has three numbers: Windows Installer compares only the first three of an MSI's version, so the build refuses a four-part local build version (those are ZIPs only, see [docs/AGENT-SETUP.md](../docs/AGENT-SETUP.md#agent-versions)). The files carry the same file version, so Windows Installer replaces them on upgrade. `UpgradeCode` `{E8F9D4A2-7B3C-4E5F-9A1D-2C6B8F0E3D7A}` must never change. Stay on WiX v5: v6 and later add the Open Source Maintenance Fee. The custom action that writes the config (`CustomActions/`) is tested by `dotnet run --project tests/OctofleetAgent.Installer.Tests`.
 
 ## Migration from Legacy Agent
 

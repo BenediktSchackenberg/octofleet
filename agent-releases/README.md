@@ -22,16 +22,24 @@ current checkout, run on the Octofleet server (Linux; the script builds the
 Windows agent in a .NET SDK container, so it needs Docker):
 
 ```bash
-sudo bash scripts/publish-local-agent-release.sh <version>
+sudo bash scripts/publish-local-agent-release.sh
 ```
 
+The script sets the version from git: `<version>.<n>`, the newest release in the
+checkout's history and the commits since it. It sorts above that release and
+below the next one, so agents update to the build and later take the next
+release by themselves. It refuses a version that is not above the newest build
+in this folder; a local build is a ZIP only, no MSI
+([docs/AGENT-SETUP.md](../docs/AGENT-SETUP.md#agent-versions)).
+
 `sudo` is only needed because a server installation's checkout, and with it this
-folder, belongs to root. To build as a user in the `docker` group, write the
-files to another folder and copy them in:
+folder, belongs to root. To build as a user in the `docker` group, check the
+version against this folder, write the files to another folder and copy them in:
 
 ```bash
-AGENT_RELEASES_DIR=~/agent-staging bash scripts/publish-local-agent-release.sh <version>
-sudo install -m 644 ~/agent-staging/OctofleetAgent-v<version>.* agent-releases/
+version=$(bash scripts/publish-local-agent-release.sh --version-only)
+AGENT_RELEASES_DIR=~/agent-staging bash scripts/publish-local-agent-release.sh "$version"
+sudo install -m 644 ~/agent-staging/OctofleetAgent-v"$version".* agent-releases/
 ```
 
 Only the newest version is needed for updates; older pairs can be deleted

@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { API_URL, getAuthHeaders } from './helpers';
+import { API_URL, getAuthHeaders, fetchRouted } from './helpers';
 
 // Agents behind what this server serves: the node header says so in amber with the reason in the hover
 // text, Admin -> Agents counts them and marks the rows, the Nodes list filters them; the release section
@@ -38,8 +38,8 @@ test('node header: a failed MSI upgrade and an MSI agent without a newer MSI', a
     selfUpdate: { mode: 'msi', version: '0.9.8', result: 'failed', at: '2026-12-08T09:30:00Z', message: 'Error 1603 during the upgrade' } });
   let update: object = { outdated: true, latest: '0.9.8', package: 'msi', reason: null, since: '2026-12-08T08:00:00Z' };
   await page.route(new RegExp(`/api/v1/nodes/${node.id}$`), async (route) => {
-    const response = await route.fetch();
-    route.fulfill({ response, json: { ...(await response.json()), agent_update: update } });
+    const real = await fetchRouted(route);
+    if (real) await route.fulfill({ response: real.response, json: { ...real.json, agent_update: update } });
   });
   await english(page);
   await page.goto(`/nodes/${node.id}`, { waitUntil: 'domcontentloaded' });

@@ -3,8 +3,10 @@
 Use this path when GitHub Actions is unavailable. It builds the same service and
 screen helper as CI without installing or starting either program.
 
-1. Choose an unused version and commit the source changes. When Actions must
-   not run, include `[skip ci]` in that commit message; run the checks locally.
+1. Commit the source changes to `main`. When Actions must not run, include
+   `[skip ci]` in that commit message; run the checks locally. The version is
+   the release tag `v$version`: it must be above the newest published release
+   and on `main` (step 4 checks both; a version is never typed into a file).
 2. Run the regression checks:
 
    ```powershell
@@ -49,14 +51,39 @@ screen helper as CI without installing or starting either program.
    Signing failure aborts packaging. Omitting signing parameters produces an
    unsigned test package. No files are uploaded unless `CreateRelease` is used.
 
-4. Tag the tested commit as `v$version` and push the source and tag.
+4. Tag the tested commit as `v$version` and check the tag before pushing it.
+   The check refuses a version that is not above the newest published release
+   (the same or lower) and a tag whose commit is not on `origin/main`:
+
+   ```powershell
+   git tag "v$version"
+   python scripts/check-release-version.py tag "v$version"
+   ```
+
+   On a refusal, delete the local tag (`git tag -d "v$version"`) and use the
+   next version. Then push the source and the tag.
 5. Create the GitHub release manually for that tag. Attach the ZIP, its checksum,
    the signed MSI, its checksum and repository-root `Install-OctofleetAgent.ps1`. Include the source commit and
    test results in the release notes. Verify the attachments before publishing.
 
 The manual Actions workflow only creates unsigned test artifacts. It does not
 publish a GitHub release: the Certum signing key stays on the local smartcard.
+Run it on the release tag (*Run workflow*, *Use workflow from*: the tag, or
+`gh workflow run release.yml --ref "v$version"`): it takes the version from the
+tag, runs the same check as step 4 first, and stops on a branch.
 Never upload its unsigned MSI as a production asset; MSI self-update rejects it.
+
+## Version rules
+
+- A release is `<version>` from its tag, forward only, from `main`.
+- Local and test builds are `<version>.<n>` (`scripts/publish-local-agent-release.sh`
+  computes it from git) and ZIPs only: Windows Installer ignores a fourth
+  number, so `Build-Release.ps1 -Msi` refuses one. A release always has an MSI.
+- The Linux agent's `VERSION="<version>-linux"` moves forward with every change
+  to `agent.sh` (pull request check); builds that are not releases use
+  `<version>-linux.local.<n>`.
+
+Details: [AGENT-SETUP.md](AGENT-SETUP.md#agent-versions).
 
 ## Build the server images locally
 

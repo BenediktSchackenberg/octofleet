@@ -21,9 +21,9 @@ when it is changed. The backend runs as one process; with several workers each w
 import json
 import logging
 import logging.handlers
-import re
 import os
 import queue
+import re
 import sys
 import time
 from typing import Optional
