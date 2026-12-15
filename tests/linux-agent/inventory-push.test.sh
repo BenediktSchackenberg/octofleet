@@ -96,7 +96,7 @@ collect_disk_health() { echo '{"disks": []}'; }
 inv=$(collect_full_inventory 2>"$WORK/inv.err")
 check "inventory with one broken section is valid JSON" jq -e . <<< "$inv" >/dev/null
 check "the broken section is left out (server keeps its last value)" [ "$(jq 'has("performance")' <<< "$inv")" = "false" ]
-check "all other sections are sent" [ "$(jq '[keys[] | select(. != "nodeId" and . != "hostname" and . != "agentVersion" and . != "collectedAt")] | length' <<< "$inv")" = "8" ]
+check "all other sections are sent" [ "$(jq '[keys[] | select(. != "nodeId" and . != "hostname" and . != "enrollmentPendingId" and . != "agentVersion" and . != "collectedAt")] | length' <<< "$inv")" = "8" ]
 check "the warning names the section" grep -q 'Inventory section "performance" left out' "$WORK/inv.err"
 check "the collector output is saved" grep -q '"usedBytes": ,' "$WORK/diag/invalid-section-performance.txt"
 check "the diagnosis folder is root-only (700)" [ "$(stat -c %a "$WORK/diag")" = "700" ]
