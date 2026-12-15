@@ -5,7 +5,7 @@ Deleting a group never widens an approval: Linux approval rules and patch rings 
 an approval rule (or a ring's approvals) then approves nothing, an exclusion rule covers all nodes. They
 are only named in the warning. Assignments and settings that only exist for the group (driver update and
 device notification settings) are deleted, maintenance windows
-for it are deactivated, the onboarding default is cleared (new nodes could not join a missing group).
+for it are deactivated, the onboarding default and enrollment tokens' group are cleared (new nodes could not join a missing group).
 Jobs and deployments are left as they are: they were expanded to their nodes when they were created and
 keep running there.
 
@@ -24,6 +24,7 @@ USES = (
     ("linux_exclusions", "linux_update_rules", "group_id = $1::uuid AND action = 'exclude'", "name", "covers_all"),
     ("patch_rings", "patch_rings", "node_group_id = $1::uuid", "name", "no_nodes"),
     ("onboarding", "onboarding_config", "onboarding_group_id = $1::uuid", None, "cleared"),
+    ("enrollment_tokens", "enrollment_tokens", "target_group_id = $1::uuid", None, "cleared"),
     ("maintenance_windows", "maintenance_windows", "target_type = 'group' AND target_id = $1::uuid", "name", "deactivated"),
     ("remediation_windows", "maintenance_window_groups", "group_id = $1::uuid", None, "removed"),
     ("monitoring_assignments", "monitoring_assignments", "target_type = 'group' AND target_id = $1::text", None, "deleted"),
@@ -40,6 +41,9 @@ USES = (
 # the assignment tables with ON DELETE CASCADE; these have no foreign key)
 CLEANUP = (
     ("onboarding_config", "UPDATE onboarding_config SET onboarding_group_id = NULL, auto_assign_new_nodes = false WHERE onboarding_group_id = $1::uuid"),
+    # enrollment tokens: a fresh schema has the column without a foreign key; registrations not yet placed lose it too
+    ("enrollment_tokens", "UPDATE enrollment_tokens SET target_group_id = NULL WHERE target_group_id = $1::uuid"),
+    ("pending_nodes", "UPDATE pending_nodes SET target_group_id = NULL WHERE target_group_id = $1::uuid AND group_assigned_at IS NULL"),
     ("maintenance_windows", "UPDATE maintenance_windows SET is_active = false WHERE target_type = 'group' AND target_id = $1::uuid AND is_active"),
     ("monitoring_assignments", "DELETE FROM monitoring_assignments WHERE target_type = 'group' AND target_id = $1::text"),
     ("config_baseline_assignments", "DELETE FROM config_baseline_assignments WHERE target_type = 'group' AND target_id = $1::uuid"),

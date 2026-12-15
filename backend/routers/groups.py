@@ -242,7 +242,7 @@ async def delete_group(group_id: str, request: Request, confirm: bool = False, u
     members removed (the nodes stay), sub-groups to the top level, Linux approval rules and
     patch rings keep the id (fail-safe: approve nothing, exclusions cover all), maintenance windows deactivated, assignments
     and the group's own settings (driver updates, device notifications) deleted,
-    the onboarding default cleared; jobs and deployments keep running on the nodes they were created for."""
+    the onboarding default and enrollment tokens' group cleared; jobs and deployments keep running on the nodes they were created for."""
     gid = _uuid(group_id)
     async with db.acquire() as conn:
         async with conn.transaction():

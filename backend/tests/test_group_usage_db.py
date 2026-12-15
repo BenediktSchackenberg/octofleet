@@ -49,3 +49,28 @@ class GroupDeleteCleansUp(unittest.IsolatedAsyncioTestCase):
             rows = await conn.fetch("SELECT target_type, target_id FROM notification_settings ORDER BY target_type")
             assert [(r["target_type"], r["target_id"]) for r in rows] == [("all", None), ("group", kept)]
             assert not any(u["kind"] == "notification_settings" for u in await group_usage.usage(conn, gone))
+
+    async def test_enrollment_tokens_lose_the_group(self):
+        """enrollment_tokens.target_group_id has no foreign key in a fresh schema: the token is listed and cleared, a
+        registration not yet placed in the group loses it too, one already placed keeps its record"""
+        async with self.pool.acquire() as conn:
+            gone, kept = [await conn.fetchval("INSERT INTO groups (name) VALUES ($1) RETURNING id", n) for n in ("Gone", "Kept")]
+            token = await conn.fetchval("INSERT INTO enrollment_tokens (token, name, target_group_id) VALUES ('t1', 'Branch', $1)"
+                                        " RETURNING id", gone)
+            other = await conn.fetchval("INSERT INTO enrollment_tokens (token, name, target_group_id) VALUES ('t2', 'HQ', $1)"
+                                        " RETURNING id", kept)
+            waiting = await conn.fetchval("INSERT INTO pending_nodes (hostname, target_group_id) VALUES ('SRV-01', $1)"
+                                          " RETURNING id", gone)
+            placed = await conn.fetchval("INSERT INTO pending_nodes (hostname, target_group_id, group_assigned_at)"
+                                         " VALUES ('SRV-02', $1, now()) RETURNING id", gone)
+
+            uses = await group_usage.usage(conn, gone)
+            assert {"kind": "enrollment_tokens", "count": 1, "names": [], "effect": "cleared"} in uses, uses
+
+            async with conn.transaction():
+                await group_usage.clean_up(conn, gone)
+                await conn.execute("DELETE FROM groups WHERE id = $1", gone)
+            groups = dict(await conn.fetch("SELECT id, target_group_id FROM enrollment_tokens"))
+            assert groups == {token: None, other: kept}
+            pending = dict(await conn.fetch("SELECT id, target_group_id FROM pending_nodes"))
+            assert pending == {waiting: None, placed: gone}
