@@ -1,0 +1,390 @@
+"""Device notifications: the settings routes for the fleet, a group and a node (fleet -> group -> node with the
+origin of each value), the policy a reboot job and a patch installation carry at the poll, and the agent's
+restart reports - a postpone shows on the node page's reboot state with the new time."""
+import json
+import os
+import uuid
+from datetime import datetime, timedelta, timezone
+
+import pytest
+import requests
+
+API_URL = os.getenv("API_URL", "http://localhost:8080")
+API_KEY = os.getenv("INVENTORY_API_KEY")
+TOKEN = os.getenv("TEST_ADMIN_TOKEN", "")
+HEADERS = {"X-API-Key": API_KEY or "", "Authorization": f"Bearer {TOKEN}", "Content-Type": "application/json"}
+AGENT = {"X-API-Key": API_KEY or "", "Content-Type": "application/json"}
+BASE = f"{API_URL}/api/v1/settings/device-notifications"
+
+
+def put(path, settings, headers=HEADERS):
+    return requests.put(f"{BASE}{path}", headers=headers, json={"settings": settings}, timeout=10)
+
+
+def get(path):
+    r = requests.get(f"{BASE}{path}", headers=HEADERS, timeout=10)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+@pytest.fixture
+def fleet_restored():
+    before = get("")["settings"]
+    yield
+    assert put("", before).status_code == 200
+
+
+@pytest.fixture
+def node():
+    assert API_KEY, "INVENTORY_API_KEY must be set"
+    host = f"dn-win-{uuid.uuid4().hex[:8]}"
+    r = requests.post(f"{API_URL}/api/v1/inventory/full", headers=HEADERS, timeout=30,
+                      json={"hostname": host, "nodeId": host, "system": {"os": {"name": "Microsoft Windows 11 Pro"}}})
+    assert r.status_code == 200, r.text
+    r = requests.get(f"{API_URL}/api/v1/nodes/{host}", headers=HEADERS, timeout=10)
+    assert r.status_code == 200, r.text
+    return host, r.json()["id"]
+
+
+@pytest.fixture
+def group(node):
+    r = requests.post(f"{API_URL}/api/v1/groups", headers=HEADERS, timeout=10, json={"name": f"dn-{uuid.uuid4().hex[:8]}"})
+    assert r.status_code in (200, 201), r.text
+    group = r.json()["group"]
+    r = requests.post(f"{API_URL}/api/v1/groups/{group['id']}/members", headers=HEADERS, timeout=10, json={"nodeIds": [node[1]]})
+    assert r.status_code in (200, 201), r.text
+    yield group
+    requests.delete(f"{API_URL}/api/v1/groups/{group['id']}?confirm=true", headers=HEADERS, timeout=10)
+
+
+def pending_payload(host, job_id):
+    r = requests.get(f"{API_URL}/api/v1/jobs/pending/{host}", headers=AGENT, timeout=10)
+    assert r.status_code == 200, r.text
+    job = next(j for j in r.json()["jobs"] if j["jobId"] == job_id)
+    return job, json.loads(job["commandPayload"])
+
+
+def test_fleet_settings_validated_and_audited(fleet_restored):
+    answer = get("")
+    assert answer["defaults"]["postpone_steps"] == [15, 30, 60, 240, 480]
+    assert answer["defaults"]["final_countdown_minutes"] == 15
+    for bad in ({"max_postpones": 21}, {"deadline_hours": 0}, {"postpone_steps": [10]}, {"unknown": True},
+                {"enabled": "yes"}, {"restart_text": "x" * 301}):
+        r = put("", bad)
+        assert r.status_code == 400, (bad, r.text)
+    r = put("", {"max_postpones": 2, "restart_text": "Please save your work"})
+    assert r.status_code == 200, r.text
+    assert r.json()["settings"] == {"max_postpones": 2, "restart_text": "Please save your work"}
+    assert get("")["settings"]["max_postpones"] == 2
+    audit = requests.get(f"{API_URL}/api/v1/audit", headers=HEADERS, params={"action": "settings.device_notifications", "limit": 5},
+                         timeout=10)
+    assert audit.status_code == 200, audit.text
+    assert "settings.device_notifications" in audit.text
+
+
+def test_agent_key_cannot_change_settings():
+    assert put("", {"enabled": False}, headers=AGENT).status_code in (401, 403)
+
+
+def test_node_effective_with_origin_fleet_group_node(fleet_restored, node, group):
+    host, node_uuid = node
+    assert put("", {"max_postpones": 5, "deadline_hours": 48, "restart_show": False}).status_code == 200
+    r = put(f"/groups/{group['id']}", {"deadline_hours": 12})
+    assert r.status_code == 200, r.text
+    r = put(f"/nodes/{node_uuid}", {"max_postpones": 1})
+    assert r.status_code == 200, r.text
+    eff = r.json()["effective"]
+    assert eff["values"]["max_postpones"] == 1 and eff["origins"]["max_postpones"]["source"] == "node"
+    assert eff["values"]["deadline_hours"] == 12 and eff["origins"]["deadline_hours"] == {
+        "source": "group", "group": {"id": group["id"], "name": group["name"]}}
+    assert eff["values"]["restart_show"] is False and eff["origins"]["restart_show"]["source"] == "fleet"
+    assert eff["origins"]["final_countdown_minutes"]["source"] == "default"
+    # the policy as the agent gets it: the restart toast hidden, the deadline kept
+    agent = get(f"/nodes/{host}")["agent"]
+    assert agent["restart"]["show"] is False and agent["deadline_hours"] == 12 and agent["max_postpones"] == 1
+
+    listed = get("/groups")["groups"]
+    assert any(g["id"] == group["id"] and g["settings"] == {"deadline_hours": 12} for g in listed)
+    assert get(f"/groups/{group['id']}")["inherited"]["values"]["deadline_hours"] == 48
+
+    # clearing the node's own fields: the group decides again
+    r = put(f"/nodes/{node_uuid}", {})
+    assert r.status_code == 200 and r.json()["effective"]["origins"]["max_postpones"]["source"] == "fleet"
+
+
+def test_unknown_group_and_node():
+    assert put(f"/groups/{uuid.uuid4()}", {}).status_code == 404
+    assert put("/groups/not-a-uuid", {}).status_code == 400
+    assert requests.get(f"{BASE}/nodes/no-such-node-{uuid.uuid4().hex[:6]}", headers=HEADERS, timeout=10).status_code == 404
+
+
+def test_reboot_job_carries_the_policy_and_postpone_shows_on_the_node(node):
+    host, node_uuid = node
+    assert put(f"/nodes/{node_uuid}", {"max_postpones": 2, "postpone_steps": [30, 60]}).status_code == 200
+    r = requests.post(f"{API_URL}/api/v1/nodes/reboot", headers=HEADERS, timeout=30,
+                      json={"node_ids": [node_uuid], "when": "in", "minutes": 120})
+    assert r.status_code == 200, r.text
+    job_id = r.json()["jobs"][0]["job_id"]
+    job, payload = pending_payload(host, job_id)
+    assert payload["notifications"]["max_postpones"] == 2
+    assert payload["notifications"]["postpone_steps"] == [30, 60]
+    assert payload["notifications"]["restart"]["show"] is True
+    r = requests.post(f"{API_URL}/api/v1/jobs/instances/{job['instanceId']}/result", headers=AGENT, timeout=10,
+                      json={"success": True, "status": "success", "exitCode": 0, "stdout": "Reboot planned"})
+    assert r.status_code == 200, r.text
+
+    now = datetime.now(timezone.utc)
+    planned, new_at, deadline = now + timedelta(hours=2), now + timedelta(hours=3), now + timedelta(hours=26)
+    report = {"state": "postponed", "job_id": job_id, "planned_at": planned.isoformat(), "restart_at": new_at.isoformat(),
+              "deadline": deadline.isoformat(), "postpones_used": 1, "postpones_max": 2, "postponed_by": "CONTOSO\\anna",
+              "postponed_at": now.isoformat()}
+    # the route is the agent's: a user token alone is not needed, the agent key is
+    r = requests.post(f"{API_URL}/api/v1/agent/restart/{host}", headers=AGENT, json=report, timeout=10)
+    assert r.status_code == 200, r.text
+    state = requests.get(f"{API_URL}/api/v1/nodes/{node_uuid}/reboot", headers=HEADERS, timeout=10).json()["reboot"]
+    assert state["state"] == "restarting" and state["job_id"] == job_id
+    assert datetime.fromisoformat(state["restart_at"]) == new_at.replace(microsecond=new_at.microsecond)
+    assert state["postpone"]["by"] == "CONTOSO\\anna"
+    assert (state["postpone"]["used"], state["postpone"]["max"]) == (1, 2)
+
+    # a cancel from the console still works on a restart the agent holds
+    r = requests.post(f"{API_URL}/api/v1/nodes/reboot", headers=HEADERS, timeout=30,
+                      json={"node_ids": [node_uuid], "action": "cancel"})
+    assert r.status_code == 200 and len(r.json()["jobs"]) == 1, r.text
+    _, cancel_payload = pending_payload(host, r.json()["jobs"][0]["job_id"])
+    assert cancel_payload == {"action": "cancel"}   # no policy with a cancel
+    # the cancel has not reached the agent: the restart it holds stays visible
+    state = requests.get(f"{API_URL}/api/v1/nodes/{node_uuid}/reboot", headers=HEADERS, timeout=10).json()["reboot"]
+    assert state and state["state"] == "restarting" and state["postpone"]["by"] == "CONTOSO\\anna", state
+    r = requests.post(f"{API_URL}/api/v1/agent/restart/{host}", headers=AGENT, json={"state": "cancelled", "job_id": job_id}, timeout=10)
+    assert r.status_code == 200, r.text
+    # the agent confirmed the cancel: gone
+    assert requests.get(f"{API_URL}/api/v1/nodes/{node_uuid}/reboot", headers=HEADERS, timeout=10).json()["reboot"] is None
+
+
+def test_installation_restart_without_reboot_job_shows_and_can_be_cancelled(node):
+    host, node_uuid = node
+    install_job = str(uuid.uuid4())
+    at = datetime.now(timezone.utc) + timedelta(hours=1)
+    r = requests.post(f"{API_URL}/api/v1/agent/restart/{host}", headers=AGENT, timeout=10,
+                      json={"state": "planned", "job_id": install_job, "planned_at": at.isoformat(), "restart_at": at.isoformat(),
+                            "deadline": (at + timedelta(hours=24)).isoformat(), "postpones_used": 0, "postpones_max": 3})
+    assert r.status_code == 200, r.text
+    state = requests.get(f"{API_URL}/api/v1/nodes/{node_uuid}/reboot", headers=HEADERS, timeout=10).json()["reboot"]
+    # `source` (-196): the install job is unknown to this server (no job row), so it counts as a reboot
+    assert state == {"state": "restarting", "job_id": install_job, "restart_at": state["restart_at"], "source": "reboot",
+                     # the forced time and why (none given: the plain deadline)
+                     "deadline": state["deadline"], "deadline_reason": None}
+    assert datetime.fromisoformat(state["deadline"]) == at + timedelta(hours=24)
+    r = requests.post(f"{API_URL}/api/v1/nodes/reboot", headers=HEADERS, timeout=30,
+                      json={"node_ids": [node_uuid], "action": "cancel"})
+    assert r.status_code == 200 and len(r.json()["jobs"]) == 1, r.text
+
+
+def test_restart_report_from_the_windows_agent_id():
+    """The Windows agent reports as "win-<hostname in lower case>", the node is stored in upper case"""
+    host = f"DN-UP-{uuid.uuid4().hex[:8].upper()}"
+    r = requests.post(f"{API_URL}/api/v1/inventory/full", headers=HEADERS, timeout=30,
+                      json={"hostname": host, "nodeId": host, "system": {"os": {"name": "Microsoft Windows 11 Pro"}}})
+    assert r.status_code == 200, r.text
+    node_uuid = requests.get(f"{API_URL}/api/v1/nodes/{host}", headers=HEADERS, timeout=10).json()["id"]
+    at = datetime.now(timezone.utc) + timedelta(hours=1)
+    r = requests.post(f"{API_URL}/api/v1/agent/restart/win-{host.lower()}", headers=AGENT, timeout=10,
+                      json={"state": "planned", "job_id": None, "planned_at": at.isoformat(), "restart_at": at.isoformat(),
+                            "deadline": (at + timedelta(hours=24)).isoformat(), "postpones_used": 0, "postpones_max": 3})
+    assert r.status_code == 200, r.text
+    state = requests.get(f"{API_URL}/api/v1/nodes/{node_uuid}/reboot", headers=HEADERS, timeout=10).json()["reboot"]
+    assert state["state"] == "restarting", state
+
+
+def test_failed_restart_shows_on_the_node_until_a_cancel(node):
+    """Windows refused the restart (error 1191 and shutdown.exe after it): the agent reports `failed` with the error and
+    its code; the node page keeps the planned restart and adds the failure - also after the restart time, while the
+    node keeps reporting - until the agent reports a new plan or a cancel."""
+    host, node_uuid = node
+    r = requests.post(f"{API_URL}/api/v1/nodes/reboot", headers=HEADERS, timeout=30,
+                      json={"node_ids": [node_uuid], "when": "in", "minutes": 2})
+    assert r.status_code == 200, r.text
+    job_id = r.json()["jobs"][0]["job_id"]
+    now = datetime.now(timezone.utc)
+    at = now - timedelta(hours=2)   # long past: a planned restart would no longer show, a failed one does
+    failed = {"state": "failed", "job_id": job_id, "planned_at": at.isoformat(), "restart_at": at.isoformat(),
+              "deadline": (at + timedelta(hours=72)).isoformat(), "postpones_used": 0, "postpones_max": 3,
+              "error": "The system shutdown cannot be initiated because there are other users logged on.; shutdown.exe: error 1191",
+              "error_code": 1191, "failed_at": (at + timedelta(seconds=2)).isoformat()}
+    r = requests.post(f"{API_URL}/api/v1/agent/restart/{host}", headers=AGENT, json=failed, timeout=10)
+    assert r.status_code == 200, r.text
+    state = requests.get(f"{API_URL}/api/v1/nodes/{node_uuid}/reboot", headers=HEADERS, timeout=10).json()["reboot"]
+    assert state["state"] == "restarting" and state["job_id"] == job_id, state
+    assert state["failed"]["code"] == 1191 and "other users" in state["failed"]["error"], state
+    assert datetime.fromisoformat(state["failed"]["at"]) == at + timedelta(seconds=2)
+
+    # an older agent's states and bad values: refused
+    for bad in ({**failed, "error_code": "1191"}, {**failed, "restart_at": None},
+                {"state": "planned", "restart_at": now.isoformat(), "error": "x"}):
+        r = requests.post(f"{API_URL}/api/v1/agent/restart/{host}", headers=AGENT, json=bad, timeout=10)
+        assert r.status_code == 400, (bad, r.text)
+
+    # a new plan replaces the failure
+    later = now + timedelta(hours=1)
+    r = requests.post(f"{API_URL}/api/v1/agent/restart/{host}", headers=AGENT, timeout=10,
+                      json={"state": "planned", "job_id": job_id, "planned_at": later.isoformat(), "restart_at": later.isoformat(),
+                            "deadline": (later + timedelta(hours=72)).isoformat(), "postpones_used": 0, "postpones_max": 3,
+                            "error": None, "error_code": None})
+    assert r.status_code == 200, r.text
+    state = requests.get(f"{API_URL}/api/v1/nodes/{node_uuid}/reboot", headers=HEADERS, timeout=10).json()["reboot"]
+    assert state["state"] == "restarting" and "failed" not in state, state
+
+    # failed again, then cancelled by the agent: gone
+    assert requests.post(f"{API_URL}/api/v1/agent/restart/{host}", headers=AGENT, json=failed, timeout=10).status_code == 200
+    r = requests.post(f"{API_URL}/api/v1/agent/restart/{host}", headers=AGENT, json={"state": "cancelled", "job_id": job_id}, timeout=10)
+    assert r.status_code == 200, r.text
+    assert requests.get(f"{API_URL}/api/v1/nodes/{node_uuid}/reboot", headers=HEADERS, timeout=10).json()["reboot"] is None
+
+
+def test_patch_install_carries_the_policy_only_when_it_may_restart(node):
+    host, node_uuid = node
+    # an update the node's search found, approved: installations name only approved updates
+    kb = f"KB{uuid.uuid4().int % 9000000 + 1000000}"
+    update = {"kb_id": kb, "title": f"2026-12 Cumulative Update ({kb})", "category": "security", "severity": "Critical",
+              "update_id": str(uuid.uuid4())}
+    r = requests.post(f"{API_URL}/api/v1/patches/scan-results", headers=AGENT, timeout=10, json={
+        "node_id": host, "scan": {"status": "succeeded", "source": "wsus"}, "patches": [update]})
+    assert r.status_code == 200, r.text
+    r = requests.get(f"{API_URL}/api/v1/patches/catalog", headers=HEADERS, params={"search": kb}, timeout=10)
+    entry = next(p for p in r.json()["items"] if p["kb_id"] == kb)
+    assert requests.patch(f"{API_URL}/api/v1/patches/catalog/{entry['id']}/approve", headers=HEADERS, timeout=10).status_code == 200
+    ids = {}
+    for policy in ("force", "no_reboot"):
+        r = requests.post(f"{API_URL}/api/v1/jobs", headers=HEADERS, timeout=10, json={
+            "name": f"install {policy}", "targetType": "device", "targetId": node_uuid, "commandType": "patch_install",
+            "commandData": {"kb_ids": [kb], "reboot_policy": policy}})
+        assert r.status_code == 200, r.text
+        ids[policy] = r.json()["id"]
+    r = requests.get(f"{API_URL}/api/v1/jobs/pending/{host}", headers=AGENT, timeout=10)
+    payloads = {j["jobId"]: json.loads(j["commandPayload"]) for j in r.json()["jobs"]}
+    assert payloads[ids["force"]]["notifications"]["final_countdown_minutes"] == 15
+    assert "notifications" not in payloads[ids["no_reboot"]]
+
+
+def test_restart_report_validation(node):
+    host, _ = node
+    for bad in ({"state": "maybe"}, {"state": "planned"}, {"state": "postponed", "restart_at": "soon"},
+                {"state": "cancelled", "job_id": "x"}):
+        r = requests.post(f"{API_URL}/api/v1/agent/restart/{host}", headers=AGENT, json=bad, timeout=10)
+        assert r.status_code == 400, (bad, r.text)
+    r = requests.post(f"{API_URL}/api/v1/agent/restart/no-such-node-{uuid.uuid4().hex[:6]}", headers=AGENT,
+                      json={"state": "restarted"}, timeout=10)
+    assert r.status_code == 404
+
+
+def test_user_cancel_setting_and_restart_left_to_the_user(fleet_restored, node):
+    """Users may cancel the restart (default on, 72 h deadline by default): the policy carries it; the agent's
+    report "left to the user" shows the restart at the deadline, never later."""
+    host, node_uuid = node
+    defaults = get("")["defaults"]
+    assert defaults["user_cancel"] is True and defaults["deadline_hours"] == 72
+    for bad in ({"user_cancel": "yes"}, {"user_cancel": 1}):
+        assert put("", bad).status_code == 400, bad
+    assert put("", {"user_cancel": False}).status_code == 200
+    r = put(f"/nodes/{node_uuid}", {"user_cancel": True})
+    assert r.status_code == 200, r.text
+    eff = r.json()["effective"]
+    assert eff["values"]["user_cancel"] is True and eff["origins"]["user_cancel"]["source"] == "node"
+    assert r.json()["agent"]["user_cancel"] is True
+    assert put(f"/nodes/{node_uuid}", {}).status_code == 200
+    assert get(f"/nodes/{host}")["agent"]["user_cancel"] is False
+
+    now = datetime.now(timezone.utc)
+    planned, deadline = now + timedelta(hours=1), now + timedelta(hours=73)
+    report = {"state": "postponed", "job_id": None, "planned_at": planned.isoformat(),
+              # past the deadline: shown at the deadline
+              "restart_at": (deadline + timedelta(hours=5)).isoformat(), "deadline": deadline.isoformat(),
+              "postpones_used": 0, "postpones_max": 3, "postponed_by": "CONTOSO\\anna", "postponed_at": now.isoformat(),
+              "left_to_user": True}
+    r = requests.post(f"{API_URL}/api/v1/agent/restart/{host}", headers=AGENT, json=report, timeout=10)
+    assert r.status_code == 200, r.text
+    state = requests.get(f"{API_URL}/api/v1/nodes/{node_uuid}/reboot", headers=HEADERS, timeout=10).json()["reboot"]
+    assert state["state"] == "restarting", state
+    assert datetime.fromisoformat(state["restart_at"]) == deadline
+    assert state["postpone"]["left_to_user"] is True and state["postpone"]["by"] == "CONTOSO\\anna"
+    # the flag belongs to a postpone only
+    bad = {**report, "state": "planned"}
+    r = requests.post(f"{API_URL}/api/v1/agent/restart/{host}", headers=AGENT, json=bad, timeout=10)
+    assert r.status_code == 400, r.text
+
+
+def test_agent_checks_a_kept_restart_plan(node):
+    """GET /api/v1/agent/restart/{node}?job_id=: the agent asks before it resumes a plan it kept over a service restart
+    or an update - current, superseded by a newer reboot job, cancelled, unknown; 404 for an unknown node."""
+    host, node_uuid = node
+
+    def check(job_id, node_ref=host):
+        return requests.get(f"{API_URL}/api/v1/agent/restart/{node_ref}", headers=AGENT, params={"job_id": job_id}, timeout=10)
+
+    def reboot(minutes):
+        r = requests.post(f"{API_URL}/api/v1/nodes/reboot", headers=HEADERS, timeout=30,
+                          json={"node_ids": [node_uuid], "when": "in", "minutes": minutes})
+        assert r.status_code == 200 and r.json()["jobs"], r.text
+        job_id = r.json()["jobs"][0]["job_id"]
+        job, payload = pending_payload(host, job_id)
+        r = requests.post(f"{API_URL}/api/v1/jobs/instances/{job['instanceId']}/result", headers=AGENT, timeout=10,
+                          json={"success": True, "status": "success", "exitCode": 0, "stdout": "Reboot planned"})
+        assert r.status_code == 200, r.text
+        return job_id, payload
+
+    first, payload = reboot(120)
+    # who created the job, for the restart's event log comment (event 1074)
+    assert payload.get("requested_by"), payload
+    r = check(first)
+    assert r.status_code == 200, r.text
+    assert r.json() == {"job_id": first, "status": "current", "current_job_id": first}
+
+    second, _ = reboot(240)
+    assert check(first).json()["status"] == "superseded"
+    assert check(second).json()["status"] == "current"
+
+    r = requests.post(f"{API_URL}/api/v1/nodes/reboot", headers=HEADERS, timeout=30, json={"node_ids": [node_uuid], "action": "cancel"})
+    assert r.status_code == 200 and r.json()["jobs"], r.text
+    assert check(second).json()["status"] == "cancelled"
+    assert check(str(uuid.uuid4())).json()["status"] == "unknown"
+    assert check("not-a-job").json()["status"] == "unknown"
+    assert check(first, node_ref=f"no-such-node-{uuid.uuid4().hex[:8]}").status_code == 404
+    # the agent's report of the dropped plan says why
+    r = requests.post(f"{API_URL}/api/v1/agent/restart/{host}", headers=AGENT, timeout=10,
+                      json={"state": "cancelled", "job_id": second, "reason": "cancelled on the server"})
+    assert r.status_code == 200, r.text
+
+
+def test_deadline_mode_sends_the_nodes_maintenance_windows(node, group):
+    """deadline_mode maintenance_window: the node's windows (its own and its group's, not another node's) go with the
+    policy - resolved in one statement; none: an empty list (the agent restarts at the deadline)."""
+    host, node_uuid = node
+    assert put(f"/nodes/{node_uuid}", {"deadline_mode": "weekend"}).status_code == 400
+    assert put(f"/nodes/{node_uuid}", {"deadline_mode": "maintenance_window", "grace_hours": 0, "away_hours": 48}).status_code == 200
+    agent = get(f"/nodes/{node_uuid}")["agent"]
+    assert (agent["deadline_mode"], agent["grace_hours"], agent["away_hours"]) == ("maintenance_window", 0, 48)
+    created = []
+    try:
+        for name, target_type, target_id, start, end in (
+                ("node", "node", node_uuid, "22:00", "04:00"), ("group", "group", group["id"], "03:00", "05:00"),
+                ("other", "node", str(uuid.uuid4()), "01:00", "02:00")):
+            r = requests.post(f"{API_URL}/api/v1/maintenance-windows", headers=HEADERS, timeout=10,
+                              json={"name": f"dn-{name}-{uuid.uuid4().hex[:6]}", "startTime": start, "endTime": end,
+                                    "daysOfWeek": [1, 2, 3], "timezone": "Europe/Berlin", "targetType": target_type, "targetId": target_id})
+            assert r.status_code == 200, r.text
+            created.append(r.json()["id"])
+        agent = get(f"/nodes/{node_uuid}")["agent"]
+        mine = sorted((w["start"], w["end"]) for w in agent["maintenance_windows"])
+        assert ("22:00", "04:00") in mine and ("03:00", "05:00") in mine and ("01:00", "02:00") not in mine, mine
+        assert all(w["days"] == [1, 2, 3] and w["timezone"] == "Europe/Berlin" for w in agent["maintenance_windows"]
+                   if (w["start"], w["end"]) in (("22:00", "04:00"), ("03:00", "05:00")))
+        # the job carries them too
+        r = requests.post(f"{API_URL}/api/v1/nodes/reboot", headers=HEADERS, timeout=30,
+                          json={"node_ids": [node_uuid], "when": "in", "minutes": 60})
+        _, payload = pending_payload(host, r.json()["jobs"][0]["job_id"])
+        assert payload["notifications"]["deadline_mode"] == "maintenance_window"
+        assert ("22:00", "04:00") in [(w["start"], w["end"]) for w in payload["notifications"]["maintenance_windows"]]
+    finally:
+        for window_id in created:
+            requests.delete(f"{API_URL}/api/v1/maintenance-windows/{window_id}", headers=HEADERS, timeout=10)

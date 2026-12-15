@@ -53,6 +53,9 @@ public class PatchInstallResult
     /// <summary>Windows needs a restart before anything else can install (IUpdateInstaller.RebootRequiredBeforeInstallation
     /// after this installation): a following pass of the same job is postponed. Not part of the JSON.</summary>
     public bool RebootRequiredBeforeMore { get; set; }
+    /// <summary>Why the restart the updates need did not happen: "restart needed - not done: cluster node" (a failover
+    /// cluster node is never restarted by Octofleet); null otherwise</summary>
+    public string? RestartNote { get; set; }
 
     /// <summary>Keeps the title of a KB-less update (key "UPDATE-..."); KB updates are named by their KB</summary>
     public void AddTitle(string key, string? title)
@@ -67,6 +70,7 @@ public class PatchInstallResult
         installed = InstalledKBs,
         failed = FailedKBs,
         reboot_required = RebootRequired,
+        restart_note = RestartNote,
         error = ErrorMessage,
         search_after = SearchAfter,
         search_before = SearchBefore,

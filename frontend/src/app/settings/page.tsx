@@ -7,7 +7,7 @@ import { ThemeChoice } from "@/components/ThemeToggle";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { Key, Users, Shield, Lock, Bell, Clock, Rocket, Bug, Save, Eye, EyeOff, Check, ChevronRight, Database, Palette, Plug, Plus, ScrollText, Server, Settings, ShieldCheck } from "lucide-react";
+import { Key, Users, Shield, Lock, Bell, BellRing, Clock, Rocket, Bug, Save, Eye, EyeOff, Check, ChevronRight, Database, Palette, Plug, Plus, ScrollText, Server, Settings, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Facts, Section } from "@/components/ui/facts";
 import { useI18n } from "@/lib/i18n-context";
@@ -74,6 +74,7 @@ export default function SettingsPage() {
     { href: "/api-keys", icon: Key, title: t("settingsPage.links.apiKeys"), text: t("settingsPage.links.apiKeysText") },
     { href: "/audit", icon: Shield, title: t("settingsPage.links.audit"), text: t("settingsPage.links.auditText") },
     { href: "/alerts", icon: Bell, title: t("settingsPage.links.alerts"), text: t("settingsPage.links.alertsText") },
+    { href: "/settings/device-notifications", icon: BellRing, title: t("settingsPage.links.deviceNotifications"), text: t("settingsPage.links.deviceNotificationsText") },
     { href: "/settings/maintenance-windows", icon: Clock, title: t("settingsPage.links.maintenance"), text: t("settingsPage.links.maintenanceText") },
     { href: "/settings/vulnerability-mappings", icon: Bug, title: t("settingsPage.links.vulnMatching"), text: t("settingsPage.links.vulnMatchingText") },
     { href: "/settings/mitigations", icon: ShieldCheck, title: t("settingsPage.links.mitigations"), text: t("settingsPage.links.mitigationsText") },

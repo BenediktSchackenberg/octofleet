@@ -111,6 +111,9 @@ public class SystemResult
     public EnvironmentVars EnvironmentVariables { get; set; } = new();
     /// <summary>How the agent was installed (MSI or script) and what deploys it - null when it could not be read</summary>
     public AgentInstallationInfo? AgentInstallation { get; set; }
+    /// <summary>Failover cluster membership (member, state, name, nodes, s2d, error): Octofleet never restarts a cluster
+    /// node; read with each system inventory (Cluster.ClusterProbe)</summary>
+    public OctofleetAgent.Service.Cluster.ClusterReport? Cluster { get; set; }
 }
 #endregion
 
@@ -135,9 +138,25 @@ public static class SystemCollector
                 Shares = GetShares(),
                 Printers = GetPrinters(),
                 EnvironmentVariables = GetEnvironmentVariables(),
-                AgentInstallation = DetectInstallation()
+                AgentInstallation = DetectInstallation(),
+                Cluster = ReadCluster()
             };
         });
+    }
+
+    /// <summary>The failover cluster membership; never fails the system inventory (null: not read - the server then
+    /// looks at the services list for the cluster service)</summary>
+    private static Cluster.ClusterReport? ReadCluster()
+    {
+        try
+        {
+            return OctofleetAgent.Service.Cluster.ClusterProbe.Refresh().Report();
+        }
+        catch (Exception ex)
+        {
+            Log.Debug("Failover cluster membership not read: {Error}", ex.Message);
+            return null;
+        }
     }
 
     /// <summary>How this agent was installed and what deploys it; never fails the system inventory</summary>

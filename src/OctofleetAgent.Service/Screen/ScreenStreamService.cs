@@ -1,5 +1,6 @@
 using System;
 using System.Net.Http;
+using System.Net.Http.Json;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
@@ -32,6 +33,8 @@ public class ScreenStreamService : BackgroundService
     private static readonly TimeSpan HelperStartTimeout = TimeSpan.FromSeconds(60);
     
     private const int PollIntervalSeconds = 5;
+    // how long the user has to allow screen sharing (the server keeps the session 90 s from the question on)
+    private static readonly TimeSpan ConsentTimeout = TimeSpan.FromSeconds(60);
     private readonly ConnectionProblems _problems;
     
     public ScreenStreamService(ILogger<ScreenStreamService> logger, ServiceConfig config)
@@ -109,12 +112,21 @@ public class ScreenStreamService : BackgroundService
             var quality = root.GetProperty("quality").GetString() ?? "medium";
             var maxFps = root.GetProperty("max_fps").GetInt32();
             var monitorIndex = root.GetProperty("monitor_index").GetInt32();
+            // the device notification policy (a newer server): consent required, the notice shown or not
+            var policy = Notifications.NotificationPolicy.FromPayload(root);
             
             _logger.LogInformation("Screen session pending: {SessionId}, quality={Quality}, fps={Fps}", 
                 sessionId, quality, maxFps);
             
+            if (policy?.ScreenShareConsent == true && !await AskConsentAsync(sessionId, policy, cancellationToken))
+                return;
+
+            // who views the screen: the sharing card names them (a newer server)
+            var viewer = root.TryGetProperty("viewer", out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
             // Start streaming
-            await StartStreaming(sessionId, quality, maxFps, monitorIndex, cancellationToken);
+            await StartStreaming(sessionId, quality, maxFps, monitorIndex, cancellationToken,
+                notice: policy?.ScreenShare.Show ?? true, noticeText: policy?.ScreenShare.Text, viewer: viewer);
         }
         catch (Exception ex)
         {
@@ -124,12 +136,52 @@ public class ScreenStreamService : BackgroundService
         }
     }
     
+    /// <summary>
+    /// Consent required: asks the signed-on user (the notify helper's toast, Allow / Deny, 60 s) and tells the server
+    /// - asking (the session waits for the answer), then allowed or declined (the server closes the session). True
+    /// when the user allowed it. Nobody signed on, no answer, or a closed toast: declined - never shared unasked.
+    /// </summary>
+    private async Task<bool> AskConsentAsync(string sessionId, Notifications.NotificationPolicy policy, CancellationToken ct)
+    {
+        var coordinator = Notifications.RestartCoordinator.Current;
+        await ReportConsentAsync(sessionId, "asking", null, ct);
+        var (allow, user) = coordinator == null
+            ? (false, null)
+            : await coordinator.AskConsentAsync(policy.ScreenShare.Text, ConsentTimeout, ct);
+        _logger.LogInformation("Screen session {SessionId}: {Answer} by {User}", sessionId,
+            allow ? "allowed" : "not allowed", user ?? "nobody (no answer or no user signed on)");
+        await ReportConsentAsync(sessionId, allow ? "allowed" : "declined", user, ct);
+        return allow;
+    }
+
+    private async Task ReportConsentAsync(string sessionId, string state, string? user, CancellationToken ct)
+    {
+        try
+        {
+            var request = new HttpRequestMessage(HttpMethod.Post, $"{_config.InventoryApiUrl}/api/v1/screen/consent/{sessionId}")
+            {
+                Content = JsonContent.Create(new Dictionary<string, string?> { ["node_id"] = _nodeId, ["state"] = state, ["user"] = user }),
+            };
+            request.Headers.Add("X-API-Key", _config.InventoryApiKey);
+            using var response = await _httpClient.SendAsync(request, ct);
+            if (!response.IsSuccessStatusCode)
+                _logger.LogWarning("Screen session {SessionId}: consent report {State} answered {Status}", sessionId, state, (int)response.StatusCode);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning("Screen session {SessionId}: consent report {State} not sent ({Error})", sessionId, state, ex.Message);
+        }
+    }
+
     private async Task StartStreaming(
         string sessionId, 
         string quality, 
         int maxFps, 
         int monitorIndex,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool notice = true,
+        string? noticeText = null,
+        string? viewer = null)
     {
         if (_isStreaming)
         {
@@ -207,7 +259,7 @@ public class ScreenStreamService : BackgroundService
             await SendWebSocketJsonAsync(new { type = "ready" }, sessionToken);
             
             // Step 4: Tell helper to start capturing
-            await _ipcClient.StartCaptureAsync(sessionId, quality, maxFps, monitorIndex, sessionToken);
+            await _ipcClient.StartCaptureAsync(sessionId, quality, maxFps, monitorIndex, sessionToken, notice, noticeText, viewer);
             
             _logger.LogInformation("Screen sharing active - session {SessionId}", sessionId);
 
@@ -267,6 +319,14 @@ public class ScreenStreamService : BackgroundService
                 _logger.LogWarning("Screen helper disconnected");
                 CancelSession();
             };
+
+            // Stop sharing on the device's sharing card: the server closes the session ("stopped_by_user", audited
+            // like a decline), then the agent ends it here
+            _ipcClient.OnStopRequested += user => _ = Task.Run(async () =>
+            {
+                await ReportConsentAsync(sessionId, "stopped", user, CancellationToken.None);
+                CancelSession();
+            });
             
             // Run receive loop until cancelled or disconnected
             await _ipcClient.RunReceiveLoopAsync(sessionToken);

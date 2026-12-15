@@ -80,6 +80,8 @@ public class JobPoller : BackgroundService
         // Main polling loop
         while (!stoppingToken.IsCancellationRequested)
         {
+            // the agent runs: a long silence before this is an absence (asleep, hibernated) - see AgentHeartbeat
+            Notifications.AgentHeartbeat.Touch(DateTimeOffset.UtcNow);
             try
             {
                 var config = ServiceConfig.Load();
@@ -217,7 +219,7 @@ public class JobPoller : BackgroundService
 
             // Execute main command
             stdout.AppendLine("=== MAIN COMMAND ===");
-            var commandResult = await ExecuteCommandAsync(baseUrl, job.CommandType, job.CommandPayload, job.TimeoutSeconds, ct);
+            var commandResult = await ExecuteCommandAsync(baseUrl, job.CommandType, job.CommandPayload, job.TimeoutSeconds, ct, job.JobId);
             
             result.ExitCode = commandResult.ExitCode;
             stdout.AppendLine(commandResult.Stdout);
@@ -252,10 +254,11 @@ public class JobPoller : BackgroundService
             if (job.RequiresReboot || commandResult.ExitCode == 3010)
             {
                 _logger.LogInformation("Job requires reboot, scheduling in {Delay} seconds", job.RebootDelaySeconds);
-                result.Stdout += $"\n=== REBOOT SCHEDULED in {job.RebootDelaySeconds}s ===";
-                
-                // Schedule reboot (non-blocking)
-                _ = ScheduleRebootAsync(job.RebootDelaySeconds, ct);
+                // Schedule reboot (non-blocking); a failover cluster node refuses it - the output says so
+                var refusal = ScheduleReboot(job.RebootDelaySeconds, job.JobId);
+                result.Stdout += refusal == null
+                    ? $"\n=== REBOOT SCHEDULED in {job.RebootDelaySeconds}s ==="
+                    : $"\n=== {refusal} ===";
             }
         }
         catch (Exception ex)
@@ -319,38 +322,22 @@ public class JobPoller : BackgroundService
         }
     }
 
-    // E3-09: Schedule system reboot
-    private async Task ScheduleRebootAsync(int delaySeconds, CancellationToken ct)
+    // E3-09: a job that asked for a restart when it finished (or exit code 3010): Windows restarts after the delay
+    // (null; or the refusal on a failover cluster node - SystemRestart logged it)
+    private string? ScheduleReboot(int delaySeconds, string? jobId)
     {
-        try
+        var comment = Notifications.RestartComment.Build(Notifications.RestartComment.AfterJob(jobId));
+        var result = SystemRestart.Restart(delaySeconds, comment, RestartCause.Admin, RestartCaller.AfterJob, _logger, out _);
+        _logger.LogInformation("Reboot after the job: {Result}", result);
+        if (result.BlockedByCluster)
         {
-            // shutdown /r /t <seconds> /c "Octofleet scheduled reboot"
-            var psi = new ProcessStartInfo
-            {
-                FileName = "shutdown.exe",
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-            psi.ArgumentList.Add("/r");
-            psi.ArgumentList.Add("/t");
-            psi.ArgumentList.Add(delaySeconds.ToString());
-            psi.ArgumentList.Add("/c");
-            psi.ArgumentList.Add("Octofleet Agent: Scheduled reboot after job completion");
-
-            using var process = Process.Start(psi);
-            if (process != null)
-            {
-                await process.WaitForExitAsync(ct);
-                _logger.LogInformation("Reboot scheduled, exit code: {ExitCode}", process.ExitCode);
-            }
+            Notifications.RestartCoordinator.Current?.ReportBlocked(jobId, result.Message);
+            return result.Message;
         }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to schedule reboot");
-        }
+        return null;
     }
 
-    private async Task<CommandResult> ExecuteCommandAsync(string baseUrl, string commandType, string commandPayload, int timeoutSeconds, CancellationToken ct)
+    private async Task<CommandResult> ExecuteCommandAsync(string baseUrl, string commandType, string commandPayload, int timeoutSeconds, CancellationToken ct, string? jobId = null)
     {
         var result = new CommandResult();
         
@@ -389,13 +376,13 @@ public class JobPoller : BackgroundService
                 return await ExecuteServiceReconcileAsync(baseUrl, payload, timeoutSeconds, ct);
 
             case "patch_install":
-                return await ExecutePatchInstallAsync(payload, ct);
+                return await ExecutePatchInstallAsync(payload, jobId, ct);
 
             case "patch_scan":
                 return await ExecutePatchScanAsync(payload, ct);
 
             case "reboot":
-                return ExecuteReboot(payload);
+                return ExecuteReboot(payload, jobId);
                 
             default:
                 // Default to script/command execution
@@ -649,15 +636,31 @@ public class JobPoller : BackgroundService
     }
 
     /// <summary>
-    /// The console's reboot job (see <see cref="RebootRequest"/>): shutdown.exe schedules the restart,
-    /// so it survives an agent restart and Windows warns the logged-on users. A reboot that is already
-    /// scheduled (e.g. after an update installation) is replaced by this one.
+    /// The console's reboot job (see <see cref="RebootRequest"/>). With the server's notification policy the agent
+    /// keeps the timer and shows the restart toast (Notifications/RestartCoordinator); without one (an older server)
+    /// Windows schedules the restart with its own notice to the logged-on users, so it survives an agent restart.
+    /// Either way the restart goes through InitiateShutdownW (SystemRestart): event 1074 names the agent, the reason and
+    /// "Octofleet: restart planned by <console user> (job ...)". A reboot that is already scheduled (e.g. after an update
+    /// installation) is replaced by this one; a cancel withdraws it (AbortSystemShutdownW, as shutdown /a did).
     /// </summary>
-    private CommandResult ExecuteReboot(JsonElement payload)
+    private CommandResult ExecuteReboot(JsonElement payload, string? jobId)
     {
         var request = RebootRequest.Parse(payload, DateTimeOffset.UtcNow, out var error);
         if (request == null)
             return new CommandResult { ExitCode = 1, Stderr = error ?? "Invalid reboot request" };
+        var notifications = Notifications.NotificationPolicy.FromPayload(payload);
+        var coordinator = Notifications.RestartCoordinator.Current;
+        // a cancel withdraws the plan; without one in memory it still deletes a stale plan file (RestartCoordinator.Cancel)
+        // and names the kept plan the agent dropped on start, if any
+        var cancelled = request.Cancel ? coordinator?.Cancel() : null;
+        var withdrawn = cancelled?.Withdrawn == true;
+
+        // a failover cluster node: never restarted by Octofleet (a cancel still runs: it only withdraws)
+        if (!request.Cancel && SystemRestart.RefusedOnCluster(RestartCaller.RebootJob, _logger) is { } refusal)
+        {
+            coordinator?.ReportBlocked(jobId, refusal);
+            return new CommandResult { ExitCode = 1, Stdout = refusal, Stderr = refusal };
+        }
 
         var output = new List<string>();
         if (!request.Cancel)
@@ -667,47 +670,57 @@ public class JobPoller : BackgroundService
                 output.Add("Logged-on users: " + string.Join(", ", users.Select(u => u.session == null ? u.user : $"{u.user} ({u.session})")));
         }
 
-        ProcessRunner.Result? Shutdown(IEnumerable<string> args)
+        if (!request.Cancel && notifications != null && coordinator != null)
         {
-            var psi = new ProcessStartInfo("shutdown.exe");
-            foreach (var arg in args) psi.ArgumentList.Add(arg);
-            return ProcessRunner.Run(psi, TimeSpan.FromSeconds(30));
+            // a restart Windows scheduled before (an older job, an older agent) is replaced by this one
+            if (SystemRestart.Abort().Ok)
+                output.Add("Replaced the reboot that was already scheduled");
+            // the job's own message is the toast's text; else the policy's
+            if (request.Message != RebootRequest.DefaultMessage)
+                notifications = notifications with { Restart = notifications.Restart with { Text = request.Message } };
+            var planned = DateTimeOffset.UtcNow.AddSeconds(request.DelaySeconds);
+            coordinator.Plan(jobId, planned, notifications, "reboot job");
+            output.Add($"Reboot planned for {planned:yyyy-MM-dd HH:mm} UTC (in {Math.Max(1, (request.DelaySeconds + 59) / 60)} min); " +
+                (notifications.Restart.Show
+                    ? $"the signed-on user sees the restart toast and may postpone it {notifications.MaxPostpones} time(s), at the latest {notifications.DeadlineHours} h after it"
+                    : "restart notifications are hidden: it restarts on time without a toast"));
+            return new CommandResult { ExitCode = 0, Stdout = string.Join("\n", output) };
         }
 
         try
         {
-            var result = Shutdown(request.ShutdownArguments());
             if (request.Cancel)
             {
-                // 1116: no shutdown was in progress - nothing to withdraw
-                var ok = result is { ExitCode: 0 or 1116 };
-                _logger.LogInformation("Reboot cancel requested by a job: exit code {ExitCode}", result?.ExitCode);
+                var abort = SystemRestart.Abort();
+                // ERROR_NO_SHUTDOWN_IN_PROGRESS: nothing was scheduled - nothing to withdraw
+                var ok = abort.Ok || abort.Error == SystemRestart.ERROR_NO_SHUTDOWN_IN_PROGRESS || withdrawn;
+                _logger.LogInformation("Reboot cancel requested by a job: {Result}", abort);
                 return new CommandResult
                 {
                     ExitCode = ok ? 0 : 1,
-                    Stdout = result?.ExitCode == 1116 ? "No reboot was scheduled" : ok ? "Reboot cancelled" : "",
-                    Stderr = ok ? "" : $"Cancelling the reboot failed (exit code {result?.ExitCode}): {result?.Stderr.Trim()}",
+                    Stdout = ok ? Notifications.RestartComment.CancelOutput(withdrawn, cancelled?.JobId, cancelled?.DroppedJobId,
+                        cancelled?.DroppedReason, abort.Ok) : "",
+                    Stderr = ok ? "" : $"Cancelling the reboot failed ({abort})",
                 };
             }
-            if (result?.ExitCode == RebootRequest.AlreadyScheduled)
-            {
-                Shutdown(new[] { "/a" });
+            var by = Notifications.NotificationPolicy.Clean(
+                payload.TryGetProperty("requested_by", out var r) && r.ValueKind == JsonValueKind.String ? r.GetString() : null);
+            var comment = Notifications.RestartComment.Build(Notifications.RestartComment.Planned(by, jobId), request.Message);
+            var result = SystemRestart.Restart(request.DelaySeconds, comment, RestartCause.Admin, RestartCaller.RebootJob, _logger, out var replaced);
+            if (replaced)
                 output.Add("Replaced the reboot that was already scheduled");
-                result = Shutdown(request.ShutdownArguments());
-            }
-            if (result is not { ExitCode: 0 })
+            if (!result.Ok)
             {
-                _logger.LogWarning("Scheduling the reboot failed: exit code {ExitCode}", result?.ExitCode);
                 return new CommandResult
                 {
                     ExitCode = 1,
                     Stdout = string.Join("\n", output),
-                    Stderr = $"Scheduling the reboot failed (exit code {result?.ExitCode}): {result?.Stderr.Trim()}",
+                    Stderr = $"Scheduling the reboot failed ({result})",
                 };
             }
             var at = DateTimeOffset.UtcNow.AddSeconds(request.DelaySeconds);
             _logger.LogInformation("Reboot scheduled by a job for {At:u} (in {Seconds} s)", at, request.DelaySeconds);
-            output.Add($"Reboot scheduled for {at:yyyy-MM-dd HH:mm} UTC (in {Math.Max(1, (request.DelaySeconds + 59) / 60)} min)");
+            output.Add($"Reboot scheduled for {at:yyyy-MM-dd HH:mm} UTC (in {Math.Max(1, (request.DelaySeconds + 59) / 60)} min): {comment}");
             return new CommandResult { ExitCode = 0, Stdout = string.Join("\n", output) };
         }
         catch (Exception ex)
@@ -972,8 +985,10 @@ if ($svc) {{
         return null;
     }
 
-    private async Task<CommandResult> ExecutePatchInstallAsync(JsonElement payload, CancellationToken ct)
+    private async Task<CommandResult> ExecutePatchInstallAsync(JsonElement payload, string? jobId, CancellationToken ct)
     {
+        // the server's device notification policy (restart toast, postpones, deadline); null from an older server
+        var notifications = Notifications.NotificationPolicy.FromPayload(payload);
         var kbIds = new List<string>();
         string rebootPolicy = "no_reboot";
         string? rebootScheduleTime = null;
@@ -1057,6 +1072,8 @@ if ($svc) {{
                     }
                 }
                 PatchInstallResult r;
+                // "restart needed - not done: cluster node" when the job's restart was refused (ApplyRebootPolicy)
+                string? restartNote = null;
                 if (muPart != null)
                 {
                     // first the WSUS updates, then the Microsoft Update ones, each without restarting; then the
@@ -1067,14 +1084,21 @@ if ($svc) {{
                             CancellationToken.None, pass.UpdateIds, pass.IncludeDrivers,
                             pass.Source == CombinedPatchInstall.MicrosoftUpdate ? MicrosoftUpdateInstall.Source : null,
                             pass.IgnoreAccessPolicy, deferReboot: true),
-                        needed => PatchInstaller.ApplyRebootPolicy(needed, rebootPolicy, rebootScheduleTime, _patchInstallLogger),
+                        needed => restartNote = PatchInstaller.ApplyRebootPolicy(needed, rebootPolicy, rebootScheduleTime, _patchInstallLogger, jobId, notifications),
                         m => _patchInstallLogger.LogInformation("PatchInstaller: {Message}", m));
                 }
                 else
                 {
+                    // the reboot decision here (not in the installer): with the job's notification policy
                     r = await PatchInstaller.InstallPatchesAsync(kbIds, rebootPolicy, rebootScheduleTime, _patchInstallLogger,
-                        CancellationToken.None, updateIds, includeDrivers, source, ignorePolicy);
+                        CancellationToken.None, updateIds, includeDrivers, source, ignorePolicy, deferReboot: true);
+                    restartNote = PatchInstaller.ApplyRebootPolicy(r.RebootRequired, rebootPolicy, rebootScheduleTime, _patchInstallLogger, jobId, notifications);
                 }
+                r.RestartNote = restartNote;
+                // "Updates installed" for the signed-on user when no restart follows (the restart toast says it otherwise)
+                if (notifications?.UpdateInstalled.Show == true && r.InstalledKBs.Count > 0 && !r.RebootRequired
+                    && Notifications.RestartCoordinator.Current is { } coordinator)
+                    _ = coordinator.ShowInfoAsync(null, notifications.UpdateInstalled.Text, CancellationToken.None);
                 r.SearchBefore = searchBefore;
 
                 // Keep the guard until the follow-up search has refreshed the update list. After an installation

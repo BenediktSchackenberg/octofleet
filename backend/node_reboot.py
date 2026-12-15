@@ -19,6 +19,7 @@ from typing import Optional
 
 import agent_wait
 import client_ip
+import cluster_guard
 
 # At most this far ahead (a forgotten reboot weeks later surprises everybody)
 MAX_AHEAD = timedelta(days=7)
@@ -133,20 +134,31 @@ def _dt(value) -> Optional[datetime]:
     return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
-def reboot_state(last_job: Optional[dict], reported_at, now: datetime) -> Optional[dict]:
+def reboot_state(last_job: Optional[dict], reported_at, now: datetime, restart: Optional[dict] = None) -> Optional[dict]:
     """The newest reboot job until the node has reported after the reboot:
     - `scheduled`: the job has not reached the agent or the agent has not answered yet;
     - `restarting`: the agent scheduled the reboot (`restart_at`) and the node has not reported since
       (within RESTART_GRACE after `restart_at`);
     - `failed`: the agent could not schedule it (`error`), until the node reports again.
-    None when there is no reboot job, it was cancelled, or the node reported after the reboot."""
+    None when there is no reboot job, it was cancelled, or the node reported after the reboot.
+
+    `restart`: the agent's newest restart report (device_notifications, row of node_restart_state). A
+    planned or postponed restart the agent reported after the newest reboot job (or for that job) is
+    shown as `restarting` at the reported time - also one an update installation planned - with
+    `postpone` (who, when, how many of how many, the deadline) once the user has postponed it."""
+    reported = _dt(reported_at)
+    reported_restart = restart_from_report(restart, last_job, reported, now)
+    if reported_restart is not None:
+        return reported_restart
+    # cancelled, or refused on a failover cluster node (cluster_guard): no restart is coming
+    if restart and restart.get("state") in ("cancelled", "blocked_cluster") and _report_is_newer(restart, last_job):
+        return None
     if not last_job or (last_job.get("payload") or {}).get("action") == "cancel":
         return None
     payload = last_job.get("payload") or {}
     restart_at = _dt(payload.get("at"))
     job_id = str(last_job.get("id"))
     status = last_job.get("status")
-    reported = _dt(reported_at)
     completed = _dt(last_job.get("completed_at"))
     if status not in FINISHED:
         return {"state": "scheduled", "job_id": job_id, "restart_at": restart_at.isoformat() if restart_at else None}
@@ -236,16 +248,87 @@ def install_state(last_install: Optional[dict], scanned_at: Optional[datetime], 
 
 
 def planned_reboot(last_reboot: Optional[dict], last_install: Optional[dict], reported_at, scanned_at, reboot_pending,
-                booted_at, now: datetime) -> Optional[dict]:
+                booted_at, now: datetime, restart: Optional[dict] = None) -> Optional[dict]:
     """The node's planned reboot, whoever ordered it: the reboot an installation scheduled (its reboot choice:
     at a time or right after it) while it has not happened, else the newest reboot job (reboot_state).
     `source`: `installation` or `reboot`. Both are withdrawn the same way (a reboot job with
     `{"action": "cancel"}`: shutdown /a, or the systemd timer / shutdown -c on Linux)."""
     install = install_state(last_install, _dt(scanned_at), reboot_pending, now, _dt(booted_at), last_reboot)
+    # the agent's restart report (device_notifications): the time it actually plans, postponed by the user
+    reported = restart_from_report(restart, last_reboot, _dt(reported_at), now)
     if install and install["state"] == "restarting":
+        if reported and reported.get("job_id") == install["job_id"]:
+            install = {**install, "restart_at": reported["restart_at"],
+                       **({"postpone": reported["postpone"]} if reported.get("postpone") else {})}
         return {**install, "source": "installation"}
-    job = reboot_state(last_reboot, reported_at, now)
-    return {**job, "source": "reboot"} if job else None
+    job = reboot_state(last_reboot, reported_at, now, restart)
+    if not job:
+        return None
+    # an installation's restart the user postponed beyond the installation's own time
+    from_install = last_install is not None and job.get("job_id") == str(last_install.get("id"))
+    return {**job, "source": "installation" if from_install else "reboot"}
+
+
+def _report_is_newer(restart: dict, last_job: Optional[dict]) -> bool:
+    """The report is about the newest reboot job, or came after it (an update installation's restart).
+    A cancel job hides a planned restart only once the agent confirmed it: the cancel succeeded after the
+    report (the agent then also reports `cancelled`). While the cancel waits, runs or failed, the restart the
+    agent reported stays visible - it is still planned on the device."""
+    if not last_job:
+        return True
+    if restart.get("job_id") and str(restart.get("job_id")) == str(last_job.get("id")):
+        return True
+    updated = _dt(restart.get("updated_at"))
+    if (last_job.get("payload") or {}).get("action") == "cancel" and restart.get("state") in ("planned", "postponed", "failed"):
+        completed = _dt(last_job.get("completed_at"))
+        confirmed = last_job.get("status") in ("success", "completed") and completed is not None \
+            and (updated is None or completed >= updated)
+        return not confirmed
+    queued = _dt(last_job.get("queued_at"))
+    return queued is None or (updated is not None and updated >= queued)
+
+
+def restart_from_report(restart: Optional[dict], last_job: Optional[dict], reported, now: datetime) -> Optional[dict]:
+    """A restart the agent planned or postponed, as `restarting` (None when there is none to show): until the
+    node has reported after the restart time, at most RESTART_GRACE after it. A restart Windows refused (`failed`)
+    stays shown with `failed` (when, the error, its code) until the agent reports a new plan, a cancel or the restart,
+    or a newer reboot job replaces it - the node keeps reporting, since it did not restart."""
+    if not restart or restart.get("state") not in ("planned", "postponed", "failed"):
+        return None
+    if not _report_is_newer(restart, last_job):
+        return None
+    at = _dt(restart.get("restart_at"))
+    failed = restart.get("state") == "failed"
+    if at is None or (not failed and (now >= at + RESTART_GRACE or (reported is not None and reported >= at))):
+        return None
+    deadline = _dt(restart.get("deadline"))
+    out = {"state": "restarting",
+           "job_id": str(restart.get("job_id") or (last_job or {}).get("id") or "") or None,
+           "restart_at": at.isoformat(),
+           # the forced time and why (the agent's DeadlinePlanner): the node line names both
+           "deadline": deadline.isoformat() if deadline else None,
+           "deadline_reason": restart.get("deadline_reason")}
+    if failed:
+        failed_at = _dt(restart.get("failed_at")) or _dt(restart.get("updated_at"))
+        out["failed"] = {"at": failed_at.isoformat() if failed_at else None,
+                         "error": restart.get("error") or "restart failed", "code": restart.get("error_code")}
+    if restart.get("state") == "postponed" or (restart.get("postpones_used") or 0) > 0:
+        planned, postponed_at = (_dt(restart.get(k)) for k in ("planned_at", "postponed_at"))
+        out["postpone"] = {
+            "by": restart.get("postponed_by"),
+            "at": postponed_at.isoformat() if postponed_at else None,
+            "used": restart.get("postpones_used") or 0,
+            "max": restart.get("postpones_max"),
+            "deadline": deadline.isoformat() if deadline else None,
+            "planned_at": planned.isoformat() if planned else None,
+            # "Restart later myself": the planned time is dropped, the restart happens at the deadline at the latest
+            "left_to_user": bool(restart.get("left_to_user")),
+        }
+    return out
+
+
+# The node's restart report (one row per node, by its primary key) for a statement over `nodes n`
+RESTART_REPORT_SQL = "(SELECT row_to_json(r) FROM node_restart_state r WHERE r.node_id = n.id)"
 
 
 # The newest reboot job per node and the time the node last reported its update state: Windows
@@ -261,20 +344,52 @@ STATE_SQL = """
              WHERE ji.node_id IN (n.id::text, n.node_id) AND j.command_type = 'reboot'
              ORDER BY ji.queued_at DESC LIMIT 1) AS last_reboot,
            -- the newest installation and what decides whether its reboot is still ahead (install_state)
-           s.scanned_at, s.reboot_pending, sc.last_boot_time,
+           s.scanned_at, s.reboot_pending, sc.last_boot_time, sc.cluster,
            (SELECT json_build_object('id', j.id, 'status', ji.status, 'completed_at', ji.completed_at,
                                      'reboot_policy', j.command_data->>'reboot_policy',
                                      'reboot_schedule_time', j.command_data->>'reboot_schedule_time',
                                      'output', left(ji.stdout, 4000))
               FROM job_instances ji JOIN jobs j ON j.id = ji.job_id
              WHERE ji.node_id IN (n.id::text, n.node_id) AND ji.run_kind = 'patch_install'
-             ORDER BY ji.queued_at DESC LIMIT 1) AS last_install
+             ORDER BY ji.queued_at DESC LIMIT 1) AS last_install,
+           """ + RESTART_REPORT_SQL + """ AS restart_report
       FROM nodes n
       LEFT JOIN node_patch_scans s ON s.node_id = n.id
       LEFT JOIN linux_data_current l ON l.node_id = n.id::text
       LEFT JOIN system_current sc ON sc.node_id = n.id
      WHERE n.id = ANY($1::uuid[])
 """
+
+
+# For the agent's check of a restart plan it kept over a service restart or an update (GET /api/v1/agent/restart/{node}):
+# the plan's job and the node's newest reboot job - one statement, by index.
+PLAN_CHECK_SQL = """
+    SELECT (SELECT json_build_object('id', j.id, 'status', ji.status, 'queued_at', ji.queued_at)
+              FROM job_instances ji JOIN jobs j ON j.id = ji.job_id
+             WHERE ji.node_id IN (n.id::text, n.node_id) AND j.id = $2::uuid
+             ORDER BY ji.queued_at DESC LIMIT 1) AS plan_job,
+           (SELECT json_build_object('id', j.id, 'status', ji.status, 'queued_at', ji.queued_at,
+                                     'action', COALESCE(j.command_data->>'action', 'reboot'))
+              FROM job_instances ji JOIN jobs j ON j.id = ji.job_id
+             WHERE ji.node_id IN (n.id::text, n.node_id) AND j.command_type = 'reboot'
+             ORDER BY ji.queued_at DESC LIMIT 1) AS last_reboot
+      FROM nodes n WHERE n.id = $1::uuid
+"""
+
+
+def plan_status(job_id: Optional[str], plan_job: Optional[dict], last_reboot: Optional[dict]) -> str:
+    """Whether a restart the agent kept (its job `job_id`: a reboot job or an installation) is still the node's:
+    `current`; `cancelled` (the job was cancelled, or a cancel job came after it); `superseded` (a newer reboot job);
+    `unknown` (no job, or not one of this node's). The agent drops every plan that is not `current`."""
+    if not job_id or not plan_job:
+        return "unknown"
+    if plan_job.get("status") == "cancelled":
+        return "cancelled"
+    if last_reboot and str(last_reboot.get("id")) != str(job_id):
+        newer, mine = _dt(last_reboot.get("queued_at")), _dt(plan_job.get("queued_at"))
+        if newer and mine and newer > mine:
+            return "cancelled" if last_reboot.get("action") == "cancel" else "superseded"
+    return "current"
 
 
 def _json(value):
@@ -293,9 +408,13 @@ async def node_states(conn, uuids: list) -> dict:
         family = os_family(r["os_name"], r["has_linux_data"])
         install = _json(r["last_install"])
         # the boot time counts for Linux only (the Windows agent reports it in local time, see install_state)
-        out[str(r["id"])] = {**dict(r), "last_reboot": last, "os_family": family,
-                             "reboot": planned_reboot(last, install, r["reported_at"], r["scanned_at"], r["reboot_pending"],
-                                                   r["last_boot_time"] if family == "linux" else None, now)}
+        planned = planned_reboot(last, install, r["reported_at"], r["scanned_at"], r["reboot_pending"],
+                                 r["last_boot_time"] if family == "linux" else None, now, _json(r["restart_report"]))
+        cluster = cluster_guard.view(r["cluster"])
+        # a failover cluster node: an installation's restart choice is not carried out (cluster_guard) - nothing planned
+        if cluster and planned and planned.get("source") == "installation" and planned.get("state") == "restarting":
+            planned = None
+        out[str(r["id"])] = {**dict(r), "last_reboot": last, "os_family": family, "reboot": planned, "cluster": cluster}
     return out
 
 
@@ -352,17 +471,23 @@ async def preview(conn, uuids: list) -> list:
             "running_job_count": sum(1 for j in node_jobs if j["type"] != "reboot"),
             "sessions": open_sessions(row),
             "reboot": row["reboot"],
+            # a failover cluster node (or unknown): {state, name, nodes, s2d, error}; then `blocker` is cluster_node
+            "cluster": row["cluster"],
             "blocker": blocker(row),
         })
     return out
 
 
-def blocker(row: dict) -> Optional[str]:
-    """Why no reboot job is created for the node (shown in the dialog, `skipped` in the answer)."""
+def blocker(row: dict, cancel: bool = False) -> Optional[str]:
+    """Why no reboot job is created for the node (shown in the dialog, `skipped` in the answer). `cluster_node`: a
+    failover cluster node (or one whose cluster state is unknown) - Octofleet never restarts it (cluster_guard); a
+    cancel still goes out, it only withdraws."""
     if row["removal_state"] in ("uninstall_pending", "uninstalled", "removed", "uninstalling"):
         return "removal"
     if row["os_family"] is None:
         return "unsupported_os"
+    if not cancel and row.get("cluster"):
+        return cluster_guard.SKIP_REASON
     return None
 
 
@@ -377,7 +502,7 @@ async def create_jobs(conn, uuids: list, payload: dict, user) -> dict:
         if row is None:
             skipped.append({"node": uid, "reason": "unknown node"})
             continue
-        reason = blocker(row)
+        reason = blocker(row, cancel)
         if reason:
             skipped.append({"node": uid, "reason": reason})
             continue

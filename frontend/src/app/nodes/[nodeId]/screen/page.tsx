@@ -1,6 +1,6 @@
 'use client';
 import { useI18n } from "@/lib/i18n-context";
-import { AlertTriangle, Gauge, Image as ImageIcon, Lightbulb, Loader2, Lock, Monitor, Play, Square, XCircle } from "lucide-react";
+import { AlertTriangle, Gauge, Image as ImageIcon, Info, Lightbulb, Loader2, Lock, Monitor, Play, Square, XCircle } from "lucide-react";
 import { INLINE_ICON, ColorDot } from "@/components/ui/inline-icon";
 import { apiClient } from "@/lib/api-client";
 import { apiWebSocketUrl } from "@/lib/api-config";
@@ -13,8 +13,11 @@ import { Section } from '@/components/ui/facts';
 
 
 
+// close reasons that are a person's choice, not a failure: shown as an info line, not in red
+const USER_ENDED = new Set(['stopped_by_user', 'declined', 'user_request']);
+
 interface ScreenMessage {
-  type: 'info' | 'frame' | 'error' | 'closed' | 'ping' | 'pong';
+  type: 'info' | 'frame' | 'error' | 'closed' | 'ping' | 'pong' | 'consent';
   data?: string;
   width?: number;
   height?: number;
@@ -24,6 +27,7 @@ interface ScreenMessage {
   session_id?: string;
   node_id?: string;
   quality?: string;
+  user?: string | null;
 }
 
 export default function ScreenViewerPage() {
@@ -36,9 +40,14 @@ export default function ScreenViewerPage() {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [status, setStatus] = useState<'idle' | 'connecting' | 'pending' | 'streaming' | 'error' | 'closed'>('idle');
   const [error, setError] = useState<string | null>(null);
+  // how the session ended when that is no error (the user stopped or declined sharing, our own stop): a neutral line
+  const [notice, setNotice] = useState<string | null>(null);
   const [stats, setStats] = useState({ frames: 0, fps: 0, latency: 0 });
   const [quality, setQuality] = useState('medium');
   const [maxFps, setMaxFps] = useState(15);
+  // the agent asks the signed-on user first (device notifications: screen sharing consent required)
+  const [consent, setConsent] = useState<{ asking: boolean; user: string | null }>({ asking: false, user: null });
+  const consentUserRef = useRef<string | null>(null);
   
   const wsRef = useRef<WebSocket | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -49,6 +58,7 @@ export default function ScreenViewerPage() {
   const startSession = async () => {
     setStatus('connecting');
     setError(null);
+    setNotice(null);
     stoppingRef.current = false;
     closedToldRef.current = false;
     frameTotalRef.current = 0;
@@ -63,6 +73,8 @@ export default function ScreenViewerPage() {
       }
       
       setSessionId(response.session_id);
+      consentUserRef.current = null;
+      setConsent({ asking: false, user: null });
       setStatus('pending');
       
       // Connect WebSocket
@@ -121,11 +133,18 @@ export default function ScreenViewerPage() {
         setStatus('error');
         break;
         
+      case 'consent':
+        consentUserRef.current = msg.user ?? null;
+        setConsent({ asking: msg.state === 'asking', user: msg.user ?? null });
+        break;
+
       case 'closed':
         closedToldRef.current = true;
+        setConsent({ asking: false, user: null });
         if (stoppingRef.current) break;   // our own Stop
         setStatus('closed');
-        setError(closeReasonText(msg.reason));
+        if (msg.reason && USER_ENDED.has(msg.reason)) setNotice(closeReasonText(msg.reason));
+        else setError(closeReasonText(msg.reason));
         break;
         
       case 'ping':
@@ -142,6 +161,8 @@ export default function ScreenViewerPage() {
       case 'Agent disconnected': return t("nodeTools.screenPage.closedAgent");
       case 'user_request': return t("nodeTools.screenPage.closedStopped");
       case 'shutdown': return t("nodeTools.screenPage.closedShutdown");
+      case 'declined': return t("nodeTools.screenPage.closedDeclined", { user: consentUserRef.current ? ` (${consentUserRef.current})` : '' });
+      case 'stopped_by_user': return t("nodeTools.screenPage.closedStoppedByUser", { user: consentUserRef.current ? ` (${consentUserRef.current})` : '' });
       default: return reason || t("nodeTools.sessionClosed");
     }
   };
@@ -346,6 +367,9 @@ export default function ScreenViewerPage() {
         {error && (
           <span className="text-red-400"><AlertTriangle className={INLINE_ICON} aria-hidden="true" />{error}</span>
         )}
+        {notice && !error && (
+          <span className="text-muted-foreground" data-testid="screen-closed-info"><Info className={INLINE_ICON} aria-hidden="true" />{notice}</span>
+        )}
       </div>
       
       {/* Canvas container */}
@@ -362,7 +386,9 @@ export default function ScreenViewerPage() {
           <div className="flex items-center justify-center h-96 text-muted-foreground">
             <div className="text-center">
               <Loader2 className="mx-auto mb-4 size-16 animate-spin" aria-hidden="true" />
-              <p>{t("nodeTools.waitingForAgentConnect")}</p>
+              <p data-testid="screen-pending-text">{consent.asking
+                ? t("nodeTools.screenPage.askingConsent", { user: consent.user ? ` (${consent.user})` : '' })
+                : t("nodeTools.waitingForAgentConnect")}</p>
               <p className="text-sm mt-2">{t("nodeTools.sessionId", { id: sessionId ?? "" })}</p>
             </div>
           </div>

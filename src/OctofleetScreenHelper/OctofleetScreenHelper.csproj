@@ -7,6 +7,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>OctofleetScreenHelper</AssemblyName>
+    <!-- Task Manager's Description (FileDescription) and Product; the file name stays OctofleetScreenHelper.exe -->
+    <AssemblyTitle>Octofleet Screen Helper</AssemblyTitle>
     <Product>Octofleet Screen Helper</Product>
     <Company>Octofleet</Company>
     <Description>Screen capture helper for Octofleet Agent (runs in user session)</Description>
@@ -18,6 +20,9 @@
   <ItemGroup>
     <Content Include="Assets\octofleet.ico" />
     <EmbeddedResource Include="Assets\octofleet.ico" />
+    <!-- The toast's mascot: one swappable resource (purple set of issue #519; toast-mascot.svg is its source).
+         octofleet.ico (EXE, tray; also the agent service's): 16/20/24 px from toast-mascot-small.svg, 32/48/256 px from toast-mascot.svg -->
+    <EmbeddedResource Include="Assets\toast-mascot.png" LogicalName="OctofleetScreenHelper.Assets.toast-mascot.png" />
   </ItemGroup>
 
   <ItemGroup>
@@ -26,6 +31,13 @@
   <ItemGroup>
     <!-- Deletes the unpacked folders of older helper versions (the agent uses the same code) -->
     <Compile Include="../OctofleetAgent.Service/BundleExtract.cs" Link="BundleExtract.cs" />
+    <!-- The restart toast: the messages with the agent and the texts (tested in OctofleetAgent.Notifications.Tests) -->
+    <Compile Include="../OctofleetAgent.Service/Notifications/ToastMessages.cs" Link="Notifications/ToastMessages.cs" />
+    <Compile Include="../OctofleetAgent.Service/Notifications/ToastText.cs" Link="Notifications/ToastText.cs" />
+    <Compile Include="../OctofleetAgent.Service/Notifications/DeadlinePlanner.cs" Link="Notifications/DeadlinePlanner.cs" />
+    <Compile Include="../OctofleetAgent.Service/Notifications/RestartComment.cs" Link="Notifications/RestartComment.cs" />
+    <Compile Include="../OctofleetAgent.Service/Notifications/RestartPlan.cs" Link="Notifications/RestartPlan.cs" />
+    <Compile Include="../OctofleetAgent.Service/Notifications/NotificationPolicy.cs" Link="Notifications/NotificationPolicy.cs" />
   </ItemGroup>
 
 </Project>

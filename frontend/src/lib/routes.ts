@@ -53,6 +53,7 @@ const ROUTE_KEYS: Record<string, string> = {
   "/security/retention": "nav.retention",
   "/settings/retention": "nav.retention",
   "/settings/logging": "nav.logging",
+  "/settings/device-notifications": "nav.deviceNotifications",
   "/vulnerabilities": "nav.vulnerabilities",
   "/vulnerabilities/review": "vulnReview.title",
   "/remediation": "nav.remediation",

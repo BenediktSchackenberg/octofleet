@@ -18,6 +18,9 @@ logger = logging.getLogger(__name__)
 # A session the agent has not connected to within this time is closed ("timeout"): no user signed in on
 # the node, the screen helper did not start, or the agent is offline. Checked every CLEANUP_SECONDS.
 PENDING_TIMEOUT_SECONDS = 60
+# While the agent asks the signed-on user for consent (device notifications: screen sharing consent required)
+# the session waits this long from the question on; the agent's question times out after 60 s.
+CONSENT_WAIT_SECONDS = 90
 CLEANUP_SECONDS = 10
 # Closed sessions stay listed this long (GET /screen/session/{id} still answers with the reason)
 CLOSED_KEEP_SECONDS = 300
@@ -49,8 +52,15 @@ class ScreenSession:
     # Stats
     frames_sent: int = 0
     bytes_sent: int = 0
-    # Why the session ended: user_request, timeout, agent_disconnected, viewer_disconnected, shutdown
+    # Why the session ended: user_request, timeout, agent_disconnected, viewer_disconnected, shutdown,
+    # declined (the user did not allow it), stopped_by_user (the user chose Stop sharing on the device)
     close_reason: Optional[str] = None
+    # The agent asks the user for consent: the session waits until then instead of PENDING_TIMEOUT_SECONDS
+    consent_until: Optional[datetime] = None
+    # the node's UUID (the agent's poll resolves its device notification policy by it)
+    node_uuid: Optional[str] = None
+    # the console user who views the screen: the device's screen sharing notice names them
+    viewer_name: Optional[str] = None
     
     # WebSocket connections
     agent_ws: Any = None
@@ -90,7 +100,9 @@ class ScreenSessionManager:
         quality: str = "medium",
         max_fps: int = 15,
         resolution: str = "auto",
-        monitor_index: int = 0
+        monitor_index: int = 0,
+        node_uuid: Optional[str] = None,
+        viewer_name: Optional[str] = None,
     ) -> ScreenSession:
         """Create a new screen viewing session."""
         
@@ -108,7 +120,9 @@ class ScreenSessionManager:
             quality=quality,
             max_fps=max_fps,
             resolution=resolution,
-            monitor_index=monitor_index
+            monitor_index=monitor_index,
+            node_uuid=node_uuid,
+            viewer_name=viewer_name,
         )
         
         self.sessions[session.id] = session
@@ -150,6 +164,33 @@ class ScreenSessionManager:
         logger.info(f"Screen session activated: {session_id}")
         return True
     
+    async def consent(self, session_id: str, node_id: str, state: str, user: Optional[str] = None) -> bool:
+        """The agent's consent report for a pending session of its node: asking (the user is asked; the session
+        waits CONSENT_WAIT_SECONDS), allowed, declined (closed as "declined"). `stopped`: the user chose Stop
+        sharing on the screen sharing notice of a pending or active session (closed as "stopped_by_user"). The
+        viewer gets {"type": "consent", "state": ..., "user": ...}. False for another node's session or one in
+        the wrong state."""
+        session = self.sessions.get(session_id)
+        if not session or session.node_id != node_id:
+            return False
+        allowed = (ScreenSessionState.PENDING, ScreenSessionState.ACTIVE) if state == "stopped" \
+            else (ScreenSessionState.PENDING,)
+        if session.state not in allowed:
+            return False
+        if state == "asking":
+            session.consent_until = datetime.utcnow() + timedelta(seconds=CONSENT_WAIT_SECONDS)
+        if session.viewer_ws:
+            try:
+                await session.viewer_ws.send_json({"type": "consent", "state": state, "user": user})
+            except Exception:
+                pass
+        logger.info(f"Screen session {session_id}: consent {state}")
+        if state == "declined":
+            await self.close_session(session_id, "declined")
+        elif state == "stopped":
+            await self.close_session(session_id, "stopped_by_user")
+        return True
+
     async def close_session(self, session_id: str, reason: str = "user_request") -> bool:
         """Close a screen session and tell its viewer why.
 
@@ -218,7 +259,11 @@ class ScreenSessionManager:
         timed_out = 0
         for session_id, session in list(self.sessions.items()):
             if session.state == ScreenSessionState.PENDING:
-                if now - session.created_at > timedelta(seconds=PENDING_TIMEOUT_SECONDS):
+                if session.consent_until is not None:
+                    expired = now > session.consent_until
+                else:
+                    expired = now - session.created_at > timedelta(seconds=PENDING_TIMEOUT_SECONDS)
+                if expired:
                     logger.warning(f"Closing stale pending session {session_id}")
                     await self.close_session(session_id, "timeout")
                     timed_out += 1

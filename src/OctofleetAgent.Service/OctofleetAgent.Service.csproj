@@ -29,7 +29,9 @@
     <!-- Metadata -->
     <Authors>Benedikt Schackenberg</Authors>
     <Company>Octofleet</Company>
-    <Product>Octofleet Agent Service</Product>
+    <!-- Task Manager's Description (FileDescription) and Product; the file name stays OctofleetAgent.Service.exe -->
+    <AssemblyTitle>Octofleet Agent</AssemblyTitle>
+    <Product>Octofleet Agent</Product>
     <Description>Background service for Octofleet inventory and remote management</Description>
   </PropertyGroup>
 

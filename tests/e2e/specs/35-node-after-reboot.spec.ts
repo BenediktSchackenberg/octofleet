@@ -22,7 +22,8 @@ test('Node page: "Reboot required" clears when the node reports after a reboot; 
   // System info: last boot (UTC from the Linux agent) next to the uptime
   const lastBoot = page.locator('dl > div').filter({ has: page.locator('dt', { hasText: 'Last boot' }) });
   await expect(lastBoot).toContainText('2026');
-  await expect(page.getByText('10d 0h 30m')).toBeVisible();
+  // the uptime counted from that boot to now, not the agent's text of the report
+  await expect(page.getByTestId('node-uptime')).toHaveText(/^\d+d \d+h \d+m$/);
 
   // the page's first poll is the baseline; then the node reboots and reports
   const firstPoll = page.waitForResponse((r) => r.url().endsWith(`/reboot`) && r.request().method() === 'GET');
@@ -49,5 +50,6 @@ test('Node page: Windows node shows its last boot and uptime', async ({ page, re
   const lastBoot = page.locator('dl > div').filter({ has: page.locator('dt', { hasText: 'Last boot' }) });
   await expect(lastBoot).toContainText('11/15/2026');
   await expect(lastBoot).toContainText(/(16|04):25/);
-  await expect(page.getByText('10d 4h 33m')).toBeVisible();
+  // the boot lies far from reportedAt - uptimeHours (an old fixture date): counted from those two
+  await expect(page.getByTestId('node-uptime')).toHaveText(/^10d 4h 3[34]m$/);
 });

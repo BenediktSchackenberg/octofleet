@@ -338,22 +338,41 @@ public static class PatchInstaller
         }, ct);
 
         // --- Reboot policy --- (a pass of a two-source job leaves it to the job: one decision for both passes)
-        if (!deferReboot) ApplyRebootPolicy(result.RebootRequired, rebootPolicy, rebootScheduleTime, logger);
+        if (!deferReboot) result.RestartNote = ApplyRebootPolicy(result.RebootRequired, rebootPolicy, rebootScheduleTime, logger);
 
         return result;
     }
 
     /// <summary>The job's reboot policy after the installation: force (in 60 s), schedule (at the given time, at
-    /// least 60 s ahead) or no_reboot - only when a restart is required</summary>
-    public static void ApplyRebootPolicy(bool rebootRequired, string? rebootPolicy, string? rebootScheduleTime, ILogger logger)
+    /// least 60 s ahead) or no_reboot - only when a restart is required. With the server's notification policy
+    /// (`notifications` in the job) the restart goes to the RestartCoordinator (restart toast, postpones, deadline);
+    /// without one (an older server) Windows schedules it as before (SystemRestart, with Windows' own notice).
+    /// On a failover cluster node nothing restarts: the updates stay installed and the result's note says
+    /// "restart needed - not done: cluster node" (the returned text; null otherwise).</summary>
+    public static string? ApplyRebootPolicy(bool rebootRequired, string? rebootPolicy, string? rebootScheduleTime, ILogger logger,
+        string? jobId = null, Notifications.NotificationPolicy? notifications = null)
     {
+        var coordinator = Notifications.RestartCoordinator.Current;
+        if (rebootRequired && rebootPolicy?.ToLowerInvariant() is "force" or "schedule"
+            && SystemRestart.RefusedOnCluster(RestartCaller.AfterInstallation, logger) is { } refusal)
+        {
+            coordinator?.ReportBlocked(jobId, refusal);
+            return Cluster.ClusterRestartGuard.InstallNote;
+        }
+        void Restart(int delaySec)
+        {
+            if (notifications != null && coordinator != null)
+                coordinator.Plan(jobId, DateTimeOffset.UtcNow.AddSeconds(delaySec), notifications, "update installation");
+            else
+                StartReboot(delaySec, jobId, logger);
+        }
         if (rebootRequired)
         {
             switch (rebootPolicy?.ToLowerInvariant())
             {
                 case "force":
                     logger.LogInformation("PatchInstaller: Forcing reboot in 60s");
-                    StartReboot(60, logger);
+                    Restart(60);
                     break;
                 case "schedule" when !string.IsNullOrEmpty(rebootScheduleTime):
                     // DateTimeOffset keeps the time's offset ("…Z", "+01:00"); DateTime.TryParse turned it
@@ -363,7 +382,7 @@ public static class PatchInstaller
                     {
                         var delay = (int)Math.Max((scheduled - DateTimeOffset.UtcNow).TotalSeconds, 60);
                         logger.LogInformation("PatchInstaller: Scheduling reboot in {Delay}s", delay);
-                        StartReboot(delay, logger);
+                        Restart(delay);
                     }
                     break;
                 default: // no_reboot
@@ -371,32 +390,21 @@ public static class PatchInstaller
                     break;
             }
         }
+        return null;
     }
 
     private static string JoinErrors(string? first, string second) => string.IsNullOrEmpty(first) ? second : $"{first}; {second}";
 
-    private static void StartReboot(int delaySec, ILogger logger)
+    /// <summary>An older server (no notification policy): Windows restarts after the delay with its own notice,
+    /// event 1074 says "Octofleet: restart after update installation (job ...)" (SystemRestart)</summary>
+    private static void StartReboot(int delaySec, string? jobId, ILogger logger)
     {
-        try
-        {
-            var psi = new ProcessStartInfo("shutdown.exe")
-            {
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-            psi.ArgumentList.Add("/r");
-            psi.ArgumentList.Add("/t");
-            psi.ArgumentList.Add(delaySec.ToString());
-            psi.ArgumentList.Add("/c");
-            psi.ArgumentList.Add("Octofleet Agent: Reboot after patch installation");
-            Process.Start(psi);
-            logger.LogInformation("PatchInstaller: reboot starts in {Seconds} s (shutdown /r)", delaySec);
-        }
-        catch (Exception ex)
-        {
-            // best effort
-            logger.LogWarning("PatchInstaller: reboot could not be started: {Error}", ex.Message);
-        }
+        var comment = Notifications.RestartComment.Build(Notifications.RestartComment.AfterUpdates(jobId));
+        var result = SystemRestart.Restart(delaySec, comment, RestartCause.Updates, RestartCaller.AfterInstallation, logger, out _);
+        if (result.Ok)
+            logger.LogInformation("PatchInstaller: reboot starts in {Seconds} s", delaySec);
+        else
+            logger.LogWarning("PatchInstaller: reboot could not be started: {Error}", result);
     }
 
     /// <summary>The newest <paramref name="max"/> entries of the Windows Update history (what could be read)</summary>

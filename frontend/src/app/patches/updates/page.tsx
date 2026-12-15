@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Clock, Download, ListChecks, Loader2, Monitor, RotateCw, Search, ShieldAlert, WifiOff, XCircle, type LucideIcon } from "lucide-react";
+import { Clock, Download, ListChecks, Loader2, Monitor, RotateCw, Search, Server, ShieldAlert, WifiOff, XCircle, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
@@ -18,7 +18,7 @@ import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import { RebootChoice, useRebootChoice } from "@/components/reboot-choice";
-import { CancelRebootButton, RebootDialog, type RebootJobState } from "@/components/reboot-dialog";
+import { CancelRebootButton, RebootDialog, type ClusterNode, type RebootJobState } from "@/components/reboot-dialog";
 import { useAuth } from "@/lib/auth-context";
 import { SearchInput } from "@/components/ui/search-input";
 
@@ -46,13 +46,17 @@ export interface FleetNode {
   reboot_updates?: string[];
   /** a reboot from the console (Reboot button) until the node has reported after it */
   reboot_job?: RebootJobState | null;
+  /** a failover cluster node (or unknown): Octofleet does not restart it - the reason instead of a Reboot button */
+  cluster?: ClusterNode | null;
   last_search: { at: string | null; status: string | null; source: string | null; server: string | null; error: string | null;
     /** the agent's automatic search blocked by policy since then (not a failed search) */
     blocked_at?: string | null; blocked_error?: string | null };
   last_job: { id: string; type: "patch_scan" | "patch_install"; status: string; at: string | null } | null;
   running: "patch_scan" | "patch_install" | null;
   /** The newest installation while it has not finished on the node */
-  installation: { state: "installing" | "restarting" | "awaiting_restart"; job_id: string; restart_at?: string } | null;
+  installation: { state: "installing" | "restarting" | "awaiting_restart"; job_id: string; restart_at?: string;
+    /** cluster_node: the restart the installation needs is not done by Octofleet */
+    restart_blocked?: "cluster_node" } | null;
 }
 
 export interface LinuxApproval {
@@ -499,7 +503,14 @@ export default function FleetUpdatesPage() {
                       <div className="flex flex-wrap items-center gap-1">
                         {/* one reboot fact per row: the planned reboot (a reboot job, or the one the installation
                             planned) replaces the node's "reboot pending" and the Reboot button */}
-                        {(() => {
+                        {node.cluster ? (
+                          <Badge variant="outline" className="border-amber-500/60 text-amber-700 dark:text-amber-400" data-testid="fleet-cluster-node"
+                            title={node.cluster.state === "member" && node.cluster.name
+                              ? t("reboot.cluster.line", { cluster: node.cluster.name, s2d: node.cluster.s2d ? t("reboot.cluster.s2d") : "" })
+                              : t("reboot.cluster.lineUnknown")}>
+                            <Server aria-hidden="true" />{t("fleetUpdates.cluster")}
+                          </Badge>
+                        ) : (() => {
                           const planned = node.reboot_job && node.reboot_job.state !== "failed"
                             ? { id: node.reboot_job.job_id, at: node.reboot_job.restart_at, key: `reboot.state.${node.reboot_job.state}`, title: undefined }
                             : node.installation?.state === "restarting" && node.installation.restart_at
@@ -518,7 +529,7 @@ export default function FleetUpdatesPage() {
                             </>
                           );
                         })()}
-                        {node.reboot_job && node.reboot_job.state !== "failed" ? null
+                        {node.cluster || (node.reboot_job && node.reboot_job.state !== "failed") ? null
                           : node.installation?.state === "restarting" && node.installation.restart_at ? null
                           : canReboot && (node.reboot === "pending" || node.reboot === "needed") && (
                           <Button size="sm" variant="ghost" className="h-6 px-2 text-red-500"
@@ -545,9 +556,11 @@ export default function FleetUpdatesPage() {
                         {node.installation && node.installation.state !== "installing" && (
                           <Link href={`/jobs/${node.installation.job_id}`}>
                             <Badge variant="outline" className="border-amber-500/50 text-amber-500"
-                              title={node.installation.restart_at ? t("fleetUpdates.installation.restartAt",
-                                { time: formatDateTimeMinutes(node.installation.restart_at) }) : undefined}>
-                              <RotateCw aria-hidden="true" />{t(`fleetUpdates.installation.${node.installation.restart_at ? "awaiting_restart" : node.installation.state}`)}
+                              title={node.installation.restart_blocked ? t("fleetUpdates.installation.restartBlockedHint")
+                                : node.installation.restart_at ? t("fleetUpdates.installation.restartAt",
+                                  { time: formatDateTimeMinutes(node.installation.restart_at) }) : undefined}>
+                              <RotateCw aria-hidden="true" />{t(`fleetUpdates.installation.${node.installation.restart_blocked ? "restart_blocked"
+                                : node.installation.restart_at ? "awaiting_restart" : node.installation.state}`)}
                             </Badge>
                           </Link>
                         )}
