@@ -1,4 +1,7 @@
-import { Page, type APIResponse, type Route } from '@playwright/test';
+import { Page, test, type APIResponse, type Route } from '@playwright/test';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 
 export const API_URL = process.env.API_URL || 'http://localhost:8080';
 const API_KEY = process.env.TEST_API_KEY || 'a9544b6300030bda29268e0f207b88ba446f6a31669a7c63';
@@ -53,4 +56,34 @@ export async function fetchRouted(route: Route): Promise<{ response: APIResponse
     if (/has been disposed|has been closed/.test(String(error))) return null;
     throw error;
   }
+}
+
+/** With two or more workers: the tests of every spec that calls runAlone(name) with the same name never run at the same
+ *  time - for a spec that switches a fleet-wide setting (Settings -> Failover clusters Off) and the specs whose pages
+ *  it changes. Each test holds a lock file in the runner's temp folder (one runner per stack); the time spent waiting
+ *  for it is added to the test's timeout. A lock older than 3 minutes (a worker that died) is taken over. */
+export function runAlone(name: string) {
+  const file = path.join(os.tmpdir(), `octofleet-e2e-${name}.lock`);
+  let held = false;
+  test.beforeEach(async ({}, testInfo) => {
+    const start = Date.now();
+    for (;;) {
+      try {
+        fs.writeFileSync(file, `${process.pid} ${testInfo.title}`, { flag: 'wx' });
+        break;
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+        try {
+          if (Date.now() - fs.statSync(file).mtimeMs > 180_000) fs.unlinkSync(file);
+        } catch { /* released meanwhile */ }
+        await new Promise((r) => setTimeout(r, 250));
+      }
+    }
+    held = true;
+    testInfo.setTimeout(testInfo.timeout + (Date.now() - start));
+  });
+  test.afterEach(async () => {
+    if (held) fs.rmSync(file, { force: true });
+    held = false;
+  });
 }

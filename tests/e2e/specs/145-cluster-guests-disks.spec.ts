@@ -1,5 +1,8 @@
 import { test, expect } from '@playwright/test';
-import { API_URL, getAuthHeaders } from './helpers';
+import { API_URL, getAuthHeaders, runAlone } from './helpers';
+
+// not while spec 146 has Settings -> Failover clusters Off (the cluster pages say "turned off" then)
+runAlone('failover-clusters');
 
 // Failover clusters after the first real test: a 2-node guest cluster whose nodes are VMs on a 3-node S2D cluster is
 // linked both ways (by UUID); the S2D cluster is ready for the next node; a node's disks open with problems first and

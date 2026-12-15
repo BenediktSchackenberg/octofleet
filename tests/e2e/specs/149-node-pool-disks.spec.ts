@@ -1,5 +1,8 @@
 import { test, expect } from '@playwright/test';
-import { API_URL, getAuthHeaders } from './helpers';
+import { API_URL, getAuthHeaders, runAlone } from './helpers';
+
+// not while spec 146 has Settings -> Failover clusters Off (the cluster pages say "turned off" then)
+runAlone('failover-clusters');
 
 // Hardware -> Disks of an S2D cluster node: Windows' disk list (Win32_DiskDrive) shows only the boot disk, as a storage
 // pool claims the others. The node page lists the node's own pool disks from the cluster inventory, marked "in storage
