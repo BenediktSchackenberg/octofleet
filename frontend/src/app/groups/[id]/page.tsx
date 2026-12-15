@@ -4,7 +4,7 @@ import { apiClient } from "@/lib/api-client";
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, CalendarClock, ChevronRight, Download, FolderPlus, FolderTree, ListFilter, Loader2, Pencil, RefreshCw, Sparkles, Trash2, Users } from "lucide-react";
+import { ArrowLeft, BellRing, CalendarClock, ChevronRight, Download, FolderPlus, FolderTree, ListFilter, Loader2, Pencil, RefreshCw, Sparkles, Trash2, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -16,6 +16,7 @@ import { GroupFormDialog, MAX_GROUP_LEVELS, passGroupNotice, takeGroupNotice } f
 import { GroupDeleteDialog } from "@/components/group-delete-dialog";
 import { DriverSetting } from "@/components/driver-setting";
 import { ApplyingWindows } from "@/components/maintenance-windows";
+import { DeviceNotificationSection } from "@/components/device-notification-section";
 import type { GroupRule } from "@/components/group-rule-builder";
 import { formatDateTime } from "@/lib/format";
 import { useRecentlyOpened } from "@/hooks/useRecentlyOpened";
@@ -86,6 +87,16 @@ export default function GroupDetailPage() {
     fetchGroup();
     setNotice(takeGroupNotice(`/groups/${groupId}`));
   }, [groupId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // a link to a section of the page (#device-notifications from Settings -> Device notifications): the sections render
+  // only once the group is loaded, so the browser's own jump to it found nothing
+  const loaded = group !== null;
+  useEffect(() => {
+    if (!loaded || !window.location.hash) return;
+    // after the router's own scroll to the top of a new page (as the node page's vulnerabilities do)
+    const timer = setTimeout(() => document.getElementById(decodeURIComponent(window.location.hash.slice(1)))?.scrollIntoView(), 300);
+    return () => clearTimeout(timer);
+  }, [loaded]);
 
   async function fetchGroup() {
     const data = await apiClient.get<GroupDetail>(`/groups/${groupId}`, { showErrorToast: false });
@@ -181,10 +192,17 @@ export default function GroupDetailPage() {
       {/* the maintenance windows that apply to the group's nodes: its own, its parent groups', all nodes - they decide
           when "Only in maintenance windows" deployments install and, in that mode, deadline restarts */}
       {hasPermission("settings:read") && (
-        <Section title={t("maintenancePage.title")} icon={CalendarClock} testId="group-maintenance-windows"
-          action={<Link href={`/settings/device-notifications?group=${group.id}`} className="text-xs text-primary hover:underline">{g("restartSettings")} →</Link>}>
+        <Section title={t("maintenancePage.title")} icon={CalendarClock} testId="group-maintenance-windows">
           <ApplyingWindows scope="group" id={group.id} />
           <p className="text-xs text-muted-foreground">{g("maintenanceHint")}</p>
+        </Section>
+      )}
+
+      {/* device notifications for the group's nodes: one line (what is in effect and where it comes from) and the
+          switch "Own settings for this group"; the table opens when the group has its own (#device-notifications) */}
+      {hasPermission("settings:read") && (
+        <Section id="device-notifications" title={t("deviceNotifications.title")} icon={BellRing} testId="group-device-notifications">
+          <DeviceNotificationSection scope="group" id={group.id} canEdit={hasPermission("settings:write")} />
         </Section>
       )}
 

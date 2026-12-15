@@ -4016,7 +4016,6 @@
     "added": "Added",
     "removeMember": "Remove {name} from the group",
     "allGroups": "All groups",
-    "restartSettings": "Device notifications for this group",
     "maintenanceHint": "Its own windows, its parent groups' and those for all nodes. A node can have its own windows too."
   },
   "addDevices": {
@@ -7521,8 +7520,7 @@
       "group": "Group",
       "fields": "Own settings",
       "changed": "Changed",
-      "pick": "Group",
-      "editing": "Group {name}"
+      "where": "A group gets its own settings on its page, section Device notifications (switch \"Own settings for this group\")."
     },
     "graceNone": "none",
     "deadlineMode": {
@@ -7546,6 +7544,56 @@
       "noWindowNode": "No maintenance window applies to this node: it restarts at the deadline.",
       "linuxNote": "Linux nodes have no active hours - at the deadline",
       "linuxLine": "Linux nodes: at the deadline"
+    },
+    "section": {
+      "source": {
+        "builtIn": "Built-in default",
+        "inheritedBuiltIn": "Inherited: built-in default",
+        "fleet": "Fleet default",
+        "inheritedFrom": "Inherited from the",
+        "fleetDefault": "fleet default",
+        "inheritedFromGroup": "Inherited from group",
+        "own": {
+          "group": "Own settings of this group",
+          "node": "Own settings of this node",
+          "fleet": "Fleet default"
+        }
+      },
+      "off": "off",
+      "on": "on: {kinds}",
+      "onNone": "on, but no notice is shown",
+      "kinds": {
+        "restart": "restart notices",
+        "update_installed": "\"Updates installed\"",
+        "screen_share": "screen sharing"
+      },
+      "deadline": "restart deadline {hours} h",
+      "ownSwitch": {
+        "group": "Own settings for this group",
+        "node": "Own settings for this node"
+      },
+      "ownHint": {
+        "group": "Set the values this group should change and save. Until then it inherits everything.",
+        "node": "Set the values this node should change and save. Until then it inherits everything."
+      },
+      "show": "Show settings",
+      "hide": "Hide settings",
+      "confirm": {
+        "title": {
+          "group": "Remove the group's own settings?",
+          "node": "Remove the node's own settings?"
+        },
+        "text": {
+          "group": "The group's own settings are removed; it inherits again.",
+          "node": "The node's own settings are removed; it inherits again."
+        },
+        "remove": "Remove"
+      },
+      "removed": {
+        "group": "The group inherits its device notifications again.",
+        "node": "The node inherits its device notifications again."
+      },
+      "removeFailed": "Could not remove the own settings."
     }
   },
   "clusters": {

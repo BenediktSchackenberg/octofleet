@@ -4016,7 +4016,6 @@
     "added": "Añadido",
     "removeMember": "Quitar {name} del grupo",
     "allGroups": "Todos los grupos",
-    "restartSettings": "Notificaciones del dispositivo de este grupo",
     "maintenanceHint": "Sus propias ventanas, las de sus grupos superiores y las de todos los nodos. Un nodo también puede tener ventanas propias."
   },
   "addDevices": {
@@ -7521,8 +7520,7 @@
       "group": "Grupo",
       "fields": "Ajustes propios",
       "changed": "Modificado",
-      "pick": "Grupo",
-      "editing": "Grupo {name}"
+      "where": "Un grupo recibe ajustes propios en su página, sección Notificaciones del dispositivo (interruptor \"Ajustes propios para este grupo\")."
     },
     "graceNone": "ninguno",
     "deadlineMode": {
@@ -7546,6 +7544,56 @@
       "noWindowNode": "Ninguna ventana de mantenimiento se aplica a este equipo: se reinicia en el plazo.",
       "linuxNote": "Los equipos Linux no tienen horario activo - en el plazo",
       "linuxLine": "Equipos Linux: en el plazo"
+    },
+    "section": {
+      "source": {
+        "builtIn": "Valor integrado",
+        "inheritedBuiltIn": "Heredado: valor integrado",
+        "fleet": "Valor predeterminado de la flota",
+        "inheritedFrom": "Heredado del",
+        "fleetDefault": "valor predeterminado de la flota",
+        "inheritedFromGroup": "Heredado del grupo",
+        "own": {
+          "group": "Ajustes propios de este grupo",
+          "node": "Ajustes propios de este nodo",
+          "fleet": "Valor predeterminado de la flota"
+        }
+      },
+      "off": "desactivadas",
+      "on": "activadas: {kinds}",
+      "onNone": "activadas, pero no se muestra ningún aviso",
+      "kinds": {
+        "restart": "avisos de reinicio",
+        "update_installed": "\"Actualizaciones instaladas\"",
+        "screen_share": "uso compartido de pantalla"
+      },
+      "deadline": "plazo de reinicio {hours} h",
+      "ownSwitch": {
+        "group": "Ajustes propios para este grupo",
+        "node": "Ajustes propios para este nodo"
+      },
+      "ownHint": {
+        "group": "Establezca los valores que este grupo debe cambiar y guarde. Hasta entonces lo hereda todo.",
+        "node": "Establezca los valores que este nodo debe cambiar y guarde. Hasta entonces lo hereda todo."
+      },
+      "show": "Mostrar ajustes",
+      "hide": "Ocultar ajustes",
+      "confirm": {
+        "title": {
+          "group": "¿Quitar los ajustes propios del grupo?",
+          "node": "¿Quitar los ajustes propios del nodo?"
+        },
+        "text": {
+          "group": "Se quitan los ajustes propios del grupo; vuelve a heredar.",
+          "node": "Se quitan los ajustes propios del nodo; vuelve a heredar."
+        },
+        "remove": "Quitar"
+      },
+      "removed": {
+        "group": "El grupo vuelve a heredar sus notificaciones del dispositivo.",
+        "node": "El nodo vuelve a heredar sus notificaciones del dispositivo."
+      },
+      "removeFailed": "No se pudieron quitar los ajustes propios."
     }
   },
   "clusters": {

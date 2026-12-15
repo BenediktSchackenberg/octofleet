@@ -101,7 +101,8 @@ A fleet page is an overview; each object has its own page with everything about 
 - **Inherit is the empty choice** of every control: *Inherit* on a group or node, *Default* on the fleet; a number left empty inherits (its placeholder is the value in effect), a text left empty inherits. Setting a value never copies the inherited ones into the level.
 - **One Save per level**, enabled only when the level changed; the page says *Unsaved changes* next to it. Read-only without the permission.
 - **What the setting does not do** is one line above the table (*Hidden notifications never hide the deadline*); a combination that needs attention is one amber line (*Users get no restart toast*), not a dialog.
-- **Groups that override** are a table of their own (group, its own settings, changed), and the chosen group's table opens below it, kept in the URL (`?group=<id>`).
+- **Compact until used.** A level starts with one line - the state in effect and where it comes from (*Own settings of this group*, *Inherited from group <name>* linked, *Inherited from the fleet default*) - and, on a group or node, the switch *Own settings for this group/node*. The table opens when the level has its own settings or the switch is turned on (nothing is copied: the inherited values show as the values in effect), and with *Show settings* read-only. Turning the switch off removes the level's own settings after a confirmation. The fleet's table is open while the setting is on in effect.
+- **A group's settings are on the group's page** (a section of their own, `#<section>` linkable). The settings page lists the groups that have their own (group, its own settings, changed), each name linking to that section by UUID; an older `?group=<id>` link moves there.
 
 ## Colours and themes
 

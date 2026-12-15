@@ -4016,7 +4016,6 @@
     "added": "Hinzugefügt",
     "removeMember": "{name} aus der Gruppe entfernen",
     "allGroups": "Alle Gruppen",
-    "restartSettings": "Gerätebenachrichtigungen dieser Gruppe",
     "maintenanceHint": "Ihre eigenen Fenster, die der übergeordneten Gruppen und die für alle Nodes. Ein Node kann auch eigene Fenster haben."
   },
   "addDevices": {
@@ -7521,8 +7520,7 @@
       "group": "Gruppe",
       "fields": "Eigene Einstellungen",
       "changed": "Geändert",
-      "pick": "Gruppe",
-      "editing": "Gruppe {name}"
+      "where": "Eigene Einstellungen bekommt eine Gruppe auf ihrer Seite, Abschnitt Gerätebenachrichtigungen (Schalter „Eigene Einstellungen für diese Gruppe“)."
     },
     "graceNone": "keine",
     "deadlineMode": {
@@ -7546,6 +7544,56 @@
       "noWindowNode": "Für dieses Gerät gilt kein Wartungsfenster: es startet zur Frist neu.",
       "linuxNote": "Linux-Geräte haben keine Nutzungszeit - zur Frist",
       "linuxLine": "Linux-Geräte: zur Frist"
+    },
+    "section": {
+      "source": {
+        "builtIn": "Eingebaute Vorgabe",
+        "inheritedBuiltIn": "Geerbt: eingebaute Vorgabe",
+        "fleet": "Flottenvorgabe",
+        "inheritedFrom": "Geerbt von der",
+        "fleetDefault": "Flottenvorgabe",
+        "inheritedFromGroup": "Geerbt von Gruppe",
+        "own": {
+          "group": "Eigene Einstellungen dieser Gruppe",
+          "node": "Eigene Einstellungen dieses Nodes",
+          "fleet": "Flottenvorgabe"
+        }
+      },
+      "off": "aus",
+      "on": "an: {kinds}",
+      "onNone": "an, aber es wird kein Hinweis angezeigt",
+      "kinds": {
+        "restart": "Neustart-Hinweise",
+        "update_installed": "„Updates installiert“",
+        "screen_share": "Bildschirmfreigabe"
+      },
+      "deadline": "Neustart-Frist {hours} h",
+      "ownSwitch": {
+        "group": "Eigene Einstellungen für diese Gruppe",
+        "node": "Eigene Einstellungen für diesen Node"
+      },
+      "ownHint": {
+        "group": "Die Werte setzen, die diese Gruppe ändern soll, und speichern. Bis dahin erbt sie alles.",
+        "node": "Die Werte setzen, die dieser Node ändern soll, und speichern. Bis dahin erbt er alles."
+      },
+      "show": "Einstellungen anzeigen",
+      "hide": "Einstellungen ausblenden",
+      "confirm": {
+        "title": {
+          "group": "Eigene Einstellungen der Gruppe entfernen?",
+          "node": "Eigene Einstellungen des Nodes entfernen?"
+        },
+        "text": {
+          "group": "Die eigenen Einstellungen der Gruppe werden entfernt; sie erbt wieder.",
+          "node": "Die eigenen Einstellungen des Nodes werden entfernt; er erbt wieder."
+        },
+        "remove": "Entfernen"
+      },
+      "removed": {
+        "group": "Die Gruppe erbt ihre Gerätebenachrichtigungen wieder.",
+        "node": "Der Node erbt seine Gerätebenachrichtigungen wieder."
+      },
+      "removeFailed": "Die eigenen Einstellungen konnten nicht entfernt werden."
     }
   },
   "clusters": {

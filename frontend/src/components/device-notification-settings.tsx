@@ -215,7 +215,7 @@ export function DeviceNotificationSettings({ scope, url, canEdit, onSaved }: {
     switch (o.source) {
       case "node": return t("deviceNotifications.origin.node");
       case "group": return o.group
-        ? <Link href={`/groups/${o.group.id}`} className="hover:underline">{t("deviceNotifications.origin.group", { name: o.group.name ?? o.group.id })}</Link>
+        ? <Link href={`/groups/${o.group.id}#device-notifications`} className="hover:underline">{t("deviceNotifications.origin.group", { name: o.group.name ?? o.group.id })}</Link>
         : t("deviceNotifications.origin.groupUnnamed");
       case "fleet": return <Link href="/settings/device-notifications" className="hover:underline">{t("deviceNotifications.origin.fleet")}</Link>;
       default: return t("deviceNotifications.origin.default");
@@ -384,12 +384,10 @@ export function DeviceNotificationSettings({ scope, url, canEdit, onSaved }: {
   );
 }
 
-/** The groups with their own device notification fields (settings page) */
+/** The groups with their own device notification fields (settings page), each linking to its group page */
 export interface GroupOverride { id: string; name: string; settings: NotificationSettings; updated_by: string | null; updated_at: string }
 
-export function GroupOverrideList({ groups, selected, onSelect }: {
-  groups: GroupOverride[]; selected: string | null; onSelect: (id: string) => void;
-}) {
+export function GroupOverrideList({ groups }: { groups: GroupOverride[] }) {
   const { t } = useI18n();
   if (!groups.length) return <p className="text-sm text-muted-foreground">{t("deviceNotifications.groups.none")}</p>;
   return (
@@ -403,9 +401,10 @@ export function GroupOverrideList({ groups, selected, onSelect }: {
       </TableHeader>
       <TableBody>
         {groups.map((g) => (
-          <TableRow key={g.id} data-state={g.id === selected ? "selected" : undefined} className="cursor-pointer" onClick={() => onSelect(g.id)}>
+          <TableRow key={g.id}>
             <TableCell>
-              <button type="button" className="font-medium hover:underline" onClick={() => onSelect(g.id)}>{g.name}</button>
+              {/* by UUID: the group's page, its device notifications section */}
+              <Link href={`/groups/${g.id}#device-notifications`} className="font-medium hover:underline">{g.name}</Link>
             </TableCell>
             <TableCell className="whitespace-normal text-muted-foreground">
               {Object.keys(g.settings).map((k) => t(`deviceNotifications.fields.${k}`)).join(", ")}

@@ -1,35 +1,36 @@
 "use client";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { BellRing, Users } from "lucide-react";
 import { BackToSettings } from "@/components/ui/BackToSettings";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Section } from "@/components/ui/facts";
-import { SearchSelect, groupOptions } from "@/components/search-select";
-import { DeviceNotificationSettings, GroupOverrideList, type GroupOverride } from "@/components/device-notification-settings";
+import { GroupOverrideList, type GroupOverride } from "@/components/device-notification-settings";
+import { DeviceNotificationSection } from "@/components/device-notification-section";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
 
-interface GroupRow { id: string; name: string; parent_id: string | null; color?: string | null }
-
 /**
  * Admin -> Settings -> Device notifications: what the agent shows the signed-on user (the restart notice,
- * "Updates installed", screen sharing) and how long a restart may be postponed - the fleet default, and the
- * groups that override it (?group=<id> opens one). A node's own value and what is in effect for it are on the
- * node page (Updates -> Device notifications).
+ * "Updates installed", screen sharing) and how long a restart may be postponed - the fleet default (one line while
+ * notifications are off, the table when they are on or opened), and the groups with their own settings as an
+ * overview, each linking to its group page where they are set (#device-notifications). An older link
+ * ?group=<id> moves to that group page. A node's own values and what is in effect for it are on the node page
+ * (Updates -> Device notifications).
  */
 export default function DeviceNotificationsPage() {
   const { t } = useI18n();
   const { token, hasPermission } = useAuth();
   const canEdit = hasPermission("settings:write");
   const router = useRouter();
-  const pathname = usePathname();
-  const params = useSearchParams();
-  const selected = params.get("group");
-  const [overrides, setOverrides] = useState<GroupOverride[]>([]);
-  const [groups, setGroups] = useState<GroupRow[] | null>(null); // null while they load
-  const groupChoices = useMemo(() => groupOptions(groups ?? []), [groups]);
+  const group = useSearchParams().get("group");
+  const [overrides, setOverrides] = useState<GroupOverride[] | null>(null);
+
+  // the group's settings moved to its page: old links (bookmarks, other pages) go there
+  useEffect(() => {
+    if (group) router.replace(`/groups/${encodeURIComponent(group)}#device-notifications`);
+  }, [group, router]);
 
   const loadOverrides = useCallback(() => {
     apiClient.request<{ groups: GroupOverride[] }>("/settings/device-notifications/groups", { showErrorToast: false })
@@ -37,18 +38,10 @@ export default function DeviceNotificationsPage() {
   }, []);
 
   useEffect(() => {
-    if (!token) return;
-    loadOverrides();
-    apiClient.get<{ groups: GroupRow[] }>("/groups", { showErrorToast: false }).then((g) => setGroups(g?.groups ?? []));
-  }, [token, loadOverrides]);
+    if (token && !group) loadOverrides();
+  }, [token, group, loadOverrides]);
 
-  function select(id: string) {
-    const next = new URLSearchParams(params.toString());
-    if (id) next.set("group", id); else next.delete("group");
-    router.replace(`${pathname}?${next.toString()}`, { scroll: false });
-  }
-
-  const selectedName = groupChoices.find((g) => g.id === selected)?.label ?? overrides.find((g) => g.id === selected)?.name;
+  if (group) return null;
   return (
     <div className="p-6 space-y-14">
       <div>
@@ -57,30 +50,13 @@ export default function DeviceNotificationsPage() {
       </div>
 
       <Section title={t("deviceNotifications.fleetTitle")} icon={BellRing} testId="dn-fleet">
-        <DeviceNotificationSettings scope="fleet" url="/settings/device-notifications" canEdit={canEdit} />
+        <DeviceNotificationSection scope="fleet" canEdit={canEdit} />
       </Section>
 
       <Section title={t("deviceNotifications.groups.title")} icon={Users} testId="dn-groups">
         <div className="space-y-4 text-sm">
-          <p className="text-muted-foreground">{t("deviceNotifications.groups.hint")}</p>
-          <GroupOverrideList groups={overrides} selected={selected} onSelect={select} />
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-medium">{t("deviceNotifications.groups.pick")}</span>
-            <div className="w-80 max-w-full">
-              <SearchSelect options={groupChoices} value={selected} onChange={(id) => select(id ?? "")}
-                label={t("deviceNotifications.groups.pick")} placeholder={t("searchSelect.placeholderGroup")}
-                emptyText={groups ? undefined : t("common.loading")} />
-            </div>
-          </div>
-          {selected && (
-            <div className="mt-10 space-y-3">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                {t("deviceNotifications.groups.editing", { name: selectedName ?? selected })}
-              </h3>
-              <DeviceNotificationSettings key={selected} scope="group" canEdit={canEdit}
-                url={`/settings/device-notifications/groups/${selected}`} onSaved={loadOverrides} />
-            </div>
-          )}
+          <p className="text-muted-foreground">{t("deviceNotifications.groups.hint")} {t("deviceNotifications.groups.where")}</p>
+          {overrides === null ? <p className="text-muted-foreground">{t("common.loading")}</p> : <GroupOverrideList groups={overrides} />}
         </div>
       </Section>
     </div>
