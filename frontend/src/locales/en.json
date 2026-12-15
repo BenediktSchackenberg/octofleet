@@ -1822,6 +1822,10 @@
       "all": "Show all {count}",
       "hint": "Updates of products with their own setup (SQL Server, Exchange, Visual Studio). Windows and DISM do not list them; their entry in the installed programs does: installed while it is there."
     },
+    "kbLookedUp": {
+      "catalog": "Name from the Microsoft Update Catalog (no source on the device names this update)",
+      "support": "Name from Microsoft Support (no source on the device names this update)"
+    },
     "clusterAddresses": "Also holds the failover cluster address"
   },
   "navGroups": {
@@ -7243,7 +7247,17 @@
     "msrcHint": "How often the list of Microsoft's monthly documents is read, and how soon a revised document of the last two months is downloaded again. Microsoft adds out-of-band security updates to the month's document as a revision: with 1 h they show within about an hour.",
     "msrcSaved": "Saved - applies at once",
     "msrcError": "Could not save the setting",
-    "msrcSave": "Save the check interval"
+    "msrcSave": "Save the check interval",
+    "kbNames": {
+      "title": "Names of unnamed updates",
+      "switch": "Look up names of unnamed updates at Microsoft",
+      "hint": "Some installed updates have no name on the device (Windows lists them as \"Update\"). The server looks their KB number up in the Microsoft Update Catalog, else on Microsoft Support - only the KB number is sent, nothing about the devices. In the background, every 6 hours and soon after an inventory brings a new one.",
+      "counts": "Names found: {found} · not known to Microsoft: {notFound}",
+      "lastRun": "last run {time}",
+      "envOff": "Turned off on this server (KB_TITLE_LOOKUP=off): nothing is sent.",
+      "saved": "Setting saved",
+      "error": "The setting could not be saved"
+    }
   },
   "vulnReview": {
     "noPermission": "You need the settings permission to see the review list.",

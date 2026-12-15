@@ -1822,6 +1822,10 @@
       "all": "Alle {count} anzeigen",
       "hint": "Updates von Produkten mit eigenem Setup (SQL Server, Exchange, Visual Studio). Windows und DISM führen sie nicht; ihr Eintrag in den installierten Programmen schon: installiert, solange er da ist."
     },
+    "kbLookedUp": {
+      "catalog": "Name aus dem Microsoft Update-Katalog (keine Quelle auf dem Gerät nennt dieses Update)",
+      "support": "Name von Microsoft Support (keine Quelle auf dem Gerät nennt dieses Update)"
+    },
     "clusterAddresses": "Hält auch die Failovercluster-Adresse"
   },
   "navGroups": {
@@ -7243,7 +7247,17 @@
     "msrcHint": "Wie oft die Liste der monatlichen Dokumente von Microsoft gelesen wird und wie bald ein überarbeitetes Dokument der letzten zwei Monate erneut geladen wird. Microsoft fügt Out-of-Band-Sicherheitsupdates dem Dokument des Monats als Überarbeitung hinzu: Mit 1 h erscheinen sie innerhalb von etwa einer Stunde.",
     "msrcSaved": "Gespeichert - gilt sofort",
     "msrcError": "Die Einstellung konnte nicht gespeichert werden",
-    "msrcSave": "Prüfintervall speichern"
+    "msrcSave": "Prüfintervall speichern",
+    "kbNames": {
+      "title": "Namen unbenannter Updates",
+      "switch": "Namen unbenannter Updates bei Microsoft nachschlagen",
+      "hint": "Manche installierten Updates haben auf dem Gerät keinen Namen (Windows nennt sie nur „Update“). Der Server schlägt ihre KB-Nummer im Microsoft Update-Katalog nach, sonst bei Microsoft Support - gesendet wird nur die KB-Nummer, nichts über die Geräte. Im Hintergrund, alle 6 Stunden und bald nachdem ein Inventar ein neues bringt.",
+      "counts": "Namen gefunden: {found} · Microsoft unbekannt: {notFound}",
+      "lastRun": "letzter Lauf {time}",
+      "envOff": "Auf diesem Server ausgeschaltet (KB_TITLE_LOOKUP=off): es wird nichts gesendet.",
+      "saved": "Einstellung gespeichert",
+      "error": "Die Einstellung konnte nicht gespeichert werden"
+    }
   },
   "vulnReview": {
     "noPermission": "Für die Prüfliste ist die Berechtigung für Einstellungen nötig.",
