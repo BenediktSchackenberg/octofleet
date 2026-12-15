@@ -51,6 +51,16 @@ class NodeListTests(unittest.IsolatedAsyncioTestCase):
                          [("critical", 3), ("warning", 1), ("healthy", 0)])
         self.assertNotIn("critical_count", nodes[0])                         # internal columns removed
 
+    async def test_recent_signed_on_users_are_decoded_with_the_node(self):
+        row = _row("workstation")
+        row["current_users"] = '[{"user":"CORP\\\\alice","session":"Console"}]'
+        pool, conn = _db([row])
+        node = (await list_nodes(db=pool))["nodes"][0]
+        self.assertEqual(node["current_users"], [{"user": "CORP\\alice", "session": "Console"}])
+        sql = conn.fetch.call_args.args[0]
+        self.assertIn("LEFT JOIN node_user_inventory u ON u.node_id = n.id", sql)
+        self.assertIn("u.logged_on_at > NOW() - INTERVAL '2 minutes'", sql)
+
 
 if __name__ == "__main__":
     unittest.main()

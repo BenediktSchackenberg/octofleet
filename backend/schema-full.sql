@@ -2448,3 +2448,12 @@ CREATE TABLE IF NOT EXISTS node_available_updates (
   UNIQUE(node_id, kb_id, software_name)
 );
 CREATE INDEX IF NOT EXISTS idx_node_updates_node ON node_available_updates(node_id);
+
+-- Helpdesk search: current Windows sessions and local profile folders (#588).
+CREATE TABLE IF NOT EXISTS node_user_inventory (
+  node_id UUID PRIMARY KEY REFERENCES nodes(id) ON DELETE CASCADE,
+  logged_on_users JSONB NOT NULL DEFAULT '[]'::jsonb,
+  profiles TEXT[] NOT NULL DEFAULT ARRAY[]::text[],
+  logged_on_at TIMESTAMPTZ,
+  profiles_at TIMESTAMPTZ
+);

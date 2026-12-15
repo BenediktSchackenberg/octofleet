@@ -85,6 +85,7 @@ import mssql_credentials
 import node_reboot
 import node_ref
 import node_removal
+import node_users
 import package_jobs
 import password_policy
 import pending_registration
@@ -211,6 +212,7 @@ async def lifespan(app: FastAPI):
 
     # Node removal (#160): schema for existing installs and the background task
     await node_removal.ensure_schema_on(db_pool)
+    await node_users.ensure_schema(db_pool)
     await job_types.ensure_schema(db_pool)
     await audit_query.ensure_schema(db_pool)
     await findings_query.ensure_schema(db_pool)
@@ -3172,6 +3174,8 @@ async def receive_live_data(request: Request, data: Dict[str, Any], db: asyncpg.
         # Logged-on users for the reboot dialog
         if "loggedOnUsers" in data:
             node_reboot.remember_logged_on_users(node_uuid, data.get("loggedOnUsers"))
+        if "loggedOnUsers" in data or "userProfiles" in data:
+            await node_users.store(conn, node_uuid, data.get("loggedOnUsers"), data.get("userProfiles"))
         
         # Update last_seen - live-data proves the node is alive
         await conn.execute("UPDATE nodes SET last_seen = NOW() WHERE id = $1", node_uuid)
