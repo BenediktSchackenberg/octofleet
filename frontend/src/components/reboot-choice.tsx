@@ -34,7 +34,7 @@ export function useRebootChoice() {
   const [minute, setMinute] = useState(() => defaultReboot().minute);
   const at = rebootDate(day, minute);
   return {
-    policy, setPolicy, day, setDay, minute, setMinute,
+    policy, setPolicy, day, setDay, minute, setMinute, at,
     /** A time that has passed would mean "reboot right after the installation" on the agent */
     inPast: (offer: boolean) => offer && policy === "schedule" && at.getTime() < Date.now() + 60_000,
     payload(offer: boolean): Record<string, unknown> {

@@ -238,6 +238,39 @@ class InstallFromMicrosoftUpdateDb(unittest.IsolatedAsyncioTestCase):
                                                   json.dumps({"installed": [NOV["kb_id"]], "failed": []}), None)
         self.assertIsNone((await patches.get_install_outcomes(self.other))["outcomes"][0]["source"])
 
+    async def test_history_names_every_installation_with_title_and_type(self):
+        """Every row has a title and a type: the catalog's, else for an update installed from Microsoft
+        Update (not in the catalog) the node's Windows Update history, else its Microsoft Update comparison"""
+        outcomes = {kb: {"outcome": "installed"} for kb in (NOV["kb_id"], EXCHANGE["kb_id"], MONTHLY["kb_id"], DRIVER["kb_id"])}
+        async with self.pool.acquire() as conn:
+            await conn.execute("""INSERT INTO update_history (node_id, update_id, kb_id, title, installed_on)
+                                  VALUES ($1, 'h-1', $2, '1998-12 Security Update (KB9911035) (26100.1)', now())""",
+                               uuid.UUID(self.wsus), MONTHLY["kb_id"])
+            await job_results.apply_patch_install(conn, {"kb_ids": list(outcomes)}, self.wsus, True,
+                                                  json.dumps({"installed": list(outcomes), "failed": [], "outcomes": outcomes}), None)
+            in_catalog = set(await conn.fetchval("SELECT array_agg(kb_id) FROM patch_catalog"))
+        self.assertIn(NOV["kb_id"], in_catalog)
+        self.assertNotIn(EXCHANGE["kb_id"], in_catalog)  # offered by Microsoft Update only
+        rows = {o["kb_id"]: (o["title"], o["category"]) for o in (await patches.get_install_outcomes(self.wsus))["outcomes"]}
+        self.assertEqual(rows[NOV["kb_id"]], (NOV["title"], "security"))                     # catalog
+        self.assertEqual(rows[MONTHLY["kb_id"]], ("1998-12 Security Update (KB9911035) (26100.1)", "security"))  # history, type from the comparison
+        self.assertEqual(rows[EXCHANGE["kb_id"]], (EXCHANGE["title"], "security"))           # comparison
+        self.assertEqual(rows[DRIVER["kb_id"]], (DRIVER["title"], "driver"))
+        # the catalog is fleet-wide: another node's language or edition there does not rename this node's update
+        async with self.pool.acquire() as conn:
+            await conn.execute("UPDATE patch_catalog SET title = 'Update für Windows (KB9911011) - Client' WHERE kb_id = $1", NOV["kb_id"])
+            on_list = await conn.fetchval("SELECT count(*) FROM node_available_updates WHERE node_id = $1 AND kb_id = $2",
+                                          uuid.UUID(self.wsus), NOV["kb_id"])
+        self.assertEqual(on_list, 1)
+        rows = {o["kb_id"]: (o["title"], o["category"]) for o in (await patches.get_install_outcomes(self.wsus))["outcomes"]}
+        self.assertEqual(rows[NOV["kb_id"]], (NOV["title"], "security"))                     # the node's own list
+        # another node's history does not name this node's installation
+        async with self.pool.acquire() as conn:
+            await job_results.apply_patch_install(conn, {"kb_ids": [EXCHANGE["kb_id"]]}, self.other, True,
+                                                  json.dumps({"installed": [EXCHANGE["kb_id"]], "failed": []}), None)
+        other = (await patches.get_install_outcomes(self.other))["outcomes"][0]
+        self.assertEqual((other["title"], other["category"]), (None, None))
+
 
 if __name__ == "__main__":
     unittest.main()

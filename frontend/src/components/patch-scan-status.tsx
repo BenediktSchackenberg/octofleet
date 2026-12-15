@@ -57,21 +57,25 @@ export interface BehindMicrosoft {
 export const INCOMPLETE_SEARCH_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** "Microsoft: Dec 2026 (1 month behind)" - one item of the search line, the KB and builds on hover */
-export function BehindMicrosoftText({ fact }: { fact: BehindMicrosoft }) {
+/** `muOffers`: updates the last search's Microsoft Update comparison found beyond WSUS - an out-of-band update
+ *  MSRC's monthly data does not list yet; while there are any, the node is not "up to date" */
+export function BehindMicrosoftText({ fact, muOffers = 0 }: { fact: BehindMicrosoft; muOffers?: number }) {
   const { t } = useI18n();
   const month = formatMonth(fact.latest_month);
   // up to date with data a month old (Patch Tuesday passed, its document not stored yet): said so, not green
   const notLoaded = fact.up_to_date && fact.current_loaded === false && !!fact.current_month;
   const dataMonth = formatMonth(fact.data_month ?? fact.latest_month), current = formatMonth(fact.current_month);
-  const text = notLoaded ? t("patchScan.microsoft.notLoaded", { month: dataMonth, current })
+  const offered = fact.up_to_date && muOffers > 0;
+  const text = offered ? t(muOffers === 1 ? "patchScan.microsoft.muOffersOne" : "patchScan.microsoft.muOffers", { count: muOffers })
+    : notLoaded ? t("patchScan.microsoft.notLoaded", { month: dataMonth, current })
     : fact.up_to_date ? t("patchScan.microsoft.upToDate", { month })
     : fact.months_behind === null ? t("patchScan.microsoft.behindOlder", { month, oldest: formatMonth(fact.oldest_month) })
       : fact.months_behind === 0 ? t("patchScan.microsoft.newerBuild", { month })
         : fact.months_behind === 1 ? t("patchScan.microsoft.behindOne", { month })
           : t("patchScan.microsoft.behindMany", { month, count: fact.months_behind });
   return (
-    <span className={fact.up_to_date ? "text-muted-foreground" : undefined} data-testid="behind-microsoft"
-      data-up-to-date={fact.up_to_date ? "true" : "false"} data-not-loaded={notLoaded ? "true" : undefined}
+    <span className={fact.up_to_date && !offered ? "text-muted-foreground" : undefined} data-testid="behind-microsoft"
+      data-up-to-date={fact.up_to_date && !offered ? "true" : "false"} data-not-loaded={notLoaded ? "true" : undefined}
       title={[t("patchScan.microsoft.hint", { product: fact.product, kb: fact.latest_kb, month, build: fact.latest_build, nodeBuild: fact.node_build }),
         notLoaded && t("patchScan.microsoft.notLoadedHint", { month: dataMonth, current })].filter(Boolean).join("\n")}>
       {text}
@@ -114,7 +118,9 @@ export function usePatchScan(nodeId: string, refreshKey = 0): PatchScan | null |
  * on Linux the package manager, e.g. apt) and whether it worked. A failed search keeps the last update
  * list - this line says so.
  */
-export function PatchScanStatus({ scan, pending, definitions = 0 }: {
+export function PatchScanStatus({ scan, pending, definitions = 0, muOffers = 0 }: {
+  /** Updates the Microsoft Update comparison found beyond WSUS (see BehindMicrosoftText) */
+  muOffers?: number;
   scan: PatchScan | null | undefined;
   /** The pending updates as the Updates tab counts them; the search's own count otherwise */
   pending?: number;
@@ -168,7 +174,7 @@ export function PatchScanStatus({ scan, pending, definitions = 0 }: {
               {ran && definitions > 0 && (
                 <span className="text-muted-foreground">{t(definitions === 1 ? "patchScan.definitionsOne" : "patchScan.definitions", { count: definitions })}</span>
               )}
-              {scan.microsoft && <><span aria-hidden="true" className="text-muted-foreground">·</span><BehindMicrosoftText fact={scan.microsoft} /></>}
+              {scan.microsoft && <><span aria-hidden="true" className="text-muted-foreground">·</span><BehindMicrosoftText fact={scan.microsoft} muOffers={muOffers} /></>}
             </p>
             {scan.status === "failed" && (
               <p className="text-destructive">

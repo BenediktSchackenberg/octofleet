@@ -10,7 +10,9 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 
+import agent_capabilities
 import agent_wait
+import fleet_search_options
 import linux_rules
 import msrc
 import node_reboot
@@ -751,7 +753,8 @@ async def get_available_updates(node_id: str):
     search; `wsus_offers_none`: the last WSUS search included drivers and WSUS offered none (drivers come
     from Microsoft Update); `access_policy`: "Turn off access to all Windows Update features" is set (the
     page offers "Ignore the Windows Update policy"), `policy_overridden`: the last search was made despite it.
-    `comparison`: the last "Also search Microsoft Update" search ({searched_at, status, reason, error,
+    `agent.mu_search`: the node's agent can search Microsoft Update and ignore the policy on request (else the
+    page disables both options: "needs a newer agent"). `comparison`: the last "Also search Microsoft Update" search ({searched_at, status, reason, error,
     policy_overridden, install: {supported, combined}, updates}: the updates Microsoft Update offers that
     WSUS does not, with `approved`; they can be installed from Microsoft Update on this node with an agent that
     supports it - update_comparison.checked_install), null without one.
@@ -774,6 +777,7 @@ async def get_available_updates(node_id: str):
         scan = await conn.fetchrow("SELECT policy, source, status, blocked_at FROM node_patch_scans WHERE node_id = $1", node["id"])
         policy = decode_json(scan["policy"]) if scan else None
         comparison = await update_comparison.read(conn, node["id"])
+        capabilities = await conn.fetchval("SELECT agent_capabilities FROM nodes WHERE id = $1", node["id"])
     titles = {r["kb_id"]: r["title"] for r in rows if r["kb_id"]}
     policy = policy if isinstance(policy, dict) else {}
     # the agent's automatic search was blocked after the last search that ran (record_blocked): the policy is set now
@@ -809,7 +813,12 @@ async def get_available_updates(node_id: str):
                          or policy.get("policy_overridden") is True,
         "policy_overridden": policy.get("policy_overridden") is True,
         "wsus_offers_none": wsus_offers_none,
-    }, "comparison": comparison}
+    }, "comparison": comparison,
+        # the agent searches Microsoft Update on request and honors "Ignore the Windows Update policy"
+        # (agent_capabilities.can_search_microsoft_update): without, the page disables both options
+        # and a manual installation can ignore the policy too (agent_capabilities.can_install_ignoring_policy)
+        "agent": {"mu_search": agent_capabilities.can_search_microsoft_update(capabilities),
+                  "install_ignore_policy": agent_capabilities.can_install_ignoring_policy(capabilities)}}
 
 
 # The node's open installations: their driver rows stay when drivers are cleared
@@ -856,8 +865,10 @@ async def clear_driver_updates(node_id: str, user: CurrentUser = Depends(require
 async def get_install_outcomes(node_id: str, limit: int = 50, offset: int = 0):
     """What the node's update installations from Octofleet did per KB, newest first (node_id or UUID):
     `outcome` installed / failed / already_installed / replaced (`replaced_by`) / not_offered, the
-    `installed_at` Windows reported for an earlier installation, `hresult`/`hint` of a failure, and the
-    job instance, `title` from the patch catalog (names updates without a KB), `source` microsoft_update for an
+    `installed_at` Windows reported for an earlier installation, `hresult`/`hint` of a failure (`hresult_text`:
+    Windows' own message for the code, from agents that send it), and the
+    job instance, `title` from the patch catalog, else from the node's Windows Update history or Microsoft Update
+    comparison, `category` (security / feature / driver; null if no source has one), `source` microsoft_update for an
     update installed from Microsoft Update (not approved in WSUS - alone or as the Microsoft Update part of a job
     with both lists), else null; `outcome` postponed: such a part waited for a restart. `limit` 1-200, `offset` >= 0; 404 for an
     unknown node."""
@@ -869,8 +880,9 @@ async def get_install_outcomes(node_id: str, limit: int = 50, offset: int = 0):
             raise HTTPException(status_code=404, detail="Node not found")
         total = await conn.fetchval("SELECT COUNT(*) FROM patch_install_outcomes WHERE node_id = $1", node)
         rows = await conn.fetch("""
-            SELECT o.kb_id, o.outcome, o.replaced_by, o.installed_at, o.hresult, o.hint, o.recorded_at,
-                   o.instance_id::text AS instance_id, ji.job_id::text AS job_id, pc.title,
+            SELECT o.kb_id, o.outcome, o.replaced_by, o.installed_at, o.hresult, o.hresult_text, o.hint, o.recorded_at,
+                   o.instance_id::text AS instance_id, ji.job_id::text AS job_id,
+                   COALESCE(nu.title, uh.title, cu.title, pc.title) AS title, COALESCE(nu.category, cu.category, pc.category) AS category,
                    CASE WHEN jsonb_typeof(j.command_data) = 'object'
                          AND (j.command_data->>'source' = 'microsoft_update'
                               OR (jsonb_typeof(j.command_data->'microsoft_update') = 'object'
@@ -879,7 +891,18 @@ async def get_install_outcomes(node_id: str, limit: int = 50, offset: int = 0):
                         THEN 'microsoft_update' END AS source
             FROM patch_install_outcomes o LEFT JOIN job_instances ji ON ji.id = o.instance_id
             LEFT JOIN jobs j ON j.id = ji.job_id
-            LEFT JOIN LATERAL (SELECT c.title FROM patch_catalog c WHERE c.kb_id = o.kb_id LIMIT 1) pc ON TRUE
+            -- the node's own name for it first (its update list, its Windows Update history, its Microsoft Update
+            -- comparison): the catalog is fleet-wide, and one KB can carry another node's language or edition there
+            -- ("Update für ...", "... for x64 Client" on a server); the catalog only when the node has none
+            LEFT JOIN LATERAL (SELECT a.title, a.category FROM node_available_updates a
+                               WHERE a.node_id = o.node_id AND a.kb_id = o.kb_id LIMIT 1) nu ON TRUE
+            LEFT JOIN LATERAL (SELECT h.title FROM update_history h WHERE nu.title IS NULL AND h.node_id = o.node_id
+                               AND h.kb_id = o.kb_id ORDER BY h.installed_on DESC NULLS LAST LIMIT 1) uh ON TRUE
+            LEFT JOIN LATERAL (SELECT u.title, u.category FROM node_update_comparison_updates u
+                               WHERE nu.title IS NULL AND u.node_id = o.node_id AND u.kb_id = o.kb_id
+                               LIMIT 1) cu ON TRUE
+            LEFT JOIN LATERAL (SELECT c.title, c.category FROM patch_catalog c
+                               WHERE c.kb_id = o.kb_id AND (nu.title IS NULL OR nu.category IS NULL) LIMIT 1) pc ON TRUE
             WHERE o.node_id = $1 ORDER BY o.id DESC LIMIT $2 OFFSET $3
         """, node, limit, offset)
     return {"total": total, "outcomes": [{
@@ -2081,13 +2104,21 @@ def _valid_uuids(ids: list) -> list:
 @router.post("/api/v1/patches/fleet/search", dependencies=[Depends(require_user_permission("packages:deploy"))])
 async def fleet_search(data: dict, request: Request):
     """An update search (patch_scan job) on each of the nodes; skipped (`busy`) while a search or
-    installation runs or the node restarts after one."""
+    installation runs or the node restarts after one. The node page's search options for all of them
+    (`ignore_access_policy`, `include_drivers`, `compare_microsoft_update`: true), applied where they fit
+    (fleet_search_options); `limited` lists each node that is searched without a ticked option, with the reason."""
     user = getattr(request.state, "user", None)
     username = user.get("username", "system") if user else "system"
-    jobs, skipped = [], []
+    options = fleet_search_options.wanted(data)
+    jobs, skipped, limited = [], [], []
     async with get_pool().acquire() as conn, conn.transaction():
         await conn.execute("SELECT pg_advisory_xact_lock(hashtext('octofleet:fleet-updates'))")
         rows = {r["id"]: r for r in await _fleet_rows(conn, _valid_uuids(_node_ids(data)))}
+        # what decides the options: the last search's policy facts and the agent's capabilities (one statement)
+        facts = {str(r["id"]): r for r in await conn.fetch("""
+            SELECT n.id, n.agent_capabilities, s.policy, s.blocked_at FROM nodes n
+            LEFT JOIN node_patch_scans s ON s.node_id = n.id
+            WHERE n.id = ANY($1::uuid[])""", [r for r in rows])} if options and rows else {}
         for node_uuid in _node_ids(data):
             row = rows.get(node_uuid)
             if row is None:
@@ -2096,9 +2127,17 @@ async def fleet_search(data: dict, request: Request):
             if row["running"] or (row["installation"] or {}).get("state") in ("installing", "restarting"):
                 skipped.append({"node": node_uuid, "reason": "busy"})
                 continue
-            jobs.append({"node": node_uuid, "job_id": await _create_node_job(
-                conn, node_uuid, "Search for updates", "patch_scan", {"timeout": 1500}, username)})
-    return {"jobs": jobs, "skipped": skipped}
+            fact = facts.get(node_uuid)
+            payload, missing = fleet_search_options.for_node(
+                options, windows=row["os_family"] == "windows", source=(row["last_search"] or {}).get("source"),
+                policy=fleet_search_options.with_blocked_status(
+                    decode_json(fact["policy"]), fact["blocked_at"]) if fact else None,
+                capabilities=fact["agent_capabilities"] if fact else None)
+            limited += [{"node": node_uuid, "hostname": row["hostname"], **m} for m in missing]
+            jobs.append({"node": node_uuid, "options": [o for o in fleet_search_options.OPTIONS if payload.get(o) is True],
+                         "job_id": await _create_node_job(conn, node_uuid, fleet_search_options.job_name(payload),
+                                                          "patch_scan", payload, username)})
+    return {"jobs": jobs, "skipped": skipped, "limited": limited}
 
 
 @router.post("/api/v1/patches/fleet/install", dependencies=[Depends(require_user_permission("packages:deploy"))])

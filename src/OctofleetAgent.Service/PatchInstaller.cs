@@ -20,7 +20,8 @@ public static class PatchInstaller
     {
         updateIds ??= new Dictionary<string, string>();
         // "Install from Microsoft Update": updates picked from the Microsoft Update search, by update ID
-        // (MicrosoftUpdateInstall); ignoreAccessPolicy only for that, as the comparison they come from
+        // (MicrosoftUpdateInstall). ignoreAccessPolicy: a manual installation that ignores "Turn off access to all
+        // Windows Update features" (as the search it was picked from could)
         bool fromMicrosoftUpdate = MicrosoftUpdateInstall.Requested(source);
         logger.LogInformation("PatchInstaller: Installing {Count} patches{From}: {KBs}", kbIds.Count,
             fromMicrosoftUpdate ? " from Microsoft Update (not approved in WSUS)" : "", string.Join(", ", kbIds));
@@ -57,7 +58,7 @@ public static class PatchInstaller
                 // a policy turns access to it off
                 // includeDrivers: drivers chosen from an "Include drivers this time" search - searched with the
                 // same criteria, and only the chosen update IDs (UpdateSearchPolicy.MayInstall)
-                var plan = PatchScanner.CurrentPlan(includeDrivers, fromMicrosoftUpdate && ignoreAccessPolicy);
+                var plan = PatchScanner.CurrentPlan(includeDrivers, ignoreAccessPolicy);
                 result.Source = fromMicrosoftUpdate ? MicrosoftUpdateInstall.Source : plan.Source;
                 var updateCollType = Type.GetTypeFromProgID("Microsoft.Update.UpdateColl");
                 dynamic toDownload = Activator.CreateInstance(updateCollType!)!;
@@ -241,36 +242,60 @@ public static class PatchInstaller
                 }
                 logger.LogInformation("PatchInstaller: Download complete (code {Code})", dlResultCode);
 
-                // --- Install ---
-                logger.LogInformation("PatchInstaller: Installing {Count} updates...", (int)toInstall.Count);
-                dynamic installer = session.CreateUpdateInstaller();
-                installer.Updates = toInstall;
-                var installStart = DateTime.UtcNow;
-                dynamic installResult = installer.Install();
-
-                int instResultCode = (int)installResult.ResultCode;
-                result.RebootRequired = (bool)installResult.RebootRequired;
-
-                for (int i = 0; i < (int)toInstall.Count; i++)
+                // --- Install --- SQL Server updates first and alone (InstallOrder): their setup refuses to run while
+                // a restart is pending, and Windows then cancels everything after them in the same installation;
+                // while Windows already waits for a restart they are postponed
+                var order = InstallOrder.Plan(installKeys.Select(k => (string?)matched[k]).ToList(), PatchScanner.RebootPending() == true);
+                foreach (int i in order.Postponed)
                 {
-                    // The key the server asked for (installKeys has the same order as toInstall)
                     string kb = installKeys[i];
-
-                    dynamic updateResult = installResult.GetUpdateResult(i);
-                    int itemCode = (int)updateResult.ResultCode;
-                    int itemHResult = (int)updateResult.HResult;
-                    result.Details[kb] = new PatchDetail(itemCode, itemHResult, "installer");
-                    if (itemCode == 2) // succeeded
-                    {
-                        result.InstalledKBs.Add(kb);
-                        logger.LogInformation("PatchInstaller: Installed {KB}", kb);
-                    }
-                    else
-                    {
-                        result.FailedKBs.Add(kb);
-                        logger.LogWarning("PatchInstaller: Failed {KB} (code {Code}, 0x{HResult:X8})", kb, itemCode, itemHResult);
-                    }
+                    result.Outcomes[kb] = new PatchOutcome(CombinedPatchInstall.PostponedOutcome);
+                    result.Reasons[kb] = InstallOrder.WaitsForRestart;
+                    logger.LogWarning("PatchInstaller: {KB} postponed - Windows waits for a restart", kb);
                 }
+                var installStart = DateTime.UtcNow;
+                bool installationSays = false;
+                var installedSay = new List<bool>();
+                foreach (var batch in new[] { order.First, order.Others }.Where(b => b.Count > 0))
+                {
+                    dynamic part = Activator.CreateInstance(updateCollType!)!;
+                    foreach (int i in batch) part.Add(toInstall.Item(i));
+                    logger.LogInformation("PatchInstaller: Installing {Count} updates ({KBs})...", batch.Count,
+                        string.Join(", ", batch.Select(i => installKeys[i])));
+                    dynamic installer = session.CreateUpdateInstaller();
+                    installer.Updates = part;
+                    dynamic installResult = installer.Install();
+                    // false for an installation Windows cancelled, even when an update in it needs a restart
+                    installationSays |= WindowsUpdateItems.Read(() => (bool)installResult.RebootRequired, false, "RebootRequired");
+
+                    string? stoppedAt = null;
+                    var notStarted = new List<string>();
+                    for (int j = 0; j < batch.Count; j++)
+                    {
+                        // The key the server asked for (installKeys has the same order as toInstall)
+                        string kb = installKeys[batch[j]];
+                        dynamic updateResult = installResult.GetUpdateResult(j);
+                        int itemCode = (int)updateResult.ResultCode;
+                        int itemHResult = (int)updateResult.HResult;
+                        result.Details[kb] = new PatchDetail(itemCode, itemHResult, "installer");
+                        if (itemCode == 2) // succeeded
+                        {
+                            result.InstalledKBs.Add(kb);
+                            installedSay.Add(WindowsUpdateItems.Read(() => (bool)updateResult.RebootRequired, false, "RebootRequired"));
+                            logger.LogInformation("PatchInstaller: Installed {KB}", kb);
+                        }
+                        else
+                        {
+                            result.FailedKBs.Add(kb);
+                            if (itemCode == PatchInstallCheck.NotStarted) notStarted.Add(kb);
+                            else stoppedAt ??= kb;
+                            logger.LogWarning("PatchInstaller: Failed {KB} (code {Code}, 0x{HResult:X8})", kb, itemCode, itemHResult);
+                        }
+                    }
+                    foreach (var kb in notStarted) result.Reasons[kb] = PatchInstallCheck.NotStartedReason(stoppedAt);
+                }
+                result.RebootRequired = PatchInstallCheck.RebootNeeded(installationSays, installedSay,
+                    result.InstalledKBs.Count > 0, result.InstalledKBs.Count > 0 && PatchScanner.RebootPending() == true);
 
                 // The installer can report success while the update history records a failure (e.g.
                 // 0x800F0823: Windows installed a newer servicing stack first; the update is offered

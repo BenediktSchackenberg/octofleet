@@ -14,6 +14,10 @@ public static class AgentCapabilities
     /// <summary>patch_install with a <c>microsoft_update</c> part: WSUS updates, then Microsoft Update ones, one reboot decision (CombinedPatchInstall).</summary>
     public const string CombinedInstall = "combined_install";
 
+    /// <summary>patch_install with <c>ignore_access_policy</c>: a manual installation on one node ignores "Turn off access to
+    /// all Windows Update features", as a search can (older agents honored it only for Microsoft Update installations).</summary>
+    public const string InstallIgnorePolicy = "install_ignore_policy";
+
     /// <summary>The list as reported (lower case; letters, digits, "_").</summary>
-    public static readonly IReadOnlyList<string> All = new[] { MicrosoftUpdateInstall, CombinedInstall };
+    public static readonly IReadOnlyList<string> All = new[] { MicrosoftUpdateInstall, CombinedInstall, InstallIgnorePolicy };
 }

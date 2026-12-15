@@ -10,6 +10,7 @@ import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
 
+import agent_capabilities
 import agent_wait
 import alert_notify
 import job_failures
@@ -25,6 +26,9 @@ from json_columns import decode_json
 from node_ref import node_uuid as resolve_node_uuid
 
 logger = logging.getLogger(__name__)
+# an agent without agent_capabilities.can_search_microsoft_update ignores these flags and searches WSUS only
+NEEDS_MU_AGENT = ("{flag}: this node's agent cannot search Microsoft Update (it would search WSUS only); "
+                  "it needs a newer agent")
 
 router = APIRouter(
     prefix="/api/v1",
@@ -594,22 +598,31 @@ async def create_job(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db),
                 raise HTTPException(status_code=400, detail="compare_microsoft_update: true or false")
             if command_data["compare_microsoft_update"] and target_type != "device":
                 raise HTTPException(status_code=400, detail="compare_microsoft_update: only for one node (targetType device)")
-        # "Ignore the Windows Update policy (this search only)": one manual search on one Windows node that ignores
-        # "Turn off access to all Windows Update features" - the same permission as any search; older agents
-        # ignore the flag (the search stays blocked)
+            # an older agent ignores the flag and searches WSUS only: refused, never a silent "nothing found"
+            if command_data["compare_microsoft_update"] and not agent_capabilities.can_search_microsoft_update(
+                    await conn.fetchval("SELECT agent_capabilities FROM nodes WHERE id = $1::uuid", target_id)):
+                raise HTTPException(status_code=400, detail=NEEDS_MU_AGENT.format(flag="compare_microsoft_update"))
+        # "Ignore the Windows Update policy": one manual search or installation on one Windows node that ignores
+        # "Turn off access to all Windows Update features" - the same permission as any search or installation;
+        # refused for an agent that would ignore the flag
         # An installation from Microsoft Update carries it when its comparison was made that way (set above, never
         # taken from the request)
         if isinstance(command_data, dict) and "ignore_access_policy" in command_data and not (from_microsoft_update and combined is None):
-            if data.get("commandType") != "patch_scan":
-                raise HTTPException(status_code=400, detail="ignore_access_policy: only for an update search (patch_scan)")
+            if data.get("commandType") not in ("patch_scan", "patch_install"):
+                raise HTTPException(status_code=400,
+                                    detail="ignore_access_policy: only for an update search or installation (patch_scan, patch_install)")
             if not isinstance(command_data["ignore_access_policy"], bool):
                 raise HTTPException(status_code=400, detail="ignore_access_policy: true or false")
             if command_data["ignore_access_policy"]:
                 if target_type != "device":
                     raise HTTPException(status_code=400, detail="ignore_access_policy: only for one node (targetType device)")
-                os_name = await conn.fetchval("SELECT os_name FROM nodes WHERE id = $1::uuid", target_id)
-                if "windows" not in (os_name or "").lower():
+                node_row = await conn.fetchrow("SELECT os_name, agent_capabilities FROM nodes WHERE id = $1::uuid", target_id)
+                if "windows" not in ((node_row and node_row["os_name"]) or "").lower():
                     raise HTTPException(status_code=400, detail="ignore_access_policy: only for a Windows node")
+                if not agent_capabilities.can_search_microsoft_update(node_row["agent_capabilities"]) or (
+                        data.get("commandType") == "patch_install"
+                        and not agent_capabilities.can_install_ignoring_policy(node_row["agent_capabilities"])):
+                    raise HTTPException(status_code=400, detail=NEEDS_MU_AGENT.format(flag="ignore_access_policy"))
         job_uuid = uuid.uuid4()
         await conn.execute("""
             INSERT INTO jobs (id, name, description, target_type, target_id, target_tag, command_type, command_data,

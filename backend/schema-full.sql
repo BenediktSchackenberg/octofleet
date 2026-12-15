@@ -763,7 +763,9 @@ CREATE TABLE public.update_history (
     result_code text,
     support_url text,
     categories jsonb,
-    updated_at timestamp with time zone DEFAULT now()
+    updated_at timestamp with time zone DEFAULT now(),
+    hresult text,
+    hresult_text text
 );
 CREATE TABLE public.user_roles (
     user_id uuid NOT NULL,
@@ -2097,7 +2099,9 @@ CREATE TABLE IF NOT EXISTS node_patch_scans (
     duration_seconds REAL,
     update_count INTEGER,
     reboot_pending BOOLEAN,
-    policy JSONB
+    policy JSONB,
+    blocked_at TIMESTAMPTZ,
+    blocked_error TEXT
 );
 
 -- "Also search Microsoft Update (ignores WSUS)": the last comparison search per node and the updates Microsoft

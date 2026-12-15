@@ -119,6 +119,17 @@ export function DriverSetting({ level, id, canEdit, onChanged, compact = false, 
       ) : !effective && (
         <span>{value === null ? inheritLabel : d(value ? "include" : "exclude")}</span>
       )}
+      {level === "node" && (
+        // where "Inherit" takes the value from: the group's and the fleet's setting, one click away
+        <span className="text-muted-foreground" data-testid="driver-setting-where">
+          {d("whereGroup")}{" "}
+          <Link href={effective?.group ? `/groups/${effective.group.id}` : "/groups"} className="text-primary hover:underline">
+            {effective?.group ? (effective.group.name ?? effective.group.id) : d("groupsPage")}
+          </Link>
+          {" · "}{d("whereFleet")}{" "}
+          <Link href="/patches/updates" className="text-primary hover:underline">{d("fleetPage")}</Link>
+        </span>
+      )}
     </div>
   );
 }

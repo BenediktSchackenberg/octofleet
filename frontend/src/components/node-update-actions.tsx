@@ -14,13 +14,14 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { apiClient } from "@/lib/api-client";
-import { formatTime } from "@/lib/format";
+import { formatDateTime, formatTime } from "@/lib/format";
 import { jobToast, type JobToastKind } from "@/lib/job-toast";
 import { useI18n } from "@/lib/i18n-context";
 import { runNodeJob, type NodeJobResult } from "@/lib/node-jobs";
 import { RebootChoice, useRebootChoice } from "@/components/reboot-choice";
 import { updateName, type RebootBehavior } from "@/lib/update-tables";
 import { parsePatchResult, patchResultSentence } from "@/lib/patch-result";
+import { cachedErrorCodes, useErrorCodes } from "@/lib/error-codes";
 
 /** An update search or installation of the node that has not finished (GET /patches/open-jobs/{node}) */
 export interface OpenUpdateJob {
@@ -103,6 +104,14 @@ type Os = "linux" | "windows";
 // Lines of the Linux agent's installation result shown in the toast (the rest is the package manager's output)
 const RESULT_LINES = ["Installed updates:", "Not installed:", "Reboot", "Update search afterwards:"];
 
+/** The agent's restart line in the popup as a clock time: "Reboot in one minute" (Windows and Linux restart a minute
+ *  after the installation) or "Reboot in 5 min" -> "Restarting at 22:26". `now`: when the job's end was seen. */
+export function restartLine(line: string, now: Date, at: (date: Date) => string): string | null {
+  const one = /^Reboot in one minute\b/i.test(line);
+  const minutes = one ? 1 : Number(/^Reboot in (\d+) min\b/i.exec(line)?.[1] ?? NaN);
+  return Number.isFinite(minutes) ? at(new Date(now.getTime() + minutes * 60_000)) : null;
+}
+
 function tail(text?: string, lines = 4): string | undefined {
   return text?.trim().split("\n").slice(-lines).join("\n") || undefined;
 }
@@ -122,7 +131,7 @@ function tail(text?: string, lines = 4): string | undefined {
  */
 export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageManager, selected, allIds = [], rebootBehavior = {},
   rebootPending = false, approvedIds, canApprove = false, updateIds = {}, titles = {}, staleSearch = false, definitionCount = 0,
-  driverIds = [], driversExcluded = false, searchBlocked = false, accessPolicy = false, wsusSource = false, openJobs, onJobCreated, onChanged,
+  driverIds = [], driversExcluded = false, searchBlocked = false, accessPolicy = false, wsusSource = false, muSearchSupported = false, installIgnoreSupported = false, openJobs, onJobCreated, onChanged,
   microsoftUpdate }: {
   os: Os;
   nodeUuid: string | undefined;
@@ -165,6 +174,13 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
   /** Windows: the node gets its updates from WSUS - the search offers "Also search Microsoft Update (ignores
    *  WSUS)" for this one search (`compare_microsoft_update`) */
   wsusSource?: boolean;
+  /** Windows: the node's agent searches Microsoft Update on request and can ignore the policy for one search
+   *  (GET /patches/available `agent.mu_search`). False: both options are disabled - "needs a newer agent" -
+   *  because an older agent ignores them and would search WSUS only, without a word */
+  muSearchSupported?: boolean;
+  /** Windows: the node's agent can ignore the policy for a manual installation too (`agent.install_ignore_policy`);
+   *  without, an installation keeps respecting it */
+  installIgnoreSupported?: boolean;
   /** The node's unfinished update searches and installations (useOpenUpdateJobs): the buttons show them
    *  whoever started them; undefined while unknown */
   openJobs?: OpenUpdateJob[];
@@ -176,6 +192,7 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
   microsoftUpdate?: MicrosoftUpdatePicks;
 }) {
   const { t } = useI18n();
+  useErrorCodes(); // loads what Windows' codes mean for the toast after an installation
   // The job this page started and waits for; the server's open jobs (openJobs) say the same after a
   // reload, in another tab or for another user
   const [running, setRunning] = useState<"scan" | "install" | null>(null);
@@ -184,8 +201,12 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
   // "Also search Microsoft Update (ignores WSUS)": off by default, for this one search only
   const [compareMu, setCompareMu] = useState(false);
   // "Ignore the Windows Update policy (this search only)": off by default, for this one search only
-  const [ignorePolicy, setIgnorePolicy] = useState(false);
-  const anyway = os === "windows" && accessPolicy && ignorePolicy;
+  // "Ignore the Windows Update policy (this search or installation)": for the next search or installation only. On by
+  // default without WSUS, where the policy blocks every search and installation: a search or installation started
+  // here by hand is meant (user 2026-12-11); scheduled ones keep respecting the policy
+  const [ignoreChoice, setIgnorePolicy] = useState<boolean | null>(null);
+  const ignorePolicy = ignoreChoice ?? (accessPolicy && !wsusSource);
+  const anyway = os === "windows" && accessPolicy && ignorePolicy && muSearchSupported;
   // what the access policy still blocks for the next search: everything without WSUS, Microsoft Update with it
   const blockedNow = searchBlocked && !anyway;
   const muBlocked = accessPolicy && !anyway;
@@ -294,7 +315,14 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
   function windowsSummary(output?: string, fallback?: string, names: Record<string, string> = titles): string | undefined {
     const result = parsePatchResult(output);
     if (!result) return tail(fallback ?? output, 1);
-    return patchResultSentence(result, t, t(`nodes.updates.windowsReboot.${reboot.policy}`), names);
+    // the restart as a clock time: a minute after the installation, or the time chosen in this job
+    const clock = (date: Date) => formatTime(date, { hour: "2-digit", minute: "2-digit" });
+    const rebootText = reboot.policy === "force"
+      ? t("nodes.updates.windowsReboot.force", { time: clock(new Date(new Date().getTime() + 60_000)) })
+      : reboot.policy === "schedule"
+        ? t("nodes.updates.windowsReboot.schedule", { time: formatDateTime(reboot.at, { dateStyle: "short", timeStyle: "short" }) })
+        : t("nodes.updates.windowsReboot.no_reboot");
+    return patchResultSentence(result, t, rebootText, names, cachedErrorCodes());
   }
 
   /** The toast of a finished Linux installation: what was really installed. The agent ends with
@@ -302,7 +330,12 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
    * older agents send only the package manager's output. One line per fact. */
   function linuxInstallToast(output?: string, jobId?: string) {
     const count = output?.match(/^Installed updates: (\d+) of (\d+)/m);
-    const lines = (output ?? "").split("\n").filter((line) => RESULT_LINES.some((prefix) => line.startsWith(prefix)));
+    const now = new Date();
+    const lines = (output ?? "").split("\n").filter((line) => RESULT_LINES.some((prefix) => line.startsWith(prefix)))
+      .map((line) => {
+        const time = restartLine(line, now, (date) => formatTime(date, { hour: "2-digit", minute: "2-digit" }));
+        return time ? t("nodes.updates.restartingAt", { time }) : line;
+      });
     const description = <div className="whitespace-pre-line">{(lines.length ? lines.join("\n") : tail(output, 2)) ?? ""}</div>;
     if (!count) return notify("success", t("nodes.updates.installDone"), jobId, description);
     const installed = Number(count[1]), total = Number(count[2]);
@@ -318,9 +351,9 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
     if (approve) setApprovedNow({ at: new Date(), ids: approvalOf(items, muList).unapproved });
     const names = { ...titles, ...(muList.length && microsoftUpdate ? microsoftUpdate.titles : {}) };
     const muNames = muList.map((kb) => updateName(kb, names)).join(", ");
-    const compare = kind === "scan" && os === "windows" && wsusSource && compareMu && !muBlocked;
+    const compare = kind === "scan" && os === "windows" && wsusSource && compareMu && !muBlocked && muSearchSupported;
     const drivers = kind === "scan" && os === "windows" && withDrivers && !blockedNow;
-    const overridePolicy = kind === "scan" && anyway;
+    const overridePolicy = anyway && (kind === "scan" || installIgnoreSupported);
     const limits = compare ? COMPARE_LIMITS : LIMITS[os][kind];
     let result: NodeJobResult;
     try {
@@ -330,16 +363,20 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
           // the source per update: the list's (WSUS), then those from Microsoft Update (not approved in WSUS)
           : muList.length && items.length ? `Install updates: ${items.map((kb) => updateName(kb, names)).join(", ")} (WSUS); ${muNames} (from Microsoft Update, not approved in WSUS)`.slice(0, 200)
           : muList.length ? `Install from Microsoft Update: ${muNames}`.slice(0, 200)
-          : items.length ? `Install updates: ${items.map((kb) => updateName(kb, titles)).join(", ")}`.slice(0, 200) : "Install updates",
+          : items.length ? `Install updates${overridePolicy ? " (despite the Windows Update policy)" : ""}: ${items.map((kb) => updateName(kb, titles)).join(", ")}`.slice(0, 200)
+          : overridePolicy ? "Install updates (despite the Windows Update policy)" : "Install updates",
         commandType: kind === "scan" ? "patch_scan" : "patch_install",
         commandData: kind === "scan"
           ? { timeout: limits.timeoutSeconds, ...(drivers ? { include_drivers: true } : {}),
               ...(compare ? { compare_microsoft_update: true } : {}), ...(overridePolicy ? { ignore_access_policy: true } : {}) }
-          : installData(items, limits.timeoutSeconds, approve, muList),
+          : { ...installData(items, limits.timeoutSeconds, approve, muList),
+              // the list's updates (the server sets it for Microsoft Update ones from their comparison)
+              ...(overridePolicy && os === "windows" && (items.length > 0 || !muList.length) ? { ignore_access_policy: true } : {}) },
       }, limits.waitMs, onJobCreated);
     } finally {
       setRunning(null);
-      if (kind === "scan") { setWithDrivers(false); setCompareMu(false); setIgnorePolicy(false); }
+      if (kind === "scan") { setWithDrivers(false); setCompareMu(false); }
+      setIgnorePolicy(null);
       setApprovedNow(null);
       setApprovalKey((k) => k + 1);
       ownRunEnded.current = true;
@@ -450,8 +487,8 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
         <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1">
           {os === "windows" && accessPolicy && (
             <label className="flex items-center gap-1.5 text-xs text-muted-foreground" data-testid="search-ignore-policy"
-              title={t("nodes.updates.anyway.hint")}>
-              <Checkbox checked={ignorePolicy} disabled={busy !== null}
+              title={t(muSearchSupported ? "nodes.updates.anyway.hint" : "nodes.updates.anyway.needsAgent")}>
+              <Checkbox checked={ignorePolicy && muSearchSupported} disabled={busy !== null || !muSearchSupported}
                 onCheckedChange={(checked) => setIgnorePolicy(checked === true)} aria-label={t("nodes.updates.anyway.label")} />
               {t("nodes.updates.anyway.label")}
             </label>
@@ -467,8 +504,9 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
           )}
           {os === "windows" && wsusSource && (
             <label className="flex items-center gap-1.5 text-xs text-muted-foreground" data-testid="search-compare-mu"
-              title={t(muBlocked ? "nodes.updates.compare.blockedHint" : "nodes.updates.compare.hint")}>
-              <Checkbox checked={compareMu && !muBlocked} disabled={busy !== null || muBlocked}
+              title={t(!muSearchSupported ? "nodes.updates.compare.needsAgent"
+                : muBlocked ? "nodes.updates.compare.blockedHint" : "nodes.updates.compare.hint")}>
+              <Checkbox checked={compareMu && !muBlocked && muSearchSupported} disabled={busy !== null || muBlocked || !muSearchSupported}
                 onCheckedChange={(checked) => setCompareMu(checked === true)} aria-label={t("nodes.updates.compare.label")} />
               {t("nodes.updates.compare.label")}
             </label>

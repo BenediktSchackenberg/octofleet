@@ -74,7 +74,7 @@ public class PatchScanner : BackgroundService
         // the comparison only after a normal search that worked: "not offered by WSUS" needs WSUS's list. A
         // comparison still running in the background from an earlier job does not hold up the normal search.
         var (outcome, comparison) = await MicrosoftUpdateComparison.ScanThenCompareAsync(
-            () => ScanWithTimeLimitAsync(ct, includeDrivers, ignoreAccessPolicy), normal => normal.Status != "failed", compareMicrosoftUpdate,
+            () => ScanWithTimeLimitAsync(ct, includeDrivers, ignoreAccessPolicy, "the job was cancelled or the agent is stopping"), normal => normal.Status != "failed", compareMicrosoftUpdate,
             normal => CompareWithMicrosoftUpdateAsync(normal, MicrosoftUpdateComparison.Budget(jobLimit, started.Elapsed), ct));
         if (comparison != null) outcome.Comparison = comparison;
         await ReportScanResultsAsync(baseUrl, nodeId, outcome, ct, Array.Empty<TimeSpan>());
@@ -220,20 +220,30 @@ public class PatchScanner : BackgroundService
 
     /// <summary>
     /// Runs the search with <see cref="SearchTimeout"/>. A search that hangs is reported as failed;
-    /// the COM call itself cannot be cancelled and ends in the background.
+    /// the COM call itself cannot be cancelled and ends in the background. When the agent stops meanwhile
+    /// it logs that (Information) and throws OperationCanceledException - not a failed search.
     /// </summary>
-    private async Task<ScanOutcome> ScanWithTimeLimitAsync(CancellationToken ct, bool includeDrivers = false, bool ignoreAccessPolicy = false)
+    private async Task<ScanOutcome> ScanWithTimeLimitAsync(CancellationToken ct, bool includeDrivers = false, bool ignoreAccessPolicy = false,
+        string cancelledBecause = UpdateSearchWait.AgentStopping)
     {
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
         var scan = ScanForUpdatesAsync(ct, includeDrivers, ignoreAccessPolicy);
         ScanOutcome outcome;
-        if (await Task.WhenAny(scan, Task.Delay(SearchTimeout, ct)) != scan)
+        var ending = await UpdateSearchWait.WaitAsync(scan, SearchTimeout, ct);
+        if (ending == UpdateSearchWait.Ending.Stopping)
+        {
+            // the agent is stopping (e.g. for an agent update) or the job was cancelled: not a failed search, nothing to report
+            _ = scan.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+            _logger.LogInformation("{Message}", UpdateSearchWait.StoppingMessage(stopwatch.Elapsed.TotalSeconds, cancelledBecause));
+            throw new OperationCanceledException(ct);
+        }
+        if (ending == UpdateSearchWait.Ending.TimedOut)
         {
             _ = scan.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
             outcome = new ScanOutcome
             {
                 Status = "failed",
-                Error = $"Windows Update search did not finish within {SearchTimeout.TotalMinutes:0} min",
+                Error = UpdateSearchWait.TimedOutError(SearchTimeout),
             };
             (outcome.Source, outcome.Server) = ReadUpdateSource();
             try { outcome.Plan = CurrentPlan(includeDrivers, ignoreAccessPolicy); } catch { /* the error says enough */ }
@@ -508,7 +518,7 @@ public class PatchScanner : BackgroundService
     }
 
     /// <summary>Whether Windows waits for a reboot (Microsoft.Update.SystemInfo); null if unknown</summary>
-    private static bool? RebootPending()
+    internal static bool? RebootPending()
     {
         try
         {

@@ -11,11 +11,19 @@ Names the server gates on:
   `source: "microsoft_update"`); older agents ignore `source` and would search WSUS.
 - `combined_install`: installs updates ticked in both lists in one job (the payload's `microsoft_update` part:
   WSUS first, then Microsoft Update, one reboot decision); older agents ignore the part.
+- The Microsoft Update search ("Also search Microsoft Update", `compare_microsoft_update`) and "Ignore the
+  Windows Update policy" (`ignore_access_policy`) came with the same agent as `mu_install`, so `mu_install`
+  stands for them too (can_search_microsoft_update). An older agent ignores both flags without a word - the
+  search then looks at WSUS only and finds nothing new - so the server refuses them for such an agent and the
+  page says "needs a newer agent".
+- `install_ignore_policy`: a manual installation (patch_install) honors `ignore_access_policy` too; older agents
+  honored it only for Microsoft Update installations, and a plain installation stayed blocked.
 """
 import re
 
 MU_INSTALL = "mu_install"
 COMBINED_INSTALL = "combined_install"
+INSTALL_IGNORE_POLICY = "install_ignore_policy"
 
 NAME = re.compile(r"[a-z][a-z0-9_]{0,63}")
 MAX_NAMES = 64
@@ -32,3 +40,14 @@ def normalize(value) -> list[str] | None:
 def has(capabilities, name: str) -> bool:
     """The node's stored list names `name` (None or anything else: no)."""
     return isinstance(capabilities, (list, tuple)) and name in capabilities
+
+
+def can_search_microsoft_update(capabilities) -> bool:
+    """The agent searches Microsoft Update on request (`compare_microsoft_update`) and honors
+    `ignore_access_policy` - both came with MU_INSTALL."""
+    return has(capabilities, MU_INSTALL)
+
+
+def can_install_ignoring_policy(capabilities) -> bool:
+    """A manual installation on the node can ignore "Turn off access to all Windows Update features"."""
+    return has(capabilities, INSTALL_IGNORE_POLICY)

@@ -263,6 +263,19 @@ Assert(cbs["kb5121794"].Kind == "enablement", "the 26H2 enablement package; look
 Assert(cbs["KB5127694"].Title == null && cbs["KB5127694"].Kind == "dotnet", "\"default\" is no title; the .NET rollup by its key");
 Assert(!cbs.ContainsKey("KB5127648"), "a superseded package is not installed");
 Assert(cbs.Count == 4, "no entries for packages without a manifest, with a path, or missing");
+// a cumulative update's manifest is ~1.7 MB: only its start is read, and the package element is in it
+var lcuKey = "Package_for_RollupFix~31bf3856ad364e35~amd64~~26100.34034.1.1";
+var bigLcu = Mum("Package_for_RollupFix", "default", "KB5143580", "Security Update").Replace("<update name=\"x\"/>", string.Concat(Enumerable.Repeat("<update name=\"component-with-a-long-name\"/>", 40000)));
+Assert(bigLcu.Length > 1024 * 1024, "the test manifest is larger than 1 MB");
+var lcuStart = CbsPackages.ReadStart(new StringReader(bigLcu));
+Assert(lcuStart.Length == CbsPackages.ManifestStartChars, "only the start of a large manifest is read");
+var lcuInfo = CbsPackages.FromManifest(lcuKey, lcuStart);
+Assert(lcuInfo != null && lcuInfo.Kb == "KB5143580" && lcuInfo.Kind == "cumulative" && lcuInfo.ReleaseType == "Security Update", "a cumulative update larger than 1 MB is found by its package identifier");
+var lateMum = "<?xml version=\"1.0\"?><assembly xmlns=\"" + NS + "\" displayName=\"default\">" + new string(' ', CbsPackages.ManifestStartChars) + "<package identifier=\"KB5000009\" releaseType=\"Update\"/></assembly>";
+Assert(CbsPackages.FromManifest(lcuKey, CbsPackages.ReadStart(new StringReader(lateMum))) == null, "a package element beyond the start gives nothing, without an error");
+Assert(CbsPackages.ReadStart(new StringReader("<a/>")) == "<a/>", "a small manifest is read whole");
+var cbsLcu = CbsPackages.Resolve(new (string, int?, string?)[] { (lcuKey, 112, lcuKey + ".mum") }, _ => CbsPackages.ReadStart(new StringReader(bigLcu)));
+Assert(cbsLcu.TryGetValue("KB5143580", out var lcuPkg) && lcuPkg.State == "installed", "the cumulative update gets its servicing state");
 Assert(CbsPackages.FromManifest(ssuKey, "<!DOCTYPE x [<!ENTITY e SYSTEM \"file:///c:/windows/win.ini\">]><assembly>&e;</assembly>") == null, "a manifest with a DTD is refused");
 Assert(CbsPackages.FromManifest(ssuKey, "not xml") == null && CbsPackages.FromManifest(ssuKey, null) == null, "broken or missing manifests give nothing");
 Assert(CbsPackages.FromManifest(ssuKey, Mum("x", "Servicing Stack", "ServicingStack 10.0", "Update")) == null, "an identifier that is not a KB gives nothing");
@@ -270,6 +283,33 @@ var many = Enumerable.Range(0, 200).Select(i => ($"Package_for_KB{5100000 + i}~3
 int reads = 0;
 CbsPackages.Resolve(many, n => { reads++; return Mum("p", "t", "KB5100000", "Update"); });
 Assert(reads == CbsPackages.MaxPackages, "at most MaxPackages manifests are read");
+
+// The servicing state per KB, as DISM shows it (seen 2026-12-11: a cumulative update installed and running, but the
+// Windows Update history's newest entry was a failed attempt of Windows' own client - the list said "Failed")
+Assert(cbs.Values.All(p => p.State == "installed"), "installed packages say so");
+Assert(CbsPackages.StateName(0x60) == "installPending" && CbsPackages.StateName(0x05) == "uninstallPending"
+    && CbsPackages.StateName(0x65) == "partiallyInstalled" && CbsPackages.StateName(0x80) == "permanent", "DISM's names");
+Assert(CbsPackages.StateName(0x50) == null && CbsPackages.StateName(0x40) == null && CbsPackages.StateName(0) == null
+    && CbsPackages.StateName(null) == null, "superseded, staged and absent packages are not installed");
+var lcuNew = "Package_for_RollupFix~31bf3856ad364e35~amd64~~26100.34034.1.8";
+var pendingMums = new Dictionary<string, string?>
+{
+    [lcuNew + ".mum"] = Mum("Package_for_RollupFix", "default", "KB5143580", "Security Update"),
+    ["kb.mum"] = Mum("Package_for_KB5143580", "2026-12 Cumulative Update (KB5143580)", "KB5143580", "Security Update"),
+    [lcuOld + ".mum"] = Mum("Package_for_RollupFix", "default", "KB5127648", "Security Update"),
+    [ssuKey + ".mum"] = Mum("Package_for_ServicingStack_9971", "Servicing Stack 10.0.26100.9971", "KB5132688", "Security Update"),
+};
+var states = CbsPackages.Resolve(new (string, int?, string?)[]
+{
+    ("Package_for_KB5143580~31bf3856ad364e35~amd64~~26100.34034.1.8", 112, "kb.mum"),
+    (lcuNew, 0x60, lcuNew + ".mum"),       // waits for the restart
+    (lcuOld, 0x05, lcuOld + ".mum"),       // the replaced one is removed with the restart
+    (ssuKey, 0x40, ssuKey + ".mum"),       // staged: not installed
+}, name => pendingMums.TryGetValue(name, out var x) ? x : null);
+Assert(states["KB5143580"].State == "installPending" && states["KB5143580"].Title == "2026-12 Cumulative Update (KB5143580)",
+    "a pending package wins over an installed one of the same KB, keeping the title");
+Assert(states["KB5127648"].State == "uninstallPending", "a package Windows removes with the restart");
+Assert(!states.ContainsKey("KB5132688"), "a staged package is not reported");
 
 
 // --- Drivers: device facts and superseded IDs are reported (the server keeps the newest per device) ---
@@ -401,6 +441,91 @@ Assert(AgentCapabilities.All.All(c => System.Text.RegularExpressions.Regex.IsMat
 Assert(AgentCapabilities.All.Distinct().Count() == AgentCapabilities.All.Count, "each name once");
 var reported = JsonDocument.Parse(JsonSerializer.Serialize(new { agentCapabilities = AgentCapabilities.All })).RootElement;
 Assert(reported.GetProperty("agentCapabilities").GetArrayLength() == AgentCapabilities.All.Count, "serialized as a JSON list");
+
+// --- Install order and a pending restart (seen 2026-12-11: SQL Server setup refused to run after the cumulative update
+// in the same installation, Windows cancelled the rest, and the installation said "no restart") ---
+var sqlTitle = "Security Update for SQL Server 2017 RTM CU (KB5136062)";
+var titles = new string?[] { "2026-12 Cumulative Update for Microsoft server operating system version 24H2 (KB5143580)",
+    sqlTitle, "2026-12 .NET 10.0.16 Security Update for x64 Server (KB5137383)", null, "Microsoft SQL Server 2022 CU22 (KB5099999)" };
+Assert(InstallOrder.NeedsNoPendingRestart(sqlTitle) && InstallOrder.NeedsNoPendingRestart("Microsoft SQL Server 2022 CU22"), "SQL Server updates are recognized");
+Assert(!InstallOrder.NeedsNoPendingRestart(titles[0]) && !InstallOrder.NeedsNoPendingRestart(null)
+    && !InstallOrder.NeedsNoPendingRestart("MySQL Server 8.4"), "others (and MySQL) are not");
+var plan = InstallOrder.Plan(titles, restartPending: false);
+Assert(plan.First.SequenceEqual(new[] { 1, 4 }) && plan.Others.SequenceEqual(new[] { 0, 2, 3 }) && plan.Postponed.Count == 0,
+    "no restart pending: SQL Server first and alone, then the rest in their order");
+var waiting = InstallOrder.Plan(titles, restartPending: true);
+Assert(waiting.First.Count == 0 && waiting.Others.SequenceEqual(new[] { 0, 2, 3 }) && waiting.Postponed.SequenceEqual(new[] { 1, 4 }),
+    "a restart pending: SQL Server postponed, the others install");
+var none = InstallOrder.Plan(new string?[] { titles[0] }, restartPending: true);
+Assert(none.First.Count == 0 && none.Others.SequenceEqual(new[] { 0 }) && none.Postponed.Count == 0, "without SQL Server nothing changes");
+
+// Not started: the installer's result code 0 after an earlier update failed - its own outcome with the reason
+var cancelled = new PatchInstallResult();
+cancelled.InstalledKBs.Add("KB5143580"); cancelled.Details["KB5143580"] = new PatchDetail(2, 0, "installer");
+cancelled.FailedKBs.Add("KB5136062"); cancelled.Details["KB5136062"] = new PatchDetail(5, PatchInstallCheck.CallCancelled, "installer");
+cancelled.FailedKBs.Add("KB5137383"); cancelled.Details["KB5137383"] = new PatchDetail(0, 0, "installer");
+cancelled.Reasons["KB5137383"] = PatchInstallCheck.NotStartedReason("KB5136062");
+PatchInstallCheck.FillOutcomes(cancelled);
+Assert(cancelled.Outcomes["KB5136062"].Outcome == "failed" && cancelled.Outcomes["KB5137383"].Outcome == PatchInstallCheck.NotStartedOutcome
+    && cancelled.Outcomes["KB5143580"].Outcome == "installed" && !cancelled.Success, "failed, not started and installed are told apart");
+var cj = JsonDocument.Parse(cancelled.ToJson()).RootElement;
+Assert(cj.GetProperty("outcomes").GetProperty("KB5137383").GetProperty("outcome").GetString() == "not_started"
+    && cj.GetProperty("outcomes").GetProperty("KB5137383").GetProperty("hint").GetString()!.Contains("stopped after KB5136062 failed"),
+    "the JSON says not_started and why");
+Assert(cj.GetProperty("details").GetProperty("KB5136062").GetProperty("hint").GetString()!.Contains("cancelled"),
+    "0x8024000B is explained");
+Assert(PatchInstallCheck.Hint(PatchInstallCheck.OperationCancelled)!.Contains("before it in the same installation failed"),
+    "0x80242008 is explained");
+Assert(PatchInstallCheck.NotStartedReason(null).Contains("stopped before it"), "a reason without the failed update");
+// a history entry (source "history") with code 0 is not "not started"
+var fromHistory = new PatchInstallResult();
+fromHistory.FailedKBs.Add("KB1"); fromHistory.Details["KB1"] = new PatchDetail(0, 0, "history");
+PatchInstallCheck.FillOutcomes(fromHistory);
+Assert(fromHistory.Outcomes["KB1"].Outcome == "failed", "only the installer's code 0 means not started");
+
+// Postponed SQL Server: kept as postponed (with the reason), the job is no success, the others count as usual
+var later = new PatchInstallResult();
+later.InstalledKBs.Add("KB5143580"); later.Details["KB5143580"] = new PatchDetail(2, 0, "installer");
+later.Outcomes["KB5136062"] = new PatchOutcome(CombinedPatchInstall.PostponedOutcome);
+later.Reasons["KB5136062"] = InstallOrder.WaitsForRestart;
+PatchInstallCheck.FillOutcomes(later);
+Assert(later.Outcomes["KB5136062"].Outcome == "postponed" && !later.Success && later.FailedKBs.Count == 0, "a postponed update stays postponed, not failed");
+var lj = JsonDocument.Parse(later.ToJson()).RootElement;
+Assert(lj.GetProperty("outcomes").GetProperty("KB5136062").GetProperty("hint").GetString()!.Contains("restart the node"), "the JSON says why it waits");
+
+// The restart: an installed update or Windows itself says so even when the cancelled installation says no
+Assert(PatchInstallCheck.RebootNeeded(false, new[] { false, true }, true, false), "an installed update that needs a restart counts");
+Assert(PatchInstallCheck.RebootNeeded(false, new[] { false }, true, true), "Windows waiting for a restart after an installation counts");
+Assert(!PatchInstallCheck.RebootNeeded(false, Array.Empty<bool>(), false, true), "nothing installed: a restart pending before is not this job's");
+Assert(PatchInstallCheck.RebootNeeded(true, Array.Empty<bool>(), false, false), "the installation's own answer still counts");
+Assert(!PatchInstallCheck.RebootNeeded(false, new[] { false }, true, false), "no restart when nobody needs one");
+
+// Windows' own message for a code: one line, cut at 300 characters; nothing for 0 or off Windows
+Assert(WindowsErrorText.Clean("Access is denied.\r\n") == "Access is denied.", "the message loses Windows' trailing line break");
+Assert(WindowsErrorText.Clean("The update\r\nfailed.  ") == "The update failed.", "line breaks inside become spaces");
+Assert(WindowsErrorText.Clean("  ") == null && WindowsErrorText.Clean(null) == null, "an empty message is none");
+var longText = WindowsErrorText.Clean(new string('x', 400))!;
+Assert(longText.Length == 300 && longText.EndsWith("..."), "a long message is cut at 300 characters");
+Assert(WindowsErrorText.For(0) == null, "no message for code 0");
+if (!OperatingSystem.IsWindows()) Assert(WindowsErrorText.For(unchecked((int)0x80070005)) == null, "no message off Windows");
+var withText = JsonDocument.Parse(r1.ToJson()).RootElement.GetProperty("details").GetProperty("KB5136489");
+Assert(withText.TryGetProperty("hresult_text", out var textProp) && (textProp.ValueKind == JsonValueKind.Null || OperatingSystem.IsWindows()), "the JSON has Windows' message (null off Windows)");
+Assert(JsonDocument.Parse(r1.ToJson()).RootElement.GetProperty("details").GetProperty("KB890830").GetProperty("hresult_text").ValueKind == JsonValueKind.Null, "no message for a success");
+
+// --- The Windows Update search's time limit (UpdateSearchWait): a stop is not a time-out ---
+Assert(await UpdateSearchWait.WaitAsync(Task.CompletedTask, TimeSpan.FromMinutes(20), CancellationToken.None) == UpdateSearchWait.Ending.Finished,
+    "a search that finished: finished");
+var hanging = new TaskCompletionSource().Task;
+Assert(await UpdateSearchWait.WaitAsync(hanging, TimeSpan.FromMilliseconds(50), CancellationToken.None) == UpdateSearchWait.Ending.TimedOut,
+    "the time limit ran out: timed out");
+Assert(UpdateSearchWait.TimedOutError(TimeSpan.FromMinutes(20)) == "Windows Update search did not finish within 20 min", "the time-out's error names the limit");
+using (var stopping = new CancellationTokenSource(TimeSpan.FromMilliseconds(50)))
+{
+    var waited = System.Diagnostics.Stopwatch.StartNew();
+    Assert(await UpdateSearchWait.WaitAsync(hanging, TimeSpan.FromMinutes(20), stopping.Token) == UpdateSearchWait.Ending.Stopping
+           && waited.Elapsed < TimeSpan.FromSeconds(10), "the agent stops 5 s into the search: stopping, at once - not \"did not finish within 20 min\"");
+}
+Assert(UpdateSearchWait.StoppingMessage(5.123) == "Windows Update search cancelled after 5.1 s: the agent is stopping", "the stop's log line");
 
 Console.WriteLine("Patch install result tests passed");
 

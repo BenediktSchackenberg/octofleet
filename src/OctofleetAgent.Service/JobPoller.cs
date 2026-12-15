@@ -1001,12 +1001,14 @@ if ($svc) {{
 
         bool includeDrivers = IncludeDrivers(payload);
         // "Install from Microsoft Update": picked from the Microsoft Update search, installed from there by update ID
-        // on this node only (the node stays a WSUS client); ignore_access_policy only with it, as the comparison
-        // they come from was made ("Search anyway")
+        // on this node only (the node stays a WSUS client).
+        // ignore_access_policy: a manual installation on this node that ignores "Turn off access to all Windows Update
+        // features" (the server sets it for Microsoft Update installations from a comparison made that way); the
+        // searches before and after it ignore the policy too
         string? source = payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("source", out var src)
             && src.ValueKind == JsonValueKind.String ? src.GetString() : null;
         bool fromMicrosoftUpdate = MicrosoftUpdateInstall.Requested(source);
-        bool ignorePolicy = fromMicrosoftUpdate && PayloadTrue(payload, "ignore_access_policy");
+        bool ignorePolicy = PayloadTrue(payload, "ignore_access_policy");
         // Updates ticked in both lists: the WSUS part above plus a "microsoft_update" part - one job, two passes,
         // one reboot decision (CombinedPatchInstall). Not with source microsoft_update (that is one source already).
         var muPart = fromMicrosoftUpdate ? null : CombinedPatchInstall.MicrosoftUpdatePart(payload);
@@ -1043,7 +1045,8 @@ if ($svc) {{
                 {
                     try
                     {
-                        await new PatchScanner(_patchScanLogger, _config).RunOnDemandScanAsync(CancellationToken.None, includeDrivers);
+                        await new PatchScanner(_patchScanLogger, _config).RunOnDemandScanAsync(CancellationToken.None, includeDrivers,
+                            ignoreAccessPolicy: ignorePolicy);
                         searchBefore = "succeeded";
                     }
                     catch (Exception ex)
@@ -1059,11 +1062,11 @@ if ($svc) {{
                     // first the WSUS updates, then the Microsoft Update ones, each without restarting; then the
                     // job's reboot policy once
                     r = await CombinedPatchInstall.RunAsync(
-                        new InstallPass(CombinedPatchInstall.Wsus, kbIds, updateIds, includeDrivers, false), muPart,
+                        new InstallPass(CombinedPatchInstall.Wsus, kbIds, updateIds, includeDrivers, ignorePolicy), muPart,
                         pass => PatchInstaller.InstallPatchesAsync(pass.KbIds, rebootPolicy, rebootScheduleTime, _patchInstallLogger,
                             CancellationToken.None, pass.UpdateIds, pass.IncludeDrivers,
                             pass.Source == CombinedPatchInstall.MicrosoftUpdate ? MicrosoftUpdateInstall.Source : null,
-                            pass.Source == CombinedPatchInstall.MicrosoftUpdate && pass.IgnoreAccessPolicy, deferReboot: true),
+                            pass.IgnoreAccessPolicy, deferReboot: true),
                         needed => PatchInstaller.ApplyRebootPolicy(needed, rebootPolicy, rebootScheduleTime, _patchInstallLogger),
                         m => _patchInstallLogger.LogInformation("PatchInstaller: {Message}", m));
                 }
@@ -1084,7 +1087,8 @@ if ($svc) {{
                             includeDrivers || muPart?.IncludeDrivers == true, compareMicrosoftUpdate: true, jobLimit: null,
                             ignoreAccessPolicy: ignorePolicy || muPart?.IgnoreAccessPolicy == true);
                     else
-                        await new PatchScanner(_patchScanLogger, _config).RunOnDemandScanAsync(CancellationToken.None);
+                        await new PatchScanner(_patchScanLogger, _config).RunOnDemandScanAsync(CancellationToken.None,
+                            ignoreAccessPolicy: ignorePolicy);
                     r.SearchAfter = "succeeded";
                 }
                 catch (Exception ex)

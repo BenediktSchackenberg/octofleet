@@ -98,7 +98,11 @@ export interface SoftwareItem {
 export interface HotfixData {
   hotfixes: { hotfixId: string; description?: string; installedOn?: string }[];
   /** Windows Update history (title, operation, result code per entry) */
-  updateHistory: { kbId?: string; kb?: string; title?: string; date?: string; result?: string; resultCode?: string | number; operation?: string; installedOn?: string; installedDate?: string }[];
+  updateHistory: { kbId?: string; kb?: string; title?: string; date?: string; result?: string; resultCode?: string | number; operation?: string; installedOn?: string; installedDate?: string;
+    /** Windows' code of the entry ("0x8024000B") and its message in the node's language (agents with error texts) */
+    hresult?: string | null; hresultText?: string | null }[];
+  /** Updates of products with their own setup (SQL Server, Exchange) from the installed programs: Windows does not list them */
+  productUpdates?: { kbId: string; title: string; version?: string | null; installedOn?: string | null }[];
 }
 
 export interface SystemData {
@@ -268,7 +272,7 @@ export function useNodeDetails(nodeId: string) {
 
       if (hwRes.ok && hwRes.data) { const d = (hwRes.data as any).data || hwRes.data; setHardware(d as HardwareData); }
       if (swRes.ok && swRes.data) { const d = (swRes.data as any).data || swRes.data; setSoftware(d?.installedPrograms || d?.software || (Array.isArray(d) ? d : []) as SoftwareItem[]); }
-      if (hfRes.ok && hfRes.data) { const d = (hfRes.data as any).data || hfRes.data; setHotfixes({ hotfixes: (d?.hotfixes || []) as HotfixData["hotfixes"], updateHistory: (d?.updateHistory || []) as HotfixData["updateHistory"] }); }
+      if (hfRes.ok && hfRes.data) { const d = (hfRes.data as any).data || hfRes.data; setHotfixes({ hotfixes: (d?.hotfixes || []) as HotfixData["hotfixes"], updateHistory: (d?.updateHistory || []) as HotfixData["updateHistory"], productUpdates: (d?.productUpdates || []) as HotfixData["productUpdates"] }); }
       if (sysRes.ok && sysRes.data) { const d = (sysRes.data as any).data || sysRes.data; setSystem(d as SystemData); }
       if (secRes.ok && secRes.data) { const d = (secRes.data as any).data || secRes.data; setSecurity(d as SecurityData); }
       if (netRes.ok && netRes.data) { const d = (netRes.data as any).data || netRes.data; setNetwork(d as NetworkData); }
@@ -343,7 +347,7 @@ export function useNodeDetails(nodeId: string) {
       if (historyRes.ok && historyRes.data) { setHistory(historyRes.data.changes || []); }
       if (hwRes.ok && hwRes.data) { const d = (hwRes.data as any).data || hwRes.data; setHardware(d as HardwareData); }
       if (swRes.ok && swRes.data) { const d = (swRes.data as any).data || swRes.data; setSoftware(d?.installedPrograms || d?.software || (Array.isArray(d) ? d : []) as SoftwareItem[]); }
-      if (hfRes.ok && hfRes.data) { const d = (hfRes.data as any).data || hfRes.data; setHotfixes({ hotfixes: (d?.hotfixes || []) as HotfixData["hotfixes"], updateHistory: (d?.updateHistory || []) as HotfixData["updateHistory"] }); }
+      if (hfRes.ok && hfRes.data) { const d = (hfRes.data as any).data || hfRes.data; setHotfixes({ hotfixes: (d?.hotfixes || []) as HotfixData["hotfixes"], updateHistory: (d?.updateHistory || []) as HotfixData["updateHistory"], productUpdates: (d?.productUpdates || []) as HotfixData["productUpdates"] }); }
       if (sysRes.ok && sysRes.data) { const d = (sysRes.data as any).data || sysRes.data; setSystem(d as SystemData); }
       if (secRes.ok && secRes.data) { const d = (secRes.data as any).data || secRes.data; setSecurity(d as SecurityData); }
       if (netRes.ok && netRes.data) { const d = (netRes.data as any).data || netRes.data; setNetwork(d as NetworkData); }

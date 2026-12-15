@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace OctofleetAgent.Service;
 
@@ -78,12 +79,15 @@ public class PatchInstallResult
             replaced_by = o.Value.ReplacedBy,
             date = o.Value.DateUtc?.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture),
             source = Sources.TryGetValue(o.Key, out var from) ? from : null,
-            hint = o.Value.Outcome == CombinedPatchInstall.PostponedOutcome && Reasons.TryGetValue(o.Key, out var why) ? why : null,
+            hint = (o.Value.Outcome == CombinedPatchInstall.PostponedOutcome || o.Value.Outcome == PatchInstallCheck.NotStartedOutcome)
+                && Reasons.TryGetValue(o.Key, out var why) ? why : null,
         }),
         details = Details.ToDictionary(d => d.Key, d => new
         {
             result_code = d.Value.ResultCode,
             hresult = $"0x{d.Value.HResult:X8}",
+            // Windows' own message for the code, in the node's language (the server explains the codes it knows)
+            hresult_text = WindowsErrorText.For(d.Value.HResult),
             source = d.Value.Source,
             hint = Reasons.TryGetValue(d.Key, out var reason) ? reason : PatchInstallCheck.Hint(d.Value.HResult),
         }),
@@ -100,7 +104,14 @@ public class PatchInstallResult
 
 public static class PatchInstallCheck
 {
-    public const int Failed = 4, Aborted = 5;
+    public const int NotStarted = 0, Failed = 4, Aborted = 5;
+    /// <summary>An update Windows never started: an update before it in the same installation failed and Windows
+    /// cancelled the rest (the installer's result code 0; the history says 0x80242008)</summary>
+    public const string NotStartedOutcome = "not_started";
+    /// <summary>WU_E_CALL_CANCELLED</summary>
+    public const int CallCancelled = unchecked((int)0x8024000B);
+    /// <summary>WU_E_UH_OPERATIONCANCELLED</summary>
+    public const int OperationCancelled = unchecked((int)0x80242008);
     /// <summary>CBS_E_NEW_SERVICING_STACK_REQUIRED</summary>
     public const int NewServicingStackRequired = unchecked((int)0x800F0823);
 
@@ -204,18 +215,69 @@ public static class PatchInstallCheck
         return parts.Count == 0 ? null : string.Join("; ", parts);
     }
 
-    /// <summary>Installed and failed updates get their outcome too (the others were classified before)</summary>
+    /// <summary>Installed and failed updates get their outcome too (the others were classified before): a failed
+    /// update the installer never started is not_started; a postponed update keeps its outcome and is no success</summary>
     public static void FillOutcomes(PatchInstallResult result)
     {
         foreach (var kb in result.InstalledKBs) result.Outcomes[kb] = new PatchOutcome("installed");
-        foreach (var kb in result.FailedKBs) result.Outcomes[kb] = new PatchOutcome("failed");
-        result.Success = result.FailedKBs.Count == 0;
+        foreach (var kb in result.FailedKBs)
+            result.Outcomes[kb] = new PatchOutcome(result.Details.TryGetValue(kb, out var d) && d.Source == "installer"
+                && d.ResultCode == NotStarted ? NotStartedOutcome : "failed");
+        result.Success = result.FailedKBs.Count == 0
+            && !result.Outcomes.Values.Any(o => o.Outcome == CombinedPatchInstall.PostponedOutcome);
     }
+
+    /// <summary>Why an update was not started, naming the update whose failure stopped the installation</summary>
+    public static string NotStartedReason(string? stoppedAt) => stoppedAt != null
+        ? $"Windows did not start it: the installation stopped after {stoppedAt} failed; install it again"
+        : "Windows did not start it: the installation stopped before it; install it again";
+
+    /// <summary>Whether the node needs a restart after an installation: the installation says so, an installed update
+    /// says so (a cancelled installation reports false overall), or Windows waits for one after something was
+    /// installed</summary>
+    public static bool RebootNeeded(bool installationSays, IEnumerable<bool> installedUpdatesSay, bool installedAny, bool windowsWaits)
+        => installationSays || installedUpdatesSay.Any(x => x) || (installedAny && windowsWaits);
 
     /// <summary>A short explanation for HRESULTs that need an action</summary>
     public static string? Hint(int hresult) => hresult switch
     {
         NewServicingStackRequired => "Windows installed a newer servicing stack first; restart the node and install this update again",
+        CallCancelled => "the installation was cancelled (an installer refused to run, e.g. SQL Server setup while a restart is pending)",
+        OperationCancelled => "Windows cancelled it because an update before it in the same installation failed; install it again",
         _ => null,
     };
+}
+
+/// <summary>
+/// The order of one installation. SQL Server setup refuses to run while Windows waits for a restart ("A computer
+/// restart is required", exit 3010; Windows Update reports 0x8024000B), and Windows then cancels every update after
+/// it in the same installation (0x80242008). So SQL Server updates install first, in their own installation,
+/// before a cumulative update can leave a restart pending; when Windows already waits for one, they are postponed
+/// (with the reason) and the others install.
+/// </summary>
+public static class InstallOrder
+{
+    private static readonly Regex SqlServer = new(@"\bSQL Server\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    public const string WaitsForRestart =
+        "SQL Server updates install only while Windows does not wait for a restart: restart the node, then install it again";
+
+    /// <summary>An update whose installer refuses to run while a restart is pending</summary>
+    public static bool NeedsNoPendingRestart(string? title) => title != null && SqlServer.IsMatch(title);
+
+    /// <summary>The updates (by index, in the given order) as installations: First (SQL Server, alone), Others; and
+    /// Postponed (SQL Server while Windows waits for a restart)</summary>
+    public static (List<int> First, List<int> Others, List<int> Postponed) Plan(IReadOnlyList<string?> titles, bool restartPending)
+    {
+        var first = new List<int>();
+        var rest = new List<int>();
+        var postponed = new List<int>();
+        for (int i = 0; i < titles.Count; i++)
+        {
+            if (!NeedsNoPendingRestart(titles[i])) rest.Add(i);
+            else if (restartPending) postponed.Add(i);
+            else first.Add(i);
+        }
+        return (first, rest, postponed);
+    }
 }
