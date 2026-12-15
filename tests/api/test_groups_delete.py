@@ -72,3 +72,21 @@ def test_used_group_needs_confirmation_and_is_cleaned_up():
         requests.delete(f"{API}/patches/rings/{ring}", headers=HEADERS, timeout=10)
         requests.delete(f"{API}/groups/{child}?confirm=true", headers=HEADERS, timeout=10)
         requests.delete(f"{API}/groups/{gid}?confirm=true", headers=HEADERS, timeout=10)
+
+
+def test_group_device_notification_settings_are_deleted_with_the_group():
+    """A group's own device notification settings are a use of the group ("deleted") and go with it"""
+    gid = api("POST", "/groups", json={"name": f"gdel-dn-{uuid.uuid4().hex[:6]}"})["group"]["id"]
+    base = "/settings/device-notifications/groups"
+    try:
+        api("PUT", f"{base}/{gid}", json={"settings": {"enabled": True, "deadline_hours": 12}})
+        uses = {u["kind"]: u for u in api("GET", f"/groups/{gid}/usage")["uses"]}
+        assert uses["notification_settings"] == {"kind": "notification_settings", "count": 1, "names": [], "effect": "deleted"}
+        refused = api("DELETE", f"/groups/{gid}", expect=409)["detail"]
+        assert [u["kind"] for u in refused["uses"]] == ["notification_settings"]
+
+        assert api("DELETE", f"/groups/{gid}?confirm=true")["status"] == "deleted"
+        assert gid not in {g["id"] for g in api("GET", base)["groups"]}
+        api("GET", f"{base}/{gid}", expect=404)
+    finally:
+        requests.delete(f"{API}/groups/{gid}?confirm=true", headers=HEADERS, timeout=10)

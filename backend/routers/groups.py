@@ -240,7 +240,8 @@ async def delete_group(group_id: str, request: Request, confirm: bool = False, u
     """Delete a group. A group that is used (members, sub-groups, rules, rings, assignments, jobs ...) is
     deleted only with `confirm=true`; without it the answer is 409 with the uses. Deleting cleans up:
     members removed (the nodes stay), sub-groups to the top level, Linux approval rules and
-    patch rings keep the id (fail-safe: approve nothing, exclusions cover all), maintenance windows deactivated, assignments deleted,
+    patch rings keep the id (fail-safe: approve nothing, exclusions cover all), maintenance windows deactivated, assignments
+    and the group's own settings (driver updates, device notifications) deleted,
     the onboarding default cleared; jobs and deployments keep running on the nodes they were created for."""
     gid = _uuid(group_id)
     async with db.acquire() as conn:

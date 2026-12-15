@@ -3,7 +3,8 @@
 Deleting a group never widens an approval: Linux approval rules and patch rings keep the group's id
 (clearing it would make them apply to *all* nodes), and the rule engine treats a missing group fail-safe -
 an approval rule (or a ring's approvals) then approves nothing, an exclusion rule covers all nodes. They
-are only named in the warning. Assignments that only exist for the group are deleted, maintenance windows
+are only named in the warning. Assignments and settings that only exist for the group (driver update and
+device notification settings) are deleted, maintenance windows
 for it are deactivated, the onboarding default is cleared (new nodes could not join a missing group).
 Jobs and deployments are left as they are: they were expanded to their nodes when they were created and
 keep running there.
@@ -27,6 +28,7 @@ USES = (
     ("remediation_windows", "maintenance_window_groups", "group_id = $1::uuid", None, "removed"),
     ("monitoring_assignments", "monitoring_assignments", "target_type = 'group' AND target_id = $1::text", None, "deleted"),
     ("update_settings", "update_settings", "target_type = 'group' AND target_id = $1::uuid", None, "deleted"),
+    ("notification_settings", "notification_settings", "target_type = 'group' AND target_id = $1::uuid", None, "deleted"),
     ("config_baselines", "config_baseline_assignments", "target_type = 'group' AND target_id = $1::uuid", None, "deleted"),
     ("software_baselines", "software_baseline_assignments", "group_id = $1::uuid", None, "deleted"),
     ("sql_server", "mssql_group_assignments", "group_id = $1::uuid", None, "deleted"),
@@ -42,6 +44,7 @@ CLEANUP = (
     ("monitoring_assignments", "DELETE FROM monitoring_assignments WHERE target_type = 'group' AND target_id = $1::text"),
     ("config_baseline_assignments", "DELETE FROM config_baseline_assignments WHERE target_type = 'group' AND target_id = $1::uuid"),
     ("update_settings", "DELETE FROM update_settings WHERE target_type = 'group' AND target_id = $1::uuid"),
+    ("notification_settings", "DELETE FROM notification_settings WHERE target_type = 'group' AND target_id = $1::uuid"),
 )
 
 
