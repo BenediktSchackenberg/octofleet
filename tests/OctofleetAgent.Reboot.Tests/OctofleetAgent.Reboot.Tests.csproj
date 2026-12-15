@@ -13,6 +13,7 @@
     <Compile Include="../../src/OctofleetAgent.Service/Notifications/NotificationPolicy.cs" Link="NotificationPolicy.cs" />
     <Compile Include="../../src/OctofleetAgent.Service/Notifications/DeadlinePlanner.cs" Link="DeadlinePlanner.cs" />
     <Compile Include="../../src/OctofleetAgent.Service/Cluster/ClusterMembership.cs" Link="ClusterMembership.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/Cluster/ClusterInventory.cs" Link="ClusterInventory.cs" />
     <Compile Include="../../src/OctofleetAgent.Service/LoggedOnUsers.cs" Link="LoggedOnUsers.cs" />
   </ItemGroup>
 </Project>

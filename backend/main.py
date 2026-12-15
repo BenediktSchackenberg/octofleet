@@ -58,6 +58,8 @@ import alert_notify
 import audit_query
 import client_ip
 import cluster_guard
+import cluster_setting
+import cluster_window
 import cpu_inventory
 import deployment_report
 import device_notifications
@@ -121,6 +123,8 @@ from routers.alerting import router as alerting_router
 from routers.auth import assert_manageable_user, users_router
 from routers.auth import router as auth_router
 from routers.baselines import router as baselines_router
+from routers.cluster_setting import router as cluster_setting_router
+from routers.clusters import router as clusters_router
 from routers.content_lifecycle import router as content_lifecycle_router
 from routers.dashboard import router as dashboard_router
 from routers.deployments import router as deployments_router
@@ -230,6 +234,7 @@ async def lifespan(app: FastAPI):
     await vulnerability.ensure_schema(db_pool)
     await remediation.ensure_schema(db_pool)
     await ensure_inventory_schema(db_pool)
+    await cluster_window.ensure_schema(db_pool)  # installs on cluster nodes wait for a window (after inventory: system_current.cluster)
     await retention.ensure_schema(db_pool)
     await retention.apply_on_startup(db_pool)
     await monitoring_defaults.ensure_schema(db_pool)
@@ -245,6 +250,8 @@ async def lifespan(app: FastAPI):
     await ensure_provisioning_schema(db_pool)
     # the stored log level and access log (defaults: info, every request)
     await logging_config.load(db_pool)
+    # Settings -> Failover clusters (auto / on / off): the live-data answer tells the agents
+    await cluster_setting.load(db_pool)
     # Rebuilds nodes waiting for the vulnerability cache (on the first start: all of them)
     vulnerability_cache_task = asyncio.create_task(vulnerability_cache.worker(db_pool))
     # Windows fixes from Microsoft's Security Update Guide (#192): first sync a minute after startup
@@ -557,6 +564,8 @@ app.include_router(rbac_router)
 app.include_router(hardware_router)
 app.include_router(patch_explorer_router)
 app.include_router(agent_monitor_router)
+app.include_router(clusters_router)
+app.include_router(cluster_setting_router)
 
 
 # === API Endpoints ===
@@ -729,7 +738,7 @@ async def get_pending_jobs(node_id: str, db: asyncpg.Pool = Depends(get_db)):
 
         rows = await conn.fetch("""
             SELECT ji.id, ji.job_id, j.name, j.command_type, j.command_data, j.priority,
-                   ji.attempt, ji.max_attempts, j.timeout_seconds, j.created_by
+                   ji.attempt, ji.max_attempts, j.timeout_seconds, j.created_by, ji.forced_at
             FROM job_instances ji
             JOIN jobs j ON j.id = ji.job_id
             WHERE (ji.node_id::text = $1 OR UPPER(ji.node_id::text) = UPPER($1))
@@ -746,6 +755,10 @@ async def get_pending_jobs(node_id: str, db: asyncpg.Pool = Depends(get_db)):
         # the node's failover cluster state (cluster_guard), read once per poll for the jobs that may restart it
         cluster_unread = object()
         cluster_state = cluster_unread
+        # installs on a cluster node: only in one of its maintenance windows, one node of the cluster at a time
+        # (cluster_window) - decided once per poll, the first time an install job comes up (and once more for an
+        # install an admin started outside a window)
+        install_gates = None
         for row in rows:
             command_data = row["command_data"]
             if isinstance(command_data, str):
@@ -772,7 +785,8 @@ async def get_pending_jobs(node_id: str, db: asyncpg.Pool = Depends(get_db)):
                            and command_data.get("action", "reboot") == "reboot") \
                 or (command_type == "patch_install" and isinstance(command_data, dict)
                     and str(command_data.get("reboot_policy") or "no_reboot").lower() != "no_reboot")
-            if may_restart and _is_uuid(resolved_id) and cluster_state is cluster_unread:
+            install = cluster_window.is_install(command_type, command_data)
+            if (may_restart or install) and _is_uuid(resolved_id) and cluster_state is cluster_unread:
                 cluster_state = await conn.fetchval("SELECT cluster FROM system_current WHERE node_id = $1::uuid", resolved_id)
             cluster_node = may_restart and cluster_state is not cluster_unread and cluster_guard.blocks(cluster_state)
             if cluster_node and command_type == "reboot":
@@ -783,11 +797,31 @@ async def get_pending_jobs(node_id: str, db: asyncpg.Pool = Depends(get_db)):
                                  row["job_id"], node_id)
                 continue
 
-            # Mark as queued
-            await conn.execute("""
-                UPDATE job_instances SET status = 'queued', updated_at = NOW()
-                WHERE id = $1
-            """, row["id"])
+            # Mark as queued. An install on a cluster node only in a maintenance window and while no other node of its
+            # cluster installs: otherwise it stays pending with the reason (cluster_window), checked again later.
+            if install and cluster_state is not cluster_unread and cluster_guard.blocks(cluster_state):
+                async with conn.transaction():
+                    if install_gates is None:
+                        install_gates = cluster_window.Gates(conn, resolved_id, cluster_state)
+                    install_wait = await install_gates.wait(row["forced_at"] is not None)
+                    if install_wait:
+                        await cluster_window.mark_waiting(
+                            conn, "job_instances", row["id"], install_wait, resolved_id, lookup_id,
+                            extra={"job_id": str(row["job_id"]), "command_type": command_type,
+                                   "created_by": row["created_by"]})
+                    else:
+                        await conn.execute("""
+                            UPDATE job_instances SET status = 'queued', updated_at = NOW(), waiting_reason = NULL,
+                                   waiting_detail = NULL, waiting_checked_at = NULL
+                            WHERE id = $1
+                        """, row["id"])
+                if install_wait:
+                    continue
+            else:
+                await conn.execute("""
+                    UPDATE job_instances SET status = 'queued', updated_at = NOW()
+                    WHERE id = $1
+                """, row["id"])
             
             # A software library install on Windows: a run command with a PowerShell script
             # (repository package jobs go to the Linux agent unchanged)
@@ -1573,7 +1607,7 @@ async def get_node_deployments(node_id: str):
         if not node:
             raise HTTPException(404, "Node not found")
         
-        deployments = await conn.fetch("""
+        deployments = await conn.fetch(f"""
             SELECT d.id as deployment_id, d.name, d.mode, d.maintenance_window_only,
                    p.name as package_name, pv.version as package_version,
                    pv.install_command as installer_type, 
@@ -1581,7 +1615,8 @@ async def get_node_deployments(node_id: str):
                    pv.install_args,
                    pv.uninstall_args, 
                    pv.sha256_hash as expected_hash,
-                   ds.status as node_status, ds.attempts
+                   ds.status as node_status, ds.attempts, ds.id AS status_id,
+                   {cluster_window.DEPLOYMENT_FORCED} AS forced
             FROM deployment_status ds
             JOIN deployments d ON ds.deployment_id = d.id
             JOIN package_versions pv ON d.package_version_id = pv.id
@@ -1595,13 +1630,43 @@ async def get_node_deployments(node_id: str):
             ORDER BY d.created_at
         """, node["id"])
 
+        # A failover cluster node (cluster_window): every deployment - installs and uninstalls, whatever "Run only in
+        # maintenance windows" says - only while one of its windows is open and no other node of its cluster installs.
+        # Waiting ones keep the reason (the agent's long-poll wakes it for them at most once a minute).
+        if deployments:
+            cluster = await cluster_window.read_cluster(conn, node["id"])
+            if cluster_guard.blocks(cluster):
+                handed = []
+                async with conn.transaction():
+                    gates = cluster_window.Gates(conn, node["id"], cluster)
+                    for d in deployments:
+                        # an admin started it outside a window (cluster_window.force): for this handout only
+                        waiting = await gates.wait(d["forced"])
+                        if waiting:
+                            await cluster_window.mark_waiting(
+                                conn, "deployment_status", d["status_id"], waiting, node["id"],
+                                resource_id=str(d["deployment_id"]),
+                                extra={"deployment": d["name"], "mode": d["mode"]})
+                        else:
+                            await conn.execute("""
+                                UPDATE deployment_status SET dispatched_at = NOW(), waiting_reason = NULL,
+                                       waiting_detail = NULL, waiting_checked_at = NULL
+                                 WHERE id = $1""", d["status_id"])
+                            handed.append(d)
+                return [_deployment_out(d) for d in handed]
+
     # "Run only in maintenance windows": handed out only while one of the node's windows (all nodes, its groups
     # with their parents, the node) is open - the agent never checked the flag, so such a deployment installed at
     # any time. Checked once per poll, and only when the node has such a deployment.
     if any(d["maintenance_window_only"] for d in deployments):
         if await remediation.open_maintenance_window(db_pool, node["id"]) is None:
             deployments = [d for d in deployments if not d["maintenance_window_only"]]
-    return [dict(d) for d in deployments]
+    return [_deployment_out(d) for d in deployments]
+
+
+def _deployment_out(row) -> dict:
+    """A deployment as the agent gets it (without the server's own columns)"""
+    return {k: v for k, v in dict(row).items() if k not in ("status_id", "forced")}
 
 
 @app.post("/api/v1/nodes/{node_id}/deployments/{deployment_id}/status", dependencies=[Depends(require_permission("inventory:write"))])
@@ -2647,7 +2712,7 @@ async def get_settings():
 @app.get("/api/v1/settings/{key}", dependencies=[Depends(require_user_permission("settings:write"))])
 async def get_setting(key: str):
     """Get a specific setting."""
-    if key in (SETTINGS_KEY, password_policy.POLICY_KEY, logging_config.KEY):
+    if key in (SETTINGS_KEY, password_policy.POLICY_KEY, logging_config.KEY, cluster_setting.KEY):
         raise HTTPException(400, "Use the dedicated settings endpoint")
     async with db_pool.acquire() as conn:
         row = await conn.fetchrow("SELECT value, updated_at FROM system_settings WHERE key = $1", key)
@@ -2658,7 +2723,7 @@ async def get_setting(key: str):
 @app.put("/api/v1/settings/{key}", dependencies=[Depends(require_user_permission("settings:write"))])
 async def update_setting(key: str, value: str = Body(..., embed=True)):
     """Update or create a setting."""
-    if key in (SETTINGS_KEY, password_policy.POLICY_KEY, logging_config.KEY):
+    if key in (SETTINGS_KEY, password_policy.POLICY_KEY, logging_config.KEY, cluster_setting.KEY):
         raise HTTPException(400, "Use the dedicated settings endpoint")
     async with db_pool.acquire() as conn:
         await conn.execute("""
@@ -2679,7 +2744,7 @@ async def update_setting(key: str, value: str = Body(..., embed=True)):
 @app.delete("/api/v1/settings/{key}", dependencies=[Depends(require_user_permission("settings:write"))])
 async def delete_setting(key: str):
     """Delete a setting."""
-    if key in (SETTINGS_KEY, password_policy.POLICY_KEY, logging_config.KEY):
+    if key in (SETTINGS_KEY, password_policy.POLICY_KEY, logging_config.KEY, cluster_setting.KEY):
         raise HTTPException(400, "Use the dedicated settings endpoint")
     async with db_pool.acquire() as conn:
         result = await conn.execute("DELETE FROM system_settings WHERE key = $1", key)
@@ -3190,6 +3255,8 @@ async def receive_live_data(request: Request, data: Dict[str, Any], db: asyncpg.
             "agentLogsCached": len(agent_logs),
             "watched": watched,
             "intervalSeconds": interval,
+            # Settings -> Failover clusters off: the agent skips the detailed cluster inventory (membership stays)
+            "clusterDetail": cluster_setting.detail(),
         }
 
 

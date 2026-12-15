@@ -8,6 +8,7 @@ from typing import Any, Dict
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException
 
+import cluster_window
 from app.core.cis_templates import CHOCO_PACKAGES, CIS_TEMPLATES
 from auth import require_permission, require_user_permission
 from dependencies import get_db, not_found, verify_api_key
@@ -234,14 +235,16 @@ Write-Host "Baseline installation complete!"
                     f"[Baseline] {assignment['baseline_name']} - {node['hostname']}",
                     f"Install baseline packages: {', '.join(packages)}",
                     str(node["id"]),
-                    json.dumps({"command": install_script}),
+                    json.dumps(cluster_window.mark_install({"command": install_script})),
                     1800  # 30 min timeout
                 )
                 
+                # job_instances.node_id: the node's UUID, as POST /jobs - the pending-jobs poll finds runs only by it
+                # (the agent's text node_id here was never handed out)
                 await conn.execute("""
                     INSERT INTO job_instances (job_id, node_id, status)
                     VALUES ($1::uuid, $2, 'pending')
-                """, job_id, node["node_id"])
+                """, job_id, str(node["id"]))
                 
                 # Track baseline status
                 await conn.execute("""

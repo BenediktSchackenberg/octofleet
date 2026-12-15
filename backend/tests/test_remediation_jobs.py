@@ -12,6 +12,8 @@ from unittest import mock
 import asyncpg
 from pydantic import ValidationError
 
+import cluster_guard
+import cluster_window
 import remediation
 from routers import remediation as router
 from routers.inventory import software_architecture
@@ -397,6 +399,10 @@ class RemediationDatabaseTests(unittest.IsolatedAsyncioTestCase):
                 software_version, cve_id, status) VALUES ($1, $2, 'Notepad++', '8.1', 'CVE-2026-0001', 'failed')""",
                                old_vuln, node)
         await remediation.ensure_schema(self.pool)
+        # the poll reads the node's cluster state and the waiting columns (cluster_window), as after the server's start
+        async with self.pool.acquire() as conn:
+            await cluster_guard.ensure_schema(conn)
+        await cluster_window.ensure_schema(self.pool)
         async with self.pool.acquire() as conn:
             self.assertEqual(await conn.fetchval("SELECT cve_ids FROM remediation_jobs"), ["CVE-2026-0001"])
             await conn.execute("UPDATE software_current SET architecture = 'x86'")

@@ -14,6 +14,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import Link from "next/link";
+import { diskOk, formatBytes, healthTone, type NodePoolDisks } from "@/lib/clusters";
 import { Timeline } from "@/components/timeline";
 import { ManageTagsDialog } from "@/components/manage-tags-dialog";
 import { PerformanceTab } from "@/components/performance-tab";
@@ -491,6 +492,30 @@ function ResolveNodeRef({ nodeRef }: { nodeRef: string }) {
   );
 }
 
+/**
+ * Hardware -> Disks: a cluster node's disks in its storage pool (S2D), which Windows' disk list (Win32_DiskDrive) leaves
+ * out - from the cluster inventory, marked "in storage pool" with health, media type, size and bus, and a link to the
+ * cluster's page (by its UUID).
+ */
+function poolDiskRows(pool: NodePoolDisks | null | undefined, t: (key: string, params?: Record<string, string | number>) => string): [string, React.ReactNode][] {
+  if (!pool?.disks.length) return [];
+  return pool.disks.map((disk) => [
+    disk.name,
+    <span key={disk.serial ?? disk.name} data-testid="pool-disk">
+      {[disk.mediaType, disk.size != null ? formatBytes(disk.size) : null, disk.bus].filter(Boolean).join(" · ")}
+      {" · "}<StateText tone={diskOk(disk) ? "good" : healthTone(disk.health)}>{disk.healthName ?? t("nodeDetail.poolDisk.unknownHealth")}</StateText>
+      {/* a second line that wraps: what is not OK, and the pool with the cluster's page */}
+      <span className="block whitespace-normal text-xs text-muted-foreground">
+        {(disk.operationalStatus ?? []).filter((s) => s !== "OK").map((s) => <span key={s} className="text-amber-500">{s} · </span>)}
+        <Link href={`/clusters/${pool.clusterId}`} className="text-primary hover:underline" data-testid="pool-disk-cluster"
+          title={t("nodeDetail.poolDisk.hint")}>
+          {pool.cluster ? t("nodeDetail.poolDisk.inPoolOf", { cluster: pool.cluster }) : t("nodeDetail.poolDisk.inPool")}
+        </Link>
+      </span>
+    </span>,
+  ]);
+}
+
 function NodeDetail({ nodeId }: { nodeId: string }) {
   const { hasPermission } = useAuth();
   const { t } = useI18n();
@@ -889,7 +914,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                     ? `${t("nodeDetail.disk")} ${/PHYSICALDRIVE(\d+)$/i.exec(disk.deviceId)![1]}`
                     : disk.deviceId ? String(disk.deviceId).replace(/^\/dev\//, "") : `${t("nodeDetail.disk")} ${i + 1}`,
                   [disk.model, disk.sizeGB ? `${disk.sizeGB.toFixed(0)} GB` : null, disk.interfaceType].filter(Boolean).join(" · "),
-                ])} />
+                ]).concat(poolDiskRows(hwData.poolDisks, t))} />
                 {/* volumes (usage bar, free of total), then Windows' EFI, MSR, System Reserved and recovery
                     partitions (no drive letter, in MB) and where WinRE is */}
                 <FactGroup title={t("nodeDetail.volumes")} items={[

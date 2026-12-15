@@ -120,13 +120,15 @@ def blocks(value) -> bool:
 
 def view(value) -> Optional[dict]:
     """For the console (node page, fleet views): None for a node Octofleet may restart, else
-    {state, name, nodes, s2d, error, source}"""
+    {state, name, nodes, s2d, error, source, clusterId}"""
     cluster = as_dict(value)
     if not blocks(cluster):
         return None
     return {"state": "member" if cluster.get("state") == "member" else "unknown",
             "name": cluster.get("name"), "nodes": cluster.get("nodes") or [], "s2d": cluster.get("s2d"),
-            "error": cluster.get("error"), "source": cluster.get("source")}
+            "error": cluster.get("error"), "source": cluster.get("source"),
+            # the cluster's page (cluster_inventory), when the agent reported the cluster's inventory
+            "clusterId": cluster.get("clusterId")}
 
 
 def install_note(value) -> str:

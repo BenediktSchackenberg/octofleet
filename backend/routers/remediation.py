@@ -13,6 +13,8 @@ from starlette.responses import StreamingResponse
 
 import alert_notify
 import remediation as remediation_engine
+import cluster_guard
+import cluster_window
 from auth import CurrentUser, require_permission, require_user_permission
 from dependencies import (
     get_pool,
@@ -212,7 +214,8 @@ async def list_remediation_jobs(
     ids = [c for job in jobs for c in ([job.get("cve_id")] + list(job.get("cve_ids") or []))]
     async with get_pool().acquire() as conn:
         sources = await primary_sources(conn, ids)
-    return {"jobs": jobs, "cve_sources": sources}
+    # a fix that waits for a cluster node's maintenance window: waiting_reason, waiting_detail (cluster_window)
+    return {"jobs": [cluster_window.public(job, ("approved",)) for job in jobs], "cve_sources": sources}
 
 
 @router.get("/api/v1/remediation/jobs/{job_id}", dependencies=[Depends(require_permission("jobs:read"))])
@@ -224,7 +227,7 @@ async def get_remediation_job_by_id(
     job = await get_remediation_job(get_pool(), job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Remediation job not found")
-    return job
+    return cluster_window.public(job, ("approved",))
 
 
 @router.post("/api/v1/remediation/jobs/approve")
@@ -257,7 +260,7 @@ async def update_job_status(
     )
     if not job:
         raise HTTPException(status_code=404, detail="Remediation job not found")
-    return job
+    return cluster_window.public(job, ("approved",))
 
 
 @router.post("/api/v1/remediation/scan")
@@ -396,6 +399,35 @@ async def get_pending_remediation_jobs(node_id: str):
             ORDER BY rj.created_at ASC
         """, node_uuid)
         
+        # A failover cluster node (cluster_window): every fix - whatever the rule's "maintenance window only" says -
+        # only while one of its windows is open and no other node of its cluster installs; waiting jobs keep the
+        # reason (the agent's long-poll wakes it for them at most once a minute)
+        cluster = await cluster_window.read_cluster(conn, node_uuid) if jobs else None
+        if cluster_guard.blocks(cluster):
+            result = []
+            async with conn.transaction():
+                gates = cluster_window.Gates(conn, node_uuid, cluster)
+                for job in jobs:
+                    # an admin started it outside a window (cluster_window.force)
+                    waiting = await gates.wait(job.get('forced_at') is not None)
+                    if waiting:
+                        await cluster_window.mark_waiting(
+                            conn, "remediation_jobs", job['id'], waiting, node_uuid, lookup_id,
+                            extra={"software": job['software_name'], "cve_id": job['cve_id']})
+                        continue
+                    if len(result) == 5:
+                        break
+                    claimed = await conn.fetchval("""
+                        UPDATE remediation_jobs
+                        SET status = 'running', started_at = NOW(), updated_at = NOW(),
+                            waiting_reason = NULL, waiting_detail = NULL, waiting_checked_at = NULL
+                        WHERE id = $1 AND status = 'approved'
+                        RETURNING id
+                    """, job['id'])
+                    if claimed:
+                        result.append(_handout(job, node_id))
+            return {"jobs": result, "count": len(result)}
+
         window_open = (await is_in_maintenance_window(get_pool(), node_uuid)) if any(
             job['maintenance_window_only'] for job in jobs) else False
         result = []
@@ -411,28 +443,32 @@ async def get_pending_remediation_jobs(node_id: str):
             """, job['id'])
             if not claimed:
                 continue
-            
-            fix_cmd = build_fix_command(job['fix_method'], job['fix_command'], job['winget_id'],
-                                        job['software_name'], job['architecture'])
-            
-            result.append({
-                "jobId": job['id'],
-                "cveId": job['cve_id'],
-                # all CVEs the update closes (cveId: the most severe one, for older agents)
-                "cveIds": list(job['cve_ids'] or [job['cve_id']]),
-                "softwareName": job['software_name'],
-                "softwareVersion": job['software_version'],
-                "fixMethod": job['fix_method'],
-                "fixCommand": fix_cmd,
-                "packageName": job['package_name']
-            })
-            logger.info("Remediation job %s (%s %s, %s, %s) handed out to %s", job['id'], job['software_name'],
-                        job['software_version'], job['cve_id'], job['fix_method'], node_id)
+
+            result.append(_handout(job, node_id))
             if len(result) == 5:
                 break
         
         logger.debug("Remediation poll from %s: %d job(s)", node_id, len(result))
         return {"jobs": result, "count": len(result)}
+
+
+def _handout(job, node_id: str) -> dict:
+    """A claimed remediation job as the agent gets it"""
+    fix_cmd = build_fix_command(job['fix_method'], job['fix_command'], job['winget_id'],
+                                job['software_name'], job['architecture'])
+    logger.info("Remediation job %s (%s %s, %s, %s) handed out to %s", job['id'], job['software_name'],
+                job['software_version'], job['cve_id'], job['fix_method'], node_id)
+    return {
+        "jobId": job['id'],
+        "cveId": job['cve_id'],
+        # all CVEs the update closes (cveId: the most severe one, for older agents)
+        "cveIds": list(job['cve_ids'] or [job['cve_id']]),
+        "softwareName": job['software_name'],
+        "softwareVersion": job['software_version'],
+        "fixMethod": job['fix_method'],
+        "fixCommand": fix_cmd,
+        "packageName": job['package_name']
+    }
 
 
 _SKIP_SQL = """

@@ -317,6 +317,20 @@ def require_user_permission(permission: str):
     return permission_checker
 
 
+def require_admin():
+    """Require an admin: a user account (not the shared agent key) that is a superuser or holds every permission (the
+    admin role). For the few overrides only an admin may use, e.g. an install on a cluster node outside its
+    maintenance window (cluster_window.force)."""
+    async def admin_checker(user: CurrentUser = Depends(require_auth)) -> CurrentUser:
+        if user.id == "system":
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                                detail="This action requires a user account")
+        if not (user.is_superuser or "*" in (user.permissions or [])):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admins only")
+        return user
+    return admin_checker
+
+
 def require_any_permission(*permissions: str):
     """Decorator to require any of the specified permissions."""
     async def permission_checker(user: CurrentUser = Depends(require_auth)) -> CurrentUser:

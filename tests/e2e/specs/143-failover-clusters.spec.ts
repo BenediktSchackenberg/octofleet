@@ -1,0 +1,130 @@
+import { test, expect } from '@playwright/test';
+import { API_URL, getAuthHeaders } from './helpers';
+
+// Failover clusters, read-only: Fleet -> Clusters lists a cluster two nodes reported, its page shows nodes, roles
+// with the preferred-owner mark, CSVs and the S2D health (a node's disks in maintenance, a repair job), an unknown
+// part says so; the node page's cluster line links to it. No action buttons. Light and dark.
+for (const scheme of ['light', 'dark'] as const) {
+test(`failover clusters: list, cluster page, link from the node page (${scheme})`, async ({ page, request }) => {
+  const tag = `${scheme}-${Date.now()}`;
+  const name = `E2E-S2D-${tag}`;
+  const clusterId = crypto.randomUUID();
+  const [n1, n2, n3] = ['a', 'b', 'c'].map((x) => `e2e-s2${x}-${tag}`);
+  const headers = { ...(await getAuthHeaders()), 'Content-Type': 'application/json' };
+  const parts = {
+    nodes: { ok: true, ms: 12, items: [
+      { name: n1, state: 0, stateName: 'Up' }, { name: n2, state: 0, stateName: 'Up' },
+      { name: n3, state: 2, stateName: 'Paused', drain: 2, drainName: 'Completed', drainTarget: n1 }] },
+    roles: { ok: true, ms: 30, items: [
+      { name: 'FS-DATA', type: 100, typeName: 'File server', isCore: false, state: 0, stateName: 'Online', ownerNode: n2,
+        preferredOwners: [n1, n2], autoFailback: true, failbackWindowStart: 22, failbackWindowEnd: 5, priority: 3000,
+        antiAffinityClassNames: [], resources: [{ name: 'FS-DATA', type: 'Network Name', state: 2, stateName: 'Online' },
+                                                { name: 'File Server (\\\\FS-DATA)', type: 'File Server', state: 2, stateName: 'Online' }] },
+      { name: 'VM01', type: 111, typeName: 'Virtual machine', isCore: false, state: 0, stateName: 'Online', ownerNode: n1,
+        preferredOwners: [n1], autoFailback: false, failbackWindowStart: -1, failbackWindowEnd: -1, priority: 2000,
+        antiAffinityClassNames: [], resources: [{ name: 'Virtual Machine VM01', type: 'Virtual Machine', state: 2, stateName: 'Online' }] },
+      { name: 'Cluster Group', type: 1, typeName: 'Core cluster', isCore: true, state: 0, stateName: 'Online', ownerNode: n1,
+        preferredOwners: [], autoFailback: false, antiAffinityClassNames: [], resources: [] },
+      { name: 'Available Storage', type: 2, typeName: 'Available storage', isCore: true, state: 1, stateName: 'Offline', ownerNode: n1,
+        preferredOwners: [], autoFailback: false, antiAffinityClassNames: [], resources: [] }] },
+    csvs: { ok: false, error: 'timed out after 20 s', ms: 20000 },
+    pools: { ok: true, ms: 400, items: [{ name: 'S2D pool', health: 1, healthName: 'Warning', operationalStatus: ['Degraded'],
+                                         readOnly: false, size: 48_000_000_000_000, allocated: 20_000_000_000_000 }] },
+    virtualDisks: { ok: true, ms: 300, items: [{ name: 'Volume1', health: 1, healthName: 'Warning',
+                                                 operationalStatus: ['Degraded'], resiliency: 'Mirror', size: 4_000_000_000_000 }] },
+    disks: { ok: true, ms: 900, items: [
+      { name: n1, total: 4, healthy: 4, warning: 0, unhealthy: 0, unknownHealth: 0, maintenance: 0, disks: [] },
+      { name: n2, total: 4, healthy: 4, warning: 0, unhealthy: 0, unknownHealth: 0, maintenance: 0, disks: [] },
+      { name: n3, total: 4, healthy: 0, warning: 4, unhealthy: 0, unknownHealth: 0, maintenance: 4,
+        disks: [0, 1, 2, 3].map((i) => ({ name: `Disk 2${i}`, serial: `SN-2${i}`, health: 1, healthName: 'Warning',
+                                          operationalStatus: ['In Maintenance Mode'], maintenance: true })) }] },
+    jobs: { ok: true, ms: 200, items: [{ name: 'Volume1-Repair', state: 4, stateName: 'Running', running: true, percent: 45,
+                                         bytesProcessed: 100_000_000_000, bytesTotal: 220_000_000_000 }] },
+  };
+  const push = async (hostname: string, readAt: string, p: object) => {
+    const cluster = { member: true, state: 'member', name, nodes: [n1, n2, n3], s2d: true, error: null,
+                      inventory: { id: clusterId, idSource: 'wmi', name, s2d: true, readAt, parts: p } };
+    expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers, data: {
+      hostname, nodeId: hostname, system: { os: { name: 'Microsoft Windows Server 2025 Datacenter' }, cluster } } })).ok()).toBeTruthy();
+  };
+  await push(n1, new Date(Date.now() - 600_000).toISOString(), parts);
+  await push(n2, new Date(Date.now() - 60_000).toISOString(), { nodes: parts.nodes });
+
+  await page.emulateMedia({ colorScheme: scheme });
+  await page.setViewportSize({ width: 1400, height: 1000 });
+  await page.addInitScript(() => localStorage.setItem('locale', 'en'));
+
+  // Fleet -> Clusters
+  await page.goto(`/clusters?q=${encodeURIComponent(name)}`, { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('heading', { name: 'Failover clusters' })).toBeVisible();
+  await expect(page.getByTestId('cluster-read-only')).toHaveText('Read-only. Cluster-aware updates come in steps: pretend runs first.');
+  const row = page.getByRole('row').filter({ hasText: name });
+  await expect(row).toContainText('2 of 3 up');
+  await expect(row).toContainText('1 paused');
+  await expect(row).toContainText('1 not on preferred owner');
+  await expect(row).toContainText('Warning');
+  await expect(row).toContainText('4 disks in maintenance');
+  await expect(row).toContainText('1 storage jobs running');
+  await page.getByTestId('clusters-table').screenshot({ path: `screenshots/clusters-list-${scheme}.png` });
+
+  // the cluster's page
+  await expect(row.getByRole('link', { name })).toHaveAttribute('href', `/clusters/${clusterId}`);
+  await page.goto(`/clusters/${clusterId}`, { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+  await expect(page.getByTestId('cluster-read-only')).toBeVisible();
+  // no action buttons: the only buttons open a node's disk list
+  await expect(page.getByTestId('cluster-disk-toggle')).toHaveCount(3);
+  await expect(page.getByTestId('cluster-page').getByRole('button')).toHaveCount(3);
+
+  const nodes = page.getByTestId('cluster-nodes');
+  await expect(nodes.getByRole('link', { name: n1 })).toBeVisible();      // linked to its node page
+  await expect(nodes.getByRole('row').filter({ hasText: n3 })).toContainText(`Paused`);
+  await expect(nodes.getByTestId('cluster-as-of')).toContainText(`read by ${n2}`);  // the newer read wins
+
+  const roles = page.getByTestId('cluster-roles');
+  const fs = roles.getByTestId('cluster-role').filter({ hasText: 'FS-DATA' });
+  await expect(fs.getByTestId('cluster-off-preferred')).toContainText('not on first preferred owner');
+  await expect(fs).toContainText(`1. ${n1}`);
+  await expect(fs).toContainText(`2. ${n2}`);
+  await expect(fs).toContainText('Allow, 22-5 h');
+  await expect(fs).toContainText('Network Name, File Server');
+  const vm = roles.getByTestId('cluster-role').filter({ hasText: 'VM01' });
+  await expect(vm.getByTestId('cluster-off-preferred')).toHaveCount(0);
+  await expect(vm).toContainText('Prevent');
+  const mark = fs.getByTestId('cluster-off-preferred');
+  const color = await mark.evaluate((el) => getComputedStyle(el.firstElementChild!).color);
+  expect(color).not.toBe(await page.locator('body').evaluate((el) => getComputedStyle(el).color));  // amber, not the text colour
+  // Available Storage offline: Windows' normal state - muted with the reason, not amber
+  await roles.getByText('Core cluster groups (2)').click();
+  const quiet = roles.getByTestId('cluster-quiet-offline');
+  await expect(quiet).toHaveText('Offline');
+  await expect(quiet).toHaveAttribute('title', /normal state of Available Storage/);
+  expect(await quiet.evaluate((el) => getComputedStyle(el).color))
+    .toBe(await nodes.getByTestId('cluster-as-of').evaluate((el) => getComputedStyle(el).color));
+  await roles.screenshot({ path: `screenshots/cluster-roles-${scheme}.png` });
+
+  // a part that was not read: unknown with the reason, never healthy
+  await expect(page.getByTestId('cluster-csvs').getByTestId('cluster-part-unknown')).toHaveText('Unknown - not read: timed out after 20 s');
+
+  const storage = page.getByTestId('cluster-storage');
+  await expect(storage.getByTestId('cluster-pool')).toContainText('Warning');
+  await expect(storage.getByTestId('cluster-pool')).toContainText('Degraded');
+  const maintenance = storage.getByTestId('cluster-disk-node').filter({ hasText: n3 });
+  await expect(maintenance).toContainText('4');
+  await maintenance.getByTestId('cluster-disk-toggle').click();
+  await expect(storage.getByTestId('cluster-disk').first()).toContainText('Disk 20');
+  await expect(storage.getByTestId('cluster-disk').first()).toContainText('In Maintenance Mode');
+  await expect(page.getByTestId('cluster-readiness')).toHaveAttribute('data-ready', 'no');
+  await expect(page.getByTestId('cluster-readiness')).toContainText(`node ${n3} Paused`);
+  await expect(page.getByTestId('cluster-readiness')).toContainText('storage job Volume1-Repair: Running 45 %');
+  await expect(storage.getByTestId('cluster-job')).toContainText('45 %');
+  await storage.screenshot({ path: `screenshots/cluster-storage-${scheme}.png` });
+
+  // the node page's cluster line links here
+  await page.goto(`/nodes/${n1}`, { waitUntil: 'domcontentloaded' });
+  const link = page.getByTestId('cluster-node-link');
+  await expect(link).toHaveText(`Cluster node of ${name} (S2D) - Octofleet does not restart it; restart it with your cluster procedure`);
+  await link.click();
+  await expect(page).toHaveURL(new RegExp(`/clusters/${clusterId}$`));
+});
+}

@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, Request
 import agent_capabilities
 import agent_installation
 import cluster_guard
+import cluster_inventory
 import hotfix_dates
 import linux_rules
 import linux_updates
@@ -167,7 +168,11 @@ async def get_hardware(node_id: str, db: asyncpg.Pool = Depends(get_db)):
     async with db.acquire() as conn:
         node = await conn.fetchrow("SELECT id FROM nodes WHERE node_id = $1 OR id::text = $1", node_id)
         if not node: raise not_found("Node", node_id)
-        row = await conn.fetchrow("SELECT cpu, ram, disks, mainboard, bios, gpu, nics, virtualization, updated_at FROM hardware_current WHERE node_id = $1", node['id'])
+        # with the node's disks in its failover cluster's storage pool (S2D), which Win32_DiskDrive does not list
+        row = await conn.fetchrow(
+            "SELECT h.cpu, h.ram, h.disks, h.mainboard, h.bios, h.gpu, h.nics, h.virtualization, h.updated_at, "
+            f"{cluster_inventory.POOL_DISKS_SQL.format(node='h.node_id')} AS pool_disks "
+            "FROM hardware_current h WHERE h.node_id = $1", node['id'])
         if not row: return {"data": None}
         return {"data": {
             "cpu": normalize_cpu(row['cpu']) if row['cpu'] else {},
@@ -178,6 +183,7 @@ async def get_hardware(node_id: str, db: asyncpg.Pool = Depends(get_db)):
             "gpu": json.loads(row['gpu']) if row['gpu'] else [],
             "nics": json.loads(row['nics']) if row['nics'] else [],
             "virtualization": normalize_virtualization(row['virtualization']) if row['virtualization'] else None,
+            "poolDisks": cluster_inventory.pool_disks(row.get('pool_disks')),
             "updatedAt": row['updated_at'].isoformat() if row['updated_at'] else None
         }}
 
@@ -595,6 +601,16 @@ async def submit_system(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db)
     cluster_known = "cluster" in data or "services" in data
     cluster = cluster_guard.from_inventory(data.get("cluster"), data.get("services"))
     async with db.acquire() as conn:
+        # the cluster's inventory (cluster_inventory: nodes, roles, CSVs, S2D health; read-only), stored per cluster; the
+        # node's cluster line links to it. A problem there never fails the system inventory.
+        if cluster and cluster.get("source") == "agent":
+            try:
+                async with conn.transaction():
+                    cluster_id = await cluster_inventory.store(conn, str(uuid), hostname, data.get("cluster"))
+                if cluster_id:
+                    cluster["clusterId"] = cluster_id
+            except (asyncpg.PostgresError, ValueError, TypeError) as exc:
+                logger.warning("Failover cluster inventory of %s not stored: %s", hostname, exc)
         agent_version = os_info.get("agentVersion")
         # agent_installation: kept as it is when a report has none (an older agent, a partial report)
         await conn.execute("""
@@ -671,6 +687,8 @@ async def ensure_schema(pool: asyncpg.Pool) -> None:
             await conn.execute("ALTER TABLE system_current ADD COLUMN IF NOT EXISTS agent_installation jsonb")
             # failover cluster membership: Octofleet never restarts a cluster node (cluster_guard)
             await cluster_guard.ensure_schema(conn)
+            # the failover clusters' inventory, per cluster (cluster_inventory)
+            await cluster_inventory.ensure_schema(conn)
             # what the Windows agent reports it can do (agent_capabilities.py); NULL: an agent without the list
             await conn.execute("ALTER TABLE nodes ADD COLUMN IF NOT EXISTS agent_capabilities text[]")
             # the name and kind of an installed KB from its servicing package (Windows agent 0.9.52+)
