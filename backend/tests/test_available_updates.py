@@ -18,7 +18,8 @@ class AvailableUpdatesTests(unittest.IsolatedAsyncioTestCase):
              "severity": "critical", "category": "security", "source": "wsus", "is_reboot_required": True,
              "discovered_at": None},
         ]
-        conn.fetchval.return_value = None  # no update search recorded
+        conn.fetchval.return_value = None
+        conn.fetchrow.return_value = None  # no update search recorded (a mock row would carry a blocked automatic search)
         pool = MagicMock()
         pool.acquire.return_value.__aenter__.return_value = conn
         node = {"id": "6f1c2e4a-1111-4222-8333-944455556666", "node_id": "SRV-TEST"}

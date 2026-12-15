@@ -53,6 +53,7 @@ test('Update client: a search blocked by policy is red', async ({ page, request 
   await expect(line.locator('[data-policy="onlineBlocked"]')).toHaveCount(0);
 });
 
+// the agent's automatic search blocked by policy keeps the last search (no failed search): said apart, in the page font
 test('Updates: a search blocked by policy - the reason in the page font, not monospace', async ({ page, request }) => {
   const name = `e2e-wupolf-${Date.now()}`;
   await node(request, name, { drivers_excluded: false, online_blocked: true, blocked: true, drivers_excluded_by: [] });
@@ -63,8 +64,11 @@ test('Updates: a search blocked by policy - the reason in the page font, not mon
     patches: [],
   } })).ok()).toBeTruthy();
   await page.goto(`/nodes/${name}?tab=updates`, { waitUntil: 'domcontentloaded' });
-  const reason = page.getByTestId('patch-scan-error');
-  await expect(reason).toHaveText('Blocked by policy: no WSUS server is configured');
+  const reason = page.getByTestId('patch-scan-blocked');
+  await expect(reason).toContainText("The agent's automatic search");
+  await expect(reason).toContainText('was blocked by policy - not counted as failed; the list is from the last search that ran.');
+  await expect(reason).toHaveAttribute('title', 'Blocked by policy: no WSUS server is configured');
+  await expect(page.getByTestId('patch-scan-error')).toHaveCount(0);
   expect(await reason.evaluate((el) => getComputedStyle(el).fontFamily)).toBe(
     await page.locator('body').evaluate((el) => getComputedStyle(el).fontFamily));
 });

@@ -80,15 +80,68 @@ def test_driver_rows_disappear_with_an_excluding_scan(node):
     assert set(_available(node)) == {KB_CU}
 
 
-def test_blocked_search_keeps_the_list_and_says_why(node):
-    """No WSUS and access to Windows Update turned off: the agent does not search and reports it failed"""
+BLOCKED = {"drivers_excluded": False, "drivers_excluded_by": [], "online_blocked": True, "blocked": True}
+
+
+def _node_uuid(hostname):
+    r = requests.get(f"{API_URL}/api/v1/nodes/{hostname}", headers=HEADERS, timeout=10)
+    assert r.status_code == 200, r.text
+    return r.json()["id"]
+
+
+def _fleet_row(hostname):
+    r = requests.get(f"{API_URL}/api/v1/patches/fleet", headers=HEADERS, timeout=30, params={"q": hostname})
+    assert r.status_code == 200, r.text
+    rows = [n for n in r.json()["nodes"] if n["hostname"] == hostname]
+    assert len(rows) == 1, r.json()
+    return rows[0], r.json()["counts"]
+
+
+def test_automatic_blocked_search_keeps_the_last_search(node):
+    """No WSUS and access to Windows Update turned off: the agent's own search (at its start, every 6 h) is blocked.
+    It does not replace the last search that ran and is no failed search - it is said apart."""
     _scan(node, [CU])
-    result = _scan(node, [], status="failed", error="Blocked by policy: ...",
-                   policy={"drivers_excluded": False, "drivers_excluded_by": [], "online_blocked": True, "blocked": True})
+    before = _status(node)
+    result = _scan(node, [], status="failed", error="Blocked by policy: ...", policy=BLOCKED)
+    assert result["scan"] == "blocked"
+    assert set(_available(node)) == {KB_CU}
+    status = _status(node)
+    assert status["status"] == "succeeded" and status["scanned_at"] == before["scanned_at"]
+    assert status["blocked_at"] and status["blocked_error"].startswith("Blocked by policy")
+    row, counts = _fleet_row(node)
+    assert row["last_search"]["status"] == "succeeded" and row["last_search"]["blocked_at"]
+    assert counts["blocked"] >= 1
+    r = requests.get(f"{API_URL}/api/v1/patches/fleet", headers=HEADERS, timeout=30, params={"q": node, "failed": "true"})
+    assert all(n["hostname"] != node for n in r.json()["nodes"]), "not a failed search"
+    # "Ignore the Windows Update policy" stays offered
+    r = requests.get(f"{API_URL}/api/v1/patches/available/{node}", headers=HEADERS, timeout=10)
+    assert r.json()["drivers"]["access_policy"] is True
+    # the next search that runs clears it
+    _scan(node, [CU])
+    assert _status(node)["blocked_at"] is None
+
+
+def test_automatic_blocked_search_without_an_earlier_search(node):
+    result = _scan(node, [], status="failed", error="Blocked by policy: ...", policy=BLOCKED)
+    assert result["scan"] == "blocked"
+    status = _status(node)
+    assert status["status"] == "blocked" and status["blocked_at"] and status["policy"]["blocked"] is True
+    row, _ = _fleet_row(node)
+    assert row["last_search"]["status"] == "blocked"
+
+
+def test_a_requested_search_that_is_blocked_fails(node):
+    """A search job (Search) that the policy blocks answers the job: it fails, as before"""
+    _scan(node, [CU])
+    r = requests.post(f"{API_URL}/api/v1/patches/fleet/search", headers=HEADERS, timeout=30,
+                      json={"node_ids": [_node_uuid(node)]})
+    assert r.status_code == 200, r.text
+    assert len(r.json()["jobs"]) == 1, r.json()
+    result = _scan(node, [], status="failed", error="Blocked by policy: ...", policy=BLOCKED)
     assert result["scan"] == "failed"
     assert set(_available(node)) == {KB_CU}
     status = _status(node)
-    assert status["status"] == "failed" and status["policy"]["blocked"] is True
+    assert status["status"] == "failed" and status["policy"]["blocked"] is True and status["blocked_at"] is None
     assert status["error"].startswith("Blocked by policy")
 
 

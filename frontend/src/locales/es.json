@@ -2789,7 +2789,8 @@
     "status": {
       "succeeded": "Correcta",
       "partial": "Con errores",
-      "failed": "Fallida"
+      "failed": "Fallida",
+      "blocked": "Búsqueda automática bloqueada"
     },
     "sourcePackageManager": "mediante {manager}",
     "definitions": "+ {count} firmas de Defender",
@@ -2808,7 +2809,10 @@
       "notLoadedHint": "Las actualizaciones de Microsoft de {current} aún no están en los datos del servidor (tras el Patch Tuesday comprueba cada hora). Frente a los datos de {month} este nodo está al día."
     },
     "policyOverridden": "buscado a pesar de la directiva de Windows Update",
-    "policyOverriddenHint": "Esta búsqueda ignoró la directiva de Windows Update \"Desactivar el acceso a todas las características de Windows Update\" (solo esta búsqueda); la directiva sigue establecida"
+    "policyOverriddenHint": "Esta búsqueda ignoró la directiva de Windows Update \"Desactivar el acceso a todas las características de Windows Update\" (solo esta búsqueda); la directiva sigue establecida",
+    "blockedKeep": "La búsqueda automática del agente ({at}) fue bloqueada por una directiva - no cuenta como fallida; la lista es de la última búsqueda que se ejecutó.",
+    "blockedNone": "La búsqueda automática del agente ({at}) está bloqueada por una directiva y aún no se ha ejecutado ninguna búsqueda - busque con \"Ignorar la directiva de Windows Update (solo esta búsqueda)\".",
+    "blockedShort": "Búsqueda automática bloqueada por directiva ({at})"
   },
   "tasksPage": {
     "title": "Tareas",

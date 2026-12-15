@@ -46,7 +46,9 @@ export interface FleetNode {
   reboot_updates?: string[];
   /** a reboot from the console (Reboot button) until the node has reported after it */
   reboot_job?: RebootJobState | null;
-  last_search: { at: string | null; status: string | null; source: string | null; server: string | null; error: string | null };
+  last_search: { at: string | null; status: string | null; source: string | null; server: string | null; error: string | null;
+    /** the agent's automatic search blocked by policy since then (not a failed search) */
+    blocked_at?: string | null; blocked_error?: string | null };
   last_job: { id: string; type: "patch_scan" | "patch_install"; status: string; at: string | null } | null;
   running: "patch_scan" | "patch_install" | null;
   /** The newest installation while it has not finished on the node */
@@ -139,12 +141,17 @@ function LastSearch({ search }: { search: FleetNode["last_search"] }) {
         <span>{formatDateTime(search.at)}</span>
         {search.status && search.status !== "succeeded" && (
           <Badge variant={search.status === "failed" ? "destructive" : "outline"}
-            className={search.status === "partial" ? "border-amber-500/50 text-amber-500" : undefined}>
+            className={search.status === "partial" || search.status === "blocked" ? "border-amber-500/50 text-amber-700 dark:text-amber-400" : undefined}>
             {t(`patchScan.status.${search.status}`)}
           </Badge>
         )}
       </div>
       {source && <div className="text-xs text-muted-foreground">{source}</div>}
+      {search.blocked_at && search.status !== "blocked" && (
+        <div className="text-xs text-amber-700 dark:text-amber-400" data-testid="fleet-search-blocked" title={search.blocked_error ?? undefined}>
+          {t("patchScan.blockedShort", { at: formatDateTime(search.blocked_at) })}
+        </div>
+      )}
     </div>
   );
 }

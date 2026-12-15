@@ -8,7 +8,12 @@ import { useI18n } from "@/lib/i18n-context";
 
 export interface PatchScan {
   scanned_at: string;
-  status: "succeeded" | "partial" | "failed";
+  /** blocked: only automatic searches so far, blocked by policy (no search has run) */
+  status: "succeeded" | "partial" | "failed" | "blocked";
+  /** The agent's automatic search (start, every 6 h) blocked by "Turn off access to all Windows Update features"
+   *  since then; it keeps the last search that ran and is no failed search */
+  blocked_at?: string | null;
+  blocked_error?: string | null;
   source?: string | null;
   server?: string | null;
   result_code?: number | null;
@@ -121,7 +126,8 @@ export function PatchScanStatus({ scan, pending, definitions = 0 }: {
   const age = searchAgeHours(scan);
   const stale = !!scan && isSearchStale(scan);
   // the list says what it is: on WSUS what WSUS approved; after a failed search or none for 7 days it may be incomplete
-  const incomplete = !!scan && (scan.status === "failed" || (age !== null && age * 3_600_000 > INCOMPLETE_SEARCH_MS));
+  const ran = !!scan && scan.status !== "failed" && scan.status !== "blocked";
+  const incomplete = !!scan && (!ran || (age !== null && age * 3_600_000 > INCOMPLETE_SEARCH_MS));
   const ageText = age === null ? "" : age < 1 ? t("patchScan.ageMinutes", { count: Math.max(1, Math.round(age * 60)) })
     : age < 48 ? t("patchScan.ageHours", { count: Math.floor(age) }) : t("patchScan.ageDays", { count: Math.floor(age / 24) });
   const source = scan?.source === "wsus"
@@ -145,7 +151,7 @@ export function PatchScanStatus({ scan, pending, definitions = 0 }: {
                 {t(stale && !incomplete ? "patchScan.stale" : "patchScan.age", { age: ageText })}
               </span>
               <span aria-hidden="true" className="text-muted-foreground">·</span>
-              <StateText tone={scan.status === "failed" ? "bad" : scan.status === "partial" ? "warn" : "good"}>
+              <StateText tone={scan.status === "failed" ? "bad" : scan.status === "partial" || scan.status === "blocked" ? "warn" : "good"}>
                 {t(`patchScan.status.${scan.status}`)}
               </StateText>
               {scan.status !== "failed" && scan.policy?.policy_overridden && (
@@ -158,8 +164,8 @@ export function PatchScanStatus({ scan, pending, definitions = 0 }: {
                 title={scan.source === "wsus" ? t("patchScan.sourceWsusServer", { server: scan.server ?? "?" }) : undefined}>
                 {source}{incomplete && <> - <span data-testid="patch-scan-incomplete">{t("patchScan.mayBeIncomplete")}</span></>}
               </span>
-              {scan.status !== "failed" && <><span aria-hidden="true" className="text-muted-foreground">·</span><span>{t("patchScan.updates", { count: pending ?? scan.update_count ?? 0 })}</span></>}
-              {scan.status !== "failed" && definitions > 0 && (
+              {ran && <><span aria-hidden="true" className="text-muted-foreground">·</span><span>{t("patchScan.updates", { count: pending ?? scan.update_count ?? 0 })}</span></>}
+              {ran && definitions > 0 && (
                 <span className="text-muted-foreground">{t(definitions === 1 ? "patchScan.definitionsOne" : "patchScan.definitions", { count: definitions })}</span>
               )}
               {scan.microsoft && <><span aria-hidden="true" className="text-muted-foreground">·</span><BehindMicrosoftText fact={scan.microsoft} /></>}
@@ -167,6 +173,11 @@ export function PatchScanStatus({ scan, pending, definitions = 0 }: {
             {scan.status === "failed" && (
               <p className="text-destructive">
                 {t("patchScan.failedKeep")} {scan.error && <span data-testid="patch-scan-error">{scan.error}</span>}
+              </p>
+            )}
+            {scan.blocked_at && (
+              <p className="text-amber-700 dark:text-amber-400" data-testid="patch-scan-blocked" title={scan.blocked_error ?? undefined}>
+                {t(ran ? "patchScan.blockedKeep" : "patchScan.blockedNone", { at: formatDateTime(scan.blocked_at) })}
               </p>
             )}
           </>

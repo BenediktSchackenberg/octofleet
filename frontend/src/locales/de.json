@@ -2789,7 +2789,8 @@
     "status": {
       "succeeded": "Erfolgreich",
       "partial": "Mit Fehlern",
-      "failed": "Fehlgeschlagen"
+      "failed": "Fehlgeschlagen",
+      "blocked": "Automatische Suche blockiert"
     },
     "sourcePackageManager": "über {manager}",
     "definitions": "+ {count} Defender-Signaturen",
@@ -2808,7 +2809,10 @@
       "notLoadedHint": "Microsofts Updates für {current} sind noch nicht in den Daten des Servers (nach dem Patchday prüft er stündlich). Gegenüber den Daten von {month} ist dieser Node aktuell."
     },
     "policyOverridden": "trotz der Windows Update-Richtlinie gesucht",
-    "policyOverriddenHint": "Diese Suche hat die Windows Update-Richtlinie \"Zugriff auf alle Windows Update-Features deaktivieren\" ignoriert (nur diese Suche); die Richtlinie bleibt gesetzt"
+    "policyOverriddenHint": "Diese Suche hat die Windows Update-Richtlinie \"Zugriff auf alle Windows Update-Features deaktivieren\" ignoriert (nur diese Suche); die Richtlinie bleibt gesetzt",
+    "blockedKeep": "Die automatische Suche des Agents ({at}) wurde durch eine Richtlinie blockiert - sie zählt nicht als fehlgeschlagen; die Liste stammt von der letzten Suche, die gelaufen ist.",
+    "blockedNone": "Die automatische Suche des Agents ({at}) wird durch eine Richtlinie blockiert, und noch keine Suche ist gelaufen - mit \"Windows Update-Richtlinie ignorieren (nur diese Suche)\" suchen.",
+    "blockedShort": "Automatische Suche durch Richtlinie blockiert ({at})"
   },
   "tasksPage": {
     "title": "Aufgaben",
