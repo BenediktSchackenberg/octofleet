@@ -3853,7 +3853,9 @@
     "noMembersStatic": "Noch keine Mitglieder - Geräte hinzufügen oder Nodes in der Nodes-Liste auswählen.",
     "added": "Hinzugefügt",
     "removeMember": "{name} aus der Gruppe entfernen",
-    "allGroups": "Alle Gruppen"
+    "allGroups": "Alle Gruppen",
+    "restartSettings": "Gerätebenachrichtigungen dieser Gruppe",
+    "maintenanceHint": "Ihre eigenen Fenster, die der übergeordneten Gruppen und die für alle Nodes. Ein Node kann auch eigene Fenster haben."
   },
   "addDevices": {
     "button": "Geräte hinzufügen",
@@ -4380,7 +4382,7 @@
       "linux_exclusions": "bleiben und schließen dann auf allen Nodes aus (ausfallsicher)",
       "patch_rings": "bleiben ohne Nodes: ihre Freigaben enden, ihre Ausschlüsse gelten für alle Nodes",
       "onboarding": "geleert; neue Nodes kommen in keine Gruppe",
-      "maintenance_windows": "deaktiviert",
+      "maintenance_windows": "deaktiviert; sie gelten für keinen Node mehr und zeigen \"Gelöschte Gruppe\"",
       "remediation_windows": "entfernt; die Behebung auf diesen Nodes wartet auf ein anderes Fenster",
       "monitoring_assignments": "gelöscht",
       "update_settings": "gelöscht; die Nodes folgen ihren anderen Gruppen oder der Flottenvorgabe",
@@ -6109,8 +6111,8 @@
   },
   "maintenancePage": {
     "title": "Wartungsfenster",
-    "description": "Wann Verteilungen laufen dürfen.",
-    "hint": "Verteilungen mit \"Nur im Wartungsfenster\" installieren nur in diesen Zeiten - für Server und kritische Systeme.",
+    "description": "Wann Verteilungen installieren und Neustarts nach Ablauf der Frist stattfinden - für alle Nodes, eine Gruppe oder einen Node.",
+    "hint": "Verteilungen mit \"Nur in Wartungsfenstern ausführen\" (Deployments -> Neues Deployment) installieren auf einem Node nur, während eines seiner Fenster offen ist - für Server und kritische Systeme.",
     "newWindow": "Neues Fenster",
     "empty": "Noch keine Wartungsfenster.",
     "name": "Name",
@@ -6136,6 +6138,47 @@
       "5": "Fr",
       "6": "Sa",
       "7": "So"
+    },
+    "hintRestart": "Gerätebenachrichtigungen im Modus \"In einem Wartungsfenster\" starten einen PC nach Ablauf der Frist im ersten seiner Fenster neu.",
+    "hintRestartLink": "Gerätebenachrichtigungen",
+    "hintTargets": "Ein Fenster gilt für alle Nodes, für eine Gruppe (ihre Nodes und die ihrer Untergruppen) oder für einen Node. Die Zeiten gelten in der Zeitzone des Fensters.",
+    "appliesTo": "Gilt für",
+    "appliesToNothing": "Gilt für nichts",
+    "edit": "Bearbeiten",
+    "editNamed": "{name} bearbeiten",
+    "editTitle": "{name} bearbeiten",
+    "saveError": "Das Fenster konnte nicht gespeichert werden.",
+    "timezone": "Zeitzone",
+    "addWindow": "Wartungsfenster hinzufügen",
+    "target": {
+      "all": "Alle Nodes",
+      "group": "Gruppe",
+      "node": "Node",
+      "chooseGroup": "Gruppe",
+      "searchGroup": "Gruppen suchen",
+      "chooseNode": "Node",
+      "searchNode": "Nodes nach Namen suchen",
+      "deleted": {
+        "group": "Gelöschte Gruppe",
+        "node": "Gelöschter Node"
+      },
+      "deletedHint": "Das Fenster gilt für keinen Node, bis es ein anderes Ziel bekommt.",
+      "help": {
+        "all": "Jeder Node, auch später hinzugefügte.",
+        "group": "Die Nodes der Gruppe und ihrer Untergruppen, auch später hinzugefügte.",
+        "node": "Nur dieser Node."
+      }
+    },
+    "via": {
+      "all": "alle Nodes",
+      "node": "dieser Node",
+      "ownGroup": "diese Gruppe",
+      "group": "Gruppe {name}"
+    },
+    "applyingNone": {
+      "all": "Für alle Nodes gilt kein Wartungsfenster.",
+      "group": "Für diese Gruppe gilt kein Wartungsfenster.",
+      "node": "Für diesen Node gilt kein Wartungsfenster."
     }
   },
   "patchCatalog": {
@@ -7296,6 +7339,12 @@
         "active_hours": "die erste Zeit nach der Frist außerhalb der Nutzungszeit, die Windows Update auf dem PC verwendet (vom Benutzer, von Windows selbst oder per Richtlinie; 8 bis 17 Uhr, wenn keine gesetzt ist). Passt für Arbeitsplatz-PCs.",
         "maintenance_window": "das erste Wartungsfenster des Geräts nach der Frist (Einstellungen -> Wartungsfenster: alle Geräte, seine Gruppen oder das Gerät). Passt für Server und gemeinsam genutzte Geräte. Ohne Fenster erfolgt der Neustart zur Frist."
       },
+      "noWindow": {
+        "node": "Für diesen Node gilt kein Wartungsfenster: Er startet zur Frist neu.",
+        "group": "Für diese Gruppe gilt kein Wartungsfenster: Ihre Nodes starten zur Frist neu, außer ein Node hat ein eigenes Fenster.",
+        "all": "Für alle Nodes gilt kein Wartungsfenster: Nodes ohne Gruppen- oder Node-Fenster starten zur Frist neu."
+      },
+      "windowsTitle": "Geltende Wartungsfenster",
       "noWindowFallback": "Geräte ohne Wartungsfenster starten zur Frist neu.",
       "noWindowNode": "Für dieses Gerät gilt kein Wartungsfenster: es startet zur Frist neu.",
       "linuxNote": "Linux-Geräte haben keine Nutzungszeit - zur Frist",

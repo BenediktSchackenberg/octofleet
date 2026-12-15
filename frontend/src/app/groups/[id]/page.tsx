@@ -4,7 +4,7 @@ import { apiClient } from "@/lib/api-client";
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, ChevronRight, Download, FolderPlus, FolderTree, ListFilter, Loader2, Pencil, RefreshCw, Sparkles, Trash2, Users } from "lucide-react";
+import { ArrowLeft, CalendarClock, ChevronRight, Download, FolderPlus, FolderTree, ListFilter, Loader2, Pencil, RefreshCw, Sparkles, Trash2, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -15,6 +15,7 @@ import { statusFromLastSeen } from "@/lib/node-status";
 import { GroupFormDialog, MAX_GROUP_LEVELS, passGroupNotice, takeGroupNotice } from "@/components/group-form-dialog";
 import { GroupDeleteDialog } from "@/components/group-delete-dialog";
 import { DriverSetting } from "@/components/driver-setting";
+import { ApplyingWindows } from "@/components/maintenance-windows";
 import type { GroupRule } from "@/components/group-rule-builder";
 import { formatDateTime } from "@/lib/format";
 import { useRecentlyOpened } from "@/hooks/useRecentlyOpened";
@@ -174,6 +175,16 @@ export default function GroupDetailPage() {
         <Section title={t("driverSetting.groupSection")} icon={Download} testId="group-update-settings">
           <DriverSetting level="group" id={group.id} canEdit={hasPermission("packages:write")} />
           <p className="text-xs text-muted-foreground">{t("driverSetting.groupHint")}</p>
+        </Section>
+      )}
+
+      {/* the maintenance windows that apply to the group's nodes: its own, its parent groups', all nodes - they decide
+          when "Only in maintenance windows" deployments install and, in that mode, deadline restarts */}
+      {hasPermission("settings:read") && (
+        <Section title={t("maintenancePage.title")} icon={CalendarClock} testId="group-maintenance-windows"
+          action={<Link href={`/settings/device-notifications?group=${group.id}`} className="text-xs text-primary hover:underline">{g("restartSettings")} →</Link>}>
+          <ApplyingWindows scope="group" id={group.id} />
+          <p className="text-xs text-muted-foreground">{g("maintenanceHint")}</p>
         </Section>
       )}
 

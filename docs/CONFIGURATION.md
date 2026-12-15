@@ -297,6 +297,26 @@ deadline days + grace period); the deadline here is the limit Octofleet keeps. N
 past it. See [Patch management: Restart notifications on Windows](PATCH-MANAGEMENT.md#restart-notifications-on-windows-restart-toast-postpone-deadline)
 and [on Linux](PATCH-MANAGEMENT.md#restart-notifications-on-linux-desktop-notice-postpone-deadline).
 
+### Maintenance windows
+
+*Settings -> Maintenance windows* (`settings:read` to see, `settings:write` to change). A window has a name, an
+optional description, a start and an end (an end before the start runs past midnight and belongs to the day it
+starts), days (Monday to Sunday), a time zone (an IANA name such as `Europe/Berlin` or `UTC`; the form starts with
+the browser's) and *Active*. It applies to:
+
+| Target | Applies to |
+|--------|------------|
+| All nodes | every node |
+| Group | the group's nodes and the nodes of its sub-groups |
+| Node | that node |
+
+The target is kept by UUID; every field can be edited later. A deleted group or node leaves its windows deactivated
+and applying to nothing ("Deleted group" / "Deleted node"). The windows decide deployments with *Run only in
+maintenance windows* (handed to a node only while one of its windows is open) and, with `deadline_mode` `maintenance_window`, restarts after the deadline. The node page, the
+group page and the device-notification settings list the windows that apply. Links:
+`/settings/maintenance-windows?new=1&target=node&id=<uuid>` (or `target=group`, `target=all`) opens the form with
+the target preset, `?edit=<window id>` a window. See [Patch management: Maintenance windows](PATCH-MANAGEMENT.md#maintenance-windows).
+
 ---
 
 ## Docker Compose Customization

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { SELECT_FIELD } from "@/components/ui/form-field";
 import { StateText } from "@/components/ui/facts";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { ApplyingWindows } from "@/components/maintenance-windows";
 import { apiClient } from "@/lib/api-client";
 import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
@@ -140,6 +141,8 @@ export function DeviceNotificationSettings({ scope, url, canEdit, onSaved }: {
   const [draft, setDraft] = useState<NotificationSettings>({});
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
+  // how many maintenance windows apply to this node, group or the fleet (null: not known yet or not readable)
+  const [applying, setApplying] = useState<number | null>(null);
 
   const apply = useCallback((res: { ok: boolean; data?: NotificationAnswer | null }) => {
     if (res.ok && res.data) {
@@ -274,7 +277,10 @@ export function DeviceNotificationSettings({ scope, url, canEdit, onSaved }: {
         const modes = (answer!.deadline_modes ?? DEADLINE_MODES).filter((m) => !(linuxNode && m === "active_hours"));
         const storedActiveHours = linuxNode && own === "active_hours";
         const inEffectMode = effective.values.deadline_mode;
-        const noWindow = scope === "node" && inEffectMode === "maintenance_window" && (answer!.agent?.maintenance_windows ?? []).length === 0;
+        const none = applying !== null ? applying === 0 : scope === "node" && (answer!.agent?.maintenance_windows ?? []).length === 0;
+        const noWindow = inEffectMode === "maintenance_window" && none;
+        const windowScope = scope === "fleet" ? "all" : scope;
+        const windowTarget = scope === "fleet" ? null : url.split("/").pop();
         return (
           <div className="space-y-2">
             <select aria-label={label} disabled={disabled} className={SELECT_FIELD} value={(own as string | undefined) ?? ""}
@@ -296,9 +302,15 @@ export function DeviceNotificationSettings({ scope, url, canEdit, onSaved }: {
               ))}
               {scope !== "node" && <li data-testid="dn-linux-line">{t("deviceNotifications.deadlineMode.linuxLine")}</li>}
             </ul>
-            {inEffectMode === "maintenance_window" && (noWindow
-              ? <p data-testid="dn-no-window"><StateText tone="warn">{t("deviceNotifications.deadlineMode.noWindowNode")}</StateText></p>
-              : scope !== "node" && <p className="text-xs text-muted-foreground">{t("deviceNotifications.deadlineMode.noWindowFallback")}</p>)}
+            {noWindow && (
+              <p data-testid="dn-no-window"><StateText tone="warn">{t(`deviceNotifications.deadlineMode.noWindow.${windowScope}`)}</StateText></p>
+            )}
+            {/* the windows that apply here (own, the groups', all nodes) with links, and "Add a maintenance window"
+                with this node, group or the fleet preset */}
+            <div className="space-y-1" data-testid="dn-windows">
+              {!noWindow && <p className="text-xs font-medium text-muted-foreground">{t("deviceNotifications.deadlineMode.windowsTitle")}</p>}
+              <ApplyingWindows scope={windowScope} id={windowTarget} onLoaded={setApplying} compact hideEmpty={noWindow} />
+            </div>
           </div>
         );
       }

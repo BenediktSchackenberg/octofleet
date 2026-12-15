@@ -229,6 +229,11 @@ async def delete_node(conn, node, user, forced: bool = False) -> dict:
         # node-level settings name the node by UUID without a foreign key (update_settings)
         if await conn.fetchval("SELECT to_regclass('public.update_settings')"):
             await conn.execute("DELETE FROM update_settings WHERE target_type = 'node' AND target_id = $1", node["id"])
+        # its maintenance windows apply to nothing now: deactivated, kept (shown as "Deleted node"), like a
+        # deleted group's (app/db/group_usage.py)
+        if await conn.fetchval("SELECT to_regclass('public.maintenance_windows')"):
+            await conn.execute("UPDATE maintenance_windows SET is_active = false, updated_at = NOW()"
+                               " WHERE target_type = 'node' AND target_id = $1 AND is_active", node["id"])
         await conn.execute("DELETE FROM nodes WHERE id = $1", node["id"])  # cascades to the remaining tables
         await _audit(conn, user, "node.deleted", node["id"], {
             "hostname": node["hostname"], "nodeId": node["node_id"], "forced": forced,

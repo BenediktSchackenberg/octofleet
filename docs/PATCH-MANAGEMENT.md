@@ -331,6 +331,31 @@ The server builds each node's job from what it stores – the KB IDs of the node
 
 *Install again on nodes whose last installation has not finished* overrides the last two, never a running job. The API reports this as `installation` (`state`, `job_id`, `restart_at`); `POST …/fleet/install` skips such nodes (`busy`, `restarting`, `awaiting_restart`) unless `retry: true`.
 
+### Maintenance windows
+
+*Settings -> Maintenance windows* says when two things may happen: deployments with **Run only in maintenance windows**
+are handed to a node (and Auto-Fix runs), and - in device-notification mode **In a maintenance window** - a restart
+whose deadline has passed. Where to set them for all nodes, a group or one node, and where they are shown:
+[When the deadline restart happens - where to set it](#when-the-deadline-restart-happens---where-to-set-it). Borrowed from ConfigMgr's maintenance windows per collection (which also hold back restarts after a
+deadline) and from Ansible/Puppet schedules per host group.
+
+- **Target.** A window applies to *All nodes*, to a *Group* (its nodes and the nodes of its sub-groups, also those
+  added later) or to one *Node*. The form picks the group or node with a search (nodes are searched on the server);
+  the window stores its UUID, never the name - a renamed group or node keeps its windows. A group or node that does
+  not exist is refused.
+- **Applies to.** The list shows "All nodes" or the group or node as a link to its page, and each window's time
+  zone. A window whose group or node was deleted shows *Deleted group* / *Deleted node* and applies to nothing until
+  it gets another target.
+- **Edit.** *Edit* opens every field - name, description, start and end, days, time zone, target, active - in the
+  same dialog; *Cancel* changes nothing.
+- **Where they apply.** The node page (*Updates -> Device notifications*, row *When the deadline restart happens*)
+  lists the windows that apply to the node - its own, its groups' (with their parent groups) and those for all
+  nodes - with links; the group page lists its own, its parent groups' and those for all nodes. Without one, in mode
+  *In a maintenance window*, the warning "No maintenance window applies to this node: it restarts at the deadline."
+  links to *Add a maintenance window* with the node preset (the group and the fleet default the same way).
+- **Deleting a group or a node.** Its windows are deactivated and kept (the list shows *Deleted group* / *Deleted
+  node*); the group delete's confirmation names them with the other uses of the group.
+
 ### Rebooting nodes
 
 A node that waits for a reboot can be restarted from the console, Windows and Linux alike: **Reboot** in the node's header (always; *Reboot required* is shown there too), and in **Patches → Fleet updates** – per row for nodes whose reboot is pending or needed, and for the ticked nodes (*Reboot: n*). It needs the `nodes:reboot` permission (built-in roles `operator` and `admin`).
@@ -405,7 +430,7 @@ The toast runs in `OctofleetScreenHelper.exe --notify`, started in each signed-o
 | Postpones allowed | 3 | How often a user may postpone one restart | Intune: how often users may snooze |
 | Users may cancel the restart | on | The card offers *Restart later myself*: the planned time is dropped, the restart happens at the deadline at the latest | ConfigMgr *Computer restart*: user can snooze; Intune *restart grace period* |
 | Deadline | 72 h (1-336) | Hours after the first planned time; the restart happens then at the latest, whatever the user chooses. Windows has no fixed restart limit of its own without a deadline policy | Intune Windows Update rings / Windows Update for Business: *deadline* + *grace period* |
-| When the deadline restart happens | At the deadline | *At the deadline*: exactly then (when a fixed limit matters more than the time of day). *Outside the PC's active hours*: the first time after the deadline outside the active hours Windows Update uses on the PC - set by policy, by Windows itself (smart active hours) or by the user; 8 to 17 when none are set (PCs people work on; Linux nodes have no active hours: at the deadline). *In a maintenance window*: the first of the node's maintenance windows after the deadline (*Settings -> Maintenance windows*: all nodes, its groups with their parents, or the node; servers and shared machines); **no window for the node: at the deadline** - the settings say so, and the node page warns. The card and the node line always name the forced time and why: *Your PC restarts on December 15 at 17:00 (after your active hours) at the latest.* / *At the latest 15.12. 17:00 (in the maintenance window)*. The postpone steps stay bounded by this effective deadline | ConfigMgr: maintenance windows, deadline, "allow restart outside maintenance windows"; Intune / Windows Update for Business: deadline, active hours |
+| When the deadline restart happens | At the deadline | *At the deadline*: exactly then (when a fixed limit matters more than the time of day). *Outside the PC's active hours*: the first time after the deadline outside the active hours Windows Update uses on the PC - set by policy, by Windows itself (smart active hours) or by the user; 8 to 17 when none are set (PCs people work on; Linux nodes have no active hours: at the deadline). *In a maintenance window*: the first of the node's maintenance windows after the deadline (*Settings -> Maintenance windows*: all nodes, its groups with their parents, or the node; servers and shared machines); **no window for the node: at the deadline** - the settings say so, and the node page warns, with *Add a maintenance window* for the node (see [Maintenance windows](#maintenance-windows)). The card and the node line always name the forced time and why: *Your PC restarts on December 15 at 17:00 (after your active hours) at the latest.* / *At the latest 15.12. 17:00 (in the maintenance window)*. The postpone steps stay bounded by this effective deadline | ConfigMgr: maintenance windows, deadline, "allow restart outside maintenance windows"; Intune / Windows Update for Business: deadline, active hours |
 | Grace period after an absence | 24 h (0-168; 0 = none) | A PC that was away at the deadline (asleep, hibernated, off with fast startup) for longer than the away threshold - a vacation - gets this long after it comes back; the restart again by the choice above within it, at its end at the latest | Intune / Windows Update for Business: grace period |
 | Away threshold | 24 h (1-336) | A PC that was online within this time before the deadline gets no grace period: it restarts as soon as it is back, after the final countdown - in active hours and outside windows too | Intune: grace period applies after a device was offline |
 | Final countdown | 15 min | A countdown that cannot be dismissed or postponed | ConfigMgr *Computer restart*: final countdown (15 min); Intune: *grace period* |
@@ -427,7 +452,7 @@ window:
 |---|---|---|
 | **At the deadline** (default) | exactly at the deadline | when a fixed limit matters more than the time of day |
 | **Outside the PC's active hours** (Windows) | at the deadline if it is outside the PC's active hours, else at the end of the active hours that day (the card says so, in German "(nach Ihrer Arbeitszeit)"). **Linux nodes have no active hours: they restart at the deadline** | PCs people work on |
-| **In a maintenance window** | at the start of the first of the node's maintenance windows after the deadline (the card says so, in German "(im Wartungsfenster)"); without a window: at the deadline, and the settings page warns | servers, shared machines |
+| **In a maintenance window** | at the start of the first of the node's maintenance windows after the deadline (the card says so, in German "(im Wartungsfenster)"); without a window: at the deadline, and the node, group and fleet settings warn with a link to add one | servers, shared machines |
 
 Example: a restart planned on Saturday 19:39 with a deadline of 1 hour. *At the deadline*: Saturday 20:39. *Outside
 the PC's active hours* with active hours 08:00-23:00: Saturday 23:00. *In a maintenance window* with a window Monday to
@@ -471,11 +496,46 @@ set it on the node: the node page shows each value in effect and where it comes 
 
 Octofleet does not set active hours; set them by policy for the PCs where they matter.
 
-**Maintenance windows** are set in *Settings -> Maintenance windows* (days, start and end time, time zone). The same
-windows also decide when deployments with *Only in maintenance windows* install. A window applies to all nodes; a
-window for one group or one node is created through the API today (`POST /api/v1/maintenance-windows` with
-`targetType` `group` or `node` and `targetId`, see the [API reference](API-REFERENCE.md)). The agent gets the node's
-windows with its restart policy; the deadline moves to the start of the first window after it.
+**Maintenance windows** are set in *Settings -> Maintenance windows*: *New window* (or *Edit* on a row) with name,
+description, start and end time (an end before the start runs past midnight), days, time zone, *Applies to* and
+*Active*. *Applies to* is the level, chosen in the form:
+
+| Applies to | Pick | The window applies to |
+|---|---|---|
+| All nodes | - | every node, also nodes added later |
+| Group | the group, by a search over the group paths | the group's nodes and the nodes of its child groups, also those added later |
+| Node | the node, by a search over the hostnames | this node only |
+
+The window keeps the group or node by its ID, so renaming it changes nothing. A node gets the windows of every level
+at once - its own, those of each of its groups (with their parent groups) and those for all nodes; the first one
+open counts (no "nearest wins" as for the settings above). The list's *Applies to* column shows "All nodes" or the
+group or node as a link to its page, the *Time* column each window's time zone. *Edit* opens every field in the same
+dialog; *Cancel* changes nothing.
+
+Where the windows that apply are shown, each with a link to it:
+- the node page, *Updates -> Device notifications*, row *When the deadline restart happens* (*Maintenance windows that
+  apply*: "this node", "group <name>", "all nodes");
+- the group page, section *Maintenance windows* (its own, its parent groups', all nodes), with a link to the group's
+  device notifications;
+- *Settings -> Device notifications*: the fleet table (the windows for all nodes) and a group's table.
+
+When *In a maintenance window* is in effect and none applies, that row warns - "No maintenance window applies to this
+node: it restarts at the deadline." (for a group: "its nodes restart at the deadline unless a node has its own
+window"; for the fleet: "nodes without a group or node window restart at the deadline") - with *Add a maintenance
+window*, which opens *Settings -> Maintenance windows* with the form open and this node, group or *All nodes* preset
+(`/settings/maintenance-windows?new=1&target=node&id=<node id>`).
+
+The same windows decide **deployments**: a deployment with *Run only in maintenance windows* (*Deployments -> New
+deployment*) is handed to a node only while one of that node's windows is open; outside them it waits (before this
+change the option was stored but not checked). Auto-Fix with *Only during maintenance windows* uses the same rule.
+
+**Deleting a group or a node** deactivates its windows; they stay in the list as *Deleted group* / *Deleted node*
+with *Applies to nothing* and apply to no node until *Edit* gives them another target (or they are deleted). The
+group delete's confirmation lists them with the group's other uses ("Maintenance windows: 1 - deactivated; they apply to no node any more and show "Deleted group"").
+
+The agent gets the node's windows with its restart policy; the deadline moves to the start of the first window after
+it. ConfigMgr does the same with maintenance windows per collection (a computer in several collections gets all of
+their windows); Ansible and Puppet schedule per host group.
 
 #### What happens after a service restart or an agent update
 
