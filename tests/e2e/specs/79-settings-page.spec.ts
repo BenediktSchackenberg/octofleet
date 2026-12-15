@@ -16,7 +16,7 @@ test('settings: groups sorted, theme choice, no stub token box', async ({ page }
     await expect(page.getByRole('heading', { name: gone, exact: true })).toHaveCount(0);
   }
   // pages inside a group alphabetical, Audit with the logs
-  await expect(page.getByRole('region', { name: 'Access' }).getByRole('link')).toHaveText([/^API keys/, /^Security/, /^Users/]);
+  await expect(page.getByRole('region', { name: 'Access' }).getByRole('link')).toHaveText([/^API keys/, /^Enrollment tokens/, /^Security/, /^Users/]);
   await expect(page.getByRole('region', { name: 'Logs and retention' }).getByRole('link')).toHaveText([/^Audit/, /^Logging/, /^Retention/]);
 
   const text = await page.locator('main').innerText();
