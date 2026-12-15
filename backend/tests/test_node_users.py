@@ -1,8 +1,7 @@
 """Windows user inventory: failed reads stay distinct from an empty session/profile list."""
 
 import unittest
-from unittest.mock import AsyncMock
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
 import node_users
