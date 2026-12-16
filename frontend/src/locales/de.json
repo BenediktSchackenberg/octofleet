@@ -7836,7 +7836,9 @@
       "removeAfterField": "Entfernen nach Verfehlungen",
       "removeAfterHelp": "Mindestens die Verfehlungen oben, höchstens 1000",
       "save": "Speichern",
-      "saved": "Gespeichert."
+      "saved": "Gespeichert.",
+      "infoButton": "Wann ein Gerät als länger nicht gesehen gilt",
+      "change": "In Einstellungen -> Discovery ändern"
     },
     "rulesTitle": "Regeln und Ausnahmen",
     "rulesSummary": "{admin} eigene Regeln, {shipped} mitgelieferte, {off} ausgeschaltet",

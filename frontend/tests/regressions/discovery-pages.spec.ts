@@ -1732,9 +1732,18 @@ test('devices no longer found: the row says since when and why, the summary show
   await expect(cell.getByTestId('discovered-missed')).toHaveText(/^Not seen since .+ \(missed 3 probes\)\.$/);
   await expect(cell.getByRole('button', { name: 'Install agent' })).toHaveCount(0);
   await expect(page.getByTestId('discovered-view-not_seen')).toHaveText('Not seen recently: 1');
-  await expect(page.getByTestId('discovered-miss-settings')).toHaveText(
+  // the explanation is a popover behind an info button, reached by keyboard; nothing inline in the summary line
+  await expect(page.getByTestId('discovered-summary')).not.toContainText('missed probes');
+  const info = page.getByTestId('discovered-miss-info');
+  await info.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('discovered-miss-settings')).toContainText(
     'Not seen recently after 3 missed probes or 7 days without a neighbor report. Never removed for misses.');
-  await page.getByTestId('discovered-miss-settings').click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('discovered-miss-settings')).toHaveCount(0);
+  await expect(info).toBeFocused();
+  await info.click();
+  await page.getByTestId('discovered-miss-settings').getByRole('link').click();
   await expect(page).toHaveURL(/\/settings\/discovery#discovery-misses$/);
   const block = page.getByTestId('discovery-miss-settings');
   await block.getByLabel('Missed probes before "not seen recently"').fill('5');

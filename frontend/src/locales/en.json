@@ -7836,7 +7836,9 @@
       "removeAfterField": "Remove after misses",
       "removeAfterHelp": "At least the misses above, at most 1000",
       "save": "Save",
-      "saved": "Saved."
+      "saved": "Saved.",
+      "infoButton": "When a device counts as not seen recently",
+      "change": "Change in Settings -> Discovery"
     },
     "rulesTitle": "Rules and exceptions",
     "rulesSummary": "{admin} admin rules, {shipped} shipped, {off} switched off",

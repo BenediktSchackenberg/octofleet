@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import Link from "next/link";
+import { Info } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
 import { StateText } from "@/components/ui/facts";
@@ -15,6 +17,43 @@ export type MissSettings = { misses: number; neighborDays: number; removeAfter: 
 export function missSummary(t: (key: string, vars?: Record<string, string | number>) => string, s: MissSettings) {
   return t("discovery.misses.current", { misses: s.misses, days: s.neighborDays })
     + " " + (s.removeAfter ? t("discovery.misses.removeOn", { n: s.removeAfter }) : t("discovery.misses.removeOff"));
+}
+
+/**
+ * "Not seen recently" explained without taking room in the summary line: an info button right after the view that
+ * opens a small popover on click, Enter or Space (Escape closes it and returns the focus) - the current values in
+ * one sentence and a link to where they are set.
+ */
+export function MissInfo({ settings, settingsHref }: { settings: MissSettings; settingsHref: string }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const button = useRef<HTMLButtonElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (event: MouseEvent) => {
+      if (!box.current?.contains(event.target as Node) && !button.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", away);
+    return () => document.removeEventListener("mousedown", away);
+  }, [open]);
+  const close = () => { setOpen(false); button.current?.focus(); };
+  return (
+    <span className="relative inline-flex">
+      <button ref={button} type="button" aria-expanded={open} aria-controls={id} data-testid="discovered-miss-info"
+        aria-label={t("discovery.misses.infoButton")} title={missSummary(t, settings)}
+        className="rounded-sm p-0.5 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        onClick={() => setOpen(!open)} onKeyDown={(e) => { if (e.key === "Escape" && open) { e.preventDefault(); close(); } }}>
+        <Info className="size-3.5" aria-hidden="true" /></button>
+      {open && <div ref={box} id={id} role="dialog" aria-label={t("discovery.misses.infoButton")} data-testid="discovered-miss-settings"
+        onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); close(); } }}
+        className="absolute left-0 top-full z-30 mt-1 w-72 space-y-2 rounded-md border bg-popover p-3 text-xs text-popover-foreground shadow-md">
+        <p>{missSummary(t, settings)}</p>
+        <Link className="underline hover:text-foreground" href={settingsHref}>{t("discovery.misses.change")}</Link>
+      </div>}
+    </span>
+  );
 }
 
 /**

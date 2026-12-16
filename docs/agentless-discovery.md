@@ -127,7 +127,7 @@ is switched off must not disappear. What changes is that the miss is visible:
 The row says *Not seen since 1 Dec 2026 (missed 3 probes)* or *(its neighbors have reported without it for 14
 days)*. After **Missed probes before "not seen recently"** (default 3) misses, or one missed neighbor period
 (default 7 days), the row is *not seen recently*: out of **Needs action**, no install or push offered (the API
-refuses it too), still in the list - view and summary count **Not seen recently**, next to the current values.
+refuses it too), still in the list - view and summary count **Not seen recently**; the info button next to it shows the current values.
 
 **Settings → Discovery → Devices no longer found** sets the two values (1-100 misses, 1-365 days) and the
 optional **remove after n misses** (off by default; at least the misses before "not seen recently", at most

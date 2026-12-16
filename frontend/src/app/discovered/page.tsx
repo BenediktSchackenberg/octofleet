@@ -28,7 +28,7 @@ import { KINDS } from "@/components/discovery/kinds";
 import { BulkBar, InstallPanel, PushPrerequisites, RowDecisions, UNMANAGED_KINDS, type Decision, type InstallRequest }
   from "@/components/discovery/row-actions";
 import { ConfidenceInfo, ConfidenceLegend, KIND_HINTS } from "@/components/discovery/confidence";
-import { missSummary, type MissSettings } from "@/components/discovery/miss-settings-block";
+import { MissInfo, type MissSettings } from "@/components/discovery/miss-settings-block";
 import { RowNames, type AddressConflict, type ClusterHost, type LinkedRow } from "@/components/discovery/row-names";
 
 export type DiscoveredRow = {
@@ -463,8 +463,7 @@ function SummaryLine({ summary, view, onView }: { summary: Summary | null; view:
       {item("requested", d("view.requested", { n: count("requested") }))}
       {item("unmanaged", d("view.unmanaged", { n: count("unmanaged") }))}
       {item("not_seen", d("view.not_seen", { n: count("not_seen") }))}
-      {summary.missSettings && <Link href="/settings/discovery#discovery-misses" data-testid="discovered-miss-settings"
-        className="text-xs text-muted-foreground underline hover:text-foreground">{missSummary(t, summary.missSettings)}</Link>}
+      {summary.missSettings && <MissInfo settings={summary.missSettings} settingsHref="/settings/discovery#discovery-misses" />}
       <span className="text-muted-foreground" aria-hidden>·</span>
       {item("stale", d("view.stale", { n: count("stale") }), (summary.views?.stale ?? 0) > 0 ? "warn" : undefined)}
       {item("disabled", d("view.disabled", { n: count("disabled") }))}

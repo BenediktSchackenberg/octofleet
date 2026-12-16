@@ -7836,7 +7836,9 @@
       "removeAfterField": "Eliminar tras fallos",
       "removeAfterHelp": "Al menos los fallos de arriba, como máximo 1000",
       "save": "Guardar",
-      "saved": "Guardado."
+      "saved": "Guardado.",
+      "infoButton": "Cuándo un dispositivo cuenta como no visto recientemente",
+      "change": "Cambiar en Configuración -> Descubrimiento"
     },
     "rulesTitle": "Reglas y excepciones",
     "rulesSummary": "{admin} reglas propias, {shipped} incluidas, {off} desactivadas",
