@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { Download } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
@@ -83,23 +83,19 @@ function readFilters(params: URLSearchParams): Filters {
  * subnet probe, PXE self-registration, manual push targets) in one list. Nothing here is configuration: the methods,
  * accounts and switches are in Settings -> Discovery; a row's actions are ignore and install (with its state inline).
  */
-/** The list of one round of requests; the page applies it (no state here) */
-async function fetchDiscovered(filters: Filters, offset: number) {
-  const params = new URLSearchParams({ limit: String(PAGE), offset: String(offset) });
+/** The list's filters as the API's query (the list and the CSV export use the same) */
+function filterParams(filters: Filters, extra: Record<string, string> = {}): URLSearchParams {
+  const params = new URLSearchParams(extra);
   if (filters.source) params.set("source", filters.source);
-  if (filters.type) params.set("device_type", filters.type);
-  if (filters.os) params.set("os_family", filters.os);
-  if (filters.osName) params.set("os_name", filters.osName);
+  if (filters.kind) params.set("kind", filters.kind);
+  if (filters.os) params.set("os_name", filters.os);
   if (filters.ou) params.set("ou", filters.ou);
   if (filters.search) params.set("search", filters.search);
   if (filters.ignored) params.set("include_ignored", "true");
   if (filters.stale) params.set("include_stale", "true");
-  const found = await load(`/discovered?${params}`, (r: { rows: DiscoveredRow[]; total: number }) => r);
-  const status = await load("/discovery/status", (r: { methods: MethodStatus[] }) => r.methods);
-  return { found, methods: status.data ?? [] };
+  return params;
 }
 
-// useSearchParams needs a Suspense boundary (static build); the list reads its filters in its first render
 export default function DiscoveredPage() {
   return <Suspense fallback={null}><DiscoveredList /></Suspense>;
 }
@@ -117,9 +113,20 @@ function DiscoveredList() {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [choosing, setChoosing] = useState<string | null>(null);
   const [methods, setMethods] = useState<MethodStatus[]>([]);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+  // every matching row (not only this page) with the list's filters, as the server's CSV
+  const exportCsv = async () => {
+    setExporting(true);
+    setExportError(await apiClient.download(`/discovered/export?${filterParams(filters ?? EMPTY)}`, "discovered.csv"));
+    setExporting(false);
+  };
 
   const versionLoaded = useRef<() => Promise<void>>(async () => {});
-  const apply = useCallback(async ({ found, methods }: Awaited<ReturnType<typeof fetchDiscovered>>) => {
+  const reload = useCallback(async () => {
+    if (!filters) return;
+    const params = filterParams(filters, { limit: String(PAGE), offset: String(offset) });
+    const found = await load(`/discovered?${params}`, (r: { rows: DiscoveredRow[]; total: number }) => r);
     setRows({ data: found.data?.rows ?? null, error: found.error });
     setTotal(found.data?.total ?? 0);
     setMethods(methods);
@@ -209,9 +216,12 @@ function DiscoveredList() {
   return (
     <div className="p-6 space-y-6">
       <PageHeader title={d("title")} description={d("description")}
-        actions={hasPermission("discovery:read")
-          ? <Button size="sm" variant="outline" asChild><Link href="/settings/discovery">{d("settings")}</Link></Button>
-          : undefined} />
+        actions={hasPermission("discovery:read") ? <>
+          <Button size="sm" variant="outline" disabled={exporting} data-testid="discovered-export" onClick={() => void exportCsv()}>
+            <Download className="mr-1 h-4 w-4" />{exporting ? d("exporting") : d("export")}</Button>
+          <Button size="sm" variant="outline" asChild><Link href="/settings/discovery">{d("settings")}</Link></Button>
+        </> : undefined} />
+      {exportError && <p role="alert" className="text-sm"><StateText tone="bad">{d("exportFailed", { error: exportError })}</StateText></p>}
       <div className="flex flex-wrap items-center gap-2">
         <SearchInput value={f.search} onChange={(value) => update({ search: value })} label={d("search")} className="w-72"
           testId="discovered-search" />

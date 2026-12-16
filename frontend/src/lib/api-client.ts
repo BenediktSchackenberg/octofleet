@@ -181,8 +181,34 @@ async function apiRequestRich<T>(endpoint: string, options: RequestOptions = {})
 
 // ─── Public API (backward compatible) ───────────────────────────────
 
+/**
+ * A file from the API (a CSV export) saved in the browser under the server's file name: fetched with the
+ * session's auth header, which a plain link cannot send. Returns the error text, or null when saved.
+ */
+async function downloadFile(endpoint: string, fallbackName: string): Promise<string | null> {
+  const headers = new Headers();
+  Object.entries(getAuthHeader()).forEach(([key, value]) => headers.set(key, value));
+  try {
+    const response = await fetch(`${API_BASE}${endpoint}`, { headers });
+    if (!response.ok) return errorMessageFrom(await response.json().catch(() => ({})), response);
+    const name = /filename="?([^";]+)"?/.exec(response.headers.get('Content-Disposition') ?? '')?.[1] ?? fallbackName;
+    const url = URL.createObjectURL(await response.blob());
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+}
+
 export const apiClient = {
   request: apiRequestRich,
+  download: downloadFile,
   get: <T>(endpoint: string, options?: RequestOptions) =>
     apiRequest<T>(endpoint, { ...options, method: 'GET' }),
 

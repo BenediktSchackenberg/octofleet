@@ -17,13 +17,16 @@ left out too, and the covering row lists every method that saw the device (`sour
 """
 from __future__ import annotations
 
-import hashlib
+import csv
+import io
 import json
 import re
+from datetime import datetime, timezone
 from uuid import UUID
 
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 import discovered_merge
@@ -371,6 +374,91 @@ async def list_discovered(source: str | None = None, os_name: str | None = None,
                 count_sql, count_args = bind(f"WITH {ctes} SELECT count(*) FROM ({rows_sql(with_rules)}) r {where}", values)
                 total = await conn.fetchval(count_sql, *count_args)
     return {"total": total, "rows": [row_out(row) for row in rows]}
+
+
+# the CSV export's columns: what the list shows, flat (one row per device), no evidence details
+EXPORT_COLUMNS = ("key", "origin", "sources", "kind", "kind_confidence", "hostname", "fqdn", "ip", "mac", "vendor",
+                  "os_name", "os_detected", "os_eol_state", "os_eol_from", "ou", "first_seen", "last_seen", "last_logon", "stale",
+                  "ignored", "ignored_by_rule", "manufacturer", "model", "push_status")
+EXPORT_BATCH = 2000
+# a cell starting with one of these is a formula in a spreadsheet; names come from AD, DNS and devices
+_FORMULA = ("=", "+", "-", "@", "\t", "\r")
+
+
+def export_cells(row: dict) -> list:
+    """One CSV line of a list row (row_out): flat text, a leading apostrophe on text that a spreadsheet would run"""
+    vendor = row.get("vendor") or {}
+    eol = row.get("eol") or {}
+    values = {**row, "sources": " ".join(row.get("sources") or [row.get("source") or ""]),
+              "vendor": "locally administered" if vendor.get("local") else vendor.get("vendor"),
+              "os_detected": eol.get("display"), "os_eol_state": eol.get("state"), "os_eol_from": eol.get("eolFrom"),
+              "ignored_by_rule": (row.get("ignored_rule") or {}).get("name"),
+              "push_status": (row.get("push") or {}).get("status")}
+    out = []
+    for column in EXPORT_COLUMNS:
+        value = values.get(column)
+        if hasattr(value, "isoformat"):
+            value = value.isoformat()
+        elif isinstance(value, bool):
+            value = "true" if value else "false"
+        value = "" if value is None else str(value)
+        out.append("'" + value if value.startswith(_FORMULA) else value)
+    return out
+
+
+@router.get("/discovered/export")
+async def export_discovered(source: str | None = None, os_name: str | None = None, ou: str | None = None,
+                            search: str | None = None, kind: str | None = None,
+                            include_ignored: bool = False, include_stale: bool = False,
+                            db: asyncpg.Pool = Depends(get_db),
+                            user: CurrentUser = Depends(require_user_permission("discovery:read"))):
+    """Every matching row of the list (its filters) as CSV, newest first: streamed from a server-side cursor in
+    batches, so 100,000 rows never sit in memory. Audited with its filters (an export of data that can be
+    personal), never with the rows."""
+    if source and source not in SOURCES:
+        raise HTTPException(400, f"source: one of {', '.join(SOURCES)}")
+    if kind and kind not in discovery_classify.KINDS:
+        raise HTTPException(400, f"kind: one of {', '.join(discovery_classify.KINDS)}")
+    values = {"source": source, "os": os_name, "ou": ou, "search": search, "kind": kind,
+              "search_mac": re.sub("[^0-9a-f]", "", search.lower()) if search and re.fullmatch(r"[0-9A-Fa-f:-]{4,}", search) else "",
+              "include_ignored": include_ignored, "include_stale": include_stale}
+    where = filters(source, os_name, ou, search, kind)
+    filters_used = {k: v for k, v in values.items() if v and k != "search_mac"}
+
+    async def lines():
+        buffer = io.StringIO()
+        writer = csv.writer(buffer)  # CRLF line ends
+        buffer.write("\ufeff")  # a BOM: Excel reads UTF-8 (umlauts in OU and host names) right
+        writer.writerow(EXPORT_COLUMNS)
+        async with db.acquire() as conn:
+            with_rules = bool(await conn.fetchval("SELECT EXISTS (SELECT 1 FROM discovery_ignore_rules WHERE enabled)"))
+            ctes = f"{AGENTS}, {IGNORE_RULES}" if with_rules else AGENTS
+            sql, args = bind(f"""
+                WITH {ctes}, matching AS (SELECT r.* FROM ({rows_sql(with_rules)}) r {where})
+                SELECT r.*, {SOURCES_OF} AS sources, {PUSH_OF} AS push FROM matching r
+                 ORDER BY r.last_seen DESC, r.id""", values)
+            await oui.load(conn)
+            await os_eol.load(conn)
+            await os_eol.load_overrides(conn)
+            async with conn.transaction():
+                await custom_plans(conn)
+                cursor = await conn.cursor(sql, *args)
+                while True:
+                    batch = await cursor.fetch(EXPORT_BATCH)
+                    for row in batch:
+                        writer.writerow(export_cells(row_out(row)))
+                    yield buffer.getvalue()
+                    buffer.seek(0)
+                    buffer.truncate()
+                    if len(batch) < EXPORT_BATCH:
+                        break
+
+    # audited before the first byte, so an aborted download is in the log too
+    async with db.acquire() as conn:
+        await log_audit(conn, user.id, "discovered.export", "discovered", details={"filters": filters_used})
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M")
+    return StreamingResponse(lines(), media_type="text/csv; charset=utf-8",
+                             headers={"Content-Disposition": f"attachment; filename=discovered-{stamp}.csv"})
 
 
 class IgnoreBody(BaseModel):

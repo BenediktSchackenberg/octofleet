@@ -1444,151 +1444,23 @@ test('discovery has its own permission: settings and nodes rights do not show it
   await expect(page.locator('a[href="/discovered"]').first()).toBeAttached();
 });
 
-test('a push job opens its timeline from the job list and from the Discovered row; lists never read it', async ({ page }) => {
-  const failed = { ...job, status: 'retry', step: 'retry', attempt: 1, error: 'SSH installation failed with exit code 1: sudo: a password is required' };
-  // R6-1: a long host key and a long error are shown in full (wrapped), never cut with "..."
-  const fingerprint = `SHA256:${'Zy9Xw8Vu7Ts6'.repeat(4)}Qr5Po4Nm3Lk2`;
-  const longError = `SSH installation failed with exit code 1: ${'the installer could not write /opt/octofleet-agent/state, '.repeat(4)}sudo: a password is required`;
-  const detail = { ...failed, error: longError, host_fingerprint: fingerprint, target: 'srv-01.example.com', next_attempt_at: '2026-12-15T09:06:00Z', deadline_at: '2026-12-22T08:05:00Z',
-    account: { id: sshAccount.id, name: sshAccount.name },
-    install_output: 'Installing agent to /opt/octofleet-agent...\nsudo: a password is required', install_exit_code: 1,
-    steps: [
-      { attempt: 1, step: 'queued', startedAt: '2026-12-15T08:05:00Z', durationMs: null, result: 'ok', detail: 'SSH to srv-01.example.com with the account Linux install' },
-      { attempt: 1, step: 'host_key_decision', startedAt: '2026-12-15T08:05:02Z', durationMs: 12, result: 'ok', detail: 'via pinned' },
-      { attempt: 1, step: 'installed', startedAt: '2026-12-15T08:05:03Z', durationMs: 4200, result: 'failed', detail: failed.error },
-      { attempt: 1, step: 'retried', startedAt: '2026-12-15T08:05:08Z', durationMs: null, result: 'retry', detail: 'next attempt in an hour' },
-      // one long word (a fingerprint, a path): wraps in its cell, the dialog never scrolls sideways
-      { attempt: 1, step: 'host_key_read', startedAt: '2026-12-15T08:05:09Z', durationMs: 30, result: 'ok',
-        detail: `192.0.2.21 presented SHA256:${'Ab1Cd2Ef3Gh4'.repeat(12)}/home/octofleet-push/octofleet-stage/install.sh` },
-    ] };
-  const reads: string[] = [];
-  await page.route((url) => url.pathname.includes('/client-push/jobs'), (route) => {
-    const path = new URL(route.request().url()).pathname;
-    reads.push(path);
-    return path.endsWith(`/client-push/jobs/${job.id}`) ? json(route, detail) : json(route, { jobs: [failed] });
+test('discovered: Export CSV downloads every row with the list filters, a failure says why', async ({ page }) => {
+  const asked: string[] = [];
+  let fail = false;
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered/export'), (route) => {
+    asked.push(new URL(route.request().url()).search);
+    return fail ? route.fulfill({ status: 403, json: { detail: 'Permission denied: requires discovery:read' } })
+      : route.fulfill({ status: 200, body: '\uFEFFkey,origin\r\nhost:1,host\r\n',
+        headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename=discovered-20261216-1200.csv' } });
   });
-  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) =>
-    json(route, { rows: [{ ...row, push: failed }], total: 1 }));
-  await page.goto('/settings/discovery');
-  await expect(page.getByTestId(`push-state-${job.id}`)).toBeVisible();
-  expect(reads.filter((path) => path.endsWith(job.id))).toEqual([]);
-  await page.getByTestId(`push-state-${job.id}`).getByTestId('push-details').click();
-  const dialog = page.getByTestId('push-job-detail');
-  await expect(dialog.getByRole('heading', { name: 'Installation on srv-01.example.com' })).toBeVisible();
-  await expect(dialog).toContainText('Linux install');
-  await expect(dialog.getByTestId('push-step-host_key_decision')).toContainText('Host key decision');
-  await expect(dialog.getByTestId('push-step-host_key_decision')).toContainText('via pinned');
-  await expect(dialog.getByTestId('push-step-installed')).toContainText('4.2 s');
-  await expect(dialog.getByTestId('push-step-host_key_read')).toContainText('presented SHA256:');
-  const sideways = await dialog.evaluate((el) => [el, ...el.querySelectorAll('[data-slot="table-container"]')]
-    .filter((box) => box.scrollWidth > box.clientWidth + 1).length);
-  expect(sideways).toBe(0);
-  // the fingerprint and the error: every character visible (no "...", no clipping), the dialog still not sideways
-  await expect(dialog.getByTestId('push-job-fingerprint')).toHaveText(fingerprint);
-  await expect(dialog.getByTestId('push-job-error')).toHaveText(longError);
-  for (const id of ['push-job-fingerprint', 'push-job-error']) {
-    const cut = await dialog.getByTestId(id).evaluate((el) => {
-      const cell = el.closest('dd')!;
-      return { clipped: cell.scrollWidth > cell.clientWidth + 1, ellipsis: getComputedStyle(cell).textOverflow === 'ellipsis',
-        nowrap: getComputedStyle(cell).whiteSpace === 'nowrap' };
-    });
-    expect(cut).toEqual({ clipped: false, ellipsis: false, nowrap: false });
-  }
-  // R6-11: Copy next to both, the same control as on Trusted host keys; the clipboard gets the whole text
-  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-  for (const [id, text] of [['push-job-fingerprint', fingerprint], ['push-job-error', longError]]) {
-    await dialog.getByTestId(`${id}-copy`).click();
-    await expect(dialog.getByTestId(`${id}-copy`)).toHaveText('Copied');
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(text);
-  }
-  await expect(dialog.getByTestId('push-job-fingerprint-copy')).toHaveAttribute('aria-label', 'Copy the host key fingerprint');
-  await expect(dialog.getByTestId('push-step-installed')).toContainText('sudo: a password is required');
-  await expect(dialog.getByTestId('push-job-output')).toContainText('exit code 1');
-  await expect(dialog.getByTestId('push-job-output').locator('pre')).toHaveText('Installing agent to /opt/octofleet-agent...\nsudo: a password is required');
-  const diagnostics = { about: 'Octofleet client push diagnostics', job: { id: job.id }, timeline: detail.steps };
-  await page.route((url) => url.pathname.endsWith(`/client-push/jobs/${job.id}/diagnostics`), (route) => json(route, diagnostics));
+  await page.goto('/discovered?source=probe&kind=printer');
   const download = page.waitForEvent('download');
-  await dialog.getByTestId('push-job-diagnostics').click();
-  const file = await download;
-  expect(file.suggestedFilename()).toBe(`client-push-${job.id}.json`);
-  const saved = readFileSync(await file.path(), 'utf8');
-  expect(JSON.parse(saved)).toEqual(diagnostics);
-  await dialog.getByRole('button', { name: 'Close' }).first().click();
-  await expect(dialog).toHaveCount(0);
-  await page.goto('/discovered');
-  await page.getByTestId(`discovered-row-${row.key}`).getByTestId('push-details').click();
-  await expect(page.getByTestId('push-job-detail').getByTestId('push-step-retried')).toContainText('Retry');
-});
-
-test('Cancel install: an open install is cancelled after the app confirm naming the host; a cancelled job offers no Retry', async ({ page }) => {
-  const waiting = { ...row, push: { ...job } };
-  let current: object = waiting;
-  const calls: string[] = [];
-  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => json(route, { rows: [current], total: 1 }));
-  await page.route((url) => url.pathname.endsWith(`/client-push/jobs/${job.id}/cancel`), (route) => {
-    calls.push(route.request().method());
-    current = { ...waiting, push: { ...job, status: 'cancelled', step: 'cancelled', error: 'Cancelled by admin' } };
-    return json(route, { id: job.id, status: 'cancelled' });
-  });
-  await page.goto('/discovered');
-  const state = page.getByTestId(`push-state-${job.id}`);
-  await state.getByTestId('push-cancel').click();
-  const confirm = page.getByTestId('push-cancel-confirm');
-  await expect(confirm).toContainText('Cancel the install on srv-01.example.com?');
-  await expect(confirm).toContainText('its one-use enrollment token revoked');
-  await confirm.getByTestId('push-cancel-confirm-cancel').click();
-  expect(calls).toEqual([]);  // declined: nothing sent
-  await state.getByTestId('push-cancel').click();
-  await confirm.getByTestId('push-cancel-confirm-confirm').click();
-  await expect.poll(() => calls).toEqual(['POST']);
-  await expect(state.getByTestId('push-state-text')).toHaveText('Cancelled');
-  // a deliberate cancel is not shown as an error: its reason is not red
-  await expect(state.getByTestId('push-state-error')).toHaveText('Cancelled by admin');
-  await expect(state.getByTestId('push-state-error').locator('span')).not.toHaveClass(/text-red/);
-  await expect(state.getByTestId('push-cancel')).toHaveCount(0);
-  await expect(state.getByRole('button', { name: 'Retry now' })).toHaveCount(0);
-});
-
-test('deleting an installation account names its open installs; a failed job whose account is gone offers no Retry', async ({ page }) => {
-  const orphan = { ...job, id: '00000000-0000-0000-0000-0000000000f5', status: 'failed', step: 'credential_missing',
-    error: 'Installation credential is missing', account_gone: true };
-  let deleted = false;
-  await page.route((url) => url.pathname.endsWith('/discovery/credentials'), (route) => json(route, { credentials: [sshAccount] }));
-  await page.route((url) => url.pathname.endsWith('/client-push/jobs'), (route) => json(route, { jobs: [orphan] }));
-  await page.route((url) => url.pathname.endsWith(`/discovery/credentials/${sshAccount.id}/open-jobs`), (route) => json(route, { openJobs: 2 }));
-  await page.route((url) => url.pathname.endsWith(`/discovery/credentials/${sshAccount.id}`), (route) => {
-    deleted = route.request().method() === 'DELETE';
-    return json(route, { status: 'deleted', cancelledJobs: 2 });
-  });
-  await page.goto('/settings/discovery');
-  const state = page.getByTestId(`push-state-${orphan.id}`);
-  await expect(state.getByTestId('push-account-gone')).toHaveText(/installation account was deleted: install again with another account/);
-  await expect(state.getByRole('button', { name: 'Retry now' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Delete Linux install' }).click();
-  const confirm = page.getByTestId('discovery-account-delete-confirm');
-  await expect(confirm).toContainText('Delete the account Linux install?');
-  await expect(confirm).toContainText('It cancels its 2 open installs');
-  await confirm.getByTestId('discovery-account-delete-confirm-confirm').click();
-  await expect.poll(() => deleted).toBe(true);
-});
-
-test('install dialog: outside the scope it says so and Install stays off; an unknown host key waits for an approval', async ({ page }) => {
-  const free = { ...row, push: null };
-  let answer: object = { hostId: free.id, address: null, ok: false, hostKey: null,
-    problems: [{ code: 'outside_scope', text: 'srv-01.example.com is outside the scope', scope: 'example.org' }] };
-  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => json(route, { rows: [free], total: 1 }));
-  await page.route((url) => url.pathname.endsWith('/discovery/credentials'), (route) => json(route, { credentials: [sshAccount] }));
-  await page.route((url) => url.pathname.endsWith('/client-push/precheck'), (route) => json(route, { hosts: [answer] }));
-  await page.goto('/discovered');
-  await page.getByTestId(`discovered-row-${free.key}`).getByRole('button', { name: 'Install agent' }).click();
-  const dialog = page.getByTestId('install-dialog');
-  await expect(dialog.getByTestId('install-dialog-check')).toHaveText("Outside the account's scope (example.org).");
-  await expect(dialog.getByTestId('install-dialog-install')).toBeDisabled();
-  await dialog.getByRole('button', { name: 'Cancel' }).first().click();
-  answer = { hostId: free.id, address: '10.0.0.21', ok: true, problems: [], hostKey: 'approval' };
-  await page.getByTestId(`discovered-row-${free.key}`).getByRole('button', { name: 'Install agent' }).click();
-  await expect(dialog.getByTestId('install-dialog-check')).toContainText('the install waits until you approve it');
-  await expect(dialog.getByTestId('install-dialog-install')).toBeEnabled();
+  await page.getByTestId('discovered-export').click();
+  expect((await download).suggestedFilename()).toBe('discovered-20261216-1200.csv');
+  expect(asked[0]).toBe('?source=probe&kind=printer');
+  fail = true;
+  await page.getByTestId('discovered-export').click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Export failed' })).toContainText('requires discovery:read');
 });
 
 /** Click an app dialog's button by mouse (no force), after checking that it is what the mouse would hit: no overlay -

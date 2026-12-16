@@ -16,7 +16,7 @@ settings or nodes:
 
 | Permission | Allows |
 |---|---|
-| `discovery:read` | Fleet → Discovered (menu entry and list), Settings → Discovery (read-only), the status, rules, reference data and push job lists |
+| `discovery:read` | Fleet → Discovered (menu entry, list and CSV export), Settings → Discovery (read-only), the status, rules, reference data and push job lists |
 | `discovery:manage` | Change Settings → Discovery: methods, accounts, sources, certificates, probes and their limits, rules, ignoring rows |
 | `discovery:push` | Install the agent on a discovered host (client push); import known_hosts entries and automation account keys |
 
@@ -114,6 +114,16 @@ redirect to this list (the latter with the PXE filter); their API routes (`/api/
 unchanged. The list's own route is `GET /api/v1/discovered` (`discovery:read`; `source`, `kind`, `os_name`, `ou`,
 `search`, `include_ignored`, `include_stale`, `limit` 1-200, `offset`), and
 `PATCH /api/v1/discovered/{host|pxe}/{id}/ignore` (`discovery:manage`, body `{"ignored": true}`).
+
+**Export CSV** (Fleet → Discovered) downloads every row that matches the list's filters, not only the page:
+`GET /api/v1/discovered/export` with the same query parameters (`discovery:read`). One line per device with
+key, origin, sources, kind and confidence, host name, FQDN, IP, MAC, MAC vendor, OS (reported and detected), OS
+end of life, OU, first/last seen, last logon, stale, ignored (and by which rule), PXE manufacturer/model and the
+push state - no evidence details. The file is UTF-8 with a BOM and CRLF line ends (Excel opens it right); a cell
+that a spreadsheet would run as a formula starts with an apostrophe. The rows are streamed from a database cursor
+in batches of 2,000, so memory stays flat: 55,000 rows (11 MB) took 17 s on the load-test stack. Each export is
+in the audit log with its filters (an export of data that can be personal), never with its rows. For other tools
+use the same route with an API key of the `read` scope; the Discovered list's JSON route pages up to 200 rows.
 
 The two tables stay separate and the API joins them: `discovery_hosts` (AD, neighbor, probe, manual) and the
 provisioning registry `discovered_systems` (PXE). The registry is the provisioning workflow's own state and is

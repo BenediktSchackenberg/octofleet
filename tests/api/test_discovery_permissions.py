@@ -48,6 +48,8 @@ def test_read_sees_manage_changes_settings_and_nodes_do_not_reach_discovery():
     others = user_with(["settings:read", "settings:write", "nodes:read", "nodes:write"])
     assert requests.get(f"{API}/discovered", headers=others, timeout=10).status_code == 403
     assert requests.get(f"{API}/discovery/probes", headers=others, timeout=10).status_code == 403
+    assert requests.get(f"{API}/discovered/export", headers=others, timeout=10).status_code == 403
+    assert requests.get(f"{API}/discovered/export", headers=reader, timeout=30).status_code == 200
 
     manager = user_with(["discovery:read", "discovery:manage"])
     current = requests.get(f"{API}/discovery/probes", headers=manager, timeout=10).json()
