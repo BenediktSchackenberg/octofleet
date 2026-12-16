@@ -311,6 +311,47 @@ class DiscoveryUpgrade(unittest.IsolatedAsyncioTestCase):
         self.assertIn(("neighbor", "02a700000061", "ptr-pc.example.com"), linked)
         self.assertNotIn("02a700000062", {item["mac"] for item in ad["linked"]})
 
+    async def test_a_notebook_on_two_networks_is_one_row(self):
+        """NB-01's A record names its WLAN address; a neighbor on the wired network has the PTR name
+        nb-01.example.com at an address no AD object's A record and no agent claims: one row, "also at" that address.
+        A second neighbor with the same PTR name at an address an agent reports stays apart."""
+        await self.start()
+        await self.ad_computer("NB-01", "Windows 11 Enterprise", 1)
+        async with self.pool.acquire() as conn:
+            await conn.execute("""INSERT INTO discovery_hosts (identity_key, source, mac, ip, details) VALUES
+                ('neighbor:02a700000063', 'neighbor', '02a700000063', '10.0.0.63', '{"interface": "Ethernet"}'),
+                ('neighbor:02a700000064', 'neighbor', '02a700000064', '10.0.0.64', '{"interface": "Ethernet"}')""")
+            node = await conn.fetchval("INSERT INTO nodes (node_id, hostname) VALUES ('agent-srv-64', 'SRV-64') RETURNING id")
+            await conn.execute("""INSERT INTO network_current (node_id, adapters) VALUES ($1, '[{"macAddress": "02-A7-00-00-00-99",
+                                  "ipv4Addresses": [{"address": "10.0.0.64"}]}]')""", node)
+
+        async def resolve(name):
+            if name == "nb-01.example.com":
+                return ["10.0.5.63"]
+            raise dns.resolver.NXDOMAIN()
+
+        async def reverse(address):
+            if address in ("10.0.0.63", "10.0.0.64"):
+                return "nb-01.example.com"
+            raise dns.resolver.NXDOMAIN()
+        await discovery_names.run_once(self.pool, resolve, reverse)
+        rows = (await self.listing(search="nb-01", include_stale=True))["rows"]
+        # the .63 neighbor merged; the .64 one (an agent reports that address) stays a row of its own
+        self.assertEqual(sorted((r["source"], r["ip"]) for r in rows), [("ad", "10.0.5.63"), ("neighbor", "10.0.0.64")])
+        nb = [r for r in rows if r["source"] == "ad"][0]
+        self.assertEqual((nb["ip"], nb["alsoAt"], nb["conflict"]), ("10.0.5.63", ["10.0.0.63"], None))
+        self.assertEqual(nb["sources"], ["ad", "neighbor"])
+        self.assertIn("02a700000063", {item["mac"] for item in nb["linked"]})
+        self.assertNotIn("02a700000064", {item["mac"] for item in nb["linked"]})
+
+    async def test_a_stale_ptr_merges_nothing_where_another_computer_claims_the_address(self):
+        """OLD-PC's PTR at NEW-PC's address: NEW-PC's own A record claims it, so OLD-PC gets no "also at"."""
+        await self.old_and_new_pc()
+        rows = {r["hostname"]: r for r in (await self.listing(search="-pc", include_stale=True))["rows"]}
+        self.assertEqual((rows["OLD-PC"]["alsoAt"], rows["OLD-PC"]["ip"]), ([], None))
+        self.assertEqual(rows["NEW-PC"]["alsoAt"], [])
+        self.assertEqual(rows["OLD-PC"]["conflict"]["owner"]["name"], "NEW-PC")
+
     async def ad_computer(self, name, os_name, logon_days):
         async with self.pool.acquire() as conn:
             source = await conn.fetchval("SELECT id FROM discovery_sources LIMIT 1") or await conn.fetchval(

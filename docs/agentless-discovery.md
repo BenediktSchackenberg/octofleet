@@ -166,6 +166,12 @@ names OLD-PC. Octofleet then:
 - treats the PTR name as the weakest name: it never names or merges a row that has a stronger name, and shows it as
   *also known as*.
 
+**One computer on two networks.** A notebook's A record names its WLAN address; on the wired network a neighbor
+report sees it at another address, whose PTR record is exactly the notebook's `dNSHostName`. When no AD object's own
+A record and no agent claims that address, it is the notebook's too: one row, *also at 10.0.0.63 (reverse DNS)*,
+with the neighbor merged. In the OLD-PC/NEW-PC case the stale PTR merges nothing, because NEW-PC's own A record
+claims the address.
+
 Octofleet never changes AD or DNS. **Review in AD** on such a row says what to check: disable the old computer
 object (and delete it after your waiting period), or, if the second name is meant as an alias, replace its extra A
 record with a CNAME.

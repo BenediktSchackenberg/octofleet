@@ -8523,6 +8523,7 @@
       "invalid": "ungültig"
     },
     "alsoKnownAs": "auch bekannt als {names} (Reverse-DNS)",
+    "alsoAt": "auch unter {ips} (Reverse-DNS)",
     "clusterOn": "Clusteradresse {ip}, derzeit auf",
     "clusterNoNode": "Clusteradresse {ip} - kein Agent meldet sie gerade",
     "conflictOwner": "Sein DNS-Name zeigt auf {ip}, die Adresse von",

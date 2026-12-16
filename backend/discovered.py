@@ -144,8 +144,10 @@ def _no_agent(guid: str, fqdn: str, mac: str, ip: str) -> str:
 # DNS name points there (discovery_names marks it) - never "has an agent" by the address alone
 AD_NO_IP = "CASE WHEN h.source = 'ad' THEN NULL ELSE h.ip END"
 # an AD computer named by a neighbor's PTR record, when nothing stronger names it (no forward result, no conflict)
-PTR_MATCH = ("lower(ad.fqdn) = h.details->'ptr'->>'name' AND ad.ip IS NULL AND NOT (ad.details ? 'ipConflict')"
-             " AND COALESCE(ad.details->'dns'->>'status', '') <> 'ok'")
+# - or, with a forward result, when the address is one discovery_names gave it from the PTR (details.ptrAddresses:
+# no AD object's own A record and no agent claims it)
+PTR_MATCH = ("lower(ad.fqdn) = h.details->'ptr'->>'name' AND ((ad.ip IS NULL AND NOT (ad.details ? 'ipConflict')"
+             " AND COALESCE(ad.details->'dns'->>'status', '') <> 'ok') OR ad.details->'ptrAddresses' ? h.ip)")
 
 # the registry stores MACs as AA:BB:CC:DD:EE:FF; discovery_hosts as aabbccddeeff
 PXE_MAC = "lower(regexp_replace(ds.mac_address, '[^0-9A-Fa-f]', '', 'g'))"
@@ -322,9 +324,10 @@ LINKED_OF = f"""(
                    WHERE r.fqdn IS NOT NULL AND linked.fqdn IS NOT NULL AND lower(linked.fqdn) = lower(r.fqdn)
                   UNION ALL
                   SELECT linked.* FROM discovery_hosts linked
-                   WHERE r.source = 'ad' AND r.fqdn IS NOT NULL AND r.ip IS NULL AND NOT (r.details ? 'ipConflict')
-                     AND COALESCE(r.details->'dns'->>'status', '') <> 'ok' AND linked.source = 'neighbor'
+                   WHERE r.source = 'ad' AND r.fqdn IS NOT NULL AND linked.source = 'neighbor'
                      AND linked.details->'ptr'->>'name' IS NOT NULL AND linked.details->'ptr'->>'name' = lower(r.fqdn)
+                     AND ((r.ip IS NULL AND NOT (r.details ? 'ipConflict') AND COALESCE(r.details->'dns'->>'status', '') <> 'ok')
+                          OR r.details->'ptrAddresses' ? linked.ip)
               ) u ORDER BY u.id) one
              ORDER BY one.last_seen DESC LIMIT {LINKED_MAX}) l
       LEFT JOIN nodes rn ON rn.node_id = l.details->>'reportingNode')"""
@@ -378,6 +381,9 @@ def names_of(out: dict, linked: list[dict]) -> None:
     # a failover cluster name's floating addresses, each with the node that reports it now (discovery_names)
     hosts = (out["details"] or {}).get("clusterHosts")
     out["clusterHosts"] = hosts if isinstance(hosts, list) else []
+    # addresses of its own a neighbor's PTR record gives, which nobody else claims (discovery_names)
+    also = (out["details"] or {}).get("ptrAddresses")
+    out["alsoAt"] = also if isinstance(also, list) else []
 
 
 def decisions_of(out: dict) -> None:

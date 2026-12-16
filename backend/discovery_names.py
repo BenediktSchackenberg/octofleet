@@ -22,7 +22,12 @@ ago) and its replacement (NEW-PC) both have an A record for the same address, an
   neighbor and probe rows of that address merge with the owner only.
 - The others keep no address and get `details.ipConflict.owner` (the AD row or the node, by UUID, its name as text):
   "its DNS name points to the address of NEW-PC - probably an old computer account".
-- PTR is the weakest name: it never decides ownership, and never merges a row that has a forward result of its own.
+- PTR is the weakest name: it never decides ownership, and never merges a row that has a forward result of its own -
+  except at an address nobody claims: a neighbor whose PTR name is exactly an AD computer's dNSHostName, at an
+  address that no AD object's own A record gives and no agent reports, is that computer's too (a notebook whose A
+  record names its WLAN address, the PTR its wired one): `details.ptrAddresses`, "also at 10.0.0.63 (reverse
+  DNS)", and the neighbor row merges with it. A stale PTR of OLD-PC at NEW-PC's address merges nothing, because
+  NEW-PC's own A record claims that address.
 
 Failover cluster names (CNO and VCO, `IS_CLUSTER`) are the exception: their address floats, so the node that holds
 the cluster IP resource reports it as its own too. A cluster name keeps the address of its own A record (the first;
@@ -297,6 +302,13 @@ cand AS (SELECT id, object_guid, hostname, fqdn, disabled, seen, addrs[1] AS add
 -- every address of every cluster name: a floating address, its own whatever node holds it now
 clus AS (SELECT ad.id, ad.hostname, x.addr, x.o FROM ad, unnest(ad.addrs) WITH ORDINALITY x(addr, o) WHERE ad.is_cluster),
 clus_owner AS (SELECT DISTINCT ON (addr) addr, id, hostname FROM clus ORDER BY addr, id),
+-- a neighbor whose PTR name is exactly an AD computer's dNSHostName, at an address none of the AD objects' own A
+-- records gives (a notebook's second interface: its A record names the WLAN address, the PTR the wired one)
+ptr_cand AS (
+    SELECT a.id, n.ip FROM ad a JOIN discovery_hosts n
+        ON n.details->'ptr'->>'name' = a.fqdn AND n.source = 'neighbor' AND n.ip IS NOT NULL
+     WHERE a.fqdn IS NOT NULL AND NOT a.is_cluster
+       AND NOT EXISTS (SELECT 1 FROM ad o WHERE o.addrs IS NOT NULL AND n.ip = ANY(o.addrs))),
 node_ip AS (
     SELECT DISTINCT ON (addr.v) addr.v AS ip, n.id, n.hostname, n.ad_object_guid,
            lower(CASE WHEN n.hostname LIKE '%.%' THEN n.hostname
@@ -305,8 +317,13 @@ node_ip AS (
       LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(nc.adapters) = 'array' THEN nc.adapters ELSE '[]'::jsonb END) a,
       LATERAL (SELECT x->>'address' AS v FROM jsonb_array_elements(
                   CASE WHEN jsonb_typeof(a->'ipv4Addresses') = 'array' THEN a->'ipv4Addresses' ELSE '[]'::jsonb END) x) addr
-     WHERE addr.v IN (SELECT addr FROM cand WHERE addr IS NOT NULL UNION ALL SELECT addr FROM clus)
+     WHERE addr.v IN (SELECT addr FROM cand WHERE addr IS NOT NULL UNION ALL SELECT addr FROM clus
+                      UNION ALL SELECT ip FROM ptr_cand)
      ORDER BY addr.v, nc.updated_at DESC NULLS LAST, n.last_seen DESC NULLS LAST),
+-- ... and no agent reports that address as its own: then it is the AD computer's address too ("also at")
+ptr_at AS (
+    SELECT p.id, jsonb_agg(DISTINCT p.ip) AS addrs FROM ptr_cand p
+     WHERE NOT EXISTS (SELECT 1 FROM node_ip ni WHERE ni.ip = p.ip) GROUP BY p.id),
 ranked AS (
     SELECT c.*, ni.id AS node_id, ni.hostname AS node_name,
            (ni.id IS NOT NULL AND (c.object_guid = ni.ad_object_guid OR c.fqdn = ni.fqdn)) AS is_node,
@@ -351,13 +368,15 @@ decided AS (
     UNION ALL
     SELECT ad.id, NULL, NULL, NULL FROM ad WHERE ad.addrs IS NULL)
 UPDATE discovery_hosts h SET ip = d.new_ip,
-       details = CASE WHEN d.conflict IS NULL THEN h.details - 'ipConflict' ELSE jsonb_set(h.details, '{{ipConflict}}', d.conflict) END
-                 - CASE WHEN d.hosts IS NULL THEN 'clusterHosts' ELSE '' END
-                 || CASE WHEN d.hosts IS NULL THEN '{{}}'::jsonb ELSE jsonb_build_object('clusterHosts', d.hosts) END,
+       details = (h.details - 'ipConflict' - 'clusterHosts' - 'ptrAddresses')
+                 || CASE WHEN d.conflict IS NULL THEN '{{}}'::jsonb ELSE jsonb_build_object('ipConflict', d.conflict) END
+                 || CASE WHEN d.hosts IS NULL THEN '{{}}'::jsonb ELSE jsonb_build_object('clusterHosts', d.hosts) END
+                 || CASE WHEN d.ptr IS NULL THEN '{{}}'::jsonb ELSE jsonb_build_object('ptrAddresses', d.ptr) END,
        class_version = CASE WHEN h.ip IS DISTINCT FROM d.new_ip THEN NULL ELSE h.class_version END
-  FROM decided d
+  FROM (SELECT decided.*, pa.addrs AS ptr FROM decided LEFT JOIN ptr_at pa ON pa.id = decided.id) d
  WHERE h.id = d.id AND (h.ip IS DISTINCT FROM d.new_ip OR h.details->'ipConflict' IS DISTINCT FROM d.conflict
-                        OR h.details->'clusterHosts' IS DISTINCT FROM d.hosts)
+                        OR h.details->'clusterHosts' IS DISTINCT FROM d.hosts
+                        OR h.details->'ptrAddresses' IS DISTINCT FROM d.ptr)
 RETURNING h.id
 """
 
@@ -376,7 +395,7 @@ async def assign_addresses(pool) -> dict:
 async def run_once(pool, forward_resolve=None, reverse_resolve=None, force_assign: bool = False) -> dict:
     ad = await resolve_ad_names(pool, forward_resolve)
     ptr = await resolve_neighbor_ptrs(pool, reverse_resolve)
-    assigned = await assign_addresses(pool) if (ad or force_assign) else None
+    assigned = await assign_addresses(pool) if (ad or ptr or force_assign) else None
     return {"ad": ad, "ptr": ptr, "assigned": assigned}
 
 

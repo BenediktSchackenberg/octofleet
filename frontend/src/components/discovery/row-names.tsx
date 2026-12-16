@@ -27,14 +27,16 @@ const nodeHref = (id: string) => `/nodes/${encodeURIComponent(id)}`;
  * SRV-01 (Ethernet)" with the reporting node linked by its UUID. A failover cluster name's addresses float: each
  * says which node holds it now ("currently on SRV-01"), never a conflict.
  */
-export function RowNames({ alsoKnownAs, conflict, clusterHosts = [], linked, lastLogon, source }: { alsoKnownAs: string[];
-  conflict: AddressConflict | null; clusterHosts?: ClusterHost[]; linked: LinkedRow[]; lastLogon: string | null; source: string }) {
+export function RowNames({ alsoKnownAs, alsoAt = [], conflict, clusterHosts = [], linked, lastLogon, source }: { alsoKnownAs: string[];
+  alsoAt?: string[]; conflict: AddressConflict | null; clusterHosts?: ClusterHost[]; linked: LinkedRow[]; lastLogon: string | null;
+  source: string }) {
   const { t } = useI18n();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovered.${key}`, vars);
   const others = linked.filter((item) => item.source !== source || item.source === "neighbor");
   return (
     <div className="space-y-0.5 font-normal text-xs text-muted-foreground">
       {alsoKnownAs.length > 0 && <div data-testid="discovered-aka">{d("alsoKnownAs", { names: alsoKnownAs.join(", ") })}</div>}
+      {alsoAt.length > 0 && <div data-testid="discovered-also-at">{d("alsoAt", { ips: alsoAt.join(", ") })}</div>}
       {clusterHosts.map((host) => (
         <div key={host.ip} data-testid="discovered-cluster-host">{host.node
           ? <>{d("clusterOn", { ip: host.ip })}{" "}

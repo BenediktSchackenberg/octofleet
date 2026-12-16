@@ -54,7 +54,7 @@ export type DiscoveredRow = {
   device_type?: string | null; os_family?: string | null; os_confidence?: string | null;
   classification: { kind: string; confidence: string; by: string | null; os: { name: string; release: string | null } | null;
     evidence: { type: string; value: string; rules?: { name: string; kind: string; origin: string }[] }[] } | null;
-  linked: LinkedRow[]; alsoKnownAs: string[]; ptrName?: string; conflict: AddressConflict | null; clusterHosts?: ClusterHost[];
+  linked: LinkedRow[]; alsoKnownAs: string[]; ptrName?: string; conflict: AddressConflict | null; clusterHosts?: ClusterHost[]; alsoAt?: string[];
   disabled: boolean; stale_reasons: string[]; clusterId?: string | null;
   installRequest: InstallRequest | null; unmanaged: boolean; unmanagedBy: Decision | null;
   kindSet: (Decision & { kind: string }) | null;
@@ -363,7 +363,7 @@ function DiscoveredList() {
                     })()}</div>}
                   <RowDecisions rowId={row.id} install={row.installRequest ?? null} unmanaged={row.unmanagedBy ?? null}
                     kindSet={row.kindSet ?? null} canPush={canPush} canWrite={canWrite} onChanged={reload} />
-                  <RowNames alsoKnownAs={row.alsoKnownAs ?? []} conflict={row.conflict ?? null} clusterHosts={row.clusterHosts ?? []} linked={row.linked ?? []}
+                  <RowNames alsoKnownAs={row.alsoKnownAs ?? []} conflict={row.conflict ?? null} clusterHosts={row.clusterHosts ?? []} alsoAt={row.alsoAt ?? []} linked={row.linked ?? []}
                     lastLogon={row.last_logon} source={row.source} />
                 </TableCell>
                 <TableCell className="max-w-64 whitespace-normal" data-testid="discovered-kind-cell"><KindCell row={row} /></TableCell>

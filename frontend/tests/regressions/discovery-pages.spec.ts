@@ -1608,6 +1608,15 @@ test('discovered: a failover cluster name keeps its floating address, currently 
   await expect(cluster.getByTestId('discovered-conflict-owner')).toHaveCount(0);
 });
 
+test('discovered: a notebook on two networks is one row, also at the address its PTR record gives', async ({ page }) => {
+  const nb = { ...row, key: 'host:00000000-0000-0000-0000-0000000000c3', id: '00000000-0000-0000-0000-0000000000c3', push: null,
+    hostname: 'NB-01', fqdn: 'nb-01.example.com', ip: '10.0.5.63', mac: null, sources: ['ad', 'neighbor'], alsoKnownAs: [],
+    alsoAt: ['10.0.0.63'], conflict: null, linked: [] };
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => json(route, { rows: [nb], total: 1 }));
+  await page.goto('/discovered');
+  await expect(page.getByTestId(`discovered-row-${nb.key}`).getByTestId('discovered-also-at')).toHaveText('also at 10.0.0.63 (reverse DNS)');
+});
+
 test('discovered: the summary line counts are the views, Needs action is grouped by kind, stale rows say why', async ({ page }) => {
   const asked: string[] = [];
   const windows = { ...row, key: 'host:00000000-0000-0000-0000-0000000000a5', id: '00000000-0000-0000-0000-0000000000a5', push: null,
