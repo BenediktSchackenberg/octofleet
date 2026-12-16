@@ -514,6 +514,8 @@ async def dismiss_previous_key(credential_id: UUID, db: asyncpg.Pool = Depends(g
                                       RETURNING {CREDENTIAL_COLUMNS}""", credential_id)
         if row is None:
             raise HTTPException(404, "Credential not found")
+        # who confirmed that the old key is gone from the targets (no key material)
+        await log_audit(conn, user.id, "discovery_credential.previous_key_dismissed", "discovery_credential", str(credential_id))
     return credential_out(row)
 
 
