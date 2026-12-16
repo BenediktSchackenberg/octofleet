@@ -1215,7 +1215,8 @@ async def report_neighbors(body: NeighborReport, db: asyncpg.Pool = Depends(get_
     async with db.acquire() as conn:
         if not await neighbor_enabled(conn, body.nodeId):
             raise HTTPException(403, "Passive discovery is disabled for this node")
-        saved = 0
+        # one row per MAC (the last one reported wins), saved in one statement: no round trip per neighbor
+        found: dict[str, tuple[str, str]] = {}
         for item in body.neighbors:
             mac = normal_mac(item.mac)
             try:
@@ -1224,14 +1225,16 @@ async def report_neighbors(body: NeighborReport, db: asyncpg.Pool = Depends(get_
                 continue
             if not mac or address.version != 4 or not any(address in net for net in PRIVATE_NETWORKS):
                 continue
+            found[mac] = (str(address), json.dumps({"interface": item.interface, "reportingNode": body.nodeId}))
+        if found:
             await conn.execute("""
                 INSERT INTO discovery_hosts (identity_key, source, mac, ip, details)
-                VALUES ($1, 'neighbor', $2, $3, $4::jsonb)
+                SELECT 'neighbor:' || n.mac, 'neighbor', n.mac, n.ip, n.details::jsonb
+                  FROM unnest($1::text[], $2::text[], $3::text[]) AS n(mac, ip, details)
                 ON CONFLICT (identity_key) DO UPDATE SET
                     ip = EXCLUDED.ip, details = EXCLUDED.details, last_seen = now(), class_version = NULL
-            """, "neighbor:" + mac, mac, str(address), json.dumps({"interface": item.interface,
-                                                           "reportingNode": body.nodeId}))
-            saved += 1
+            """, list(found), [v[0] for v in found.values()], [v[1] for v in found.values()])
+        saved = len(found)
         await discovery_status.bump(conn, "neighbor", reports=1, saved=saved, skipped=len(body.neighbors) - saved)
     discovery_classify.wake()
     return {"saved": saved}
