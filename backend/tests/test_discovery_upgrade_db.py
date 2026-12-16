@@ -119,7 +119,7 @@ class DiscoveryUpgrade(unittest.IsolatedAsyncioTestCase):
 
     async def listing(self, **kwargs):
         args = dict(source=None, os_name=None, ou=None, search=None, kind=None, include_ignored=False,
-                    include_stale=False, limit=50, offset=0)
+                    include_stale=False, limit=50, offset=0, row=None, view=None, sort=None)
         args.update(kwargs)
         return await discovered.list_discovered(**args, db=self.pool, _user=None)
 
@@ -337,6 +337,17 @@ class DiscoveryUpgrade(unittest.IsolatedAsyncioTestCase):
         # (3) the PTR is the weakest name: it neither names nor merges NEW-PC's row, it is "also known as"
         self.assertEqual((new["fqdn"], new["alsoKnownAs"]), ("new-pc.example.com", ["old-pc.example.com"]))
         self.assertEqual(old["alsoKnownAs"], [])
+        # (4) probably stale: its name was taken over and Windows 7 is out of support (86 days is within the 90 days
+        # of "stale after"); out of "Needs action", in the stale view with its reasons, and counted
+        await discovered.refresh_eol_states(self.pool)
+        needs = [r["hostname"] for r in (await self.listing(search="-pc", view="needs_action"))["rows"]]
+        stale = (await self.listing(search="-pc", view="stale"))["rows"]
+        self.assertEqual((needs, [(r["hostname"], r["stale_reasons"]) for r in stale]),
+                         (["NEW-PC"], [("OLD-PC", ["taken_over", "os_eol"])]))
+        summary = await discovered.discovered_summary(db=self.pool, _user=None)
+        self.assertEqual(summary["staleReasons"]["taken_over"], 1)
+        self.assertGreaterEqual(summary["staleReasons"]["os_eol"], 1)  # the upgrade fixture has an old OS too
+        self.assertGreaterEqual(summary["views"]["stale"], 1)
 
     async def test_old_and_new_pc_when_new_pc_has_an_agent(self):
         new_guid = await self.old_and_new_pc()
@@ -351,3 +362,30 @@ class DiscoveryUpgrade(unittest.IsolatedAsyncioTestCase):
         # NEW-PC and its neighbor row are the agent; OLD-PC stays, pointing to the node by its UUID
         self.assertEqual([r["hostname"] for r in rows], ["OLD-PC"])
         self.assertEqual(rows[0]["conflict"]["owner"], {"kind": "node", "id": str(node), "name": "NEW-PC"})
+
+    async def test_views_disabled_and_cluster_names_are_not_install_candidates(self):
+        await self.start()
+        for name, os_name in (("PC-0101", "Windows 11 Enterprise"), ("PC-0102", "Windows 11 Enterprise"),
+                              ("CLU-01", "Windows Server 2022 Datacenter"), ("ZZ-UNKNOWN", None)):
+            await self.ad_computer(name, os_name, 1)
+        async with self.pool.acquire() as conn:
+            await conn.execute("UPDATE discovery_hosts SET disabled = true WHERE hostname = 'PC-0102'")
+            await conn.execute("""UPDATE discovery_hosts SET details = details || '{"spnClasses": ["HOST", "MSClusterVirtualServer"]}',
+                                  class_version = NULL WHERE hostname = 'CLU-01'""")
+        while await discovery_classify.classify_pending(self.pool):
+            pass
+
+        async def names(view, **kwargs):
+            return [r["hostname"] for r in (await self.listing(view=view, **kwargs))["rows"] if r["hostname"] in
+                    ("PC-0101", "PC-0102", "CLU-01", "ZZ-UNKNOWN")]
+        # install candidates first, then unknown; the disabled account and the cluster name are not there
+        self.assertEqual(await names("needs_action"), ["PC-0101", "ZZ-UNKNOWN"])
+        self.assertEqual(await names("disabled"), ["PC-0102"])
+        self.assertEqual(await names("cluster"), ["CLU-01"])
+        self.assertEqual(await names("install"), ["PC-0101"])
+        stale = {r["hostname"]: r for r in (await self.listing(view="stale"))["rows"]}
+        self.assertEqual((stale["PC-0102"]["stale_reasons"], stale["PC-0102"]["disabled"]), (["disabled"], True))
+        summary = (await discovered.discovered_summary(db=self.pool, _user=None))["views"]
+        self.assertEqual((summary["disabled"], summary["cluster"]), (1, 1))
+        with self.assertRaises(Exception):
+            await self.listing(view="nonsense")

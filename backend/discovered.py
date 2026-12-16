@@ -51,6 +51,10 @@ SCHEMA = (
     "CREATE INDEX IF NOT EXISTS discovery_hosts_fqdn_idx ON discovery_hosts (lower(fqdn)) WHERE fqdn IS NOT NULL",
     # an AD computer's neighbor rows by their PTR name (discovery_names stores it lower case)
     "CREATE INDEX IF NOT EXISTS discovery_hosts_ptr_idx ON discovery_hosts ((details->'ptr'->>'name')) WHERE details->'ptr'->>'name' IS NOT NULL",
+    # when the OS of a row's AD object is out of support (refresh_eol_states), per distinct OS text: the list compares
+    # dates in SQL instead of deciding end of life row by row
+    """CREATE TABLE IF NOT EXISTS discovery_os_eol (
+        eol_key text PRIMARY KEY, unsupported_from date, refreshed_at timestamptz NOT NULL DEFAULT now())""",
     # admin ignore rules: every condition set must match (CIDR, name pattern, kind, source)
     """CREATE TABLE IF NOT EXISTS discovery_ignore_rules (
         id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -125,8 +129,24 @@ PTR_MATCH = ("lower(ad.fqdn) = h.details->'ptr'->>'name' AND ad.ip IS NULL AND N
 # the registry stores MACs as AA:BB:CC:DD:EE:FF; discovery_hosts as aabbccddeeff
 PXE_MAC = "lower(regexp_replace(ds.mac_address, '[^0-9A-Fa-f]', '', 'g'))"
 
-STALE = """(h.source = 'ad' AND COALESCE(h.last_logon < now() - COALESCE(s.stale_days, 90) * interval '1 day' OR
-             h.pwd_last_set < now() - COALESCE(s.stale_days, 90) * interval '1 day', true))"""
+# Probably stale, with the reasons (AD rows only - a device another method sees today is not stale):
+# no_logon      lastLogonTimestamp or pwdLastSet older than the source's "stale after" (or never)
+# taken_over    its DNS name points to another computer's address (discovery_names: details.ipConflict.owner)
+# os_eol        its operating system is out of support (discovery_os_eol)
+# disabled      disabled in AD (userAccountControl ACCOUNTDISABLE)
+NO_LOGON = """COALESCE(h.last_logon < now() - COALESCE(s.stale_days, 90) * interval '1 day' OR
+             h.pwd_last_set < now() - COALESCE(s.stale_days, 90) * interval '1 day', true)"""
+EOL_KEY = """(COALESCE({t}.os_name, '') || '|' || COALESCE({t}.details->>'osVersion', '') || '|'
+              || COALESCE({t}.classification->'os'->>'product', '') || '|' || COALESCE({t}.classification->'os'->>'release', ''))"""
+STALE_REASONS = f"""(CASE WHEN h.source <> 'ad' THEN '{{}}'::text[] ELSE array_remove(ARRAY[
+        CASE WHEN {NO_LOGON} THEN 'no_logon' END,
+        CASE WHEN h.details->'ipConflict' ? 'owner' THEN 'taken_over' END,
+        CASE WHEN (SELECT e.unsupported_from <= current_date FROM discovery_os_eol e WHERE e.eol_key = {EOL_KEY.format(t='h')})
+             THEN 'os_eol' END,
+        CASE WHEN h.disabled THEN 'disabled' END], NULL) END)"""
+# kinds an agent can be installed on (install candidates come first in "Needs action"), and kinds no agent belongs on
+INSTALLABLE = ("windows", "linux", "computer", "vm")
+NO_AGENT_KINDS = ("cluster",)
 
 # the AD rows that cover a neighbor row: the same MAC, the address the AD computer's own A record gives (only the
 # owner of a shared address has it, discovery_names), or - the weakest - the neighbor's PTR name when the AD computer
@@ -140,8 +160,8 @@ AD_COVERS = """(SELECT 1 FROM discovery_hosts ad LEFT JOIN discovery_sources ads
 ROWS = f"""
     SELECT 'host'::text AS origin, h.id, h.source, h.source_id, h.object_guid, h.hostname, h.fqdn, h.mac, h.ip,
            h.os_name, h.ou, h.last_logon, h.pwd_last_set, h.first_seen, h.last_seen, h.ignored, h.details,
-           {STALE} AS stale, NULL::text AS pxe_status, NULL::text AS manufacturer, NULL::text AS model,
-           h.kind, h.kind_confidence, h.classification, h.device_type, h.os_family, h.os_confidence, h.os_text
+           {STALE_REASONS} AS stale_reasons, NULL::text AS pxe_status, NULL::text AS manufacturer, NULL::text AS model,
+           h.kind, h.kind_confidence, h.classification, h.disabled
       FROM discovery_hosts h
       LEFT JOIN discovery_sources s ON s.id = h.source_id
      WHERE {_no_agent('h.object_guid', 'h.fqdn', 'h.mac', AD_NO_IP)}
@@ -155,8 +175,7 @@ ROWS = f"""
     UNION ALL
     SELECT 'pxe', ds.id, 'pxe', NULL, NULL, ds.hostname, NULL, {PXE_MAC}, ds.ip_address,
            NULL, NULL, NULL, NULL, ds.first_seen, ds.last_seen, ds.status = 'ignored', '{{}}'::jsonb,
-           false, ds.status, ds.manufacturer, ds.model, ds.kind, ds.kind_confidence, ds.classification,
-           ds.device_type, ds.os_family, ds.os_confidence, ds.os_text
+           '{{}}'::text[], ds.status, ds.manufacturer, ds.model, ds.kind, ds.kind_confidence, ds.classification, false
       FROM discovered_systems ds
      WHERE {_no_agent('NULL::text', 'NULL::text', PXE_MAC, 'ds.ip_address')}
 """
@@ -176,24 +195,51 @@ IGNORE_RULES = """ignore_rule AS MATERIALIZED (
           FROM discovery_ignore_rules WHERE enabled)"""
 
 
+# the list's own columns on top of ROWS: stale (any reason) and the rank of "Needs action" (install candidates, then
+# unknown, then the other kinds that still need a decision)
+RANKED = f"""SELECT r.*, cardinality(r.stale_reasons) > 0 AS stale,
+        CASE WHEN COALESCE(r.kind, 'unknown') IN ({", ".join(f"'{k}'" for k in INSTALLABLE)}) THEN 0
+             WHEN COALESCE(r.kind, 'unknown') = 'unknown' THEN 1 ELSE 2 END AS rank"""
+
+
 def rows_sql(with_rules: bool) -> str:
     """The rows, ignored by their own flag or by an ignore rule; the rules are only looked at when there are any"""
     if not with_rules:
-        return f"SELECT r.*, NULL::jsonb AS ignored_rule FROM ({ROWS}) r"
+        return f"{RANKED}, NULL::jsonb AS ignored_rule FROM ({ROWS}) r"
     return f"""SELECT r.origin, r.id, r.source, r.source_id, r.object_guid, r.hostname, r.fqdn, r.mac, r.ip, r.os_name,
                       r.ou, r.last_logon, r.pwd_last_set, r.first_seen, r.last_seen,
-                      r.ignored OR m.rule IS NOT NULL AS ignored, r.details, r.stale, r.pxe_status, r.manufacturer,
-                      r.model, r.kind, r.kind_confidence, r.classification, r.device_type, r.os_family, r.os_confidence,
-                      r.os_text, m.rule AS ignored_rule
-                 FROM ({ROWS}) r CROSS JOIN LATERAL (SELECT {IGNORE_RULE} AS rule) m"""
+                      r.ignored OR m.rule IS NOT NULL AS ignored, r.details, r.stale_reasons, r.pxe_status, r.manufacturer,
+                      r.model, r.kind, r.kind_confidence, r.classification, r.disabled, r.stale, r.rank,
+                      m.rule AS ignored_rule
+                 FROM ({RANKED} FROM ({ROWS}) r) r CROSS JOIN LATERAL (SELECT {IGNORE_RULE} AS rule) m"""
 
 
-def filters(source, os_name, ou, search, kind=None, row=None) -> str:
+# The list's views (Fleet -> Discovered, the summary line's counts): what each one shows
+VIEWS = {
+    # every row without a decision: not ignored, not stale or disabled, not a kind no agent belongs on
+    "needs_action": f"NOT r.ignored AND NOT r.stale AND COALESCE(r.kind, '') NOT IN ({', '.join(repr(k) for k in NO_AGENT_KINDS)})",
+    "install": f"NOT r.ignored AND NOT r.stale AND COALESCE(r.kind, 'unknown') IN ({', '.join(repr(k) for k in INSTALLABLE)})",
+    "unknown": "NOT r.ignored AND NOT r.stale AND COALESCE(r.kind, 'unknown') = 'unknown'",
+    "stale": "NOT r.ignored AND r.stale",
+    "disabled": "NOT r.ignored AND r.disabled",
+    "cluster": "NOT r.ignored AND r.kind = 'cluster'",
+    "ignored": "r.ignored",
+    "all": "NOT r.ignored",
+}
+SORTS = {"kind": "r.rank, COALESCE(r.kind, 'unknown'), lower(COALESCE(r.fqdn, r.hostname, r.ip, r.mac)), r.id",
+         "last_seen": "r.last_seen DESC, r.id"}
+
+
+def filters(source, os_name, ou, search, kind=None, row=None, view=None) -> str:
     """The WHERE of the list: only the filters in use (a generic plan for "@x IS NULL OR ..." scans everything).
-    `row`: one row by its UUID (a link from another row), whatever the other filters say."""
+    `row`: one row by its UUID (a link from another row), whatever the other filters say. `view`: one of VIEWS;
+    without one, the list as before (ignored and stale rows only when asked for)."""
     if row:
         return " WHERE r.id = @row"
-    conditions = ["(@include_ignored OR NOT r.ignored)", "(@include_stale OR NOT r.stale)"]
+    if view:
+        conditions = [VIEWS[view]]
+    else:
+        conditions = ["(@include_ignored OR NOT r.ignored)", "(@include_stale OR NOT r.stale)"]
     if source:
         conditions.append("r.source = @source")
     if kind:
@@ -318,55 +364,53 @@ def row_out(row) -> dict:
     return out
 
 
-# What changes the list without a push job of its own: an agent registers or a node is deleted (its device leaves or
-# returns), a method finds a new device, a PXE machine registers. Counts and the newest first sighting, each from an
-# index or a small table - the page asks every 30 s and on focus, and reloads only when it changed (not the full
-# list every few seconds at 10,000 nodes). Last-seen updates do not count: they change all the time.
-VERSION = """
-    SELECT concat_ws(':', (SELECT count(*) FROM nodes), (SELECT max(first_seen) FROM nodes),
-                     (SELECT count(*) FROM discovery_hosts), (SELECT max(first_seen) FROM discovery_hosts),
-                     (SELECT count(*) FROM discovery_hosts WHERE ignored),
-                     (SELECT count(*) FILTER (WHERE agent_removed_at IS NOT NULL) FROM nodes),
-                     CASE WHEN to_regclass('public.discovered_systems') IS NOT NULL
-                          THEN (SELECT count(*) FROM discovered_systems) END)"""
+def check_list_args(source, kind, view=None, sort=None) -> None:
+    if source and source not in SOURCES:
+        raise HTTPException(400, f"source: one of {', '.join(SOURCES)}")
+    if kind and kind not in discovery_classify.KINDS:
+        raise HTTPException(400, f"kind: one of {', '.join(discovery_classify.KINDS)}")
+    if view and view not in VIEWS:
+        raise HTTPException(400, f"view: one of {', '.join(VIEWS)}")
+    if sort and sort not in SORTS:
+        raise HTTPException(400, f"sort: one of {', '.join(SORTS)}")
 
 
-@router.get("/discovered/version")
-async def discovered_version(db: asyncpg.Pool = Depends(get_db),
-                             _user: CurrentUser = Depends(require_user_permission("nodes:read"))):
-    """A cheap fingerprint of what the Discovered list depends on: the page shows "The list changed" when it moves"""
-    async with db.acquire() as conn:
-        raw = await conn.fetchval(VERSION)
-    return {"version": hashlib.sha256(raw.encode()).hexdigest()[:16]}
+async def cluster_links(conn, rows: list[dict]) -> None:
+    """A failover cluster's name object (kind cluster): the cluster's page when its nodes run the agent (by the
+    cluster's full DNS name; the link is the cluster's UUID)"""
+    names = sorted({row["fqdn"].lower() for row in rows if row.get("kind") == "cluster" and row.get("fqdn")})
+    if not names or not await conn.fetchval("SELECT to_regclass('public.failover_clusters') IS NOT NULL"):
+        return
+    found = {r["fqdn"]: str(r["id"]) for r in await conn.fetch(
+        "SELECT DISTINCT ON (lower(fqdn)) lower(fqdn) AS fqdn, id FROM failover_clusters WHERE lower(fqdn) = ANY($1::text[])", names)}
+    for row in rows:
+        if row.get("kind") == "cluster":
+            row["clusterId"] = found.get((row.get("fqdn") or "").lower())
 
 
 @router.get("/discovered")
 async def list_discovered(source: str | None = None, os_name: str | None = None, ou: str | None = None,
                           search: str | None = None, kind: str | None = None, row: UUID | None = None,
                           include_ignored: bool = False, include_stale: bool = False,
+                          view: str | None = None, sort: str | None = None,
                           limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
                           db: asyncpg.Pool = Depends(get_db),
                           _user: CurrentUser = Depends(require_user_permission("discovery:read"))):
-    """The devices without an agent from every method, newest first; `total` counts all matching rows."""
-    if source and source not in SOURCES:
-        raise HTTPException(400, f"source: one of {', '.join(SOURCES)}")
-    if kind and kind not in discovery_classify.KINDS:
-        raise HTTPException(400, f"kind: one of {', '.join(discovery_classify.KINDS)}")
-    if kind in ("linux", "windows") and not os_family:
-        # "linux"/"windows" are an operating system, not a type: the OS filter (a Linux VM is kind vm)
-        kind, os_family = None, kind
-    if device_type and device_type not in discovery_classify.TYPES:
-        raise HTTPException(400, f"device_type: one of {', '.join(discovery_classify.TYPES)}")
-    if os_family and os_family not in discovery_classify.OS_FAMILIES:
-        raise HTTPException(400, f"os_family: one of {', '.join(discovery_classify.OS_FAMILIES)}")
-    values = {"source": source, "os": os_text_value(os_name), "ou": ou, "search": search, "kind": kind,
+    """The devices without an agent from every method; `total` counts all matching rows. With `view` (VIEWS) the
+    rows of that view, sorted by kind (install candidates first, then unknown) unless `sort=last_seen`; without it,
+    the list as before, newest first."""
+    check_list_args(source, kind, view, sort)
+    values = {"source": source, "os": os_name, "ou": ou, "search": search, "kind": kind,
               "device_type": device_type, "os_family": os_family,
               # a MAC in any notation (aa:bb.., AA-BB.., aabb..); a search with a dot is a name or an address
               "search_mac": re.sub("[^0-9a-f]", "", search.lower()) if search and re.fullmatch(r"[0-9A-Fa-f:-]{4,}", search) else "",
               **discovered_merge.search_values(search),
               "include_ignored": include_ignored, "include_stale": include_stale,
               "limit": limit, "offset": offset, "row": row}
-    where = filters(source, os_name, ou, search, kind, row)
+    if view:  # a neighbor always merges with its AD row, stale or ignored: one device, one row, in that row's view
+        values.update(include_ignored=True, include_stale=True)
+    where = filters(source, os_name, ou, search, kind, row, view)
+    order = SORTS[sort or ("kind" if view else "last_seen")]
     async with db.acquire() as conn:
         with_rules = bool(await conn.fetchval("SELECT EXISTS (SELECT 1 FROM discovery_ignore_rules WHERE enabled)"))
     ctes = f"{AGENTS}, {IGNORE_RULES}" if with_rules else AGENTS
@@ -374,9 +418,9 @@ async def list_discovered(source: str | None = None, os_name: str | None = None,
     # one pass: the page and, by a window over every matching row, their count
     page_sql, page_args = bind(f"""
         WITH {ctes}, page AS (SELECT r.*, count(*) OVER () AS total FROM ({rows}) r {where}
-                                ORDER BY r.last_seen DESC, r.id LIMIT @limit OFFSET @offset)
+                                ORDER BY {order} LIMIT @limit OFFSET @offset)
         SELECT r.*, {LINKS}, {PUSH_OF} AS push FROM page r
-         ORDER BY r.last_seen DESC, r.id""", values)
+         ORDER BY {order}""", values)
     async with db.acquire() as conn:
         await oui.load(conn)
         await os_eol.load(conn)
@@ -389,13 +433,66 @@ async def list_discovered(source: str | None = None, os_name: str | None = None,
             else:  # a page past the end: the count alone
                 count_sql, count_args = bind(f"WITH {ctes} SELECT count(*) FROM ({rows_sql(with_rules)}) r {where}", values)
                 total = await conn.fetchval(count_sql, *count_args)
-    return {"total": total, "rows": [row_out(row) for row in rows]}
+        out = [row_out(row) for row in rows]
+        await cluster_links(conn, out)
+    return {"total": total, "rows": out}
+
+
+@router.get("/discovered/summary")
+async def discovered_summary(db: asyncpg.Pool = Depends(get_db),
+                             _user: CurrentUser = Depends(require_user_permission("discovery:read"))):
+    """The summary line of Fleet -> Discovered: how many rows each view has (every count is a filter), in one pass"""
+    async with db.acquire() as conn:
+        with_rules = bool(await conn.fetchval("SELECT EXISTS (SELECT 1 FROM discovery_ignore_rules WHERE enabled)"))
+        ctes = f"{AGENTS}, {IGNORE_RULES}" if with_rules else AGENTS
+        counts = ", ".join(f"count(*) FILTER (WHERE {condition}) AS {name}" for name, condition in VIEWS.items())
+        async with conn.transaction():
+            await custom_plans(conn)
+            reasons = ", ".join(f"count(*) FILTER (WHERE NOT r.ignored AND '{reason}' = ANY(r.stale_reasons)) AS {reason}"
+                                for reason in ("no_logon", "taken_over", "os_eol"))
+            sql, args = bind(f"WITH {ctes} SELECT {counts}, {reasons} FROM ({rows_sql(with_rules)}) r",
+                             {"include_ignored": True, "include_stale": True})
+            found = await conn.fetchrow(sql, *args)
+    return {"views": {name: found[name] for name in VIEWS},
+            "staleReasons": {"no_logon": found["no_logon"], "taken_over": found["taken_over"], "os_eol": found["os_eol"],
+                             "disabled": found["disabled"]}}
+
+
+async def refresh_eol_states(pool) -> int:
+    """End of life of each distinct OS of the AD rows (name, version, and the OS the classification found), as the
+    date from which it is out of support - so "OS past end of life" is a date comparison in the list's SQL. A few
+    hundred distinct values even with 100,000 rows; replaced as a whole. Returns how many."""
+    async with pool.acquire() as conn:
+        await os_eol.load(conn)
+        await os_eol.load_overrides(conn)
+        rows = await conn.fetch(f"""
+            SELECT DISTINCT ON (key) key, os_name, os_version, product, release FROM (
+                SELECT {EOL_KEY.format(t='h')} AS key, h.os_name, h.details->>'osVersion' AS os_version,
+                       h.classification->'os'->>'product' AS product, h.classification->'os'->>'release' AS release
+                  FROM discovery_hosts h WHERE h.source = 'ad') k""")
+        keys, dates = [], []
+        for row in rows:
+            classification = {"os": {"product": row["product"], "release": row["release"]}} if row["product"] else None
+            state = os_eol.status_of({"os_name": row["os_name"], "details": {"osVersion": row["os_version"]},
+                                      "classification": classification})
+            until = None
+            if state and state.get("state") in ("supported", "extended", "unsupported"):
+                until = state.get("eoesFrom") or state.get("eolFrom")
+            keys.append(row["key"])
+            dates.append(datetime.fromisoformat(until).date() if until else None)
+        async with conn.transaction():
+            await conn.execute("DELETE FROM discovery_os_eol WHERE NOT (eol_key = ANY($1::text[]))", keys)
+            await conn.execute("""
+                INSERT INTO discovery_os_eol (eol_key, unsupported_from) SELECT * FROM unnest($1::text[], $2::date[])
+                ON CONFLICT (eol_key) DO UPDATE SET unsupported_from = EXCLUDED.unsupported_from, refreshed_at = now()""",
+                keys, dates)
+    return len(keys)
 
 
 # the CSV export's columns: what the list shows, flat (one row per device), no evidence details
 EXPORT_COLUMNS = ("key", "origin", "sources", "kind", "kind_confidence", "hostname", "fqdn", "ip", "mac", "vendor",
                   "os_name", "os_detected", "os_eol_state", "os_eol_from", "ou", "first_seen", "last_seen", "last_logon", "stale",
-                  "ignored", "ignored_by_rule", "manufacturer", "model", "push_status")
+                  "stale_reasons", "disabled", "ignored", "ignored_by_rule", "manufacturer", "model", "push_status")
 EXPORT_BATCH = 2000
 # a cell starting with one of these is a formula in a spreadsheet; names come from AD, DNS and devices
 _FORMULA = ("=", "+", "-", "@", "\t", "\r")
@@ -409,6 +506,7 @@ def export_cells(row: dict) -> list:
               "vendor": "locally administered" if vendor.get("local") else vendor.get("vendor"),
               "os_detected": eol.get("display"), "os_eol_state": eol.get("state"), "os_eol_from": eol.get("eolFrom"),
               "ignored_by_rule": (row.get("ignored_rule") or {}).get("name"),
+              "stale_reasons": " ".join(row.get("stale_reasons") or []),
               "push_status": (row.get("push") or {}).get("status")}
     out = []
     for column in EXPORT_COLUMNS:
@@ -426,19 +524,20 @@ def export_cells(row: dict) -> list:
 async def export_discovered(source: str | None = None, os_name: str | None = None, ou: str | None = None,
                             search: str | None = None, kind: str | None = None,
                             include_ignored: bool = False, include_stale: bool = False,
+                            view: str | None = None, sort: str | None = None,
                             db: asyncpg.Pool = Depends(get_db),
                             user: CurrentUser = Depends(require_user_permission("discovery:read"))):
     """Every matching row of the list (its filters) as CSV, newest first: streamed from a server-side cursor in
     batches, so 100,000 rows never sit in memory. Audited with its filters (an export of data that can be
     personal), never with the rows."""
-    if source and source not in SOURCES:
-        raise HTTPException(400, f"source: one of {', '.join(SOURCES)}")
-    if kind and kind not in discovery_classify.KINDS:
-        raise HTTPException(400, f"kind: one of {', '.join(discovery_classify.KINDS)}")
-    values = {"source": source, "os": os_name, "ou": ou, "search": search, "kind": kind,
+    check_list_args(source, kind, view, sort)
+    values = {"source": source, "os": os_name, "ou": ou, "search": search, "kind": kind, "view": view,
               "search_mac": re.sub("[^0-9a-f]", "", search.lower()) if search and re.fullmatch(r"[0-9A-Fa-f:-]{4,}", search) else "",
               "include_ignored": include_ignored, "include_stale": include_stale}
-    where = filters(source, os_name, ou, search, kind)
+    if view:
+        values.update(include_ignored=True, include_stale=True)
+    where = filters(source, os_name, ou, search, kind, None, view)
+    order = SORTS[sort or ("kind" if view else "last_seen")]
     filters_used = {k: v for k, v in values.items() if v and k != "search_mac"}
 
     async def lines():
@@ -452,7 +551,7 @@ async def export_discovered(source: str | None = None, os_name: str | None = Non
             sql, args = bind(f"""
                 WITH {ctes}, matching AS (SELECT r.* FROM ({rows_sql(with_rules)}) r {where})
                 SELECT r.*, {LINKS}, {PUSH_OF} AS push FROM matching r
-                 ORDER BY r.last_seen DESC, r.id""", values)
+                 ORDER BY {order}""", values)
             await oui.load(conn)
             await os_eol.load(conn)
             await os_eol.load_overrides(conn)

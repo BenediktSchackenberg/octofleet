@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { Download } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
@@ -50,6 +51,7 @@ export type DiscoveredRow = {
   classification: { kind: string; confidence: string; by: string | null; os: { name: string; release: string | null } | null;
     evidence: { type: string; value: string; rules?: { name: string; kind: string; origin: string }[] }[] } | null;
   linked: LinkedRow[]; alsoKnownAs: string[]; ptrName?: string; conflict: AddressConflict | null;
+  disabled: boolean; stale_reasons: string[]; clusterId?: string | null;
 };
 
 const CONFIDENCE_TONE: Record<string, string> = { high: "text-green-600 dark:text-green-500", medium: "text-amber-600 dark:text-amber-500",
@@ -58,39 +60,47 @@ type Account = { id: string; name: string; kind: string; username?: string; scop
 
 const PAGE = 50;
 const SOURCES = ["ad", "neighbor", "probe", "pxe", "manual"] as const;
+/** The list's views, in the summary line's order (discovered.VIEWS on the server) */
+const VIEWS = ["needs_action", "stale", "disabled", "cluster", "ignored", "all"] as const;
+type View = (typeof VIEWS)[number] | "install" | "unknown";
 const FILTER_KEYS = ["source", "kind", "os", "ou", "search", "row"] as const;
-type Filters = Record<(typeof FILTER_KEYS)[number], string> & { ignored: boolean; stale: boolean };
-const EMPTY: Filters = { source: "", kind: "", os: "", ou: "", search: "", row: "", ignored: false, stale: false };
+type Filters = Record<(typeof FILTER_KEYS)[number], string> & { view: View; sort: string };
+type Summary = { views: Record<string, number>; staleReasons: Record<string, number> };
 
 /** aabbccddeeff -> aa:bb:cc:dd:ee:ff (both tables' notations end up the same) */
 const formatMac = (mac: string) => mac.match(/.{2}/g)?.join(":") ?? mac;
 
-/** The filters live in the URL, so a link (and the old /without-agent and /discovered-systems links) opens the same list. */
-function readFilters(): Filters {
-  const params = new URLSearchParams(window.location.search);
+/** The filters live in the URL, so a link (and the old /without-agent and /discovered-systems links) opens the same list.
+ * Before the views, "stale=1" and "ignored=1" were checkboxes: they open those views. */
+function readFilters(params: URLSearchParams): Filters {
+  const known = [...VIEWS, "install", "unknown"] as string[];
+  const view = (params.get("view") && known.includes(params.get("view")!) ? params.get("view")
+    : params.get("stale") === "1" ? "stale" : params.get("ignored") === "1" ? "ignored"
+    : params.get("row") || params.get("source") || params.get("search") ? "all" : "needs_action") as View;
   return { source: params.get("source") ?? "", kind: params.get("kind") ?? "", os: params.get("os") ?? "", ou: params.get("ou") ?? "",
-    search: params.get("search") ?? "", row: params.get("row") ?? "", ignored: params.get("ignored") === "1", stale: params.get("stale") === "1" };
+    search: params.get("search") ?? "", row: params.get("row") ?? "", view, sort: params.get("sort") === "last_seen" ? "last_seen" : "kind" };
 }
 
-/**
- * Fleet -> Discovered: every device without an agent, from every method (Active Directory, neighbor reports, the
- * subnet probe, PXE self-registration, manual push targets) in one list. Nothing here is configuration: the methods,
- * accounts and switches are in Settings -> Discovery; a row's actions are ignore and install (with its state inline).
- */
 /** The list's filters as the API's query (the list and the CSV export use the same) */
 function filterParams(filters: Filters, extra: Record<string, string> = {}): URLSearchParams {
   const params = new URLSearchParams(extra);
+  params.set("view", filters.view);
+  if (filters.sort !== "kind") params.set("sort", filters.sort);
   if (filters.source) params.set("source", filters.source);
   if (filters.kind) params.set("kind", filters.kind);
   if (filters.os) params.set("os_name", filters.os);
   if (filters.ou) params.set("ou", filters.ou);
   if (filters.search) params.set("search", filters.search);
   if (filters.row) params.set("row", filters.row);
-  if (filters.ignored) params.set("include_ignored", "true");
-  if (filters.stale) params.set("include_stale", "true");
   return params;
 }
 
+/**
+ * Fleet -> Discovered: every device without an agent, from every method (Active Directory, neighbor reports, the
+ * subnet probe, PXE self-registration, manual push targets) in one list. On top, a summary line whose counts are the
+ * list's views; the default view is "Needs action", grouped by kind with install candidates first. Nothing here is
+ * configuration: the methods, accounts and switches are in Settings -> Discovery.
+ */
 export default function DiscoveredPage() {
   return <Suspense fallback={null}><DiscoveredList /></Suspense>;
 }
@@ -99,79 +109,77 @@ function DiscoveredList() {
   const { t } = useI18n();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovered.${key}`, vars);
   const { hasPermission } = useAuth();
+  const router = useRouter();
+  const pathname = usePathname();
+  const params = useSearchParams();
   const canPush = hasPermission("discovery:push");
   const canWrite = hasPermission("discovery:manage");
-  const [filters, setFilters] = useState<Filters | null>(null);
+  const filters = useMemo(() => readFilters(new URLSearchParams(params.toString())), [params]);
   const [rows, setRows] = useState<Loaded<DiscoveredRow[]>>(LOADING);
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
+  const [version, setVersion] = useState(0);
+  const [summary, setSummary] = useState<Summary | null>(null);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [choosing, setChoosing] = useState<string | null>(null);
+  const [reviewing, setReviewing] = useState<string | null>(null);
   const [methods, setMethods] = useState<MethodStatus[]>([]);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
+  const reload = () => setVersion((v) => v + 1);
   // every matching row (not only this page) with the list's filters, as the server's CSV
   const exportCsv = async () => {
     setExporting(true);
-    setExportError(await apiClient.download(`/discovered/export?${filterParams(filters ?? EMPTY)}`, "discovered.csv"));
+    setExportError(await apiClient.download(`/discovered/export?${filterParams(filters)}`, "discovered.csv"));
     setExporting(false);
   };
 
-  const versionLoaded = useRef<() => Promise<void>>(async () => {});
-  const reload = useCallback(async () => {
-    if (!filters) return;
-    const params = filterParams(filters, { limit: String(PAGE), offset: String(offset) });
-    const found = await load(`/discovered?${params}`, (r: { rows: DiscoveredRow[]; total: number }) => r);
-    setRows({ data: found.data?.rows ?? null, error: found.error });
-    setTotal(found.data?.total ?? 0);
-    setMethods(methods);
-    await versionLoaded.current();
-  }, []);
-  const reload = useCallback(async () => {
-    if (!filters) return;
-    await apply(await fetchDiscovered(filters, offset));
-  }, [filters, offset, apply]);
-  // state is set in the callback, never in the effect; an answer for older filters or another page is dropped
+  const query = filterParams(filters, { limit: String(PAGE), offset: String(offset) }).toString();
   useEffect(() => {
-    if (!filters) return;
-    let live = true;
-    void fetchDiscovered(filters, offset).then((r) => (live ? apply(r) : undefined));
-    return () => { live = false; };
-  }, [filters, offset, apply]);
-  // an agent registered, a node was deleted, a new device: "The list changed" (a cheap check, not the list)
-  const listVersion = useListVersion(reload);
-  useEffect(() => { versionLoaded.current = listVersion.loaded; }, [listVersion.loaded]);
-  // a queued install moves on its own (running, waiting for a host key approval ...): the rows follow it
-  usePushPolling((rows.data ?? []).map((row) => row.push), reload);
+    let current = true;
+    void load(`/discovered?${query}`, (r: { rows: DiscoveredRow[]; total: number }) => r).then((found) => {
+      if (!current) return;
+      setRows({ data: found.data?.rows ?? null, error: found.error });
+      setTotal(found.data?.total ?? 0);
+    });
+    void load("/discovered/summary", (r: Summary) => r).then((found) => { if (current) setSummary(found.data); });
+    void load("/discovery/status", (r: { methods: MethodStatus[] }) => r.methods).then((found) => { if (current) setMethods(found.data ?? []); });
+    return () => { current = false; };
+  }, [query, version]);
 
   const readAccounts = () => load("/discovery/credentials", (r: { credentials: Account[] }) => r.credentials.filter((c) => c.kind === "ssh"));
   const loadAccounts = async () => setAccounts((await readAccounts()).data ?? []);
   useEffect(() => {
     if (!canPush) return;
+    let current = true;
     void load("/discovery/credentials", (r: { credentials: Account[] }) => r.credentials.filter((c) => c.kind === "ssh"))
-      .then((list) => setAccounts(list.data ?? []));
+      .then((list) => { if (current) setAccounts(list.data ?? []); });
+    return () => { current = false; };
   }, [canPush]);
 
   const lostCount = useLostCount();
   const [showLost, setShowLost] = useState(false);
 
   const update = (change: Partial<Filters>) => {
-    const next = { ...(filters ?? EMPTY), ...change };
-    setFilters(next);
+    const next = { ...filters, ...change };
     setOffset(0);
-    const params = new URLSearchParams();
-    for (const key of FILTER_KEYS) if (next[key]) params.set(key, next[key]);
-    if (next.ignored) params.set("ignored", "1");
-    if (next.stale) params.set("stale", "1");
-    window.history.replaceState(null, "", `${window.location.pathname}${params.size ? `?${params}` : ""}`);
+    const url = new URLSearchParams();
+    if (next.view !== "needs_action") url.set("view", next.view);
+    for (const key of FILTER_KEYS) if (next[key]) url.set(key, next[key]);
+    if (next.sort !== "kind") url.set("sort", next.sort);
+    router.replace(`${pathname}${url.size ? `?${url}` : ""}`, { scroll: false });
   };
 
   const ignore = async (row: DiscoveredRow) => {
-    if (await apiClient.patch(`/discovered/${row.origin}/${row.id}/ignore`, { ignored: !row.ignored })) await reload();
+    if (await apiClient.patch(`/discovered/${row.origin}/${row.id}/ignore`, { ignored: !row.ignored })) reload();
   };
   // a PXE row: hand it to provisioning (the registry's state "waiting for provisioning")
   const provision = async (row: DiscoveredRow) => {
-    if (await apiClient.patch(`/discovered-systems/${row.id}`, { status: "pending" })) await reload();
+    if (await apiClient.patch(`/discovered-systems/${row.id}`, { status: "pending" })) reload();
+  };
+  const install = async (row: DiscoveredRow, accountId: string) => {
+    setChoosing(null);
+    if (await apiClient.post(`/without-agent/${row.id}/push`, { credentialId: accountId, transport: "ssh" })) reload();
   };
   // Install agent never starts at once: the accounts are read again (one added or deleted since the page loaded), the
   // dialog names the host (name, IP, MAC) and the account, the server checks scope and host key first, and only its
@@ -181,7 +189,9 @@ function DiscoveredList() {
     setChoosing(row.key);
   };
   const isWindows = (row: DiscoveredRow) => !!row.os_name?.toLowerCase().includes("windows") || row.details?.service === "winrm";
-  const canInstall = (row: DiscoveredRow) => canPush && row.origin === "host" && !row.ignored && !isWindows(row)
+  // no agent belongs on a disabled computer account or a failover cluster's name object
+  const noAgent = (row: DiscoveredRow) => row.disabled || row.kind === "cluster";
+  const canInstall = (row: DiscoveredRow) => canPush && row.origin === "host" && !row.ignored && !isWindows(row) && !noAgent(row)
     && accounts.length > 0 && !(row.push && ["queued", "retry", "running", "awaiting_host_key", "waiting_for_agent"].includes(row.push.status));
   // the strongest name: AD's, else a PTR name (marked as such), else the address
   const name = (row: DiscoveredRow) => row.fqdn || row.hostname || (row.ptrName && d("ptrNamed", { name: row.ptrName }))
@@ -189,7 +199,7 @@ function DiscoveredList() {
   // a PXE row can be removed from the registry (it registers again on its next network boot)
   const remove = async (row: DiscoveredRow) => {
     if (!confirm(t("discoveredPage.confirmDelete", { mac: row.mac ? formatMac(row.mac) : row.id }))) return;
-    if (await apiClient.delete(`/discovered-systems/${row.id}`)) await reload();
+    if (await apiClient.delete(`/discovered-systems/${row.id}`)) reload();
   };
   // a resolver that is down is one line above the list, not a failure in every row
   const resolverDown = methods.some((m) => m.method === "ptr" && !m.ok);
@@ -198,8 +208,7 @@ function DiscoveredList() {
     const lines: string[] = [];
     const ptr = row.details?.ptr;
     // a PTR name is the row's name or "also known as" (RowNames); here only a missing or failed lookup
-    if (ptr?.status === "name") { /* shown as a name */ }
-    else if (ptr?.status === "nxdomain") lines.push(d("evidence.noPtr"));
+    if (ptr?.status === "nxdomain") lines.push(d("evidence.noPtr"));
     else if (ptr?.status === "failed" && !resolverDown) lines.push(d("evidence.ptrFailed", { reason: ptrReason(t, ptr.reason ?? "error") }));
     const ssh = row.details?.ssh;
     if (ssh?.status === "banner" && ssh.banner) lines.push(d("evidence.banner", { banner: ssh.banner }));
@@ -208,8 +217,8 @@ function DiscoveredList() {
     else if (ssh?.status === "closed") lines.push(d("evidence.closed"));
     return [...lines, ...fpLines];
   };
-  const f = filters ?? EMPTY;
-  const filtered = FILTER_KEYS.some((key) => f[key]) || f.ignored || f.stale;
+  const filtered = FILTER_KEYS.some((key) => filters[key]);
+  const grouped = filters.sort === "kind";
 
   return (
     <div className="p-6 space-y-6">
@@ -220,41 +229,37 @@ function DiscoveredList() {
           <Button size="sm" variant="outline" asChild><Link href="/settings/discovery">{d("settings")}</Link></Button>
         </> : undefined} />
       {exportError && <p role="alert" className="text-sm"><StateText tone="bad">{d("exportFailed", { error: exportError })}</StateText></p>}
+      <SummaryLine summary={summary} view={filters.view} onView={(view) => update({ view, kind: "", row: "" })} />
       <div className="flex flex-wrap items-center gap-2">
-        <SearchInput value={f.search} onChange={(value) => update({ search: value })} label={d("search")} className="w-72"
+        <SearchInput value={filters.search} onChange={(value) => update({ search: value, row: "" })} label={d("search")} className="w-72"
           testId="discovered-search" />
-        <select aria-label={d("source")} className={SELECT_FIELD} value={f.source} onChange={(ev) => update({ source: ev.target.value })}
+        <select aria-label={d("source")} className={SELECT_FIELD} value={filters.source} onChange={(ev) => update({ source: ev.target.value })}
           data-testid="discovered-source">
           <option value="">{d("allSources")}</option>
           {SOURCES.map((s) => <option key={s} value={s}>{d(`sources.${s}`)}</option>)}
         </select>
-        <select aria-label={d("type")} className={SELECT_FIELD} value={f.type} onChange={(ev) => update({ type: ev.target.value })}
-          data-testid="discovered-type">
-          <option value="">{d("allTypes")}</option>
-          {TYPES.map((k) => <option key={k} value={k}>{d(`types.${k}`)}</option>)}
-        </select>
-        <select aria-label={d("osFamily")} className={SELECT_FIELD} value={f.os} onChange={(ev) => update({ os: ev.target.value })}
-          data-testid="discovered-os">
-          <option value="">{d("allOs")}</option>
-          {OS_FAMILIES.map((k) => <option key={k} value={k}>{d(`osFamilies.${k}`)}</option>)}
+        <select aria-label={d("kind")} className={SELECT_FIELD} value={filters.kind} onChange={(ev) => update({ kind: ev.target.value })}
+          data-testid="discovered-kind">
+          <option value="">{d("allKinds")}</option>
+          {KINDS.map((k) => <option key={k} value={k}>{d(`kinds.${k}`)}</option>)}
         </select>
         {/* text filters with a visible label and an "e.g." example, so an empty field never looks like a filter */}
         <label className="flex items-center gap-1.5 text-sm text-muted-foreground">{d("os")}
-          <Input className="h-9 w-40 text-foreground" placeholder={d("example", { value: t("discovery.ex.os") })} value={f.osName}
-            onChange={(ev) => update({ osName: ev.target.value })} /></label>
+          <Input className="h-9 w-40 text-foreground" placeholder={d("example", { value: t("discovery.ex.os") })} value={filters.os}
+            onChange={(ev) => update({ os: ev.target.value })} /></label>
         <label className="flex items-center gap-1.5 text-sm text-muted-foreground">{d("ou")}
-          <Input className="h-9 w-40 text-foreground" placeholder={d("example", { value: EXAMPLES.ou })} value={f.ou}
+          <Input className="h-9 w-40 text-foreground" placeholder={d("example", { value: EXAMPLES.ou })} value={filters.ou}
             onChange={(ev) => update({ ou: ev.target.value })} /></label>
-        <label className="flex items-center gap-1 text-sm"><input type="checkbox" checked={f.ignored}
-          onChange={(ev) => update({ ignored: ev.target.checked })} />{d("showIgnored")}</label>
-        <label className="flex items-center gap-1 text-sm"><input type="checkbox" checked={f.stale}
-          onChange={(ev) => update({ stale: ev.target.checked })} />{d("showStale")}</label>
-        {filtered && <button type="button" className="text-sm text-muted-foreground underline hover:text-foreground"
-          onClick={() => update(EMPTY)}>{d("resetFilters")}</button>}
-        {lostCount !== null && lostCount > 0 && <label className="flex items-center gap-1 text-sm" data-testid="discovered-lost-filter">
-          <input type="checkbox" checked={showLost} onChange={(ev) => setShowLost(ev.target.checked)} />
-          {t("discovery.presence.filter", { count: lostCount })}</label>}
-        <Button size="sm" variant="outline" onClick={() => void reload()}>{t("common.refresh")}</Button>
+        <select aria-label={d("sortBy")} className={SELECT_FIELD} value={filters.sort} onChange={(ev) => update({ sort: ev.target.value })}
+          data-testid="discovered-sort">
+          <option value="kind">{d("sortKind")}</option>
+          <option value="last_seen">{d("sortLastSeen")}</option>
+        </select>
+        {(filtered || filters.view !== "needs_action" || filters.sort !== "kind") &&
+          <button type="button" className="text-sm text-muted-foreground underline hover:text-foreground"
+            onClick={() => update({ source: "", kind: "", os: "", ou: "", search: "", row: "", view: "needs_action", sort: "kind" })}>
+            {d("resetFilters")}</button>}
+        <Button size="sm" variant="outline" onClick={reload}>{t("common.refresh")}</Button>
       </div>
       {listVersion.changed && <p className="flex items-center gap-3 text-sm" role="status" data-testid="discovered-changed">
         {d("listChanged")}<Button size="sm" variant="outline" onClick={() => void reload()}>{t("common.refresh")}</Button></p>}
@@ -262,7 +267,7 @@ function DiscoveredList() {
       <MethodFailures list={methods} />
       {canPush && accounts.length === 0 &&
         <p className="text-sm text-muted-foreground" data-testid="discovered-no-account">{d("noInstallAccount")}</p>}
-      <LoadedList list={rows} empty={filtered ? d("noMatches") : d("empty")} testId="discovered">{(items) => (
+      <LoadedList list={rows} empty={filtered || filters.view !== "needs_action" ? d("noMatches") : d("empty")} testId="discovered">{(items) => (
         <Table>
           <TableHeader><TableRow>
             <TableHead>{d("device")}</TableHead><TableHead>{d("kind")}</TableHead><TableHead>{d("sourcesColumn")}</TableHead>
@@ -271,12 +276,29 @@ function DiscoveredList() {
             <TableHead><span className="sr-only">{t("common.actions")}</span></TableHead>
           </TableRow></TableHeader>
           <TableBody>
-            {items.map((row) => (
-              <TableRow key={row.key} data-testid={`discovered-row-${row.key}`}>
+            {items.map((row, index) => (
+              <Fragment key={row.key}>
+                {grouped && (index === 0 || (items[index - 1].kind ?? "unknown") !== (row.kind ?? "unknown")) && (
+                  <TableRow className="bg-muted/40 hover:bg-muted/40" data-testid="discovered-group">
+                    <TableCell colSpan={9} className="py-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      {d(`kinds.${row.kind ?? "unknown"}`)}</TableCell>
+                  </TableRow>)}
+              <TableRow data-testid={`discovered-row-${row.key}`}>
                 <TableCell className="font-medium">{name(row)}
-                  {row.stale && <span className="ml-2 text-xs"><StateText tone="warn">{d("stale")}</StateText></span>}
+                  {row.disabled && <span className="ml-2 text-xs" data-testid="discovered-disabled"><StateText tone="warn">{d("disabledInAd")}</StateText></span>}
                   {row.ignored && <span className="ml-2 text-xs text-muted-foreground" data-testid="discovered-ignored">
                     {row.ignored_rule ? d("ignoredByRule", { name: row.ignored_rule.name || d("ignoreRules.unnamed") }) : d("ignored")}</span>}
+                  {row.stale && row.stale_reasons?.length > 0 && <div className="text-xs font-normal" data-testid="discovered-stale">
+                    <StateText tone="warn">{d("probablyStale", { reasons: row.stale_reasons.map((r) => d(`staleReason.${r}`)).join(", ") })}</StateText>
+                    {" "}<button type="button" className="underline hover:text-foreground" aria-expanded={reviewing === row.key}
+                      onClick={() => setReviewing(reviewing === row.key ? null : row.key)}>{d("reviewInAd")}</button>
+                    {reviewing === row.key && <p className="mt-1 max-w-xl whitespace-normal text-muted-foreground" data-testid="discovered-review">
+                      {d("reviewInAdText")}</p>}</div>}
+                  {row.kind === "cluster" && <div className="text-xs font-normal text-muted-foreground" data-testid="discovered-cluster">
+                    {d("clusterName")}{" "}
+                    {row.clusterId
+                      ? <Link className="underline hover:text-foreground" href={`/clusters/${encodeURIComponent(row.clusterId)}`}>{d("clusterPage")}</Link>
+                      : <Link className="underline hover:text-foreground" href="/settings/failover-clusters">{d("clusterSettings")}</Link>}</div>}
                   {(row.manufacturer || row.model) &&
                     <div className="text-xs text-muted-foreground">{[row.manufacturer, row.model].filter(Boolean).join(" ")}</div>}
                   {/* the removal is the install state's first line when the device's newest install is the agent removed */}
@@ -311,9 +333,7 @@ function DiscoveredList() {
                   {row.first_seen && <div className="text-muted-foreground">{d("firstSeen", { date: formatDate(row.first_seen) })}</div>}
                 </TableCell>
                 <TableCell className="max-w-80 whitespace-normal text-xs">
-                  {row.push ? <PushState job={row.push} canPush={canPush} onChanged={reload} target={name(row)}
-                    removed={row.history?.[0]?.id === row.push.id ? row.history[0].removed : null} /> : <span className="text-muted-foreground">-</span>}
-                  {row.history && <PushHistory items={row.history} />}
+                  {row.push ? <PushState job={row.push} canPush={canPush} onChanged={async () => reload()} /> : <span className="text-muted-foreground">-</span>}
                 </TableCell>
                 <TableCell className="text-right">
                   <div className="flex justify-end gap-2">
@@ -327,6 +347,7 @@ function DiscoveredList() {
                   </div>
                 </TableCell>
               </TableRow>
+              </Fragment>
             ))}
           </TableBody>
         </Table>
@@ -342,6 +363,34 @@ function DiscoveredList() {
         <Button size="sm" variant="outline" disabled={offset + PAGE >= total} onClick={() => setOffset(offset + PAGE)}>{t("discovery.next")}</Button>
       </div>
     </div>
+  );
+}
+
+/** The summary line: each count is a view of the list; the one shown is marked */
+function SummaryLine({ summary, view, onView }: { summary: Summary | null; view: View; onView: (view: View) => void }) {
+  const { t } = useI18n();
+  const d = (key: string, vars?: Record<string, string | number>) => t(`discovered.${key}`, vars);
+  const count = (name: string) => formatNumber(summary?.views?.[name] ?? 0);
+  const item = (name: View, label: string, tone?: "warn") => (
+    <button type="button" key={name} aria-pressed={view === name} data-testid={`discovered-view-${name}`} onClick={() => onView(name)}
+      className={`rounded-md px-2 py-1 text-sm hover:bg-muted ${view === name ? "bg-muted font-semibold" : ""}`}>
+      {tone ? <StateText tone={tone}>{label}</StateText> : label}</button>);
+  if (!summary) return <div className="h-8" data-testid="discovered-summary-loading" />;
+  return (
+    <nav aria-label={d("summary")} className="flex flex-wrap items-center gap-x-1 gap-y-1" data-testid="discovered-summary">
+      {item("needs_action", d("view.needs_action", { n: count("needs_action") }))}
+      <span className="text-sm text-muted-foreground">(</span>
+      {item("install", d("view.install", { n: count("install") }))}
+      {item("unknown", d("view.unknown", { n: count("unknown") }))}
+      <span className="text-sm text-muted-foreground">)</span>
+      <span className="text-muted-foreground" aria-hidden>·</span>
+      {item("stale", d("view.stale", { n: count("stale") }), (summary.views?.stale ?? 0) > 0 ? "warn" : undefined)}
+      {item("disabled", d("view.disabled", { n: count("disabled") }))}
+      {item("cluster", d("view.cluster", { n: count("cluster") }))}
+      <span className="text-muted-foreground" aria-hidden>·</span>
+      {item("ignored", d("view.ignored", { n: count("ignored") }))}
+      {item("all", d("view.all", { n: count("all") }))}
+    </nav>
   );
 }
 

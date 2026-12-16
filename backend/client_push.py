@@ -352,9 +352,12 @@ async def queue_push(host_id: UUID, body: PushCreate, request: Request,
                     )
                 )
             ) LIMIT 1
-        """, host_id, body.reinstall)
-        if node:
-            raise HTTPException(409, has_agent(host["fqdn"] or host["ip"] or host["hostname"], node))
+        """, host_id, body.reinstall):
+            raise HTTPException(409, "Host already has an agent")
+        if host["disabled"]:
+            raise HTTPException(409, "The computer account is disabled in AD: no agent to install")
+        if host["kind"] == "cluster":
+            raise HTTPException(409, "A failover cluster name (CNO/VCO): install the agent on the cluster's nodes instead")
         os_name = (host["os_name"] or "").lower()
         if body.transport == "winrm" or "windows" in os_name:
             raise HTTPException(409, WINDOWS_PUSH_OFF)

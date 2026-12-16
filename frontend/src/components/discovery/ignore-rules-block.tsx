@@ -19,7 +19,7 @@ const SOURCES = ["ad", "neighbor", "probe", "pxe", "manual"];
 
 /**
  * Settings -> Discovery -> Ignore rules: rows of Fleet -> Discovered that match every condition of a rule (subnet,
- * name pattern, kind, source) count as ignored - hidden unless "Show ignored", where they name the rule.
+ * name pattern, kind, source) count as ignored - in Fleet -> Discovered only in the Ignored view, where they name the rule.
  */
 export function IgnoreRulesBlock({ rules, canEdit, onChanged }: { rules: Loaded<{ rules: IgnoreRule[] }>; canEdit: boolean;
   onChanged: () => void | Promise<void> }) {

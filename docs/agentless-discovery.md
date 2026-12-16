@@ -48,59 +48,35 @@ matched to its AD computer object; that row stays in the list - visible, and you
 device being hidden by a name it only shares. An AD scan links a node to its computer object the same way (full
 DNS name), and rows of several methods are one device by stable keys (see [Names and addresses](#names-and-addresses)).
 
-### One row per device
+**The summary line** on top counts the list's views, and each count opens its view: *Needs action* (with its
+*install candidates* and *unknown* devices), *Probably stale*, *Disabled in AD*, *Cluster names*, *Ignored* and
+*All*. The default view is **Needs action**: every device nobody has decided about yet - not ignored, not probably
+stale, not a cluster name - grouped by kind, install candidates first (Windows, Linux, computer, virtual machine),
+then unknown devices, then the other kinds (network devices, printers, storage ...). An AD computer is therefore
+never buried behind pages of neighbor rows that were seen more recently; **Sort** switches to *Last seen first*.
+Views, filters, sort and paging run on the server (one query per page and one for the summary line), and the view
+is in the URL (`?view=stale`; the old `?stale=1` and `?ignored=1` links open those views).
 
-Every method keeps rows of its own; the list joins the rows of one device by stable keys, across all sources:
-
-| Key | Joins when |
-|---|---|
-| the same MAC | always |
-| the same IP address | no MAC contradicts (two rows with different MACs on one address are two devices: a reused DHCP lease) and both were seen within 7 days of each other |
-| the same DNS name | FQDN = FQDN, or one row's PTR name = the other's FQDN; no MAC contradicts |
-
-The device's row is led by the strongest source - **AD > manual > neighbor > probe > PXE** - and lists the others
-as *Also seen by Neighbor: 10.0.0.21, 02:a7:00:00:00:21* (a member ignored on its own says *ignored there*). The
-list, its total, the filters, the search and the CSV all read this one definition. The search finds the device's row
-when any member matches - its name, FQDN, PTR name, address or MAC, or a part of one - so a device led by a nameless
-manual row is still found by the name a neighbor or probe saw (one set-based pass per search). **Ignore** and **Restore** act on the device: every member, PXE rows of its MACs included.
-The install state is the newest job of any member - the latest state first: when that install's agent was removed
-since, the state is the removal (*Agent removed on the device 17.12.2026 14:40*, *Agent uninstalled ...*, *Node
-deleted ...*) with *Installed ...* under it. The earlier jobs are folded as *4 earlier installs* (each on hover and
-when opened): *Installed 16.12.2026 21:05 - agent removed on the device 17.12.2026 14:40*. The node an installation
-ended in is kept with the job; its first removal after the job (the agent's goodbye, an uninstall from the console
-or the node's deletion, in the audit log) names when - so a device installed and removed several times lists each
-removal at its own install. Up to 10 jobs per device. Each join is one indexed lookup per row (MAC, address, FQDN,
-PTR name), the members and history only for the rows of the page.
+**Probably stale** (AD computers only - a device another method sees today is not stale) gives its reasons on the
+row: *no logon* within the source's **Stale after** days (`lastLogonTimestamp` / `pwdLastSet`), *its DNS name points
+to another computer's address* (see [Names and addresses](#names-and-addresses)), *its OS is out of support* (the
+end-of-life data under [Reference data](#reference-data), refreshed every 10 minutes) and *disabled in AD*. **Review
+in AD** explains what to check there; Octofleet never changes AD or DNS. Disabled computers and failover cluster
+names (CNO/VCO) offer no install.
 
 - **Kind** (Linux, Windows, storage, appliance, switch/network, printer, BMC, hypervisor, virtual machine, computer,
-  unknown),
+  cluster name, unknown),
   with its confidence and the rules that decided it; see [Classification](#classification). An unknown row has
   **Add rule from this**.
-- **The list keeps up**: an open page asks every 30 s (while visible) and when the window gets the focus whether
-  anything the list depends on changed - an agent registered, a node was deleted, a new device was found, a row was
-  ignored (`GET /api/v1/discovered/version`: counts and the newest first sighting, from indexes; not the list).
-  Coming back to the window reloads at once; otherwise the page says *The list changed* with **Refresh**. Install
-  states of queued installations follow on their own.
-- **Type and OS** are two separate things, each with its confidence: the **type** says what the device is (virtual
-  machine, PC / notebook, server, storage, switch / network, printer, BMC, hypervisor, appliance, cluster, unknown),
-  the **OS** which operating system it runs (Windows, Linux, other, unknown). A Linux VM is type *Virtual machine*, OS
-  *Linux*. The OS comes from the SSH banner (the distribution's OpenSSH package: `Debian-2+deb12u3`, `Ubuntu-3ubuntu13`;
-  a bare `Debian-7` is a Debian release before its first update or Debian-based firmware: *medium*), AD's
-  operatingSystem (*high*), WinRM answering (*medium*), the host or reverse DNS name (`linux-app01.example.com`,
-  `wks-042`: *low*, a hint) and, where a method records it, the IP TTL (64 Linux/Unix, 128 Windows: *low*). Hovering
-  the *OS* line in the Kind column lists the evidence. Both are stored on the row (indexed) when it is classified;
-  rows classified before this are classified again once, in the background.
-- **Filters**: source, type, OS, OS name (text: what the OS column shows - AD's operatingSystem or the OS the
-  classification found, e.g. *Ubuntu 16.04* from an SSH banner; any case, any part), OU, search (name, IP or MAC in any
-  notation), ignored rows, stale AD entries. The filters are kept in the URL; an older link `?kind=linux` opens the
-  list filtered by OS *Linux* (`kind=computer`: type *PC / notebook*). API: `GET /api/v1/discovered?device_type=vm&os_family=linux`. The OU column shows the OU path (*Units/Workstations*), the full
-  distinguished name on hover; the OU filter matches any part of it.
+- **Filters**: source, kind, operating system, OU, search (name, IP or MAC in any notation), within the view. The
+  filters are kept in the URL. The OU column shows the OU path (*Units/Workstations*), the full distinguished name
+  on hover; the OU filter matches any part of it.
 - **Ignore** hides a row (and **Restore** brings it back); for a PXE row this sets its provisioning state to
   *ignored*.
 - **Ignore rules** (**Settings → Discovery → Ignore rules**) hide every row that matches all the conditions a rule
   sets: a subnet (`10.50.0.0/16`), a name pattern (`lab-*`, `?` one character, case-insensitive; matched against
   host name, FQDN and reverse DNS name), a kind and the method that saw the row. Use them for a lab network, guest
-  Wi-Fi, printers, or medical and OT equipment nobody should install on. Under **Show ignored** such a row says
+  Wi-Fi, printers, or medical and OT equipment nobody should install on. In the **Ignored** view such a row says
   *ignored by rule Example lab* and has no **Restore** (switch the rule off or delete it). The rules hide rows; they
   do not stop a method from seeing the devices. The list only looks at the rules when one is enabled; with three
   rules a page of 55,000 rows takes about 0.15 s longer. API: `GET`/`POST /api/v1/discovery/ignore-rules`,
@@ -134,11 +110,14 @@ names OLD-PC. Octofleet then:
   node - and otherwise to the enabled object with the most recent `lastLogonTimestamp` / `pwdLastSet`. Only that row
   gets the address, so the neighbor row of that address merges with it;
 - marks the other one: *its DNS name points to 10.0.0.50, the address of NEW-PC - probably an old computer account
-  (last logon ...)*, with NEW-PC linked (the node by its UUID when it has an agent);
+  (last logon ...)*, with NEW-PC linked (the node by its UUID when it has an agent), and counts it under **Probably
+  stale**;
 - treats the PTR name as the weakest name: it never names or merges a row that has a stronger name, and shows it as
   *also known as*.
 
-Octofleet never changes AD or DNS.
+Octofleet never changes AD or DNS. **Review in AD** on such a row says what to check: disable the old computer
+object (and delete it after your waiting period), or, if the second name is meant as an alias, replace its extra A
+record with a CNAME.
 
 Each row lists what every method saw of the device - *Neighbor: 10.0.0.50, 02:a7:00:00:00:50 - seen by SRV-01
 (Ethernet)*, with the node that reported it linked by its UUID - and the sources as badges (*AD*, *Neighbor*,
@@ -156,7 +135,10 @@ The old pages **Fleet → Without agent** (`/without-agent`) and **Discovered sy
 redirect to this list (the latter with the PXE filter); their API routes (`/api/v1/without-agent`,
 `/api/v1/discovered-systems`, including the boot scripts' `POST /api/v1/discovered-systems/register`) are
 unchanged. The list's own route is `GET /api/v1/discovered` (`discovery:read`; `source`, `kind`, `os_name`, `ou`,
-`search`, `include_ignored`, `include_stale`, `row` (one row by its UUID), `limit` 1-200, `offset`), and
+`search`, `view` (`needs_action`, `install`, `unknown`, `stale`, `disabled`, `cluster`, `ignored`, `all`), `sort`
+(`kind` - the default with a view - or `last_seen`), `row` (one row by its UUID), `limit` 1-200, `offset`; without
+`view`, the list as before: newest first, ignored and stale rows only with `include_ignored` / `include_stale`),
+`GET /api/v1/discovered/summary` (the summary line's counts, and the stale reasons counted), and
 `PATCH /api/v1/discovered/{host|pxe}/{id}/ignore` (`discovery:manage`, body `{"ignored": true}`).
 
 **Export CSV** (Fleet → Discovered) downloads every row that matches the list's filters, not only the page:
@@ -609,7 +591,7 @@ In **Settings → Discovery → Active Directory → Sources**:
 | Additional LDAP filter | `(operatingSystem=Windows*)` | Optional; always combined with `objectCategory=computer` |
 | Search scope | Subtree | *One level* skips child OUs |
 | Scan interval | 60 minutes | 15 to 10080 |
-| Stale after | 90 days | Computers whose `lastLogonTimestamp` or `pwdLastSet` is older are hidden by default |
+| Stale after | 90 days | Computers whose `lastLogonTimestamp` or `pwdLastSet` is older count as *probably stale* (out of *Needs action*) |
 
 More filter examples: `(operatingSystem=*Server*)`, `(!(cn=LAB-*))`.
 
@@ -660,8 +642,8 @@ The first scan and one scan a day read everything and remove AD entries that are
 source; the scans in between ask only for objects whose `uSNChanged` is above the last one seen.
 `uSNChanged` is counted per DC, so the source remembers the DC its cursor came from: a delta scan
 runs only on that DC, and when another DC answers, that scan is a full scan and starts a new cursor.
-The list shows OS, OU, `lastLogonTimestamp` and `pwdLastSet`; **Stale** shows the hidden ones for
-review.
+The list shows OS, OU, `lastLogonTimestamp` and `pwdLastSet`; the **Probably stale** view lists the computers
+without a recent logon, with their other reasons, for review.
 
 After an upgrade that reads more attributes (this release: `userAccountControl`,
 `servicePrincipalName`, `description`), the next scan of each source is a full scan, once, so every

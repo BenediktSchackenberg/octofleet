@@ -345,6 +345,9 @@ async def worker(pool) -> None:
         try:
             due = time.monotonic() - last_assign >= ASSIGN_EVERY
             result = await run_once(pool, force_assign=due)
+            if due:
+                import discovered
+                await discovered.refresh_eol_states(pool)  # "OS past end of life" of the list's stale reasons
             if result["assigned"] is not None:
                 last_assign = time.monotonic()
             if result["ptr"] or (result["assigned"] or {}).get("changed"):

@@ -1477,7 +1477,8 @@ test('discovered: Export CSV downloads every row with the list filters, a failur
   const download = page.waitForEvent('download');
   await page.getByTestId('discovered-export').click();
   expect((await download).suggestedFilename()).toBe('discovered-20261216-1200.csv');
-  expect(asked[0]).toBe('?source=probe&kind=printer');
+  // the export has the list's view too (a source filter opens "All")
+  expect(asked[0]).toBe('?view=all&source=probe&kind=printer');
   fail = true;
   await page.getByTestId('discovered-export').click();
   await expect(page.getByRole('alert').filter({ hasText: 'Export failed' })).toContainText('requires discovery:read');
@@ -1522,4 +1523,49 @@ test('discovered: one device seen by AD and a neighbor, and an old computer acco
   await expect(old.getByTestId('discovered-conflict-owner')).toHaveText(
     /^Its DNS name points to 10\.0\.0\.50, the address of NEW-PC - probably an old computer account \(last logon .*\)$/);
   await expect(old.getByTestId('discovered-conflict-owner').getByRole('link')).toHaveAttribute('href', `/discovered?row=${newPc.id}`);
+});
+
+test('discovered: the summary line counts are the views, Needs action is grouped by kind, stale rows say why', async ({ page }) => {
+  const asked: string[] = [];
+  const windows = { ...row, key: 'host:00000000-0000-0000-0000-0000000000a5', id: '00000000-0000-0000-0000-0000000000a5', push: null,
+    kind: 'windows', hostname: 'PC-0101', fqdn: 'pc-0101.example.com', os_name: 'Windows 11 Enterprise', disabled: false, stale_reasons: [] };
+  const unknown = { ...windows, key: 'host:00000000-0000-0000-0000-0000000000a6', id: '00000000-0000-0000-0000-0000000000a6', kind: 'unknown',
+    hostname: null, fqdn: null, os_name: null, source: 'neighbor', sources: ['neighbor'], ip: '10.0.0.66', classification: null };
+  const old = { ...windows, key: 'host:00000000-0000-0000-0000-0000000000a7', id: '00000000-0000-0000-0000-0000000000a7', hostname: 'OLD-PC',
+    fqdn: 'old-pc.example.com', os_name: 'Windows 7 Professional', disabled: true, stale: true, stale_reasons: ['taken_over', 'os_eol', 'disabled'] };
+  const cluster = { ...windows, key: 'host:00000000-0000-0000-0000-0000000000a8', id: '00000000-0000-0000-0000-0000000000a8', kind: 'cluster',
+    hostname: 'CLU-01', fqdn: 'clu-01.example.com', clusterId: '00000000-0000-0000-0000-00000000c105' };
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered/summary'), (route) => json(route, {
+    views: { needs_action: 2, install: 1, unknown: 1, stale: 1, disabled: 1, cluster: 1, ignored: 0, all: 4 },
+    staleReasons: { no_logon: 0, taken_over: 1, os_eol: 1, disabled: 1 } }));
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => {
+    const view = new URL(route.request().url()).searchParams.get('view');
+    asked.push(view ?? '');
+    const rows = view === 'stale' ? [old] : view === 'cluster' ? [cluster] : [windows, unknown];
+    return json(route, { rows, total: rows.length });
+  });
+  await page.goto('/discovered');
+  await expect(page.getByTestId('discovered-summary')).toContainText(
+    'Needs action: 2(install candidates: 1unknown: 1)·Probably stale: 1Disabled in AD: 1Cluster names: 1·Ignored: 0All: 4');
+  await expect(page.getByTestId('discovered-view-needs_action')).toHaveAttribute('aria-pressed', 'true');
+  expect(asked[0]).toBe('needs_action');
+  // install candidates first, then unknown - each kind under its own heading
+  await expect(page.getByTestId('discovered-group')).toHaveText(['Windows', 'Unknown']);
+  await page.getByTestId('discovered-view-stale').click();
+  await expect(page).toHaveURL(/\/discovered\?view=stale$/);
+  const stale = page.getByTestId(`discovered-row-${old.key}`);
+  await expect(stale.getByTestId('discovered-disabled')).toHaveText('disabled in AD');
+  await expect(stale.getByTestId('discovered-stale')).toContainText(
+    "Probably stale: its DNS name points to another computer's address, its OS is out of support, disabled in AD.");
+  await stale.getByRole('button', { name: 'Review in AD' }).click();
+  await expect(stale.getByTestId('discovered-review')).toContainText('Octofleet never changes AD or DNS');
+  await expect(stale.getByTestId('discovered-review')).toContainText('replace its extra A record with a CNAME');
+  // no install on a disabled account or a cluster name
+  await expect(stale.getByRole('button', { name: 'Install agent' })).toHaveCount(0);
+  await page.getByTestId('discovered-view-cluster').click();
+  await expect(page.getByTestId(`discovered-row-${cluster.key}`).getByTestId('discovered-cluster').getByRole('link'))
+    .toHaveAttribute('href', `/clusters/${cluster.clusterId}`);
+  // the old checkbox links open their views
+  await page.goto('/discovered?stale=1');
+  await expect(page.getByTestId('discovered-view-stale')).toHaveAttribute('aria-pressed', 'true');
 });
