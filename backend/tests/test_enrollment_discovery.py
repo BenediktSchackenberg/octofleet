@@ -21,6 +21,7 @@ import enrollment_tokens
 import os_eol
 import oui
 import pending_registration
+import push_keys
 from auth import CurrentUser
 from routers import nodes
 
@@ -51,7 +52,7 @@ async def _test_real_schema_and_atomic_token_limit(monkeypatch):
         await pending_registration.ensure_schema(pool)
         await enrollment_tokens.ensure_schema(pool)
         # the discovery schema steps in main.py's order
-        for module in (discovery_status, oui, os_eol, agentless_discovery, discovery_fingerprint, client_push,
+        for module in (discovery_status, oui, os_eol, agentless_discovery, discovery_fingerprint, client_push, push_keys,
                        discovery_classify):
             await module.ensure_schema(pool)
         raw, digest = enrollment_tokens.issue()
@@ -98,17 +99,23 @@ async def _test_real_schema_and_atomic_token_limit(monkeypatch):
 
         monkeypatch.setenv("OCTOFLEET_DISCOVERY_KEY", Fernet.generate_key().decode())
         user = CurrentUser(str(uuid4()), "test-admin", ["settings:write", "settings:read"])
+        with pytest.raises(HTTPException) as with_password:
+            await agentless_discovery.create_credential(
+                agentless_discovery.CredentialCreate(name="lab-ssh", kind="ssh", username="installer",
+                                                     password="private-test-password"), pool, user)
+        assert with_password.value.status_code == 400  # new SSH accounts are key-only
         created = await agentless_discovery.create_credential(
             agentless_discovery.CredentialCreate(name="lab-ssh", kind="ssh",
-                username="installer", password="private-test-password", scope="*.example.test"),
+                username="installer", scope="*.example.test", keyFrom=["192.0.2.10"]),
             pool, user)
+        assert created["auth"] == "key" and created["keyLine"].startswith('from="192.0.2.10",no-agent-forwarding')
         listed = await agentless_discovery.list_credentials(pool, user)
         assert any(c["id"] == created["id"] for c in listed["credentials"])
-        assert "private-test-password" not in str(listed)
         async with pool.acquire() as conn:
             stored = await conn.fetchval("SELECT secret FROM discovery_credentials WHERE id = $1", UUID(created["id"]))
-        assert bytes(stored) != b"private-test-password"
-        assert agentless_discovery.cipher().decrypt(bytes(stored)) == b"private-test-password"
+        private = agentless_discovery.cipher().decrypt(bytes(stored))
+        assert private.startswith(b"-----BEGIN OPENSSH PRIVATE KEY-----") and b"OPENSSH PRIVATE" not in bytes(stored)
+        assert "PRIVATE KEY" not in str(listed) and "PRIVATE KEY" not in str(created)
 
         ad_credential = await agentless_discovery.create_credential(
             agentless_discovery.CredentialCreate(name="lab-ad", kind="ad",

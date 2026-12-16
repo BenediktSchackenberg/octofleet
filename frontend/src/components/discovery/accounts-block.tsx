@@ -12,11 +12,14 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { EXAMPLES } from "./examples";
 import { LoadedList, type Loaded } from "./loaded";
 import { NoCaDocsLink } from "./dc-messages";
+import { SshKeyPanel } from "./ssh-key-panel";
 
 /** A subsection heading inside a method's section (Read accounts, Sources, Installation accounts) */
 export const SUBHEADING = "mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground";
 
-export type Account = { id: string; name: string; kind: string; username: string; scope: string | null };
+export type Account = { id: string; name: string; kind: string; username: string; scope: string | null;
+  auth?: "key" | "password"; keyLine?: string; keyFrom?: string[]; setupCommand?: string; previousKeyLine?: string | null;
+  removeAfterInstall?: boolean };
 
 const KIND_LABEL: Record<string, string> = { ad: "AD / LDAPS", ssh: "SSH", winrm: "WinRM" }; // i18n-ignore: protocol names
 
@@ -56,8 +59,8 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, onChanged }: {
         method: "PATCH", showErrorToast: false, headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name, username, scope: scope || null, ...(password ? { password } : {}) }),
       })
-      : await apiClient.richPost("/discovery/credentials", { name, kind, username, password, scope: scope || null },
-        { showErrorToast: false });
+      : await apiClient.richPost("/discovery/credentials",
+        { name, kind, username, ...(kind === "ad" ? { password } : {}), scope: scope || null }, { showErrorToast: false });
     if (!result.ok) { setSaveError(result.error); return; }
     reset();
     await onChanged();
@@ -79,7 +82,9 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, onChanged }: {
   };
 
   const isAd = kind === "ad";
-  const canSave = name.trim() && username.trim() && (editing || password);
+  // a new SSH account gets a key, an SSH key account has no password; only AD and older SSH accounts have one
+  const hasPassword = isAd || (editing !== null && editing.auth !== "key");
+  const canSave = name.trim() && username.trim() && (editing || password || !isAd);
   return (
     <div data-testid={`discovery-${newKind}-accounts`}>
       <h3 className={SUBHEADING}>{newKind === "ad" ? d("adAccounts") : d("sshAccounts")}</h3>
@@ -89,7 +94,8 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, onChanged }: {
         <Table>
           <TableHeader><TableRow>
             <TableHead>{d("name")}</TableHead>{newKind === "ssh" && <TableHead>{d("type")}</TableHead>}
-            <TableHead>{d("username")}</TableHead>{newKind === "ssh" && <TableHead>{d("scopeColumn")}</TableHead>}
+            <TableHead>{d("username")}</TableHead>{newKind === "ssh" && <TableHead>{d("key.login")}</TableHead>}
+            {newKind === "ssh" && <TableHead>{d("scopeColumn")}</TableHead>}
             <TableHead><span className="sr-only">{t("common.actions")}</span></TableHead>
           </TableRow></TableHeader>
           <TableBody>
@@ -98,6 +104,8 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, onChanged }: {
                 <TableCell className="font-medium">{account.name}</TableCell>
                 {newKind === "ssh" && <TableCell>{KIND_LABEL[account.kind] ?? account.kind}</TableCell>}
                 <TableCell className="font-mono text-xs">{account.username}</TableCell>
+                {newKind === "ssh" && <TableCell data-testid="discovery-account-login">{account.kind !== "ssh" ? "-"
+                  : account.auth === "key" ? d("key.keyLogin") : <StateText tone="warn">{d("key.passwordLogin")}</StateText>}</TableCell>}
                 {newKind === "ssh" && <TableCell>{account.scope || <span className="text-muted-foreground">-</span>}</TableCell>}
                 <TableCell className="text-right">
                   <div className="flex justify-end gap-2">
@@ -129,6 +137,15 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, onChanged }: {
         <StateText tone={testResult.ok ? "good" : "bad"}>{testResult.text}</StateText>
         {!testResult.ok && <NoCaDocsLink text={testResult.text} />}</p>}
 
+      {newKind === "ssh" && !!accounts.data?.some((a) => a.kind === "ssh") && (
+        <div className="mt-6 space-y-3">
+          <h4 className="text-sm font-medium">{d("key.title")}</h4>
+          <p className="max-w-4xl text-sm text-muted-foreground">{d("key.note")}</p>
+          {accounts.data.filter((a) => a.kind === "ssh").map((account) =>
+            <SshKeyPanel key={account.id} account={account} canEdit={canEdit} onChanged={onChanged} />)}
+        </div>
+      )}
+
       {canEdit && (
         <div className="mt-6 space-y-4" data-testid={`discovery-${newKind}-account-form`}>
           <h4 className="text-sm font-medium">
@@ -143,11 +160,11 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, onChanged }: {
               <Input id={`discovery-${newKind}-account-user`} value={username} autoComplete="off"
                 placeholder={isAd ? EXAMPLES.upn : EXAMPLES.sshUser} onChange={(e) => setUsername(e.target.value)} />
             </FormField>
-            <FormField label={d("password")} htmlFor={`discovery-${newKind}-account-password`} required={!editing} className="w-64"
+            {hasPassword && <FormField label={d("password")} htmlFor={`discovery-${newKind}-account-password`} required={!editing} className="w-64"
               help={editing ? d("passwordKeep") : d("passwordHelp")}>
               <Input id={`discovery-${newKind}-account-password`} type="password" value={password} autoComplete="new-password"
                 placeholder={editing ? d("passwordKeepShort") : ""} onChange={(e) => setPassword(e.target.value)} />
-            </FormField>
+            </FormField>}
             {!isAd && (
               <FormField label={d("scopeColumn")} htmlFor={`discovery-${newKind}-account-scope`} help={d("scopeHelp")} className="w-96">
                 <Input id={`discovery-${newKind}-account-scope`} value={scope} placeholder={EXAMPLES.scope}
@@ -155,6 +172,7 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, onChanged }: {
               </FormField>
             )}
           </div>
+          {!isAd && !editing && <p className="max-w-4xl text-sm text-muted-foreground">{d("key.newAccount")}</p>}
           {saveError && <p role="alert" className="text-sm"><StateText tone="bad">{saveError}</StateText></p>}
           <div className="flex gap-2">
             <Button disabled={!canSave} onClick={() => void save()}>

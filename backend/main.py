@@ -99,6 +99,7 @@ import oui
 import package_jobs
 import password_policy
 import pending_registration
+import push_keys
 import query_schema
 import remediation
 import retention
@@ -262,6 +263,7 @@ async def lifespan(app: FastAPI):
     await agentless_discovery.ensure_schema(db_pool)
     await discovery_fingerprint.ensure_schema(db_pool)
     await client_push.ensure_schema(db_pool)
+    await push_keys.ensure_schema(db_pool)
     await discovered.ensure_schema(db_pool)
     await discovered_systems.ensure_schema(db_pool)
     await discovery_classify.ensure_schema(db_pool)

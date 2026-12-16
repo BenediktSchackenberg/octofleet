@@ -19,6 +19,7 @@ import discovery_classify
 import discovery_status
 import os_eol
 import oui
+import push_keys
 
 # discovery_hosts as v0.12.0 created it (agentless_discovery.ensure_schema of that release)
 V0_12_0 = """
@@ -108,7 +109,7 @@ class DiscoveryUpgrade(unittest.IsolatedAsyncioTestCase):
 
     async def start(self):
         """The backend's discovery schema steps, in main.py's order"""
-        for module in (discovery_status, oui, os_eol, agentless_discovery, client_push, discovered, discovered_systems,
+        for module in (discovery_status, oui, os_eol, agentless_discovery, client_push, push_keys, discovered, discovered_systems,
                        discovery_classify):
             await module.ensure_schema(self.pool)
 

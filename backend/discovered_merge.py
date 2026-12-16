@@ -140,7 +140,8 @@ HISTORY_OF = f"""(
 PUSH_OF = """(
     SELECT jsonb_build_object('id', j.id, 'status', j.status, 'step', j.step, 'attempt', j.attempt,
                               'error', j.error, 'host_fingerprint', j.host_fingerprint, 'transport', j.transport,
-                              'updated_at', j.updated_at, 'host_id', j.host_id)
+                              'updated_at', j.updated_at, 'host_id', j.host_id, 'access_removal', j.access_removal,
+                              'access_error', j.access_error)
       FROM client_push_jobs j WHERE j.host_id = ANY(r.member_ids) ORDER BY j.created_at DESC LIMIT 1)"""
 
 

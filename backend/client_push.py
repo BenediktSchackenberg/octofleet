@@ -8,7 +8,7 @@ import re
 import shlex
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import asyncpg
 from cryptography.fernet import InvalidToken
@@ -19,6 +19,7 @@ import agentless_discovery
 import discovered_merge
 import discovery_trust
 import enrollment_tokens
+import push_keys
 from auth import CurrentUser, require_user_permission
 from dependencies import get_db, log_audit, verify_api_key
 from provisioning_config import server_url
@@ -212,7 +213,7 @@ async def list_jobs(db: asyncpg.Pool = Depends(get_db),
         rows = await conn.fetch("""
             SELECT j.id, j.host_id, h.hostname, h.fqdn, h.ip, j.transport, j.status,
                    j.step, j.attempt, j.next_attempt_at, j.deadline_at, j.error,
-                   j.host_fingerprint, j.created_at, j.updated_at
+                   j.host_fingerprint, j.created_at, j.updated_at, j.access_removal, j.access_error
               FROM client_push_jobs j JOIN discovery_hosts h ON h.id = j.host_id
              ORDER BY j.created_at DESC LIMIT 200
         """)
@@ -274,7 +275,70 @@ class CredentialTest(BaseModel):
     target: str | None = Field(default=None, max_length=255)
 
 
-def test_connection(kind: str, target: str | None, username: str, password: str,
+class Login:
+    """How an SSH account logs in: its private key (a key account) or its password (an account from before keys).
+    Only this offered; never an agent or the server's own keys."""
+    def __init__(self, auth: str, secret: bytes):
+        self.auth = auth
+        self._secret = secret
+
+    def connect_args(self) -> dict:
+        if self.auth == "key":
+            import io
+
+            import paramiko
+            return {"pkey": paramiko.Ed25519Key.from_private_key(io.StringIO(self._secret.decode("ascii"))),
+                    "password": None}
+        return {"password": self._secret.decode("utf-8")}
+
+
+def pinned_client(target: str, trusted_key: str):
+    """An SSH client that accepts only the approved host key of `target`."""
+    import paramiko
+    key_type, key_base64 = trusted_key.split(" ", 1)
+    key = paramiko.PKey.from_type_string(key_type, base64.b64decode(key_base64))
+    client = paramiko.SSHClient()
+    client.get_host_keys().add(target, key_type, key)
+    client.set_missing_host_key_policy(paramiko.RejectPolicy())
+    return client
+
+
+def ssh_connect(client, target: str, username: str, login: "Login | str") -> None:
+    if isinstance(login, str):
+        login = Login("password", login.encode("utf-8"))
+    client.connect(target, username=username, timeout=10, auth_timeout=20, banner_timeout=20,
+                   allow_agent=False, look_for_keys=False, **login.connect_args())
+
+
+def ssh_error_message(error: Exception, target: str, auth: str = "password") -> str:
+    """An SSH failure in words; never the exception text (it can carry the command line or the account)."""
+    import paramiko
+    if isinstance(error, paramiko.BadHostKeyException):
+        return (f"The SSH host key of {target} does not match the approved key. Approve the new key only if you "
+                f"know the host was reinstalled or its key was changed")
+    if isinstance(error, paramiko.AuthenticationException):
+        if auth == "key":
+            return (f"SSH key login to {target} was refused: the account's key line is missing in "
+                    f"~/.ssh/authorized_keys, was removed after an install, or its from= does not allow the address "
+                    f"this server connects from")
+        return f"SSH password login to {target} was refused (wrong password, or the target allows keys only)"
+    if isinstance(error, paramiko.SSHException) and "protocol banner" in str(error):
+        return (f"SSH connection to {target} was closed before the SSH greeting: sshd may refuse this server's "
+                f"address for a while after failed logins (OpenSSH 9.8+ PerSourcePenalties), or hit MaxStartups")
+    if isinstance(error, paramiko.SSHException) and "No existing session" in str(error):
+        return f"SSH login to {target} failed: the target offered no method this account can use"
+    if isinstance(error, (TimeoutError, OSError)) and not isinstance(error, paramiko.SSHException):
+        return f"SSH connection to {target}:22 failed ({type(error).__name__})"
+    if isinstance(error, PushStepError):
+        return str(error)
+    return f"SSH failed ({type(error).__name__})"
+
+
+class PushStepError(RuntimeError):
+    """A step on the target failed; the message is ours and safe to show."""
+
+
+def test_connection(kind: str, target: str | None, username: str, password: "str | Login",
                     trusted_key: str | None = None, trusted_certificates: str | None = None,
                     ad_domain: str | None = None) -> str | None:
     """Connects and logs on once; for AD returns the DC that answered (the target, or the first DC of ad_domain
@@ -288,15 +352,9 @@ def test_connection(kind: str, target: str | None, username: str, password: str,
     elif kind == "ssh":
         if not trusted_key:
             raise ValueError("SSH host key has not been approved")
-        import paramiko
-        key_type, key_base64 = trusted_key.split(" ", 1)
-        key = paramiko.PKey.from_type_string(key_type, base64.b64decode(key_base64))
-        client = paramiko.SSHClient()
-        client.get_host_keys().add(target, key_type, key)
-        client.set_missing_host_key_policy(paramiko.RejectPolicy())
+        client = pinned_client(target, trusted_key)
         try:
-            client.connect(target, username=username, password=password, timeout=10,
-                           auth_timeout=20, banner_timeout=20, allow_agent=False, look_for_keys=False)
+            ssh_connect(client, target, username, password)
         finally:
             client.close()
     else:
@@ -314,7 +372,7 @@ def connection_error_message(kind: str, error: Exception, target: str,
         return WINDOWS_PUSH_OFF
     if isinstance(error, ValueError) and "host key" in str(error):
         return str(error)
-    return f"SSH failed ({type(error).__name__})"
+    return ssh_error_message(error, target)
 
 
 @router.post("/discovery/credentials/{credential_id}/test")
@@ -322,7 +380,7 @@ async def test_credential(credential_id: UUID, body: CredentialTest,
                           db: asyncpg.Pool = Depends(get_db),
                           user: CurrentUser = Depends(require_user_permission("settings:write"))):
     async with db.acquire() as conn:
-        credential = await conn.fetchrow("SELECT kind, username, secret, scope FROM discovery_credentials WHERE id = $1", credential_id)
+        credential = await conn.fetchrow("SELECT kind, username, secret, scope, auth FROM discovery_credentials WHERE id = $1", credential_id)
         if not credential:
             raise HTTPException(404, "Credential not found")
         target = (body.target or "").strip() or None
@@ -352,14 +410,19 @@ async def test_credential(credential_id: UUID, body: CredentialTest,
             if target else None
         certificates = await agentless_discovery.trusted_pem(conn) if credential["kind"] == "ad" else None
     try:
-        password = agentless_discovery.cipher().decrypt(bytes(credential["secret"])).decode("utf-8")
+        secret = agentless_discovery.cipher().decrypt(bytes(credential["secret"]))
+        login = Login(credential["auth"], secret) if credential["kind"] == "ssh" else secret.decode("utf-8")
         dc = await asyncio.to_thread(test_connection, credential["kind"], target,
-                                     credential["username"], password, trusted, certificates, ad_domain)
+                                     credential["username"], login, trusted, certificates, ad_domain)
         result = {"ok": True, **({"dc": dc} if dc else {})}
     except Exception as exc:
         # what failed in words: the raw exception text can carry the account name
-        result = {"ok": False, "error": await asyncio.to_thread(connection_error_message, credential["kind"],
-                                                                exc, target or ad_domain, certificates)}
+        if credential["kind"] == "ssh" and not (isinstance(exc, ValueError) and "host key" in str(exc)):
+            message = ssh_error_message(exc, target, credential["auth"])
+        else:
+            message = await asyncio.to_thread(connection_error_message, credential["kind"], exc, target or ad_domain,
+                                              certificates)
+        result = {"ok": False, "error": message}
     async with db.acquire() as conn:
         await log_audit(conn, user.id, "discovery_credential.test", "discovery_credential", str(credential_id),
                         {"target": target or ad_domain, "dc": result.get("dc"), "ok": result["ok"]})
@@ -389,41 +452,59 @@ def linux_files() -> list[Path]:
     return files
 
 
-def run_ssh(target: str, username: str, password: str, trusted_key: str,
+def run_ssh(target: str, username: str, login: "Login | str", trusted_key: str,
             api_url: str, token: str) -> None:
-    import paramiko
-    key_type, key_base64 = trusted_key.split(" ", 1)
-    key = paramiko.PKey.from_type_string(key_type, base64.b64decode(key_base64))
-    client = paramiko.SSHClient()
-    client.get_host_keys().add(target, key_type, key)
-    client.set_missing_host_key_policy(paramiko.RejectPolicy())
-    stage = "/tmp/octofleet-" + uuid4().hex
+    """Stage the agent files in ~/octofleet-stage of the account (a fixed path the sudoers line can name, in a
+    directory only that account can write), check them, run install.sh as root (directly as root, else with
+    sudo -n), and remove the staged files."""
+    client = pinned_client(target, trusted_key)
+    stage = None
     try:
-        client.connect(target, username=username, password=password, timeout=10,
-                       auth_timeout=20, banner_timeout=20, allow_agent=False, look_for_keys=False)
+        ssh_connect(client, target, username, login)
         sftp = client.open_sftp()
         try:
+            stage = sftp.normalize(".").rstrip("/") + "/" + push_keys.STAGE_DIR
+            _, out, _ = client.exec_command(f"rm -rf {shlex.quote(stage)}", timeout=30)
+            out.channel.recv_exit_status()
             sftp.mkdir(stage, mode=0o700)
             for path in linux_files():
                 sftp.put(str(path), stage + "/" + path.name)
+            sftp.chmod(stage + "/install.sh", 0o700)
             checks = "\n".join(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}" for p in linux_files())
             with sftp.open(stage + "/SHA256SUMS", "w") as handle:
                 handle.write(checks + "\n")
         finally:
             sftp.close()
-        script_args = (f"bash install.sh --api-url {shlex.quote(api_url)} "
-                       f"--enroll-token {shlex.quote(token)}")
-        install = (f"cd {shlex.quote(stage)} && sha256sum -c SHA256SUMS && "
-                   f"if [ \"$(id -u)\" -eq 0 ]; then {script_args}; "
-                   f"else sudo -n {script_args}; fi")
-        _, stdout, stderr = client.exec_command(f"({install}) >/dev/null 2>&1", timeout=900)
+        installer = shlex.quote(stage + "/install.sh")
+        script_args = f"--api-url {shlex.quote(api_url)} --enroll-token {shlex.quote(token)}"
+        install = (f"cd {shlex.quote(stage)} && sha256sum -c --quiet SHA256SUMS && "
+                   f"if [ \"$(id -u)\" -eq 0 ]; then {installer} {script_args}; "
+                   f"else sudo -n {installer} {script_args}; fi")
+        _, stdout, _ = client.exec_command(f"({install}) >/dev/null 2>&1", timeout=900)
         if stdout.channel.recv_exit_status() != 0:
-            raise RuntimeError("SSH installation failed; check sudo and target connectivity")
+            raise PushStepError("SSH installation failed: the staged files did not check out, or sudo -n refused "
+                                f"(the account needs root or the sudoers line for {stage}/install.sh)")
     finally:
-        try:
-            client.exec_command(f"rm -rf {shlex.quote(stage)}", timeout=10)
-        except Exception:
-            pass
+        if stage:
+            try:
+                client.exec_command(f"rm -rf {shlex.quote(stage)}", timeout=10)
+            except Exception:
+                pass
+        client.close()
+
+
+def remove_access(target: str, username: str, login: Login, trusted_key: str, account_id: UUID) -> int:
+    """Remove this account's authorized_keys line(s) - by the comment octofleet-push-<account uuid>, nothing else -
+    on the target; returns how many lines were removed."""
+    client = pinned_client(target, trusted_key)
+    try:
+        ssh_connect(client, target, username, login)
+        _, stdout, _ = client.exec_command(push_keys.removal_command(account_id), timeout=30)
+        output = stdout.read().decode("ascii", "replace").strip()
+        if stdout.channel.recv_exit_status() != 0 or not output.lstrip("-").isdigit():
+            raise PushStepError("removing the key line failed: ~/.ssh/authorized_keys could not be rewritten")
+        return int(output)
+    finally:
         client.close()
 
 
@@ -459,7 +540,7 @@ async def process_job(pool, job_id: UUID):
     async with pool.acquire() as conn:
         job = await conn.fetchrow("""
             SELECT j.*, COALESCE(h.fqdn, h.ip, h.hostname) AS target, h.ou,
-                   c.username, c.secret, c.scope, c.kind
+                   c.username, c.secret, c.scope, c.kind, c.auth, c.remove_after_install
               FROM client_push_jobs j JOIN discovery_hosts h ON h.id = j.host_id
               LEFT JOIN discovery_credentials c ON c.id = j.credential_id
              WHERE j.id = $1
@@ -469,8 +550,10 @@ async def process_job(pool, job_id: UUID):
         node = await checked_in(conn, job)
         if node:
             # the node it ended in: Discovered shows later what became of that agent (node deleted, uninstalled)
-            await conn.execute("""UPDATE client_push_jobs SET status = 'succeeded', step = 'agent_online', node_id = $2,
+            await conn.execute("""UPDATE client_push_jobs SET status = \x27succeeded\x27, step = \x27agent_online\x27, node_id = $2,
                                       updated_at = now() WHERE id = $1""", job_id, node)
+            if job["auth"] == "key" and job["remove_after_install"] and job["secret"] and job["access_removal"] is None:
+                await remove_access_after_install(conn, job)
             return
         if datetime.now(timezone.utc) >= job["deadline_at"]:
             await conn.execute("UPDATE client_push_jobs SET status = 'failed', step = 'expired', error = 'Agent did not check in within seven days', updated_at = now() WHERE id = $1", job_id)
@@ -509,7 +592,7 @@ async def process_job(pool, job_id: UUID):
                 """, job_id, public_key, fingerprint)
                 return
     try:
-        password = agentless_discovery.cipher().decrypt(bytes(job["secret"])).decode("utf-8")
+        login = Login(job["auth"], agentless_discovery.cipher().decrypt(bytes(job["secret"])))
     except (InvalidToken, UnicodeDecodeError, HTTPException):
         await retry_job(pool, job_id, "Installation credential cannot be decrypted")
         return
@@ -517,7 +600,7 @@ async def process_job(pool, job_id: UUID):
         token, token_id = await new_one_use_token(conn, job_id)
         await conn.execute("UPDATE client_push_jobs SET step = 'installing', enrollment_token_id = $2, attempt = attempt + 1, updated_at = now() WHERE id = $1", job_id, token_id)
     try:
-        await asyncio.to_thread(run_ssh, job["target"], job["username"], password,
+        await asyncio.to_thread(run_ssh, job["target"], job["username"], login,
                                 public_key, job["server_url"], token)
         async with pool.acquire() as conn:
             await conn.execute("""
@@ -526,10 +609,34 @@ async def process_job(pool, job_id: UUID):
                     error = NULL, updated_at = now() WHERE id = $1
             """, job_id)
     except Exception as exc:
-        # Remote exceptions can contain the command line with the token or the account name.
-        await retry_job(pool, job_id, f"{job['transport'].upper()} installation failed ({type(exc).__name__})")
+        # Remote exceptions can contain the command line with the token or the account name: our words only.
+        await retry_job(pool, job_id, ssh_error_message(exc, job["target"], job["auth"]))
         async with pool.acquire() as conn:
             await revoke_token(conn, token)
+
+
+async def remove_access_after_install(conn, job):
+    """After the agent checked in: remove the account's key line on the target (the account's "Remove access after
+    install"). Recorded on the job as its last step; a failure is shown on the job and not retried (the admin removes
+    the line by hand)."""
+    trusted = await conn.fetchval("SELECT public_key FROM client_push_host_keys WHERE hostname = $1", job["target"])
+    try:
+        if not trusted:
+            raise PushStepError("no approved host key")
+        login = Login("key", agentless_discovery.cipher().decrypt(bytes(job["secret"])))
+        removed = await asyncio.to_thread(remove_access, job["target"], job["username"], login, trusted,
+                                          job["credential_id"])
+    except Exception as exc:
+        message = ssh_error_message(exc, job["target"], "key")
+        await conn.execute("""
+            UPDATE client_push_jobs SET step = 'access_removal_failed', access_removal = 'failed', access_error = $2,
+                   updated_at = now() WHERE id = $1
+        """, job["id"], f"Access was not removed: {message}")
+        return
+    await conn.execute("""
+        UPDATE client_push_jobs SET step = 'access_removed', access_removal = $2, access_error = NULL,
+               access_removed_at = now(), updated_at = now() WHERE id = $1
+    """, job["id"], "removed" if removed else "not_found")
 
 
 async def retry_job(pool, job_id: UUID, message: str):

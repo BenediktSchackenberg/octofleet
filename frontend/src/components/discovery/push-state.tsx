@@ -7,7 +7,8 @@ import { StateText } from "@/components/ui/facts";
 import { Button } from "@/components/ui/button";
 
 export type PushJob = { id: string; status: string; step: string; attempt: number; error: string | null;
-  host_fingerprint: string | null; transport: string; updated_at?: string | null };
+  host_fingerprint: string | null; transport: string; updated_at?: string | null;
+  access_removal?: string | null; access_error?: string | null };
 
 const PUSH_STATES = ["queued", "running", "retry", "awaiting_host_key", "waiting_for_agent", "succeeded", "failed"];
 const TONE: Record<string, "good" | "bad" | "warn" | undefined> = { succeeded: "good", failed: "bad", awaiting_host_key: "warn", retry: "warn" };
@@ -35,6 +36,9 @@ export function PushState({ job, canPush, onChanged }: { job: PushJob; canPush: 
         <span className="text-muted-foreground"> - {job.step}{job.attempt > 1 ? `, ${d("attempt", { n: job.attempt })}` : ""}</span></div>
       {job.updated_at && <div className="text-muted-foreground">{formatDateTime(job.updated_at)}</div>}
       {job.error && <div><StateText tone="bad">{job.error}</StateText></div>}
+      {job.access_removal === "removed" && <div data-testid="push-access"><StateText tone="good">{d("push.accessRemoved")}</StateText></div>}
+      {job.access_removal === "not_found" && <div data-testid="push-access"><StateText tone="warn">{d("push.accessNotFound")}</StateText></div>}
+      {job.access_removal === "failed" && <div data-testid="push-access"><StateText tone="bad">{job.access_error ?? d("push.accessFailed")}</StateText></div>}
       {job.status === "awaiting_host_key" && job.host_fingerprint && <div className="break-all font-mono">{job.host_fingerprint}</div>}
       {canPush && job.status === "awaiting_host_key" && <Button size="sm" onClick={() => void trust()}>{t("discovery.trustHostKey")}</Button>}
       {canPush && (job.status === "failed" || job.status === "retry") && job.transport !== "winrm" &&

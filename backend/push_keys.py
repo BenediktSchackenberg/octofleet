@@ -1,0 +1,126 @@
+"""SSH keys of the installation (client push) accounts.
+
+Each SSH account has its own Ed25519 key pair. The private key is stored encrypted with OCTOFLEET_DISCOVERY_KEY and
+never leaves the server; the admin puts the public key on the targets as one authorized_keys line that names the
+account (comment `octofleet-push-<account uuid>`), limits it to the server's addresses (`from=`) and forbids
+forwarding. After a successful install the server can remove exactly that line again (by its comment).
+"""
+import ipaddress
+import os
+import shlex
+import socket
+from uuid import UUID
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ed25519
+
+# the dedicated account and where it stages the installer; the sudoers line names this path
+PUSH_USER = "octofleet-push"
+STAGE_DIR = "octofleet-stage"
+OPTIONS = "no-agent-forwarding,no-port-forwarding,no-X11-forwarding"
+MAX_FROM = 32
+
+
+async def ensure_schema(pool):
+    async with pool.acquire() as conn:
+        await conn.execute("""
+            ALTER TABLE discovery_credentials ADD COLUMN IF NOT EXISTS auth text NOT NULL DEFAULT 'password'
+                CHECK (auth IN ('password', 'key'));
+            ALTER TABLE discovery_credentials ADD COLUMN IF NOT EXISTS public_key text;
+            ALTER TABLE discovery_credentials ADD COLUMN IF NOT EXISTS previous_public_key text;
+            ALTER TABLE discovery_credentials ADD COLUMN IF NOT EXISTS key_from text[];
+            ALTER TABLE discovery_credentials ADD COLUMN IF NOT EXISTS key_created_at timestamptz;
+            ALTER TABLE discovery_credentials ADD COLUMN IF NOT EXISTS remove_after_install boolean NOT NULL DEFAULT true;
+            ALTER TABLE client_push_jobs ADD COLUMN IF NOT EXISTS access_removal text;
+            ALTER TABLE client_push_jobs ADD COLUMN IF NOT EXISTS access_error text;
+            ALTER TABLE client_push_jobs ADD COLUMN IF NOT EXISTS access_removed_at timestamptz;
+        """)
+
+
+def generate() -> tuple[bytes, str]:
+    """A new Ed25519 key pair: the private key (OpenSSH format, unencrypted - the caller encrypts it) and the
+    public key as `ssh-ed25519 AAAA...`."""
+    key = ed25519.Ed25519PrivateKey.generate()
+    private = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.OpenSSH,
+                                serialization.NoEncryption())
+    public = key.public_key().public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH)
+    return private, public.decode("ascii")
+
+
+def comment(account_id: UUID | str) -> str:
+    return f"octofleet-push-{UUID(str(account_id))}"
+
+
+def check_from(entries: list[str] | None) -> list[str]:
+    """The `from=` list: IPv4/IPv6 addresses or networks only (sshd would also take host names, but those need a
+    reverse lookup the target trusts). Raises ValueError with what is wrong."""
+    result: list[str] = []
+    for entry in entries or []:
+        entry = entry.strip()
+        if not entry:
+            continue
+        try:
+            network = ipaddress.ip_network(entry, strict=False)
+        except ValueError:
+            raise ValueError(f"{entry!r} is not an IP address or network (e.g. 192.0.2.10 or 192.0.2.0/24)") from None
+        text = str(network.network_address) if network.num_addresses == 1 else str(network)
+        if text not in result:
+            result.append(text)
+    if len(result) > MAX_FROM:
+        raise ValueError(f"at most {MAX_FROM} addresses or networks")
+    return result
+
+
+def authorized_line(public_key: str, account_id: UUID | str, addresses: list[str] | None) -> str:
+    """The authorized_keys line for the targets. Without addresses no `from=` (the UI warns)."""
+    options = (f'from="{",".join(addresses)}",' if addresses else "") + OPTIONS
+    return f"{options} {public_key} {comment(account_id)}"
+
+
+def outbound_addresses() -> list[str]:
+    """The addresses targets will most likely see: OCTOFLEET_PUSH_FROM if set, else the server's own source
+    addresses towards two private ranges and the default route (no packet is sent: a UDP connect only picks the
+    route; 192.0.2.1 is a documentation address, so it takes the default route). Behind NAT -
+    a container network included - the targets see the NAT address instead: the admin edits the list."""
+    configured = os.getenv("OCTOFLEET_PUSH_FROM", "").strip()
+    if configured:
+        try:
+            return check_from(configured.split(","))
+        except ValueError:
+            return []
+    found: list[str] = []
+    for probe in ("10.255.255.254", "172.31.255.254", "192.0.2.1"):
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+                sock.connect((probe, 9))
+                address = sock.getsockname()[0]
+        except OSError:
+            continue
+        if not address.startswith("127.") and address not in found:
+            found.append(address)
+    return found
+
+
+def setup_command(line: str, user: str = PUSH_USER) -> str:
+    """The commands an admin runs on a Linux target (as root) for a key account: the dedicated user, the key line,
+    and a sudoers line that lets it start the staged installer as root."""
+    home = f"/home/{user}"
+    sudoers = f"{user} ALL=(root) NOPASSWD: {home}/{STAGE_DIR}/install.sh"
+    return "\n".join([
+        f"id {user} >/dev/null 2>&1 || useradd --create-home --shell /bin/sh {user}",
+        f"install -d -m 700 -o {user} -g {user} {home}/.ssh",
+        f"echo {shlex.quote(line)} >> {home}/.ssh/authorized_keys",
+        f"chown {user}: {home}/.ssh/authorized_keys && chmod 600 {home}/.ssh/authorized_keys",
+        f"echo {shlex.quote(sudoers)} > /etc/sudoers.d/{user} && chmod 440 /etc/sudoers.d/{user} && visudo -cf /etc/sudoers.d/{user}",
+    ])
+
+
+def removal_command(account_id: UUID | str) -> str:
+    """Remote shell: remove every authorized_keys line of the logged-in user whose last field is this account's
+    comment (the current and a rotated key), nothing else; prints how many lines were removed. The file is
+    rewritten in place (cat >), so its owner and mode stay."""
+    mark = shlex.quote(comment(account_id))
+    return ("f=\"$HOME/.ssh/authorized_keys\"; t=\"$f.octofleet.$$\"; "
+            "before=$(awk 'END{print NR}' \"$f\") && "
+            f"awk -v c={mark} '$NF != c' \"$f\" > \"$t\" && "
+            "after=$(awk 'END{print NR}' \"$t\") && cat \"$t\" > \"$f\" && rm -f \"$t\" && echo $((before - after))")

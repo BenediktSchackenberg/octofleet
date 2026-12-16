@@ -113,7 +113,7 @@ test('discovery settings: back link, sections, examples, readable last error', a
   await expect(page.getByTestId('discovery-ssh-accounts-empty')).toHaveText(/No SSH accounts yet/);
   await expect(page.getByTestId('discovery-ad').getByLabel('Test against (host)')).toHaveAttribute('placeholder', 'dc01.example.com');
   await expect(page.getByTestId('discovery-ad').getByLabel('Username')).toHaveAttribute('placeholder', 'svc-octofleet@example.com');
-  await expect(page.getByTestId('discovery-push').getByLabel('Username')).toHaveAttribute('placeholder', 'octo-install');
+  await expect(page.getByTestId('discovery-push').getByLabel('Username')).toHaveAttribute('placeholder', 'octofleet-push');
   await expect(page.getByLabel('AD domain')).toHaveAttribute('placeholder', 'example.com');
   await expect(page.getByLabel('Pin one domain controller')).toHaveAttribute('placeholder', 'dc01.example.com');
   await expect(page.getByTestId('discovery-source-dc')).toHaveText('answered by dc02.example.com');
@@ -707,4 +707,50 @@ test('discovered: a fingerprinted row lists what answered and what failed', asyn
   await expect(lines).toHaveText(['Open ports: 443/tcp, 623/udp', 'HTTPS: Example BMC (Server: Example-Server/1.0)',
     'Certificate: CN=bmc-01.example.com, O=Example (issuer: CN=bmc-01.example.com, O=Example)',
     'IPMI: a BMC answered the presence ping', 'SNMP: no answer on 161/udp within 2 s (2 tries)']);
+});
+
+test('discovery settings: an SSH key account shows its line and commands; a password account is asked to switch', async ({ page }) => {
+  const keyAccount = { ...sshAccount, id: '00000000-0000-0000-0000-0000000000a3', name: 'Linux push key', username: 'octofleet-push',
+    auth: 'key', keyFrom: ['192.0.2.10'], removeAfterInstall: true,
+    keyLine: 'from="192.0.2.10",no-agent-forwarding,no-port-forwarding,no-X11-forwarding ssh-ed25519 AAAAC3Example octofleet-push-00000000-0000-0000-0000-0000000000a3',
+    setupCommand: 'id octofleet-push >/dev/null 2>&1 || useradd --create-home --shell /bin/sh octofleet-push',
+    previousKeyLine: 'from="192.0.2.10",no-agent-forwarding,no-port-forwarding,no-X11-forwarding ssh-ed25519 AAAAC3Old octofleet-push-00000000-0000-0000-0000-0000000000a3' };
+  const legacy = { ...sshAccount, auth: 'password' };
+  let patched: unknown = null;
+  let rotated = false;
+  await page.route((url) => url.pathname.includes('/discovery/credentials'), async (route) => {
+    const request = route.request();
+    if (request.method() === 'PATCH') { patched = request.postDataJSON(); return json(route, keyAccount); }
+    if (request.method() === 'POST' && request.url().endsWith('/key')) { rotated = true; return json(route, keyAccount); }
+    return json(route, { credentials: [keyAccount, legacy], outboundAddresses: ['192.0.2.10'] });
+  });
+  await page.goto('/settings/discovery');
+  const panel = page.getByTestId(`discovery-key-${keyAccount.id}`);
+  await expect(panel.getByTestId(`discovery-key-line-${keyAccount.id}`)).toHaveText(keyAccount.keyLine);
+  await expect(panel.getByTestId(`discovery-key-setup-${keyAccount.id}`)).toContainText('useradd');
+  await expect(panel.getByTestId(`discovery-key-previous-line-${keyAccount.id}`)).toHaveText(keyAccount.previousKeyLine);
+  await expect(panel.getByLabel('Remove access after install')).toBeChecked();
+  await panel.getByLabel('from= (addresses the targets see)').fill('192.0.2.10, 198.51.100.0/24');
+  await panel.getByRole('button', { name: 'Save from=' }).click();
+  await expect.poll(() => patched).toEqual({ keyFrom: ['192.0.2.10', '198.51.100.0/24'] });
+  await expect(page.getByTestId(`discovery-account-${legacy.id}`).getByTestId('discovery-account-login')).toHaveText('Password - switch to a key');
+  const old = page.getByTestId(`discovery-key-${legacy.id}`);
+  await expect(old).toContainText('This account logs in with a password');
+  page.once('dialog', (dialog) => void dialog.accept());
+  await old.getByRole('button', { name: 'Switch to a key' }).click();
+  await expect.poll(() => rotated).toBe(true);
+  // a new SSH account has no password field: it gets a key
+  const form = page.getByTestId('discovery-ssh-account-form');
+  await expect(form.getByLabel('Password')).toHaveCount(0);
+  await expect(form).toContainText('A new SSH account gets its own Ed25519 key pair');
+});
+
+test('a push job shows that access was removed, or why not', async ({ page }) => {
+  const removed = { ...job, status: 'succeeded', step: 'access_removed', access_removal: 'removed', access_error: null };
+  const failed = { ...job, id: '00000000-0000-0000-0000-0000000000f4', status: 'succeeded', step: 'access_removal_failed',
+    access_removal: 'failed', access_error: 'Access was not removed: SSH key login to srv-02 was refused' };
+  await page.route((url) => url.pathname.endsWith('/client-push/jobs'), (route) => json(route, { jobs: [removed, failed] }));
+  await page.goto('/settings/discovery');
+  await expect(page.getByTestId(`push-state-${removed.id}`).getByTestId('push-access')).toHaveText('Access removed: the key line is gone from the target');
+  await expect(page.getByTestId(`push-state-${failed.id}`).getByTestId('push-access')).toHaveText(failed.access_error);
 });
