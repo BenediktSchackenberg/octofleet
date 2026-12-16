@@ -1470,6 +1470,9 @@ async def report_neighbors(body: NeighborReport, db: asyncpg.Pool = Depends(get_
             found[normal_mac(item.mac)] = (str(address), json.dumps({"interface": item.interface,
                                                                      "reportingNode": body.nodeId}))
         if found:
+            # in MAC order: two reports that share MACs lock them in the same order, so they never deadlock (the
+            # background writers of these rows skip rows a report holds - see discovery_classify.classify_pending)
+            found = dict(sorted(found.items()))
             await conn.execute("""
                 INSERT INTO discovery_hosts (identity_key, source, mac, ip, details)
                 SELECT 'neighbor:' || n.mac, 'neighbor', n.mac, n.ip, n.details::jsonb

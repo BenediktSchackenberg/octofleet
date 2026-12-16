@@ -622,8 +622,12 @@ async def classify_pending(pool, limit: int = BATCH) -> int:
                        classification = u.doc::jsonb, class_version = $5
                   FROM unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $6::text[]) AS u(id, kind, level, doc, xmin)
                  WHERE t.id = u.id AND t.xmin::text = u.xmin
-                   AND (SELECT version FROM discovery_classification_state WHERE id) = $5""",
-                ids, kinds, levels, docs, version, xmins, types, families, os_levels)
+                   AND (SELECT version FROM discovery_classification_state WHERE id) = $5
+                   -- never wait for a row a neighbor report or a scan is writing: waiting on one while it waits on
+                   -- another of this batch was a deadlock, and the report's agent got a 500. Skipped rows keep
+                   -- class_version NULL and are classified in a later batch.
+                   AND t.id IN (SELECT id FROM {name} WHERE id = ANY($1::uuid[]) FOR UPDATE SKIP LOCKED)""",
+                ids, kinds, levels, docs, version, xmins)
         return len(rows)
 
 

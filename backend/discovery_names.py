@@ -211,6 +211,7 @@ async def resolve_ad_names(pool, resolve: Forward | str | None = None, now: date
             await conn.execute("""
                 UPDATE discovery_hosts h SET details = jsonb_set(h.details, '{dns}', u.dns::jsonb)
                   FROM unnest($1::uuid[], $2::text[]) AS u(id, dns) WHERE h.id = u.id
+                   AND h.id IN (SELECT id FROM discovery_hosts WHERE id = ANY($1::uuid[]) FOR UPDATE SKIP LOCKED)
             """, [r["id"] for r in rows], [json.dumps(result) for result in batch])
         if len(rows) < BATCH:
             break
@@ -249,6 +250,9 @@ async def resolve_neighbor_ptrs(pool, resolve=None, now: datetime | None = None,
             await conn.execute("""
                 UPDATE discovery_hosts h SET details = jsonb_set(h.details, '{ptr}', u.ptr::jsonb), class_version = NULL
                   FROM unnest($1::uuid[], $2::text[], $3::text[]) AS u(id, ip, ptr) WHERE h.id = u.id AND h.ip = u.ip
+                   -- never wait for a row a neighbor report or a scan is writing (a deadlock with the report
+                   -- otherwise); a skipped row stays due and is looked up again in a later run
+                   AND h.id IN (SELECT id FROM discovery_hosts WHERE id = ANY($1::uuid[]) FOR UPDATE SKIP LOCKED)
             """, [r["id"] for r in rows], [r["ip"] for r in rows], [json.dumps(result) for result in batch])
         if len(rows) < BATCH:
             break

@@ -142,7 +142,9 @@ async def mark_neighbor_misses(pool, now: datetime | None = None) -> dict:
                                   END AS misses
                       FROM discovery_hosts h2
                       LEFT JOIN discovery_neighbor_reporters r ON r.node_id = h2.details->>'reportingNode'
-                     WHERE h2.source = 'neighbor' AND (h2.misses > 0 OR h2.last_seen < $2 - make_interval(days => $1))) m
+                     WHERE h2.source = 'neighbor' AND (h2.misses > 0 OR h2.last_seen < $2 - make_interval(days => $1))
+                       -- a row a report is writing right now was just seen: skip it instead of waiting (deadlock)
+                       FOR UPDATE OF h2 SKIP LOCKED) m
              WHERE h.id = m.id AND h.misses IS DISTINCT FROM GREATEST(m.misses, 0)""", settings["neighbor_days"], now)
         changed = int(result.split()[-1]) if isinstance(result, str) else 0
         removed = await remove_missed(conn, "neighbor", settings)
