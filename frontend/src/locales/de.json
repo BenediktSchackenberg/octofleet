@@ -7046,6 +7046,20 @@
         "label": "Lesen",
         "description": "Das Audit-Log sehen"
       }
+    },
+    "discovery": {
+      "read": {
+        "label": "Lesen",
+        "description": "Die Entdeckt-Liste sehen (und exportieren) und die Discovery-Einstellungen"
+      },
+      "manage": {
+        "label": "Verwalten",
+        "description": "Discovery ändern: Methoden, Konten, Quellen, Probes, Regeln, Geräte ignorieren"
+      },
+      "push": {
+        "label": "Agent installieren",
+        "description": "Den Agent auf gefundenen Geräten installieren (Client-Push)"
+      }
     }
   },
   "cveLinks": {

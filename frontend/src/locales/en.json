@@ -7046,6 +7046,20 @@
         "label": "Read",
         "description": "See the audit log"
       }
+    },
+    "discovery": {
+      "read": {
+        "label": "Read",
+        "description": "See the Discovered list (and export it) and Settings → Discovery"
+      },
+      "manage": {
+        "label": "Manage",
+        "description": "Change discovery: methods, accounts, sources, probes, rules, ignoring devices"
+      },
+      "push": {
+        "label": "Install agent",
+        "description": "Install the agent on discovered devices (client push)"
+      }
     }
   },
   "cveLinks": {

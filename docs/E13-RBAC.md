@@ -73,6 +73,7 @@ The permissions a custom role can hold - the role editor (*Users -> Roles*) offe
 | `nodes:write` | Change nodes (name, tags, agent settings) |
 | `nodes:delete` | Remove nodes, uninstall the agent |
 | `nodes:reboot` | Reboot nodes |
+| `discovery:read` / `discovery:manage` / `discovery:push` | See (and export) Fleet → Discovered and Settings → Discovery / change discovery / install the agent on discovered devices ([details](agentless-discovery.md#permissions)) |
 | `inventory:read`, `hardware:read`, `vulnerabilities:read` | Fleet-wide inventory, hardware and vulnerability views |
 | `groups:read` / `groups:write` | See / change groups and tags |
 | `jobs:read` / `jobs:create` / `jobs:execute` / `jobs:cancel` | See, create, run (approve, retry) and cancel jobs |

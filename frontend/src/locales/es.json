@@ -7046,6 +7046,20 @@
         "label": "Leer",
         "description": "Ver el registro de auditoría"
       }
+    },
+    "discovery": {
+      "read": {
+        "label": "Leer",
+        "description": "Ver la lista de descubiertos (y exportarla) y la configuración de descubrimiento"
+      },
+      "manage": {
+        "label": "Administrar",
+        "description": "Cambiar el descubrimiento: métodos, cuentas, orígenes, sondeos, reglas, ignorar dispositivos"
+      },
+      "push": {
+        "label": "Instalar agente",
+        "description": "Instalar el agente en dispositivos descubiertos (instalación remota)"
+      }
     }
   },
   "cveLinks": {

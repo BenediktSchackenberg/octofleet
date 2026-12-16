@@ -1,6 +1,9 @@
 # Agentless discovery and client push
 
-This page moved to [docs/discovery](discovery/README.md), one page per method. The sections that were here:
+Open **Fleet → Discovered** for the devices found without an agent, and **Settings → Discovery**
+to set the methods up. Sizing, network traffic, monitoring and troubleshooting for large networks are in
+[Operating discovery](discovery-operations.md). Every method and client push start disabled. The settings page and this guide go
+from the methods that need nothing to the ones that need setup:
 
 | Method | Needs | Finds |
 |--------|-------|-------|
