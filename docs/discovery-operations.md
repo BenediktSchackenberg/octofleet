@@ -62,6 +62,14 @@ passwords), `discovery_source.*`, `discovery_probe.*` (queue, cancel, resume, se
 - **Alerts**: a rule on *Discovery: a method failed 3 times in a row* (`discovery_method_failing`) and on
   *AD discovery: trusted certificate expires within 30 days* sends them to a channel (mail, Teams, Discord ...).
   *Discovery: a new device without an agent was seen* (`discovery_new_device`) is opt-in: no rule is shipped.
+- **LDAPS certificates**: **Settings → Discovery → Active Directory → Trusted certificates** shows each trusted CA
+  or pinned DC certificate with its expiry and *Octofleet warns from <date>* (30 days before); from that date the
+  row is amber and the alert *AD discovery: trusted certificate expires within 30 days* is raised once per
+  certificate. Put the renewal in your calendar for that date: a pinned self-signed certificate (no CA) has to be
+  renewed on the DC and pasted again, one per DC, before it expires - after that date the scans of that DC fail
+  (*certificate has expired*) and the per-DC status above counts them. A CA-issued DC certificate renews itself
+  (autoenrollment); only the CA certificate's own expiry needs the calendar entry. See
+  [Step 3](agentless-discovery.md#step-3-ldaps-on-the-domain-controllers).
 - **Names and addresses** have statuses of their own: *AD names in DNS* (resolved, without a record, failed -
   and how many computer accounts point to another computer's address) and *Reverse DNS of neighbors* (named, no
   PTR record, failed). When every lookup of a run fails, the status says so once (the resolver is down) and the
